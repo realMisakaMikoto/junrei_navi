@@ -74,7 +74,9 @@ button{font:inherit;color:inherit}
 .sheet.dragging{transition:none}
 .grab{flex:none;touch-action:none;cursor:grab;padding:0 16px}
 .handle{width:36px;height:4px;border-radius:4px;background:var(--s3);margin:8px auto 8px}
-.sbody{flex:1;overflow:auto;padding:0 16px 28px;overscroll-behavior:contain}
+.sbody{flex:1;min-height:0;overflow:auto;padding:0 16px 28px;overscroll-behavior:contain}
+.sfoot{flex:none;padding:10px 16px 22px;background:var(--s);border-top:1px solid var(--hair)}
+.sfoot:empty{display:none}
 .wide .sheet{left:0;right:auto;top:0;width:380px;height:auto!important;border-radius:0;box-shadow:1px 0 4px #0002}
 .wide .handle{visibility:hidden;margin:4px auto}
 .wide .pill{left:392px}
@@ -151,7 +153,7 @@ button{font:inherit;color:inherit}
     <div class="screen" id="screen">
       <div id="map"></div>
       <div id="over"></div>
-      <div class="sheet" id="sheet"><div class="grab" id="grab"><div class="handle"></div><div id="shead"></div></div><div class="sbody" id="sbody"></div></div>
+      <div class="sheet" id="sheet"><div class="grab" id="grab"><div class="handle"></div><div id="shead"></div></div><div class="sbody" id="sbody"></div><div class="sfoot" id="sfoot"></div></div>
       <div id="page"></div>
       <div id="modal"></div>
       <div class="gbar"></div>
@@ -424,8 +426,6 @@ const BODY={
  overlap:()=>S.overlap.map(i=>prow(PT[i],esc(WK[PT[i].w].name))).join(''),
  trip:()=>{if(!S.sel.length)return '<p class="meta" style="margin:16px 0">'+t('trip.empty')+'</p>';let s='';const ws=[...new Set(S.sel.map(i=>PT[i].w))];
   ws.forEach(wid=>{const w=WK[wid],m=S.sel.filter(i=>PT[i].w===wid);s+='<div class="grp">'+wdot(w)+'<span style="flex:1">'+esc(w.name)+' · '+m.length+'</span></div>'+m.map(i=>prow(PT[i])).join('')});
-  const mixed=new Set(S.sel.map(i=>regionOf(PT[i]))).size>1,few=S.sel.length<2;
-  s+='<div style="position:sticky;bottom:-28px;background:var(--s);padding:10px 0 28px;margin-bottom:-28px">'+(mixed?'<div class="note w">'+I('warn',18)+t('trip.mixed')+'</div>':few?'<div class="note">'+t('trip.min2')+'</div>':'')+'<button class="btn" data-act="plan"'+(mixed||few?' disabled':'')+'>'+I('route',20)+t('trip.plan')+'</button></div>';
   return s},
  trips:()=>{let s='';
   if(S.ongoing)s+='<div class="row" data-act="tonav" style="background:var(--s2)">'+I('route')+'<div class="tx"><div class="t">'+t('home.ongoing')+'</div><div class="m">'+SAVED[0].title+'</div></div><button class="btn" style="width:auto;min-height:40px" data-act="tonav">'+t('home.backToNav')+'</button></div>';
@@ -434,6 +434,12 @@ const BODY={
   return s}
 };
 BODY.remote=BODY.work;
+/* pinned card footers: primary actions stay put while the list scrolls */
+const FOOT={
+ trip:()=>{if(!S.sel.length)return '';const mixed=new Set(S.sel.map(i=>regionOf(PT[i]))).size>1,few=S.sel.length<2;return (mixed?'<div class="note w" style="margin-top:0">'+I('warn',18)+t('trip.mixed')+'</div>':few?'<div class="note" style="margin-top:0">'+t('trip.min2')+'</div>':'')+'<button class="btn" data-act="plan"'+(mixed||few?' disabled':'')+'>'+I('route',20)+t('trip.plan')+'</button>'},
+ 'planner:settings':()=>'<button class="btn" data-act="generate">'+(S.generating?t('planner.generating'):t('planner.generate'))+'</button>',
+ 'planner:preview':()=>{const ids=routeStops();return (S.reordered?'<button class="btn sec2" data-act="regen" style="margin-bottom:10px">'+t('preview.regen')+'</button>':'')+'<button class="btn" data-act="startnav">'+I('route',20)+(S.mode==='transit'&&regionOf(PT[ids[0]])==='g'?t('preview.startJp'):t('preview.start'))+'</button>'}
+};
 
 /* ---------- planner, preview, navigation, saved trip ---------- */
 const MODES=[['walk','walk'],['bike','bike'],['drive','car'],['transit','bus']];
@@ -455,7 +461,6 @@ const PBODY={
   s+=setRow(t('planner.start'),S.pl.start,'psub:start')+setRow(t('planner.end'),S.pl.end,'psub:end')+setRow(t('planner.stay'),t('planner.stayV',{n:S.pl.stay}),'stay');
   if(S.mode==='transit')s+=setRow(t('planner.time'),S.pl.time,'psub:time');
   s+=setRow(t('planner.prefs'),S.pl.pref,'psub:prefs');
-  s+='<div style="height:16px"></div><button class="btn" data-act="generate">'+(S.generating?t('planner.generating'):t('planner.generate'))+'</button>';
   return s},
  start:()=>pick([t('planner.startCur')].concat(routeStops().map(i=>PT[i].name)),S.pl.start,'pset:start'),
  end:()=>pick([t('planner.endLast'),t('planner.endBack'),t('planner.endFree')],S.pl.end,'pset:end'),
@@ -463,8 +468,6 @@ const PBODY={
  prefs:()=>pick(S.mode==='transit'?[t('planner.best'),t('planner.lessTransfer'),t('planner.lessWalk')]:[t('planner.fast'),t('planner.short')],S.pl.pref,'pset:pref'),
  preview:()=>{const ids=routeStops();let s='';
   if(S.mode==='transit'&&regionOf(PT[ids[0]])==='m'){s+=legs(ids,true)}else s+=legs(ids,false);
-  if(S.reordered)s+='<button class="btn sec2" data-act="regen" style="margin-top:12px">'+t('preview.regen')+'</button>';
-  s+='<div style="height:12px"></div><button class="btn" data-act="startnav">'+I('route',20)+(S.mode==='transit'&&regionOf(PT[ids[0]])==='g'?t('preview.startJp'):t('preview.start'))+'</button>';
   return s}
 };
 function legs(ids,transit){let s='';ids.forEach((i,n)=>{const p=PT[i];
@@ -504,7 +507,7 @@ function renderSheet(){let h,b;const key=lkey();
  else [h,b]=savedCard();
  const sb=$('sbody'),keep=renderSheet.k===key?sb.scrollTop:0;
  if(!(renderSheet.k===key&&key==='search'))$('shead').innerHTML=h;
- sb.innerHTML=b;sb.scrollTop=keep;renderSheet.k=key;
+ sb.innerHTML=b;sb.scrollTop=keep;renderSheet.k=key;const f=FOOT[S.screen==='home'?top().split(':')[0]:key];$('sfoot').innerHTML=f?f():'';
  $('sheet').style.height=stagePx(stage())+'px'}
 function renderModal(){let s='';
  if(S.menu){const a=S.menuAt||{r:16,b:200};const item=(act,label,extra='')=>'<button data-act="'+act+'"'+extra+'>'+label+'</button>';let inner='';
