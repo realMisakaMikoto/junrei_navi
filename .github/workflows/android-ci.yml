@@ -71,10 +71,11 @@ jobs:
           ANITABI_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.ANITABI_GOOGLE_SERVICES_JSON_BASE64 }}
         run: bash .github/scripts/restore-google-services.sh
       - name: Test, lint and build debug APK
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
+        # Same heap as the signing build: packaging the debug APK after lint ran out of the default 2 GB.
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' --stacktrace
       - name: Verify release R8 map reflection contract
         run: |
-          ./gradlew :app:minifyReleaseWithR8 -x :app:uploadCrashlyticsMappingFileRelease --stacktrace
+          ./gradlew :app:minifyReleaseWithR8 -x :app:uploadCrashlyticsMappingFileRelease '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' --stacktrace
           bash .github/scripts/audit-navigation-r8.sh \
             app/build/outputs/mapping/release \
             app/build/intermediates/mapping/release/minifyReleaseWithR8/mapping.txt
