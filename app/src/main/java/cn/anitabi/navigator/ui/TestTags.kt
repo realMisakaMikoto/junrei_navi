@@ -20,6 +20,14 @@ object TestTags {
     const val TRIP_CLEAR = "trip-clear"
     const val AMAP_CONSENT = "amap-consent"
     const val SETTINGS = "settings-screen"
+    const val SHEET_CLOSE = "sheet-close"
+    const val SHEET_LIST = "sheet-list"
+    const val MAP_COMPASS = "map-compass"
+    const val MAP_RETRY = "map-retry"
+    const val BANGUMI_SEARCH = "bangumi-search"
+    const val WORK_ADD_ALL = "work-add-all"
+    const val WORK_ALL_POINTS = "work-all-points"
+    const val HOME_TRIPS = "home-trips"
 
     // Kept from v0.2 because existing tests and scripts use them.
     const val DISCOVERY_SCREEN = "discovery-screen"

@@ -28,6 +28,7 @@ object HomeCopy {
     const val AMAP_AGREE = "同意并显示"
     const val AMAP_POLICY = "查看政策"
     const val LOCATION_DENIED = "没有定位权限，可以在系统设置里开启"
+    const val COMPASS = "朝北"
 }
 
 object SearchCopy {
@@ -47,6 +48,8 @@ object WorkCopy {
     const val BY_EPISODE = "按话数"
     const val LIST_ONLY = "这部作品的地点只在列表里显示"
     const val NO_POINTS = "这部作品还没有地点"
+    const val UNGROUPED = "其他"
+    const val COULD_NOT_LOAD = "地点没加载出来"
     fun addedAll(n: Int) = "已加入 $n 个地点"
 }
 
@@ -79,5 +82,7 @@ object TripsCopy {
     const val DRAFT = "未完成的规划"
     const val CONTINUE = "继续"
     const val EMPTY = "还没有保存的行程"
-    fun meta(points: Int, mode: String, date: String) = "$points 个地点 · $mode · $date"
+    const val FAILED = "行程没加载出来"
+    fun meta(points: Int, mode: String) = "$points 个地点 · $mode"
+    fun progress(done: Int, total: Int) = "已到 $done / $total"
 }

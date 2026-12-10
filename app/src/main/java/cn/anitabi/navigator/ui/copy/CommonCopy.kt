@@ -16,6 +16,10 @@ object CommonCopy {
     const val LOADING = "加载中"
     const val MORE = "更多"
     const val REMOVE = "移出"
+    const val EXPAND = "展开"
+    const val COLLAPSE = "收起"
+    const val FOLDED = "已收起"
+    const val UNFOLDED = "已展开"
 
     fun points(n: Int) = "$n 个地点"
     fun works(n: Int) = "$n 部作品"

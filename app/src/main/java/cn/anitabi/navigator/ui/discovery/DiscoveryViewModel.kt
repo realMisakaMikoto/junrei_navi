@@ -74,6 +74,9 @@ data class DiscoveryUiState(
     val cameraCommand: DiscoveryCameraCommand? = null,
     val message: String? = null,
     val groupByEpisode: Boolean = false,
+    /** The map view failed to load; the home card offers a retry instead of a list. */
+    val mapFailed: Boolean = false,
+    val recentSubjectIds: List<Long> = emptyList(),
 ) {
     val visibleIds: Set<String> get() = viewportSnapshot?.takeIf { viewportIsCurrent(it.token) }?.visibleIds.orEmpty()
     val canSelectViewport: Boolean get() = visibleIds.isNotEmpty()
@@ -97,6 +100,7 @@ class DiscoveryViewModel(
     private val mutableState = MutableStateFlow(DiscoveryUiState(
         panel = restorePanels(savedState),
         filters = savedState.get<LongArray>("filters")?.toSet().orEmpty(),
+        recentSubjectIds = preferences.recentSubjects(),
     ))
     val state = mutableState.asStateFlow()
     private val query = MutableStateFlow("")
@@ -399,7 +403,7 @@ class DiscoveryViewModel(
             .invalidatedViewport(DiscoveryViewportInvalidation.CAMERA) }
     }
     fun mapUnavailable() { mutableState.update {
-        it.copy(listMode = true, message = "地图暂时无法加载，已切换到地点列表")
+        it.copy(listMode = true, mapFailed = true, message = "地图暂时无法加载，已切换到地点列表")
             .invalidatedViewport(DiscoveryViewportInvalidation.MAP_LIFECYCLE)
     } }
     fun cameraChanged(camera: DiscoveryCameraPosition) {
@@ -445,6 +449,11 @@ class DiscoveryViewModel(
     }
     fun openSubject(subjectId: Long, focus: Boolean = true) {
         open(DiscoveryPanel.Subject(subjectId))
+        val recent = cn.anitabi.navigator.ui.home.pushRecent(state.value.recentSubjectIds, subjectId)
+        if (recent != state.value.recentSubjectIds) {
+            mutableState.update { it.copy(recentSubjectIds = recent) }
+            preferences.saveRecentSubjects(recent)
+        }
         viewModelScope.launch { repository.ensureSubjectDetails(subjectId) }
         if (focus) state.value.data.snapshot?.subjects?.find { it.id == subjectId }?.let { fitAll(it.pointIds.toSet()) }
     }
@@ -473,6 +482,24 @@ class DiscoveryViewModel(
         open(DiscoveryPanel.Overview)
         fitAll(city.pointIds)
     }
+    fun openSearch() = open(DiscoveryPanel.Search)
+    fun openTrip() = open(DiscoveryPanel.Trip)
+    fun openTrips() = open(DiscoveryPanel.Trips)
+    /** Card layer for a Bangumi work whose spots are not on the map. */
+    fun openRemoteWorkLayer(subjectId: Long) = open(DiscoveryPanel.RemoteWork(subjectId))
+    fun openHome() = open(DiscoveryPanel.Overview)
+    /** Card stage for the current layer, reported by a drag or a button. */
+    fun setDetent(detent: PanelDetent) {
+        val panel = state.value.panel
+        if (panel.presentation.detent != detent) rememberPanel(panel.current.key, panel.presentation.copy(detent = detent))
+    }
+    /** A map drag tucks the card away so the map gets the room. */
+    fun collapseCurrent() = setDetent(PanelDetent.COLLAPSED)
+    /** Tries the map view again after [mapUnavailable]. */
+    fun retryMap() { mutableState.update {
+        it.copy(mapFailed = false, listMode = false, message = null).invalidatedViewport(DiscoveryViewportInvalidation.MAP_LIFECYCLE)
+    } }
+    fun clearMessage() { mutableState.update { it.copy(message = null) } }
     fun backPanel() { mutableState.update {
         it.copy(panel = it.panel.back()).invalidatedViewport(DiscoveryViewportInvalidation.LAYOUT)
     }; savePanels() }

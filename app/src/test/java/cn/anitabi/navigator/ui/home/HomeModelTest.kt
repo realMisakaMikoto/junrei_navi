@@ -1,0 +1,156 @@
+package cn.anitabi.navigator.ui.home
+
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.TerritoryRegion
+import cn.anitabi.navigator.data.discovery.DiscoveryError
+import cn.anitabi.navigator.data.discovery.DiscoveryPoint
+import cn.anitabi.navigator.data.discovery.DiscoverySnapshot
+import cn.anitabi.navigator.data.discovery.DiscoveryState
+import cn.anitabi.navigator.data.discovery.DiscoverySubject
+import cn.anitabi.navigator.data.repository.PilgrimageData
+import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
+import cn.anitabi.navigator.ui.search.SearchUiState
+import cn.anitabi.navigator.ui.sheet.SheetRatios
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Synthetic works and spots only; no real titles or coordinates. */
+class HomeModelTest {
+    private fun subject(id: Long, city: String? = null, points: List<String> = emptyList()) =
+        DiscoverySubject(Anime(id, "W$id"), city = city, pointIds = points)
+
+    private fun point(subject: Long, raw: String, episode: String? = null, group: String? = null, time: Double? = null) =
+        DiscoveryPoint(subject, raw, GeoPoint(1.0, 2.0), episode = episode, groupName = group, timecodeSeconds = time)
+
+    @Test fun areaWorksCountsVisibleSpotsPerWorkMostFirst() {
+        val points = listOf(point(1, "a"), point(1, "b"), point(2, "c"), point(2, "d"), point(2, "e"), point(3, "f"))
+        val byId = points.associateBy { it.id }
+        val subjects = listOf(subject(1), subject(2), subject(3)).associateBy { it.id }
+        val visible = setOf("1::a", "1::b", "2::c", "2::d", "2::e", "9::unknown")
+        val works = areaWorks(visible, byId, subjects)
+        assertEquals(listOf(2L to 3, 1L to 2), works.map { it.subject.id to it.count })
+        assertEquals(listOf(2L), areaWorks(visible, byId, subjects, limit = 1).map { it.subject.id })
+    }
+
+    @Test fun areaWorksBreaksTiesByWorkId() {
+        val points = listOf(point(5, "a"), point(4, "b"))
+        val works = areaWorks(setOf("5::a", "4::b"), points.associateBy { it.id }, listOf(subject(4), subject(5)).associateBy { it.id })
+        assertEquals(listOf(4L, 5L), works.map { it.subject.id })
+    }
+
+    @Test fun citiesGroupWorksAndSkipBlankOrEmpty() {
+        val cities = homeCities(listOf(
+            subject(1, "CityA", listOf("1::a")),
+            subject(2, " CityA ", listOf("2::b")),
+            subject(3, "CityB", listOf("3::c")),
+            subject(4, "", listOf("4::d")),
+            subject(5, null, listOf("5::e")),
+            subject(6, "CityC"),
+        ))
+        assertEquals(listOf("CityA" to 2, "CityB" to 1), cities.map { it.name to it.workCount })
+        assertEquals(setOf("1::a", "2::b"), cities.first().pointIds)
+        assertEquals(setOf("1::a", "2::b"), cities.first().toDiscoveryCity().pointIds)
+    }
+
+    @Test fun recentWorksKeepOrderAndDropUnknown() {
+        val subjects = listOf(subject(1), subject(2), subject(3)).associateBy { it.id }
+        assertEquals(listOf(3L, 1L), recentWorks(listOf(3, 9, 1, 3), subjects).map { it.id })
+    }
+
+    @Test fun pushRecentMovesToFrontAndCaps() {
+        assertEquals(listOf(5L, 1L, 2L, 3L, 4L), pushRecent(listOf(1, 2, 3, 4, 5), 5))
+        val full = (1L..RECENT_SUBJECT_LIMIT).toList()
+        val pushed = pushRecent(full, 99)
+        assertEquals(RECENT_SUBJECT_LIMIT, pushed.size)
+        assertEquals(99L, pushed.first())
+        assertFalse(full.last() in pushed)
+    }
+
+    @Test fun tripGroupsKeepOnlySelectedSpotsPerWork() {
+        fun spot(id: String) = PilgrimagePoint(id, "S-$id", GeoPoint(1.0, 2.0))
+        val selection = SearchUiState(
+            selectedAnimeData = linkedMapOf(
+                1L to PilgrimageData(Anime(1, "One", nameCn = "Work one"), listOf(spot("a"), spot("b")), 2),
+                2L to PilgrimageData(Anime(2, "Two"), listOf(spot("c")), 1),
+                3L to PilgrimageData(Anime(3, "Three"), listOf(spot("d")), 1),
+            ),
+            selectedPointIds = setOf("1::a", "2::c"),
+        )
+        val groups = tripGroups(selection)
+        assertEquals(listOf(1L, 2L), groups.map { it.subjectId })
+        assertEquals("Work one", groups[0].title)
+        assertEquals("Two", groups[1].title)
+        assertEquals(listOf("1::a"), groups[0].points.map { it.id })
+        assertEquals("S-a", groups[0].points.single().name)
+    }
+
+    @Test fun tripCheckNeedsTwoSpotsOnOneMap() {
+        val classify: (GeoPoint) -> TerritoryRegion? = { when {
+            it.latitude < 10 -> TerritoryRegion.JAPAN
+            it.latitude < 20 -> TerritoryRegion.MAINLAND_CHINA
+            else -> null
+        } }
+        fun trip(vararg latitudes: Double) = latitudes.mapIndexed { i, lat -> TripPoint("1::$i", "S$i", null, GeoPoint(lat, 2.0)) }
+        assertFalse(tripCheck(trip(1.0), classify).canPlan)
+        assertTrue(tripCheck(trip(1.0, 2.0), classify).canPlan)
+        assertTrue(tripCheck(trip(11.0, 12.0), classify).canPlan)
+        val mixed = tripCheck(trip(1.0, 11.0), classify)
+        assertTrue(mixed.mixedRegions)
+        assertFalse(mixed.canPlan)
+        // A spot that can not be placed is never planned together with placed ones.
+        assertTrue(tripCheck(trip(1.0, 30.0), classify).mixedRegions)
+        assertEquals(0, tripCheck(emptyList(), classify).count)
+    }
+
+    @Test fun groupsFollowDataOrderOrEpisodeThenTime() {
+        val points = listOf(
+            point(1, "a", episode = "2", group = "G2", time = 30.0),
+            point(1, "b", episode = "1", group = "G1", time = 50.0),
+            point(1, "c", episode = "1", group = "G2", time = 10.0),
+            point(1, "d", episode = null, group = null),
+            point(1, "e", episode = "SP", group = "G1"),
+        )
+        val byGroup = subjectGroups(points, byEpisode = false, ungrouped = "U", episodeLabel = { "E$it" })
+        assertEquals(listOf("G2", "G1", "U"), byGroup.map { it.first })
+        assertEquals(listOf("1::a", "1::c"), byGroup[0].second.map { it.id })
+        val byEpisode = subjectGroups(points, byEpisode = true, ungrouped = "U", episodeLabel = { "E$it" })
+        assertEquals(listOf("E1", "E2", "U", "SP"), byEpisode.map { it.first })
+        assertEquals(listOf("1::c", "1::b"), byEpisode[0].second.map { it.id })
+    }
+
+    @Test fun episodesAreReadOnlyFromPlainNumbers() {
+        assertEquals(3, episodeNumber(" 3 "))
+        assertEquals(null, episodeNumber("SP"))
+        assertEquals(null, episodeNumber("-1"))
+        assertEquals(null, episodeNumber(null))
+        assertTrue(hasEpisodes(listOf(point(1, "a", episode = "SP"))))
+        assertFalse(hasEpisodes(listOf(point(1, "a", episode = " "))))
+    }
+
+    @Test fun addAllSkipsSpotsAlreadyInTheTrip() {
+        val points = listOf(PilgrimagePoint("a", "A", GeoPoint(1.0, 2.0)), PilgrimagePoint("b", "B", GeoPoint(1.0, 2.0)))
+        assertEquals(listOf("b"), unselectedPoints(points, 7, setOf("7::a", "8::b")).map { it.id })
+    }
+
+    @Test fun dataStatusSaysOneThingAtATime() {
+        assertEquals(HomeDataStatus.LOADING, homeDataStatus(DiscoveryState()))
+        assertEquals(HomeDataStatus.LOADING, homeDataStatus(DiscoveryState(initialized = true, refreshing = true)))
+        assertEquals(HomeDataStatus.FAILED, homeDataStatus(DiscoveryState(initialized = true, error = DiscoveryError.NETWORK)))
+        val partial = DiscoverySnapshot("v1", 1, 10, listOf(subject(1, points = listOf("1::a"))), listOf(point(1, "a")))
+        assertEquals(HomeDataStatus.OFFLINE, homeDataStatus(DiscoveryState(partial, initialized = true, error = DiscoveryError.NETWORK)))
+        assertEquals(HomeDataStatus.PARTIAL, homeDataStatus(DiscoveryState(partial, initialized = true, refreshing = true)))
+        assertEquals(HomeDataStatus.READY, homeDataStatus(DiscoveryState(partial, initialized = true)))
+    }
+
+    @Test fun everyLayerHasItsOwnCardRatio() {
+        val panels = listOf(
+            DiscoveryPanel.Overview, DiscoveryPanel.Search, DiscoveryPanel.Subject(1), DiscoveryPanel.RemoteWork(1),
+            DiscoveryPanel.Point("1::a"), DiscoveryPanel.Overlap, DiscoveryPanel.Trip, DiscoveryPanel.Trips,
+        )
+        panels.forEach { assertTrue(it.key, SheetRatios.of(it.layerKind()) != SheetRatios.DEFAULT) }
+    }
+}

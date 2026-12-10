@@ -131,6 +131,27 @@ class SearchViewModel(
         }
     }
 
+    /**
+     * Loads a Bangumi work's spots for a list-only card. It never changes the
+     * selection; adding a spot goes through [toggleDiscoveryPoint] as usual.
+     */
+    fun openRemoteWork(anime: Anime, retry: Boolean = false) {
+        val current = state.value.remoteWorks[anime.subjectId]
+        if (current != null && (current.loading || current.data != null) && !retry) return
+        if (current?.loading == true) return
+        mutableState.update { it.copy(remoteWorks = it.remoteWorks + (anime.subjectId to RemoteWork(anime, loading = true))) }
+        viewModelScope.launch {
+            val result = try {
+                RemoteWork(anime, data = pilgrimageRepository.load(anime.subjectId))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                RemoteWork(anime, failed = true)
+            }
+            mutableState.update { it.copy(remoteWorks = it.remoteWorks + (anime.subjectId to result)) }
+        }
+    }
+
     fun openSelection() {
         mutableState.update { current ->
             if (current.selectedAnimeData.isEmpty()) {
@@ -451,6 +472,8 @@ data class SearchUiState(
     val hiddenNavigationTourId: String? = null,
     val aboutOpen: Boolean = false,
     val errorMessage: String? = null,
+    /** Bangumi works opened as list-only cards; not part of the selection. */
+    val remoteWorks: Map<Long, RemoteWork> = emptyMap(),
 ) {
     val selectedAnimes: List<Anime>
         get() = selectedAnimeData.values.map(PilgrimageData::anime)
@@ -461,3 +484,11 @@ data class SearchUiState(
     val mapContentKey: String
         get() = selectedAnimeData.keys.sorted().joinToString(separator = ",")
 }
+
+/** A Bangumi work shown as a list-only card. */
+data class RemoteWork(
+    val anime: Anime,
+    val data: PilgrimageData? = null,
+    val loading: Boolean = false,
+    val failed: Boolean = false,
+)

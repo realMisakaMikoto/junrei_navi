@@ -51,7 +51,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import cn.anitabi.navigator.ui.TestTags
 
 private val buttonMinHeight = 48.dp
 
@@ -365,9 +367,9 @@ fun MapControls(locateLabel: String, layersLabel: String, onLocate: () -> Unit, 
     val c = LocalAppColors.current
     Surface(shape = Shapes.pill, color = c.surface, shadowElevation = 2.dp, modifier = modifier) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            IconAction(Icons.Rounded.MyLocation, locateLabel, onLocate, Modifier.size(Size.touch))
+            IconAction(Icons.Rounded.MyLocation, locateLabel, onLocate, Modifier.size(Size.touch).testTag(TestTags.MAP_LOCATE))
             HorizontalDivider(Modifier.width(28.dp), color = c.hairline)
-            IconAction(Icons.Rounded.Layers, layersLabel, onLayers, Modifier.size(Size.touch))
+            IconAction(Icons.Rounded.Layers, layersLabel, onLayers, Modifier.size(Size.touch).testTag(TestTags.MAP_LAYERS))
         }
     }
 }

@@ -51,4 +51,11 @@ class SheetStagesTest {
         assertEquals(0.56f, SheetRatios.of("point"))
         assertEquals(SheetRatios.DEFAULT, SheetRatios.of("unknown"))
     }
+
+    @Test fun stepMovesOneStageAndStopsAtTheEnds() {
+        assertEquals(PanelDetent.HALF, SheetStages.step(PanelDetent.COLLAPSED, 1))
+        assertEquals(PanelDetent.EXPANDED, SheetStages.step(PanelDetent.HALF, 1))
+        assertEquals(PanelDetent.EXPANDED, SheetStages.step(PanelDetent.EXPANDED, 1))
+        assertEquals(PanelDetent.COLLAPSED, SheetStages.step(PanelDetent.COLLAPSED, -1))
+    }
 }

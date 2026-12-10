@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,6 +46,13 @@ import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.PanelDetent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import kotlinx.coroutines.launch
 
 /** What the map and floating controls need to know about the card. */
@@ -55,6 +64,8 @@ data class SheetInsets(
     /** Width covered on the start side when the card is a side panel. */
     val start: Dp,
     val expanded: Boolean,
+    /** Layer whose height [settledBottom] belongs to; camera moves wait for the current one. */
+    val settledKey: Any? = null,
 ) {
     val mapPadding: PaddingValues get() = PaddingValues(start = start, bottom = settledBottom)
 }
@@ -86,10 +97,10 @@ fun SheetScaffold(
     BoxWithConstraints(modifier.fillMaxSize()) {
         val containerPx = with(density) { maxHeight.toPx() }
         if (wide) {
-            val insets = SheetInsets(0.dp, 0.dp, Size.sideSheetWidth, expanded = false)
+            val insets = SheetInsets(0.dp, 0.dp, Size.sideSheetWidth, expanded = false, settledKey = layerKey)
             Box(Modifier.fillMaxSize()) { background(insets) }
             Surface(color = colors.surface, shadowElevation = 2.dp, modifier = Modifier.width(Size.sideSheetWidth).fillMaxHeight().testTag(TestTags.SHEET)) {
-                Column(Modifier.fillMaxSize().padding(horizontal = Space.l)) {
+                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = Space.l)) {
                     Box(Modifier.height(Space.s))
                     header()
                     Column(Modifier.fillMaxWidth().weight(1f)) { body() }
@@ -101,7 +112,8 @@ fun SheetScaffold(
         }
 
         var headerPx by remember(layerKey) { mutableFloatStateOf(0f) }
-        val handlePx = with(density) { (Size.handleHeight + Space.s * 2 + Space.s).toPx() }
+        val navigationBarPx = WindowInsets.navigationBars.getBottom(density).toFloat()
+        val handlePx = with(density) { (Size.handleHeight + Space.s * 2 + Space.s).toPx() } + navigationBarPx
         val heights = SheetStages.heights(
             container = containerPx,
             compactContent = handlePx + headerPx,
@@ -110,16 +122,18 @@ fun SheetScaffold(
         )
         val height = remember { Animatable(0f) }
         var settled by remember { mutableFloatStateOf(0f) }
+        var settledKey by remember { mutableStateOf<Any?>(null) }
         var dragging by remember { mutableStateOf(false) }
         val currentDetent by rememberUpdatedState(detent)
         val currentHeights by rememberUpdatedState(heights)
         val scope = rememberCoroutineScope()
 
-        LaunchedEffect(detent, heights) {
+        LaunchedEffect(detent, heights, layerKey) {
             if (dragging) return@LaunchedEffect
             val target = heights.of(detent)
             if (height.value == 0f) height.snapTo(target) else height.animateTo(target, spring(dampingRatio = 0.9f, stiffness = 500f))
             settled = target
+            settledKey = layerKey
         }
 
         val dragState = rememberDraggableState { delta ->
@@ -131,7 +145,10 @@ fun SheetScaffold(
             settledBottom = with(density) { settled.toDp() },
             start = 0.dp,
             expanded = detent == PanelDetent.EXPANDED,
+            settledKey = settledKey,
         )
+        // Below the compact stage only the handle and header fit; the list and footer would be squeezed.
+        val showBody = height.value > heights.compact + 1f
 
         Box(Modifier.fillMaxSize()) { background(insets) }
         Box(Modifier.fillMaxSize()) { overlay(insets) }
@@ -145,7 +162,8 @@ fun SheetScaffold(
                 .height(liveDp)
                 .testTag(TestTags.SHEET),
         ) {
-            Column(Modifier.fillMaxSize()) {
+            // The keyboard covers the bottom of a tall card; keep its content above it.
+            Column(Modifier.fillMaxSize().imePadding()) {
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -164,19 +182,36 @@ fun SheetScaffold(
                         )
                         .padding(horizontal = Space.l),
                 ) {
+                    // Tapping the handle steps the card; TalkBack gets explicit expand and collapse actions.
+                    val up = SheetStages.step(detent, 1)
+                    val down = SheetStages.step(detent, -1)
                     Box(
                         Modifier
                             .align(Alignment.CenterHorizontally)
-                            .padding(vertical = Space.s)
-                            .size(Size.handleWidth, Size.handleHeight)
-                            .background(colors.surfaceStrong, Shapes.pill)
+                            .clickable(
+                                interactionSource = null,
+                                indication = null,
+                                onClickLabel = if (detent == PanelDetent.EXPANDED) CommonCopy.COLLAPSE else CommonCopy.EXPAND,
+                            ) { onDetentChange(if (detent == PanelDetent.EXPANDED) PanelDetent.HALF else up) }
+                            .semantics {
+                                customActions = listOfNotNull(
+                                    CustomAccessibilityAction(CommonCopy.EXPAND) { onDetentChange(up); true }.takeIf { up != detent },
+                                    CustomAccessibilityAction(CommonCopy.COLLAPSE) { onDetentChange(down); true }.takeIf { down != detent },
+                                )
+                            }
+                            .padding(horizontal = Space.l, vertical = Space.s)
                             .testTag(TestTags.SHEET_HANDLE),
-                    )
+                    ) {
+                        Box(Modifier.size(Size.handleWidth, Size.handleHeight).background(colors.surfaceStrong, Shapes.pill))
+                    }
                     Column(Modifier.onSizeChanged { headerPx = it.height.toFloat() }) { header() }
                     Box(Modifier.height(Space.s))
                 }
-                Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = Space.l)) { body() }
-                if (footer != null) SheetFooter(footer, Modifier.padding(horizontal = Space.l).navigationBarsPadding())
+                if (showBody) {
+                    Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = Space.l)) { body() }
+                    if (footer != null) SheetFooter(footer, Modifier.padding(horizontal = Space.l).navigationBarsPadding())
+                    else Box(Modifier.navigationBarsPadding())
+                }
             }
         }
     }

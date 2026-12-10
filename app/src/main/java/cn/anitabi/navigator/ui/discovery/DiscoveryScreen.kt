@@ -421,6 +421,8 @@ private fun DiscoveryPanelContent(
         is DiscoveryPanel.Subject -> subject?.name ?: "作品暂不可用"
         DiscoveryPanel.Overlap -> "重叠的 ${state.overlapIds.size} 个地点"
         DiscoveryPanel.Overview -> if (state.nearby) "附近地点" else if (state.listMode) "巡礼地点" else "视野内 ${visiblePoints.size} 个地点"
+        // v0.3 home layers; this legacy panel is removed when the shell switches over.
+        else -> ""
     }
     val listState = remember(panel.key) { LazyListState(state.panel.presentation.firstVisibleItem, state.panel.presentation.scrollOffset) }
     var headerHeight by remember { mutableIntStateOf(0) }
@@ -562,6 +564,7 @@ private fun DiscoveryPanelContent(
                         DiscoveryPanel.Overlap -> items(state.overlapIds.mapNotNull(state.pointsById::get), key = { it.id }) { entry ->
                             DiscoveryPointRow(entry, subjects[entry.subjectId]?.name, entry.id in selectedIds, { onPoint(entry) }, { onTogglePoint(entry) })
                         }
+                        else -> Unit
                     }
                 }
             }

@@ -22,6 +22,10 @@ data class SheetHeights(val compact: Float, val medium: Float, val expanded: Flo
  * which keeps "viewport -> card height -> map padding" from feeding back into itself.
  */
 object SheetStages {
+    /** The neighbouring stage in [direction] (+1 taller, -1 shorter), or [from] at either end. */
+    fun step(from: PanelDetent, direction: Int): PanelDetent =
+        PanelDetent.entries[(from.ordinal + direction).coerceIn(0, PanelDetent.entries.lastIndex)]
+
     /** Space left above an expanded card so a strip of map stays visible. */
     const val EXPANDED_TOP_GAP_DP = 56f
 

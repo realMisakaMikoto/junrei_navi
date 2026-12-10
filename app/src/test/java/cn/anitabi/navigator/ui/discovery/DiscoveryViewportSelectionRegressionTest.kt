@@ -164,7 +164,8 @@ class DiscoveryViewportSelectionRegressionTest {
     @Test fun panelListScrollDoesNotInvalidateUnchangedMapGeometry() = runTest(dispatcher) {
         val vm = owner()
         val token = vm.state.value.viewportToken
-        vm.rememberPanel(PanelPresentation(PanelDetent.COLLAPSED, firstVisibleItem = 12, scrollOffset = 8))
+        // Same stage, only the list scroll changes.
+        vm.rememberPanel(vm.state.value.panel.presentation.copy(firstVisibleItem = 12, scrollOffset = 8))
         assertEquals(token, vm.state.value.viewportToken)
         assertTrue(vm.state.value.canSelectViewport)
     }

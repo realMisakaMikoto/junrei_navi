@@ -24,6 +24,13 @@ class DiscoveryPreferences(context: Context) : DiscoveryCameraStore {
         ).takeIf { it.zoom.isFinite() && it.bearing.isFinite() && it.tilt.isFinite() }
     }.getOrNull()
 
+    override fun recentSubjects(): List<Long> = preferences.getString("recent_subjects", null)
+        ?.split(',')?.mapNotNull(String::toLongOrNull).orEmpty()
+
+    override fun saveRecentSubjects(ids: List<Long>) {
+        preferences.edit { putString("recent_subjects", ids.joinToString(",")) }
+    }
+
     override fun saveCamera(camera: DiscoveryCameraPosition) {
         preferences.edit {
             putString("provider", camera.provider.name)

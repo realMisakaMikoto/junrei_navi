@@ -1,0 +1,147 @@
+package cn.anitabi.navigator.ui.home.layers
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.data.repository.SavedTour
+import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.PlannerCopy
+import cn.anitabi.navigator.ui.copy.TripCopy
+import cn.anitabi.navigator.ui.copy.TripsCopy
+import cn.anitabi.navigator.ui.design.IconAction
+import cn.anitabi.navigator.ui.design.InkButton
+import cn.anitabi.navigator.ui.design.ListRow
+import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.Notice
+import cn.anitabi.navigator.ui.design.SectionTitle
+import cn.anitabi.navigator.ui.design.SheetHeader
+import cn.anitabi.navigator.ui.design.Space
+import cn.anitabi.navigator.ui.design.TextAction
+import cn.anitabi.navigator.ui.home.tripCheck
+import cn.anitabi.navigator.ui.home.tripGroups
+
+internal fun tripLayer(ctx: LayerContext): LayerSlots {
+    val groups = tripGroups(ctx.ui.selection)
+    val check = tripCheck(groups.flatMap { it.points }, ctx.ui.classify)
+    return LayerSlots(
+        header = { TripHeader(ctx, check.count) },
+        body = {
+            val d = ctx.discovery
+            val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, ctx.actions.onPanelPresentation)
+            LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
+                if (check.count == 0) item(key = "empty") { Notice(TripCopy.EMPTY) }
+                if (check.mixedRegions) item(key = "mixed") { Notice(TripCopy.MIXED_REGIONS, warning = true) }
+                groups.forEach { group ->
+                    val subject = ctx.subjects[group.subjectId]
+                    item(key = "group:${group.subjectId}") {
+                        GroupHeading("${group.title} · ${group.points.size}", color = workColor(subject?.color, group.subjectId))
+                    }
+                    items(group.points, key = { it.id }) { point ->
+                        ListRow(
+                            title = point.name,
+                            onClick = { if (point.id in d.pointsById) ctx.actions.onPoint(point.id, false) },
+                            leading = { Thumb(point.imageUrl) },
+                            trailing = { IconAction(Icons.Rounded.Close, CommonCopy.REMOVE, { ctx.actions.onRemoveSelected(point.id) }) },
+                            modifier = Modifier.testTag(TestTags.pointRow(point.id)),
+                        )
+                    }
+                }
+            }
+        },
+        footer = {
+            if (check.count == 1) Notice(TripCopy.MIN_TWO)
+            InkButton(TripCopy.PLAN, ctx.actions.onPlan, Modifier.fillMaxWidth().testTag(TestTags.TRIP_PLAN), enabled = check.canPlan)
+        },
+    )
+}
+
+@Composable
+private fun TripHeader(ctx: LayerContext, count: Int) {
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    SheetHeader(
+        title = TripCopy.TITLE,
+        subtitle = count.takeIf { it > 0 }?.let(CommonCopy::points),
+        closeLabel = CommonCopy.CLOSE,
+        onClose = ctx.actions.onBack,
+        actions = { if (count > 0) TextAction(TripCopy.CLEAR, { confirm = true }, Modifier.testTag(TestTags.TRIP_CLEAR)) },
+    )
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text(TripCopy.CLEAR_TITLE) },
+        text = { Text(TripCopy.clearBody(count)) },
+        confirmButton = { TextButton(onClick = { confirm = false; ctx.actions.onClearTrip() }) { Text(TripCopy.CLEAR, color = LocalAppColors.current.warning) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text(CommonCopy.CANCEL, color = LocalAppColors.current.ink) } },
+    )
+}
+
+internal fun tripsLayer(ctx: LayerContext): LayerSlots = LayerSlots(
+    header = { SheetHeader(TripsCopy.TITLE, closeLabel = CommonCopy.CLOSE, onClose = ctx.actions.onBack) },
+    body = { TripsBody(ctx) },
+)
+
+@Composable
+private fun TripsBody(ctx: LayerContext) {
+    val d = ctx.discovery
+    val actions = ctx.actions
+    val saved = ctx.ui.saved
+    val draftCount = remember(ctx.ui.selection) { tripGroups(ctx.ui.selection).sumOf { it.points.size } }
+    val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
+    LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
+        ctx.ui.ongoing?.let { trip -> item(key = "ongoing") { OngoingRow(trip, actions.onResumeNavigation) } }
+        if (draftCount > 0) item(key = "draft") {
+            ListRow(
+                title = TripsCopy.DRAFT,
+                subtitle = CommonCopy.points(draftCount),
+                onClick = actions.onOpenTrip,
+                trailing = { TextAction(TripsCopy.CONTINUE, actions.onOpenTrip) },
+            )
+        }
+        if (saved.trips.isNotEmpty()) item(key = "saved-title") { SectionTitle(TripsCopy.TITLE) }
+        items(saved.trips, key = { "saved:" + it.storedTour.id }) { trip -> SavedTripRow(trip) { actions.onSavedTrip(trip.storedTour.id) } }
+        when {
+            saved.loading && saved.trips.isEmpty() -> item(key = "status") { Notice(CommonCopy.LOADING) }
+            saved.failed -> item(key = "status") { Notice(TripsCopy.FAILED, warning = true) }
+            saved.loaded && saved.trips.isEmpty() && draftCount == 0 && ctx.ui.ongoing == null -> item(key = "status") { Notice(TripsCopy.EMPTY) }
+        }
+    }
+}
+
+@Composable
+private fun SavedTripRow(trip: SavedTour, onClick: () -> Unit) {
+    val stored = trip.storedTour
+    val total = stored.selectedPoints.size
+    val done = stored.completedPointIds.count { id -> stored.selectedPoints.any { it.id == id } }
+    ListRow(
+        title = stored.displayAnime.nameCn ?: stored.displayAnime.name,
+        subtitle = listOfNotNull(
+            TripsCopy.meta(total, modeLabel(stored.mode)),
+            done.takeIf { it > 0 }?.let { TripsCopy.progress(it, total) },
+        ).joinToString(" · "),
+        onClick = onClick,
+        leading = { Thumb(stored.displayAnime.imageUrl) },
+    )
+}
+
+internal fun modeLabel(mode: TravelMode): String = when (mode) {
+    TravelMode.DRIVE -> PlannerCopy.DRIVE
+    TravelMode.BIKE -> PlannerCopy.BIKE
+    TravelMode.WALK -> PlannerCopy.WALK
+    TravelMode.TRANSIT -> PlannerCopy.TRANSIT
+}
