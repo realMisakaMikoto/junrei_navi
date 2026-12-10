@@ -1,13 +1,16 @@
 package cn.anitabi.navigator
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,7 +23,6 @@ import cn.anitabi.navigator.navigation.NavigationViewModel
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.luminance
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -76,11 +78,13 @@ class MainActivity : ComponentActivity() {
                 cn.anitabi.navigator.diagnostics.LocalDiscoveryTrace provides diagnostics.trace,
             ) { AnitabiTheme(appearance = appearance) {
                 val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                androidx.compose.runtime.SideEffect {
-                    WindowCompat.getInsetsController(window, window.decorView).apply {
-                        isAppearanceLightStatusBars = !dark
-                        isAppearanceLightNavigationBars = !dark
-                    }
+                // The bars follow the app's own light or dark choice, which can differ from the
+                // phone's. On Android 8 and 9 this also picks the navigation bar scrim.
+                LaunchedEffect(dark) {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                        navigationBarStyle = SystemBarStyle.auto(LIGHT_BAR_SCRIM, DARK_BAR_SCRIM) { dark },
+                    )
                 }
                 var onboardingComplete by remember {
                     mutableStateOf(container.appSettingsStore.hasCompletedOnboarding())
@@ -120,3 +124,7 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 }
+
+/** Same scrims androidx.activity uses by default; only the light or dark choice changes. */
+private val LIGHT_BAR_SCRIM = Color.argb(0xe6, 0xff, 0xff, 0xff)
+private val DARK_BAR_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)

@@ -19,6 +19,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -164,7 +166,13 @@ internal fun Screenshot(url: String?, badge: String?, description: String?, onCl
     }
 }
 
-/** List state that starts where this layer was left and reports its scroll back. */
+/**
+ * List state that starts where this layer was left and reports its scroll back.
+ *
+ * A lazy list keeps its first visible row in place when rows are added above it, so a notice or
+ * the area chips that arrive after the first frame would land out of view. While the list rests
+ * at the top it stays there; once the person scrolls, their position is kept.
+ */
 @Composable
 internal fun rememberLayerListState(
     key: String,
@@ -172,6 +180,11 @@ internal fun rememberLayerListState(
     onPresentation: (String, PanelPresentation) -> Unit,
 ): LazyListState {
     val state = remember(key) { LazyListState(presentation.firstVisibleItem, presentation.scrollOffset) }
+    val atTop by remember(state) {
+        derivedStateOf { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 }
+    }
+    val keepAtTop = atTop && !state.isScrollInProgress
+    SideEffect { if (keepAtTop) state.requestScrollToItem(0) }
     val current by rememberUpdatedState(presentation)
     val report by rememberUpdatedState(onPresentation)
     LaunchedEffect(state) {

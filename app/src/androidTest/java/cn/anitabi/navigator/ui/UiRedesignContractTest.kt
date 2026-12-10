@@ -44,6 +44,7 @@ import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.settings.SettingsScreen
 import cn.anitabi.navigator.ui.copy.PlannerCopy
+import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import cn.anitabi.navigator.ui.navigation.NavigationDetailPanel
 import cn.anitabi.navigator.ui.planner.PlannerActions
 import cn.anitabi.navigator.ui.planner.PlannerScreen
@@ -186,7 +187,7 @@ class UiRedesignContractTest {
         composeRule.runOnIdle { assertEquals(unavailableSegment, openedSegment) }
         composeRule.onNodeWithTag("planner-google-maps-launch-error")
             .assertIsDisplayed()
-            .assertTextContains("无法打开 Google 地图或网页链接", substring = true)
+            .assertTextContains(RouteErrorCopy.OPEN_GOOGLE_FAILED)
     }
 
     @Test

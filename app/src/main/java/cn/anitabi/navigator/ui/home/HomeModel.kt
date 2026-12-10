@@ -20,6 +20,19 @@ internal const val HOME_NEARBY_LIMIT = 3
 internal const val HOME_RECENT_LIMIT = 5
 internal const val HOME_CITY_LIMIT = 6
 
+/**
+ * Heading changes smaller than this are sensor noise. Without it a phone lying still sends a new
+ * value many times a second and the location marker is redrawn for nothing.
+ */
+internal const val HEADING_STEP_DEGREES = 2f
+
+/** Keeps [current] until [next] differs by at least [HEADING_STEP_DEGREES]; null always passes. */
+internal fun steadyHeading(current: Float?, next: Float?): Float? {
+    if (current == null || next == null) return next
+    val turn = ((next - current) % 360f + 360f) % 360f
+    return if (minOf(turn, 360f - turn) < HEADING_STEP_DEGREES) current else next
+}
+
 /** Ratio key for [cn.anitabi.navigator.ui.sheet.SheetRatios]. */
 internal fun DiscoveryPanel.layerKind(): String = when (this) {
     DiscoveryPanel.Overview -> "home"

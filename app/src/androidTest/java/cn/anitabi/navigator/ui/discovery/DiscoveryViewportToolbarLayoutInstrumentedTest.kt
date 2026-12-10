@@ -187,7 +187,10 @@ class DiscoveryViewportToolbarLayoutInstrumentedTest {
             assertEquals("The whole chip label must be visible at fontScale=$fontScale; $widthDiagnostic",
                 layout.layoutInput.text.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
         }
-        assertTrue(chip.height >= 48f)
+        // The capsule is drawn 40 dp tall; Compose extends its touch area to the 48 dp minimum.
+        val touch = composeRule.onNodeWithTag(TestTags.workChip(901)).fetchSemanticsNode().touchBoundsInRoot
+        assertTrue("The chip must keep a 48 dp touch target; touch=$touch chip=$chip label=$label",
+            touch.height >= 48f && touch.width >= 48f)
         assertTrue("The measured chip must contain its label", chip.left <= label.left && chip.right >= label.right &&
             chip.top <= label.top && chip.bottom >= label.bottom)
     }

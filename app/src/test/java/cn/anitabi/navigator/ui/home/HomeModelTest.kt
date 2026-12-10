@@ -178,4 +178,18 @@ class HomeModelTest {
         assertEquals(null, ongoingTrip(NavigationRuntimeState(plan = plan, progress = progress(NavigationState.ENDED))))
         assertEquals("W7", ongoingTrip(NavigationRuntimeState(plan = plan.copy(anime = Anime(7, "W7"))))?.title)
     }
+
+    @Test
+    fun headingIgnoresSensorNoiseButFollowsRealTurns() {
+        assertEquals(10f, steadyHeading(null, 10f))
+        assertEquals(null, steadyHeading(10f, null))
+        // A phone lying still: tiny changes keep the shown heading.
+        assertEquals(352.667f, steadyHeading(352.667f, 352.668f))
+        assertEquals(352.667f, steadyHeading(352.667f, 351.0f))
+        // A real turn is shown.
+        assertEquals(355f, steadyHeading(352.667f, 355f))
+        // Across north the shorter way round counts.
+        assertEquals(359.5f, steadyHeading(359.5f, 0.5f))
+        assertEquals(3f, steadyHeading(359.5f, 3f))
+    }
 }

@@ -47,7 +47,6 @@ internal fun tripLayer(ctx: LayerContext): LayerSlots {
             val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, ctx.actions.onPanelPresentation)
             LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
                 if (check.count == 0) item(key = "empty") { Notice(TripCopy.EMPTY) }
-                if (check.mixedRegions) item(key = "mixed") { Notice(TripCopy.MIXED_REGIONS, warning = true) }
                 groups.forEach { group ->
                     val subject = ctx.subjects[group.subjectId]
                     item(key = "group:${group.subjectId}") {
@@ -66,7 +65,9 @@ internal fun tripLayer(ctx: LayerContext): LayerSlots {
             }
         },
         footer = {
+            // The reason the plan button is disabled stays next to it, however far the list is scrolled.
             if (check.count == 1) Notice(TripCopy.MIN_TWO)
+            if (check.mixedRegions) Notice(TripCopy.MIXED_REGIONS, warning = true)
             InkButton(TripCopy.PLAN, ctx.actions.onPlan, Modifier.fillMaxWidth().testTag(TestTags.TRIP_PLAN), enabled = check.canPlan)
         },
     )

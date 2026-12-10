@@ -203,7 +203,8 @@ class AppShellInstrumentedTest {
                     }
                     ready
                 }
-                awaitHome()
+                // The card keeps whichever layer was open, so wait for the home route rather than its search capsule.
+                awaitShell()
             }
             try {
                 rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
@@ -391,6 +392,13 @@ class AppShellInstrumentedTest {
     private fun awaitHome() {
         composeRule.waitUntil(timeoutMillis = 15_000) {
             composeRule.onAllNodesWithTag(TestTags.HOME_SEARCH).fetchSemanticsNodes().isNotEmpty()
+        }
+        awaitShell()
+    }
+
+    private fun awaitShell() {
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithTag(TestTags.HOME).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag(TestTags.HOME).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.DISCOVERY_MAP).assertDoesNotExist()

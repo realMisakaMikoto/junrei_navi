@@ -85,7 +85,7 @@ internal fun HomeMap(
         if (ownLocation == null || !mapAvailable) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (AndroidLocationProvider.hasLocationPermission(context)) {
-                try { headingProvider.observe(ownLocation).collect { heading = it } } finally { heading = null }
+                try { headingProvider.observe(ownLocation).collect { heading = steadyHeading(heading, it) } } finally { heading = null }
             }
         }
     }

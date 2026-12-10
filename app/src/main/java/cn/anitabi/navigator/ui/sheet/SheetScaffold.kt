@@ -162,8 +162,7 @@ fun SheetScaffold(
                 .height(liveDp)
                 .testTag(TestTags.SHEET),
         ) {
-            // The keyboard covers the bottom of a tall card; keep its content above it.
-            Column(Modifier.fillMaxSize().imePadding()) {
+            Column(Modifier.fillMaxSize()) {
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -208,9 +207,13 @@ fun SheetScaffold(
                     Box(Modifier.height(Space.s))
                 }
                 if (showBody) {
-                    Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = Space.l)) { body() }
-                    if (footer != null) SheetFooter(footer, Modifier.padding(horizontal = Space.l).navigationBarsPadding())
-                    else Box(Modifier.navigationBarsPadding())
+                    // The keyboard covers the bottom of the card: the list and footer make room for it,
+                    // the handle and header never do, so a keyboard taller than the card can not hide them.
+                    Column(Modifier.fillMaxWidth().weight(1f).imePadding()) {
+                        Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = Space.l)) { body() }
+                        if (footer != null) SheetFooter(footer, Modifier.padding(horizontal = Space.l).navigationBarsPadding())
+                        else Box(Modifier.navigationBarsPadding())
+                    }
                 }
             }
         }
