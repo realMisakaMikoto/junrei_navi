@@ -56,7 +56,10 @@ import cn.anitabi.navigator.ui.home.HomeActions
 import cn.anitabi.navigator.ui.home.HomeUi
 import cn.anitabi.navigator.ui.home.MapHomeScreen
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
-import cn.anitabi.navigator.ui.trips.SavedTourRoute
+import cn.anitabi.navigator.ui.trips.SavedTripRoute
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.FutureStopsCopy
+import cn.anitabi.navigator.ui.copy.SavedTripCopy
 import cn.anitabi.navigator.ui.trips.SavedTripsViewModel
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -105,9 +108,10 @@ class FrontendRemainingFlowsTest {
                     ui = HomeUi(discovery = tripsLayer, saved = saved),
                     actions = HomeActions(onSavedTrip = { recordId = it }),
                     mapContent = { Box(it) },
-                ) else SavedTourRoute(
+                ) else SavedTripRoute(
                     repository, requireNotNull(recordId), onBack = { recordId = null },
                     onResume = { resumed = it }, onReplan = { error("Unexpected replan") },
+                    map = { _, _ -> },
                 )
             }
         }
@@ -145,8 +149,8 @@ class FrontendRemainingFlowsTest {
         var backCount = 0
         composeRule.setContent {
             AnitabiTheme {
-                SavedTourRoute(repository, recordId, onBack = { backCount++ },
-                    onResume = { error("Unexpected resume") }, onReplan = { replanned = it })
+                SavedTripRoute(repository, recordId, onBack = { backCount++ },
+                    onResume = { error("Unexpected resume") }, onReplan = { replanned = it }, map = { _, _ -> })
             }
         }
         composeRule.onNodeWithText(REPLAN).assertIsEnabled().performClick()
@@ -304,13 +308,13 @@ class FrontendRemainingFlowsTest {
     }
 
     private companion object {
-        const val CONTINUE = "\u7ee7\u7eed\u884c\u7a0b"
-        const val REPLAN = "\u6309\u539f\u987a\u5e8f\u5237\u65b0\u8def\u7ebf"
-        const val RECOVERY_FAILED = "\u884c\u7a0b\u6062\u590d\u5931\u8d25\uff0c\u8bf7\u8fd4\u56de\u540e\u91cd\u8bd5"
-        const val EDITOR_TITLE = "\u7f16\u8f91\u540e\u7eed\u5de1\u793c\u70b9"
-        const val DELETE = "\u5220\u9664"
-        const val SAVE = "\u4fdd\u5b58"
-        const val CANCEL = "\u53d6\u6d88"
+        const val CONTINUE = SavedTripCopy.CONTINUE
+        const val REPLAN = SavedTripCopy.REPLAN
+        const val RECOVERY_FAILED = SavedTripCopy.FAILED
+        const val EDITOR_TITLE = FutureStopsCopy.TITLE
+        const val DELETE = CommonCopy.REMOVE
+        const val SAVE = FutureStopsCopy.SAVE
+        const val CANCEL = CommonCopy.CANCEL
         const val EDIT_FAILED = "\u65e0\u6cd5\u4fdd\u5b58\u540e\u7eed\u70b9\uff0c\u8bf7\u4fdd\u6301\u5df2\u5b8c\u6210\u70b9\u548c\u5f53\u524d\u70b9\u4e0d\u53d8"
         const val CLOSE_IMAGE = "\u5173\u95ed\u56fe\u7247"
         const val IMAGE_FAILED = "\u56fe\u7247\u8fde\u63a5\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u7f51\u7edc\u540e\u91cd\u8bd5"

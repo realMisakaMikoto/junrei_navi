@@ -34,7 +34,7 @@ import cn.anitabi.navigator.ui.navigation.NavigationRoute
 import cn.anitabi.navigator.ui.planner.PlannerRoute
 import cn.anitabi.navigator.ui.planner.PlannerViewModel
 import cn.anitabi.navigator.ui.search.SearchViewModel
-import cn.anitabi.navigator.ui.trips.SavedTourRoute
+import cn.anitabi.navigator.ui.trips.SavedTripRoute
 import cn.anitabi.navigator.ui.trips.SavedTripsViewModel
 import kotlinx.coroutines.launch
 
@@ -163,7 +163,7 @@ fun AppShell(
             NavigationRoute(navigationViewModel, selection.combinedPilgrimageData?.points.orEmpty(), closeNavigation)
         }
         composable(AppRoutes.TRIP) { entry ->
-            SavedTourRoute(
+            SavedTripRoute(
                 repository = container.tourRepository, tourId = entry.arguments?.getString("id").orEmpty(),
                 runningTourId = navigation.plan?.id.takeIf { navigation.isRunning },
                 onBack = { controller.popBackStack() },

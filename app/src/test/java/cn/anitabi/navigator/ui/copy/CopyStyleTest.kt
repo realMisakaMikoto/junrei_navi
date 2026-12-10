@@ -9,7 +9,7 @@ import java.lang.reflect.Modifier
 class CopyStyleTest {
     private val objects: List<Any> = listOf(
         CommonCopy, HomeCopy, SearchCopy, WorkCopy, PointCopy, TripCopy, TripsCopy,
-        PlannerCopy, PreviewCopy, RouteMapCopy, NavigationCopy, SavedTripCopy, SettingsCopy, WelcomeCopy, PermissionCopy,
+        PlannerCopy, PreviewCopy, RouteMapCopy, NavigationCopy, FutureStopsCopy, SavedTripCopy, SettingsCopy, WelcomeCopy, PermissionCopy,
     )
 
     private fun constants(): Map<String, String> = objects.flatMap { obj ->
@@ -36,8 +36,12 @@ class CopyStyleTest {
         "tripsProgress" to TripsCopy.progress(3, 7),
         "stay" to PlannerCopy.stay(15),
         "leg" to PreviewCopy.leg(PlannerCopy.WALK, 8, 600.0),
-        "eta" to NavigationCopy.eta("10:42"),
         "navLeg" to NavigationCopy.leg(2, 5),
+        "navRemaining" to NavigationCopy.remaining(CommonCopy.distance(850.0)),
+        "navTowards" to NavigationCopy.towards("海港站"),
+        "navStops" to NavigationCopy.stopCount(4),
+        "navPlatform" to NavigationCopy.platform("A"),
+        "navProgress" to NavigationCopy.progress(1, 3),
     )
 
     private val banned = listOf(

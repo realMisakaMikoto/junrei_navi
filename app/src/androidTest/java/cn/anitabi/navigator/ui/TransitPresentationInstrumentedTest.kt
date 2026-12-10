@@ -30,6 +30,7 @@ import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.security.AppAppearance
+import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.navigation.NavigationDetailPanel
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import cn.anitabi.navigator.ui.theme.MapSurfaceTheme
@@ -74,7 +75,7 @@ class TransitPresentationInstrumentedTest {
     fun japanExternalPausedResumeAndNextLegKeepExplicitCallbacks() {
         verifyExternalControls(
             TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
-            EXTERNAL_JAPAN, AppAppearance.LIGHT, "japan",
+            NavigationCopy.SOURCE_JAPAN, NavigationCopy.OPEN_GOOGLE_MAPS, AppAppearance.LIGHT, "japan",
         )
     }
 
@@ -82,13 +83,14 @@ class TransitPresentationInstrumentedTest {
     fun amapExternalPausedResumeAndNextLegKeepExplicitCallbacks() {
         verifyExternalControls(
             TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND,
-            EXTERNAL_AMAP, AppAppearance.DARK, "amap",
+            NavigationCopy.SOURCE_AMAP, NavigationCopy.OPEN_AMAP, AppAppearance.DARK, "amap",
         )
     }
 
     private fun verifyExternalControls(
         strategy: TransitExecutionStrategy,
         providerLabel: String,
+        openLeg: String,
         appearance: AppAppearance,
         scene: String,
     ) {
@@ -98,20 +100,20 @@ class TransitPresentationInstrumentedTest {
         )
         show(harness, appearance, fontScale = 1f, external = true)
         composeRule.onNodeWithText(providerLabel, substring = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(OPEN_LEG).assertDoesNotExist()
+        composeRule.onNodeWithText(openLeg).assertDoesNotExist()
         composeRule.onNodeWithText(RESUME).performScrollTo().assertIsEnabled()
         composeRule.onNodeWithTag(PANEL).captureFrontendReview("external-$scene-paused")
         composeRule.onNodeWithText(RESUME).performClick()
-        composeRule.onNodeWithText(OPEN_LEG).performScrollTo().assertIsEnabled().performClick()
+        composeRule.onNodeWithText(openLeg).performScrollTo().assertIsEnabled().performClick()
         composeRule.onNodeWithText(PAUSE).performScrollTo().assertIsEnabled().performClick()
-        composeRule.onNodeWithText(OPEN_LEG).assertDoesNotExist()
+        composeRule.onNodeWithText(openLeg).assertDoesNotExist()
         composeRule.onNodeWithText(RESUME).performScrollTo().assertIsEnabled().performClick()
         composeRule.runOnIdle {
             harness.state = harness.state.copy(
                 progress = requireNotNull(harness.state.progress).copy(state = NavigationState.NEXT_STOP),
             )
         }
-        composeRule.onNodeWithText(OPEN_LEG).assertDoesNotExist()
+        composeRule.onNodeWithText(openLeg).assertDoesNotExist()
         composeRule.onNodeWithText(NEXT_LEG).performScrollTo().assertIsEnabled()
         composeRule.onNodeWithTag(PANEL).captureFrontendReview("external-$scene-next-leg")
         composeRule.onNodeWithText(NEXT_LEG).performClick()
@@ -195,17 +197,14 @@ class TransitPresentationInstrumentedTest {
         const val PANEL = "navigation-control-panel"
         const val NEXT_INSTRUCTION = "Synthetic next transit action"
         const val REFRESH_FAILURE = "Synthetic refresh failed; previous segment retained"
-        const val CURRENT_LEG = "\u516c\u4ea4\u884c\u7a0b 2/2  \u00b7  Synthetic line"
-        const val REFRESH = "\u91cd\u7b97\u5269\u4f59\u516c\u4ea4\u884c\u7a0b"
-        const val REROUTING = "\u6b63\u5728\u91cd\u7b97\u5269\u4f59\u8def\u7ebf"
-        const val ARRIVED = "\u786e\u8ba4\u5230\u8fbe"
-        const val END_NAVIGATION = "\u7ed3\u675f\u5bfc\u822a"
-        const val OPEN_LEG = "\u6253\u5f00\u672c\u6bb5"
-        const val NEXT_LEG = "\u5f00\u59cb\u4e0b\u4e00\u6bb5"
-        const val RESUME = "\u6062\u590d\u884c\u7a0b"
-        const val PAUSE = "\u6682\u505c\u884c\u7a0b"
-        const val END_TOUR = "\u7ed3\u675f\u884c\u7a0b"
-        const val EXTERNAL_JAPAN = "Google Maps \u5916\u90e8\u5206\u6bb5\u516c\u4ea4"
-        const val EXTERNAL_AMAP = "\u9ad8\u5fb7\u5730\u56fe\u5916\u90e8\u5206\u6bb5\u516c\u4ea4\u8def\u7ebf"
+        const val CURRENT_LEG = "Synthetic line"
+        const val REFRESH = NavigationCopy.REFRESH_TRANSIT
+        const val REROUTING = NavigationCopy.REROUTING
+        const val ARRIVED = NavigationCopy.ARRIVED
+        const val END_NAVIGATION = NavigationCopy.END
+        const val NEXT_LEG = NavigationCopy.NEXT_LEG
+        const val RESUME = NavigationCopy.RESUME
+        const val PAUSE = NavigationCopy.PAUSE
+        const val END_TOUR = NavigationCopy.END_TRIP
     }
 }

@@ -8,6 +8,8 @@ import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -137,9 +139,11 @@ internal fun RouteMap(
         RouteMapUnavailable(modifier)
         return
     }
-    val insets = padding.toPx(LocalDensity.current, LocalLayoutDirection.current)
-    val colors = routeColors()
     val density = LocalDensity.current
+    // The map runs under the status bar; keep the fitted route below it.
+    val statusTop = WindowInsets.statusBars.getTop(density)
+    val insets = padding.toPx(density, LocalLayoutDirection.current).let { it.copy(top = maxOf(it.top, statusTop)) }
+    val colors = routeColors()
     val stopIcons = remember(content.stops.size, content.numbered, colors, density) {
         List(content.stops.size) { index -> stopBitmap((index + 1).takeIf { content.numbered }, density, colors) }
     }

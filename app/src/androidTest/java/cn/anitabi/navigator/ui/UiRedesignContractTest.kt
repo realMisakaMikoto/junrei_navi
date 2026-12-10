@@ -41,6 +41,7 @@ import cn.anitabi.navigator.telemetry.TelemetryConsentStore
 import cn.anitabi.navigator.telemetry.TelemetryRuntime
 import cn.anitabi.navigator.ui.about.AboutScreen
 import cn.anitabi.navigator.ui.copy.PreviewCopy
+import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.navigation.NavigationDetailPanel
 import cn.anitabi.navigator.ui.planner.PlannerActions
@@ -270,8 +271,8 @@ class UiRedesignContractTest {
 
         composeRule.onNodeWithTag("navigation-control-panel").assertIsDisplayed()
         composeRule.onNodeWithTag("navigation-control-panel").captureFrontendReview("paper-navigation-controls")
-        composeRule.onNodeWithText("确认到达").assertIsEnabled().performClick()
-        composeRule.onNodeWithText("结束导航").performClick()
+        composeRule.onNodeWithText(NavigationCopy.ARRIVED).assertIsEnabled().performClick()
+        composeRule.onNodeWithText(NavigationCopy.END).performClick()
         composeRule.runOnIdle {
             assertTrue(arrived)
             assertTrue(stopped)
@@ -318,7 +319,7 @@ class UiRedesignContractTest {
             }
         }
 
-        composeRule.onNodeWithText("提前离开").assertIsDisplayed().assertIsEnabled().performClick()
+        composeRule.onNodeWithText(NavigationCopy.LEAVE_EARLY).assertIsDisplayed().assertIsEnabled().performClick()
         composeRule.runOnIdle { assertTrue(leftEarly) }
     }
 
