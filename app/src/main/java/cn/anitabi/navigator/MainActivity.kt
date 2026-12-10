@@ -106,13 +106,6 @@ class MainActivity : ComponentActivity() {
                     } else {
                         OnboardingRoute(
                             settingsStore = container.appSettingsStore,
-                            onAmapPrivacyConsentChanged = { accepted ->
-                                if (accepted) {
-                                    container.amapPrivacyGate.prepareIfAllowed(true)
-                                } else {
-                                    container.amapPrivacyGate.revoke()
-                                }
-                            },
                             onComplete = { onboardingComplete = true },
                         )
                     }

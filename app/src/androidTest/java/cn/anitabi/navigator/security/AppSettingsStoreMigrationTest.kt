@@ -108,4 +108,16 @@ class AppSettingsStoreMigrationTest {
         assertFalse(store.hasCurrentAmapPrivacyConsent())
         assertTrue(store.hasCompletedOnboarding())
     }
+
+    @Test
+    fun backgroundTipShowsUntilMarkedAndLeavesOtherSettingsAlone() {
+        val store = AppSettingsStore(context)
+        store.markOnboardingComplete()
+        assertFalse(store.hasSeenBackgroundTip())
+
+        store.markBackgroundTipSeen()
+        assertTrue(AppSettingsStore(context).hasSeenBackgroundTip())
+        assertTrue(store.hasCompletedOnboarding())
+        assertFalse(store.hasCurrentAmapPrivacyConsent())
+    }
 }

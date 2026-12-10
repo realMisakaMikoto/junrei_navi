@@ -50,7 +50,9 @@ object TestTags {
     const val FAILED_SEGMENT_ORIGIN = "failed-segment-origin"
     const val FAILED_SEGMENT_DESTINATION = "failed-segment-destination"
     const val APPEARANCE_SETTINGS = "appearance-settings"
-    const val ONBOARDING_AMAP_PRIVACY = "onboarding-amap-privacy"
+    const val ONBOARDING_START = "onboarding-start"
+    const val ONBOARDING_SKIP = "onboarding-skip"
+    const val SETTINGS_CONTENT = "settings-content"
 
     fun subjectFilter(id: Long) = "subject-filter-$id"
     fun plannerMode(name: String) = "planner-mode-$name"

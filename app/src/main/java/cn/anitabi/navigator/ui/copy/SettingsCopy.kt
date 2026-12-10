@@ -27,6 +27,17 @@ object SettingsCopy {
     const val SOURCES = "数据来源"
     const val LICENSES = "开源许可"
     const val PRIVACY_POLICY = "隐私政策"
+    const val AGREE = "同意"
+    const val AGREE_TITLE = "同意高德隐私政策？"
+    const val OPEN_FAILED = "没能打开系统设置"
+    const val SOURCES_VALUE = "anitabi · Bangumi"
+    const val SOURCE_ANITABI = "anitabi · CC BY-NC-SA 4.0"
+    const val SOURCE_BANGUMI = "Bangumi"
+    const val SOURCE_GOOGLE = "Google 地图与路线"
+    const val SOURCE_AMAP = "高德地图"
+    const val SOURCE_FIREBASE = "Firebase"
+
+    /** About page only; the copy style check leaves this one out on purpose. */
     fun version(name: String) = "版本 $name"
 }
 
@@ -37,6 +48,7 @@ object WelcomeCopy {
     const val BODY = "在地图上找到动画里的地方，排好路线再出发"
     const val ALLOW = "允许定位并开始"
     const val SKIP = "先不用定位"
+    const val SAVE_FAILED = "没能保存设置，请清理存储空间后重试"
 }
 
 object PermissionCopy {

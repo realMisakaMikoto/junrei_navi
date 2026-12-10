@@ -42,6 +42,8 @@ import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.copy.PermissionCopy
 import cn.anitabi.navigator.ui.design.IconAction
 import cn.anitabi.navigator.ui.design.InkButton
 import cn.anitabi.navigator.ui.design.LocalAppColors
@@ -69,6 +71,9 @@ internal class NavigationActions(
     val onPauseExternal: () -> Unit = {},
     val onResumeExternal: () -> Unit = {},
     val onEditFuture: () -> Unit = {},
+    /** Opens the system page for background running. Null hides the one-time tip. */
+    val onOpenBackgroundSettings: (() -> Unit)? = null,
+    val onDismissBackgroundTip: () -> Unit = {},
 )
 
 /**
@@ -223,6 +228,10 @@ private fun NavigationBody(
     if (external && progress?.isPaused == true && state.errorMessage?.contains(VISIBLE_CONTROL_MESSAGE) == true) {
         VisibleControlSettings()
     }
+    val openBackgroundSettings = actions.onOpenBackgroundSettings
+    if (openBackgroundSettings != null && state.isRunning && !isTerminal(progress?.state)) {
+        BackgroundTip(onOpen = openBackgroundSettings, onDismiss = actions.onDismissBackgroundTip)
+    }
     if (showTransit) {
         HorizontalDivider(color = c.hairline, modifier = Modifier.padding(top = Space.m))
         TransitJourneyDetails(activeLeg(plan, state))
@@ -248,6 +257,18 @@ private fun NavigationBody(
         style = MaterialTheme.typography.labelMedium,
         modifier = Modifier.padding(top = Space.m, bottom = Space.s),
     )
+}
+
+/** Shown once: navigation stops when the phone locks unless the system lets it run. */
+@Composable
+private fun BackgroundTip(onOpen: () -> Unit, onDismiss: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = Space.s)) {
+        Notice(PermissionCopy.BACKGROUND_TIP)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextAction(PermissionCopy.NOT_NOW, onDismiss)
+            TextAction(SettingsCopy.OPEN_SYSTEM_SETTINGS, onOpen)
+        }
+    }
 }
 
 /** Shortcuts to the two system pages that let external hand-off show its controls. */

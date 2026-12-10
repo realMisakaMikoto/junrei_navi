@@ -195,7 +195,7 @@ jobs:
             cn.anitabi.navigator.test/cn.anitabi.navigator.TestAnitabiRunner \
             2>&1 | tee smoke-output/onboarding-smoke.txt
           grep -q "ONBOARDING_PERMISSION_DIALOG_SHOWN" smoke-output/onboarding-smoke.txt
-          grep -q "ONBOARDING_SERVICE_GUIDE_SHOWN" smoke-output/onboarding-smoke.txt
+          grep -q "ONBOARDING_WELCOME_SHOWN" smoke-output/onboarding-smoke.txt
           grep -q "ONBOARDING_COMPLETED_TO_DISCOVERY" smoke-output/onboarding-smoke.txt
           grep -q "ONBOARDING_RESTARTED_IN_DISCOVERY" smoke-output/onboarding-smoke.txt
       - name: Verify discovery, shared navigation and existing UI contracts

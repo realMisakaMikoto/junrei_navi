@@ -48,6 +48,13 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore {
         }
     }
 
+    /** The one-time tip about letting navigation keep running in the background. */
+    fun hasSeenBackgroundTip(): Boolean = preferences.getBoolean(PREFERENCE_BACKGROUND_TIP_SEEN, false)
+
+    fun markBackgroundTipSeen() {
+        preferences.edit { putBoolean(PREFERENCE_BACKGROUND_TIP_SEEN, true) }
+    }
+
     override fun telemetryConsent(): TelemetryConsent = TelemetryConsent(
         analyticsEnabled = preferences.getBoolean(PREFERENCE_ANALYTICS_CONSENT, false),
         crashlyticsEnabled = preferences.getBoolean(PREFERENCE_CRASHLYTICS_CONSENT, false),
@@ -87,6 +94,7 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore {
         internal const val PREFERENCE_ANALYTICS_CONSENT = "analytics_consent"
         internal const val PREFERENCE_CRASHLYTICS_CONSENT = "crashlytics_consent"
         internal const val PREFERENCE_AMAP_PRIVACY_CONSENT_VERSION = "amap_privacy_consent_version"
+        internal const val PREFERENCE_BACKGROUND_TIP_SEEN = "background_tip_seen"
         internal const val LEGACY_PREFERENCES_NAME = "secure_routing_settings"
         internal const val LEGACY_ORS_KEY = "ors_key_encrypted"
         internal const val LEGACY_ONBOARDING_COMPLETE = "onboarding_complete"

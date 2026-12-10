@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -38,6 +39,7 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.map.NavigationMapView
 import cn.anitabi.navigator.ui.map.RouteMap
+import cn.anitabi.navigator.ui.settings.openBackgroundSettings
 import cn.anitabi.navigator.ui.map.routeMapContent
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
@@ -49,7 +51,10 @@ fun NavigationRoute(
     viewModel: NavigationViewModel,
     availablePoints: List<PilgrimagePoint>,
     onBack: (String?) -> Unit,
+    showBackgroundTip: Boolean = false,
+    onBackgroundTipDone: () -> Unit = {},
 ) {
+    val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val editState by viewModel.editState.collectAsStateWithLifecycle()
     val plan = state.plan
@@ -73,6 +78,12 @@ fun NavigationRoute(
         onPauseExternal = viewModel::pauseExternal,
         onResumeExternal = viewModel::resumeExternal,
         onEditFuture = { viewModel.openFutureEditor(availablePoints) },
+        onOpenBackgroundSettings = {
+            onBackgroundTipDone()
+            openBackgroundSettings(context)
+            Unit
+        }.takeIf { showBackgroundTip },
+        onDismissBackgroundTip = onBackgroundTipDone,
     )
     NavigationScreen(plan, state, actions) { kind, padding -> NavigationBackground(plan, state, kind, padding) }
 

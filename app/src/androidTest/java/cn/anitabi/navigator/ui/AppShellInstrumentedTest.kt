@@ -61,6 +61,7 @@ import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.security.AppSettingsStore
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
+import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.copy.PointCopy
 import cn.anitabi.navigator.ui.copy.TripCopy
 import cn.anitabi.navigator.ui.copy.TripsCopy
@@ -354,7 +355,7 @@ class AppShellInstrumentedTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitHome()
             openMenu(HomeCopy.MENU_SETTINGS)
-            composeRule.onNodeWithTag("about-screen").assertIsDisplayed()
+            composeRule.onNodeWithTag(TestTags.SETTINGS).assertIsDisplayed()
             var activityBeforeChange: MainActivity? = null
             scenario.onActivity { activityBeforeChange = it }
 
@@ -365,7 +366,7 @@ class AppShellInstrumentedTest {
                 assertSame(activityBeforeChange, activity)
                 assertFalse(WindowCompat.getInsetsController(activity.window, activity.window.decorView).isAppearanceLightStatusBars)
             }
-            composeRule.onNodeWithTag("about-screen").captureFrontendReview("app-settings-dark")
+            composeRule.onNodeWithTag(TestTags.SETTINGS).captureFrontendReview("app-settings-dark")
 
             chooseAppearance(LIGHT)
             assertEquals(AppAppearance.LIGHT, settings.appearance())
@@ -380,7 +381,7 @@ class AppShellInstrumentedTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             awaitHome()
             openMenu(HomeCopy.MENU_SETTINGS)
-            composeRule.onNodeWithTag("about-content").performScrollToNode(hasText(DARK))
+            composeRule.onNodeWithTag(TestTags.SETTINGS_CONTENT).performScrollToNode(hasText(DARK))
             composeRule.onNodeWithText(DARK).assertIsSelected()
             assertTrue(backgroundLuminance() < 0.2f)
         }
@@ -427,15 +428,15 @@ class AppShellInstrumentedTest {
     }
 
     private fun chooseAppearance(label: String) {
-        composeRule.onNodeWithTag("about-content").performScrollToNode(hasText(label))
+        composeRule.onNodeWithTag(TestTags.SETTINGS_CONTENT).performScrollToNode(hasText(label))
         composeRule.onNodeWithText(label).performClick().assertIsSelected()
     }
 
     private fun backgroundLuminance(): Float =
-        composeRule.onNodeWithTag("about-screen").captureToImage().toPixelMap()[0, 0].luminance()
+        composeRule.onNodeWithTag(TestTags.SETTINGS).captureToImage().toPixelMap()[0, 0].luminance()
 
     private companion object {
-        const val LIGHT = "\u6d45\u8272\u624b\u5e33"
-        const val DARK = "\u6df1\u8272\u624b\u5e33"
+        const val LIGHT = SettingsCopy.LIGHT
+        const val DARK = SettingsCopy.DARK
     }
 }

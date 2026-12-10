@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.ui.onboarding
 
 import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.copy.WelcomeCopy
 import android.Manifest
 import android.app.Instrumentation
 import android.content.pm.PackageManager
@@ -15,7 +16,6 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -44,40 +44,23 @@ class OnboardingInstrumentedTest {
     fun completesPermissionsServiceAndRestartFlow() {
         assertFalse(application.container.appSettingsStore.hasCompletedOnboarding())
         ActivityScenario.launch(MainActivity::class.java).use {
-            composeRule.onNodeWithText("初次使用设置").assertIsDisplayed()
-            composeRule.onNodeWithTag("onboarding-start").performClick()
-            composeRule.onNodeWithTag("onboarding-background-guidance")
-                .performScrollTo()
-                .assertIsDisplayed()
-            composeRule.onNodeWithText("关闭电池优化").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithText("在后台锁定应用").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithText("允许悬浮窗").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag("onboarding-battery-settings")
-                .performScrollTo()
-                .assertIsDisplayed()
-            composeRule.onNodeWithTag("onboarding-overlay-settings")
-                .performScrollTo()
-                .assertIsDisplayed()
-            reportEvidence("ONBOARDING_BACKGROUND_GUIDANCE_SHOWN")
-            composeRule.onNodeWithTag("onboarding-permission-request").performClick()
+            // One screen: the label the CI cold-launch check reads, the title and both choices.
+            composeRule.onNodeWithText(WelcomeCopy.LABEL).assertIsDisplayed()
+            composeRule.onNodeWithText(WelcomeCopy.TITLE).assertIsDisplayed()
+            composeRule.onNodeWithTag(TestTags.ONBOARDING_SKIP).assertIsDisplayed()
+            reportEvidence("ONBOARDING_WELCOME_SHOWN")
+            composeRule.onNodeWithTag(TestTags.ONBOARDING_START).performClick()
 
             awaitPermissionDialog()
             reportEvidence("ONBOARDING_PERMISSION_DIALOG_SHOWN")
             grantRequiredPermissions()
             returnFromPermissionDialog()
-            continueAfterPermissionGrantIfNeeded()
 
-            awaitTag("onboarding-service-step")
-            composeRule.onNodeWithTag("onboarding-service-step")
-                .performScrollTo()
-                .assertIsDisplayed()
-            reportEvidence("ONBOARDING_SERVICE_GUIDE_SHOWN")
-
-            composeRule.onNodeWithTag("onboarding-service-submit")
-                .performScrollTo()
-                .performClick()
+            // The permission answer opens the app; nothing else is asked on first run.
             awaitTag(TestTags.HOME)
             composeRule.onNodeWithTag(TestTags.HOME).assertIsDisplayed()
+            assertTrue(hasRequiredLocationPermissions())
+            assertFalse(application.container.appSettingsStore.hasCurrentAmapPrivacyConsent())
             reportEvidence("ONBOARDING_COMPLETED_TO_DISCOVERY")
         }
 
@@ -85,7 +68,7 @@ class OnboardingInstrumentedTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             awaitTag(TestTags.HOME)
             composeRule.onNodeWithTag(TestTags.HOME).assertIsDisplayed()
-            composeRule.onAllNodesWithTag("onboarding-start").fetchSemanticsNodes()
+            composeRule.onAllNodesWithTag(TestTags.ONBOARDING_START).fetchSemanticsNodes()
                 .also { nodes -> assertTrue(nodes.isEmpty()) }
             reportEvidence("ONBOARDING_RESTARTED_IN_DISCOVERY")
         }
@@ -113,9 +96,6 @@ class OnboardingInstrumentedTest {
         }
         grantRuntimePermission(Manifest.permission.ACCESS_COARSE_LOCATION)
         grantRuntimePermission(Manifest.permission.ACCESS_FINE_LOCATION)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            grantRuntimePermission(Manifest.permission.POST_NOTIFICATIONS)
-        }
     }
 
     private fun grantAndroid8PermissionDialog() {
@@ -222,20 +202,6 @@ class OnboardingInstrumentedTest {
         val width = dimensions.groupValues[1].toInt()
         val height = dimensions.groupValues[2].toInt()
         shell("input tap ${width * xPercent / 100} ${height * yPercent / 100}")
-    }
-
-    private fun continueAfterPermissionGrantIfNeeded() {
-        composeRule.waitUntil(timeoutMillis = 15_000L) {
-            composeRule.onAllNodesWithTag("onboarding-service-step").fetchSemanticsNodes().isNotEmpty() ||
-                composeRule.onAllNodesWithTag("onboarding-permission-continue")
-                    .fetchSemanticsNodes().isNotEmpty()
-        }
-        if (
-            composeRule.onAllNodesWithTag("onboarding-permission-continue")
-                .fetchSemanticsNodes().isNotEmpty()
-        ) {
-            composeRule.onNodeWithTag("onboarding-permission-continue").performClick()
-        }
     }
 
     private fun focusedWindow(): String {

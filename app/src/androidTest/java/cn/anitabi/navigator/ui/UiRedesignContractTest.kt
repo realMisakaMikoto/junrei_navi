@@ -39,9 +39,10 @@ import cn.anitabi.navigator.telemetry.TelemetryConsent
 import cn.anitabi.navigator.telemetry.TelemetryConsentController
 import cn.anitabi.navigator.telemetry.TelemetryConsentStore
 import cn.anitabi.navigator.telemetry.TelemetryRuntime
-import cn.anitabi.navigator.ui.about.AboutScreen
 import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.settings.SettingsScreen
 import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.navigation.NavigationDetailPanel
 import cn.anitabi.navigator.ui.planner.PlannerActions
@@ -56,9 +57,17 @@ import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.WelcomeCopy
+import cn.anitabi.navigator.ui.onboarding.WelcomeScreen
 
 class UiRedesignContractTest {
     @get:Rule
@@ -212,24 +221,76 @@ class UiRedesignContractTest {
     }
 
     @Test
-    fun aboutScreen_keepsTelemetryOptInExplicitAndImmediate() {
+    fun settingsScreen_keepsTelemetryOptInExplicitAndImmediate() {
         val store = FakeTelemetryConsentStore()
         val runtime = FakeTelemetryRuntime()
         val controller = TelemetryConsentController(store, runtime)
 
         composeRule.setContent {
             AnitabiTheme {
-                AboutScreen(onBack = {}, telemetryConsentController = controller)
+                SettingsScreen(onBack = {}, telemetryConsentController = controller)
             }
         }
 
-        composeRule.onNodeWithTag("about-screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("about-screen").captureFrontendReview("paper-about")
-        composeRule.onNodeWithTag("about-content").performScrollToNode(hasText("匿名使用分析"))
-        composeRule.onNodeWithText("匿名使用分析").performScrollTo().performClick()
+        composeRule.onNodeWithTag(TestTags.SETTINGS).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.SETTINGS).captureFrontendReview("settings")
+        composeRule.runOnIdle { assertFalse(store.consent.analyticsEnabled) }
+        composeRule.onNodeWithTag(TestTags.SETTINGS_CONTENT).performScrollToNode(hasText(SettingsCopy.ANALYTICS))
+        composeRule.onNodeWithText(SettingsCopy.ANALYTICS).performScrollTo().performClick()
         composeRule.runOnIdle {
             assertTrue(store.consent.analyticsEnabled)
             assertTrue(runtime.analyticsEnabled)
+        }
+    }
+
+    @Test
+    fun settingsScreen_asksBeforeChangingAmapConsent() {
+        val changes = mutableListOf<Boolean>()
+        val controller = TelemetryConsentController(FakeTelemetryConsentStore(), FakeTelemetryRuntime())
+        composeRule.setContent {
+            var consent by remember { mutableStateOf(true) }
+            AnitabiTheme {
+                SettingsScreen(
+                    onBack = {},
+                    telemetryConsentController = controller,
+                    amapPrivacyConsentEnabled = consent,
+                    onAmapPrivacyConsentChange = { changes += it; consent = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(SettingsCopy.AMAP_AGREED).assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.AMAP_PRIVACY).performClick()
+        composeRule.onNodeWithText(SettingsCopy.REVOKE_TITLE).assertIsDisplayed()
+        composeRule.onNodeWithText(CommonCopy.CANCEL).performClick()
+        composeRule.runOnIdle { assertTrue(changes.isEmpty()) }
+
+        composeRule.onNodeWithText(SettingsCopy.AMAP_PRIVACY).performClick()
+        composeRule.onNodeWithText(SettingsCopy.REVOKE).performClick()
+        composeRule.onNodeWithText(SettingsCopy.AMAP_NOT_AGREED).assertIsDisplayed()
+
+        composeRule.onNodeWithText(SettingsCopy.AMAP_PRIVACY).performClick()
+        composeRule.onNodeWithText(SettingsCopy.AGREE_TITLE).assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.AGREE).performClick()
+        composeRule.runOnIdle { assertEquals(listOf(false, true), changes) }
+    }
+
+    @Test
+    fun welcomeScreen_isOneScreenWithOptionalLocation() {
+        var allowed = 0
+        var skipped = 0
+        composeRule.setContent {
+            AnitabiTheme { WelcomeScreen(saveFailed = false, onAllow = { allowed++ }, onSkip = { skipped++ }) }
+        }
+
+        composeRule.onNodeWithText(WelcomeCopy.LABEL).assertIsDisplayed()
+        composeRule.onNodeWithText(WelcomeCopy.ALLOW).assertIsDisplayed()
+        composeRule.onNodeWithText(WelcomeCopy.SKIP).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.ONBOARDING_SKIP).performClick()
+        composeRule.onNodeWithTag(TestTags.ONBOARDING_START).performClick()
+        composeRule.runOnIdle {
+            assertEquals(1, allowed)
+            assertEquals(1, skipped)
         }
     }
 

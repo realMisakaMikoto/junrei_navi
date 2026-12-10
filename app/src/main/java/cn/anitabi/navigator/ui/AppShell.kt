@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -26,13 +27,14 @@ import cn.anitabi.navigator.AppContainer
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.navigation.NavigationViewModel
 import cn.anitabi.navigator.security.AppAppearance
-import cn.anitabi.navigator.ui.about.AboutScreen
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewModel
 import cn.anitabi.navigator.ui.home.MapHomeRoute
 import cn.anitabi.navigator.ui.home.ongoingTrip
 import cn.anitabi.navigator.ui.navigation.NavigationRoute
 import cn.anitabi.navigator.ui.planner.PlannerRoute
 import cn.anitabi.navigator.ui.planner.PlannerViewModel
+import cn.anitabi.navigator.ui.settings.SettingsScreen
+import cn.anitabi.navigator.ui.settings.ignoresBatteryOptimizations
 import cn.anitabi.navigator.ui.search.SearchViewModel
 import cn.anitabi.navigator.ui.trips.SavedTripRoute
 import cn.anitabi.navigator.ui.trips.SavedTripsViewModel
@@ -75,6 +77,9 @@ fun AppShell(
         amapConsent = enabled
         if (enabled) container.amapPrivacyGate.prepareIfAllowed(true) else container.amapPrivacyGate.revoke()
     }
+    val discovery by discoveryViewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var backgroundTip by remember { mutableStateOf(!container.appSettingsStore.hasSeenBackgroundTip()) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -160,7 +165,11 @@ fun AppShell(
             })
         }
         composable(AppRoutes.NAVIGATION) {
-            NavigationRoute(navigationViewModel, selection.combinedPilgrimageData?.points.orEmpty(), closeNavigation)
+            NavigationRoute(
+                navigationViewModel, selection.combinedPilgrimageData?.points.orEmpty(), closeNavigation,
+                showBackgroundTip = backgroundTip && !ignoresBatteryOptimizations(context),
+                onBackgroundTipDone = { container.appSettingsStore.markBackgroundTipSeen(); backgroundTip = false },
+            )
         }
         composable(AppRoutes.TRIP) { entry ->
             SavedTripRoute(
@@ -177,12 +186,14 @@ fun AppShell(
         }
         composable(AppRoutes.SETTINGS) {
             BackHandler { controller.popBackStack() }
-            AboutScreen(
+            SettingsScreen(
                 onBack = { controller.popBackStack() }, telemetryConsentController = container.telemetryConsentController,
                 amapPrivacyConsentEnabled = amapConsent,
                 onAmapPrivacyConsentChange = setAmapConsent,
                 appearance = appearance, onAppearanceChange = onAppearanceChange,
                 imageMarkersEnabled = imagesEnabled, onImageMarkersEnabledChange = onImagesEnabledChange,
+                placesUpdating = discovery.data.refreshing,
+                onUpdatePlaces = { discoveryViewModel.refresh() },
             )
         }
     }
