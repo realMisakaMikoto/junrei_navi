@@ -384,14 +384,28 @@ class FailClosedTerritoryClassifier private constructor(
 
 private data class MetadataLink(val name: String, val normalized: JsonObject)
 
-private data class RegionFeature(
+private class RegionFeature(
     val region: TerritoryRegion,
-    val polygons: List<TerritoryPolygon>,
+    private val polygons: List<TerritoryPolygon>,
 ) {
+    private val bounds = TerritoryBounds.union(polygons.map { it.outer.bounds })
+
+    // Polygon i is listed for the latitudes its outer bounds accept, the same values TerritoryBounds.contains tests.
+    private val polygonsByLatitude = LatitudeSlabIndex.build(
+        low = DoubleArray(polygons.size) { polygons[it].outer.bounds.minimumLatitude - EPSILON },
+        high = DoubleArray(polygons.size) { polygons[it].outer.bounds.maximumLatitude + EPSILON },
+    )
+
+    /**
+     * Same result as testing every polygon: a polygon whose outer bounds miss the point is OUTSIDE, so skipping it
+     * changes nothing, and the BOUNDARY/INSIDE/OUTSIDE combination does not depend on the order of the rest.
+     */
     fun relationTo(point: TerritoryCoordinate): TerritoryPointRelation {
+        if (!bounds.contains(point)) return TerritoryPointRelation.OUTSIDE
         var inside = false
-        polygons.forEach { polygon ->
-            when (polygon.relationTo(point)) {
+        val slab = polygonsByLatitude.slabOf(point.latitude)
+        for (position in polygonsByLatitude.start(slab) until polygonsByLatitude.end(slab)) {
+            when (polygons[polygonsByLatitude.member(position)].relationTo(point)) {
                 TerritoryPointRelation.BOUNDARY -> return TerritoryPointRelation.BOUNDARY
                 TerritoryPointRelation.INSIDE -> inside = true
                 TerritoryPointRelation.OUTSIDE -> Unit
@@ -420,21 +434,42 @@ private data class TerritoryPolygon(val outer: TerritoryRing, val holes: List<Te
     }
 }
 
-private data class TerritoryRing(val positions: List<TerritoryCoordinate>) {
+private class TerritoryRing(positions: List<TerritoryCoordinate>) {
     val bounds = TerritoryBounds.enclosing(positions)
+    private val longitudes = DoubleArray(positions.size) { positions[it].longitude }
+    private val latitudes = DoubleArray(positions.size) { positions[it].latitude }
 
+    // Segment i joins positions i and i + 1. Its interval is the latitude range onSegment accepts, which also holds
+    // every latitude where the crossing test can flip (min <= latitude < max).
+    private val segmentsByLatitude = LatitudeSlabIndex.build(
+        low = DoubleArray(positions.size - 1) { minOf(latitudes[it], latitudes[it + 1]) - EPSILON },
+        high = DoubleArray(positions.size - 1) { maxOf(latitudes[it], latitudes[it + 1]) + EPSILON },
+    )
+
+    /**
+     * Same result as scanning every segment: a skipped segment can neither contain the point nor cross its latitude,
+     * the boundary check is any-match and the crossing count only needs its parity. The arithmetic is unchanged.
+     */
     fun relationTo(point: TerritoryCoordinate): TerritoryPointRelation {
         if (!bounds.contains(point)) return TerritoryPointRelation.OUTSIDE
+        val longitude = point.longitude
+        val latitude = point.latitude
         var inside = false
-        for (index in 1 until positions.size) {
-            val from = positions[index - 1]
-            val to = positions[index]
-            if (onSegment(point, from, to)) return TerritoryPointRelation.BOUNDARY
-            val crosses = (from.latitude > point.latitude) != (to.latitude > point.latitude)
+        val slab = segmentsByLatitude.slabOf(latitude)
+        for (position in segmentsByLatitude.start(slab) until segmentsByLatitude.end(slab)) {
+            val from = segmentsByLatitude.member(position)
+            val fromLongitude = longitudes[from]
+            val fromLatitude = latitudes[from]
+            val toLongitude = longitudes[from + 1]
+            val toLatitude = latitudes[from + 1]
+            if (onSegment(longitude, latitude, fromLongitude, fromLatitude, toLongitude, toLatitude)) {
+                return TerritoryPointRelation.BOUNDARY
+            }
+            val crosses = (fromLatitude > latitude) != (toLatitude > latitude)
             if (crosses) {
-                val longitude = (to.longitude - from.longitude) *
-                    (point.latitude - from.latitude) / (to.latitude - from.latitude) + from.longitude
-                if (point.longitude < longitude) inside = !inside
+                val crossing = (toLongitude - fromLongitude) *
+                    (latitude - fromLatitude) / (toLatitude - fromLatitude) + fromLongitude
+                if (longitude < crossing) inside = !inside
             }
         }
         return if (inside) TerritoryPointRelation.INSIDE else TerritoryPointRelation.OUTSIDE
@@ -462,6 +497,14 @@ private data class TerritoryBounds(
             maximumLongitude = points.maxOf(TerritoryCoordinate::longitude),
             maximumLatitude = points.maxOf(TerritoryCoordinate::latitude),
         )
+
+        /** Contains every point that any of [all] contains, under the same EPSILON comparison. */
+        fun union(all: List<TerritoryBounds>) = TerritoryBounds(
+            minimumLongitude = all.minOf(TerritoryBounds::minimumLongitude),
+            minimumLatitude = all.minOf(TerritoryBounds::minimumLatitude),
+            maximumLongitude = all.maxOf(TerritoryBounds::maximumLongitude),
+            maximumLatitude = all.maxOf(TerritoryBounds::maximumLatitude),
+        )
     }
 }
 
@@ -474,20 +517,23 @@ private fun signedArea(points: List<TerritoryCoordinate>): Double = (1 until poi
 } / 2.0
 
 private fun onSegment(
-    point: TerritoryCoordinate,
-    from: TerritoryCoordinate,
-    to: TerritoryCoordinate,
+    longitude: Double,
+    latitude: Double,
+    fromLongitude: Double,
+    fromLatitude: Double,
+    toLongitude: Double,
+    toLatitude: Double,
 ): Boolean {
-    val deltaLongitude = to.longitude - from.longitude
-    val deltaLatitude = to.latitude - from.latitude
-    val cross = (point.longitude - from.longitude) * deltaLatitude -
-        (point.latitude - from.latitude) * deltaLongitude
+    val deltaLongitude = toLongitude - fromLongitude
+    val deltaLatitude = toLatitude - fromLatitude
+    val cross = (longitude - fromLongitude) * deltaLatitude -
+        (latitude - fromLatitude) * deltaLongitude
     val tolerance = EPSILON * (abs(deltaLongitude) + abs(deltaLatitude) + 1)
     return abs(cross) <= tolerance &&
-        point.longitude >= minOf(from.longitude, to.longitude) - EPSILON &&
-        point.longitude <= maxOf(from.longitude, to.longitude) + EPSILON &&
-        point.latitude >= minOf(from.latitude, to.latitude) - EPSILON &&
-        point.latitude <= maxOf(from.latitude, to.latitude) + EPSILON
+        longitude >= minOf(fromLongitude, toLongitude) - EPSILON &&
+        longitude <= maxOf(fromLongitude, toLongitude) + EPSILON &&
+        latitude >= minOf(fromLatitude, toLatitude) - EPSILON &&
+        latitude <= maxOf(fromLatitude, toLatitude) + EPSILON
 }
 
 private const val EPSILON = 1e-10
