@@ -10,7 +10,6 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -21,18 +20,6 @@ import cn.anitabi.navigator.ui.design.AppColors
 import cn.anitabi.navigator.ui.design.DarkAppColors
 import cn.anitabi.navigator.ui.design.LightAppColors
 import cn.anitabi.navigator.ui.design.LocalAppColors
-
-val Paper = Color(0xFFF7F6F2)
-val Ink = Color(0xFF20231F)
-val Vermilion = Color(0xFFC93E4F)
-val Moss = Color(0xFF5F625D)
-val Sand = Color(0xFFC9C6BE)
-val MutedInk = Color(0xFF5F625D)
-
-val BrandYellow = Color(0xFFF4C95E)
-val BrandSky = Color(0xFF9DDBF1)
-val SoftVermilion = Color(0xFFF8DADD)
-val SurfaceMuted = Color(0xFFECEAE4)
 
 // v0.3: Material 3 roles are derived from the neutral tokens in ui/design/Tokens.kt.
 // Primary is ink, not a brand hue; work colors carry identity on the map and in rows.
@@ -185,25 +172,4 @@ fun AnitabiTheme(
             content = content,
         )
     }
-}
-
-@Composable
-fun MapSurfaceTheme(content: @Composable () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val dark = colors.background.luminance() < 0.5f
-    MaterialTheme(
-        colorScheme = colors.copy(
-            background = if (dark) Color(0xFF17191C) else Color(0xFFF5F6F7),
-            onBackground = if (dark) Color(0xFFE2E3E5) else Color(0xFF202124),
-            surface = if (dark) Color(0xFF202226) else Color.White,
-            onSurface = if (dark) Color(0xFFE2E3E5) else Color(0xFF202124),
-            surfaceContainer = if (dark) Color(0xFF25272B) else Color(0xFFEFF1F3),
-            surfaceContainerLow = if (dark) Color(0xFF202226) else Color(0xFFF8F9FA),
-            surfaceContainerHigh = if (dark) Color(0xFF303236) else Color(0xFFE9ECEF),
-            surfaceContainerHighest = if (dark) Color(0xFF3A3C40) else Color(0xFFE2E5E8),
-            onSurfaceVariant = if (dark) Color(0xFFC3C7CC) else Color(0xFF53585F),
-            outlineVariant = if (dark) Color(0xFF44474C) else Color(0xFFDDE1E5),
-        ),
-        content = content,
-    )
 }

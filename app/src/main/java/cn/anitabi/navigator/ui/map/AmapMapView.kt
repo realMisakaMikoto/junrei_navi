@@ -39,6 +39,8 @@ import cn.anitabi.navigator.data.discovery.DiscoveryLoadOutcome
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadError
 import com.amap.api.maps.AMap
 import com.amap.api.maps.MapView
+import cn.anitabi.navigator.ui.copy.MapCopy
+import cn.anitabi.navigator.ui.copy.CommonCopy
 
 private const val AMAP_LOG_TAG = "AmapMapView"
 
@@ -252,17 +254,17 @@ private fun AmapUnavailablePanel(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("高德地图暂时无法加载", style = MaterialTheme.typography.titleMedium)
+            Text(MapCopy.AMAP_DOWN, style = MaterialTheme.typography.titleMedium)
             Text(
                 if (privacyReady) {
-                    "选点、行程与导航进度已保留，请稍后重试。"
+                    MapCopy.KEPT
                 } else {
-                    "高德地图隐私授权、密钥或地区数据尚未就绪，未创建地图。"
+                    MapCopy.AMAP_NOT_READY
                 },
                 modifier = Modifier.padding(top = 8.dp),
             )
             Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) {
-                Text("重试")
+                Text(CommonCopy.RETRY)
             }
         }
     }

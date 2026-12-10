@@ -14,8 +14,6 @@ object HomeCopy {
     const val TRIPS = "我的行程"
     const val ONGOING = "正在巡礼"
     const val BACK_TO_NAV = "回到导航"
-    const val RESUME = "继续上次的规划"
-    const val RESUME_ACTION = "继续"
     const val PARTIAL = "还有地点在加载，结果可能不全"
     const val OFFLINE = "没有网络，地点可能不是最新的"
     const val MAP_FAILED = "地图没加载出来"
@@ -27,7 +25,6 @@ object HomeCopy {
     const val AMAP_CONSENT = "中国大陆的地图由高德提供，需要先同意高德的隐私政策"
     const val AMAP_AGREE = "同意并显示"
     const val AMAP_POLICY = "查看政策"
-    const val LOCATION_DENIED = "没有定位权限，可以在系统设置里开启"
     const val COMPASS = "朝北"
 }
 
@@ -56,10 +53,8 @@ object WorkCopy {
 object PointCopy {
     const val ADD = "加入行程"
     const val ADDED = "已加入"
-    const val VIEW_ORIGINAL = "查看原图"
     const val OPEN_LINK = "打开链接"
     const val NO_IMAGE = "没有截图"
-    const val IMAGE_FAILED = "截图没加载出来"
     const val UNNAMED = "未命名地点"
     fun source(name: String) = "来源：$name"
     fun overlap(n: Int) = "这里有 $n 个地点"

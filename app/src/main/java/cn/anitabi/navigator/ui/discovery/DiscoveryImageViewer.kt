@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cn.anitabi.navigator.data.images.AnitabiImageVariant
+import cn.anitabi.navigator.ui.copy.ImageCopy
 
 @Composable
 internal fun DiscoveryImageViewer(url: String, onClose: () -> Unit) {
@@ -35,7 +36,7 @@ internal fun DiscoveryImageViewer(url: String, onClose: () -> Unit) {
         }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             DiscoveryImage(url, if (original) AnitabiImageVariant.ORIGINAL else AnitabiImageVariant.DISPLAY,
-                description = "地点截图", contentScale = ContentScale.Fit,
+                description = ImageCopy.VIEWER, contentScale = ContentScale.Fit,
                 foreground = Color.White, background = Color.Black,
                 modifier = Modifier.fillMaxSize().transformable(transform),
                 onRetry = { scale = 1f; offset = androidx.compose.ui.geometry.Offset.Zero },
@@ -43,11 +44,11 @@ internal fun DiscoveryImageViewer(url: String, onClose: () -> Unit) {
                     scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y
                 })
             IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp)) {
-                Icon(Icons.Rounded.Close, "关闭图片", tint = Color.White)
+                Icon(Icons.Rounded.Close, ImageCopy.CLOSE_VIEWER, tint = Color.White)
             }
             if (!original) TextButton(onClick = { original = true },
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp)) {
-                Text("\u52a0\u8f7d\u539f\u56fe", color = Color.White)
+                Text(ImageCopy.FULL, color = Color.White)
             }
         }
     }

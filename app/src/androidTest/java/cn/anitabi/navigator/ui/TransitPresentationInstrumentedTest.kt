@@ -33,7 +33,6 @@ import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.navigation.NavigationDetailPanel
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
-import cn.anitabi.navigator.ui.theme.MapSurfaceTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -126,25 +125,23 @@ class TransitPresentationInstrumentedTest {
     private fun show(harness: Harness, appearance: AppAppearance, fontScale: Float, external: Boolean) {
         composeRule.setContent {
             AnitabiTheme(appearance = appearance) {
-                MapSurfaceTheme {
-                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
-                        NavigationDetailPanel(
-                            plan = harness.plan, state = harness.state,
-                            onStop = { harness.actions += "stop" },
-                            onArrived = { harness.actions += "arrived" },
-                            onRefreshTransit = {
-                                harness.actions += "refresh"
-                                harness.state = harness.state.copy(isRerouting = true)
-                            },
-                            onOpenExternalLeg = { harness.actions += "open" },
-                            onStartNextExternalLeg = { harness.actions += "next" },
-                            onPauseExternal = { harness.setPaused(true) },
-                            onResumeExternal = { harness.setPaused(false) },
-                            onEditFuture = {},
-                            modifier = Modifier.requiredSize(360.dp, 320.dp),
-                            transitDetailsScrollable = !external, fillAvailableHeight = true,
-                        )
-                    }
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                    NavigationDetailPanel(
+                        plan = harness.plan, state = harness.state,
+                        onStop = { harness.actions += "stop" },
+                        onArrived = { harness.actions += "arrived" },
+                        onRefreshTransit = {
+                            harness.actions += "refresh"
+                            harness.state = harness.state.copy(isRerouting = true)
+                        },
+                        onOpenExternalLeg = { harness.actions += "open" },
+                        onStartNextExternalLeg = { harness.actions += "next" },
+                        onPauseExternal = { harness.setPaused(true) },
+                        onResumeExternal = { harness.setPaused(false) },
+                        onEditFuture = {},
+                        modifier = Modifier.requiredSize(360.dp, 320.dp),
+                        transitDetailsScrollable = !external, fillAvailableHeight = true,
+                    )
                 }
             }
         }

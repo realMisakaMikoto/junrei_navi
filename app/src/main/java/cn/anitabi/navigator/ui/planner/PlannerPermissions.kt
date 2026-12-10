@@ -14,6 +14,7 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TravelMode
 import androidx.core.net.toUri
+import cn.anitabi.navigator.ui.copy.PermissionCopy
 
 @SuppressLint("InlinedApi")
 internal fun externalTransitRuntimePermissions(
@@ -37,9 +38,9 @@ internal fun navigationPermissionError(
     hasLocation: Boolean,
     hasNotifications: Boolean,
 ): String? = when {
-    !hasLocation && !hasNotifications -> "需要定位和通知权限才能开始导航"
-    !hasLocation -> "需要定位权限才能开始导航"
-    !hasNotifications -> "需要通知权限才能在锁屏和后台持续导航"
+    !hasLocation && !hasNotifications -> PermissionCopy.NAV_LOCATION_AND_NOTIFICATIONS
+    !hasLocation -> PermissionCopy.NAV_LOCATION
+    !hasNotifications -> PermissionCopy.NAV_NOTIFICATIONS
     else -> null
 }
 
@@ -49,13 +50,13 @@ internal fun externalTransitPermissionError(
     strategy: TransitExecutionStrategy = TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
 ): String? = when {
     !hasFineLocation && !hasVisibleControl ->
-        "需要精确定位，并至少启用悬浮窗或可见的导航通知"
+        PermissionCopy.HANDOFF_BOTH
     !hasFineLocation -> when (strategy) {
-        TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND -> "需要精确定位权限才能开始高德地图分段导航"
-        TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN -> "需要精确定位权限才能开始日本公交分段导航"
-        TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES -> "需要精确定位权限才能开始外部分段导航"
+        TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND -> PermissionCopy.HANDOFF_FINE_AMAP
+        TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN -> PermissionCopy.HANDOFF_FINE_JAPAN
+        TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES -> PermissionCopy.HANDOFF_FINE
     }
-    !hasVisibleControl -> "请至少启用悬浮窗或可见的导航通知"
+    !hasVisibleControl -> PermissionCopy.HANDOFF_CONTROL
     else -> null
 }
 
@@ -66,17 +67,17 @@ internal fun requiresGoogleNavigationTerms(plan: TourPlan): Boolean =
 
 internal fun externalMapControlMessage(strategy: TransitExecutionStrategy): String = when (strategy) {
     TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND ->
-        "通知当前不可见，请授权悬浮窗作为高德地图分段导航控制入口"
+        PermissionCopy.CONTROL_AMAP
     TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN ->
-        "通知当前不可见，请授权悬浮窗作为日本公交控制入口"
+        PermissionCopy.CONTROL_JAPAN
     TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES ->
-        "通知当前不可见，请授权悬浮窗作为外部分段导航控制入口"
+        PermissionCopy.CONTROL
 }
 
 internal fun externalMapStartFailureMessage(strategy: TransitExecutionStrategy): String = when (strategy) {
-    TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND -> "无法开始高德地图分段导航"
-    TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN -> "无法开始日本公交分段导航"
-    TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES -> "无法开始外部分段导航"
+    TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND -> PermissionCopy.START_FAILED_AMAP
+    TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN -> PermissionCopy.START_FAILED_JAPAN
+    TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES -> PermissionCopy.START_FAILED
 }
 
 internal fun overlaySettingsIntent(context: Context): Intent =

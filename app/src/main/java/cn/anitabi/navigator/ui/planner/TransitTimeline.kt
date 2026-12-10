@@ -46,6 +46,7 @@ import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.ui.copy.TransitCopy
 
 @Composable
 internal fun TransitJourneySummaryCard(plan: TourPlan) {
@@ -88,7 +89,7 @@ internal fun TransitJourneySummaryCard(plan: TourPlan) {
                         .padding(start = 12.dp),
                 ) {
                     Text(
-                        "公交路线",
+                        TransitCopy.TITLE,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelMedium,
                     )
@@ -97,7 +98,7 @@ internal fun TransitJourneySummaryCard(plan: TourPlan) {
                             "${formatTransitTime(departure, firstTransit?.departureTimeZone)} → " +
                                 formatTransitTime(arrival, lastTransit?.arrivalTimeZone)
                         } else {
-                            "完整步行与换乘行程"
+                            TransitCopy.WHOLE_TRIP
                         },
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.titleLarge,
@@ -118,12 +119,12 @@ internal fun TransitJourneySummaryCard(plan: TourPlan) {
                 ) {
                     LightSummaryValue(
                         formatDuration(plan.estimatedDurationSeconds),
-                        "总用时",
+                        TransitCopy.TOTAL_TIME,
                         Modifier.weight(1f),
                     )
-                    LightSummaryValue("${plan.orderedPoints.size} 站", "巡礼点", Modifier.weight(1f))
-                    LightSummaryValue("${transitLegs.size} 段", "乘车", Modifier.weight(1f))
-                    LightSummaryValue(formatDistance(walkingDistance), "步行", Modifier.weight(1f))
+                    LightSummaryValue(TransitCopy.count(plan.orderedPoints.size), TransitCopy.STOPS, Modifier.weight(1f))
+                    LightSummaryValue(TransitCopy.rides(transitLegs.size), TransitCopy.RIDES, Modifier.weight(1f))
+                    LightSummaryValue(formatDistance(walkingDistance), TransitCopy.WALK, Modifier.weight(1f))
                 }
             }
             Text(
@@ -135,8 +136,8 @@ internal fun TransitJourneySummaryCard(plan: TourPlan) {
             )
             if (lineLabels.isNotEmpty()) {
                 Text(
-                    "途经 ${lineLabels.take(5).joinToString(" · ")}" +
-                        if (lineLabels.size > 5) " 等 ${lineLabels.size} 条线路" else "",
+                    TransitCopy.via(lineLabels.take(5).joinToString(" · ")) +
+                        if (lineLabels.size > 5) " " + TransitCopy.moreLines(lineLabels.size) else "",
                     color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(top = 4.dp),
@@ -183,9 +184,9 @@ internal fun TransitJourneyTimeline(
                 val destination = section.destinationPointId?.let { pointId ->
                     plan.selectedPoints.firstOrNull { it.id == pointId }?.name
                 } ?: if (index == sections.lastIndex && plan.endPolicy == EndPolicy.RETURN_TO_START) {
-                    "返回起点"
+                    TransitCopy.BACK_TO_START
                 } else {
-                    "下一巡礼点"
+                    TransitCopy.NEXT_STOP
                 }
                 if (index > 0) {
                     HorizontalDivider(
@@ -216,7 +217,7 @@ internal fun TransitJourneyTimeline(
                             .padding(start = 12.dp),
                     ) {
                         Text(
-                            "前往 $destination",
+                            TransitCopy.goTo(destination),
                             color = MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
@@ -305,14 +306,14 @@ internal fun TransitTimelineLegRow(
                 .padding(start = 10.dp, bottom = 16.dp),
         ) {
             Text(
-                if (walking) "步行接驳" else transit?.let { it.line ?: transitVehicleLabel(it.vehicleMode) }
-                    ?: "公共交通",
+                if (walking) TransitCopy.WALK_LINK else transit?.let { it.line ?: transitVehicleLabel(it.vehicleMode) }
+                    ?: TransitCopy.TRANSIT,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.SemiBold,
             )
             if (walking) {
                 Text(
-                    "约 ${formatDuration(leg.durationSeconds)} · ${formatDistance(leg.distanceMeters)}",
+                    TransitCopy.about(formatDuration(leg.durationSeconds), formatDistance(leg.distanceMeters)),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -333,7 +334,7 @@ internal fun TransitTimelineLegRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 transit.direction?.takeIf(String::isNotBlank)?.let {
-                    Text("开往 $it", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(TransitCopy.towards(it), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 stopLabel?.let {
                     Text(
@@ -344,38 +345,38 @@ internal fun TransitTimelineLegRow(
                     )
                 }
                 transit.stopCount?.let {
-                    Text("途经 $it 站", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(TransitCopy.viaStops(it), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (expanded) {
                     transit.departurePlatform?.let {
-                        Text("上车站台：$it", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(TransitCopy.boardPlatform(it), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     transit.arrivalPlatform?.let {
-                        Text("下车站台：$it", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(TransitCopy.alightPlatform(it), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     transit.intermediateStops.takeIf { it.isNotEmpty() }?.let { stops ->
                         Text(
-                            "中途站：${stops.joinToString(" → ")}",
+                            TransitCopy.passing(stops.joinToString(" → ")),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
                 if (transit.cancelled) {
                     Text(
-                        "该班次已取消，需要重新查询",
+                        TransitCopy.CANCELLED,
                         color = MaterialTheme.colorScheme.error,
                         fontWeight = FontWeight.Bold,
                     )
                 } else if (transit.realtime) {
                     Text(
-                        "含实时信息",
+                        TransitCopy.REALTIME,
                         color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }
             } else {
                 Text(
-                    "约 ${formatDuration(leg.durationSeconds)} · ${formatDistance(leg.distanceMeters)}",
+                    TransitCopy.about(formatDuration(leg.durationSeconds), formatDistance(leg.distanceMeters)),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -386,7 +387,7 @@ internal fun TransitTimelineLegRow(
                     modifier = Modifier.heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 0.dp, vertical = 6.dp),
                 ) {
-                    Text(if (expanded) "收起详情" else "查看详情")
+                    Text(if (expanded) TransitCopy.HIDE_DETAILS else TransitCopy.SHOW_DETAILS)
                     Icon(
                         if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                         contentDescription = null,
@@ -403,17 +404,17 @@ internal fun TransitTimelineLegRow(
 internal fun transitVehicleLabel(vehicleMode: String): String {
     val normalized = vehicleMode.uppercase()
     return when {
-        "SUBWAY" in normalized || "METRO" in normalized -> "地铁"
-        "TRAM" in normalized || "LIGHT_RAIL" in normalized -> "有轨电车"
-        "RAIL" in normalized || "TRAIN" in normalized -> "铁路"
-        "BUS" in normalized -> "公交"
-        "FERRY" in normalized -> "轮渡"
-        else -> "公共交通"
+        "SUBWAY" in normalized || "METRO" in normalized -> TransitCopy.SUBWAY
+        "TRAM" in normalized || "LIGHT_RAIL" in normalized -> TransitCopy.TRAM
+        "RAIL" in normalized || "TRAIN" in normalized -> TransitCopy.RAIL
+        "BUS" in normalized -> TransitCopy.BUS
+        "FERRY" in normalized -> TransitCopy.FERRY
+        else -> TransitCopy.TRANSIT
     }
 }
 
 internal fun googleRouteBetaNotice(mode: TravelMode): String? = when (mode) {
     TravelMode.WALK, TravelMode.BIKE ->
-        "Google 地图的步行和骑行路线仍为测试版，请以现场道路和交通规则为准。"
+        TransitCopy.BETA_NOTICE
     TravelMode.DRIVE, TravelMode.TRANSIT -> null
 }

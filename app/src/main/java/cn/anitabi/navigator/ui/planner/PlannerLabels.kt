@@ -8,6 +8,7 @@ import cn.anitabi.navigator.core.model.TravelMode
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import cn.anitabi.navigator.ui.copy.PlannerCopy
 
 internal fun transitScheduleLabel(
     mode: TransitTimeMode,
@@ -27,9 +28,9 @@ internal fun transitScheduleLabel(
 }
 
 internal fun transitPreferenceLabel(preference: TransitRoutingPreference): String = when (preference) {
-    TransitRoutingPreference.RECOMMENDED -> "最佳路线"
-    TransitRoutingPreference.LESS_WALKING -> "少步行"
-    TransitRoutingPreference.FEWER_TRANSFERS -> "少换乘"
+    TransitRoutingPreference.RECOMMENDED -> PlannerCopy.BEST
+    TransitRoutingPreference.LESS_WALKING -> PlannerCopy.LESS_WALKING
+    TransitRoutingPreference.FEWER_TRANSFERS -> PlannerCopy.FEWER_TRANSFERS
 }
 
 internal fun transitTravelModeLabel(mode: TransitTravelMode): String = when (mode) {
@@ -55,7 +56,7 @@ internal fun loadingRouteLabel(state: PlannerUiState): String {
     if (state.transitExecutionStrategy == TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN) {
         return "正在生成分段行程"
     }
-    if (state.mode != TravelMode.TRANSIT || state.totalTransitSegments <= 0) return "正在生成路线"
+    if (state.mode != TravelMode.TRANSIT || state.totalTransitSegments <= 0) return PlannerCopy.GENERATING
     val completed = state.plannedTransitSegments.coerceIn(0, state.totalTransitSegments)
     return if (completed < state.totalTransitSegments) {
         "正在查询第 ${completed + 1}/${state.totalTransitSegments} 段"

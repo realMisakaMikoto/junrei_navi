@@ -11,7 +11,6 @@ object PlannerCopy {
     const val START_CURRENT = "当前位置"
     const val START_AUTO = "不指定"
     const val END = "结束"
-    const val END_LAST = "在最后一个地点结束"
     const val END_BACK = "回到出发点"
     const val END_FREE = "自由结束"
     const val END_AT = "在这个地点结束"
@@ -55,7 +54,6 @@ object PreviewCopy {
     const val START_JAPAN = "开始逐段查看"
     const val MOVE_UP = "上移"
     const val MOVE_DOWN = "下移"
-    fun leg(mode: String, minutes: Int, meters: Double) = "$mode ${CommonCopy.duration(minutes)} · ${CommonCopy.distance(meters)}"
 }
 
 object RouteMapCopy {

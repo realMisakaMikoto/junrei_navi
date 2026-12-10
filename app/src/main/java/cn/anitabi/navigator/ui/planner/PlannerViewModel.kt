@@ -41,6 +41,10 @@ import cn.anitabi.navigator.data.repository.PlannerDraftProblem
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.navigation.LocationUnavailableException
 import cn.anitabi.navigator.navigation.MissingLocationPermissionException
+import cn.anitabi.navigator.ui.copy.DraftCopy
+import cn.anitabi.navigator.ui.copy.PlannerCopy
+import cn.anitabi.navigator.ui.copy.RouteErrorCopy
+import cn.anitabi.navigator.ui.copy.SavedTripCopy
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -57,6 +61,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import cn.anitabi.navigator.ui.copy.RouteMapCopy
 
 class PlannerViewModel(
     private val planner: TourPlanner,
@@ -114,9 +119,9 @@ class PlannerViewModel(
                 val pointsById = draft.selectedPoints.associateBy(PilgrimagePoint::id)
                 val progress = saved?.let { it.progress ?: it.storedTour.toNavigationProgress(it.plan.executionStrategy) }
                 val blocked = when {
-                    saved?.routingError != null -> "当前地区资料无法安全恢复这份行程，请更新应用后重试"
+                    saved?.routingError != null -> SavedTripCopy.CANNOT_RESTORE
                     progress != null && progress.state !in setOf(NavigationState.PLANNED, NavigationState.COMPLETED, NavigationState.ENDED) ->
-                        "行程已有导航进度，请返回行程页继续导航；恢复时会安全刷新剩余路线"
+                        DraftCopy.HAS_PROGRESS
                     else -> null
                 }
                 mutableState.value = PlannerUiState(
@@ -160,7 +165,7 @@ class PlannerViewModel(
     suspend fun flushDraft(): String? {
         val id = state.value.draftId ?: return null
         if (draftRepository?.flush(id) != true) {
-            mutableState.update { it.copy(errorMessage = "草稿未能保存，请检查设备存储后重试") }
+            mutableState.update { it.copy(errorMessage = DraftCopy.SAVE_FAILED) }
             return null
         }
         return id
@@ -169,9 +174,9 @@ class PlannerViewModel(
     private fun showDraftProblem(problem: PlannerDraftProblem) {
         restoredTour = null
         val message = when (problem) {
-            PlannerDraftProblem.CORRUPT -> "草稿数据损坏，请返回选点重新规划；已保存行程不受影响"
-            PlannerDraftProblem.UNSUPPORTED -> "此草稿来自不支持的版本，请返回选点重新规划"
-            PlannerDraftProblem.WRITE_FAILED -> "草稿无法读取，请返回选点并检查设备存储"
+            PlannerDraftProblem.CORRUPT -> DraftCopy.CORRUPT
+            PlannerDraftProblem.UNSUPPORTED -> DraftCopy.UNSUPPORTED
+            PlannerDraftProblem.WRITE_FAILED -> DraftCopy.UNREADABLE
             PlannerDraftProblem.MISSING -> DRAFT_MISSING_MESSAGE
         }
         mutableState.value = PlannerUiState(draftRecoveryError = message, errorMessage = message)
@@ -223,7 +228,7 @@ class PlannerViewModel(
         val drafts = draftRepository ?: return
         val id = inputs.draftId ?: return
         if (revision == null || !drafts.linkGeneratedTour(id, revision, tourId)) return
-        check(drafts.flush(id)) { "行程已保存，但草稿关联未能保存，请检查设备存储后重试" }
+        check(drafts.flush(id)) { DraftCopy.LINK_FAILED }
         appliedDraftRevision = drafts.state.value.revision
     }
 
@@ -285,13 +290,13 @@ class PlannerViewModel(
         persistNewDraft(stored.selectedAnimes)
         if (saved.routingError != null) {
             mutableState.update {
-                it.copy(errorMessage = "当前地区资料无法安全恢复这份行程，请更新应用后重试")
+                it.copy(errorMessage = SavedTripCopy.CANNOT_RESTORE)
             }
             return
         }
         if (progress.state !in setOf(NavigationState.PLANNED, NavigationState.COMPLETED, NavigationState.ENDED)) {
             mutableState.update {
-                it.copy(errorMessage = "行程已有导航进度，请返回行程页继续导航；恢复时会安全刷新剩余路线")
+                it.copy(errorMessage = DraftCopy.HAS_PROGRESS)
             }
             return
         }
@@ -307,13 +312,13 @@ class PlannerViewModel(
         val progress = saved.progress ?: stored.toNavigationProgress(saved.plan.executionStrategy)
         if (saved.routingError != null) {
             mutableState.update {
-                it.copy(errorMessage = "当前地区资料无法安全恢复这份行程，请更新应用后重试")
+                it.copy(errorMessage = SavedTripCopy.CANNOT_RESTORE)
             }
             return
         }
         if (progress.state !in setOf(NavigationState.PLANNED, NavigationState.COMPLETED, NavigationState.ENDED)) {
             mutableState.update {
-                it.copy(errorMessage = "行程已有导航进度，请返回行程页继续导航；恢复时会安全刷新剩余路线")
+                it.copy(errorMessage = DraftCopy.HAS_PROGRESS)
             }
             return
         }
@@ -444,7 +449,7 @@ class PlannerViewModel(
         pendingAmapExternalFallback = null
         mutableState.update {
             it.copy(
-                errorMessage = "需要定位权限才能从当前位置出发",
+                errorMessage = RouteErrorCopy.NEED_LOCATION,
                 unavailableRouteSegment = null,
                 amapExternalFallbackAvailable = false,
             )
@@ -918,41 +923,41 @@ internal fun isAmapExternalFallbackFailure(throwable: Throwable): Boolean = when
 }
 
 internal fun plannerFailureMessage(throwable: Throwable): String = when (throwable) {
-    is ApiException.Unauthenticated -> "匿名连接失败，请检查网络后重试"
-    is ApiException.InvalidArgument -> "路线请求参数无效，请检查时间和地点"
-    is ApiException.NoRoute, is ApiException.NotFound -> "所选地点之间暂无可用路线"
-    is ApiException.QuotaExhausted -> "本月共享路线额度已用尽，暂时无法查询；不会继续产生费用"
-    is ApiException.RateLimited -> "请求过于频繁，请稍后再试"
-    is ApiException.UpstreamUnavailable -> "路线提供方暂时不可用，请稍后再试"
+    is ApiException.Unauthenticated -> RouteErrorCopy.SIGN_IN
+    is ApiException.InvalidArgument -> RouteErrorCopy.BAD_REQUEST
+    is ApiException.NoRoute, is ApiException.NotFound -> PlannerCopy.NO_ROUTE
+    is ApiException.QuotaExhausted -> RouteErrorCopy.QUOTA
+    is ApiException.RateLimited -> RouteErrorCopy.RATE_LIMITED
+    is ApiException.UpstreamUnavailable -> RouteErrorCopy.UPSTREAM
     is ApiException.MixedMapProviders,
-    is JourneyProviderResolutionException.MixedMapProviders -> "一次行程的起点和所有目的地必须使用同一地图提供方"
+    is JourneyProviderResolutionException.MixedMapProviders -> RouteErrorCopy.MIXED_MAPS
     is ApiException.MixedTransitRegions,
     is JourneyProviderResolutionException.MixedTransitRegions -> MIXED_TRANSIT_REGION_FALLBACK
     is ApiException.RegionUnresolved,
-    is JourneyProviderResolutionException.RegionUnresolved -> "无法安全判定地图地区，未发送路线请求"
-    is ApiException.RegionDataOutdated -> "地区数据版本与服务端不一致，请更新后重试"
+    is JourneyProviderResolutionException.RegionUnresolved -> RouteErrorCopy.REGION_UNKNOWN
+    is ApiException.RegionDataOutdated -> RouteErrorCopy.REGION_OUTDATED
     is MapProviderUnavailableException -> when (throwable.provider) {
-        cn.anitabi.navigator.core.model.MapProvider.AMAP -> "请先在“关于”中允许高德地图 SDK，再规划该地区的路线"
-        cn.anitabi.navigator.core.model.MapProvider.GOOGLE -> "Google 地图提供方当前不可用"
+        cn.anitabi.navigator.core.model.MapProvider.AMAP -> RouteErrorCopy.AMAP_CONSENT
+        cn.anitabi.navigator.core.model.MapProvider.GOOGLE -> RouteErrorCopy.GOOGLE_UNAVAILABLE
     }
-    is ApiException.ClientUpgradeRequired -> "当前版本已不再受路线服务支持，请更新应用"
+    is ApiException.ClientUpgradeRequired -> RouteErrorCopy.UPGRADE
     is ApiException.BackendUnavailable, is ApiException.Server ->
-        "路线服务暂时不可用；行程和导航进度仍保留在本机"
-    is ApiException.InvalidResponse -> "路线服务返回了无法识别的数据"
+        RouteErrorCopy.SERVICE_DOWN
+    is ApiException.InvalidResponse -> RouteErrorCopy.BAD_RESPONSE
     is ApiException.InvalidCredentials, is ApiException.Forbidden, is ApiException.Http ->
-        "路线请求失败，请稍后再试"
-    is ApiException.Network -> "无法连接路线服务；当前网络出口可能被拦截，请切换网络后重试"
+        RouteErrorCopy.FAILED
+    is ApiException.Network -> RouteErrorCopy.NETWORK
     is TransitSegmentUnavailableException ->
-        "第 ${throwable.segmentNumber}/${throwable.segmentCount} 段在所选时间未找到公交或步行路线，请调整时间、顺序或出行方式"
+        RouteErrorCopy.segment(throwable.segmentNumber, throwable.segmentCount)
     is TransitRideUnavailableException ->
-        "公交路线没有返回任何乘车线路，未将全步行路线作为公交方案；日本路线还可能受 Google Routes API 官方覆盖限制"
+        RouteErrorCopy.NO_TRANSIT_RIDE
     is MixedTransitRegionException -> throwable.message ?: MIXED_TRANSIT_REGION_FALLBACK
     is JapanRegionDataException, is TerritoryRegionDataException -> REGION_DATA_ERROR_MESSAGE
-    is InvalidTransitScheduleException -> throwable.message ?: "请选择当前或未来 100 天内的时间"
-    is NoRouteException -> "所选地点之间存在不可达路段"
-    is MissingLocationPermissionException -> "需要定位权限才能从当前位置出发"
-    is LocationUnavailableException -> "暂时无法取得当前位置，请检查系统定位开关"
-    else -> throwable.message ?: "路线生成失败"
+    is InvalidTransitScheduleException -> throwable.message ?: RouteErrorCopy.TIME_WINDOW
+    is NoRouteException -> RouteErrorCopy.UNREACHABLE
+    is MissingLocationPermissionException -> RouteErrorCopy.NEED_LOCATION
+    is LocationUnavailableException -> RouteErrorCopy.NO_LOCATION
+    else -> throwable.message ?: PlannerCopy.FAILED
 }
 
 internal fun resolveTransitAnchor(
@@ -964,10 +969,10 @@ internal fun resolveTransitAnchor(
     if (mode == TransitTimeMode.NOW) return now
     val selected = LocalDateTime.of(date, time).atZone(now.zone)
     if (selected.toInstant().isBefore(now.toInstant().minus(7, ChronoUnit.DAYS))) {
-        throw InvalidTransitScheduleException("公交路线最多可查询过去 7 天")
+        throw InvalidTransitScheduleException(RouteErrorCopy.TRANSIT_PAST)
     }
     if (selected.toInstant().isAfter(now.toInstant().plus(100, ChronoUnit.DAYS))) {
-        throw InvalidTransitScheduleException("公交路线最多可查询未来 100 天")
+        throw InvalidTransitScheduleException(RouteErrorCopy.TRANSIT_FUTURE)
     }
     return selected
 }
@@ -1051,8 +1056,8 @@ data class PlannerUiState(
             (if (endPolicy == EndPolicy.RETURN_TO_START) 1 else 0)
 }
 
-private const val MIXED_TRANSIT_REGION_FALLBACK = "不支持此操作，请去除日本或日本以外的点。"
-private const val DRAFT_MISSING_MESSAGE = "未找到可恢复的规划草稿，请返回选点后重新规划"
+private const val MIXED_TRANSIT_REGION_FALLBACK = RouteErrorCopy.MIXED_TRANSIT
+private const val DRAFT_MISSING_MESSAGE = DraftCopy.MISSING
 
 private fun PlannerUiState.toDraft(previous: PlannerDraft): PlannerDraft = previous.copy(
     mode = mode,
@@ -1108,7 +1113,7 @@ internal fun unavailableRouteSegmentDetails(
 
     fun endpoint(coordinate: GeoPoint): UnavailableRouteEndpoint {
         val point = state.selectedPoints.firstOrNull { it.coordinate == coordinate }
-        val name = point?.name ?: if (state.useCurrentLocation) "当前位置" else "行程起点"
+        val name = point?.name ?: if (state.useCurrentLocation) RouteMapCopy.CURRENT_LOCATION else RouteErrorCopy.START
         return UnavailableRouteEndpoint(name = name, coordinate = coordinate)
     }
 

@@ -52,9 +52,20 @@ object WelcomeCopy {
 }
 
 object PermissionCopy {
-    const val NOTIFICATION_FOR_NAV = "导航时要在锁屏和通知栏显示下一站，需要通知权限"
-    const val OVERLAY_FOR_HANDOFF = "去 Google 地图看路线时，用悬浮按钮回到这里，需要悬浮窗权限"
     const val BACKGROUND_TIP = "锁屏后也要继续导航，请在系统设置里允许后台运行"
-    const val ALLOW = "允许"
+    const val NAV_LOCATION_AND_NOTIFICATIONS = "开始导航需要定位和通知权限"
+    const val NAV_LOCATION = "开始导航需要定位权限"
+    const val NAV_NOTIFICATIONS = "锁屏后继续导航需要通知权限"
+    const val HANDOFF_BOTH = "需要精确定位，还要打开悬浮窗或导航通知"
+    const val HANDOFF_FINE_AMAP = "高德地图分段导航需要精确定位"
+    const val HANDOFF_FINE_JAPAN = "日本公交分段导航需要精确定位"
+    const val HANDOFF_FINE = "分段导航需要精确定位"
+    const val HANDOFF_CONTROL = "请打开悬浮窗或导航通知"
+    const val CONTROL_AMAP = "通知现在看不到，请允许悬浮窗来控制高德地图分段导航"
+    const val CONTROL_JAPAN = "通知现在看不到，请允许悬浮窗来控制日本公交导航"
+    const val CONTROL = "通知现在看不到，请允许悬浮窗来控制分段导航"
+    const val START_FAILED_AMAP = "高德地图分段导航没能开始"
+    const val START_FAILED_JAPAN = "日本公交分段导航没能开始"
+    const val START_FAILED = "分段导航没能开始"
     const val NOT_NOW = "以后再说"
 }

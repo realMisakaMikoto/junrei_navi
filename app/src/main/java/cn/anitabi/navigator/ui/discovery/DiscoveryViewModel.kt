@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import cn.anitabi.navigator.ui.copy.MessageCopy
 
 data class DiscoveryUiState(
     val data: DiscoveryState = DiscoveryState(),
@@ -62,7 +63,6 @@ data class DiscoveryUiState(
     val viewportSnapshot: DiscoveryViewportSnapshot? = null,
     val panel: DiscoveryPanelState = DiscoveryPanelState(),
     val overlapIds: List<String> = emptyList(),
-    val batchMode: Boolean = false,
     val listMode: Boolean = false,
     val nearby: Boolean = false,
     val nearbyRevision: Long = 0,
@@ -268,7 +268,7 @@ class DiscoveryViewModel(
                         cameraCommand = if (result.permissionDenied && current.cameraCommand is DiscoveryCameraCommand.Locate) null
                         else if (mayMove && location != null && classifiedProvider != null)
                             DiscoveryCameraCommand.Locate(++sequence, location) else current.cameraCommand,
-                        message = if (!initial && location == null) "暂时无法取得位置，请检查定位权限与系统定位开关" else current.message,
+                        message = if (!initial && location == null) MessageCopy.NO_LOCATION else current.message,
                     ).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA)
                 }
             } finally {
@@ -388,7 +388,6 @@ class DiscoveryViewModel(
             (current.filters.isEmpty() || point.subjectId in current.filters)
     }
 
-    fun setBatchMode(enabled: Boolean) { mutableState.update { it.copy(batchMode = enabled) } }
     fun setListMode(enabled: Boolean) { mutableState.update {
         it.copy(listMode = enabled, message = null).invalidatedViewport(DiscoveryViewportInvalidation.MAP_LIFECYCLE)
     } }

@@ -10,6 +10,7 @@ class CopyStyleTest {
     private val objects: List<Any> = listOf(
         CommonCopy, HomeCopy, SearchCopy, WorkCopy, PointCopy, TripCopy, TripsCopy,
         PlannerCopy, PreviewCopy, RouteMapCopy, NavigationCopy, FutureStopsCopy, SavedTripCopy, SettingsCopy, WelcomeCopy, PermissionCopy,
+        MessageCopy, RouteErrorCopy, DraftCopy, ImageCopy, MapCopy, TransitCopy,
     )
 
     private fun constants(): Map<String, String> = objects.flatMap { obj ->
@@ -20,9 +21,7 @@ class CopyStyleTest {
 
     private fun formatted(): Map<String, String> = mapOf(
         "points" to CommonCopy.points(12),
-        "works" to CommonCopy.works(3),
         "episode" to CommonCopy.episode(3),
-        "stopOf" to CommonCopy.stopOf(3, 7),
         "straight" to CommonCopy.straightDistance(1_234.0),
         "duration" to CommonCopy.duration(130),
         "bangumi" to SearchCopy.searchBangumi("海街"),
@@ -35,13 +34,27 @@ class CopyStyleTest {
         "tripsMeta" to TripsCopy.meta(7, PlannerCopy.WALK),
         "tripsProgress" to TripsCopy.progress(3, 7),
         "stay" to PlannerCopy.stay(15),
-        "leg" to PreviewCopy.leg(PlannerCopy.WALK, 8, 600.0),
         "navLeg" to NavigationCopy.leg(2, 5),
         "navRemaining" to NavigationCopy.remaining(CommonCopy.distance(850.0)),
         "navTowards" to NavigationCopy.towards("海港站"),
         "navStops" to NavigationCopy.stopCount(4),
         "navPlatform" to NavigationCopy.platform("A"),
         "navProgress" to NavigationCopy.progress(1, 3),
+        "segment" to RouteErrorCopy.segment(2, 5),
+        "segmentMissing" to RouteErrorCopy.segmentMissing(2, 5),
+        "latitude" to RouteErrorCopy.latitude("35.000000"),
+        "longitude" to RouteErrorCopy.longitude("139.000000"),
+        "transitCount" to TransitCopy.count(4),
+        "transitRides" to TransitCopy.rides(2),
+        "transitVia" to TransitCopy.via("山手线"),
+        "transitMore" to TransitCopy.moreLines(7),
+        "transitGoTo" to TransitCopy.goTo("海港站"),
+        "transitAbout" to TransitCopy.about(CommonCopy.duration(8), CommonCopy.distance(600.0)),
+        "transitTowards" to TransitCopy.towards("海港站"),
+        "transitViaStops" to TransitCopy.viaStops(4),
+        "transitBoard" to TransitCopy.boardPlatform("A"),
+        "transitAlight" to TransitCopy.alightPlatform("B"),
+        "transitPassing" to TransitCopy.passing("一站 → 二站"),
     )
 
     private val banned = listOf(

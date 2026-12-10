@@ -44,6 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.theme.NumericTextStyle
 import java.util.Locale
+import cn.anitabi.navigator.ui.copy.PlannerCopy
+import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 
 @Composable
 internal fun PlannerErrorCard(
@@ -77,7 +79,7 @@ internal fun PlannerErrorCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "暂时无法生成路线",
+                        PlannerCopy.FAILED,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
@@ -91,7 +93,7 @@ internal fun PlannerErrorCard(
                             colors = ButtonDefaults.textButtonColors(contentColor = RouteDetailsLinkBlue),
                         ) {
                             Text(
-                                "详细信息",
+                                RouteErrorCopy.DETAILS,
                                 fontWeight = FontWeight.Bold,
                                 textDecoration = TextDecoration.Underline,
                                 style = MaterialTheme.typography.labelLarge,
@@ -102,7 +104,7 @@ internal fun PlannerErrorCard(
                 Text(message, style = MaterialTheme.typography.bodyMedium)
                 if (showAmapExternalFallback) {
                     Text(
-                        "可选择只保存当前顺序并逐段打开高德地图；不会显示路线、距离或预计时间。",
+                        RouteErrorCopy.AMAP_FALLBACK_BODY,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 6.dp),
                     )
@@ -117,7 +119,7 @@ internal fun PlannerErrorCard(
                         ),
                     ) {
                         Text(
-                            "仅按当前顺序分段打开高德地图",
+                            RouteErrorCopy.AMAP_FALLBACK,
                             fontWeight = FontWeight.Bold,
                             textDecoration = TextDecoration.Underline,
                         )
@@ -152,12 +154,12 @@ internal fun UnavailableRouteDetailsSheet(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "无路线详细信息",
+                    RouteErrorCopy.NO_DETAILS,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    "第 ${segment.segmentNumber}/${segment.segmentCount} 段未找到可用的公交或步行路线",
+                    RouteErrorCopy.segmentMissing(segment.segmentNumber, segment.segmentCount),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -170,26 +172,26 @@ internal fun UnavailableRouteDetailsSheet(
             ) {
                 Column {
                     UnavailableRouteEndpointDetails(
-                        label = "起点",
+                        label = RouteErrorCopy.START,
                         endpoint = segment.origin,
                         modifier = Modifier.testTag("failed-segment-origin"),
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     UnavailableRouteEndpointDetails(
-                        label = "终点",
+                        label = RouteErrorCopy.END,
                         endpoint = segment.destination,
                         modifier = Modifier.testTag("failed-segment-destination"),
                     )
                 }
             }
             Text(
-                "将以公交模式打开 Google 地图，并把这两个精确坐标填入起点和终点。",
+                RouteErrorCopy.OPEN_GOOGLE_BODY,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
             if (googleMapsLaunchFailed) {
                 Text(
-                    "无法打开 Google 地图或网页链接，请确认设备已安装可处理地图链接的应用。",
+                    RouteErrorCopy.OPEN_GOOGLE_FAILED,
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
@@ -209,7 +211,7 @@ internal fun UnavailableRouteDetailsSheet(
             ) {
                 Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("在 Google 地图中查看路线")
+                Text(RouteErrorCopy.OPEN_GOOGLE)
             }
         }
     }
@@ -240,12 +242,12 @@ internal fun UnavailableRouteEndpointDetails(
             fontWeight = FontWeight.SemiBold,
         )
         Text(
-            "纬度 ${formatCoordinate(endpoint.coordinate.latitude)}",
+            RouteErrorCopy.latitude(formatCoordinate(endpoint.coordinate.latitude)),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium.merge(NumericTextStyle),
         )
         Text(
-            "经度 ${formatCoordinate(endpoint.coordinate.longitude)}",
+            RouteErrorCopy.longitude(formatCoordinate(endpoint.coordinate.longitude)),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium.merge(NumericTextStyle),
         )

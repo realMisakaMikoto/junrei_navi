@@ -47,8 +47,3 @@ internal fun availableSearchMapProvider(
     MapProvider.GOOGLE -> provider
     null -> null
 }
-
-internal fun MapProvider.searchMapLabel(): String = when (this) {
-    MapProvider.GOOGLE -> "Google 地图"
-    MapProvider.AMAP -> "高德地图"
-}

@@ -32,7 +32,7 @@ TRIP_PILL_PREFIX = "\u884c\u7a0b \u00b7 "
 PLAN = "\u89c4\u5212\u8def\u7ebf"
 # The generate button exists only on the planner card, unlike "plan route" which home also shows.
 PLANNER_ACTION = "\u751f\u6210\u8def\u7ebf"
-RECOVERY_ACTION = "\u8fd4\u56de\u9009\u62e9\u5730\u70b9"
+RECOVERY_ACTION = "\u8fd4\u56de\u9996\u9875"
 BACKUP_PATHS = [
     DRAFT, "files/planner-draft/current.tmp",
     "shared_prefs/anitabi_settings_v2.xml", "shared_prefs/anitabi_settings_v2.xml.bak",

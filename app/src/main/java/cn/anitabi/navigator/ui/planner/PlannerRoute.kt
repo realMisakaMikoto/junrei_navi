@@ -18,12 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,16 +26,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.navigation.NavigationControlAvailability
 import cn.anitabi.navigator.navigation.requestGoogleNavigationTerms
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.isExternalMapNavigation
-import cn.anitabi.navigator.ui.components.JournalTopBar
 import androidx.core.content.ContextCompat
 import android.content.pm.PackageManager
+import cn.anitabi.navigator.ui.copy.RouteErrorCopy
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.DraftCopy
+import cn.anitabi.navigator.ui.copy.SavedTripCopy
+import cn.anitabi.navigator.ui.design.InkButton
+import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.Notice
+import cn.anitabi.navigator.ui.design.SheetHeader
+import cn.anitabi.navigator.ui.design.Space
+import cn.anitabi.navigator.ui.design.TextAction
 
 @SuppressLint("InlinedApi")
 @Composable
@@ -60,7 +66,7 @@ fun PlannerRoute(
         } else {
             val activity = context.findActivity()
             if (activity == null) {
-                viewModel.navigationPermissionDenied("无法打开 Google 导航条款，请重新打开应用后再试")
+                viewModel.navigationPermissionDenied(RouteErrorCopy.TERMS_FAILED)
             } else if (!navigationTermsRequestInFlight) {
                 navigationTermsRequestInFlight = true
                 requestGoogleNavigationTerms(
@@ -187,31 +193,24 @@ fun PlannerRoute(
     }
     val plan = state.plan
     if (state.isRestoringDraft || state.draftRecoveryError != null) {
-        Column(Modifier.fillMaxSize()) {
-            JournalTopBar("\u6062\u590d\u89c4\u5212\u8349\u7a3f", onBack)
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (state.isRestoringDraft) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text("\u6b63\u5728\u6062\u590d\u5730\u70b9\u4e0e\u89c4\u5212\u8bbe\u7f6e")
-                } else {
-                    Text(state.draftRecoveryError.orEmpty(), color = MaterialTheme.colorScheme.error)
-                    Button(onClick = onBack) { Text("\u8fd4\u56de\u9009\u62e9\u5730\u70b9") }
-                }
+        PlannerRestorePage(DraftCopy.RESTORING_TITLE, onBack) {
+            if (state.isRestoringDraft) {
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = LocalAppColors.current.ink)
+                Notice(CommonCopy.LOADING)
+            } else {
+                Notice(state.draftRecoveryError.orEmpty(), warning = true)
+                InkButton(DraftCopy.BACK_HOME, onBack, Modifier.fillMaxWidth().padding(top = Space.m))
             }
         }
     } else if (plan == null && state.restoredTourId != null) {
-        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
-                cn.anitabi.navigator.ui.components.JournalTopBar("恢复保存的行程", onBack)
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(state.anime?.nameCn ?: state.anime?.name.orEmpty(), style = MaterialTheme.typography.titleLarge)
-                    Text("保留原有地点、顺序与规划设置，重新获取路线。")
-                    if (state.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    state.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    if (!state.isLoading) Button(onClick = viewModel::generate) { Text("重试刷新") }
-                    TextButton(onClick = onBack) { Text("返回行程记录") }
-                }
+        PlannerRestorePage(state.anime?.nameCn ?: state.anime?.name ?: SavedTripCopy.REPLAN, onBack) {
+            Notice(DraftCopy.SAVED_BODY)
+            if (state.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = LocalAppColors.current.ink)
+            state.errorMessage?.let { Notice(it, warning = true) }
+            if (!state.isLoading) {
+                InkButton(CommonCopy.RETRY, viewModel::generate, Modifier.fillMaxWidth().padding(top = Space.m))
             }
+            TextAction(DraftCopy.BACK_TRIPS, onBack, Modifier.fillMaxWidth())
         }
     } else {
         val stops = remember(state.selectedPoints, classify) { stopsMapContent(state.selectedPoints, classify) }
@@ -248,6 +247,19 @@ fun PlannerRoute(
             mapContent = { padding ->
                 RouteMap(if (plan != null) route else stops, Modifier.fillMaxSize(), padding)
             },
+        )
+    }
+}
+
+/** A plain page shown while the planner restores its settings or when it cannot. */
+@Composable
+private fun PlannerRestorePage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().background(LocalAppColors.current.surface).statusBarsPadding().navigationBarsPadding()) {
+        SheetHeader(title, Modifier.padding(horizontal = Space.l), closeLabel = CommonCopy.CLOSE, onClose = onBack)
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.l, vertical = Space.m),
+            verticalArrangement = Arrangement.spacedBy(Space.s),
+            content = content,
         )
     }
 }

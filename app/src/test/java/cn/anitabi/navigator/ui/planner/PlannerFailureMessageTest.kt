@@ -15,7 +15,7 @@ class PlannerFailureMessageTest {
         val message = plannerFailureMessage(ApiException.QuotaExhausted())
 
         assertEquals(
-            "本月共享路线额度已用尽，暂时无法查询；不会继续产生费用",
+            "这个月大家共用的路线查询次数用完了，下个月恢复，不会产生费用",
             message,
         )
     }
@@ -25,7 +25,7 @@ class PlannerFailureMessageTest {
         val message = plannerFailureMessage(ApiException.Network(IOException("reset")))
 
         assertEquals(
-            "无法连接路线服务；当前网络出口可能被拦截，请切换网络后重试",
+            "连不上路线服务，当前网络可能被拦截，请换个网络再试",
             message,
         )
     }
@@ -42,7 +42,7 @@ class PlannerFailureMessageTest {
         )
 
         assertEquals(
-            "第 2/5 段在所选时间未找到公交或步行路线，请调整时间、顺序或出行方式",
+            "第 2/5 段在这个时间找不到公交或步行路线，请换个时间、顺序或出行方式",
             message,
         )
     }

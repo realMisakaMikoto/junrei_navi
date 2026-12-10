@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.PlannerDraft
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.data.network.ApiException
@@ -25,6 +24,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import cn.anitabi.navigator.ui.copy.DraftCopy
+import cn.anitabi.navigator.ui.copy.MessageCopy
 
 class SearchViewModel(
     private val bangumiApi: BangumiApi,
@@ -44,7 +45,7 @@ class SearchViewModel(
                     val draft = saved.draft
                     mutableState.update { current ->
                         val error = if (saved.problem == PlannerDraftProblem.WRITE_FAILED) {
-                            "草稿修改未能保存，请检查设备存储后重试；离开应用前请再次操作"
+                            DraftCopy.SELECTION_SAVE_FAILED
                         } else current.errorMessage
                         if (draft == null) current.copy(draftId = null, selectedPointIds = emptySet(), errorMessage = error)
                         else {
@@ -72,7 +73,7 @@ class SearchViewModel(
     fun search() {
         val keyword = state.value.query.trim()
         if (keyword.isEmpty()) {
-            mutableState.update { it.copy(errorMessage = "请输入动漫名称") }
+            mutableState.update { it.copy(errorMessage = MessageCopy.ENTER_NAME) }
             return
         }
         searchJob?.cancel()
@@ -152,20 +153,6 @@ class SearchViewModel(
         }
     }
 
-    fun openSelection() {
-        mutableState.update { current ->
-            if (current.selectedAnimeData.isEmpty()) {
-                current.copy(errorMessage = "请至少选择一部动画")
-            } else {
-                current.copy(selectionOpen = true, showList = false, errorMessage = null)
-            }
-        }
-    }
-
-    fun backToResults() {
-        mutableState.update { it.copy(selectionOpen = false, errorMessage = null) }
-    }
-
     fun togglePoint(pointId: String) {
         mutableState.update { current ->
             val selected = current.selectedPointIds
@@ -173,25 +160,6 @@ class SearchViewModel(
                 pointId in selected -> current.copy(selectedPointIds = selected - pointId, errorMessage = null)
                 else -> current.copy(selectedPointIds = selected + pointId, errorMessage = null)
             }
-        }
-        persistSelection()
-    }
-
-    fun updateVisibleBounds(bounds: GeoBounds) {
-        mutableState.update { it.copy(visibleBounds = bounds) }
-    }
-
-    fun selectVisiblePoints(displayedPointIds: Set<String>) {
-        mutableState.update { current ->
-            val visible = current.combinedPilgrimageData?.points.orEmpty()
-                .filter { point ->
-                    point.id in displayedPointIds && current.visibleBounds?.contains(point) == true
-                }
-                .map(PilgrimagePoint::id)
-            current.copy(
-                selectedPointIds = current.selectedPointIds + visible,
-                errorMessage = null,
-            )
         }
         persistSelection()
     }
@@ -234,72 +202,23 @@ class SearchViewModel(
         else selectDiscoveryPoints(anime, listOf(point))
     }
 
-    fun setShowList(showList: Boolean) {
-        mutableState.update { it.copy(showList = showList, errorMessage = null) }
-    }
-
-    fun selectMapProvider(provider: MapProvider) {
-        mutableState.update {
-            it.copy(
-                selectedMapProvider = provider,
-                showList = false,
-                visibleBounds = null,
-                errorMessage = null,
-            )
-        }
-    }
-
-    fun handleMapUnavailable(provider: MapProvider) {
-        mutableState.update {
-            it.copy(
-                showList = true,
-                visibleBounds = null,
-                errorMessage = "${provider.searchMapLabel()}暂时无法加载，已切换为列表选点",
-            )
-        }
-    }
-
-    fun openPlanner() {
-        mutableState.update { current ->
-            if (current.selectedPointIds.size < 2) {
-                current.copy(errorMessage = "至少选择 2 个巡礼点才能规划路线")
-            } else {
-                current.copy(plannerOpen = true, errorMessage = null)
-            }
-        }
-    }
-
-    fun closePlanner() {
-        mutableState.update { it.copy(plannerOpen = false, errorMessage = null) }
-    }
-
     fun openNavigation() {
-        mutableState.update { it.copy(navigationOpen = true, hiddenNavigationTourId = null) }
+        mutableState.update { it.copy(hiddenNavigationTourId = null) }
     }
 
     fun closeNavigation(tourId: String?) {
-        mutableState.update {
-            it.copy(navigationOpen = false, hiddenNavigationTourId = tourId)
-        }
-    }
-
-    fun openAbout() {
-        mutableState.update { it.copy(aboutOpen = true) }
-    }
-
-    fun closeAbout() {
-        mutableState.update { it.copy(aboutOpen = false) }
+        mutableState.update { it.copy(hiddenNavigationTourId = tourId) }
     }
 
     suspend fun preparePlanner(): String? {
         val drafts = draftRepository ?: return null
         if (state.value.selectedPointIds.size < 2) {
-            mutableState.update { it.copy(errorMessage = "至少选择 2 个巡礼点才能规划路线") }
+            mutableState.update { it.copy(errorMessage = MessageCopy.TWO_STOPS) }
             return null
         }
         val id = persistSelection() ?: return null
         if (!drafts.flush(id)) {
-            mutableState.update { it.copy(errorMessage = "草稿未能保存，请检查设备存储后重试") }
+            mutableState.update { it.copy(errorMessage = DraftCopy.SAVE_FAILED) }
             return null
         }
         return id
@@ -341,14 +260,14 @@ class SearchViewModel(
     private fun handleFailure(throwable: Throwable) {
         if (throwable is CancellationException) throw throwable
         val message = when (throwable) {
-            is ApiException.NotFound -> "Anitabi 暂无这部作品的巡礼数据"
-            is ApiException.RateLimited -> "请求过于频繁，请稍后再试"
-            is ApiException.Forbidden -> "当前公网 IP 被公共服务拒绝，请更换网络后重试"
-            is ApiException.Network -> "网络不可用，可查看已缓存作品"
-            is ApiException.Server -> "公共服务暂时不可用，请稍后再试"
-            is ApiException.InvalidResponse -> "公共服务返回了无法识别的数据"
-            is ApiException.Http -> "公共服务请求失败，请稍后再试"
-            else -> throwable.message ?: "加载失败，请稍后再试"
+            is ApiException.NotFound -> MessageCopy.NO_PLACES
+            is ApiException.RateLimited -> MessageCopy.RATE_LIMITED
+            is ApiException.Forbidden -> MessageCopy.FORBIDDEN
+            is ApiException.Network -> MessageCopy.OFFLINE
+            is ApiException.Server -> MessageCopy.SERVER
+            is ApiException.InvalidResponse -> MessageCopy.BAD_DATA
+            is ApiException.Http -> MessageCopy.HTTP
+            else -> throwable.message ?: MessageCopy.FAILED
         }
         mutableState.update { it.copy(isLoading = false, errorMessage = message) }
     }
@@ -462,15 +381,8 @@ data class SearchUiState(
     val selectedAnimeData: Map<Long, PilgrimageData> = emptyMap(),
     val loadingAnimeIds: Set<Long> = emptySet(),
     val selectedPointIds: Set<String> = emptySet(),
-    val visibleBounds: GeoBounds? = null,
     val isLoading: Boolean = false,
-    val showList: Boolean = false,
-    val selectedMapProvider: MapProvider? = null,
-    val selectionOpen: Boolean = false,
-    val plannerOpen: Boolean = false,
-    val navigationOpen: Boolean = false,
     val hiddenNavigationTourId: String? = null,
-    val aboutOpen: Boolean = false,
     val errorMessage: String? = null,
     /** Bangumi works opened as list-only cards; not part of the selection. */
     val remoteWorks: Map<Long, RemoteWork> = emptyMap(),
