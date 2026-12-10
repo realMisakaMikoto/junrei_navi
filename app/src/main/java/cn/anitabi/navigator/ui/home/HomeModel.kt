@@ -2,11 +2,13 @@ package cn.anitabi.navigator.ui.home
 
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.mapProvider
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.discovery.DiscoveryCity
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.search.SearchUiState
@@ -120,4 +122,15 @@ internal fun homeDataStatus(data: cn.anitabi.navigator.data.discovery.DiscoveryS
     data.error == cn.anitabi.navigator.data.discovery.DiscoveryError.NETWORK -> HomeDataStatus.OFFLINE
     !data.detailsCurrent && (data.refreshing || data.loadingSubjectIds.isNotEmpty()) -> HomeDataStatus.PARTIAL
     else -> HomeDataStatus.READY
+}
+
+/** The trip being navigated, until it is completed or ended; shown as the "continue" row. */
+fun ongoingTrip(navigation: NavigationRuntimeState): OngoingTrip? {
+    val plan = navigation.plan ?: return null
+    if (navigation.progress?.state == NavigationState.COMPLETED || navigation.progress?.state == NavigationState.ENDED) return null
+    return OngoingTrip(
+        title = plan.anime.nameCn ?: plan.anime.name,
+        done = navigation.progress?.completedPointIds?.size ?: 0,
+        total = plan.selectedPoints.size,
+    )
 }

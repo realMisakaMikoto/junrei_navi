@@ -12,14 +12,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -35,15 +42,20 @@ import cn.anitabi.navigator.data.repository.PilgrimageData
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.HomeCopy
+import cn.anitabi.navigator.ui.copy.PointCopy
 import cn.anitabi.navigator.ui.copy.TripCopy
+import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportSnapshot
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportToken
+import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.search.SearchUiState
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -62,28 +74,40 @@ class MapHomeScreenTest {
         composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed()
     }
 
+    @Test fun keyboardSearchStaysLocalAndBangumiNeedsATap() {
+        val harness = Harness()
+        show(harness)
+        harness.open(DiscoveryPanel.Search)
+        composeRule.onNodeWithTag(TestTags.SEARCH_FIELD).performTextInput("Synthetic")
+        composeRule.onNodeWithTag(TestTags.SEARCH_FIELD).performImeAction()
+        composeRule.runOnIdle { assertEquals(0, harness.bangumiRequests) }
+        composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasTestTag(TestTags.BANGUMI_SEARCH))
+        composeRule.onNodeWithTag(TestTags.BANGUMI_SEARCH).performClick()
+        composeRule.runOnIdle { assertEquals(1, harness.bangumiRequests) }
+    }
+
     @Test fun areaChipOpensTheWorkAndAddAllAsksOnce() {
         val harness = Harness()
         show(harness)
         composeRule.onNodeWithTag(TestTags.workChip(101)).assertIsDisplayed().performClick()
-        composeRule.onNodeWithText("Synthetic Subject 101").assertIsDisplayed()
+        composeRule.onNodeWithText(SUBJECT_101).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).assertIsEnabled().performClick()
         composeRule.runOnIdle { assertEquals(1, harness.addAllRequests) }
     }
 
     @Test fun planNeedsTwoSpotsOnOneMap() {
-        val harness = Harness(selected = listOf("point-0"))
+        val harness = Harness(selected = setOf(id(101, 0)))
         show(harness)
         composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertIsDisplayed()
         composeRule.onNodeWithText(TripCopy.pill(1)).performClick()
         composeRule.onNodeWithText(TripCopy.MIN_TWO).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.TRIP_PLAN).assertIsNotEnabled()
 
-        harness.select("point-0", "point-13")
+        harness.selectedIds = setOf(id(101, 0), id(101, 13))
         composeRule.onNodeWithText(TripCopy.MIXED_REGIONS).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.TRIP_PLAN).assertIsNotEnabled()
 
-        harness.select("point-0", "point-1")
+        harness.selectedIds = setOf(id(101, 0), id(101, 1))
         composeRule.onNodeWithTag(TestTags.TRIP_PLAN).assertIsEnabled().performClick()
         composeRule.runOnIdle { assertEquals(1, harness.planRequests) }
     }
@@ -102,6 +126,7 @@ class MapHomeScreenTest {
     @Test fun mapFailureOffersRetryInsteadOfAList() {
         val harness = Harness(initial = fixture().copy(listMode = true, mapFailed = true))
         show(harness)
+        composeRule.onNodeWithTag(TestTags.DISCOVERY_MAP).assertDoesNotExist()
         composeRule.onNodeWithTag(TestTags.MAP_RETRY).assertIsDisplayed().performClick()
         composeRule.runOnIdle { assertEquals(1, harness.retryRequests) }
         composeRule.onNodeWithTag(TestTags.DISCOVERY_MAP).assertIsDisplayed()
@@ -113,13 +138,136 @@ class MapHomeScreenTest {
         val bounds = composeRule.onNodeWithTag(TestTags.SHEET).assertIsDisplayed().getUnclippedBoundsInRoot()
         assertEquals(Size.sideSheetWidth.value, (bounds.right - bounds.left).value, 1f)
         composeRule.onNodeWithTag(TestTags.MAP_LOCATE).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed()
     }
 
-    private fun show(harness: Harness, width: Dp = 360.dp, height: Dp = 720.dp) {
+    @Test fun shortLandscapeKeepsSearchTripAndMapControlsReachable() {
+        val harness = Harness(selected = setOf(id(101, 0), id(101, 1)))
+        show(harness, width = 640.dp, height = 360.dp)
+        composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.MAP_LOCATE).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.MAP_LAYERS).assertIsDisplayed()
+    }
+
+    @Test fun largeFontAndDarkThemeKeepTheMainActionsReachable() {
+        val harness = Harness(selected = setOf(id(101, 0), id(101, 1)))
+        show(harness, fontScale = 1.3f, dark = true)
+        composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(TestTags.TRIP_PLAN).assertIsDisplayed().assertIsEnabled()
+    }
+
+    @Test fun messageShowsWhileTheCardIsSmallAndThenGoesAway() {
+        val message = "Synthetic draft could not be saved"
+        val base = fixture()
+        val small = base.copy(
+            message = message,
+            panel = base.panel.remember(base.panel.current.key, base.panel.presentation.copy(detent = PanelDetent.COLLAPSED)),
+        )
+        val harness = Harness(initial = small)
+        composeRule.mainClock.autoAdvance = false
+        show(harness)
+        composeRule.mainClock.advanceTimeBy(100)
+        composeRule.onNodeWithText(message).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.SHEET_LIST).assertDoesNotExist()
+        composeRule.mainClock.advanceTimeBy(3_000)
+        composeRule.onNodeWithText(message).assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, harness.messagesShown) }
+    }
+
+    @Test fun handleStepsTheCardAndBackClosesLayersInOrder() {
+        val harness = Harness()
+        show(harness)
+        composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
+        composeRule.runOnIdle { assertEquals(PanelDetent.EXPANDED, harness.state.panel.presentation.detent) }
+        composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
+        composeRule.runOnIdle { assertEquals(PanelDetent.HALF, harness.state.panel.presentation.detent) }
+
+        composeRule.onNodeWithTag(TestTags.workChip(101)).performClick()
+        composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasTestTag(TestTags.pointRow(id(101, 0))))
+        composeRule.onNodeWithTag(TestTags.pointRow(id(101, 0))).performClick()
+        composeRule.runOnIdle { assertEquals(DiscoveryPanel.Point(id(101, 0)), harness.state.panel.current) }
+        composeRule.onNodeWithTag(TestTags.SHEET_CLOSE).performClick()
+        composeRule.runOnIdle { assertEquals(DiscoveryPanel.Subject(101), harness.state.panel.current) }
+        composeRule.onNodeWithTag(TestTags.SHEET_CLOSE).performClick()
+        composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed()
+    }
+
+    @Test fun switchingMapsKeepsTheTrip() {
+        val harness = Harness(selected = setOf(id(101, 0), id(101, 1)))
+        show(harness)
+        composeRule.onNodeWithTag(TestTags.MAP_LAYERS).performClick()
+        composeRule.onNodeWithText(HomeCopy.REGION_CHINA).performClick()
+        composeRule.runOnIdle { assertEquals(MapProvider.AMAP, harness.state.provider) }
+        composeRule.onNodeWithText(TripCopy.pill(2)).assertIsDisplayed()
+    }
+
+    @Test fun nearbyAsksForLocationFirst() {
+        val harness = Harness()
+        show(harness)
+        composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasText(HomeCopy.NEARBY_OFF))
+        composeRule.onNodeWithText(HomeCopy.NEARBY_ON).performClick()
+        composeRule.runOnIdle { assertEquals(1, harness.locateRequests) }
+    }
+
+    @Test fun failedAndPartialDataSayWhatIsMissing() {
+        val harness = Harness(initial = fixture().copy(data = DiscoveryState(initialized = true)))
+        show(harness)
+        composeRule.onNodeWithText(WorkCopy.COULD_NOT_LOAD).assertIsDisplayed()
+        composeRule.onNodeWithText(CommonCopy.RETRY).performClick()
+        composeRule.runOnIdle { assertEquals(1, harness.refreshRequests) }
+
+        harness.state = fixture().let { it.copy(data = it.data.copy(refreshing = true)) }
+        composeRule.onNodeWithText(HomeCopy.PARTIAL).assertIsDisplayed()
+        // Partial data still shows the spots it has.
+        composeRule.onNodeWithTag(TestTags.workChip(101)).assertIsDisplayed()
+    }
+
+    @Test fun spotWithoutDetailsCanStillBeAddedAndLinksOpenOnlyOnTap() {
+        val harness = Harness()
+        show(harness)
+        harness.open(DiscoveryPanel.Point(MISSING_DETAILS))
+        composeRule.onNodeWithText(WorkCopy.COULD_NOT_LOAD).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT).assertIsEnabled().performClick()
+        composeRule.runOnIdle { assertTrue(MISSING_DETAILS in harness.selectedIds) }
+        composeRule.onNodeWithText(PointCopy.ADDED).assertIsDisplayed()
+
+        harness.open(DiscoveryPanel.Point(id(101, 0)))
+        composeRule.runOnIdle { assertTrue(harness.openedUris.isEmpty()) }
+        composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasText(PointCopy.OPEN_LINK))
+        composeRule.onNodeWithText(PointCopy.OPEN_LINK).performClick()
+        composeRule.runOnIdle { assertEquals(listOf(SOURCE_URL), harness.openedUris) }
+    }
+
+    @Test fun imagesOffKeepsEverySpotAndItsRow() {
+        val harness = Harness(imagesEnabled = false)
+        show(harness)
+        harness.open(DiscoveryPanel.Subject(102))
+        val last = id(102, POINTS_PER_SUBJECT - 1)
+        composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasTestTag(TestTags.pointRow(last)))
+        composeRule.onNodeWithTag(TestTags.pointRow(last)).assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertEquals(DiscoveryPanel.Point(last), harness.state.panel.current) }
+    }
+
+    @Test fun groupsFoldAndEpisodeModeKeepsTheTrip() {
+        val harness = Harness(selected = setOf(id(101, 0)))
+        show(harness)
+        harness.open(DiscoveryPanel.Subject(101))
+        composeRule.onNodeWithTag(TestTags.pointRow(id(101, 0))).assertExists()
+        composeRule.onNodeWithText("Synthetic Group A · 8").performClick()
+        composeRule.onNodeWithTag(TestTags.pointRow(id(101, 0))).assertDoesNotExist()
+        composeRule.onNodeWithText(WorkCopy.BY_EPISODE).performClick()
+        composeRule.runOnIdle { assertTrue(harness.state.groupByEpisode) }
+        composeRule.onNodeWithText(CommonCopy.episode(1) + " · 8").assertIsDisplayed()
+        composeRule.onNodeWithText(TripCopy.pill(1)).assertIsDisplayed()
+    }
+
+    private fun show(harness: Harness, width: Dp = 360.dp, height: Dp = 720.dp, fontScale: Float = 1f, dark: Boolean = false) {
         composeRule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
-                AnitabiTheme(appearance = AppAppearance.LIGHT) {
-                    Box(Modifier.requiredSize(width, height)) { harness.Content() }
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale), LocalUriHandler provides harness.uriHandler) {
+                AnitabiTheme(appearance = if (dark) AppAppearance.DARK else AppAppearance.LIGHT) {
+                    Box(Modifier.requiredSize(width, height)) { harness.Content(dark) }
                 }
             }
         }
@@ -127,28 +275,40 @@ class MapHomeScreenTest {
 
     private class Harness(
         initial: DiscoveryUiState = fixture(),
-        selected: List<String> = emptyList(),
+        selected: Set<String> = emptySet(),
         privacyReady: Boolean = true,
+        imagesEnabled: Boolean = true,
     ) {
         var state by mutableStateOf(initial)
-        var selection by mutableStateOf(selectionOf(selected))
+        var selectedIds by mutableStateOf(selected)
+        var query by mutableStateOf("")
         var privacyReady by mutableStateOf(privacyReady)
+        var imagesEnabled by mutableStateOf(imagesEnabled)
         var addAllRequests = 0
         var planRequests = 0
         var retryRequests = 0
+        var refreshRequests = 0
+        var locateRequests = 0
+        var bangumiRequests = 0
+        var messagesShown = 0
         var totalFakeMaps = 0
+        val openedUris = mutableListOf<String>()
+        val uriHandler = object : UriHandler {
+            override fun openUri(uri: String) { openedUris += uri }
+        }
 
-        fun select(vararg rawIds: String) { selection = selectionOf(rawIds.toList()) }
-
-        private fun open(panel: DiscoveryPanel) { state = state.copy(panel = state.panel.open(panel)) }
+        fun open(panel: DiscoveryPanel) { state = state.copy(panel = state.panel.open(panel)) }
+        private fun toggle(id: String) { selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id }
 
         @Composable
-        fun Content() {
+        fun Content(dark: Boolean) {
             MapHomeScreen(
                 ui = HomeUi(
                     discovery = state,
-                    selection = selection,
+                    selection = selectionOf(selectedIds).copy(query = query),
                     privacyReady = privacyReady,
+                    imagesEnabled = imagesEnabled,
+                    darkTheme = dark,
                     // Synthetic split: low longitudes on one map, high ones on the other.
                     classify = { if (it.longitude < 12) TerritoryRegion.JAPAN else TerritoryRegion.MAINLAND_CHINA },
                 ),
@@ -159,12 +319,22 @@ class MapHomeScreenTest {
                     onPanelPresentation = { key, presentation -> state = state.copy(panel = state.panel.remember(key, presentation)) },
                     onBack = { state = state.copy(panel = state.panel.back()) },
                     onOpenSearch = { open(DiscoveryPanel.Search) },
+                    onQuery = { query = it },
+                    onSearchBangumi = { bangumiRequests++ },
                     onSubject = { open(DiscoveryPanel.Subject(it)) },
                     onPoint = { id, _ -> open(DiscoveryPanel.Point(id)) },
+                    onTogglePoint = { toggle(it.id) },
+                    onRemoveSelected = { toggle(it) },
                     onOpenTrip = { open(DiscoveryPanel.Trip) },
                     onOpenTrips = { open(DiscoveryPanel.Trips) },
+                    onGroupByEpisode = { state = state.copy(groupByEpisode = it) },
                     onAddAll = { addAllRequests++; 3 },
                     onPlan = { planRequests++ },
+                    onProvider = { state = state.copy(provider = it) },
+                    onImagesEnabled = { imagesEnabled = it },
+                    onLocate = { locateRequests++ },
+                    onRefresh = { refreshRequests++ },
+                    onMessageShown = { messagesShown++; state = state.copy(message = null) },
                     onAmapConsent = { privacyReady = true },
                     onRetryMap = { retryRequests++; state = state.copy(listMode = false, mapFailed = false) },
                 ),
@@ -180,17 +350,25 @@ class MapHomeScreenTest {
     }
 
     private companion object {
+        const val POINTS_PER_SUBJECT = 16
+        const val SUBJECT_101 = "Synthetic Subject 101"
+        const val SOURCE_URL = "https://example.com/synthetic-source"
+        const val MISSING_DETAILS = "102::point-missing"
+
+        fun id(subject: Long, index: Int) = "$subject::point-$index"
+
         // No downloaded names, coordinates, images, or provider responses are used.
         val points = listOf(101L, 102L).flatMap { subject ->
-            (0 until 16).map { index ->
+            (0 until POINTS_PER_SUBJECT).map { index ->
                 DiscoveryPoint(
                     subject, "point-$index", GeoPoint(0.0, index.toDouble()),
                     name = "Synthetic Point $subject-$index", detailsVersion = "fixture",
                     groupName = if (index < 8) "Synthetic Group A" else "Synthetic Group B",
                     episode = if (index < 8) "1" else "2",
+                    source = "Synthetic source", sourceUrl = SOURCE_URL,
                 )
             }
-        }
+        } + DiscoveryPoint(102L, "point-missing", GeoPoint(0.0, 3.5))
         val subjects = listOf(101L, 102L).map { id ->
             DiscoverySubject(Anime(id, "Synthetic Subject $id"), city = "Test City", pointIds = points.filter { it.subjectId == id }.map { it.id })
         }
@@ -205,17 +383,19 @@ class MapHomeScreenTest {
             )
         }
 
-        fun selectionOf(rawIds: List<String>): SearchUiState {
-            if (rawIds.isEmpty()) return SearchUiState()
-            val subject = subjects.first()
-            val data = PilgrimageData(
-                subject.anime,
-                points.filter { it.subjectId == subject.id }.map { it.toPilgrimagePoint().copy(id = it.rawId) },
-                subject.pointIds.size,
-            )
+        /** The shared selection as SearchViewModel holds it: per-work data plus scoped point ids. */
+        fun selectionOf(scopedIds: Set<String>): SearchUiState {
+            if (scopedIds.isEmpty()) return SearchUiState()
+            val bySubject = subjects.filter { subject -> scopedIds.any { it.startsWith("${subject.id}::") } }
             return SearchUiState(
-                selectedAnimeData = mapOf(subject.id to data),
-                selectedPointIds = rawIds.map { "${subject.id}::$it" }.toSet(),
+                selectedAnimeData = bySubject.associate { subject ->
+                    subject.id to PilgrimageData(
+                        subject.anime,
+                        points.filter { it.subjectId == subject.id }.map { it.toPilgrimagePoint().copy(id = it.rawId) },
+                        subject.pointIds.size,
+                    )
+                },
+                selectedPointIds = scopedIds,
             )
         }
     }

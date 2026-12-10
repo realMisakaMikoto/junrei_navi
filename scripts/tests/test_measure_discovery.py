@@ -181,6 +181,15 @@ class MeasurementDriverTest(unittest.TestCase):
             with self.subTest(field=field, value=value):
                 self.assertIsNone(DRIVER.stage_values(diagnostics, DRIVER.PIXEL_PHASES)["FIRST_VIEWPORT_POINTS_DRAWN"]["millis"])
 
+    def test_warm_states_stop_before_any_device_work_on_the_v3_home(self):
+        for state in ("warm_return", "ready_viewport"):
+            with self.subTest(state=state), self.assertRaises(DRIVER.Failure) as raised:
+                DRIVER.validate_start_state_supported(SimpleNamespace(start_state=state))
+            self.assertEqual("warm_states_need_v3_home_reset_path", raised.exception.code)
+            self.assertTrue(raised.exception.fatal)
+        for state in ("cold_no_cache", "cold_valid_cache"):
+            DRIVER.validate_start_state_supported(SimpleNamespace(start_state=state))
+
     def test_ready_condition_requires_frozen_10k_normal_images_and_keeps_twenty_attempts(self):
         args = SimpleNamespace(start_state="ready_viewport", size=10000, data_profile="normal", image_profile="normal")
         DRIVER.validate_ready_condition(args)

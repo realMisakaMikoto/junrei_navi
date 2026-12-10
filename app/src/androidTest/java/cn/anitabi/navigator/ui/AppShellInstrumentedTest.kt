@@ -10,6 +10,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -57,6 +59,11 @@ import cn.anitabi.navigator.navigation.NavigationRuntime
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.security.AppSettingsStore
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.HomeCopy
+import cn.anitabi.navigator.ui.copy.PointCopy
+import cn.anitabi.navigator.ui.copy.TripCopy
+import cn.anitabi.navigator.ui.copy.TripsCopy
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.search.SearchViewModel
 import org.junit.After
@@ -69,7 +76,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real activity/navigation tests with synthetic discovery data and the production list fallback. */
+/** Real activity/navigation tests with synthetic discovery data; no provider SDK map is created. */
 @RunWith(AndroidJUnit4::class)
 class AppShellInstrumentedTest {
     @get:Rule
@@ -137,50 +144,37 @@ class AppShellInstrumentedTest {
     fun completedOnboardingOpensDiscoveryOnEachFreshActivityLaunch() {
         repeat(2) {
             ActivityScenario.launch(MainActivity::class.java).use {
-                awaitListHome()
-                destination(MAP).assertIsSelected()
+                awaitHome()
                 composeRule.onNodeWithTag("onboarding-start").assertDoesNotExist()
-                composeRule.onNodeWithTag("discovery-map").assertDoesNotExist()
-                composeRule.onRoot().captureFrontendReview("app-home-list")
+                composeRule.onRoot().captureFrontendReview("app-home")
             }
         }
         assertTrue(settings.hasCompletedOnboarding())
     }
 
     @Test
-    fun destinationsPreserveQueryPointPanelAndSharedSelection() {
+    fun cardLayersKeepQuerySpotAndSharedSelection() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            awaitListHome()
-            openPoint(SyntheticDiscoveryFixture.FIRST_POINT_NAME)
-            composeRule.onNodeWithTag("discovery-point-select").performClick()
-            composeRule.onNodeWithText(REMOVE_FROM_TRIP).assertIsDisplayed()
+            awaitHome()
+            openSearchedPoint(SyntheticDiscoveryFixture.FIRST_POINT_NAME)
+            composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT).performClick()
+            composeRule.onNodeWithText(PointCopy.ADDED).assertIsDisplayed()
+            composeRule.onNodeWithText(TripCopy.pill(1)).assertIsDisplayed()
 
-            destination(SEARCH).performClick().assertIsSelected()
-            composeRule.onNodeWithTag("search-screen").assertIsDisplayed()
-            composeRule.onNode(hasSetTextAction()).performTextReplacement(SyntheticDiscoveryFixture.FIRST_POINT_NAME)
-            Espresso.closeSoftKeyboard()
-            awaitSelectedSearchPoint()
-            composeRule.onNodeWithText(ONE_SELECTED).assertIsDisplayed()
+            // Back returns to search with the query and the row's selected state intact.
+            Espresso.pressBack()
+            composeRule.onNodeWithTag(TestTags.SEARCH_FIELD).assertTextContains(SyntheticDiscoveryFixture.FIRST_POINT_NAME)
+            composeRule.onNode(hasContentDescription(PointCopy.ADD) and hasAnyAncestor(hasTestTag(TestTags.SHEET_LIST))).assertIsOn()
 
-            destination(TRIPS).performClick().assertIsSelected()
-            composeRule.onNodeWithTag("trips-screen").assertIsDisplayed()
-            composeRule.onNodeWithText("1 \u90e8\u4f5c\u54c1 \u00b7 1 \u4e2a\u5df2\u9009\u5730\u70b9").assertIsDisplayed()
-            composeRule.onRoot().captureFrontendReview("app-trips-selected")
-
-            destination(MAP).performClick().assertIsSelected()
-            assertPanel(SyntheticDiscoveryFixture.FIRST_POINT_NAME)
-            composeRule.onNodeWithText(REMOVE_FROM_TRIP).assertIsDisplayed()
-
-            destination(SEARCH).performClick()
-            composeRule.onNode(hasSetTextAction()).assertTextContains(SyntheticDiscoveryFixture.FIRST_POINT_NAME)
-            awaitSelectedSearchPoint()
-            composeRule.onNodeWithTag("search-content").performScrollToNode(hasContentDescription(REMOVE_FROM_TRIP))
-            composeRule.onNodeWithContentDescription(REMOVE_FROM_TRIP).performClick()
-            composeRule.onNodeWithText(ZERO_SELECTED).assertIsDisplayed()
-
-            destination(MAP).performClick()
-            assertPanel(SyntheticDiscoveryFixture.FIRST_POINT_NAME)
-            composeRule.onNodeWithText(ADD_TO_TRIP).assertIsDisplayed()
+            Espresso.pressBack()
+            composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed()
+            composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertIsDisplayed().performClick()
+            assertLayer(TripCopy.TITLE)
+            composeRule.onNodeWithText(SyntheticDiscoveryFixture.FIRST_POINT_NAME).assertIsDisplayed()
+            composeRule.onRoot().captureFrontendReview("app-trip-selected")
+            composeRule.onNodeWithContentDescription(CommonCopy.REMOVE).performClick()
+            composeRule.onNodeWithText(TripCopy.EMPTY).assertIsDisplayed()
+            composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertDoesNotExist()
         }
     }
 
@@ -208,13 +202,13 @@ class AppShellInstrumentedTest {
                     }
                     ready
                 }
-                awaitListHome()
+                awaitHome()
             }
             try {
                 rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
-                openPoint(SyntheticDiscoveryFixture.FIRST_POINT_NAME)
-                composeRule.onNodeWithTag("discovery-point-select").performClick()
-                composeRule.onNodeWithText(REMOVE_FROM_TRIP).assertIsDisplayed()
+                openSearchedPoint(SyntheticDiscoveryFixture.FIRST_POINT_NAME)
+                composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT).performClick()
+                composeRule.onNodeWithText(PointCopy.ADDED).assertIsDisplayed()
                 var selectedOwner: SearchViewModel? = null
                 scenario.onActivity { selectedOwner = ViewModelProvider(it)[SearchViewModel::class.java] }
                 fun assertSelectedSnapshot() {
@@ -227,7 +221,7 @@ class AppShellInstrumentedTest {
                             .filter { it.id in state.selectedPointIds }.associate { it.id to it.coordinate }
                         assertTrue("Selected source coordinates must remain exactly unchanged", coordinates == expectedCoordinates)
                     }
-                    composeRule.onNodeWithText(REMOVE_FROM_TRIP).assertIsDisplayed()
+                    composeRule.onNodeWithText(PointCopy.ADDED).assertIsDisplayed()
                 }
                 assertSelectedSnapshot()
                 rotate(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
@@ -248,29 +242,27 @@ class AppShellInstrumentedTest {
     }
 
     @Test
-    fun systemBackReturnsPointToSubjectThenOverviewWithoutLeavingHome() {
+    fun systemBackClosesSpotThenWorkThenSearchWithoutLeavingHome() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            awaitListHome()
-            composeRule.onNodeWithText("\u4f5c\u54c1").performClick()
-            composeRule.onNodeWithTag("discovery-panel-list")
-                .performScrollToNode(hasText(SyntheticDiscoveryFixture.SUBJECT_NAME))
-            composeRule.onAllNodes(
-                hasText(SyntheticDiscoveryFixture.SUBJECT_NAME) and hasAnyAncestor(hasTestTag("discovery-panel-list")),
-            ).onFirst().performClick()
-            assertPanel(SyntheticDiscoveryFixture.SUBJECT_NAME)
-            openPoint(SyntheticDiscoveryFixture.SECOND_POINT_NAME)
-            composeRule.onNodeWithTag("discovery-point-select").performClick()
+            awaitHome()
+            search(SyntheticDiscoveryFixture.SUBJECT_NAME)
+            clickResult(SyntheticDiscoveryFixture.SUBJECT_NAME)
+            assertLayer(SyntheticDiscoveryFixture.SUBJECT_NAME)
+            clickResult(SyntheticDiscoveryFixture.SECOND_POINT_NAME)
+            assertLayer(SyntheticDiscoveryFixture.SECOND_POINT_NAME)
+            composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT).performClick()
 
             Espresso.pressBack()
-            assertPanel(SyntheticDiscoveryFixture.SUBJECT_NAME)
-            composeRule.onNodeWithText(ONE_SELECTED).assertIsDisplayed()
-            composeRule.onNodeWithTag("discovery-point-select").assertDoesNotExist()
+            assertLayer(SyntheticDiscoveryFixture.SUBJECT_NAME)
+            composeRule.onNodeWithText(TripCopy.pill(1)).assertIsDisplayed()
+            composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT).assertDoesNotExist()
 
             Espresso.pressBack()
-            assertPanel("\u5de1\u793c\u5730\u70b9")
-            composeRule.onNodeWithText(ONE_SELECTED).assertIsDisplayed()
-            composeRule.onNodeWithContentDescription("\u8fd4\u56de\u4e0a\u4e00\u5c42").assertDoesNotExist()
-            destination(MAP).assertIsSelected()
+            composeRule.onNodeWithTag(TestTags.SEARCH_FIELD).assertIsDisplayed()
+            Espresso.pressBack()
+            composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed()
+            composeRule.onNodeWithText(TripCopy.pill(1)).assertIsDisplayed()
+            composeRule.onNodeWithTag(TestTags.SHEET_CLOSE).assertDoesNotExist()
         }
     }
 
@@ -327,7 +319,7 @@ class AppShellInstrumentedTest {
             composeRule.onNodeWithTag("navigation-control-panel").assertIsDisplayed()
             composeRule.onNodeWithText("\u9ad8\u5fb7\u5730\u56fe\u6682\u65f6\u65e0\u6cd5\u52a0\u8f7d").assertIsDisplayed()
             composeRule.onNodeWithText(SyntheticDiscoveryFixture.SUBJECT_NAME).assertIsDisplayed()
-            composeRule.onNodeWithTag("main-navigation").assertDoesNotExist()
+            composeRule.onNodeWithTag(TestTags.HOME).assertDoesNotExist()
             assertRuntimePreserved()
         }
         try {
@@ -335,15 +327,19 @@ class AppShellInstrumentedTest {
             ActivityScenario.launch(MainActivity::class.java).use {
                 assertNavigationVisible()
                 composeRule.onNodeWithContentDescription("\u8fd4\u56de").performClick()
-                awaitListHome()
-                destination(MAP).assertIsSelected()
+                awaitHome()
                 composeRule.onNodeWithTag("navigation-control-panel").assertDoesNotExist()
                 assertRuntimePreserved()
 
-                destination(TRIPS).performClick().assertIsSelected()
-                composeRule.onNodeWithTag("trips-screen").assertIsDisplayed()
-                composeRule.onNodeWithText("1 / 2 \u4e2a\u5730\u70b9\u5df2\u5b8c\u6210").assertIsDisplayed()
-                composeRule.onNodeWithText("\u8fd4\u56de\u5bfc\u822a").performClick()
+                // The home card offers a way back; so does "my trips" in the menu.
+                composeRule.onNodeWithText(TripsCopy.progress(1, 2), substring = true).assertIsDisplayed()
+                composeRule.onNodeWithText(HomeCopy.BACK_TO_NAV).performClick()
+                assertNavigationVisible()
+                composeRule.onNodeWithContentDescription("\u8fd4\u56de").performClick()
+                awaitHome()
+                openMenu(HomeCopy.MENU_TRIPS)
+                assertLayer(TripsCopy.TITLE)
+                composeRule.onNodeWithText(HomeCopy.BACK_TO_NAV).performClick()
                 assertNavigationVisible()
             }
         } finally {
@@ -356,8 +352,8 @@ class AppShellInstrumentedTest {
     @Test
     fun appearanceChangesImmediatelyAndPersistsAcrossFreshLaunch() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            awaitListHome()
-            composeRule.onNodeWithContentDescription(SETTINGS).performClick()
+            awaitHome()
+            openMenu(HomeCopy.MENU_SETTINGS)
             composeRule.onNodeWithTag("about-screen").assertIsDisplayed()
             var activityBeforeChange: MainActivity? = null
             scenario.onActivity { activityBeforeChange = it }
@@ -382,46 +378,53 @@ class AppShellInstrumentedTest {
         }
 
         ActivityScenario.launch(MainActivity::class.java).use {
-            awaitListHome()
-            composeRule.onNodeWithContentDescription(SETTINGS).performClick()
+            awaitHome()
+            openMenu(HomeCopy.MENU_SETTINGS)
             composeRule.onNodeWithTag("about-content").performScrollToNode(hasText(DARK))
             composeRule.onNodeWithText(DARK).assertIsSelected()
             assertTrue(backgroundLuminance() < 0.2f)
         }
     }
 
-    private fun awaitListHome() {
+    /** Home is up with its card; no SDK map exists because the saved AMap view has no consent. */
+    private fun awaitHome() {
         composeRule.waitUntil(timeoutMillis = 15_000) {
-            composeRule.onAllNodesWithTag("discovery-panel-list").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag(TestTags.HOME_SEARCH).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("discovery-screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("discovery-map").assertDoesNotExist()
-        composeRule.onAllNodesWithTag("discovery-panel").assertCountEquals(1)
+        composeRule.onNodeWithTag(TestTags.HOME).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.DISCOVERY_MAP).assertDoesNotExist()
+        composeRule.onAllNodesWithTag(TestTags.SHEET).assertCountEquals(1)
     }
 
-    private fun openPoint(name: String) {
-        composeRule.onNodeWithTag("discovery-panel-list").performScrollToNode(hasText(name))
-        composeRule.onNodeWithText(name).performClick()
-        assertPanel(name)
+    private fun search(query: String) {
+        composeRule.onNodeWithTag(TestTags.HOME_SEARCH).performClick()
+        composeRule.onNodeWithTag(TestTags.SEARCH_FIELD).performTextReplacement(query)
+        Espresso.closeSoftKeyboard()
     }
 
-    private fun assertPanel(title: String) {
-        composeRule.onAllNodesWithTag("discovery-panel").assertCountEquals(1)
-        composeRule.onNodeWithTag("discovery-panel").assertIsDisplayed().assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, title),
-        )
+    private fun clickResult(text: String) {
+        val result = hasText(text) and hasAnyAncestor(hasTestTag(TestTags.SHEET_LIST))
+        composeRule.waitUntil(timeoutMillis = 10_000) { composeRule.onAllNodes(result).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(result)
+        composeRule.onAllNodes(result).onFirst().performClick()
     }
 
-    private fun awaitSelectedSearchPoint() {
-        composeRule.onNodeWithTag("search-content").performScrollToNode(hasText("\u5730\u56fe\u5185\u641c\u7d22"))
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onAllNodesWithContentDescription(REMOVE_FROM_TRIP).fetchSemanticsNodes().isNotEmpty()
-        }
+    private fun openSearchedPoint(name: String) {
+        search(name)
+        clickResult(name)
+        assertLayer(name)
     }
 
-    private fun destination(label: String) = composeRule.onNode(
-        hasText(label) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected),
-    )
+    /** The card shows exactly one layer, titled [title]. */
+    private fun assertLayer(title: String) {
+        composeRule.onAllNodesWithTag(TestTags.SHEET).assertCountEquals(1)
+        composeRule.onNode(hasText(title) and isHeading()).assertIsDisplayed()
+    }
+
+    private fun openMenu(item: String) {
+        composeRule.onNodeWithTag(TestTags.HOME_MENU).performClick()
+        composeRule.onNodeWithText(item).performClick()
+    }
 
     private fun chooseAppearance(label: String) {
         composeRule.onNodeWithTag("about-content").performScrollToNode(hasText(label))
@@ -432,15 +435,7 @@ class AppShellInstrumentedTest {
         composeRule.onNodeWithTag("about-screen").captureToImage().toPixelMap()[0, 0].luminance()
 
     private companion object {
-        const val MAP = "\u5730\u56fe"
-        const val SEARCH = "\u641c\u7d22"
-        const val TRIPS = "\u884c\u7a0b"
-        const val SETTINGS = "\u5173\u4e8e\u4e0e\u8bbe\u7f6e"
         const val LIGHT = "\u6d45\u8272\u624b\u5e33"
         const val DARK = "\u6df1\u8272\u624b\u5e33"
-        const val ADD_TO_TRIP = "\u52a0\u5165\u884c\u7a0b"
-        const val REMOVE_FROM_TRIP = "\u79fb\u51fa\u884c\u7a0b"
-        const val ONE_SELECTED = "\u5df2\u9009 1 \u4e2a\u5730\u70b9"
-        const val ZERO_SELECTED = "\u5df2\u9009 0 \u4e2a\u5730\u70b9"
     }
 }

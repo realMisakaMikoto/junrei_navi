@@ -56,4 +56,5 @@ object TestTags {
     fun plannerMode(name: String) = "planner-mode-$name"
     fun workChip(id: Long) = "work-chip-$id"
     fun pointRow(id: String) = "point-row-$id"
+    fun thumb(id: String) = "thumb-$id"
 }

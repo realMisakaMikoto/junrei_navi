@@ -7,6 +7,7 @@ import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,8 +19,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -45,6 +44,10 @@ import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.diagnostics.LocalDiscoveryTrace
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.security.AppAppearance
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.home.HomeActions
+import cn.anitabi.navigator.ui.home.HomeUi
+import cn.anitabi.navigator.ui.home.MapHomeScreen
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import java.io.File
@@ -69,7 +72,10 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** Debug-to-Debug nearby UI probe only; never a Release loading or physical-location benchmark. */
+/**
+ * Debug-to-Debug nearby UI probe only; never a Release loading or physical-location benchmark.
+ * Since v0.3 it drives the home card's nearby section; results do not compare with v0.2 runs.
+ */
 class DiscoveryNearbyUiBenchmarkInstrumentedTest {
     @get:Rule val composeRule = createComposeRule()
 
@@ -119,17 +125,19 @@ class DiscoveryNearbyUiBenchmarkInstrumentedTest {
                         Box(Modifier.fillMaxSize().onSizeChanged { windowWidth = it.width; windowHeight = it.height }) {
                             displayed.value?.let { vm ->
                                 val state by vm.state.collectAsState()
-                                DiscoveryScreen(
-                                    state = state.copy(listMode = true), selectedIds = emptySet(), privacyReady = true,
-                                    imagesEnabled = true, darkTheme = false,
-                                    onImagesEnabled = {}, onSearch = {}, onSettings = {}, onProvider = {}, onFilter = vm::toggleFilter,
-                                    onLocate = { vm.locate() }, onResetBearing = {}, onListMode = {}, onBatchMode = vm::setBatchMode,
-                                    onNearby = vm::setNearby, onRefresh = {}, onPoint = { _, _ -> }, onSubject = {}, onTogglePoint = {},
-                                    onBackPanel = vm::backPanel, onPanelPresentation = vm::rememberPanel,
-                                    onGroupByEpisode = vm::setGroupByEpisode, onFitAll = {}, onVisibleIds = {}, onOverlap = {},
-                                    onCameraChanged = {}, onManualMove = {}, onUnavailable = {}, onSelectVisible = {},
-                                    onClearSelection = {}, onPlan = { fixture.routeCalls.incrementAndGet(); error("Routing forbidden") },
-                                    mapContent = { fixture.mapSlotCalls.incrementAndGet(); error("SDK map forbidden in list probe") },
+                                MapHomeScreen(
+                                    ui = HomeUi(discovery = state, privacyReady = true, imagesEnabled = true,
+                                        classify = { TerritoryRegion.OTHER }),
+                                    actions = HomeActions(
+                                        onDetent = vm::setDetent, onPanelPresentation = vm::rememberPanel,
+                                        onBack = vm::backPanel, onLocate = { vm.locate() },
+                                        onPlan = { fixture.routeCalls.incrementAndGet(); error("Routing forbidden") },
+                                    ),
+                                    // A plain box stands in for the map: no provider SDK view is ever built.
+                                    mapContent = { modifier ->
+                                        DisposableEffect(Unit) { fixture.mapSlotCalls.incrementAndGet(); onDispose { } }
+                                        Box(modifier)
+                                    },
                                 )
                             }
                         }
@@ -144,11 +152,12 @@ class DiscoveryNearbyUiBenchmarkInstrumentedTest {
             composeRule.waitUntil(60_000) { vm.state.value.location == fixture.location.get() && !vm.state.value.locating }
             composeRule.runOnUiThread { vm.setNearby(true) }
             awaitRows(vm, fixture, fixture.location.get(), fixture.firstName)
-            // The final row exists beyond the first N lazy rows; this check happens before measured rounds.
-            composeRule.onNodeWithTag("discovery-panel-list").performScrollToIndex(size)
-            composeRule.waitUntil(60_000) { rowShown(fixture.lastName, distance(fixture.location.get(), fixture.lastCoordinate)) }
-            composeRule.onNodeWithTag("discovery-panel-list").performScrollToIndex(0)
-            awaitRows(vm, fixture, fixture.location.get(), fixture.firstName)
+            // The home card lists only the closest spots; full membership is checked on the sorted result
+            // before the measured rounds.
+            composeRule.runOnIdle {
+                val entries = vm.state.value.currentNearby?.entries.orEmpty()
+                require(entries.size == size && entries.last().pointId == fixture.lastId) { "Nearby result incomplete" }
+            }
             fullMembershipObserved = true
             for (index in 1..20) {
                 val nextLocation = GeoPoint(.9 - index * .002, 2.0)
@@ -172,7 +181,7 @@ class DiscoveryNearbyUiBenchmarkInstrumentedTest {
                     trace.counters[DiscoveryLoadCounter.NEARBY_SORT_COUNT] != 1L ||
                     (trace.counters[DiscoveryLoadCounter.DISTANCE_COMPUTATION_COUNT] ?: -1) < size || trace.listenerFailureCount != 0L))
                     roundFailure = "paired_sort_timing_ambiguous_or_missing"
-                if (roundFailure == null && (fixture.sourceCalls.get() != 0 || fixture.routeCalls.get() != 0 || fixture.mapSlotCalls.get() != 0))
+                if (roundFailure == null && (fixture.sourceCalls.get() != 0 || fixture.routeCalls.get() != 0))
                     roundFailure = "fixture_network_or_sdk_boundary_changed"
                 attempts += buildJsonObject {
                     put("attemptedIndex", index); put("completed", roundFailure == null)
@@ -204,17 +213,18 @@ class DiscoveryNearbyUiBenchmarkInstrumentedTest {
             } catch (_: Throwable) { failureCode = "nearby_probe_cleanup_incomplete" }
             output.parentFile?.mkdirs()
             output.writeText(buildJsonObject {
-                put("schemaVersion", 1); put("checkpoint", checkpoint); put("sourceSha", sourceSha)
+                put("schemaVersion", 2); put("checkpoint", checkpoint); put("sourceSha", sourceSha)
                 put("sourceBinding", "caller_verified_signed_debug_apk")
                 put("buildMode", "DEBUG_INSTRUMENTATION"); put("releaseLoadingMatrix", false)
-                put("evidenceScope", "isolated_repository_viewmodel_screen_synthetic_location")
+                put("evidenceScope", "isolated_repository_viewmodel_v3_home_card_synthetic_location")
                 put("datasetSize", size); put("datasetSeed", 37); put("noImageReferenceCount", size)
                 put("plannedAttempts", 20); put("attemptedCount", attempts.size)
-                put("fullMembershipScrollObservedBeforeTiming", fullMembershipObserved)
+                put("fullMembershipObservedBeforeTiming", fullMembershipObserved)
+                put("fullMembershipCheck", "sorted_view_model_result_home_card_shows_closest_three")
                 put("failureCode", failureCode?.let(::JsonPrimitive) ?: JsonNull)
                 put("cleanupCompleted", cleanupCompleted)
                 put("sourceCalls", fixture.sourceCalls.get()); put("routeAttemptCallbacks", fixture.routeCalls.get())
-                put("mapSlotCalls", fixture.mapSlotCalls.get())
+                put("syntheticMapSlots", fixture.mapSlotCalls.get())
                 put("api", Build.VERSION.SDK_INT); put("emulatorHardware", Build.HARDWARE)
                 put("supportedAbis", buildJsonArray { Build.SUPPORTED_ABIS.forEach { add(JsonPrimitive(it)) } })
                 put("windowWidth", windowWidth); put("windowHeight", windowHeight)
@@ -240,11 +250,11 @@ class DiscoveryNearbyUiBenchmarkInstrumentedTest {
     private fun rowShown(name: String, distance: String): Boolean = composeRule.onAllNodes(
         SemanticsMatcher("current synthetic row and distance") { node ->
             val text = node.config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty()
-            name in text && distance in text
+            name in text && text.any { distance in it }
         },
     ).fetchSemanticsNodes().any { it.boundsInRoot.width > 0 && it.boundsInRoot.height > 0 }
 
-    private fun distance(location: GeoPoint, coordinate: GeoPoint) = straightLineDistance(TourOptimizer.haversineMeters(location, coordinate))
+    private fun distance(location: GeoPoint, coordinate: GeoPoint) = CommonCopy.straightDistance(TourOptimizer.haversineMeters(location, coordinate))
 
     private class Fixture(size: Int) {
         val job = SupervisorJob()
@@ -253,9 +263,8 @@ class DiscoveryNearbyUiBenchmarkInstrumentedTest {
         val mapSlotCalls = AtomicInteger()
         val location = AtomicReference(GeoPoint(.9, 2.0))
         val firstCoordinate = GeoPoint(1.0, 2.0)
-        val lastCoordinate = GeoPoint(1.0 + (size - 1) * .000001, 2.0)
+        val lastId = "101::point-${size - 1}"
         val firstName = "SYNTHETIC_POINT_0"
-        val lastName = "SYNTHETIC_POINT_${size - 1}"
         val events = mutableListOf<Pair<DiscoveryLoadEvent, Boolean>>()
         val trace = DiscoveryLoadTrace(DiscoveryLoadTraceConfig(enabled = true), listener = { event ->
             if (event.phase == DiscoveryLoadPhase.NEARBY_SORT) synchronized(events) {

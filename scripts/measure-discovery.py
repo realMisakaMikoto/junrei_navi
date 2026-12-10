@@ -277,6 +277,15 @@ def ready_selection_observed(report, diagnostics):
                for event in entries)
 
 
+WARM_STATES = frozenset({"warm_return", "ready_viewport"})
+
+
+def validate_start_state_supported(args):
+    # Warm states tap the list/map toggle (SHOW_LIST/SHOW_MAP). The v0.3 home has no such toggle,
+    # so they stop here instead of tapping a missing control; cold states are unaffected.
+    require(args.start_state not in WARM_STATES, "warm_states_need_v3_home_reset_path", fatal=True)
+
+
 def validate_ready_condition(args):
     if args.start_state == "ready_viewport":
         require(args.size == 10000 and args.data_profile == "normal" and args.image_profile == "normal",
@@ -766,6 +775,7 @@ def main():
     parser.add_argument("--precondition-only", action="store_true")
     parser.add_argument("--capture-after", action="store_true")
     args = parser.parse_args()
+    validate_start_state_supported(args)
     validate_ready_condition(args)
     workspace = Path(__file__).resolve().parents[1]
     args.output = args.output.resolve()

@@ -1,6 +1,13 @@
 package cn.anitabi.navigator.ui.home
 
 import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TerritoryRegion
@@ -152,5 +159,23 @@ class HomeModelTest {
             DiscoveryPanel.Point("1::a"), DiscoveryPanel.Overlap, DiscoveryPanel.Trip, DiscoveryPanel.Trips,
         )
         panels.forEach { assertTrue(it.key, SheetRatios.of(it.layerKind()) != SheetRatios.DEFAULT) }
+    }
+
+    @Test fun ongoingTripShowsRunningProgressAndHidesFinishedOnes() {
+        val stops = listOf("a", "b", "c").map { PilgrimagePoint(it, "S-$it", GeoPoint(1.0, 2.0)) }
+        val plan = TourPlan(
+            id = "t", anime = Anime(7, "W7", nameCn = "W7-cn"), selectedPoints = stops, orderedPoints = stops,
+            legs = emptyList(), mode = TravelMode.WALK, objective = RouteObjective.SHORTEST,
+            endPolicy = EndPolicy.OPEN, estimatedDurationSeconds = 0.0, attribution = emptyList(),
+        )
+        fun progress(state: NavigationState) = NavigationProgress("t", completedPointIds = setOf("a"), state = state)
+
+        assertEquals(null, ongoingTrip(NavigationRuntimeState()))
+        assertEquals(OngoingTrip("W7-cn", done = 1, total = 3),
+            ongoingTrip(NavigationRuntimeState(plan = plan, progress = progress(NavigationState.NAVIGATING))))
+        assertEquals(OngoingTrip("W7-cn", done = 0, total = 3), ongoingTrip(NavigationRuntimeState(plan = plan)))
+        assertEquals(null, ongoingTrip(NavigationRuntimeState(plan = plan, progress = progress(NavigationState.COMPLETED))))
+        assertEquals(null, ongoingTrip(NavigationRuntimeState(plan = plan, progress = progress(NavigationState.ENDED))))
+        assertEquals("W7", ongoingTrip(NavigationRuntimeState(plan = plan.copy(anime = Anime(7, "W7"))))?.title)
     }
 }

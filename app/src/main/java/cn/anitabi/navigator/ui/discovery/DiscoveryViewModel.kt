@@ -403,7 +403,8 @@ class DiscoveryViewModel(
             .invalidatedViewport(DiscoveryViewportInvalidation.CAMERA) }
     }
     fun mapUnavailable() { mutableState.update {
-        it.copy(listMode = true, mapFailed = true, message = "地图暂时无法加载，已切换到地点列表")
+        // The map area itself says the map failed and offers a retry.
+        it.copy(listMode = true, mapFailed = true, message = null)
             .invalidatedViewport(DiscoveryViewportInvalidation.MAP_LIFECYCLE)
     } }
     fun cameraChanged(camera: DiscoveryCameraPosition) {
@@ -441,8 +442,8 @@ class DiscoveryViewModel(
         val current = state.value
         val focus = discoveryFocus(current, pointIds)
         mutableState.update { it.copy(
+            // Nothing mappable to fit: the card still shows the work, the map just stays put.
             provider = focus.provider, filters = focus.filters,
-            listMode = if (focus.pointIds.isEmpty()) true else it.listMode,
             cameraCommand = if (focus.pointIds.isEmpty()) null else DiscoveryCameraCommand.FitAll(++sequence, focus.pointIds),
         ).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA, filtersChanged = it.filters != focus.filters) }
         savedState["filters"] = state.value.filters.toLongArray()
@@ -468,7 +469,7 @@ class DiscoveryViewModel(
         mutableState.update { current -> current.copy(
             provider = provider ?: current.provider,
             filters = if (current.filters.isEmpty()) emptySet() else current.filters + point.subjectId,
-            listMode = if (provider == null) true else current.listMode,
+            // A spot outside both map regions opens in the card only; the map stays put.
             cameraCommand = provider?.let { DiscoveryCameraCommand.Focus(++sequence, id, minimallyPan = fromMap) },
         ).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA,
             filtersChanged = current.filters.isNotEmpty() && point.subjectId !in current.filters) }

@@ -205,7 +205,7 @@ jobs:
           adb shell pm revoke cn.anitabi.navigator android.permission.ACCESS_COARSE_LOCATION
           adb shell am instrument -w \
             -e captureFrontendReview true \
-            -e class 'cn.anitabi.navigator.ui.discovery.DiscoveryUiContractTest,cn.anitabi.navigator.ui.discovery.DiscoveryViewportToolbarLayoutInstrumentedTest,cn.anitabi.navigator.ui.UiRedesignContractTest,cn.anitabi.navigator.security.AppSettingsStoreMigrationTest,cn.anitabi.navigator.ui.AppShellInstrumentedTest,cn.anitabi.navigator.ui.FrontendRemainingFlowsTest,cn.anitabi.navigator.ui.DiscoveryStartupInstrumentedTest,cn.anitabi.navigator.ui.TransitPresentationInstrumentedTest,cn.anitabi.navigator.ui.discovery.map.DiscoveryMarkerArtworkInstrumentedTest,cn.anitabi.navigator.data.repository.PlannerDraftCompletionInstrumentedTest,cn.anitabi.navigator.data.images.AppImageLoaderTraceInstrumentedTest' \
+            -e class 'cn.anitabi.navigator.ui.home.MapHomeScreenTest,cn.anitabi.navigator.ui.discovery.DiscoveryViewportToolbarLayoutInstrumentedTest,cn.anitabi.navigator.ui.UiRedesignContractTest,cn.anitabi.navigator.security.AppSettingsStoreMigrationTest,cn.anitabi.navigator.ui.AppShellInstrumentedTest,cn.anitabi.navigator.ui.FrontendRemainingFlowsTest,cn.anitabi.navigator.ui.DiscoveryStartupInstrumentedTest,cn.anitabi.navigator.ui.TransitPresentationInstrumentedTest,cn.anitabi.navigator.ui.discovery.map.DiscoveryMarkerArtworkInstrumentedTest,cn.anitabi.navigator.data.repository.PlannerDraftCompletionInstrumentedTest,cn.anitabi.navigator.data.images.AppImageLoaderTraceInstrumentedTest' \
             cn.anitabi.navigator.test/cn.anitabi.navigator.TestAnitabiRunner \
             2>&1 | tee smoke-output/map-list-fallback.txt
           grep -Eq '^OK \([1-9][0-9]* tests\)' smoke-output/map-list-fallback.txt
@@ -292,7 +292,7 @@ jobs:
             grep -q "Runtime Stop B" smoke-output/recovery-restart.xml
             grep -q "Google Routes" smoke-output/recovery-restart.xml
           else
-            grep -q "Bangumi" smoke-output/recovery-restart.xml
+            grep -q "搜作品、地点、城市" smoke-output/recovery-restart.xml
           fi
           adb exec-out screencap -p > smoke-output/recovery-restart.png
           adb shell am instrument -w \

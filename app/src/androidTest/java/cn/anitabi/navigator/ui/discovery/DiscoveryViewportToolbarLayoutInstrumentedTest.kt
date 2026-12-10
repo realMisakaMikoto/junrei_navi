@@ -33,6 +33,10 @@ import cn.anitabi.navigator.data.discovery.DiscoverySource
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.security.AppAppearance
+import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.home.HomeActions
+import cn.anitabi.navigator.ui.home.HomeUi
+import cn.anitabi.navigator.ui.home.MapHomeScreen
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import java.util.concurrent.atomic.AtomicInteger
@@ -53,7 +57,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** Real VM and screen; one viewport publication, cached synthetic data, and no SDK map. */
+/**
+ * Real VM and home screen; one viewport publication, cached synthetic data, and no SDK map.
+ * The area chips appear inside a card of fixed stage height, so they must not move the map.
+ */
 class DiscoveryViewportToolbarLayoutInstrumentedTest {
     @get:Rule val composeRule = createComposeRule()
     private val owner = ViewModelStore()
@@ -111,22 +118,22 @@ class DiscoveryViewportToolbarLayoutInstrumentedTest {
                     if (showScreen) {
                         val state by vm.state.collectAsState()
                         Box(Modifier.requiredSize(360.dp, 720.dp)) {
-                            DiscoveryScreen(state, selectedIds = emptySet(), privacyReady = true,
-                                imagesEnabled = false, darkTheme = false, onImagesEnabled = {},
-                                onSearch = {}, onSettings = {}, onProvider = vm::selectProvider,
-                                onFilter = vm::toggleFilter, onLocate = {}, onResetBearing = vm::resetBearing,
-                                onListMode = vm::setListMode, onBatchMode = vm::setBatchMode,
-                                onNearby = vm::setNearby, onRefresh = vm::refresh,
-                                onPoint = { entry, fromMap -> vm.openPoint(entry.id, fromMap) },
-                                onSubject = { vm.openSubject(it) }, onTogglePoint = {}, onBackPanel = vm::backPanel,
-                                onPanelPresentation = vm::rememberPanel, onGroupByEpisode = vm::setGroupByEpisode,
-                                onFitAll = { vm.fitAll(it) }, onVisibleIds = {}, onOverlap = vm::openOverlap,
-                                onCameraChanged = vm::cameraChanged, onManualMove = vm::manualMove,
-                                onUnavailable = vm::mapUnavailable, onSelectVisible = {},
-                                onClearSelection = {}, onPlan = {}, mapContent = { Box(it) },
-                                onMapDetached = vm::mapDetached, onCameraCommandApplied = vm::cameraCommandApplied,
-                                onViewportInvalidated = { invalidations += it; vm.invalidateViewport(it) },
-                                onViewportCalculated = vm::viewportCalculated)
+                            MapHomeScreen(
+                                ui = HomeUi(discovery = state, privacyReady = true, imagesEnabled = false,
+                                    classify = { TerritoryRegion.OTHER }),
+                                actions = HomeActions(
+                                    onDetent = vm::setDetent, onPanelPresentation = vm::rememberPanel,
+                                    onBack = vm::backPanel, onSubject = { vm.openSubject(it) },
+                                    onPoint = { id, fromMap -> vm.openPoint(id, fromMap) }, onOverlap = vm::openOverlap,
+                                    onRefresh = vm::refresh, onResetBearing = vm::resetBearing,
+                                    onCameraChanged = vm::cameraChanged, onManualMove = vm::manualMove,
+                                    onMapUnavailable = vm::mapUnavailable, onMapDetached = vm::mapDetached,
+                                    onCameraCommandApplied = vm::cameraCommandApplied,
+                                    onViewportInvalidated = { invalidations += it; vm.invalidateViewport(it) },
+                                    onViewportCalculated = vm::viewportCalculated,
+                                ),
+                                mapContent = { Box(it) },
+                            )
                         }
                     }
                 }
@@ -134,7 +141,7 @@ class DiscoveryViewportToolbarLayoutInstrumentedTest {
         }
         contentSet = true
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("subject-filter-901").assertDoesNotExist()
+        composeRule.onNodeWithTag(TestTags.workChip(901)).assertDoesNotExist()
         val baseline = composeRule.runOnIdle {
             assertTrue("Initial geometry must settle before publication", invalidations.isNotEmpty())
             assertTrue(invalidations.all { it == DiscoveryViewportInvalidation.LAYOUT })
@@ -156,9 +163,9 @@ class DiscoveryViewportToolbarLayoutInstrumentedTest {
             assertEquals(published, current.viewportToken)
             assertEquals(setOf(point.id), current.visibleIds)
             assertTrue(current.canSelectViewport)
-            assertTrue("Publishing viewport chips must not change their own geometry", after.isEmpty())
+            assertTrue("Publishing area chips must not change the map geometry", after.isEmpty())
         }
-        val chip = composeRule.onNodeWithTag("subject-filter-901").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val chip = composeRule.onNodeWithTag(TestTags.workChip(901)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val text = composeRule.onNodeWithText(LABEL, useUnmergedTree = true).assertIsDisplayed()
         val label = text.fetchSemanticsNode().boundsInRoot
         val layouts = mutableListOf<TextLayoutResult>()

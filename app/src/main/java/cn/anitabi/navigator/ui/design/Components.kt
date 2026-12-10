@@ -188,7 +188,7 @@ fun SheetHeader(
                 overflow = TextOverflow.Ellipsis,
             )
             actions()
-            if (onClose != null && closeLabel != null) IconAction(Icons.Rounded.Close, closeLabel, onClose)
+            if (onClose != null && closeLabel != null) IconAction(Icons.Rounded.Close, closeLabel, onClose, Modifier.testTag(TestTags.SHEET_CLOSE))
         }
         if (subtitle != null) {
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = c.inkMuted, modifier = Modifier.padding(bottom = Space.s))

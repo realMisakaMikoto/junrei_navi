@@ -80,7 +80,7 @@ internal fun SpotRow(
         subtitle = subtitle,
         onClick = onOpen,
         selectedColor = color.takeIf { selected },
-        leading = { Thumb(imageUrl) },
+        leading = { Thumb(imageUrl, Modifier.testTag(TestTags.thumb(id))) },
         // Checkbox semantics carry the on/off state; the label names the action.
         trailing = { AddToggle(selected, color, PointCopy.ADD, onToggle) },
         modifier = Modifier.testTag(TestTags.pointRow(id)),

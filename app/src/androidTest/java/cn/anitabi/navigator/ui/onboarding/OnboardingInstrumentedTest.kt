@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.onboarding
 
+import cn.anitabi.navigator.ui.TestTags
 import android.Manifest
 import android.app.Instrumentation
 import android.content.pm.PackageManager
@@ -75,15 +76,15 @@ class OnboardingInstrumentedTest {
             composeRule.onNodeWithTag("onboarding-service-submit")
                 .performScrollTo()
                 .performClick()
-            awaitTag("discovery-screen")
-            composeRule.onNodeWithTag("discovery-screen").assertIsDisplayed()
+            awaitTag(TestTags.HOME)
+            composeRule.onNodeWithTag(TestTags.HOME).assertIsDisplayed()
             reportEvidence("ONBOARDING_COMPLETED_TO_DISCOVERY")
         }
 
         assertTrue(application.container.appSettingsStore.hasCompletedOnboarding())
         ActivityScenario.launch(MainActivity::class.java).use {
-            awaitTag("discovery-screen")
-            composeRule.onNodeWithTag("discovery-screen").assertIsDisplayed()
+            awaitTag(TestTags.HOME)
+            composeRule.onNodeWithTag(TestTags.HOME).assertIsDisplayed()
             composeRule.onAllNodesWithTag("onboarding-start").fetchSemanticsNodes()
                 .also { nodes -> assertTrue(nodes.isEmpty()) }
             reportEvidence("ONBOARDING_RESTARTED_IN_DISCOVERY")

@@ -44,7 +44,11 @@ class HomeLayerViewModelTest {
         override fun saveRecentSubjects(ids: List<Long>) { recent = ids }
     }
 
-    private fun TestScope.viewModel(store: Store = Store(), saved: SavedStateHandle = SavedStateHandle()): DiscoveryViewModel {
+    private fun TestScope.viewModel(
+        store: Store = Store(),
+        saved: SavedStateHandle = SavedStateHandle(),
+        location: suspend () -> GeoPoint = { awaitCancellation() },
+    ): DiscoveryViewModel {
         val repository = DiscoveryRepository(object : DiscoverySource {
             override suspend fun index(cacheToken: String): JsonElement = awaitCancellation()
             override suspend fun page(page: Int, cacheToken: String): JsonElement = awaitCancellation()
@@ -54,7 +58,7 @@ class HomeLayerViewModelTest {
             override fun write(snapshot: DiscoverySnapshot) = Unit
         }, backgroundScope, now = { 0 }, requestIntervalMillis = 0)
         val vm = DiscoveryViewModel(repository, store, object : CurrentLocationProvider {
-            override suspend fun currentLocation(): GeoPoint = awaitCancellation()
+            override suspend fun currentLocation(): GeoPoint = location()
         }, { null }, saved, preparationDispatcher = main, nearbyDispatcher = main)
         stores += ViewModelStore().apply { put("home-${stores.size}", vm) }
         return vm
@@ -123,10 +127,23 @@ class HomeLayerViewModelTest {
     }
 
     @Test fun messageCanBeDismissed() = runTest(main) {
-        val vm = viewModel()
-        vm.mapUnavailable()
+        // A failed location fix is the one action that still reports through a message.
+        val vm = viewModel(location = { error("no fix") })
+        vm.setForeground(true)
+        vm.locate()
+        runCurrent()
         assertTrue(vm.state.value.message != null)
         vm.clearMessage()
+        assertNull(vm.state.value.message)
+        // Stop periodic location work so the virtual clock can finish.
+        vm.setForeground(false)
+        runCurrent()
+    }
+
+    @Test fun mapFailureShowsInTheMapAreaInsteadOfAMessage() = runTest(main) {
+        val vm = viewModel()
+        vm.mapUnavailable()
+        assertTrue(vm.state.value.mapFailed)
         assertNull(vm.state.value.message)
     }
 

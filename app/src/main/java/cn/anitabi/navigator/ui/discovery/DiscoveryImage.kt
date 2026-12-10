@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
@@ -78,4 +80,10 @@ private fun imageFailureLabel(failure: ImageFailure): String = when (failure) {
     ImageFailure.NETWORK -> "\u56fe\u7247\u8fde\u63a5\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u7f51\u7edc\u540e\u91cd\u8bd5"
     ImageFailure.DECODE -> "\u65e0\u6cd5\u8bfb\u53d6\u8fd9\u5f20\u56fe\u7247"
     ImageFailure.UNKNOWN -> "\u56fe\u7247\u6682\u65f6\u65e0\u6cd5\u52a0\u8f7d"
+}
+
+/** Small rounded thumbnail (h160 variant) used in spot rows. */
+@Composable
+internal fun DiscoveryThumbnail(url: String?, modifier: Modifier = Modifier) {
+    DiscoveryImage(url, AnitabiImageVariant.THUMBNAIL, modifier.clip(RoundedCornerShape(8.dp)), compact = true)
 }
