@@ -1,0 +1,48 @@
+package cn.anitabi.navigator.ui.copy
+
+/** Settings, first run and permission prompts. */
+object SettingsCopy {
+    const val TITLE = "设置"
+    const val LOOK = "外观"
+    const val FOLLOW_SYSTEM = "跟随系统"
+    const val LIGHT = "浅色"
+    const val DARK = "深色"
+    const val MAP = "地图"
+    const val SHOW_SCREENSHOTS = "地图上显示截图"
+    const val PRIVACY = "隐私"
+    const val AMAP_PRIVACY = "高德地图隐私政策"
+    const val AMAP_AGREED = "已同意"
+    const val AMAP_NOT_AGREED = "未同意"
+    const val REVOKE = "撤回同意"
+    const val REVOKE_TITLE = "撤回高德隐私政策同意？"
+    const val REVOKE_BODY = "撤回后，中国大陆的地图不再显示"
+    const val ANALYTICS = "匿名使用统计"
+    const val CRASH_REPORTS = "崩溃报告"
+    const val NAVIGATION = "导航"
+    const val BACKGROUND_NAV = "后台导航"
+    const val OPEN_SYSTEM_SETTINGS = "去系统设置"
+    const val PLACES = "地点"
+    const val UPDATE_PLACES = "更新地点"
+    const val ABOUT = "关于"
+    const val SOURCES = "数据来源"
+    const val LICENSES = "开源许可"
+    const val PRIVACY_POLICY = "隐私政策"
+    fun version(name: String) = "版本 $name"
+}
+
+object WelcomeCopy {
+    /** CI cold-launch checks look for this label; keep it on the first screen. */
+    const val LABEL = "初次使用设置"
+    const val TITLE = "巡礼手帳"
+    const val BODY = "在地图上找到动画里的地方，排好路线再出发"
+    const val ALLOW = "允许定位并开始"
+    const val SKIP = "先不用定位"
+}
+
+object PermissionCopy {
+    const val NOTIFICATION_FOR_NAV = "导航时要在锁屏和通知栏显示下一站，需要通知权限"
+    const val OVERLAY_FOR_HANDOFF = "去 Google 地图看路线时，用悬浮按钮回到这里，需要悬浮窗权限"
+    const val BACKGROUND_TIP = "锁屏后也要继续导航，请在系统设置里允许后台运行"
+    const val ALLOW = "允许"
+    const val NOT_NOW = "以后再说"
+}

@@ -8,6 +8,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
@@ -16,6 +17,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.anitabi.navigator.security.AppAppearance
+import cn.anitabi.navigator.ui.design.AppColors
+import cn.anitabi.navigator.ui.design.DarkAppColors
+import cn.anitabi.navigator.ui.design.LightAppColors
+import cn.anitabi.navigator.ui.design.LocalAppColors
 
 val Paper = Color(0xFFF7F6F2)
 val Ink = Color(0xFF20231F)
@@ -29,78 +34,39 @@ val BrandSky = Color(0xFF9DDBF1)
 val SoftVermilion = Color(0xFFF8DADD)
 val SurfaceMuted = Color(0xFFECEAE4)
 
-private val paperLightColors = lightColorScheme(
-    primary = Vermilion,
-    onPrimary = Color.White,
-    primaryContainer = SoftVermilion,
-    onPrimaryContainer = Color(0xFF5E101B),
-    inversePrimary = Color(0xFFFFB2BA),
-    secondary = Moss,
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE5E6E1),
-    onSecondaryContainer = Color(0xFF292B28),
-    tertiary = Color(0xFF666963),
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFE7E8E4),
-    onTertiaryContainer = Color(0xFF252824),
-    background = Paper,
-    onBackground = Ink,
-    surface = Color.White,
-    onSurface = Ink,
-    surfaceVariant = SurfaceMuted,
-    onSurfaceVariant = MutedInk,
-    surfaceTint = Vermilion,
-    inverseSurface = Color(0xFF2E312D),
-    inverseOnSurface = Color(0xFFF1F0EB),
-    error = Color(0xFFBA1A1A),
-    onError = Color.White,
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002),
-    outline = Sand,
-    outlineVariant = Color(0xFFE2DFD7),
-    scrim = Color.Black,
-    surfaceBright = Color(0xFFFDFCF8),
-    surfaceDim = Color(0xFFDEDDD8),
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF8F7F3),
-    surfaceContainer = Color(0xFFF2F1EC),
-    surfaceContainerHigh = Color(0xFFECEBE6),
-    surfaceContainerHighest = Color(0xFFE6E5E0),
-)
-
-private val paperDarkColors = darkColorScheme(
-    primary = Color(0xFFFFB4A6),
-    onPrimary = Color(0xFF571C12),
-    primaryContainer = Color(0xFF733025),
-    onPrimaryContainer = Color(0xFFFFDAD3),
-    secondary = Color(0xFFBFC9B2),
-    onSecondary = Color(0xFF29331F),
-    secondaryContainer = Color(0xFF3F4935),
-    onSecondaryContainer = Color(0xFFDBE5CD),
-    tertiary = Color(0xFFDAC3A4),
-    onTertiary = Color(0xFF3C2E19),
-    tertiaryContainer = Color(0xFF55452E),
-    onTertiaryContainer = Color(0xFFF7DFBF),
-    background = Color(0xFF1A1815),
-    onBackground = Color(0xFFECE1D6),
-    surface = Color(0xFF211E1A),
-    onSurface = Color(0xFFECE1D6),
-    surfaceVariant = Color(0xFF49423B),
-    onSurfaceVariant = Color(0xFFD0C5BA),
-    outline = Color(0xFF9B8F83),
-    outlineVariant = Color(0xFF49423B),
-    surfaceTint = Color(0xFFFFB4A6),
-    inverseSurface = Color(0xFFECE1D6),
-    inverseOnSurface = Color(0xFF35302A),
-    inversePrimary = Vermilion,
-    surfaceBright = Color(0xFF403A33),
-    surfaceDim = Color(0xFF191612),
-    surfaceContainerLowest = Color(0xFF14120F),
-    surfaceContainerLow = Color(0xFF211E1A),
-    surfaceContainer = Color(0xFF27231F),
-    surfaceContainerHigh = Color(0xFF322D27),
-    surfaceContainerHighest = Color(0xFF3D3730),
-)
+// v0.3: Material 3 roles are derived from the neutral tokens in ui/design/Tokens.kt.
+// Primary is ink, not a brand hue; work colors carry identity on the map and in rows.
+private fun schemeFrom(t: AppColors) = if (t.isDark) {
+    darkColorScheme(
+        primary = t.ink, onPrimary = t.onInk, primaryContainer = t.surfaceStrong, onPrimaryContainer = t.ink,
+        inversePrimary = LightAppColors.ink,
+        secondary = t.inkMuted, onSecondary = t.surface, secondaryContainer = t.surfaceMuted, onSecondaryContainer = t.ink,
+        tertiary = t.inkMuted, onTertiary = t.surface, tertiaryContainer = t.surfaceMuted, onTertiaryContainer = t.ink,
+        background = t.surface, onBackground = t.ink, surface = t.surface, onSurface = t.ink,
+        surfaceVariant = t.surfaceMuted, onSurfaceVariant = t.inkMuted, surfaceTint = Color.Transparent,
+        inverseSurface = LightAppColors.surface, inverseOnSurface = LightAppColors.ink,
+        error = Color(0xFFFFB4AB), onError = Color(0xFF690005), errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
+        outline = t.inkFaint, outlineVariant = t.hairline, scrim = Color.Black,
+        surfaceBright = t.surfaceStrong, surfaceDim = Color(0xFF161618),
+        surfaceContainerLowest = Color(0xFF161618), surfaceContainerLow = t.surface, surfaceContainer = t.surfaceMuted,
+        surfaceContainerHigh = t.surfaceMuted, surfaceContainerHighest = t.surfaceStrong,
+    )
+} else {
+    lightColorScheme(
+        primary = t.ink, onPrimary = t.onInk, primaryContainer = t.surfaceStrong, onPrimaryContainer = t.ink,
+        inversePrimary = DarkAppColors.ink,
+        secondary = t.inkMuted, onSecondary = t.surface, secondaryContainer = t.surfaceMuted, onSecondaryContainer = t.ink,
+        tertiary = t.inkMuted, onTertiary = t.surface, tertiaryContainer = t.surfaceMuted, onTertiaryContainer = t.ink,
+        background = t.surface, onBackground = t.ink, surface = t.surface, onSurface = t.ink,
+        surfaceVariant = t.surfaceMuted, onSurfaceVariant = t.inkMuted, surfaceTint = Color.Transparent,
+        inverseSurface = DarkAppColors.surface, inverseOnSurface = DarkAppColors.ink,
+        error = Color(0xFFBA1A1A), onError = Color.White, errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
+        outline = t.inkFaint, outlineVariant = t.hairline, scrim = Color.Black,
+        surfaceBright = t.surface, surfaceDim = t.surfaceStrong,
+        surfaceContainerLowest = t.surface, surfaceContainerLow = t.surface, surfaceContainer = t.surfaceMuted,
+        surfaceContainerHigh = t.surfaceMuted, surfaceContainerHighest = t.surfaceStrong,
+    )
+}
 
 private val typography = Typography(
     displaySmall = TextStyle(
@@ -132,20 +98,20 @@ private val typography = Typography(
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 17.sp,
+        fontSize = 18.sp,
         lineHeight = 24.sp,
     ),
     titleSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
+        fontSize = 15.sp,
         lineHeight = 22.sp,
     ),
     bodyLarge = TextStyle(
@@ -168,9 +134,9 @@ private val typography = Typography(
     ),
     labelLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
+        fontWeight = FontWeight.Medium,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -210,12 +176,15 @@ fun AnitabiTheme(
         AppAppearance.LIGHT -> false
         AppAppearance.DARK -> true
     }
-    MaterialTheme(
-        colorScheme = if (dark) paperDarkColors else paperLightColors,
-        typography = typography,
-        shapes = shapes,
-        content = content,
-    )
+    val tokens = if (dark) DarkAppColors else LightAppColors
+    CompositionLocalProvider(LocalAppColors provides tokens) {
+        MaterialTheme(
+            colorScheme = schemeFrom(tokens),
+            typography = typography,
+            shapes = shapes,
+            content = content,
+        )
+    }
 }
 
 @Composable

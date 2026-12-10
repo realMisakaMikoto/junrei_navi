@@ -1,0 +1,80 @@
+package cn.anitabi.navigator.ui.sheet
+
+import cn.anitabi.navigator.ui.discovery.PanelDetent
+import kotlin.math.abs
+
+/** Pixel heights of the three card stages for one layer in one window size. */
+data class SheetHeights(val compact: Float, val medium: Float, val expanded: Float) {
+    fun of(detent: PanelDetent): Float = when (detent) {
+        PanelDetent.COLLAPSED -> compact
+        PanelDetent.HALF -> medium
+        PanelDetent.EXPANDED -> expanded
+    }
+
+    fun nearest(height: Float): PanelDetent = PanelDetent.entries.minBy { abs(of(it) - height) }
+
+    fun clamp(height: Float): Float = height.coerceIn(compact, expanded)
+}
+
+/**
+ * Pure stage math for the bottom card, kept free of Compose so it is unit tested.
+ * Stage heights are fixed fractions of the window (never derived from the map),
+ * which keeps "viewport -> card height -> map padding" from feeding back into itself.
+ */
+object SheetStages {
+    /** Space left above an expanded card so a strip of map stays visible. */
+    const val EXPANDED_TOP_GAP_DP = 56f
+
+    /** Fling speed (px/s) above which the card moves one stage in the fling direction. */
+    const val FLING_VELOCITY_PX = 1_200f
+
+    fun heights(container: Float, compactContent: Float, mediumRatio: Float, topGap: Float): SheetHeights {
+        val expanded = (container - topGap).coerceAtLeast(0f)
+        val compact = compactContent.coerceIn(0f, expanded)
+        val medium = (container * mediumRatio).coerceIn(compact, expanded)
+        return SheetHeights(compact = compact, medium = medium, expanded = expanded)
+    }
+
+    /**
+     * Stage to settle on after a drag that ended at [height] with [velocity]
+     * (px/s, positive when the card is growing).
+     */
+    fun settle(from: PanelDetent, height: Float, velocity: Float, heights: SheetHeights): PanelDetent {
+        if (abs(velocity) >= FLING_VELOCITY_PX) {
+            val order = PanelDetent.entries
+            val start = heights.nearest(height).let { nearest ->
+                // A fling continues from where the drag began unless the card already passed a stage.
+                if (abs(heights.of(from) - height) < abs(heights.of(nearest) - height)) from else nearest
+            }
+            val step = if (velocity > 0) 1 else -1
+            return order[(order.indexOf(start) + step).coerceIn(0, order.lastIndex)]
+        }
+        return heights.nearest(height)
+    }
+}
+
+/** Medium-stage fraction for each card layer kind, frozen from the prototype. */
+object SheetRatios {
+    const val DEFAULT = 0.5f
+
+    private val ratios = mapOf(
+        "home" to 0.46f,
+        "search" to 0.46f,
+        "work" to 0.52f,
+        "remote" to 0.52f,
+        "point" to 0.56f,
+        "overlap" to 0.42f,
+        "trip" to 0.52f,
+        "trips" to 0.52f,
+        "planner:settings" to 0.58f,
+        "planner:option" to 0.5f,
+        "planner:preview" to 0.6f,
+        "saved" to 0.52f,
+        "nav:road" to 0.3f,
+        "nav:transit" to 0.5f,
+        "nav:external" to 0.42f,
+        "nav:recover" to 0.6f,
+    )
+
+    fun of(kind: String): Float = ratios[kind] ?: DEFAULT
+}
