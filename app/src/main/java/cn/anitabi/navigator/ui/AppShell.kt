@@ -154,7 +154,7 @@ fun AppShell(
                 }
             }
             BackHandler(onBack = close)
-            PlannerRoute(plannerViewModel, close, onStartNavigation = { plan ->
+            PlannerRoute(plannerViewModel, container.territoryClassifier::classify, close, onStartNavigation = { plan ->
                 navigationViewModel.start(plan)
                 openNavigation()
             })

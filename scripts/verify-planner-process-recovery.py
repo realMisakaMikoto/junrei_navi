@@ -30,7 +30,8 @@ LABEL = "\u5de1\u793c\u624b\u5e33"
 # v0.3 home: the trip pill on the map opens the trip card, whose footer plans the route.
 TRIP_PILL_PREFIX = "\u884c\u7a0b \u00b7 "
 PLAN = "\u89c4\u5212\u8def\u7ebf"
-PLANNER_TITLE = "\u7f16\u6392\u4e00\u65e5\u8def\u7ebf"
+# The generate button exists only on the planner card, unlike "plan route" which home also shows.
+PLANNER_ACTION = "\u751f\u6210\u8def\u7ebf"
 RECOVERY_ACTION = "\u8fd4\u56de\u9009\u62e9\u5730\u70b9"
 BACKUP_PATHS = [
     DRAFT, "files/planner-draft/current.tmp",
@@ -290,7 +291,7 @@ class Driver:
         require(after["routeAttemptCount"] == 0 and not after["plannerHasPlan"], "passive_restore_requested_route")
         if case == "restore":
             require(all(after[key] for key in ("plannerReady", "draftIdMatches", "diskInputMatches", "plannerInputMatches", "selectionMatches")), "restored_input_mismatch")
-            self.wait(lambda: self.has_text(PLANNER_TITLE), "restored_planner_ui_missing")
+            self.wait(lambda: self.has_text(PLANNER_ACTION), "restored_planner_ui_missing")
         else:
             expected_problem = {"missing": "MISSING", "corrupt": "CORRUPT", "unsupported": "UNSUPPORTED", "cleared": "NONE"}[case]
             require(after["recoveryError"] and not after["plannerReady"] and not after["draftPresent"] and after["selectedCount"] == 0, "unsafe_recovery_state")

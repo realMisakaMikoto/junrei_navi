@@ -9,7 +9,7 @@ import java.lang.reflect.Modifier
 class CopyStyleTest {
     private val objects: List<Any> = listOf(
         CommonCopy, HomeCopy, SearchCopy, WorkCopy, PointCopy, TripCopy, TripsCopy,
-        PlannerCopy, PreviewCopy, NavigationCopy, SavedTripCopy, SettingsCopy, WelcomeCopy, PermissionCopy,
+        PlannerCopy, PreviewCopy, RouteMapCopy, NavigationCopy, SavedTripCopy, SettingsCopy, WelcomeCopy, PermissionCopy,
     )
 
     private fun constants(): Map<String, String> = objects.flatMap { obj ->

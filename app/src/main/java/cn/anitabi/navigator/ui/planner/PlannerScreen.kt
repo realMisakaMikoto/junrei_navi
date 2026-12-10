@@ -1,0 +1,106 @@
+package cn.anitabi.navigator.ui.planner
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TransitRoutingPreference
+import cn.anitabi.navigator.core.model.TransitTimeMode
+import cn.anitabi.navigator.core.model.TransitTravelMode
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.sheet.SheetRatios
+import cn.anitabi.navigator.ui.sheet.SheetScaffold
+import java.time.LocalDate
+import java.time.LocalTime
+
+private val WIDE_MIN_WIDTH = 840.dp
+
+/** Card layers of the planner before a route exists. The route preview replaces them once a plan exists. */
+internal enum class PlannerLayer(val kind: String) {
+    SETTINGS("planner:settings"),
+    START("planner:option"),
+    END("planner:option"),
+    STAY("planner:option"),
+    TIME("planner:option"),
+    PREFS("planner:option"),
+}
+
+/** Everything the planner screen can ask for. Defaults do nothing, so tests pass only what they check. */
+internal class PlannerActions(
+    val onBack: () -> Unit = {},
+    val onModeChange: (TravelMode) -> Unit = {},
+    val onObjectiveChange: (RouteObjective) -> Unit = {},
+    val onEndPolicyChange: (EndPolicy) -> Unit = {},
+    val onStartChange: (String) -> Unit = {},
+    val onUseCurrentLocation: () -> Unit = {},
+    val onFixedEndChange: (String) -> Unit = {},
+    val onTransitScheduleChange: (TransitTimeMode, LocalDate, LocalTime) -> Unit = { _, _, _ -> },
+    val onTransitPreferenceChange: (TransitRoutingPreference) -> Unit = {},
+    val onTransitTravelModeToggle: (TransitTravelMode) -> Unit = {},
+    val onDwellChange: (String) -> Unit = {},
+    val onGenerate: () -> Unit = {},
+    val onUseAmapExternalFallback: () -> Unit = {},
+    /** Leaves the route preview; the planner clears the route, a reopened saved trip closes. */
+    val onCloseRoute: () -> Unit = {},
+    val onMove: (Int, Int) -> Unit = { _, _ -> },
+    val onApplyOrder: () -> Unit = {},
+    val onStartNavigation: () -> Unit = {},
+    /** Opens one failed leg in Google Maps; null uses the device's Google Maps or browser. */
+    val onOpenGoogleMaps: ((UnavailableRouteSegment) -> Boolean)? = null,
+)
+
+/**
+ * Route map with one card on top, like the home screen. Before a route exists the card
+ * holds the settings and its option layers; afterwards it holds the route preview.
+ * [mapContent] draws the map with the card's settled padding; tests pass a plain box.
+ */
+@Composable
+internal fun PlannerScreen(
+    state: PlannerUiState,
+    actions: PlannerActions,
+    modifier: Modifier = Modifier,
+    mapContent: @Composable BoxScope.(PaddingValues) -> Unit = {},
+) {
+    var layer by rememberSaveable { mutableStateOf(PlannerLayer.SETTINGS) }
+    val detents = remember { mutableStateMapOf<String, PanelDetent>() }
+    val plan = state.plan
+    val kind = if (plan != null) "planner:preview" else layer.kind
+    val layerKey = if (plan != null) "preview" else layer.name
+    val detent = detents[layerKey] ?: PanelDetent.HALF
+    val toSettings = { layer = PlannerLayer.SETTINGS }
+
+    BackHandler(enabled = plan != null, onBack = actions.onCloseRoute)
+    BackHandler(enabled = plan == null && layer != PlannerLayer.SETTINGS, onBack = toSettings)
+
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val wide = maxWidth >= WIDE_MIN_WIDTH || maxWidth > maxHeight
+        val slots = when {
+            plan != null -> previewLayer(state, plan, actions)
+            else -> settingsLayers(state, layer, actions, open = { layer = it }, back = toSettings)
+        }
+        SheetScaffold(
+            detent = detent,
+            onDetentChange = { detents[layerKey] = it },
+            mediumRatio = SheetRatios.of(kind),
+            wide = wide,
+            layerKey = layerKey,
+            background = { insets -> mapContent(insets.mapPadding) },
+            header = slots.header,
+            body = slots.body,
+            footer = slots.footer,
+        )
+    }
+}

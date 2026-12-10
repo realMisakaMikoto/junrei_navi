@@ -40,8 +40,11 @@ import cn.anitabi.navigator.telemetry.TelemetryConsentController
 import cn.anitabi.navigator.telemetry.TelemetryConsentStore
 import cn.anitabi.navigator.telemetry.TelemetryRuntime
 import cn.anitabi.navigator.ui.about.AboutScreen
+import cn.anitabi.navigator.ui.copy.PreviewCopy
+import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.navigation.NavigationDetailPanel
-import cn.anitabi.navigator.ui.planner.PlannerSettingsScreen
+import cn.anitabi.navigator.ui.planner.PlannerActions
+import cn.anitabi.navigator.ui.planner.PlannerScreen
 import cn.anitabi.navigator.ui.planner.PlannerUiState
 import cn.anitabi.navigator.ui.planner.RoutePreviewDetails
 import cn.anitabi.navigator.ui.planner.UnavailableRouteEndpoint
@@ -67,42 +70,31 @@ class UiRedesignContractTest {
 
         composeRule.setContent {
             AnitabiTheme {
-                PlannerSettingsScreen(
+                PlannerScreen(
                     state = PlannerUiState(
                         anime = data.anime,
                         selectedPoints = data.points,
                         transitDate = LocalDate.of(2026, 8, 1),
                         transitTime = LocalTime.NOON,
                     ),
-                    onBack = {},
-                    onModeChange = {},
-                    onObjectiveChange = {},
-                    onEndPolicyChange = {},
-                    onStartChange = {},
-                    onUseCurrentLocation = {},
-                    onFixedEndChange = {},
-                    onTransitScheduleChange = { _, _, _ -> },
-                    onTransitPreferenceChange = {},
-                    onTransitTravelModeToggle = {},
-                    onDwellChange = {},
-                    onGenerate = { generated = true },
+                    actions = PlannerActions(onGenerate = { generated = true }),
                 )
             }
         }
 
-        composeRule.onNodeWithTag("planner-settings-screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("planner-settings-screen").captureFrontendReview("paper-planner")
-        composeRule.onNodeWithText("出行方式").assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.PLANNER_SETTINGS).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.PLANNER_SETTINGS).captureFrontendReview("planner-card")
+        composeRule.onNodeWithText(PlannerCopy.TITLE).assertIsDisplayed()
         val driveCardBounds = composeRule
-            .onNodeWithTag("planner-mode-DRIVE")
+            .onNodeWithTag(TestTags.plannerMode("DRIVE"))
             .fetchSemanticsNode()
             .boundsInRoot
         val driveLabelBounds = composeRule
-            .onNodeWithText("驾车", useUnmergedTree = true)
+            .onNodeWithText(PlannerCopy.DRIVE, useUnmergedTree = true)
             .fetchSemanticsNode()
             .boundsInRoot
         assertTrue(abs(driveCardBounds.center.y - driveLabelBounds.center.y) <= 2f)
-        composeRule.onNodeWithText("生成路线").performClick()
+        composeRule.onNodeWithText(PlannerCopy.GENERATE).performClick()
         composeRule.runOnIdle { assertTrue(generated) }
     }
 
@@ -113,7 +105,7 @@ class UiRedesignContractTest {
 
         composeRule.setContent {
             AnitabiTheme {
-                PlannerSettingsScreen(
+                PlannerScreen(
                     state = PlannerUiState(
                         anime = data.anime,
                         selectedPoints = data.points,
@@ -122,25 +114,15 @@ class UiRedesignContractTest {
                         errorMessage = "路线服务暂时不可用",
                         amapExternalFallbackAvailable = true,
                     ),
-                    onBack = {},
-                    onModeChange = {},
-                    onObjectiveChange = {},
-                    onEndPolicyChange = {},
-                    onStartChange = {},
-                    onUseCurrentLocation = {},
-                    onFixedEndChange = {},
-                    onTransitScheduleChange = { _, _, _ -> },
-                    onTransitPreferenceChange = {},
-                    onTransitTravelModeToggle = {},
-                    onDwellChange = {},
-                    onGenerate = {},
-                    onUseAmapExternalFallback = { fallbackSelected = true },
+                    actions = PlannerActions(onUseAmapExternalFallback = { fallbackSelected = true }),
                 )
             }
         }
 
         composeRule.runOnIdle { assertEquals(false, fallbackSelected) }
-        composeRule.onNodeWithTag("planner-use-amap-external-fallback")
+        // The error sits below the settings rows, inside the card's scrolling body.
+        composeRule.onNodeWithTag(TestTags.PLANNER_USE_AMAP_EXTERNAL_FALLBACK)
+            .performScrollTo()
             .assertIsDisplayed()
             .performClick()
         composeRule.runOnIdle { assertTrue(fallbackSelected) }
@@ -160,7 +142,7 @@ class UiRedesignContractTest {
 
         composeRule.setContent {
             AnitabiTheme {
-                PlannerSettingsScreen(
+                PlannerScreen(
                     state = PlannerUiState(
                         anime = Anime(subjectId = 8, name = "Route Detail Test"),
                         selectedPoints = listOf(origin, destination),
@@ -170,27 +152,17 @@ class UiRedesignContractTest {
                         errorMessage = "第 1/2 段未找到路线",
                         unavailableRouteSegment = unavailableSegment,
                     ),
-                    onBack = {},
-                    onModeChange = {},
-                    onObjectiveChange = {},
-                    onEndPolicyChange = {},
-                    onStartChange = {},
-                    onUseCurrentLocation = {},
-                    onFixedEndChange = {},
-                    onTransitScheduleChange = { _, _, _ -> },
-                    onTransitPreferenceChange = {},
-                    onTransitTravelModeToggle = {},
-                    onDwellChange = {},
-                    onGenerate = {},
-                    onOpenGoogleMaps = {
-                        openedSegment = it
-                        false
-                    },
+                    actions = PlannerActions(
+                        onOpenGoogleMaps = {
+                            openedSegment = it
+                            false
+                        },
+                    ),
                 )
             }
         }
 
-        composeRule.onNodeWithTag("planner-no-route-details-action").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(TestTags.PLANNER_NO_ROUTE_DETAILS_ACTION).performScrollTo().assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("planner-no-route-details-sheet").assertIsDisplayed()
         composeRule.onNodeWithText("测试起点").assertIsDisplayed()
         composeRule.onNodeWithText("纬度 12.345678").assertIsDisplayed()
@@ -231,10 +203,10 @@ class UiRedesignContractTest {
             }
         }
 
-        composeRule.onNodeWithTag("route-preview-details").assertIsDisplayed()
-        composeRule.onNodeWithTag("route-preview-details").captureFrontendReview("paper-route-preview")
-        composeRule.onNodeWithText("巡礼点顺序").assertIsDisplayed()
-        composeRule.onNodeWithText("开始连续导航").performClick()
+        composeRule.onNodeWithTag(TestTags.ROUTE_PREVIEW_DETAILS).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.ROUTE_PREVIEW_DETAILS).captureFrontendReview("route-preview")
+        composeRule.onNodeWithText(PreviewCopy.ORDER).assertIsDisplayed()
+        composeRule.onNodeWithText(PreviewCopy.START).performClick()
         composeRule.runOnIdle { assertTrue(started) }
     }
 

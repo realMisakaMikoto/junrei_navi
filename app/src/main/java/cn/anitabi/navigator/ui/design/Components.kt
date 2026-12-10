@@ -251,7 +251,14 @@ fun ChipRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> U
 
 /** Two-to-four option segmented control on a muted track. */
 @Composable
-fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun Segmented(
+    options: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    optionTag: ((Int) -> String)? = null,
+) {
     val c = LocalAppColors.current
     Row(
         modifier.fillMaxWidth().padding(vertical = Space.s).clip(Shapes.pill).background(c.surfaceMuted).padding(3.dp),
@@ -265,7 +272,8 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
                     .then(if (on) Modifier.shadow(1.dp, Shapes.pill) else Modifier)
                     .clip(Shapes.pill)
                     .background(if (on) c.surface else Color.Transparent)
-                    .selectable(selected = on, role = Role.Tab, onClick = { onSelect(index) }),
+                    .selectable(selected = on, enabled = enabled, role = Role.Tab, onClick = { onSelect(index) })
+                    .then(if (optionTag != null) Modifier.testTag(optionTag(index)) else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -393,6 +401,35 @@ fun ToastCapsule(text: String, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
     Surface(shape = Shapes.pill, color = c.ink, contentColor = c.onInk, modifier = modifier) {
         Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
+    }
+}
+
+/** One choice in a list of mutually exclusive options; the chosen one shows a check. */
+@Composable
+fun ChoiceRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+) {
+    val c = LocalAppColors.current
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = Size.rowMin)
+                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(vertical = Space.s)) {
+                Text(label, style = MaterialTheme.typography.bodyLarge, color = if (enabled) c.ink else c.inkFaint)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = c.inkMuted)
+            }
+            if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = c.ink, modifier = Modifier.size(Size.icon))
+        }
+        HorizontalDivider(color = c.hairline)
     }
 }
 
