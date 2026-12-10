@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui.discovery
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.data.discovery.DiscoveryCache
 import cn.anitabi.navigator.data.discovery.DiscoveryRepository
@@ -10,7 +11,9 @@ import cn.anitabi.navigator.data.discovery.DiscoverySource
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
@@ -30,10 +33,16 @@ import org.junit.Test
 class HomeLayerViewModelTest {
     private val main = StandardTestDispatcher()
     private val stores = mutableListOf<ViewModelStore>()
+    private val jobs = mutableListOf<Job>()
 
     @Before fun setUp() = Dispatchers.setMain(main)
     @After fun tearDown() {
-        stores.forEach(ViewModelStore::clear)
+        // The search index runs on Dispatchers.Default and resumes on Main. Wait for the cleared view
+        // models to finish before removing Main, or that resume fails in whichever test runs next.
+        runTest(main) {
+            stores.forEach(ViewModelStore::clear)
+            jobs.joinAll()
+        }
         Dispatchers.resetMain()
     }
 
@@ -61,6 +70,7 @@ class HomeLayerViewModelTest {
             override suspend fun currentLocation(): GeoPoint = location()
         }, { null }, saved, preparationDispatcher = main, nearbyDispatcher = main)
         stores += ViewModelStore().apply { put("home-${stores.size}", vm) }
+        jobs += requireNotNull(vm.viewModelScope.coroutineContext[Job])
         return vm
     }
 
