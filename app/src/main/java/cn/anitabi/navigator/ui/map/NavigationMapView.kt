@@ -39,6 +39,8 @@ import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.model.MapColorScheme
 import com.google.android.libraries.navigation.ForceNightMode
 import com.google.android.libraries.navigation.NavigationView
+import cn.anitabi.navigator.ui.copy.MapCopy
+import cn.anitabi.navigator.ui.copy.CommonCopy
 
 private const val MAP_LOG_TAG = "NavigationMapView"
 
@@ -273,13 +275,13 @@ private fun MapUnavailablePanel(modifier: Modifier, onRetry: () -> Unit) {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("Google 地图暂时无法加载", style = MaterialTheme.typography.titleMedium)
+            Text(MapCopy.GOOGLE_DOWN, style = MaterialTheme.typography.titleMedium)
             Text(
-                "选点、行程与导航进度已保留，请稍后重试。",
+                MapCopy.KEPT,
                 modifier = Modifier.padding(top = 8.dp),
             )
             Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) {
-                Text("重试")
+                Text(CommonCopy.RETRY)
             }
         }
     }

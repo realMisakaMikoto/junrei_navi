@@ -27,10 +27,12 @@ AUTHORITY = "content://cn.anitabi.navigator.planner-recovery"
 PRIVATE = "files/planner-recovery-harness"
 DRAFT = "files/planner-draft/current.json"
 LABEL = "\u5de1\u793c\u624b\u5e33"
-TRIPS = "\u884c\u7a0b"
-PLAN = "\u89c4\u5212\u884c\u7a0b"
-PLANNER_TITLE = "\u7f16\u6392\u4e00\u65e5\u8def\u7ebf"
-RECOVERY_ACTION = "\u8fd4\u56de\u9009\u62e9\u5730\u70b9"
+# v0.3 home: the trip pill on the map opens the trip card, whose footer plans the route.
+TRIP_PILL_PREFIX = "\u884c\u7a0b \u00b7 "
+PLAN = "\u89c4\u5212\u8def\u7ebf"
+# The generate button exists only on the planner card, unlike "plan route" which home also shows.
+PLANNER_ACTION = "\u751f\u6210\u8def\u7ebf"
+RECOVERY_ACTION = "\u8fd4\u56de\u9996\u9875"
 BACKUP_PATHS = [
     DRAFT, "files/planner-draft/current.tmp",
     "shared_prefs/anitabi_settings_v2.xml", "shared_prefs/anitabi_settings_v2.xml.bak",
@@ -72,10 +74,12 @@ def bounds_center(bounds):
     return (left + right) // 2, (top + bottom) // 2
 
 
-def find_click(root, label):
+def find_click(root, label, prefix=False):
+    def matches(value):
+        return value is not None and (value.startswith(label) if prefix else value == label)
     parents = {child: parent for parent in root.iter() for child in parent}
     for node in root.iter("node"):
-        if node.get("text") != label and node.get("content-desc") != label:
+        if not matches(node.get("text")) and not matches(node.get("content-desc")):
             continue
         current = node
         while current is not None:
@@ -200,8 +204,8 @@ class Driver:
         finally:
             self.adb("shell", "rm", "-f", self.ui_dump_path)
 
-    def click(self, label):
-        point = self.wait(lambda: find_click(self.hierarchy(), label), "ui_control_unavailable")
+    def click(self, label, prefix=False):
+        point = self.wait(lambda: find_click(self.hierarchy(), label, prefix), "ui_control_unavailable")
         self.adb("shell", "input", "tap", str(point[0]), str(point[1]))
 
     def click_recent_task(self):
@@ -256,7 +260,7 @@ class Driver:
         self.adb("shell", "am", "start", "-W", "-f", "0x10008000", "-n", PACKAGE + "/.MainActivity")
         self.wait(lambda: self.report_if(lambda r: r["activityReady"]), "initial_activity_unavailable")
         self.provider("prepare")
-        self.click(TRIPS)
+        self.click(TRIP_PILL_PREFIX, prefix=True)
         self.click(PLAN)
         self.wait(lambda: self.report_if(lambda r: r["plannerReady"] and r["plannerHasDraft"]), "planner_route_not_entered")
         before = self.provider("edit")
@@ -287,7 +291,7 @@ class Driver:
         require(after["routeAttemptCount"] == 0 and not after["plannerHasPlan"], "passive_restore_requested_route")
         if case == "restore":
             require(all(after[key] for key in ("plannerReady", "draftIdMatches", "diskInputMatches", "plannerInputMatches", "selectionMatches")), "restored_input_mismatch")
-            self.wait(lambda: self.has_text(PLANNER_TITLE), "restored_planner_ui_missing")
+            self.wait(lambda: self.has_text(PLANNER_ACTION), "restored_planner_ui_missing")
         else:
             expected_problem = {"missing": "MISSING", "corrupt": "CORRUPT", "unsupported": "UNSUPPORTED", "cleared": "NONE"}[case]
             require(after["recoveryError"] and not after["plannerReady"] and not after["draftPresent"] and after["selectedCount"] == 0, "unsafe_recovery_state")

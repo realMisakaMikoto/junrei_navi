@@ -51,6 +51,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlannerViewModelTest {
@@ -181,7 +182,7 @@ class PlannerViewModelTest {
             assertNull(viewModel.state.value.plan)
             assertEquals(failedCalls, road.calls)
             assertFalse(viewModel.state.value.amapExternalFallbackAvailable)
-            assertTrue(viewModel.state.value.errorMessage.orEmpty().contains("关于"))
+            assertEquals(RouteErrorCopy.AMAP_CONSENT, viewModel.state.value.errorMessage)
         }
 
     @Test

@@ -1,0 +1,149 @@
+package cn.anitabi.navigator.ui.home
+
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.TerritoryRegion
+import cn.anitabi.navigator.core.model.mapProvider
+import cn.anitabi.navigator.data.discovery.DiscoveryPoint
+import cn.anitabi.navigator.data.discovery.DiscoverySubject
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.ui.discovery.DiscoveryCity
+import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
+import cn.anitabi.navigator.ui.search.SearchUiState
+
+/** Pure decisions behind the home card; no Compose, so they are tested on the JVM. */
+
+internal const val HOME_AREA_CHIP_LIMIT = 12
+internal const val HOME_NEARBY_LIMIT = 3
+internal const val HOME_RECENT_LIMIT = 5
+internal const val HOME_CITY_LIMIT = 6
+
+/**
+ * Heading changes smaller than this are sensor noise. Without it a phone lying still sends a new
+ * value many times a second and the location marker is redrawn for nothing.
+ */
+internal const val HEADING_STEP_DEGREES = 2f
+
+/** Keeps [current] until [next] differs by at least [HEADING_STEP_DEGREES]; null always passes. */
+internal fun steadyHeading(current: Float?, next: Float?): Float? {
+    if (current == null || next == null) return next
+    val turn = ((next - current) % 360f + 360f) % 360f
+    return if (minOf(turn, 360f - turn) < HEADING_STEP_DEGREES) current else next
+}
+
+/** Ratio key for [cn.anitabi.navigator.ui.sheet.SheetRatios]. */
+internal fun DiscoveryPanel.layerKind(): String = when (this) {
+    DiscoveryPanel.Overview -> "home"
+    DiscoveryPanel.Search -> "search"
+    is DiscoveryPanel.Subject -> "work"
+    is DiscoveryPanel.RemoteWork -> "remote"
+    is DiscoveryPanel.Point -> "point"
+    DiscoveryPanel.Overlap -> "overlap"
+    DiscoveryPanel.Trip -> "trip"
+    DiscoveryPanel.Trips -> "trips"
+}
+
+internal data class AreaWork(val subject: DiscoverySubject, val count: Int)
+
+/** Works with points in the current view, most points first. */
+internal fun areaWorks(
+    visibleIds: Set<String>,
+    pointsById: Map<String, DiscoveryPoint>,
+    subjects: Map<Long, DiscoverySubject>,
+    limit: Int = HOME_AREA_CHIP_LIMIT,
+): List<AreaWork> = visibleIds.mapNotNull(pointsById::get)
+    .groupingBy { it.subjectId }.eachCount()
+    .mapNotNull { (id, count) -> subjects[id]?.let { AreaWork(it, count) } }
+    .sortedWith(compareByDescending<AreaWork> { it.count }.thenBy { it.subject.id })
+    .take(limit)
+
+internal data class HomeCity(val name: String, val workCount: Int, val pointIds: Set<String>) {
+    fun toDiscoveryCity() = DiscoveryCity(name, pointIds)
+}
+
+/** Cities named by the works themselves, most works first. */
+internal fun homeCities(subjects: List<DiscoverySubject>, limit: Int = HOME_CITY_LIMIT): List<HomeCity> =
+    subjects.filter { !it.city.isNullOrBlank() && it.pointIds.isNotEmpty() }
+        .groupBy { it.city!!.trim() }
+        .map { (name, works) -> HomeCity(name, works.size, works.flatMapTo(linkedSetOf()) { it.pointIds }) }
+        .sortedWith(compareByDescending<HomeCity> { it.workCount }.thenBy { it.name })
+        .take(limit)
+
+/** Most recently opened first, unknown ids dropped. */
+internal fun recentWorks(ids: List<Long>, subjects: Map<Long, DiscoverySubject>, limit: Int = HOME_RECENT_LIMIT): List<DiscoverySubject> =
+    ids.distinct().mapNotNull(subjects::get).take(limit)
+
+/** Moves [id] to the front and keeps at most [limit] entries. */
+internal fun pushRecent(ids: List<Long>, id: Long, limit: Int = RECENT_SUBJECT_LIMIT): List<Long> =
+    (listOf(id) + ids.filter { it != id }).take(limit)
+
+internal const val RECENT_SUBJECT_LIMIT = 8
+
+/** One work's selected spots inside the trip card. */
+internal data class TripGroup(val subjectId: Long, val title: String, val points: List<TripPoint>)
+
+/** [id] is the scoped selection id, the same string as the map's point id. */
+internal data class TripPoint(val id: String, val name: String, val imageUrl: String?, val coordinate: GeoPoint)
+
+/** Selected spots grouped by work, in the order the works were added. */
+internal fun tripGroups(selection: SearchUiState): List<TripGroup> =
+    selection.selectedAnimeData.values.mapNotNull { data ->
+        val prefix = "${data.anime.subjectId}::"
+        val points = data.points.mapNotNull { point ->
+            val id = prefix + point.id
+            if (id in selection.selectedPointIds) TripPoint(id, point.name, point.imageUrl, point.coordinate) else null
+        }
+        if (points.isEmpty()) null else TripGroup(data.anime.subjectId, data.anime.nameCn ?: data.anime.name, points)
+    }
+
+internal data class TripCheck(val count: Int, val mixedRegions: Boolean) {
+    val canPlan: Boolean get() = count >= 2 && !mixedRegions
+}
+
+/**
+ * A route stays on one map. Spots that resolve to different maps, or that can
+ * not be placed at all next to placed ones, can not share one route.
+ */
+internal fun tripCheck(points: List<TripPoint>, classify: (GeoPoint) -> TerritoryRegion?): TripCheck {
+    val providers: Set<MapProvider?> = points.mapTo(hashSetOf()) { classify(it.coordinate)?.mapProvider }
+    return TripCheck(points.size, mixedRegions = providers.size > 1)
+}
+
+/** Episode as a number when the data has a plain number, for "EP03" badges and sorting. */
+internal fun episodeNumber(episode: String?): Int? = episode?.trim()?.toIntOrNull()?.takeIf { it >= 0 }
+
+/** Group heading key and its spots, in data order; episode mode sorts by episode then time. */
+internal fun subjectGroups(points: List<DiscoveryPoint>, byEpisode: Boolean, ungrouped: String, episodeLabel: (Int) -> String): List<Pair<String, List<DiscoveryPoint>>> {
+    if (!byEpisode) return points.groupBy { it.groupName?.takeIf(String::isNotBlank) ?: ungrouped }.toList()
+    val sorted = points.sortedWith(compareBy<DiscoveryPoint>({ episodeNumber(it.episode) ?: Int.MAX_VALUE }, { it.timecodeSeconds ?: Double.MAX_VALUE }))
+    return sorted.groupBy { point -> episodeNumber(point.episode)?.let(episodeLabel) ?: point.episode?.takeIf(String::isNotBlank) ?: ungrouped }.toList()
+}
+
+internal fun hasEpisodes(points: List<DiscoveryPoint>): Boolean = points.any { !it.episode.isNullOrBlank() }
+
+/** Spots of one work not yet in the trip, ready for one selection update. */
+internal fun unselectedPoints(points: List<PilgrimagePoint>, subjectId: Long, selected: Set<String>): List<PilgrimagePoint> =
+    points.filter { "$subjectId::${it.id}" !in selected }
+
+/** What the home card says about the spot data, in one line at most. */
+internal enum class HomeDataStatus { LOADING, FAILED, OFFLINE, PARTIAL, READY }
+
+internal fun homeDataStatus(data: cn.anitabi.navigator.data.discovery.DiscoveryState): HomeDataStatus = when {
+    !data.indexAvailable -> if (!data.initialized || data.refreshing) HomeDataStatus.LOADING else HomeDataStatus.FAILED
+    data.error == cn.anitabi.navigator.data.discovery.DiscoveryError.NETWORK -> HomeDataStatus.OFFLINE
+    !data.detailsCurrent && (data.refreshing || data.loadingSubjectIds.isNotEmpty()) -> HomeDataStatus.PARTIAL
+    else -> HomeDataStatus.READY
+}
+
+/** The trip being navigated, until it is completed or ended; shown as the "continue" row. */
+fun ongoingTrip(navigation: NavigationRuntimeState): OngoingTrip? {
+    val plan = navigation.plan ?: return null
+    if (navigation.progress?.state == NavigationState.COMPLETED || navigation.progress?.state == NavigationState.ENDED) return null
+    return OngoingTrip(
+        title = plan.anime.nameCn ?: plan.anime.name,
+        done = navigation.progress?.completedPointIds?.size ?: 0,
+        total = plan.selectedPoints.size,
+    )
+}

@@ -16,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.anitabi.navigator.ui.copy.PermissionCopy
 
 class ExternalTransitPermissionTest {
     @Test
@@ -70,7 +71,7 @@ class ExternalTransitPermissionTest {
         )
 
         assertEquals(
-            "请至少启用悬浮窗或可见的导航通知",
+            PermissionCopy.HANDOFF_CONTROL,
             externalTransitPermissionError(hasFineLocation = true, hasVisibleControl),
         )
     }
@@ -78,7 +79,7 @@ class ExternalTransitPermissionTest {
     @Test
     fun `missing fine location is rejected even with a visible control`() {
         assertEquals(
-            "需要精确定位权限才能开始日本公交分段导航",
+            PermissionCopy.HANDOFF_FINE_JAPAN,
             externalTransitPermissionError(
                 hasFineLocation = false,
                 hasVisibleControl = true,
@@ -89,7 +90,7 @@ class ExternalTransitPermissionTest {
     @Test
     fun `missing fine location and visible controls reports both requirements`() {
         assertEquals(
-            "需要精确定位，并至少启用悬浮窗或可见的导航通知",
+            PermissionCopy.HANDOFF_BOTH,
             externalTransitPermissionError(
                 hasFineLocation = false,
                 hasVisibleControl = false,
@@ -100,7 +101,7 @@ class ExternalTransitPermissionTest {
     @Test
     fun `AMap external navigation uses precise external permission copy`() {
         assertEquals(
-            "需要精确定位权限才能开始高德地图分段导航",
+            PermissionCopy.HANDOFF_FINE_AMAP,
             externalTransitPermissionError(
                 hasFineLocation = false,
                 hasVisibleControl = true,

@@ -13,11 +13,23 @@ sealed class DiscoveryPanel(val key: String) {
     data class Subject(val subjectId: Long) : DiscoveryPanel("subject:$subjectId")
     data class Point(val pointId: String) : DiscoveryPanel("point:$pointId")
     data object Overlap : DiscoveryPanel("overlap")
+    /** Search field and its grouped results. */
+    data object Search : DiscoveryPanel("search")
+    /** Spots the user wants to visit (the selection). */
+    data object Trip : DiscoveryPanel("trip")
+    /** Ongoing, draft and saved trips. */
+    data object Trips : DiscoveryPanel("trips")
+    /** A Bangumi work without spots on the map; its spots are listed only. */
+    data class RemoteWork(val subjectId: Long) : DiscoveryPanel("remote:$subjectId")
 
     companion object {
         fun fromKey(key: String): DiscoveryPanel? = when {
             key == "overview" -> Overview
             key == "overlap" -> Overlap
+            key == "search" -> Search
+            key == "trip" -> Trip
+            key == "trips" -> Trips
+            key.startsWith("remote:") -> key.removePrefix("remote:").toLongOrNull()?.let(::RemoteWork)
             key.startsWith("subject:") -> key.removePrefix("subject:").toLongOrNull()?.let(::Subject)
             key.startsWith("point:") -> key.removePrefix("point:").takeIf(String::isNotBlank)?.let(::Point)
             else -> null
@@ -31,9 +43,7 @@ data class DiscoveryPanelState(
     val presentations: Map<String, PanelPresentation> = emptyMap(),
 ) {
     val current: DiscoveryPanel get() = stack.last()
-    val presentation: PanelPresentation get() = presentations[current.key] ?: PanelPresentation(
-        detent = if (current == DiscoveryPanel.Overview) PanelDetent.COLLAPSED else PanelDetent.HALF,
-    )
+    val presentation: PanelPresentation get() = presentations[current.key] ?: PanelPresentation(detent = defaultDetent(current))
     val canGoBack: Boolean get() = stack.size > 1
 
     fun open(panel: DiscoveryPanel): DiscoveryPanelState = when {
@@ -54,4 +64,10 @@ data class DiscoveryPanelState(
             scrollOffset = presentation.scrollOffset.coerceAtLeast(0),
         )),
     )
+}
+
+/** The home card opens at the middle stage; search opens tall so results fit above the keyboard. */
+fun defaultDetent(panel: DiscoveryPanel): PanelDetent = when (panel) {
+    DiscoveryPanel.Search -> PanelDetent.EXPANDED
+    else -> PanelDetent.HALF
 }

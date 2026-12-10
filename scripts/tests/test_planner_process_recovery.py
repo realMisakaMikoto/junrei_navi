@@ -40,6 +40,8 @@ class PlannerRecoveryRecentsTest(unittest.TestCase):
     def test_snapshot_center_replaces_icon_center_only_for_recents(self):
         root = recents_fixture()
         self.assertEqual((399, 260), MODULE.find_click(root, "TEST_ONLY"))
+        self.assertEqual((399, 260), MODULE.find_click(root, "TEST_", prefix=True))
+        self.assertIsNone(MODULE.find_click(root, "TEST_"))
         self.assertEqual((540, 833), MODULE.find_recents_click(root, "TEST_ONLY"))
 
     def test_missing_snapshot_returns_unavailable(self):
@@ -210,7 +212,7 @@ class PlannerRecoveryTargetTest(unittest.TestCase):
                 driver.run_as = lambda *args, **kwargs: None
                 driver.provider = lambda method: after if restored else before
                 driver.wait = wait
-                driver.click = lambda label: None
+                driver.click = lambda label, prefix=False: None
                 driver.click_recent_task = lambda: None
                 driver.pid = lambda: 200
                 driver.has_text = lambda text: True

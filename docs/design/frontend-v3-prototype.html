@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>巡礼手帳 v0.3 原型</title>
+<meta name="claude:search" content="A clickable prototype of a map-first Android pilgrimage app for anime locations. One full-screen map with a single bottom card that changes layer by layer: home, search, work, spot, trip, planner, route preview, navigation and settings. Neutral white and dark surfaces with each work's own color on markers, shown in a phone frame or a wide frame, with light and dark modes. Similar to Google Maps or Apple Maps style bottom-sheet layouts.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Roboto+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE  everyday tool: a shipped-looking Android app inside a quiet review desk
+   IDEA   a map app with one bottom card that changes layer by layer, like a real map product
+   PICTURE the phone itself: full-screen map, work-colored markers, one card
+   COLOUR neutral white / near-black surfaces, ink capsule buttons, each work's own color for markers
+   TYPE   Noto Sans SC for everything, Roboto Mono only for episode timecodes
+   LAYOUT desk: phone left, states + confirm points + copy list right; stacks under 960px */
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f2,#121213);--ink:light-dark(#1d1d1f,#ececea);--mute:light-dark(#5f5f63,#a3a3a8);--line:light-dark(#dcdcd8,#2e2e31);--panel:light-dark(#ffffff,#1b1b1d)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit}
+.desk{display:grid;grid-template-columns:auto minmax(0,1fr);gap:28px;max-width:1360px;margin:0 auto;padding:24px max(16px,3vw) 48px}
+.desk-head{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 20px}
+.desk-head h1{font-size:28px;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.01em}
+.desk-head p{margin:0;color:var(--mute);font-size:14px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;background:var(--panel);padding:3px}
+.seg button{border:0;background:none;min-height:38px;padding:0 14px;border-radius:999px;cursor:pointer;font-size:14px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.backbtn{border:1px solid var(--line);background:var(--panel);border-radius:999px;min-height:44px;padding:0 16px;cursor:pointer;font-size:14px}
+.backnote{min-height:22px;margin:8px 0 0;color:var(--mute);font-size:14px}
+.side{display:grid;gap:20px;align-content:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+.card h2{font-size:17px;margin:0 0 10px}
+.states{display:flex;flex-wrap:wrap;gap:6px}
+.states a{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);color:inherit;text-decoration:none;font-size:14px}
+.states a[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.states h3{width:100%;margin:8px 0 2px;font-size:14px;color:var(--mute);font-weight:500}
+.confirm{margin:0;padding-left:20px;display:grid;gap:8px}
+.copy-wrap{max-height:520px;overflow:auto}
+.copy-wrap table{border-collapse:collapse;width:100%;font-size:14px}
+.copy-wrap th{text-align:left;color:var(--mute);font-weight:500;padding:10px 8px 4px;position:sticky;top:0;background:var(--panel)}
+.copy-wrap td{padding:5px 8px;border-top:1px solid var(--line);vertical-align:top}
+.copy-wrap td:first-child{color:var(--mute);white-space:nowrap;font-family:"Roboto Mono",monospace;font-size:13px}
+@media(max-width:960px){.desk{grid-template-columns:minmax(0,1fr)}}
+
+/* ---------- the app ---------- */
+.frame{position:relative;width:min(360px,100%);height:800px;border-radius:34px;border:10px solid #1c1c1e;background:#1c1c1e;overflow:hidden;box-shadow:0 1px 0 #0003}
+.frame.wide{width:min(900px,100%);height:600px;border-radius:18px;border-width:8px}
+.app{--s:light-dark(#ffffff,#1e1e20);--s2:light-dark(#f2f2f0,#2a2a2d);--s3:light-dark(#e6e6e3,#353538);--k:light-dark(#242426,#f3f1ee);--k2:light-dark(#5e5e63,#b4b4b9);--k3:light-dark(#8a8a8f,#85858b);--hair:light-dark(#e2e2df,#38383b);--onk:light-dark(#ffffff,#1e1e20);--warn:light-dark(#9a5b00,#f0b25a);
+  --land:light-dark(#efefeb,#202124);--water:light-dark(#bcd7e8,#1b2a3a);--park:light-dark(#d4e6cf,#1f3024);--road:light-dark(#ffffff,#37383b);--roadline:light-dark(#d9d9d5,#2a2b2e);--rail:light-dark(#8f8f94,#6c6c72);--maplabel:light-dark(#5f6368,#a8abb0);--build:light-dark(#e4e4df,#29292c);
+  --fs:1;position:absolute;inset:0;display:flex;flex-direction:column;background:var(--s);color:var(--k);font-size:calc(16px*var(--fs));line-height:1.45;color-scheme:inherit}
+.app[data-ui=light]{color-scheme:light}
+.app[data-ui=dark]{color-scheme:dark}
+.status{height:24px;flex:none;display:flex;justify-content:space-between;align-items:center;padding:0 16px;font-size:13px;background:var(--s);position:relative;z-index:9}
+.screen{position:relative;flex:1;overflow:hidden;background:var(--land)}
+.gbar{position:absolute;left:50%;bottom:6px;width:108px;height:4px;margin-left:-54px;border-radius:4px;background:var(--k);opacity:.35;z-index:30;pointer-events:none}
+.wide .status,.wide .gbar{display:none}
+#map{position:absolute;inset:0;touch-action:none;cursor:grab}
+#map svg{display:block;width:100%;height:100%}
+#map.drag{cursor:grabbing}
+.mlabel{font-size:13px;fill:var(--maplabel);paint-order:stroke;stroke:var(--land);stroke-width:3px}
+.ctrls{position:absolute;right:12px;display:grid;background:var(--s);border-radius:999px;box-shadow:0 1px 4px #0003;z-index:12;transition:bottom .25s}
+.ctrls button,.round{width:48px;height:48px;border:0;background:none;display:grid;place-items:center;cursor:pointer;color:var(--k)}
+.ctrls hr{margin:0 10px;border:0;border-top:1px solid var(--hair)}
+.round{position:absolute;left:12px;top:12px;border-radius:50%;background:var(--s);box-shadow:0 1px 4px #0003;z-index:12}
+.pill{position:absolute;left:12px;display:flex;align-items:center;gap:8px;height:44px;padding:0 16px 0 12px;border:0;border-radius:999px;background:var(--k);color:var(--onk);font-size:.9375em;font-weight:500;box-shadow:0 1px 4px #0003;cursor:pointer;z-index:12;transition:bottom .25s}
+.toast{position:absolute;left:50%;top:12px;transform:translateX(-50%);max-width:calc(100% - 32px);padding:10px 18px;border-radius:999px;background:var(--k);color:var(--onk);font-size:.875em;z-index:40;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.banner{position:absolute;left:12px;right:12px;top:12px;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:14px;background:var(--s);box-shadow:0 1px 4px #0003;z-index:13;font-size:.875em}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--s);border-radius:20px 20px 0 0;box-shadow:0 -1px 6px #0002;z-index:20;display:flex;flex-direction:column;transition:height .25s cubic-bezier(.2,.8,.2,1)}
+.sheet.dragging{transition:none}
+.grab{flex:none;touch-action:none;cursor:grab;padding:0 16px}
+.handle{width:36px;height:4px;border-radius:4px;background:var(--s3);margin:8px auto 8px}
+.sbody{flex:1;min-height:0;overflow:auto;padding:0 16px 28px;overscroll-behavior:contain}
+.sfoot{flex:none;padding:10px 16px 22px;background:var(--s);border-top:1px solid var(--hair)}
+.sfoot:empty{display:none}
+.wide .sheet{left:0;right:auto;top:0;width:380px;height:auto!important;border-radius:0;box-shadow:1px 0 4px #0002}
+.wide .handle{visibility:hidden;margin:4px auto}
+.wide .pill{left:392px}
+.searchcap{display:flex;align-items:center;gap:8px;height:48px;border-radius:999px;background:var(--s2);padding:0 6px 0 16px}
+.searchcap input{flex:1;border:0;background:none;font:inherit;font-size:1em;color:var(--k);outline:none;height:100%}
+.searchcap input::placeholder{color:var(--k3)}
+.ib{width:44px;height:44px;border:0;border-radius:50%;background:none;display:grid;place-items:center;cursor:pointer;color:var(--k);flex:none}
+.ib:hover,.row:hover,.chip:hover{background:color-mix(in srgb,var(--k) 6%,transparent)}
+.tb{border:0;background:none;color:var(--k);font:inherit;font-size:.9375em;font-weight:500;min-height:44px;padding:0 10px;cursor:pointer;flex:none;border-radius:999px}
+.hrow{display:flex;align-items:center;gap:6px;min-height:52px}
+.hrow h2{flex:1;margin:0;font-size:1.375em;line-height:1.2;font-weight:700}
+.meta{color:var(--k2);font-size:.875em}
+.sec{margin:18px 0 6px;font-size:.9375em;font-weight:700}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.chip{flex:none;display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border:1px solid var(--hair);border-radius:999px;background:var(--s);cursor:pointer;font-size:.875em;white-space:nowrap}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;box-shadow:0 0 0 2px var(--s)}
+.row{display:flex;align-items:center;gap:12px;min-height:56px;padding:6px 8px;margin:0 -8px;border-radius:12px;cursor:pointer;border:1.5px solid transparent}
+.row .tx{flex:1}
+.row .t{font-size:1em;line-height:1.3}
+.row .m{font-size:.875em;color:var(--k2);line-height:1.35}
+.row.sel{background:color-mix(in srgb,var(--wc) 14%,var(--s));border-color:var(--wc)}
+.thumb{width:56px;height:56px;border-radius:10px;overflow:hidden;flex:none;background:var(--s2)}
+.thumb svg,.shot svg{display:block;width:100%;height:100%}
+.add{width:44px;height:44px;border-radius:50%;border:1.5px solid var(--hair);background:var(--s);display:grid;place-items:center;cursor:pointer;flex:none;color:var(--k)}
+.add.on{background:var(--wc,var(--k));border-color:var(--wc,var(--k));color:#fff}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 20px;border-radius:999px;border:0;background:var(--k);color:var(--onk);font:inherit;font-size:1em;font-weight:500;cursor:pointer;width:100%}
+.btn.sec2{background:var(--s);color:var(--k);border:1.5px solid var(--hair)}
+.btn:disabled{background:var(--s3);color:var(--k3);cursor:default}
+.btns{display:flex;gap:10px;margin-top:12px}
+.shot{position:relative;border-radius:18px;overflow:hidden;aspect-ratio:16/9;background:var(--s2);cursor:zoom-in}
+.badge{position:absolute;left:10px;bottom:10px;padding:3px 8px;border-radius:8px;background:#000000b3;color:#fff;font:500 .8125em "Roboto Mono",monospace}
+.note{display:flex;gap:8px;align-items:flex-start;color:var(--k2);font-size:.875em;margin:10px 0}
+.note.w{color:var(--warn)}
+.segc{display:flex;background:var(--s2);border-radius:999px;padding:3px;margin:10px 0}
+.segc button{flex:1;border:0;background:none;min-height:40px;border-radius:999px;cursor:pointer;font-size:.875em;color:var(--k2)}
+.segc button[aria-pressed=true]{background:var(--s);color:var(--k);font-weight:500;box-shadow:0 1px 3px #0002}
+.grp{display:flex;align-items:center;gap:8px;min-height:44px;margin-top:6px;cursor:pointer;font-weight:500;font-size:.9375em}
+.set{display:flex;align-items:center;gap:12px;min-height:56px;border-bottom:1px solid var(--hair);cursor:pointer}
+.set .k{flex:1}
+.set .v{color:var(--k2);font-size:.9375em}
+.sw{width:44px;height:26px;border-radius:13px;background:var(--s3);position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s}
+.sw.on{background:var(--k)}
+.sw.on::after{left:21px;background:var(--onk)}
+.page{position:absolute;inset:0;background:var(--s);overflow:auto;z-index:25;padding:0 16px 32px}
+.scrim{position:absolute;inset:0;background:#0006;z-index:50;display:grid;place-items:center;padding:24px}
+.dialog{background:var(--s);border-radius:24px;padding:22px;width:100%;max-width:320px}
+.dialog h3{margin:0 0 8px;font-size:1.25em}
+.dialog p{margin:0 0 16px;color:var(--k2);font-size:.9375em}
+.menu{position:absolute;background:var(--s);border-radius:14px;box-shadow:0 2px 10px #0003;padding:6px;z-index:45;min-width:180px}
+.menu button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;border:0;background:none;padding:0 12px;border-radius:10px;cursor:pointer;font-size:.9375em;text-align:left}
+.menu button:hover{background:var(--s2)}
+.sdk{position:absolute;left:8px;right:8px;top:8px;border-radius:14px;background:#0f6b3d;color:#fff;padding:12px 14px;z-index:13;outline:2px dashed #f5a623;outline-offset:2px}
+.sdktag{position:absolute;right:8px;bottom:-26px;background:#f5a623;color:#1d1d1f;font-size:13px;padding:1px 8px;border-radius:6px}
+.legline{border-left:3px solid var(--k3);margin-left:13px;padding:4px 0 4px 21px;color:var(--k2);font-size:.875em}
+.num{width:28px;height:28px;border-radius:50%;background:var(--k);color:var(--onk);display:grid;place-items:center;font-size:.8125em;font-weight:700;flex:none}
+.big{font-size:1.5em;font-weight:700;line-height:1.2;margin:4px 0 2px}
+:focus-visible{outline:2px solid #2b6fd6;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.sheet,.ctrls,.pill{transition:none}}
+</style>
+</head>
+<body>
+<div class="desk">
+<header class="desk-head"><h1>巡礼手帳 v0.3 原型</h1><p>示例数据：作品、地点和截图都是虚构的，只用来看布局、操作和文案。</p></header>
+<section>
+  <div class="tools">
+    <div class="seg" id="t-theme" role="group" aria-label="外观"><button data-v="auto">跟随</button><button data-v="light">浅色</button><button data-v="dark">深色</button></div>
+    <div class="seg" id="t-fs" role="group" aria-label="字号"><button data-v="1">字号 1.0</button><button data-v="1.3">1.3</button></div>
+    <div class="seg" id="t-frame" role="group" aria-label="屏幕"><button data-v="phone">手机</button><button data-v="wide">宽屏</button></div>
+    <button class="backbtn" id="t-back">返回键</button>
+  </div>
+  <div class="frame" id="frame"><div class="app" id="app">
+    <div class="status"><span>9:41</span><span>5G 86%</span></div>
+    <div class="screen" id="screen">
+      <div id="map"></div>
+      <div id="over"></div>
+      <div class="sheet" id="sheet"><div class="grab" id="grab"><div class="handle"></div><div id="shead"></div></div><div class="sbody" id="sbody"></div><div class="sfoot" id="sfoot"></div></div>
+      <div id="page"></div>
+      <div id="modal"></div>
+      <div class="gbar"></div>
+    </div>
+  </div></div>
+  <p class="backnote" id="backnote" aria-live="polite"></p>
+</section>
+<aside class="side">
+  <section class="card"><h2>状态</h2><nav class="states" id="states"></nav></section>
+  <section class="card"><h2>已确认（2026-12-09）</h2>
+    <ol class="confirm">
+      <li>首页的作品胶囊：点了打开作品卡，不做地图筛选。</li>
+      <li>首页默认停在中档。</li>
+      <li>保留“城市”和“最近看过”两栏。</li>
+      <li>距离写成“直线 1.2 公里”。</li>
+      <li>作品卡里放“全部加入”。</li>
+      <li>行程里同时有中国大陆和其他地区的地点时，只提示并禁用“规划路线”。</li>
+    </ol>
+  </section>
+  <section class="card"><h2>文案清单</h2><div class="copy-wrap" id="copy"></div></section>
+</aside>
+</div>
+<script>
+{
+/* ---------- copy: every visible string lives here (mirrors ui/copy) ---------- */
+const COPY={
+ home:{search:'搜作品、地点、城市',more:'更多',cancel:'取消',area:'这片区域',nearby:'附近',nearbyOff:'开启定位，看看附近的地点',nearbyOn:'开启',recent:'最近看过',cities:'城市',trips:'我的行程',ongoing:'正在巡礼',backToNav:'回到导航',resume:'继续上次的规划',resumeBtn:'继续',works:'{n} 部作品',points:'{n} 个地点',menuTrips:'我的行程',menuSettings:'设置',partial:'还有地点在加载，结果可能不全',offline:'没有网络，地点可能不是最新的',mapFailed:'地图没加载出来',retry:'重试',locate:'定位',layers:'图层',shots:'地图上显示截图',regionOther:'其他地区',regionCn:'中国大陆'},
+ search:{works:'作品',points:'地点',cities:'城市',bangumi:'在 Bangumi 搜索“{q}”',bangumiHead:'Bangumi 结果',empty:'没找到“{q}”',loading:'加载中'},
+ work:{allPoints:'全部地点',addAll:'全部加入',byGroup:'按分组',byEp:'按话数',ep:'第 {n} 话',close:'关闭',remote:'这部作品的地点只在列表里显示',addedAll:'已加入 {n} 个地点'},
+ point:{add:'加入行程',added:'已加入',original:'查看原图',source:'来源：{s}',link:'打开链接',dist:'直线 {d}',loading:'加载中',overlap:'这里有 {n} 个地点',back:'返回'},
+ unit:{m:'{n} 米',km:'{n} 公里',min:'{n} 分',hm:'{h} 小时 {m} 分'},
+ trip:{title:'行程',clear:'清空',plan:'规划路线',min2:'至少选 2 个地点',mixed:'中国大陆和其他地区的地点不能排进同一条路线',clearQ:'清空行程？',clearBody:'{n} 个地点会从行程里移除',cancel:'取消',clearOk:'清空',pill:'行程 · {n}',empty:'还没有地点，在地图或作品里点加号加入',remove:'移出'},
+ trips:{title:'我的行程',count:'{n} 个行程',draft:'未完成的规划',cont:'继续',meta:'{n} 个地点 · {mode} · {date}'},
+ planner:{title:'规划路线',walk:'步行',bike:'骑行',drive:'驾车',transit:'公交',start:'出发',startCur:'当前位置',end:'结束',endLast:'在最后一个地点结束',endBack:'回到出发点',endFree:'自由结束',stay:'停留',stayV:'每个地点 {n} 分钟',time:'出发时间',now:'现在出发',at:'指定出发时间',by:'指定到达时间',prefs:'路线偏好',fast:'预计最快',short:'距离最短',best:'最佳路线',lessTransfer:'少换乘',lessWalk:'少步行',generate:'生成路线',generating:'正在生成路线',jp:'日本的公交要在 Google 地图里逐段查看',beta:'步行和骑行路线是测试版，请以现场道路为准',done:'完成'},
+ preview:{reorder:'调整顺序',regen:'按新顺序重新生成',start:'开始导航',startJp:'开始逐段查看',up:'上移',down:'下移',walk:'步行 {t} · {d}'},
+ nav:{next:'下一站',arrived:'到达',end:'结束导航',edit:'编辑后续地点',of:'第 {i} / {n} 站',eta:'预计 {t} 到',source:'路线来自 Google Routes',leg:'第 {i} 段 · 共 {n} 段',open:'在 Google 地图打开',nextLeg:'下一段',pause:'暂停',resume:'继续',paused:'已暂停',refresh:'刷新公交',recover:'上次的导航还没结束',recoverGo:'继续导航',sdk:'这块由 Google 导航自己绘制'},
+ saved:{cont:'继续行程',replan:'重新规划路线'},
+ settings:{title:'设置',look:'外观',follow:'跟随系统',light:'浅色',dark:'深色',map:'地图',shots:'地图上显示截图',privacy:'隐私',amap:'高德地图隐私政策',amapOn:'已同意',amapOff:'未同意',revoke:'撤回同意',analytics:'匿名使用统计',crash:'崩溃报告',nav:'导航',bg:'后台导航',bgV:'去系统设置',data:'地点',update:'更新地点',updateV:'12月3日',about:'关于',version:'版本 0.3.0',from:'数据来源',licenses:'开源许可',policy:'隐私政策'},
+ welcome:{label:'初次使用设置',title:'巡礼手帳',body:'在地图上找到动画里的地方，排好路线再出发',allow:'允许定位并开始',skip:'先不用定位'},
+ amap:{body:'中国大陆的地图由高德提供，需要先同意高德的隐私政策',agree:'同意并显示',view:'查看政策'},
+ perm:{ask:'要允许“巡礼手帳”获取此设备的位置信息吗？',fg:'使用应用时允许',once:'仅限这一次',deny:'不允许'}
+};
+const t=(k,v={})=>{const [a,b]=k.split('.');let s=COPY[a][b];for(const x in v)s=s.replace('{'+x+'}',v[x]);return s};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- sample data (fictional) ---------- */
+const PAL=['#a94236','#426b62','#4d6686','#86623a','#825675'];
+const WORKS=[
+ {id:101,name:'海街放课后',orig:'海街放課後',color:'#2a6f97',city:'汐见',region:'g'},
+ {id:102,name:'星见坂的夏天',orig:'星見坂の夏',color:'#c0563b',city:'汐见',region:'g'},
+ {id:103,name:'夜行列车',orig:'夜行列車',color:null,city:'汐见',region:'g'},
+ {id:104,name:'雾港电车',orig:'霧港電車',color:'#7d4e7a',city:'雾港',region:'m'},
+ {id:201,name:'灯塔守的日子',orig:'灯台守の日々',color:'#3f7a5a',city:'北岬',region:'g',remote:true}
+];
+WORKS.forEach(w=>w.c=w.color||PAL[w.id%PAL.length]);
+const P=(id,w,name,x,y,ep,tc,g,k)=>({id,w,name,x,y,ep,tc,g,k});
+const POINTS=[
+ P('a1',101,'汐见站 站前广场',420,600,1,'03:12','车站周边','station'),
+ P('a2',101,'站前商店街',470,556,1,'07:40','车站周边','street'),
+ P('a3',101,'海岸路堤防',300,900,2,'12:05','海岸线','sea'),
+ P('a4',101,'灯塔下的长椅',180,1060,4,'18:30','海岸线','lighthouse'),
+ P('a5',101,'汐见桥',560,760,3,'05:51','海岸线','bridge'),
+ P('a6',101,'高台神社',720,330,6,'21:14','神社与坂道','shrine'),
+ P('a7',101,'星见坂坂顶',640,420,5,'02:48','神社与坂道','slope'),
+ P('a8',101,'汐见高中正门',820,520,1,'00:45','神社与坂道','school'),
+ P('a9',101,'渔港',90,880,8,'10:20','海岸线','harbor'),
+ P('b1',102,'汐见站 站前广场',420,600,2,'01:30','坂下','station'),
+ P('b2',102,'坂下的邮筒',610,470,1,'04:02','坂下','street'),
+ P('b3',102,'星见坂观景栏杆',652,412,1,'15:20','坂上','slope'),
+ P('b4',102,'旧天文台',880,250,7,'09:09','坂上','school'),
+ P('b5',102,'河边石阶',520,700,3,'11:11','坂下','bridge'),
+ P('b6',102,'夏日海滩',380,1000,10,'20:00','海边','sea'),
+ P('c1',103,'汐见站 月台',432,612,1,'01:02','沿线','station'),
+ P('c2',103,'隧道口',900,606,2,'06:40','沿线','slope'),
+ P('c3',103,'铁桥',250,612,2,'14:00','沿线','bridge'),
+ P('c4',103,'终点站',40,600,3,'22:10','沿线','station'),
+ P('d1',104,'码头',300,700,1,'02:10','江边','harbor'),
+ P('d2',104,'江边索道',450,560,2,'08:44','江边','bridge'),
+ P('d3',104,'老街石阶',620,420,3,'13:02','老街','slope'),
+ P('d4',104,'电车总站',520,820,1,'00:30','老街','station'),
+ P('d5',104,'山顶观景台',760,300,5,'19:48','山上','shrine'),
+ P('r1',201,'北岬灯塔',0,0,1,'04:10','灯塔','lighthouse'),
+ P('r2',201,'灯塔守的小屋',0,0,2,'09:30','灯塔','street'),
+ P('r3',201,'防波堤',0,0,5,'13:45','港口','sea')
+];
+const PT=Object.fromEntries(POINTS.map(p=>[p.id,p]));
+const WK=Object.fromEntries(WORKS.map(w=>[w.id,w]));
+const DESC={a1:'第一话开头女主角下车的地方，站名牌和右侧的自动售货机都还在。',a3:'傍晚光线和片中最接近，堤防上可以坐下。',b1:'和《海街放课后》是同一个取景点。'};
+const SAVED=[{id:1,title:'汐见一日',stops:['a1','a2','a7','a6','a8','a5','a3'],mode:'步行',date:'11月3日'},{id:2,title:'雾港半日',stops:['d4','d1','d2','d3'],mode:'公交',date:'10月18日'}];
+const pointsOf=w=>POINTS.filter(p=>p.w===w);
+const regionOf=p=>WK[p.w].region;
+
+/* ---------- screenshot scenes (inline svg, stand-ins for real stills) ---------- */
+function shot(k,c){
+ const sky='<rect width="160" height="90" fill="#cfe0ea"/><rect y="0" width="160" height="40" fill="#b7d2e3"/>';
+ const g={
+  station:'<rect y="58" width="160" height="32" fill="#9a9a94"/><rect x="18" y="30" width="80" height="28" fill="#f1ede4"/><rect x="18" y="26" width="86" height="6" fill="'+c+'"/><rect x="28" y="38" width="16" height="20" fill="#6d7f8c"/><rect x="54" y="38" width="16" height="12" fill="#6d7f8c"/><rect x="118" y="20" width="4" height="38" fill="#555"/><rect x="108" y="18" width="26" height="8" fill="#fff" stroke="#555"/>',
+  street:'<path d="M0 90 L60 50 L100 50 L160 90Z" fill="#a8a59c"/><rect x="0" y="22" width="56" height="48" fill="#e9e0d0"/><rect x="104" y="18" width="56" height="52" fill="#ddd3c2"/><rect x="8" y="30" width="16" height="10" fill="'+c+'"/><rect x="112" y="28" width="38" height="8" fill="'+c+'"/>',
+  sea:'<rect y="48" width="160" height="42" fill="#5f97b8"/><path d="M0 70 Q40 60 80 68 T160 64 V90 H0Z" fill="#e8dcc0"/><circle cx="128" cy="24" r="9" fill="#fff6d8"/><path d="M0 52 H160" stroke="#fff" stroke-opacity=".5"/>',
+  lighthouse:'<rect y="56" width="160" height="34" fill="#5f97b8"/><path d="M96 70 L104 18 H116 L124 70Z" fill="#f6f3ec"/><rect x="102" y="30" width="16" height="7" fill="'+c+'"/><rect x="100" y="12" width="20" height="8" fill="#444"/><path d="M0 76 Q50 66 90 72 L160 74 V90 H0Z" fill="#7d8b6d"/><rect x="24" y="66" width="30" height="4" fill="#6b4b33"/>',
+  bridge:'<rect y="56" width="160" height="34" fill="#6fa3bf"/><path d="M0 50 H160 V56 H0Z" fill="#8c8c86"/><path d="M10 56 Q40 80 70 56 Q100 80 130 56 Q150 72 160 60" fill="none" stroke="#7a7a74" stroke-width="3"/><rect x="0" y="44" width="160" height="3" fill="'+c+'"/>',
+  shrine:'<rect y="62" width="160" height="28" fill="#a3a08e"/><path d="M40 30 H120 M46 38 H114" stroke="#b5342b" stroke-width="6"/><rect x="52" y="34" width="6" height="30" fill="#b5342b"/><rect x="102" y="34" width="6" height="30" fill="#b5342b"/><path d="M0 62 Q30 30 60 62" fill="#5c7a55"/><path d="M110 62 Q140 26 160 50 V62Z" fill="#4c6a47"/>',
+  slope:'<path d="M0 90 L0 60 L160 30 L160 90Z" fill="#a8a59c"/><path d="M0 60 L160 30" stroke="#fff" stroke-width="2" stroke-dasharray="8 6"/><rect x="120" y="10" width="40" height="30" fill="#e6dccb"/><rect x="128" y="18" width="10" height="8" fill="'+c+'"/><path d="M0 40 Q20 20 50 40" fill="#5c7a55"/>',
+  school:'<rect y="64" width="160" height="26" fill="#9a9a94"/><rect x="20" y="24" width="120" height="40" fill="#f2efe7"/><rect x="72" y="12" width="16" height="14" fill="#f2efe7"/><circle cx="80" cy="19" r="4" fill="'+c+'"/><g fill="#7f93a1"><rect x="28" y="32" width="12" height="8"/><rect x="48" y="32" width="12" height="8"/><rect x="100" y="32" width="12" height="8"/><rect x="120" y="32" width="12" height="8"/></g>',
+  harbor:'<rect y="50" width="160" height="40" fill="#5f97b8"/><rect x="0" y="60" width="70" height="8" fill="#8b8b85"/><path d="M90 66 H140 L132 76 H96Z" fill="#fff"/><rect x="112" y="40" width="3" height="26" fill="#555"/><path d="M115 42 L132 60 H115Z" fill="'+c+'"/>'
+ }[k]||'';
+ return '<svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'+sky+g+'</svg>';
+}
+
+/* ---------- icons ---------- */
+const ICON={search:'<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',more:'<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',back:'<path d="M15 5l-7 7 7 7"/>',locate:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',layers:'<path d="M12 4l9 5-9 5-9-5z"/><path d="M3 14l9 5 9-5"/>',check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',chev:'<path d="M9 5l7 7-7 7"/>',chevd:'<path d="M5 9l7 7 7-7"/>',walk:'<circle cx="13" cy="4.5" r="1.8"/><path d="M10 21l2.5-7 3 3V21M8 12l3-4 4 1 2 3M12.5 14L11 9"/>',bike:'<circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l4-7h5l3 7M9 6h3"/>',car:'<path d="M4 16V12l2-5h12l2 5v4zM4 16v3M20 16v3"/><circle cx="8" cy="13" r=".8" fill="currentColor"/><circle cx="16" cy="13" r=".8" fill="currentColor"/>',bus:'<rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14M8 18v3M16 18v3"/>',ext:'<path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/>',clock:'<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>',flag:'<path d="M6 21V4h11l-2 4 2 4H6"/>',pause:'<path d="M9 6v12M15 6v12"/>',up:'<path d="M6 15l6-6 6 6"/>',down:'<path d="M6 9l6 6 6-6"/>',warn:'<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',wifi:'<path d="M4 9a12 12 0 0116 0M7 12.5a7 7 0 0110 0M10 16a2.5 2.5 0 014 0M4 4l16 16"/>',pin:'<path d="M12 21s-6-6-6-11a6 6 0 1112 0c0 5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>',route:'<circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h7a3 3 0 000-6H9a3 3 0 010-6h7"/>'};
+const I=(n,s=22)=>'<svg width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICON[n]+'</svg>';
+
+/* ---------- state ---------- */
+const S={screen:'home',stack:['home'],stages:{},sel:['a1','a7','b3'],q:'',bq:null,bLoading:false,region:'g',consent:false,mapFail:false,offline:false,partial:false,shots:true,loc:false,ongoing:false,draft:true,epMode:false,closed:{},viewer:null,menu:null,dialog:null,toast:null,cam:{x:520,y:640,z:.62},mode:'walk',plan:'settings',order:[],generated:false,navKind:'road',navLeg:2,paused:false,savedId:1,wide:false,details:false,uiTheme:'auto',fs:1,lastFit:null};
+const $=id=>document.getElementById(id);
+const top=()=>S.stack[S.stack.length-1];
+const isSel=id=>S.sel.includes(id);
+const fmtD=m=>m<1000?t('unit.m',{n:Math.round(m/10)*10}):t('unit.km',{n:(m/1000).toFixed(1)});
+const ME={x:500,y:660};
+const distTo=p=>Math.hypot(p.x-ME.x,p.y-ME.y)*2.4;
+
+/* ---------- map scenes ---------- */
+const SCENE={
+ g:'<rect x="-3000" y="-3000" width="7000" height="7000" fill="var(--land)"/>'+
+  '<path d="M-3000 860 Q60 820 200 880 T420 960 Q600 1040 760 1180 T1100 1400 L4000 1500 V4000 H-3000Z" fill="var(--water)"/>'+
+  '<path d="M640 120 Q860 60 1040 200 Q1100 420 960 470 Q780 460 700 360Z" fill="var(--park)"/>'+
+  '<path d="M520 -200 Q560 300 540 520 Q520 720 600 900 Q660 1000 640 1100" fill="none" stroke="var(--water)" stroke-width="26"/>'+
+  '<g fill="var(--build)"><rect x="330" y="470" width="70" height="60" rx="4"/><rect x="430" y="470" width="60" height="50" rx="4"/><rect x="340" y="660" width="80" height="60" rx="4"/><rect x="620" y="560" width="90" height="70" rx="4"/><rect x="760" y="560" width="70" height="60" rx="4"/><rect x="200" y="680" width="70" height="60" rx="4"/></g>'+
+  '<g fill="none" stroke-linecap="round"><path id="r1" d="M-400 780 Q200 760 420 800 T900 860 L1500 900"/><path d="M420 600 L420 300 Q440 120 500 -300"/><path d="M470 556 Q600 470 640 420 Q700 360 720 330"/><path d="M820 520 Q760 460 640 420"/><path d="M300 900 Q350 760 420 800"/></g>'+
+  '<g fill="none" stroke-linecap="round" stroke="var(--roadline)" stroke-width="16"><path d="M-400 780 Q200 760 420 800 T900 860 L1500 900"/><path d="M420 600 L420 300 Q440 120 500 -300"/><path d="M470 556 Q600 470 640 420 Q700 360 720 330"/><path d="M820 520 Q760 460 640 420"/><path d="M300 900 Q350 760 420 800"/></g>'+
+  '<g fill="none" stroke-linecap="round" stroke="var(--road)" stroke-width="12"><path d="M-400 780 Q200 760 420 800 T900 860 L1500 900"/><path d="M420 600 L420 300 Q440 120 500 -300"/><path d="M470 556 Q600 470 640 420 Q700 360 720 330"/><path d="M820 520 Q760 460 640 420"/><path d="M300 900 Q350 760 420 800"/></g>'+
+  '<path d="M-600 608 L1600 608" stroke="var(--rail)" stroke-width="5"/><path d="M-600 608 L1600 608" stroke="var(--land)" stroke-width="2.5" stroke-dasharray="10 10"/>',
+ m:'<rect x="-3000" y="-3000" width="7000" height="7000" fill="var(--land)"/>'+
+  '<path d="M-2000 620 Q200 640 420 640 Q600 640 700 760 Q820 940 900 2400 L760 2400 Q690 960 600 820 Q520 720 400 700 Q200 700 -2000 700Z" fill="var(--water)"/>'+
+  '<path d="M560 680 Q700 520 1100 380 L3000 320 L3000 380 Q1200 440 760 600 Q640 660 600 720Z" fill="var(--water)"/>'+
+  '<path d="M640 180 Q800 120 900 260 Q880 380 740 380 Q640 330 640 180Z" fill="var(--park)"/><path d="M80 300 Q260 220 360 380 Q260 460 120 420Z" fill="var(--park)"/>'+
+  '<g fill="none" stroke-linecap="round" stroke="var(--road)" stroke-width="12"><path d="M-400 520 Q300 520 620 420 T1400 200"/><path d="M520 820 Q520 600 450 560 Q380 520 300 700"/><path d="M450 560 L760 300"/><path d="M180 760 L300 700"/><path d="M-400 900 L520 820 L1400 900"/></g>'+
+  '<path d="M230 650 L700 690" stroke="var(--k2)" stroke-width="3"/>'
+};
+const LABELS={g:[[430,640,'汐见站'],[180,820,'海岸路'],[690,452,'星见坂'],[180,1150,'汐见海岸'],[850,190,'高台']],m:[[420,672,'雾江'],[520,860,'雾港站'],[700,250,'望江山'],[220,360,'老城']]};
+
+/* ---------- geometry ---------- */
+function dims(){const s=$('screen');return {W:s.clientWidth,H:s.clientHeight}}
+function sheetH(){return S.wide?0:($('sheet').style.display==='none'?0:parseFloat($('sheet').style.height)||0)}
+function vis(){const {W,H}=dims();if(S.wide)return {l:380,t:0,r:W,b:H};let t=0;if(S.screen==='nav'&&S.navKind==='road')t=100;return {l:0,t,r:W,b:H-sheetH()}}
+function w2s(x,y){const v=vis(),c=S.cam;return [(x-c.x)*c.z+(v.l+v.r)/2,(y-c.y)*c.z+(v.t+v.b)/2]}
+function fit(ids){const ps=ids.map(i=>PT[i]).filter(p=>p&&p.x+p.y>0);if(!ps.length)return;const xs=ps.map(p=>p.x),ys=ps.map(p=>p.y),v=vis();const bw=Math.max(...xs)-Math.min(...xs)+1,bh=Math.max(...ys)-Math.min(...ys)+1;const z=Math.max(.35,Math.min((v.r-v.l-96)/bw,(v.b-v.t-120)/bh,2.2));S.cam={x:(Math.max(...xs)+Math.min(...xs))/2,y:(Math.max(...ys)+Math.min(...ys))/2,z};S.lastFit=ids}
+
+/* ---------- markers ---------- */
+function mDot(p,x,y,focus){const c=WK[p.w].c,sel=isSel(p.id);let s='';
+ if(focus)s+='<path d="M'+x+' '+y+' l-13 -20 a16 16 0 1 1 26 0z" transform="translate(0 -2)" fill="'+c+'" stroke="var(--s)" stroke-width="2.5"/><circle cx="'+x+'" cy="'+(y-29)+'" r="6" fill="var(--s)"/>';
+ else if(sel)s+='<circle cx="'+x+'" cy="'+y+'" r="11" fill="'+c+'" stroke="var(--k)" stroke-width="3"/><path d="M'+(x-5)+' '+y+' l3.5 3.5 6.5 -7" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+ else s+='<circle cx="'+x+'" cy="'+y+'" r="8" fill="'+c+'" stroke="var(--s)" stroke-width="2.5"/>';
+ return s}
+function mPlate(p,x,y){const c=WK[p.w].c;return '<g><path d="M'+(x-6)+' '+(y-12)+' L'+x+' '+y+' L'+(x+6)+' '+(y-12)+'Z" fill="'+c+'"/><rect x="'+(x-32)+'" y="'+(y-60)+'" width="64" height="48" rx="8" fill="'+c+'"/><foreignObject x="'+(x-29)+'" y="'+(y-57)+'" width="58" height="42"><div xmlns="http://www.w3.org/1999/xhtml" style="width:58px;height:42px;border-radius:6px;overflow:hidden">'+shot(p.k,c)+'</div></foreignObject>'+(isSel(p.id)?'<circle cx="'+(x+28)+'" cy="'+(y-58)+'" r="9" fill="var(--k)"/><path d="M'+(x+24)+' '+(y-58)+' l3 3 5 -6" fill="none" stroke="var(--onk)" stroke-width="2" stroke-linecap="round"/>':'')+'</g>'}
+function mCluster(n,x,y){const r=Math.max(19,14+n*1.2);return '<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="var(--k)" stroke="var(--s)" stroke-width="2.5"/><text x="'+x+'" y="'+(y+5)+'" text-anchor="middle" font-size="14" font-weight="700" fill="var(--s)">'+n+'</text>'}
+function clusters(ps){const out=[],used=new Set(),R=38;const sp=ps.map(p=>({p,s:w2s(p.x,p.y)}));
+ for(const a of sp){if(used.has(a.p.id))continue;const m=[a];used.add(a.p.id);for(const b of sp){if(used.has(b.p.id))continue;if(Math.hypot(a.s[0]-b.s[0],a.s[1]-b.s[1])<R){m.push(b);used.add(b.p.id)}}
+  out.push({m:m.map(o=>o.p),x:m.reduce((v,o)=>v+o.s[0],0)/m.length,y:m.reduce((v,o)=>v+o.s[1],0)/m.length})}
+ return out}
+
+/* ---------- routes on the route map ---------- */
+function routeStops(){if(S.screen==='saved')return SAVED.find(s=>s.id===S.savedId).stops;if(S.screen==='nav')return S.navKind==='transit'?SAVED[1].stops:SAVED[0].stops;return S.order.length?S.order:S.sel}
+const routeCtx=()=>['planner','nav','saved'].includes(S.screen);
+function routeSvg(ids){const ps=ids.map(i=>PT[i]);const pts=ps.map(p=>w2s(p.x,p.y));let s='';
+ const solid=S.screen!=='planner'||S.plan==='preview';
+ if(pts.length>1){const d='M'+pts.map(q=>q[0].toFixed(1)+' '+q[1].toFixed(1)).join(' L');
+  if(solid){s+='<path d="'+d+'" fill="none" stroke="var(--s)" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/>';
+   if(S.screen==='nav'&&S.navKind==='transit')pts.slice(1).forEach((q,i)=>{const a=pts[i];s+='<path d="M'+a[0]+' '+a[1]+' L'+q[0]+' '+q[1]+'" stroke="'+(i===1?'#2e8b57':'var(--k)')+'" stroke-width="6" stroke-linecap="round" '+(i===1?'':'stroke-dasharray="1 9"')+'/>'});
+   else s+='<path d="'+d+'" fill="none" stroke="var(--k)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>'}
+  else s+='<path d="'+d+'" fill="none" stroke="var(--k2)" stroke-width="2.5" stroke-dasharray="6 7"/>'}
+ const cur=S.screen==='nav'?S.navLeg:-1;
+ pts.forEach((q,i)=>{const done=i<cur;s+='<circle cx="'+q[0]+'" cy="'+q[1]+'" r="'+(i===cur?15:12)+'" fill="'+(done?'var(--k3)':'var(--k)')+'" stroke="'+(i===cur?WK[ps[i].w].c:'var(--s)')+'" stroke-width="'+(i===cur?4:2.5)+'"/><text x="'+q[0]+'" y="'+(q[1]+4.5)+'" text-anchor="middle" font-size="13" font-weight="700" fill="var(--onk)">'+(i+1)+'</text>'});
+ return s}
+
+/* ---------- map ---------- */
+function mapRegion(){if(routeCtx())return regionOf(PT[routeStops()[0]]);return S.region}
+function renderMap(){
+ const {W,H}=dims(),v=vis(),c=S.cam,rg=mapRegion();
+ if(S.mapFail||(rg==='m'&&!S.consent&&S.screen==='home')){$('map').innerHTML='<svg viewBox="0 0 '+W+' '+H+'"><rect width="100%" height="100%" fill="var(--s2)"/></svg>';return}
+ let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="地图"><g transform="translate('+((v.l+v.r)/2)+' '+((v.t+v.b)/2)+') scale('+c.z+') translate('+(-c.x)+' '+(-c.y)+')">'+SCENE[rg]+'</g>';
+ for(const [x,y,l] of LABELS[rg]){const q=w2s(x,y);s+='<text class="mlabel" x="'+q[0]+'" y="'+q[1]+'" text-anchor="middle">'+l+'</text>'}
+ if(S.loc&&rg==='g'){const q=w2s(ME.x,ME.y);s+='<path d="M'+q[0]+' '+q[1]+' L'+(q[0]-16)+' '+(q[1]-34)+' A36 36 0 0 1 '+(q[0]+16)+' '+(q[1]-34)+'Z" fill="#2b6fd6" opacity=".18"/><circle cx="'+q[0]+'" cy="'+q[1]+'" r="8" fill="#2b6fd6" stroke="#fff" stroke-width="3"/>'}
+ if(routeCtx())s+=routeSvg(routeStops());
+ else{const tp=top(),focus=tp.startsWith('point:')?tp.slice(6):null;const ps=POINTS.filter(p=>regionOf(p)===rg&&!WK[p.w].remote);
+  for(const g of clusters(ps)){const ids=g.m.map(p=>p.id).join(',');const x=+g.x.toFixed(1),y=+g.y.toFixed(1);
+   let inner;if(g.m.length>1)inner=mCluster(g.m.length,x,y);else if(S.shots&&c.z>=1.4&&g.m[0].id!==focus)inner=mPlate(g.m[0],x,y);else inner=mDot(g.m[0],x,y,g.m[0].id===focus);
+   s+='<g data-act="mk" data-ids="'+ids+'" style="cursor:pointer"><circle cx="'+x+'" cy="'+y+'" r="24" fill="transparent"/>'+inner+'</g>'}}
+ $('map').innerHTML=s+'</svg>'}
+
+/* ---------- sheet stages ---------- */
+const RATIO={home:.46,search:.46,work:.52,remote:.52,point:.56,overlap:.42,trip:.52,trips:.52,'planner:settings':.58,'planner:start':.5,'planner:end':.5,'planner:time':.5,'planner:prefs':.5,'planner:preview':.6,'saved:main':.52,'nav:road':.3,'nav:transit':.5,'nav:external':.42,'nav:recover':.6};
+const DEF={search:'e','nav:road':'c'};
+function lkey(){if(S.screen==='home')return top();if(S.screen==='planner')return 'planner:'+S.plan;if(S.screen==='nav')return 'nav:'+S.navKind;return S.screen+':main'}
+const kind=k=>k.includes(':')&&!k.startsWith('planner')&&!k.startsWith('nav')&&!k.startsWith('saved')?k.split(':')[0]:k;
+function stage(){const k=lkey();return S.stages[k]||DEF[kind(k)]||'m'}
+function stagePx(st){const {H}=dims();if(st==='e')return H-56;if(st==='m')return Math.round(H*(RATIO[kind(lkey())]||.5));return 28+$('shead').offsetHeight}
+function setStage(st){const v0=vis();S.stages[lkey()]=st;$('sheet').style.height=stagePx(st)+'px';const v1=vis(),d=((v1.t+v1.b)-(v0.t+v0.b))/2/S.cam.z;S.cam.y+=d;if(M)M.cy+=d;renderMap();renderOver()}
+
+/* ---------- floating things over the map ---------- */
+function renderOver(){
+ const st=stage(),b=(S.wide?0:sheetH())+12;let s='';const rg=mapRegion();
+ if(S.screen==='home'){
+  if(st!=='e'||S.wide)s+='<div class="ctrls" style="bottom:'+(S.wide?16:b)+'px"><button data-act="locate" aria-label="'+t('home.locate')+'">'+I('locate')+'</button><hr><button data-act="layers" aria-label="'+t('home.layers')+'">'+I('layers')+'</button></div>';
+  if(S.sel.length&&top()!=='trip'&&(st!=='e'||S.wide))s+='<button class="pill" data-act="open" data-l="trip" style="bottom:'+(S.wide?16:b)+'px">'+I('route',20)+t('trip.pill',{n:S.sel.length})+'</button>';
+  if(S.mapFail)s+=placeholder(t('home.mapFailed'),'<button class="btn" style="width:auto" data-act="retry">'+t('home.retry')+'</button>');
+  else if(rg==='m'&&!S.consent)s+=placeholder(t('amap.body'),'<div class="btns" style="margin:0"><button class="btn" data-act="consent">'+t('amap.agree')+'</button><button class="btn sec2" data-act="policy">'+t('amap.view')+'</button></div>')}
+ if(S.screen==='planner'||S.screen==='saved')s+='<button class="round" data-act="back" aria-label="'+t('point.back')+'">'+I('back')+'</button>';
+ if(S.screen==='nav'&&S.navKind==='road')s+='<div class="sdk"><div style="display:flex;gap:12px;align-items:center"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 20V11a3 3 0 013-3h9M14 4l4 4-4 4"/></svg><div><div style="font-size:1.5em;font-weight:700;line-height:1.1">200 米</div><div>右转进入海岸路</div></div></div><span class="sdktag">'+t('nav.sdk')+'</span></div>';
+ if(S.offline)s+='<div class="banner">'+I('wifi',20)+t('home.offline')+'</div>';
+ if(S.toast)s+='<div class="toast" role="status">'+esc(S.toast)+'</div>';
+ $('over').innerHTML=s}
+function placeholder(text,actions){const v=vis();return '<div style="position:absolute;left:'+(v.l+24)+'px;right:24px;top:'+(v.t+24)+'px;height:'+Math.max(150,v.b-v.t-48)+'px;display:grid;place-items:center;text-align:center;z-index:11"><div style="max-width:280px"><p style="margin:0 0 16px">'+text+'</p>'+actions+'</div></div>'}
+
+/* ---------- card pieces ---------- */
+const wdot=w=>'<span class="dot" style="background:'+w.c+'"></span>';
+function prow(p,meta){const w=WK[p.w],sel=isSel(p.id);return '<div class="row'+(sel?' sel':'')+'" style="--wc:'+w.c+'" data-act="open" data-l="point:'+p.id+'"><div class="thumb">'+shot(p.k,w.c)+'</div><div class="tx"><div class="t">'+esc(p.name)+'</div><div class="m">'+(meta||t('work.ep',{n:p.ep})+' · '+p.tc)+'</div></div><button class="add'+(sel?' on':'')+'" data-act="toggle" data-id="'+p.id+'" aria-label="'+(sel?t('trip.remove'):t('point.add'))+'" aria-pressed="'+sel+'">'+I(sel?'check':'plus',20)+'</button></div>'}
+function wrow(w){const n=pointsOf(w.id).length;return '<div class="row" data-act="open" data-l="'+(w.remote?'remote':'work')+':'+w.id+'"><div class="thumb">'+shot(pointsOf(w.id)[0].k,w.c)+'</div><div class="tx"><div class="t">'+esc(w.name)+'</div><div class="m">'+w.city+' · '+t('home.points',{n})+'</div></div></div>'}
+const hrow=(title,extra='',close=true)=>'<div class="hrow"><h2>'+title+'</h2>'+extra+(close?'<button class="ib" data-act="pop" aria-label="'+t('work.close')+'">'+I('x')+'</button>':'')+'</div>';
+const sec=s=>'<div class="sec">'+s+'</div>';
+
+/* ---------- layers of the home card ---------- */
+const HEAD={
+ home:()=>'<div class="searchcap" data-act="open" data-l="search" role="button" aria-label="'+t('home.search')+'">'+I('search')+'<span style="flex:1;color:var(--k3)">'+t('home.search')+'</span><button class="ib" data-act="menu" aria-label="'+t('home.more')+'">'+I('more')+'</button></div><div style="height:8px"></div>',
+ search:()=>'<div class="searchcap">'+I('search')+'<input id="q" type="search" autocomplete="off" placeholder="'+t('home.search')+'" value="'+esc(S.q)+'" aria-label="'+t('home.search')+'"><button class="tb" data-act="pop">'+t('home.cancel')+'</button></div><div style="height:8px"></div>',
+ work:id=>{const w=WK[id];return hrow(esc(w.name))+'<div class="meta" style="margin:-6px 0 10px">'+w.city+' · '+t('home.points',{n:pointsOf(w.id).length})+'</div>'},
+ point:id=>{const p=PT[id],w=WK[p.w];return hrow(esc(p.name))+'<div style="display:flex;align-items:center;gap:6px;margin:-8px 0 10px;flex-wrap:wrap"><button class="chip" data-act="open" data-l="'+(w.remote?'remote':'work')+':'+w.id+'">'+wdot(w)+esc(w.name)+'</button>'+(S.loc&&!w.remote&&regionOf(p)==='g'?'<span class="meta">'+t('point.dist',{d:fmtD(distTo(p))})+'</span>':'')+'</div>'},
+ overlap:()=>hrow(t('point.overlap',{n:S.overlap.length}))+'<div style="height:4px"></div>',
+ trip:()=>hrow(t('trip.title'),S.sel.length?'<button class="tb" data-act="clear">'+t('trip.clear')+'</button>':'')+'<div class="meta" style="margin:-6px 0 10px">'+t('home.points',{n:S.sel.length})+'</div>',
+ trips:()=>hrow(t('trips.title'))+'<div style="height:4px"></div>'
+};
+HEAD.remote=HEAD.work;
+const BODY={
+ home:()=>{let s='';
+  if(S.ongoing)s+='<div class="row" data-act="tonav" style="background:var(--s2);margin:4px 0 0">'+I('route')+'<div class="tx"><div class="t">'+t('home.ongoing')+'</div><div class="m">'+SAVED[0].title+' · '+t('nav.of',{i:3,n:7})+'</div></div><button class="btn" style="width:auto;min-height:40px" data-act="tonav">'+t('home.backToNav')+'</button></div>';
+  else if(S.draft)s+='<div class="row" data-act="resume" style="background:var(--s2);margin:4px 0 0">'+I('route')+'<div class="tx"><div class="t">'+t('home.resume')+'</div><div class="m">'+t('home.points',{n:S.sel.length})+'</div></div><button class="btn sec2" style="width:auto;min-height:40px" data-act="resume">'+t('home.resumeBtn')+'</button></div>';
+  const ws=WORKS.filter(w=>w.region===S.region&&!w.remote);
+  s+=sec(t('home.area'))+'<div class="chips">'+ws.map(w=>'<button class="chip" data-act="open" data-l="work:'+w.id+'">'+wdot(w)+esc(w.name)+'<span class="meta">'+pointsOf(w.id).length+'</span></button>').join('')+'</div>';
+  s+=sec(t('home.nearby'));
+  if(S.loc&&S.region==='g')s+=POINTS.filter(p=>regionOf(p)==='g'&&!WK[p.w].remote).sort((a,b)=>distTo(a)-distTo(b)).slice(0,3).map(p=>prow(p,esc(WK[p.w].name)+' · '+t('point.dist',{d:fmtD(distTo(p))}))).join('');
+  else s+='<div class="row" data-act="locate">'+I('locate')+'<div class="tx"><div class="t">'+t('home.nearbyOff')+'</div></div><button class="btn sec2" style="width:auto;min-height:40px" data-act="locate">'+t('home.nearbyOn')+'</button></div>';
+  s+=sec(t('home.recent'))+[WK[102],WK[104]].map(wrow).join('');
+  s+=sec(t('home.cities'))+'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">'+[['汐见','g',3],['雾港','m',1]].map(([n,r,c])=>'<button class="chip" style="height:64px;border-radius:14px;flex-direction:column;align-items:flex-start;justify-content:center;gap:0" data-act="city" data-r="'+r+'"><span style="font-size:1.0667em;font-weight:500;color:var(--k)">'+n+'</span><span class="meta">'+t('home.works',{n:c})+'</span></button>').join('')+'</div>';
+  s+='<div style="height:12px"></div><div class="row" data-act="open" data-l="trips">'+I('flag')+'<div class="tx"><div class="t">'+t('home.trips')+'</div><div class="m">'+t('trips.count',{n:SAVED.length})+'</div></div>'+I('chev',20)+'</div>';
+  return s},
+ search:()=>{const q=S.q.trim();let s='';
+  if(!q)return sec(t('search.works'))+WORKS.filter(w=>!w.remote).map(wrow).join('');
+  if(S.partial)s+='<div class="note">'+I('clock',18)+t('home.partial')+'</div>';
+  const ws=WORKS.filter(w=>!w.remote&&(w.name.includes(q)||w.orig.includes(q))),ps=POINTS.filter(p=>!WK[p.w].remote&&p.name.includes(q)).slice(0,5),cs=[['汐见','g'],['雾港','m']].filter(c=>c[0].includes(q));
+  if(ws.length)s+=sec(t('search.works'))+ws.map(wrow).join('');
+  if(ps.length)s+=sec(t('search.points'))+ps.map(p=>prow(p,esc(WK[p.w].name))).join('');
+  if(cs.length)s+=sec(t('search.cities'))+cs.map(c=>'<div class="row" data-act="city" data-r="'+c[1]+'">'+I('pin')+'<div class="tx"><div class="t">'+c[0]+'</div></div></div>').join('');
+  if(!ws.length&&!ps.length&&!cs.length)s+='<p class="meta" style="margin:16px 0 4px">'+t('search.empty',{q:esc(q)})+'</p>';
+  if(S.bq===q){const r=WORKS.filter(w=>[...q].some(ch=>w.name.includes(ch))&&w.region!=='m');s+=sec(t('search.bangumiHead'))+(S.bLoading?'<p class="meta">'+t('search.loading')+'</p>':r.length?r.map(wrow).join(''):'<p class="meta">'+t('search.empty',{q:esc(q)})+'</p>')}
+  else s+='<div class="row" data-act="bgm" style="margin-top:8px">'+I('search')+'<div class="tx"><div class="t">'+t('search.bangumi',{q:esc(q)})+'</div></div></div>';
+  return s},
+ work:id=>{const w=WK[id],ps=pointsOf(w.id);let s='<div class="shot" data-act="viewer" data-id="'+ps[0].id+'">'+shot(ps[0].k,w.c)+'</div><div class="meta" style="margin:6px 0 0">'+esc(w.orig)+'</div>';
+  if(w.remote)s+='<div class="note">'+I('warn',18)+t('work.remote')+'</div>';
+  s+='<div class="btns">'+(w.remote?'':'<button class="btn sec2" data-act="fitwork" data-w="'+w.id+'">'+I('pin',20)+t('work.allPoints')+'</button>')+'<button class="btn sec2" data-act="addall" data-w="'+w.id+'">'+I('plus',20)+t('work.addAll')+'</button></div>';
+  s+='<div class="segc" role="group"><button data-act="seg" data-v="g" aria-pressed="'+!S.epMode+'">'+t('work.byGroup')+'</button><button data-act="seg" data-v="e" aria-pressed="'+S.epMode+'">'+t('work.byEp')+'</button></div>';
+  if(S.epMode){let last=0;ps.slice().sort((a,b)=>a.ep-b.ep||a.tc.localeCompare(b.tc)).forEach(p=>{if(p.ep!==last){s+='<div class="grp">'+t('work.ep',{n:p.ep})+'</div>';last=p.ep}s+=prow(p,p.tc)})}
+  else{const gs=[...new Set(ps.map(p=>p.g))];gs.forEach(g=>{const m=ps.filter(p=>p.g===g),cl=S.closed[w.id+g];s+='<div class="grp" data-act="grp" data-g="'+w.id+g+'" role="button" aria-expanded="'+!cl+'"><span style="flex:1">'+esc(g)+' · '+m.length+'</span>'+I(cl?'chev':'chevd',20)+'</div>'+(cl?'':m.map(p=>prow(p)).join(''))})}
+  return s},
+ point:id=>{const p=PT[id],w=WK[p.w],sel=isSel(p.id);let s='<div class="shot" data-act="viewer" data-id="'+p.id+'" role="button" aria-label="'+t('point.original')+'">'+shot(p.k,w.c)+'<span class="badge">EP'+String(p.ep).padStart(2,'0')+' '+p.tc+'</span></div>';
+  s+='<div class="btns"><button class="btn'+(sel?' sec2':'')+'" data-act="toggle" data-id="'+p.id+'" aria-pressed="'+sel+'">'+I(sel?'check':'plus',20)+(sel?t('point.added'):t('point.add'))+'</button></div>';
+  s+=S.details?'<p class="meta" style="margin:16px 0">'+t('point.loading')+'</p>':'<p style="margin:16px 0 8px">'+esc(DESC[p.id]||'片中出现在第 '+p.ep+' 话。')+'</p>';
+  s+='<div class="meta" style="display:flex;align-items:center;gap:8px">'+t('point.source',{s:'anitabi'})+'<a href="https://www.anitabi.cn/" style="color:var(--k);min-height:44px;display:inline-flex;align-items:center">'+t('point.link')+'</a></div>';
+  return s},
+ overlap:()=>S.overlap.map(i=>prow(PT[i],esc(WK[PT[i].w].name))).join(''),
+ trip:()=>{if(!S.sel.length)return '<p class="meta" style="margin:16px 0">'+t('trip.empty')+'</p>';let s='';const ws=[...new Set(S.sel.map(i=>PT[i].w))];
+  ws.forEach(wid=>{const w=WK[wid],m=S.sel.filter(i=>PT[i].w===wid);s+='<div class="grp">'+wdot(w)+'<span style="flex:1">'+esc(w.name)+' · '+m.length+'</span></div>'+m.map(i=>prow(PT[i])).join('')});
+  return s},
+ trips:()=>{let s='';
+  if(S.ongoing)s+='<div class="row" data-act="tonav" style="background:var(--s2)">'+I('route')+'<div class="tx"><div class="t">'+t('home.ongoing')+'</div><div class="m">'+SAVED[0].title+'</div></div><button class="btn" style="width:auto;min-height:40px" data-act="tonav">'+t('home.backToNav')+'</button></div>';
+  if(S.draft)s+='<div class="row" data-act="resume">'+I('clock')+'<div class="tx"><div class="t">'+t('trips.draft')+'</div><div class="m">'+t('home.points',{n:S.sel.length})+'</div></div><button class="btn sec2" style="width:auto;min-height:40px" data-act="resume">'+t('trips.cont')+'</button></div>';
+  s+=SAVED.map(v=>'<div class="row" data-act="saved" data-id="'+v.id+'"><div class="thumb">'+shot(PT[v.stops[0]].k,WK[PT[v.stops[0]].w].c)+'</div><div class="tx"><div class="t">'+v.title+'</div><div class="m">'+t('trips.meta',{n:v.stops.length,mode:v.mode,date:v.date})+'</div></div>'+I('chev',20)+'</div>').join('');
+  return s}
+};
+BODY.remote=BODY.work;
+/* pinned card footers: primary actions stay put while the list scrolls */
+const FOOT={
+ trip:()=>{if(!S.sel.length)return '';const mixed=new Set(S.sel.map(i=>regionOf(PT[i]))).size>1,few=S.sel.length<2;return (mixed?'<div class="note w" style="margin-top:0">'+I('warn',18)+t('trip.mixed')+'</div>':few?'<div class="note" style="margin-top:0">'+t('trip.min2')+'</div>':'')+'<button class="btn" data-act="plan"'+(mixed||few?' disabled':'')+'>'+I('route',20)+t('trip.plan')+'</button>'},
+ 'planner:settings':()=>'<button class="btn" data-act="generate">'+(S.generating?t('planner.generating'):t('planner.generate'))+'</button>',
+ 'planner:preview':()=>{const ids=routeStops();return (S.reordered?'<button class="btn sec2" data-act="regen" style="margin-bottom:10px">'+t('preview.regen')+'</button>':'')+'<button class="btn" data-act="startnav">'+I('route',20)+(S.mode==='transit'&&regionOf(PT[ids[0]])==='g'?t('preview.startJp'):t('preview.start'))+'</button>'}
+};
+
+/* ---------- planner, preview, navigation, saved trip ---------- */
+const MODES=[['walk','walk'],['bike','bike'],['drive','car'],['transit','bus']];
+const setRow=(k,v,act)=>'<div class="set" data-act="'+act+'" role="button"><span class="k">'+k+'</span><span class="v">'+v+'</span>'+I('chev',18)+'</div>';
+const pick=(opts,cur,act)=>opts.map(o=>'<div class="set" data-act="'+act+'" data-v="'+o+'" role="radio" aria-checked="'+(o===cur)+'"><span class="k">'+o+'</span>'+(o===cur?I('check',20):'')+'</div>').join('');
+S.pl={start:t('planner.startCur'),end:t('planner.endLast'),stay:15,time:t('planner.now'),pref:t('planner.fast')};
+const PHEAD={
+ settings:()=>hrow(t('planner.title'),'',false)+'<div class="meta" style="margin:-6px 0 6px">'+t('home.points',{n:routeStops().length})+'</div>',
+ start:()=>hrow(t('planner.start'),'<button class="tb" data-act="pback">'+t('planner.done')+'</button>',false),
+ end:()=>hrow(t('planner.end'),'<button class="tb" data-act="pback">'+t('planner.done')+'</button>',false),
+ time:()=>hrow(t('planner.time'),'<button class="tb" data-act="pback">'+t('planner.done')+'</button>',false),
+ prefs:()=>hrow(t('planner.prefs'),'<button class="tb" data-act="pback">'+t('planner.done')+'</button>',false),
+ preview:()=>'<div class="hrow"><button class="ib" data-act="pback" aria-label="'+t('point.back')+'">'+I('back')+'</button><div style="flex:1"><div class="big">'+(S.mode==='transit'?t('unit.hm',{h:2,m:40}):t('unit.hm',{h:2,m:10}))+'</div><div class="meta">'+(S.mode==='transit'?'6.1 公里 · 换乘 2 次':'8.4 公里 · '+t('planner.'+S.mode))+'</div></div></div><div style="height:6px"></div>'
+};
+const PBODY={
+ settings:()=>{let s='<div class="segc" role="group">'+MODES.map(([m,i])=>'<button data-act="mode" data-v="'+m+'" aria-pressed="'+(S.mode===m)+'" style="display:flex;align-items:center;justify-content:center;gap:4px">'+I(i,18)+t('planner.'+m)+'</button>').join('')+'</div>';
+  if(S.mode==='walk'||S.mode==='bike')s+='<div class="note">'+t('planner.beta')+'</div>';
+  if(S.mode==='transit'&&regionOf(PT[routeStops()[0]])==='g')s+='<div class="note">'+I('ext',18)+t('planner.jp')+'</div>';
+  s+=setRow(t('planner.start'),S.pl.start,'psub:start')+setRow(t('planner.end'),S.pl.end,'psub:end')+setRow(t('planner.stay'),t('planner.stayV',{n:S.pl.stay}),'stay');
+  if(S.mode==='transit')s+=setRow(t('planner.time'),S.pl.time,'psub:time');
+  s+=setRow(t('planner.prefs'),S.pl.pref,'psub:prefs');
+  return s},
+ start:()=>pick([t('planner.startCur')].concat(routeStops().map(i=>PT[i].name)),S.pl.start,'pset:start'),
+ end:()=>pick([t('planner.endLast'),t('planner.endBack'),t('planner.endFree')],S.pl.end,'pset:end'),
+ time:()=>pick([t('planner.now'),t('planner.at'),t('planner.by')],S.pl.time,'pset:time'),
+ prefs:()=>pick(S.mode==='transit'?[t('planner.best'),t('planner.lessTransfer'),t('planner.lessWalk')]:[t('planner.fast'),t('planner.short')],S.pl.pref,'pset:pref'),
+ preview:()=>{const ids=routeStops();let s='';
+  if(S.mode==='transit'&&regionOf(PT[ids[0]])==='m'){s+=legs(ids,true)}else s+=legs(ids,false);
+  return s}
+};
+function legs(ids,transit){let s='';ids.forEach((i,n)=>{const p=PT[i];
+ s+='<div style="display:flex;align-items:center;gap:10px;min-height:52px"><span class="num">'+(n+1)+'</span><div style="flex:1"><div>'+esc(p.name)+'</div><div class="meta">'+esc(WK[p.w].name)+'</div></div><button class="ib" data-act="mv" data-i="'+n+'" data-d="-1" aria-label="'+t('preview.up')+'"'+(n?'':' disabled style="opacity:.3"')+'>'+I('up',20)+'</button><button class="ib" data-act="mv" data-i="'+n+'" data-d="1" aria-label="'+t('preview.down')+'"'+(n<ids.length-1?'':' disabled style="opacity:.3"')+'>'+I('down',20)+'</button></div>';
+ if(n<ids.length-1)s+=transit&&n===1?'<div class="legline" style="border-color:#2e8b57"><b style="color:var(--k)">2 号线</b> 往雾港站 · 4 站 · 10:12 发车<br>步行 3 分</div>':'<div class="legline">'+t('preview.walk',{t:t('unit.min',{n:8+n*3}),d:fmtD(600+n*220)})+'</div>'});return s}
+const NAV={
+ road:()=>{const ids=SAVED[0].stops,p=PT[ids[S.navLeg]];return ['<div class="hrow"><div style="flex:1"><div class="meta">'+t('nav.next')+' · '+t('nav.of',{i:S.navLeg+1,n:ids.length})+'</div><div style="font-size:1.25em;font-weight:700;line-height:1.25">'+esc(p.name)+'</div></div><button class="btn" style="width:auto" data-act="arrive">'+t('nav.arrived')+'</button><button class="ib" data-act="navmenu" aria-label="'+t('home.more')+'">'+I('more')+'</button></div><div style="height:6px"></div>',
+  '<div class="meta" style="margin-bottom:8px">'+t('nav.eta',{t:'10:42'})+'</div>'+stopList(ids)+'<p class="meta">'+t('nav.source')+'</p>']},
+ transit:()=>{const ids=SAVED[1].stops;return [hrow(t('nav.leg',{i:2,n:3}),'<button class="ib" data-act="navmenu" aria-label="'+t('home.more')+'">'+I('more')+'</button>',false)+'<div class="meta" style="margin:-6px 0 10px">'+esc(PT[ids[1]].name)+' → '+esc(PT[ids[2]].name)+'</div>',
+  '<div class="legline">步行 5 分 到 江边站</div><div class="legline" style="border-color:#2e8b57"><b style="color:var(--k)">2 号线</b> 往雾港站 · 4 站 · 10:12 发车</div><div class="legline">步行 3 分</div><div class="btns"><button class="btn" data-act="arrive">'+t('nav.arrived')+'</button><button class="btn sec2" data-act="refresh">'+t('nav.refresh')+'</button></div>'+stopList(ids)]},
+ external:()=>{const ids=SAVED[0].stops;return [hrow(t('nav.leg',{i:S.navLeg,n:ids.length-1}),'<button class="ib" data-act="navmenu" aria-label="'+t('home.more')+'">'+I('more')+'</button>',false)+'<div class="meta" style="margin:-6px 0 10px">'+esc(PT[ids[S.navLeg-1]].name)+' → '+esc(PT[ids[S.navLeg]].name)+'</div>',
+  (S.paused?'<div class="note">'+I('pause',18)+t('nav.paused')+'</div><button class="btn" data-act="pause">'+t('nav.resume')+'</button>':'<button class="btn" data-act="gmaps">'+I('ext',20)+t('nav.open')+'</button><div class="btns"><button class="btn sec2" data-act="arrive">'+t('nav.nextLeg')+'</button><button class="btn sec2" data-act="pause">'+t('nav.pause')+'</button></div>')+'<div style="height:8px"></div>'+stopList(ids)]},
+ recover:()=>{const v=SAVED[0];return [hrow(t('nav.recover'),'',false)+'<div class="meta" style="margin:-6px 0 6px">'+v.title+'</div>','<div class="btns" style="margin-top:0"><button class="btn" data-act="recover">'+t('nav.recoverGo')+'</button><button class="btn sec2" data-act="endnav">'+t('nav.end')+'</button></div>'+stopList(v.stops)+'<p class="meta">'+t('nav.source')+'</p>']}
+};
+const stopList=ids=>ids.map((i,n)=>'<div style="display:flex;align-items:center;gap:10px;min-height:44px;'+(S.screen==='nav'&&S.navKind!=='recover'&&n<S.navLeg?'color:var(--k3)':'')+'"><span class="num"'+(S.screen==='nav'&&S.navKind!=='recover'&&n<S.navLeg?' style="background:var(--k3)"':'')+'>'+(n+1)+'</span>'+esc(PT[i].name)+'</div>').join('');
+function savedCard(){const v=SAVED.find(s=>s.id===S.savedId);return [hrow(v.title,'',false)+'<div class="meta" style="margin:-6px 0 6px">'+t('trips.meta',{n:v.stops.length,mode:v.mode,date:v.date})+'</div>','<div class="btns" style="margin-top:0"><button class="btn" data-act="startnav">'+t('saved.cont')+'</button><button class="btn sec2" data-act="replan">'+t('saved.replan')+'</button></div><div style="height:8px"></div>'+stopList(v.stops)]}
+
+/* ---------- full pages ---------- */
+function settingsPage(){const sw=(k,on,act)=>'<div class="set" data-act="'+act+'" role="switch" aria-checked="'+on+'"><span class="k">'+k+'</span><span class="sw'+(on?' on':'')+'"></span></div>';const h=s=>'<div class="sec" style="margin-top:22px;color:var(--k2);font-weight:500">'+s+'</div>';
+ return '<div class="hrow" style="margin-top:4px"><button class="ib" data-act="home" aria-label="'+t('point.back')+'">'+I('back')+'</button><h2>'+t('settings.title')+'</h2></div>'+
+ h(t('settings.look'))+'<div class="segc">'+[['auto','follow'],['light','light'],['dark','dark']].map(([v,k])=>'<button data-act="theme" data-v="'+v+'" aria-pressed="'+(S.uiTheme===v)+'">'+t('settings.'+k)+'</button>').join('')+'</div>'+
+ h(t('settings.map'))+sw(t('settings.shots'),S.shots,'shots')+
+ h(t('settings.privacy'))+'<div class="set" data-act="consent-toggle"><span class="k">'+t('settings.amap')+'</span><span class="v">'+(S.consent?t('settings.amapOn'):t('settings.amapOff'))+'</span>'+I('chev',18)+'</div>'+sw(t('settings.analytics'),!!S.an,'an')+sw(t('settings.crash'),!!S.cr,'cr')+
+ h(t('settings.nav'))+setRow(t('settings.bg'),t('settings.bgV'),'noop')+
+ h(t('settings.data'))+setRow(t('settings.update'),t('settings.updateV'),'noop')+
+ h(t('settings.about'))+'<div class="set"><span class="k">'+t('settings.version')+'</span></div>'+setRow(t('settings.from'),'anitabi · Bangumi','noop')+setRow(t('settings.licenses'),'','noop')+setRow(t('settings.policy'),'','noop')}
+function welcomePage(){return '<div style="display:flex;flex-direction:column;min-height:100%;padding-top:24px"><div class="meta">'+t('welcome.label')+'</div><div style="flex:1;display:grid;place-items:center;padding:16px 0"><svg viewBox="0 0 280 220" width="100%" style="max-width:300px" aria-hidden="true"><rect x="10" y="10" width="260" height="200" rx="28" fill="var(--land)"/><path d="M10 150 Q90 130 150 170 T270 160 V182 Q270 210 242 210 H38 Q10 210 10 182Z" fill="var(--water)"/><path d="M30 104 H250" stroke="var(--rail)" stroke-width="4"/><path d="M30 104 H250" stroke="var(--land)" stroke-width="2" stroke-dasharray="8 8"/><path d="M120 30 Q150 90 140 200" stroke="var(--road)" stroke-width="10" fill="none"/><g stroke="var(--s)" stroke-width="3"><circle cx="96" cy="96" r="9" fill="#2a6f97"/><circle cx="168" cy="70" r="9" fill="#c0563b"/><circle cx="200" cy="128" r="9" fill="#86623a"/><circle cx="70" cy="146" r="9" fill="#2a6f97"/></g><path d="M134 104 l-15 -23 a18 18 0 1 1 30 0z" fill="var(--k)" stroke="var(--s)" stroke-width="3"/><circle cx="134" cy="70" r="6" fill="var(--s)"/></svg></div><h2 style="font-size:2em;margin:0 0 8px;line-height:1.1">'+t('welcome.title')+'</h2><p style="margin:0 0 24px;color:var(--k2)">'+t('welcome.body')+'</p><button class="btn" data-act="welcome-ok">'+t('welcome.allow')+'</button><button class="btn sec2" style="margin-top:10px;border:0" data-act="welcome-skip">'+t('welcome.skip')+'</button><div style="height:20px"></div></div>'}
+
+Object.assign(COPY.settings,{revokeQ:'撤回高德隐私政策同意？',revokeBody:'撤回后，中国大陆的地图不再显示'});
+Object.assign(COPY.planner,{stayQ:'每个地点停留多久'});
+
+/* ---------- render ---------- */
+function renderSheet(){let h,b;const key=lkey();
+ if(S.screen==='home'){const [k,a]=top().split(':');h=HEAD[k](a);b=BODY[k](a)}
+ else if(S.screen==='planner'){h=PHEAD[S.plan]();b=PBODY[S.plan]()}
+ else if(S.screen==='nav')[h,b]=NAV[S.navKind]();
+ else [h,b]=savedCard();
+ const sb=$('sbody'),keep=renderSheet.k===key?sb.scrollTop:0;
+ if(!(renderSheet.k===key&&key==='search'))$('shead').innerHTML=h;
+ sb.innerHTML=b;sb.scrollTop=keep;renderSheet.k=key;const f=FOOT[S.screen==='home'?top().split(':')[0]:key];$('sfoot').innerHTML=f?f():'';
+ $('sheet').style.height=stagePx(stage())+'px'}
+function renderModal(){let s='';
+ if(S.menu){const a=S.menuAt||{r:16,b:200};const item=(act,label,extra='')=>'<button data-act="'+act+'"'+extra+'>'+label+'</button>';let inner='';
+  if(S.menu==='more')inner=item('menu-trips',I('flag',20)+t('home.menuTrips'))+item('menu-settings',I('more',20)+t('home.menuSettings'));
+  if(S.menu==='layers')inner=item('shots',t('home.shots')+'<span style="flex:1"></span><span class="sw'+(S.shots?' on':'')+'"></span>',' role="switch" aria-checked="'+S.shots+'"')+'<hr style="border:0;border-top:1px solid var(--hair);margin:4px 8px">'+[['g','regionOther'],['m','regionCn']].map(([r,k])=>item('region',t('home.'+k)+'<span style="flex:1"></span>'+(S.region===r?I('check',20):''),' data-v="'+r+'" role="radio" aria-checked="'+(S.region===r)+'"')).join('');
+  if(S.menu==='nav')inner=item('edit',t('nav.edit'))+item('endnav',t('nav.end'));
+  s+='<div style="position:absolute;inset:0;z-index:44" data-act="close"></div><div class="menu" style="right:'+a.r+'px;bottom:'+a.b+'px">'+inner+'</div>'}
+ const dlg=(title,body,acts)=>'<div class="scrim" data-act="close"><div class="dialog" role="dialog" aria-modal="true" data-act="stop"><h3>'+title+'</h3>'+(body?'<p>'+body+'</p>':'')+acts+'</div></div>';
+ const two=(a,b,act)=>'<div class="btns"><button class="btn sec2" data-act="close">'+a+'</button><button class="btn" data-act="'+act+'">'+b+'</button></div>';
+ if(S.dialog==='clear')s+=dlg(t('trip.clearQ'),t('trip.clearBody',{n:S.sel.length}),two(t('trip.cancel'),t('trip.clearOk'),'clear-ok'));
+ if(S.dialog==='revoke')s+=dlg(t('settings.revokeQ'),t('settings.revokeBody'),two(t('trip.cancel'),t('settings.revoke'),'revoke-ok'));
+ if(S.dialog==='perm')s+=dlg(t('perm.ask'),'','<div style="display:grid;gap:8px">'+['fg','once','deny'].map(k=>'<button class="btn sec2" data-act="perm" data-v="'+k+'">'+t('perm.'+k)+'</button>').join('')+'</div>');
+ if(S.dialog==='stay')s+=dlg(t('planner.stayQ'),'',pick([0,15,30,45,60].map(n=>t('planner.stayV',{n})),t('planner.stayV',{n:S.pl.stay}),'staypick'));
+ if(S.dialog==='edit'){const ids=SAVED[0].stops.slice(S.navLeg);s+=dlg(t('nav.edit'),'',ids.map(i=>'<div style="display:flex;align-items:center;gap:10px;min-height:48px"><span style="flex:1">'+esc(PT[i].name)+'</span><button class="ib" data-act="noop" aria-label="'+t('trip.remove')+'">'+I('minus',20)+'</button></div>').join('')+'<button class="btn" data-act="close" style="margin-top:8px">'+t('planner.done')+'</button>')}
+ if(S.viewer){const p=PT[S.viewer];s+='<div style="position:absolute;inset:0;background:#000;z-index:60;display:flex;flex-direction:column;color:#fff"><div style="display:flex;justify-content:flex-end;padding:8px"><button class="ib" style="color:#fff" data-act="close" aria-label="'+t('work.close')+'">'+I('x')+'</button></div><div style="flex:1;display:grid;place-items:center"><div style="width:100%;aspect-ratio:16/9">'+shot(p.k,WK[p.w].c)+'</div></div><div style="padding:16px;display:flex;align-items:center;gap:12px"><span style="flex:1">'+esc(p.name)+'<br><span style="font:500 14px Roboto Mono,monospace;opacity:.8">EP'+String(p.ep).padStart(2,'0')+' '+p.tc+'</span></span><button class="btn sec2" style="width:auto;background:transparent;color:#fff;border-color:#fff6" data-act="orig">'+(S.orig?t('search.loading'):t('point.original'))+'</button></div></div>'}
+ $('modal').innerHTML=s}
+function render(){const app=$('app');if(S.uiTheme==='auto')delete app.dataset.ui;else app.dataset.ui=S.uiTheme;app.style.setProperty('--fs',S.fs);$('frame').classList.toggle('wide',S.wide);
+ const full=S.screen==='settings'||S.screen==='welcome';$('page').innerHTML=full?'<div class="page">'+(S.screen==='settings'?settingsPage():welcomePage())+'</div>':'';$('sheet').style.display=full?'none':'';
+ if(!full)renderSheet();if(S.fitNext){S.fitNext();S.fitNext=null}
+ renderMap();renderOver();renderModal();renderTools()}
+function note(s){$('backnote').textContent=s}
+function toast(s){S.toast=s;renderOver();clearTimeout(toast.t);toast.t=setTimeout(()=>{S.toast=null;renderOver()},2200)}
+
+/* ---------- navigation inside the card ---------- */
+function push(l){if(top()===l)return;if(top().startsWith('point:')&&l.startsWith('point:'))S.stack.pop();if(l==='search'){S.q='';S.bq=null}S.stack.push(l);
+ const [k,a]=l.split(':');
+ if(k==='work')S.fitNext=()=>fit(pointsOf(+a).map(p=>p.id));
+ if(k==='point'){const p=PT[a];if(p.x+p.y>0){if(regionOf(p)!==S.region)S.region=regionOf(p);S.fitNext=()=>{S.cam={x:p.x,y:p.y,z:Math.max(S.cam.z,1.2)}}}}
+ if(k==='trip'&&S.sel.length)S.fitNext=()=>fit(S.sel.filter(i=>regionOf(PT[i])===S.region));
+ S.menu=null;render();if(l==='search')setTimeout(()=>$('q')&&$('q').focus(),30)}
+function pop(){if(S.stack.length>1)S.stack.pop();render()}
+function goPlanner(ids){S.screen='planner';S.plan='settings';S.order=[];S.reordered=false;if(ids)S.sel=ids.slice();S.stack=['home'];S.fitNext=()=>fit(routeStops());render()}
+function goNav(k){S.screen='nav';S.navKind=k;S.navLeg=k==='external'?1:2;S.paused=false;S.ongoing=true;S.fitNext=()=>fit(routeStops());render()}
+function back(){
+ if(S.viewer||S.dialog||S.menu){S.viewer=null;S.dialog=null;S.menu=null;S.orig=false;return render()}
+ if(S.screen==='settings'){S.screen='home';return render()}
+ if(S.screen==='welcome')return note('欢迎页按返回会退出应用。');
+ if(S.screen==='planner'){if(S.plan!=='settings'){S.plan='settings';return render()}S.screen='home';return render()}
+ if(S.screen==='saved'){S.screen='home';if(top()!=='trips')S.stack=['home','trips'];return render()}
+ if(S.screen==='nav'){S.screen='home';S.stack=['home'];note('导航在后台继续，首页显示“回到导航”。');return render()}
+ if(S.stack.length>1)return pop();
+ if(stage()==='e')return setStage('m');
+ note('已在首页，再按返回会退出应用。')}
+
+/* ---------- clicks ---------- */
+function onAct(el,e){const a=el.dataset.act,v=el.dataset.v;
+ if(a.startsWith('psub:')){S.plan=a.slice(5);return render()}
+ if(a.startsWith('pset:')){S.pl[a.slice(5)]=v;S.plan='settings';return render()}
+ switch(a){
+ case 'stop':return;
+ case 'open':return push(el.dataset.l);
+ case 'pop':return pop();
+ case 'toggle':{const id=el.dataset.id;S.sel=isSel(id)?S.sel.filter(i=>i!==id):S.sel.concat(id);S.draft=S.sel.length>0;return render()}
+ case 'addall':{const ids=pointsOf(+el.dataset.w).map(p=>p.id).filter(i=>!isSel(i));S.sel=S.sel.concat(ids);S.draft=true;render();return ids.length&&toast(t('work.addedAll',{n:ids.length}))}
+ case 'fitwork':fit(pointsOf(+el.dataset.w).map(p=>p.id));return renderMap();
+ case 'seg':S.epMode=v==='e';return renderSheet();
+ case 'grp':S.closed[el.dataset.g]=!S.closed[el.dataset.g];return renderSheet();
+ case 'viewer':S.viewer=el.dataset.id;return renderModal();
+ case 'orig':S.orig=true;renderModal();return setTimeout(()=>{S.orig=false;renderModal();note('原图只在点“查看原图”后加载。')},700);
+ case 'menu':case 'layers':case 'navmenu':{const r=el.getBoundingClientRect(),sc=$('screen').getBoundingClientRect();S.menuAt={r:Math.max(8,sc.right-r.right),b:sc.bottom-r.top+6};S.menu=a==='menu'?'more':a==='layers'?'layers':'nav';e.stopPropagation();return renderModal()}
+ case 'close':if(e.target!==el&&el.classList.contains('scrim'))return;S.menu=null;S.dialog=null;S.viewer=null;return renderModal();
+ case 'menu-trips':S.menu=null;return push('trips');
+ case 'menu-settings':S.menu=null;S.screen='settings';return render();
+ case 'locate':if(!S.loc){S.dialog='perm';return renderModal()}S.cam={x:ME.x,y:ME.y,z:Math.max(S.cam.z,1.1)};S.region='g';return render();
+ case 'perm':S.dialog=null;if(v!=='deny'){S.loc=true;S.region='g';S.cam={x:ME.x,y:ME.y,z:Math.max(S.cam.z,1)}}return render();
+ case 'region':S.region=v;S.menu=null;S.stack=['home'];S.fitNext=()=>fit(POINTS.filter(p=>regionOf(p)===v&&!WK[p.w].remote).map(p=>p.id));return render();
+ case 'city':S.region=el.dataset.r;S.stack=['home'];S.stages.home='c';S.fitNext=()=>fit(POINTS.filter(p=>regionOf(p)===S.region&&!WK[p.w].remote).map(p=>p.id));return render();
+ case 'shots':S.shots=!S.shots;return render();
+ case 'an':S.an=!S.an;return render();
+ case 'cr':S.cr=!S.cr;return render();
+ case 'consent':S.consent=true;return render();
+ case 'consent-toggle':if(S.consent){S.dialog='revoke';return renderModal()}S.consent=true;return render();
+ case 'revoke-ok':S.consent=false;S.dialog=null;return render();
+ case 'policy':return note('会打开高德的隐私政策网页。');
+ case 'retry':S.mapFail=false;return render();
+ case 'clear':S.dialog='clear';return renderModal();
+ case 'clear-ok':S.sel=[];S.dialog=null;S.draft=false;return render();
+ case 'plan':case 'resume':return goPlanner();
+ case 'tonav':return goNav('road');
+ case 'saved':S.screen='saved';S.savedId=+el.dataset.id;S.fitNext=()=>fit(routeStops());return render();
+ case 'replan':return goPlanner(SAVED.find(s=>s.id===S.savedId).stops);
+ case 'bgm':S.bq=S.q.trim();S.bLoading=true;renderSheet();return setTimeout(()=>{S.bLoading=false;renderSheet()},800);
+ case 'mode':S.mode=v;S.pl.pref=v==='transit'?t('planner.best'):t('planner.fast');S.pl.time=t('planner.now');return render();
+ case 'pback':S.plan='settings';return render();
+ case 'stay':S.dialog='stay';return renderModal();
+ case 'staypick':S.pl.stay=parseInt(v.replace(/\D+/g,''),10)||0;S.dialog=null;return render();
+ case 'generate':S.generating=true;renderSheet();return setTimeout(()=>{S.generating=false;S.order=routeStops().slice();S.plan='preview';render()},700);
+ case 'mv':{const i=+el.dataset.i,d=+el.dataset.d,o=S.order;[o[i],o[i+d]]=[o[i+d],o[i]];S.reordered=true;return render()}
+ case 'regen':S.reordered=false;return render();
+ case 'startnav':{const ids=routeStops(),cn=regionOf(PT[ids[0]])==='m';return goNav(S.screen==='saved'?'road':S.mode==='transit'?(cn?'transit':'external'):'road')}
+ case 'arrive':{const n=routeStops().length;S.navLeg=Math.min(S.navLeg+1,n-1);return render()}
+ case 'pause':S.paused=!S.paused;return render();
+ case 'gmaps':return note('会用公交模式打开 Google 地图，起点和终点已经填好。');
+ case 'refresh':return note('重新查询这一段的公交。');
+ case 'edit':S.menu=null;S.dialog='edit';return renderModal();
+ case 'endnav':S.menu=null;S.screen='home';S.ongoing=false;S.stack=['home'];return render();
+ case 'recover':S.navKind='road';return render();
+ case 'home':S.screen='home';return render();
+ case 'theme':S.uiTheme=v;return render();
+ case 'welcome-ok':S.screen='home';S.dialog='perm';return render();
+ case 'welcome-skip':S.screen='home';return render();
+ case 'back':return back();
+ case 'mk':{if(S.dragged)return;const ids=el.dataset.ids.split(',');
+  if(ids.length===1)return push('point:'+ids[0]);
+  const ps=ids.map(i=>PT[i]),same=ps.every(p=>p.x===ps[0].x&&p.y===ps[0].y);
+  if(same||S.cam.z>=2.8){S.overlap=ids;return push('overlap')}
+  S.cam={x:ps.reduce((s,p)=>s+p.x,0)/ps.length,y:ps.reduce((s,p)=>s+p.y,0)/ps.length,z:Math.min(S.cam.z*2,3)};return renderMap()}
+ }}
+$('app').addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(el)onAct(el,e)});
+$('app').addEventListener('input',e=>{if(e.target.id!=='q')return;S.q=e.target.value;if(S.bq!==S.q.trim())S.bq=null;clearTimeout(S.qt);S.qt=setTimeout(()=>{$('sbody').innerHTML=BODY.search()},250)});
+
+/* ---------- dragging the card and the map ---------- */
+let D=null;
+$('grab').addEventListener('pointerdown',e=>{if(S.wide||e.target.closest('button,input'))return;D={y:e.clientY,h:sheetH(),t:Date.now(),moved:false,id:e.pointerId}});
+$('grab').addEventListener('pointermove',e=>{if(!D)return;const dy=e.clientY-D.y;if(!D.moved){if(Math.abs(dy)<=4)return;D.moved=true;$('grab').setPointerCapture(D.id);$('sheet').classList.add('dragging')}const lo=stagePx('c'),hi=stagePx('e');$('sheet').style.height=Math.max(lo,Math.min(hi,D.h-dy))+'px'});
+$('grab').addEventListener('pointerup',e=>{if(!D)return;if(!D.moved){D=null;return}$('sheet').classList.remove('dragging');const h=sheetH(),vel=(D.h-h)/Math.max(1,Date.now()-D.t);const c=['c','m','e'].map(s=>[s,stagePx(s)]);let best=c.reduce((a,b)=>Math.abs(b[1]-h)<Math.abs(a[1]-h)?b:a);if(D.moved&&Math.abs(vel)>.6){const i=c.findIndex(x=>x[0]===stage());best=c[Math.max(0,Math.min(2,i+(vel>0?1:-1)))]}D=null;setStage(best[0])});
+let M=null;
+$('map').addEventListener('pointerdown',e=>{M={x:e.clientX,y:e.clientY,cx:S.cam.x,cy:S.cam.y,moved:false,id:e.pointerId};S.dragged=false});
+$('map').addEventListener('pointermove',e=>{if(!M)return;const dx=e.clientX-M.x,dy=e.clientY-M.y;if(!M.moved&&Math.hypot(dx,dy)>5){M.moved=true;S.dragged=true;$('map').setPointerCapture(M.id);$('map').classList.add('drag');if(S.screen==='home'&&!S.wide&&stage()!=='c')setStage('c')}if(M.moved){S.cam.x=M.cx-dx/S.cam.z;S.cam.y=M.cy-dy/S.cam.z;renderMap()}});
+const mapUp=()=>{$('map').classList.remove('drag');M=null;setTimeout(()=>{S.dragged=false},0)};$('map').addEventListener('pointerup',mapUp);$('map').addEventListener('pointercancel',mapUp);
+$('map').addEventListener('wheel',e=>{e.preventDefault();S.cam.z=Math.max(.35,Math.min(3.2,S.cam.z*(e.deltaY<0?1.15:1/1.15)));renderMap()},{passive:false});
+$('map').addEventListener('dblclick',()=>{S.cam.z=Math.min(3.2,S.cam.z*1.6);renderMap()});
+new ResizeObserver(()=>{if(!D){$('sheet').style.height=stagePx(stage())+'px';renderMap();renderOver()}}).observe($('screen'));
+
+/* ---------- review states ---------- */
+const SC=[
+ ['首页',[['home','中档'],['home-compact','收起'],['home-expanded','展开'],['home-located','已开定位'],['home-nav','导航进行中'],['amap-consent','高德同意'],['map-failed','地图失败'],['offline','离线']]],
+ ['搜索',[['search','搜索'],['search-results','本地结果'],['search-bangumi','Bangumi'],['search-empty','没结果'],['search-partial','加载中的结果']]],
+ ['作品与地点',[['work','作品'],['work-episode','按话数'],['remote-work','仅 Bangumi'],['point','地点'],['point-viewer','大图'],['point-loading','详情加载'],['overlap','重叠']]],
+ ['行程',[['trip','待去清单'],['trip-mixed','混合地区'],['trip-clear','清空确认'],['trips','我的行程']]],
+ ['规划',[['planner','设置'],['planner-jp','日本公交'],['planner-end','结束地点'],['preview','预览'],['preview-transit','公交预览']]],
+ ['导航',[['nav-road','道路'],['nav-transit','公交'],['nav-external','外部交接'],['nav-recover','恢复'],['saved-trip','已存行程']]],
+ ['其他',[['app-settings','设置'],['welcome','欢迎页'],['wide','宽屏']]]];
+const BASE=JSON.stringify(S);
+function scenario(n){const keep={uiTheme:S.uiTheme,fs:S.fs,wide:S.wide};Object.assign(S,JSON.parse(BASE),keep);S.sc=n;S.fitNext=null;note('');
+ const P=x=>{S.stack=['home'].concat(x)};
+ const fx={
+  'home-compact':()=>S.stages.home='c','home-expanded':()=>S.stages.home='e','home-located':()=>{S.loc=true;S.cam={x:ME.x,y:ME.y,z:1}},'home-nav':()=>S.ongoing=true,
+  'amap-consent':()=>{S.region='m';S.cam={x:520,y:560,z:.7}},'map-failed':()=>S.mapFail=true,'offline':()=>S.offline=true,
+  search:()=>P(['search']),'search-results':()=>{P(['search']);S.q='汐见'},'search-bangumi':()=>{P(['search']);S.q='灯塔';S.bq='灯塔'},'search-empty':()=>{P(['search']);S.q='雾都'},'search-partial':()=>{P(['search']);S.q='坂';S.partial=true},
+  work:()=>{P(['work:101']);S.fitNext=()=>fit(pointsOf(101).map(p=>p.id))},'work-episode':()=>{P(['work:101']);S.epMode=true;S.fitNext=()=>fit(pointsOf(101).map(p=>p.id))},'remote-work':()=>P(['remote:201']),
+  point:()=>{P(['work:101','point:a3']);S.cam={x:300,y:900,z:1.3}},'point-viewer':()=>{P(['point:a3']);S.viewer='a3';S.cam={x:300,y:900,z:1.3}},'point-loading':()=>{P(['point:a5']);S.details=true;S.cam={x:560,y:760,z:1.3}},
+  overlap:()=>{P(['overlap']);S.overlap=['a1','b1'];S.cam={x:420,y:600,z:2.8}},
+  trip:()=>{P(['trip']);S.fitNext=()=>fit(S.sel)},'trip-mixed':()=>{S.sel=['a1','a7','d2'];P(['trip'])},'trip-clear':()=>{P(['trip']);S.dialog='clear'},trips:()=>P(['trips']),
+  planner:()=>{S.sel=SAVED[0].stops.slice(0,5);goPlanner()},'planner-jp':()=>{S.sel=SAVED[0].stops.slice(0,5);S.mode='transit';S.pl.pref=t('planner.best');goPlanner()},'planner-end':()=>{S.sel=SAVED[0].stops.slice(0,5);goPlanner();S.plan='end'},
+  preview:()=>{S.sel=SAVED[0].stops.slice(0,5);goPlanner();S.order=S.sel.slice();S.plan='preview'},'preview-transit':()=>{S.sel=SAVED[1].stops.slice();S.mode='transit';goPlanner();S.order=S.sel.slice();S.plan='preview'},
+  'nav-road':()=>goNav('road'),'nav-transit':()=>goNav('transit'),'nav-external':()=>goNav('external'),'nav-recover':()=>{goNav('recover');S.stages['nav:recover']='m'},'saved-trip':()=>{S.screen='saved';S.savedId=1;S.fitNext=()=>fit(routeStops())},
+  'app-settings':()=>S.screen='settings',welcome:()=>S.screen='welcome',wide:()=>{S.wide=true;P(['work:102']);S.fitNext=()=>fit(pointsOf(102).map(p=>p.id))}
+ };(fx[n]||(()=>{}))();renderSheet.k=null;render()}
+function renderTools(){
+ for(const [id,val] of [['t-theme',S.uiTheme],['t-fs',String(S.fs)],['t-frame',S.wide?'wide':'phone']])for(const b of $(id).children)b.setAttribute('aria-pressed',b.dataset.v===val);
+ for(const a of $('states').querySelectorAll('a'))a.setAttribute('aria-current',a.getAttribute('href')==='#'+S.sc)}
+$('states').innerHTML=SC.map(([g,xs])=>'<h3>'+g+'</h3>'+xs.map(([h,l])=>'<a href="#'+h+'">'+l+'</a>').join('')).join('');
+$('copy').innerHTML='<table>'+Object.entries(COPY).map(([g,o])=>'<tr><th colspan="2">'+g+'</th></tr>'+Object.entries(o).map(([k,v])=>'<tr><td>'+g+'.'+k+'</td><td>'+esc(v)+'</td></tr>').join('')).join('')+'</table>';
+$('t-theme').addEventListener('click',e=>{const b=e.target.closest('button');if(b){S.uiTheme=b.dataset.v;render()}});
+$('t-fs').addEventListener('click',e=>{const b=e.target.closest('button');if(b){S.fs=+b.dataset.v;render();setTimeout(render,30)}});
+$('t-frame').addEventListener('click',e=>{const b=e.target.closest('button');if(b){S.wide=b.dataset.v==='wide';render();setTimeout(render,30)}});
+$('t-back').addEventListener('click',back);
+const fromHash=()=>scenario((location.hash||'#home').slice(1));
+window.addEventListener('hashchange',fromHash);
+fromHash();
+}
+</script>
+</body>
+</html>

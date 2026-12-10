@@ -74,7 +74,6 @@ class DiscoveryNearbyViewModelTest {
         vm.setListMode(true)
         vm.setListMode(false)
         vm.selectProvider(MapProvider.AMAP)
-        vm.setBatchMode(true)
         vm.setGroupByEpisode(true)
         vm.rememberPanel(PanelPresentation(PanelDetent.EXPANDED))
         vm.locate()

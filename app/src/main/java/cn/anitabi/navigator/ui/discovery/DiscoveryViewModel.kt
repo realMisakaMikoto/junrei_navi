@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import cn.anitabi.navigator.ui.copy.MessageCopy
 
 data class DiscoveryUiState(
     val data: DiscoveryState = DiscoveryState(),
@@ -62,7 +63,6 @@ data class DiscoveryUiState(
     val viewportSnapshot: DiscoveryViewportSnapshot? = null,
     val panel: DiscoveryPanelState = DiscoveryPanelState(),
     val overlapIds: List<String> = emptyList(),
-    val batchMode: Boolean = false,
     val listMode: Boolean = false,
     val nearby: Boolean = false,
     val nearbyRevision: Long = 0,
@@ -74,6 +74,9 @@ data class DiscoveryUiState(
     val cameraCommand: DiscoveryCameraCommand? = null,
     val message: String? = null,
     val groupByEpisode: Boolean = false,
+    /** The map view failed to load; the home card offers a retry instead of a list. */
+    val mapFailed: Boolean = false,
+    val recentSubjectIds: List<Long> = emptyList(),
 ) {
     val visibleIds: Set<String> get() = viewportSnapshot?.takeIf { viewportIsCurrent(it.token) }?.visibleIds.orEmpty()
     val canSelectViewport: Boolean get() = visibleIds.isNotEmpty()
@@ -97,6 +100,7 @@ class DiscoveryViewModel(
     private val mutableState = MutableStateFlow(DiscoveryUiState(
         panel = restorePanels(savedState),
         filters = savedState.get<LongArray>("filters")?.toSet().orEmpty(),
+        recentSubjectIds = preferences.recentSubjects(),
     ))
     val state = mutableState.asStateFlow()
     private val query = MutableStateFlow("")
@@ -264,7 +268,7 @@ class DiscoveryViewModel(
                         cameraCommand = if (result.permissionDenied && current.cameraCommand is DiscoveryCameraCommand.Locate) null
                         else if (mayMove && location != null && classifiedProvider != null)
                             DiscoveryCameraCommand.Locate(++sequence, location) else current.cameraCommand,
-                        message = if (!initial && location == null) "暂时无法取得位置，请检查定位权限与系统定位开关" else current.message,
+                        message = if (!initial && location == null) MessageCopy.NO_LOCATION else current.message,
                     ).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA)
                 }
             } finally {
@@ -384,7 +388,6 @@ class DiscoveryViewModel(
             (current.filters.isEmpty() || point.subjectId in current.filters)
     }
 
-    fun setBatchMode(enabled: Boolean) { mutableState.update { it.copy(batchMode = enabled) } }
     fun setListMode(enabled: Boolean) { mutableState.update {
         it.copy(listMode = enabled, message = null).invalidatedViewport(DiscoveryViewportInvalidation.MAP_LIFECYCLE)
     } }
@@ -399,7 +402,8 @@ class DiscoveryViewModel(
             .invalidatedViewport(DiscoveryViewportInvalidation.CAMERA) }
     }
     fun mapUnavailable() { mutableState.update {
-        it.copy(listMode = true, message = "地图暂时无法加载，已切换到地点列表")
+        // The map area itself says the map failed and offers a retry.
+        it.copy(listMode = true, mapFailed = true, message = null)
             .invalidatedViewport(DiscoveryViewportInvalidation.MAP_LIFECYCLE)
     } }
     fun cameraChanged(camera: DiscoveryCameraPosition) {
@@ -437,14 +441,19 @@ class DiscoveryViewModel(
         val current = state.value
         val focus = discoveryFocus(current, pointIds)
         mutableState.update { it.copy(
+            // Nothing mappable to fit: the card still shows the work, the map just stays put.
             provider = focus.provider, filters = focus.filters,
-            listMode = if (focus.pointIds.isEmpty()) true else it.listMode,
             cameraCommand = if (focus.pointIds.isEmpty()) null else DiscoveryCameraCommand.FitAll(++sequence, focus.pointIds),
         ).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA, filtersChanged = it.filters != focus.filters) }
         savedState["filters"] = state.value.filters.toLongArray()
     }
     fun openSubject(subjectId: Long, focus: Boolean = true) {
         open(DiscoveryPanel.Subject(subjectId))
+        val recent = cn.anitabi.navigator.ui.home.pushRecent(state.value.recentSubjectIds, subjectId)
+        if (recent != state.value.recentSubjectIds) {
+            mutableState.update { it.copy(recentSubjectIds = recent) }
+            preferences.saveRecentSubjects(recent)
+        }
         viewModelScope.launch { repository.ensureSubjectDetails(subjectId) }
         if (focus) state.value.data.snapshot?.subjects?.find { it.id == subjectId }?.let { fitAll(it.pointIds.toSet()) }
     }
@@ -459,7 +468,7 @@ class DiscoveryViewModel(
         mutableState.update { current -> current.copy(
             provider = provider ?: current.provider,
             filters = if (current.filters.isEmpty()) emptySet() else current.filters + point.subjectId,
-            listMode = if (provider == null) true else current.listMode,
+            // A spot outside both map regions opens in the card only; the map stays put.
             cameraCommand = provider?.let { DiscoveryCameraCommand.Focus(++sequence, id, minimallyPan = fromMap) },
         ).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA,
             filtersChanged = current.filters.isNotEmpty() && point.subjectId !in current.filters) }
@@ -473,6 +482,24 @@ class DiscoveryViewModel(
         open(DiscoveryPanel.Overview)
         fitAll(city.pointIds)
     }
+    fun openSearch() = open(DiscoveryPanel.Search)
+    fun openTrip() = open(DiscoveryPanel.Trip)
+    fun openTrips() = open(DiscoveryPanel.Trips)
+    /** Card layer for a Bangumi work whose spots are not on the map. */
+    fun openRemoteWorkLayer(subjectId: Long) = open(DiscoveryPanel.RemoteWork(subjectId))
+    fun openHome() = open(DiscoveryPanel.Overview)
+    /** Card stage for the current layer, reported by a drag or a button. */
+    fun setDetent(detent: PanelDetent) {
+        val panel = state.value.panel
+        if (panel.presentation.detent != detent) rememberPanel(panel.current.key, panel.presentation.copy(detent = detent))
+    }
+    /** A map drag tucks the card away so the map gets the room. */
+    fun collapseCurrent() = setDetent(PanelDetent.COLLAPSED)
+    /** Tries the map view again after [mapUnavailable]. */
+    fun retryMap() { mutableState.update {
+        it.copy(mapFailed = false, listMode = false, message = null).invalidatedViewport(DiscoveryViewportInvalidation.MAP_LIFECYCLE)
+    } }
+    fun clearMessage() { mutableState.update { it.copy(message = null) } }
     fun backPanel() { mutableState.update {
         it.copy(panel = it.panel.back()).invalidatedViewport(DiscoveryViewportInvalidation.LAYOUT)
     }; savePanels() }

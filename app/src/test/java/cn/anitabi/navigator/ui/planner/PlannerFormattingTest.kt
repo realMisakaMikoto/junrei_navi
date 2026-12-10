@@ -14,6 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.anitabi.navigator.ui.copy.PermissionCopy
 
 class PlannerFormattingTest {
     @Test
@@ -27,22 +28,22 @@ class PlannerFormattingTest {
     fun `navigation requires both location and notification permissions`() {
         assertNull(navigationPermissionError(hasLocation = true, hasNotifications = true))
         assertEquals(
-            "需要定位权限才能开始导航",
+            PermissionCopy.NAV_LOCATION,
             navigationPermissionError(hasLocation = false, hasNotifications = true),
         )
         assertEquals(
-            "需要通知权限才能在锁屏和后台持续导航",
+            PermissionCopy.NAV_NOTIFICATIONS,
             navigationPermissionError(hasLocation = true, hasNotifications = false),
         )
         assertEquals(
-            "需要定位和通知权限才能开始导航",
+            PermissionCopy.NAV_LOCATION_AND_NOTIFICATIONS,
             navigationPermissionError(hasLocation = false, hasNotifications = false),
         )
     }
 
     @Test
     fun `Google walking and cycling routes show beta notice`() {
-        val notice = "Google 地图的步行和骑行路线仍为测试版，请以现场道路和交通规则为准。"
+        val notice = "Google 地图的步行和骑行路线仍是测试版，请以现场道路和交通规则为准"
 
         assertEquals(notice, googleRouteBetaNotice(TravelMode.WALK))
         assertEquals(notice, googleRouteBetaNotice(TravelMode.BIKE))
@@ -137,7 +138,7 @@ class PlannerFormattingTest {
     fun `walking-only result explains the Routes API Japan limitation`() {
         val message = plannerFailureMessage(TransitRideUnavailableException())
 
-        assertTrue(message.contains("未将全步行路线作为公交方案"))
+        assertTrue(message.contains("不会把全程步行当作公交"))
         assertTrue(message.contains("日本"))
     }
 

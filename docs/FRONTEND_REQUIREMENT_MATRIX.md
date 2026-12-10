@@ -1,5 +1,7 @@
 # Frontend redesign requirement and evidence matrix
 
+> v0.3 (map first) replaces the v2 layout. Rows N03, N04 (first part), U02 (part), U03, U05, U06 (part), F02–F06, F12, F13, V01 and V03 are superseded; see [FRONTEND_V3_DESIGN.md](FRONTEND_V3_DESIGN.md#被取代的旧要求). The rest of this matrix and its evidence keep their original v0.2.x scope.
+
 ## 2026-10-16 accepted scope and closure
 
 The maintainer accepts the current candidate and ends this acceptance round. Remaining tests and the missing visible-image settlement instrumentation are waived as delivery prerequisites. Historical incomplete/failed/unobserved cells retain their technical meaning; they do not automatically reopen work. This is acceptance with recorded limitations, not a claim that every planned check passed. Application source remains `73daf2ce05db15af3dc775ddcc42bf6a662335d1`, signed run `38120126815`. [Acceptance decision, current evidence and retained limitations](FRONTEND_FIX_ACCEPTANCE.md#2026-10-16-维护者接受与收尾).

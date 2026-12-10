@@ -29,4 +29,16 @@ class DiscoveryPanelStateTest {
         assertEquals(point, DiscoveryPanel.fromKey(point.key))
         assertNull(DiscoveryPanel.fromKey("subject:bad"))
     }
+
+    @Test fun homeLayersRestoreFromTheirKeys() {
+        listOf(DiscoveryPanel.Search, DiscoveryPanel.Trip, DiscoveryPanel.Trips, DiscoveryPanel.RemoteWork(7))
+            .forEach { assertEquals(it, DiscoveryPanel.fromKey(it.key)) }
+        assertNull(DiscoveryPanel.fromKey("remote:bad"))
+    }
+
+    @Test fun searchOpensTallAndOtherLayersOpenAtTheMiddle() {
+        assertEquals(PanelDetent.EXPANDED, DiscoveryPanelState().open(DiscoveryPanel.Search).presentation.detent)
+        assertEquals(PanelDetent.HALF, DiscoveryPanelState().presentation.detent)
+        assertEquals(PanelDetent.HALF, DiscoveryPanelState().open(DiscoveryPanel.Trip).presentation.detent)
+    }
 }

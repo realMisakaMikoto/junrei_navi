@@ -39,213 +39,40 @@ import cn.anitabi.navigator.telemetry.TelemetryConsent
 import cn.anitabi.navigator.telemetry.TelemetryConsentController
 import cn.anitabi.navigator.telemetry.TelemetryConsentStore
 import cn.anitabi.navigator.telemetry.TelemetryRuntime
-import cn.anitabi.navigator.ui.about.AboutScreen
+import cn.anitabi.navigator.ui.copy.PreviewCopy
+import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.settings.SettingsScreen
+import cn.anitabi.navigator.ui.copy.PlannerCopy
+import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import cn.anitabi.navigator.ui.navigation.NavigationDetailPanel
-import cn.anitabi.navigator.ui.planner.PlannerSettingsScreen
+import cn.anitabi.navigator.ui.planner.PlannerActions
+import cn.anitabi.navigator.ui.planner.PlannerScreen
 import cn.anitabi.navigator.ui.planner.PlannerUiState
 import cn.anitabi.navigator.ui.planner.RoutePreviewDetails
 import cn.anitabi.navigator.ui.planner.UnavailableRouteEndpoint
 import cn.anitabi.navigator.ui.planner.UnavailableRouteSegment
-import cn.anitabi.navigator.ui.search.PilgrimageSelectionScreen
-import cn.anitabi.navigator.ui.search.SearchScreen
 import cn.anitabi.navigator.ui.search.SearchUiState
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.WelcomeCopy
+import cn.anitabi.navigator.ui.onboarding.WelcomeScreen
 
 class UiRedesignContractTest {
     @get:Rule
     val composeRule = createComposeRule()
-
-    @Test
-    fun localSearchKeyboardActionDoesNotSendAnImplicitBangumiRequest() {
-        var remoteRequests = 0
-        composeRule.setContent {
-            AnitabiTheme {
-                SearchScreen(
-                    state = SearchUiState(query = "Synthetic query"),
-                    onQueryChange = {}, onSearch = { remoteRequests++ }, onAnimeToggle = {},
-                    onOpenSelection = {}, onOpenAbout = {},
-                    localSearchItems = { item { androidx.compose.material3.Text("Synthetic local results") } },
-                )
-            }
-        }
-        composeRule.onNode(hasSetTextAction()).performClick().performImeAction()
-        composeRule.runOnIdle { assertEquals(0, remoteRequests) }
-        composeRule.onNodeWithText("搜索 Bangumi").performScrollTo().performClick()
-        composeRule.runOnIdle { assertEquals(1, remoteRequests) }
-    }
-
-    @Test
-    fun searchScreen_keepsSearchActionAndSelectedWorkSummary() {
-        var searched = false
-        val data = pilgrimageData()
-
-        composeRule.setContent {
-            AnitabiTheme {
-                SearchScreen(
-                    state = SearchUiState(
-                        query = "巡礼作品",
-                        searchResults = listOf(data.anime),
-                        selectedAnimeData = mapOf(data.anime.subjectId to data),
-                    ),
-                    onQueryChange = {},
-                    onSearch = { searched = true },
-                    onAnimeToggle = {},
-                    onOpenSelection = {},
-                    onOpenAbout = {},
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("search-screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("search-screen").captureFrontendReview("paper-search")
-        composeRule.onNodeWithText("已选作品").assertIsDisplayed()
-        composeRule.onNodeWithText("搜索 Bangumi").performClick()
-        composeRule.runOnIdle { assertTrue(searched) }
-    }
-
-    @Test
-    fun searchScreen_shortLandscapeHeightKeepsFooterAndResultsReachable() {
-        val data = pilgrimageData()
-
-        composeRule.setContent {
-            AnitabiTheme {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(320.dp),
-                ) {
-                    SearchScreen(
-                        state = SearchUiState(
-                            query = "巡礼作品",
-                            searchResults = listOf(data.anime),
-                            selectedAnimeData = mapOf(data.anime.subjectId to data),
-                        ),
-                        onQueryChange = {},
-                        onSearch = {},
-                        onAnimeToggle = {},
-                        onOpenSelection = {},
-                        onOpenAbout = {},
-                    )
-                }
-            }
-        }
-
-        composeRule.onNodeWithTag("search-selection-footer").assertIsDisplayed()
-        composeRule.onNodeWithTag("search-screen").captureFrontendReview("paper-search-short-height")
-        composeRule.onNodeWithTag("search-content").performScrollToNode(hasText("Bangumi #7"))
-        composeRule.onNodeWithText("Bangumi #7").assertIsDisplayed()
-        composeRule.onNodeWithTag("search-selection-footer").assertIsDisplayed()
-    }
-
-    @Test
-    fun pointSelection_forcedListModeNeverCreatesMapAndKeepsPlanningAction() {
-        val data = pilgrimageData()
-        var toggledPointId: String? = null
-        var planned = false
-
-        composeRule.setContent {
-            AnitabiTheme {
-                PilgrimageSelectionScreen(
-                    state = SearchUiState(
-                        selectedAnimeData = mapOf(data.anime.subjectId to data),
-                        selectedPointIds = setOf("7::p1", "7::p2"),
-                        showList = true,
-                        selectionOpen = true,
-                    ),
-                    onBack = {},
-                    onTogglePoint = { toggledPointId = it },
-                    onBoundsChanged = {},
-                    onSelectVisible = {},
-                    onClearSelection = {},
-                    onShowList = {},
-                    onMapUnavailable = {},
-                    onPlan = { planned = true },
-                    forceListMode = true,
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("point-selection-screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("point-selection-screen").captureFrontendReview("paper-point-selection")
-        composeRule.onNodeWithText("名场面一").performClick()
-        composeRule.runOnIdle { assertEquals("7::p1", toggledPointId) }
-        composeRule.onNodeWithText("规划路线").assertIsEnabled().performClick()
-        composeRule.runOnIdle { assertTrue(planned) }
-    }
-
-    @Test
-    fun pointSelection_mapUnavailableShowsListAsSelected() {
-        val data = pilgrimageData()
-        composeRule.setContent {
-            AnitabiTheme {
-                PilgrimageSelectionScreen(
-                    state = SearchUiState(selectedAnimeData = mapOf(data.anime.subjectId to data)),
-                    mapProvider = null,
-                    onBack = {}, onTogglePoint = {}, onBoundsChanged = {},
-                    onSelectVisible = {}, onClearSelection = {}, onShowList = {},
-                    onMapUnavailable = {}, onPlan = {},
-                )
-            }
-        }
-        composeRule.onNodeWithText("列表").assertIsSelected()
-        composeRule.onNodeWithTag("selection-map").assertDoesNotExist()
-        composeRule.onNodeWithText("名场面一").assertIsDisplayed()
-    }
-
-    @Test
-    fun pointSelection_landscapeHonorsListFallbackEvenWhenProviderIsAvailable() {
-        val data = pilgrimageData()
-        composeRule.setContent {
-            AnitabiTheme {
-                Box(Modifier.requiredSize(900.dp, 600.dp)) {
-                    PilgrimageSelectionScreen(
-                        state = SearchUiState(
-                            selectedAnimeData = mapOf(data.anime.subjectId to data),
-                            showList = true,
-                        ),
-                        mapProvider = MapProvider.GOOGLE,
-                        onBack = {}, onTogglePoint = {}, onBoundsChanged = {},
-                        onSelectVisible = {}, onClearSelection = {}, onShowList = {},
-                        onMapUnavailable = {}, onPlan = {},
-                    )
-                }
-            }
-        }
-        composeRule.onNodeWithTag("selection-map").assertDoesNotExist()
-        composeRule.onNodeWithText("列表").assertIsSelected()
-    }
-
-    @Test
-    fun pointSelection_mixedResultsExposeExplicitProviderChoiceAndKeepSelection() {
-        val data = pilgrimageData()
-        var selectedProvider: MapProvider? = null
-        composeRule.setContent {
-            AnitabiTheme {
-                PilgrimageSelectionScreen(
-                    state = SearchUiState(
-                        selectedAnimeData = mapOf(data.anime.subjectId to data),
-                        selectedPointIds = setOf("7::p1", "7::p2"),
-                    ),
-                    mapProviderChoices = setOf(MapProvider.GOOGLE, MapProvider.AMAP),
-                    onMapProviderSelected = { selectedProvider = it },
-                    onBack = {}, onTogglePoint = {}, onBoundsChanged = {},
-                    onSelectVisible = {}, onClearSelection = {}, onShowList = {},
-                    onMapUnavailable = {}, onPlan = {},
-                )
-            }
-        }
-        composeRule.onNodeWithTag("search-provider-AMAP").performClick()
-        composeRule.runOnIdle { assertEquals(MapProvider.AMAP, selectedProvider) }
-        composeRule.onNodeWithText("已选 2 个地点").assertIsDisplayed()
-        composeRule.onNodeWithText("规划路线").assertIsEnabled()
-    }
 
     @Test
     fun plannerSettings_centersModeContentAndKeepsGenerateRouteAction() {
@@ -254,42 +81,31 @@ class UiRedesignContractTest {
 
         composeRule.setContent {
             AnitabiTheme {
-                PlannerSettingsScreen(
+                PlannerScreen(
                     state = PlannerUiState(
                         anime = data.anime,
                         selectedPoints = data.points,
                         transitDate = LocalDate.of(2026, 8, 1),
                         transitTime = LocalTime.NOON,
                     ),
-                    onBack = {},
-                    onModeChange = {},
-                    onObjectiveChange = {},
-                    onEndPolicyChange = {},
-                    onStartChange = {},
-                    onUseCurrentLocation = {},
-                    onFixedEndChange = {},
-                    onTransitScheduleChange = { _, _, _ -> },
-                    onTransitPreferenceChange = {},
-                    onTransitTravelModeToggle = {},
-                    onDwellChange = {},
-                    onGenerate = { generated = true },
+                    actions = PlannerActions(onGenerate = { generated = true }),
                 )
             }
         }
 
-        composeRule.onNodeWithTag("planner-settings-screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("planner-settings-screen").captureFrontendReview("paper-planner")
-        composeRule.onNodeWithText("出行方式").assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.PLANNER_SETTINGS).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.PLANNER_SETTINGS).captureFrontendReview("planner-card")
+        composeRule.onNodeWithText(PlannerCopy.TITLE).assertIsDisplayed()
         val driveCardBounds = composeRule
-            .onNodeWithTag("planner-mode-DRIVE")
+            .onNodeWithTag(TestTags.plannerMode("DRIVE"))
             .fetchSemanticsNode()
             .boundsInRoot
         val driveLabelBounds = composeRule
-            .onNodeWithText("驾车", useUnmergedTree = true)
+            .onNodeWithText(PlannerCopy.DRIVE, useUnmergedTree = true)
             .fetchSemanticsNode()
             .boundsInRoot
         assertTrue(abs(driveCardBounds.center.y - driveLabelBounds.center.y) <= 2f)
-        composeRule.onNodeWithText("生成路线").performClick()
+        composeRule.onNodeWithText(PlannerCopy.GENERATE).performClick()
         composeRule.runOnIdle { assertTrue(generated) }
     }
 
@@ -300,7 +116,7 @@ class UiRedesignContractTest {
 
         composeRule.setContent {
             AnitabiTheme {
-                PlannerSettingsScreen(
+                PlannerScreen(
                     state = PlannerUiState(
                         anime = data.anime,
                         selectedPoints = data.points,
@@ -309,25 +125,15 @@ class UiRedesignContractTest {
                         errorMessage = "路线服务暂时不可用",
                         amapExternalFallbackAvailable = true,
                     ),
-                    onBack = {},
-                    onModeChange = {},
-                    onObjectiveChange = {},
-                    onEndPolicyChange = {},
-                    onStartChange = {},
-                    onUseCurrentLocation = {},
-                    onFixedEndChange = {},
-                    onTransitScheduleChange = { _, _, _ -> },
-                    onTransitPreferenceChange = {},
-                    onTransitTravelModeToggle = {},
-                    onDwellChange = {},
-                    onGenerate = {},
-                    onUseAmapExternalFallback = { fallbackSelected = true },
+                    actions = PlannerActions(onUseAmapExternalFallback = { fallbackSelected = true }),
                 )
             }
         }
 
         composeRule.runOnIdle { assertEquals(false, fallbackSelected) }
-        composeRule.onNodeWithTag("planner-use-amap-external-fallback")
+        // The error sits below the settings rows, inside the card's scrolling body.
+        composeRule.onNodeWithTag(TestTags.PLANNER_USE_AMAP_EXTERNAL_FALLBACK)
+            .performScrollTo()
             .assertIsDisplayed()
             .performClick()
         composeRule.runOnIdle { assertTrue(fallbackSelected) }
@@ -347,7 +153,7 @@ class UiRedesignContractTest {
 
         composeRule.setContent {
             AnitabiTheme {
-                PlannerSettingsScreen(
+                PlannerScreen(
                     state = PlannerUiState(
                         anime = Anime(subjectId = 8, name = "Route Detail Test"),
                         selectedPoints = listOf(origin, destination),
@@ -357,27 +163,17 @@ class UiRedesignContractTest {
                         errorMessage = "第 1/2 段未找到路线",
                         unavailableRouteSegment = unavailableSegment,
                     ),
-                    onBack = {},
-                    onModeChange = {},
-                    onObjectiveChange = {},
-                    onEndPolicyChange = {},
-                    onStartChange = {},
-                    onUseCurrentLocation = {},
-                    onFixedEndChange = {},
-                    onTransitScheduleChange = { _, _, _ -> },
-                    onTransitPreferenceChange = {},
-                    onTransitTravelModeToggle = {},
-                    onDwellChange = {},
-                    onGenerate = {},
-                    onOpenGoogleMaps = {
-                        openedSegment = it
-                        false
-                    },
+                    actions = PlannerActions(
+                        onOpenGoogleMaps = {
+                            openedSegment = it
+                            false
+                        },
+                    ),
                 )
             }
         }
 
-        composeRule.onNodeWithTag("planner-no-route-details-action").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(TestTags.PLANNER_NO_ROUTE_DETAILS_ACTION).performScrollTo().assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("planner-no-route-details-sheet").assertIsDisplayed()
         composeRule.onNodeWithText("测试起点").assertIsDisplayed()
         composeRule.onNodeWithText("纬度 12.345678").assertIsDisplayed()
@@ -391,7 +187,7 @@ class UiRedesignContractTest {
         composeRule.runOnIdle { assertEquals(unavailableSegment, openedSegment) }
         composeRule.onNodeWithTag("planner-google-maps-launch-error")
             .assertIsDisplayed()
-            .assertTextContains("无法打开 Google 地图或网页链接", substring = true)
+            .assertTextContains(RouteErrorCopy.OPEN_GOOGLE_FAILED)
     }
 
     @Test
@@ -418,32 +214,84 @@ class UiRedesignContractTest {
             }
         }
 
-        composeRule.onNodeWithTag("route-preview-details").assertIsDisplayed()
-        composeRule.onNodeWithTag("route-preview-details").captureFrontendReview("paper-route-preview")
-        composeRule.onNodeWithText("巡礼点顺序").assertIsDisplayed()
-        composeRule.onNodeWithText("开始连续导航").performClick()
+        composeRule.onNodeWithTag(TestTags.ROUTE_PREVIEW_DETAILS).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.ROUTE_PREVIEW_DETAILS).captureFrontendReview("route-preview")
+        composeRule.onNodeWithText(PreviewCopy.ORDER).assertIsDisplayed()
+        composeRule.onNodeWithText(PreviewCopy.START).performClick()
         composeRule.runOnIdle { assertTrue(started) }
     }
 
     @Test
-    fun aboutScreen_keepsTelemetryOptInExplicitAndImmediate() {
+    fun settingsScreen_keepsTelemetryOptInExplicitAndImmediate() {
         val store = FakeTelemetryConsentStore()
         val runtime = FakeTelemetryRuntime()
         val controller = TelemetryConsentController(store, runtime)
 
         composeRule.setContent {
             AnitabiTheme {
-                AboutScreen(onBack = {}, telemetryConsentController = controller)
+                SettingsScreen(onBack = {}, telemetryConsentController = controller)
             }
         }
 
-        composeRule.onNodeWithTag("about-screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("about-screen").captureFrontendReview("paper-about")
-        composeRule.onNodeWithTag("about-content").performScrollToNode(hasText("匿名使用分析"))
-        composeRule.onNodeWithText("匿名使用分析").performScrollTo().performClick()
+        composeRule.onNodeWithTag(TestTags.SETTINGS).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.SETTINGS).captureFrontendReview("settings")
+        composeRule.runOnIdle { assertFalse(store.consent.analyticsEnabled) }
+        composeRule.onNodeWithTag(TestTags.SETTINGS_CONTENT).performScrollToNode(hasText(SettingsCopy.ANALYTICS))
+        composeRule.onNodeWithText(SettingsCopy.ANALYTICS).performScrollTo().performClick()
         composeRule.runOnIdle {
             assertTrue(store.consent.analyticsEnabled)
             assertTrue(runtime.analyticsEnabled)
+        }
+    }
+
+    @Test
+    fun settingsScreen_asksBeforeChangingAmapConsent() {
+        val changes = mutableListOf<Boolean>()
+        val controller = TelemetryConsentController(FakeTelemetryConsentStore(), FakeTelemetryRuntime())
+        composeRule.setContent {
+            var consent by remember { mutableStateOf(true) }
+            AnitabiTheme {
+                SettingsScreen(
+                    onBack = {},
+                    telemetryConsentController = controller,
+                    amapPrivacyConsentEnabled = consent,
+                    onAmapPrivacyConsentChange = { changes += it; consent = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(SettingsCopy.AMAP_AGREED).assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.AMAP_PRIVACY).performClick()
+        composeRule.onNodeWithText(SettingsCopy.REVOKE_TITLE).assertIsDisplayed()
+        composeRule.onNodeWithText(CommonCopy.CANCEL).performClick()
+        composeRule.runOnIdle { assertTrue(changes.isEmpty()) }
+
+        composeRule.onNodeWithText(SettingsCopy.AMAP_PRIVACY).performClick()
+        composeRule.onNodeWithText(SettingsCopy.REVOKE).performClick()
+        composeRule.onNodeWithText(SettingsCopy.AMAP_NOT_AGREED).assertIsDisplayed()
+
+        composeRule.onNodeWithText(SettingsCopy.AMAP_PRIVACY).performClick()
+        composeRule.onNodeWithText(SettingsCopy.AGREE_TITLE).assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.AGREE).performClick()
+        composeRule.runOnIdle { assertEquals(listOf(false, true), changes) }
+    }
+
+    @Test
+    fun welcomeScreen_isOneScreenWithOptionalLocation() {
+        var allowed = 0
+        var skipped = 0
+        composeRule.setContent {
+            AnitabiTheme { WelcomeScreen(saveFailed = false, onAllow = { allowed++ }, onSkip = { skipped++ }) }
+        }
+
+        composeRule.onNodeWithText(WelcomeCopy.LABEL).assertIsDisplayed()
+        composeRule.onNodeWithText(WelcomeCopy.ALLOW).assertIsDisplayed()
+        composeRule.onNodeWithText(WelcomeCopy.SKIP).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.ONBOARDING_SKIP).performClick()
+        composeRule.onNodeWithTag(TestTags.ONBOARDING_START).performClick()
+        composeRule.runOnIdle {
+            assertEquals(1, allowed)
+            assertEquals(1, skipped)
         }
     }
 
@@ -485,8 +333,8 @@ class UiRedesignContractTest {
 
         composeRule.onNodeWithTag("navigation-control-panel").assertIsDisplayed()
         composeRule.onNodeWithTag("navigation-control-panel").captureFrontendReview("paper-navigation-controls")
-        composeRule.onNodeWithText("确认到达").assertIsEnabled().performClick()
-        composeRule.onNodeWithText("结束导航").performClick()
+        composeRule.onNodeWithText(NavigationCopy.ARRIVED).assertIsEnabled().performClick()
+        composeRule.onNodeWithText(NavigationCopy.END).performClick()
         composeRule.runOnIdle {
             assertTrue(arrived)
             assertTrue(stopped)
@@ -533,7 +381,7 @@ class UiRedesignContractTest {
             }
         }
 
-        composeRule.onNodeWithText("提前离开").assertIsDisplayed().assertIsEnabled().performClick()
+        composeRule.onNodeWithText(NavigationCopy.LEAVE_EARLY).assertIsDisplayed().assertIsEnabled().performClick()
         composeRule.runOnIdle { assertTrue(leftEarly) }
     }
 
