@@ -2,25 +2,26 @@
 
 ## Product and audience
 
-Anitabi Navigator (巡礼手帳) is a native Android app for discovering animation filming locations and arranging a personal pilgrimage. People browse places across works, select places, plan one-provider trips, and follow road or transit guidance.
+Anitabi Navigator (巡礼手帳) is a native Android app for discovering animation filming locations and arranging a personal pilgrimage. People browse places across works, add places to a trip, plan one-provider routes, and follow road or transit guidance.
 
-## Approved redesign brief
+## Current brief (v0.3, map first)
 
-- Open on the discovery map after the complete first-run guide; restore active navigation when present.
-- Three primary destinations: map, search, trips. About/settings are toolbar destinations. Navigation is a separate task.
-- One map content panel: discovery, work, place. Returning restores each panel's expansion and scroll state.
+- Open on a full-screen map with one bottom card; restore active navigation when present. First launch is one screen, and location is optional.
+- No tab bar. The card carries search, works, places, the current trip and saved trips, layer by layer; Back returns one layer and each layer keeps its stage and scroll position. Settings and saved trips are also in the card's ⋯ menu.
 - Search local works, places and cities separately from explicit Bangumi search.
-- Map filtering and trip selection are independent. Every valid point remains represented, including in clusters.
-- Phone panels adapt to a side panel on wide screens. Support dark appearance, font scaling and TalkBack.
+- Work chips open the work. Adding places to the trip never depends on map filters. Every valid point remains represented, including in clusters.
+- Planner, navigation and saved trips use the same map + card layout. The card becomes a side panel on wide screens. Support dark appearance, font scaling and TalkBack.
+- Ask for notifications, overlay, AMap consent and background running only when the feature that needs them is used.
 
 ## Durable constraints
 
-- Material 3 controls, Android Back behavior, system fonts and at least 48 dp touch targets.
-- Neutral map chrome; warm paper, ink and vermilion on lists and forms. The approved palette does not follow wallpaper colors.
-- Appearance defaults to system, with manual light/dark options. Image markers default on; disabling them never removes places.
+- Material 3 controls, Android Back behavior, system fonts, at least 14 sp text and 48 dp touch targets.
+- Neutral surfaces, dark-ink primary actions and per-work colors. The palette does not follow wallpaper colors.
+- Short, plain copy without technical terms; one sentence per message.
+- Appearance defaults to system, with manual light/dark options. Map screenshots default on; turning them off never removes places.
 - Preserve saved trips, provider separation, privacy consent, quotas, route lifecycles and external navigation behavior.
 - Only one active map. Never change geographic coordinates for visual positioning.
 
 ## Evidence boundary
 
-This context records the approved brief. It does not assert completed visual, device, navigation or performance acceptance; those results belong in the task verification record.
+This context records the approved brief. It does not assert completed visual, device, navigation or performance acceptance; those results belong in [FRONTEND_V3_DESIGN.md](docs/FRONTEND_V3_DESIGN.md) and the pull request record.

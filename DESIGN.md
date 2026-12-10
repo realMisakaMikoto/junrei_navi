@@ -1,62 +1,43 @@
 ---
 name: Anitabi Navigator
-description: Neutral map discovery and a warm paper travel journal
+description: Full-screen map with one bottom card, neutral surfaces and per-work colors
 colors:
-  paper: "#F7F6F2"
-  ink: "#20231F"
-  vermilion: "#C93E4F"
-  on-vermilion: "#FFFFFF"
-  soft-vermilion: "#F8DADD"
-  supporting-ink: "#5F625D"
-  paper-surface: "#FFFFFF"
-  paper-container: "#F2F1EC"
-  paper-rule: "#E2DFD7"
-  paper-dark: "#1A1815"
-  ink-dark: "#ECE1D6"
-  vermilion-dark: "#FFB4A6"
-  on-vermilion-dark: "#571C12"
-  supporting-ink-dark: "#D0C5BA"
-  paper-surface-dark: "#211E1A"
-  paper-container-dark: "#27231F"
-  paper-rule-dark: "#49423B"
-  map-background: "#F5F6F7"
-  map-surface: "#FFFFFF"
-  map-ink: "#202124"
-  map-supporting-ink: "#53585F"
-  map-rule: "#DDE1E5"
-  map-background-dark: "#17191C"
-  map-surface-dark: "#202226"
-  map-ink-dark: "#E2E3E5"
-  map-supporting-ink-dark: "#C3C7CC"
-  map-rule-dark: "#44474C"
+  surface: "#FFFFFF"
+  surface-muted: "#F2F2F0"
+  surface-strong: "#E6E6E3"
+  ink: "#242426"
+  ink-muted: "#5E5E63"
+  ink-faint: "#8A8A8F"
+  hairline: "#E2E2DF"
+  on-ink: "#FFFFFF"
+  warning: "#9A5B00"
+  location: "#2B6FD6"
+  surface-dark: "#1E1E20"
+  surface-muted-dark: "#2A2A2D"
+  surface-strong-dark: "#353538"
+  ink-dark: "#F3F1EE"
+  ink-muted-dark: "#B4B4B9"
+  ink-faint-dark: "#85858B"
+  hairline-dark: "#38383B"
+  on-ink-dark: "#1E1E20"
+  warning-dark: "#F0B25A"
+  location-dark: "#6EA2F2"
 typography:
-  display:
-    fontFamily: system sans-serif
-    fontSize: 28sp
-    lineHeight: 34sp
-    fontWeight: 600
-    letterSpacing: -0.3sp
   headline:
     fontFamily: system sans-serif
     fontSize: 24sp
     lineHeight: 30sp
     fontWeight: 600
-    letterSpacing: -0.2sp
+  sheet-title:
+    fontFamily: system sans-serif
+    fontSize: 22sp
+    lineHeight: 28sp
+    fontWeight: 700
   title:
     fontFamily: system sans-serif
-    fontSize: 20sp
-    lineHeight: 26sp
-    fontWeight: 600
-  section-title:
-    fontFamily: system sans-serif
-    fontSize: 17sp
+    fontSize: 18sp
     lineHeight: 24sp
     fontWeight: 600
-  row-title:
-    fontFamily: system sans-serif
-    fontSize: 16sp
-    lineHeight: 22sp
-    fontWeight: 500
   body:
     fontFamily: system sans-serif
     fontSize: 16sp
@@ -69,149 +50,128 @@ typography:
     fontWeight: 400
   label:
     fontFamily: system sans-serif
-    fontSize: 14sp
-    lineHeight: 20sp
-    fontWeight: 600
+    fontSize: 16sp
+    lineHeight: 22sp
+    fontWeight: 500
 rounded:
-  extra-small: 6dp
-  small: 8dp
-  search-field: 10dp
-  medium: 12dp
-  large: 16dp
-  panel: 24dp
+  badge: 8dp
+  thumb: 10dp
+  row: 12dp
+  card: 14dp
+  screenshot: 18dp
+  sheet: 20dp
+  dialog: 24dp
+  pill: 50%
 spacing:
-  tight: 4dp
-  inline: 8dp
-  related: 12dp
-  content: 16dp
-  page: 20dp
-  section: 24dp
+  xxs: 4dp
+  xs: 6dp
+  s: 8dp
+  m: 12dp
+  l: 16dp
+  xl: 20dp
+  xxl: 24dp
 components:
-  journal-primary-action:
-    backgroundColor: "{colors.vermilion}"
-    textColor: "{colors.on-vermilion}"
+  primary-button:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.on-ink}"
     typography: "{typography.label}"
-    rounded: "{rounded.medium}"
-  journal-primary-action-dark:
-    backgroundColor: "{colors.vermilion-dark}"
-    textColor: "{colors.on-vermilion-dark}"
+    rounded: "{rounded.pill}"
+  primary-button-dark:
+    backgroundColor: "{colors.ink-dark}"
+    textColor: "{colors.on-ink-dark}"
     typography: "{typography.label}"
-    rounded: "{rounded.medium}"
-  search-field:
-    backgroundColor: "{colors.paper-surface}"
+    rounded: "{rounded.pill}"
+  bottom-card:
+    backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
-    typography: "{typography.body}"
-    rounded: "{rounded.search-field}"
-  journal-toolbar:
-    backgroundColor: "{colors.paper}"
+    rounded: "{rounded.sheet}"
+  search-capsule:
+    backgroundColor: "{colors.surface-muted}"
+    textColor: "{colors.ink-muted}"
+    rounded: "{rounded.pill}"
+  notice:
+    backgroundColor: "{colors.surface-muted}"
     textColor: "{colors.ink}"
-    typography: "{typography.title}"
-  settings-group:
-    backgroundColor: "{colors.paper-surface}"
-    rounded: "{rounded.large}"
-  discovery-panel:
-    backgroundColor: "{colors.map-surface}"
-    textColor: "{colors.map-ink}"
-    rounded: "{rounded.panel}"
-  discovery-panel-dark:
-    backgroundColor: "{colors.map-surface-dark}"
-    textColor: "{colors.map-ink-dark}"
-    rounded: "{rounded.panel}"
+    rounded: "{rounded.card}"
 ---
 
-# Design System: Anitabi Navigator
+# Design System: Anitabi Navigator (v0.3)
 
 ## Overview
 
-**Creative North Star: "Neutral map and warm paper travel journal"**
+**North star: a map app first, a journal second.** The map fills the screen. One card at the bottom carries search, works, places, the trip and saved trips, and changes its content layer by layer. Surfaces are neutral; the only strong color in the interface is each work's own color on its markers, chips and selected rows. Primary buttons are dark ink.
 
-The approved direction pairs a quiet map with warm paper, ink and vermilion on lists and forms. Places and guidance carry the map experience; typography, spacing and fine separators organize the journal. Android Material 3 supplies controls and interaction, including system Back, readable states and touch feedback.
+This file records the implemented v0.3 design. The implementation source is [Tokens.kt](app/src/main/java/cn/anitabi/navigator/ui/design/Tokens.kt), [Components.kt](app/src/main/java/cn/anitabi/navigator/ui/design/Components.kt), [WorkColor.kt](app/src/main/java/cn/anitabi/navigator/ui/design/WorkColor.kt) and [Theme.kt](app/src/main/java/cn/anitabi/navigator/ui/theme/Theme.kt). The approved reference is the [prototype](docs/design/frontend-v3-prototype.html); structure, superseded v2 requirements and known limits are in [FRONTEND_V3_DESIGN.md](docs/FRONTEND_V3_DESIGN.md).
 
-This is a record of the implemented design and the approved constraints. The implementation source is [Theme.kt](app/src/main/java/cn/anitabi/navigator/ui/theme/Theme.kt), with shared journal components, the app shell and discovery panel described below. All redesign screenshot fixtures use synthetic content; they do not prove real provider behavior. Final AMap and provider verification remains pending, and this document does not declare full acceptance. Evidence belongs in [the acceptance record](docs/FRONTEND_REDESIGN_ACCEPTANCE.md).
+**Key characteristics:**
 
-**Key Characteristics:**
-
-- Neutral map surfaces and separately designed warm light/dark journal surfaces.
-- System Chinese-capable typography, semantic Material colors and native controls.
-- One measured discovery panel with restored content, expansion and scroll context.
-- Clear selection, source and loading states without concealing valid places.
+- Full-screen map, one bottom card with three stages; a side panel on wide windows.
+- Neutral light and dark surfaces, dark-ink primary actions, per-work accent colors.
+- Short, plain copy kept in `ui/copy` and checked by `CopyStyleTest`.
+- System fonts, at least 14 sp text, at least 48 dp touch targets, TalkBack semantics.
 
 ## Colors
 
-`AnitabiTheme` selects the paper palette; `MapSurfaceTheme` replaces map surface, text and separator roles while retaining the shared accent and type system. Use Material semantic roles in components rather than copying frontmatter literals into screens.
+`AppColors` holds the surface and ink roles; `AnitabiTheme` maps them onto Material 3 roles so stock controls match. Components read `LocalAppColors` rather than copying literals.
 
-### Primary
+- **Surfaces:** `surface` for the card and dialogs, `surfaceMuted` for the search capsule, notices and secondary fills, `surfaceStrong` for pressed and track states, `hairline` for separators.
+- **Ink:** `ink` for text and primary buttons, `inkMuted` for supporting text, `inkFaint` for hints and disabled text. Ink equals the marker artwork foreground (rgb 36,36,38 light / 243,241,238 dark), so markers and controls read as one system.
+- **Work colors:** taken from the work's data color, falling back to the existing `subjectColor`. If contrast against the card surface is below 3:1, the color is darkened or lightened in small steps. Selected rows use the work color at 14% alpha.
+- **Status:** `warning` for warning notices, `location` for the location dot.
 
-Vermilion identifies primary actions and selected controls. Its light-theme container provides a soft selection surface. The dark theme uses its own pale vermilion and matching dark foreground. Error states use Material error roles, not a substitute brand accent.
-
-### Neutral
-
-Paper, ink and supporting ink define reading pages. White/light and warm-gray/dark surfaces distinguish groups without heavy borders. The map uses neutral surfaces with its own ink, supporting ink and fine rule. The complete surface-container levels remain in `Theme.kt`; the sidecar records their observed tonal sequence rather than inventing a palette.
-
-Appearance defaults to the system setting, with explicit light and dark choices. Switching appearance updates the active theme. Wallpaper-derived Dynamic Color is not enabled by the approved brief.
+Appearance follows the system by default, with explicit light and dark choices in Settings. Wallpaper-derived Dynamic Color is not used.
 
 ## Typography
 
-`FontFamily.SansSerif` uses the device's system font and Chinese fallback. All app-owned text uses scalable `sp` Material roles; the frontmatter records the explicit role sizes in `Theme.kt`. Body text uses `bodyLarge`; supporting text uses `bodyMedium`/`bodySmall`. Control labels use the shared label roles. `NumericTextStyle` adds tabular figures for changing numbers.
-
-Titles and section headings expose heading semantics. Selected, expanded and checked states must be understandable through semantics and visible icons or outlines. Large text may wrap and extend scrollable content; avoid reducing font size to preserve a fixed composition. Provider-owned navigation instruction styling remains owned by its SDK.
+`FontFamily.SansSerif` uses the device's system font and Chinese fallback. All text uses `sp` Material roles from `Theme.kt`; nothing in the app is smaller than 14 sp. Card titles use `titleLarge`, row titles and body text `bodyLarge`, supporting text `bodyMedium`, button labels `labelLarge`. `NumericTextStyle` adds tabular figures for changing numbers. Large text wraps and scrolls; it is never shrunk to keep a layout.
 
 ## Layout
 
-- **App shell:** map, search and trips use a Material navigation bar at compact window width and a navigation rail from the Material medium-width window class. About/settings, selection, planning and navigation are separate destinations. Top-level navigation saves and restores state; the navigation task remains independently resumable.
-- **Discovery:** one content surface switches among overview, work, place and overlapping members. Each content key retains its expansion and list position; Android Back returns to the previous content. Phone portrait supports collapsed, half and expanded states. A panel becomes a side panel at content width of at least 840 dp or in landscape, with width capped at the smaller of 380 dp and 44% of available width. List mode uses the full available content width.
-- **Measured space:** panel height is bounded by available space after the measured toolbar and system insets. The half state accounts for measured header, footer and visible content; short content wraps instead of filling an arbitrary height. Map padding comes from the actual toolbar and panel sizes. Keep camera commands tied to the current measured panel so restoring or expanding details preserves view context. Do not move geographic coordinates for visual placement.
-- **Content widths:** search is capped at 840 dp, about/settings at 720 dp and onboarding at 640 dp. Planner forms use independently scrollable columns when wide or in landscape. Long results use lazy lists.
-- **Reachability:** honor status/navigation bars, cutouts and keyboard insets. Touch targets are at least 48 dp. The journal toolbar has a 64 dp minimum content row, plus any status-bar inset; its title and subtitle may increase its height. Map controls use 48 dp targets and 8 dp spacing, moving inline when the panel or large text leaves insufficient map space.
+- **App shell:** five routes (`home`, `planner/{draftId}`, `navigation`, `trip/{id}`, `settings`), no bottom bar or rail. Active navigation is restored at startup.
+- **Bottom card:** three stages (small, medium, large). The medium stage is a fixed fraction of the window per layer; the large stage leaves 56 dp of map above it. Map padding updates only after the card settles. Dragging the map while the card is at medium tucks it to small. At 840 dp width or in landscape the card becomes a 380 dp side panel with the same layers.
+- **Layers:** home, search, work, Bangumi-only work, place, overlapping members, trip, saved trips. Back returns one layer; each layer keeps its own stage and scroll position.
+- **Map overlays:** locate + layers capsule and the trip pill sit just above the card and hide when the card is large; the north button appears only after the map is rotated.
+- **Route pages:** planner, navigation and saved trips use the same map + card layout. Google padding always follows the card so the Google logo and legal text stay visible. Google road guidance places the SDK view above the card and below the status bar.
+- **Own location:** the heading arrow moves only when the heading changes by 2° or more, so a phone lying still does not redraw the map.
+- **Reachability:** honor status/navigation bars, cutouts and the keyboard; the keyboard only shrinks the card's list and footer, never its handle or header. The system bars follow the app's own light/dark choice, not the phone's. Card footers (primary actions, and the reason an action is disabled) stay pinned outside the scrolling list. A list resting at the top stays at the top when rows arrive above its first row, so late notices and area chips are not inserted out of view.
 
 ## Elevation & Depth
 
-Journal pages are organized by thin separators and Material surface levels. Floating map search and circular controls use 2 dp shadow elevation; the discovery panel uses 3 dp. Other persistent action surfaces retain their local Material elevation. These are native elevation values, not CSS shadow recipes. Map panels are opaque for legibility; decorative glass and broad blur are outside the approved direction.
+The card and floating controls use small native shadow elevation (about 2 dp). The card is opaque. No blur or glass.
 
-Top-level `NavHost` transitions are explicitly disabled. Other controls use standard Compose/Material behavior; do not add custom animation that ignores Android's system animation setting. Native rendering, font scaling and motion require Android verification.
+Top-level `NavHost` transitions are disabled. Map camera motion checks the system animator setting.
 
 ## Shapes
 
-The shared Material shape scale is captured in the frontmatter. Thumbnails commonly use the small radius; explicit journal buttons use the medium radius; grouped settings use the large radius. The discovery panel applies the panel radius to its top corners only. Its floating search surface is a 28 dp capsule and its map controls are circles. The search text field has its own observed radius. Material controls whose shapes are not explicitly overridden retain their component defaults; the journal button radius is not a global replacement for those defaults.
+Card top corners 20 dp; rows 12 dp; cards and notices 14 dp; thumbnails 10 dp; place screenshots 18 dp; badges 8 dp; dialogs 24 dp. Buttons, chips, the search capsule and map controls are pills.
 
 ## Components
 
-### Journal structure
+- **Actions:** `InkButton` (filled ink pill, the one primary action of a layer), `OutlineButton`, `TextAction`, `IconAction`.
+- **Card structure:** `SheetHeader` (title, optional subtitle and actions, close button with a content description), `SectionTitle`, `Notice` (one sentence, optional warning tone).
+- **Lists:** `ListRow` (at least 56 dp, thumbnail or work dot, title, one supporting line), `AddToggle` (add/remove in the work color with a non-color check icon).
+- **Works:** `WorkDot`, `WorkChip` (opens the work layer; it does not filter; drawn 40 dp tall with Compose's 48 dp minimum touch area), `ChipRow`.
+- **Map:** `MapControls` (locate + layers), `TripPill` ("行程 · N"), `ToastCapsule`.
+- **Settings:** `SettingRow`, `SwitchRow`, `ChoiceRow`, `Segmented`.
 
-`JournalTopBar` provides a title, optional Back, subtitle and actions followed by a fine rule. `JournalSectionHeading` uses the shared section title with optional supporting text. Both expose heading semantics. Settings groups use native switches/radio selection and the shared paper surfaces; appearance, image markers and independent telemetry choices keep their existing immediate behavior.
+## Copy
 
-### Actions and fields
-
-Use Material filled, outlined and text buttons for primary, secondary and source actions. The explicit journal primary-action shape applies to search and the forms that request it. Native focus, pressed, disabled and error states remain Material states. The search field uses an outlined Material field with the primary role for its focused border and label.
-
-The combined search surface queries loaded map data as input changes, with separate work/place/city groups and an honest completeness notice. Its keyboard Search action closes the keyboard and keeps the local results; only the labeled Bangumi action starts that remote search. The standalone Bangumi-only search path retains its keyboard search action. Keep the selected-trip summary available while results scroll.
-
-### Discovery content and selection
-
-The single panel header exposes its current title, Back when applicable, and explicit expand/collapse controls in addition to dragging. Place content presents the image, available metadata, description and source, with add/remove-trip as its primary footer action. Source attribution and the source link remain secondary. Work content keeps its summary and collapsible point groups; offer episode grouping only when that metadata exists and retain ungrouped members.
-
-`DiscoveryPointRow` keeps a thumbnail or place placeholder, title, optional supporting line and a stateful add/remove control. Rows have an 80 dp minimum height and a fine trailing separator. Filter chips affect map visibility independently of trip selection; selected filters stay available after panning. Disabled, unavailable or failed images never remove their places. Cluster membership and accessible member lists preserve all valid points.
-
-### Navigation and provider context
-
-Retain the provider's native road instructions and voice, together with app-owned progress, arrival and end controls. Transit and external handoff states keep their distinct actions and truthful availability messages. Discovery styling must preserve one active map, explicit provider switching, region checks and AMap consent before map SDK use. Keep source links and privacy explanations visible in the corresponding native flows. These are existing boundaries, not new provider or SDK behavior introduced by this design record.
-
-The sidecar's HTML/CSS samples are schematic token illustrations for the documentation panel. They are not Android components, screenshot fixtures or evidence of native visual/interaction acceptance; the Compose files remain authoritative.
+Copy lives in `ui/copy/*Copy.kt`. One sentence per message, no trailing full stop, no exclamation marks, emoji, filler particles or "您". Internal terms (索引, 核对, 提供方, 数据源, 缓存, 版本, SDK) do not appear in the interface outside legal and about text. Units read "12 个地点", "第 3 话", "800 米", "1.2 公里". Loading says "加载中"; success is not announced. `CopyStyleTest` checks every copy object and sample function output.
 
 ## Do's and Don'ts
 
 ### Do:
 
-- Do keep neutral map chrome and warm journal surfaces within the shared Material type and control system.
-- Do preserve system Chinese font scaling, 48 dp touch targets, visible state cues and TalkBack semantics.
-- Do measure panel and inset space, restore each content's view context and keep essential actions reachable.
-- Do show source attribution and distinguish partial data, image failure, map failure and route failure.
-- Do retain the one-map, privacy, provider and saved-trip boundaries while changing presentation.
+- Do keep one primary ink action per layer and let work colors carry identity.
+- Do keep every valid place on the map, including inside clusters, and keep places when images fail or are turned off.
+- Do keep the one-active-map, AMap-consent-before-SDK, region fail-closed and saved-trip boundaries.
+- Do keep Google's logo, legal text and SDK navigation chrome uncovered.
+- Do keep 14 sp text, 48 dp targets and TalkBack labels at large font scales.
 
 ### Don't:
 
-- Don't enable wallpaper-derived branding or broad glass effects under this brief.
-- Don't hide valid places for visual density or performance, or change coordinates to fit a panel.
-- Don't make local keyboard search silently issue a Bangumi request.
-- Don't invent provider metrics or treat synthetic screenshots as real maps, routes, voice or device acceptance.
-- Don't declare the redesign fully accepted while real AMap and provider verification remains pending.
+- Don't add tab bars, nested cards or a second sheet on top of the card.
+- Don't use wallpaper colors, blur or glass, or a brand accent other than work colors.
+- Don't show technical status text, success toasts or multi-sentence messages.
+- Don't move geographic coordinates to fit the card.
+- Don't make local search send a Bangumi request.
