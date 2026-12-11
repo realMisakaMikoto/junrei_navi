@@ -11,7 +11,9 @@ import cn.anitabi.navigator.data.discovery.DiscoveryRepository
 import cn.anitabi.navigator.data.discovery.DiscoverySnapshot
 import cn.anitabi.navigator.data.discovery.DiscoverySource
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
+import cn.anitabi.navigator.navigation.LocationServicesDisabledException
 import cn.anitabi.navigator.navigation.MissingLocationPermissionException
+import cn.anitabi.navigator.ui.copy.MessageCopy
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraCommand
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import kotlinx.coroutines.CompletableDeferred
@@ -241,7 +243,10 @@ class DiscoveryLocationTrackingTest {
         val vm = owner({ if (calls++ == 0) gate.await() else first })
         vm.locate()
         runCurrent()
-        advanceTimeBy(8_000)
+        advanceTimeBy(19_999)
+        runCurrent()
+        assertTrue(vm.state.value.locating)
+        advanceTimeBy(1)
         runCurrent()
         assertFalse(vm.state.value.locating)
         assertNull(vm.state.value.locationProvider)
@@ -269,6 +274,93 @@ class DiscoveryLocationTrackingTest {
         assertEquals(second, vm.state.value.location)
     }
 
+    @Test fun cachedFixMovesTheMapAtOnceWhileTheFreshReadContinues() = locationTest {
+        val gate = locationGate()
+        var freshCalls = 0
+        val vm = owner(source(recent = { DiscoveryLocationFix(first, 20.0) }, fresh = { freshCalls++; DiscoveryLocationFix(gate.await()) }))
+        vm.setMapLocationActive(true)
+        vm.locate()
+        runCurrent()
+        val command = vm.state.value.cameraCommand as DiscoveryCameraCommand.Locate
+        assertFalse(vm.state.value.locating)
+        assertEquals(first, command.coordinate)
+        assertTrue(command.animate)
+        assertEquals(1, freshCalls)
+        assertNull(vm.state.value.message)
+    }
+
+    @Test fun farRefinementRecentresOnceWhenTheMapWasNotTouched() = locationTest {
+        val gate = locationGate()
+        val vm = owner(source(recent = { DiscoveryLocationFix(first, 20.0) }, fresh = { DiscoveryLocationFix(gate.await(), 10.0) }))
+        vm.locate()
+        runCurrent()
+        val quick = vm.state.value.cameraCommand!!
+        vm.cameraCommandApplied(quick.sequence, DiscoveryCameraPosition(first, 16f))
+        gate.complete(second)
+        runCurrent()
+        val refined = vm.state.value.cameraCommand as DiscoveryCameraCommand.Locate
+        assertEquals(second, refined.coordinate)
+        assertTrue(refined.sequence > quick.sequence)
+        assertEquals(second, vm.state.value.location)
+    }
+
+    @Test fun refinementAfterAManualMoveOnlyUpdatesTheOwnPoint() = locationTest {
+        val gate = locationGate()
+        val vm = owner(source(recent = { DiscoveryLocationFix(first, 20.0) }, fresh = { DiscoveryLocationFix(gate.await(), 10.0) }))
+        vm.locate()
+        runCurrent()
+        vm.manualMove()
+        gate.complete(second)
+        runCurrent()
+        assertNull(vm.state.value.cameraCommand)
+        assertEquals(second, vm.state.value.location)
+    }
+
+    @Test fun refinementTimeoutAfterACachedFixIsSilent() = locationTest {
+        val vm = owner(source(recent = { DiscoveryLocationFix(first, 20.0) }, fresh = { awaitForever() }))
+        vm.locate()
+        runCurrent()
+        advanceTimeBy(20_001)
+        runCurrent()
+        assertNull(vm.state.value.message)
+        assertEquals(first, vm.state.value.location)
+        assertFalse(vm.state.value.locating)
+    }
+
+    @Test fun switchedOffLocationSaysSoWithoutWaitingForAFreshRead() = locationTest {
+        var freshCalls = 0
+        val vm = owner(source(recent = { throw LocationServicesDisabledException() }, fresh = { freshCalls++; DiscoveryLocationFix(first) }))
+        vm.locate()
+        runCurrent()
+        assertEquals(MessageCopy.LOCATION_OFF, vm.state.value.message)
+        assertFalse(vm.state.value.locating)
+        assertEquals(0, freshCalls)
+    }
+
+    @Test fun anotherTapCancelsTheRunningRefinement() = locationTest {
+        var freshCalls = 0
+        val vm = owner(source(recent = { DiscoveryLocationFix(first, 20.0) }, fresh = {
+            freshCalls++
+            if (freshCalls == 1) awaitForever() else DiscoveryLocationFix(second, 10.0)
+        }))
+        vm.locate()
+        runCurrent()
+        vm.locate()
+        runCurrent()
+        assertEquals(2, freshCalls)
+        assertEquals(second, vm.state.value.location)
+    }
+
+    private suspend fun awaitForever(): Nothing = kotlinx.coroutines.awaitCancellation()
+
+    private fun source(
+        recent: suspend () -> DiscoveryLocationFix?,
+        fresh: suspend () -> DiscoveryLocationFix,
+    ) = object : DiscoveryLocationSource {
+        override suspend fun recentFix(): DiscoveryLocationFix? = recent()
+        override suspend fun freshFix(): DiscoveryLocationFix = fresh()
+    }
+
     private fun locationTest(block: suspend TestScope.() -> Unit) = runTest(dispatcher) {
         try {
             block()
@@ -290,6 +382,11 @@ class DiscoveryLocationTrackingTest {
     private fun TestScope.owner(
         fresh: suspend () -> GeoPoint,
         classify: (GeoPoint) -> TerritoryRegion? = { TerritoryRegion.OTHER },
+    ): DiscoveryViewModel = owner(DiscoveryLocationSource.fromFresh(fresh), classify)
+
+    private fun TestScope.owner(
+        locationSource: DiscoveryLocationSource,
+        classify: (GeoPoint) -> TerritoryRegion? = { TerritoryRegion.OTHER },
     ): DiscoveryViewModel {
         val repository = DiscoveryRepository(object : DiscoverySource {
             override suspend fun index(cacheToken: String): JsonElement = error("No network in location tests")
@@ -304,7 +401,7 @@ class DiscoveryLocationTrackingTest {
             override fun saveCamera(camera: DiscoveryCameraPosition) = Unit
         }, object : CurrentLocationProvider {
             override suspend fun currentLocation(): GeoPoint = error("Use the injected freshness policy")
-        }, classify, SavedStateHandle(), freshLocation = fresh)
+        }, classify, SavedStateHandle(), locationSource = locationSource)
         owners += ViewModelStore().apply { put("location", vm) }
         ownerJobs += requireNotNull(vm.viewModelScope.coroutineContext[Job])
         return vm

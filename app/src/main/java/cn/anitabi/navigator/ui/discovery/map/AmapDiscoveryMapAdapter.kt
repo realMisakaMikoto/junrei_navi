@@ -3,7 +3,9 @@ package cn.anitabi.navigator.ui.discovery.map
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.navigation.normalizePhoneHeading
@@ -28,6 +30,10 @@ internal class AmapDiscoveryMapAdapter(context: Context, private val map: AMap, 
     private var userLocationStyle: DiscoveryUserLocationStyle? = null
     private val cameraSequence = DiscoveryCameraSequence()
     private var cameraMoving = false
+    /** Set by this adapter's own camera moves so their change callbacks are not taken for gestures. */
+    private var programmaticMove = false
+    private var touch = DiscoveryTouchGestureState()
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val main = Handler(Looper.getMainLooper())
     private var closed = false
     override val provider = MapProvider.AMAP
@@ -58,17 +64,29 @@ internal class AmapDiscoveryMapAdapter(context: Context, private val map: AMap, 
         map.setOnCameraChangeListener(object : AMap.OnCameraChangeListener {
             override fun onCameraChange(position: AmapCameraPosition) = callback {
                 cameraMoving = true
+                val step = touch.onCameraChange(SystemClock.uptimeMillis(), programmaticMove)
+                touch = step.state
+                if (step.gestureStarted) { cameraSequence.cancel(); onGesture() }
                 onMove()
             }
             override fun onCameraChangeFinish(position: AmapCameraPosition) = callback {
                 cameraMoving = false
+                programmaticMove = false
                 cameraSequence.onCameraFinish()
                 if (!cameraSequence.isPending) onIdle()
             }
         })
         map.setOnMapTouchListener { event ->
-            if (event.actionMasked == MotionEvent.ACTION_MOVE || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
-                callback { cameraSequence.cancel(); onGesture() }
+            val action = event.discoveryTouchAction() ?: return@setOnMapTouchListener
+            // MotionEvent instances are recycled; copy what the deferred callback needs.
+            val x = event.x
+            val y = event.y
+            val time = event.eventTime
+            callback {
+                if (action == DiscoveryTouchAction.DOWN) programmaticMove = false
+                val step = touch.onTouch(action, x, y, time, touchSlop)
+                touch = step.state
+                if (step.gestureStarted) { cameraSequence.cancel(); onGesture() }
             }
         }
         map.setOnMarkerClickListener { marker -> (marker.`object` as? String)?.let { id -> callback { onMarker(id) } }; true }
@@ -164,7 +182,11 @@ internal class AmapDiscoveryMapAdapter(context: Context, private val map: AMap, 
         )), onSettled)
     }
     override fun resetBearing(onSettled: () -> Unit) = restore(camera().copy(bearing = 0f, tilt = 0f), onSettled)
-    private fun move(update: com.amap.api.maps.CameraUpdate) { cameraMoving = true; map.moveCamera(update) }
+    private fun move(update: com.amap.api.maps.CameraUpdate) {
+        cameraMoving = true
+        programmaticMove = true
+        map.moveCamera(update)
+    }
     private fun callback(action: () -> Unit) {
         val invoke = Runnable {
             if (!closed) try { action() } catch (_: RuntimeException) { cameraSequence.cancel(); onFailure() }
@@ -195,3 +217,12 @@ private fun DiscoveryCameraPosition.near(other: DiscoveryCameraPosition): Boolea
     kotlin.math.abs(bearing - other.bearing) < .001f
 
 private fun GeoPoint.amap() = AmapLatLng(latitude, longitude)
+
+private fun MotionEvent.discoveryTouchAction(): DiscoveryTouchAction? = when (actionMasked) {
+    MotionEvent.ACTION_DOWN -> DiscoveryTouchAction.DOWN
+    MotionEvent.ACTION_MOVE -> DiscoveryTouchAction.MOVE
+    MotionEvent.ACTION_POINTER_DOWN -> DiscoveryTouchAction.POINTER_DOWN
+    MotionEvent.ACTION_UP -> DiscoveryTouchAction.UP
+    MotionEvent.ACTION_CANCEL -> DiscoveryTouchAction.CANCEL
+    else -> null
+}

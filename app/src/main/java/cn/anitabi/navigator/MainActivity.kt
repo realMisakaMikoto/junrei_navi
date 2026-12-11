@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import cn.anitabi.navigator.ui.discovery.DiscoveryLocationSource
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewModel
 import cn.anitabi.navigator.ui.AppShell
 
@@ -57,9 +58,7 @@ class MainActivity : ComponentActivity() {
                     container.discoveryRepository, container.discoveryPreferences,
                     container.locationProvider, container.territoryClassifier::classify,
                     createSavedStateHandle(),
-                    freshLocation = {
-                        container.locationProvider.currentLocationFix(maxAgeMillis = 30_000, maxAccuracyMeters = 5_000.0).coordinate
-                    },
+                    locationSource = DiscoveryLocationSource.from(container.locationProvider),
                     trace = container.discoveryTrace,
                 )
             }

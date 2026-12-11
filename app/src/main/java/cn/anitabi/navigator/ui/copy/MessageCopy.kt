@@ -2,7 +2,9 @@ package cn.anitabi.navigator.ui.copy
 
 /** Messages the home card and search show when loading goes wrong. One sentence each. */
 object MessageCopy {
-    const val NO_LOCATION = "暂时拿不到位置，请检查定位权限和系统定位开关"
+    const val NO_LOCATION = "暂时拿不到位置，可以走到窗边或室外再试"
+    const val LOCATION_OFF = "系统定位已关闭，请在系统设置里打开"
+    const val NEED_LOCATION_PERMISSION = "需要定位权限才能显示你的位置"
     const val ENTER_NAME = "请输入作品名"
     const val TWO_STOPS = "至少选 2 个地点才能规划路线"
     const val NO_PLACES = "这部作品还没有巡礼地点"

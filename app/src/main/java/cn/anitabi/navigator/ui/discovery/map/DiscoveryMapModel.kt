@@ -39,7 +39,25 @@ sealed interface DiscoveryCameraCommand {
     data class FitAll(override val sequence: Long, val pointIds: Set<String>? = null) : DiscoveryCameraCommand
     data class Restore(override val sequence: Long, val camera: DiscoveryCameraPosition) : DiscoveryCameraCommand
     data class ResetBearing(override val sequence: Long) : DiscoveryCameraCommand
-    data class Locate(override val sequence: Long, val coordinate: GeoPoint) : DiscoveryCameraCommand
+    /**
+     * [zoom] follows the fix accuracy; `null` keeps the historical street zoom. [animate] marks a
+     * locate the user asked for, which flies when system animations are on.
+     */
+    data class Locate(
+        override val sequence: Long,
+        val coordinate: GeoPoint,
+        val zoom: Float? = null,
+        val animate: Boolean = false,
+    ) : DiscoveryCameraCommand
+}
+
+/** The street zoom a locate used before fixes carried their accuracy. */
+private const val DEFAULT_LOCATE_ZOOM = 15f
+
+/** A locate the user asked for never zooms out of a closer view, as in Google Maps. */
+internal fun DiscoveryCameraCommand.Locate.targetZoom(currentZoom: Float, maxZoom: Float): Float {
+    val requested = zoom ?: DEFAULT_LOCATE_ZOOM
+    return (if (animate) maxOf(requested, currentZoom) else requested).coerceAtMost(maxZoom)
 }
 
 internal fun shouldUseInitialDiscoveryOverview(

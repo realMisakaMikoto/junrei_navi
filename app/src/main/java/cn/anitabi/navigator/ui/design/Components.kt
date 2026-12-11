@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LocationSearching
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -49,6 +50,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.testTag
@@ -369,13 +371,30 @@ fun Notice(text: String, modifier: Modifier = Modifier, warning: Boolean = false
     }
 }
 
-/** Floating map controls: locate and layers in one vertical capsule. */
+/**
+ * Floating map controls: locate and layers in one vertical capsule. A non-null
+ * [locatingDescription] shows the locate control as busy, without an endless animation.
+ */
 @Composable
-fun MapControls(locateLabel: String, layersLabel: String, onLocate: () -> Unit, onLayers: () -> Unit, modifier: Modifier = Modifier) {
+fun MapControls(
+    locateLabel: String,
+    layersLabel: String,
+    onLocate: () -> Unit,
+    onLayers: () -> Unit,
+    modifier: Modifier = Modifier,
+    locatingDescription: String? = null,
+) {
     val c = LocalAppColors.current
+    val locateModifier = Modifier.size(Size.touch).testTag(TestTags.MAP_LOCATE).let { base ->
+        if (locatingDescription == null) base else base.semantics { stateDescription = locatingDescription }
+    }
     Surface(shape = Shapes.pill, color = c.surface, shadowElevation = 2.dp, modifier = modifier) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            IconAction(Icons.Rounded.MyLocation, locateLabel, onLocate, Modifier.size(Size.touch).testTag(TestTags.MAP_LOCATE))
+            IconAction(
+                if (locatingDescription == null) Icons.Rounded.MyLocation else Icons.Rounded.LocationSearching,
+                locateLabel, onLocate, locateModifier,
+                tint = if (locatingDescription == null) null else c.location,
+            )
             HorizontalDivider(Modifier.width(28.dp), color = c.hairline)
             IconAction(Icons.Rounded.Layers, layersLabel, onLayers, Modifier.size(Size.touch).testTag(TestTags.MAP_LAYERS))
         }

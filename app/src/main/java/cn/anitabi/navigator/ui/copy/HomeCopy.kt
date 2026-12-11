@@ -18,6 +18,7 @@ object HomeCopy {
     const val OFFLINE = "没有网络，地点可能不是最新的"
     const val MAP_FAILED = "地图没加载出来"
     const val LOCATE = "定位"
+    const val LOCATING = "正在定位"
     const val LAYERS = "图层"
     const val SHOW_SCREENSHOTS = "地图上显示截图"
     const val REGION_OTHER = "其他地区"

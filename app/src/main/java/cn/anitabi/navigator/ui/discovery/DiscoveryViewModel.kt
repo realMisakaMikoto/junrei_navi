@@ -20,6 +20,7 @@ import cn.anitabi.navigator.data.discovery.DiscoveryLoadOutcome
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadCounter
 import cn.anitabi.navigator.data.discovery.measure
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
+import cn.anitabi.navigator.navigation.LocationServicesDisabledException
 import cn.anitabi.navigator.navigation.MissingLocationPermissionException
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraCommand
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
@@ -47,7 +48,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import cn.anitabi.navigator.ui.copy.MessageCopy
 
 data class DiscoveryUiState(
     val data: DiscoveryState = DiscoveryState(),
@@ -92,7 +92,7 @@ class DiscoveryViewModel(
     private val locationProvider: CurrentLocationProvider,
     private val classifyTerritory: (GeoPoint) -> TerritoryRegion?,
     private val savedState: SavedStateHandle,
-    private val freshLocation: suspend () -> GeoPoint = locationProvider::currentLocation,
+    private val locationSource: DiscoveryLocationSource = DiscoveryLocationSource.fromFresh(locationProvider::currentLocation),
     private val trace: DiscoveryLoadTrace = DiscoveryLoadTrace(),
     private val preparationDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val nearbyDispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -243,6 +243,8 @@ class DiscoveryViewModel(
     fun locate(initial: Boolean = false) {
         if (state.value.locating || !foreground) return
         locationTrackingEnabled = true
+        // A refinement from an earlier tap may still be running after the map already moved.
+        locateJob?.cancel()
         locationTrackingJob?.cancel()
         locationTrackingJob = null
         val generation = ++locationGeneration
@@ -251,26 +253,7 @@ class DiscoveryViewModel(
         mutableState.update { it.copy(locating = true, message = null).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA) }
         locateJob = viewModelScope.launch {
             try {
-                val result = readFreshLocation()
-                currentCoroutineContext().ensureActive()
-                if (generation != locationGeneration || !foreground) return@launch
-                if (result.permissionDenied) locationTrackingEnabled = false
-                val location = result.coordinate
-                val classifiedProvider = location?.let(classifyTerritory)?.mapProvider
-                mutableState.update { current ->
-                    val mayMove = requestedIntent == cameraIntent && (!initial || !userMovedCamera)
-                    current.copy(
-                        locating = false, location = location, locationProvider = classifiedProvider,
-                        establishedLocationProvider = if (classifiedProvider != null && (mayMove || classifiedProvider == current.provider))
-                            classifiedProvider else current.establishedLocationProvider,
-                        provider = if (mayMove && classifiedProvider != null) classifiedProvider else current.provider,
-                        listMode = if (!initial && mayMove && classifiedProvider != null) false else current.listMode,
-                        cameraCommand = if (result.permissionDenied && current.cameraCommand is DiscoveryCameraCommand.Locate) null
-                        else if (mayMove && location != null && classifiedProvider != null)
-                            DiscoveryCameraCommand.Locate(++sequence, location) else current.cameraCommand,
-                        message = if (!initial && location == null) MessageCopy.NO_LOCATION else current.message,
-                    ).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA)
-                }
+                runLocate(initial, generation, requestedIntent)
             } finally {
                 if (generation == locationGeneration) {
                     locateJob = null
@@ -278,6 +261,33 @@ class DiscoveryViewModel(
                 }
             }
         }
+    }
+
+    /** A cached fix moves the map at once; the fresh read then refines it or is the only read. */
+    private suspend fun runLocate(initial: Boolean, generation: Long, requestedIntent: Long) {
+        val quick = readLocation(RECENT_LOCATION_TIMEOUT_MILLIS, missingIsFailure = false) { locationSource.recentFix() }
+        if (!applyLocate(LocatePhase.QUICK, quick, initial, generation, requestedIntent)) return
+        val phase = if (quick.fix != null) LocatePhase.REFINE else LocatePhase.FRESH
+        val fresh = readLocation(LOCATE_TIMEOUT_MILLIS, missingIsFailure = true) { locationSource.freshFix() }
+        applyLocate(phase, fresh, initial, generation, requestedIntent)
+    }
+
+    /** Publishes one read; returns whether the fresh read should follow this quick one. */
+    private suspend fun applyLocate(
+        phase: LocatePhase,
+        read: DiscoveryLocationRead,
+        initial: Boolean,
+        generation: Long,
+        requestedIntent: Long,
+    ): Boolean {
+        currentCoroutineContext().ensureActive()
+        if (generation != locationGeneration || !foreground) return false
+        if (read.permissionDenied) locationTrackingEnabled = false
+        mutableState.update { current ->
+            val mayMove = requestedIntent == cameraIntent && (!initial || !userMovedCamera)
+            current.located(phase, read, initial, mayMove, { classifyTerritory(it)?.mapProvider }, { ++sequence })
+        }
+        return phase == LocatePhase.QUICK && read.failure == null
     }
 
     /** The host supplies map-mode visibility and lifecycle, including loading/empty maps. */
@@ -306,11 +316,11 @@ class DiscoveryViewModel(
         locationTrackingJob = viewModelScope.launch {
             if (delayFirst) delay(LOCATION_REFRESH_MILLIS)
             while (isActive) {
-                val result = readFreshLocation()
+                val result = readLocation(TRACKING_TIMEOUT_MILLIS, missingIsFailure = true) { locationSource.freshFix() }
                 currentCoroutineContext().ensureActive()
                 if (generation != locationGeneration || !foreground || !mapLocationActive) return@launch
                 if (result.permissionDenied) locationTrackingEnabled = false
-                val location = result.coordinate
+                val location = result.fix?.coordinate
                 mutableState.update { it.copy(
                     location = location, locationProvider = location?.let(classifyTerritory)?.mapProvider,
                     cameraCommand = if (result.permissionDenied && it.cameraCommand is DiscoveryCameraCommand.Locate)
@@ -322,19 +332,25 @@ class DiscoveryViewModel(
         }
     }
 
-    private suspend fun readFreshLocation(): DiscoveryLocationResult = try {
-        DiscoveryLocationResult(withTimeoutOrNull(8_000) { freshLocation() })
+    /** A timeout counts as a failure only for reads that were expected to produce a fix. */
+    private suspend fun readLocation(
+        timeoutMillis: Long,
+        missingIsFailure: Boolean,
+        read: suspend () -> DiscoveryLocationFix?,
+    ): DiscoveryLocationRead = try {
+        val fix = withTimeoutOrNull(timeoutMillis) { read() }
+        DiscoveryLocationRead(fix, DiscoveryLocateFailure.UNAVAILABLE.takeIf { fix == null && missingIsFailure })
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: MissingLocationPermissionException) {
-        DiscoveryLocationResult(null, permissionDenied = true)
+        DiscoveryLocationRead(null, DiscoveryLocateFailure.PERMISSION)
     } catch (_: SecurityException) {
-        DiscoveryLocationResult(null, permissionDenied = true)
+        DiscoveryLocationRead(null, DiscoveryLocateFailure.PERMISSION)
+    } catch (_: LocationServicesDisabledException) {
+        DiscoveryLocationRead(null, DiscoveryLocateFailure.SERVICES_OFF)
     } catch (_: Exception) {
-        DiscoveryLocationResult(null)
+        DiscoveryLocationRead(null, DiscoveryLocateFailure.UNAVAILABLE)
     }
-
-    private data class DiscoveryLocationResult(val coordinate: GeoPoint?, val permissionDenied: Boolean = false)
 
     fun toggleFilter(subjectId: Long) {
         focusPointIds = null
@@ -527,6 +543,11 @@ class DiscoveryViewModel(
 
     private companion object {
         const val LOCATION_REFRESH_MILLIS = 15_000L
+        /** Cached fixes answer in milliseconds; this only guards a misbehaving platform call. */
+        const val RECENT_LOCATION_TIMEOUT_MILLIS = 2_000L
+        /** Indoors the network and fused providers usually answer well before this. */
+        const val LOCATE_TIMEOUT_MILLIS = 20_000L
+        const val TRACKING_TIMEOUT_MILLIS = 12_000L
     }
 }
 

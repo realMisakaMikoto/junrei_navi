@@ -326,7 +326,7 @@ fun DiscoveryMap(
                 is DiscoveryCameraCommand.ResetBearing -> map.resetBearing(onSettled)
                 is DiscoveryCameraCommand.Locate -> {
                     val point = map.displayCoordinate("__user_location", command.coordinate)
-                    map.focus(point, 15f.coerceAtMost(map.maxZoom), content, onSettled = onSettled)
+                    map.focus(point, command.targetZoom(map.camera().zoom, map.maxZoom), content, onSettled = onSettled)
                 }
             }
         } catch (_: RuntimeException) { pendingCommand = null; currentUnavailable.value() }

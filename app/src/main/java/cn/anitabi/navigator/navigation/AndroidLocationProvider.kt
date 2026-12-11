@@ -3,84 +3,38 @@ package cn.anitabi.navigator.navigation
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.location.LocationManager
-import android.os.CancellationSignal
-import android.os.SystemClock
 import androidx.core.content.ContextCompat
-import androidx.core.location.LocationManagerCompat
 import cn.anitabi.navigator.core.model.GeoPoint
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import kotlinx.coroutines.suspendCancellableCoroutine
 
 interface CurrentLocationProvider {
     suspend fun currentLocation(): GeoPoint
 }
 
-class AndroidLocationProvider(private val context: Context) : CurrentLocationProvider {
+class AndroidLocationProvider(
+    private val context: Context,
+    private val source: PlatformLocationSource = AndroidPlatformLocationSource(context),
+) : CurrentLocationProvider {
     override suspend fun currentLocation(): GeoPoint = currentLocationFix().coordinate
 
+    /**
+     * A qualified fix: the best recent cached one, else a race between every provider the
+     * permission allows. Indoors the network or fused provider usually answers first.
+     */
     suspend fun currentLocationFix(
         maxAgeMillis: Long = Long.MAX_VALUE,
         maxAccuracyMeters: Double = Double.MAX_VALUE,
         requireFinePermission: Boolean = false,
-    ): QualifiedLocationFix {
-        if (requireFinePermission && !hasFineLocationPermission(context)) {
-            throw MissingLocationPermissionException()
-        }
-        if (!hasLocationPermission(context)) throw MissingLocationPermissionException()
-        val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val provider = when {
-            manager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-            manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-            else -> throw LocationUnavailableException("No location provider is enabled")
-        }
-        return suspendCancellableCoroutine { continuation ->
-            val cancellationSignal = CancellationSignal()
-            continuation.invokeOnCancellation { cancellationSignal.cancel() }
-            try {
-                LocationManagerCompat.getCurrentLocation(
-                    manager,
-                    provider,
-                    cancellationSignal,
-                    ContextCompat.getMainExecutor(context),
-                ) { location ->
-                    if (!continuation.isActive) return@getCurrentLocation
-                    if (location == null) {
-                        continuation.resumeWithException(LocationUnavailableException("Current location is unavailable"))
-                    } else {
-                        val elapsedRealtimeMillis = location.elapsedRealtimeNanos / 1_000_000L
-                        val ageMillis = if (elapsedRealtimeMillis > 0L) {
-                            (SystemClock.elapsedRealtime() - elapsedRealtimeMillis).coerceAtLeast(0L)
-                        } else {
-                            (System.currentTimeMillis() - location.time).coerceAtLeast(0L)
-                        }
-                        val accuracyMeters = if (location.hasAccuracy()) {
-                            location.accuracy.toDouble()
-                        } else {
-                            Double.POSITIVE_INFINITY
-                        }
-                        if (!isQualifiedLocationFix(ageMillis, accuracyMeters, maxAgeMillis, maxAccuracyMeters)) {
-                            continuation.resumeWithException(
-                                LocationUnavailableException("A recent accurate location is unavailable"),
-                            )
-                        } else {
-                            continuation.resume(
-                                QualifiedLocationFix(
-                                    coordinate = GeoPoint(location.latitude, location.longitude),
-                                    accuracyMeters = accuracyMeters,
-                                    capturedAtEpochMillis = location.time,
-                                    elapsedRealtimeMillis = elapsedRealtimeMillis,
-                                ),
-                            )
-                        }
-                    }
-                }
-            } catch (exception: SecurityException) {
-                continuation.resumeWithException(MissingLocationPermissionException())
-            }
-        }
-    }
+    ): QualifiedLocationFix =
+        resolveCurrentFix(source, permission(), requireFinePermission, maxAgeMillis, maxAccuracyMeters).toQualifiedFix()
+
+    /** Only a cached fix, or `null`; never waits for a provider. */
+    fun recentLocationFix(maxAgeMillis: Long, maxAccuracyMeters: Double): QualifiedLocationFix? =
+        resolveRecentFix(source, permission(), maxAgeMillis, maxAccuracyMeters)?.toQualifiedFix()
+
+    private fun permission() = LocationPermissionState(
+        approximate = hasLocationPermission(context),
+        precise = hasFineLocationPermission(context),
+    )
 
     companion object {
         fun hasLocationPermission(context: Context): Boolean =
@@ -110,4 +64,7 @@ internal fun isQualifiedLocationFix(
     accuracyMeters in 0.0..maxAccuracyMeters
 
 class MissingLocationPermissionException : Exception("Location permission is required")
-class LocationUnavailableException(message: String) : Exception(message)
+open class LocationUnavailableException(message: String) : Exception(message)
+
+/** The system location switch is off; still a [LocationUnavailableException] for older callers. */
+class LocationServicesDisabledException : LocationUnavailableException("Location services are turned off")
