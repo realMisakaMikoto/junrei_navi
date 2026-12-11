@@ -73,6 +73,8 @@ class DiscoveryDotLayerTest {
         override val minZoom get() = unused()
         override val centresOnContent get() = unused()
         override fun displayCoordinate(id: String, source: GeoPoint) = unused()
+        override fun sourceCoordinate(display: GeoPoint) = unused()
+        override fun snapshot(onReady: (android.graphics.Bitmap?) -> Unit) = unused()
         override fun trimCoordinates(ids: Set<String>) = unused()
         override fun project(displayCoordinate: GeoPoint) = unused()
         override fun projector() = unused()

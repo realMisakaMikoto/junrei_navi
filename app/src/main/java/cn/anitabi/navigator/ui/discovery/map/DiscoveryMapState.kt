@@ -92,6 +92,8 @@ internal class DiscoveryMapSession(val map: DiscoveryMapAdapter) {
     var commandGeometry: DiscoveryCommandGeometry? = null
     /** Only a map that has already shown a settled camera flies; a new map jumps into place. */
     var mapSettled = false
+    /** Reports an arrival once the map has first come to rest at the bridge, ready to fly. */
+    var onArrivalSettled: (() -> Unit)? = null
     val dots = DiscoveryDotLayer(map, SystemClock::uptimeMillis)
     /** Bumped whenever a dot layer is added, so the sweep that retires the old one restarts. */
     var dotRevision by mutableIntStateOf(0)

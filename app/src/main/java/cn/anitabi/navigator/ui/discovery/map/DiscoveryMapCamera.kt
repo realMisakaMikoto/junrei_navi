@@ -18,6 +18,7 @@ internal fun DiscoveryConfigureEffect(
     session: DiscoveryMapSession?,
     scene: DiscoveryMapScene,
     currentCommand: State<DiscoveryCameraCommand?>,
+    handoff: State<DiscoveryMapHandoff?>,
     events: State<DiscoveryMapEvents>,
 ) {
     LaunchedEffect(session, scene.darkTheme, scene.padding, state.width, state.height) {
@@ -25,7 +26,12 @@ internal fun DiscoveryConfigureEffect(
         if (state.width <= 0 || state.height <= 0) return@LaunchedEffect
         try {
             active.map.configure(scene.darkTheme, scene.padding, state.width, state.height)
-            if (shouldUseInitialDiscoveryOverview(active.initializedCamera, currentCommand.value, scene.provider, state.consumedCommand)) {
+            val arrival = handoff.value?.arrival
+            if (!active.initializedCamera && arrival != null) {
+                // Opens where the last map stopped, so the switch reads as one map.
+                active.arrive(arrival, scene.padding.content(state.width, state.height)) { handoff.value?.onArrived?.invoke(it) }
+            } else if (shouldUseInitialDiscoveryOverview(active.initializedCamera, currentCommand.value, scene.provider,
+                    state.consumedCommand, arriving = arrival != null)) {
                 active.map.restore(INITIAL_OVERVIEW)
             }
             active.initializedCamera = true

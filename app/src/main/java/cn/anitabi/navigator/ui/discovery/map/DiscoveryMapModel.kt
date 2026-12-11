@@ -76,7 +76,8 @@ internal fun shouldUseInitialDiscoveryOverview(
     currentCommand: DiscoveryCameraCommand?,
     provider: MapProvider,
     consumedCommand: Long?,
-): Boolean = !initializedCamera && currentCommand == null && provider == MapProvider.GOOGLE && consumedCommand == null
+    arriving: Boolean = false,
+): Boolean = !initializedCamera && currentCommand == null && provider == MapProvider.GOOGLE && consumedCommand == null && !arriving
 
 data class ScreenPoint(val x: Float, val y: Float)
 

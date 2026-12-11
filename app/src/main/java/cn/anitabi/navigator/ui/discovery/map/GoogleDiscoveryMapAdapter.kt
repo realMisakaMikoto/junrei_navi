@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.discovery.map
 
+import android.graphics.Bitmap
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.navigation.normalizePhoneHeading
@@ -25,6 +26,7 @@ internal class GoogleDiscoveryMapAdapter(private val map: GoogleMap) : Discovery
     override val minZoom: Float get() = map.minZoomLevel
     override val centresOnContent = true
     override fun displayCoordinate(id: String, source: GeoPoint): GeoPoint = source
+    override fun sourceCoordinate(display: GeoPoint): GeoPoint = display
     override fun trimCoordinates(ids: Set<String>) = Unit
     override fun project(displayCoordinate: GeoPoint): ScreenPoint = map.projection.toScreenLocation(displayCoordinate.google()).let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) }
     override fun projector(): (GeoPoint) -> ScreenPoint {
@@ -154,6 +156,7 @@ internal class GoogleDiscoveryMapAdapter(private val map: GoogleMap) : Discovery
         onSettled()
     }
     override fun stop() { map.stopAnimation() }
+    override fun snapshot(onReady: (Bitmap?) -> Unit) = map.snapshot { onReady(it) }
     override fun close() {
         map.setOnCameraIdleListener(null)
         map.setOnCameraMoveStartedListener(null)

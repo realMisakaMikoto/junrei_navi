@@ -14,6 +14,8 @@ internal interface DiscoveryMapAdapter {
     /** True when camera padding already centres the camera target in the visible content. */
     val centresOnContent: Boolean
     fun displayCoordinate(id: String, source: GeoPoint): GeoPoint
+    /** The stored WGS84 coordinate shown at [display]: the inverse of [displayCoordinate]. */
+    fun sourceCoordinate(display: GeoPoint): GeoPoint
     fun trimCoordinates(ids: Set<String>)
     fun project(displayCoordinate: GeoPoint): ScreenPoint
     fun projector(): (GeoPoint) -> ScreenPoint
@@ -36,6 +38,8 @@ internal interface DiscoveryMapAdapter {
     fun animate(center: GeoPoint, zoom: Float, durationMillis: Int, onFinish: () -> Unit, onCancel: () -> Unit)
     /** Pans without zooming so [coordinate] sits at the centre of [content]. */
     fun nudge(coordinate: GeoPoint, content: ScreenRect, onSettled: () -> Unit = {})
+    /** Captures what the map shows; [onReady] runs once, on Main, with null when the SDK cannot. */
+    fun snapshot(onReady: (Bitmap?) -> Unit)
     fun stop()
     fun close()
 }

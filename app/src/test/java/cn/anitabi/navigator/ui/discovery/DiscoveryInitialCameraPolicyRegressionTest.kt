@@ -83,6 +83,10 @@ class DiscoveryInitialCameraPolicyRegressionTest {
         assertFalse(shouldUseInitialDiscoveryOverview(true, null, MapProvider.GOOGLE, null))
     }
 
+    @Test fun googleArrivingFromAmapOpensWhereAmapStoppedNotOnTheOverview() {
+        assertFalse(shouldUseInitialDiscoveryOverview(false, null, MapProvider.GOOGLE, null, arriving = true))
+    }
+
     private fun TestScope.model(camera: DiscoveryCameraPosition?): DiscoveryViewModel {
         val version = "100:synthetic-camera-policy"
         val point = DiscoveryPoint(901, "alpha", saved.center, detailsVersion = version, imageMetadataVersion = 1)

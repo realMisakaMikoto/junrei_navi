@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.ui.discovery.map
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -45,6 +46,12 @@ internal class AmapDiscoveryMapAdapter(context: Context, private val map: AMap, 
     /** AMap has no camera padding here: changing the rotation pivot would move visible points. */
     override val centresOnContent = false
     override fun displayCoordinate(id: String, source: GeoPoint): GeoPoint = coordinates.get(id, source)
+    override fun sourceCoordinate(display: GeoPoint): GeoPoint {
+        // One fixed-point step inverts the GCJ-02 shift to within a couple of metres.
+        val shifted = converter.convert(display)
+        return GeoPoint((2 * display.latitude - shifted.latitude).coerceIn(-90.0, 90.0),
+            (2 * display.longitude - shifted.longitude).coerceIn(-180.0, 180.0))
+    }
     override fun trimCoordinates(ids: Set<String>) { coordinates.retain(ids) }
     override fun project(displayCoordinate: GeoPoint): ScreenPoint = map.projection.toScreenLocation(displayCoordinate.amap()).let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) }
     override fun projector(): (GeoPoint) -> ScreenPoint {
@@ -231,6 +238,14 @@ internal class AmapDiscoveryMapAdapter(context: Context, private val map: AMap, 
             if (!closed) try { action() } catch (_: RuntimeException) { cameraSequence.cancel(); onFailure() }
         }
         if (Looper.myLooper() == main.looper) invoke.run() else main.post(invoke)
+    }
+    override fun snapshot(onReady: (Bitmap?) -> Unit) {
+        var delivered = false
+        val deliver = { bitmap: Bitmap? -> if (!delivered) { delivered = true; onReady(bitmap) } }
+        map.getMapScreenShot(object : AMap.OnMapScreenShotListener {
+            override fun onMapScreenShot(bitmap: Bitmap?) { deliver(bitmap) }
+            override fun onMapScreenShot(bitmap: Bitmap?, status: Int) { deliver(bitmap) }
+        }, main)
     }
     override fun stop() { cameraSequence.cancel(); map.stopAnimation() }
     override fun close() {

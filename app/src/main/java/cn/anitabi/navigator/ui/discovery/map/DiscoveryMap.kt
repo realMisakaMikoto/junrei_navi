@@ -36,6 +36,9 @@ import kotlin.coroutines.coroutineContext
  *
  * Every point is a dot drawn into map tiles, so none disappears while the map zooms. Only work
  * covers and highlighted places are native markers, which keeps their number small.
+ *
+ * [handoff] is this map's part in a switch between AMap and Google: fly out and capture itself
+ * before it leaves, or open where the last map stopped.
  */
 @Composable
 fun DiscoveryMap(
@@ -66,12 +69,14 @@ fun DiscoveryMap(
     userHeading: Float? = null,
     motion: DiscoveryMotion = DiscoveryMotion.System,
     onSubjectClick: (Long) -> Unit = {},
+    handoff: DiscoveryMapHandoff? = null,
 ) {
     val context = LocalContext.current
     val fontDensity = LocalDensity.current
     val events = rememberUpdatedState(DiscoveryMapEvents(onVisibleIdsChanged, onPointClick, onOverlapClick, onSubjectClick,
         onCameraChanged, onManualMove, onUnavailable, onCameraCommandApplied, onViewportInvalidated, onViewportCalculated))
     val currentCommand = rememberUpdatedState(cameraCommand)
+    val currentHandoff = rememberUpdatedState(handoff)
     val state = remember(provider) { DiscoveryMapState() }
     val session = remember(state.adapter) { state.adapter?.let(::DiscoveryMapSession) }
     val scene = DiscoveryMapScene(dataVersion, points, provider, selectedIds, focusedPointId, imagesEnabled, darkTheme,
@@ -86,8 +91,9 @@ fun DiscoveryMap(
     DiscoveryMapView(state, provider, privacyReady && isAmapMapCreationReady(context), modifier, events)
     DiscoveryMapListeners(state, session, scene.density, currentCommand, events)
     DiscoveryIndexEffect(state, scene, events)
-    DiscoveryConfigureEffect(state, session, scene, currentCommand, events)
+    DiscoveryConfigureEffect(state, session, scene, currentCommand, currentHandoff, events)
     DiscoveryCommandEffect(state, session, scene, cameraCommand, motion, events)
+    DiscoveryDepartureEffect(state, session, scene, currentHandoff, motion)
     DiscoveryDotsEffect(state, session, scene, events)
     DiscoveryViewportEffect(state, session, scene, cameraCommand, events)
     DiscoveryMarkersEffect(state, session, scene, imageRetryRevision, events)
@@ -170,6 +176,7 @@ private fun DiscoveryMapListeners(
                 active.mapSettled = true
                 state.cameraRevision++
                 events.value.onCameraChanged(map.camera())
+                active.onArrivalSettled?.also { active.onArrivalSettled = null }?.invoke()
             },
             onMove = {
                 state.cameraMoving = true
