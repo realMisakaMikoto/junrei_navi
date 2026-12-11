@@ -19,6 +19,8 @@ import kotlin.math.roundToInt
 
 private const val AVATAR_RADIUS_DP = 20f
 private const val AVATAR_RING_DP = 2.5f
+/** Clear space around the ring so its anti-aliased edge is never cut off by the bitmap edge. */
+private const val AVATAR_EDGE_DP = 1f
 private const val AVATAR_LABEL_GAP_DP = 2f
 private const val AVATAR_LABEL_MAX_DP = 120f
 private const val AVATAR_LABEL_HALO_DP = 3f
@@ -54,10 +56,11 @@ internal fun discoveryAvatarLayout(title: String, fontDensity: Density, dark: Bo
     val ring = AVATAR_RING_DP * scale
     val halo = AVATAR_LABEL_HALO_DP * scale
     val metrics = labelPaint.fontMetrics
-    val disc = 2 * (radius + ring)
+    val edge = AVATAR_EDGE_DP * scale
+    val disc = 2 * (radius + ring + edge)
     val width = ceil(maxOf(disc, labelPaint.measureText(label) + 2 * halo)).toInt()
     val height = ceil(disc + AVATAR_LABEL_GAP_DP * scale + (metrics.bottom - metrics.top) + halo).toInt()
-    return DiscoveryAvatarLayout(width, height, radius + ring, radius, ring, label, labelPaint)
+    return DiscoveryAvatarLayout(width, height, radius + ring + edge, radius, ring, label, labelPaint)
 }
 
 /** A work's round cover (or its colour and first character) with a ring, and its name below. */
