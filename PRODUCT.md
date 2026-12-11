@@ -9,7 +9,7 @@ Anitabi Navigator (巡礼手帳) is a native Android app for discovering animati
 - Open on a full-screen map with one bottom card; restore active navigation when present. First launch is one screen, and location is optional.
 - No tab bar. The card carries search, works, places, the current trip and saved trips, layer by layer; Back returns one layer and each layer keeps its stage and scroll position. Settings and saved trips are also in the card's ⋯ menu.
 - Search local works, places and cities separately from explicit Bangumi search.
-- Work chips open the work. Adding places to the trip never depends on map filters. Every valid point remains represented, including in clusters.
+- Work chips open the work. Adding places to the trip never depends on map filters. Every valid point remains on the map as a dot in its work's color; none is clustered away or hidden while zooming.
 - Planner, navigation and saved trips use the same map + card layout. The card becomes a side panel on wide screens. Support dark appearance, font scaling and TalkBack.
 - Ask for notifications, overlay, AMap consent and background running only when the feature that needs them is used.
 

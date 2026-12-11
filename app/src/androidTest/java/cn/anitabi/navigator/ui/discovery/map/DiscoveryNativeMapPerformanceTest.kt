@@ -72,8 +72,7 @@ class DiscoveryNativeMapPerformanceTest {
         val density = fontDensity.density
         val groups = authoredGroups(view, sdk)
         val anchors = groups.map { it.second }
-        var previousCounts = List(groups.size) { 0 }
-        assertTrue("Fixture clusters must have independent native pixel samples", anchors.indices.all { a ->
+        assertTrue("Fixture dot groups must have independent native pixel samples", anchors.indices.all { a ->
             (a + 1 until anchors.size).all { b ->
                 hypot((anchors[a].x - anchors[b].x).toDouble(), (anchors[a].y - anchors[b].y).toDouble()) > 64 * density
             }
@@ -83,9 +82,9 @@ class DiscoveryNativeMapPerformanceTest {
         val directory = File(requireNotNull(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null)),
             "frontend-review").apply { check(isDirectory || mkdirs()) }
         val report = JSONObject().put("api", Build.VERSION.SDK_INT)
-            .put("workload", "full membership rebuild into nine authored overlap groups")
+            .put("workload", "full membership rebuild into nine authored stacked-dot groups")
             .put("timeoutScope", "test watchdog only; no product performance threshold is asserted")
-            .put("timingScope", "data publication through index/projection/clustering; pixel timing includes screenshot polling")
+            .put("timingScope", "data publication through index/projection and dot tiles; pixel timing includes screenshot polling")
             .put("memoryScope", "sampled whole-process Java/native heaps including instrumentation and fixture data; excludes GPU memory")
             .put("frameScope", "application Window reports; not Navigation SDK surface FPS or base-tile authentication")
         val results = JSONArray()
@@ -95,15 +94,14 @@ class DiscoveryNativeMapPerformanceTest {
             for (size in listOf(1_000, 10_000, 100_000)) {
                 composeRule.runOnIdle { harness.points = emptyList(); harness.version++ }
                 composeRule.waitUntil(30_000) { harness.visibleVersion == harness.version && harness.visible.isEmpty() }
-                awaitClusters(view, anchors, previousCounts, fontDensity, present = false, timeoutMs = 15_000).recycle()
-                val memberCounts = List(groups.size) { group -> size / groups.size + if (group < size % groups.size) 1 else 0 }
+                awaitDots(view, anchors, present = false, timeoutMs = 15_000).recycle()
                 val points = List(size) { index ->
                     DiscoveryMapPoint("synthetic::dense-$size-$index", 901L, groups[index % groups.size].first,
                         MapProvider.GOOGLE, "", Color.MAGENTA)
                 }
                 val expectedIds = points.mapTo(HashSet(size)) { it.id }
                 val heap = HeapSamples()
-                val result = JSONObject().put("pointCount", size).put("expectedClusters", anchors.size)
+                val result = JSONObject().put("pointCount", size).put("expectedDotGroups", anchors.size)
                     .put("timeoutBudgetMs", LOAD_TIMEOUT_MS)
                 var startedNs = System.nanoTime()
                 var visibleMs = -1.0
@@ -122,8 +120,7 @@ class DiscoveryNativeMapPerformanceTest {
                         harness.visibleVersion == harness.version && harness.visible == expectedIds
                     }
                     visibleMs = (harness.visibleAtNs - startedNs) / 1_000_000.0
-                    screenshot = awaitClusters(view, anchors, memberCounts, fontDensity, true, remainingMs(startedNs), heap::sample)
-                    previousCounts = memberCounts
+                    screenshot = awaitDots(view, anchors, true, remainingMs(startedNs), heap::sample)
                     pixelsMs = (System.nanoTime() - startedNs) / 1_000_000.0
                     assertTrue("Dense native fixture exceeded its test watchdog", pixelsMs <= LOAD_TIMEOUT_MS)
                     complete = true
@@ -169,12 +166,12 @@ class DiscoveryNativeMapPerformanceTest {
     }
 
     private fun verifyViewportUpdates(imageRequests: AtomicInteger) {
-        val harness = Harness().apply { imagesEnabled = true }
+        // Region zoom, where works show covers; the image point is a work of its own.
+        val harness = Harness().apply { imagesEnabled = true; zoom = REGION_ZOOM }
         val (view, sdk) = show(harness)
-        val fontDensity = composeRule.runOnIdle { harness.fontDensity }
-        val density = fontDensity.density
         val groups = authoredGroups(view, sdk)
-        val imageGroup = 4
+        // Top right: away from the dense work's cover, which stands on the centre group.
+        val imageGroup = 2
         val denseGroups = groups.indices.filter { it != imageGroup }
         val source = groups[imageGroup].first
         val origin = composeRule.runOnIdle { sdk.cameraPosition }
@@ -183,8 +180,8 @@ class DiscoveryNativeMapPerformanceTest {
             "frontend-review").apply { check(isDirectory || mkdirs()) }
         val results = JSONArray()
         val report = JSONObject().put("api", Build.VERSION.SDK_INT).put("results", results)
-            .put("workload", "three SDK viewport moves per unchanged data version; eight overlap groups and one image point")
-            .put("timingScope", "SDK camera update through idle/projection/clustering; pixel timing includes fixture validation and screenshot polling")
+            .put("workload", "three SDK viewport moves per unchanged data version; eight stacked-dot groups and one covered work")
+            .put("timingScope", "SDK camera update through idle/projection/cover choice; pixel timing includes fixture validation and screenshot polling")
             .put("memoryScope", "sampled whole-process Java/native heaps including fixtures; excludes GPU memory")
             .put("frameScope", "application Window reports, not SDK surface FPS; sparse samples do not certify smooth scrolling")
             .put("requestScope", "fixture ImageLoader executions; no network; asserts reuse of the unchanged decoded image")
@@ -195,10 +192,9 @@ class DiscoveryNativeMapPerformanceTest {
         try {
             for (size in listOf(1_000, 10_000, 100_000)) {
                 val pointGroups = List(size) { index -> if (index == 0) imageGroup else denseGroups[(index - 1) % denseGroups.size] }
-                val memberCounts = IntArray(groups.size).also { counts -> pointGroups.forEach { counts[it]++ } }
                 val points = List(size) { index ->
-                    DiscoveryMapPoint("synthetic::viewport-$size-$index", 901L, groups[pointGroups[index]].first,
-                        MapProvider.GOOGLE, "", Color.MAGENTA, imageUrl = IMAGE_URL.takeIf { index == 0 })
+                    DiscoveryMapPoint("synthetic::viewport-$size-$index", if (index == 0) 902L else 901L, groups[pointGroups[index]].first,
+                        MapProvider.GOOGLE, "", Color.MAGENTA, subjectImageUrl = IMAGE_URL.takeIf { index == 0 })
                 }
                 val allIds = points.mapTo(HashSet(size)) { it.id }
                 composeRule.runOnIdle { harness.points = points; harness.version++ }
@@ -206,9 +202,8 @@ class DiscoveryNativeMapPerformanceTest {
                     check(!harness.unavailable) { "Google map unavailable while preparing viewport fixture" }
                     harness.visibleVersion == harness.version && harness.visible == allIds
                 }
-                awaitClusters(view, denseGroups.map { groups[it].second }, denseGroups.map { memberCounts[it] },
-                    fontDensity, true, 15_000).recycle()
-                awaitImage(view, groups[imageGroup].second, density, true, 15_000).recycle()
+                awaitDots(view, denseGroups.map { groups[it].second }, true, 15_000).recycle()
+                awaitImage(view, groups[imageGroup].second, true, 15_000).recycle()
                 val requestBaseline = imageRequests.get()
                 assertEquals("The decoded image should be requested only once", 1, requestBaseline)
                 val version = harness.version
@@ -249,7 +244,7 @@ class DiscoveryNativeMapPerformanceTest {
                         when (stage) {
                             "partial" -> assertTrue("Partial viewport must retain the image and a strict member subset",
                                 imageVisible && expectedIds.isNotEmpty() && expectedIds.size < size)
-                            "inside-padding" -> assertTrue("The hidden image must remain physically onscreen in measured padding",
+                            "inside-padding" -> assertTrue("The hidden cover's point must remain physically onscreen in measured padding",
                                 !imageVisible && projected[imageGroup].x in 0 until view.width &&
                                     projected[imageGroup].y in content.bottom.roundToInt() until view.height)
                             else -> assertTrue("Restored viewport must recover every member", expectedIds == allIds)
@@ -263,11 +258,10 @@ class DiscoveryNativeMapPerformanceTest {
                         }
                         visibleMs = (harness.visibleAtNs - startedNs) / 1_000_000.0
                         val visibleDenseGroups = denseGroups.filter { it in visibleGroups }
-                        val visibleClusters = visibleDenseGroups.map { projected[it] }
-                        assertTrue("Viewport fixture must retain native cluster evidence", visibleClusters.isNotEmpty())
-                        awaitClusters(view, visibleClusters, visibleDenseGroups.map { memberCounts[it] },
-                            fontDensity, true, remainingMs(startedNs), heap::sample).recycle()
-                        screenshot = awaitImage(view, projected[imageGroup], density, imageVisible, remainingMs(startedNs), heap::sample)
+                        val visibleDots = visibleDenseGroups.map { projected[it] }
+                        assertTrue("Viewport fixture must retain native dot evidence", visibleDots.isNotEmpty())
+                        awaitDots(view, visibleDots, true, remainingMs(startedNs), heap::sample).recycle()
+                        screenshot = awaitImage(view, projected[imageGroup], imageVisible, remainingMs(startedNs), heap::sample)
                         pixelsMs = (System.nanoTime() - startedNs) / 1_000_000.0
                         assertTrue("Viewport fixture exceeded its test watchdog", pixelsMs <= LOAD_TIMEOUT_MS)
                         assertEquals("Unchanged images must not be requested again after viewport updates", requestBaseline, imageRequests.get())
@@ -297,7 +291,8 @@ class DiscoveryNativeMapPerformanceTest {
         }
     }
 
-    private fun awaitImage(view: View, anchor: Point, density: Float, present: Boolean, timeoutMs: Long,
+    /** A cover stands centred on its work's point; once out of view only the tile dot stays under the panel. */
+    private fun awaitImage(view: View, anchor: Point, present: Boolean, timeoutMs: Long,
         sample: () -> Unit = {}): Bitmap {
         val location = IntArray(2)
         var latest: Bitmap? = null
@@ -307,11 +302,7 @@ class DiscoveryNativeMapPerformanceTest {
                 composeRule.runOnIdle { view.getLocationOnScreen(location) }
                 val screenshot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return@waitUntil false
                 latest?.recycle(); latest = screenshot
-                val x = location[0] + anchor.x
-                val y = location[1] + anchor.y
-                val image = pixelNear(screenshot, x, y - (35f * density).roundToInt(), IMAGE_COLOR)
-                val dot = pixelNear(screenshot, x, y, Color.MAGENTA)
-                if (present) image && dot else !image && !dot
+                pixelNear(screenshot, location[0] + anchor.x, location[1] + anchor.y, IMAGE_COLOR) == present
             }
             return requireNotNull(latest)
         } catch (error: Throwable) { latest?.recycle(); throw error }
@@ -330,7 +321,7 @@ class DiscoveryNativeMapPerformanceTest {
                     provider = MapProvider.GOOGLE, privacyReady = true,
                     selectedIds = emptySet(), focusedPointId = null, imagesEnabled = harness.imagesEnabled, darkTheme = false,
                     padding = PADDING,
-                    cameraCommand = DiscoveryCameraCommand.Restore(1L, DiscoveryCameraPosition(GeoPoint(0.0, 0.0), 15f)),
+                    cameraCommand = DiscoveryCameraCommand.Restore(1L, DiscoveryCameraPosition(GeoPoint(0.0, 0.0), harness.zoom)),
                     onVisibleIdsChanged = {
                         harness.visible = it; harness.visibleAtNs = System.nanoTime(); harness.visibleVersion = version
                         harness.visibleIdleCount = harness.idleCount
@@ -365,17 +356,9 @@ class DiscoveryNativeMapPerformanceTest {
         } }
     }
 
-    private fun awaitClusters(view: View, anchors: List<Point>, memberCounts: List<Int>, fontDensity: Density,
-        present: Boolean, timeoutMs: Long,
+    /** Each group's tile dot (or its work's colour disc) shows the work colour at its centre; removed, none does. */
+    private fun awaitDots(view: View, anchors: List<Point>, present: Boolean, timeoutMs: Long,
         sample: () -> Unit = {}): Bitmap {
-        require(anchors.size == memberCounts.size && memberCounts.all { it >= if (present) 2 else 0 })
-        val density = fontDensity.density
-        val ringOffsets = memberCounts.map { count ->
-            val cluster = DiscoveryCluster("sample", Collections.nCopies(count, "sample-member"), "sample-member",
-                ScreenPoint(0f, 0f), selected = false)
-            // Sample the middle of the 2 dp white ring at this count's actual scalable radius.
-            discoveryMarkerLayout(cluster, fontDensity, imageAvailable = false).radius + density
-        }
         var latest: Bitmap? = null
         val location = IntArray(2)
         try {
@@ -386,18 +369,8 @@ class DiscoveryNativeMapPerformanceTest {
                     ?: return@waitUntil false
                 latest?.recycle()
                 latest = screenshot
-                val observed = anchors.mapIndexed { index, anchor ->
-                    // Sample below the count glyphs and in the outer ring to identify an actual native circle.
-                    val interior = listOf(-9f to 13f, 9f to 13f).map { (dx, dy) ->
-                        pixelNear(screenshot, location[0] + anchor.x + (dx * density).roundToInt(),
-                            location[1] + anchor.y + (dy * density).roundToInt(), Color.rgb(36, 36, 38))
-                    }
-                    val ring = pixelNear(screenshot, location[0] + anchor.x,
-                        location[1] + anchor.y + ringOffsets[index].roundToInt(), Color.WHITE)
-                    (interior.all { it } && ring) to interior.any { it }
-                }
-                // A missing ring alone cannot certify removal of an old native marker.
-                if (present) observed.all { it.first } else observed.none { it.second }
+                val observed = anchors.map { anchor -> pixelNear(screenshot, location[0] + anchor.x, location[1] + anchor.y, Color.MAGENTA) }
+                if (present) observed.all { it } else observed.none { it }
             }
             return requireNotNull(latest)
         } catch (error: Throwable) {
@@ -424,6 +397,7 @@ class DiscoveryNativeMapPerformanceTest {
         var points by mutableStateOf(emptyList<DiscoveryMapPoint>())
         var version by mutableStateOf(0)
         var imagesEnabled by mutableStateOf(false)
+        var zoom = 15f
         @Volatile var visible = emptySet<String>()
         @Volatile var visibleVersion = -1
         @Volatile var visibleAtNs = 0L
@@ -492,6 +466,7 @@ class DiscoveryNativeMapPerformanceTest {
 
     private companion object {
         const val LOAD_TIMEOUT_MS = 120_000L
+        const val REGION_ZOOM = 10f
         const val IMAGE_URL = "https://image.anitabi.cn/synthetic-viewport-only.png"
         val IMAGE_COLOR = Color.rgb(0, 204, 208)
         val PADDING = DiscoveryMapPadding(left = 24, top = 48, right = 12, bottom = 120)

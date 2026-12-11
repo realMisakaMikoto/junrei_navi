@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import androidx.core.graphics.createBitmap
 import kotlin.math.ceil
 
 internal data class DiscoveryUserLocationStyle(val density: Float, val dark: Boolean, val headingAvailable: Boolean)
@@ -13,7 +14,7 @@ internal data class DiscoveryUserLocationStyle(val density: Float, val dark: Boo
 internal fun discoveryUserLocationArtwork(style: DiscoveryUserLocationStyle): DiscoveryMarkerBitmap {
     val scale = style.density
     val size = ceil(40f * scale).toInt()
-    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(size, size)
     val canvas = Canvas(bitmap)
     val center = size / 2f
     val blue = if (style.dark) Color.rgb(138, 180, 248) else Color.rgb(23, 105, 224)

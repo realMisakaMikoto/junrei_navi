@@ -1,8 +1,6 @@
 package cn.anitabi.navigator.ui.discovery.map
 
 import android.os.SystemClock
-import android.view.InputDevice
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
@@ -255,32 +253,8 @@ class DiscoveryNativeViewportSelectionInstrumentedTest {
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private fun nativeTouch(start: Offset, end: Offset, steps: Int, stepMillis: Long) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val downTime = SystemClock.uptimeMillis()
-        var lastPoint = start
-        fun send(action: Int, point: Offset, eventTime: Long) {
-            lastPoint = point
-            val event = MotionEvent.obtain(downTime, eventTime, action, point.x, point.y, 0).apply {
-                source = InputDevice.SOURCE_TOUCHSCREEN
-            }
-            try { instrumentation.sendPointerSync(event) } finally { event.recycle() }
-            onMain { composeRule.mainClock.scheduler.runCurrent() }
-        }
-        try {
-            send(MotionEvent.ACTION_DOWN, start, downTime)
-            repeat(steps) { step ->
-                val eventTime = downTime + (step + 1) * stepMillis
-                SystemClock.sleep((eventTime - SystemClock.uptimeMillis()).coerceAtLeast(0))
-                send(MotionEvent.ACTION_MOVE, start + (end - start) * ((step + 1f) / steps), eventTime)
-            }
-            send(MotionEvent.ACTION_UP, end, downTime + steps * stepMillis)
-        } catch (failure: Throwable) {
-            runCatching { send(MotionEvent.ACTION_CANCEL, lastPoint, SystemClock.uptimeMillis()) }
-                .onFailure(failure::addSuppressed)
-            throw failure
-        }
-    }
+    private fun nativeTouch(start: Offset, end: Offset, steps: Int, stepMillis: Long) =
+        NativeTouch.swipe(start, end, steps, stepMillis) { onMain { composeRule.mainClock.scheduler.runCurrent() } }
 
     private fun show(value: Harness) {
         composeRule.setContent {

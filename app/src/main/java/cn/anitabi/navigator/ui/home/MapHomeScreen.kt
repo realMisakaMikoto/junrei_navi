@@ -133,7 +133,10 @@ private fun BoxScope.HomeOverlay(
         )
         Box(Modifier.align(Alignment.BottomEnd).padding(end = Space.m, bottom = bottom)) {
             var layers by remember { mutableStateOf(false) }
-            MapControls(HomeCopy.LOCATE, HomeCopy.LAYERS, actions.onLocate, { layers = true })
+            MapControls(
+                HomeCopy.LOCATE, HomeCopy.LAYERS, actions.onLocate, { layers = true },
+                locatingDescription = HomeCopy.LOCATING.takeIf { d.locating },
+            )
             DropdownMenu(expanded = layers, onDismissRequest = { layers = false }) { LayersMenu(ui, actions) }
         }
     }

@@ -48,6 +48,8 @@ internal class MeasurementVisualProbe(private val application: DiscoveryMeasurem
     private var eligiblePhotos = 0
     private var matchedPhotos = 0
     private var matchedMembers = 0L
+    private var eligibleDots = 0
+    private var matchedDots = 0
     private var copyNanos = 0L
     private var matcherNanos = 0L
     private var firstPoints: Long? = null
@@ -79,7 +81,7 @@ internal class MeasurementVisualProbe(private val application: DiscoveryMeasurem
         synchronizeInterval()
         frame = value
         matchedFrame = null
-        eligible = 0; matched = 0; eligiblePhotos = 0; matchedPhotos = 0; matchedMembers = 0
+        eligible = 0; matched = 0; eligiblePhotos = 0; matchedPhotos = 0; matchedMembers = 0; eligibleDots = 0; matchedDots = 0
         main.removeCallbacks(sample)
         if (value == null) reason = "no_committed_frame" else schedule()
     }
@@ -92,7 +94,7 @@ internal class MeasurementVisualProbe(private val application: DiscoveryMeasurem
         samples = 0; failures = 0; stale = 0; copyNanos = 0; matcherNanos = 0
         firstPoints = null; firstImage = null; matchedFrame = null
         lastCopyResult = null; method = "NONE"
-        frame = null; eligible = 0; matched = 0; eligiblePhotos = 0; matchedPhotos = 0; matchedMembers = 0
+        frame = null; eligible = 0; matched = 0; eligiblePhotos = 0; matchedPhotos = 0; matchedMembers = 0; eligibleDots = 0; matchedDots = 0
         reason = "no_committed_frame"
         main.removeCallbacks(sample)
     }
@@ -102,7 +104,7 @@ internal class MeasurementVisualProbe(private val application: DiscoveryMeasurem
         synchronizeInterval()
         val current = frame?.takeIf { resumed && it === diagnostics.visualFrame && it.isCurrent() }
         return buildJsonObject {
-            put("schema", 1)
+            put("schema", 2)
             put("outcome", if (current != null && matchedFrame === current) "OBSERVED" else "NOT_OBSERVED")
             put("reason", reason); put("captureMethod", method)
             put("currentMarkerCount", current?.markers?.size ?: 0)
@@ -112,6 +114,10 @@ internal class MeasurementVisualProbe(private val application: DiscoveryMeasurem
             put("eligiblePhotoCount", eligiblePhotos); put("matchedPhotoCount", matchedPhotos)
             put("matchedMemberCount", matchedMembers)
             put("allCurrentMarkerPixelsMatch", current != null && matchedFrame === current && matched == current.markers.size)
+            // Schema 2: points are tile dots; up to 64 lone dots in view are sampled, never every member.
+            put("currentDotCount", current?.dots?.size ?: 0)
+            put("eligibleDotCount", eligibleDots); put("matchedDotCount", matchedDots)
+            put("allCurrentPixelsMatch", current != null && matchedFrame === current)
             put("sampleCount", samples); put("copyFailureCount", failures); put("staleSampleCount", stale)
             put("sampleInFlight", inFlight)
             put("lastCopyResult", lastCopyResult?.let(::JsonPrimitive) ?: JsonNull)
@@ -156,7 +162,7 @@ internal class MeasurementVisualProbe(private val application: DiscoveryMeasurem
         val patches = runCatching { patches(current) }.getOrElse {
             reason = "projection_or_icon_unavailable"; schedule(); return
         }
-        eligible = patches.size; eligiblePhotos = patches.count { it.image }
+        eligible = patches.count { !it.dot }; eligibleDots = patches.count { it.dot }; eligiblePhotos = patches.count { it.image }
         if (patches.isEmpty()) { reason = "no_fully_visible_icons"; schedule(); return }
         val area = Rect(patches.first().bounds).also { rect -> patches.drop(1).forEach { rect.union(it.bounds) } }
         if (area.width().toLong() * area.height() > MAX_PIXELS) {
@@ -215,9 +221,11 @@ internal class MeasurementVisualProbe(private val application: DiscoveryMeasurem
                 else {
                     if (result != PixelCopy.SUCCESS) { failures++; reason = "pixel_copy_error" }
                     else {
-                        matched = observed.count { it }; matchedPhotos = patches.indices.count { observed[it] && patches[it].image }
+                        matched = patches.indices.count { observed[it] && !patches[it].dot }
+                        matchedDots = patches.indices.count { observed[it] && patches[it].dot }
+                        matchedPhotos = patches.indices.count { observed[it] && patches[it].image }
                         matchedMembers = patches.indices.filter { observed[it] }.sumOf { patches[it].members.toLong() }
-                        if (matched > 0 && firstPoints == null) {
+                        if ((matchedDots > 0 || matched > 0) && firstPoints == null) {
                             firstPoints = System.nanoTime() - requireNotNull(origin)
                             diagnostics.trace.mark(DiscoveryLoadPhase.FIRST_VIEWPORT_POINTS_DRAWN, itemCount = matchedMembers)
                         }
@@ -225,7 +233,7 @@ internal class MeasurementVisualProbe(private val application: DiscoveryMeasurem
                             firstImage = System.nanoTime() - requireNotNull(origin)
                             diagnostics.trace.mark(DiscoveryLoadPhase.FIRST_VISIBLE_IMAGE, itemCount = matchedPhotos.toLong())
                         }
-                        matchedFrame = current.takeIf { matched == current.markers.size }
+                        matchedFrame = current.takeIf { matched == current.markers.size && matchedDots == eligibleDots }
                         reason = if (matchedFrame != null) "current_icons_matched" else "current_icons_not_yet_matched"
                     }
                 }
@@ -249,9 +257,25 @@ internal class MeasurementVisualProbe(private val application: DiscoveryMeasurem
     }
 
     private data class Patch(val bounds: Rect, val pixels: List<NativePixelSample>,
-        val glyph: List<NativePixelSample>, val image: Boolean, val members: Int)
+        val glyph: List<NativePixelSample>, val image: Boolean, val members: Int, val dot: Boolean = false)
 
-    private fun patches(current: DiscoveryVisualFrame): List<Patch> = current.markers.mapNotNull { marker ->
+    private fun patches(current: DiscoveryVisualFrame): List<Patch> = markerPatches(current) + dotPatches(current)
+
+    /** A lone dot's fill at its centre; a dot this small has no other pixel a 3x3 template can trust. */
+    private fun dotPatches(current: DiscoveryVisualFrame): List<Patch> = current.dots.mapNotNull { dot ->
+        if (dot.radiusPx < MIN_SAMPLED_DOT_RADIUS_PX) return@mapNotNull null
+        val point = current.adapter.project(dot.displayCoordinate)
+        val reach = kotlin.math.ceil(dot.radiusPx + dot.strokePx).toInt()
+        val left = point.x.roundToInt() - reach
+        val top = point.y.roundToInt() - reach
+        val bounds = Rect(left, top, left + 2 * reach + 1, top + 2 * reach + 1)
+        if (bounds.left < current.content.left || bounds.top < current.content.top ||
+            bounds.right > current.content.right || bounds.bottom > current.content.bottom) return@mapNotNull null
+        val fill = NativePixelSample(reach, reach, IntArray(9) { dot.colorArgb or OPAQUE })
+        Patch(bounds, listOf(fill), emptyList(), image = false, members = 1, dot = true)
+    }
+
+    private fun markerPatches(current: DiscoveryVisualFrame): List<Patch> = current.markers.mapNotNull { marker ->
         val bitmap = marker.icon.bitmap
         if (bitmap.isRecycled) return@mapNotNull null
         val point = current.adapter.project(marker.displayCoordinate)
@@ -295,6 +319,9 @@ internal class MeasurementVisualProbe(private val application: DiscoveryMeasurem
 
     private companion object {
         const val MAX_PIXELS = 4_000_000
+        /** Tiles from the next zoom may be drawn at 0.7x; below 3 px a 3x3 centre would touch the ring. */
+        const val MIN_SAMPLED_DOT_RADIUS_PX = 3f
+        const val OPAQUE = 0xFF000000.toInt()
         const val MAX_SAMPLES = 1_200
         const val WATCHDOG_NANOS = 120_000_000_000L
     }

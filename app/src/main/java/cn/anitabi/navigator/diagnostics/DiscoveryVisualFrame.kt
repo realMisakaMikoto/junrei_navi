@@ -14,6 +14,15 @@ internal data class DiscoveryVisualMarker(
     val isImage: Boolean,
 )
 
+/** A lone dot drawn into a tile, where a probe may expect its fill and ring. */
+internal data class DiscoveryVisualDot(
+    val displayCoordinate: GeoPoint,
+    val colorArgb: Int,
+    val radiusPx: Float,
+    val strokePx: Float,
+    val strokeColor: Int,
+)
+
 internal data class DiscoveryVisualFrame(
     val adapter: DiscoveryMapAdapter,
     val viewportToken: DiscoveryViewportToken?,
@@ -23,4 +32,6 @@ internal data class DiscoveryVisualFrame(
     val markers: List<DiscoveryVisualMarker>,
     /** Checked on Main again after asynchronous copying; input invalidation rejects old pixels. */
     val isCurrent: () -> Boolean,
+    /** Lone dots in view; tile dots are not markers and have no icon of their own. */
+    val dots: List<DiscoveryVisualDot> = emptyList(),
 )

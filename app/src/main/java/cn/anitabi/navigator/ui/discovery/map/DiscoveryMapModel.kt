@@ -13,6 +13,8 @@ data class DiscoveryMapPoint(
     val colorArgb: Int,
     val imageUrl: String? = null,
     val subjectImageUrl: String? = null,
+    /** The work's name, shown under its cover on the map. */
+    val subjectTitle: String? = null,
 )
 
 data class DiscoveryMapPadding(val left: Int = 0, val top: Int = 0, val right: Int = 0, val bottom: Int = 0) {
@@ -39,7 +41,34 @@ sealed interface DiscoveryCameraCommand {
     data class FitAll(override val sequence: Long, val pointIds: Set<String>? = null) : DiscoveryCameraCommand
     data class Restore(override val sequence: Long, val camera: DiscoveryCameraPosition) : DiscoveryCameraCommand
     data class ResetBearing(override val sequence: Long) : DiscoveryCameraCommand
-    data class Locate(override val sequence: Long, val coordinate: GeoPoint) : DiscoveryCameraCommand
+    /**
+     * [zoom] follows the fix accuracy; `null` keeps the historical street zoom. [animate] marks a
+     * locate the user asked for, which flies when system animations are on.
+     */
+    data class Locate(
+        override val sequence: Long,
+        val coordinate: GeoPoint,
+        val zoom: Float? = null,
+        val animate: Boolean = false,
+    ) : DiscoveryCameraCommand
+}
+
+/** The layout a camera command last ran against; only a change here restarts it. */
+internal data class DiscoveryCommandGeometry(
+    val sequence: Long,
+    val padding: DiscoveryMapPadding,
+    val width: Int,
+    val height: Int,
+    val density: Float,
+)
+
+/** The street zoom a locate used before fixes carried their accuracy. */
+private const val DEFAULT_LOCATE_ZOOM = 15f
+
+/** A locate the user asked for never zooms out of a closer view, as in Google Maps. */
+internal fun DiscoveryCameraCommand.Locate.targetZoom(currentZoom: Float, maxZoom: Float): Float {
+    val requested = zoom ?: DEFAULT_LOCATE_ZOOM
+    return (if (animate) maxOf(requested, currentZoom) else requested).coerceAtMost(maxZoom)
 }
 
 internal fun shouldUseInitialDiscoveryOverview(
@@ -47,7 +76,8 @@ internal fun shouldUseInitialDiscoveryOverview(
     currentCommand: DiscoveryCameraCommand?,
     provider: MapProvider,
     consumedCommand: Long?,
-): Boolean = !initializedCamera && currentCommand == null && provider == MapProvider.GOOGLE && consumedCommand == null
+    arriving: Boolean = false,
+): Boolean = !initializedCamera && currentCommand == null && provider == MapProvider.GOOGLE && consumedCommand == null && !arriving
 
 data class ScreenPoint(val x: Float, val y: Float)
 

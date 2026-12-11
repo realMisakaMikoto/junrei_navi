@@ -14,6 +14,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -148,6 +151,19 @@ class MapHomeScreenTest {
         composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.MAP_LOCATE).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.MAP_LAYERS).assertIsDisplayed()
+    }
+
+    @Test fun locateControlSaysWhileItIsLocatingAndStaysTappable() {
+        val harness = Harness()
+        show(harness)
+        val locate = composeRule.onNodeWithTag(TestTags.MAP_LOCATE)
+        locate.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+        composeRule.runOnIdle { harness.state = harness.state.copy(locating = true) }
+        locate.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, HomeCopy.LOCATING))
+            .assertIsEnabled().performClick()
+        composeRule.runOnIdle { harness.state = harness.state.copy(locating = false) }
+        locate.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+        composeRule.runOnIdle { assertEquals(1, harness.locateRequests) }
     }
 
     @Test fun largeFontAndDarkThemeKeepTheMainActionsReachable() {

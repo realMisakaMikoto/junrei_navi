@@ -228,13 +228,15 @@ def image_terminal(diagnostics, offline, expected_committed=None):
 
 
 def points_ready(report):
+    # Schema 2: every point is a tile dot. Pixels confirm a sample of lone dots and every committed
+    # cover or highlight; that tiles draw every member is a renderer property covered by unit tests.
     visual = report.get("nativeVisual", {})
     return report.get("viewportSnapshotValid") is True and report.get("viewportEligible") is True and \
-        visual.get("outcome") == "OBSERVED" and visual.get("allCurrentMarkerPixelsMatch") is True and \
-        visual.get("currentMarkerCount", 0) > 0 and visual.get("eligibleMarkerCount") == visual.get("currentMarkerCount") and \
+        visual.get("schema") == 2 and visual.get("outcome") == "OBSERVED" and visual.get("allCurrentPixelsMatch") is True and \
+        visual.get("eligibleDotCount", 0) > 0 and visual.get("matchedDotCount") == visual.get("eligibleDotCount") and \
+        visual.get("eligibleMarkerCount") == visual.get("currentMarkerCount") and \
         visual.get("matchedMarkerCount") == visual.get("currentMarkerCount") and \
-        visual.get("currentMemberCount", 0) > 0 and \
-        visual.get("currentMemberCount") == visual.get("matchedMemberCount") == report.get("viewportMemberCount")
+        report.get("viewportMemberCount", 0) > 0
 
 
 def photos_ready(report):

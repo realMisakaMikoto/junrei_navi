@@ -90,8 +90,8 @@ android {
         applicationId = "cn.anitabi.navigator"
         minSdk = 26
         targetSdk = 37
-        versionCode = 13
-        versionName = "0.3.0"
+        versionCode = 14
+        versionName = "0.3.1"
 
         testInstrumentationRunner = "cn.anitabi.navigator.TestAnitabiRunner"
         manifestPlaceholders["NAVIGATION_API_KEY"] = navigationApiKey

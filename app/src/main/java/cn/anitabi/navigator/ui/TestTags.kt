@@ -32,6 +32,7 @@ object TestTags {
     // Kept from v0.2 because existing tests and scripts use them.
     const val DISCOVERY_SCREEN = "discovery-screen"
     const val DISCOVERY_MAP = "discovery-map"
+    const val MAP_HANDOFF_COVER = "map-handoff-cover"
     const val DISCOVERY_SEARCH = "discovery-search"
     const val DISCOVERY_PANEL = "discovery-panel"
     const val DISCOVERY_PANEL_LIST = "discovery-panel-list"

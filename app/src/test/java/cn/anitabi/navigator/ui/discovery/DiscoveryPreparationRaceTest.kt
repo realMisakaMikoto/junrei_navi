@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui.discovery
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.data.discovery.DiscoveryCache
@@ -18,15 +19,19 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import org.junit.After
@@ -42,6 +47,7 @@ import org.junit.Test
 class DiscoveryPreparationRaceTest {
     private val main = StandardTestDispatcher()
     private val stores = mutableListOf<ViewModelStore>()
+    private val jobs = mutableListOf<Job>()
     private val workers = mutableListOf<PreparationBarrier>()
 
     @Before fun setUp() = Dispatchers.setMain(main)
@@ -93,9 +99,14 @@ class DiscoveryPreparationRaceTest {
         try {
             block()
         } finally {
-            stores.forEach(ViewModelStore::clear)
-            workers.forEach(PreparationBarrier::runAll)
-            runCurrent()
+            // Cleared view models may still be finishing real Default work that resumes on Main.
+            // Wait for them here, inside runTest, before @After removes Main.
+            withContext(NonCancellable) {
+                stores.forEach(ViewModelStore::clear)
+                workers.forEach(PreparationBarrier::runAll)
+                runCurrent()
+                jobs.joinAll()
+            }
         }
     }
 
@@ -128,6 +139,7 @@ class DiscoveryPreparationRaceTest {
             override suspend fun currentLocation(): GeoPoint = error("No location in preparation tests")
         }, { TerritoryRegion.OTHER }, SavedStateHandle(), preparationDispatcher = worker)
         stores += ViewModelStore().apply { put("preparation", vm) }
+        jobs += requireNotNull(vm.viewModelScope.coroutineContext[Job])
         val fixture = Fixture(vm, repository, worker)
         releasePreparation(fixture)
         assertEquals(setOf("1::a"), vm.state.value.pointsById.keys)
