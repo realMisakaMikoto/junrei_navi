@@ -162,3 +162,11 @@ v0.2.x 有三个底部标签（地图、搜索、行程），另有一张独立�
 - 个人手机、真实 GNSS 和指南针、Google 道路导航 SDK 视图在真机上的布局。
 - 高德原生地图：模拟器上只看到同意前的纯 Compose 占位。
 - 性能：v0.2.x 的测量结论不能用于新界面，`measure-discovery.py` 的 warm/ready 状态也还没改成新首页的路径。
+
+### v0.3.1（2026-12-11）：定位、飞行、圆点和点按
+
+PR #40 的改动见[地图约定](DISCOVERY_MAP_CONTRACT.md#december-11-dots-taps-flights-and-switching-maps)。
+
+- 主机：`testDebugUnitTest` 780 项，0 失败，1 项跳过；`lintDebug` 无错误，没有新增警告；`assembleDebug`、`assembleDebugAndroidTest`、`minifyReleaseWithR8` 通过，高德和导航 SDK 的 R8 审计通过；测量源集可编译，脚本测试 60 项通过。
+- 模拟器：两台 AVD 上 CI 的 UI 测试类各 64 项通过（API 37 有一项等窗口焦点超时，复跑通过）。在 z5、5.2 万个地点下，单块圆点图块出图约 230 ms（API 37）和 480 ms（API 26），高于 150 ms 的目标。
+- 没跑通：Google 原生地图的点按、飞行和切换测试需要地图密钥，本机构建没有密钥，地图授权失败；高德原生测试只能在 ARM 设备上跑，x86_64 模拟器上跳过。真机、室内定位和 TalkBack 都没有实际验证。

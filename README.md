@@ -6,13 +6,13 @@
 
 ## 下载
 
-- [v0.3.0](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.3.0)（当前版本）：全新界面，打开就是地图，下方一张卡片放搜索、作品、地点和行程；首次加载地点更快。
+- [v0.3.1](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.3.1)（当前版本）：定位更快更稳，定位后像 Google 地图一样飞过去；地点改成作品色圆点，点一下就打开地点。
 - [历史版本](https://github.com/realMisakaMikoto/junrei_navi/releases)
 - 支持 Android 8.0（API 26）及以上。
 
-下载 `anitabi-v0.3.0.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.3.0 (13)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会重新判定地图地区并刷新路线。
+下载 `anitabi-v0.3.1.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.3.1 (14)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会重新判定地图地区并刷新路线。
 
-变化与已知限制见 [v0.3.0 发布说明](docs/RELEASE_NOTES_v0.3.0.md) 和 [前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
+变化与已知限制见 [v0.3.1 发布说明](docs/RELEASE_NOTES_v0.3.1.md) 和 [前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
 
 ## 地图和导航
 
