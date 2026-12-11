@@ -1,0 +1,141 @@
+package cn.anitabi.navigator.ui.discovery.map
+
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.navigation.normalizePhoneHeading
+import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.GoogleMap
+import com.google.android.gms.maps.model.BitmapDescriptorFactory
+import com.google.android.gms.maps.model.CameraPosition
+import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.LatLngBounds
+import com.google.android.gms.maps.model.MapColorScheme
+import com.google.android.gms.maps.model.Marker
+import com.google.android.gms.maps.model.MarkerOptions
+
+internal class GoogleDiscoveryMapAdapter(private val map: GoogleMap) : DiscoveryMapAdapter {
+    private val markers = mutableMapOf<String, Marker>()
+    private var userLocation: Marker? = null
+    private var userLocationStyle: DiscoveryUserLocationStyle? = null
+    override val provider = MapProvider.GOOGLE
+    override val maxZoom: Float get() = map.maxZoomLevel
+    override fun displayCoordinate(id: String, source: GeoPoint): GeoPoint = source
+    override fun trimCoordinates(ids: Set<String>) = Unit
+    override fun project(displayCoordinate: GeoPoint): ScreenPoint = map.projection.toScreenLocation(displayCoordinate.google()).let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) }
+    override fun projector(): (GeoPoint) -> ScreenPoint {
+        val projection = map.projection
+        return { coordinate -> projection.toScreenLocation(coordinate.google()).let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) } }
+    }
+    override fun bounds(): DiscoveryGeoBounds = map.projection.visibleRegion.latLngBounds.let {
+        DiscoveryGeoBounds(it.southwest.latitude, it.southwest.longitude, it.northeast.latitude, it.northeast.longitude)
+    }
+    override fun camera(): DiscoveryCameraPosition = map.cameraPosition.let {
+        DiscoveryCameraPosition(GeoPoint(it.target.latitude, it.target.longitude), it.zoom, it.bearing, it.tilt, provider)
+    }
+    override fun configure(dark: Boolean, padding: DiscoveryMapPadding, width: Int, height: Int) {
+        map.mapType = GoogleMap.MAP_TYPE_NORMAL
+        map.setMapColorScheme(if (dark) MapColorScheme.DARK else MapColorScheme.LIGHT)
+        map.uiSettings.isMapToolbarEnabled = false
+        map.uiSettings.isZoomControlsEnabled = false
+        // Discovery owns these controls; navigation owns its own separate session UI.
+        map.uiSettings.isCompassEnabled = false
+        val content = padding.content(width, height)
+        map.setPadding(content.left.toInt(), content.top.toInt(), width - content.right.toInt(), height - content.bottom.toInt())
+    }
+    override fun listen(onIdle: () -> Unit, onMove: () -> Unit, onGesture: () -> Unit, onMarker: (String) -> Unit) {
+        map.setOnCameraIdleListener(onIdle)
+        map.setOnCameraMoveStartedListener { reason ->
+            onMove()
+            if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) onGesture()
+        }
+        map.setOnCameraMoveListener(onMove)
+        map.setOnMarkerClickListener { marker -> (marker.tag as? String)?.let(onMarker); true }
+    }
+    override fun upsert(id: String, coordinate: GeoPoint, title: String, icon: DiscoveryMarkerBitmap, selected: Boolean) {
+        val descriptor = BitmapDescriptorFactory.fromBitmap(icon.bitmap)
+        val marker = markers[id]
+        if (marker == null) {
+            map.addMarker(MarkerOptions().position(coordinate.google()).title(title).icon(descriptor)
+                .anchor(icon.anchorX, icon.anchorY).zIndex(if (selected) 2f else 1f))?.let {
+                it.tag = id
+                markers[id] = it
+            }
+        } else {
+            marker.position = coordinate.google()
+            marker.title = title
+            marker.setIcon(descriptor)
+            marker.setAnchor(icon.anchorX, icon.anchorY)
+            marker.zIndex = if (selected) 2f else 1f
+        }
+    }
+    override fun remove(id: String) { markers.remove(id)?.remove() }
+    override fun setUserLocation(displayCoordinate: GeoPoint?, headingDegrees: Float?, density: Float, dark: Boolean) {
+        if (displayCoordinate == null) {
+            userLocation?.remove()
+            userLocation = null
+            userLocationStyle = null
+            return
+        }
+        val heading = headingDegrees?.let(::normalizePhoneHeading)
+        val style = DiscoveryUserLocationStyle(density, dark, heading != null)
+        val position = displayCoordinate.google()
+        val marker = userLocation
+        if (marker == null) {
+            val icon = discoveryUserLocationArtwork(style)
+            userLocation = map.addMarker(MarkerOptions().position(position)
+                .icon(BitmapDescriptorFactory.fromBitmap(icon.bitmap)).anchor(.5f, .5f)
+                .flat(true).rotation(heading ?: 0f).zIndex(3f))
+        } else {
+            if (marker.position != position) marker.position = position
+            marker.rotation = heading ?: 0f
+            if (style != userLocationStyle) {
+                marker.setIcon(BitmapDescriptorFactory.fromBitmap(discoveryUserLocationArtwork(style).bitmap))
+            }
+        }
+        userLocationStyle = style
+    }
+    override fun restore(position: DiscoveryCameraPosition, onSettled: () -> Unit) {
+        if (position.provider == provider) map.moveCamera(CameraUpdateFactory.newCameraPosition(
+            CameraPosition(position.center.google(), position.zoom, position.tilt, position.bearing),
+        ))
+        onSettled()
+    }
+    override fun focus(coordinate: GeoPoint, zoom: Float, content: ScreenRect, minimallyPan: Boolean, onSettled: () -> Unit) {
+        if (!minimallyPan) map.moveCamera(CameraUpdateFactory.newLatLngZoom(coordinate.google(), zoom))
+        val offset = focusPan(project(coordinate), content, minimallyPan)
+        if (offset.x != 0f || offset.y != 0f) map.moveCamera(CameraUpdateFactory.scrollBy(offset.x, offset.y))
+        onSettled()
+    }
+    override fun fit(coordinates: List<GeoPoint>, padding: DiscoveryMapPadding, width: Int, height: Int, onSettled: () -> Unit) {
+        if (coordinates.isEmpty() || width <= 0 || height <= 0) return onSettled()
+        if (coordinates.distinct().size == 1) {
+            map.moveCamera(CameraUpdateFactory.newLatLngZoom(coordinates.first().google(), 16f.coerceAtMost(maxZoom)))
+            return onSettled()
+        }
+        val bounds = LatLngBounds.builder().also { builder -> coordinates.forEach { builder.include(it.google()) } }.build()
+        val content = padding.content(width, height)
+        // Both the SDK callback and measured layout have completed before this method.
+        // This overload uses the map's padded viewport, including the measured sheet.
+        map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds,
+            (minOf(content.right - content.left, content.bottom - content.top) * .08f).toInt()))
+        onSettled()
+    }
+    override fun resetBearing(onSettled: () -> Unit) {
+        map.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.builder(map.cameraPosition).bearing(0f).tilt(0f).build()))
+        onSettled()
+    }
+    override fun stop() { map.stopAnimation() }
+    override fun close() {
+        map.setOnCameraIdleListener(null)
+        map.setOnCameraMoveStartedListener(null)
+        map.setOnCameraMoveListener(null)
+        map.setOnMarkerClickListener(null)
+        markers.values.forEach { it.remove() }
+        markers.clear()
+        userLocation?.remove()
+        userLocation = null
+        userLocationStyle = null
+    }
+}
+
+private fun GeoPoint.google() = LatLng(latitude, longitude)
