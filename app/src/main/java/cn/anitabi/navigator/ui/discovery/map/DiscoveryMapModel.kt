@@ -51,6 +51,15 @@ sealed interface DiscoveryCameraCommand {
     ) : DiscoveryCameraCommand
 }
 
+/** The layout a camera command last ran against; only a change here restarts it. */
+internal data class DiscoveryCommandGeometry(
+    val sequence: Long,
+    val padding: DiscoveryMapPadding,
+    val width: Int,
+    val height: Int,
+    val density: Float,
+)
+
 /** The street zoom a locate used before fixes carried their accuracy. */
 private const val DEFAULT_LOCATE_ZOOM = 15f
 

@@ -19,6 +19,8 @@ internal class GoogleDiscoveryMapAdapter(private val map: GoogleMap) : Discovery
     private var userLocationStyle: DiscoveryUserLocationStyle? = null
     override val provider = MapProvider.GOOGLE
     override val maxZoom: Float get() = map.maxZoomLevel
+    override val minZoom: Float get() = map.minZoomLevel
+    override val centresOnContent = true
     override fun displayCoordinate(id: String, source: GeoPoint): GeoPoint = source
     override fun trimCoordinates(ids: Set<String>) = Unit
     override fun project(displayCoordinate: GeoPoint): ScreenPoint = map.projection.toScreenLocation(displayCoordinate.google()).let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) }
@@ -122,6 +124,21 @@ internal class GoogleDiscoveryMapAdapter(private val map: GoogleMap) : Discovery
     }
     override fun resetBearing(onSettled: () -> Unit) {
         map.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.builder(map.cameraPosition).bearing(0f).tilt(0f).build()))
+        onSettled()
+    }
+    override fun animate(center: GeoPoint, zoom: Float, durationMillis: Int, onFinish: () -> Unit, onCancel: () -> Unit) {
+        val position = CameraPosition.builder(map.cameraPosition).target(center.google()).zoom(zoom).build()
+        // Named apart from the callback's own members, which would otherwise shadow them.
+        val finished = onFinish
+        val cancelled = onCancel
+        map.animateCamera(CameraUpdateFactory.newCameraPosition(position), durationMillis, object : GoogleMap.CancelableCallback {
+            override fun onFinish() = finished()
+            override fun onCancel() = cancelled()
+        })
+    }
+    override fun nudge(coordinate: GeoPoint, content: ScreenRect, onSettled: () -> Unit) {
+        val offset = focusPan(project(coordinate), content, minimallyPan = false)
+        if (offset.x != 0f || offset.y != 0f) map.moveCamera(CameraUpdateFactory.scrollBy(offset.x, offset.y))
         onSettled()
     }
     override fun stop() { map.stopAnimation() }

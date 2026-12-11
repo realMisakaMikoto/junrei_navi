@@ -38,6 +38,9 @@ internal class AmapDiscoveryMapAdapter(context: Context, private val map: AMap, 
     private var closed = false
     override val provider = MapProvider.AMAP
     override val maxZoom: Float get() = map.maxZoomLevel
+    override val minZoom: Float get() = map.minZoomLevel
+    /** AMap has no camera padding here: changing the rotation pivot would move visible points. */
+    override val centresOnContent = false
     override fun displayCoordinate(id: String, source: GeoPoint): GeoPoint = coordinates.get(id, source)
     override fun trimCoordinates(ids: Set<String>) { coordinates.retain(ids) }
     override fun project(displayCoordinate: GeoPoint): ScreenPoint = map.projection.toScreenLocation(displayCoordinate.amap()).let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) }
@@ -182,6 +185,28 @@ internal class AmapDiscoveryMapAdapter(context: Context, private val map: AMap, 
         )), onSettled)
     }
     override fun resetBearing(onSettled: () -> Unit) = restore(camera().copy(bearing = 0f, tilt = 0f), onSettled)
+    override fun animate(center: GeoPoint, zoom: Float, durationMillis: Int, onFinish: () -> Unit, onCancel: () -> Unit) {
+        cameraSequence.cancel()
+        val current = map.cameraPosition
+        cameraMoving = true
+        programmaticMove = true
+        val finished = onFinish
+        val cancelled = onCancel
+        map.animateCamera(
+            AmapCameraUpdateFactory.newCameraPosition(AmapCameraPosition(center.amap(), zoom, current.tilt, current.bearing)),
+            durationMillis.toLong(),
+            object : AMap.CancelableCallback {
+                override fun onFinish() = callback(finished)
+                override fun onCancel() = callback(cancelled)
+            },
+        )
+    }
+    override fun nudge(coordinate: GeoPoint, content: ScreenRect, onSettled: () -> Unit) {
+        cameraSequence.start(listOf(DiscoveryCameraSequence.Step(
+            isComplete = { focusPan(project(coordinate), content, false).let { kotlin.math.abs(it.x) <= 1f && kotlin.math.abs(it.y) <= 1f } },
+            apply = { focusPan(project(coordinate), content, false).let { move(AmapCameraUpdateFactory.scrollBy(it.x, it.y)) } },
+        )), onSettled)
+    }
     private fun move(update: com.amap.api.maps.CameraUpdate) {
         cameraMoving = true
         programmaticMove = true

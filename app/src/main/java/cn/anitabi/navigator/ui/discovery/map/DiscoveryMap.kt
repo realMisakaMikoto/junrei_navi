@@ -84,6 +84,7 @@ fun DiscoveryMap(
     userLocation: GeoPoint? = null,
     userLocationProvider: MapProvider? = null,
     userHeading: Float? = null,
+    motion: DiscoveryMotion = DiscoveryMotion.System,
 ) {
     val context = LocalContext.current
     val trace = LocalDiscoveryTrace.current
@@ -134,6 +135,10 @@ fun DiscoveryMap(
     var cameraRequestGeneration by remember(adapter) { mutableIntStateOf(0) }
     var initializedCamera by remember(adapter) { mutableStateOf(false) }
     var userDisplayCoordinate by remember(adapter) { mutableStateOf<GeoPoint?>(null) }
+    val flights = remember(adapter) { DiscoveryFlightRunner() }
+    var commandGeometry by remember(adapter) { mutableStateOf<DiscoveryCommandGeometry?>(null) }
+    // Only a map that has already shown a settled camera flies; a new map jumps into place.
+    var mapSettled by remember(adapter) { mutableStateOf(false) }
 
     LaunchedEffect(adapter, userLocation, userLocationProvider, privacyReady) {
         userDisplayCoordinate = null
@@ -181,7 +186,7 @@ fun DiscoveryMap(
         val map = adapter
         if (map != null) {
             map.listen(
-                onIdle = { cameraMoving = false; cameraRevision++; currentCameraChanged.value(map.camera()) },
+                onIdle = { cameraMoving = false; mapSettled = true; cameraRevision++; currentCameraChanged.value(map.camera()) },
                 onMove = {
                     cameraMoving = true
                     generation.invalidate()
@@ -189,6 +194,7 @@ fun DiscoveryMap(
                 },
                 onGesture = {
                     generation.invalidate()
+                    flights.cancel()
                     cameraRequestGeneration++
                     pendingCommand = null
                     pendingClusterGeometry = null
@@ -218,6 +224,7 @@ fun DiscoveryMap(
             )
         }
         onDispose {
+            flights.cancel()
             cameraRequestGeneration++
             pendingCommand = null
             pendingClusterGeometry = null
@@ -286,13 +293,18 @@ fun DiscoveryMap(
             if (pendingCommand != null) {
                 cameraRequestGeneration++
                 pendingCommand = null
+                flights.cancel()
                 runCatching(map::stop).onFailure { currentUnavailable.value() }
             }
             return@LaunchedEffect
         }
         if (width <= 0 || height <= 0 || (consumedCommand == command.sequence && pendingCommand != command.sequence)) return@LaunchedEffect
-        if ((command is DiscoveryCameraCommand.Focus || command is DiscoveryCameraCommand.FitAll) &&
-            index?.key != DiscoveryIndexKey(dataVersion, provider)) return@LaunchedEffect
+        val needsIndex = command is DiscoveryCameraCommand.Focus || command is DiscoveryCameraCommand.FitAll
+        if (needsIndex && index?.key != DiscoveryIndexKey(dataVersion, provider)) return@LaunchedEffect
+        val geometry = DiscoveryCommandGeometry(command.sequence, padding, width, height, density)
+        // Data refreshes must not restart an unfinished move mid-air; only a new layout may.
+        if (!needsIndex && pendingCommand == command.sequence && commandGeometry == geometry) return@LaunchedEffect
+        commandGeometry = geometry
         if (command is DiscoveryCameraCommand.Focus && command.pointId !in displayPoints) return@LaunchedEffect
         try {
             val content = padding.content(width, height)
@@ -311,6 +323,7 @@ fun DiscoveryMap(
                     cameraRevision++
                 }
             }
+            flights.cancel()
             when (command) {
                 is DiscoveryCameraCommand.Focus -> {
                     val point = displayPoints[command.pointId] ?: return@LaunchedEffect
@@ -326,7 +339,17 @@ fun DiscoveryMap(
                 is DiscoveryCameraCommand.ResetBearing -> map.resetBearing(onSettled)
                 is DiscoveryCameraCommand.Locate -> {
                     val point = map.displayCoordinate("__user_location", command.coordinate)
-                    map.focus(point, command.targetZoom(map.camera().zoom, map.maxZoom), content, onSettled = onSettled)
+                    val zoom = command.targetZoom(map.camera().zoom, map.maxZoom)
+                    val legs = if (command.animate && mapSettled) map.planFlightTo(point, zoom, content, width, height, motion)
+                    else emptyList()
+                    if (legs.isEmpty()) map.focus(point, zoom, content, onSettled = onSettled)
+                    else flights.start(
+                        legs,
+                        fly = { leg, finished, cancelled -> map.animate(leg.center, leg.zoom, leg.durationMillis, finished, cancelled) },
+                        onArrived = { map.nudge(point, content, onSettled) },
+                        // A gesture already cleared the command; any other interruption settles where it is.
+                        onInterrupted = onSettled,
+                    )
                 }
             }
         } catch (_: RuntimeException) { pendingCommand = null; currentUnavailable.value() }

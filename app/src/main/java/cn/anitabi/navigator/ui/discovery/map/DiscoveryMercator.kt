@@ -1,0 +1,100 @@
+package cn.anitabi.navigator.ui.discovery.map
+
+import cn.anitabi.navigator.core.model.GeoPoint
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.tan
+
+/** Web Mercator world coordinates in [0, 1): x grows east from the antimeridian, y grows south. */
+internal data class WorldPoint(val x: Double, val y: Double)
+
+/** Web Mercator stops here; both map SDKs clamp the same way. */
+private const val MAX_MERCATOR_LATITUDE = 85.05112878
+
+internal fun GeoPoint.toWorld(): WorldPoint {
+    val latitude = Math.toRadians(latitude.coerceIn(-MAX_MERCATOR_LATITUDE, MAX_MERCATOR_LATITUDE))
+    return WorldPoint(
+        x = (longitude + 180.0) / 360.0,
+        y = (1.0 - ln(tan(latitude) + 1.0 / cos(latitude)) / PI) / 2.0,
+    )
+}
+
+internal fun WorldPoint.toGeo(): GeoPoint {
+    val wrappedX = x - kotlin.math.floor(x)
+    val latitude = Math.toDegrees(2.0 * atan(exp(PI * (1.0 - 2.0 * y))) - PI / 2.0)
+    return GeoPoint(latitude.coerceIn(-MAX_MERCATOR_LATITUDE, MAX_MERCATOR_LATITUDE), wrappedX * 360.0 - 180.0)
+}
+
+/** The east-west offset from [this] to [other] along the shorter way round the world. */
+private fun WorldPoint.wrappedDx(other: WorldPoint): Double {
+    val dx = other.x - x
+    return when {
+        dx > .5 -> dx - 1.0
+        dx < -.5 -> dx + 1.0
+        else -> dx
+    }
+}
+
+internal fun worldDistance(from: GeoPoint, to: GeoPoint): Double {
+    val a = from.toWorld()
+    val b = to.toWorld()
+    return hypot(a.wrappedDx(b), b.y - a.y)
+}
+
+/** The midpoint on the shorter way round, so a flight across the antimeridian stays short. */
+internal fun worldMidpoint(from: GeoPoint, to: GeoPoint): GeoPoint {
+    val a = from.toWorld()
+    val b = to.toWorld()
+    return WorldPoint(a.x + a.wrappedDx(b) / 2.0, (a.y + b.y) / 2.0).toGeo()
+}
+
+internal fun worldPixels(worldPixelsAtZoomZero: Double, zoom: Float): Double = worldPixelsAtZoomZero * 2.0.pow(zoom.toDouble())
+
+/**
+ * Pixels per world width at zoom 0, measured through the SDK's own projection so the two map
+ * providers need no assumptions about their tile size or density. `null` when unmeasurable.
+ */
+internal fun measuredWorldPixelsAtZoomZero(center: GeoPoint, zoom: Float, project: (GeoPoint) -> ScreenPoint): Double? {
+    // About 128 px of longitude at this zoom: large enough for integer projections, still nearby.
+    val spanDegrees = (180.0 / 2.0.pow(zoom.toDouble())).coerceAtMost(90.0)
+    val east = GeoPoint(center.latitude, wrapLongitude(center.longitude + spanDegrees))
+    val a = project(center)
+    val b = project(east)
+    val pixels = hypot((b.x - a.x).toDouble(), (b.y - a.y).toDouble())
+    if (!pixels.isFinite() || pixels < 1.0) return null
+    return pixels / (spanDegrees / 360.0) / 2.0.pow(zoom.toDouble())
+}
+
+private fun wrapLongitude(longitude: Double): Double = ((longitude + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
+
+/**
+ * The camera centre that puts [target] at the centre of [content] rather than of the whole view,
+ * for SDKs without camera padding. The screen offset is turned into world space through the
+ * camera bearing; tilt is ignored and the caller corrects the small remainder by panning.
+ */
+internal fun contentCentredCenter(
+    target: GeoPoint,
+    zoom: Float,
+    bearingDegrees: Float,
+    content: ScreenRect,
+    width: Int,
+    height: Int,
+    worldPixelsAtZoomZero: Double,
+): GeoPoint {
+    val offsetX = (content.center.x - width / 2f).toDouble()
+    val offsetY = (content.center.y - height / 2f).toDouble()
+    if (abs(offsetX) < .5 && abs(offsetY) < .5) return target
+    val bearing = Math.toRadians(bearingDegrees.toDouble())
+    val scale = worldPixels(worldPixelsAtZoomZero, zoom)
+    val worldDx = (offsetX * cos(bearing) - offsetY * sin(bearing)) / scale
+    val worldDy = (offsetX * sin(bearing) + offsetY * cos(bearing)) / scale
+    val world = target.toWorld()
+    return WorldPoint(world.x - worldDx, world.y - worldDy).toGeo()
+}

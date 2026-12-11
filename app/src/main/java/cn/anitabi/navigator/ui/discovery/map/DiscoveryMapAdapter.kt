@@ -10,6 +10,9 @@ internal data class DiscoveryMarkerBitmap(val bitmap: Bitmap, val anchorX: Float
 internal interface DiscoveryMapAdapter {
     val provider: MapProvider
     val maxZoom: Float
+    val minZoom: Float
+    /** True when camera padding already centres the camera target in the visible content. */
+    val centresOnContent: Boolean
     fun displayCoordinate(id: String, source: GeoPoint): GeoPoint
     fun trimCoordinates(ids: Set<String>)
     fun project(displayCoordinate: GeoPoint): ScreenPoint
@@ -25,6 +28,10 @@ internal interface DiscoveryMapAdapter {
     fun focus(coordinate: GeoPoint, zoom: Float, content: ScreenRect, minimallyPan: Boolean = false, onSettled: () -> Unit = {})
     fun fit(coordinates: List<GeoPoint>, padding: DiscoveryMapPadding, width: Int, height: Int, onSettled: () -> Unit = {})
     fun resetBearing(onSettled: () -> Unit = {})
+    /** Animates to [center] and [zoom], keeping bearing and tilt; exactly one callback runs. */
+    fun animate(center: GeoPoint, zoom: Float, durationMillis: Int, onFinish: () -> Unit, onCancel: () -> Unit)
+    /** Pans without zooming so [coordinate] sits at the centre of [content]. */
+    fun nudge(coordinate: GeoPoint, content: ScreenRect, onSettled: () -> Unit = {})
     fun stop()
     fun close()
 }
