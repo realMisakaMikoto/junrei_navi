@@ -27,6 +27,8 @@
 -keep class com.amap.api.location.** { *; }
 -keep class com.amap.api.fence.** { *; }
 -keep class com.amap.api.services.** { *; }
+# The dot layer's tile provider is called back from AMap's renderer threads.
+-keep class * implements com.amap.api.maps.model.TileProvider { public *; }
 
 # The pinned combined JAR references these absent optional GNSS/APS helpers.
 # This app uses AndroidLocationProvider, not AMap location/soft-RTK APIs.

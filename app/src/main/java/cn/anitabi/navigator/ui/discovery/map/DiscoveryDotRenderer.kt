@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import androidx.core.graphics.createBitmap
 import java.io.ByteArrayOutputStream
 
 /** White on the light map, near-black on the dark one, so overlapping dots stay countable. */
@@ -62,7 +63,7 @@ private fun tileSurface(size: Int): TileSurface {
     val current = tileSurfaces.get()
     if (current != null && current.bitmap.width == size) return current
     current?.bitmap?.recycle()
-    return TileSurface(Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)).also(tileSurfaces::set)
+    return TileSurface(createBitmap(size, size)).also(tileSurfaces::set)
 }
 
 /** The bitmap size for a tile shown over [tileScreenPx] pixels: sharp, but never huge. */

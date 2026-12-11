@@ -163,7 +163,7 @@ Copy lives in `ui/copy/*Copy.kt`. One sentence per message, no trailing full sto
 ### Do:
 
 - Do keep one primary ink action per layer and let work colors carry identity.
-- Do keep every valid place on the map, including inside clusters, and keep places when images fail or are turned off.
+- Do keep every valid place on the map as a work-colored dot, never clustered away or hidden while zooming, and keep places when covers fail or are turned off.
 - Do keep the one-active-map, AMap-consent-before-SDK, region fail-closed and saved-trip boundaries.
 - Do keep Google's logo, legal text and SDK navigation chrome uncovered.
 - Do keep 14 sp text, 48 dp targets and TalkBack labels at large font scales.

@@ -1,6 +1,6 @@
 # Frontend redesign requirement and evidence matrix
 
-> v0.3 (map first) replaces the v2 layout. Rows N03, N04 (first part), U02 (part), U03, U05, U06 (part), F02–F06, F12, F13, V01 and V03 are superseded; see [FRONTEND_V3_DESIGN.md](FRONTEND_V3_DESIGN.md#被取代的旧要求). The rest of this matrix and its evidence keep their original v0.2.x scope.
+> v0.3 (map first) replaces the v2 layout. Rows N01 (second half), N03, N04 (first part), U02 (part), U03, U05, U06 (part), M01, M03, M05 (part), F02–F06, F12, F13, V01 and V03 are superseded; v0.3.1 replaces clusters with tile dots, so test names below that mention clusters or images are historical; see [FRONTEND_V3_DESIGN.md](FRONTEND_V3_DESIGN.md#被取代的旧要求). The rest of this matrix and its evidence keep their original v0.2.x scope.
 
 ## 2026-10-16 accepted scope and closure
 

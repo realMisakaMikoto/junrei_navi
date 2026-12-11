@@ -43,9 +43,11 @@ def manifest():
 def visual_report():
     return {"viewportSnapshotValid": True, "viewportEligible": True, "viewportMemberCount": 10000,
             "expectedPhotoCount": 6, "visiblePhotoCount": 6,
-            "nativeVisual": {"outcome": "OBSERVED", "allCurrentMarkerPixelsMatch": True,
+            "nativeVisual": {"schema": 2, "outcome": "OBSERVED", "allCurrentMarkerPixelsMatch": True,
+                "allCurrentPixelsMatch": True,
                 "currentMarkerCount": 8, "eligibleMarkerCount": 8, "matchedMarkerCount": 8,
-                "currentMemberCount": 10000, "matchedMemberCount": 10000,
+                "currentDotCount": 64, "eligibleDotCount": 60, "matchedDotCount": 60,
+                "currentMemberCount": 8, "matchedMemberCount": 68,
                 "committedPhotoCount": 6, "eligiblePhotoCount": 6, "matchedPhotoCount": 6,
                 "sampleInFlight": False, "captureMethod": "SURFACE_VIEW_PIXEL_COPY",
                 "timingDefinition": "first_verified_copy_upper_bound_including_sampling_cost",
@@ -167,12 +169,12 @@ class MeasurementDriverTest(unittest.TestCase):
         self.assertEqual(["native_point_pixels", "visible_image_pixels", "geographic_basemap"], DRIVER.GAPS)
         report["nativeVisual"]["matchedPhotoCount"] = 5
         self.assertIsNone(DRIVER.stage_values(diagnostics, DRIVER.PIXEL_PHASES)["FIRST_VISIBLE_IMAGE"]["millis"])
-        report["nativeVisual"]["matchedMemberCount"] = 9999
+        report["nativeVisual"]["matchedDotCount"] = 59
         self.assertIsNone(DRIVER.stage_values(diagnostics, DRIVER.PIXEL_PHASES)["FIRST_VIEWPORT_POINTS_DRAWN"]["millis"])
 
     def test_stale_unknown_capture_and_invalid_timing_cannot_supply_pixel_timings(self):
-        for field, value in (("outcome", "NOT_OBSERVED"), ("allCurrentMarkerPixelsMatch", False),
-                             ("eligibleMarkerCount", 7), ("captureMethod", "SCREENSHOT"),
+        for field, value in (("outcome", "NOT_OBSERVED"), ("allCurrentPixelsMatch", False), ("schema", 1),
+                             ("eligibleDotCount", 0), ("eligibleMarkerCount", 7), ("captureMethod", "SCREENSHOT"),
                              ("timingDefinition", "callback"), ("firstViewportPointsDrawnOffsetNanos", True),
                              ("firstViewportPointsDrawnOffsetNanos", -1)):
             report = visual_report()

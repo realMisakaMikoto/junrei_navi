@@ -12,6 +12,8 @@ import android.text.TextPaint
 import android.text.TextUtils
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withClip
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -67,7 +69,7 @@ internal fun discoveryAvatarArtwork(
     dark: Boolean,
 ): DiscoveryMarkerBitmap {
     val layout = discoveryAvatarLayout(title, fontDensity, dark)
-    val bitmap = Bitmap.createBitmap(layout.width, layout.height, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(layout.width, layout.height)
     val canvas = Canvas(bitmap)
     val centerX = layout.width / 2f
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -81,15 +83,14 @@ internal fun discoveryAvatarArtwork(
 
 private fun drawCover(canvas: Canvas, cover: Bitmap, centerX: Float, centerY: Float, radius: Float, paint: Paint) {
     val target = RectF(centerX - radius, centerY - radius, centerX + radius, centerY + radius)
-    val save = canvas.save()
-    canvas.clipPath(Path().apply { addCircle(centerX, centerY, radius, Path.Direction.CW) })
     // Centre-crop the cover into the disc.
     val side = minOf(cover.width, cover.height)
     val left = (cover.width - side) / 2
     val top = (cover.height - side) / 3
     paint.isFilterBitmap = true
-    canvas.drawBitmap(cover, Rect(left, top, left + side, top + side), target, paint)
-    canvas.restoreToCount(save)
+    canvas.withClip(Path().apply { addCircle(centerX, centerY, radius, Path.Direction.CW) }) {
+        drawBitmap(cover, Rect(left, top, left + side, top + side), target, paint)
+    }
 }
 
 private fun drawInitial(canvas: Canvas, title: String, color: Int, centerX: Float, centerY: Float, radius: Float, fontDensity: Density) {
@@ -130,7 +131,7 @@ internal fun discoveryHighlightArtwork(colorArgb: Int, selected: Boolean, densit
     val radius = (if (selected) HIGHLIGHT_SELECTED_RADIUS_DP else HIGHLIGHT_FOCUSED_RADIUS_DP) * density
     val ring = HIGHLIGHT_RING_DP * density
     val size = ceil(2 * (radius + ring + density)).toInt()
-    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(size, size)
     val canvas = Canvas(bitmap)
     val center = size / 2f
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)

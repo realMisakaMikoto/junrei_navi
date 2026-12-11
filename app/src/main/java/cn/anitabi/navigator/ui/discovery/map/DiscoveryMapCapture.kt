@@ -8,9 +8,10 @@ import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.graphics.createBitmap
+import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.resume
 
 private const val PIXEL_COPY_TIMEOUT_MILLIS = 300L
 
@@ -35,7 +36,7 @@ private fun renderers(view: View): List<View> = buildList {
 
 private suspend fun copySurface(surface: SurfaceView): Bitmap? {
     if (!surface.holder.surface.isValid) return null
-    val bitmap = Bitmap.createBitmap(surface.width, surface.height, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(surface.width, surface.height)
     val copied = withTimeoutOrNull(PIXEL_COPY_TIMEOUT_MILLIS) {
         suspendCancellableCoroutine { continuation ->
             try {

@@ -41,6 +41,12 @@ CONTRACT = {
         "com.amap.api.maps.model.BitmapDescriptor getIconBitmap(java.lang.String)",
         "byte[] getMapStyleFileData(java.lang.String)",
     ),
+    # The app's own dot tiles, asked for by AMap's renderer threads.
+    "cn.anitabi.navigator.ui.discovery.map.AmapDotTiles": (
+        "com.amap.api.maps.model.Tile getTile(int,int,int)",
+        "int getTileWidth()",
+        "int getTileHeight()",
+    ),
 }
 
 
