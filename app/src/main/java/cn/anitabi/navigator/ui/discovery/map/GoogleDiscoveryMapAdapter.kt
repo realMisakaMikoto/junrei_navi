@@ -12,6 +12,9 @@ import com.google.android.gms.maps.model.LatLngBounds
 import com.google.android.gms.maps.model.MapColorScheme
 import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.MarkerOptions
+import com.google.android.gms.maps.model.Tile
+import com.google.android.gms.maps.model.TileOverlayOptions
+import com.google.android.gms.maps.model.TileProvider
 
 internal class GoogleDiscoveryMapAdapter(private val map: GoogleMap) : DiscoveryMapAdapter {
     private val markers = mutableMapOf<String, Marker>()
@@ -44,7 +47,7 @@ internal class GoogleDiscoveryMapAdapter(private val map: GoogleMap) : Discovery
         val content = padding.content(width, height)
         map.setPadding(content.left.toInt(), content.top.toInt(), width - content.right.toInt(), height - content.bottom.toInt())
     }
-    override fun listen(onIdle: () -> Unit, onMove: () -> Unit, onGesture: () -> Unit, onMarker: (String) -> Unit) {
+    override fun listen(onIdle: () -> Unit, onMove: () -> Unit, onGesture: () -> Unit, onMarker: (String) -> Unit, onMapTap: (ScreenPoint) -> Unit) {
         map.setOnCameraIdleListener(onIdle)
         map.setOnCameraMoveStartedListener { reason ->
             onMove()
@@ -52,6 +55,15 @@ internal class GoogleDiscoveryMapAdapter(private val map: GoogleMap) : Discovery
         }
         map.setOnCameraMoveListener(onMove)
         map.setOnMarkerClickListener { marker -> (marker.tag as? String)?.let(onMarker); true }
+        map.setOnMapClickListener { onMapTap(project(GeoPoint(it.latitude, it.longitude))) }
+        // A POI tap is not a map click; the dot under it still counts.
+        map.setOnPoiClickListener { onMapTap(project(GeoPoint(it.latLng.latitude, it.latLng.longitude))) }
+    }
+    override fun fromScreen(point: ScreenPoint): GeoPoint? =
+        map.projection.fromScreenLocation(android.graphics.Point(point.x.toInt(), point.y.toInt()))?.let { GeoPoint(it.latitude, it.longitude) }
+    override fun addDotOverlay(source: DiscoveryDotSource, zIndex: Float, onTile: () -> Unit): DiscoveryDotOverlay {
+        val overlay = map.addTileOverlay(TileOverlayOptions().tileProvider(GoogleDotTiles(source, onTile)).zIndex(zIndex).fadeIn(true))
+        return DiscoveryDotOverlay { overlay?.remove() }
     }
     override fun upsert(id: String, coordinate: GeoPoint, title: String, icon: DiscoveryMarkerBitmap, selected: Boolean) {
         val descriptor = BitmapDescriptorFactory.fromBitmap(icon.bitmap)
@@ -147,6 +159,8 @@ internal class GoogleDiscoveryMapAdapter(private val map: GoogleMap) : Discovery
         map.setOnCameraMoveStartedListener(null)
         map.setOnCameraMoveListener(null)
         map.setOnMarkerClickListener(null)
+        map.setOnMapClickListener(null)
+        map.setOnPoiClickListener(null)
         markers.values.forEach { it.remove() }
         markers.clear()
         userLocation?.remove()
@@ -156,3 +170,13 @@ internal class GoogleDiscoveryMapAdapter(private val map: GoogleMap) : Discovery
 }
 
 private fun GeoPoint.google() = LatLng(latitude, longitude)
+
+/** Draws on the SDK's tile threads from an immutable source. */
+private class GoogleDotTiles(private val source: DiscoveryDotSource, private val onTile: () -> Unit) : TileProvider {
+    override fun getTile(x: Int, y: Int, zoom: Int): Tile? {
+        onTile()
+        // null asks the SDK to retry later; NO_TILE means this tile is empty for good.
+        val bytes = try { source.tile(x, y, zoom) } catch (_: RuntimeException) { return null }
+        return bytes?.let { Tile(source.bitmapPx, source.bitmapPx, it) } ?: TileProvider.NO_TILE
+    }
+}

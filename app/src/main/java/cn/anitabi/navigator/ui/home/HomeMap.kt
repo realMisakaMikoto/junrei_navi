@@ -134,6 +134,7 @@ internal fun HomeMap(
                     userLocation = ownLocation,
                     userLocationProvider = d.locationProvider,
                     userHeading = heading,
+                    onSubjectClick = actions.onMapWork,
                 )
             }
             needsConsent && hasContent -> MapMessage(insets) {

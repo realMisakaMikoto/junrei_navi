@@ -104,6 +104,8 @@ fun MapHomeRoute(
                 }
             },
             onSubject = { viewModel.openSubject(it) },
+            // The cover is already in view; fitting the whole work would yank the camera away.
+            onMapWork = { viewModel.openSubject(it, focus = false) },
             onPoint = viewModel::openPoint,
             onOverlap = viewModel::openOverlap,
             onCity = viewModel::openCity,

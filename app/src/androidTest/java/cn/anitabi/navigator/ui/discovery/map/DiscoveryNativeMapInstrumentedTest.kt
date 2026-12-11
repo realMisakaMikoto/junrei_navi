@@ -76,52 +76,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-
 /**
- * Real SDK views/projection/marker pixels/input; all point metadata and image pixels are authored fixtures.
- * Marker rendering does not certify authenticated base tiles; that is a separate provider availability check.
+ * Real SDK views/projection/dot and cover pixels/input; all point metadata and image pixels are authored fixtures.
+ * Dot rendering does not certify authenticated base tiles; that is a separate provider availability check.
  */
 @OptIn(DelicateCoilApi::class)
-class DiscoveryNativeMapInstrumentedTest {
-    @get:Rule val composeRule = createComposeRule()
-
-    private val application = ApplicationProvider.getApplicationContext<TestAnitabiApplication>()
-    private lateinit var previousLoader: ImageLoader
-    private lateinit var fixtureLoader: ImageLoader
-    private val imageRequests = AtomicInteger()
-    @Volatile private var imageGate: CompletableDeferred<Unit>? = null
-    @Volatile private var failImage = false
-    private var privacyWasReady = false
-
-    @Before
-    fun prepareFixtureImages() {
-        privacyWasReady = application.container.amapPrivacyGate.isReady
-        previousLoader = SingletonImageLoader.get(application)
-        fixtureLoader = ImageLoader.Builder(application).components {
-            add(object : Interceptor {
-                override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
-                    check(chain.request.data == AnitabiImageReference.request(SYNTHETIC_IMAGE_URL, AnitabiImageVariant.THUMBNAIL)) { "Unexpected fixture image request" }
-                    imageRequests.incrementAndGet()
-                    imageGate?.await()
-                    if (failImage) return ErrorResult(image = null, request = chain.request, throwable = IllegalStateException("Synthetic image failure"))
-                    val image = Bitmap.createBitmap(120, 90, Bitmap.Config.ARGB_8888).apply { eraseColor(IMAGE_COLOR) }
-                    return SuccessResult(image = image.asImage(), request = chain.request, dataSource = DataSource.MEMORY)
-                }
-            })
-        }.build()
-        SingletonImageLoader.setUnsafe(fixtureLoader)
-    }
-
-    @After
-    fun restoreImageLoaderAndPrivacy() {
-        imageGate?.cancel()
-        SingletonImageLoader.setUnsafe(previousLoader)
-        fixtureLoader.shutdown()
-        if (!privacyWasReady) {
-            InstrumentationRegistry.getInstrumentation().runOnMainSync { application.container.amapPrivacyGate.revoke() }
-        }
-    }
-
+class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
     @Test
     fun googleProjectionAndBitmapAnchorSurvivePresentationChanges() = verifyProvider(MapProvider.GOOGLE)
 
@@ -207,59 +167,34 @@ class DiscoveryNativeMapInstrumentedTest {
     }
 
     @Test
-    fun googleNativeClusterTapZoomsThenReturnsAllOverlapMembersAtSdkMaximum() {
+    fun googleTapOnStackedDotsListsEveryMemberWithoutMovingTheCamera() {
         val harness = Harness(MapProvider.GOOGLE)
         val source = harness.points.first()
         val overlaps = mutableListOf<List<String>>()
         harness.points = listOf(source, source.copy(id = "synthetic::overlap-second"), source.copy(id = "synthetic::overlap-third"))
         harness.imagesEnabled = false
-        harness.cameraCommand = DiscoveryCameraCommand.Restore(1L, DiscoveryCameraPosition(source.coordinate, 12f))
+        harness.cameraCommand = DiscoveryCameraCommand.Restore(1L, DiscoveryCameraPosition(source.coordinate, 15f))
         harness.overlapClick = { overlaps += it.toList() }
         val expected = harness.points.mapTo(hashSetOf()) { it.id }
         show(harness)
         composeRule.waitUntil(30_000) {
-            check(!harness.unavailable) { "Native map unavailable for cluster interaction" }
+            check(!harness.unavailable) { "Native map unavailable for stacked dots" }
             harness.applied == listOf(1L) && harness.visible == expected
         }
         val view = nativeView(harness)
         val project = projection(harness, view)
         val sdk = requireNotNull(harness.googleMap)
-        val density = view.resources.displayMetrics.density
         val anchor = composeRule.runOnIdle { project() }
-        awaitColor(harness, view, ScreenPoint(anchor.x, anchor.y + 13f * density), Color.rgb(36, 36, 38), "cluster-before-tap")
-        val zoomBeforeTap = composeRule.runOnIdle {
-            assertTrue("The cluster fixture must start below the SDK maximum", sdk.cameraPosition.zoom < sdk.maxZoomLevel - .1f)
-            sdk.cameraPosition.zoom
-        }
-        val idleBeforeTap = harness.cameraIdleCount
+        awaitColor(harness, view, anchor, POINT_COLOR, "stacked-dots")
+        val camera = composeRule.runOnIdle { sdk.cameraPosition }
         composeRule.onNodeWithTag(MAP_TAG).performTouchInput { click(Offset(anchor.x, anchor.y)) }
-        composeRule.waitUntil(15_000) {
-            check(!harness.unavailable) { "Native cluster zoom failed" }
-            harness.cameraIdleCount > idleBeforeTap && harness.visibleIdleCount == harness.cameraIdleCount &&
-                harness.visible == expected && composeRule.runOnIdle { sdk.cameraPosition.zoom > zoomBeforeTap }
-        }
-        composeRule.runOnIdle {
-            assertTrue("A lower-zoom cluster tap must zoom before opening overlap members", overlaps.isEmpty())
-            assertTrue("A cluster must not masquerade as a single point click", harness.clicks.isEmpty())
-            harness.cameraCommand = DiscoveryCameraCommand.Restore(2L, DiscoveryCameraPosition(source.coordinate, sdk.maxZoomLevel))
-            harness.presentationRevision++
-        }
-        composeRule.waitUntil(15_000) {
-            check(!harness.unavailable) { "Native maximum-zoom fixture unavailable" }
-            harness.applied == listOf(1L, 2L) && harness.visible == expected &&
-                harness.visibleRevision == harness.presentationRevision && harness.visibleIdleCount == harness.cameraIdleCount &&
-                composeRule.runOnIdle { sdk.cameraPosition.zoom >= sdk.maxZoomLevel - .1f }
-        }
-        val maxAnchor = composeRule.runOnIdle { project() }
-        val maxCamera = composeRule.runOnIdle { sdk.cameraPosition }
-        awaitColor(harness, view, ScreenPoint(maxAnchor.x, maxAnchor.y + 13f * density), Color.rgb(36, 36, 38), "cluster-at-maximum")
-        composeRule.onNodeWithTag(MAP_TAG).performTouchInput { click(Offset(maxAnchor.x, maxAnchor.y)) }
         composeRule.waitUntil(5_000) { composeRule.runOnIdle { overlaps.isNotEmpty() } }
         composeRule.runOnIdle {
-            assertEquals("One native tap must deliver every overlap member exactly once", listOf(expected.sorted()), overlaps)
-            assertGoogleCameraRetained(sdk, maxCamera)
-            assertEquals(expected, harness.visible)
-            assertTrue("Cluster interaction must retain source coordinates", harness.points.all { it.coordinate == source.coordinate })
+            assertEquals("One native tap must deliver every stacked member exactly once",
+                listOf(expected.sorted()), overlaps.map { it.sorted() })
+            assertTrue("Stacked dots must not masquerade as a single point click", harness.clicks.isEmpty())
+            assertGoogleCameraRetained(sdk, camera)
+            assertTrue("Stacked dots must retain source coordinates", harness.points.all { it.coordinate == source.coordinate })
             assertSame(view, nativeViews(harness.root).single())
         }
     }
@@ -414,27 +349,31 @@ class DiscoveryNativeMapInstrumentedTest {
     }
 
     @Test
-    fun googleFailedImageRetainsSelectableMarkerWithoutRepeatedRequests() {
+    fun googleFailedCoverKeepsTheWorkTappableWithoutRepeatedRequests() {
         failImage = true
         val harness = Harness(MapProvider.GOOGLE)
-        harness.points = harness.points.map { it.copy(imageUrl = SYNTHETIC_IMAGE_URL) }
+        harness.points = harness.points.map { it.copy(subjectTitle = WORK_TITLE, subjectImageUrl = SYNTHETIC_IMAGE_URL) }
+        harness.cameraCommand = DiscoveryCameraCommand.Restore(1L, DiscoveryCameraPosition(harness.points.first().coordinate, REGION_ZOOM))
         show(harness)
         awaitPoint(harness)
         composeRule.waitUntil(10_000) { imageRequests.get() == 1 }
         val view = nativeView(harness)
         val project = projection(harness, view)
         val anchor = composeRule.runOnIdle { project() }
-        awaitColor(harness, view, anchor, POINT_COLOR, "failed-image-dot")
-        clickAnchor(harness, anchor)
+        val density = view.resources.displayMetrics.density
+        // Without its cover the work shows its colour disc, still standing on its point.
+        awaitColor(harness, view, ScreenPoint(anchor.x - 12f * density, anchor.y), POINT_COLOR, "failed-cover-disc")
+        clickCover(harness, anchor)
         composeRule.runOnIdle { harness.selected = setOf(POINT_ID); harness.dark = true; harness.presentationRevision++ }
         awaitPresentation(harness)
         awaitTheme(harness, view, true)
-        awaitColor(harness, view, anchor, POINT_COLOR, "failed-image-selected-dot")
+        awaitColor(harness, view, anchor, POINT_COLOR, "failed-cover-selected-highlight")
         composeRule.runOnIdle {
-            assertEquals("A failed image must retain its indexed member", setOf(POINT_ID), harness.visible)
+            assertEquals("A failed cover must retain its indexed member", setOf(POINT_ID), harness.visible)
             assertEquals("Presentation changes must respect the failure cache", 1, imageRequests.get())
             assertSame(view, nativeViews(harness.root).single())
         }
+        // The picked place's highlight sits above the cover and opens the place.
         clickAnchor(harness, anchor)
     }
 
@@ -478,8 +417,10 @@ class DiscoveryNativeMapInstrumentedTest {
     }
 
     @Test
-    fun googleGestureSurvivesLateImageAndMeasuredPanelPadding() {
+    fun googleGestureSurvivesLateCoverAndMeasuredPanelPadding() {
         val harness = Harness(MapProvider.GOOGLE)
+        // Region zoom, so the work shows a cover: its colour disc first, the image once it loads.
+        harness.cameraCommand = DiscoveryCameraCommand.Restore(1L, DiscoveryCameraPosition(harness.points.first().coordinate, REGION_ZOOM))
         show(harness)
         awaitPoint(harness)
         val view = nativeView(harness)
@@ -521,7 +462,7 @@ class DiscoveryNativeMapInstrumentedTest {
         imageGate = gate
         val requestsBeforeMetadata = imageRequests.get()
         composeRule.runOnIdle {
-            harness.points = harness.points.map { it.copy(title = "Synthetic delayed metadata", imageUrl = SYNTHETIC_IMAGE_URL) }
+            harness.points = harness.points.map { it.copy(title = "Synthetic delayed metadata", subjectImageUrl = SYNTHETIC_IMAGE_URL) }
             harness.presentationRevision++
         }
         awaitPresentation(harness)
@@ -549,8 +490,7 @@ class DiscoveryNativeMapInstrumentedTest {
                 abs(paddedAnchor.x - paddedCentre.x) > 24f * density)
         }
         gate.complete(Unit)
-        awaitColor(harness, view, ScreenPoint(paddedAnchor.x, paddedAnchor.y - 35f * density), IMAGE_COLOR, "gesture-late-image")
-        awaitColor(harness, view, paddedAnchor, POINT_COLOR, "gesture-padded-dot")
+        awaitColor(harness, view, paddedAnchor, IMAGE_COLOR, "gesture-late-cover")
         composeRule.runOnIdle {
             assertGoogleCameraRetained(sdk, paddedCamera)
             assertTrue("The completed image must retain the padded geographic anchor", near(paddedAnchor, project()))
@@ -560,7 +500,7 @@ class DiscoveryNativeMapInstrumentedTest {
             assertTrue("Source coordinates must survive gesture and presentation changes unchanged",
                 sourceCoordinates == harness.points.associate { it.id to it.coordinate })
         }
-        clickAnchor(harness, paddedAnchor)
+        clickCover(harness, paddedAnchor)
     }
 
     @Test
@@ -591,23 +531,20 @@ class DiscoveryNativeMapInstrumentedTest {
     }
 
     @Test
-    fun amapOverlapMarkerExposesItsCountToNativeAccessibility() {
+    fun amapWorkCoverExposesItsTitleToNativeAccessibility() {
         prepareAmap()
         val harness = Harness(MapProvider.AMAP)
-        harness.points = listOf(harness.points.first(), harness.points.first().copy(id = "synthetic::overlap"))
+        harness.points = harness.points.map { it.copy(subjectTitle = WORK_TITLE) }
+        // The WGS84 fixture is within a few pixels of its display position at region zoom.
+        harness.cameraCommand = DiscoveryCameraCommand.Restore(1L,
+            DiscoveryCameraPosition(harness.points.first().coordinate, REGION_ZOOM, provider = MapProvider.AMAP))
         show(harness)
-        withAmapAwaitDiagnostics(harness, "await-overlap") {
-            composeRule.waitUntil(30_000) {
-                check(!harness.unavailable) { "Native map unavailable; this is a failed live SDK check" }
-                harness.applied == listOf(1L) && harness.visible.size == 2
-            }
-        }
+        awaitPoint(harness)
         val view = nativeView(harness) as AmapNativeView
         composeRule.waitUntil(10_000) {
-            composeRule.runOnIdle {
-                view.map.mapScreenMarkers.any { it.title.startsWith("2 \u4e2a\u5730\u70b9") }
-            }
+            composeRule.runOnIdle { view.map.mapScreenMarkers.any { it.title == WORK_TITLE } }
         }
+        // Dots are tile pixels, not markers: the work's cover is the only native marker.
         composeRule.runOnIdle { assertEquals(1, view.map.mapScreenMarkers.size) }
     }
 
@@ -649,21 +586,11 @@ class DiscoveryNativeMapInstrumentedTest {
             assertTrue("Native projection must place the point in the measured content centre", near(anchor, expected))
         }
         awaitTheme(harness, view, dark = false)
+        // At street zoom the point is a tile dot, opened by a plain map tap.
         awaitColor(harness, view, anchor, POINT_COLOR, "initial-dot")
         clickAnchor(harness, anchor)
 
-        composeRule.runOnIdle {
-            harness.points = harness.points.map { it.copy(title = "Synthetic image marker", imageUrl = SYNTHETIC_IMAGE_URL) }
-            harness.presentationRevision++
-        }
-        awaitPresentation(harness)
-        composeRule.waitUntil(10_000) { imageRequests.get() > 0 }
-        val density = application.resources.displayMetrics.density
-        awaitColor(harness, view, ScreenPoint(anchor.x, anchor.y - 35f * density), IMAGE_COLOR, "image-card")
-        awaitColor(harness, view, anchor, POINT_COLOR, "image-dot")
-        assertStable(harness, view, projection, anchor, originalSource)
-        clickAnchor(harness, anchor)
-
+        // Picked and open: a highlight above the dot, which still opens the place.
         composeRule.runOnIdle {
             harness.dark = true
             harness.selected = setOf(POINT_ID)
@@ -677,340 +604,48 @@ class DiscoveryNativeMapInstrumentedTest {
         assertStable(harness, view, projection, anchor, originalSource)
         clickAnchor(harness, anchor)
 
+        // At region zoom the work stands on its point as a cover, which opens the work.
+        val density = application.resources.displayMetrics.density
+        composeRule.runOnIdle {
+            harness.dark = false
+            harness.selected = emptySet()
+            harness.focused = null
+            harness.points = harness.points.map { it.copy(subjectTitle = WORK_TITLE, subjectImageUrl = SYNTHETIC_IMAGE_URL) }
+            harness.cameraCommand = DiscoveryCameraCommand.Restore(2L, regionCamera(harness, view))
+            harness.presentationRevision++
+        }
+        composeRule.waitUntil(15_000) { harness.applied == listOf(1L, 2L) }
+        awaitPresentation(harness)
+        val cover = composeRule.runOnIdle { projection() }
+        composeRule.waitUntil(10_000) { imageRequests.get() > 0 }
+        awaitColor(harness, view, cover, IMAGE_COLOR, "work-cover")
+        clickCover(harness, cover)
+
+        // Covers off: the work's colour disc stands in for its cover.
         composeRule.runOnIdle { harness.imagesEnabled = false; harness.presentationRevision++ }
         awaitPresentation(harness)
-        awaitColor(harness, view, ScreenPoint(anchor.x, anchor.y - 35f * density), IMAGE_COLOR, "disabled-image", matches = false)
-        awaitColor(harness, view, anchor, POINT_COLOR, "label-dot")
-        assertStable(harness, view, projection, anchor, originalSource)
-        clickAnchor(harness, anchor)
+        val disc = ScreenPoint(cover.x - 12f * density, cover.y)
+        awaitColor(harness, view, cover, IMAGE_COLOR, "cover-off", matches = false)
+        awaitColor(harness, view, disc, POINT_COLOR, "colour-disc")
+        clickCover(harness, cover)
 
-        // The SDK must receive real touches across the label's 48dp-high target, not just its dot.
-        clickAnchor(harness, ScreenPoint(anchor.x + 20f * density, anchor.y - 22f * density))
-        composeRule.runOnIdle {
-            harness.selected = emptySet(); harness.focused = null; harness.presentationRevision++
-        }
-        awaitPresentation(harness)
-        val enlargedLayout = discoveryMarkerLayout(
-            DiscoveryCluster("fixture-label", listOf(POINT_ID), POINT_ID, anchor, false, DiscoveryMarkerDecoration.LABEL),
-            Density(density, 2f), imageAvailable = false,
-        )
-        val enlargedBorder = ScreenPoint(anchor.x + enlargedLayout.width / 2f - 2f * density, anchor.y - 22f * density)
-        awaitColor(harness, view, enlargedBorder, POINT_COLOR, "before-enlarged-label", matches = false)
+        // Larger text grows the name, never moves the cover off its point.
         composeRule.runOnIdle { harness.fontScale = 2f; harness.presentationRevision++ }
         awaitPresentation(harness)
-        awaitColor(harness, view, enlargedBorder, POINT_COLOR, "enlarged-label-border")
-        awaitColor(harness, view, anchor, POINT_COLOR, "enlarged-label-dot")
-        assertStable(harness, view, projection, anchor, originalSource)
-        clickAnchor(harness, ScreenPoint(anchor.x - 20f * density, anchor.y - 22f * density))
+        awaitColor(harness, view, disc, POINT_COLOR, "enlarged-colour-disc")
         composeRule.runOnIdle {
-            assertEquals("Font changes must reuse the already loaded image", 1, imageRequests.get())
+            assertTrue("Font changes must keep the cover on its point", near(cover, projection()))
+            assertEquals("Covers off and font changes must not request images again", 1, imageRequests.get())
         }
+        clickCover(harness, cover)
     }
 
-    private fun prepareAmap() {
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            assertTrue("AMap privacy/key precondition must succeed before SDK construction",
-                application.container.amapPrivacyGate.prepareIfAllowed(true))
-        }
-    }
-
-    private fun show(harness: Harness) {
-        composeRule.setContent {
-            val root = LocalView.current.rootView
-            val presentationRevision = harness.presentationRevision
-            SideEffect { harness.root = root }
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, harness.fontScale),
-                LocalDiscoveryTrace provides harness.trace) {
-              AnitabiTheme(if (harness.dark) AppAppearance.DARK else AppAppearance.LIGHT) {
-                if (harness.showMap) DiscoveryMap(
-                    dataVersion = "synthetic-native-${harness.provider}", points = harness.points,
-                    provider = harness.provider, privacyReady = true,
-                    selectedIds = harness.selected, focusedPointId = harness.focused,
-                    imagesEnabled = harness.imagesEnabled, darkTheme = harness.dark,
-                    padding = harness.padding, cameraCommand = harness.cameraCommand,
-                    onVisibleIdsChanged = {
-                        harness.visible = it; harness.visibleRevision = presentationRevision
-                        harness.visibleIdleCount = harness.cameraIdleCount
-                    },
-                    onPointClick = { harness.clicks += it; harness.pointClick?.invoke(it) },
-                    onOverlapClick = { harness.overlapClick(it) }, onCameraChanged = { harness.cameraIdleCount++ },
-                    onManualMove = { harness.idleAtLastManualMove = harness.cameraIdleCount; harness.manualMoves++ },
-                    onUnavailable = { harness.unavailable = true },
-                    onCameraCommandApplied = { sequence, _ -> harness.applied += sequence },
-                    viewportToken = harness.viewportToken,
-                    onViewportCalculated = { token, ids -> harness.viewportCalculated(token, ids) },
-                    modifier = Modifier.fillMaxSize().testTag(MAP_TAG),
-                )
-              }
-            }
-        }
-    }
-
-    private fun awaitPoint(harness: Harness) {
-        withAmapAwaitDiagnostics(harness, "await-point") {
-            composeRule.waitUntil(30_000) {
-                check(!harness.unavailable) { "Native map unavailable; this is a failed live SDK check" }
-                harness.applied == listOf(1L) && harness.visible == setOf(POINT_ID)
-            }
-        }
-        composeRule.runOnIdle { assertEquals(1, nativeViews(harness.root).size) }
-    }
-
-    private fun withAmapAwaitDiagnostics(harness: Harness, stage: String, await: () -> Unit) {
-        try {
-            await()
-        } catch (failure: Throwable) {
-            if (harness.provider == MapProvider.AMAP) {
-                runCatching { saveAmapAwaitFailure(harness, stage) }
-                    .onFailure { failure.addSuppressed(AssertionError("AMap wait diagnostics failed: ${it.javaClass.simpleName}")) }
-            }
-            throw failure
-        }
-    }
-
-    private fun saveAmapAwaitFailure(harness: Harness, stage: String) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val report = JSONObject().put("api", Build.VERSION.SDK_INT)
-        instrumentation.runOnMainSync {
-            val root = runCatching { harness.root }.getOrNull()
-            val views = root?.let(::nativeViews)
-            val view = views?.filterIsInstance<AmapNativeView>()?.singleOrNull()
-            val sdk = runCatching { view?.map }.getOrNull()
-            // AMap documents a null projection before initialization. Only scalar results leave Main.
-            val projection = runCatching { sdk?.projection }.getOrNull()
-            val bounds = runCatching { projection?.visibleRegion?.latLngBounds }.getOrNull()
-            val source = harness.points.firstOrNull { it.id == POINT_ID && it.provider == MapProvider.AMAP }
-            val display = if (sdk != null && application.container.amapPrivacyGate.isReady) {
-                runCatching { source?.let { OfficialAmapCoordinateConverter(application).convert(it.coordinate).toLatLng() } }.getOrNull()
-            } else null
-            val screen = runCatching { display?.let { projection?.toScreenLocation(it) } }
-                .getOrNull()?.let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) }
-            val content = view?.takeIf { it.width > 0 && it.height > 0 }?.let { harness.padding.content(it.width, it.height) }
-            report.put("appliedCommandCount", harness.applied.size)
-                .put("visibleMemberCount", harness.visible.size)
-                .put("cameraIdleCount", harness.cameraIdleCount)
-                .put("visibleIdleCount", harness.visibleIdleCount)
-                .put("visibleRevision", harness.visibleRevision)
-                .put("presentationRevision", harness.presentationRevision)
-                .put("unavailable", harness.unavailable)
-                .put("rootAvailable", root != null)
-                .put("nativeViewCount", views?.size ?: JSONObject.NULL)
-                .put("nativeMapAvailable", sdk != null)
-                .put("nativeProjectionAvailable", projection != null)
-                .put("nativeBoundsAvailable", bounds != null)
-                .put("nativeScreenMarkerCount", runCatching { sdk?.mapScreenMarkers?.size }.getOrNull() ?: JSONObject.NULL)
-                .put("convertedFixtureAvailable", display != null)
-                .put("fixtureInNativeBounds", runCatching { display?.let { bounds?.contains(it) } }.getOrNull() ?: JSONObject.NULL)
-                .put("fixtureProjected", screen != null)
-                .put("fixtureInViewport", if (screen != null && view != null) {
-                    screen.x >= 0f && screen.x < view.width && screen.y >= 0f && screen.y < view.height
-                } else JSONObject.NULL)
-                .put("fixtureInContent", if (screen != null && content != null) content.contains(screen) else JSONObject.NULL)
-                .put("fixtureNearContentCenter", if (screen != null && content != null) near(screen, content.center) else JSONObject.NULL)
-        }
-        val directory = File(requireNotNull(application.getExternalFilesDir(null)), "frontend-review").apply { mkdirs() }
-        File(directory, "native-amap-$stage-failure.json").writeText(report.toString())
-        instrumentation.sendStatus(0, Bundle().apply { putString("amapAwaitDiagnostic", report.toString()) })
-    }
-
-    private fun nativeView(harness: Harness): View = composeRule.runOnIdle { nativeViews(harness.root).single() }
-
-    private fun awaitPresentation(harness: Harness) {
-        val revision = composeRule.runOnIdle { harness.presentationRevision }
-        composeRule.waitUntil(10_000) {
-            check(!harness.unavailable) { "Native map unavailable during presentation update" }
-            harness.visibleRevision == revision && harness.visible == setOf(POINT_ID)
-        }
-    }
-
-    private fun awaitTheme(harness: Harness, view: View, dark: Boolean) {
-        composeRule.waitUntil(10_000) {
-            composeRule.runOnIdle {
-                when (view) {
-                    is NavigationView -> requireNotNull(harness.googleMap).mapColorScheme ==
-                        if (dark) MapColorScheme.DARK else MapColorScheme.LIGHT
-                    is AmapNativeView -> view.map.mapType == if (dark) com.amap.api.maps.AMap.MAP_TYPE_NIGHT
-                        else com.amap.api.maps.AMap.MAP_TYPE_NORMAL
-                    else -> false
-                }
-            }
-        }
-    }
-
-    private fun projection(harness: Harness, view: View): () -> ScreenPoint = when (view) {
-        is NavigationView -> {
-            var sdk: GoogleMap? = null
-            composeRule.runOnIdle { view.getMapAsync { sdk = it } }
-            composeRule.waitUntil(10_000) { sdk != null }
-            harness.googleMap = sdk
-            val source = harness.points.first().coordinate
-            val project: () -> ScreenPoint = { requireNotNull(sdk).projection.toScreenLocation(LatLng(source.latitude, source.longitude))
-                .let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) } }
-            project
-        }
-        is AmapNativeView -> {
-            val source = harness.points.first().coordinate
-            val display = composeRule.runOnIdle { OfficialAmapCoordinateConverter(application).convert(source).toLatLng() }
-            val project: () -> ScreenPoint = { view.map.projection.toScreenLocation(display).let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) } }
-            project
-        }
+    /** The current camera at region zoom, in the SDK's own display coordinates. */
+    private fun regionCamera(harness: Harness, view: View): DiscoveryCameraPosition = when (view) {
+        is NavigationView -> requireNotNull(harness.googleMap).cameraPosition.target
+            .let { DiscoveryCameraPosition(GeoPoint(it.latitude, it.longitude), REGION_ZOOM, provider = MapProvider.GOOGLE) }
+        is AmapNativeView -> view.map.cameraPosition.target
+            .let { DiscoveryCameraPosition(GeoPoint(it.latitude, it.longitude), REGION_ZOOM, provider = MapProvider.AMAP) }
         else -> error("Expected an actual provider SDK view")
-    }
-
-    private fun assertStable(harness: Harness, view: View, project: () -> ScreenPoint, anchor: ScreenPoint, source: GeoPoint) {
-        composeRule.waitForIdle()
-        composeRule.runOnIdle {
-            assertSame(view, nativeViews(harness.root).single())
-            assertTrue("Metadata/theme/selection must retain the native geographic anchor", near(anchor, project()))
-            assertTrue("Source WGS84 fixture must remain unchanged", source == harness.points.first().coordinate)
-            assertEquals(listOf(1L), harness.applied)
-            assertEquals(setOf(POINT_ID), harness.visible)
-        }
-    }
-
-    /** Called on Main; compare target displacement in SDK pixels without logging geographic values. */
-    private fun assertGoogleCameraRetained(sdk: GoogleMap, expected: CameraPosition) {
-        val actual = sdk.cameraPosition
-        val before = sdk.projection.toScreenLocation(expected.target)
-        val after = sdk.projection.toScreenLocation(actual.target)
-        assertTrue("Metadata/image completion must retain the camera target",
-            abs(before.x - after.x) <= 3 && abs(before.y - after.y) <= 3)
-        assertEquals("Metadata/image completion must retain zoom", expected.zoom, actual.zoom, .001f)
-        assertEquals(expected.bearing, actual.bearing, .001f)
-        assertEquals(expected.tilt, actual.tilt, .001f)
-    }
-
-    private fun clickAnchor(harness: Harness, anchor: ScreenPoint) {
-        composeRule.runOnIdle { harness.clicks = emptyList() }
-        // A real native touch must reach the SDK marker listener; no semantic click is substituted.
-        composeRule.onNodeWithTag(MAP_TAG).performTouchInput { click(Offset(anchor.x, anchor.y)) }
-        composeRule.waitUntil(5_000) { harness.clicks.isNotEmpty() }
-        composeRule.runOnIdle { assertEquals(listOf(POINT_ID), harness.clicks) }
-    }
-
-    private fun awaitColor(harness: Harness, view: View, point: ScreenPoint, color: Int, stage: String, matches: Boolean = true) {
-        val location = IntArray(2)
-        var latest: Bitmap? = null
-        var attempts = 0
-        // UiAutomation includes SurfaceView pixels, unlike a Compose-only capture.
-        try {
-            composeRule.waitUntil(15_000) {
-                composeRule.runOnIdle { view.getLocationOnScreen(location) }
-                val screenshot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
-                    ?: return@waitUntil false
-                latest?.recycle()
-                latest = screenshot
-                attempts++
-                val x = location[0] + point.x.roundToInt()
-                val y = location[1] + point.y.roundToInt()
-                val present = (-2..2).any { dx -> (-2..2).any { dy ->
-                    x + dx in 0 until screenshot.width && y + dy in 0 until screenshot.height &&
-                        sameColor(screenshot.getPixel(x + dx, y + dy), color)
-                } }
-                present == matches
-            }
-        } catch (failure: Throwable) {
-            latest?.let { screenshot ->
-                runCatching { saveRenderFailure(harness, view, screenshot, location, point, color, stage, attempts) }
-                    .onFailure { failure.addSuppressed(AssertionError("Render diagnostics failed: ${it.javaClass.simpleName}")) }
-            }
-            throw failure
-        } finally {
-            latest?.recycle()
-        }
-    }
-
-    private fun saveRenderFailure(harness: Harness, view: View, screenshot: Bitmap, location: IntArray,
-        point: ScreenPoint, color: Int, stage: String, attempts: Int) {
-        val bounds = Rect(location[0], location[1], location[0] + view.width, location[1] + view.height)
-        if (!bounds.intersect(0, 0, screenshot.width, screenshot.height)) return
-        val crop = Bitmap.createBitmap(screenshot, bounds.left, bounds.top, bounds.width(), bounds.height())
-        try {
-            val directory = File(requireNotNull(application.getExternalFilesDir(null)), "frontend-review").apply { mkdirs() }
-            val name = "native-${harness.provider.name.lowercase()}-$stage-failure"
-            // Only this fixture-owned map viewport is retained; no device chrome or user UI.
-            File(directory, "$name.png").outputStream().use { crop.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            val expectedX = location[0] + point.x.roundToInt() - bounds.left
-            val expectedY = location[1] + point.y.roundToInt() - bounds.top
-            var matchingPixels = 0
-            var nearestDistanceSquared = Long.MAX_VALUE
-            var nearestDx = 0
-            var nearestDy = 0
-            for (y in 0 until crop.height) for (x in 0 until crop.width) {
-                if (!sameColor(crop.getPixel(x, y), color)) continue
-                matchingPixels++
-                val dx = x - expectedX
-                val dy = y - expectedY
-                val distanceSquared = dx.toLong() * dx + dy.toLong() * dy
-                if (distanceSquared < nearestDistanceSquared) {
-                    nearestDistanceSquared = distanceSquared; nearestDx = dx; nearestDy = dy
-                }
-            }
-            val viewStats = composeRule.runOnIdle {
-                "viewWidth=${view.width}\nviewHeight=${view.height}\n" +
-                    "viewDensity=${view.resources.displayMetrics.density}\nhardwareAccelerated=${view.isHardwareAccelerated}\n" +
-                    "attached=${view.isAttachedToWindow}\nshown=${view.isShown}\n" +
-                    "visibleRevision=${harness.visibleRevision}\npresentationRevision=${harness.presentationRevision}\n"
-            }
-            File(directory, "$name.txt").writeText(viewStats +
-                "screenWidth=${screenshot.width}\nscreenHeight=${screenshot.height}\nattempts=$attempts\n" +
-                "imageRequests=${imageRequests.get()}\nmatchingPixels=$matchingPixels\n" +
-                "nearestDx=$nearestDx\nnearestDy=$nearestDy\n")
-        } finally { if (crop !== screenshot) crop.recycle() }
-    }
-
-    private class Harness(initialProvider: MapProvider, val trace: DiscoveryLoadTrace = DiscoveryLoadTrace()) {
-        lateinit var root: View
-        var provider by mutableStateOf(initialProvider)
-        var points by mutableStateOf(fixturePoints(initialProvider))
-        var selected by mutableStateOf(emptySet<String>())
-        var focused by mutableStateOf<String?>(null)
-        var imagesEnabled by mutableStateOf(true)
-        var dark by mutableStateOf(false)
-        var fontScale by mutableStateOf(1f)
-        var showMap by mutableStateOf(true)
-        var padding by mutableStateOf(PADDING)
-        var cameraCommand by mutableStateOf<DiscoveryCameraCommand>(DiscoveryCameraCommand.Focus(1L, POINT_ID))
-        var presentationRevision by mutableStateOf(0)
-        var viewportToken by mutableStateOf<DiscoveryViewportToken?>(null)
-        var viewportCalculated: (DiscoveryViewportToken, Set<String>) -> Boolean = { _, _ -> false }
-        var googleMap: GoogleMap? = null
-        var pointClick: ((String) -> Unit)? = null
-        var overlapClick: (List<String>) -> Unit = { error("Unexpected synthetic overlap") }
-        @Volatile var visible = emptySet<String>()
-        @Volatile var clicks = emptyList<String>()
-        @Volatile var applied = emptyList<Long>()
-        @Volatile var unavailable = false
-        @Volatile var visibleRevision = -1
-        @Volatile var manualMoves = 0
-        @Volatile var idleAtLastManualMove = -1
-        @Volatile var cameraIdleCount = 0
-        @Volatile var visibleIdleCount = -1
-    }
-
-    private companion object {
-        const val POINT_ID = "synthetic::native-anchor"
-        const val MAP_TAG = "native-discovery-map"
-        const val SYNTHETIC_IMAGE_URL = "https://image.anitabi.cn/synthetic-instrumentation-only.png"
-        const val POINT_COLOR = 0xffd000d0.toInt()
-        const val IMAGE_COLOR = 0xff00ccd0.toInt()
-        val PADDING = DiscoveryMapPadding(left = 24, top = 48, right = 12, bottom = 120)
-
-        fun fixturePoints(provider: MapProvider) = listOf(
-            // Authored test grid, never downloaded source coordinates or a user's location.
-            DiscoveryMapPoint(POINT_ID, 901L, if (provider == MapProvider.AMAP) GeoPoint(30.0, 110.0) else GeoPoint(0.0, 0.0),
-                provider, "", POINT_COLOR),
-            DiscoveryMapPoint("synthetic::excluded-provider", 902L, GeoPoint(0.0, 0.0),
-                if (provider == MapProvider.GOOGLE) MapProvider.AMAP else MapProvider.GOOGLE, "", POINT_COLOR),
-        )
-
-        fun nativeViews(root: View): List<View> = buildList {
-            if (root is NavigationView || root is AmapNativeView) add(root)
-            else if (root is ViewGroup) repeat(root.childCount) { addAll(nativeViews(root.getChildAt(it))) }
-        }
-
-        fun near(first: ScreenPoint, second: ScreenPoint) = abs(first.x - second.x) <= 3f && abs(first.y - second.y) <= 3f
-        fun sameColor(actual: Int, expected: Int) = abs(Color.red(actual) - Color.red(expected)) < 25 &&
-            abs(Color.green(actual) - Color.green(expected)) < 25 && abs(Color.blue(actual) - Color.blue(expected)) < 25
     }
 }

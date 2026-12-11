@@ -8,7 +8,7 @@ object SettingsCopy {
     const val LIGHT = "浅色"
     const val DARK = "深色"
     const val MAP = "地图"
-    const val SHOW_SCREENSHOTS = "地图上显示截图"
+    const val SHOW_SCREENSHOTS = "地图上显示作品封面"
     const val PRIVACY = "隐私"
     const val AMAP_PRIVACY = "高德地图隐私政策"
     const val AMAP_AGREED = "已同意"

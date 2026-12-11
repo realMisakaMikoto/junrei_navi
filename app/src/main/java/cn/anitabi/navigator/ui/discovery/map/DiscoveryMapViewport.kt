@@ -1,0 +1,200 @@
+package cn.anitabi.navigator.ui.discovery.map
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.data.discovery.DiscoveryLoadOutcome
+import cn.anitabi.navigator.data.discovery.DiscoveryLoadPhase
+import cn.anitabi.navigator.data.discovery.DiscoveryLoadTrace
+import cn.anitabi.navigator.diagnostics.LocalDiscoveryTrace
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
+import kotlin.math.roundToInt
+
+/** The view is read once the camera has rested this long. */
+private const val VIEWPORT_SETTLE_MILLIS = 300L
+/** Dot tiles are rebuilt once their inputs have rested this long. */
+private const val DOT_LAYER_SETTLE_MILLIS = 250L
+private const val DOT_SWEEP_INTERVAL_MILLIS = 100L
+
+/**
+ * Keeps one dot tile layer in step with the points, their colours and the theme. Detail-only
+ * refreshes produce the same signature and redraw nothing.
+ */
+@Composable
+internal fun DiscoveryDotsEffect(
+    state: DiscoveryMapState,
+    session: DiscoveryMapSession?,
+    scene: DiscoveryMapScene,
+    events: State<DiscoveryMapEvents>,
+) {
+    val indexReady = state.index?.key == scene.indexKey
+    val points = rememberUpdatedState(scene.points)
+    LaunchedEffect(session, indexReady, state.displayPoints, scene.darkTheme, scene.density, state.width > 0) {
+        val active = session ?: return@LaunchedEffect
+        if (!indexReady || state.width <= 0) return@LaunchedEffect
+        val display = state.displayPoints
+        // Conflated, never restarted: a list republished faster than the settle delay still draws.
+        snapshotFlow { points.value }.conflate().collect { latest ->
+            delay(DOT_LAYER_SETTLE_MILLIS)
+            try { showDots(active, scene, display, latest) }
+            catch (error: CancellationException) { throw error }
+            catch (_: RuntimeException) { events.value.onUnavailable() }
+        }
+    }
+    LaunchedEffect(session, session?.dotRevision) {
+        val active = session ?: return@LaunchedEffect
+        try {
+            while (active.dots.sweep()) delay(DOT_SWEEP_INTERVAL_MILLIS)
+        } catch (error: CancellationException) { throw error }
+        catch (_: RuntimeException) { events.value.onUnavailable() }
+    }
+}
+
+/** Shows a new dot layer when the drawn points, colours, theme or scale changed; otherwise nothing. */
+private suspend fun showDots(
+    session: DiscoveryMapSession,
+    scene: DiscoveryMapScene,
+    display: Map<String, GeoPoint>,
+    points: List<DiscoveryMapPoint>,
+) {
+    val inputs = withContext(Dispatchers.Default) {
+        points.mapNotNull { point ->
+            if (point.provider != scene.provider) return@mapNotNull null
+            display[point.id]?.let { DiscoveryDotInput(point.id, point.subjectId, it, point.colorArgb) }
+        }
+    }
+    val tileScreenPx = session.worldPixelsAtZoomZero(scene.density)
+    val signature = withContext(Dispatchers.Default) { DiscoveryDotSnapshot.signatureOf(inputs) }
+    val key = DiscoveryDotLayerKey(signature, scene.darkTheme, scene.density, tileScreenPx.roundToInt())
+    if (key == session.dots.key) return
+    val snapshot = withContext(Dispatchers.Default) {
+        val worker = coroutineContext
+        DiscoveryDotSnapshot.build(inputs) { worker.ensureActive() }
+    }
+    val source = DiscoveryDotSource(snapshot, tileScreenPx, discoveryTileBitmapPx(tileScreenPx), scene.density,
+        discoveryDotStrokeColor(scene.darkTheme))
+    session.dots.show(source, key)
+    session.dotRevision++
+}
+
+/** Reads the settled view: the dots inside the visible content area and the covers to show. */
+@Composable
+internal fun DiscoveryViewportEffect(
+    state: DiscoveryMapState,
+    session: DiscoveryMapSession?,
+    scene: DiscoveryMapScene,
+    command: DiscoveryCameraCommand?,
+    events: State<DiscoveryMapEvents>,
+) {
+    val trace = LocalDiscoveryTrace.current
+    val inputs = remember(session, scene.dataVersion, state.cameraRevision, scene.points, scene.selectedIds,
+        scene.focusedPointId, scene.padding, scene.imagesEnabled, state.width, state.height, scene.fontDensity,
+        scene.viewportToken) { Any() }
+    SideEffect { state.currentInputs = inputs }
+    LaunchedEffect(state.index, inputs, state.cameraMoving, session?.pendingCommand) {
+        val active = session ?: return@LaunchedEffect
+        val index = state.index ?: return@LaunchedEffect
+        if (index.key != scene.indexKey || state.width <= 0 || state.height <= 0) return@LaunchedEffect
+        if (state.cameraMoving || active.pendingCommand != null) return@LaunchedEffect
+        if (command != null && state.consumedCommand != command.sequence) return@LaunchedEffect
+        ViewportRead(active, state, scene, index, trace, events.value, inputs).run()
+    }
+}
+
+private class ViewportRead(
+    private val session: DiscoveryMapSession,
+    private val state: DiscoveryMapState,
+    private val scene: DiscoveryMapScene,
+    private val index: DiscoverySpatialIndex,
+    private val trace: DiscoveryLoadTrace,
+    private val events: DiscoveryMapEvents,
+    private val inputs: Any,
+) {
+    private val token = state.generation.next(index.key)
+    private val current: Boolean get() = state.generation.accepts(token) && state.currentInputs === inputs
+
+    suspend fun run() {
+        val selectionToken = scene.viewportToken
+        val span = if (selectionToken != null) trace.begin(DiscoveryLoadPhase.READY_VIEWPORT_SELECTION) else null
+        var outcome = DiscoveryLoadOutcome.CANCELLED
+        var count: Long? = null
+        try {
+            val read = read() ?: return
+            state.viewport = read
+            val ids = read.visible.mapTo(HashSet(read.visible.size)) { it.id }
+            events.onVisibleIdsChanged(ids)
+            if (selectionToken != null && events.onViewportCalculated(selectionToken, ids)) {
+                outcome = if (ids.isEmpty()) DiscoveryLoadOutcome.EMPTY else DiscoveryLoadOutcome.OBSERVED
+                count = ids.size.toLong()
+            }
+        } catch (error: CancellationException) { throw error }
+        catch (_: RuntimeException) { outcome = DiscoveryLoadOutcome.FAILED; events.onUnavailable() }
+        finally { trace.end(span, outcome, itemCount = count) }
+    }
+
+    /** `null` when the view changed underneath; the next settled view reads again. */
+    private suspend fun read(): DiscoveryViewportDots? {
+        val map = session.map
+        val bounds = map.bounds()
+        val camera = map.camera()
+        val content = scene.padding.content(state.width, state.height)
+        val project = map.projector()
+        delay(VIEWPORT_SETTLE_MILLIS)
+        if (!current) return null
+        val metadata = withContext(Dispatchers.Default) { scene.points.filter { it.provider == scene.provider }.associateBy { it.id } }
+        val candidates = withContext(Dispatchers.Default) {
+            val worker = coroutineContext
+            index.query(bounds) { worker.ensureActive() }.filter { it.id in metadata }
+        }
+        val visible = ArrayList<DiscoveryVisibleDot>(candidates.size)
+        candidates.forEachCooperatively(trace) { point ->
+            if (!current) return null
+            val screen = project(point.coordinate)
+            if (content.contains(screen)) visible += DiscoveryVisibleDot(point.id, metadata.getValue(point.id).subjectId, screen)
+        }
+        val avatars = withContext(Dispatchers.Default) { chooseAvatars(camera.zoom, visible, metadata, content) }
+        return if (current) DiscoveryViewportDots(visible, avatars, inputs) else null
+    }
+
+    private fun chooseAvatars(
+        zoom: Float,
+        visible: List<DiscoveryVisibleDot>,
+        metadata: Map<String, DiscoveryMapPoint>,
+        content: ScreenRect,
+    ): List<DiscoveryAvatarPlacement> {
+        val snapshot = session.dots.snapshot
+        val bySubject = HashMap<Long, DiscoveryMapPoint>()
+        visible.forEach { dot -> bySubject.getOrPut(dot.subjectId) { metadata.getValue(dot.id) } }
+        val extents = HashMap<Long, ScreenRect>()
+        val chosen = chooseDiscoveryWorkAvatars(DiscoveryAvatarRequest(
+            zoom = zoom,
+            visible = visible,
+            representatives = snapshot.representatives,
+            world = { id -> snapshot.indexOf(id)?.let(snapshot::worldAt) },
+            preferred = (scene.selectedIds + listOfNotNull(scene.focusedPointId)).mapNotNullTo(HashSet()) { metadata[it]?.subjectId },
+            previous = state.viewport.avatars.mapTo(HashSet()) { it.avatar.subjectId },
+            extent = { subjectId -> extents.getOrPut(subjectId) {
+                discoveryAvatarLayout(bySubject.getValue(subjectId).workTitle, scene.fontDensity, scene.darkTheme).bounds
+            } },
+            content = content,
+        ))
+        return chosen.map { avatar ->
+            val point = bySubject.getValue(avatar.subjectId)
+            DiscoveryAvatarPlacement(avatar, point.workTitle, point.colorArgb, point.subjectImageUrl)
+        }
+    }
+}
+
+/** The work's name, or the place's when the work has none yet. */
+internal val DiscoveryMapPoint.workTitle: String get() = subjectTitle?.takeIf { it.isNotBlank() } ?: title

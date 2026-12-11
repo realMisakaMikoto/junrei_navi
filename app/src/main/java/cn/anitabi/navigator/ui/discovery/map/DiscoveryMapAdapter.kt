@@ -20,7 +20,11 @@ internal interface DiscoveryMapAdapter {
     fun bounds(): DiscoveryGeoBounds
     fun camera(): DiscoveryCameraPosition
     fun configure(dark: Boolean, padding: DiscoveryMapPadding, width: Int, height: Int)
-    fun listen(onIdle: () -> Unit, onMove: () -> Unit, onGesture: () -> Unit, onMarker: (String) -> Unit)
+    /** [onMapTap] gets the screen point of a tap that hit no marker, POI taps included. */
+    fun listen(onIdle: () -> Unit, onMove: () -> Unit, onGesture: () -> Unit, onMarker: (String) -> Unit, onMapTap: (ScreenPoint) -> Unit)
+    fun fromScreen(point: ScreenPoint): GeoPoint?
+    /** Adds a dot tile layer; [onTile] runs on SDK tile threads for every tile it asks for. */
+    fun addDotOverlay(source: DiscoveryDotSource, zIndex: Float, onTile: () -> Unit): DiscoveryDotOverlay
     fun upsert(id: String, coordinate: GeoPoint, title: String, icon: DiscoveryMarkerBitmap, selected: Boolean)
     fun remove(id: String)
     fun setUserLocation(displayCoordinate: GeoPoint?, headingDegrees: Float?, density: Float, dark: Boolean)

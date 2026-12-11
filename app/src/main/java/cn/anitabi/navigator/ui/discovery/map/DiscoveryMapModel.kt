@@ -13,6 +13,8 @@ data class DiscoveryMapPoint(
     val colorArgb: Int,
     val imageUrl: String? = null,
     val subjectImageUrl: String? = null,
+    /** The work's name, shown under its cover on the map. */
+    val subjectTitle: String? = null,
 )
 
 data class DiscoveryMapPadding(val left: Int = 0, val top: Int = 0, val right: Int = 0, val bottom: Int = 0) {

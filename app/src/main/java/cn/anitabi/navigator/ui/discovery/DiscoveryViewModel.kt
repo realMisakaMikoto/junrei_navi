@@ -616,6 +616,7 @@ internal fun prepareDiscoveryData(
             provider = provider, title = point.displayName,
             colorArgb = subjectColor(subject?.color, point.subjectId),
             imageUrl = point.imageUrl, subjectImageUrl = subject?.anime?.imageUrl,
+            subjectTitle = subject?.name,
         )
     } }
     // Cache repair can restore members or correct coordinates within the same source generation.

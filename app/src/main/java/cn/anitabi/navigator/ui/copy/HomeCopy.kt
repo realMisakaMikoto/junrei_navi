@@ -20,7 +20,7 @@ object HomeCopy {
     const val LOCATE = "定位"
     const val LOCATING = "正在定位"
     const val LAYERS = "图层"
-    const val SHOW_SCREENSHOTS = "地图上显示截图"
+    const val SHOW_SCREENSHOTS = "地图上显示作品封面"
     const val REGION_OTHER = "其他地区"
     const val REGION_CHINA = "中国大陆"
     const val AMAP_CONSENT = "中国大陆的地图由高德提供，需要先同意高德的隐私政策"

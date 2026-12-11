@@ -4,7 +4,6 @@ import android.animation.ValueAnimator
 import android.graphics.Color
 import android.view.Choreographer
 import android.view.View
-import android.view.ViewGroup
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -19,12 +18,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import cn.anitabi.navigator.TestAnitabiApplication
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
-import cn.anitabi.navigator.ui.map.OfficialAmapCoordinateConverter
 import cn.anitabi.navigator.ui.map.isAmapNativeMapLibraryAvailable
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
-import com.amap.api.maps.MapView as AmapNativeView
 import com.google.android.gms.maps.GoogleMap
-import com.google.android.gms.maps.model.LatLng
 import com.google.android.libraries.navigation.NavigationView
 import kotlin.math.abs
 import org.junit.After
@@ -160,33 +156,13 @@ class DiscoveryCameraFlightNativeTest {
     }
 
     private fun nativeMap(harness: Harness): NativeMap {
-        val view = composeRule.runOnIdle { nativeViews(harness.root).single() }
-        return when (view) {
-            is NavigationView -> {
-                composeRule.runOnIdle { view.getMapAsync { harness.googleMap = it } }
-                composeRule.waitUntil(10_000) { harness.googleMap != null }
-                val map = requireNotNull(harness.googleMap)
-                NativeMap(view, { it }, { point ->
-                    map.projection.toScreenLocation(LatLng(point.latitude, point.longitude)).let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) }
-                }, { map.cameraPosition.let { DiscoveryCameraPosition(GeoPoint(it.target.latitude, it.target.longitude), it.zoom) } })
-            }
-            is AmapNativeView -> {
-                val converter = composeRule.runOnIdle { OfficialAmapCoordinateConverter(application) }
-                NativeMap(view, { converter.convert(it).let { GeoPoint(it.latitude, it.longitude) } }, { point ->
-                    view.map.projection.toScreenLocation(com.amap.api.maps.model.LatLng(point.latitude, point.longitude))
-                        .let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) }
-                }, { view.map.cameraPosition.let { DiscoveryCameraPosition(GeoPoint(it.target.latitude, it.target.longitude), it.zoom) } })
-            }
-            else -> error("Expected an actual provider SDK view")
+        val view = composeRule.runOnIdle { NativeMap.attached(harness.root).single() }
+        if (view is NavigationView) {
+            composeRule.runOnIdle { view.getMapAsync { harness.googleMap = it } }
+            composeRule.waitUntil(10_000) { harness.googleMap != null }
         }
+        return composeRule.runOnIdle { NativeMap.of(view, harness.googleMap, application) }
     }
-
-    private data class NativeMap(
-        val view: View,
-        val display: (GeoPoint) -> GeoPoint,
-        val project: (GeoPoint) -> ScreenPoint,
-        val camera: () -> DiscoveryCameraPosition,
-    )
 
     private class Harness(val provider: MapProvider) {
         lateinit var root: View
@@ -207,9 +183,5 @@ class DiscoveryCameraFlightNativeTest {
         const val START_ZOOM = 15f
         const val FLIGHT_SETTLE_MILLIS = 3_000L
         val PADDING = DiscoveryMapPadding(left = 0, top = 48, right = 0, bottom = 600)
-        fun nativeViews(root: View): List<View> = buildList {
-            if (root is NavigationView || root is AmapNativeView) add(root)
-            else if (root is ViewGroup) repeat(root.childCount) { addAll(nativeViews(root.getChildAt(it))) }
-        }
     }
 }

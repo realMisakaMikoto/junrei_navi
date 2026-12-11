@@ -135,19 +135,20 @@ class DiscoveryUserLocationNativeInstrumentedTest {
             harness.locationProvider = if (provider == MapProvider.GOOGLE) MapProvider.AMAP else MapProvider.GOOGLE
         }
         awaitLocationAbsent(harness, native, movedAnchor, density)
-        // Removing the location overlay must leave the catalog's exact overlap membership usable.
+        // Removing the location overlay must leave the catalog's stacked dots usable.
         composeRule.runOnIdle {
             harness.location = null
             harness.cameraCommand = DiscoveryCameraCommand.Restore(2L,
                 DiscoveryCameraPosition(native.display(harness.points.first().coordinate), native.maxZoom(), provider = provider))
         }
         awaitReady(harness, listOf(1L, 2L))
-        val clusterAnchor = composeRule.runOnIdle { native.project(harness.points.first().coordinate) }
-        awaitColor(native.view, ScreenPoint(clusterAnchor.x, clusterAnchor.y + 13f * density), Color.rgb(243, 241, 238))
-        tap(clusterAnchor)
+        val stackAnchor = composeRule.runOnIdle { native.project(harness.points.first().coordinate) }
+        // Two catalog points on one spot draw as one tile dot in their work's colour.
+        awaitColor(native.view, stackAnchor, Color.MAGENTA)
+        tap(stackAnchor)
         composeRule.waitUntil(5_000) { composeRule.runOnIdle { harness.overlaps.isNotEmpty() } }
         composeRule.runOnIdle {
-            assertEquals("The native cluster must contain only its two catalog members", listOf(IDS.sorted()), harness.overlaps)
+            assertEquals("The stacked dots must list only their two catalog members", listOf(IDS.sorted()), harness.overlaps.map { it.sorted() })
             assertTrue(harness.clicks.isEmpty())
             assertEquals(IDS, harness.visible)
             assertSame(native.view, nativeViews(harness.root).single())

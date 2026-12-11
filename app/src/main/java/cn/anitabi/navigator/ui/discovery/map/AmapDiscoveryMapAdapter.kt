@@ -18,6 +18,9 @@ import com.amap.api.maps.model.LatLng as AmapLatLng
 import com.amap.api.maps.model.LatLngBounds as AmapLatLngBounds
 import com.amap.api.maps.model.Marker as AmapMarker
 import com.amap.api.maps.model.MarkerOptions as AmapMarkerOptions
+import com.amap.api.maps.model.Tile as AmapTile
+import com.amap.api.maps.model.TileOverlayOptions as AmapTileOverlayOptions
+import com.amap.api.maps.model.TileProvider as AmapTileProvider
 
 internal class AmapDiscoveryMapAdapter(context: Context, private val map: AMap, private val onFailure: () -> Unit) : DiscoveryMapAdapter {
     // Constructed only after the existing application privacy gate permits SDK use.
@@ -63,7 +66,7 @@ internal class AmapDiscoveryMapAdapter(context: Context, private val map: AMap, 
         map.uiSettings.setLogoBottomMargin(padding.bottom.coerceIn(0, height))
         map.uiSettings.setLogoLeftMargin(padding.left.coerceIn(0, width))
     }
-    override fun listen(onIdle: () -> Unit, onMove: () -> Unit, onGesture: () -> Unit, onMarker: (String) -> Unit) {
+    override fun listen(onIdle: () -> Unit, onMove: () -> Unit, onGesture: () -> Unit, onMarker: (String) -> Unit, onMapTap: (ScreenPoint) -> Unit) {
         map.setOnCameraChangeListener(object : AMap.OnCameraChangeListener {
             override fun onCameraChange(position: AmapCameraPosition) = callback {
                 cameraMoving = true
@@ -93,6 +96,17 @@ internal class AmapDiscoveryMapAdapter(context: Context, private val map: AMap, 
             }
         }
         map.setOnMarkerClickListener { marker -> (marker.`object` as? String)?.let { id -> callback { onMarker(id) } }; true }
+        // AMap 11.2 cannot turn POI taps off, and they are not map clicks: both mean "what is here".
+        // The finger's own release point is used, not the POI's centre.
+        map.setOnMapClickListener { latLng -> callback { onMapTap(touch.lastRelease ?: project(GeoPoint(latLng.latitude, latLng.longitude))) } }
+        map.setOnPOIClickListener { poi -> callback { onMapTap(touch.lastRelease ?: project(GeoPoint(poi.coordinate.latitude, poi.coordinate.longitude))) } }
+    }
+    override fun fromScreen(point: ScreenPoint): GeoPoint? =
+        map.projection.fromScreenLocation(android.graphics.Point(point.x.toInt(), point.y.toInt()))?.let { GeoPoint(it.latitude, it.longitude) }
+    override fun addDotOverlay(source: DiscoveryDotSource, zIndex: Float, onTile: () -> Unit): DiscoveryDotOverlay {
+        val overlay = map.addTileOverlay(AmapTileOverlayOptions().tileProvider(AmapDotTiles(source, onTile)).zIndex(zIndex)
+            .memoryCacheEnabled(true).diskCacheEnabled(false))
+        return DiscoveryDotOverlay { overlay?.remove() }
     }
     override fun upsert(id: String, coordinate: GeoPoint, title: String, icon: DiscoveryMarkerBitmap, selected: Boolean) {
         val descriptor = AmapBitmapDescriptorFactory.fromBitmap(icon.bitmap)
@@ -226,6 +240,8 @@ internal class AmapDiscoveryMapAdapter(context: Context, private val map: AMap, 
         map.setOnCameraChangeListener(null)
         map.setOnMapTouchListener(null)
         map.setOnMarkerClickListener(null)
+        map.setOnMapClickListener(null)
+        map.setOnPOIClickListener(null)
         markers.values.forEach { it.remove() }
         markers.clear()
         userLocation?.remove()
@@ -242,6 +258,19 @@ private fun DiscoveryCameraPosition.near(other: DiscoveryCameraPosition): Boolea
     kotlin.math.abs(bearing - other.bearing) < .001f
 
 private fun GeoPoint.amap() = AmapLatLng(latitude, longitude)
+
+/** AMap's tiles use the same XYZ scheme as Google's, 256 units square. */
+private class AmapDotTiles(private val source: DiscoveryDotSource, private val onTile: () -> Unit) : AmapTileProvider {
+    override fun getTile(x: Int, y: Int, zoom: Int): AmapTile? {
+        onTile()
+        val bytes = try { source.tile(x, y, zoom) } catch (_: RuntimeException) { return null }
+        return bytes?.let { AmapTile.obtain(source.bitmapPx, source.bitmapPx, it) } ?: AmapTileProvider.NO_TILE
+    }
+    override fun getTileWidth(): Int = AMAP_TILE_UNITS
+    override fun getTileHeight(): Int = AMAP_TILE_UNITS
+}
+
+private const val AMAP_TILE_UNITS = 256
 
 private fun MotionEvent.discoveryTouchAction(): DiscoveryTouchAction? = when (actionMasked) {
     MotionEvent.ACTION_DOWN -> DiscoveryTouchAction.DOWN
