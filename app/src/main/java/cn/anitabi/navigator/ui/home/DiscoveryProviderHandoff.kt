@@ -107,13 +107,14 @@ internal class ProviderHandoffController(initial: MapProvider) {
 @Composable
 internal fun ProviderHandoffCover(controller: ProviderHandoffController, mapShowing: Boolean) {
     val handoff = controller.handoff
-    val alpha = remember { Animatable(1f) }
+    // Each switch starts opaque; a previous switch's fade must not leak into its first frame.
+    val alpha = remember(handoff?.sequence) { Animatable(1f) }
     LaunchedEffect(handoff?.sequence, handoff?.stage, mapShowing) {
         val current = handoff ?: return@LaunchedEffect
         if (!mapShowing) return@LaunchedEffect controller.abandon(current.sequence)
         when (current.stage) {
             HandoffStage.DEPARTING -> { delay(DEPARTURE_TIMEOUT_MILLIS); controller.abandon(current.sequence) }
-            HandoffStage.COVERING -> { alpha.snapTo(1f); delay(ARRIVAL_TIMEOUT_MILLIS); controller.arrived(current.sequence) }
+            HandoffStage.COVERING -> { delay(ARRIVAL_TIMEOUT_MILLIS); controller.arrived(current.sequence) }
             HandoffStage.REVEALING -> {
                 delay(COVER_HOLD_MILLIS)
                 alpha.animateTo(0f, tween(COVER_FADE_MILLIS))

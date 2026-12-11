@@ -78,6 +78,8 @@ internal class DiscoveryMapState {
     var viewport by mutableStateOf(DiscoveryViewportDots.EMPTY)
     /** The newest viewport inputs, written after each composition; plain so writing it recomposes nothing. */
     var currentInputs: Any? = null
+    /** Where the last finger lifted on the map view, for SDK tap callbacks that report another point. */
+    var lastTouchRelease: ScreenPoint? = null
     val generation = DiscoveryRequestGeneration()
 }
 

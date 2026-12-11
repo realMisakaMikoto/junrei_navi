@@ -116,8 +116,8 @@ private fun DiscoveryMapView(
     key(provider) {
         when (provider) {
             MapProvider.GOOGLE -> NavigationMapView(
-                modifier = modifier,
-                onMapReady = { state.adapter = GoogleDiscoveryMapAdapter(it) },
+                modifier = modifier.observeTouchRelease(state),
+                onMapReady = { state.adapter = GoogleDiscoveryMapAdapter(it) { state.lastTouchRelease } },
                 onUnavailable = { events.value.onUnavailable() },
                 onViewportSizeChanged = resized,
             )

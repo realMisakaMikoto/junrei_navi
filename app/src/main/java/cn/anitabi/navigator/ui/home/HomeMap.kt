@@ -174,7 +174,8 @@ private fun DiscoveryUiState.mapAvailable(provider: MapProvider, privacyReady: B
 
 /** What decides whether switching from [from] to the app's map animates. */
 private fun handoffRequest(d: DiscoveryUiState, privacyReady: Boolean, from: MapProvider, fromShowing: Boolean): HandoffRequest {
-    val targetPlaces by lazy { d.mapPoints.filter { it.provider == d.provider } }
+    // The places the arriving map shows, filters included, as its own fit uses them.
+    val targetPlaces by lazy { d.mapPoints.filter { it.provider == d.provider && (d.filters.isEmpty() || it.subjectId in d.filters) } }
     return HandoffRequest(
         from = from,
         to = d.provider,

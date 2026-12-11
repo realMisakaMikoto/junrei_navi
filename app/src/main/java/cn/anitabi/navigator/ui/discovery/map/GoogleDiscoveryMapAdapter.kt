@@ -17,7 +17,11 @@ import com.google.android.gms.maps.model.Tile
 import com.google.android.gms.maps.model.TileOverlayOptions
 import com.google.android.gms.maps.model.TileProvider
 
-internal class GoogleDiscoveryMapAdapter(private val map: GoogleMap) : DiscoveryMapAdapter {
+/** [lastTouchRelease] is where the finger last lifted on the map view, in its pixels. */
+internal class GoogleDiscoveryMapAdapter(
+    private val map: GoogleMap,
+    private val lastTouchRelease: () -> ScreenPoint? = { null },
+) : DiscoveryMapAdapter {
     private val markers = mutableMapOf<String, Marker>()
     private var userLocation: Marker? = null
     private var userLocationStyle: DiscoveryUserLocationStyle? = null
@@ -58,8 +62,8 @@ internal class GoogleDiscoveryMapAdapter(private val map: GoogleMap) : Discovery
         map.setOnCameraMoveListener(onMove)
         map.setOnMarkerClickListener { marker -> (marker.tag as? String)?.let(onMarker); true }
         map.setOnMapClickListener { onMapTap(project(GeoPoint(it.latitude, it.longitude))) }
-        // A POI tap is not a map click; the dot under it still counts.
-        map.setOnPoiClickListener { onMapTap(project(GeoPoint(it.latLng.latitude, it.latLng.longitude))) }
+        // A POI tap is not a map click; the dot under the finger still counts, not the POI's centre.
+        map.setOnPoiClickListener { onMapTap(lastTouchRelease() ?: project(GeoPoint(it.latLng.latitude, it.latLng.longitude))) }
     }
     override fun fromScreen(point: ScreenPoint): GeoPoint? =
         map.projection.fromScreenLocation(android.graphics.Point(point.x.toInt(), point.y.toInt()))?.let { GeoPoint(it.latitude, it.longitude) }

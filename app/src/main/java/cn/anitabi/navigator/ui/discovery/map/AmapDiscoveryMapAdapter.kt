@@ -36,6 +36,9 @@ internal class AmapDiscoveryMapAdapter(context: Context, private val map: AMap, 
     private var cameraMoving = false
     /** Set by this adapter's own camera moves so their change callbacks are not taken for gestures. */
     private var programmaticMove = false
+    /** The app's latest animation; a finish or cancel of an older one must not end the newer one. */
+    private var animationGeneration = 0L
+    private var animationInFlight = false
     private var touch = DiscoveryTouchGestureState()
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val main = Handler(Looper.getMainLooper())
@@ -84,7 +87,8 @@ internal class AmapDiscoveryMapAdapter(context: Context, private val map: AMap, 
             }
             override fun onCameraChangeFinish(position: AmapCameraPosition) = callback {
                 cameraMoving = false
-                programmaticMove = false
+                // A flight's next leg may already be animating when the last leg's finish arrives.
+                if (!animationInFlight) programmaticMove = false
                 cameraSequence.onCameraFinish()
                 if (!cameraSequence.isPending) onIdle()
             }
@@ -211,14 +215,15 @@ internal class AmapDiscoveryMapAdapter(context: Context, private val map: AMap, 
         val current = map.cameraPosition
         cameraMoving = true
         programmaticMove = true
-        val finished = onFinish
-        val cancelled = onCancel
+        animationInFlight = true
+        val animation = ++animationGeneration
+        val ended = { if (animation == animationGeneration) animationInFlight = false }
         map.animateCamera(
             AmapCameraUpdateFactory.newCameraPosition(AmapCameraPosition(center.amap(), zoom, current.tilt, current.bearing)),
             durationMillis.toLong(),
             object : AMap.CancelableCallback {
-                override fun onFinish() = callback(finished)
-                override fun onCancel() = callback(cancelled)
+                override fun onFinish() = callback { ended(); onFinish() }
+                override fun onCancel() = callback { ended(); onCancel() }
             },
         )
     }
@@ -241,7 +246,10 @@ internal class AmapDiscoveryMapAdapter(context: Context, private val map: AMap, 
     }
     override fun snapshot(onReady: (Bitmap?) -> Unit) {
         var delivered = false
-        val deliver = { bitmap: Bitmap? -> if (!delivered) { delivered = true; onReady(bitmap) } }
+        // The SDK owns the bitmap it hands over and may reuse it; the cover outlives the callback.
+        val deliver = { bitmap: Bitmap? ->
+            if (!delivered) { delivered = true; onReady(bitmap?.takeUnless { it.isRecycled }?.copy(Bitmap.Config.ARGB_8888, false)) }
+        }
         map.getMapScreenShot(object : AMap.OnMapScreenShotListener {
             override fun onMapScreenShot(bitmap: Bitmap?) { deliver(bitmap) }
             override fun onMapScreenShot(bitmap: Bitmap?, status: Int) { deliver(bitmap) }

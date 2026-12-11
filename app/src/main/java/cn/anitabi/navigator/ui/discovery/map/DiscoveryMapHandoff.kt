@@ -53,7 +53,9 @@ internal fun DiscoveryDepartureEffect(
         if (state.width <= 0 || state.height <= 0) return@LaunchedEffect
         val content = scene.padding.content(state.width, state.height)
         val bridge = try {
-            withTimeoutOrNull(BRIDGE_TIMEOUT_MILLIS) { active.flyToBridge(leaving, content, state, motion) }
+            val flown = withTimeoutOrNull(BRIDGE_TIMEOUT_MILLIS) { active.flyToBridge(leaving, content, state, motion) }
+            // A slow flight is stopped where it is, so the capture and the bridge show the same view.
+            if (flown == null) { active.flights.cancel(); active.map.stop() }
             active.contentCamera(content)
         } catch (error: CancellationException) { throw error }
         catch (_: RuntimeException) { null }
