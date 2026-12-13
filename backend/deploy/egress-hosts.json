@@ -19,6 +19,10 @@
     {
       "hostname": "restapi.amap.com",
       "purpose": "AMap coordinate conversion, distance, reverse geocoding, and v5 routes"
+    },
+    {
+      "hostname": "api.transitous.org",
+      "purpose": "Transitous public transit plans for Japan (v3)"
     }
   ]
 }

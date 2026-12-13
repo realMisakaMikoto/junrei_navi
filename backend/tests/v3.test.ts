@@ -1,0 +1,338 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { buildApp } from "../src/app.js";
+import type { Coordinate, MatrixRequest, NormalizedRoute, RouteRequest } from "../src/contract.js";
+import { wgs84ToGcj02 } from "../src/geo/gcj02.js";
+import { decodePolyline, encodePolyline } from "../src/geo/polyline.js";
+import type { RoutesProvider } from "../src/google/routes.js";
+import type {
+  LedgerHealth,
+  QuotaLedger,
+  QuotaReservation,
+  QuotaReservationResult,
+  UpstreamReservation,
+  UpstreamUsageLedger,
+} from "../src/quota/ledger.js";
+import { TokenBucketLimiter } from "../src/rate-limit.js";
+import { V2RoutingService, type AmapRoutesProvider } from "../src/routing/service.js";
+import { V3RoutingService } from "../src/routing/v3.js";
+import type { TransitousRoutesProvider } from "../src/transitous/routes.js";
+import { syntheticRegionClassifier } from "./region-fixture.js";
+
+// Synthetic region squares from region-fixture.ts.
+const JAPAN_A = { latitude: 15, longitude: 45 };
+const JAPAN_B = { latitude: 15.1, longitude: 45.1 };
+const CHINA_A = { latitude: 15, longitude: -55 };
+const CHINA_B = { latitude: 15.1, longitude: -54.9 };
+const OTHER_A = { latitude: 50, longitude: 10 };
+const OTHER_B = { latitude: 50.1, longitude: 10.1 };
+// Shape points inside the real GCJ-02 domain so the conversion is observable.
+const SHAPE_WGS: Coordinate[] = [
+  { latitude: 30.123, longitude: 110.456 },
+  { latitude: 30.223, longitude: 110.556 },
+];
+
+test("v3 policy and health are public and report the Transitous provider", async () => {
+  const fixture = createV3App();
+  try {
+    const policy = await fixture.app.inject({ method: "GET", url: "/v3/policy" });
+    assert.equal(policy.statusCode, 200);
+    assert.deepEqual(policy.json(), {
+      apiVersion: "3",
+      regionDataVersion: "synthetic-v1",
+      minimumAppVersion: "0.4.0",
+      providers: { google: "enabled", amap: "enabled", transitous: "enabled" },
+    });
+    const health = await fixture.app.inject({ method: "GET", url: "/v3/health" });
+    assert.equal(health.statusCode, 200);
+    assert.equal(health.json().transitous, "ok");
+
+    const withoutTransitous = createV3App({ transitous: false });
+    try {
+      const disabled = await withoutTransitous.app.inject({ method: "GET", url: "/v3/policy" });
+      assert.equal(disabled.json().providers.transitous, "disabled");
+      const unhealthy = await withoutTransitous.app.inject({ method: "GET", url: "/v3/health" });
+      assert.equal(unhealthy.statusCode, 503);
+    } finally {
+      await withoutTransitous.app.close();
+    }
+  } finally {
+    await fixture.app.close();
+  }
+});
+
+test("v3 POSTs require auth, the v3 minimum app version and the current region data", async () => {
+  const fixture = createV3App();
+  try {
+    const payload = { mode: "DRIVE", locations: [OTHER_A, OTHER_B] };
+    const anonymous = await fixture.app.inject({ method: "POST", url: "/v3/route", payload });
+    assert.equal(anonymous.statusCode, 401);
+
+    const oldClient = await fixture.app.inject(v3Request("/v3/route", payload, "0.3.1"));
+    assert.equal(oldClient.statusCode, 426);
+    assert.equal(oldClient.json().error.code, "CLIENT_UPGRADE_REQUIRED");
+
+    const staleRegions = await fixture.app.inject(v3Request("/v3/route", payload, "0.4.0", "old"));
+    assert.equal(staleRegions.statusCode, 409);
+
+    const current = await fixture.app.inject(v3Request("/v3/route", payload));
+    assert.equal(current.statusCode, 200);
+    assert.equal(fixture.google.routeCalls, 1);
+  } finally {
+    await fixture.app.close();
+  }
+});
+
+test("Japanese transit goes to Transitous without spending Google quota", async () => {
+  const fixture = createV3App();
+  try {
+    const transit = await fixture.app.inject(v3Request("/v3/route", {
+      mode: "TRANSIT",
+      locations: [JAPAN_A, JAPAN_B],
+      departureTime: "2026-08-10T01:00:00Z",
+    }));
+    assert.equal(transit.statusCode, 200);
+    const body = transit.json();
+    assert.equal(body.provider, "TRANSITOUS");
+    assert.equal(body.coordinateSystem, "WGS84");
+    assert.match(body.attribution, /Transitous/);
+    assert.equal(fixture.transitous.calls, 1);
+    assert.equal(fixture.google.routeCalls, 0);
+    assert.equal(fixture.ledger.reservations.length, 0);
+
+    const drive = await fixture.app.inject(v3Request("/v3/route", { mode: "DRIVE", locations: [JAPAN_A, JAPAN_B] }));
+    assert.equal(drive.json().provider, "GOOGLE");
+    assert.equal(fixture.google.routeCalls, 1);
+  } finally {
+    await fixture.app.close();
+  }
+});
+
+test("non-Japanese transit stays on Google, and v2 Japanese transit is unchanged", async () => {
+  const fixture = createV3App();
+  try {
+    const v3 = await fixture.app.inject(v3Request("/v3/route", { mode: "TRANSIT", locations: [OTHER_A, OTHER_B] }));
+    assert.equal(v3.json().provider, "GOOGLE");
+    const v2 = await fixture.app.inject({
+      ...v3Request("/v2/route", { mode: "TRANSIT", locations: [JAPAN_A, JAPAN_B] }, "0.2.5"),
+    });
+    assert.equal(v2.statusCode, 200);
+    assert.equal(v2.json().provider, "GOOGLE");
+    assert.equal(fixture.transitous.calls, 0);
+    assert.equal(fixture.google.routeCalls, 2);
+  } finally {
+    await fixture.app.close();
+  }
+});
+
+test("AMap routes come back in WGS-84 on v3 and stay GCJ-02 on v2", async () => {
+  const fixture = createV3App();
+  try {
+    const payload = { mode: "WALK", locations: [CHINA_A, CHINA_B] };
+    const v3 = await fixture.app.inject(v3Request("/v3/route", payload));
+    assert.equal(v3.statusCode, 200);
+    const body = v3.json();
+    assert.equal(body.provider, "AMAP");
+    assert.equal(body.coordinateSystem, "WGS84");
+    decodePolyline(body.legs[0].steps[0].encodedPolyline).forEach((point, index) => {
+      const expected = SHAPE_WGS[index]!;
+      assert.ok(Math.abs(point.latitude - expected.latitude) < 2e-5);
+      assert.ok(Math.abs(point.longitude - expected.longitude) < 2e-5);
+    });
+
+    const v2 = await fixture.app.inject(v3Request("/v2/route", payload, "0.2.5"));
+    assert.equal(v2.json().coordinateSystem, "GCJ02");
+    assert.equal(v2.json().encodedPolyline, gcjPolyline());
+
+    const matrix = await fixture.app.inject(v3Request("/v3/matrix", {
+      mode: "DRIVE",
+      coordinates: [CHINA_A, CHINA_B],
+      objective: "FASTEST",
+    }));
+    assert.equal(matrix.json().provider, "AMAP");
+    assert.equal(matrix.json().coordinateSystem, "WGS84");
+  } finally {
+    await fixture.app.close();
+  }
+});
+
+test("Japanese transit fails closed when Transitous is not configured", async () => {
+  const fixture = createV3App({ transitous: false });
+  try {
+    const response = await fixture.app.inject(v3Request("/v3/route", { mode: "TRANSIT", locations: [JAPAN_A, JAPAN_B] }));
+    assert.equal(response.statusCode, 503);
+    assert.equal(response.json().error.code, "BACKEND_UNAVAILABLE");
+    assert.equal(fixture.google.routeCalls, 0, "Google never silently replaces Japanese transit");
+  } finally {
+    await fixture.app.close();
+  }
+});
+
+test("v3 rejects transit with more than one origin-destination pair before any provider", async () => {
+  const fixture = createV3App();
+  try {
+    const response = await fixture.app.inject(v3Request("/v3/route", {
+      mode: "TRANSIT",
+      locations: [JAPAN_A, JAPAN_B, JAPAN_A],
+    }));
+    assert.equal(response.statusCode, 400);
+    assert.equal(fixture.transitous.calls, 0);
+  } finally {
+    await fixture.app.close();
+  }
+});
+
+function v3Request(
+  url: string,
+  payload: unknown,
+  appVersion = "0.4.0",
+  regionVersion = "synthetic-v1",
+): { method: "POST"; url: string; payload: unknown; headers: Record<string, string> } {
+  return {
+    method: "POST",
+    url,
+    payload,
+    headers: {
+      authorization: "Bearer valid-token",
+      "content-type": "application/json",
+      "x-anitabi-app-version": appVersion,
+      "x-anitabi-region-data-version": regionVersion,
+    },
+  };
+}
+
+function gcjPolyline(): string {
+  return encodePolyline(SHAPE_WGS.map(wgs84ToGcj02));
+}
+
+function shapedRoute(polyline: string): NormalizedRoute {
+  return {
+    distanceMeters: 100,
+    durationSeconds: 60,
+    encodedPolyline: polyline,
+    legs: [{
+      distanceMeters: 100,
+      durationSeconds: 60,
+      encodedPolyline: polyline,
+      steps: [{ travelMode: "WALK", distanceMeters: 100, durationSeconds: 60, encodedPolyline: polyline }],
+    }],
+  };
+}
+
+class FakeLedger implements QuotaLedger, UpstreamUsageLedger {
+  readonly reservations: QuotaReservation[] = [];
+
+  reserve(reservation: QuotaReservation): QuotaReservationResult {
+    this.reservations.push(reservation);
+    return { monthlyUsed: reservation.units, monthlyRemaining: 100 };
+  }
+
+  health(): LedgerHealth {
+    return { healthy: true, billingEnabled: true };
+  }
+
+  reserveAmap(_reservations: readonly UpstreamReservation[]): void {}
+
+  amapHealth() {
+    return { healthy: true, configured: true, billingEnabled: true };
+  }
+
+  close(): void {}
+}
+
+class FakeGoogle implements RoutesProvider {
+  routeCalls = 0;
+
+  async matrix(_request: MatrixRequest) {
+    return { elements: [] };
+  }
+
+  async route(_request: RouteRequest): Promise<NormalizedRoute> {
+    this.routeCalls += 1;
+    return { distanceMeters: 1, durationSeconds: 1, legs: [] };
+  }
+}
+
+class FakeAmap implements AmapRoutesProvider {
+  async matrix(_request: MatrixRequest) {
+    return { elements: [] };
+  }
+
+  async route(_request: RouteRequest): Promise<NormalizedRoute> {
+    return shapedRoute(gcjPolyline());
+  }
+
+  usageForMatrix(): readonly UpstreamReservation[] {
+    return [{ bucket: "distance", units: 1 }];
+  }
+
+  usageForRoute(): readonly UpstreamReservation[] {
+    return [{ bucket: "route", units: 1 }];
+  }
+}
+
+class FakeTransitous implements TransitousRoutesProvider {
+  calls = 0;
+
+  async route(): Promise<NormalizedRoute> {
+    this.calls += 1;
+    return {
+      distanceMeters: 5_000,
+      durationSeconds: 900,
+      legs: [{
+        distanceMeters: 5_000,
+        durationSeconds: 900,
+        steps: [{
+          travelMode: "TRANSIT",
+          distanceMeters: 5_000,
+          durationSeconds: 900,
+          transit: { lineName: "Synthetic Line", vehicleType: "RAIL", stopCount: 2 },
+        }],
+      }],
+    };
+  }
+}
+
+function createV3App(options: { transitous?: boolean } = {}) {
+  const ledger = new FakeLedger();
+  const google = new FakeGoogle();
+  const transitous = new FakeTransitous();
+  const v2Routing = new V2RoutingService({
+    regions: syntheticRegionClassifier(),
+    google,
+    amap: new FakeAmap(),
+    googleQuota: ledger,
+    upstreamQuota: ledger,
+  });
+  const v3Routing = new V3RoutingService({
+    v2: v2Routing,
+    ...(options.transitous === false ? {} : { transitous }),
+  });
+  const app = buildApp({
+    auth: { verify: async () => "anonymous-uid" },
+    routes: google,
+    quota: ledger,
+    rateLimiter: new TokenBucketLimiter({
+      ipCapacity: 100,
+      ipRefillPerSecond: 100,
+      ipHmacKey: new Uint8Array(32).fill(3),
+    }),
+    logger: { write: () => undefined },
+    allowInsecureForTests: true,
+    nowMillis: () => Date.parse("2026-08-10T00:00:00Z"),
+    v2: {
+      routing: v2Routing,
+      minimumAppVersion: "0.2.5",
+      v1SunsetAt: "2026-08-20T00:00:00.000Z",
+      googleAvailable: true,
+      amapAvailable: true,
+    },
+    v3: {
+      routing: v3Routing,
+      minimumAppVersion: "0.4.0",
+      googleAvailable: true,
+      amapAvailable: true,
+    },
+  });
+  return { app, ledger, google, transitous };
+}

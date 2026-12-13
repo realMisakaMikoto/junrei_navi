@@ -331,6 +331,21 @@ test("driving route preserves exact adjacent legs and re-encodes GCJ-02 geometry
   assert.equal(JSON.stringify(route).includes("must-not-pass-through"), false);
 });
 
+test("v5 road steps take their maneuver from the nested navi action", async () => {
+  const client = new AmapRoutesClient({
+    apiKey: TEST_KEY,
+    signingSecret: TEST_SECRET,
+    fetch: async (input) => {
+      const url = new URL(String(input));
+      if (fixedEndpoint(url) === AMAP_CONVERT_URL) return conversionResponse(url);
+      return roadResponse({ action: undefined, navi: { action: "左转", assistant_action: "" } });
+    },
+  });
+  const route = await client.route({ mode: "DRIVE", locations: syntheticCoordinates(2) });
+  assert.equal(route.legs[0]?.steps[0]?.maneuver, "左转");
+  assert.equal(route.legs[0]?.steps[0]?.instruction, "Continue");
+});
+
 test("walking and bicycle multi-leg routes call only their fixed v5 endpoints", async () => {
   for (const [mode, endpoint] of [
     ["WALK", AMAP_WALKING_URL],

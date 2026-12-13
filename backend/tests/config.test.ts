@@ -50,6 +50,34 @@ test("invalid release time and prerelease minimum version fail closed", () => {
   }
 });
 
+test("Transitous is opt-in with a descriptive User-Agent and a positive daily ceiling", () => {
+  const fixture = environmentFixture();
+  try {
+    const defaults = loadConfig(fixture.environment);
+    assert.equal(defaults.transitous, undefined);
+    assert.equal(defaults.v3MinimumAppVersion, "0.4.0");
+
+    fixture.environment["ANITABI_TRANSITOUS_ENABLED"] = "1";
+    const enabled = loadConfig(fixture.environment).transitous;
+    assert.ok(enabled);
+    assert.match(enabled.userAgent, /^AnitabiNavigatorBackend\//);
+    assert.equal(enabled.dailyLimit, 2_000);
+
+    fixture.environment["ANITABI_TRANSITOUS_DAILY_LIMIT"] = "50";
+    assert.equal(loadConfig(fixture.environment).transitous?.dailyLimit, 50);
+    fixture.environment["ANITABI_TRANSITOUS_DAILY_LIMIT"] = "0";
+    assert.throws(() => loadConfig(fixture.environment), hasCode("BACKEND_UNAVAILABLE"));
+    fixture.environment["ANITABI_TRANSITOUS_DAILY_LIMIT"] = "50";
+    fixture.environment["ANITABI_TRANSITOUS_USER_AGENT"] = "x";
+    assert.throws(() => loadConfig(fixture.environment), hasCode("BACKEND_UNAVAILABLE"));
+    delete fixture.environment["ANITABI_TRANSITOUS_USER_AGENT"];
+    fixture.environment["ANITABI_V3_MINIMUM_APP_VERSION"] = "0.4.0-beta";
+    assert.throws(() => loadConfig(fixture.environment), hasCode("BACKEND_UNAVAILABLE"));
+  } finally {
+    fixture.close();
+  }
+});
+
 function environmentFixture(): {
   environment: NodeJS.ProcessEnv;
   close: () => void;

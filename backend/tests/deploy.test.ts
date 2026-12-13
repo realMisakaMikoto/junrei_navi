@@ -23,6 +23,7 @@ test("the deployment egress inventory is an exact default-deny HTTPS host allowl
   assert.deepEqual(
     inventory.hosts.map(({ hostname }) => hostname).sort(),
     [
+      "api.transitous.org",
       "oauth2.googleapis.com",
       "restapi.amap.com",
       "routes.googleapis.com",
