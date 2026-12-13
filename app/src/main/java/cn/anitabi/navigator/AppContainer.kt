@@ -20,7 +20,6 @@ import cn.anitabi.navigator.security.AppSettingsStore
 import cn.anitabi.navigator.telemetry.FirebaseTelemetryRuntime
 import cn.anitabi.navigator.telemetry.TelemetryConsentController
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
-import cn.anitabi.navigator.ui.map.AmapPrivacyGate
 import cn.anitabi.navigator.data.discovery.DiscoveryRepository
 import cn.anitabi.navigator.data.discovery.DiscoveryCache
 import cn.anitabi.navigator.data.discovery.DiscoverySource
@@ -64,10 +63,6 @@ class AppContainer internal constructor(
         runtime = FirebaseTelemetryRuntime(context),
     )
     val locationProvider = AndroidLocationProvider(context)
-    val amapPrivacyGate = AmapPrivacyGate(
-        context = context,
-        apiKeyConfigured = BuildConfig.AMAP_API_KEY_CONFIGURED,
-    )
     val territoryClassifier = run {
         val span = discoveryTrace.begin(cn.anitabi.navigator.data.discovery.DiscoveryLoadPhase.REGION_ASSET_READ)
         try {
@@ -131,9 +126,6 @@ class AppContainer internal constructor(
         transitProvider = transitProviderOverride ?: BackendTransitJourneyProvider(backendApi),
         classifyTerritory = classifyTerritory,
         regionDataVersion = regionDataVersion,
-        isProviderAvailable = { provider ->
-            provider != cn.anitabi.navigator.core.model.MapProvider.AMAP || amapPrivacyGate.isReady
-        },
     )
 
     init {

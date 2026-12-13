@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
             initializer {
                 DiscoveryViewModel(
                     container.discoveryRepository, container.discoveryPreferences,
-                    container.locationProvider, container.territoryClassifier::classify,
+                    container.locationProvider,
                     createSavedStateHandle(),
                     locationSource = DiscoveryLocationSource.from(container.locationProvider),
                     trace = container.discoveryTrace,

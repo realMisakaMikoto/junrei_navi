@@ -18,7 +18,6 @@ import cn.anitabi.navigator.MainActivity
 import cn.anitabi.navigator.SyntheticDiscoveryFixture
 import cn.anitabi.navigator.TestAnitabiApplication
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.security.AppSettingsStore
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
@@ -51,15 +50,11 @@ class DiscoveryTalkBackInstrumentedTest {
         }
         val settings = application.container.appSettingsStore
         val originalOnboarding = settings.hasCompletedOnboarding()
-        val originalConsent = settings.hasCurrentAmapPrivacyConsent()
         val originalCamera = application.container.discoveryPreferences.lastCamera()
         try {
             settings.markOnboardingComplete()
-            settings.setAmapPrivacyConsent(false)
-            // Explicit list fallback avoids network maps while exercising the real application shell.
-            application.container.discoveryPreferences.saveCamera(
-                DiscoveryCameraPosition(GeoPoint(0.0, 0.0), 5f, provider = MapProvider.AMAP),
-            )
+            // A fixed saved view keeps the start independent of earlier runs; the one map loads as in production.
+            application.container.discoveryPreferences.saveCamera(DiscoveryCameraPosition(GeoPoint(0.0, 0.0), 5f))
             ActivityScenario.launch(MainActivity::class.java).use {
                 composeRule.waitUntil(15_000) {
                     composeRule.onAllNodesWithTag(TestTags.HOME_SEARCH).fetchSemanticsNodes().isNotEmpty()
@@ -81,7 +76,6 @@ class DiscoveryTalkBackInstrumentedTest {
             }
             assertTrue("TalkBack must remain enabled throughout native accessibility actions", manager.isTouchExplorationEnabled)
         } finally {
-            settings.setAmapPrivacyConsent(originalConsent)
             application.getSharedPreferences(AppSettingsStore.PREFERENCES_NAME, Context.MODE_PRIVATE)
                 .edit().putBoolean(AppSettingsStore.PREFERENCE_ONBOARDING_COMPLETE, originalOnboarding).commit()
             if (originalCamera == null) {

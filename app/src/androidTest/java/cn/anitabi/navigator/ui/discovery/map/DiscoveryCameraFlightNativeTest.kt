@@ -13,52 +13,34 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
-import cn.anitabi.navigator.TestAnitabiApplication
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
-import cn.anitabi.navigator.ui.map.isAmapNativeMapLibraryAvailable
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
-import com.google.android.gms.maps.GoogleMap
-import com.google.android.libraries.navigation.NavigationView
 import kotlin.math.abs
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
 
 /**
- * Real SDK camera animation with motion injected on. Synthetic coordinates; this checks the flight
- * shape and where it lands, not tile content. AMap cases need an ARM device with its native library.
+ * Real MapLibre camera animation with motion injected on. Public city-centre coordinates; this checks
+ * the flight shape and where it lands, not tile content. Japan and China share the one WGS-84 map.
  */
 class DiscoveryCameraFlightNativeTest {
     @get:Rule val composeRule = createComposeRule()
-    private val application = ApplicationProvider.getApplicationContext<TestAnitabiApplication>()
-    private var privacyWasReady = false
 
-    @Before fun rememberPrivacy() { privacyWasReady = application.container.amapPrivacyGate.isReady }
+    @Test fun japanFarLocateZoomsOutThenLandsInTheContent() = farLocate(Flight.JAPAN)
 
-    @After fun restorePrivacy() {
-        if (!privacyWasReady) InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            application.container.amapPrivacyGate.revoke()
-        }
-    }
+    @Test fun chinaFarLocateZoomsOutThenLandsInTheContent() = farLocate(Flight.CHINA)
 
-    @Test fun googleFarLocateZoomsOutThenLandsInTheContent() = farLocate(MapProvider.GOOGLE)
+    @Test fun gestureMidFlightNeverReportsArrival() = interrupted(Flight.JAPAN)
 
-    @Test fun amapFarLocateZoomsOutThenLandsInTheContent() = farLocate(MapProvider.AMAP)
-
-    @Test fun googleGestureMidFlightNeverReportsArrival() = interrupted(MapProvider.GOOGLE)
-
-    @Test fun amapGestureMidFlightNeverReportsArrival() = interrupted(MapProvider.AMAP)
-
-    private fun farLocate(provider: MapProvider) {
-        val harness = settledHarness(provider)
+    private fun farLocate(flight: Flight) {
+        val harness = settledHarness(flight)
         val native = nativeMap(harness)
         val zooms = recordZooms(native) {
             composeRule.runOnIdle { harness.command = locate(harness) }
@@ -76,9 +58,9 @@ class DiscoveryCameraFlightNativeTest {
         }
     }
 
-    private fun interrupted(provider: MapProvider) {
+    private fun interrupted(flight: Flight) {
         assumeTrue("Needs system animations to interrupt a flight", ValueAnimator.areAnimatorsEnabled())
-        val harness = settledHarness(provider)
+        val harness = settledHarness(flight)
         val native = nativeMap(harness)
         val start = composeRule.runOnIdle { native.camera() }
         composeRule.runOnIdle { harness.command = locate(harness) }
@@ -93,14 +75,8 @@ class DiscoveryCameraFlightNativeTest {
         composeRule.runOnIdle { assertFalse("An interrupted flight must not report arrival", 2L in harness.applied) }
     }
 
-    private fun settledHarness(provider: MapProvider): Harness {
-        if (provider == MapProvider.AMAP) {
-            assumeTrue("AMap native library needs a supported ABI", isAmapNativeMapLibraryAvailable(application))
-            InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                assertTrue(application.container.amapPrivacyGate.prepareIfAllowed(true))
-            }
-        }
-        val harness = Harness(provider)
+    private fun settledHarness(flight: Flight): Harness {
+        val harness = Harness(flight)
         show(harness)
         composeRule.waitUntil(30_000) {
             check(!harness.unavailable) { "Native SDK unavailable; this is a failed live map check" }
@@ -140,8 +116,8 @@ class DiscoveryCameraFlightNativeTest {
             SideEffect { harness.root = root }
             AnitabiTheme {
                 DiscoveryMap(
-                    dataVersion = "synthetic-flight-${harness.provider}", points = harness.points,
-                    provider = harness.provider, privacyReady = true, selectedIds = emptySet(), focusedPointId = null,
+                    dataVersion = "synthetic-flight-${harness.flight}", points = harness.points,
+                    selectedIds = emptySet(), focusedPointId = null,
                     imagesEnabled = false, darkTheme = false, padding = PADDING, cameraCommand = harness.command,
                     onVisibleIdsChanged = {}, onPointClick = {}, onOverlapClick = {},
                     onCameraChanged = { harness.idles++ },
@@ -156,23 +132,27 @@ class DiscoveryCameraFlightNativeTest {
     }
 
     private fun nativeMap(harness: Harness): NativeMap {
-        val view = composeRule.runOnIdle { NativeMap.attached(harness.root).single() }
-        if (view is NavigationView) {
-            composeRule.runOnIdle { view.getMapAsync { harness.googleMap = it } }
-            composeRule.waitUntil(10_000) { harness.googleMap != null }
-        }
-        return composeRule.runOnIdle { NativeMap.of(view, harness.googleMap, application) }
+        val view = composeRule.runOnIdle { NativeMap.attached(harness.root).single() as MapView }
+        composeRule.runOnIdle { view.getMapAsync { harness.map = it } }
+        composeRule.waitUntil(10_000) { harness.map != null }
+        return composeRule.runOnIdle { NativeMap.of(view, harness.map) }
     }
 
-    private class Harness(val provider: MapProvider) {
+    /** Public city centres, far enough apart that the camera flies rather than pans. */
+    private enum class Flight(val start: GeoPoint, val target: GeoPoint) {
+        JAPAN(GeoPoint(35.6812, 139.7671), GeoPoint(34.7025, 135.4959)),
+        CHINA(GeoPoint(31.2304, 121.4737), GeoPoint(39.9042, 116.4074)),
+    }
+
+    private class Harness(val flight: Flight) {
         lateinit var root: View
-        val start = if (provider == MapProvider.GOOGLE) GeoPoint(35.6812, 139.7671) else GeoPoint(31.2304, 121.4737)
-        val target = if (provider == MapProvider.GOOGLE) GeoPoint(34.7025, 135.4959) else GeoPoint(39.9042, 116.4074)
-        val points = listOf(DiscoveryMapPoint("synthetic::flight-start", 902L, start, provider, "", Color.MAGENTA))
+        val start = flight.start
+        val target = flight.target
+        val points = listOf(DiscoveryMapPoint("synthetic::flight-start", 902L, start, "", Color.MAGENTA))
         var command by mutableStateOf<DiscoveryCameraCommand?>(
-            DiscoveryCameraCommand.Restore(1L, DiscoveryCameraPosition(start, START_ZOOM, provider = provider)),
+            DiscoveryCameraCommand.Restore(1L, DiscoveryCameraPosition(start, START_ZOOM)),
         )
-        @Volatile var googleMap: GoogleMap? = null
+        @Volatile var map: MapLibreMap? = null
         @Volatile var applied = emptyList<Long>()
         @Volatile var idles = 0
         @Volatile var manualMoves = 0

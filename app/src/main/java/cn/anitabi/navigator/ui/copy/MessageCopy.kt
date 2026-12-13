@@ -99,10 +99,8 @@ object ImageCopy {
 
 /** Shown in place of a map that could not start. */
 object MapCopy {
-    const val AMAP_DOWN = "高德地图暂时无法加载"
-    const val GOOGLE_DOWN = "Google 地图暂时无法加载"
+    const val MAP_DOWN = "地图暂时无法加载"
     const val KEPT = "地点、行程和导航进度都还在，请稍后重试"
-    const val AMAP_NOT_READY = "高德地图还没准备好，所以没有显示"
 }
 
 /** The transit timeline in the route preview. */

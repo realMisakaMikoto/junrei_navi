@@ -1,7 +1,6 @@
 package cn.anitabi.navigator.ui.discovery.map
 
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -12,7 +11,7 @@ import java.util.concurrent.CancellationException
 
 /** All coordinates, subjects and identities here are synthetic fixtures. */
 class DiscoveryMapEngineTest {
-    private val key = DiscoveryIndexKey("synthetic-v1", MapProvider.GOOGLE)
+    private val key = DiscoveryIndexKey("synthetic-v1")
 
     @Test fun dateLineQueryReturnsBothSidesWithoutDuplicates() {
         val fixtures = listOf(
@@ -46,7 +45,7 @@ class DiscoveryMapEngineTest {
         assertEquals(2, DiscoverySpatialIndex(key, entries).size)
     }
 
-    @Test fun cameraDataAndProviderGenerationsRejectOldResults() {
+    @Test fun cameraAndDataGenerationsRejectOldResults() {
         val generation = DiscoveryRequestGeneration()
         val first = generation.next(key)
         val moved = generation.next(key)
@@ -54,11 +53,9 @@ class DiscoveryMapEngineTest {
         assertTrue(generation.accepts(moved))
         val changedData = generation.next(key.copy(dataVersion = "synthetic-v2"))
         assertFalse(generation.accepts(moved))
-        val changedProvider = generation.next(key.copy(provider = MapProvider.AMAP))
-        assertFalse(generation.accepts(changedData))
-        assertTrue(generation.accepts(changedProvider))
+        assertTrue(generation.accepts(changedData))
         generation.invalidate()
-        assertFalse(generation.accepts(changedProvider))
+        assertFalse(generation.accepts(changedData))
     }
 
     @Test fun displayConversionRunsOnceAndDoesNotMutateCanonicalPrecision() {
@@ -145,7 +142,7 @@ class DiscoveryMapEngineTest {
     private fun point(index: Int): DiscoveryMapPoint = DiscoveryMapPoint(
         id = "subject::$index", subjectId = 1L,
         coordinate = GeoPoint((index % 170) - 85.0 + .25, (index % 350) - 175.0 + .25),
-        provider = MapProvider.GOOGLE, title = "Synthetic point", colorArgb = 0xff426b62.toInt(),
+        title = "Synthetic point", colorArgb = 0xff426b62.toInt(),
         imageUrl = "https://image.anitabi.cn/synthetic-test-only.jpg",
     )
 }

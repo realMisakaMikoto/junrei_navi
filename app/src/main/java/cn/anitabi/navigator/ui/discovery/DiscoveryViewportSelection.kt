@@ -1,10 +1,8 @@
 package cn.anitabi.navigator.ui.discovery
 
-import cn.anitabi.navigator.core.model.MapProvider
 import java.util.Collections
 
 data class DiscoveryViewportToken(
-    val provider: MapProvider = MapProvider.GOOGLE,
     val dataVersion: String = "",
     val filterRevision: Long = 0,
     val cameraRevision: Long = 0,
@@ -21,7 +19,7 @@ class DiscoveryViewportSnapshot(token: DiscoveryViewportToken, visibleIds: Set<S
 }
 
 internal fun DiscoveryUiState.viewportIsCurrent(token: DiscoveryViewportToken): Boolean =
-    token == viewportToken && token.provider == provider && token.dataVersion == mapDataVersion &&
+    token == viewportToken && token.dataVersion == mapDataVersion &&
         !listMode && !locating && !dataPreparing && cameraCommand == null && data.indexAvailable
 
 internal fun DiscoveryUiState.invalidatedViewport(
@@ -29,7 +27,6 @@ internal fun DiscoveryUiState.invalidatedViewport(
     filtersChanged: Boolean = false,
 ): DiscoveryUiState = copy(
     viewportToken = DiscoveryViewportToken(
-        provider = provider,
         dataVersion = mapDataVersion,
         filterRevision = viewportToken.filterRevision + if (filtersChanged || reason == DiscoveryViewportInvalidation.FILTER) 1 else 0,
         cameraRevision = viewportToken.cameraRevision + if (reason == DiscoveryViewportInvalidation.CAMERA) 1 else 0,

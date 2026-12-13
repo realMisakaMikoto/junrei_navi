@@ -4,8 +4,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
-import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.data.discovery.DiscoveryCache
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadCounter
@@ -64,7 +62,7 @@ class DiscoveryNearbyViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(main)
     @After fun tearDown() = Dispatchers.resetMain()
 
-    @Test fun cameraViewportProviderPanelsAndSameLocationDoNotRepeatSorting() = nearbyTest {
+    @Test fun cameraViewportPanelsAndSameLocationDoNotRepeatSorting() = nearbyTest {
         val fixture = fixture()
         val vm = fixture.vm
         val initial = vm.state.value.currentNearby!!
@@ -73,7 +71,6 @@ class DiscoveryNearbyViewModelTest {
         assertTrue(vm.viewportCalculated(vm.state.value.viewportToken, setOf("1::a")))
         vm.setListMode(true)
         vm.setListMode(false)
-        vm.selectProvider(MapProvider.AMAP)
         vm.setGroupByEpisode(true)
         vm.rememberPanel(PanelPresentation(PanelDetent.EXPANDED))
         vm.locate()
@@ -284,7 +281,7 @@ class DiscoveryNearbyViewModelTest {
             override fun saveCamera(camera: DiscoveryCameraPosition) = Unit
         }, object : CurrentLocationProvider {
             override suspend fun currentLocation() = location.get()
-        }, { TerritoryRegion.OTHER }, SavedStateHandle(), trace = trace,
+        }, SavedStateHandle(), trace = trace,
             preparationDispatcher = main, nearbyDispatcher = worker)
         owners += ViewModelStore().apply { put("nearby", vm) }
         ownerJobs += requireNotNull(vm.viewModelScope.coroutineContext[Job])

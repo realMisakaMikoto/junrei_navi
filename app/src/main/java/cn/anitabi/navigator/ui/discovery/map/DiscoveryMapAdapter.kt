@@ -2,13 +2,11 @@ package cn.anitabi.navigator.ui.discovery.map
 
 import android.graphics.Bitmap
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 
 internal data class DiscoveryMarkerBitmap(val bitmap: Bitmap, val anchorX: Float = .5f, val anchorY: Float = .5f)
 
 /** Every method is called on Main; this interface never exposes SDK objects to workers. */
 internal interface DiscoveryMapAdapter {
-    val provider: MapProvider
     val maxZoom: Float
     val minZoom: Float
     /** True when camera padding already centres the camera target in the visible content. */

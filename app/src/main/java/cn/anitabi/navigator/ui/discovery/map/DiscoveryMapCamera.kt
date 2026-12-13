@@ -7,7 +7,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportInvalidation
 
-/** The authored country overview a fresh Google map opens on: not a place, a user or a route. */
+/** The authored country overview a fresh map opens on: not a place, a user or a route. */
 private val INITIAL_OVERVIEW = DiscoveryCameraPosition(GeoPoint(37.0, 138.0), 4.5f)
 private const val FOCUS_MIN_ZOOM = 15f
 private const val FOCUS_EDGE_DP = 28f
@@ -18,7 +18,6 @@ internal fun DiscoveryConfigureEffect(
     session: DiscoveryMapSession?,
     scene: DiscoveryMapScene,
     currentCommand: State<DiscoveryCameraCommand?>,
-    handoff: State<DiscoveryMapHandoff?>,
     events: State<DiscoveryMapEvents>,
 ) {
     LaunchedEffect(session, scene.darkTheme, scene.padding, state.width, state.height) {
@@ -26,12 +25,7 @@ internal fun DiscoveryConfigureEffect(
         if (state.width <= 0 || state.height <= 0) return@LaunchedEffect
         try {
             active.map.configure(scene.darkTheme, scene.padding, state.width, state.height)
-            val arrival = handoff.value?.arrival
-            if (!active.initializedCamera && arrival != null) {
-                // Opens where the last map stopped, so the switch reads as one map.
-                active.arrive(arrival, scene.padding.content(state.width, state.height)) { handoff.value?.onArrived?.invoke(it) }
-            } else if (shouldUseInitialDiscoveryOverview(active.initializedCamera, currentCommand.value, scene.provider,
-                    state.consumedCommand, arriving = arrival != null)) {
+            if (shouldUseInitialDiscoveryOverview(active.initializedCamera, currentCommand.value, state.consumedCommand)) {
                 active.map.restore(INITIAL_OVERVIEW)
             }
             active.initializedCamera = true

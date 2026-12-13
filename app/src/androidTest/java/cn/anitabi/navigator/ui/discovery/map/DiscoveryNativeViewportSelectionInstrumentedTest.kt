@@ -35,8 +35,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import cn.anitabi.navigator.TestAnitabiApplication
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
-import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.data.discovery.DiscoveryCache
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.data.discovery.DiscoveryRepository
@@ -47,13 +45,7 @@ import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.ui.discovery.DiscoveryCameraStore
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewModel
 import cn.anitabi.navigator.ui.discovery.viewportIsCurrent
-import cn.anitabi.navigator.ui.map.OfficialAmapCoordinateConverter
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
-import com.amap.api.maps.MapView as AmapNativeView
-import com.amap.api.maps.model.LatLng as AmapLatLng
-import com.google.android.gms.maps.GoogleMap
-import com.google.android.gms.maps.model.LatLng
-import com.google.android.libraries.navigation.NavigationView
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -75,9 +67,11 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
 import kotlin.math.abs
 
 /**
@@ -99,9 +93,6 @@ class DiscoveryNativeViewportSelectionInstrumentedTest {
     private val repositoryJob = SupervisorJob()
     private var modelJob: Job? = null
     private var harness: Harness? = null
-    private var privacyWasReady = false
-
-    @Before fun rememberPrivacy() { privacyWasReady = application.container.amapPrivacyGate.isReady }
 
     @After fun closeFixture() {
         composeRule.mainClock.autoAdvance = true
@@ -112,19 +103,12 @@ class DiscoveryNativeViewportSelectionInstrumentedTest {
         onMain { owner.clear() }
         repositoryJob.cancel()
         runBlocking { withTimeout(15_000) { listOfNotNull(modelJob, repositoryJob).joinAll() } }
-        if (!privacyWasReady) onMain { application.container.amapPrivacyGate.revoke() }
     }
 
-    @Test fun googleSdkPanRejectsStaleEnabledViewportButton() = verify(MapProvider.GOOGLE)
-    @Test fun amapSdkPanRejectsStaleEnabledViewportButton() = verify(MapProvider.AMAP)
-
-    private fun verify(provider: MapProvider) {
-        val source = if (provider == MapProvider.AMAP) GeoPoint(30.0, 110.0) else GeoPoint(0.0, 0.0)
+    @Test fun sdkPanRejectsStaleEnabledViewportButton() {
+        val source = GeoPoint(0.0, 0.0)
         val value = onMain {
-            if (provider == MapProvider.AMAP) assertTrue("AMap privacy/key gate must precede SDK creation",
-                application.container.amapPrivacyGate.prepareIfAllowed(true))
-            val center = if (provider == MapProvider.AMAP) OfficialAmapCoordinateConverter(application).convert(source)
-                .let { GeoPoint(it.latitude, it.longitude) } else source
+            val center = source
             val points = listOf("alpha", "beta").map { DiscoveryPoint(901, it, source, detailsVersion = VERSION,
                 imageMetadataVersion = 1) }
             val snapshot = DiscoverySnapshot(VERSION, 100, 1,
@@ -139,13 +123,13 @@ class DiscoveryNativeViewportSelectionInstrumentedTest {
                 override fun read() = snapshot
                 override fun write(snapshot: DiscoverySnapshot) = Unit
             }, CoroutineScope(repositoryJob + Dispatchers.IO))
-            val restoredCamera = DiscoveryCameraPosition(center, 15f, provider = provider)
+            val restoredCamera = DiscoveryCameraPosition(center, 15f)
             val vm = DiscoveryViewModel(repository, object : DiscoveryCameraStore {
-                override fun lastCamera() = DiscoveryCameraPosition(center, 15f, provider = provider)
+                override fun lastCamera() = DiscoveryCameraPosition(center, 15f)
                 override fun saveCamera(camera: DiscoveryCameraPosition) = Unit
             }, object : CurrentLocationProvider {
                 override suspend fun currentLocation(): GeoPoint = error("No location in viewport fixture")
-            }, { if (provider == MapProvider.AMAP) TerritoryRegion.MAINLAND_CHINA else TerritoryRegion.OTHER }, SavedStateHandle())
+            }, SavedStateHandle())
             owner.put("native-viewport", vm)
             modelJob = requireNotNull(vm.viewModelScope.coroutineContext[Job])
             Harness(vm, requests, restoredCamera, source).also { harness = it }
@@ -157,7 +141,7 @@ class DiscoveryNativeViewportSelectionInstrumentedTest {
                 value.vm.state.value.canSelectViewport && value.vm.state.value.visibleIds.size == 2
             }
         } catch (failure: Throwable) {
-            runCatching { writeReadinessFailure(value, provider) }.onFailure(failure::addSuppressed)
+            runCatching { writeReadinessFailure(value) }.onFailure(failure::addSuppressed)
             throw failure
         }
         composeRule.onNodeWithTag(SELECT).assertIsEnabled().performTouchInput { click() }
@@ -211,7 +195,7 @@ class DiscoveryNativeViewportSelectionInstrumentedTest {
         } catch (failure: Throwable) {
             runCatching {
                 value.panCameraChangedAtFailure.set(onMain(camera) != originalCamera)
-                writeReadinessFailure(value, provider, frozenStage)
+                writeReadinessFailure(value, frozenStage)
             }.onFailure(failure::addSuppressed)
             throw failure
         } finally { composeRule.mainClock.autoAdvance = true }
@@ -221,7 +205,7 @@ class DiscoveryNativeViewportSelectionInstrumentedTest {
                 current.viewportSnapshot?.let { current.viewportIsCurrent(it.token) } == true && current.visibleIds.isEmpty()
             }
         } catch (failure: Throwable) {
-            runCatching { writeReadinessFailure(value, provider, "settled_empty_viewport") }.onFailure(failure::addSuppressed)
+            runCatching { writeReadinessFailure(value, "settled_empty_viewport") }.onFailure(failure::addSuppressed)
             throw failure
         }
         assertEquals(0, value.selectedMembers.get())
@@ -229,8 +213,8 @@ class DiscoveryNativeViewportSelectionInstrumentedTest {
         onMain { assertEquals(listOf(native), nativeViews(value.root)) }
         val observed = requireNotNull(value.click.get())
         val directory = File(requireNotNull(application.getExternalFilesDir(null)), "frontend-review").apply { check(isDirectory || mkdirs()) }
-        File(directory, "native-viewport-${provider.name.lowercase()}.json").writeText(JSONObject()
-            .put("provider", provider.name).put("scope", "synthetic_native_VM_correctness_with_frozen_Compose_clock")
+        File(directory, "native-viewport-maplibre.json").writeText(JSONObject()
+            .put("scope", "synthetic_native_VM_correctness_with_frozen_Compose_clock")
             .put("gestureAtNanos", value.gestureAt.get()).put("handlerAtNanos", observed.handledAtNanos)
             .put("initialAcceptedMembers", 2)
             .put("snapshotValidAtHandler", observed.snapshotValid).put("eligibleAtHandler", observed.eligible)
@@ -267,8 +251,8 @@ class DiscoveryNativeViewportSelectionInstrumentedTest {
             SideEffect { value.padding = padding }
             AnitabiTheme {
                 Box(Modifier.fillMaxSize()) {
-                    if (value.showMap) DiscoveryMap(state.mapDataVersion, state.mapPoints, state.provider,
-                        privacyReady = true, selectedIds = emptySet(), focusedPointId = null, imagesEnabled = true,
+                    if (value.showMap) DiscoveryMap(state.mapDataVersion, state.mapPoints,
+                        selectedIds = emptySet(), focusedPointId = null, imagesEnabled = true,
                         darkTheme = false, padding = padding, cameraCommand = state.cameraCommand,
                         onVisibleIdsChanged = {}, onPointClick = {}, onOverlapClick = {},
                         onCameraChanged = { value.cameraChanges.incrementAndGet(); value.vm.cameraChanged(it) },
@@ -285,7 +269,6 @@ class DiscoveryNativeViewportSelectionInstrumentedTest {
                             val current = value.vm.state.value
                             value.publicationAttempts.incrementAndGet(); value.lastPublicationMembers.set(ids.size)
                             value.lastTokenCurrent.set(token == current.viewportToken)
-                            value.lastProviderMatches.set(token.provider == current.provider)
                             value.lastDataVersionMatches.set(token.dataVersion == current.mapDataVersion)
                             value.vm.viewportCalculated(token, ids).also {
                                 if (it) value.acceptedPublications.incrementAndGet()
@@ -304,99 +287,80 @@ class DiscoveryNativeViewportSelectionInstrumentedTest {
         }
     }
 
-    private fun writeReadinessFailure(value: Harness, provider: MapProvider, stage: String = "initial_ready") {
+    private fun writeReadinessFailure(value: Harness, stage: String = "initial_ready") {
         val native = onMain { runCatching { nativeViews(value.root).singleOrNull() }.getOrNull() }
-        val google = AtomicReference<GoogleMap?>()
+        val resolved = AtomicReference<MapLibreMap?>()
         val callback = CountDownLatch(1)
         val accepting = AtomicBoolean(true)
         // Post-failure acquisition only: wait on the instrumentation thread, never Main or Compose time.
-        val acquired = if (native is NavigationView) runCatching {
+        val acquired = if (native is MapView) runCatching {
             onMain { native.getMapAsync { map ->
-                if (accepting.get()) google.set(map)
+                if (accepting.get()) resolved.set(map)
                 callback.countDown()
             } }
             callback.await(2, TimeUnit.SECONDS)
         }.getOrNull() else null
         accepting.set(false)
         val report = onMain {
-            // Navigation Projection/GoogleMap/OnMapReadyCallback checked 2026-10-10:
-            // one fresh projection is a camera snapshot; its pixels are map-relative, and map-ready does not prove layout.
             val current = value.vm.state.value
             val views = runCatching { nativeViews(value.root) }.getOrDefault(emptyList())
-            val sdk = google.get().takeIf { acquired == true && native in views }
-            val amap = (native as? AmapNativeView)?.takeIf { it in views }?.let { runCatching { it.map }.getOrNull() }
-            val googleProjection = runCatching { sdk?.projection }.getOrNull()
-            val amapProjection = runCatching { amap?.projection }.getOrNull()
+            val sdk = resolved.get().takeIf { acquired == true && native in views }
+            val projection = runCatching { sdk?.projection }.getOrNull()
             val bounds = runCatching {
-                googleProjection?.visibleRegion?.latLngBounds?.let {
-                    DiscoveryGeoBounds(it.southwest.latitude, it.southwest.longitude, it.northeast.latitude, it.northeast.longitude)
-                } ?: amapProjection?.visibleRegion?.latLngBounds?.let {
-                    DiscoveryGeoBounds(it.southwest.latitude, it.southwest.longitude, it.northeast.latitude, it.northeast.longitude)
+                projection?.visibleRegion?.latLngBounds?.let {
+                    DiscoveryGeoBounds(it.latitudeSouth, it.longitudeWest, it.latitudeNorth, it.longitudeEast)
                 }
             }.getOrNull()
             val camera = runCatching {
                 sdk?.cameraPosition?.let {
-                    DiscoveryCameraPosition(GeoPoint(it.target.latitude, it.target.longitude), it.zoom, it.bearing, it.tilt, provider)
-                } ?: amap?.cameraPosition?.let {
-                    DiscoveryCameraPosition(GeoPoint(it.target.latitude, it.target.longitude), it.zoom, it.bearing, it.tilt, provider)
+                    val target = requireNotNull(it.target)
+                    DiscoveryCameraPosition(GeoPoint(target.latitude, target.longitude),
+                        it.zoom.toFloat() + MapLibreDiscoveryMapAdapter.ZOOM_OFFSET, it.bearing.toFloat(), it.tilt.toFloat())
                 }
             }.getOrNull()
-            val members = current.mapPoints.filter { it.provider == provider }
-            // This fixture has two identical sources; reuse its already-converted AMap center without another SDK conversion.
-            val display = if (provider == MapProvider.GOOGLE || members.all { it.coordinate == value.fixtureSource }) members.map {
-                IndexedDiscoveryPoint(it.id, if (provider == MapProvider.GOOGLE) it.coordinate else value.expectedRestore.center)
-            } else null
-            val projected = if (googleProjection != null || amapProjection != null) runCatching {
-                display?.map { point ->
-                    googleProjection?.toScreenLocation(LatLng(point.coordinate.latitude, point.coordinate.longitude))?.let {
-                        ScreenPoint(it.x.toFloat(), it.y.toFloat())
-                    } ?: requireNotNull(amapProjection).toScreenLocation(AmapLatLng(point.coordinate.latitude, point.coordinate.longitude)).let {
-                        ScreenPoint(it.x.toFloat(), it.y.toFloat())
-                    }
+            val display = current.mapPoints.map { IndexedDiscoveryPoint(it.id, it.coordinate) }
+            val projected = projection?.let { runCatching {
+                display.map { point ->
+                    it.toScreenLocation(LatLng(point.coordinate.latitude, point.coordinate.longitude)).let { screen -> ScreenPoint(screen.x, screen.y) }
                 }
-            }.getOrNull() else null
+            }.getOrNull() }
             val content = native?.takeIf { it in views && it.width > 0 && it.height > 0 }?.let {
                 value.padding?.content(it.width, it.height)
             }
-            val queryCount = if (bounds != null && display != null) runCatching {
-                DiscoverySpatialIndex(DiscoveryIndexKey(current.mapDataVersion, provider), display).query(bounds).size
+            val queryCount = if (bounds != null) runCatching {
+                DiscoverySpatialIndex(DiscoveryIndexKey(current.mapDataVersion), display).query(bounds).size
             }.getOrNull() else null
             val observation = JSONObject().put("scope", "failure_time_fresh_projection_and_rebuilt_query_not_original_calculation")
-                .put("googleCallbackAcquisition", if (native !is NavigationView) "not_requested" else when (acquired) {
-                    true -> "observed"; false -> "timeout"; null -> "request_failed"
-                })
+                .put("mapCallbackAcquisition", when (acquired) { true -> "observed"; false -> "timeout"; null -> "request_failed" })
                 .put("sameNativeViewAtCapture", native != null && native in views)
                 .put("nativeWidth", native?.width ?: JSONObject.NULL).put("nativeHeight", native?.height ?: JSONObject.NULL)
                 .put("paddingBottomPx", value.padding?.bottom ?: JSONObject.NULL)
                 .put("paddingObserved", value.padding != null).put("contentNonEmpty", content?.let { it.right > it.left && it.bottom > it.top } ?: JSONObject.NULL)
-                .put("cameraAvailable", camera != null).put("projectionAvailable", googleProjection != null || amapProjection != null)
+                .put("cameraAvailable", camera != null).put("projectionAvailable", projection != null)
                 .put("boundsAvailable", bounds != null)
-                .put("displayCoordinatesAvailable", display != null)
                 .put("cameraTargetMatchesInitialRestore", camera?.let { abs(it.center.latitude - value.expectedRestore.center.latitude) < 0.000001 &&
                     abs(it.center.longitude - value.expectedRestore.center.longitude) < 0.000001 } ?: JSONObject.NULL)
                 .put("cameraZoomMatchesInitialRestore", camera?.let { abs(it.zoom - value.expectedRestore.zoom) < .001f } ?: JSONObject.NULL)
                 .put("cameraBearingMatchesInitialRestore", camera?.let { abs(it.bearing - value.expectedRestore.bearing) < .001f } ?: JSONObject.NULL)
                 .put("cameraTiltMatchesInitialRestore", camera?.let { abs(it.tilt - value.expectedRestore.tilt) < .001f } ?: JSONObject.NULL)
-                .put("failureCameraMatchesAuthoredGoogleOverview", (if (provider == MapProvider.GOOGLE)
-                    camera?.let { cameraMatches(it, AUTHORED_GOOGLE_OVERVIEW) } else null) ?: JSONObject.NULL)
-                .put("boundsContainMemberCount", if (bounds != null) display?.count { bounds.contains(it.coordinate) } ?: JSONObject.NULL else JSONObject.NULL)
+                .put("failureCameraMatchesAuthoredOverview", camera?.let { cameraMatches(it, AUTHORED_OVERVIEW) } ?: JSONObject.NULL)
+                .put("boundsContainMemberCount", if (bounds != null) display.count { bounds.contains(it.coordinate) } else JSONObject.NULL)
                 .put("projectedMemberCount", projected?.size ?: JSONObject.NULL)
                 .put("membersInsideNativeViewport", if (native != null) projected?.count { it.x >= 0f && it.x < native.width && it.y >= 0f && it.y < native.height } ?: JSONObject.NULL else JSONObject.NULL)
                 .put("membersInsidePaddedContent", if (content != null) projected?.count(content::contains) ?: JSONObject.NULL else JSONObject.NULL)
                 .put("membersNearContentCenter", if (content != null) projected?.count { abs(it.x - content.center.x) <= 3f && abs(it.y - content.center.y) <= 3f } ?: JSONObject.NULL else JSONObject.NULL)
                 .put("failureTimeRebuiltQueryMemberCount", queryCount ?: JSONObject.NULL)
-            JSONObject().put("provider", provider.name).put("scope", "native_VM_readiness_failure").put("stage", stage)
+            JSONObject().put("scope", "native_VM_readiness_failure").put("stage", stage)
                 .put("observationTiming", "fresh_after_failed_assertion_not_failed_wait_snapshot")
                 .put("failureProjectionObservation", observation)
                 .put("selectionCalls", value.selectionCalls.get()).put("selectedMembers", value.selectedMembers.get())
                 .put("lifecycle", value.hostLifecycle?.currentState?.name ?: JSONObject.NULL).put("nativeViewCount", views.size)
                 .put("allNativeViewsAttached", views.isNotEmpty() && views.all { it.isAttachedToWindow })
                 .put("allNativeViewsHaveSize", views.isNotEmpty() && views.all { it.width > 0 && it.height > 0 })
-                .put("sdkMapCallbackObserved", JSONObject.NULL).put("projectionEligibilityObserved", JSONObject.NULL)
                 .put("unavailable", value.unavailable).put("initialized", current.data.initialized)
                 .put("indexAvailable", current.data.indexAvailable).put("dataPreparing", current.dataPreparing)
                 .put("memberCount", current.pointsById.size).put("mapPointCount", current.mapPoints.size)
-                .put("unresolvedCount", current.unresolvedCount).put("listMode", current.listMode)
+                .put("listMode", current.listMode)
                 .put("locating", current.locating).put("commandPresent", current.cameraCommand != null)
                 .put("commandType", current.cameraCommand?.javaClass?.simpleName ?: JSONObject.NULL)
                 .put("currentSnapshot", current.viewportSnapshot?.let { current.viewportIsCurrent(it.token) } == true)
@@ -411,25 +375,20 @@ class DiscoveryNativeViewportSelectionInstrumentedTest {
                 .put("publicationAttempts", value.publicationAttempts.get()).put("acceptedPublications", value.acceptedPublications.get())
                 .put("lastPublicationMembers", value.lastPublicationMembers.get().takeIf { it >= 0 } ?: JSONObject.NULL)
                 .put("lastTokenCurrent", value.lastTokenCurrent.get() ?: JSONObject.NULL)
-                .put("lastProviderMatches", value.lastProviderMatches.get() ?: JSONObject.NULL)
                 .put("lastDataVersionMatches", value.lastDataVersionMatches.get() ?: JSONObject.NULL)
                 .put("sourceRequests", value.requests.get())
         }
         val directory = File(requireNotNull(application.getExternalFilesDir(null)), "frontend-review")
         check(directory.isDirectory || directory.mkdirs())
-        File(directory, "native-viewport-readiness-${provider.name.lowercase()}.json").writeText(report.toString())
+        File(directory, "native-viewport-readiness-maplibre.json").writeText(report.toString())
     }
 
-    private fun cameraReader(native: View): () -> GeoPoint = when (native) {
-        is NavigationView -> {
-            val sdk = AtomicReference<GoogleMap>()
-            onMain { native.getMapAsync { sdk.set(it) } }
-            composeRule.waitUntil(10_000) { sdk.get() != null }
-            val read: () -> GeoPoint = { requireNotNull(sdk.get()).cameraPosition.target.let { GeoPoint(it.latitude, it.longitude) } }
-            read
-        }
-        is AmapNativeView -> { { native.map.cameraPosition.target.let { GeoPoint(it.latitude, it.longitude) } } }
-        else -> error("Expected one actual provider SDK view")
+    private fun cameraReader(native: View): () -> GeoPoint {
+        check(native is MapView) { "Expected the MapLibre map view" }
+        val sdk = AtomicReference<MapLibreMap>()
+        onMain { native.getMapAsync { sdk.set(it) } }
+        composeRule.waitUntil(10_000) { sdk.get() != null }
+        return { requireNotNull(requireNotNull(sdk.get()).cameraPosition.target).let { GeoPoint(it.latitude, it.longitude) } }
     }
 
     private fun <T> onMain(block: () -> T): T {
@@ -454,7 +413,6 @@ class DiscoveryNativeViewportSelectionInstrumentedTest {
         val publicationAttempts = AtomicInteger()
         val lastPublicationMembers = AtomicInteger(-1)
         val lastTokenCurrent = AtomicReference<Boolean?>(null)
-        val lastProviderMatches = AtomicReference<Boolean?>(null)
         val lastDataVersionMatches = AtomicReference<Boolean?>(null)
         val panCameraChangedAtFailure = AtomicReference<Boolean?>(null)
         val gestureAt = AtomicLong()
@@ -471,7 +429,7 @@ class DiscoveryNativeViewportSelectionInstrumentedTest {
         const val VERSION = "100:synthetic-native-viewport"
         const val MAP = "viewport-native-map"
         const val SELECT = "viewport-select"
-        val AUTHORED_GOOGLE_OVERVIEW = DiscoveryCameraPosition(GeoPoint(37.0, 138.0), 4.5f)
+        val AUTHORED_OVERVIEW = DiscoveryCameraPosition(GeoPoint(37.0, 138.0), 4.5f)
         fun cameraMatches(camera: DiscoveryCameraPosition, expected: DiscoveryCameraPosition): Boolean =
             abs(camera.center.latitude - expected.center.latitude) < 0.000001 &&
                 abs(camera.center.longitude - expected.center.longitude) < 0.000001 &&
@@ -479,7 +437,7 @@ class DiscoveryNativeViewportSelectionInstrumentedTest {
                 abs(camera.bearing - expected.bearing) < .001f &&
                 abs(camera.tilt - expected.tilt) < .001f
         fun nativeViews(root: View): List<View> = buildList {
-            if (root is NavigationView || root is AmapNativeView) add(root)
+            if (root is MapView) add(root)
             else if (root is ViewGroup) repeat(root.childCount) { addAll(nativeViews(root.getChildAt(it))) }
         }
     }

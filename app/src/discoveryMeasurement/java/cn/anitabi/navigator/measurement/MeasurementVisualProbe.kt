@@ -12,13 +12,10 @@ import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import cn.anitabi.navigator.MainActivity
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadPhase
 import cn.anitabi.navigator.diagnostics.DiscoveryVisualFrame
 import cn.anitabi.navigator.diagnostics.NativePixelSample
 import cn.anitabi.navigator.diagnostics.nativePixelTemplatesMatch
-import com.amap.api.maps.MapView
-import com.google.android.libraries.navigation.NavigationView
 import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonNull
@@ -26,6 +23,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.maplibre.android.maps.MapView
 
 /** Read-only native pixels. Shared SDK icon bitmaps are referenced, never recycled or exported. */
 internal class MeasurementVisualProbe(private val application: DiscoveryMeasurementApplication) {
@@ -149,10 +147,9 @@ internal class MeasurementVisualProbe(private val application: DiscoveryMeasurem
         if (!resumed || owner == null || !owner.hasWindowFocus() || !current.isCurrent()) {
             reason = "inactive_or_invalidated_frame"; schedule(); return
         }
-        val views = descendants(owner.window.decorView).filter { it.isShown && it.isAttachedToWindow &&
-            (it is NavigationView || it is MapView) }
+        val views = descendants(owner.window.decorView).filter { it.isShown && it.isAttachedToWindow && it is MapView }
         val map = views.singleOrNull()
-        if (map == null || (current.adapter.provider == MapProvider.GOOGLE) != (map is NavigationView)) {
+        if (map == null) {
             reason = "native_view_not_unique"; schedule(); return
         }
         if (map.width != current.width || map.height != current.height) {

@@ -68,7 +68,7 @@ class HomeLayerViewModelTest {
         }, backgroundScope, now = { 0 }, requestIntervalMillis = 0)
         val vm = DiscoveryViewModel(repository, store, object : CurrentLocationProvider {
             override suspend fun currentLocation(): GeoPoint = location()
-        }, { null }, saved, preparationDispatcher = main, nearbyDispatcher = main)
+        }, saved, preparationDispatcher = main, nearbyDispatcher = main)
         stores += ViewModelStore().apply { put("home-${stores.size}", vm) }
         jobs += requireNotNull(vm.viewModelScope.coroutineContext[Job])
         return vm

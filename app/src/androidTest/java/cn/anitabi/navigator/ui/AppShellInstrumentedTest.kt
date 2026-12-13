@@ -87,8 +87,6 @@ class AppShellInstrumentedTest {
         get() = ApplicationProvider.getApplicationContext()
     private val settings get() = application.container.appSettingsStore
     private var originalOnboarding = false
-    private var originalConsent = false
-    private var originalAmapReady = false
     private var originalAppearance = AppAppearance.SYSTEM
     private var originalCamera: DiscoveryCameraPosition? = null
     private var originalDraft: cn.anitabi.navigator.core.model.PlannerDraft? = null
@@ -107,15 +105,9 @@ class AppShellInstrumentedTest {
         originalCamera = application.container.discoveryPreferences.lastCamera()
         settings.markOnboardingComplete()
         settings.setAppearance(AppAppearance.LIGHT)
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            originalConsent = settings.hasCurrentAmapPrivacyConsent()
-            originalAmapReady = application.container.amapPrivacyGate.isReady
-            settings.setAmapPrivacyConsent(false)
-            application.container.amapPrivacyGate.revoke()
-        }
-        // A saved Amap view without consent takes the real list fallback before any map is usable.
+        // A fixed saved view keeps each launch's first camera independent of earlier runs.
         application.container.discoveryPreferences.saveCamera(
-            DiscoveryCameraPosition(GeoPoint(0.0, 0.0), 5f, 0f, 0f, MapProvider.AMAP),
+            DiscoveryCameraPosition(GeoPoint(0.0, 0.0), 5f, 0f, 0f),
         )
     }
 
@@ -133,12 +125,6 @@ class AppShellInstrumentedTest {
         if (camera == null) {
             application.getSharedPreferences("discovery_view", Context.MODE_PRIVATE).edit().clear().commit()
         } else application.container.discoveryPreferences.saveCamera(camera)
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            settings.setAmapPrivacyConsent(originalConsent)
-            if (originalAmapReady) application.container.amapPrivacyGate.prepareIfAllowed(originalConsent)
-            else application.container.amapPrivacyGate.revoke()
-        }
-        assertEquals(originalAmapReady, application.container.amapPrivacyGate.isReady)
     }
 
     @Test
@@ -271,7 +257,6 @@ class AppShellInstrumentedTest {
     @Test
     fun returningHomeKeepsActiveNavigationAndTripsReopensIt() {
         // No service is started: the running state only exercises the real navigation UI.
-        assertFalse(application.container.amapPrivacyGate.isReady)
         assertFalse(AndroidLocationProvider.hasLocationPermission(application))
         val originalRuntime = NavigationRuntime.state.value
         val originalActiveTourId = ActiveNavigationStore.get(application)

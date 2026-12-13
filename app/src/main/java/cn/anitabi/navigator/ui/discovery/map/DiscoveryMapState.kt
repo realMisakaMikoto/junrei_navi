@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Density
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportInvalidation
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportToken
 import kotlin.math.abs
@@ -31,7 +30,6 @@ internal class DiscoveryMapEvents(
 internal class DiscoveryMapScene(
     val dataVersion: String,
     val points: List<DiscoveryMapPoint>,
-    val provider: MapProvider,
     val selectedIds: Set<String>,
     val focusedPointId: String?,
     val imagesEnabled: Boolean,
@@ -41,7 +39,7 @@ internal class DiscoveryMapScene(
     val fontDensity: Density,
 ) {
     val density: Float get() = fontDensity.density
-    val indexKey: DiscoveryIndexKey get() = DiscoveryIndexKey(dataVersion, provider)
+    val indexKey: DiscoveryIndexKey get() = DiscoveryIndexKey(dataVersion)
 }
 
 /** A work cover chosen for the current view, with what its artwork needs. */
@@ -64,7 +62,7 @@ internal class DiscoveryViewportDots(
     }
 }
 
-/** What one discovery map knows, for the life of one provider. */
+/** What one discovery map knows, for the life of its view. */
 @Stable
 internal class DiscoveryMapState {
     var adapter by mutableStateOf<DiscoveryMapAdapter?>(null)
@@ -78,8 +76,6 @@ internal class DiscoveryMapState {
     var viewport by mutableStateOf(DiscoveryViewportDots.EMPTY)
     /** The newest viewport inputs, written after each composition; plain so writing it recomposes nothing. */
     var currentInputs: Any? = null
-    /** Where the last finger lifted on the map view, for SDK tap callbacks that report another point. */
-    var lastTouchRelease: ScreenPoint? = null
     val generation = DiscoveryRequestGeneration()
 }
 
@@ -94,8 +90,6 @@ internal class DiscoveryMapSession(val map: DiscoveryMapAdapter) {
     var commandGeometry: DiscoveryCommandGeometry? = null
     /** Only a map that has already shown a settled camera flies; a new map jumps into place. */
     var mapSettled = false
-    /** Reports an arrival once the map has first come to rest at the bridge, ready to fly. */
-    var onArrivalSettled: (() -> Unit)? = null
     val dots = DiscoveryDotLayer(map, SystemClock::uptimeMillis)
     /** Bumped whenever a dot layer is added, so the sweep that retires the old one restarts. */
     var dotRevision by mutableIntStateOf(0)
@@ -103,8 +97,8 @@ internal class DiscoveryMapSession(val map: DiscoveryMapAdapter) {
     private var measuredWorldPixels: Double? = null
 
     /**
-     * Screen pixels the world spans at zoom 0, measured once through this map's projection. Both
-     * SDKs nominally use 256 dp; a measurement close to that snaps to it so tiles stay exact.
+     * Screen pixels the world spans at zoom 0, measured once through this map's projection. The map
+     * nominally uses 256 dp; a measurement close to that snaps to it so tiles stay exact.
      */
     fun worldPixelsAtZoomZero(density: Float): Double {
         measuredWorldPixels?.let { return it }

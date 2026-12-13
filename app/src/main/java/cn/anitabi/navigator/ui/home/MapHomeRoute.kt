@@ -8,7 +8,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,7 +25,6 @@ import cn.anitabi.navigator.ui.trips.SavedTripsViewModel
 import kotlinx.coroutines.awaitCancellation
 
 /** Same page the settings screen links for AMap; opened only on the user's tap. */
-private const val AMAP_POLICY_URL = "https://lbs.amap.com/api/android-sdk/summary"
 
 /** Connects the home screen to the shared view models. */
 @Composable
@@ -35,12 +33,10 @@ fun MapHomeRoute(
     selection: SearchViewModel,
     savedTrips: SavedTripsViewModel,
     ongoing: OngoingTrip?,
-    privacyReady: Boolean,
     imagesEnabled: Boolean,
     darkTheme: Boolean,
     classify: (GeoPoint) -> TerritoryRegion?,
     onImagesEnabled: (Boolean) -> Unit,
-    onAmapConsent: () -> Unit,
     onPlan: () -> Unit,
     onSavedTrip: (String) -> Unit,
     onResumeNavigation: () -> Unit,
@@ -51,7 +47,6 @@ fun MapHomeRoute(
     val selected by selection.state.collectAsStateWithLifecycle()
     val saved by savedTrips.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         viewModel.locate()
     }
@@ -88,7 +83,7 @@ fun MapHomeRoute(
             selection.toggleDiscoveryPoint(subject.anime, point.toPilgrimagePoint().copy(id = point.rawId))
         }
     }
-    val actions = remember(viewModel, selection, savedTrips, snapshot, selected, onPlan, onSavedTrip, onResumeNavigation, onSettings, onImagesEnabled, onAmapConsent) {
+    val actions = remember(viewModel, selection, savedTrips, snapshot, selected, onPlan, onSavedTrip, onResumeNavigation, onSettings, onImagesEnabled) {
         HomeActions(
             onDetent = viewModel::setDetent,
             onPanelPresentation = viewModel::rememberPanel,
@@ -141,10 +136,7 @@ fun MapHomeRoute(
                 else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             },
             onResetBearing = viewModel::resetBearing,
-            onProvider = viewModel::selectProvider,
             onImagesEnabled = onImagesEnabled,
-            onAmapConsent = onAmapConsent,
-            onAmapPolicy = { runCatching { uriHandler.openUri(AMAP_POLICY_URL) } },
             onRetryMap = viewModel::retryMap,
             onRefresh = viewModel::refresh,
             onMessageShown = viewModel::clearMessage,
@@ -168,7 +160,6 @@ fun MapHomeRoute(
             selection = selected,
             saved = saved,
             ongoing = ongoing,
-            privacyReady = privacyReady,
             imagesEnabled = imagesEnabled,
             darkTheme = darkTheme,
             classify = classify,

@@ -71,12 +71,6 @@ fun AppShell(
     val selection by searchViewModel.state.collectAsStateWithLifecycle()
     val navigation by navigationViewModel.state.collectAsStateWithLifecycle()
     val savedTrips: SavedTripsViewModel = viewModel(factory = SavedTripsViewModel.Factory(container.tourRepository))
-    var amapConsent by remember { mutableStateOf(container.appSettingsStore.hasCurrentAmapPrivacyConsent()) }
-    val setAmapConsent: (Boolean) -> Unit = { enabled ->
-        container.appSettingsStore.setAmapPrivacyConsent(enabled)
-        amapConsent = enabled
-        if (enabled) container.amapPrivacyGate.prepareIfAllowed(true) else container.amapPrivacyGate.revoke()
-    }
     val discovery by discoveryViewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var backgroundTip by remember { mutableStateOf(!container.appSettingsStore.hasSeenBackgroundTip()) }
@@ -134,12 +128,10 @@ fun AppShell(
                 selection = searchViewModel,
                 savedTrips = savedTrips,
                 ongoing = ongoingTrip(navigation),
-                privacyReady = amapConsent && container.amapPrivacyGate.isReady,
                 imagesEnabled = imagesEnabled,
                 darkTheme = darkTheme,
                 classify = container.territoryClassifier::classify,
                 onImagesEnabled = onImagesEnabledChange,
-                onAmapConsent = { setAmapConsent(true) },
                 onPlan = openPlanner,
                 onSavedTrip = { id -> controller.navigate(AppRoutes.trip(id)) },
                 onResumeNavigation = openNavigation,
@@ -188,8 +180,6 @@ fun AppShell(
             BackHandler { controller.popBackStack() }
             SettingsScreen(
                 onBack = { controller.popBackStack() }, telemetryConsentController = container.telemetryConsentController,
-                amapPrivacyConsentEnabled = amapConsent,
-                onAmapPrivacyConsentChange = setAmapConsent,
                 appearance = appearance, onAppearanceChange = onAppearanceChange,
                 imageMarkersEnabled = imagesEnabled, onImageMarkersEnabledChange = onImagesEnabledChange,
                 placesUpdating = discovery.data.refreshing,

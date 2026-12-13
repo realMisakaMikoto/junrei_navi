@@ -213,7 +213,7 @@ fun PlannerRoute(
             TextAction(DraftCopy.BACK_TRIPS, onBack, Modifier.fillMaxWidth())
         }
     } else {
-        val stops = remember(state.selectedPoints, classify) { stopsMapContent(state.selectedPoints, classify) }
+        val stops = remember(state.selectedPoints) { stopsMapContent(state.selectedPoints) }
         val route = remember(plan) { plan?.let(::routeMapContent) }
         PlannerScreen(
             state = state,

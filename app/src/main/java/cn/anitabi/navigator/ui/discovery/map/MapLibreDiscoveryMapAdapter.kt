@@ -1,0 +1,388 @@
+package cn.anitabi.navigator.ui.discovery.map
+
+import android.graphics.Bitmap
+import android.graphics.PointF
+import android.os.Handler
+import android.os.Looper
+import android.util.DisplayMetrics
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.navigation.normalizePhoneHeading
+import cn.anitabi.navigator.ui.map.LocalTileServer
+import com.google.gson.JsonArray
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression.get
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
+import org.maplibre.android.style.layers.PropertyFactory.iconImage
+import org.maplibre.android.style.layers.PropertyFactory.iconOffset
+import org.maplibre.android.style.layers.PropertyFactory.iconPitchAlignment
+import org.maplibre.android.style.layers.PropertyFactory.iconRotate
+import org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment
+import org.maplibre.android.style.layers.PropertyFactory.symbolSortKey
+import org.maplibre.android.style.layers.RasterLayer
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.android.style.sources.RasterSource
+import org.maplibre.android.style.sources.TileSet
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.Point
+
+/**
+ * Discovery on MapLibre. Coordinates are WGS-84 throughout, so display and source coordinates are
+ * the same. Zoom crosses this boundary in Google's scale (a 256 dp world at zoom 0) because the
+ * discovery logic, the saved cameras and the dot tiles were all tuned to it; MapLibre's own zoom is
+ * one level lower for the same view.
+ *
+ * The map may change style at any time (a theme switch), which drops everything added at runtime,
+ * so this adapter keeps its own markers and dot layers and reinstalls them in [attach].
+ */
+internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : DiscoveryMapAdapter {
+    private class MarkerEntry(val coordinate: GeoPoint, val imageId: String, val offset: FloatArray, val z: Float)
+    private class DotEntry(val tileId: String, val zIndex: Float)
+    private class UserEntry(val coordinate: GeoPoint, val imageId: String, val rotation: Float)
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var style: Style? = null
+    private val markers = LinkedHashMap<String, MarkerEntry>()
+    private val markerImages = HashMap<String, Bitmap>()
+    private val dots = ArrayList<DotEntry>()
+    private var user: UserEntry? = null
+    private var userImage: Pair<DiscoveryUserLocationStyle, Bitmap>? = null
+    private var flushPosted = false
+    private var contentPadding = DoubleArray(4)
+    private val removeListeners = ArrayList<() -> Unit>()
+
+    override val maxZoom: Float get() = map.maxZoomLevel.toFloat() + ZOOM_OFFSET
+    override val minZoom: Float get() = map.minZoomLevel.toFloat() + ZOOM_OFFSET
+    override val centresOnContent = true
+
+    /** Installs this adapter's layers on a newly loaded style. */
+    fun attach(loaded: Style) {
+        style = loaded
+        loaded.addSource(GeoJsonSource(MARKER_SOURCE))
+        loaded.addLayer(SymbolLayer(MARKER_LAYER, MARKER_SOURCE).withProperties(
+            iconImage(get("image")), iconOffset(get("offset")), symbolSortKey(get("z")),
+            iconAllowOverlap(true), iconIgnorePlacement(true),
+        ))
+        loaded.addSource(GeoJsonSource(USER_SOURCE))
+        loaded.addLayer(SymbolLayer(USER_LAYER, USER_SOURCE).withProperties(
+            iconImage(get("image")), iconRotate(get("rotate")),
+            iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+            iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
+            iconAllowOverlap(true), iconIgnorePlacement(true),
+        ))
+        markerImages.forEach { (id, bitmap) -> loaded.addImage(id, bitmap) }
+        userImage?.let { (_, bitmap) -> loaded.addImage(USER_IMAGE, bitmap) }
+        dots.forEach { installDots(loaded, it) }
+        flushMarkers()
+        flushUser()
+    }
+
+    override fun displayCoordinate(id: String, source: GeoPoint): GeoPoint = source
+    override fun sourceCoordinate(display: GeoPoint): GeoPoint = display
+    override fun trimCoordinates(ids: Set<String>) = Unit
+
+    override fun project(displayCoordinate: GeoPoint): ScreenPoint =
+        map.projection.toScreenLocation(displayCoordinate.latLng()).let { ScreenPoint(it.x, it.y) }
+
+    override fun projector(): (GeoPoint) -> ScreenPoint {
+        val projection = map.projection
+        return { coordinate -> projection.toScreenLocation(coordinate.latLng()).let { ScreenPoint(it.x, it.y) } }
+    }
+
+    override fun bounds(): DiscoveryGeoBounds = map.projection.visibleRegion.latLngBounds.let {
+        DiscoveryGeoBounds(it.latitudeSouth, it.longitudeWest, it.latitudeNorth, it.longitudeEast)
+    }
+
+    override fun camera(): DiscoveryCameraPosition = map.cameraPosition.let {
+        val target = it.target ?: LatLng(0.0, 0.0)
+        DiscoveryCameraPosition(GeoPoint(target.latitude, target.longitude), it.zoom.toFloat() + ZOOM_OFFSET,
+            it.bearing.toFloat(), it.tilt.toFloat())
+    }
+
+    override fun configure(dark: Boolean, padding: DiscoveryMapPadding, width: Int, height: Int) {
+        val content = padding.content(width, height)
+        contentPadding = doubleArrayOf(content.left.toDouble(), content.top.toDouble(),
+            (width - content.right).toDouble(), (height - content.bottom).toDouble())
+        map.moveCamera(CameraUpdateFactory.paddingTo(contentPadding))
+        // Attribution stays above the card, inside the part of the map left visible.
+        map.uiSettings.setAttributionMargins(content.left.toInt() + ATTRIBUTION_MARGIN_PX, 0, 0,
+            (height - content.bottom).toInt() + ATTRIBUTION_MARGIN_PX)
+    }
+
+    override fun listen(
+        onIdle: () -> Unit,
+        onMove: () -> Unit,
+        onGesture: () -> Unit,
+        onMarker: (String) -> Unit,
+        onMapTap: (ScreenPoint) -> Unit,
+    ) {
+        val idle = MapLibreMap.OnCameraIdleListener { onIdle() }
+        val started = MapLibreMap.OnCameraMoveStartedListener { reason ->
+            onMove()
+            if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) onGesture()
+        }
+        val moving = MapLibreMap.OnCameraMoveListener { onMove() }
+        val click = MapLibreMap.OnMapClickListener { latLng ->
+            val screen = map.projection.toScreenLocation(latLng)
+            val hit = runCatching { map.queryRenderedFeatures(screen, MARKER_LAYER) }.getOrNull()
+                ?.firstNotNullOfOrNull { it.getStringProperty("id") }
+            if (hit != null) onMarker(hit) else onMapTap(ScreenPoint(screen.x, screen.y))
+            true
+        }
+        map.addOnCameraIdleListener(idle)
+        map.addOnCameraMoveStartedListener(started)
+        map.addOnCameraMoveListener(moving)
+        map.addOnMapClickListener(click)
+        removeListeners += {
+            map.removeOnCameraIdleListener(idle)
+            map.removeOnCameraMoveStartedListener(started)
+            map.removeOnCameraMoveListener(moving)
+            map.removeOnMapClickListener(click)
+        }
+    }
+
+    override fun fromScreen(point: ScreenPoint): GeoPoint? =
+        map.projection.fromScreenLocation(PointF(point.x, point.y))
+            ?.takeIf { it.latitude.isFinite() && it.longitude.isFinite() }
+            ?.let { GeoPoint(it.latitude, it.longitude.wrapLongitude()) }
+
+    override fun addDotOverlay(source: DiscoveryDotSource, zIndex: Float, onTile: () -> Unit): DiscoveryDotOverlay {
+        val entry = DotEntry(LocalTileServer.register({ x, y, zoom -> source.tile(x, y, zoom) }, onTile), zIndex)
+        dots += entry
+        style?.let { installDots(it, entry) }
+        return DiscoveryDotOverlay {
+            dots.remove(entry)
+            style?.let { loaded ->
+                runCatching { loaded.removeLayer(dotLayerId(entry)) }
+                runCatching { loaded.removeSource(dotLayerId(entry)) }
+            }
+            LocalTileServer.unregister(entry.tileId)
+        }
+    }
+
+    override fun upsert(id: String, coordinate: GeoPoint, title: String, icon: DiscoveryMarkerBitmap, selected: Boolean) {
+        val imageId = "$MARKER_IMAGE_PREFIX$id"
+        if (markerImages[imageId] !== icon.bitmap) {
+            markerImages[imageId] = icon.bitmap
+            style?.addImage(imageId, icon.bitmap)
+        }
+        markers[id] = MarkerEntry(coordinate, imageId, anchorOffset(icon), if (selected) 2f else 1f)
+        scheduleFlush()
+    }
+
+    override fun remove(id: String) {
+        val entry = markers.remove(id) ?: return
+        markerImages.remove(entry.imageId)
+        scheduleFlush()
+        // The image goes once the source no longer names it.
+        handler.post { if (entry.imageId !in markerImages) runCatching { style?.removeImage(entry.imageId) } }
+    }
+
+    override fun setUserLocation(displayCoordinate: GeoPoint?, headingDegrees: Float?, density: Float, dark: Boolean) {
+        if (displayCoordinate == null) {
+            user = null
+            flushUser()
+            return
+        }
+        val heading = headingDegrees?.let(::normalizePhoneHeading)
+        val look = DiscoveryUserLocationStyle(density, dark, heading != null)
+        if (userImage?.first != look) {
+            val bitmap = discoveryUserLocationArtwork(look).bitmap
+            userImage = look to bitmap
+            style?.addImage(USER_IMAGE, bitmap)
+        }
+        user = UserEntry(displayCoordinate, USER_IMAGE, heading ?: 0f)
+        flushUser()
+    }
+
+    override fun restore(position: DiscoveryCameraPosition, onSettled: () -> Unit) {
+        map.moveCamera(CameraUpdateFactory.newCameraPosition(
+            cameraAt(position.center.latLng(), position.zoom, position.bearing.toDouble(), position.tilt.toDouble()),
+        ))
+        onSettled()
+    }
+
+    override fun focus(coordinate: GeoPoint, zoom: Float, content: ScreenRect, minimallyPan: Boolean, onSettled: () -> Unit) {
+        if (!minimallyPan) map.moveCamera(CameraUpdateFactory.newCameraPosition(cameraAt(coordinate.latLng(), zoom)))
+        scrollBy(focusPan(project(coordinate), content, minimallyPan))
+        onSettled()
+    }
+
+    override fun fit(coordinates: List<GeoPoint>, padding: DiscoveryMapPadding, width: Int, height: Int, onSettled: () -> Unit) {
+        if (coordinates.isEmpty() || width <= 0 || height <= 0) return onSettled()
+        if (coordinates.distinct().size == 1) {
+            map.moveCamera(CameraUpdateFactory.newCameraPosition(cameraAt(coordinates.first().latLng(), SINGLE_POINT_ZOOM.coerceAtMost(maxZoom))))
+            return onSettled()
+        }
+        val bounds = LatLngBounds.Builder().includes(coordinates.map { it.latLng() }).build()
+        val content = padding.content(width, height)
+        val margin = minOf(content.right - content.left, content.bottom - content.top) * FIT_MARGIN_FRACTION
+        val fitted = map.getCameraForLatLngBounds(bounds, intArrayOf(
+            (content.left + margin).toInt(), (content.top + margin).toInt(),
+            (width - content.right + margin).toInt(), (height - content.bottom + margin).toInt(),
+        ), 0.0, 0.0)
+        val target = fitted?.target
+        if (target != null) {
+            // The fitted target is the centre of the content, so the content padding keeps it there.
+            map.moveCamera(CameraUpdateFactory.newCameraPosition(
+                cameraAt(target, fitted.zoom.toFloat() + ZOOM_OFFSET, bearing = 0.0, tilt = 0.0),
+            ))
+        }
+        onSettled()
+    }
+
+    override fun resetBearing(onSettled: () -> Unit) {
+        val current = map.cameraPosition
+        map.moveCamera(CameraUpdateFactory.newCameraPosition(
+            CameraPosition.Builder(current).bearing(0.0).tilt(0.0).padding(contentPadding).build(),
+        ))
+        onSettled()
+    }
+
+    override fun animate(center: GeoPoint, zoom: Float, durationMillis: Int, onFinish: () -> Unit, onCancel: () -> Unit) {
+        val finished = onFinish
+        val cancelled = onCancel
+        map.easeCamera(CameraUpdateFactory.newCameraPosition(cameraAt(center.latLng(), zoom)), durationMillis,
+            object : MapLibreMap.CancelableCallback {
+                override fun onFinish() = finished()
+                override fun onCancel() = cancelled()
+            })
+    }
+
+    override fun nudge(coordinate: GeoPoint, content: ScreenRect, onSettled: () -> Unit) {
+        scrollBy(focusPan(project(coordinate), content, minimallyPan = false))
+        onSettled()
+    }
+
+    override fun snapshot(onReady: (Bitmap?) -> Unit) = map.snapshot { onReady(it) }
+
+    override fun stop() = map.cancelTransitions()
+
+    override fun close() {
+        removeListeners.forEach { it() }
+        removeListeners.clear()
+        handler.removeCallbacksAndMessages(null)
+        dots.forEach { LocalTileServer.unregister(it.tileId) }
+        style?.takeIf { it.isFullyLoaded }?.let { loaded ->
+            runCatching {
+                dots.forEach { loaded.removeLayer(dotLayerId(it)); loaded.removeSource(dotLayerId(it)) }
+                loaded.removeLayer(MARKER_LAYER)
+                loaded.removeLayer(USER_LAYER)
+                loaded.removeSource(MARKER_SOURCE)
+                loaded.removeSource(USER_SOURCE)
+                markerImages.keys.forEach(loaded::removeImage)
+                loaded.removeImage(USER_IMAGE)
+            }
+        }
+        dots.clear()
+        markers.clear()
+        markerImages.clear()
+        user = null
+        userImage = null
+        style = null
+    }
+
+    private fun installDots(loaded: Style, entry: DotEntry) {
+        val id = dotLayerId(entry)
+        val tiles = TileSet(TILEJSON_VERSION, LocalTileServer.urlTemplate(entry.tileId)).apply {
+            setMinZoom(0f)
+            setMaxZoom(MAX_DOT_TILE_ZOOM)
+        }
+        loaded.addSource(RasterSource(id, tiles, DOT_TILE_SIZE))
+        // Newer dot layers draw above older ones, and every dot layer under the markers.
+        loaded.addLayerBelow(RasterLayer(id, id), MARKER_LAYER)
+    }
+
+    private fun scheduleFlush() {
+        if (flushPosted) return
+        flushPosted = true
+        handler.post {
+            flushPosted = false
+            flushMarkers()
+        }
+    }
+
+    private fun flushMarkers() {
+        val source = style?.getSourceAs<GeoJsonSource>(MARKER_SOURCE) ?: return
+        source.setGeoJson(FeatureCollection.fromFeatures(markers.map { (id, entry) ->
+            Feature.fromGeometry(entry.coordinate.point()).apply {
+                addStringProperty("id", id)
+                addStringProperty("image", entry.imageId)
+                addNumberProperty("z", entry.z)
+                addProperty("offset", JsonArray().apply { add(entry.offset[0]); add(entry.offset[1]) })
+            }
+        }))
+    }
+
+    private fun flushUser() {
+        val source = style?.getSourceAs<GeoJsonSource>(USER_SOURCE) ?: return
+        val current = user
+        source.setGeoJson(FeatureCollection.fromFeatures(listOfNotNull(current?.let {
+            Feature.fromGeometry(it.coordinate.point()).apply {
+                addStringProperty("image", it.imageId)
+                addNumberProperty("rotate", it.rotation)
+            }
+        })))
+    }
+
+    /** Google-scale [zoom] to a MapLibre camera at [target], keeping the content padding. */
+    private fun cameraAt(
+        target: LatLng,
+        zoom: Float,
+        bearing: Double = map.cameraPosition.bearing,
+        tilt: Double = map.cameraPosition.tilt,
+    ): CameraPosition = CameraPosition.Builder().target(target).zoom((zoom - ZOOM_OFFSET).toDouble())
+        .bearing(bearing).tilt(tilt).padding(contentPadding).build()
+
+    /** Moves the camera by screen pixels, like Google's scrollBy: content shifts the other way. */
+    private fun scrollBy(offset: ScreenPoint) {
+        if (offset.x == 0f && offset.y == 0f) return
+        val projection = map.projection
+        val target = map.cameraPosition.target ?: return
+        val centre = projection.toScreenLocation(target)
+        val moved = projection.fromScreenLocation(PointF(centre.x + offset.x, centre.y + offset.y)) ?: return
+        map.moveCamera(CameraUpdateFactory.newCameraPosition(
+            CameraPosition.Builder(map.cameraPosition).target(moved).padding(contentPadding).build(),
+        ))
+    }
+
+    internal companion object {
+        /** MapLibre zoom is one level below the Google scale the discovery logic and saved cameras use. */
+        const val ZOOM_OFFSET = 1f
+        const val SINGLE_POINT_ZOOM = 16f
+        const val FIT_MARGIN_FRACTION = .08f
+        const val ATTRIBUTION_MARGIN_PX = 16
+        const val MARKER_SOURCE = "discovery-markers"
+        const val MARKER_LAYER = "discovery-markers"
+        const val MARKER_IMAGE_PREFIX = "discovery-marker:"
+        const val USER_SOURCE = "discovery-user"
+        const val USER_LAYER = "discovery-user"
+        const val USER_IMAGE = "discovery-user"
+        const val TILEJSON_VERSION = "2.2.0"
+        /** Dot tiles are 256 dp, so MapLibre asks for them at Google's tile zoom. */
+        const val DOT_TILE_SIZE = 256
+        const val MAX_DOT_TILE_ZOOM = 22f
+
+        private fun dotLayerId(entry: DotEntry) = "discovery-dots:${entry.tileId}"
+    }
+}
+
+/** Icon offset in MapLibre's logical pixels that puts the bitmap's anchor on the coordinate. */
+private fun anchorOffset(icon: DiscoveryMarkerBitmap): FloatArray {
+    val ratio = icon.bitmap.density.takeIf { it > 0 }?.let { it.toFloat() / DisplayMetrics.DENSITY_DEFAULT } ?: 1f
+    return floatArrayOf((.5f - icon.anchorX) * icon.bitmap.width / ratio, (.5f - icon.anchorY) * icon.bitmap.height / ratio)
+}
+
+private fun GeoPoint.latLng() = LatLng(latitude, longitude)
+
+private fun GeoPoint.point(): Point = Point.fromLngLat(longitude, latitude)
+
+private fun Double.wrapLongitude(): Double = ((this + 180.0).mod(360.0)) - 180.0

@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Point
+import android.graphics.PointF
 import android.graphics.Rect
 import android.os.Build
 import android.os.Debug
@@ -28,7 +29,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.data.images.AnitabiImageReference
 import cn.anitabi.navigator.data.images.AnitabiImageVariant
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
@@ -40,10 +40,12 @@ import coil3.decode.DataSource
 import coil3.intercept.Interceptor
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.android.gms.maps.GoogleMap
-import com.google.android.gms.maps.model.LatLng
-import com.google.android.libraries.navigation.NavigationView
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdate
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
 import java.io.File
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
@@ -65,7 +67,7 @@ class DiscoveryNativeMapPerformanceTest {
     @get:Rule val composeRule = createComposeRule()
 
     @Test
-    fun googleDenseMembershipAndNativePixelsReportWindowMetrics() {
+    fun denseMembershipAndNativePixelsReportWindowMetrics() {
         val harness = Harness()
         val (view, sdk) = show(harness)
         val fontDensity = composeRule.runOnIdle { harness.fontDensity }
@@ -96,8 +98,7 @@ class DiscoveryNativeMapPerformanceTest {
                 composeRule.waitUntil(30_000) { harness.visibleVersion == harness.version && harness.visible.isEmpty() }
                 awaitDots(view, anchors, present = false, timeoutMs = 15_000).recycle()
                 val points = List(size) { index ->
-                    DiscoveryMapPoint("synthetic::dense-$size-$index", 901L, groups[index % groups.size].first,
-                        MapProvider.GOOGLE, "", Color.MAGENTA)
+                    DiscoveryMapPoint("synthetic::dense-$size-$index", 901L, groups[index % groups.size].first, "", Color.MAGENTA)
                 }
                 val expectedIds = points.mapTo(HashSet(size)) { it.id }
                 val heap = HeapSamples()
@@ -116,7 +117,7 @@ class DiscoveryNativeMapPerformanceTest {
                     }
                     composeRule.waitUntil(remainingMs(startedNs)) {
                         heap.sample()
-                        check(!harness.unavailable) { "Google native map unavailable during dense rebuild" }
+                        check(!harness.unavailable) { "Native map unavailable during dense rebuild" }
                         harness.visibleVersion == harness.version && harness.visible == expectedIds
                     }
                     visibleMs = (harness.visibleAtNs - startedNs) / 1_000_000.0
@@ -132,9 +133,9 @@ class DiscoveryNativeMapPerformanceTest {
                         .put("elapsedMs", (System.nanoTime() - startedNs) / 1_000_000.0)
                         .put("heap", heap.summary()).put("windowFrames", frames.finish())
                     results.put(result)
-                    File(directory, "native-google-dense-metrics-api${Build.VERSION.SDK_INT}.json").writeText(report.toString(2))
+                    File(directory, "native-maplibre-dense-metrics-api${Build.VERSION.SDK_INT}.json").writeText(report.toString(2))
                     screenshot?.let {
-                        try { saveMapCrop(it, view, File(directory, "native-google-dense-$size-api${Build.VERSION.SDK_INT}.png")) }
+                        try { saveMapCrop(it, view, File(directory, "native-maplibre-dense-$size-api${Build.VERSION.SDK_INT}.png")) }
                         finally { it.recycle() }
                     }
                 }
@@ -146,7 +147,7 @@ class DiscoveryNativeMapPerformanceTest {
     }
 
     @Test
-    fun googleViewportUpdatesConserveMembershipAndReuseImages() {
+    fun viewportUpdatesConserveMembershipAndReuseImages() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val previousLoader = SingletonImageLoader.get(context)
         val imageRequests = AtomicInteger()
@@ -193,13 +194,12 @@ class DiscoveryNativeMapPerformanceTest {
             for (size in listOf(1_000, 10_000, 100_000)) {
                 val pointGroups = List(size) { index -> if (index == 0) imageGroup else denseGroups[(index - 1) % denseGroups.size] }
                 val points = List(size) { index ->
-                    DiscoveryMapPoint("synthetic::viewport-$size-$index", if (index == 0) 902L else 901L, groups[pointGroups[index]].first,
-                        MapProvider.GOOGLE, "", Color.MAGENTA, subjectImageUrl = IMAGE_URL.takeIf { index == 0 })
+                    DiscoveryMapPoint("synthetic::viewport-$size-$index", if (index == 0) 902L else 901L, groups[pointGroups[index]].first, "", Color.MAGENTA, subjectImageUrl = IMAGE_URL.takeIf { index == 0 })
                 }
                 val allIds = points.mapTo(HashSet(size)) { it.id }
                 composeRule.runOnIdle { harness.points = points; harness.version++ }
                 composeRule.waitUntil(LOAD_TIMEOUT_MS) {
-                    check(!harness.unavailable) { "Google map unavailable while preparing viewport fixture" }
+                    check(!harness.unavailable) { "Native map unavailable while preparing viewport fixture" }
                     harness.visibleVersion == harness.version && harness.visible == allIds
                 }
                 awaitDots(view, denseGroups.map { groups[it].second }, true, 15_000).recycle()
@@ -223,11 +223,11 @@ class DiscoveryNativeMapPerformanceTest {
                             startedNs = System.nanoTime()
                             frames.begin(startedNs)
                             val update = when (stage) {
-                                "partial" -> CameraUpdateFactory.scrollBy((content.right - content.left) * .25f, 0f)
+                                "partial" -> scrollBy(sdk, (content.right - content.left) * .25f, 0f)
                                 "inside-padding" -> {
                                     val probe = sdk.projection.toScreenLocation(LatLng(source.latitude, source.longitude))
                                     val targetY = content.bottom + (view.height - content.bottom) / 2
-                                    CameraUpdateFactory.scrollBy(0f, probe.y - targetY)
+                                    scrollBy(sdk, 0f, probe.y - targetY)
                                 }
                                 else -> CameraUpdateFactory.newCameraPosition(origin)
                             }
@@ -235,6 +235,7 @@ class DiscoveryNativeMapPerformanceTest {
                         }
                         val projected = composeRule.runOnIdle { groups.map {
                             sdk.projection.toScreenLocation(LatLng(it.first.latitude, it.first.longitude))
+                                .let { screen -> Point(screen.x.roundToInt(), screen.y.roundToInt()) }
                         } }
                         val visibleGroups = projected.indices.filterTo(hashSetOf()) {
                             content.contains(ScreenPoint(projected[it].x.toFloat(), projected[it].y.toFloat()))
@@ -252,7 +253,7 @@ class DiscoveryNativeMapPerformanceTest {
                         result.put("expectedVisibleMembers", expectedIds.size).put("expectedVisibleImage", imageVisible)
                         composeRule.waitUntil(remainingMs(startedNs)) {
                             heap.sample()
-                            check(!harness.unavailable) { "Google map unavailable during viewport update" }
+                            check(!harness.unavailable) { "Native map unavailable during viewport update" }
                             harness.idleCount > idleBefore && harness.visibleIdleCount == harness.idleCount &&
                                 harness.visibleAtNs >= startedNs && harness.visibleVersion == version && harness.visible == expectedIds
                         }
@@ -277,9 +278,9 @@ class DiscoveryNativeMapPerformanceTest {
                             .put("cameraUpdateToVisibleMs", visibleMs).put("cameraUpdateToPixelsMs", pixelsMs)
                             .put("imageRequestsAfter", imageRequests.get()).put("heap", heap.summary()).put("windowFrames", frames.finish())
                         results.put(result)
-                        File(directory, "native-google-viewport-metrics-api${Build.VERSION.SDK_INT}.json").writeText(report.toString(2))
+                        File(directory, "native-maplibre-viewport-metrics-api${Build.VERSION.SDK_INT}.json").writeText(report.toString(2))
                         screenshot?.let {
-                            try { saveMapCrop(it, view, File(directory, "native-google-viewport-$size-$stage-api${Build.VERSION.SDK_INT}.png")) }
+                            try { saveMapCrop(it, view, File(directory, "native-maplibre-viewport-$size-$stage-api${Build.VERSION.SDK_INT}.png")) }
                             finally { it.recycle() }
                         }
                     }
@@ -308,7 +309,15 @@ class DiscoveryNativeMapPerformanceTest {
         } catch (error: Throwable) { latest?.recycle(); throw error }
     }
 
-    private fun show(harness: Harness): Pair<NavigationView, GoogleMap> {
+    /** Called on Main; the camera move a drag by [dx], [dy] screen pixels would make, keeping zoom and padding. */
+    private fun scrollBy(sdk: MapLibreMap, dx: Float, dy: Float): CameraUpdate {
+        val camera = sdk.cameraPosition
+        val centre = sdk.projection.toScreenLocation(requireNotNull(camera.target))
+        val target = sdk.projection.fromScreenLocation(PointF(centre.x + dx, centre.y + dy))
+        return CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(camera).target(target).build())
+    }
+
+    private fun show(harness: Harness): Pair<MapView, MapLibreMap> {
         composeRule.setContent {
             val context = LocalContext.current
             val root = LocalView.current.rootView
@@ -318,7 +327,6 @@ class DiscoveryNativeMapPerformanceTest {
             AnitabiTheme {
                 DiscoveryMap(
                     dataVersion = "synthetic-dense-$version", points = harness.points,
-                    provider = MapProvider.GOOGLE, privacyReady = true,
                     selectedIds = emptySet(), focusedPointId = null, imagesEnabled = harness.imagesEnabled, darkTheme = false,
                     padding = PADDING,
                     cameraCommand = DiscoveryCameraCommand.Restore(1L, DiscoveryCameraPosition(GeoPoint(0.0, 0.0), harness.zoom)),
@@ -334,25 +342,25 @@ class DiscoveryNativeMapPerformanceTest {
             }
         }
         composeRule.waitUntil(30_000) {
-            check(!harness.unavailable) { "Google native map unavailable" }
+            check(!harness.unavailable) { "Native map unavailable" }
             harness.cameraReady && harness.visibleVersion == 0
         }
         val view = composeRule.runOnIdle { nativeViews(harness.root).single() }
-        var sdk: GoogleMap? = null
+        var sdk: MapLibreMap? = null
         composeRule.runOnIdle { view.getMapAsync { sdk = it } }
         composeRule.waitUntil(10_000) { sdk != null }
         return view to requireNotNull(sdk)
     }
 
-    private fun authoredGroups(view: View, sdk: GoogleMap): List<Pair<GeoPoint, Point>> = composeRule.runOnIdle {
+    private fun authoredGroups(view: View, sdk: MapLibreMap): List<Pair<GeoPoint, Point>> = composeRule.runOnIdle {
         // This screen-authored grid is converted only in memory; no source or device locations are used.
         val content = PADDING.content(view.width, view.height)
         val projection = sdk.projection
         (0..2).flatMap { row -> (0..2).map { column ->
-            val screen = Point((content.left + (content.right - content.left) * (.2f + .3f * column)).roundToInt(),
-                (content.top + (content.bottom - content.top) * (.2f + .3f * row)).roundToInt())
-            val source = requireNotNull(projection.fromScreenLocation(screen)) { "Authored grid must intersect the map plane" }
-            GeoPoint(source.latitude, source.longitude) to projection.toScreenLocation(source)
+            val screen = PointF((content.left + (content.right - content.left) * (.2f + .3f * column)).roundToInt().toFloat(),
+                (content.top + (content.bottom - content.top) * (.2f + .3f * row)).roundToInt().toFloat())
+            val source = projection.fromScreenLocation(screen)
+            GeoPoint(source.latitude, source.longitude) to projection.toScreenLocation(source).let { Point(it.x.roundToInt(), it.y.roundToInt()) }
         } }
     }
 
@@ -476,8 +484,8 @@ class DiscoveryNativeMapPerformanceTest {
             is ContextWrapper -> activity(context.baseContext)
             else -> error("Expected an activity-backed map window")
         }
-        fun nativeViews(root: View): List<NavigationView> = buildList {
-            if (root is NavigationView) add(root)
+        fun nativeViews(root: View): List<MapView> = buildList {
+            if (root is MapView) add(root)
             else if (root is ViewGroup) repeat(root.childCount) { addAll(nativeViews(root.getChildAt(it))) }
         }
         fun pixelNear(bitmap: Bitmap, x: Int, y: Int, expected: Int): Boolean = (-2..2).any { dx -> (-2..2).any { dy ->

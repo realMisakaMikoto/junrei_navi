@@ -36,7 +36,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadPhase
 import cn.anitabi.navigator.diagnostics.LocalDiscoveryTrace
 import cn.anitabi.navigator.ui.TestTags
@@ -44,7 +43,6 @@ import cn.anitabi.navigator.ui.copy.HomeCopy
 import cn.anitabi.navigator.ui.copy.TripCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.MapControls
-import cn.anitabi.navigator.ui.design.Segmented
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.SwitchRow
@@ -166,13 +164,7 @@ private fun BoxScope.HomeOverlay(
 
 @Composable
 private fun LayersMenu(ui: HomeUi, actions: HomeActions) {
-    val d = ui.discovery
     Column(Modifier.width(280.dp).padding(horizontal = Space.l, vertical = Space.xs)) {
         SwitchRow(HomeCopy.SHOW_SCREENSHOTS, ui.imagesEnabled, actions.onImagesEnabled)
-        if (d.providerChoices.size > 1) Segmented(
-            listOf(HomeCopy.REGION_OTHER, HomeCopy.REGION_CHINA),
-            if (d.provider == MapProvider.AMAP) 1 else 0,
-            { actions.onProvider(if (it == 1) MapProvider.AMAP else MapProvider.GOOGLE) },
-        )
     }
 }

@@ -4,8 +4,6 @@ import android.graphics.Bitmap
 import android.animation.ValueAnimator
 import android.graphics.Color
 import android.graphics.Rect
-import android.os.Build
-import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,7 +26,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.anitabi.navigator.TestAnitabiApplication
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadOutcome
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadPhase
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadTrace
@@ -37,11 +34,6 @@ import cn.anitabi.navigator.data.images.AnitabiImageReference
 import cn.anitabi.navigator.data.images.AnitabiImageVariant
 import cn.anitabi.navigator.diagnostics.LocalDiscoveryTrace
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportToken
-import cn.anitabi.navigator.ui.map.OfficialAmapCoordinateConverter
-import cn.anitabi.navigator.ui.map.AmapMapView
-import cn.anitabi.navigator.ui.map.isAmapNativeMapLibraryAvailable
-import cn.anitabi.navigator.ui.map.NavigationMapView
-import cn.anitabi.navigator.ui.map.animateCameraRespectingMotion
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import coil3.ImageLoader
@@ -53,13 +45,6 @@ import coil3.intercept.Interceptor
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import coil3.request.ErrorResult
-import com.amap.api.maps.MapView as AmapNativeView
-import com.google.android.gms.maps.GoogleMap
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.android.gms.maps.model.CameraPosition
-import com.google.android.gms.maps.model.LatLng
-import com.google.android.gms.maps.model.MapColorScheme
-import com.google.android.libraries.navigation.NavigationView
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
@@ -67,7 +52,6 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
-import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,6 +60,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
 /**
  * Shared fixture for the native map checks: real SDK views and projection, authored points and
  * image pixels. Marker rendering does not certify authenticated base tiles.
@@ -90,11 +79,9 @@ abstract class DiscoveryNativeMapFixture {
     protected val imageRequests = AtomicInteger()
     @Volatile protected var imageGate: CompletableDeferred<Unit>? = null
     @Volatile protected var failImage = false
-    protected var privacyWasReady = false
 
     @Before
     fun prepareFixtureImages() {
-        privacyWasReady = application.container.amapPrivacyGate.isReady
         previousLoader = SingletonImageLoader.get(application)
         fixtureLoader = ImageLoader.Builder(application).components {
             add(object : Interceptor {
@@ -112,20 +99,10 @@ abstract class DiscoveryNativeMapFixture {
     }
 
     @After
-    fun restoreImageLoaderAndPrivacy() {
+    fun restoreImageLoader() {
         imageGate?.cancel()
         SingletonImageLoader.setUnsafe(previousLoader)
         fixtureLoader.shutdown()
-        if (!privacyWasReady) {
-            InstrumentationRegistry.getInstrumentation().runOnMainSync { application.container.amapPrivacyGate.revoke() }
-        }
-    }
-
-    protected fun prepareAmap() {
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            assertTrue("AMap privacy/key precondition must succeed before SDK construction",
-                application.container.amapPrivacyGate.prepareIfAllowed(true))
-        }
     }
 
     protected fun show(harness: Harness) {
@@ -137,8 +114,7 @@ abstract class DiscoveryNativeMapFixture {
                 LocalDiscoveryTrace provides harness.trace) {
               AnitabiTheme(if (harness.dark) AppAppearance.DARK else AppAppearance.LIGHT) {
                 if (harness.showMap) DiscoveryMap(
-                    dataVersion = "synthetic-native-${harness.provider}", points = harness.points,
-                    provider = harness.provider, privacyReady = true,
+                    dataVersion = "synthetic-native", points = harness.points,
                     selectedIds = harness.selected, focusedPointId = harness.focused,
                     imagesEnabled = harness.imagesEnabled, darkTheme = harness.dark,
                     padding = harness.padding, cameraCommand = harness.cameraCommand,
@@ -162,70 +138,11 @@ abstract class DiscoveryNativeMapFixture {
     }
 
     protected fun awaitPoint(harness: Harness) {
-        withAmapAwaitDiagnostics(harness, "await-point") {
-            composeRule.waitUntil(30_000) {
-                check(!harness.unavailable) { "Native map unavailable; this is a failed live SDK check" }
-                harness.applied == listOf(1L) && harness.visible == setOf(POINT_ID)
-            }
+        composeRule.waitUntil(30_000) {
+            check(!harness.unavailable) { "Native map unavailable; this is a failed live SDK check" }
+            harness.applied == listOf(1L) && harness.visible == setOf(POINT_ID)
         }
         composeRule.runOnIdle { assertEquals(1, nativeViews(harness.root).size) }
-    }
-
-    protected fun withAmapAwaitDiagnostics(harness: Harness, stage: String, await: () -> Unit) {
-        try {
-            await()
-        } catch (failure: Throwable) {
-            if (harness.provider == MapProvider.AMAP) {
-                runCatching { saveAmapAwaitFailure(harness, stage) }
-                    .onFailure { failure.addSuppressed(AssertionError("AMap wait diagnostics failed: ${it.javaClass.simpleName}")) }
-            }
-            throw failure
-        }
-    }
-
-    protected fun saveAmapAwaitFailure(harness: Harness, stage: String) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val report = JSONObject().put("api", Build.VERSION.SDK_INT)
-        instrumentation.runOnMainSync {
-            val root = runCatching { harness.root }.getOrNull()
-            val views = root?.let(::nativeViews)
-            val view = views?.filterIsInstance<AmapNativeView>()?.singleOrNull()
-            val sdk = runCatching { view?.map }.getOrNull()
-            // AMap documents a null projection before initialization. Only scalar results leave Main.
-            val projection = runCatching { sdk?.projection }.getOrNull()
-            val bounds = runCatching { projection?.visibleRegion?.latLngBounds }.getOrNull()
-            val source = harness.points.firstOrNull { it.id == POINT_ID && it.provider == MapProvider.AMAP }
-            val display = if (sdk != null && application.container.amapPrivacyGate.isReady) {
-                runCatching { source?.let { OfficialAmapCoordinateConverter(application).convert(it.coordinate).toLatLng() } }.getOrNull()
-            } else null
-            val screen = runCatching { display?.let { projection?.toScreenLocation(it) } }
-                .getOrNull()?.let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) }
-            val content = view?.takeIf { it.width > 0 && it.height > 0 }?.let { harness.padding.content(it.width, it.height) }
-            report.put("appliedCommandCount", harness.applied.size)
-                .put("visibleMemberCount", harness.visible.size)
-                .put("cameraIdleCount", harness.cameraIdleCount)
-                .put("visibleIdleCount", harness.visibleIdleCount)
-                .put("visibleRevision", harness.visibleRevision)
-                .put("presentationRevision", harness.presentationRevision)
-                .put("unavailable", harness.unavailable)
-                .put("rootAvailable", root != null)
-                .put("nativeViewCount", views?.size ?: JSONObject.NULL)
-                .put("nativeMapAvailable", sdk != null)
-                .put("nativeProjectionAvailable", projection != null)
-                .put("nativeBoundsAvailable", bounds != null)
-                .put("nativeScreenMarkerCount", runCatching { sdk?.mapScreenMarkers?.size }.getOrNull() ?: JSONObject.NULL)
-                .put("convertedFixtureAvailable", display != null)
-                .put("fixtureInNativeBounds", runCatching { display?.let { bounds?.contains(it) } }.getOrNull() ?: JSONObject.NULL)
-                .put("fixtureProjected", screen != null)
-                .put("fixtureInViewport", if (screen != null && view != null) {
-                    screen.x >= 0f && screen.x < view.width && screen.y >= 0f && screen.y < view.height
-                } else JSONObject.NULL)
-                .put("fixtureInContent", if (screen != null && content != null) content.contains(screen) else JSONObject.NULL)
-                .put("fixtureNearContentCenter", if (screen != null && content != null) near(screen, content.center) else JSONObject.NULL)
-        }
-        val directory = File(requireNotNull(application.getExternalFilesDir(null)), "frontend-review").apply { mkdirs() }
-        File(directory, "native-amap-$stage-failure.json").writeText(report.toString())
-        instrumentation.sendStatus(0, Bundle().apply { putString("amapAwaitDiagnostic", report.toString()) })
     }
 
     protected fun nativeView(harness: Harness): View = composeRule.runOnIdle { nativeViews(harness.root).single() }
@@ -239,37 +156,27 @@ abstract class DiscoveryNativeMapFixture {
     }
 
     protected fun awaitTheme(harness: Harness, view: View, dark: Boolean) {
+        val map = sdkOf(harness, view)
+        val name = if (dark) DARK_STYLE_NAME else LIGHT_STYLE_NAME
         composeRule.waitUntil(10_000) {
-            composeRule.runOnIdle {
-                when (view) {
-                    is NavigationView -> requireNotNull(harness.googleMap).mapColorScheme ==
-                        if (dark) MapColorScheme.DARK else MapColorScheme.LIGHT
-                    is AmapNativeView -> view.map.mapType == if (dark) com.amap.api.maps.AMap.MAP_TYPE_NIGHT
-                        else com.amap.api.maps.AMap.MAP_TYPE_NORMAL
-                    else -> false
-                }
-            }
+            composeRule.runOnIdle { map.style?.takeIf { it.isFullyLoaded }?.json?.contains(name) == true }
         }
     }
 
-    protected fun projection(harness: Harness, view: View): () -> ScreenPoint = when (view) {
-        is NavigationView -> {
-            var sdk: GoogleMap? = null
-            composeRule.runOnIdle { view.getMapAsync { sdk = it } }
-            composeRule.waitUntil(10_000) { sdk != null }
-            harness.googleMap = sdk
-            val source = harness.points.first().coordinate
-            val project: () -> ScreenPoint = { requireNotNull(sdk).projection.toScreenLocation(LatLng(source.latitude, source.longitude))
-                .let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) } }
-            project
-        }
-        is AmapNativeView -> {
-            val source = harness.points.first().coordinate
-            val display = composeRule.runOnIdle { OfficialAmapCoordinateConverter(application).convert(source).toLatLng() }
-            val project: () -> ScreenPoint = { view.map.projection.toScreenLocation(display).let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) } }
-            project
-        }
-        else -> error("Expected an actual provider SDK view")
+    /** Resolves the MapLibre map of [view] once and keeps it on the harness. */
+    protected fun sdkOf(harness: Harness, view: View): MapLibreMap {
+        harness.map?.let { return it }
+        check(view is MapView) { "Expected the MapLibre map view" }
+        var resolved: MapLibreMap? = null
+        composeRule.runOnIdle { view.getMapAsync { resolved = it } }
+        composeRule.waitUntil(10_000) { resolved != null }
+        return requireNotNull(resolved).also { harness.map = it }
+    }
+
+    protected fun projection(harness: Harness, view: View): () -> ScreenPoint {
+        val map = sdkOf(harness, view)
+        val source = harness.points.first().coordinate
+        return { map.projection.toScreenLocation(LatLng(source.latitude, source.longitude)).let { ScreenPoint(it.x, it.y) } }
     }
 
     protected fun assertStable(harness: Harness, view: View, project: () -> ScreenPoint, anchor: ScreenPoint, source: GeoPoint) {
@@ -283,16 +190,24 @@ abstract class DiscoveryNativeMapFixture {
         }
     }
 
+    /** Called on Main; moves the camera by screen pixels the way a drag would, keeping zoom and padding. */
+    protected fun scrollBy(sdk: MapLibreMap, dx: Float, dy: Float) {
+        val camera = sdk.cameraPosition
+        val centre = sdk.projection.toScreenLocation(requireNotNull(camera.target))
+        val target = sdk.projection.fromScreenLocation(android.graphics.PointF(centre.x + dx, centre.y + dy))
+        sdk.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(camera).target(target).build()))
+    }
+
     /** Called on Main; compare target displacement in SDK pixels without logging geographic values. */
-    protected fun assertGoogleCameraRetained(sdk: GoogleMap, expected: CameraPosition) {
+    protected fun assertCameraRetained(sdk: MapLibreMap, expected: CameraPosition) {
         val actual = sdk.cameraPosition
-        val before = sdk.projection.toScreenLocation(expected.target)
-        val after = sdk.projection.toScreenLocation(actual.target)
+        val before = sdk.projection.toScreenLocation(requireNotNull(expected.target))
+        val after = sdk.projection.toScreenLocation(requireNotNull(actual.target))
         assertTrue("Metadata/image completion must retain the camera target",
             abs(before.x - after.x) <= 3 && abs(before.y - after.y) <= 3)
-        assertEquals("Metadata/image completion must retain zoom", expected.zoom, actual.zoom, .001f)
-        assertEquals(expected.bearing, actual.bearing, .001f)
-        assertEquals(expected.tilt, actual.tilt, .001f)
+        assertEquals("Metadata/image completion must retain zoom", expected.zoom, actual.zoom, .001)
+        assertEquals(expected.bearing, actual.bearing, .001)
+        assertEquals(expected.tilt, actual.tilt, .001)
     }
 
     protected fun clickAnchor(harness: Harness, anchor: ScreenPoint) {
@@ -352,7 +267,7 @@ abstract class DiscoveryNativeMapFixture {
         val crop = Bitmap.createBitmap(screenshot, bounds.left, bounds.top, bounds.width(), bounds.height())
         try {
             val directory = File(requireNotNull(application.getExternalFilesDir(null)), "frontend-review").apply { mkdirs() }
-            val name = "native-${harness.provider.name.lowercase()}-$stage-failure"
+            val name = "native-maplibre-$stage-failure"
             // Only this fixture-owned map viewport is retained; no device chrome or user UI.
             File(directory, "$name.png").outputStream().use { crop.compress(Bitmap.CompressFormat.PNG, 100, it) }
             val expectedX = location[0] + point.x.roundToInt() - bounds.left
@@ -384,10 +299,9 @@ abstract class DiscoveryNativeMapFixture {
         } finally { if (crop !== screenshot) crop.recycle() }
     }
 
-    protected class Harness(initialProvider: MapProvider, val trace: DiscoveryLoadTrace = DiscoveryLoadTrace()) {
+    protected class Harness(val trace: DiscoveryLoadTrace = DiscoveryLoadTrace()) {
         lateinit var root: View
-        var provider by mutableStateOf(initialProvider)
-        var points by mutableStateOf(fixturePoints(initialProvider))
+        var points by mutableStateOf(fixturePoints())
         var selected by mutableStateOf(emptySet<String>())
         var focused by mutableStateOf<String?>(null)
         var imagesEnabled by mutableStateOf(true)
@@ -399,7 +313,7 @@ abstract class DiscoveryNativeMapFixture {
         var presentationRevision by mutableStateOf(0)
         var viewportToken by mutableStateOf<DiscoveryViewportToken?>(null)
         var viewportCalculated: (DiscoveryViewportToken, Set<String>) -> Boolean = { _, _ -> false }
-        var googleMap: GoogleMap? = null
+        var map: MapLibreMap? = null
         var pointClick: ((String) -> Unit)? = null
         var overlapClick: (List<String>) -> Unit = { error("Unexpected synthetic overlap") }
         @Volatile var visible = emptySet<String>()
@@ -425,16 +339,14 @@ abstract class DiscoveryNativeMapFixture {
         const val IMAGE_COLOR = 0xff00ccd0.toInt()
         val PADDING = DiscoveryMapPadding(left = 24, top = 48, right = 12, bottom = 120)
 
-        fun fixturePoints(provider: MapProvider) = listOf(
-            // Authored test grid, never downloaded source coordinates or a user's location.
-            DiscoveryMapPoint(POINT_ID, SUBJECT_ID, if (provider == MapProvider.AMAP) GeoPoint(30.0, 110.0) else GeoPoint(0.0, 0.0),
-                provider, "", POINT_COLOR),
-            DiscoveryMapPoint("synthetic::excluded-provider", 902L, GeoPoint(0.0, 0.0),
-                if (provider == MapProvider.GOOGLE) MapProvider.AMAP else MapProvider.GOOGLE, "", POINT_COLOR),
-        )
+        const val LIGHT_STYLE_NAME = "Anitabi Navigator light"
+        const val DARK_STYLE_NAME = "Anitabi Navigator dark"
+
+        // Authored test grid, never downloaded source coordinates or a user's location.
+        fun fixturePoints() = listOf(DiscoveryMapPoint(POINT_ID, SUBJECT_ID, GeoPoint(0.0, 0.0), "", POINT_COLOR))
 
         fun nativeViews(root: View): List<View> = buildList {
-            if (root is NavigationView || root is AmapNativeView) add(root)
+            if (root is MapView) add(root)
             else if (root is ViewGroup) repeat(root.childCount) { addAll(nativeViews(root.getChildAt(it))) }
         }
 

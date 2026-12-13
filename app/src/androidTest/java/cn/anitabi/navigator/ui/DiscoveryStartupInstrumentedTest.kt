@@ -9,8 +9,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import cn.anitabi.navigator.SyntheticDiscoveryFixture
 import cn.anitabi.navigator.TestAnitabiApplication
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
-import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.ui.discovery.DiscoveryPreferences
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
@@ -54,7 +52,7 @@ class DiscoveryStartupInstrumentedTest {
     }
 
     @Test
-    fun deniedPermissionRetainsSavedProviderCameraWithoutRequestingLocation() {
+    fun deniedPermissionRetainsSavedCameraWithoutRequestingLocation() {
         val saved = savedCamera()
         preferences.saveCamera(saved)
         val location = DeferredLocation()
@@ -64,7 +62,6 @@ class DiscoveryStartupInstrumentedTest {
 
         val state = model.state.value
         assertEquals(0, location.calls.get())
-        assertEquals(MapProvider.AMAP, state.provider)
         assertEquals(saved, (state.cameraCommand as DiscoveryCameraCommand.Restore).camera)
         assertFalse(state.locating)
         assertNull(state.location)
@@ -74,7 +71,6 @@ class DiscoveryStartupInstrumentedTest {
         val firstLaunch = model(location)
         onMain { firstLaunch.initializeLocation(hasPermission = false) }
         assertEquals(0, location.calls.get())
-        assertEquals(MapProvider.GOOGLE, firstLaunch.state.value.provider)
         assertNull("No history leaves the initial overview to the map adapter", firstLaunch.state.value.cameraCommand)
     }
 
@@ -92,7 +88,6 @@ class DiscoveryStartupInstrumentedTest {
         location.result.complete(points.last().coordinate)
         val state = awaitResolved(model)
 
-        assertEquals(MapProvider.GOOGLE, state.provider)
         assertEquals(points.last().coordinate, state.location)
         val command = state.cameraCommand as DiscoveryCameraCommand.Locate
         assertEquals(points.last().coordinate, command.coordinate)
@@ -115,7 +110,6 @@ class DiscoveryStartupInstrumentedTest {
         val state = awaitResolved(model)
 
         assertEquals(1, location.calls.get())
-        assertEquals(MapProvider.AMAP, state.provider)
         assertEquals(restored, state.cameraCommand)
         assertEquals(saved, preferences.lastCamera())
         assertNull(state.location)
@@ -123,7 +117,7 @@ class DiscoveryStartupInstrumentedTest {
     }
 
     @Test
-    fun lateInitialLocationAfterManualMoveCannotReclaimCameraOrProvider() {
+    fun lateInitialLocationAfterManualMoveCannotReclaimCamera() {
         preferences.saveCamera(savedCamera())
         val location = DeferredLocation()
         val model = model(location)
@@ -137,14 +131,13 @@ class DiscoveryStartupInstrumentedTest {
 
         assertEquals(1, location.calls.get())
         assertEquals(points.last().coordinate, state.location)
-        assertEquals(MapProvider.AMAP, state.provider)
         assertNull(state.cameraCommand)
         assertFalse(state.locating)
     }
 
     @Test
     fun returningMapRestoresViewportButNewFocusRejectsDetachAndStaleAcknowledgement() {
-        preferences.saveCamera(savedCamera().copy(provider = MapProvider.GOOGLE))
+        preferences.saveCamera(savedCamera())
         val location = DeferredLocation()
         val model = model(location)
         val ready = runBlocking {
@@ -153,7 +146,6 @@ class DiscoveryStartupInstrumentedTest {
         val target = ready.pointsById.getValue(points.first().id)
         val moved = savedCamera().copy(
             center = points.last().coordinate, zoom = 14f, bearing = 73f, tilt = 19f,
-            provider = MapProvider.GOOGLE,
         )
         onMain {
             model.cameraChanged(moved)
@@ -162,7 +154,6 @@ class DiscoveryStartupInstrumentedTest {
         }
         val restore = model.state.value.cameraCommand as DiscoveryCameraCommand.Restore
         assertEquals(moved, restore.camera)
-        assertEquals(moved.provider, model.state.value.provider)
         assertEquals(moved, preferences.lastCamera())
 
         onMain { model.updateQuery(target.displayName) }
@@ -178,7 +169,7 @@ class DiscoveryStartupInstrumentedTest {
         assertTrue(focus.sequence > restore.sequence)
         onMain {
             model.mapDetached()
-            // Same provider, older sequence: rejection must not rely on provider mismatch alone.
+            // An older sequence is rejected on its sequence alone.
             model.cameraCommandApplied(restore.sequence, moved.copy(zoom = 3f))
         }
         assertEquals(focus, model.state.value.cameraCommand)
@@ -198,7 +189,6 @@ class DiscoveryStartupInstrumentedTest {
                 repository = application.container.discoveryRepository,
                 preferences = preferences,
                 locationProvider = location,
-                classifyTerritory = { TerritoryRegion.OTHER },
                 savedState = SavedStateHandle(),
             )
             store.put("discovery-startup", model)
@@ -208,7 +198,6 @@ class DiscoveryStartupInstrumentedTest {
 
     private fun savedCamera() = DiscoveryCameraPosition(
         center = points.first().coordinate, zoom = 9f, bearing = 31f, tilt = 8f,
-        provider = MapProvider.AMAP,
     )
 
     private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync { block() }

@@ -1,7 +1,6 @@
 package cn.anitabi.navigator.ui.discovery.map
 
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -68,7 +67,6 @@ class DiscoveryDotLayerTest {
             zIndexes += zIndex
             return DiscoveryDotOverlay { removed += number }
         }
-        override val provider = MapProvider.GOOGLE
         override val maxZoom get() = unused()
         override val minZoom get() = unused()
         override val centresOnContent get() = unused()

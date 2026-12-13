@@ -1,14 +1,12 @@
 package cn.anitabi.navigator.ui.discovery.map
 
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 
 /** Source coordinates remain WGS84; the adapter owns all display conversions. */
 data class DiscoveryMapPoint(
     val id: String,
     val subjectId: Long,
     val coordinate: GeoPoint,
-    val provider: MapProvider,
     val title: String,
     val colorArgb: Int,
     val imageUrl: String? = null,
@@ -26,13 +24,12 @@ data class DiscoveryMapPadding(val left: Int = 0, val top: Int = 0, val right: I
     )
 }
 
-/** View-only position in the named SDK's display CRS; never a pilgrimage coordinate. */
+/** View-only WGS-84 position at Google-scale zoom; never a pilgrimage coordinate. */
 data class DiscoveryCameraPosition(
     val center: GeoPoint,
     val zoom: Float,
     val bearing: Float = 0f,
     val tilt: Float = 0f,
-    val provider: MapProvider = MapProvider.GOOGLE,
 )
 
 sealed interface DiscoveryCameraCommand {
@@ -74,10 +71,8 @@ internal fun DiscoveryCameraCommand.Locate.targetZoom(currentZoom: Float, maxZoo
 internal fun shouldUseInitialDiscoveryOverview(
     initializedCamera: Boolean,
     currentCommand: DiscoveryCameraCommand?,
-    provider: MapProvider,
     consumedCommand: Long?,
-    arriving: Boolean = false,
-): Boolean = !initializedCamera && currentCommand == null && provider == MapProvider.GOOGLE && consumedCommand == null && !arriving
+): Boolean = !initializedCamera && currentCommand == null && consumedCommand == null
 
 data class ScreenPoint(val x: Float, val y: Float)
 

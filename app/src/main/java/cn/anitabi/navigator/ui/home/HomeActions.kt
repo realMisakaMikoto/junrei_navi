@@ -2,7 +2,6 @@ package cn.anitabi.navigator.ui.home
 
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
@@ -27,7 +26,6 @@ data class HomeUi(
     val selection: SearchUiState = SearchUiState(),
     val saved: SavedTripsState = SavedTripsState(),
     val ongoing: OngoingTrip? = null,
-    val privacyReady: Boolean = false,
     val imagesEnabled: Boolean = true,
     val darkTheme: Boolean = false,
     val classify: (GeoPoint) -> TerritoryRegion? = { null },
@@ -70,10 +68,7 @@ class HomeActions(
     val onSettings: () -> Unit = {},
     val onLocate: () -> Unit = {},
     val onResetBearing: () -> Unit = {},
-    val onProvider: (MapProvider) -> Unit = {},
     val onImagesEnabled: (Boolean) -> Unit = {},
-    val onAmapConsent: () -> Unit = {},
-    val onAmapPolicy: () -> Unit = {},
     val onRetryMap: () -> Unit = {},
     val onRefresh: () -> Unit = {},
     val onMessageShown: () -> Unit = {},

@@ -45,9 +45,6 @@
             android:name="com.google.android.geo.API_KEY"
             android:value="${NAVIGATION_API_KEY}" />
         <meta-data
-            android:name="com.amap.api.v2.apikey"
-            android:value="${AMAP_API_KEY}" />
-        <meta-data
             android:name="firebase_analytics_collection_enabled"
             android:value="false" />
         <meta-data

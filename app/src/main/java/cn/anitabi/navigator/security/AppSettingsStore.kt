@@ -36,18 +36,6 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore {
         preferences.edit { putBoolean(PREFERENCE_IMAGE_MARKERS, enabled) }
     }
 
-    fun hasCurrentAmapPrivacyConsent(): Boolean =
-        preferences.getInt(PREFERENCE_AMAP_PRIVACY_CONSENT_VERSION, 0) == AMAP_PRIVACY_CONSENT_VERSION
-
-    fun setAmapPrivacyConsent(accepted: Boolean) {
-        preferences.edit(commit = true) {
-            putInt(
-                PREFERENCE_AMAP_PRIVACY_CONSENT_VERSION,
-                if (accepted) AMAP_PRIVACY_CONSENT_VERSION else 0,
-            )
-        }
-    }
-
     /** The one-time tip about letting navigation keep running in the background. */
     fun hasSeenBackgroundTip(): Boolean = preferences.getBoolean(PREFERENCE_BACKGROUND_TIP_SEEN, false)
 
@@ -79,6 +67,10 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore {
             remove(LEGACY_ORS_KEY)
             remove(LEGACY_ONBOARDING_COMPLETE)
         }
+        // The app no longer contains the AMap SDK, so its old privacy consent means nothing.
+        if (preferences.contains(LEGACY_AMAP_PRIVACY_CONSENT_VERSION)) {
+            preferences.edit(commit = true) { remove(LEGACY_AMAP_PRIVACY_CONSENT_VERSION) }
+        }
         runCatching {
             KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.let { keyStore ->
                 if (keyStore.containsAlias(LEGACY_KEY_ALIAS)) keyStore.deleteEntry(LEGACY_KEY_ALIAS)
@@ -93,13 +85,12 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore {
         internal const val PREFERENCE_IMAGE_MARKERS = "image_markers"
         internal const val PREFERENCE_ANALYTICS_CONSENT = "analytics_consent"
         internal const val PREFERENCE_CRASHLYTICS_CONSENT = "crashlytics_consent"
-        internal const val PREFERENCE_AMAP_PRIVACY_CONSENT_VERSION = "amap_privacy_consent_version"
+        internal const val LEGACY_AMAP_PRIVACY_CONSENT_VERSION = "amap_privacy_consent_version"
         internal const val PREFERENCE_BACKGROUND_TIP_SEEN = "background_tip_seen"
         internal const val LEGACY_PREFERENCES_NAME = "secure_routing_settings"
         internal const val LEGACY_ORS_KEY = "ors_key_encrypted"
         internal const val LEGACY_ONBOARDING_COMPLETE = "onboarding_complete"
         internal const val LEGACY_KEY_ALIAS = "anitabi_ors_key_v1"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        const val AMAP_PRIVACY_CONSENT_VERSION = 1
     }
 }

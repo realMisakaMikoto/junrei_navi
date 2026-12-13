@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.map
 
+import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -8,9 +9,9 @@ import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
@@ -32,42 +32,42 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.PilgrimagePoint
-import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.ui.copy.RouteMapCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Space
-import cn.anitabi.navigator.ui.search.resolveSearchMapContent
-import com.amap.api.maps.AMap
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.android.gms.maps.GoogleMap
-import com.google.android.gms.maps.model.BitmapDescriptorFactory
-import com.google.android.gms.maps.model.Dot
-import com.google.android.gms.maps.model.Gap
-import com.google.android.gms.maps.model.LatLngBounds
-import com.google.android.gms.maps.model.PolylineOptions
-import com.amap.api.maps.CameraUpdateFactory as AmapCameraUpdateFactory
-import com.amap.api.maps.model.BitmapDescriptorFactory as AmapBitmapDescriptorFactory
-import com.amap.api.maps.model.LatLng as AmapLatLng
-import com.amap.api.maps.model.LatLngBounds as AmapLatLngBounds
-import com.amap.api.maps.model.MarkerOptions as AmapMarkerOptions
-import com.amap.api.maps.model.PolylineOptions as AmapPolylineOptions
-import com.google.android.gms.maps.model.MarkerOptions as GoogleMarkerOptions
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression.eq
+import org.maplibre.android.style.expressions.Expression.get
+import org.maplibre.android.style.expressions.Expression.literal
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
 
 private const val LOG_TAG = "RouteMap"
 
 /**
  * What a route map draws: numbered stops in order and, once a route exists, its legs.
- * Built only through [routeMapContent] or [stopsMapContent], which refuse content whose
- * map, legs or coordinates do not line up; such content is never drawn on either map.
+ * Built only through [routeMapContent] or [stopsMapContent]; a plan whose geometry is not
+ * WGS-84 is refused, so nothing drawn is ever offset from the base map.
  */
 @Immutable
 internal data class RouteMapContent(
-    val provider: MapProvider,
     val stops: List<PilgrimagePoint>,
     val legs: List<TourLeg> = emptyList(),
     val transit: Boolean = false,
@@ -75,25 +75,17 @@ internal data class RouteMapContent(
     val numbered: Boolean = true,
 )
 
-/** A planned route, or null when its map, legs or coordinate system do not match. */
+/** A planned route, or null when its legs or coordinate system do not match the map. */
 internal fun routeMapContent(plan: TourPlan): RouteMapContent? =
-    if (mapContentMismatch(plan.mapProvider, plan) != null) {
+    if (routeGeometryMismatch(plan) != null) {
         null
     } else {
-        RouteMapContent(plan.mapProvider, plan.orderedPoints, plan.legs, plan.mode == TravelMode.TRANSIT)
+        RouteMapContent(plan.orderedPoints, plan.legs, plan.mode == TravelMode.TRANSIT)
     }
 
-/** Stops before a route exists; null unless every stop belongs to the same map. */
-internal fun stopsMapContent(
-    points: List<PilgrimagePoint>,
-    classifyTerritory: (GeoPoint) -> TerritoryRegion?,
-): RouteMapContent? {
-    if (points.isEmpty()) return null
-    val resolved = resolveSearchMapContent(points, classifyTerritory, null)
-    val provider = resolved.provider ?: return null
-    if (resolved.points.size != points.size) return null
-    return RouteMapContent(provider, points, numbered = false)
-}
+/** Stops before a route exists. Every place shares the one WGS-84 map. */
+internal fun stopsMapContent(points: List<PilgrimagePoint>): RouteMapContent? =
+    points.takeIf { it.isNotEmpty() }?.let { RouteMapContent(it, numbered = false) }
 
 /** Map padding in pixels: the card on top of the map. */
 @Immutable
@@ -108,7 +100,7 @@ private fun PaddingValues.toPx(density: Density, direction: LayoutDirection) = w
     )
 }
 
-/** Colors for one theme, as ARGB ints the map SDKs take. */
+/** Colors for one theme, as ARGB ints the map takes. */
 @Immutable
 private data class RouteColors(val line: Int, val walk: Int, val stopFill: Int, val stopText: Int)
 
@@ -121,11 +113,9 @@ private fun routeColors(): RouteColors {
 /**
  * One route map for planning, previews, saved trips and transit navigation.
  *
- * [padding] is the area covered by the card. Google maps apply it with GoogleMap.setPadding,
- * so the camera, the visible region and the Google logo and legal text all stay above the
- * card (required by the Maps Platform terms). AMap fits into the same padded rectangle and
- * lifts its logo by the same margins. The map fits its content again when the content or
- * the settled padding changes.
+ * [padding] is the area covered by the card. It becomes the camera padding, so fitted routes,
+ * the followed location and the attribution all stay in the part of the map the card leaves
+ * free. The map fits its content again when the content or the settled padding changes.
  */
 @Composable
 internal fun RouteMap(
@@ -144,12 +134,41 @@ internal fun RouteMap(
     val statusTop = WindowInsets.statusBars.getTop(density)
     val insets = padding.toPx(density, LocalLayoutDirection.current).let { it.copy(top = maxOf(it.top, statusTop)) }
     val colors = routeColors()
+    val dark = LocalAppColors.current.isDark
     val stopIcons = remember(content.stops.size, content.numbered, colors, density) {
         List(content.stops.size) { index -> stopBitmap((index + 1).takeIf { content.numbered }, density, colors) }
     }
-    when (content.provider) {
-        MapProvider.GOOGLE -> GoogleRouteMap(content, modifier, insets, colors, stopIcons, currentLocation, followCurrentLocation)
-        MapProvider.AMAP -> AmapRouteMap(content, modifier, insets, colors, stopIcons, currentLocation, followCurrentLocation)
+    var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    var style by remember { mutableStateOf<Style?>(null) }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    val fitMargin = with(density) { 48.dp.roundToPx() }
+
+    MapLibreMapView(
+        darkTheme = dark,
+        modifier = modifier,
+        onMapReady = { ready ->
+            ready.uiSettings.isRotateGesturesEnabled = false
+            ready.uiSettings.isTiltGesturesEnabled = false
+            map = ready
+        },
+        onStyleLoaded = { _, loaded -> style = loaded },
+        onUnavailable = { map = null; style = null },
+        onViewportSizeChanged = { width, height -> viewport = IntSize(width, height) },
+    )
+
+    LaunchedEffect(style, content, currentLocation, colors, stopIcons) {
+        val loaded = style?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
+        runCatching { drawRoute(loaded, content, currentLocation, colors, stopIcons) }
+            .onFailure { Log.w(LOG_TAG, "DRAW failed (${it.javaClass.name})") }
+    }
+
+    // Only a followed location moves the camera; a plain location update just redraws its dot.
+    val followTarget = currentLocation.takeIf { followCurrentLocation }
+    LaunchedEffect(map, style, insets, viewport, content.stops, content.legs, followTarget) {
+        val ready = map ?: return@LaunchedEffect
+        if (style == null || viewport.width <= 0 || viewport.height <= 0) return@LaunchedEffect
+        runCatching { fitRoute(ready, content, insets, viewport, fitMargin, followTarget) }
+            .onFailure { Log.w(LOG_TAG, "CAMERA failed (${it.javaClass.name})") }
     }
 }
 
@@ -166,183 +185,134 @@ private fun RouteMapUnavailable(modifier: Modifier) {
     }
 }
 
-@Composable
-private fun GoogleRouteMap(
+private const val LINE_SOURCE = "route-lines"
+private const val STOP_SOURCE = "route-stops"
+private const val USER_SOURCE = "route-user"
+private const val LINE_LAYER = "route-line"
+private const val WALK_LAYER = "route-walk"
+private const val STOP_LAYER = "route-stop"
+private const val USER_LAYER = "route-user"
+private const val STOP_IMAGE_PREFIX = "route-stop:"
+private const val PROPERTY_WALK = "walk"
+private const val PROPERTY_IMAGE = "image"
+private const val PROPERTY_ORDER = "order"
+private const val USER_COLOR = 0xff1e88e5.toInt()
+private const val USER_STROKE = 0xffffffff.toInt()
+
+/** Replaces the route sources; a new style gets its layers first. */
+private fun drawRoute(
+    style: Style,
     content: RouteMapContent,
-    modifier: Modifier,
-    insets: MapInsetsPx,
+    currentLocation: GeoPoint?,
     colors: RouteColors,
     stopIcons: List<Bitmap>,
-    currentLocation: GeoPoint?,
-    follow: Boolean,
 ) {
-    var map by remember { mutableStateOf<GoogleMap?>(null) }
-    var viewport by remember { mutableStateOf(IntSize.Zero) }
-    val fitMargin = with(LocalDensity.current) { 48.dp.roundToPx() }
+    ensureRouteLayers(style)
+    style.getLayerAs<LineLayer>(LINE_LAYER)?.setProperties(PropertyFactory.lineColor(colors.line))
+    style.getLayerAs<LineLayer>(WALK_LAYER)?.setProperties(PropertyFactory.lineColor(colors.walk))
+    stopIcons.forEachIndexed { index, icon -> style.addImage("$STOP_IMAGE_PREFIX$index", icon) }
 
-    NavigationMapView(
-        modifier = modifier,
-        onViewportSizeChanged = { width, height -> viewport = IntSize(width, height) },
-        onUnavailable = { map = null },
-        onMapReady = { ready ->
-            ready.uiSettings.isMapToolbarEnabled = false
-            ready.uiSettings.isZoomControlsEnabled = false
-            map = ready
-        },
-    )
-
-    LaunchedEffect(map, content, currentLocation, colors, stopIcons) {
-        val ready = map ?: return@LaunchedEffect
-        runCatching {
-            ready.clear()
-            content.legs.forEach { leg ->
-                val geometry = leg.geometry.ifEmpty { listOf(leg.from, leg.to) }.withoutConsecutiveDuplicates()
-                if (geometry.size < 2) return@forEach
-                val walking = content.transit && leg.mode == TravelMode.WALK
-                val options = PolylineOptions()
-                    .addAll(geometry.map(GeoPoint::toGoogleLatLng))
-                    .color(if (walking) colors.walk else colors.line)
-                    .width(if (walking) 8f else 10f)
-                if (walking) options.pattern(listOf(Dot(), Gap(14f)))
-                ready.addPolyline(options)
-            }
-            content.stops.forEachIndexed { index, stop ->
-                ready.addMarker(
-                    GoogleMarkerOptions().position(stop.coordinate.toGoogleLatLng()).title(stop.name)
-                        .icon(BitmapDescriptorFactory.fromBitmap(stopIcons[index])).anchor(0.5f, 0.5f).zIndex(1f),
-                )
-            }
-            currentLocation?.let { ready.addMarker(currentLocationMarkerOptions(it, RouteMapCopy.CURRENT_LOCATION)) }
-        }.onFailure { Log.w(LOG_TAG, "GOOGLE_DRAW failed (${it.javaClass.name})") }
-    }
-
-    // Padding first, then the camera, so every camera update is computed against the padded region.
-    // Only a followed location moves the camera; a plain location update just redraws its marker.
-    val followTarget = currentLocation.takeIf { follow }
-    LaunchedEffect(map, insets, viewport, content.stops, content.legs, followTarget) {
-        val ready = map ?: return@LaunchedEffect
-        if (viewport.width <= 0 || viewport.height <= 0) return@LaunchedEffect
-        runCatching {
-            // Always padded, so the Google logo and legal text stay above the card even when it covers most of the map.
-            ready.setPadding(insets.left, insets.top, insets.right, insets.bottom)
-            val area = paddedArea(viewport, insets, fitMargin) ?: return@runCatching
-            val update = if (followTarget != null) {
-                CameraUpdateFactory.newLatLngZoom(followTarget.toGoogleLatLng(), 16f)
-            } else {
-                val coordinates = content.cameraCoordinates()
-                when (coordinates.size) {
-                    0 -> null
-                    1 -> CameraUpdateFactory.newLatLngZoom(coordinates.single().toGoogleLatLng(), 15f)
-                    // Explicit size: valid even before the map's own layout pass has finished.
-                    else -> CameraUpdateFactory.newLatLngBounds(
-                        LatLngBounds.Builder().also { b -> coordinates.forEach { b.include(it.toGoogleLatLng()) } }.build(),
-                        area.width, area.height, fitMargin,
-                    )
-                }
-            }
-            update?.let(ready::animateCameraRespectingMotion)
-        }.onFailure { Log.w(LOG_TAG, "GOOGLE_CAMERA failed (${it.javaClass.name})") }
-    }
-}
-
-@Composable
-private fun AmapRouteMap(
-    content: RouteMapContent,
-    modifier: Modifier,
-    insets: MapInsetsPx,
-    colors: RouteColors,
-    stopIcons: List<Bitmap>,
-    currentLocation: GeoPoint?,
-    follow: Boolean,
-) {
-    val context = LocalContext.current
-    val privacyReady = isAmapMapCreationReady(context)
-    // The converter is part of the AMap SDK, so it only exists after the privacy agreement.
-    val converter = remember(context, privacyReady) { if (privacyReady) OfficialAmapCoordinateConverter(context) else null }
-    var map by remember { mutableStateOf<AMap?>(null) }
-    var viewport by remember { mutableStateOf(IntSize.Zero) }
-    val fitMargin = with(LocalDensity.current) { 48.dp.roundToPx() }
-
-    AmapMapView(
-        privacyReady = privacyReady,
-        modifier = modifier,
-        onViewportSizeChanged = { width, height -> viewport = IntSize(width, height) },
-        onUnavailable = { map = null },
-        onMapReady = { ready ->
-            ready.uiSettings.isZoomControlsEnabled = false
-            map = ready
-        },
-    )
-
-    LaunchedEffect(map, converter, content, currentLocation, colors, stopIcons) {
-        val ready = map ?: return@LaunchedEffect
-        val convert = converter ?: return@LaunchedEffect
-        runCatching {
-            ready.clear()
-            content.legs.filter { it.geometry.isNotEmpty() }.forEach { leg ->
-                val geometry = amapRouteGeometryForDisplay(leg).withoutConsecutiveDuplicates()
-                if (geometry.size < 2) return@forEach
-                val walking = content.transit && leg.mode == TravelMode.WALK
-                ready.addPolyline(
-                    AmapPolylineOptions().addAll(geometry.map(AmapDisplayCoordinate::toLatLng))
-                        .color(if (walking) colors.walk else colors.line)
-                        .width(if (walking) 8f else 10f)
-                        .setDottedLine(walking),
-                )
-            }
-            content.stops.forEachIndexed { index, stop ->
-                ready.addMarker(
-                    AmapMarkerOptions().position(convert.convert(stop.coordinate).toLatLng()).title(stop.name)
-                        .icon(AmapBitmapDescriptorFactory.fromBitmap(stopIcons[index])).anchor(0.5f, 0.5f).zIndex(1f),
-                )
-            }
-            currentLocation?.let { location ->
-                ready.addMarker(
-                    AmapMarkerOptions().position(convert.convert(location).toLatLng()).title(RouteMapCopy.CURRENT_LOCATION)
-                        .icon(AmapBitmapDescriptorFactory.defaultMarker(AmapBitmapDescriptorFactory.HUE_AZURE)),
-                )
-            }
-        }.onFailure {
-            Log.w(LOG_TAG, "AMAP_DRAW failed (${it.javaClass.name})")
-            map = null
+    val lines = content.legs.mapNotNull { leg ->
+        val geometry = leg.geometry.ifEmpty { listOf(leg.from, leg.to) }.withoutConsecutiveDuplicates()
+        if (geometry.size < 2) return@mapNotNull null
+        Feature.fromGeometry(LineString.fromLngLats(geometry.map { it.point() })).apply {
+            addBooleanProperty(PROPERTY_WALK, content.transit && leg.mode == TravelMode.WALK)
         }
     }
-
-    val followTarget = currentLocation.takeIf { follow }
-    LaunchedEffect(map, converter, insets, viewport, content.stops, content.legs, followTarget) {
-        val ready = map ?: return@LaunchedEffect
-        val convert = converter ?: return@LaunchedEffect
-        if (viewport.width <= 0 || viewport.height <= 0) return@LaunchedEffect
-        runCatching {
-            ready.uiSettings.setLogoBottomMargin(insets.bottom.coerceIn(0, viewport.height))
-            ready.uiSettings.setLogoLeftMargin(insets.left.coerceIn(0, viewport.width))
-            if (paddedArea(viewport, insets, fitMargin) == null) return@runCatching
-            val coordinates = if (followTarget != null) {
-                listOf(convert.convert(followTarget))
-            } else {
-                content.legs.filter { it.geometry.isNotEmpty() }.flatMap(::amapRouteGeometryForDisplay)
-                    .ifEmpty { content.stops.map { convert.convert(it.coordinate) } }
-                    .withoutConsecutiveDuplicates()
-            }
-            if (coordinates.isEmpty()) return@runCatching
-            // A single coordinate gets a small box so it still lands inside the padded rectangle.
-            val bounds = if (coordinates.distinct().size == 1) {
-                val only = coordinates.first()
-                AmapLatLngBounds(AmapLatLng(only.latitude - SINGLE_SPAN, only.longitude - SINGLE_SPAN),
-                    AmapLatLng(only.latitude + SINGLE_SPAN, only.longitude + SINGLE_SPAN))
-            } else {
-                AmapLatLngBounds.Builder().also { b -> coordinates.forEach { b.include(it.toLatLng()) } }.build()
-            }
-            ready.animateCameraRespectingMotion(
-                AmapCameraUpdateFactory.newLatLngBoundsRect(
-                    bounds,
-                    insets.left + fitMargin, insets.right + fitMargin,
-                    insets.top + fitMargin, insets.bottom + fitMargin,
-                ),
-            )
-        }.onFailure { Log.w(LOG_TAG, "AMAP_CAMERA failed (${it.javaClass.name})") }
+    val stops = content.stops.mapIndexed { index, stop ->
+        Feature.fromGeometry(stop.coordinate.point()).apply {
+            addStringProperty(PROPERTY_IMAGE, "$STOP_IMAGE_PREFIX$index")
+            addNumberProperty(PROPERTY_ORDER, index)
+        }
     }
+    style.getSourceAs<GeoJsonSource>(LINE_SOURCE)?.setGeoJson(FeatureCollection.fromFeatures(lines))
+    style.getSourceAs<GeoJsonSource>(STOP_SOURCE)?.setGeoJson(FeatureCollection.fromFeatures(stops))
+    style.getSourceAs<GeoJsonSource>(USER_SOURCE)?.setGeoJson(
+        FeatureCollection.fromFeatures(listOfNotNull(currentLocation?.let { Feature.fromGeometry(it.point()) })),
+    )
 }
+
+private fun ensureRouteLayers(style: Style) {
+    if (style.getSource(LINE_SOURCE) != null) return
+    style.addSource(GeoJsonSource(LINE_SOURCE))
+    style.addSource(GeoJsonSource(STOP_SOURCE))
+    style.addSource(GeoJsonSource(USER_SOURCE))
+    style.addLayer(
+        LineLayer(LINE_LAYER, LINE_SOURCE).withFilter(eq(get(PROPERTY_WALK), literal(false))).withProperties(
+            PropertyFactory.lineWidth(4f),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        ),
+    )
+    // Round caps on zero-length dashes draw the walking legs as dots.
+    style.addLayer(
+        LineLayer(WALK_LAYER, LINE_SOURCE).withFilter(eq(get(PROPERTY_WALK), literal(true))).withProperties(
+            PropertyFactory.lineWidth(3.5f),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineDasharray(arrayOf(0f, 2f)),
+        ),
+    )
+    style.addLayer(
+        SymbolLayer(STOP_LAYER, STOP_SOURCE).withProperties(
+            PropertyFactory.iconImage(get(PROPERTY_IMAGE)),
+            PropertyFactory.iconAllowOverlap(true),
+            PropertyFactory.iconIgnorePlacement(true),
+            PropertyFactory.symbolSortKey(get(PROPERTY_ORDER)),
+        ),
+    )
+    style.addLayer(
+        CircleLayer(USER_LAYER, USER_SOURCE).withProperties(
+            PropertyFactory.circleRadius(7f),
+            PropertyFactory.circleColor(USER_COLOR),
+            PropertyFactory.circleStrokeWidth(2f),
+            PropertyFactory.circleStrokeColor(USER_STROKE),
+        ),
+    )
+}
+
+/** Padding first, then the camera, so every camera update is computed against the padded region. */
+private fun fitRoute(
+    map: MapLibreMap,
+    content: RouteMapContent,
+    insets: MapInsetsPx,
+    viewport: IntSize,
+    fitMargin: Int,
+    followTarget: GeoPoint?,
+) {
+    val padding = doubleArrayOf(insets.left.toDouble(), insets.top.toDouble(), insets.right.toDouble(), insets.bottom.toDouble())
+    map.uiSettings.setAttributionMargins(insets.left + ATTRIBUTION_MARGIN, 0, 0, insets.bottom + ATTRIBUTION_MARGIN)
+    if (paddedArea(viewport, insets, fitMargin) == null) {
+        map.moveCamera(CameraUpdateFactory.paddingTo(padding))
+        return
+    }
+    val target = followTarget?.let { it to FOLLOW_ZOOM } ?: content.cameraCoordinates().let { coordinates ->
+        when {
+            coordinates.isEmpty() -> null
+            coordinates.distinct().size == 1 -> coordinates.first() to SINGLE_ZOOM
+            else -> null
+        }
+    }
+    val camera = if (target != null) {
+        CameraPosition.Builder().target(target.first.latLng()).zoom(target.second).padding(padding).build()
+    } else {
+        val coordinates = content.cameraCoordinates()
+        if (coordinates.isEmpty()) return
+        val bounds = LatLngBounds.Builder().includes(coordinates.map { it.latLng() }).build()
+        val fitted = map.getCameraForLatLngBounds(bounds, intArrayOf(
+            insets.left + fitMargin, insets.top + fitMargin, insets.right + fitMargin, insets.bottom + fitMargin,
+        ), 0.0, 0.0) ?: return
+        // The fitted target is the centre of the padded area, so the card padding keeps it there.
+        CameraPosition.Builder().target(fitted.target).zoom(fitted.zoom).bearing(0.0).tilt(0.0).padding(padding).build()
+    }
+    val update = CameraUpdateFactory.newCameraPosition(camera)
+    if (ValueAnimator.areAnimatorsEnabled()) map.easeCamera(update, CAMERA_MILLIS) else map.moveCamera(update)
+}
+
+/** MapLibre zoom levels: one less than the Google scale the rest of the app was tuned on. */
+private const val FOLLOW_ZOOM = 15.0
+private const val SINGLE_ZOOM = 14.0
+private const val CAMERA_MILLIS = 450
+private const val ATTRIBUTION_MARGIN = 8
 
 /** The part of the map the card leaves free, or null when it is too small to fit a route into. */
 private fun paddedArea(viewport: IntSize, insets: MapInsetsPx, margin: Int): IntSize? {
@@ -351,9 +321,6 @@ private fun paddedArea(viewport: IntSize, insets: MapInsetsPx, margin: Int): Int
     return if (width > margin * 3 && height > margin * 3) IntSize(width, height) else null
 }
 
-/** Half the side of the box used to frame a single AMap coordinate, in degrees (about 200 m). */
-private const val SINGLE_SPAN = 0.002
-
 private fun RouteMapContent.cameraCoordinates(): List<GeoPoint> =
     legs.flatMap { it.geometry.ifEmpty { listOf(it.from, it.to) } }
         .ifEmpty { stops.map { it.coordinate } }
@@ -361,6 +328,10 @@ private fun RouteMapContent.cameraCoordinates(): List<GeoPoint> =
 
 private fun <T> List<T>.withoutConsecutiveDuplicates(): List<T> =
     fold(ArrayList<T>(size)) { out, item -> if (out.lastOrNull() != item) out += item; out }
+
+private fun GeoPoint.latLng() = LatLng(latitude, longitude)
+
+private fun GeoPoint.point(): Point = Point.fromLngLat(longitude, latitude)
 
 /** Round marker with the stop number (at least 14sp, follows the font size), or a small dot without one. */
 private fun stopBitmap(number: Int?, density: Density, colors: RouteColors): Bitmap {

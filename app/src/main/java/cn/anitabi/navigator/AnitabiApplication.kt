@@ -18,9 +18,6 @@ open class AnitabiApplication : Application(), SingletonImageLoader.Factory {
         discoveryDiagnostics.trace.mark(cn.anitabi.navigator.data.discovery.DiscoveryLoadPhase.LAUNCH)
         if (!initializeContainerOnCreate()) return
         container.telemetryConsentController.applyStoredConsent()
-        container.amapPrivacyGate.prepareIfAllowed(
-            container.appSettingsStore.hasCurrentAmapPrivacyConsent(),
-        )
     }
 
     override fun newImageLoader(context: Context): ImageLoader = createAppImageLoader(context)

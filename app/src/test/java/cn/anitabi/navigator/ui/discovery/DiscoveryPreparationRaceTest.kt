@@ -4,7 +4,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.data.discovery.DiscoveryCache
 import cn.anitabi.navigator.data.discovery.DiscoveryParser
 import cn.anitabi.navigator.data.discovery.DiscoveryRepository
@@ -137,7 +136,7 @@ class DiscoveryPreparationRaceTest {
             override fun saveCamera(camera: DiscoveryCameraPosition) = Unit
         }, object : CurrentLocationProvider {
             override suspend fun currentLocation(): GeoPoint = error("No location in preparation tests")
-        }, { TerritoryRegion.OTHER }, SavedStateHandle(), preparationDispatcher = worker)
+        }, SavedStateHandle(), preparationDispatcher = worker)
         stores += ViewModelStore().apply { put("preparation", vm) }
         jobs += requireNotNull(vm.viewModelScope.coroutineContext[Job])
         val fixture = Fixture(vm, repository, worker)

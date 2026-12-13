@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -13,16 +12,13 @@ import androidx.compose.ui.platform.LocalDensity
 import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.BuildConfig
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadCounter
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadPhase
 import cn.anitabi.navigator.data.discovery.measure
 import cn.anitabi.navigator.diagnostics.LocalDiscoveryTrace
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportInvalidation
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportToken
-import cn.anitabi.navigator.ui.map.AmapMapView
-import cn.anitabi.navigator.ui.map.NavigationMapView
-import cn.anitabi.navigator.ui.map.isAmapMapCreationReady
+import cn.anitabi.navigator.ui.map.MapLibreMapView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -32,20 +28,14 @@ import kotlin.coroutines.coroutineContext
 /**
  * dataVersion identifies the coordinate/member set, including active subject filters.
  * Detail-only changes may replace points without rebuilding the spatial index or the dot tiles.
- * The caller supplies only classified points; the adapter also enforces provider equality.
  *
  * Every point is a dot drawn into map tiles, so none disappears while the map zooms. Only work
  * covers and highlighted places are native markers, which keeps their number small.
- *
- * [handoff] is this map's part in a switch between AMap and Google: fly out and capture itself
- * before it leaves, or open where the last map stopped.
  */
 @Composable
 fun DiscoveryMap(
     dataVersion: String,
     points: List<DiscoveryMapPoint>,
-    provider: MapProvider,
-    privacyReady: Boolean,
     selectedIds: Set<String>,
     focusedPointId: String?,
     imagesEnabled: Boolean,
@@ -65,35 +55,30 @@ fun DiscoveryMap(
     onViewportInvalidated: (DiscoveryViewportInvalidation) -> Unit = {},
     onViewportCalculated: (DiscoveryViewportToken, Set<String>) -> Boolean = { _, _ -> false },
     userLocation: GeoPoint? = null,
-    userLocationProvider: MapProvider? = null,
     userHeading: Float? = null,
     motion: DiscoveryMotion = DiscoveryMotion.System,
     onSubjectClick: (Long) -> Unit = {},
-    handoff: DiscoveryMapHandoff? = null,
 ) {
-    val context = LocalContext.current
     val fontDensity = LocalDensity.current
     val events = rememberUpdatedState(DiscoveryMapEvents(onVisibleIdsChanged, onPointClick, onOverlapClick, onSubjectClick,
         onCameraChanged, onManualMove, onUnavailable, onCameraCommandApplied, onViewportInvalidated, onViewportCalculated))
     val currentCommand = rememberUpdatedState(cameraCommand)
-    val currentHandoff = rememberUpdatedState(handoff)
-    val state = remember(provider) { DiscoveryMapState() }
+    val state = remember { DiscoveryMapState() }
     val session = remember(state.adapter) { state.adapter?.let(::DiscoveryMapSession) }
-    val scene = DiscoveryMapScene(dataVersion, points, provider, selectedIds, focusedPointId, imagesEnabled, darkTheme,
+    val scene = DiscoveryMapScene(dataVersion, points, selectedIds, focusedPointId, imagesEnabled, darkTheme,
         padding, viewportToken, fontDensity)
 
-    DiscoveryUserLocationEffects(session, scene, privacyReady, userLocation, userLocationProvider, userHeading)
+    DiscoveryUserLocationEffects(session, scene, userLocation, userHeading)
     DisposableEffect(padding, state.width, state.height, fontDensity, imagesEnabled) {
         state.generation.invalidate()
         events.value.onViewportInvalidated(DiscoveryViewportInvalidation.LAYOUT)
         onDispose { }
     }
-    DiscoveryMapView(state, provider, privacyReady && isAmapMapCreationReady(context), modifier, events)
+    DiscoveryMapView(state, darkTheme, modifier, events)
     DiscoveryMapListeners(state, session, scene.density, currentCommand, events)
     DiscoveryIndexEffect(state, scene, events)
-    DiscoveryConfigureEffect(state, session, scene, currentCommand, currentHandoff, events)
+    DiscoveryConfigureEffect(state, session, scene, currentCommand, events)
     DiscoveryCommandEffect(state, session, scene, cameraCommand, motion, events)
-    DiscoveryDepartureEffect(state, session, scene, currentHandoff, motion)
     DiscoveryDotsEffect(state, session, scene, events)
     DiscoveryViewportEffect(state, session, scene, cameraCommand, events)
     DiscoveryMarkersEffect(state, session, scene, imageRetryRevision, events)
@@ -102,51 +87,36 @@ fun DiscoveryMap(
 @Composable
 private fun DiscoveryMapView(
     state: DiscoveryMapState,
-    provider: MapProvider,
-    amapReady: Boolean,
+    darkTheme: Boolean,
     modifier: Modifier,
     events: State<DiscoveryMapEvents>,
 ) {
-    val context = LocalContext.current
-    val resized = { w: Int, h: Int ->
-        if (state.width != w || state.height != h) events.value.onViewportInvalidated(DiscoveryViewportInvalidation.LAYOUT)
-        state.width = w
-        state.height = h
-    }
-    key(provider) {
-        when (provider) {
-            MapProvider.GOOGLE -> NavigationMapView(
-                modifier = modifier.observeTouchRelease(state),
-                onMapReady = { state.adapter = GoogleDiscoveryMapAdapter(it) { state.lastTouchRelease } },
-                onUnavailable = { events.value.onUnavailable() },
-                onViewportSizeChanged = resized,
-            )
-            MapProvider.AMAP -> AmapMapView(
-                modifier = modifier,
-                privacyReady = amapReady,
-                onMapReady = { state.adapter = AmapDiscoveryMapAdapter(context, it) { events.value.onUnavailable() } },
-                onUnavailable = { events.value.onUnavailable() },
-                onViewportSizeChanged = resized,
-            )
-        }
-    }
+    MapLibreMapView(
+        darkTheme = darkTheme,
+        modifier = modifier,
+        onMapReady = { state.adapter = MapLibreDiscoveryMapAdapter(it) },
+        onStyleLoaded = { _, style -> (state.adapter as? MapLibreDiscoveryMapAdapter)?.attach(style) },
+        onUnavailable = { events.value.onUnavailable() },
+        onViewportSizeChanged = { w, h ->
+            if (state.width != w || state.height != h) events.value.onViewportInvalidated(DiscoveryViewportInvalidation.LAYOUT)
+            state.width = w
+            state.height = h
+        },
+    )
 }
 
 @Composable
 private fun DiscoveryUserLocationEffects(
     session: DiscoveryMapSession?,
     scene: DiscoveryMapScene,
-    privacyReady: Boolean,
     userLocation: GeoPoint?,
-    userLocationProvider: MapProvider?,
     userHeading: Float?,
 ) {
-    LaunchedEffect(session, userLocation, userLocationProvider, privacyReady) {
+    LaunchedEffect(session, userLocation) {
         val active = session ?: return@LaunchedEffect
         active.userDisplayCoordinate = null
         active.map.setUserLocation(null, null, scene.density, scene.darkTheme)
-        if (userLocation == null || userLocationProvider != scene.provider) return@LaunchedEffect
-        if (scene.provider == MapProvider.AMAP && !privacyReady) return@LaunchedEffect
+        if (userLocation == null) return@LaunchedEffect
         active.userDisplayCoordinate = runCatching { active.map.displayCoordinate(USER_LOCATION_ID, userLocation) }.getOrNull()
     }
     LaunchedEffect(session, session?.userDisplayCoordinate, userHeading, scene.density, scene.darkTheme) {
@@ -176,7 +146,6 @@ private fun DiscoveryMapListeners(
                 active.mapSettled = true
                 state.cameraRevision++
                 events.value.onCameraChanged(map.camera())
-                active.onArrivalSettled?.also { active.onArrivalSettled = null }?.invoke()
             },
             onMove = {
                 state.cameraMoving = true
@@ -204,7 +173,6 @@ private fun DiscoveryMapListeners(
             if (BuildConfig.DISCOVERY_MEASUREMENT) {
                 (context.applicationContext as? AnitabiApplication)?.discoveryDiagnostics?.clearVisualFrame(map)
             }
-            // A provider switch may have destroyed the old map lease before this effect.
             runCatching { active.dots.clear() }
             runCatching { map.close() }
         }
@@ -215,13 +183,13 @@ private fun DiscoveryMapListeners(
 private fun DiscoveryIndexEffect(state: DiscoveryMapState, scene: DiscoveryMapScene, events: State<DiscoveryMapEvents>) {
     val trace = LocalDiscoveryTrace.current
     val currentPoints = rememberUpdatedState(scene.points)
-    LaunchedEffect(state.adapter, scene.dataVersion, scene.provider) {
+    LaunchedEffect(state.adapter, scene.dataVersion) {
         val map = state.adapter ?: return@LaunchedEffect
         state.generation.invalidate()
         state.index = null
         events.value.onVisibleIdsChanged(emptySet())
         try {
-            val source = currentPoints.value.filter { it.provider == scene.provider }
+            val source = currentPoints.value
             val converted = LinkedHashMap<String, GeoPoint>(source.size)
             trace.measure(DiscoveryLoadPhase.CONVERT, source.size.toLong()) { source.forEachCooperatively(trace) { point ->
                 require(point.id !in converted) { "Discovery IDs must be unique" }

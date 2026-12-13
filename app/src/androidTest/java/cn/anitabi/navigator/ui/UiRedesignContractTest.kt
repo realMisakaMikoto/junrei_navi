@@ -245,35 +245,17 @@ class UiRedesignContractTest {
     }
 
     @Test
-    fun settingsScreen_asksBeforeChangingAmapConsent() {
-        val changes = mutableListOf<Boolean>()
+    fun settingsScreen_creditsTheMapAndEveryRouteSource() {
         val controller = TelemetryConsentController(FakeTelemetryConsentStore(), FakeTelemetryRuntime())
         composeRule.setContent {
-            var consent by remember { mutableStateOf(true) }
-            AnitabiTheme {
-                SettingsScreen(
-                    onBack = {},
-                    telemetryConsentController = controller,
-                    amapPrivacyConsentEnabled = consent,
-                    onAmapPrivacyConsentChange = { changes += it; consent = it },
-                )
-            }
+            AnitabiTheme { SettingsScreen(onBack = {}, telemetryConsentController = controller) }
         }
 
-        composeRule.onNodeWithText(SettingsCopy.AMAP_AGREED).assertIsDisplayed()
-        composeRule.onNodeWithText(SettingsCopy.AMAP_PRIVACY).performClick()
-        composeRule.onNodeWithText(SettingsCopy.REVOKE_TITLE).assertIsDisplayed()
-        composeRule.onNodeWithText(CommonCopy.CANCEL).performClick()
-        composeRule.runOnIdle { assertTrue(changes.isEmpty()) }
-
-        composeRule.onNodeWithText(SettingsCopy.AMAP_PRIVACY).performClick()
-        composeRule.onNodeWithText(SettingsCopy.REVOKE).performClick()
-        composeRule.onNodeWithText(SettingsCopy.AMAP_NOT_AGREED).assertIsDisplayed()
-
-        composeRule.onNodeWithText(SettingsCopy.AMAP_PRIVACY).performClick()
-        composeRule.onNodeWithText(SettingsCopy.AGREE_TITLE).assertIsDisplayed()
-        composeRule.onNodeWithText(SettingsCopy.AGREE).performClick()
-        composeRule.runOnIdle { assertEquals(listOf(false, true), changes) }
+        composeRule.onNodeWithText(SettingsCopy.SOURCES).performClick()
+        listOf(
+            SettingsCopy.SOURCE_MAPBOX, SettingsCopy.SOURCE_OSM, SettingsCopy.SOURCE_GOOGLE,
+            SettingsCopy.SOURCE_AMAP, SettingsCopy.SOURCE_TRANSITOUS,
+        ).forEach { composeRule.onNodeWithText(it).assertIsDisplayed() }
     }
 
     @Test

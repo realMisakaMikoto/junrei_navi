@@ -7,7 +7,6 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
-import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
@@ -18,33 +17,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RouteMapContentTest {
-    // Synthetic coordinates: positive latitude is "mainland", negative is "other", zero is unclaimed.
-    private val classify: (GeoPoint) -> TerritoryRegion? = { point ->
-        when {
-            point.latitude > 0 -> TerritoryRegion.MAINLAND_CHINA
-            point.latitude < 0 -> TerritoryRegion.OTHER
-            else -> null
-        }
-    }
     private val a = PilgrimagePoint("a", "A", GeoPoint(-1.0, 1.0))
     private val b = PilgrimagePoint("b", "B", GeoPoint(-2.0, 2.0))
 
     @Test
-    fun stopsOnOneMapAreDrawnInSelectionOrderWithoutNumbers() {
-        val content = requireNotNull(stopsMapContent(listOf(b, a), classify))
-        assertEquals(MapProvider.GOOGLE, content.provider)
+    fun stopsAreDrawnInSelectionOrderWithoutNumbers() {
+        val content = requireNotNull(stopsMapContent(listOf(b, a)))
         assertEquals(listOf(b, a), content.stops)
         assertFalse(content.numbered)
         assertTrue(content.legs.isEmpty())
     }
 
     @Test
-    fun stopsSpanningBothMapsOrAnUnclaimedPlaceAreNotDrawn() {
+    fun stopsInEveryRegionShareTheOneMap() {
         val china = PilgrimagePoint("c", "C", GeoPoint(1.0, 1.0))
-        val unclaimed = PilgrimagePoint("u", "U", GeoPoint(0.0, 1.0))
-        assertNull(stopsMapContent(listOf(a, china), classify))
-        assertNull(stopsMapContent(listOf(a, unclaimed), classify))
-        assertNull(stopsMapContent(emptyList(), classify))
+        assertEquals(listOf(a, china), stopsMapContent(listOf(a, china))?.stops)
+        assertNull(stopsMapContent(emptyList()))
     }
 
     @Test
@@ -58,9 +46,18 @@ class RouteMapContentTest {
     }
 
     @Test
-    fun aRouteWhoseLegsBelongToTheOtherMapIsNotDrawn() {
-        val leg = leg(MapProvider.AMAP, CoordinateSystem.GCJ02)
+    fun aRouteWhoseLegsBelongToAnotherProviderIsNotDrawn() {
+        val leg = leg(MapProvider.AMAP, CoordinateSystem.WGS84)
         assertNull(routeMapContent(plan(MapProvider.GOOGLE, CoordinateSystem.WGS84, leg, TravelMode.WALK)))
+    }
+
+    @Test
+    fun anAmapRouteInWgs84IsDrawnButSavedGcj02GeometryIsNot() {
+        val wgs84 = leg(MapProvider.AMAP, CoordinateSystem.WGS84)
+        assertTrue(routeMapContent(plan(MapProvider.AMAP, CoordinateSystem.WGS84, wgs84, TravelMode.WALK)) != null)
+        val gcj02 = leg(MapProvider.AMAP, CoordinateSystem.GCJ02)
+        assertNull(routeMapContent(plan(MapProvider.AMAP, CoordinateSystem.GCJ02, gcj02, TravelMode.WALK)))
+        assertNull(routeMapContent(plan(MapProvider.AMAP, CoordinateSystem.GCJ02, wgs84, TravelMode.WALK)))
     }
 
     private fun leg(provider: MapProvider, crs: CoordinateSystem) = TourLeg(

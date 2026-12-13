@@ -46,7 +46,6 @@ class AppSettingsStoreMigrationTest {
 
         assertTrue(first.hasCompletedOnboarding())
         assertTrue(second.hasCompletedOnboarding())
-        assertFalse(first.hasCurrentAmapPrivacyConsent())
         assertNull(legacy.getString(AppSettingsStore.LEGACY_ORS_KEY, null))
         assertFalse(legacy.contains(AppSettingsStore.LEGACY_ONBOARDING_COMPLETE))
     }
@@ -75,7 +74,6 @@ class AppSettingsStoreMigrationTest {
         val store = AppSettingsStore(context)
         store.markOnboardingComplete()
         store.setAnalyticsConsent(true)
-        store.setAmapPrivacyConsent(true)
         assertEquals(AppAppearance.SYSTEM, store.appearance())
         assertTrue(store.imageMarkersEnabled())
         store.setAppearance(AppAppearance.DARK)
@@ -85,7 +83,6 @@ class AppSettingsStoreMigrationTest {
         assertFalse(restored.imageMarkersEnabled())
         assertTrue(restored.hasCompletedOnboarding())
         assertTrue(restored.telemetryConsent().analyticsEnabled)
-        assertTrue(restored.hasCurrentAmapPrivacyConsent())
     }
 
     @Test
@@ -95,17 +92,15 @@ class AppSettingsStoreMigrationTest {
     }
 
     @Test
-    fun amapConsentIsVersionedAndCanBeRevokedWithoutResettingOnboarding() {
+    fun retiredAmapSdkConsentIsRemovedWithoutResettingOnboarding() {
+        current.edit()
+            .putBoolean(AppSettingsStore.PREFERENCE_ONBOARDING_COMPLETE, true)
+            .putInt(AppSettingsStore.LEGACY_AMAP_PRIVACY_CONSENT_VERSION, 1)
+            .commit()
+
         val store = AppSettingsStore(context)
-        store.markOnboardingComplete()
 
-        assertFalse(store.hasCurrentAmapPrivacyConsent())
-        store.setAmapPrivacyConsent(true)
-        assertTrue(store.hasCurrentAmapPrivacyConsent())
-        assertTrue(store.hasCompletedOnboarding())
-
-        store.setAmapPrivacyConsent(false)
-        assertFalse(store.hasCurrentAmapPrivacyConsent())
+        assertFalse(current.contains(AppSettingsStore.LEGACY_AMAP_PRIVACY_CONSENT_VERSION))
         assertTrue(store.hasCompletedOnboarding())
     }
 
@@ -118,6 +113,5 @@ class AppSettingsStoreMigrationTest {
         store.markBackgroundTipSeen()
         assertTrue(AppSettingsStore(context).hasSeenBackgroundTip())
         assertTrue(store.hasCompletedOnboarding())
-        assertFalse(store.hasCurrentAmapPrivacyConsent())
     }
 }

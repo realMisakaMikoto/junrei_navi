@@ -45,7 +45,6 @@ import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.telemetry.TelemetryConsentController
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
-import cn.anitabi.navigator.ui.copy.HomeCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.design.IconAction
 import cn.anitabi.navigator.ui.design.LocalAppColors
@@ -55,12 +54,10 @@ import cn.anitabi.navigator.ui.design.Segmented
 import cn.anitabi.navigator.ui.design.SettingRow
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.SwitchRow
-import cn.anitabi.navigator.ui.design.TextAction
 
 private const val REPOSITORY_URL = "https://github.com/realMisakaMikoto/junrei_navi/blob/main"
 private const val LICENSE_URL = "$REPOSITORY_URL/LICENSE"
 private const val PRIVACY_URL = "$REPOSITORY_URL/PRIVACY.md"
-private const val AMAP_POLICY_URL = "https://lbs.amap.com/api/android-sdk/summary"
 private val CONTENT_MAX_WIDTH = 640.dp
 
 private val AppearanceOrder = listOf(AppAppearance.SYSTEM, AppAppearance.LIGHT, AppAppearance.DARK)
@@ -70,20 +67,21 @@ private val AppearanceLabels = listOf(SettingsCopy.FOLLOW_SYSTEM, SettingsCopy.L
 private val Sources = listOf(
     SettingsCopy.SOURCE_ANITABI to "https://github.com/anitabi/anitabi.cn-document/blob/main/api.md",
     SettingsCopy.SOURCE_BANGUMI to "https://bangumi.github.io/api/",
-    SettingsCopy.SOURCE_GOOGLE to "https://developers.google.com/maps/documentation/navigation/android-sdk",
-    SettingsCopy.SOURCE_AMAP to AMAP_POLICY_URL,
+    SettingsCopy.SOURCE_MAPBOX to "https://www.mapbox.com/about/maps/",
+    SettingsCopy.SOURCE_OSM to "https://www.openstreetmap.org/copyright",
+    SettingsCopy.SOURCE_GOOGLE to "https://developers.google.com/maps/documentation/routes",
+    SettingsCopy.SOURCE_AMAP to "https://lbs.amap.com/api/webservice/summary",
+    SettingsCopy.SOURCE_TRANSITOUS to "https://transitous.org/sources/",
     SettingsCopy.SOURCE_FIREBASE to "https://firebase.google.com/",
 )
 
-private enum class SettingsDialog { AMAP_AGREE, AMAP_REVOKE, SOURCES }
+private enum class SettingsDialog { SOURCES }
 
 /** One plain page: appearance, map, privacy, navigation, places and about. */
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
     telemetryConsentController: TelemetryConsentController,
-    amapPrivacyConsentEnabled: Boolean = false,
-    onAmapPrivacyConsentChange: (Boolean) -> Unit = {},
     appearance: AppAppearance = AppAppearance.SYSTEM,
     onAppearanceChange: (AppAppearance) -> Unit = {},
     imageMarkersEnabled: Boolean = true,
@@ -132,11 +130,6 @@ fun SettingsScreen(
                 SwitchRow(SettingsCopy.SHOW_SCREENSHOTS, imageMarkersEnabled, onImageMarkersEnabledChange)
 
                 SectionTitle(SettingsCopy.PRIVACY)
-                SettingRow(
-                    SettingsCopy.AMAP_PRIVACY,
-                    onClick = { dialog = if (amapPrivacyConsentEnabled) SettingsDialog.AMAP_REVOKE else SettingsDialog.AMAP_AGREE },
-                    value = if (amapPrivacyConsentEnabled) SettingsCopy.AMAP_AGREED else SettingsCopy.AMAP_NOT_AGREED,
-                )
                 SwitchRow(SettingsCopy.ANALYTICS, telemetry.analyticsEnabled, { enabled ->
                     telemetryConsentController.setAnalyticsConsent(enabled)
                     telemetry = telemetry.copy(analyticsEnabled = enabled)
@@ -179,29 +172,6 @@ fun SettingsScreen(
     }
 
     when (dialog) {
-        SettingsDialog.AMAP_AGREE -> AlertDialog(
-            onDismissRequest = { dialog = null },
-            title = { Text(SettingsCopy.AGREE_TITLE) },
-            text = {
-                Column {
-                    Text(HomeCopy.AMAP_CONSENT, color = c.inkMuted)
-                    TextAction(HomeCopy.AMAP_POLICY, { openLink(AMAP_POLICY_URL) }, Modifier.padding(top = Space.s))
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { dialog = null; onAmapPrivacyConsentChange(true) }) { Text(SettingsCopy.AGREE) }
-            },
-            dismissButton = { TextButton(onClick = { dialog = null }) { Text(CommonCopy.CANCEL) } },
-        )
-        SettingsDialog.AMAP_REVOKE -> AlertDialog(
-            onDismissRequest = { dialog = null },
-            title = { Text(SettingsCopy.REVOKE_TITLE) },
-            text = { Text(SettingsCopy.REVOKE_BODY, color = c.inkMuted) },
-            confirmButton = {
-                TextButton(onClick = { dialog = null; onAmapPrivacyConsentChange(false) }) { Text(SettingsCopy.REVOKE) }
-            },
-            dismissButton = { TextButton(onClick = { dialog = null }) { Text(CommonCopy.CANCEL) } },
-        )
         SettingsDialog.SOURCES -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text(SettingsCopy.SOURCES) },
