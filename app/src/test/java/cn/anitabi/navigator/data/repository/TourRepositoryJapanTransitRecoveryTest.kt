@@ -3,11 +3,11 @@ package cn.anitabi.navigator.data.repository
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.StoredTourV2
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.region.JapanRegion
 import cn.anitabi.navigator.data.local.TourPlanDao
@@ -22,7 +22,7 @@ import org.junit.Test
 
 class TourRepositoryJapanTransitRecoveryTest {
     @Test
-    fun `v0_2_2 transit tours without strategy are reclassified from stored coordinates`() = runBlocking {
+    fun `v0_2_2 transit tours without a provider are classified from stored coordinates`() = runBlocking {
         val dao = RecoveryTourPlanDao()
         val japanPoints = listOf(
             point("tokyo", 35.6762, 139.6503),
@@ -48,19 +48,20 @@ class TourRepositoryJapanTransitRecoveryTest {
         val japan = requireNotNull(repository.get("legacy-japan"))
         val nonJapan = requireNotNull(repository.get("legacy-non-japan"))
 
-        assertNull(japan.storedTour.executionStrategy)
-        assertNull(nonJapan.storedTour.executionStrategy)
-        assertEquals(TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN, japan.plan.executionStrategy)
-        assertEquals(TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES, nonJapan.plan.executionStrategy)
+        assertNull(japan.storedTour.mapProvider)
+        assertNull(nonJapan.storedTour.mapProvider)
+        assertEquals(MapProvider.TRANSITOUS, japan.plan.mapProvider)
+        assertEquals(MapProvider.GOOGLE, nonJapan.plan.mapProvider)
         assertTrue(japan.routeNeedsRefresh)
         assertTrue(nonJapan.routeNeedsRefresh)
-        assertEquals(1, japan.progress?.legIndex)
+        // Both head for their second point, the first visit after the selected start.
+        assertEquals(0, japan.progress?.legIndex)
         assertEquals(0, nonJapan.progress?.legIndex)
         assertEquals((japanPoints + nonJapanPoints).map(PilgrimagePoint::coordinate), classifiedCoordinates)
     }
 
     @Test
-    fun `v0_2_2 Japanese return tour without active leg restores return segment`() = runBlocking {
+    fun `v0_2_2 Japanese return tour keeps its completed stops for the route refresh`() = runBlocking {
         val dao = RecoveryTourPlanDao()
         val points = listOf(
             point("first", 35.6762, 139.6503),
@@ -81,10 +82,9 @@ class TourRepositoryJapanTransitRecoveryTest {
             activePointId = null,
             activeLegIndex = null,
             navigationState = NavigationState.NAVIGATING,
-            executionStrategy = null,
         )
         val encoded = ApiHttpClient.defaultJson.encodeToString(StoredTourV2.serializer(), stored)
-        assertFalse(encoded.contains("executionStrategy"))
+        assertFalse(encoded.contains("mapProvider"))
         assertFalse(encoded.contains("activeLegIndex"))
         dao.seed(storedEntity(stored, encoded))
         val repository = TourRepository(
@@ -95,8 +95,9 @@ class TourRepositoryJapanTransitRecoveryTest {
 
         val restored = requireNotNull(repository.get(stored.id))
 
-        assertEquals(TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN, restored.plan.executionStrategy)
-        assertEquals(points.size, restored.progress?.legIndex)
+        assertEquals(MapProvider.TRANSITOUS, restored.plan.mapProvider)
+        assertTrue(restored.routeNeedsRefresh)
+        assertEquals(points.map(PilgrimagePoint::id).toSet(), restored.progress?.completedPointIds)
     }
 
     @Test
@@ -123,7 +124,7 @@ class TourRepositoryJapanTransitRecoveryTest {
             activeLegIndex = 1,
             navigationState = NavigationState.NAVIGATING,
             dwellingUntilEpochMillis = 20_000L,
-            executionStrategy = TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
+            mapProvider = MapProvider.TRANSITOUS,
             isPaused = true,
             pausedAtEpochMillis = 15_000L,
         )
@@ -131,13 +132,13 @@ class TourRepositoryJapanTransitRecoveryTest {
         val repository = TourRepository(
             dao = dao,
             json = ApiHttpClient.defaultJson,
-            classifyRegion = { error("Persisted strategy must not be reclassified") },
+            classifyRegion = { error("A stored Transitous trip must not be reclassified") },
         )
 
         val restored = requireNotNull(repository.get(stored.id))
 
         assertTrue(restored.routeNeedsRefresh)
-        assertEquals(TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN, restored.plan.executionStrategy)
+        assertEquals(MapProvider.TRANSITOUS, restored.plan.mapProvider)
         assertEquals(1, restored.progress?.legIndex)
         assertEquals(NavigationState.NAVIGATING, restored.progress?.state)
         assertEquals(setOf("first"), restored.progress?.completedPointIds)
@@ -161,10 +162,9 @@ class TourRepositoryJapanTransitRecoveryTest {
             completedPointIds = setOf(points.first().id),
             activePointId = points.last().id,
             navigationState = NavigationState.NAVIGATING,
-            executionStrategy = null,
         )
         val encoded = ApiHttpClient.defaultJson.encodeToString(StoredTourV2.serializer(), stored)
-        assertFalse(encoded.contains("executionStrategy"))
+        assertFalse(encoded.contains("mapProvider"))
         assertFalse(encoded.contains("activeLegIndex"))
         assertFalse(encoded.contains("isPaused"))
         return storedEntity(stored, encoded)

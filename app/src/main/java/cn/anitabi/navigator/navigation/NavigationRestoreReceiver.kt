@@ -8,7 +8,6 @@ import androidx.core.app.NotificationCompat
 import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.MainActivity
 import cn.anitabi.navigator.R
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,23 +45,23 @@ class NavigationRestoreReceiver : BroadcastReceiver() {
                 }
                 return
             }
-            NavigationBootRestoreAction.IGNORE_NON_EXTERNAL -> return
-            NavigationBootRestoreAction.SHOW_EXTERNAL_JAPAN_CONTROL -> Unit
+            NavigationBootRestoreAction.IGNORE -> return
+            NavigationBootRestoreAction.SHOW_RESTORE_ENTRY -> Unit
         }
-        val externalTour = checkNotNull(saved)
-        if (!ActiveNavigationStore.replaceIfCurrent(context, storedTourId, externalTour.plan.id)) return
+        val activeTour = checkNotNull(saved)
+        if (!ActiveNavigationStore.replaceIfCurrent(context, storedTourId, activeTour.plan.id)) return
         if (!NavigationControlAvailability.notificationsVisible(context)) return
         val openIntent = userVisibleActivityPendingIntent(
             context,
             RESTORE_REQUEST_CODE,
             Intent(context, MainActivity::class.java)
-                .putExtra(EXTRA_RESTORE_TOUR_ID, externalTour.plan.id)
+                .putExtra(EXTRA_RESTORE_TOUR_ID, activeTour.plan.id)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         )
         val notification = NotificationCompat.Builder(context, NavigationService.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_navigation_notification)
             .setContentTitle("巡礼手帳 · 行程可恢复")
-            .setContentText(externalRestoreNotificationText(externalTour.plan.executionStrategy))
+            .setContentText(RESTORE_NOTIFICATION_TEXT)
             .setContentIntent(openIntent)
             .setAutoCancel(true)
             .setCategory(navigationNotificationCategory())
@@ -75,14 +74,6 @@ class NavigationRestoreReceiver : BroadcastReceiver() {
         const val EXTRA_RESTORE_TOUR_ID = "restore_tour_id"
         private const val RESTORE_REQUEST_CODE = 2002
         private const val RESTORE_NOTIFICATION_ID = 2002
+        internal const val RESTORE_NOTIFICATION_TEXT = "点按返回应用恢复导航"
     }
-}
-
-internal fun externalRestoreNotificationText(strategy: TransitExecutionStrategy): String = when (strategy) {
-    TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN ->
-        "点按返回应用恢复控制；不会自动打开 Google 地图"
-    TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND ->
-        "点按返回应用恢复控制；不会自动打开高德地图"
-    TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES ->
-        "点按返回应用恢复导航控制"
 }

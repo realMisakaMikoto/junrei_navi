@@ -13,16 +13,20 @@ enum class TerritoryRegion {
     OTHER,
 }
 
+/** Who planned a route. The app draws every route on its one WGS-84 map. */
 @Serializable
 enum class MapProvider {
     GOOGLE,
     AMAP,
+
+    /** Japanese public transport, planned by the backend through Transitous. */
+    TRANSITOUS,
 }
 
+/** The backend converts AMap's GCJ-02 shapes, so the app only ever sees WGS-84. */
 @Serializable
 enum class CoordinateSystem {
     WGS84,
-    GCJ02,
 }
 
 val TerritoryRegion.mapProvider: MapProvider
@@ -36,8 +40,11 @@ val TerritoryRegion.mapProvider: MapProvider
         TerritoryRegion.OTHER -> MapProvider.GOOGLE
     }
 
-fun TransitExecutionStrategy.isExternalMapNavigation(): Boolean = when (this) {
-    TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
-    TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND -> true
-    TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES -> false
-}
+
+/**
+ * Every leg of a trip comes from the trip's provider, except that a Transitous trip walks the
+ * stretches Transitous has no ride for on Google walking routes.
+ */
+fun TourPlan.acceptsLegProvider(leg: TourLeg): Boolean =
+    leg.provider == mapProvider ||
+        (mapProvider == MapProvider.TRANSITOUS && leg.provider == MapProvider.GOOGLE && leg.mode == TravelMode.WALK)

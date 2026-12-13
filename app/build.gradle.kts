@@ -27,10 +27,6 @@ val releaseStorePath = signingValue("ANITABI_STORE_FILE")
 val releaseStorePassword = signingValue("ANITABI_STORE_PASSWORD")
 val releaseKeyAlias = signingValue("ANITABI_KEY_ALIAS")
 val releaseKeyPassword = signingValue("ANITABI_KEY_PASSWORD")
-val navigationApiKey = (
-    signingValue("ANITABI_NAVIGATION_API_KEY")
-        ?: localProperties.getProperty("ANITABI_NAVIGATION_API_KEY")
-    ).orEmpty()
 // Public (pk.) token limited to styles, fonts and tiles; it ships inside the APK by design.
 val mapboxPublicToken = (
     signingValue("ANITABI_MAPBOX_PUBLIC_TOKEN")
@@ -96,7 +92,6 @@ android {
         versionName = "0.3.1"
 
         testInstrumentationRunner = "cn.anitabi.navigator.TestAnitabiRunner"
-        manifestPlaceholders["NAVIGATION_API_KEY"] = navigationApiKey
         buildConfigField("String", "MAPBOX_PUBLIC_TOKEN", "\"$mapboxPublicToken\"")
         buildConfigField("String", "BACKEND_BASE_URL", "\"$backendBaseUrl\"")
         buildConfigField("boolean", "DISCOVERY_PROFILING", discoveryProfiling.toString())
@@ -175,11 +170,6 @@ gradle.taskGraph.whenReady {
     if (requestsReleaseArtifact && discoveryMeasurement && !signInternalTestApks) {
         throw GradleException("Discovery measurement artifacts require the protected internal signing configuration")
     }
-    if (requestsReleaseArtifact && navigationApiKey.isBlank()) {
-        throw GradleException(
-            "Release builds require ANITABI_NAVIGATION_API_KEY from an ignored local property or environment variable.",
-        )
-    }
     if (requestsReleaseArtifact && mapboxPublicToken.isBlank()) {
         throw GradleException(
             "Release builds require ANITABI_MAPBOX_PUBLIC_TOKEN from an ignored local property or environment variable.",
@@ -215,9 +205,7 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.5.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.5.0")
     implementation("com.squareup.okhttp3:okhttp:5.4.0")
-    // Pinned to the MapLibre build Ferrostar's map UI is compiled against.
     implementation("org.maplibre.gl:android-sdk:13.0.2")
-    implementation("com.google.android.libraries.navigation:navigation:7.8.0")
     implementation("com.google.firebase:firebase-analytics")
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-crashlytics")

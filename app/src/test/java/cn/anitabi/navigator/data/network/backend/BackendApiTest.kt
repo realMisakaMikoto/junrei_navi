@@ -1,7 +1,9 @@
 package cn.anitabi.navigator.data.network.backend
 
 import cn.anitabi.navigator.BuildConfig
+import cn.anitabi.navigator.core.model.CoordinateSystem
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTravelMode
@@ -36,7 +38,7 @@ class BackendApiTest {
             httpClient = ApiHttpClient(UserAgentInterceptor("AnitabiNavigator", "0.2.1", "https://example.org")),
             tokenProvider = IdTokenProvider { "firebase-test-token" },
             baseUrl = server.url("/").toString(),
-            contractVersion = BackendContractVersion.V1_COMPAT,
+            regionDataVersion = { REGION_VERSION },
         )
     }
 
@@ -49,19 +51,21 @@ class BackendApiTest {
     fun `matrix sends bearer JSON and normalized bounded contract`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(
-                """{"elements":[{"originIndex":0,"destinationIndex":1,"status":"OK","distanceMeters":1000,"durationSeconds":600}]}""",
+                """{"elements":[{"originIndex":0,"destinationIndex":1,"status":"OK","distanceMeters":1000,"durationSeconds":600}],"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}""",
             ),
         )
 
-        val response = api.matrixV1(
+        val response = api.matrix(
             mode = TravelMode.BIKE,
             coordinates = listOf(GeoPoint(35.0, 139.0), GeoPoint(35.1, 139.1)),
             objective = RouteObjective.SHORTEST,
+            expectedProvider = MapProvider.GOOGLE,
+            expectedCoordinateSystem = CoordinateSystem.WGS84,
         )
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("/v1/matrix", request.requestUrl?.encodedPath)
+        assertEquals("/v3/matrix", request.requestUrl?.encodedPath)
         assertEquals("Bearer firebase-test-token", request.getHeader("Authorization"))
         assertEquals("application/json; charset=utf-8", request.getHeader("Content-Type"))
         val body = request.body.readUtf8()
@@ -75,14 +79,16 @@ class BackendApiTest {
     fun `transit route sends exactly two locations and departure time`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(
-                """{"distanceMeters":1000,"durationSeconds":600,"legs":[{"distanceMeters":1000,"durationSeconds":600,"steps":[]}]}""",
+                """{"distanceMeters":1000,"durationSeconds":600,"legs":[{"distanceMeters":1000,"durationSeconds":600,"steps":[]}],"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}""",
             ),
         )
 
-        api.routeV1(
+        api.route(
             mode = TravelMode.TRANSIT,
             locations = listOf(GeoPoint(35.0, 139.0), GeoPoint(35.1, 139.1)),
             departureTime = "2026-07-29T09:00:00+09:00",
+            expectedProvider = MapProvider.GOOGLE,
+            expectedCoordinateSystem = CoordinateSystem.WGS84,
         )
 
         val body = server.takeRequest().body.readUtf8()
@@ -96,16 +102,18 @@ class BackendApiTest {
     fun `transit route sends arrival time and fewer transfers preference`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(
-                """{"distanceMeters":1000,"durationSeconds":600,"legs":[{"distanceMeters":1000,"durationSeconds":600,"steps":[]}]}""",
+                """{"distanceMeters":1000,"durationSeconds":600,"legs":[{"distanceMeters":1000,"durationSeconds":600,"steps":[]}],"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}""",
             ),
         )
 
-        api.routeV1(
+        api.route(
             mode = TravelMode.TRANSIT,
             locations = listOf(GeoPoint(35.0, 139.0), GeoPoint(35.1, 139.1)),
             arrivalTime = "2026-07-29T18:00:00+09:00",
             transitRoutingPreference = TransitRoutingPreference.FEWER_TRANSFERS,
             transitTravelModes = setOf(TransitTravelMode.TRAIN, TransitTravelMode.BUS),
+            expectedProvider = MapProvider.GOOGLE,
+            expectedCoordinateSystem = CoordinateSystem.WGS84,
         )
 
         val body = server.takeRequest().body.readUtf8()
@@ -121,10 +129,12 @@ class BackendApiTest {
 
         val exception = runCatching {
             runBlocking {
-                api.routeV1(
+                api.route(
                     mode = TravelMode.TRANSIT,
                     locations = listOf(GeoPoint(35.0, 139.0), GeoPoint(35.1, 139.1)),
                     departureTime = "2026-07-29T09:00:00+09:00",
+                    expectedProvider = MapProvider.GOOGLE,
+                    expectedCoordinateSystem = CoordinateSystem.WGS84,
                 )
             }
         }.exceptionOrNull()
@@ -142,10 +152,12 @@ class BackendApiTest {
 
         val exception = runCatching {
             runBlocking {
-                api.routeV1(
+                api.route(
                     mode = TravelMode.TRANSIT,
                     locations = listOf(GeoPoint(35.0, 139.0), GeoPoint(35.1, 139.1)),
                     departureTime = "2026-07-29T09:00:00+09:00",
+                    expectedProvider = MapProvider.GOOGLE,
+                    expectedCoordinateSystem = CoordinateSystem.WGS84,
                 )
             }
         }.exceptionOrNull()
@@ -163,7 +175,12 @@ class BackendApiTest {
 
         val exception = runCatching {
             runBlocking {
-                api.reserveNavigationV1(25)
+                api.route(
+                    mode = TravelMode.WALK,
+                    locations = listOf(GeoPoint(35.0, 139.0), GeoPoint(35.1, 139.1)),
+                    expectedProvider = MapProvider.GOOGLE,
+                    expectedCoordinateSystem = CoordinateSystem.WGS84,
+                )
             }
         }.exceptionOrNull()!!
 
@@ -179,7 +196,7 @@ class BackendApiTest {
             httpClient = ApiHttpClient(UserAgentInterceptor("AnitabiNavigator", "0.2.1", "https://example.org")),
             tokenProvider = IdTokenProvider { "firebase-test-token" },
             baseUrl = server.url("/").toString(),
-            contractVersion = BackendContractVersion.V1_COMPAT,
+            regionDataVersion = { REGION_VERSION },
             monotonicMillis = { now },
             sleeper = { millis ->
                 waits += millis
@@ -194,19 +211,26 @@ class BackendApiTest {
         )
         server.enqueue(
             MockResponse().setBody(
-                """{"distanceMeters":1000,"durationSeconds":600,"legs":[]}""",
+                """{"distanceMeters":1000,"durationSeconds":600,"legs":[],"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}""",
             ),
         )
-        server.enqueue(MockResponse().setBody("""{"reservedDestinations":1}"""))
-        server.enqueue(MockResponse().setBody("""{"reservedDestinations":1}"""))
+        repeat(2) { server.enqueue(MockResponse().setBody(EMPTY_ROUTE)) }
 
-        api.routeV1(
+        repeat(2) {
+            api.route(
+                mode = TravelMode.WALK,
+                locations = listOf(GeoPoint(35.0, 139.0), GeoPoint(35.1, 139.1)),
+                expectedProvider = MapProvider.GOOGLE,
+                expectedCoordinateSystem = CoordinateSystem.WGS84,
+            )
+        }
+        now += 10_000L
+        api.route(
             mode = TravelMode.WALK,
             locations = listOf(GeoPoint(35.0, 139.0), GeoPoint(35.1, 139.1)),
+            expectedProvider = MapProvider.GOOGLE,
+            expectedCoordinateSystem = CoordinateSystem.WGS84,
         )
-        api.reserveNavigationV1(1)
-        now += 10_000L
-        api.reserveNavigationV1(1)
 
         assertEquals(listOf(1_000L, 1_000L), waits)
         assertEquals(4, server.requestCount)
@@ -224,9 +248,11 @@ class BackendApiTest {
             server.enqueue(response)
             runCatching {
                 runBlocking {
-                    api.routeV1(
+                    api.route(
                         mode = TravelMode.WALK,
                         locations = listOf(GeoPoint(35.0, 139.0), GeoPoint(35.1, 139.1)),
+                        expectedProvider = MapProvider.GOOGLE,
+                        expectedCoordinateSystem = CoordinateSystem.WGS84,
                     )
                 }
             }.exceptionOrNull()
@@ -248,9 +274,11 @@ class BackendApiTest {
 
         val exception = runCatching {
             runBlocking {
-                api.routeV1(
+                api.route(
                     mode = TravelMode.WALK,
                     locations = listOf(GeoPoint(35.0, 139.0), GeoPoint(35.1, 139.1)),
+                    expectedProvider = MapProvider.GOOGLE,
+                    expectedCoordinateSystem = CoordinateSystem.WGS84,
                 )
             }
         }.exceptionOrNull()
@@ -266,7 +294,7 @@ class BackendApiTest {
             httpClient = ApiHttpClient(UserAgentInterceptor("AnitabiNavigator", "0.2.1", "https://example.org")),
             tokenProvider = IdTokenProvider { "firebase-test-token" },
             baseUrl = server.url("/").toString(),
-            contractVersion = BackendContractVersion.V1_COMPAT,
+            regionDataVersion = { REGION_VERSION },
             sleeper = {
                 waiting.complete(Unit)
                 CompletableDeferred<Unit>().await()
@@ -278,9 +306,11 @@ class BackendApiTest {
         )
 
         val requestJob = launch {
-            api.routeV1(
+            api.route(
                 mode = TravelMode.WALK,
                 locations = listOf(GeoPoint(35.0, 139.0), GeoPoint(35.1, 139.1)),
+                expectedProvider = MapProvider.GOOGLE,
+                expectedCoordinateSystem = CoordinateSystem.WGS84,
             )
         }
         waiting.await()
@@ -293,14 +323,16 @@ class BackendApiTest {
     fun `cancelling while a response body is streaming cancels the HTTP call`() = runBlocking {
         server.enqueue(
             MockResponse()
-                .setBody("""{"distanceMeters":1000,"durationSeconds":600,"legs":[]}""")
+                .setBody("""{"distanceMeters":1000,"durationSeconds":600,"legs":[],"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}""")
                 .setBodyDelay(10, java.util.concurrent.TimeUnit.SECONDS),
         )
 
         val requestJob = launch {
-            api.routeV1(
+            api.route(
                 mode = TravelMode.WALK,
                 locations = listOf(GeoPoint(35.0, 139.0), GeoPoint(35.1, 139.1)),
+                expectedProvider = MapProvider.GOOGLE,
+                expectedCoordinateSystem = CoordinateSystem.WGS84,
             )
         }
         while (server.requestCount == 0) delay(10)
@@ -310,27 +342,14 @@ class BackendApiTest {
     }
 
     @Test
-    fun `navigation reservation accepts the maximum batch`() = runBlocking {
-        server.enqueue(
-            MockResponse().setBody("""{"reservedDestinations":25}"""),
-        )
-
-        val reservation = api.reserveNavigationV1(25)
-
-        assertEquals(25, reservation.reservedDestinations)
-        assertTrue(server.takeRequest().body.readUtf8().contains("\"destinationCount\":25"))
+    fun `release builds talk to the production backend`() {
         assertEquals("https://api.anitabi.afunnypersonlol0.site", BackendApi.PRODUCTION_BASE_URL)
         assertEquals(BuildConfig.BACKEND_BASE_URL, BackendApi.BASE_URL)
     }
 
-    @Test
-    fun `navigation reservation ignores legacy daily quota metadata`() = runBlocking {
-        server.enqueue(
-            MockResponse().setBody("""{"reservedDestinations":1,"remainingToday":19}"""),
-        )
-
-        val reservation = api.reserveNavigationV1(1)
-
-        assertEquals(1, reservation.reservedDestinations)
+    private companion object {
+        const val REGION_VERSION = "TEST_ONLY-v1"
+        const val EMPTY_ROUTE =
+            """{"distanceMeters":1000,"durationSeconds":600,"legs":[],"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}"""
     }
 }

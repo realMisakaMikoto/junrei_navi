@@ -46,13 +46,6 @@ enum class TransitTravelMode {
 }
 
 @Serializable
-enum class TransitExecutionStrategy {
-    IN_APP_GOOGLE_ROUTES,
-    EXTERNAL_GOOGLE_MAPS_JAPAN,
-    EXTERNAL_AMAP_MAINLAND,
-}
-
-@Serializable
 enum class NavigationState {
     PLANNED,
     NAVIGATING,
@@ -160,11 +153,9 @@ data class TourPlan(
     val dwellMinutes: Int = 15,
     val initialStart: GeoPoint? = null,
     val state: NavigationState = NavigationState.PLANNED,
-    val executionStrategy: TransitExecutionStrategy = TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES,
     val mapProvider: MapProvider = MapProvider.GOOGLE,
     val coordinateSystem: CoordinateSystem = CoordinateSystem.WGS84,
     val regionDataVersion: String? = null,
-    val externalRouteFallback: Boolean = false,
 )
 
 @Serializable

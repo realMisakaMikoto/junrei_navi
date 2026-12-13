@@ -6,19 +6,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -30,8 +25,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -53,8 +46,6 @@ internal fun PlannerErrorCard(
     unavailableRouteSegment: UnavailableRouteSegment?,
     onShowDetails: () -> Unit,
     modifier: Modifier = Modifier,
-    showAmapExternalFallback: Boolean = false,
-    onUseAmapExternalFallback: () -> Unit = {},
 ) {
     Surface(
         color = MaterialTheme.colorScheme.errorContainer,
@@ -102,29 +93,6 @@ internal fun PlannerErrorCard(
                     }
                 }
                 Text(message, style = MaterialTheme.typography.bodyMedium)
-                if (showAmapExternalFallback) {
-                    Text(
-                        RouteErrorCopy.AMAP_FALLBACK_BODY,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                    TextButton(
-                        onClick = onUseAmapExternalFallback,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("planner-use-amap-external-fallback"),
-                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 6.dp),
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        ),
-                    ) {
-                        Text(
-                            RouteErrorCopy.AMAP_FALLBACK,
-                            fontWeight = FontWeight.Bold,
-                            textDecoration = TextDecoration.Underline,
-                        )
-                    }
-                }
             }
         }
     }
@@ -135,8 +103,6 @@ internal fun PlannerErrorCard(
 internal fun UnavailableRouteDetailsSheet(
     segment: UnavailableRouteSegment,
     onDismiss: () -> Unit,
-    googleMapsLaunchFailed: Boolean,
-    onOpenGoogleMaps: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -183,35 +149,6 @@ internal fun UnavailableRouteDetailsSheet(
                         modifier = Modifier.testTag("failed-segment-destination"),
                     )
                 }
-            }
-            Text(
-                RouteErrorCopy.OPEN_GOOGLE_BODY,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (googleMapsLaunchFailed) {
-                Text(
-                    RouteErrorCopy.OPEN_GOOGLE_FAILED,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier
-                        .semantics { liveRegion = LiveRegionMode.Polite }
-                        .testTag("planner-google-maps-launch-error"),
-                )
-            }
-            Button(
-                onClick = onOpenGoogleMaps,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .testTag("planner-open-google-maps-route"),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(RouteErrorCopy.OPEN_GOOGLE)
             }
         }
     }

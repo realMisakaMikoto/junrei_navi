@@ -27,20 +27,15 @@ interface RoadRoutingProvider {
     suspend fun directions(mode: TravelMode, points: List<GeoPoint>): RoadRoute
 }
 
+/** The provider the backend is expected to plan with; v3 answers every provider in WGS-84. */
 data class RoutingProviderContext(
     val provider: MapProvider,
-    val responseCoordinateSystem: CoordinateSystem,
+    val responseCoordinateSystem: CoordinateSystem = CoordinateSystem.WGS84,
 ) {
-    init {
-        require(
-            (provider == MapProvider.GOOGLE && responseCoordinateSystem == CoordinateSystem.WGS84) ||
-                (provider == MapProvider.AMAP && responseCoordinateSystem == CoordinateSystem.GCJ02),
-        ) { "Route provider and response coordinate system do not match" }
-    }
-
     companion object {
-        val GOOGLE = RoutingProviderContext(MapProvider.GOOGLE, CoordinateSystem.WGS84)
-        val AMAP = RoutingProviderContext(MapProvider.AMAP, CoordinateSystem.GCJ02)
+        val GOOGLE = RoutingProviderContext(MapProvider.GOOGLE)
+        val AMAP = RoutingProviderContext(MapProvider.AMAP)
+        val TRANSITOUS = RoutingProviderContext(MapProvider.TRANSITOUS)
     }
 }
 
@@ -151,20 +146,9 @@ private fun BackendRouteLeg.toRoadSegment(
     provider: MapProvider,
     coordinateSystem: CoordinateSystem,
 ): RoadRouteSegment {
-    val decodedGeometry = decodeGooglePolyline(encodedPolyline)
+    val geometry = decodeGooglePolyline(encodedPolyline)
         .ifEmpty { steps.flatMap { decodeGooglePolyline(it.encodedPolyline) }.withoutConsecutiveDuplicates() }
-    if (
-        coordinateSystem == CoordinateSystem.GCJ02 &&
-        decodedGeometry.isEmpty() &&
-        (from != to || distanceMeters > 0.0 || durationSeconds > 0.0)
-    ) {
-        throw ApiException.InvalidResponse(
-            IllegalStateException("AMap route geometry is required for a nontrivial route"),
-        )
-    }
-    val geometry = decodedGeometry.ifEmpty {
-        if (coordinateSystem == CoordinateSystem.WGS84) listOf(from, to) else emptyList()
-    }
+        .ifEmpty { listOf(from, to) }
     return RoadRouteSegment(
         geometry = geometry,
         steps = steps.map { step ->
@@ -276,7 +260,7 @@ class BackendTransitJourneyProvider(private val api: BackendApi) : ProviderAware
                     steps = emptyList(),
                     distanceMeters = response.distanceMeters,
                     durationSeconds = response.durationSeconds,
-                    source = GOOGLE_ROUTES_SOURCE,
+                    source = provider.routeSource(),
                     provider = provider,
                     coordinateSystem = coordinateSystem,
                 ),
@@ -421,7 +405,7 @@ private fun List<BackendRouteStep>.toTransitLegs(
             steps = listOf(RouteStep(instruction, step.distanceMeters, step.durationSeconds, from)),
             distanceMeters = step.distanceMeters,
             durationSeconds = step.durationSeconds,
-            source = GOOGLE_ROUTES_SOURCE,
+            source = provider.routeSource(),
             provider = provider,
             coordinateSystem = coordinateSystem,
             transit = transit?.let {
@@ -464,5 +448,20 @@ private fun List<GeoPoint>.withoutConsecutiveDuplicates(): List<GeoPoint> = buil
     }
 }
 
+fun MapProvider.routeSource(): String = when (this) {
+    MapProvider.GOOGLE -> GOOGLE_ROUTES_SOURCE
+    MapProvider.AMAP -> AMAP_WEB_SERVICE_SOURCE
+    MapProvider.TRANSITOUS -> TRANSITOUS_SOURCE
+}
+
+/** The credit lines shown under a planned route. Transitous asks for its own and its data sources'. */
+fun MapProvider.routeAttribution(): List<String> = when (this) {
+    MapProvider.GOOGLE -> listOf(GOOGLE_ROUTES_SOURCE, "Google")
+    MapProvider.AMAP -> listOf(AMAP_WEB_SERVICE_SOURCE, "AMap")
+    MapProvider.TRANSITOUS -> listOf(TRANSITOUS_SOURCE, TRANSITOUS_ATTRIBUTION)
+}
+
 const val GOOGLE_ROUTES_SOURCE = "Google Routes API"
 const val AMAP_WEB_SERVICE_SOURCE = "AMap Web Service"
+const val TRANSITOUS_SOURCE = "Transitous"
+const val TRANSITOUS_ATTRIBUTION = "公共交通数据：Transitous 及其开放数据来源 · transitous.org"

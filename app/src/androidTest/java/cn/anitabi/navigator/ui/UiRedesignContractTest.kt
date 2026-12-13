@@ -9,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -31,7 +30,6 @@ import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.RouteStep
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.repository.PilgrimageData
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
@@ -44,7 +42,6 @@ import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.settings.SettingsScreen
 import cn.anitabi.navigator.ui.copy.PlannerCopy
-import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import cn.anitabi.navigator.ui.navigation.NavigationDetailPanel
 import cn.anitabi.navigator.ui.planner.PlannerActions
 import cn.anitabi.navigator.ui.planner.PlannerScreen
@@ -110,37 +107,7 @@ class UiRedesignContractTest {
     }
 
     @Test
-    fun plannerSettings_requiresExplicitClickForAmapFallback() {
-        val data = pilgrimageData()
-        var fallbackSelected = false
-
-        composeRule.setContent {
-            AnitabiTheme {
-                PlannerScreen(
-                    state = PlannerUiState(
-                        anime = data.anime,
-                        selectedPoints = data.points,
-                        transitDate = LocalDate.of(2026, 8, 1),
-                        transitTime = LocalTime.NOON,
-                        errorMessage = "路线服务暂时不可用",
-                        amapExternalFallbackAvailable = true,
-                    ),
-                    actions = PlannerActions(onUseAmapExternalFallback = { fallbackSelected = true }),
-                )
-            }
-        }
-
-        composeRule.runOnIdle { assertEquals(false, fallbackSelected) }
-        // The error sits below the settings rows, inside the card's scrolling body.
-        composeRule.onNodeWithTag(TestTags.PLANNER_USE_AMAP_EXTERNAL_FALLBACK)
-            .performScrollTo()
-            .assertIsDisplayed()
-            .performClick()
-        composeRule.runOnIdle { assertTrue(fallbackSelected) }
-    }
-
-    @Test
-    fun plannerNoRouteDetails_showExactEndpointsAndGoogleMapsAction() {
+    fun plannerNoRouteDetails_showExactEndpoints() {
         val origin = PilgrimagePoint("origin", "测试起点", GeoPoint(12.345678, -98.765432))
         val destination = PilgrimagePoint("destination", "测试终点", GeoPoint(-1.25, 2.5))
         val unavailableSegment = UnavailableRouteSegment(
@@ -149,7 +116,6 @@ class UiRedesignContractTest {
             origin = UnavailableRouteEndpoint(origin.name, origin.coordinate),
             destination = UnavailableRouteEndpoint(destination.name, destination.coordinate),
         )
-        var openedSegment: UnavailableRouteSegment? = null
 
         composeRule.setContent {
             AnitabiTheme {
@@ -163,12 +129,7 @@ class UiRedesignContractTest {
                         errorMessage = "第 1/2 段未找到路线",
                         unavailableRouteSegment = unavailableSegment,
                     ),
-                    actions = PlannerActions(
-                        onOpenGoogleMaps = {
-                            openedSegment = it
-                            false
-                        },
-                    ),
+                    actions = PlannerActions(),
                 )
             }
         }
@@ -181,13 +142,7 @@ class UiRedesignContractTest {
         composeRule.onNodeWithText("测试终点").assertIsDisplayed()
         composeRule.onNodeWithText("纬度 -1.250000").assertIsDisplayed()
         composeRule.onNodeWithText("经度 2.500000").assertIsDisplayed()
-        composeRule.onNodeWithTag("planner-open-google-maps-route")
-            .performScrollTo()
-            .performClick()
-        composeRule.runOnIdle { assertEquals(unavailableSegment, openedSegment) }
-        composeRule.onNodeWithTag("planner-google-maps-launch-error")
-            .assertIsDisplayed()
-            .assertTextContains(RouteErrorCopy.OPEN_GOOGLE_FAILED)
+        composeRule.onNodeWithTag("planner-open-google-maps-route").assertDoesNotExist()
     }
 
     @Test
@@ -301,10 +256,6 @@ class UiRedesignContractTest {
                     onStop = { stopped = true },
                     onArrived = { arrived = true },
                     onRefreshTransit = {},
-                    onOpenExternalLeg = {},
-                    onStartNextExternalLeg = {},
-                    onPauseExternal = {},
-                    onResumeExternal = {},
                     onEditFuture = {},
                     modifier = Modifier.fillMaxSize(),
                     transitDetailsScrollable = false,
@@ -321,50 +272,6 @@ class UiRedesignContractTest {
             assertTrue(arrived)
             assertTrue(stopped)
         }
-    }
-
-    @Test
-    fun japanTransitDwelling_exposesEarlyLeaveAsAnImmediateUserAction() {
-        val basePlan = tourPlan()
-        val plan = basePlan.copy(
-            mode = TravelMode.TRANSIT,
-            legs = basePlan.legs.map { it.copy(mode = TravelMode.TRANSIT) },
-            executionStrategy = TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
-        )
-        var leftEarly = false
-        val state = NavigationRuntimeState(
-            plan = plan,
-            progress = NavigationProgress(
-                tourId = plan.id,
-                state = NavigationState.DWELLING,
-                dwellingUntilEpochMillis = Long.MAX_VALUE,
-            ),
-            instruction = "正在停留",
-            isRunning = true,
-        )
-
-        composeRule.setContent {
-            AnitabiTheme {
-                NavigationDetailPanel(
-                    plan = plan,
-                    state = state,
-                    onStop = {},
-                    onArrived = {},
-                    onRefreshTransit = {},
-                    onOpenExternalLeg = {},
-                    onStartNextExternalLeg = { leftEarly = true },
-                    onPauseExternal = {},
-                    onResumeExternal = {},
-                    onEditFuture = {},
-                    modifier = Modifier.fillMaxSize(),
-                    transitDetailsScrollable = false,
-                    fillAvailableHeight = true,
-                )
-            }
-        }
-
-        composeRule.onNodeWithText(NavigationCopy.LEAVE_EARLY).assertIsDisplayed().assertIsEnabled().performClick()
-        composeRule.runOnIdle { assertTrue(leftEarly) }
     }
 
     private fun pilgrimageData(): PilgrimageData {

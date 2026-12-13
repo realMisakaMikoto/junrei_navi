@@ -1,7 +1,6 @@
 package cn.anitabi.navigator.data.repository
 
 import cn.anitabi.navigator.core.model.Anime
-import cn.anitabi.navigator.core.model.CoordinateSystem
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
@@ -12,11 +11,8 @@ import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TravelMode
-import cn.anitabi.navigator.core.routing.EXTERNAL_AMAP_SOURCE
-import cn.anitabi.navigator.core.routing.isAmapExternalFallback
 import cn.anitabi.navigator.data.local.TourPlanDao
 import cn.anitabi.navigator.data.local.TourPlanEntity
 import cn.anitabi.navigator.data.network.ApiHttpClient
@@ -51,46 +47,14 @@ class TourRepositoryTest {
     }
 
     @Test
-    fun `explicit AMap fallback remains resolved only with empty WGS84 detail-free legs`() = runBlocking {
-        val repository = mainlandRepository(FakeTourPlanDao())
-        val fallback = amapFallbackPlan()
-
-        repository.save(fallback)
-
-        val restored = requireNotNull(repository.get(fallback.id))
-        assertFalse(restored.routeNeedsRefresh)
-        assertEquals(fallback, restored.plan)
-        assertTrue(restored.plan.isAmapExternalFallback())
-    }
-
-    @Test
-    fun `AMap WGS84 fallback marker never permits synthesized route detail`() = runBlocking {
-        val repository = mainlandRepository(FakeTourPlanDao())
-        val invalid = amapFallbackPlan().let { fallback ->
-            fallback.copy(
-                legs = fallback.legs.map { leg -> leg.copy(distanceMeters = 1.0) },
-            )
-        }
-
-        repository.save(invalid)
-
-        val restored = requireNotNull(repository.get(invalid.id))
-        assertTrue(restored.routeNeedsRefresh)
-        assertTrue(restored.plan.legs.isEmpty())
-    }
-
-    @Test
-    fun `normal AMap route remains resolved only as GCJ02`() = runBlocking {
+    fun `an AMap route stays resolved only while every leg is from AMap`() = runBlocking {
         val acceptedRepository = mainlandRepository(FakeTourPlanDao())
         val routed = amapRoutedPlan()
         acceptedRepository.save(routed)
         assertFalse(requireNotNull(acceptedRepository.get(routed.id)).routeNeedsRefresh)
 
         val invalidRepository = mainlandRepository(FakeTourPlanDao())
-        val mislabeled = routed.copy(
-            coordinateSystem = CoordinateSystem.WGS84,
-            legs = routed.legs.map { it.copy(coordinateSystem = CoordinateSystem.WGS84) },
-        )
+        val mislabeled = routed.copy(legs = routed.legs.map { it.copy(provider = MapProvider.GOOGLE) })
         invalidRepository.save(mislabeled)
 
         val restored = requireNotNull(invalidRepository.get(mislabeled.id))
@@ -99,25 +63,29 @@ class TourRepositoryTest {
     }
 
     @Test
-    fun `cold reload keeps normal AMap route distinct from explicit fallback`() = runBlocking {
-        val routedDao = FakeTourPlanDao()
-        val routed = amapRoutedPlan()
-        mainlandRepository(routedDao).save(routed)
-        val coldRouted = requireNotNull(mainlandRepository(routedDao).get(routed.id))
+    fun `a Transitous trip keeps the Google walking legs that join its rides`() = runBlocking {
+        val repository = TourRepository(
+            dao = FakeTourPlanDao(),
+            json = ApiHttpClient.defaultJson,
+            now = { 123L },
+            classifyTerritory = { TerritoryRegion.JAPAN },
+            regionDataVersion = { TEST_REGION_DATA_VERSION },
+        )
+        val base = fixturePlan()
+        val ride = base.legs.single().copy(mode = TravelMode.TRANSIT, provider = MapProvider.TRANSITOUS)
+        val walk = ride.copy(mode = TravelMode.WALK, provider = MapProvider.GOOGLE, destinationPointId = null)
+        val plan = base.copy(
+            mode = TravelMode.TRANSIT,
+            legs = listOf(walk, ride),
+            mapProvider = MapProvider.TRANSITOUS,
+            regionDataVersion = TEST_REGION_DATA_VERSION,
+        )
 
-        val fallbackDao = FakeTourPlanDao()
-        val fallback = amapFallbackPlan()
-        mainlandRepository(fallbackDao).save(fallback)
-        val coldFallback = requireNotNull(mainlandRepository(fallbackDao).get(fallback.id))
+        repository.save(plan)
 
-        assertEquals(CoordinateSystem.GCJ02, routed.coordinateSystem)
-        assertFalse(routed.externalRouteFallback)
-        assertFalse(coldRouted.plan.isAmapExternalFallback())
-        assertTrue(coldRouted.routeNeedsRefresh)
-        assertTrue(fallback.externalRouteFallback)
-        assertTrue(coldFallback.plan.isAmapExternalFallback())
-        assertTrue(coldFallback.routeNeedsRefresh)
-        assertEquals(CoordinateSystem.WGS84, coldFallback.plan.coordinateSystem)
+        val restored = requireNotNull(repository.get(plan.id))
+        assertFalse(restored.routeNeedsRefresh)
+        assertEquals(plan.legs, restored.plan.legs)
     }
 
     @Test
@@ -514,15 +482,12 @@ class TourRepositoryTest {
     }
 
     @Test
-    fun `v0_2_2 snapshot without execution strategy or leg index can be edited after recovery`() = runBlocking {
+    fun `v0_2_2 snapshot without a leg index can be edited after recovery`() = runBlocking {
         val dao = FakeTourPlanDao()
         val repository = TourRepository(dao, ApiHttpClient.defaultJson, now = { 123L })
         val plan = fixturePlan()
         val progress = NavigationProgress(tourId = plan.id, state = NavigationState.NAVIGATING)
-        val legacyStored = StoredTourV2.from(plan, progress).copy(
-            executionStrategy = null,
-            activeLegIndex = null,
-        )
+        val legacyStored = StoredTourV2.from(plan, progress).copy(activeLegIndex = null)
         dao.seed(storedEntity(legacyStored))
 
         val saved = repository.saveActiveEditIfCurrent(
@@ -542,7 +507,6 @@ class TourRepositoryTest {
             fixturePlan(),
             NavigationProgress(tourId = "tour", state = NavigationState.NAVIGATING),
         ).copy(
-            executionStrategy = TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES,
             mapProvider = null,
             regionDataVersion = null,
         )
@@ -567,7 +531,6 @@ class TourRepositoryTest {
     fun `old Google China tour is reclassified to AMap without rewriting stored record`() = runBlocking {
         val dao = FakeTourPlanDao()
         val old = StoredTourV2.from(fixturePlan(), null).copy(
-            executionStrategy = TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES,
             mapProvider = null,
             regionDataVersion = null,
         )
@@ -582,7 +545,6 @@ class TourRepositoryTest {
         val restored = requireNotNull(repository.get(old.id))
 
         assertEquals(old, restored.storedTour)
-        assertEquals(TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND, restored.plan.executionStrategy)
         assertEquals(MapProvider.AMAP, restored.plan.mapProvider)
         assertEquals("TEST_ONLY-v1", restored.plan.regionDataVersion)
         assertNull(restored.routingError)
@@ -642,36 +604,11 @@ class TourRepositoryTest {
     private fun amapRoutedPlan(): TourPlan = fixturePlan().let { plan ->
         plan.copy(
             legs = plan.legs.map { leg ->
-                leg.copy(
-                    provider = MapProvider.AMAP,
-                    coordinateSystem = CoordinateSystem.GCJ02,
-                )
+                leg.copy(provider = MapProvider.AMAP)
             },
             attribution = listOf("AMap Web Service"),
-            executionStrategy = TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND,
             mapProvider = MapProvider.AMAP,
-            coordinateSystem = CoordinateSystem.GCJ02,
             regionDataVersion = TEST_REGION_DATA_VERSION,
-            externalRouteFallback = false,
-        )
-    }
-
-    private fun amapFallbackPlan(): TourPlan = amapRoutedPlan().let { plan ->
-        plan.copy(
-            legs = plan.legs.map { leg ->
-                leg.copy(
-                    geometry = emptyList(),
-                    steps = emptyList(),
-                    distanceMeters = 0.0,
-                    durationSeconds = 0.0,
-                    source = EXTERNAL_AMAP_SOURCE,
-                    coordinateSystem = CoordinateSystem.WGS84,
-                )
-            },
-            estimatedDurationSeconds = 0.0,
-            attribution = listOf(EXTERNAL_AMAP_SOURCE),
-            coordinateSystem = CoordinateSystem.WGS84,
-            externalRouteFallback = true,
         )
     }
 

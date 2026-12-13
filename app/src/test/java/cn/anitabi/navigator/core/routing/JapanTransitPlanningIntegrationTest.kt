@@ -3,12 +3,13 @@ package cn.anitabi.navigator.core.routing
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourLeg
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.acceptsLegProvider
 import cn.anitabi.navigator.core.region.JapanRegion
 import java.time.OffsetDateTime
 import kotlinx.coroutines.runBlocking
@@ -21,7 +22,7 @@ class JapanTransitPlanningIntegrationTest {
     private val anime = Anime(1, "Japan transit test")
 
     @Test
-    fun `all Japanese points use external transit without calling either provider`() = runBlocking {
+    fun `all Japanese points plan transit in the app with Transitous`() = runBlocking {
         val road = CountingRoadProvider()
         val transit = CountingTransitProvider()
         val planner = TourPlanner(road, transit, classifyRegion = ::regionByLongitude)
@@ -32,29 +33,22 @@ class JapanTransitPlanningIntegrationTest {
         )
 
         val plan = planner.planTransit(
-            transitRequest(
-                points = selectedPoints,
-                start = GeoPoint(35.6895, 139.6917),
-                anchorTime = null,
-            ),
+            transitRequest(points = selectedPoints, start = GeoPoint(35.6895, 139.6917)),
         )
 
-        assertEquals(TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN, plan.executionStrategy)
+        assertEquals(MapProvider.TRANSITOUS, plan.mapProvider)
+        assertEquals(MapProvider.TRANSITOUS, planner.transitProvider(selectedPoints))
         assertEquals(0, road.matrixCalls)
         assertEquals(0, road.directionCalls)
-        assertEquals(0, transit.journeyCalls)
-        assertEquals(selectedPoints.size, plan.orderedPoints.size)
-        assertEquals(selectedPoints.size, plan.legs.size)
-        assertTrue(plan.legs.all { leg ->
-            leg.geometry.isEmpty() &&
-                leg.steps.isEmpty() &&
-                leg.durationSeconds == 0.0 &&
-                leg.source == EXTERNAL_GOOGLE_MAPS_SOURCE
-        })
+        assertEquals(selectedPoints.size, transit.journeyCalls)
+        assertEquals(setOf(MapProvider.TRANSITOUS), transit.contexts.map { it.provider }.toSet())
+        assertTrue(plan.legs.any { it.mode == TravelMode.TRANSIT })
+        assertTrue(plan.legs.all(plan::acceptsLegProvider))
+        assertTrue(plan.attribution.contains(TRANSITOUS_ATTRIBUTION))
     }
 
     @Test
-    fun `all non Japanese points retain in app transit planning`() = runBlocking {
+    fun `all non Japanese points keep Google transit`() = runBlocking {
         val road = CountingRoadProvider()
         val transit = CountingTransitProvider()
         val planner = TourPlanner(road, transit, classifyRegion = ::regionByLongitude)
@@ -65,11 +59,22 @@ class JapanTransitPlanningIntegrationTest {
 
         val plan = planner.planTransit(transitRequest(points = selectedPoints))
 
-        assertEquals(TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES, plan.executionStrategy)
+        assertEquals(MapProvider.GOOGLE, plan.mapProvider)
         assertEquals(0, road.matrixCalls)
         assertEquals(0, road.directionCalls)
         assertEquals(selectedPoints.size, transit.journeyCalls)
+        assertEquals(setOf(MapProvider.GOOGLE), transit.contexts.map { it.provider }.toSet())
         assertTrue(plan.legs.all { it.mode == TravelMode.TRANSIT })
+    }
+
+    @Test
+    fun `Japanese road trips stay with Google`() {
+        val planner = TourPlanner(CountingRoadProvider(), CountingTransitProvider(), classifyRegion = ::regionByLongitude)
+        val points = listOf(point("tokyo", 35.6762, 139.6503), point("sendai", 38.2682, 140.8694))
+
+        listOf(TravelMode.DRIVE, TravelMode.BIKE, TravelMode.WALK).forEach { mode ->
+            assertEquals(MapProvider.GOOGLE, planner.routeProvider(mode, points.first().coordinate, points))
+        }
     }
 
     @Test
@@ -99,39 +104,10 @@ class JapanTransitPlanningIntegrationTest {
         assertEquals(0, transit.journeyCalls)
     }
 
-    @Test
-    fun `one hundred Japanese points are planned locally without provider calls`() = runBlocking {
-        val road = CountingRoadProvider()
-        val transit = CountingTransitProvider()
-        val planner = TourPlanner(road, transit, classifyRegion = ::regionByLongitude)
-        val selectedPoints = (0 until 100).map { index ->
-            point(
-                id = "japan-$index",
-                latitude = 35.0 + index * 0.001,
-                longitude = 139.0 + index * 0.001,
-            )
-        }
-
-        val plan = planner.planTransit(
-            transitRequest(
-                points = selectedPoints,
-                start = GeoPoint(35.0, 139.0),
-                anchorTime = null,
-            ),
-        )
-
-        assertEquals(TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN, plan.executionStrategy)
-        assertEquals(100, plan.orderedPoints.size)
-        assertEquals(100, plan.legs.size)
-        assertEquals(0, road.matrixCalls)
-        assertEquals(0, road.directionCalls)
-        assertEquals(0, transit.journeyCalls)
-    }
-
     private fun transitRequest(
         points: List<PilgrimagePoint>,
         start: GeoPoint = GeoPoint(37.5, 126.9),
-        anchorTime: String? = "2026-08-01T09:00:00+09:00",
+        anchorTime: String = "2026-08-01T09:00:00+09:00",
     ) = TransitPlanRequest(
         anime = anime,
         selectedPoints = points,
@@ -170,15 +146,25 @@ private class CountingRoadProvider : RoadRoutingProvider {
     }
 }
 
-private class CountingTransitProvider : TransitJourneyProvider {
+/** Answers as the provider the planner asked for, so every leg carries that provider. */
+private class CountingTransitProvider : ProviderAwareTransitJourneyProvider {
     var journeyCalls = 0
+    val contexts = mutableListOf<RoutingProviderContext>()
 
     override suspend fun journey(
         from: GeoPoint,
         to: GeoPoint,
         query: TransitJourneyQuery,
+    ): TransitJourney = journey(from, to, query, RoutingProviderContext.GOOGLE)
+
+    override suspend fun journey(
+        from: GeoPoint,
+        to: GeoPoint,
+        query: TransitJourneyQuery,
+        context: RoutingProviderContext,
     ): TransitJourney {
         journeyCalls += 1
+        contexts += context
         val departure = query.departureTime
             ?: OffsetDateTime.parse(requireNotNull(query.arrivalTime)).minusMinutes(10).toString()
         val arrival = query.arrivalTime
@@ -193,7 +179,8 @@ private class CountingTransitProvider : TransitJourneyProvider {
                     steps = emptyList(),
                     distanceMeters = 100.0,
                     durationSeconds = 600.0,
-                    source = "test",
+                    source = context.provider.routeSource(),
+                    provider = context.provider,
                 ),
             ),
             departureTime = departure,

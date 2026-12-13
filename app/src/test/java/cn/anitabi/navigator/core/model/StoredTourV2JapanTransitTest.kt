@@ -14,7 +14,7 @@ class StoredTourV2JapanTransitTest {
 
     @Test
     fun `active leg and paused state survive storage while legacy fields retain defaults`() {
-        val plan = externalTransitPlan()
+        val plan = japanTransitPlan()
         val progress = NavigationProgress(
             tourId = plan.id,
             legIndex = 1,
@@ -31,7 +31,7 @@ class StoredTourV2JapanTransitTest {
         val restored = decoded.toNavigationProgress()
 
         assertEquals(1, stored.activeLegIndex)
-        assertEquals("second", stored.activePointId)
+        assertEquals("third", stored.activePointId)
         assertTrue(stored.isPaused)
         assertEquals(15_000L, stored.pausedAtEpochMillis)
         assertEquals(1, restored.legIndex)
@@ -40,10 +40,7 @@ class StoredTourV2JapanTransitTest {
         assertEquals(20_000L, restored.dwellingUntilEpochMillis)
         assertTrue(restored.isPaused)
         assertEquals(15_000L, restored.pausedAtEpochMillis)
-        assertEquals(
-            TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
-            decoded.toUnresolvedPlan().executionStrategy,
-        )
+        assertEquals(MapProvider.TRANSITOUS, decoded.toUnresolvedPlan().mapProvider)
 
         val legacyFields = json.parseToJsonElement(encoded).jsonObject.toMutableMap().apply {
             remove("activeLegIndex")
@@ -62,7 +59,7 @@ class StoredTourV2JapanTransitTest {
     }
 
     @Test
-    fun `legacy external selected start maps active point against complete ordered points`() {
+    fun `legacy record without a leg index resumes at the stop it was heading to`() {
         val points = listOf(
             point("first", 35.6762, 139.6503),
             point("second", 35.6895, 139.6917),
@@ -73,22 +70,12 @@ class StoredTourV2JapanTransitTest {
             activePointId = points[1].id,
         )
 
-        assertEquals(
-            1,
-            stored.toNavigationProgress(
-                TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
-            ).legIndex,
-        )
-        assertEquals(
-            0,
-            stored.toNavigationProgress(
-                TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES,
-            ).legIndex,
-        )
+        // The selected start is not a visit, so the first visit is leg 0.
+        assertEquals(0, stored.toNavigationProgress().legIndex)
     }
 
     @Test
-    fun `legacy external completed return tour restores return to start leg`() {
+    fun `legacy completed return tour keeps every completed stop for the route refresh`() {
         val points = listOf(
             point("first", 35.6762, 139.6503),
             point("second", 35.6895, 139.6917),
@@ -101,12 +88,11 @@ class StoredTourV2JapanTransitTest {
             endPolicy = EndPolicy.RETURN_TO_START,
         )
 
-        assertEquals(
-            points.size,
-            stored.toNavigationProgress(
-                TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
-            ).legIndex,
-        )
+        val progress = stored.toNavigationProgress()
+
+        // Restoring re-plans from the completed stops, so only they decide what is left.
+        assertEquals(points.map(PilgrimagePoint::id).toSet(), progress.completedPointIds)
+        assertEquals(0, progress.legIndex)
     }
 
     private fun legacyStoredTour(
@@ -129,20 +115,18 @@ class StoredTourV2JapanTransitTest {
         activePointId = activePointId,
         activeLegIndex = null,
         navigationState = NavigationState.NAVIGATING,
-        executionStrategy = null,
     )
 
-    private fun externalTransitPlan(): TourPlan {
+    private fun japanTransitPlan(): TourPlan {
         val first = point("first", 35.6762, 139.6503)
         val second = point("second", 35.6895, 139.6917)
         val third = point("third", 35.7101, 139.8107)
         return TourPlan(
-            id = "external-japan-tour",
+            id = "japan-transit-tour",
             anime = Anime(1, "Japan"),
             selectedPoints = listOf(first, second, third),
             orderedPoints = listOf(first, second, third),
             legs = listOf(
-                leg(first, first),
                 leg(first, second),
                 leg(second, third),
             ),
@@ -150,10 +134,10 @@ class StoredTourV2JapanTransitTest {
             objective = RouteObjective.FASTEST,
             endPolicy = EndPolicy.OPEN,
             estimatedDurationSeconds = 0.0,
-            attribution = listOf("Google Maps"),
+            attribution = listOf("Transitous"),
             transitTimeMode = TransitTimeMode.NOW,
             initialStart = first.coordinate,
-            executionStrategy = TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
+            mapProvider = MapProvider.TRANSITOUS,
         )
     }
 
@@ -165,7 +149,8 @@ class StoredTourV2JapanTransitTest {
         steps = emptyList(),
         distanceMeters = 100.0,
         durationSeconds = 0.0,
-        source = "Google Maps",
+        source = "Transitous",
+        provider = MapProvider.TRANSITOUS,
         destinationPointId = to.id,
     )
 

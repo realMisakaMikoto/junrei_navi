@@ -1,6 +1,5 @@
 package cn.anitabi.navigator.ui.planner
 
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TransitTravelMode
@@ -53,9 +52,6 @@ internal fun transitOptionsSummaryLabel(
 ): String = "${transitPreferenceLabel(preference)} · ${transitTravelModesLabel(storedModes)}"
 
 internal fun loadingRouteLabel(state: PlannerUiState): String {
-    if (state.transitExecutionStrategy == TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN) {
-        return "正在生成分段行程"
-    }
     if (state.mode != TravelMode.TRANSIT || state.totalTransitSegments <= 0) return PlannerCopy.GENERATING
     val completed = state.plannedTransitSegments.coerceIn(0, state.totalTransitSegments)
     return if (completed < state.totalTransitSegments) {

@@ -3,15 +3,16 @@ package cn.anitabi.navigator.core.routing
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.acceptsLegProvider
 import cn.anitabi.navigator.core.region.JapanRegion
 import java.time.OffsetDateTime
 import kotlinx.coroutines.runBlocking
@@ -299,7 +300,7 @@ class ActiveTourEditorTest {
         val plan = plan(
             points = listOf(japanCurrent, japanFuture),
             mode = TravelMode.TRANSIT,
-            executionStrategy = TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
+            provider = MapProvider.TRANSITOUS,
         )
         val original = plan.copy()
         val planner = planner(
@@ -329,50 +330,41 @@ class ActiveTourEditorTest {
     }
 
     @Test
-    fun `Japan future edit stays local and never invokes either routing provider`() = runBlocking {
+    fun `Japan future edit routes only the changed suffix with Transitous`() = runBlocking {
         val road = RecordingRoadProvider()
         val transit = RecordingTransitProvider()
-        val points = listOf(
-            point("current", 35.0, 139.0),
-            point("second", 35.1, 139.1),
-            point("third", 35.2, 139.2),
-        )
-        val inserted = point("inserted", 35.3, 139.3)
+        val points = listOf(point("current", 35.0, 139.0), point("future", 35.1, 139.1))
+        val inserted = point("inserted", 35.2, 139.2)
         val plan = plan(
             points = points,
             mode = TravelMode.TRANSIT,
-            executionStrategy = TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
+            provider = MapProvider.TRANSITOUS,
         )
         val progress = progress(plan, legIndex = 0)
 
         val result = editActiveTourFuture(
             currentPlan = plan,
             currentProgress = progress,
-            orderedFuturePoints = listOf(points[2], inserted, points[1]),
+            orderedFuturePoints = listOf(points[1], inserted),
             planner = planner(
                 road = road,
                 transit = transit,
                 classifyRegion = { JapanRegion.JAPAN },
             ),
+            transitAnchorTime = "2026-08-01T09:00:00+09:00",
         )
 
-        assertEquals(listOf("current", "third", "inserted", "second"), result.plan.orderedPoints.map { it.id })
-        assertEquals(
-            listOf("current", "third", "inserted", "second"),
-            result.plan.legs.mapNotNull { it.destinationPointId },
-        )
         assertSame(plan.legs.first(), result.plan.legs.first())
-        assertTrue(result.plan.legs.drop(1).all { it.source == EXTERNAL_GOOGLE_MAPS_SOURCE })
-        assertTrue(result.plan.legs.drop(1).all { it.geometry.isEmpty() && it.steps.isEmpty() })
-        assertEquals(plan.id, result.plan.id)
-        assertEquals(progress, result.progress)
-        assertEquals(0, road.matrixCalls)
+        assertEquals(listOf("current", "future", "inserted"), result.plan.legs.mapNotNull { it.destinationPointId })
+        assertEquals(1, transit.queries.size)
+        assertEquals(listOf(MapProvider.TRANSITOUS), transit.contexts.map { it.provider })
+        assertTrue(result.plan.legs.all(result.plan::acceptsLegProvider))
         assertTrue(road.directionRequests.isEmpty())
-        assertTrue(transit.queries.isEmpty())
+        assertEquals(progress, result.progress)
     }
 
     @Test
-    fun `fixed end remains last while Japan future points are edited locally`() = runBlocking {
+    fun `a fixed end must stay last when future points are edited`() {
         val road = RecordingRoadProvider()
         val transit = RecordingTransitProvider()
         val points = listOf(
@@ -384,7 +376,7 @@ class ActiveTourEditorTest {
         val plan = plan(
             points = points,
             mode = TravelMode.TRANSIT,
-            executionStrategy = TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
+            provider = MapProvider.TRANSITOUS,
         ).copy(endPolicy = EndPolicy.FIXED)
         val progress = progress(plan, legIndex = 0)
         val planner = planner(
@@ -404,64 +396,6 @@ class ActiveTourEditorTest {
                 }
             }
         }
-
-        val result = editActiveTourFuture(
-            currentPlan = plan,
-            currentProgress = progress,
-            orderedFuturePoints = listOf(points[1], inserted, points[2]),
-            planner = planner,
-        )
-        assertEquals("fixed", result.plan.orderedPoints.last().id)
-        assertEquals("fixed", result.plan.legs.last().destinationPointId)
-        assertEquals(0, road.matrixCalls)
-        assertTrue(road.directionRequests.isEmpty())
-        assertTrue(transit.queries.isEmpty())
-    }
-
-    @Test
-    fun `Japan return to start edit keeps the saved initial start as the final destination`() = runBlocking {
-        val road = RecordingRoadProvider()
-        val transit = RecordingTransitProvider()
-        val points = listOf(
-            point("current", 35.0, 139.0),
-            point("future", 35.1, 139.1),
-        )
-        val inserted = point("inserted", 35.2, 139.2)
-        val openPlan = plan(
-            points = points,
-            mode = TravelMode.TRANSIT,
-            executionStrategy = TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
-        )
-        val initialStart = requireNotNull(openPlan.initialStart)
-        val returnLeg = TourLeg(
-            from = points.last().coordinate,
-            to = initialStart,
-            mode = TravelMode.TRANSIT,
-            geometry = emptyList(),
-            steps = emptyList(),
-            distanceMeters = 100.0,
-            durationSeconds = 0.0,
-            source = EXTERNAL_GOOGLE_MAPS_SOURCE,
-            destinationPointId = null,
-        )
-        val plan = openPlan.copy(
-            endPolicy = EndPolicy.RETURN_TO_START,
-            legs = openPlan.legs + returnLeg,
-        )
-
-        val result = editActiveTourFuture(
-            currentPlan = plan,
-            currentProgress = progress(plan, legIndex = 0),
-            orderedFuturePoints = listOf(inserted, points[1]),
-            planner = planner(
-                road = road,
-                transit = transit,
-                classifyRegion = { JapanRegion.JAPAN },
-            ),
-        )
-
-        assertEquals(initialStart, result.plan.legs.last().to)
-        assertEquals(null, result.plan.legs.last().destinationPointId)
         assertEquals(0, road.matrixCalls)
         assertTrue(road.directionRequests.isEmpty())
         assertTrue(transit.queries.isEmpty())
@@ -476,7 +410,6 @@ class ActiveTourEditorTest {
         val plan = plan(
             points = points,
             mode = TravelMode.TRANSIT,
-            executionStrategy = TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES,
         ).copy(
             departureTime = "2026-08-01T08:00:00+09:00",
             transitTimeMode = TransitTimeMode.DEPART_AT,
@@ -522,12 +455,12 @@ class ActiveTourEditorTest {
     private fun plan(
         points: List<PilgrimagePoint>,
         mode: TravelMode,
-        executionStrategy: TransitExecutionStrategy = TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES,
+        provider: MapProvider = MapProvider.GOOGLE,
     ): TourPlan {
         val start = GeoPoint(points.first().coordinate.latitude - 0.1, points.first().coordinate.longitude)
         var from = start
         val legs = points.map { destination ->
-            leg(from, destination, mode).also { from = destination.coordinate }
+            leg(from, destination, mode, provider).also { from = destination.coordinate }
         }
         return TourPlan(
             id = "tour-id",
@@ -542,7 +475,7 @@ class ActiveTourEditorTest {
             attribution = emptyList(),
             initialStart = start,
             state = NavigationState.NAVIGATING,
-            executionStrategy = executionStrategy,
+            mapProvider = provider,
         )
     }
 
@@ -563,7 +496,12 @@ class ActiveTourEditorTest {
         coordinate = GeoPoint(latitude, longitude),
     )
 
-    private fun leg(from: GeoPoint, destination: PilgrimagePoint, mode: TravelMode) = TourLeg(
+    private fun leg(
+        from: GeoPoint,
+        destination: PilgrimagePoint,
+        mode: TravelMode,
+        provider: MapProvider = MapProvider.GOOGLE,
+    ) = TourLeg(
         from = from,
         to = destination.coordinate,
         mode = mode,
@@ -572,6 +510,7 @@ class ActiveTourEditorTest {
         distanceMeters = 100.0,
         durationSeconds = 60.0,
         source = "original",
+        provider = provider,
         destinationPointId = destination.id,
     )
 }
@@ -605,15 +544,25 @@ private class RecordingRoadProvider : RoadRoutingProvider {
     }
 }
 
-private class RecordingTransitProvider : TransitJourneyProvider {
+/** Answers as the provider the planner asked for, so its legs pass the planner's provider check. */
+private class RecordingTransitProvider : ProviderAwareTransitJourneyProvider {
     val queries = mutableListOf<TransitJourneyQuery>()
+    val contexts = mutableListOf<RoutingProviderContext>()
 
     override suspend fun journey(
         from: GeoPoint,
         to: GeoPoint,
         query: TransitJourneyQuery,
+    ): TransitJourney = journey(from, to, query, RoutingProviderContext.GOOGLE)
+
+    override suspend fun journey(
+        from: GeoPoint,
+        to: GeoPoint,
+        query: TransitJourneyQuery,
+        context: RoutingProviderContext,
     ): TransitJourney {
         queries += query
+        contexts += context
         val departure = query.departureTime?.let(OffsetDateTime::parse)
             ?: requireNotNull(query.arrivalTime).let(OffsetDateTime::parse).minusMinutes(10)
         val arrival = query.arrivalTime?.let(OffsetDateTime::parse) ?: departure.plusMinutes(10)
@@ -628,6 +577,7 @@ private class RecordingTransitProvider : TransitJourneyProvider {
                     distanceMeters = 100.0,
                     durationSeconds = 600.0,
                     source = "fake",
+                    provider = context.provider,
                 ),
             ),
             departureTime = departure.toString(),

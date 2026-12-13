@@ -52,12 +52,9 @@ class RouteMapContentTest {
     }
 
     @Test
-    fun anAmapRouteInWgs84IsDrawnButSavedGcj02GeometryIsNot() {
+    fun anAmapRouteIsDrawnOnTheSameMap() {
         val wgs84 = leg(MapProvider.AMAP, CoordinateSystem.WGS84)
         assertTrue(routeMapContent(plan(MapProvider.AMAP, CoordinateSystem.WGS84, wgs84, TravelMode.WALK)) != null)
-        val gcj02 = leg(MapProvider.AMAP, CoordinateSystem.GCJ02)
-        assertNull(routeMapContent(plan(MapProvider.AMAP, CoordinateSystem.GCJ02, gcj02, TravelMode.WALK)))
-        assertNull(routeMapContent(plan(MapProvider.AMAP, CoordinateSystem.GCJ02, wgs84, TravelMode.WALK)))
     }
 
     private fun leg(provider: MapProvider, crs: CoordinateSystem) = TourLeg(

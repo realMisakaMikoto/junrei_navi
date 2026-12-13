@@ -19,40 +19,39 @@ class RouteGeometryTest {
     private val to = GeoPoint(11.0, 21.0)
 
     @Test
-    fun `WGS84 legs of the trip provider are drawn`() {
-        listOf(MapProvider.GOOGLE, MapProvider.AMAP).forEach { provider ->
-            assertNull(routeGeometryMismatch(plan(provider, CoordinateSystem.WGS84, leg(provider, CoordinateSystem.WGS84))))
+    fun `legs of the trip provider are drawn`() {
+        MapProvider.entries.forEach { provider ->
+            assertNull(routeGeometryMismatch(plan(provider, leg(provider))))
         }
     }
 
     @Test
-    fun `placeholder legs without geometry do not constrain the coordinate system`() {
-        val placeholder = plan(MapProvider.AMAP, CoordinateSystem.GCJ02,
-            leg(MapProvider.AMAP, CoordinateSystem.GCJ02, geometry = emptyList()))
-        assertNull(routeGeometryMismatch(placeholder))
+    fun `Transitous trips accept the Google walking legs that join their rides`() {
+        assertNull(routeGeometryMismatch(plan(MapProvider.TRANSITOUS, leg(MapProvider.GOOGLE))))
+        assertNotNull(routeGeometryMismatch(plan(MapProvider.TRANSITOUS, leg(MapProvider.GOOGLE, TravelMode.DRIVE))))
     }
 
     @Test
-    fun `GCJ02 geometry, a mismatched plan CRS or a foreign leg provider are refused`() {
-        assertNotNull(routeGeometryMismatch(plan(MapProvider.AMAP, CoordinateSystem.GCJ02, leg(MapProvider.AMAP, CoordinateSystem.GCJ02))))
-        assertNotNull(routeGeometryMismatch(plan(MapProvider.AMAP, CoordinateSystem.GCJ02, leg(MapProvider.AMAP, CoordinateSystem.WGS84))))
-        assertNotNull(routeGeometryMismatch(plan(MapProvider.GOOGLE, CoordinateSystem.WGS84, leg(MapProvider.AMAP, CoordinateSystem.WGS84))))
+    fun `a leg from another provider is refused`() {
+        assertNotNull(routeGeometryMismatch(plan(MapProvider.GOOGLE, leg(MapProvider.AMAP))))
+        assertNotNull(routeGeometryMismatch(plan(MapProvider.AMAP, leg(MapProvider.GOOGLE))))
+        assertNotNull(routeGeometryMismatch(plan(MapProvider.GOOGLE, leg(MapProvider.TRANSITOUS))))
     }
 
-    private fun leg(provider: MapProvider, crs: CoordinateSystem, geometry: List<GeoPoint> = listOf(from, to)) = TourLeg(
+    private fun leg(provider: MapProvider, mode: TravelMode = TravelMode.WALK) = TourLeg(
         from = from,
         to = to,
-        mode = TravelMode.WALK,
-        geometry = geometry,
+        mode = mode,
+        geometry = listOf(from, to),
         steps = emptyList(),
         distanceMeters = 1.0,
         durationSeconds = 1.0,
         source = provider.name,
         provider = provider,
-        coordinateSystem = crs,
+        coordinateSystem = CoordinateSystem.WGS84,
     )
 
-    private fun plan(provider: MapProvider, crs: CoordinateSystem, leg: TourLeg) = TourPlan(
+    private fun plan(provider: MapProvider, leg: TourLeg) = TourPlan(
         id = "tour",
         anime = Anime(1L, "Anime"),
         selectedPoints = listOf(PilgrimagePoint("a", "A", from), PilgrimagePoint("b", "B", to)),
@@ -64,7 +63,7 @@ class RouteGeometryTest {
         estimatedDurationSeconds = 1.0,
         attribution = emptyList(),
         mapProvider = provider,
-        coordinateSystem = crs,
+        coordinateSystem = CoordinateSystem.WGS84,
         regionDataVersion = "test",
     )
 }

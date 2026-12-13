@@ -50,9 +50,8 @@ import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TravelMode
-import cn.anitabi.navigator.core.routing.EXTERNAL_AMAP_SOURCE
+import cn.anitabi.navigator.core.routing.AMAP_WEB_SERVICE_SOURCE
 import cn.anitabi.navigator.navigation.ActiveNavigationStore
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.navigation.NavigationRuntime
@@ -270,7 +269,7 @@ class AppShellInstrumentedTest {
             legs = listOf(TourLeg(
                 from = points.first().coordinate, to = points.last().coordinate,
                 mode = TravelMode.WALK, geometry = emptyList(), steps = emptyList(),
-                distanceMeters = 0.0, durationSeconds = 0.0, source = EXTERNAL_AMAP_SOURCE,
+                distanceMeters = 0.0, durationSeconds = 0.0, source = AMAP_WEB_SERVICE_SOURCE,
                 provider = MapProvider.AMAP, destinationPointId = points.last().id,
             )),
             mode = TravelMode.WALK,
@@ -280,10 +279,8 @@ class AppShellInstrumentedTest {
             attribution = emptyList(),
             initialStart = points.first().coordinate,
             state = NavigationState.NAVIGATING,
-            executionStrategy = TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND,
             mapProvider = MapProvider.AMAP,
             regionDataVersion = TEST_REGION_DATA_VERSION,
-            externalRouteFallback = true,
         )
         val runtime = NavigationRuntimeState(
             plan = plan,

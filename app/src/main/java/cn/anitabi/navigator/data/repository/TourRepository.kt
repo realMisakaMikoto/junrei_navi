@@ -2,18 +2,17 @@ package cn.anitabi.navigator.data.repository
 
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.CoordinateSystem
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.acceptsLegProvider
 import cn.anitabi.navigator.core.region.JapanRegion
 import cn.anitabi.navigator.core.region.JourneyProviderResolutionException
 import cn.anitabi.navigator.core.region.resolveJourneyProvider
-import cn.anitabi.navigator.core.routing.classifyTransitExecutionStrategy
 import cn.anitabi.navigator.data.local.TourPlanDao
 import cn.anitabi.navigator.data.local.TourPlanEntity
 import java.util.concurrent.atomic.AtomicLong
@@ -63,7 +62,6 @@ class TourRepository(
     ): Boolean = writeAtomically {
         require(expected.storedTour.id == refreshedPlan.id && expected.plan.id == refreshedPlan.id)
         val savedPlan = expected.storedTour.toUnresolvedPlan(
-            resolvedExecutionStrategy = expected.plan.executionStrategy,
             resolvedMapProvider = expected.plan.mapProvider,
             resolvedRegionDataVersion = expected.plan.regionDataVersion,
         )
@@ -332,23 +330,20 @@ class TourRepository(
         }
         val resolved = resolvedRoutes[id]
             ?.takeIf { plan ->
-                plan.executionStrategy == routing.strategy &&
-                    plan.mapProvider == routing.provider &&
+                plan.mapProvider == routing.provider &&
                     plan.regionDataVersion == routing.regionDataVersion &&
-                    plan.hasValidResolvedCoordinates(routing.provider)
+                    plan.hasValidResolvedRoute()
             }
-            ?.copy(executionStrategy = routing.strategy)
         return SavedTour(
             storedTour = stored,
             plan = resolved ?: stored.toUnresolvedPlan(
-                resolvedExecutionStrategy = routing.strategy,
                 resolvedMapProvider = routing.provider,
                 resolvedRegionDataVersion = routing.regionDataVersion,
             ),
             progress = if (resolved == null) {
-                stored.toNavigationProgress(routing.strategy)
+                stored.toNavigationProgress()
             } else {
-                resolvedProgress[id] ?: stored.toNavigationProgress(routing.strategy)
+                resolvedProgress[id] ?: stored.toNavigationProgress()
             },
             routeNeedsRefresh = resolved == null,
         )
@@ -362,11 +357,10 @@ class TourRepository(
         return SavedTour(
             storedTour = stored,
             plan = stored.toUnresolvedPlan(
-                resolvedExecutionStrategy = hint.strategy,
                 resolvedMapProvider = hint.provider,
                 resolvedRegionDataVersion = hint.regionDataVersion,
             ),
-            progress = stored.toNavigationProgress(hint.strategy),
+            progress = stored.toNavigationProgress(),
             routeNeedsRefresh = true,
             routingError = error,
         )
@@ -381,17 +375,13 @@ class TourRepository(
         expectedProgress: NavigationProgress,
     ): Boolean {
         val routing = runCatching { resolveStoredRouting(this) }.getOrElse { return false }
-        if (
-            routing.strategy != expectedPlan.executionStrategy ||
-            routing.provider != expectedPlan.mapProvider
-        ) return false
+        if (routing.provider != expectedPlan.mapProvider) return false
         val expected = StoredTourV2.from(expectedPlan, expectedProgress)
         val restoredPlan = toUnresolvedPlan(
-            resolvedExecutionStrategy = routing.strategy,
             resolvedMapProvider = routing.provider,
             resolvedRegionDataVersion = routing.regionDataVersion,
         )
-        val restoredProgress = toNavigationProgress(routing.strategy)
+        val restoredProgress = toNavigationProgress()
         val normalizedCompletedPointIds = startPointId
             ?.takeIf { it in expected.completedPointIds }
             ?.let { completedPointIds + it }
@@ -403,7 +393,6 @@ class TourRepository(
             completedPointIds = normalizedCompletedPointIds,
             activePointId = activePointId ?: expected.activePointId,
             activeLegIndex = restoredProgress.legIndex,
-            executionStrategy = routing.strategy,
             mapProvider = routing.provider,
             regionDataVersion = routing.regionDataVersion,
         )
@@ -443,22 +432,12 @@ class TourRepository(
     private fun resolveStoredRouting(stored: StoredTourV2): StoredRoutingResolution {
         val territoryClassifier = classifyTerritory
         if (territoryClassifier == null) {
-            val strategy = stored.executionStrategy ?: if (stored.mode == TravelMode.TRANSIT) {
-                classifyTransitExecutionStrategy(stored.selectedPoints, classifyRegion)
-            } else {
-                TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES
+            // Japanese transit was stored as GOOGLE (or with no provider) before v0.4.
+            val provider = stored.mapProvider?.takeUnless { it == MapProvider.GOOGLE } ?: when {
+                stored.mode == TravelMode.TRANSIT && stored.selectedPoints.isJapanOnly() -> MapProvider.TRANSITOUS
+                else -> MapProvider.GOOGLE
             }
-            return StoredRoutingResolution(
-                strategy = strategy,
-                provider = stored.mapProvider ?: if (
-                    strategy == TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND
-                ) {
-                    MapProvider.AMAP
-                } else {
-                    MapProvider.GOOGLE
-                },
-                regionDataVersion = stored.regionDataVersion,
-            )
+            return StoredRoutingResolution(provider = provider, regionDataVersion = stored.regionDataVersion)
         }
         val resolved = resolveJourneyProvider(
             start = stored.start,
@@ -466,75 +445,35 @@ class TourRepository(
             mode = stored.mode,
             classify = territoryClassifier,
         )
-        val strategy = when {
-            resolved.provider == MapProvider.AMAP -> TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND
-            stored.mode == TravelMode.TRANSIT && resolved.regions == setOf(TerritoryRegion.JAPAN) ->
-                TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN
-            else -> TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES
-        }
         val currentRegionDataVersion = regionDataVersion()?.takeIf(String::isNotBlank)
             ?: throw StoredRoutingResolutionException(StoredRoutingError.REGION_DATA_OUTDATED)
         return StoredRoutingResolution(
-            strategy = strategy,
             provider = resolved.provider,
             regionDataVersion = currentRegionDataVersion,
         )
     }
+
+    private fun List<PilgrimagePoint>.isJapanOnly(): Boolean =
+        map { classifyRegion(it.coordinate) }.all { it == JapanRegion.JAPAN }
 
     companion object {
         const val RECOVERY_ERROR_MESSAGE = "无法恢复 v0.2.0 行程；原记录已保留，请勿清除应用数据"
     }
 }
 
-private fun TourPlan.hasValidResolvedCoordinates(provider: MapProvider): Boolean = when (provider) {
-    MapProvider.GOOGLE ->
-        !externalRouteFallback &&
-            coordinateSystem == CoordinateSystem.WGS84 &&
-            legs.all { leg ->
-                leg.provider == MapProvider.GOOGLE && leg.coordinateSystem == CoordinateSystem.WGS84
-            }
-    MapProvider.AMAP -> if (externalRouteFallback) {
-        executionStrategy == TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND &&
-            coordinateSystem == CoordinateSystem.WGS84 &&
-            estimatedDurationSeconds == 0.0 &&
-            departureTime == null &&
-            arrivalTime == null &&
-            transitAnchorTime == null &&
-            legs.all { leg ->
-                leg.provider == MapProvider.AMAP &&
-                    leg.coordinateSystem == CoordinateSystem.WGS84 &&
-                    leg.geometry.isEmpty() &&
-                    leg.steps.isEmpty() &&
-                    leg.transit == null &&
-                    leg.distanceMeters == 0.0 &&
-                    leg.durationSeconds == 0.0
-            }
-    } else {
-        coordinateSystem == CoordinateSystem.GCJ02 &&
-            legs.all { leg ->
-                leg.provider == MapProvider.AMAP && leg.coordinateSystem == CoordinateSystem.GCJ02
-            }
-    }
-}
+/** A route held in memory is reused only while every leg still comes from the trip's provider. */
+private fun TourPlan.hasValidResolvedRoute(): Boolean = legs.all(::acceptsLegProvider)
 
 private data class StoredRoutingResolution(
-    val strategy: TransitExecutionStrategy,
     val provider: MapProvider,
     val regionDataVersion: String?,
 )
 
-private fun StoredTourV2.storedRoutingHint(): StoredRoutingResolution {
-    val strategy = executionStrategy ?: TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES
-    return StoredRoutingResolution(
-        strategy = strategy,
-        provider = mapProvider ?: if (strategy == TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND) {
-            MapProvider.AMAP
-        } else {
-            MapProvider.GOOGLE
-        },
-        regionDataVersion = regionDataVersion,
-    )
-}
+/** Before v0.4 a Japanese transit trip was stored as GOOGLE; it is resolved again on read. */
+private fun StoredTourV2.storedRoutingHint(): StoredRoutingResolution = StoredRoutingResolution(
+    provider = mapProvider ?: MapProvider.GOOGLE,
+    regionDataVersion = regionDataVersion,
+)
 
 enum class StoredRoutingError {
     REGION_UNRESOLVED,

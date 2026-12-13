@@ -102,6 +102,6 @@ class CopyStyleTest {
     @Test
     fun welcomeKeepsTheLabelCiLooksFor() {
         assertEquals("初次使用设置", WelcomeCopy.LABEL)
-        assertEquals("路线来自 Google Routes", NavigationCopy.SOURCE)
+        assertEquals("路线来自 Google Routes", NavigationCopy.SOURCE_GOOGLE)
     }
 }

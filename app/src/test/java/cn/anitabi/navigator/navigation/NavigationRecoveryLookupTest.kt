@@ -8,7 +8,6 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.region.JapanRegion
 import cn.anitabi.navigator.data.local.TourPlanDao
@@ -92,7 +91,7 @@ class NavigationRecoveryLookupTest {
             navigationBootRestoreAction(loadNavigationRecoveryCandidate(terminal.id, repository)),
         )
         assertEquals(
-            NavigationBootRestoreAction.IGNORE_NON_EXTERNAL,
+            NavigationBootRestoreAction.SHOW_RESTORE_ENTRY,
             navigationBootRestoreAction(loadNavigationRecoveryCandidate("missing", repository)),
         )
     }
@@ -118,14 +117,14 @@ class NavigationRecoveryLookupTest {
     }
 
     @Test
-    fun `boot restore control is limited to recoverable external japan transit`() = runBlocking {
+    fun `boot restore offers a way back to every trip still under way`() = runBlocking {
         val stored = v022StoredTour(
             state = NavigationState.NAVIGATING,
             id = "legacy-transit",
             mode = TravelMode.TRANSIT,
         )
         val dao = RecoveryLookupDao(entity(stored, updatedAtEpochMillis = 100L))
-        val external = loadNavigationRecoveryCandidate(
+        val japan = loadNavigationRecoveryCandidate(
             storedActiveTourId = null,
             repository = TourRepository(
                 dao = dao,
@@ -133,7 +132,7 @@ class NavigationRecoveryLookupTest {
                 classifyRegion = { JapanRegion.JAPAN },
             ),
         )
-        val inApp = loadNavigationRecoveryCandidate(
+        val elsewhere = loadNavigationRecoveryCandidate(
             storedActiveTourId = null,
             repository = TourRepository(
                 dao = dao,
@@ -143,16 +142,16 @@ class NavigationRecoveryLookupTest {
         )
 
         assertEquals(
-            NavigationBootRestoreAction.SHOW_EXTERNAL_JAPAN_CONTROL,
-            navigationBootRestoreAction(external),
+            NavigationBootRestoreAction.SHOW_RESTORE_ENTRY,
+            navigationBootRestoreAction(japan),
         )
         assertEquals(
-            NavigationBootRestoreAction.IGNORE_NON_EXTERNAL,
-            navigationBootRestoreAction(inApp),
+            NavigationBootRestoreAction.SHOW_RESTORE_ENTRY,
+            navigationBootRestoreAction(elsewhere),
         )
         assertEquals(
             NavigationBootRestoreAction.CLEAR_STALE_POINTER,
-            navigationBootRestoreAction(external?.copy(progress = null)),
+            navigationBootRestoreAction(japan?.copy(progress = null)),
         )
         assertEquals(
             NavigationBootRestoreAction.CLEAR_STALE_POINTER,
@@ -249,11 +248,10 @@ class NavigationRecoveryLookupTest {
         isRunning: Boolean,
     ): NavigationRuntimeState {
         val stored = v022StoredTour(state, id)
-        val strategy = TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES
-        val plan: TourPlan = stored.toUnresolvedPlan(strategy)
+        val plan: TourPlan = stored.toUnresolvedPlan()
         return NavigationRuntimeState(
             plan = plan,
-            progress = stored.toNavigationProgress(strategy),
+            progress = stored.toNavigationProgress(),
             isRunning = isRunning,
         )
     }
