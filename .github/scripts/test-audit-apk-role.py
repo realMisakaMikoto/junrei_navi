@@ -53,12 +53,9 @@ class ApkRoleAuditTest(unittest.TestCase):
             PATH=binary.as_posix() + os.pathsep + self.environment["PATH"])
 
     def apk(self, mode="measurement", manifest=None, classes=None, marker=LOCALHOST,
-            amap=True, region=True, extra=None):
+            region=True, extra=None):
         path = self.root / "synthetic.apk"
         document = fixtures.manifest(mode) if manifest is None else manifest
-        if amap:
-            ET.SubElement(document.find("application"), "meta-data",
-                {fixtures.A + "name": "com.amap.api.v2.apikey", fixtures.A + "value": "TEST_ONLY"})
         definitions = fixtures.classes(mode) if classes is None else classes
         with zipfile.ZipFile(path, "w") as archive:
             archive.writestr("AndroidManifest.xml", ET.tostring(document))
@@ -133,8 +130,7 @@ class ApkRoleAuditTest(unittest.TestCase):
                 else:
                     self.measurement(path, 1)
 
-    def test_amap_and_exact_protected_region_remain_required_for_measurement(self):
-        self.measurement(self.apk(amap=False), 1)
+    def test_exact_protected_region_remains_required_for_measurement(self):
         self.measurement(self.apk(region=False), 1)
         self.audit(self.apk(), ["b" * 64, "--discovery-measurement", SOURCE_SHA], 1)
 

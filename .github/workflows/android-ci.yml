@@ -59,8 +59,6 @@ jobs:
         run: bash .github/scripts/audit-source-secrets.sh
       - name: Test internal APK backend compatibility checks
         run: python3 scripts/check-backend-compatibility-test.py
-      - name: Test the AMap JNI release guard
-        run: python3 .github/scripts/test-audit-amap-r8.py
       - name: Test Discovery artifact and measurement evidence guards
         run: |
           python3 .github/scripts/test-audit-discovery-build.py
@@ -73,15 +71,8 @@ jobs:
       - name: Test, lint and build debug APK
         # Same heap as the signing build: packaging the debug APK after lint ran out of the default 2 GB.
         run: ./gradlew testDebugUnitTest lintDebug assembleDebug '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' --stacktrace
-      - name: Verify release R8 map reflection contract
-        run: |
-          ./gradlew :app:minifyReleaseWithR8 -x :app:uploadCrashlyticsMappingFileRelease '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' --stacktrace
-          bash .github/scripts/audit-navigation-r8.sh \
-            app/build/outputs/mapping/release \
-            app/build/intermediates/mapping/release/minifyReleaseWithR8/mapping.txt
-          python3 .github/scripts/audit-amap-r8.py \
-            app/build/outputs/mapping/release \
-            app/build/intermediates/mapping/release/minifyReleaseWithR8/mapping.txt
+      - name: Verify the release build shrinks with R8
+        run: ./gradlew :app:minifyReleaseWithR8 -x :app:uploadCrashlyticsMappingFileRelease '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' --stacktrace
       - name: Audit debug APK contents
         run: bash .github/scripts/audit-apk.sh app/build/outputs/apk/debug/app-debug.apk
       - name: Upload debug APK

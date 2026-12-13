@@ -21,7 +21,7 @@ def load(name, filename):
 
 
 audit = load("discovery_build_audit", "audit-discovery-build.py")
-dex_reader = load("discovery_build_dex_reader", "audit-amap-r8.py")
+dex_reader = load("discovery_build_dex_reader", "dex-classes.py")
 A = audit.ANDROID
 RECOVERY_APPLICATION = audit.PACKAGE + ".recovery.PlannerRecoveryApplication"
 RECOVERY_PROVIDER = audit.PACKAGE + ".recovery.PlannerRecoveryProvider"

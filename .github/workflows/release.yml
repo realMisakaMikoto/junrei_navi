@@ -231,14 +231,18 @@ jobs:
           ANITABI_KEY_PASSWORD: ${{ secrets.ANITABI_KEY_PASSWORD }}
           ANITABI_NAVIGATION_API_KEY: ${{ secrets.ANITABI_NAVIGATION_API_KEY }}
           ANITABI_AMAP_API_KEY: ${{ secrets.ANITABI_AMAP_API_KEY }}
+          ANITABI_MAPBOX_PUBLIC_TOKEN: ${{ secrets.ANITABI_MAPBOX_PUBLIC_TOKEN }}
           ANITABI_V025_REGION_DATA_VERSION: ${{ secrets.ANITABI_V025_REGION_DATA_VERSION }}
         run: ./gradlew testDebugUnitTest lintRelease assembleRelease --stacktrace
 
       - name: Verify release R8 map reflection contract
         working-directory: candidate
         run: |
-          bash .github/scripts/audit-navigation-r8.sh
-          python3 .github/scripts/audit-amap-r8.py --apk app/build/outputs/apk/release/app-release.apk
+          # Candidates before v0.4 ship the Google Navigation and AMap SDKs and carry their own R8 guards.
+          if [ -f .github/scripts/audit-navigation-r8.sh ]; then
+            bash .github/scripts/audit-navigation-r8.sh
+            python3 .github/scripts/audit-amap-r8.py --apk app/build/outputs/apk/release/app-release.apk
+          fi
 
       - name: Audit release APK contents and approved region asset
         working-directory: candidate
