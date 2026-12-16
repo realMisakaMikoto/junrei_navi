@@ -5,6 +5,7 @@ import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.routing.TransitRideUnavailableException
+import cn.anitabi.navigator.core.routing.formatTransitDepartureTime
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -131,6 +132,15 @@ class PlannerFormattingTest {
         assertEquals(
             ZonedDateTime.of(2026, 7, 31, 12, 36, 47, 123_000_000, ZoneId.of("Asia/Shanghai")),
             currentTransitPlanningTime(clock),
+        )
+    }
+
+    @Test
+    fun `a departure time is sent in whole seconds`() {
+        // Android clocks read microseconds, and Transitous takes a six-digit fraction for another day.
+        assertEquals(
+            "2026-12-17T01:09:12+09:00",
+            formatTransitDepartureTime(java.time.OffsetDateTime.parse("2026-12-17T01:09:12.123456+09:00")),
         )
     }
 

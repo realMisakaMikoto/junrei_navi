@@ -38,7 +38,7 @@ test("plan requests carry place, time, arrive-by, mode filters and an identifyin
   assert.equal(`${first.url.origin}${first.url.pathname}`, TRANSITOUS_PLAN_URL);
   assert.equal(first.url.searchParams.get("fromPlace"), "10.001000,40.001000");
   assert.equal(first.url.searchParams.get("toPlace"), "10.051000,40.052000");
-  assert.equal(first.url.searchParams.get("time"), NOW.toISOString());
+  assert.equal(first.url.searchParams.get("time"), "2026-12-15T01:00:00Z");
   assert.equal(first.url.searchParams.has("arriveBy"), false);
   assert.equal(first.url.searchParams.has("transitModes"), false);
   assert.equal(new Headers(first.init?.headers).get("user-agent"), USER_AGENT);
@@ -47,6 +47,24 @@ test("plan requests carry place, time, arrive-by, mode filters and an identifyin
   assert.equal(second.url.searchParams.get("time"), "2026-12-15T03:00:00Z");
   assert.equal(second.url.searchParams.get("arriveBy"), "true");
   assert.deepEqual(second.url.searchParams.get("transitModes")?.split(",").sort(), ["BUS", "COACH", "RAIL"]);
+});
+
+test("a client time with microseconds and an offset is sent as whole UTC seconds", async () => {
+  // Transitous misreads a six-digit fraction and plans for another day.
+  const times: Array<string | null> = [];
+  const client = new TransitousClient({
+    userAgent: USER_AGENT,
+    now: () => NOW,
+    fetch: async (input) => {
+      times.push(new URL(String(input)).searchParams.get("time"));
+      return jsonResponse(planPayload([transitItinerary()]));
+    },
+  });
+
+  await client.route(request({ departureTime: "2026-12-15T10:00:12.123456+09:00" }));
+  await client.route(request({ arrivalTime: "2026-12-15T13:00:59.999999+09:00" }));
+
+  assert.deepEqual(times, ["2026-12-15T01:00:12Z", "2026-12-15T04:00:59Z"]);
 });
 
 test("an itinerary normalizes to walk and transit steps with WGS-84 precision-5 shapes", async () => {

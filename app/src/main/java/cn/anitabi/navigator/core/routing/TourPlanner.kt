@@ -24,7 +24,6 @@ import java.time.Duration
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeFormatterBuilder
-import java.time.temporal.ChronoField
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToLong
@@ -910,11 +909,11 @@ private fun RoutingProviderContext.attribution(): List<String> = provider.routeA
 private fun RoutingProviderContext.walkingContext(): RoutingProviderContext =
     if (provider == MapProvider.TRANSITOUS) RoutingProviderContext.GOOGLE else this
 
+/** Whole seconds only: Transitous takes the microseconds of an Android clock for another day. */
 private val transitDepartureTimeFormatter = DateTimeFormatterBuilder()
     .append(DateTimeFormatter.ISO_LOCAL_DATE)
     .appendLiteral('T')
     .appendPattern("HH:mm:ss")
-    .appendFraction(ChronoField.NANO_OF_SECOND, 0, 9, true)
     .appendOffsetId()
     .toFormatter(Locale.ROOT)
 
