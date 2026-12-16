@@ -115,6 +115,8 @@ class NavigationRuntimeInstrumentedTest {
             assertEquals("1", shell("settings get global airplane_mode_on").trim())
             assertNotNull(activeNavigationNotification())
             assertEquals(plan.id, ActiveNavigationStore.get(application))
+            // Opening a force-stopped app also delivers the boot broadcast on Android 15 and later.
+            awaitCondition("the restore entry stayed up after the trip resumed") { !isRestoreEntryShown() }
 
             sendServiceAction(NavigationService.ACTION_MANUAL_ARRIVAL)
             awaitCondition("navigation did not advance to the second leg") {
@@ -283,6 +285,11 @@ class NavigationRuntimeInstrumentedTest {
                 notification.extras.getString(Notification.EXTRA_TITLE) == "巡礼手帳 · 连续导航" &&
                     notification.flags and Notification.FLAG_ONGOING_EVENT != 0
             }
+    }
+
+    private fun isRestoreEntryShown(): Boolean {
+        val manager = application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        return manager.activeNotifications.any { it.id == NavigationRestoreReceiver.RESTORE_NOTIFICATION_ID }
     }
 
     private suspend fun awaitCondition(message: String, block: suspend () -> Boolean) {

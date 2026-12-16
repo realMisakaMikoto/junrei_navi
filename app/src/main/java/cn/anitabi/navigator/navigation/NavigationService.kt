@@ -273,6 +273,7 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
             if (generation != navigationGeneration) return
             startLocationUpdates()
             startTicker(generation)
+            NavigationRestoreReceiver.cancelRestoreEntry(this)
             completePendingReload(generation, loadedPlan.id)
         } catch (exception: CancellationException) {
             throw exception

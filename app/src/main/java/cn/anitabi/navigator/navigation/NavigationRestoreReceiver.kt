@@ -14,6 +14,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
+/**
+ * Offers a way back into an unfinished trip after a reboot. Since Android 15 the same broadcast
+ * also arrives when a force-stopped app is opened again, so this can run beside the app's own
+ * recovery: it never chooses the active trip, and says nothing once that trip is running.
+ */
 class NavigationRestoreReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
@@ -49,7 +54,7 @@ class NavigationRestoreReceiver : BroadcastReceiver() {
             NavigationBootRestoreAction.SHOW_RESTORE_ENTRY -> Unit
         }
         val activeTour = checkNotNull(saved)
-        if (!ActiveNavigationStore.replaceIfCurrent(context, storedTourId, activeTour.plan.id)) return
+        if (NavigationRuntime.state.value.isRunning || ActiveNavigationStore.get(context) != storedTourId) return
         if (!NavigationControlAvailability.notificationsVisible(context)) return
         val openIntent = userVisibleActivityPendingIntent(
             context,
@@ -66,14 +71,20 @@ class NavigationRestoreReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
             .setCategory(navigationNotificationCategory())
             .build()
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(RESTORE_NOTIFICATION_ID, notification)
+        notificationManager(context).notify(RESTORE_NOTIFICATION_ID, notification)
     }
 
     companion object {
         const val EXTRA_RESTORE_TOUR_ID = "restore_tour_id"
         private const val RESTORE_REQUEST_CODE = 2002
-        private const val RESTORE_NOTIFICATION_ID = 2002
+        internal const val RESTORE_NOTIFICATION_ID = 2002
         internal const val RESTORE_NOTIFICATION_TEXT = "点按返回应用恢复导航"
+
+        /** Removes the way back once the trip is under way again. */
+        internal fun cancelRestoreEntry(context: Context) =
+            notificationManager(context).cancel(RESTORE_NOTIFICATION_ID)
+
+        private fun notificationManager(context: Context) =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     }
 }
