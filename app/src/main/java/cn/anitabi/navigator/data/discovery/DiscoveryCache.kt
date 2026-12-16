@@ -4,16 +4,24 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.FilterInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
 
 interface DiscoveryCache {
     fun read(): DiscoverySnapshot?
     fun write(snapshot: DiscoverySnapshot)
 }
 
-/** Lives under cacheDir, independent of Room and all saved journeys. */
+/**
+ * Lives under cacheDir, independent of Room and all saved journeys. The full place list is tens of
+ * megabytes of JSON, so it is streamed: a whole-document string exhausts the heap on smaller phones.
+ */
+@OptIn(ExperimentalSerializationApi::class)
 class FileDiscoveryCache(
     directory: File,
     private val trace: DiscoveryLoadTrace = DiscoveryLoadTrace(),
@@ -24,6 +32,9 @@ class FileDiscoveryCache(
     private val pending = File(this.directory, "pending.json")
     private val json = Json { ignoreUnknownKeys = true }
     private var readFailure: DiscoveryLoadError? = null
+
+    /** The current file as last known to be good, so that a write need not decode it again. */
+    private var verifiedCurrent: VerifiedFile? = null
 
     @Synchronized
     override fun read(): DiscoverySnapshot? {
@@ -50,15 +61,14 @@ class FileDiscoveryCache(
         try {
             require(valid(snapshot)) { "Invalid discovery snapshot" }
             if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Discovery cache directory unavailable")
-            val payload = json.encodeToString(DiscoverySnapshot.serializer(), snapshot).toByteArray(Charsets.UTF_8)
             FileOutputStream(pending).use { stream ->
-                stream.write(payload)
-                trace.increment(DiscoveryLoadCounter.CACHE_WRITE_BYTES, payload.size.toLong())
+                json.encodeToStream(DiscoverySnapshot.serializer(), snapshot, stream)
+                if (trace.enabled) trace.increment(DiscoveryLoadCounter.CACHE_WRITE_BYTES, pending.length())
                 stream.fd.sync()
             }
             // Never promote a corrupted current file over the last usable generation.
-            val old = readFile(current)
-            if (old != null && old.version != snapshot.version) {
+            val oldVersion = verifiedCurrent?.takeIf { it.matches(current) }?.version ?: readFile(current)?.version
+            if (oldVersion != null && oldVersion != snapshot.version) {
                 Files.copy(current.toPath(), previous.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 if (trace.enabled) trace.increment(DiscoveryLoadCounter.CACHE_WRITE_BYTES, previous.length())
             }
@@ -66,6 +76,7 @@ class FileDiscoveryCache(
                 pending.toPath(), current.toPath(),
                 StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
             )
+            verifiedCurrent = VerifiedFile(current, snapshot.version)
             trace.end(writing, itemCount = snapshot.points.size.toLong())
         } catch (failure: Exception) {
             trace.end(writing, DiscoveryLoadOutcome.FAILED, when (failure) {
@@ -82,9 +93,13 @@ class FileDiscoveryCache(
             readFailure = DiscoveryLoadError.INVALID_DATA
             return null
         }
-        val text = if (trace.enabled) readObservedText(file) else file.readText()
-        json.decodeFromString(DiscoverySnapshot.serializer(), text).takeIf(::valid)?.reconcileCompletion()
-            .also { if (it == null) readFailure = DiscoveryLoadError.INVALID_DATA }
+        val decoded = (if (trace.enabled) observed(file) else file.inputStream()).use {
+            json.decodeFromStream(DiscoverySnapshot.serializer(), it)
+        }
+        decoded.takeIf(::valid)?.reconcileCompletion().also {
+            if (it == null) readFailure = DiscoveryLoadError.INVALID_DATA
+            else if (file == current) verifiedCurrent = VerifiedFile(file, it.version)
+        }
     }.getOrElse { failure ->
         readFailure = when (failure) {
             is IOException, is SecurityException -> DiscoveryLoadError.STORAGE
@@ -93,7 +108,7 @@ class FileDiscoveryCache(
         null
     }
 
-    private fun readObservedText(file: File): String = object : FilterInputStream(file.inputStream()) {
+    private fun observed(file: File): InputStream = object : FilterInputStream(file.inputStream()) {
         override fun read(): Int = `in`.read().also {
             if (it >= 0) trace.increment(DiscoveryLoadCounter.CACHE_READ_BYTES)
         }
@@ -101,7 +116,7 @@ class FileDiscoveryCache(
         override fun read(bytes: ByteArray, offset: Int, length: Int): Int = `in`.read(bytes, offset, length).also {
             if (it > 0) trace.increment(DiscoveryLoadCounter.CACHE_READ_BYTES, it.toLong())
         }
-    }.reader(Charsets.UTF_8).use { it.readText() }
+    }
 
     private fun valid(snapshot: DiscoverySnapshot): Boolean {
         if (snapshot.pageSize <= 0 || snapshot.subjects.isEmpty() || snapshot.modified <= 0) return false
@@ -115,5 +130,12 @@ class FileDiscoveryCache(
         if (snapshot.subjects.flatMap { it.pointIds }.toSet() != pointIds) return false
         if (!subjectIds.containsAll(snapshot.currentSubjectIds)) return false
         return snapshot.loadedPages.all { it in 0 until snapshot.pageCount }
+    }
+
+    private class VerifiedFile(file: File, val version: String) {
+        private val length = file.length()
+        private val modifiedAt = file.lastModified()
+
+        fun matches(file: File): Boolean = file.length() == length && file.lastModified() == modifiedAt
     }
 }
