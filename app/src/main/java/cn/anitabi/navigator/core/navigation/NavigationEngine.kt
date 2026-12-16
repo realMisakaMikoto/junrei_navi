@@ -130,12 +130,15 @@ class NavigationEngine(
     private fun currentLeg(): TourLeg? = plan.legs.getOrNull(progress.legIndex)
 
     private fun advancedStepIndex(location: GeoPoint, leg: TourLeg, currentIndex: Int): Int {
+        fun isAt(index: Int): Boolean = leg.steps[index].coordinate
+            ?.let { TourOptimizer.haversineMeters(location, it) <= STEP_ADVANCE_RADIUS_METERS } == true
+
         var index = currentIndex.coerceIn(0, leg.steps.lastIndex.coerceAtLeast(0))
-        while (index < leg.steps.lastIndex) {
-            val nextCoordinate = leg.steps[index + 1].coordinate ?: break
-            if (TourOptimizer.haversineMeters(location, nextCoordinate) > STEP_ADVANCE_RADIUS_METERS) break
-            index += 1
+        // A transit trip is not planned again off route, so one missed turn must not hold the rest back.
+        if (plan.mode == TravelMode.TRANSIT) {
+            index = (index + 1..leg.steps.lastIndex).firstOrNull(::isAt) ?: index
         }
+        while (index < leg.steps.lastIndex && isAt(index + 1)) index += 1
         return index
     }
 

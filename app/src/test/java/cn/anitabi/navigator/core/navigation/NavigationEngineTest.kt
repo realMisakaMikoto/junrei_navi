@@ -145,6 +145,26 @@ class NavigationEngineTest {
     }
 
     @Test
+    fun `leaving a station by another exit does not freeze the walking directions`() {
+        val place = point("a", 0.01)
+        fun step(instruction: String, latitude: Double) = RouteStep(instruction, 100.0, 80.0, GeoPoint(latitude, 0.0))
+        val walk = leg(GeoPoint(0.0, 0.0), place.coordinate, "a")
+            .copy(steps = listOf(step("first", 0.0), step("second", 0.002), step("third", 0.004), step("fourth", 0.006)))
+        fun instructionsAfterMissingTheSecondTurn(mode: TravelMode): List<String> {
+            val engine = NavigationEngine(plan(listOf(place), listOf(walk), dwellMinutes = 0).copy(mode = mode))
+            engine.start()
+            return listOf(0.004, 0.005, 0.006).mapIndexed { index, latitude ->
+                engine.onLocation(GeoPoint(latitude, 0.0), index.toLong())
+                walk.steps[engine.progress.stepIndex].instruction
+            }
+        }
+
+        assertEquals(listOf("third", "third", "fourth"), instructionsAfterMissingTheSecondTurn(TravelMode.TRANSIT))
+        // A road trip is planned again when the user leaves it, so its turns stay in order.
+        assertEquals(listOf("first", "first", "first"), instructionsAfterMissingTheSecondTurn(TravelMode.WALK))
+    }
+
+    @Test
     fun `approaching the next maneuver advances spoken step`() {
         val start = GeoPoint(0.0, 0.0)
         val turn = GeoPoint(0.0005, 0.0)

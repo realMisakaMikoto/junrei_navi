@@ -302,9 +302,18 @@ private fun List<TourLeg>.joinedAmapLegs(from: GeoPoint, to: GeoPoint): List<Tou
         leg.copy(
             from = if (index == 0) from else leg.from,
             to = if (index == joined.lastIndex) to else leg.to,
+            durationSeconds = leg.walkingSecondsOrOwn(),
         )
     }
 }
+
+/** AMap gives the walks inside a transit trip a length but no time, so that is worked out here. */
+private fun TourLeg.walkingSecondsOrOwn(): Double =
+    if (mode == TravelMode.WALK && durationSeconds == 0.0) {
+        distanceMeters / AMAP_WALKING_METERS_PER_SECOND
+    } else {
+        durationSeconds
+    }
 
 private fun TourLeg.joinedWith(next: TourLeg): TourLeg = copy(
     to = next.to,
@@ -439,5 +448,8 @@ fun MapProvider.routeAttribution(): List<String> = when (this) {
 
 const val GOOGLE_ROUTES_SOURCE = "Google Routes API"
 const val AMAP_WEB_SERVICE_SOURCE = "AMap Web Service"
+
+/** The pace of AMap's own walking routes. */
+private const val AMAP_WALKING_METERS_PER_SECOND = 1.25
 const val TRANSITOUS_SOURCE = "Transitous"
 const val TRANSITOUS_ATTRIBUTION = "公共交通数据：Transitous 及其开放数据来源 · transitous.org"
