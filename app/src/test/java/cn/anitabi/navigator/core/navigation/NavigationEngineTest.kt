@@ -124,6 +124,27 @@ class NavigationEngineTest {
     }
 
     @Test
+    fun `a ride without a timetable ends near its station, where GPS returns outside the exit`() {
+        val station = GeoPoint(0.001, 0.0)
+        val nearStation = GeoPoint(0.002, 0.0) // about 111 m past it
+        val place = point("a", 0.005)
+        val ride = leg(GeoPoint(-0.05, 0.0), station, null)
+            .copy(mode = TravelMode.TRANSIT, transit = TransitLegDetails(vehicleMode = "SUBWAY"))
+        fun stateNearStation(first: TourLeg): NavigationState {
+            val engine = NavigationEngine(plan(listOf(place), listOf(first, leg(station, place.coordinate, "a")), 0))
+            engine.start()
+            return engine.onLocation(nearStation, 1L).progress.state
+        }
+
+        assertEquals(NavigationState.ARRIVING, stateNearStation(ride))
+        // A timetable ends the ride by itself, and a chosen place is only reached up close.
+        val timed = TransitLegDetails(vehicleMode = "SUBWAY", arrivalTime = "2026-07-29T09:10:00+09:00")
+        assertEquals(NavigationState.NAVIGATING, stateNearStation(ride.copy(transit = timed)))
+        assertEquals(NavigationState.NAVIGATING, stateNearStation(ride.copy(destinationPointId = "a")))
+        assertEquals(NavigationState.NAVIGATING, stateNearStation(leg(GeoPoint(-0.05, 0.0), station, null)))
+    }
+
+    @Test
     fun `approaching the next maneuver advances spoken step`() {
         val start = GeoPoint(0.0, 0.0)
         val turn = GeoPoint(0.0005, 0.0)

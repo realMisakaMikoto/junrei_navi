@@ -49,7 +49,11 @@ internal fun TransitJourneyDetails(activeLeg: TourLeg?, modifier: Modifier = Mod
             Spacer(Modifier.width(Space.m))
             Column {
                 Text(
-                    transit?.line ?: if (walking) NavigationCopy.WALK else NavigationCopy.TRANSIT,
+                    transit?.line ?: when (activeLeg?.mode) {
+                        TravelMode.WALK -> NavigationCopy.WALK
+                        TravelMode.DRIVE -> NavigationCopy.TAXI
+                        else -> NavigationCopy.TRANSIT
+                    },
                     color = c.ink,
                     style = MaterialTheme.typography.titleMedium,
                 )
@@ -60,7 +64,11 @@ internal fun TransitJourneyDetails(activeLeg: TourLeg?, modifier: Modifier = Mod
         }
         if (transit == null) {
             Text(
-                if (walking) NavigationCopy.WALK_TO_NEXT else CommonCopy.LOADING,
+                when (activeLeg?.mode) {
+                    TravelMode.WALK -> NavigationCopy.WALK_TO_NEXT
+                    TravelMode.DRIVE -> NavigationCopy.TAXI_TO_NEXT
+                    else -> CommonCopy.LOADING
+                },
                 color = c.inkMuted,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },

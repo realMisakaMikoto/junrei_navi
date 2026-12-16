@@ -59,7 +59,7 @@ class NavigationEngine(
             }
         }
 
-        if (distanceToDestination <= ARRIVAL_RADIUS_METERS) {
+        if (distanceToDestination <= leg.arrivalRadiusMeters()) {
             progress = progress.copy(state = NavigationState.ARRIVING, offRouteSinceEpochMillis = null)
         }
         return snapshot(location, requestReroute)
@@ -118,6 +118,14 @@ class NavigationEngine(
         }
         return snapshot(location = null)
     }
+
+    /** A ride with no timetable can only end by position, so it ends around its station. */
+    private fun TourLeg.arrivalRadiusMeters(): Double =
+        if (transit != null && transit.arrivalTime == null && destinationPointId == null) {
+            STATION_RADIUS_METERS
+        } else {
+            ARRIVAL_RADIUS_METERS
+        }
 
     private fun currentLeg(): TourLeg? = plan.legs.getOrNull(progress.legIndex)
 
@@ -196,6 +204,9 @@ class NavigationEngine(
 
     companion object {
         const val ARRIVAL_RADIUS_METERS = 35.0
+
+        /** A station is large and GPS only returns at its exit. */
+        const val STATION_RADIUS_METERS = 150.0
         const val STEP_ADVANCE_RADIUS_METERS = 30.0
         const val OFF_ROUTE_CONFIRMATION_MILLIS = 15_000L
         const val REROUTE_COOLDOWN_MILLIS = 60_000L
