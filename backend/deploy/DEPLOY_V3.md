@@ -10,7 +10,7 @@
 | SQLite 额度账本 | 不改结构、不替换；切换前备份一次 |
 | Google、高德密钥 | 沿用服务器上现有的文件。Transitous 不需要密钥 |
 
-服务器布局以 2026-12-11 那次部署的记录为准，第 3、4 步会核对。**任何一步的结果和写明的不一样，就停下来，不要往下做。**
+2026-12-16 已按这个流程把提交 `118d430` 部署到线上，v2 中断约 3 秒；服务器布局以那次为准。第 3、4 步会再核对一遍。**任何一步的结果和写明的不一样，就停下来，不要往下做。**
 
 不要使用服务器上的 `start-internal-backend.sh`：它会把 `ANITABI_V025_RELEASE_AT` 改成当前时间，也不会带上 v3 的配置。
 
@@ -46,10 +46,10 @@ docker run --rm --network none "anitabi-api:$Tag" grep -c /v3/policy dist/app.js
 
 ### 2. 上传
 
-不要用 `docker save | ssh`：Windows PowerShell 的管道会损坏二进制数据。
+把 `$Server` 换成你平时登录这台服务器用的地址或 SSH 别名。不要把真实地址写回本文件。也不要用 `docker save | ssh`：Windows PowerShell 的管道会损坏二进制数据。
 
 ```powershell
-$Server = "$(gh variable get ANITABI_VPS_USER --env v0.2.5-release)@$(gh variable get ANITABI_VPS_HOST --env v0.2.5-release)"
+$Server = "<用户>@<服务器>"
 docker save -o "$Work\image.tar" "anitabi-api:$Tag"
 scp "$Work\image.tar" "${Server}:/root/anitabi-api-$Tag.tar"
 "TAG=$Tag"
@@ -78,9 +78,10 @@ docker load -i "/root/anitabi-api-$TAG.tar" && rm "/root/anitabi-api-$TAG.tar"
 df -h /
 free -m
 docker ps --format '{{.Names}}  {{.Image}}  {{.Ports}}'
+ss -ltn | grep ':8791 ' || echo "port 8791 is free"
 ```
 
-`anitabi-internal-v025-api-1` 应在运行，端口是 `127.0.0.1:8789`。可用内存（`available`）低于 250 MB 时先不要继续，第 5 步会短暂多跑一个容器。
+`anitabi-internal-v025-api-1` 应在运行，端口是 `127.0.0.1:8789`。第 5 步会在 8791 端口短暂多跑一个容器：端口要空闲，可用内存（`available`）要不低于 250 MB，否则先不要继续。8790 由服务器上的其他程序使用，不要占用。
 
 ### 4. 记录现状，写好 v3 配置
 
@@ -102,8 +103,8 @@ CANDIDATE=anitabi-v3-candidate
 export ANITABI_GOOGLE_PROJECT_ID='$(docker exec "$OLD" printenv ANITABI_GOOGLE_PROJECT_ID)'
 export ANITABI_V025_RELEASE_AT='$(docker exec "$OLD" printenv ANITABI_V025_RELEASE_AT)'
 export ANITABI_HOST_PORT=8789
-old_stack() { docker compose -f compose.yaml -f compose.internal.yaml "\$@"; }
-new_stack() { docker compose -f compose.yaml -f compose.internal.yaml -f compose.v3.yaml "\$@"; }
+old_stack() { docker compose -f backend/compose.yaml -f compose.internal.yaml "\$@"; }
+new_stack() { docker compose -f backend/compose.yaml -f compose.internal.yaml -f compose.v3.yaml "\$@"; }
 live_container() { docker ps -q -f "label=com.docker.compose.project=\$LIVE" -f label=com.docker.compose.service=api; }
 mounts_of() { docker inspect -f '{{range .Mounts}}{{.Source}} {{.Destination}} {{.RW}}{{println}}{{end}}' "\$1" | sort; }
 EOF
@@ -156,14 +157,14 @@ diff "$STATE/env.before" "$STATE/env.after"
 > ANITABI_V3_MINIMUM_APP_VERSION=0.4.0
 ```
 
-再在 8790 端口启动临时容器。它不接收外部请求，线上服务不受影响：
+再在 8791 端口启动临时容器。它不接收外部请求，线上服务不受影响：
 
 ```sh
-( export ANITABI_HOST_PORT=8790; new_stack -p "$CANDIDATE" up -d --no-build )
+( export ANITABI_HOST_PORT=8791; new_stack -p "$CANDIDATE" up -d --no-build )
 sleep 15
-curl -sS http://127.0.0.1:8790/v3/health; echo
-curl -sS http://127.0.0.1:8790/v3/policy; echo
-curl -sS http://127.0.0.1:8790/v2/policy | diff - "$STATE/policy.before" && echo "v2 policy unchanged"
+curl -sS http://127.0.0.1:8791/v3/health; echo
+curl -sS http://127.0.0.1:8791/v3/policy; echo
+curl -sS http://127.0.0.1:8791/v2/policy | diff - "$STATE/policy.before" && echo "v2 policy unchanged"
 new_stack -p "$CANDIDATE" exec -T api node scripts/transitous-live-smoke.mjs </dev/null
 ```
 
@@ -231,7 +232,7 @@ curl -sS http://127.0.0.1:8789/v2/policy | diff - "$STATE/policy.before" && echo
 
 ## 五、部署之后
 
-- 以后操作这个实例都要带上三个文件：`compose.yaml`、`compose.internal.yaml`、`compose.v3.yaml`，也就是使用 `vars.sh` 里的 `new_stack`。漏掉第三个，v3 就会消失。
+- 以后操作这个实例都要带上三个文件：`backend/compose.yaml`、`compose.internal.yaml`、`compose.v3.yaml`，也就是使用 `vars.sh` 里的 `new_stack`。漏掉第三个，v3 就会消失。
 - 旧镜像至少保留到 v0.4 正式发布并稳定之后再删。
 - Transitous 的每日 2,000 次计数只在内存里，容器重启后从 0 开始。
 - 高德额度仍是 `compose.internal.yaml` 里的值，v2 和 v3 共用。调高之前先确认高德控制台的实际上限，不能超过它。
