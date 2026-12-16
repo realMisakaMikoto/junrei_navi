@@ -234,6 +234,40 @@ class RoutingProvidersTest {
     }
 
     @Test
+    fun `AMap transit with a change becomes one leg per walk and ride`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"distanceMeters":13380,"durationSeconds":1835,"encodedPolyline":"skbvD_ol{UglR_pR","legs":[{"distanceMeters":13380,"durationSeconds":1835,"steps":[{"travelMode":"WALK","distanceMeters":100,"durationSeconds":90,"encodedPolyline":"skbvD_ol{UsD?","instruction":"Walk north"},{"travelMode":"WALK","distanceMeters":110,"durationSeconds":95,"encodedPolyline":"gqbvD_ol{UgE?","instruction":"Walk on"},{"travelMode":"TRANSIT","distanceMeters":6000,"durationSeconds":900,"encodedPolyline":"owbvD_ol{U_kHowH","transit":{"lineName":"Line 1","vehicleType":"SUBWAY","departureStop":"Stop A","arrivalStop":"Stop B"}},{"travelMode":"WALK","distanceMeters":110,"durationSeconds":0,"encodedPolyline":"oclvDogv{UgE?"},{"travelMode":"TRANSIT","distanceMeters":7000,"durationSeconds":600,"transit":{"lineName":"Line 2","vehicleType":"TRAIN","departureStop":"Stop C","arrivalStop":"Stop D"}},{"travelMode":"WALK","distanceMeters":60,"durationSeconds":50,"encodedPolyline":"wuuvD_``|UcB?"}]}],"provider":"AMAP","coordinateSystem":"WGS84","regionDataVersion":"TEST_ONLY-v1"}""",
+            ),
+        )
+        val from = GeoPoint(30.0, 120.0)
+        val to = GeoPoint(30.1, 120.1)
+
+        val legs = BackendTransitJourneyProvider(api).journey(
+            from = from,
+            to = to,
+            query = TransitJourneyQuery(departureTime = "2026-08-10T09:00:00+08:00"),
+            context = RoutingProviderContext.AMAP,
+        ).legs
+
+        assertEquals(
+            listOf(TravelMode.WALK, TravelMode.TRANSIT, TravelMode.WALK, TravelMode.TRANSIT, TravelMode.WALK),
+            legs.map { it.mode },
+        )
+        assertEquals(listOf("Line 1", "Line 2"), legs.mapNotNull { it.transit?.line })
+        assertEquals(listOf("Walk north", "Walk on"), legs.first().steps.map { it.instruction })
+        assertEquals(210.0, legs.first().distanceMeters, 0.0)
+        assertEquals(185.0, legs.first().durationSeconds, 0.0)
+        assertEquals("a walk AMap gives no time for is estimated", 88.0, legs[2].durationSeconds, 0.0)
+        assertEquals("the trip still starts and ends at the chosen places", from to to, legs.first().from to legs.last().to)
+        // A ride without a shape of its own runs to where the next walk begins, so it is not over at once.
+        assertEquals(GeoPoint(30.051, 120.05), legs[3].from)
+        assertEquals(GeoPoint(30.099, 120.1), legs[3].to)
+        assertEquals(listOf(legs[3].from, legs[3].to), legs[3].geometry)
+        assertTrue(legs.all { it.provider == MapProvider.AMAP && it.source == AMAP_WEB_SERVICE_SOURCE })
+    }
+
+    @Test
     fun `AMap transit keeps the stop endpoints and draws the backend's WGS84 shape`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(

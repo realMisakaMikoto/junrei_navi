@@ -34,10 +34,11 @@ class NavigationEngine(
     fun onLocation(location: GeoPoint, nowEpochMillis: Long): NavigationUpdate {
         lastLocation = location
         if (progress.state != NavigationState.NAVIGATING) return snapshot(location)
+        boardedLegIndex(location, nowEpochMillis)?.let { progress = progress.copy(legIndex = it, stepIndex = 0) }
         val leg = currentLeg() ?: return complete(location)
         progress = progress.copy(stepIndex = advancedStepIndex(location, leg, progress.stepIndex))
         val distanceToDestination = TourOptimizer.haversineMeters(location, leg.to)
-        val offRouteDistance = distanceToGeometryMeters(location, leg.geometry.ifEmpty { listOf(leg.from, leg.to) })
+        val offRouteDistance = leg.distanceFromPathMeters(location)
         var requestReroute = false
 
         progress = if (plan.mode == TravelMode.TRANSIT || offRouteDistance <= plan.mode.offRouteThresholdMeters()) {
@@ -59,7 +60,7 @@ class NavigationEngine(
             }
         }
 
-        if (distanceToDestination <= ARRIVAL_RADIUS_METERS) {
+        if (distanceToDestination <= leg.arrivalRadiusMeters()) {
             progress = progress.copy(state = NavigationState.ARRIVING, offRouteSinceEpochMillis = null)
         }
         return snapshot(location, requestReroute)
@@ -70,7 +71,8 @@ class NavigationEngine(
         progress = when (progress.state) {
             NavigationState.NAVIGATING -> {
                 val scheduledArrival = leg?.transit?.arrivalTime?.let(::parseEpochMillisOrNull)
-                if (scheduledArrival != null && nowEpochMillis >= scheduledArrival) {
+                val hasArrived = scheduledArrival != null && nowEpochMillis >= scheduledArrival
+                if (hasArrived || isNextRideLeaving(nowEpochMillis)) {
                     progress.copy(state = NavigationState.ARRIVING)
                 } else {
                     progress
@@ -119,15 +121,58 @@ class NavigationEngine(
         return snapshot(location = null)
     }
 
+    /** A ride with no timetable can only end by position, so it ends around its station. */
+    private fun TourLeg.arrivalRadiusMeters(): Double =
+        if (transit != null && transit.arrivalTime == null && destinationPointId == null) {
+            STATION_RADIUS_METERS
+        } else {
+            ARRIVAL_RADIUS_METERS
+        }
+
+    /**
+     * The later ride the user is already on, when guidance missed the change to it because GPS is
+     * poor inside stations. A chosen place in between is never skipped.
+     */
+    private fun boardedLegIndex(location: GeoPoint, nowEpochMillis: Long): Int? {
+        val current = currentLeg() ?: return null
+        if (plan.mode != TravelMode.TRANSIT || current.distanceFromPathMeters(location) <= STATION_RADIUS_METERS) return null
+        val nextStop = (progress.legIndex..plan.legs.lastIndex)
+            .firstOrNull { plan.legs[it].destinationPointId != null }
+            ?: plan.legs.lastIndex
+        return (nextStop downTo progress.legIndex + 1).firstOrNull { plan.legs[it].isRiddenAt(location, nowEpochMillis) }
+    }
+
+    /** Without a departure time only its last station counts: a street can follow the whole line. */
+    private fun TourLeg.isRiddenAt(location: GeoPoint, nowEpochMillis: Long): Boolean {
+        val ride = transit ?: return false
+        val departure = ride.departureTime?.let(::parseEpochMillisOrNull)
+            ?: return TourOptimizer.haversineMeters(location, to) <= STATION_RADIUS_METERS
+        return nowEpochMillis >= departure && distanceFromPathMeters(location) <= STATION_RADIUS_METERS
+    }
+
+    /** The walk to a ride is over once the ride leaves and the user was last seen at its station. */
+    private fun isNextRideLeaving(nowEpochMillis: Long): Boolean {
+        val walk = currentLeg() ?: return false
+        if (plan.mode != TravelMode.TRANSIT || walk.transit != null || walk.destinationPointId != null) return false
+        val departure = plan.legs.getOrNull(progress.legIndex + 1)?.transit?.departureTime
+            ?.let(::parseEpochMillisOrNull)
+            ?: return false
+        val location = lastLocation ?: return false
+        return nowEpochMillis >= departure && TourOptimizer.haversineMeters(location, walk.to) <= STATION_RADIUS_METERS
+    }
+
     private fun currentLeg(): TourLeg? = plan.legs.getOrNull(progress.legIndex)
 
     private fun advancedStepIndex(location: GeoPoint, leg: TourLeg, currentIndex: Int): Int {
+        fun isAt(index: Int): Boolean = leg.steps[index].coordinate
+            ?.let { TourOptimizer.haversineMeters(location, it) <= STEP_ADVANCE_RADIUS_METERS } == true
+
         var index = currentIndex.coerceIn(0, leg.steps.lastIndex.coerceAtLeast(0))
-        while (index < leg.steps.lastIndex) {
-            val nextCoordinate = leg.steps[index + 1].coordinate ?: break
-            if (TourOptimizer.haversineMeters(location, nextCoordinate) > STEP_ADVANCE_RADIUS_METERS) break
-            index += 1
+        // A transit trip is not planned again off route, so one missed turn must not hold the rest back.
+        if (plan.mode == TravelMode.TRANSIT) {
+            index = (index + 1..leg.steps.lastIndex).firstOrNull(::isAt) ?: index
         }
+        while (index < leg.steps.lastIndex && isAt(index + 1)) index += 1
         return index
     }
 
@@ -196,6 +241,9 @@ class NavigationEngine(
 
     companion object {
         const val ARRIVAL_RADIUS_METERS = 35.0
+
+        /** A station is large and GPS only returns at its exit. */
+        const val STATION_RADIUS_METERS = 150.0
         const val STEP_ADVANCE_RADIUS_METERS = 30.0
         const val OFF_ROUTE_CONFIRMATION_MILLIS = 15_000L
         const val REROUTE_COOLDOWN_MILLIS = 60_000L
@@ -242,6 +290,9 @@ private fun TravelMode.offRouteThresholdMeters(): Double = when (this) {
     TravelMode.BIKE, TravelMode.WALK -> 60.0
     TravelMode.TRANSIT -> Double.POSITIVE_INFINITY
 }
+
+private fun TourLeg.distanceFromPathMeters(location: GeoPoint): Double =
+    distanceToGeometryMeters(location, geometry.ifEmpty { listOf(from, to) })
 
 private fun distanceToGeometryMeters(point: GeoPoint, geometry: List<GeoPoint>): Double {
     if (geometry.isEmpty()) return Double.POSITIVE_INFINITY

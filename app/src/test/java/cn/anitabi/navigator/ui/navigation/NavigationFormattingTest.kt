@@ -26,6 +26,14 @@ class NavigationFormattingTest {
     private val b = PilgrimagePoint("b", "Stop B", GeoPoint(1.2, 1.2))
 
     @Test
+    fun aRideShowsTheLocalTimeAtTheStopAndItsPlatform() {
+        assertEquals(listOf("10:41", "站台 3"), transitStopDetails("2026-12-17T01:41:00Z", "Asia/Tokyo", "3"))
+        assertEquals(listOf("10:41"), transitStopDetails("2026-12-17T10:41:00+09:00", null, null))
+        assertEquals(listOf("站台 3"), transitStopDetails(null, "Asia/Tokyo", "3"))
+        assertEquals(emptyList<String>(), transitStopDetails(null, null, null))
+    }
+
+    @Test
     fun aSavedTourWithoutItsRouteOpensTheRecoveryCardWithoutAMap() {
         val plan = plan(legs = emptyList())
         val state = running(plan, NavigationState.NAVIGATING).copy(isRunning = false)

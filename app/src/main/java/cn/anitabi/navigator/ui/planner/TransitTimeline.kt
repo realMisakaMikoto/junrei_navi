@@ -307,7 +307,7 @@ internal fun TransitTimelineLegRow(
         ) {
             Text(
                 if (walking) TransitCopy.WALK_LINK else transit?.let { it.line ?: transitVehicleLabel(it.vehicleMode) }
-                    ?: TransitCopy.TRANSIT,
+                    ?: if (leg.mode == TravelMode.DRIVE) TransitCopy.TAXI else TransitCopy.TRANSIT,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -327,10 +327,8 @@ internal fun TransitTimelineLegRow(
                     )
                 }
             } else if (transit != null) {
-                val departure = formatTransitTime(transit.departureTime, transit.departureTimeZone)
-                val arrival = formatTransitTime(transit.arrivalTime, transit.arrivalTimeZone)
                 Text(
-                    "$departure → $arrival · ${formatDuration(leg.durationSeconds)}",
+                    formatRideTime(transit, leg.durationSeconds),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 transit.direction?.takeIf(String::isNotBlank)?.let {

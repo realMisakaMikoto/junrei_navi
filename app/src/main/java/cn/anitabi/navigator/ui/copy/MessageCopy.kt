@@ -108,6 +108,7 @@ object TransitCopy {
     const val WALK_LINK = "步行接驳"
     const val REALTIME = "实时"
     const val TRANSIT = "公共交通"
+    const val TAXI = "打车"
     const val CANCELLED = "这班车取消了，请重新查询"
     const val SHOW_DETAILS = "查看详情"
     const val HIDE_DETAILS = "收起详情"
