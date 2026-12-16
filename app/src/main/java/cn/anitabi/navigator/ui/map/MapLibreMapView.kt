@@ -155,6 +155,7 @@ internal fun MapLibreMapView(
 }
 
 private fun createMapView(context: Context): MapView {
+    check(MapLibreRuntime.isRendererSupported(context)) { "OpenGL ES 3.0 is required" }
     MapLibreRuntime.ensure(context)
     val options = MapLibreMapOptions.createFromAttributes(context)
         // A texture view composes with the cards and sheets drawn over the map.

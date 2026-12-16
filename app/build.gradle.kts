@@ -205,7 +205,8 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.5.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.5.0")
     implementation("com.squareup.okhttp3:okhttp:5.4.0")
-    implementation("org.maplibre.gl:android-sdk:13.0.2")
+    // The plain android-sdk artifact renders with Vulkan only and crashes on devices without it.
+    implementation("org.maplibre.gl:android-sdk-opengl:13.0.2")
     implementation("com.google.firebase:firebase-analytics")
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-crashlytics")

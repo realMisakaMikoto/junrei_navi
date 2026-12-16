@@ -301,7 +301,7 @@ class AppShellInstrumentedTest {
                 composeRule.onAllNodesWithTag("navigation-control-panel").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.onNodeWithTag("navigation-control-panel").assertIsDisplayed()
-            composeRule.onNodeWithText("\u9ad8\u5fb7\u5730\u56fe\u6682\u65f6\u65e0\u6cd5\u52a0\u8f7d").assertIsDisplayed()
+            composeRule.onNodeWithText("Synthetic active navigation").assertIsDisplayed()
             composeRule.onNodeWithText(SyntheticDiscoveryFixture.SUBJECT_NAME).assertIsDisplayed()
             composeRule.onNodeWithTag(TestTags.HOME).assertDoesNotExist()
             assertRuntimePreserved()
@@ -370,7 +370,7 @@ class AppShellInstrumentedTest {
         }
     }
 
-    /** Home is up with its card; no SDK map exists because the saved AMap view has no consent. */
+    /** Home is up with its card over the map. */
     private fun awaitHome() {
         composeRule.waitUntil(timeoutMillis = 15_000) {
             composeRule.onAllNodesWithTag(TestTags.HOME_SEARCH).fetchSemanticsNodes().isNotEmpty()
@@ -383,7 +383,10 @@ class AppShellInstrumentedTest {
             composeRule.onAllNodesWithTag(TestTags.HOME).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag(TestTags.HOME).assertIsDisplayed()
-        composeRule.onNodeWithTag(TestTags.DISCOVERY_MAP).assertDoesNotExist()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithTag(TestTags.DISCOVERY_MAP).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(TestTags.DISCOVERY_MAP).assertIsDisplayed()
         composeRule.onAllNodesWithTag(TestTags.SHEET).assertCountEquals(1)
     }
 

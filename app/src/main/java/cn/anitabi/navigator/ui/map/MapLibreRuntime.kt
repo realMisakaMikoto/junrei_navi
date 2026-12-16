@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.map
 
+import android.app.ActivityManager
 import android.content.Context
 import cn.anitabi.navigator.BuildConfig
 import okhttp3.Interceptor
@@ -19,9 +20,17 @@ import java.util.concurrent.atomic.AtomicLong
  */
 internal object MapLibreRuntime {
     private const val TOKEN_PLACEHOLDER = "{{MAPBOX_TOKEN}}"
+    private const val OPENGL_ES_3 = 0x00030000
     private val styles = ConcurrentHashMap<Boolean, String>()
 
     @Volatile private var ready = false
+
+    /**
+     * MapLibre's renderer needs OpenGL ES 3.0 and kills the process without it: the crash is in
+     * native code, so it cannot be caught once a map view exists.
+     */
+    fun isRendererSupported(context: Context): Boolean =
+        context.getSystemService(ActivityManager::class.java).deviceConfigurationInfo.reqGlEsVersion >= OPENGL_ES_3
 
     fun ensure(context: Context) {
         if (ready) return

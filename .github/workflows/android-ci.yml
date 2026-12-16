@@ -119,9 +119,10 @@ jobs:
         run: |
           sudo chmod 666 /dev/kvm
           mkdir -p "$ANDROID_AVD_HOME" smoke-output
+          # Without GLESDynamicVersion the API 26 image offers OpenGL ES 2.0 only, and the map needs 3.0.
           echo no | avdmanager create avd --force --name anitabi-smoke --device pixel_2 --package "${{ matrix.image }}"
           "$ANDROID_HOME/emulator/emulator" -list-avds
-          "$ANDROID_HOME/emulator/emulator" -avd anitabi-smoke -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none > smoke-output/emulator.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd anitabi-smoke -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -feature GLESDynamicVersion -camera-back none -camera-front none > smoke-output/emulator.log 2>&1 &
           timeout 180 adb wait-for-device || { cat smoke-output/emulator.log; exit 1; }
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = "1" ]; do sleep 5; done'
           adb shell settings put global window_animation_scale 0

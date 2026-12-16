@@ -2,7 +2,7 @@
 
 ## One map since v0.4
 
-The home map is one MapLibre Native map (`org.maplibre.gl:android-sdk` 13.0.2) drawing the app's own style over Mapbox `mapbox-streets-v8` vector tiles. Everything is WGS-84, in China too, so nothing is converted or shifted. The Google and AMap base maps, the switch between them and the AMap SDK privacy consent are gone. The rules below supersede the clustering rules further down where they disagree.
+The home map is one MapLibre Native map (`org.maplibre.gl:android-sdk-opengl` 13.0.2; the plain `android-sdk` artifact needs Vulkan and crashes on devices without it, and below OpenGL ES 3.0 the app shows the map-unavailable message instead of creating a map) drawing the app's own style over Mapbox `mapbox-streets-v8` vector tiles. Everything is WGS-84, in China too, so nothing is converted or shifted. The Google and AMap base maps, the switch between them and the AMap SDK privacy consent are gone. The rules below supersede the clustering rules further down where they disagree.
 
 - **Style.** `assets/map/style-light.json` and `style-dark.json`; `MapLibreRuntime` puts the Mapbox public token in at run time. A theme change loads the other style, which drops every runtime source, layer and image, so `MapLibreDiscoveryMapAdapter.attach` reinstalls the dots, markers and own-location symbol after each load. Rotation and the camera stay as they were.
 - **Zoom scale.** The discovery logic, the saved cameras and the dot tiles use Google's zoom scale. MapLibre's zoom is one lower for the same view; the adapter adds or removes `ZOOM_OFFSET` (1) at its edge and nowhere else.

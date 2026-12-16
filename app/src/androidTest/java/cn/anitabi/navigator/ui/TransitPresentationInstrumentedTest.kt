@@ -70,19 +70,21 @@ class TransitPresentationInstrumentedTest {
     }
 
     @Test
-    fun everyTransitProviderIsNamedAsTheSourceOfItsTimeline() {
-        listOf(
-            Triple(MapProvider.TRANSITOUS, NavigationCopy.SOURCE_TRANSITOUS, AppAppearance.LIGHT),
-            Triple(MapProvider.AMAP, NavigationCopy.SOURCE_AMAP, AppAppearance.DARK),
-        ).forEach { (provider, source, appearance) ->
-            val harness = Harness(plan(provider))
-            show(harness, appearance, fontScale = 1f)
-            composeRule.onNodeWithText(source, substring = true).performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithText(CURRENT_LEG).performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag(PANEL).captureFrontendReview("transit-${provider.name.lowercase()}-source")
-            composeRule.onNodeWithText(END_NAVIGATION).performScrollTo().assertIsEnabled().performClick()
-            composeRule.runOnIdle { assertEquals(listOf("stop"), harness.actions) }
-        }
+    fun transitousIsNamedAsTheSourceOfItsTimeline() =
+        verifyTimelineSource(MapProvider.TRANSITOUS, NavigationCopy.SOURCE_TRANSITOUS, AppAppearance.LIGHT)
+
+    @Test
+    fun amapIsNamedAsTheSourceOfItsTimeline() =
+        verifyTimelineSource(MapProvider.AMAP, NavigationCopy.SOURCE_AMAP, AppAppearance.DARK)
+
+    private fun verifyTimelineSource(provider: MapProvider, source: String, appearance: AppAppearance) {
+        val harness = Harness(plan(provider))
+        show(harness, appearance, fontScale = 1f)
+        composeRule.onNodeWithText(source, substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(CURRENT_LEG).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(PANEL).captureFrontendReview("transit-${provider.name.lowercase()}-source")
+        composeRule.onNodeWithText(END_NAVIGATION).performScrollTo().assertIsEnabled().performClick()
+        composeRule.runOnIdle { assertEquals(listOf("stop"), harness.actions) }
     }
 
     private fun show(harness: Harness, appearance: AppAppearance, fontScale: Float) {
