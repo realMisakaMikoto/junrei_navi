@@ -31,6 +31,7 @@ import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Space
+import cn.anitabi.navigator.ui.planner.formatTransitTime
 
 /** The leg being travelled on an in-app transit tour: line, direction and the stops to get on and off. */
 @Composable
@@ -69,7 +70,7 @@ internal fun TransitJourneyDetails(activeLeg: TourLeg?, modifier: Modifier = Mod
         TransitStop(
             label = NavigationCopy.BOARD,
             name = transit.departureStop ?: NavigationCopy.DEPARTURE_STOP,
-            details = listOfNotNull(transit.departureTime, transit.departurePlatform?.let(NavigationCopy::platform)),
+            details = transitStopDetails(transit.departureTime, transit.departureTimeZone, transit.departurePlatform),
             emphasized = true,
         )
         transit.stopCount?.let { count ->
@@ -81,7 +82,7 @@ internal fun TransitJourneyDetails(activeLeg: TourLeg?, modifier: Modifier = Mod
         TransitStop(
             label = NavigationCopy.ALIGHT,
             name = transit.arrivalStop ?: NavigationCopy.ARRIVAL_STOP,
-            details = listOfNotNull(transit.arrivalTime, transit.arrivalPlatform?.let(NavigationCopy::platform)),
+            details = transitStopDetails(transit.arrivalTime, transit.arrivalTimeZone, transit.arrivalPlatform),
             emphasized = true,
         )
         if (transit.cancelled) {
@@ -97,6 +98,10 @@ internal fun TransitJourneyDetails(activeLeg: TourLeg?, modifier: Modifier = Mod
         }
     }
 }
+
+/** The local time at the stop and its platform, as far as the timetable gives them. */
+internal fun transitStopDetails(time: String?, timeZone: String?, platform: String?): List<String> =
+    listOfNotNull(time?.let { formatTransitTime(it, timeZone) }, platform?.let(NavigationCopy::platform))
 
 @Composable
 private fun TransitStop(label: String, name: String, details: List<String>, emphasized: Boolean) {
