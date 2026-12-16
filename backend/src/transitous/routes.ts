@@ -134,13 +134,18 @@ function planUrl(
   const url = new URL(TRANSITOUS_PLAN_URL);
   url.searchParams.set("fromPlace", formatPlace(origin));
   url.searchParams.set("toPlace", formatPlace(destination));
-  const time = request.arrivalTime ?? request.departureTime ?? now().toISOString();
-  url.searchParams.set("time", time);
+  const time = request.arrivalTime ?? request.departureTime;
+  url.searchParams.set("time", wholeUtcSeconds(time === undefined ? now() : new Date(time)));
   if (request.arrivalTime !== undefined) url.searchParams.set("arriveBy", "true");
   if (request.transitTravelModes !== undefined) {
     url.searchParams.set("transitModes", motisModes(request.transitTravelModes).join(","));
   }
   return url.toString();
+}
+
+/** Transitous misreads fractions longer than milliseconds and plans for another day. */
+function wholeUtcSeconds(time: Date): string {
+  return `${time.toISOString().slice(0, 19)}Z`;
 }
 
 function formatPlace(coordinate: Coordinate): string {
