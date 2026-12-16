@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.ui.planner
 
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TransitTravelMode
@@ -23,6 +24,20 @@ class PlannerFormattingTest {
         assertEquals("09:01", formatTransitTime("2026-07-30T00:01:00Z", "Asia/Tokyo"))
         assertEquals("00:01", formatTransitTime("2026-07-30T00:01:00Z", null))
         assertEquals("时间未知", formatTransitTime(null, "Asia/Tokyo"))
+    }
+
+    @Test
+    fun `a ride without a timetable shows only how long it takes`() {
+        val timed = TransitLegDetails(
+            vehicleMode = "TRAIN",
+            departureTime = "2026-07-30T00:01:00Z",
+            arrivalTime = "2026-07-30T00:31:00Z",
+            departureTimeZone = "Asia/Tokyo",
+            arrivalTimeZone = "Asia/Tokyo",
+        )
+        assertEquals("09:01 → 09:31 · 30m", formatRideTime(timed, 1_800.0))
+        assertEquals("09:01 → 时间未知 · 30m", formatRideTime(timed.copy(arrivalTime = null), 1_800.0))
+        assertEquals("30m", formatRideTime(TransitLegDetails(vehicleMode = "SUBWAY"), 1_800.0))
     }
 
     @Test

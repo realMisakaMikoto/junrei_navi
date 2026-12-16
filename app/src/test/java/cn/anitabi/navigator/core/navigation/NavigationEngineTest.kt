@@ -124,6 +124,47 @@ class NavigationEngineTest {
     }
 
     @Test
+    fun `a ride without a timetable ends near its station, where GPS returns outside the exit`() {
+        val station = GeoPoint(0.001, 0.0)
+        val nearStation = GeoPoint(0.002, 0.0) // about 111 m past it
+        val place = point("a", 0.005)
+        val ride = leg(GeoPoint(-0.05, 0.0), station, null)
+            .copy(mode = TravelMode.TRANSIT, transit = TransitLegDetails(vehicleMode = "SUBWAY"))
+        fun stateNearStation(first: TourLeg): NavigationState {
+            val engine = NavigationEngine(plan(listOf(place), listOf(first, leg(station, place.coordinate, "a")), 0))
+            engine.start()
+            return engine.onLocation(nearStation, 1L).progress.state
+        }
+
+        assertEquals(NavigationState.ARRIVING, stateNearStation(ride))
+        // A timetable ends the ride by itself, and a chosen place is only reached up close.
+        val timed = TransitLegDetails(vehicleMode = "SUBWAY", arrivalTime = "2026-07-29T09:10:00+09:00")
+        assertEquals(NavigationState.NAVIGATING, stateNearStation(ride.copy(transit = timed)))
+        assertEquals(NavigationState.NAVIGATING, stateNearStation(ride.copy(destinationPointId = "a")))
+        assertEquals(NavigationState.NAVIGATING, stateNearStation(leg(GeoPoint(-0.05, 0.0), station, null)))
+    }
+
+    @Test
+    fun `leaving a station by another exit does not freeze the walking directions`() {
+        val place = point("a", 0.01)
+        fun step(instruction: String, latitude: Double) = RouteStep(instruction, 100.0, 80.0, GeoPoint(latitude, 0.0))
+        val walk = leg(GeoPoint(0.0, 0.0), place.coordinate, "a")
+            .copy(steps = listOf(step("first", 0.0), step("second", 0.002), step("third", 0.004), step("fourth", 0.006)))
+        fun instructionsAfterMissingTheSecondTurn(mode: TravelMode): List<String> {
+            val engine = NavigationEngine(plan(listOf(place), listOf(walk), dwellMinutes = 0).copy(mode = mode))
+            engine.start()
+            return listOf(0.004, 0.005, 0.006).mapIndexed { index, latitude ->
+                engine.onLocation(GeoPoint(latitude, 0.0), index.toLong())
+                walk.steps[engine.progress.stepIndex].instruction
+            }
+        }
+
+        assertEquals(listOf("third", "third", "fourth"), instructionsAfterMissingTheSecondTurn(TravelMode.TRANSIT))
+        // A road trip is planned again when the user leaves it, so its turns stay in order.
+        assertEquals(listOf("first", "first", "first"), instructionsAfterMissingTheSecondTurn(TravelMode.WALK))
+    }
+
+    @Test
     fun `approaching the next maneuver advances spoken step`() {
         val start = GeoPoint(0.0, 0.0)
         val turn = GeoPoint(0.0005, 0.0)

@@ -232,15 +232,7 @@ class BackendTransitJourneyProvider(private val api: BackendApi) : ProviderAware
         val routeSteps = response.legs.flatMap(BackendRouteLeg::steps)
         val provider = response.provider
         val coordinateSystem = response.coordinateSystem
-        val legs = if (provider == MapProvider.AMAP) {
-            listOf(
-                response.toAmapTransitLeg(
-                    from = from,
-                    to = to,
-                    coordinateSystem = coordinateSystem,
-                ),
-            )
-        } else if (routeSteps.isEmpty()) {
+        val legs = if (routeSteps.isEmpty()) {
             if (
                 from != to ||
                 response.distanceMeters > 0.0 ||
@@ -266,12 +258,18 @@ class BackendTransitJourneyProvider(private val api: BackendApi) : ProviderAware
                 ),
             )
         } else {
-            routeSteps.toTransitLegs(
+            if (provider == MapProvider.AMAP && routeSteps.all { it.encodedPolyline.isNullOrBlank() }) {
+                throw ApiException.InvalidResponse(
+                    IllegalStateException("AMap transit geometry is required for a nontrivial route"),
+                )
+            }
+            val stepLegs = routeSteps.toTransitLegs(
                 journeyStart = from,
                 journeyEnd = to,
                 provider = provider,
                 coordinateSystem = coordinateSystem,
             )
+            if (provider == MapProvider.AMAP) stepLegs.joinedAmapLegs(from, to) else stepLegs
         }
         val (departureTime, arrivalTime) = resolveJourneyTimes(
             steps = routeSteps,
@@ -286,62 +284,44 @@ class BackendTransitJourneyProvider(private val api: BackendApi) : ProviderAware
     }
 }
 
-private fun cn.anitabi.navigator.data.network.backend.BackendRouteResponse.toAmapTransitLeg(
-    from: GeoPoint,
-    to: GeoPoint,
-    coordinateSystem: CoordinateSystem,
-): TourLeg {
-    val routeSteps = legs.flatMap(BackendRouteLeg::steps)
-    val geometry = decodeGooglePolyline(encodedPolyline)
-        .ifEmpty { legs.flatMap { decodeGooglePolyline(it.encodedPolyline) }.withoutConsecutiveDuplicates() }
-        .ifEmpty { routeSteps.flatMap { decodeGooglePolyline(it.encodedPolyline) }.withoutConsecutiveDuplicates() }
-    if (
-        geometry.isEmpty() &&
-        (from != to || distanceMeters > 0.0 || durationSeconds > 0.0)
-    ) {
-        throw ApiException.InvalidResponse(
-            IllegalStateException("AMap transit geometry is required for a nontrivial route"),
+/**
+ * AMap names every turn of a walk as a step of its own, so neighbouring walks are joined into one
+ * leg. It also snaps the trip to the road; the legs keep the places that were asked for, because
+ * arriving is judged there.
+ */
+private fun List<TourLeg>.joinedAmapLegs(from: GeoPoint, to: GeoPoint): List<TourLeg> {
+    val joined = fold(emptyList<TourLeg>()) { legs, next ->
+        val previous = legs.lastOrNull()
+        if (previous?.mode == TravelMode.WALK && next.mode == TravelMode.WALK) {
+            legs.dropLast(1) + previous.joinedWith(next)
+        } else {
+            legs + next
+        }
+    }
+    return joined.mapIndexed { index, leg ->
+        leg.copy(
+            from = if (index == 0) from else leg.from,
+            to = if (index == joined.lastIndex) to else leg.to,
+            durationSeconds = leg.walkingSecondsOrOwn(),
         )
     }
-    val primaryTransit = routeSteps.firstNotNullOfOrNull(BackendRouteStep::transit)
-    val line = primaryTransit?.lineShortName?.takeIf(String::isNotBlank)
-        ?: primaryTransit?.lineName?.takeIf(String::isNotBlank)
-    return TourLeg(
-        from = from,
-        to = to,
-        mode = TravelMode.TRANSIT,
-        geometry = geometry,
-        steps = routeSteps.map { step ->
-            val stepGeometry = decodeGooglePolyline(step.encodedPolyline)
-            RouteStep(
-                instruction = step.instruction?.takeIf(String::isNotBlank)
-                    ?: roadInstruction(step.travelMode),
-                distanceMeters = step.distanceMeters,
-                durationSeconds = step.durationSeconds,
-                coordinate = stepGeometry.firstOrNull(),
-            )
-        },
-        distanceMeters = distanceMeters,
-        durationSeconds = durationSeconds,
-        source = AMAP_WEB_SERVICE_SOURCE,
-        provider = MapProvider.AMAP,
-        coordinateSystem = coordinateSystem,
-        transit = primaryTransit?.let {
-            TransitLegDetails(
-                vehicleMode = it.vehicleType ?: "TRANSIT",
-                line = line,
-                direction = it.headsign,
-                departureStop = it.departureStop,
-                arrivalStop = it.arrivalStop,
-                stopCount = it.stopCount,
-                departureTime = it.departureTime,
-                arrivalTime = it.arrivalTime,
-                departureTimeZone = it.departureTimeZone,
-                arrivalTimeZone = it.arrivalTimeZone,
-            )
-        },
-    )
 }
+
+/** AMap gives the walks inside a transit trip a length but no time, so that is worked out here. */
+private fun TourLeg.walkingSecondsOrOwn(): Double =
+    if (mode == TravelMode.WALK && durationSeconds == 0.0) {
+        distanceMeters / AMAP_WALKING_METERS_PER_SECOND
+    } else {
+        durationSeconds
+    }
+
+private fun TourLeg.joinedWith(next: TourLeg): TourLeg = copy(
+    to = next.to,
+    geometry = (geometry + next.geometry).withoutConsecutiveDuplicates(),
+    steps = steps + next.steps,
+    distanceMeters = distanceMeters + next.distanceMeters,
+    durationSeconds = durationSeconds + next.durationSeconds,
+)
 
 private fun resolveJourneyTimes(
     steps: List<BackendRouteStep>,
@@ -382,16 +362,21 @@ private fun List<BackendRouteStep>.toTransitLegs(
     provider: MapProvider,
     coordinateSystem: CoordinateSystem,
 ): List<TourLeg> {
+    val shapes = map { decodeGooglePolyline(it.encodedPolyline) }
     var cursor = journeyStart
     return mapIndexed { index, step ->
-        val decoded = decodeGooglePolyline(step.encodedPolyline)
+        val decoded = shapes[index]
         val from = decoded.firstOrNull() ?: cursor
-        val to = decoded.lastOrNull() ?: if (index == lastIndex) journeyEnd else from
+        // A step without a shape runs to where the next one begins.
+        val to = decoded.lastOrNull()
+            ?: shapes.drop(index + 1).firstNotNullOfOrNull { it.firstOrNull() }
+            ?: journeyEnd
         cursor = to
         val transit = step.transit
         val line = transit?.lineShortName?.takeIf(String::isNotBlank)
             ?: transit?.lineName?.takeIf(String::isNotBlank)
         val instruction = step.instruction?.takeIf(String::isNotBlank) ?: when {
+            step.travelMode == "DRIVE" -> "打车前往下一站"
             transit == null -> "步行前往下一站"
             line != null && !transit.headsign.isNullOrBlank() -> "$line · 开往 ${transit.headsign}"
             line != null -> "乘坐 $line"
@@ -463,5 +448,8 @@ fun MapProvider.routeAttribution(): List<String> = when (this) {
 
 const val GOOGLE_ROUTES_SOURCE = "Google Routes API"
 const val AMAP_WEB_SERVICE_SOURCE = "AMap Web Service"
+
+/** The pace of AMap's own walking routes. */
+private const val AMAP_WALKING_METERS_PER_SECOND = 1.25
 const val TRANSITOUS_SOURCE = "Transitous"
 const val TRANSITOUS_ATTRIBUTION = "公共交通数据：Transitous 及其开放数据来源 · transitous.org"
