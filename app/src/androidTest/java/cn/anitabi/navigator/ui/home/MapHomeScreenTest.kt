@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.data.discovery.DiscoverySnapshot
@@ -115,13 +114,9 @@ class MapHomeScreenTest {
         composeRule.runOnIdle { assertEquals(1, harness.planRequests) }
     }
 
-    @Test fun amapAsksForConsentBeforeAnyMapIsBuilt() {
-        val harness = Harness(initial = fixture().copy(provider = MapProvider.AMAP), privacyReady = false)
+    @Test fun theOneMapIsBuiltOnceWithoutAConsentStep() {
+        val harness = Harness()
         show(harness)
-        composeRule.onNodeWithTag(TestTags.AMAP_CONSENT).assertIsDisplayed()
-        composeRule.onNodeWithTag(TestTags.DISCOVERY_MAP).assertDoesNotExist()
-        composeRule.runOnIdle { assertEquals(0, harness.totalFakeMaps) }
-        composeRule.onNodeWithTag(TestTags.AMAP_CONSENT).performClick()
         composeRule.onNodeWithTag(TestTags.DISCOVERY_MAP).assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(1, harness.totalFakeMaps) }
     }
@@ -210,15 +205,6 @@ class MapHomeScreenTest {
         composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed()
     }
 
-    @Test fun switchingMapsKeepsTheTrip() {
-        val harness = Harness(selected = setOf(id(101, 0), id(101, 1)))
-        show(harness)
-        composeRule.onNodeWithTag(TestTags.MAP_LAYERS).performClick()
-        composeRule.onNodeWithText(HomeCopy.REGION_CHINA).performClick()
-        composeRule.runOnIdle { assertEquals(MapProvider.AMAP, harness.state.provider) }
-        composeRule.onNodeWithText(TripCopy.pill(2)).assertIsDisplayed()
-    }
-
     @Test fun nearbyAsksForLocationFirst() {
         val harness = Harness()
         show(harness)
@@ -292,13 +278,11 @@ class MapHomeScreenTest {
     private class Harness(
         initial: DiscoveryUiState = fixture(),
         selected: Set<String> = emptySet(),
-        privacyReady: Boolean = true,
         imagesEnabled: Boolean = true,
     ) {
         var state by mutableStateOf(initial)
         var selectedIds by mutableStateOf(selected)
         var query by mutableStateOf("")
-        var privacyReady by mutableStateOf(privacyReady)
         var imagesEnabled by mutableStateOf(imagesEnabled)
         var addAllRequests = 0
         var planRequests = 0
@@ -322,10 +306,9 @@ class MapHomeScreenTest {
                 ui = HomeUi(
                     discovery = state,
                     selection = selectionOf(selectedIds).copy(query = query),
-                    privacyReady = privacyReady,
                     imagesEnabled = imagesEnabled,
                     darkTheme = dark,
-                    // Synthetic split: low longitudes on one map, high ones on the other.
+                    // Synthetic split: low longitudes in Japan, high ones in mainland China.
                     classify = { if (it.longitude < 12) TerritoryRegion.JAPAN else TerritoryRegion.MAINLAND_CHINA },
                 ),
                 actions = HomeActions(
@@ -346,12 +329,10 @@ class MapHomeScreenTest {
                     onGroupByEpisode = { state = state.copy(groupByEpisode = it) },
                     onAddAll = { addAllRequests++; 3 },
                     onPlan = { planRequests++ },
-                    onProvider = { state = state.copy(provider = it) },
                     onImagesEnabled = { imagesEnabled = it },
                     onLocate = { locateRequests++ },
                     onRefresh = { refreshRequests++ },
                     onMessageShown = { messagesShown++; state = state.copy(message = null) },
-                    onAmapConsent = { privacyReady = true },
                     onRetryMap = { retryRequests++; state = state.copy(listMode = false, mapFailed = false) },
                 ),
                 mapContent = { modifier ->
@@ -395,7 +376,6 @@ class MapHomeScreenTest {
                 data = DiscoveryState(snapshot = snapshot, initialized = true),
                 pointsById = points.associateBy { it.id },
                 viewportSnapshot = DiscoveryViewportSnapshot(DiscoveryViewportToken(), points.map { it.id }.toSet()),
-                providerChoices = setOf(MapProvider.GOOGLE, MapProvider.AMAP),
             )
         }
 

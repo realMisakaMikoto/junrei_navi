@@ -16,12 +16,12 @@ spec = importlib.util.spec_from_file_location(
 compat = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(compat)
 
+PROVIDERS = ("google", "amap", "transitous")
 POLICY = {
-    "apiVersion": "2", "regionDataVersion": "test-regions-1", "minimumAppVersion": "0.2.5",
-    "v1SunsetAt": "2026-09-19T00:00:00.000Z",
-    "providers": {"google": "enabled", "amap": "enabled"},
+    "apiVersion": "3", "regionDataVersion": "test-regions-1", "minimumAppVersion": "0.2.5",
+    "providers": dict.fromkeys(PROVIDERS, "enabled"),
 }
-HEALTH = dict.fromkeys(("database", "regionData", "google", "amap"), "ok")
+HEALTH = dict.fromkeys(("database", "regionData", *PROVIDERS), "ok")
 
 
 class Response(io.BytesIO):
@@ -39,11 +39,11 @@ class CompatibilityTest(unittest.TestCase):
             compat.check_backend("https://test.invalid/internal", "test-regions-1", "0.2.5")
             requests = [call.args[0] for call in factory.return_value.open.call_args_list]
         self.assertEqual([r.full_url for r in requests], [
-            "https://test.invalid/internal/v2/policy", "https://test.invalid/internal/v2/health",
+            "https://test.invalid/internal/v3/policy", "https://test.invalid/internal/v3/health",
         ])
         self.assertTrue(all(r.get_method() == "GET" and not r.has_header("Authorization") for r in requests))
 
-    def test_missing_v2_blocks_before_route_calls_without_leaking_body(self):
+    def test_missing_v3_blocks_before_route_calls_without_leaking_body(self):
         with patch.object(compat.urllib.request, "build_opener") as factory:
             factory.return_value.open.side_effect = urllib.error.HTTPError(
                 "https://test.invalid/private", 404, "sensitive-response", {}, None,
@@ -51,17 +51,15 @@ class CompatibilityTest(unittest.TestCase):
             with self.assertRaises(compat.CompatibilityError) as raised:
                 compat.check_backend("https://test.invalid", "test-regions-1", "0.2.5")
             self.assertEqual(factory.return_value.open.call_count, 1)
-        self.assertIn("v2 endpoint is missing", str(raised.exception))
+        self.assertIn("v3 endpoint is missing", str(raised.exception))
         self.assertNotIn("sensitive-response", str(raised.exception))
         self.assertNotIn("test.invalid", str(raised.exception))
 
     def test_incompatible_or_disabled_policy_is_rejected(self):
         mutations = [
-            {"apiVersion": "1"}, {"regionDataVersion": "other"},
+            {"apiVersion": "2"}, {"regionDataVersion": "other"},
             {"minimumAppVersion": "0.2.6"}, {"minimumAppVersion": "0.2.5-rc.1"},
-            {"providers": {"google": "disabled", "amap": "enabled"}},
-            {"providers": {"google": "enabled", "amap": "disabled"}},
-            {"v1SunsetAt": "invalid"},
+            *({"providers": POLICY["providers"] | {provider: "disabled"}} for provider in PROVIDERS),
         ]
         for mutation in mutations:
             with self.subTest(mutation=mutation), self.assertRaises(compat.CompatibilityError):

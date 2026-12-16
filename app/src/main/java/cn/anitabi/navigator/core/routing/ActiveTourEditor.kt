@@ -6,7 +6,6 @@ import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
 import java.time.Instant
@@ -92,12 +91,11 @@ suspend fun editActiveTourFuture(
     }
     val selectedPoints = lockedSelectedPoints + orderedFuturePoints
     requireUniquePointIds(selectedPoints)
-    val executionStrategy = validatedActiveExecutionStrategy(currentPlan, selectedPoints, planner)
+    requireUnchangedTransitProvider(currentPlan, selectedPoints, planner)
 
     val workingPlan = currentPlan.copy(
         selectedPoints = selectedPoints,
         orderedPoints = lockedOrderedPoints + orderedFuturePoints,
-        executionStrategy = executionStrategy,
     )
     if (orderedFuturePoints == originalFuturePoints) {
         return ActiveTourEditResult(plan = currentPlan, progress = currentProgress)
@@ -120,10 +118,7 @@ suspend fun editActiveTourFuture(
         } else {
             currentPlan.orderedPoints[currentPointIndex].coordinate
         }
-    val suffixTransitAnchorTime = if (
-        currentPlan.mode == TravelMode.TRANSIT &&
-        currentPlan.executionStrategy == TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES
-    ) {
+    val suffixTransitAnchorTime = if (currentPlan.mode == TravelMode.TRANSIT) {
         activeTransitSuffixAnchor(
             plan = currentPlan,
             progress = currentProgress,
@@ -144,10 +139,7 @@ suspend fun editActiveTourFuture(
     )
     val preservedLegs = currentPlan.legs.take(preservedThroughLegIndex + 1)
     val rebuiltLegs = preservedLegs + suffix.legs
-    val preservedDwellSeconds = if (
-        currentPlan.mode == TravelMode.TRANSIT &&
-        currentPlan.executionStrategy == TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES
-    ) {
+    val preservedDwellSeconds = if (currentPlan.mode == TravelMode.TRANSIT) {
         preservedLegs.count { it.destinationPointId != null } * currentPlan.dwellMinutes * 60.0
     } else {
         0.0
@@ -159,18 +151,12 @@ suspend fun editActiveTourFuture(
             suffix.estimatedDurationSeconds,
         departureTime = currentPlan.departureTime,
         arrivalTime = suffix.arrivalTime,
-        transitTimeMode = if (
-            currentPlan.mode == TravelMode.TRANSIT &&
-            currentPlan.executionStrategy == TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES
-        ) {
+        transitTimeMode = if (currentPlan.mode == TravelMode.TRANSIT) {
             TransitTimeMode.NOW
         } else {
             currentPlan.transitTimeMode
         },
-        transitAnchorTime = if (
-            currentPlan.mode == TravelMode.TRANSIT &&
-            currentPlan.executionStrategy == TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES
-        ) {
+        transitAnchorTime = if (currentPlan.mode == TravelMode.TRANSIT) {
             null
         } else {
             currentPlan.transitAnchorTime
@@ -252,20 +238,18 @@ private fun editWhileReturningToStart(
     if (orderedFuturePoints.isNotEmpty()) {
         throw ActiveTourEditException("No future points can be added during the return leg")
     }
-    validatedActiveExecutionStrategy(currentPlan, currentPlan.selectedPoints, planner)
+    requireUnchangedTransitProvider(currentPlan, currentPlan.selectedPoints, planner)
     return ActiveTourEditResult(plan = currentPlan, progress = currentProgress)
 }
 
-private fun validatedActiveExecutionStrategy(
+private fun requireUnchangedTransitProvider(
     currentPlan: TourPlan,
     selectedPoints: List<PilgrimagePoint>,
     planner: TourPlanner,
-): TransitExecutionStrategy {
-    if (currentPlan.mode != TravelMode.TRANSIT) return currentPlan.executionStrategy
-    return planner.transitExecutionStrategy(selectedPoints).also { executionStrategy ->
-        if (executionStrategy != currentPlan.executionStrategy) {
-            throw ActiveTourEditException("An active transit tour cannot change execution strategy")
-        }
+) {
+    if (currentPlan.mode != TravelMode.TRANSIT) return
+    if (planner.transitProvider(selectedPoints) != currentPlan.mapProvider) {
+        throw ActiveTourEditException("An active transit tour cannot change route provider")
     }
 }
 

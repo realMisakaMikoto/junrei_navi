@@ -12,6 +12,16 @@ export type AmapRuntimeConfig = Readonly<{
   limits: AmapUpstreamLimits;
 }>;
 
+export type TransitousRuntimeConfig = Readonly<{
+  userAgent: string;
+  dailyLimit: number;
+}>;
+
+export const DEFAULT_TRANSITOUS_USER_AGENT =
+  "AnitabiNavigatorBackend/0.4 (+https://github.com/realMisakaMikoto/junrei_navi)";
+const DEFAULT_TRANSITOUS_DAILY_LIMIT = 2_000;
+const SEMANTIC_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
+
 export type RuntimeConfig = Readonly<{
   projectId: string;
   serviceAccountFile: string;
@@ -23,6 +33,8 @@ export type RuntimeConfig = Readonly<{
   minimumAppVersion: string;
   v1SunsetAt: string;
   amap?: AmapRuntimeConfig;
+  v3MinimumAppVersion: string;
+  transitous?: TransitousRuntimeConfig;
 }>;
 
 export function loadConfig(environment: NodeJS.ProcessEnv = process.env): RuntimeConfig {
@@ -45,7 +57,11 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): Runtim
     throw new ApiError("BACKEND_UNAVAILABLE");
   }
   const minimumAppVersion = environment["ANITABI_MINIMUM_APP_VERSION"] ?? "0.2.5";
-  if (!/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(minimumAppVersion)) {
+  if (!SEMANTIC_VERSION.test(minimumAppVersion)) {
+    throw new ApiError("BACKEND_UNAVAILABLE");
+  }
+  const v3MinimumAppVersion = environment["ANITABI_V3_MINIMUM_APP_VERSION"] ?? "0.4.0";
+  if (!SEMANTIC_VERSION.test(v3MinimumAppVersion)) {
     throw new ApiError("BACKEND_UNAVAILABLE");
   }
   const releaseAt = required(environment, "ANITABI_V025_RELEASE_AT");
@@ -55,6 +71,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): Runtim
   }
   const v1SunsetAt = new Date(releaseAtMillis + 14 * 24 * 60 * 60 * 1_000).toISOString();
   const amap = loadAmapConfig(environment);
+  const transitous = loadTransitousConfig(environment);
   return {
     projectId: googleProjectId,
     serviceAccountFile:
@@ -68,7 +85,21 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): Runtim
     minimumAppVersion,
     v1SunsetAt,
     ...(amap === undefined ? {} : { amap }),
+    v3MinimumAppVersion,
+    ...(transitous === undefined ? {} : { transitous }),
   };
+}
+
+function loadTransitousConfig(environment: NodeJS.ProcessEnv): TransitousRuntimeConfig | undefined {
+  if (environment["ANITABI_TRANSITOUS_ENABLED"] !== "1") return undefined;
+  const userAgent = environment["ANITABI_TRANSITOUS_USER_AGENT"] ?? DEFAULT_TRANSITOUS_USER_AGENT;
+  if (!/^[\x20-\x7e]{8,200}$/.test(userAgent)) throw new ApiError("BACKEND_UNAVAILABLE");
+  const configuredLimit = environment["ANITABI_TRANSITOUS_DAILY_LIMIT"];
+  const dailyLimit = configuredLimit === undefined
+    ? DEFAULT_TRANSITOUS_DAILY_LIMIT
+    : positiveInteger(configuredLimit);
+  if (dailyLimit === undefined) throw new ApiError("BACKEND_UNAVAILABLE");
+  return { userAgent, dailyLimit };
 }
 
 function required(environment: NodeJS.ProcessEnv, name: string): string {

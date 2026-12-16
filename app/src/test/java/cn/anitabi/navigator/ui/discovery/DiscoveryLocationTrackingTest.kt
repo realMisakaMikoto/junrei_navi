@@ -4,8 +4,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
-import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.data.discovery.DiscoveryCache
 import cn.anitabi.navigator.data.discovery.DiscoveryRepository
 import cn.anitabi.navigator.data.discovery.DiscoverySnapshot
@@ -60,26 +58,23 @@ class DiscoveryLocationTrackingTest {
         Dispatchers.resetMain()
     }
 
-    @Test fun locateUsesInjectedQualifiedFixAndExposesItsClassifiedProvider() = locationTest {
+    @Test fun locateUsesInjectedQualifiedFixAndShowsIt() = locationTest {
         var calls = 0
-        val vm = owner({ calls++; first }, { TerritoryRegion.MAINLAND_CHINA })
+        val vm = owner({ calls++; first })
         vm.setMapLocationActive(true)
         vm.locate()
         runCurrent()
         assertEquals(1, calls)
         assertEquals(first, vm.state.value.location)
-        assertEquals(MapProvider.AMAP, vm.state.value.locationProvider)
-        assertEquals(MapProvider.AMAP, vm.state.value.establishedLocationProvider)
-        assertEquals(MapProvider.AMAP, vm.state.value.provider)
+        assertTrue(vm.state.value.locationShown)
+        assertTrue(vm.state.value.locationEstablished)
         assertEquals(first, (vm.state.value.cameraCommand as DiscoveryCameraCommand.Locate).coordinate)
         assertFalse(vm.state.value.locating)
     }
 
-    @Test fun periodicMovementUpdatesOwnPointWithoutSwitchingMapOrRecentering() = locationTest {
+    @Test fun periodicMovementUpdatesOwnPointWithoutRecentering() = locationTest {
         var calls = 0
-        val vm = owner({ if (calls++ == 0) first else second }, {
-            if (it == first) TerritoryRegion.OTHER else TerritoryRegion.MAINLAND_CHINA
-        })
+        val vm = owner({ if (calls++ == 0) first else second })
         vm.setMapLocationActive(true)
         vm.locate()
         runCurrent()
@@ -94,9 +89,7 @@ class DiscoveryLocationTrackingTest {
         runCurrent()
         assertEquals(2, calls)
         assertEquals(second, vm.state.value.location)
-        assertEquals(MapProvider.AMAP, vm.state.value.locationProvider)
-        assertEquals(MapProvider.GOOGLE, vm.state.value.provider)
-        assertEquals(MapProvider.GOOGLE, vm.state.value.establishedLocationProvider)
+        assertTrue(vm.state.value.locationShown)
         assertNull(vm.state.value.cameraCommand)
         assertEquals(token, vm.state.value.viewportToken)
     }
@@ -108,9 +101,9 @@ class DiscoveryLocationTrackingTest {
         vm.locate()
         runCurrent()
         vm.setMapLocationActive(false)
-        assertNull(vm.state.value.locationProvider)
+        assertFalse(vm.state.value.locationShown)
         assertEquals(first, vm.state.value.location)
-        assertEquals(MapProvider.GOOGLE, vm.state.value.establishedLocationProvider)
+        assertTrue(vm.state.value.locationEstablished)
         advanceTimeBy(30_000)
         runCurrent()
         assertEquals(1, calls)
@@ -118,7 +111,7 @@ class DiscoveryLocationTrackingTest {
         runCurrent()
         assertEquals(2, calls)
         assertEquals(second, vm.state.value.location)
-        assertEquals(MapProvider.GOOGLE, vm.state.value.locationProvider)
+        assertTrue(vm.state.value.locationShown)
     }
 
     @Test fun stoppedLocateCannotPublishALateNonCooperativeResult() = locationTest {
@@ -132,7 +125,7 @@ class DiscoveryLocationTrackingTest {
         gate.complete(first)
         runCurrent()
         assertNull(vm.state.value.location)
-        assertNull(vm.state.value.locationProvider)
+        assertFalse(vm.state.value.locationShown)
         assertNull(vm.state.value.cameraCommand)
     }
 
@@ -157,19 +150,7 @@ class DiscoveryLocationTrackingTest {
         gate.complete(first)
         runCurrent()
         assertEquals(second, vm.state.value.location)
-        assertEquals(MapProvider.GOOGLE, vm.state.value.locationProvider)
-    }
-
-    @Test fun unclassifiedFixNeverBecomesEligibleForAnSdkOrMovesItsCamera() = locationTest {
-        val vm = owner({ first }, { null })
-        vm.setMapLocationActive(true)
-        vm.locate()
-        runCurrent()
-        assertEquals(first, vm.state.value.location)
-        assertNull(vm.state.value.locationProvider)
-        assertNull(vm.state.value.cameraCommand)
-        assertEquals(MapProvider.GOOGLE, vm.state.value.provider)
-        assertNull(vm.state.value.establishedLocationProvider)
+        assertTrue(vm.state.value.locationShown)
     }
 
     @Test fun permissionFailureClearsIndicatorStopsPollingAndExplicitRetryRecovers() = locationTest {
@@ -185,8 +166,8 @@ class DiscoveryLocationTrackingTest {
         advanceTimeBy(15_000)
         runCurrent()
         assertNull(vm.state.value.location)
-        assertNull(vm.state.value.locationProvider)
-        assertEquals(MapProvider.GOOGLE, vm.state.value.establishedLocationProvider)
+        assertFalse(vm.state.value.locationShown)
+        assertTrue(vm.state.value.locationEstablished)
         advanceTimeBy(60_000)
         runCurrent()
         assertEquals(2, calls)
@@ -194,10 +175,10 @@ class DiscoveryLocationTrackingTest {
         runCurrent()
         assertEquals(3, calls)
         assertEquals(second, vm.state.value.location)
-        assertEquals(MapProvider.GOOGLE, vm.state.value.locationProvider)
+        assertTrue(vm.state.value.locationShown)
     }
 
-    @Test fun explicitLocateFromListReturnsToMapAfterClassifiedFix() = locationTest {
+    @Test fun explicitLocateFromListReturnsToMapAfterAFix() = locationTest {
         val vm = owner({ first })
         vm.setListMode(true)
         vm.setMapLocationActive(false)
@@ -205,7 +186,7 @@ class DiscoveryLocationTrackingTest {
         runCurrent()
         assertFalse(vm.state.value.listMode)
         assertEquals(first, vm.state.value.location)
-        assertEquals(MapProvider.GOOGLE, vm.state.value.locationProvider)
+        assertTrue(vm.state.value.locationShown)
         assertTrue(vm.state.value.cameraCommand is DiscoveryCameraCommand.Locate)
     }
 
@@ -217,7 +198,7 @@ class DiscoveryLocationTrackingTest {
         runCurrent()
         vm.initializeLocation(false)
         assertNull(vm.state.value.location)
-        assertNull(vm.state.value.locationProvider)
+        assertFalse(vm.state.value.locationShown)
         assertNull(vm.state.value.cameraCommand)
         advanceTimeBy(30_000)
         runCurrent()
@@ -249,7 +230,7 @@ class DiscoveryLocationTrackingTest {
         advanceTimeBy(1)
         runCurrent()
         assertFalse(vm.state.value.locating)
-        assertNull(vm.state.value.locationProvider)
+        assertFalse(vm.state.value.locationShown)
         assertTrue(!vm.state.value.message.isNullOrBlank())
         vm.locate()
         runCurrent()
@@ -264,7 +245,7 @@ class DiscoveryLocationTrackingTest {
         vm.locate()
         runCurrent()
         vm.setForeground(false)
-        assertNull(vm.state.value.locationProvider)
+        assertFalse(vm.state.value.locationShown)
         advanceTimeBy(30_000)
         runCurrent()
         assertEquals(1, calls)
@@ -379,15 +360,10 @@ class DiscoveryLocationTrackingTest {
 
     private fun locationGate(): CompletableDeferred<GeoPoint> = CompletableDeferred<GeoPoint>().also(gates::add)
 
-    private fun TestScope.owner(
-        fresh: suspend () -> GeoPoint,
-        classify: (GeoPoint) -> TerritoryRegion? = { TerritoryRegion.OTHER },
-    ): DiscoveryViewModel = owner(DiscoveryLocationSource.fromFresh(fresh), classify)
+    private fun TestScope.owner(fresh: suspend () -> GeoPoint): DiscoveryViewModel =
+        owner(DiscoveryLocationSource.fromFresh(fresh))
 
-    private fun TestScope.owner(
-        locationSource: DiscoveryLocationSource,
-        classify: (GeoPoint) -> TerritoryRegion? = { TerritoryRegion.OTHER },
-    ): DiscoveryViewModel {
+    private fun TestScope.owner(locationSource: DiscoveryLocationSource): DiscoveryViewModel {
         val repository = DiscoveryRepository(object : DiscoverySource {
             override suspend fun index(cacheToken: String): JsonElement = error("No network in location tests")
             override suspend fun page(page: Int, cacheToken: String): JsonElement = error("No network in location tests")
@@ -401,7 +377,7 @@ class DiscoveryLocationTrackingTest {
             override fun saveCamera(camera: DiscoveryCameraPosition) = Unit
         }, object : CurrentLocationProvider {
             override suspend fun currentLocation(): GeoPoint = error("Use the injected freshness policy")
-        }, classify, SavedStateHandle(), locationSource = locationSource)
+        }, SavedStateHandle(), locationSource = locationSource)
         owners += ViewModelStore().apply { put("location", vm) }
         ownerJobs += requireNotNull(vm.viewModelScope.coroutineContext[Job])
         return vm

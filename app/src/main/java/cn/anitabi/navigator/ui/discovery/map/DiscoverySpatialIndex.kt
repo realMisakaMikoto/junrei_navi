@@ -1,10 +1,9 @@
 package cn.anitabi.navigator.ui.discovery.map
 
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 import kotlin.math.floor
 
-data class DiscoveryIndexKey(val dataVersion: String, val provider: MapProvider)
+data class DiscoveryIndexKey(val dataVersion: String)
 
 /** Longitude intervals wrap across the date line when west > east. */
 data class DiscoveryGeoBounds(val south: Double, val west: Double, val north: Double, val east: Double) {
@@ -72,7 +71,7 @@ class DiscoverySpatialIndex(
     private fun band(latitude: Double): Int = floor(latitude * 2).toInt()
 }
 
-/** Each new camera/data/provider request invalidates results from every earlier request. */
+/** Each new camera/data request invalidates results from every earlier request. */
 class DiscoveryRequestGeneration {
     private var sequence = 0L
     private var current: DiscoveryCalculationToken? = null

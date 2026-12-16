@@ -42,7 +42,6 @@ class OnboardingOptionalNotificationInstrumentedTest {
                 InstrumentationRegistry.getArguments().getString("onboardingLocationPreconfiguredApproved") == "true")
         val settings = application.container.appSettingsStore
         assertFalse("The caller must preserve an incomplete onboarding state", settings.hasCompletedOnboarding())
-        assertFalse("No AMap consent is asked on first run", settings.hasCurrentAmapPrivacyConsent())
         val originalTelemetry = settings.telemetryConsent()
         fun assertPermissions() {
             listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION).forEach {
@@ -83,7 +82,6 @@ class OnboardingOptionalNotificationInstrumentedTest {
                     0, permissionRequests.hits)
                 assertPermissions()
                 assertTrue(settings.hasCompletedOnboarding())
-                assertFalse(settings.hasCurrentAmapPrivacyConsent())
             }
         } finally {
             instrumentation.removeMonitor(permissionRequests)
@@ -91,7 +89,6 @@ class OnboardingOptionalNotificationInstrumentedTest {
                 .edit().putBoolean(AppSettingsStore.PREFERENCE_ONBOARDING_COMPLETE, false).commit()
             assertPermissions()
             assertFalse("The first-run flag must be put back", settings.hasCompletedOnboarding())
-            assertFalse("The test must not persist AMap consent", settings.hasCurrentAmapPrivacyConsent())
             assertEquals("The test must not change telemetry choices", originalTelemetry, settings.telemetryConsent())
         }
     }

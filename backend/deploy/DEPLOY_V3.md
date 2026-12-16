@@ -1,0 +1,241 @@
+# 部署 v3 后端（供 App v0.4 使用）
+
+这次只给线上的 v2 实例换一个新镜像。新镜像同时提供 v2 和 v3：v2 的接口和行为不变，已发布的 App 照常使用；v3 供 v0.4 使用。
+
+| 项目 | 这次的处理 |
+| --- | --- |
+| v2 实例 `anitabi-internal-v025`（`127.0.0.1:8789`） | 换镜像，新增 3 个环境变量 |
+| v1 实例、服务器上的其他容器 | **不碰** |
+| nginx | 不改。现有路径已经会把 `/v3/*` 转给这个实例 |
+| SQLite 额度账本 | 不改结构、不替换；切换前备份一次 |
+| Google、高德密钥 | 沿用服务器上现有的文件。Transitous 不需要密钥 |
+
+服务器布局以 2026-12-11 那次部署的记录为准，第 3、4 步会核对。**任何一步的结果和写明的不一样，就停下来，不要往下做。**
+
+不要使用服务器上的 `start-internal-backend.sh`：它会把 `ANITABI_V025_RELEASE_AT` 改成当前时间，也不会带上 v3 的配置。
+
+## 一、在本机构建镜像（PowerShell）
+
+先合并 PR，并启动 Docker Desktop，然后在仓库目录里运行。服务器内存不到 1 GB，所以不在服务器上构建。
+
+### 1. 选定提交并构建
+
+```powershell
+git fetch origin
+$Sha = git rev-parse origin/main
+git grep -c "/v3/policy" $Sha -- backend/src/app.ts
+```
+
+最后一行要有输出。没有输出说明 `main` 里还没有 v3，先合并 PR。
+
+```powershell
+$Tag = "v3-" + $Sha.Substring(0, 7)
+$Work = Join-Path $env:TEMP "anitabi-$Tag"
+New-Item -ItemType Directory -Path $Work | Out-Null
+git -c core.autocrlf=false -c core.eol=lf archive --format=tar -o "$Work\backend.tar" $Sha backend
+tar -xf "$Work\backend.tar" -C $Work
+docker build --tag "anitabi-api:$Tag" "$Work\backend"
+```
+
+检查镜像，应依次输出 `linux/amd64` 和一个大于 0 的数字：
+
+```powershell
+docker image inspect --format "{{.Os}}/{{.Architecture}}" "anitabi-api:$Tag"
+docker run --rm --network none "anitabi-api:$Tag" grep -c /v3/policy dist/app.js
+```
+
+### 2. 上传
+
+不要用 `docker save | ssh`：Windows PowerShell 的管道会损坏二进制数据。
+
+```powershell
+$Server = "$(gh variable get ANITABI_VPS_USER --env v0.2.5-release)@$(gh variable get ANITABI_VPS_HOST --env v0.2.5-release)"
+docker save -o "$Work\image.tar" "anitabi-api:$Tag"
+scp "$Work\image.tar" "${Server}:/root/anitabi-api-$Tag.tar"
+"TAG=$Tag"
+(Get-FileHash "$Work\image.tar" -Algorithm SHA256).Hash.ToLower()
+```
+
+记下最后两行：标签和校验值。然后登录服务器：
+
+```powershell
+ssh $Server
+```
+
+## 二、在服务器上准备（root，bash）
+
+### 3. 载入镜像
+
+把第一行换成刚才记下的标签。校验值必须和本机一致。
+
+```sh
+TAG=v3-xxxxxxx
+sha256sum "/root/anitabi-api-$TAG.tar"
+```
+
+```sh
+docker load -i "/root/anitabi-api-$TAG.tar" && rm "/root/anitabi-api-$TAG.tar"
+df -h /
+free -m
+docker ps --format '{{.Names}}  {{.Image}}  {{.Ports}}'
+```
+
+`anitabi-internal-v025-api-1` 应在运行，端口是 `127.0.0.1:8789`。可用内存（`available`）低于 250 MB 时先不要继续，第 5 步会短暂多跑一个容器。
+
+### 4. 记录现状，写好 v3 配置
+
+这一步只读取现有容器，并新建几个文件，不改动正在运行的服务。分两段运行。
+
+先写好后面都要用的变量和命令：
+
+```sh
+umask 077
+STATE="/root/anitabi-deploy-$TAG"
+mkdir -p "$STATE"
+OLD=$(docker ps -q -f label=com.docker.compose.project=anitabi-internal-v025 -f label=com.docker.compose.service=api)
+cat > "$STATE/vars.sh" <<EOF
+cd /opt/anitabi-api-internal-v025
+TAG='$TAG'
+STATE='$STATE'
+LIVE=anitabi-internal-v025
+CANDIDATE=anitabi-v3-candidate
+export ANITABI_GOOGLE_PROJECT_ID='$(docker exec "$OLD" printenv ANITABI_GOOGLE_PROJECT_ID)'
+export ANITABI_V025_RELEASE_AT='$(docker exec "$OLD" printenv ANITABI_V025_RELEASE_AT)'
+export ANITABI_HOST_PORT=8789
+old_stack() { docker compose -f compose.yaml -f compose.internal.yaml "\$@"; }
+new_stack() { docker compose -f compose.yaml -f compose.internal.yaml -f compose.v3.yaml "\$@"; }
+live_container() { docker ps -q -f "label=com.docker.compose.project=\$LIVE" -f label=com.docker.compose.service=api; }
+mounts_of() { docker inspect -f '{{range .Mounts}}{{.Source}} {{.Destination}} {{.RW}}{{println}}{{end}}' "\$1" | sort; }
+EOF
+. "$STATE/vars.sh"
+cat > compose.v3.yaml <<EOF
+services:
+  api:
+    image: anitabi-api:$TAG
+    environment:
+      ANITABI_V3_MINIMUM_APP_VERSION: "0.4.0"
+      ANITABI_TRANSITOUS_ENABLED: "1"
+      ANITABI_TRANSITOUS_DAILY_LIMIT: "2000"
+EOF
+```
+
+再记下切换前的状态：
+
+```sh
+docker exec "$OLD" printenv | grep '^ANITABI_' | sort > "$STATE/env.before"
+mounts_of "$OLD" > "$STATE/mounts.before"
+curl -fsS http://127.0.0.1:8789/v2/policy > "$STATE/policy.before"
+curl -fsS http://127.0.0.1:8789/v2/health > "$STATE/health.before"
+wc -l "$STATE/env.before" "$STATE/mounts.before"
+cat "$STATE/policy.before"; echo; cat "$STATE/health.before"; echo
+```
+
+两个文件的行数都要大于 0，`health` 的四项都应是 `ok`。
+
+以后每次重新登录服务器，都先运行下面这两行，再继续后面的步骤：
+
+```sh
+TAG=v3-xxxxxxx
+. "/root/anitabi-deploy-$TAG/vars.sh"
+```
+
+### 5. 先用临时容器试跑
+
+先比较新旧环境变量：
+
+```sh
+new_stack -p "$CANDIDATE" run --rm --no-deps -T api printenv </dev/null | grep '^ANITABI_' | sort > "$STATE/env.after"
+diff "$STATE/env.before" "$STATE/env.after"
+```
+
+`diff` 列出的变量应该只有下面三个，而且都是新增（以 `>` 开头）。多了别的、少了什么，或者有值变了，都要停下：
+
+```text
+> ANITABI_TRANSITOUS_DAILY_LIMIT=2000
+> ANITABI_TRANSITOUS_ENABLED=1
+> ANITABI_V3_MINIMUM_APP_VERSION=0.4.0
+```
+
+再在 8790 端口启动临时容器。它不接收外部请求，线上服务不受影响：
+
+```sh
+( export ANITABI_HOST_PORT=8790; new_stack -p "$CANDIDATE" up -d --no-build )
+sleep 15
+curl -sS http://127.0.0.1:8790/v3/health; echo
+curl -sS http://127.0.0.1:8790/v3/policy; echo
+curl -sS http://127.0.0.1:8790/v2/policy | diff - "$STATE/policy.before" && echo "v2 policy unchanged"
+new_stack -p "$CANDIDATE" exec -T api node scripts/transitous-live-smoke.mjs </dev/null
+```
+
+应看到：
+
+- `/v3/health`：`database`、`regionData`、`google`、`amap`、`transitous` 五项都是 `ok`。
+- `/v3/policy`：`apiVersion` 是 `"3"`，`minimumAppVersion` 是 `"0.4.0"`，三家都是 `enabled`，`regionDataVersion` 和 v2 的一致。
+- `v2 policy unchanged`。
+- `Transitous live provider smoke: PASS`。
+
+最后一项会真实查询两次日本公交。`/v3/health` 里的 `transitous: ok` 只表示开关已打开，不代表服务器能连上它。如果这里报 `UPSTREAM_UNAVAILABLE`，先检查服务器能否访问 `api.transitous.org` 的 443 端口。
+
+不论成功与否，都删除临时容器：
+
+```sh
+new_stack -p "$CANDIDATE" down
+```
+
+## 三、切换
+
+### 6. 备份并切换
+
+备份必须输出 `"status":"ok"`，否则不要切换：
+
+```sh
+docker exec "$(live_container)" node dist/admin.js backup
+```
+
+切换时 v2 会中断几秒：
+
+```sh
+new_stack -p "$LIVE" up -d --no-build
+sleep 15
+curl -sS http://127.0.0.1:8789/v2/policy | diff - "$STATE/policy.before" && echo "v2 policy unchanged"
+curl -sS http://127.0.0.1:8789/v2/health | diff - "$STATE/health.before" && echo "v2 health unchanged"
+mounts_of "$(live_container)" | diff - "$STATE/mounts.before" && echo "mounts unchanged"
+curl -sS http://127.0.0.1:8789/v3/health; echo
+docker ps --format '{{.Names}}  {{.Image}}  {{.Status}}'
+```
+
+三行 `unchanged` 都要出现，`/v3/health` 五项都是 `ok`。少一项就按第 8 步回滚。
+
+### 7. 从外网确认（本机 PowerShell）
+
+```powershell
+$Base = (gh variable get ANITABI_V025_TEST_BACKEND_BASE_URL --env v0.2.5-release).TrimEnd("/")
+foreach ($Path in "v2/health", "v2/policy", "v3/health", "v3/policy") { curl.exe -sS -w " %{http_code}`n" "$Base/$Path" }
+```
+
+四行末尾都应是 `200`。再用已安装的正式版 App 规划一条路线，确认 v2 正常。
+
+## 四、回滚
+
+### 8. 换回旧镜像
+
+旧镜像和旧配置都还在服务器上，不带 `compose.v3.yaml` 重新启动，就会回到原来的 v2。如果是重新登录的，先按第 4 步末尾载入变量。
+
+```sh
+old_stack -p "$LIVE" up -d --no-build
+sleep 15
+curl -sS http://127.0.0.1:8789/v2/policy | diff - "$STATE/policy.before" && echo "rolled back"
+```
+
+**不要恢复或替换 SQLite。** 新版本运行期间用掉的额度必须保留。回滚之后 v3 不可用，已发布的 App 不受影响。
+
+## 五、部署之后
+
+- 以后操作这个实例都要带上三个文件：`compose.yaml`、`compose.internal.yaml`、`compose.v3.yaml`，也就是使用 `vars.sh` 里的 `new_stack`。漏掉第三个，v3 就会消失。
+- 旧镜像至少保留到 v0.4 正式发布并稳定之后再删。
+- Transitous 的每日 2,000 次计数只在内存里，容器重启后从 0 开始。
+- 高德额度仍是 `compose.internal.yaml` 里的值，v2 和 v3 共用。调高之前先确认高德控制台的实际上限，不能超过它。
+- `scripts/amap-live-smoke.mjs` 可以实测高德四种出行方式，但每跑一次会用掉 4 次路线、4 次坐标转换和 2 次逆地理编码，而且不记入本地账本。只在需要时运行。
+- 记录提交、标签、备份文件名、切换时间和检查结果。不要记录服务器地址、坐标、密钥或响应正文。
+
+签名测试包在构建前会检查 `/v3/policy` 和 `/v3/health`。除了部署好 v3，还需要 App 版本不低于 0.4.0，并在 GitHub 里存入 `ANITABI_MAPBOX_PUBLIC_TOKEN`。

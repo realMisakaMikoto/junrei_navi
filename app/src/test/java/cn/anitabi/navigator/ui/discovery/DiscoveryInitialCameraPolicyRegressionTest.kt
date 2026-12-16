@@ -5,8 +5,6 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
-import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.data.discovery.DiscoveryCache
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.data.discovery.DiscoveryRepository
@@ -60,31 +58,23 @@ class DiscoveryInitialCameraPolicyRegressionTest {
         vm.cameraCommandApplied(consumedSequence, command.camera)
         assertNull("The real acknowledgement clears the pending command", vm.state.value.cameraCommand)
         assertFalse("An acknowledged explicit camera must win even if first configuration follows its receipt",
-            shouldUseInitialDiscoveryOverview(false, vm.state.value.cameraCommand, vm.state.value.provider, consumedSequence))
+            shouldUseInitialDiscoveryOverview(false, vm.state.value.cameraCommand, consumedSequence))
     }
 
-    @Test fun firstGoogleMapWithoutSavedCameraUsesOverview() = runTest(dispatcher) {
+    @Test fun firstMapWithoutSavedCameraUsesOverview() = runTest(dispatcher) {
         val vm = model(null)
         assertNull(vm.state.value.cameraCommand)
-        assertTrue(shouldUseInitialDiscoveryOverview(false, vm.state.value.cameraCommand, vm.state.value.provider, null))
+        assertTrue(shouldUseInitialDiscoveryOverview(false, vm.state.value.cameraCommand, null))
     }
 
     @Test fun pendingInitialRestoreBlocksOverview() = runTest(dispatcher) {
         val vm = model(saved)
         assertTrue(vm.state.value.cameraCommand is DiscoveryCameraCommand.Restore)
-        assertFalse(shouldUseInitialDiscoveryOverview(false, vm.state.value.cameraCommand, vm.state.value.provider, null))
-    }
-
-    @Test fun nonGoogleMapDoesNotUseGoogleOverview() {
-        assertFalse(shouldUseInitialDiscoveryOverview(false, null, MapProvider.AMAP, null))
+        assertFalse(shouldUseInitialDiscoveryOverview(false, vm.state.value.cameraCommand, null))
     }
 
     @Test fun alreadyInitializedMapDoesNotUseOverview() {
-        assertFalse(shouldUseInitialDiscoveryOverview(true, null, MapProvider.GOOGLE, null))
-    }
-
-    @Test fun googleArrivingFromAmapOpensWhereAmapStoppedNotOnTheOverview() {
-        assertFalse(shouldUseInitialDiscoveryOverview(false, null, MapProvider.GOOGLE, null, arriving = true))
+        assertFalse(shouldUseInitialDiscoveryOverview(true, null, null))
     }
 
     private fun TestScope.model(camera: DiscoveryCameraPosition?): DiscoveryViewModel {
@@ -106,7 +96,7 @@ class DiscoveryInitialCameraPolicyRegressionTest {
             override fun saveCamera(camera: DiscoveryCameraPosition) = Unit
         }, object : CurrentLocationProvider {
             override suspend fun currentLocation(): GeoPoint = error("No location in initial-camera policy tests")
-        }, { TerritoryRegion.OTHER }, SavedStateHandle(), preparationDispatcher = dispatcher)
+        }, SavedStateHandle(), preparationDispatcher = dispatcher)
         owners += ViewModelStore().apply { put("initial-camera-policy", vm) }
         ownerJobs += requireNotNull(vm.viewModelScope.coroutineContext[Job])
         return vm

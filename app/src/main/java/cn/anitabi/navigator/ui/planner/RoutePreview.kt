@@ -23,9 +23,7 @@ import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TravelMode
-import cn.anitabi.navigator.core.routing.isAmapExternalFallback
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
@@ -53,16 +51,13 @@ internal fun previewLayer(state: PlannerUiState, plan: TourPlan, actions: Planne
             onApplyOrder = actions.onApplyOrder,
             onStartNavigation = actions.onStartNavigation,
             modifier = Modifier.fillMaxSize(),
-            onUseAmapExternalFallback = actions.onUseAmapExternalFallback,
-            onOpenGoogleMaps = actions.onOpenGoogleMaps,
         )
     },
 )
 
 @Composable
 private fun PreviewHeader(plan: TourPlan, onClose: () -> Unit) {
-    val presentation = plannerTransitPresentation(plan.mode, plan.executionStrategy)
-    val hasEstimate = presentation.showRouteEstimateSummary && !plan.isAmapExternalFallback()
+    val hasEstimate = plannerTransitPresentation(plan.mode).showRouteEstimateSummary
     val distance = plan.legs.sumOf { it.distanceMeters }
     SheetHeader(
         title = if (hasEstimate) CommonCopy.duration((plan.estimatedDurationSeconds / 60).roundToInt()) else PlannerCopy.TITLE,
@@ -88,15 +83,9 @@ internal fun RoutePreviewDetails(
     onApplyOrder: () -> Unit,
     onStartNavigation: () -> Unit,
     modifier: Modifier = Modifier,
-    onUseAmapExternalFallback: () -> Unit = {},
-    onOpenGoogleMaps: ((UnavailableRouteSegment) -> Boolean)? = null,
 ) {
     val c = LocalAppColors.current
-    val amapFallback = plan.isAmapExternalFallback()
-    val presentation = plannerTransitPresentation(plan.mode, plan.executionStrategy)
-    val errorActions = remember(onUseAmapExternalFallback, onOpenGoogleMaps) {
-        PlannerActions(onUseAmapExternalFallback = onUseAmapExternalFallback, onOpenGoogleMaps = onOpenGoogleMaps)
-    }
+    val presentation = plannerTransitPresentation(plan.mode)
     val startLocked = state.draftOrder.firstOrNull()?.id == state.startPointId
     val endLocked = state.endPolicy == EndPolicy.FIXED
     Column(modifier.testTag(TestTags.ROUTE_PREVIEW_DETAILS)) {
@@ -106,17 +95,13 @@ internal fun RoutePreviewDetails(
             verticalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
             item {
-                when {
-                    amapFallback -> Notice(PreviewCopy.AMAP_FALLBACK, Modifier.testTag(TestTags.PLANNER_AMAP_FALLBACK_NOTICE))
-                    presentation.showExternalProviderMessage -> Notice(PlannerCopy.JAPAN_TRANSIT)
-                    plan.mode == TravelMode.TRANSIT -> TransitJourneySummaryCard(plan)
-                }
+                if (plan.mode == TravelMode.TRANSIT) TransitJourneySummaryCard(plan)
             }
-            item { PlannerRouteError(state, errorActions, Modifier.padding(vertical = Space.xs)) }
+            item { PlannerRouteError(state, Modifier.padding(vertical = Space.xs)) }
             if (plan.mapProvider == MapProvider.GOOGLE && googleRouteBetaNotice(plan.mode) != null) {
                 item { Notice(PlannerCopy.BETA) }
             }
-            if (presentation.showTransitJourneyDetails && !amapFallback) {
+            if (presentation.showTransitJourneyDetails) {
                 item { TransitJourneyTimeline(sections = transitSections, plan = plan) }
             }
             item { SectionTitle(PreviewCopy.ORDER) }
@@ -136,7 +121,11 @@ internal fun RoutePreviewDetails(
                 // Route attribution stays visible under the stop list.
                 Column(Modifier.padding(top = Space.m)) {
                     Text(
-                        if (plan.mapProvider == MapProvider.AMAP) PreviewCopy.AMAP else PreviewCopy.GOOGLE_MAPS,
+                        when (plan.mapProvider) {
+                            MapProvider.AMAP -> PreviewCopy.AMAP
+                            MapProvider.GOOGLE -> PreviewCopy.GOOGLE_MAPS
+                            MapProvider.TRANSITOUS -> PreviewCopy.TRANSITOUS
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = c.inkMuted,
                     )
@@ -152,7 +141,6 @@ internal fun RoutePreviewDetails(
             state.restoredNavigationState == NavigationState.ENDED -> PreviewCopy.ENDED
             state.isLoading -> PreviewCopy.REGENERATING
             state.orderChanged -> PreviewCopy.REGENERATE
-            amapFallback || plan.executionStrategy == TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN -> PreviewCopy.START_JAPAN
             else -> PreviewCopy.START
         }
         InkButton(

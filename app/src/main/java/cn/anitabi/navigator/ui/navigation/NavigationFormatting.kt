@@ -1,11 +1,10 @@
 package cn.anitabi.navigator.ui.navigation
 
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TravelMode
-import cn.anitabi.navigator.core.model.isExternalMapNavigation
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
@@ -15,10 +14,9 @@ private val TERMINAL_STATES = setOf(NavigationState.COMPLETED, NavigationState.E
 
 /** Which card and background the navigation screen shows. [key] picks the card's medium height. */
 internal enum class NavigationKind(val key: String, val defaultDetent: PanelDetent) {
-    /** Google draws the guidance; the card sits below the map, never over it. */
+    /** Turn-by-turn guidance on the route map. */
     ROAD("nav:road", PanelDetent.HALF),
     TRANSIT("nav:transit", PanelDetent.HALF),
-    EXTERNAL("nav:external", PanelDetent.HALF),
 
     /** A saved tour waiting for its route: no map is created and the card opens fully. */
     RECOVER("nav:recover", PanelDetent.EXPANDED),
@@ -26,14 +24,13 @@ internal enum class NavigationKind(val key: String, val defaultDetent: PanelDete
 
 internal fun navigationKind(plan: TourPlan, state: NavigationRuntimeState): NavigationKind = when {
     plan.legs.isEmpty() && !state.isRunning -> NavigationKind.RECOVER
-    plan.executionStrategy.isExternalMapNavigation() -> NavigationKind.EXTERNAL
     plan.mode == TravelMode.TRANSIT -> NavigationKind.TRANSIT
     else -> NavigationKind.ROAD
 }
 
 /** True when the in-app transit timeline belongs on the card. */
 internal fun hasTransitJourney(plan: TourPlan): Boolean =
-    plan.mode == TravelMode.TRANSIT && plan.legs.isNotEmpty() && !plan.executionStrategy.isExternalMapNavigation()
+    plan.mode == TravelMode.TRANSIT && plan.legs.isNotEmpty()
 
 internal fun activeLeg(plan: TourPlan, state: NavigationRuntimeState): TourLeg? =
     plan.legs.getOrNull(state.progress?.legIndex ?: 0)
@@ -63,12 +60,9 @@ internal fun navigationHeadline(plan: TourPlan, state: NavigationRuntimeState): 
 internal fun navigationStatusLine(plan: TourPlan, state: NavigationRuntimeState): String? {
     val progressState = state.progress?.state
     if (progressState in TERMINAL_STATES || plan.legs.isEmpty()) return null
-    val external = plan.executionStrategy.isExternalMapNavigation()
-    val distance = when {
-        external -> state.currentTargetDistanceMeters?.let(CommonCopy::straightDistance) ?: NavigationCopy.WAITING_LOCATION
-        state.remainingDistanceMeters > 0.0 -> NavigationCopy.remaining(CommonCopy.distance(state.remainingDistanceMeters))
-        else -> null
-    }
+    val distance = state.remainingDistanceMeters
+        .takeIf { it > 0.0 }
+        ?.let { NavigationCopy.remaining(CommonCopy.distance(it)) }
     val parts = listOfNotNull(stateLabel(progressState), NavigationCopy.leg(legNumber(state), plan.legs.size), distance)
     return parts.joinToString(" · ")
 }
@@ -91,21 +85,14 @@ internal fun canEditFutureStops(plan: TourPlan, state: NavigationRuntimeState): 
         .any { plan.legs[it].destinationPointId != null }
 }
 
-internal fun navigationSource(plan: TourPlan): String = when {
-    plan.executionStrategy == TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN -> NavigationCopy.SOURCE_JAPAN
-    plan.executionStrategy == TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND -> NavigationCopy.SOURCE_AMAP
-    plan.mode == TravelMode.TRANSIT -> NavigationCopy.SOURCE
-    else -> NavigationCopy.SOURCE_NAVIGATION
+/** Who planned the route; Transitous also asks for its open-data credit. */
+internal fun navigationSource(plan: TourPlan): String = when (plan.mapProvider) {
+    MapProvider.GOOGLE -> NavigationCopy.SOURCE_GOOGLE
+    MapProvider.AMAP -> NavigationCopy.SOURCE_AMAP
+    MapProvider.TRANSITOUS -> NavigationCopy.SOURCE_TRANSITOUS
 }
 
-/** Label for opening the current leg in the other app. */
-internal fun openLegLabel(plan: TourPlan): String =
-    if (plan.executionStrategy == TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND) NavigationCopy.OPEN_AMAP else NavigationCopy.OPEN_GOOGLE_MAPS
-
 internal fun isTerminal(state: NavigationState?): Boolean = state in TERMINAL_STATES
-
-internal fun externalTransitNeedsResume(isRunning: Boolean, isPaused: Boolean): Boolean =
-    isPaused || !isRunning
 
 /** 1-based leg number; a tour that is dwelling before its first leg reads as leg 1. */
 private fun legNumber(state: NavigationRuntimeState): Int = ((state.progress?.legIndex ?: 0) + 1).coerceAtLeast(1)

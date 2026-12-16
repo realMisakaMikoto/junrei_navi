@@ -15,7 +15,14 @@ import type {
   TransitRoutingPreference,
 } from "../contract.js";
 import { ApiError } from "../errors.js";
+import { encodePolyline, MAX_POLYLINE_POINTS } from "../geo/polyline.js";
 import type { UpstreamReservation } from "../quota/ledger.js";
+import {
+  AsyncSemaphore,
+  cancelBody,
+  readBoundedJson,
+  SlidingWindowStartLimiter,
+} from "../upstream/http.js";
 
 export const AMAP_CONVERT_URL =
   "https://restapi.amap.com/v3/assistant/coordinate/convert";
@@ -32,12 +39,10 @@ const MAX_UPSTREAM_CONCURRENCY = 2;
 const MAX_UPSTREAM_QUEUE = 64;
 const DEFAULT_MAX_REQUEST_STARTS_PER_SECOND = 3;
 const MAX_CONFIGURED_REQUEST_STARTS_PER_SECOND = 1_000;
-const RATE_WINDOW_MILLIS = 1_000;
 const DEFAULT_TIMEOUT_MILLIS = 8_000;
 const MAX_TIMEOUT_MILLIS = 30_000;
 const DEFAULT_MAX_RESPONSE_BYTES = 1_048_576;
 const MAX_CONFIGURED_RESPONSE_BYTES = 2_097_152;
-const MAX_POLYLINE_POINTS = 20_000;
 
 export type AmapUsage = Readonly<{
   conversion: number;
@@ -431,7 +436,11 @@ function normalizeRoadStep(value: unknown, mode: RoadMode, nestedPolyline = fals
     ? optionalTransitPolyline(record["polyline"])
     : optionalPolyline(record["polyline"]);
   const instruction = optionalSafeString(record["instruction"], 512);
-  const maneuver = optionalSafeString(record["action"] ?? record["assistant_action"], 128);
+  const navi = optionalRecord(record["navi"]);
+  const maneuver = optionalSafeString(
+    record["action"] ?? record["assistant_action"] ?? navi?.["action"] ?? navi?.["assistant_action"],
+    128,
+  );
   const base: NormalizedRouteStep = {
     travelMode: mode,
     distanceMeters,
@@ -684,53 +693,6 @@ function signedUrl(
   return url.toString();
 }
 
-async function readBoundedJson(response: Response, maxBytes: number): Promise<unknown> {
-  const contentLength = response.headers.get("content-length");
-  if (contentLength !== null) {
-    if (!/^\d+$/.test(contentLength) || Number(contentLength) > maxBytes) {
-      await cancelBody(response);
-      throw new ApiError("UPSTREAM_UNAVAILABLE");
-    }
-  }
-  if (response.body === null) throw new ApiError("UPSTREAM_UNAVAILABLE");
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-  try {
-    while (true) {
-      const result = await reader.read();
-      if (result.done) break;
-      totalBytes += result.value.byteLength;
-      if (totalBytes > maxBytes) {
-        await reader.cancel();
-        throw new ApiError("UPSTREAM_UNAVAILABLE");
-      }
-      chunks.push(result.value);
-    }
-    const bytes = new Uint8Array(totalBytes);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    return JSON.parse(text) as unknown;
-  } catch (error) {
-    if (error instanceof ApiError) throw error;
-    throw new ApiError("UPSTREAM_UNAVAILABLE");
-  } finally {
-    reader.releaseLock();
-  }
-}
-
-async function cancelBody(response: Response): Promise<void> {
-  try {
-    await response.body?.cancel();
-  } catch {
-    // The body is intentionally ignored for safe upstream error mapping.
-  }
-}
-
 function amapApiError(value: unknown): ApiError {
   if (typeof value !== "string") return new ApiError("UPSTREAM_UNAVAILABLE");
   if (["10003", "10029", "10044", "10045", "40000", "40003"].includes(value)) {
@@ -791,31 +753,6 @@ function mergeGeometry(groups: readonly (readonly Coordinate[])[]): Coordinate[]
 function withEncodedPolyline<T extends object>(base: T, points: readonly Coordinate[]): T & { encodedPolyline?: string } {
   if (points.length === 0) return base;
   return { ...base, encodedPolyline: encodePolyline(points) };
-}
-
-function encodePolyline(points: readonly Coordinate[]): string {
-  let previousLatitude = 0;
-  let previousLongitude = 0;
-  let encoded = "";
-  for (const point of points) {
-    const latitude = Math.round(point.latitude * 100_000);
-    const longitude = Math.round(point.longitude * 100_000);
-    encoded += encodePolylineDelta(latitude - previousLatitude);
-    encoded += encodePolylineDelta(longitude - previousLongitude);
-    previousLatitude = latitude;
-    previousLongitude = longitude;
-  }
-  return encoded;
-}
-
-function encodePolylineDelta(delta: number): string {
-  let value = delta < 0 ? -delta * 2 - 1 : delta * 2;
-  let encoded = "";
-  while (value >= 0x20) {
-    encoded += String.fromCharCode((value % 0x20) + 0x20 + 63);
-    value = Math.floor(value / 0x20);
-  }
-  return encoded + String.fromCharCode(value + 63);
 }
 
 function validateMatrixRequest(request: MatrixRequest): void {
@@ -987,90 +924,3 @@ function boundedInteger(value: number, minimum: number, maximum: number, label: 
   }
   return value;
 }
-
-class AsyncSemaphore {
-  private active = 0;
-  private readonly waiters: SemaphoreWaiter[] = [];
-
-  constructor(
-    private readonly limit: number,
-    private readonly maxWaiters: number,
-  ) {}
-
-  acquire(timeoutMillis: number): Promise<() => void> {
-    if (this.active < this.limit) {
-      this.active += 1;
-      return Promise.resolve(this.releaseFunction());
-    }
-    if (this.waiters.length >= this.maxWaiters) {
-      return Promise.reject(new ApiError("UPSTREAM_UNAVAILABLE"));
-    }
-    return new Promise((resolve, reject) => {
-      let waiter: SemaphoreWaiter | undefined;
-      const timeout = setTimeout(() => {
-        if (waiter === undefined) return;
-        const index = this.waiters.indexOf(waiter);
-        if (index < 0) return;
-        this.waiters.splice(index, 1);
-        reject(new ApiError("UPSTREAM_UNAVAILABLE"));
-      }, timeoutMillis);
-      waiter = { resolve, timeout };
-      this.waiters.push(waiter);
-    });
-  }
-
-  private releaseFunction(): () => void {
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      const waiter = this.waiters.shift();
-      if (waiter === undefined) {
-        this.active -= 1;
-        return;
-      }
-      clearTimeout(waiter.timeout);
-      waiter.resolve(this.releaseFunction());
-    };
-  }
-}
-
-class SlidingWindowStartLimiter {
-  private readonly starts: number[] = [];
-  private tail: Promise<void> = Promise.resolve();
-
-  constructor(
-    private readonly maximumStarts: number,
-    private readonly clock: () => number,
-    private readonly sleep: (milliseconds: number) => Promise<void>,
-  ) {}
-
-  acquire(): Promise<void> {
-    const next = this.tail.then(() => this.waitForSlot());
-    this.tail = next.catch(() => undefined);
-    return next;
-  }
-
-  private async waitForSlot(): Promise<void> {
-    while (true) {
-      const now = this.clock();
-      if (!Number.isFinite(now)) throw new ApiError("BACKEND_UNAVAILABLE");
-      while (this.starts.length > 0 && now - (this.starts[0] ?? now) >= RATE_WINDOW_MILLIS) {
-        this.starts.shift();
-      }
-      if (this.starts.length < this.maximumStarts) {
-        this.starts.push(now);
-        return;
-      }
-      const oldest = this.starts[0];
-      if (oldest === undefined) throw new ApiError("BACKEND_UNAVAILABLE");
-      const waitMillis = Math.max(1, Math.ceil(oldest + RATE_WINDOW_MILLIS - now));
-      await this.sleep(waitMillis);
-    }
-  }
-}
-
-type SemaphoreWaiter = Readonly<{
-  resolve: (release: () => void) => void;
-  timeout: ReturnType<typeof setTimeout>;
-}>;

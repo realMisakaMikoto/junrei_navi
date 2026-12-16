@@ -52,14 +52,11 @@ internal class PlannerActions(
     val onTransitTravelModeToggle: (TransitTravelMode) -> Unit = {},
     val onDwellChange: (String) -> Unit = {},
     val onGenerate: () -> Unit = {},
-    val onUseAmapExternalFallback: () -> Unit = {},
     /** Leaves the route preview; the planner clears the route, a reopened saved trip closes. */
     val onCloseRoute: () -> Unit = {},
     val onMove: (Int, Int) -> Unit = { _, _ -> },
     val onApplyOrder: () -> Unit = {},
     val onStartNavigation: () -> Unit = {},
-    /** Opens one failed leg in Google Maps; null uses the device's Google Maps or browser. */
-    val onOpenGoogleMaps: ((UnavailableRouteSegment) -> Boolean)? = null,
 )
 
 /**

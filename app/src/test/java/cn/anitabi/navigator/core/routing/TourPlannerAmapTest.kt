@@ -9,7 +9,6 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourLeg
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TransitTravelMode
@@ -17,20 +16,15 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.region.JourneyProviderResolutionException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TourPlannerAmapTest {
     @Test
-    fun `routing context rejects provider and CRS mixing`() {
-        assertThrows(IllegalArgumentException::class.java) {
-            RoutingProviderContext(MapProvider.AMAP, CoordinateSystem.WGS84)
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            RoutingProviderContext(MapProvider.GOOGLE, CoordinateSystem.GCJ02)
-        }
+    fun `every routing context expects WGS84 answers from the backend`() {
+        listOf(RoutingProviderContext.GOOGLE, RoutingProviderContext.AMAP, RoutingProviderContext.TRANSITOUS)
+            .forEach { assertEquals(CoordinateSystem.WGS84, it.responseCoordinateSystem) }
     }
 
     @Test
@@ -54,10 +48,10 @@ class TourPlannerAmapTest {
         assertTrue(road.directionContexts.isNotEmpty())
         assertTrue((road.matrixContexts + road.directionContexts).all { it == RoutingProviderContext.AMAP })
         assertEquals(MapProvider.AMAP, plan.mapProvider)
-        assertEquals(CoordinateSystem.GCJ02, plan.coordinateSystem)
-        assertEquals(TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND, plan.executionStrategy)
+        assertEquals(CoordinateSystem.WGS84, plan.coordinateSystem)
         assertTrue(plan.estimatedDurationSeconds > 0.0)
-        assertTrue(plan.legs.all { it.provider == MapProvider.AMAP && it.coordinateSystem == CoordinateSystem.GCJ02 })
+        assertTrue(plan.legs.all { it.provider == MapProvider.AMAP && it.coordinateSystem == CoordinateSystem.WGS84 })
+        assertTrue(plan.legs.all { it.source == AMAP_WEB_SERVICE_SOURCE })
         assertEquals(points.first().coordinate, plan.legs.first().from)
         assertEquals("TEST_ONLY-region-v1", plan.regionDataVersion)
     }
@@ -99,38 +93,6 @@ class TourPlannerAmapTest {
     }
 
     @Test
-    fun `unavailable AMap consent gate rejects before any backend call`() {
-        val road = RecordingProviderAwareRoad()
-        val planner = TourPlanner(
-            roadProvider = road,
-            transitProvider = NeverTransit,
-            classifyTerritory = { TerritoryRegion.MAINLAND_CHINA },
-            regionDataVersion = { "TEST_ONLY-region-v1" },
-            isProviderAvailable = { it != MapProvider.AMAP },
-        )
-
-        val exception = assertThrows(MapProviderUnavailableException::class.java) {
-            runBlocking {
-                planner.planRoad(
-                    RoadPlanRequest(
-                        anime = anime,
-                        selectedPoints = points.take(2),
-                        start = points.first().coordinate,
-                        startPointId = points.first().id,
-                        mode = TravelMode.WALK,
-                        objective = RouteObjective.FASTEST,
-                        endPolicy = EndPolicy.OPEN,
-                    ),
-                )
-            }
-        }
-
-        assertEquals(MapProvider.AMAP, exception.provider)
-        assertTrue(road.matrixContexts.isEmpty())
-        assertTrue(road.directionContexts.isEmpty())
-    }
-
-    @Test
     fun `AMap transit preserves supported departure and preference`() = runBlocking {
         val transit = RecordingProviderAwareTransit()
         val planner = planner(transit = transit)
@@ -152,7 +114,7 @@ class TourPlannerAmapTest {
         assertEquals(DEPARTURE, transit.queries.single().departureTime)
         assertEquals(TransitRoutingPreference.LESS_WALKING, transit.queries.single().routingPreference)
         assertEquals(MapProvider.AMAP, plan.mapProvider)
-        assertEquals(CoordinateSystem.GCJ02, plan.coordinateSystem)
+        assertEquals(CoordinateSystem.WGS84, plan.coordinateSystem)
         assertEquals(points.first().coordinate, plan.legs.single().from)
         assertEquals(points[1].coordinate, plan.legs.single().to)
         assertTrue(plan.legs.single().geometry.isNotEmpty())
@@ -184,166 +146,6 @@ class TourPlannerAmapTest {
             }
         }
         assertTrue(transit.contexts.isEmpty())
-    }
-
-    @Test
-    fun `explicit AMap fallback preserves current order as WGS84 legs without route details`() {
-        val road = RecordingProviderAwareRoad()
-        val classified = mutableListOf<GeoPoint>()
-        var readinessChecks = 0
-        val planner = TourPlanner(
-            roadProvider = road,
-            transitProvider = NeverTransit,
-            classifyTerritory = { point ->
-                classified += point
-                TerritoryRegion.MAINLAND_CHINA
-            },
-            regionDataVersion = { "TEST_ONLY-region-v1" },
-            isProviderAvailable = { provider ->
-                readinessChecks += 1
-                provider == MapProvider.AMAP
-            },
-        )
-        val ordered = listOf(points[1], points[0], points[2])
-
-        val plan = planner.planAmapExternalFallback(
-            AmapExternalFallbackRequest(
-                anime = anime,
-                selectedPoints = points,
-                orderedPoints = ordered,
-                start = points[1].coordinate,
-                startPointId = points[1].id,
-                mode = TravelMode.WALK,
-                objective = RouteObjective.FASTEST,
-                endPolicy = EndPolicy.OPEN,
-            ),
-        )
-
-        assertEquals(ordered, plan.orderedPoints)
-        assertEquals(listOf(points[0].id, points[2].id), plan.legs.map(TourLeg::destinationPointId))
-        assertEquals(points[1].coordinate, plan.legs.first().from)
-        assertEquals(points[0].coordinate, plan.legs.first().to)
-        assertEquals(TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND, plan.executionStrategy)
-        assertEquals(MapProvider.AMAP, plan.mapProvider)
-        assertEquals(CoordinateSystem.WGS84, plan.coordinateSystem)
-        assertEquals(0.0, plan.estimatedDurationSeconds, 0.0)
-        assertNull(plan.departureTime)
-        assertNull(plan.arrivalTime)
-        assertEquals(listOf(EXTERNAL_AMAP_SOURCE), plan.attribution)
-        assertTrue(
-            plan.legs.all { leg ->
-                leg.provider == MapProvider.AMAP &&
-                    leg.coordinateSystem == CoordinateSystem.WGS84 &&
-                    leg.geometry.isEmpty() &&
-                    leg.steps.isEmpty() &&
-                    leg.distanceMeters == 0.0 &&
-                    leg.durationSeconds == 0.0
-            },
-        )
-        assertEquals(listOf(points[1].coordinate) + points.map(PilgrimagePoint::coordinate), classified)
-        assertEquals(1, readinessChecks)
-        assertTrue(road.matrixContexts.isEmpty())
-        assertTrue(road.directionContexts.isEmpty())
-    }
-
-    @Test
-    fun `explicit AMap fallback rechecks readiness and rejects before backend calls`() {
-        val road = RecordingProviderAwareRoad()
-        val planner = TourPlanner(
-            roadProvider = road,
-            transitProvider = NeverTransit,
-            classifyTerritory = { TerritoryRegion.MAINLAND_CHINA },
-            regionDataVersion = { "TEST_ONLY-region-v1" },
-            isProviderAvailable = { false },
-        )
-
-        val exception = assertThrows(MapProviderUnavailableException::class.java) {
-            planner.planAmapExternalFallback(
-                AmapExternalFallbackRequest(
-                    anime = anime,
-                    selectedPoints = points,
-                    orderedPoints = points,
-                    start = points.first().coordinate,
-                    startPointId = points.first().id,
-                    mode = TravelMode.DRIVE,
-                    objective = RouteObjective.FASTEST,
-                    endPolicy = EndPolicy.OPEN,
-                ),
-            )
-        }
-
-        assertEquals(MapProvider.AMAP, exception.provider)
-        assertTrue(road.matrixContexts.isEmpty())
-        assertTrue(road.directionContexts.isEmpty())
-    }
-
-    @Test
-    fun `explicit AMap fallback rejects mixed start before backend calls`() {
-        val road = RecordingProviderAwareRoad()
-        val outsideStart = GeoPoint(35.0, 139.0)
-        val planner = TourPlanner(
-            roadProvider = road,
-            transitProvider = NeverTransit,
-            classifyTerritory = { point ->
-                if (point == outsideStart) TerritoryRegion.JAPAN else TerritoryRegion.MAINLAND_CHINA
-            },
-            regionDataVersion = { "TEST_ONLY-region-v1" },
-        )
-
-        assertThrows(JourneyProviderResolutionException.MixedMapProviders::class.java) {
-            planner.planAmapExternalFallback(
-                AmapExternalFallbackRequest(
-                    anime = anime,
-                    selectedPoints = points,
-                    orderedPoints = points,
-                    start = outsideStart,
-                    mode = TravelMode.BIKE,
-                    objective = RouteObjective.FASTEST,
-                    endPolicy = EndPolicy.OPEN,
-                ),
-            )
-        }
-
-        assertTrue(road.matrixContexts.isEmpty())
-        assertTrue(road.directionContexts.isEmpty())
-    }
-
-    @Test
-    fun `fallback rebuild reclassifies a substituted device origin before creating legs`() {
-        val road = RecordingProviderAwareRoad()
-        val outsideStart = GeoPoint(35.0, 139.0)
-        val planner = TourPlanner(
-            roadProvider = road,
-            transitProvider = NeverTransit,
-            classifyTerritory = { point ->
-                if (point == outsideStart) TerritoryRegion.JAPAN else TerritoryRegion.MAINLAND_CHINA
-            },
-            regionDataVersion = { "TEST_ONLY-region-v1" },
-        )
-        val fallback = planner.planAmapExternalFallback(
-            AmapExternalFallbackRequest(
-                anime = anime,
-                selectedPoints = points,
-                orderedPoints = points,
-                start = points.first().coordinate,
-                startPointId = points.first().id,
-                mode = TravelMode.WALK,
-                objective = RouteObjective.FASTEST,
-                endPolicy = EndPolicy.OPEN,
-            ),
-        )
-
-        assertThrows(JourneyProviderResolutionException.MixedMapProviders::class.java) {
-            runBlocking {
-                planner.rebuild(
-                    fallback.copy(initialStart = outsideStart),
-                    fallback.orderedPoints,
-                )
-            }
-        }
-
-        assertTrue(road.matrixContexts.isEmpty())
-        assertTrue(road.directionContexts.isEmpty())
     }
 
     private fun planner(

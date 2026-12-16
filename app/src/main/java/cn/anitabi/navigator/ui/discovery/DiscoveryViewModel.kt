@@ -6,10 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.annotation.MainThread
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.PilgrimagePoint
-import cn.anitabi.navigator.core.model.TerritoryRegion
-import cn.anitabi.navigator.core.model.mapProvider
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.data.discovery.DiscoveryRepository
 import cn.anitabi.navigator.data.discovery.DiscoverySnapshot
@@ -17,7 +14,6 @@ import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadTrace
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadPhase
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadOutcome
-import cn.anitabi.navigator.data.discovery.DiscoveryLoadCounter
 import cn.anitabi.navigator.data.discovery.measure
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.navigation.LocationServicesDisabledException
@@ -55,9 +51,6 @@ data class DiscoveryUiState(
     val mapPoints: List<DiscoveryMapPoint> = emptyList(),
     val mapDataVersion: String = "",
     val pointsById: Map<String, DiscoveryPoint> = emptyMap(),
-    val provider: MapProvider = MapProvider.GOOGLE,
-    val providerChoices: Set<MapProvider> = emptySet(),
-    val unresolvedCount: Int = 0,
     val filters: Set<Long> = emptySet(),
     val viewportToken: DiscoveryViewportToken = DiscoveryViewportToken(),
     val viewportSnapshot: DiscoveryViewportSnapshot? = null,
@@ -68,8 +61,10 @@ data class DiscoveryUiState(
     val nearbyRevision: Long = 0,
     val nearbyResult: DiscoveryNearbyResult? = null,
     val location: GeoPoint? = null,
-    val locationProvider: MapProvider? = null,
-    val establishedLocationProvider: MapProvider? = null,
+    /** [location] is a live fix the map may draw; a paused or failed read keeps it for lists only. */
+    val locationShown: Boolean = false,
+    /** A fix has been shown on the map once, so the map has something to show without the index. */
+    val locationEstablished: Boolean = false,
     val locating: Boolean = false,
     val cameraCommand: DiscoveryCameraCommand? = null,
     val message: String? = null,
@@ -90,7 +85,6 @@ class DiscoveryViewModel(
     private val repository: DiscoveryRepository,
     private val preferences: DiscoveryCameraStore,
     private val locationProvider: CurrentLocationProvider,
-    private val classifyTerritory: (GeoPoint) -> TerritoryRegion?,
     private val savedState: SavedStateHandle,
     private val locationSource: DiscoveryLocationSource = DiscoveryLocationSource.fromFresh(locationProvider::currentLocation),
     private val trace: DiscoveryLoadTrace = DiscoveryLoadTrace(),
@@ -126,7 +120,7 @@ class DiscoveryViewModel(
     init {
         val last = preferences.lastCamera().also { lastCamera = it }
         if (last != null) mutableState.update {
-            it.copy(provider = last.provider, cameraCommand = restore(last)).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA)
+            it.copy(cameraCommand = restore(last)).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA)
         }
         viewModelScope.launch { repository.initialize() }
         viewModelScope.launch {
@@ -151,8 +145,6 @@ class DiscoveryViewModel(
                     mapPoints = prepared?.mapPoints.orEmpty(), pointsById = prepared?.pointsById.orEmpty(),
                     mapDataVersion = prepared?.mapDataVersion.orEmpty(),
                     nearbyRevision = prepared?.nearbyRevision ?: 0,
-                    providerChoices = prepared?.providerChoices.orEmpty(),
-                    unresolvedCount = prepared?.unresolvedCount ?: 0,
                 )
                     if (affectsViewport || next.mapDataVersion != current.mapDataVersion)
                         next.invalidatedViewport(DiscoveryViewportInvalidation.DATA) else next
@@ -199,13 +191,13 @@ class DiscoveryViewModel(
             preparingSnapshot = snapshot
             // Metadata collectors may cancel their await; coordinate work belongs to the VM lifecycle.
             preparation = viewModelScope.async(preparationDispatcher) {
-                prepareDiscoveryData(snapshot, previous, classifyTerritory, trace) { coroutineContext.ensureActive() }
+                prepareDiscoveryData(snapshot, previous, trace) { coroutineContext.ensureActive() }
             }
         }
         val work = requireNotNull(preparation)
         val classified = work.await()
         val current = if (classified.snapshot === snapshot) classified else withContext(preparationDispatcher) {
-            prepareDiscoveryData(snapshot, classified, classifyTerritory, trace) { coroutineContext.ensureActive() }
+            prepareDiscoveryData(snapshot, classified, trace) { coroutineContext.ensureActive() }
         }
         currentCoroutineContext().ensureActive()
         if (preparation === work) {
@@ -285,7 +277,7 @@ class DiscoveryViewModel(
         if (read.permissionDenied) locationTrackingEnabled = false
         mutableState.update { current ->
             val mayMove = requestedIntent == cameraIntent && (!initial || !userMovedCamera)
-            current.located(phase, read, initial, mayMove, { classifyTerritory(it)?.mapProvider }, { ++sequence })
+            current.located(phase, read, initial, mayMove) { ++sequence }
         }
         return phase == LocatePhase.QUICK && read.failure == null
     }
@@ -304,7 +296,7 @@ class DiscoveryViewModel(
         locationTrackingJob = null
         // Keep the last local coordinate for nearby lists; it is no longer eligible for SDK display.
         mutableState.update { it.copy(
-            locating = false, locationProvider = null,
+            locating = false, locationShown = false,
             cameraCommand = it.cameraCommand.takeUnless { command -> command is DiscoveryCameraCommand.Locate },
         ) }
     }
@@ -322,7 +314,7 @@ class DiscoveryViewModel(
                 if (result.permissionDenied) locationTrackingEnabled = false
                 val location = result.fix?.coordinate
                 mutableState.update { it.copy(
-                    location = location, locationProvider = location?.let(classifyTerritory)?.mapProvider,
+                    location = location, locationShown = location != null,
                     cameraCommand = if (result.permissionDenied && it.cameraCommand is DiscoveryCameraCommand.Locate)
                         null else it.cameraCommand,
                 ) }
@@ -400,8 +392,7 @@ class DiscoveryViewModel(
 
     private fun validViewportMembers(current: DiscoveryUiState, ids: Set<String>): Boolean = ids.all { id ->
         val point = current.pointsById[id]
-        point != null && preparedData?.providersByPoint?.get(id) == current.provider &&
-            (current.filters.isEmpty() || point.subjectId in current.filters)
+        point != null && (current.filters.isEmpty() || point.subjectId in current.filters)
     }
 
     fun setListMode(enabled: Boolean) { mutableState.update {
@@ -409,34 +400,25 @@ class DiscoveryViewModel(
     } }
     fun setNearby(enabled: Boolean) { mutableState.update { it.copy(nearby = enabled && it.location != null) } }
     fun setGroupByEpisode(enabled: Boolean) { mutableState.update { it.copy(groupByEpisode = enabled) } }
-    fun selectProvider(provider: MapProvider) {
-        userMovedCamera = true
-        cameraIntent++
-        val ids = focusPointIds
-        mutableState.update { it.copy(provider = provider, listMode = false,
-            cameraCommand = DiscoveryCameraCommand.FitAll(++sequence, ids), message = null)
-            .invalidatedViewport(DiscoveryViewportInvalidation.CAMERA) }
-    }
     fun mapUnavailable() { mutableState.update {
         // The map area itself says the map failed and offers a retry.
         it.copy(listMode = true, mapFailed = true, message = null)
             .invalidatedViewport(DiscoveryViewportInvalidation.MAP_LIFECYCLE)
     } }
     fun cameraChanged(camera: DiscoveryCameraPosition) {
-        if (camera.provider != state.value.provider) return
         if (camera != lastCamera) invalidateViewport(DiscoveryViewportInvalidation.CAMERA)
         lastCamera = camera
         preferences.saveCamera(camera)
     }
     fun cameraCommandApplied(commandSequence: Long, camera: DiscoveryCameraPosition) {
-        if (state.value.cameraCommand?.sequence != commandSequence || camera.provider != state.value.provider) return
+        if (state.value.cameraCommand?.sequence != commandSequence) return
         cameraChanged(camera)
         mutableState.update { it.copy(cameraCommand = null) }
     }
     fun mapDetached() {
         invalidateViewport(DiscoveryViewportInvalidation.MAP_LIFECYCLE)
         val camera = lastCamera ?: return
-        if (camera.provider != state.value.provider || state.value.cameraCommand != null) return
+        if (state.value.cameraCommand != null) return
         mutableState.update { it.copy(cameraCommand = restore(camera)) }
     }
     fun manualMove() {
@@ -458,7 +440,7 @@ class DiscoveryViewModel(
         val focus = discoveryFocus(current, pointIds)
         mutableState.update { it.copy(
             // Nothing mappable to fit: the card still shows the work, the map just stays put.
-            provider = focus.provider, filters = focus.filters,
+            filters = focus.filters,
             cameraCommand = if (focus.pointIds.isEmpty()) null else DiscoveryCameraCommand.FitAll(++sequence, focus.pointIds),
         ).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA, filtersChanged = it.filters != focus.filters) }
         savedState["filters"] = state.value.filters.toLongArray()
@@ -480,12 +462,9 @@ class DiscoveryViewModel(
         userMovedCamera = true
         cameraIntent++
         focusPointIds = setOf(id)
-        val provider = preparedData?.providersByPoint?.get(id)
         mutableState.update { current -> current.copy(
-            provider = provider ?: current.provider,
             filters = if (current.filters.isEmpty()) emptySet() else current.filters + point.subjectId,
-            // A spot outside both map regions opens in the card only; the map stays put.
-            cameraCommand = provider?.let { DiscoveryCameraCommand.Focus(++sequence, id, minimallyPan = fromMap) },
+            cameraCommand = DiscoveryCameraCommand.Focus(++sequence, id, minimallyPan = fromMap),
         ).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA,
             filtersChanged = current.filters.isNotEmpty() && point.subjectId !in current.filters) }
         savedState["filters"] = state.value.filters.toLongArray()
@@ -551,40 +530,33 @@ class DiscoveryViewModel(
     }
 }
 
-internal data class DiscoveryFocus(val provider: MapProvider, val filters: Set<Long>, val pointIds: Set<String>)
+internal data class DiscoveryFocus(val filters: Set<Long>, val pointIds: Set<String>)
 
 internal fun discoveryFocus(state: DiscoveryUiState, requestedIds: Set<String>?): DiscoveryFocus {
     val candidates = state.mapPoints.filter { point ->
         if (requestedIds != null) point.id in requestedIds else state.filters.isEmpty() || point.subjectId in state.filters
     }
-    val providers = candidates.mapTo(linkedSetOf()) { it.provider }
-    // A single-provider result has an unambiguous destination; mixed results stay in the current group.
-    val provider = providers.singleOrNull() ?: state.provider
     val filters = if (requestedIds != null && state.filters.isNotEmpty()) {
         state.filters + candidates.map { it.subjectId }
     } else state.filters
-    return DiscoveryFocus(provider, filters, candidates.filter { it.provider == provider }.mapTo(linkedSetOf()) { it.id })
+    return DiscoveryFocus(filters, candidates.mapTo(linkedSetOf()) { it.id })
 }
 
 internal data class PreparedDiscoveryData(
     val snapshot: DiscoverySnapshot,
-    val providersByPoint: Map<String, MapProvider?>,
     val mapPoints: List<DiscoveryMapPoint>,
     val pointsById: Map<String, DiscoveryPoint>,
-    val providerChoices: Set<MapProvider>,
     val searchIndex: DiscoverySearchIndex,
     val membershipRevision: Long,
     val nearbyRevision: Long,
 ) {
     val mapDataVersion: String get() = "${snapshot.version}:$membershipRevision"
-    val unresolvedCount: Int get() = pointsById.size - mapPoints.size
 }
 
 /** Immutable worker result; a cancelled generation never marks the shared cache current. */
 internal fun prepareDiscoveryData(
     snapshot: DiscoverySnapshot,
     previous: PreparedDiscoveryData?,
-    classifyTerritory: (GeoPoint) -> TerritoryRegion?,
     trace: DiscoveryLoadTrace = DiscoveryLoadTrace(),
     checkCancellation: () -> Unit = {},
 ): PreparedDiscoveryData {
@@ -593,27 +565,16 @@ internal fun prepareDiscoveryData(
         previous.snapshot.points === snapshot.points && previous.snapshot.subjects === snapshot.subjects
     ) return previous.copy(snapshot = snapshot)
     val sameGeneration = previous?.snapshot?.version == snapshot.version
-    var classified = 0L
-    val providers = trace.measure(DiscoveryLoadPhase.CLASSIFY, snapshot.points.size.toLong()) { snapshot.points.associate { point ->
-        checkCancellation()
-        val canReuse = sameGeneration && previous!!.pointsById[point.id]?.coordinate == point.coordinate &&
-            point.id in previous.providersByPoint
-        point.id to if (canReuse) previous!!.providersByPoint[point.id] else {
-            classified++
-            classifyTerritory(point.coordinate)?.mapProvider
-        }
-    } }
-    trace.increment(DiscoveryLoadCounter.CLASSIFIED_POINT_COUNT, classified)
     val subjects = snapshot.subjects.associateBy { it.id }
     val pointsById = LinkedHashMap<String, DiscoveryPoint>(snapshot.points.size)
-    val mapPoints = trace.measure(DiscoveryLoadPhase.MAP_POINT_PREPARE, snapshot.points.size.toLong()) { snapshot.points.mapNotNull { point ->
+    // One WGS-84 map shows every place; regions matter only when a route is planned.
+    val mapPoints = trace.measure(DiscoveryLoadPhase.MAP_POINT_PREPARE, snapshot.points.size.toLong()) { snapshot.points.map { point ->
         checkCancellation()
         pointsById[point.id] = point
-        val provider = providers[point.id] ?: return@mapNotNull null
         val subject = subjects[point.subjectId]
         DiscoveryMapPoint(
             id = point.id, subjectId = point.subjectId, coordinate = point.coordinate,
-            provider = provider, title = point.displayName,
+            title = point.displayName,
             colorArgb = subjectColor(subject?.color, point.subjectId),
             imageUrl = point.imageUrl, subjectImageUrl = subject?.anime?.imageUrl,
             subjectTitle = subject?.name,
@@ -621,8 +582,7 @@ internal fun prepareDiscoveryData(
     } }
     // Cache repair can restore members or correct coordinates within the same source generation.
     val membershipChanged = previous == null || !sameGeneration || previous.pointsById.keys != pointsById.keys ||
-        pointsById.any { (id, point) -> previous.pointsById[id]?.coordinate != point.coordinate } ||
-        previous.providersByPoint != providers
+        pointsById.any { (id, point) -> previous.pointsById[id]?.coordinate != point.coordinate }
     val revision = (previous?.membershipRevision ?: 0) + if (membershipChanged) 1 else 0
     val nearbyChanged = previous == null || previous.pointsById.keys != pointsById.keys ||
         pointsById.any { (id, point) ->
@@ -631,7 +591,7 @@ internal fun prepareDiscoveryData(
         }
     val nearbyRevision = (previous?.nearbyRevision ?: 0) + if (nearbyChanged) 1 else 0
     return PreparedDiscoveryData(
-        snapshot, providers, mapPoints, pointsById, mapPoints.mapTo(linkedSetOf()) { it.provider },
+        snapshot, mapPoints, pointsById,
         trace.measure(DiscoveryLoadPhase.SEARCH_INDEX_BUILD, snapshot.points.size.toLong()) {
             DiscoverySearchIndex(snapshot, checkCancellation)
         }, revision, nearbyRevision,

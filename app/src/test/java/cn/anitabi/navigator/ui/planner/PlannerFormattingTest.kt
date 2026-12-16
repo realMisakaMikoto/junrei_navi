@@ -135,11 +135,11 @@ class PlannerFormattingTest {
     }
 
     @Test
-    fun `walking-only result explains the Routes API Japan limitation`() {
+    fun `walking-only result is never passed off as transit`() {
         val message = plannerFailureMessage(TransitRideUnavailableException())
 
         assertTrue(message.contains("不会把全程步行当作公交"))
-        assertTrue(message.contains("日本"))
+        assertTrue(message.contains("没有收录"))
     }
 
     @Test

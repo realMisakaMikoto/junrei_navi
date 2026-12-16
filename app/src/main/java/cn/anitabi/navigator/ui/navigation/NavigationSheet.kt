@@ -1,7 +1,5 @@
 package cn.anitabi.navigator.ui.navigation
 
-import android.content.Intent
-import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -14,7 +12,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -23,7 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -33,11 +29,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
-import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.isExternalMapNavigation
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -54,8 +47,6 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 
-/** Overlay or notification access is missing; the message comes from the navigation service. */
-private const val VISIBLE_CONTROL_MESSAGE = "悬浮窗或可见的导航通知"
 private val COMPACT_PANEL_HEIGHT = 360.dp
 private const val LARGE_FONT_SCALE = 1.5f
 
@@ -66,10 +57,6 @@ internal class NavigationActions(
     val onStop: () -> Unit = {},
     val onArrived: () -> Unit = {},
     val onRefreshTransit: () -> Unit = {},
-    val onOpenExternalLeg: () -> Unit = {},
-    val onStartNextExternalLeg: () -> Unit = {},
-    val onPauseExternal: () -> Unit = {},
-    val onResumeExternal: () -> Unit = {},
     val onEditFuture: () -> Unit = {},
     /** Opens the system page for background running. Null hides the one-time tip. */
     val onOpenBackgroundSettings: (() -> Unit)? = null,
@@ -96,7 +83,7 @@ internal fun navigationSlots(
                 .testTag(TestTags.NAVIGATION_CONTROL_PANEL),
         ) { NavigationBody(plan, state, actions, showTransit) }
     },
-    footer = { NavigationFooter(plan, state, actions) },
+    footer = { NavigationFooter(state, actions) },
 )
 
 /**
@@ -110,19 +97,13 @@ internal fun NavigationDetailPanel(
     onStop: () -> Unit,
     onArrived: () -> Unit,
     onRefreshTransit: () -> Unit,
-    onOpenExternalLeg: () -> Unit,
-    onStartNextExternalLeg: () -> Unit,
-    onPauseExternal: () -> Unit,
-    onResumeExternal: () -> Unit,
     onEditFuture: () -> Unit,
     modifier: Modifier = Modifier,
     transitDetailsScrollable: Boolean,
     fillAvailableHeight: Boolean,
 ) {
     val actions = NavigationActions(
-        onStop = onStop, onArrived = onArrived, onRefreshTransit = onRefreshTransit,
-        onOpenExternalLeg = onOpenExternalLeg, onStartNextExternalLeg = onStartNextExternalLeg,
-        onPauseExternal = onPauseExternal, onResumeExternal = onResumeExternal, onEditFuture = onEditFuture,
+        onStop = onStop, onArrived = onArrived, onRefreshTransit = onRefreshTransit, onEditFuture = onEditFuture,
     )
     Surface(
         color = LocalAppColors.current.surface,
@@ -141,7 +122,7 @@ internal fun NavigationDetailPanel(
                 ) {
                     NavigationHeader(plan, state, onBack = null)
                     NavigationBody(plan, state, actions, transitDetailsScrollable)
-                    NavigationFooter(plan, state, actions)
+                    NavigationFooter(state, actions)
                 }
             } else {
                 Column(Modifier.fillMaxSize().then(padded)) {
@@ -149,7 +130,7 @@ internal fun NavigationDetailPanel(
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                         NavigationBody(plan, state, actions, transitDetailsScrollable)
                     }
-                    NavigationFooter(plan, state, actions)
+                    NavigationFooter(state, actions)
                 }
             }
         }
@@ -192,7 +173,6 @@ private fun NavigationBody(
     showTransit: Boolean,
 ) {
     val c = LocalAppColors.current
-    val external = plan.executionStrategy.isExternalMapNavigation()
     val progress = state.progress
     navigationStatusLine(plan, state)?.let { line ->
         Text(line, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
@@ -218,15 +198,11 @@ private fun NavigationBody(
                 .semantics { stateDescription = NavigationCopy.progress(completed, total) },
         )
     }
-    if (external && progress?.isPaused == true) Notice(NavigationCopy.PAUSED, icon = Icons.Rounded.Pause)
-    if (state.isRerouting && !external) {
+    if (state.isRerouting) {
         Notice(NavigationCopy.REROUTING, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
     state.errorMessage?.let { message ->
         Notice(message, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, warning = true)
-    }
-    if (external && progress?.isPaused == true && state.errorMessage?.contains(VISIBLE_CONTROL_MESSAGE) == true) {
-        VisibleControlSettings()
     }
     val openBackgroundSettings = actions.onOpenBackgroundSettings
     if (openBackgroundSettings != null && state.isRunning && !isTerminal(progress?.state)) {
@@ -271,95 +247,17 @@ private fun BackgroundTip(onOpen: () -> Unit, onDismiss: () -> Unit) {
     }
 }
 
-/** Shortcuts to the two system pages that let external hand-off show its controls. */
 @Composable
-private fun VisibleControlSettings() {
-    val context = LocalContext.current
-    Row(Modifier.fillMaxWidth().padding(vertical = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-        OutlineButton(
-            NavigationCopy.OVERLAY_SETTINGS,
-            onClick = {
-                context.startActivity(
-                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri()),
-                )
-            },
-            modifier = Modifier.weight(1f),
-        )
-        OutlineButton(
-            NavigationCopy.NOTIFICATION_SETTINGS,
-            onClick = {
-                context.startActivity(
-                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
-                )
-            },
+private fun NavigationFooter(state: NavigationRuntimeState, actions: NavigationActions) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+        OutlineButton(NavigationCopy.END, onClick = actions.onStop, modifier = Modifier.weight(1f))
+        InkButton(
+            NavigationCopy.ARRIVED,
+            onClick = actions.onArrived,
+            enabled = state.isRunning && state.progress?.state == NavigationState.NAVIGATING,
+            icon = Icons.Rounded.Flag,
             modifier = Modifier.weight(1f),
         )
     }
 }
 
-@Composable
-private fun NavigationFooter(plan: TourPlan, state: NavigationRuntimeState, actions: NavigationActions) {
-    val progress = state.progress
-    if (plan.executionStrategy.isExternalMapNavigation() && progress != null) {
-        ExternalActions(plan, state, progress, actions)
-    } else {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            OutlineButton(NavigationCopy.END, onClick = actions.onStop, modifier = Modifier.weight(1f))
-            InkButton(
-                NavigationCopy.ARRIVED,
-                onClick = actions.onArrived,
-                enabled = state.isRunning && progress?.state == NavigationState.NAVIGATING,
-                icon = Icons.Rounded.Flag,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-/** The tour continues in Google Maps or AMap; each step there is an explicit tap here. */
-@Composable
-private fun ExternalActions(
-    plan: TourPlan,
-    state: NavigationRuntimeState,
-    progress: NavigationProgress,
-    actions: NavigationActions,
-) {
-    val terminal = isTerminal(progress.state)
-    Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
-        if (!terminal && !progress.isPaused) {
-            val primary: Pair<String, () -> Unit>? = when (progress.state) {
-                NavigationState.DWELLING -> NavigationCopy.LEAVE_EARLY to actions.onStartNextExternalLeg
-                NavigationState.NEXT_STOP -> NavigationCopy.NEXT_LEG to actions.onStartNextExternalLeg
-                NavigationState.NAVIGATING,
-                NavigationState.ARRIVING,
-                NavigationState.PLANNED,
-                -> openLegLabel(plan) to actions.onOpenExternalLeg
-                else -> null
-            }
-            val canArrive = state.isRunning &&
-                progress.state in setOf(NavigationState.NAVIGATING, NavigationState.ARRIVING)
-            if (primary != null || canArrive) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    primary?.let { (label, onClick) -> InkButton(label, onClick = onClick, modifier = Modifier.weight(1f)) }
-                    if (canArrive) OutlineButton(NavigationCopy.ARRIVED, onClick = actions.onArrived, modifier = Modifier.weight(1f))
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            val needsResume = externalTransitNeedsResume(state.isRunning, progress.isPaused)
-            if (!terminal) {
-                OutlineButton(
-                    if (needsResume) NavigationCopy.RESUME else NavigationCopy.PAUSE,
-                    onClick = if (needsResume) actions.onResumeExternal else actions.onPauseExternal,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            OutlineButton(
-                NavigationCopy.END_TRIP,
-                onClick = actions.onStop,
-                enabled = !terminal,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}

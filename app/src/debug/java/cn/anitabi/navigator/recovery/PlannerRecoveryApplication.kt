@@ -10,7 +10,6 @@ import cn.anitabi.navigator.BuildConfig
 import cn.anitabi.navigator.MainActivity
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
@@ -99,8 +98,7 @@ class PlannerRecoveryApplication : AnitabiApplication() {
         }
         result.appSettingsStore.markOnboardingComplete()
         result.appSettingsStore.setAppearance(AppAppearance.LIGHT)
-        result.appSettingsStore.setAmapPrivacyConsent(false)
-        result.discoveryPreferences.saveCamera(DiscoveryCameraPosition(GeoPoint(0.0, 0.0), 5f, 0f, 0f, MapProvider.AMAP))
+        result.discoveryPreferences.saveCamera(DiscoveryCameraPosition(GeoPoint(0.0, 0.0), 5f, 0f, 0f))
         return result
     }
 

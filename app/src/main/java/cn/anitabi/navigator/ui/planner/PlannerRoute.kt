@@ -1,13 +1,10 @@
 package cn.anitabi.navigator.ui.planner
 
-import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.map.routeMapContent
 import cn.anitabi.navigator.ui.map.stopsMapContent
 import android.annotation.SuppressLint
 import android.Manifest
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -28,13 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
-import cn.anitabi.navigator.navigation.NavigationControlAvailability
-import cn.anitabi.navigator.navigation.requestGoogleNavigationTerms
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.isExternalMapNavigation
-import androidx.core.content.ContextCompat
-import android.content.pm.PackageManager
-import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -52,143 +43,38 @@ import cn.anitabi.navigator.ui.design.TextAction
 @Composable
 fun PlannerRoute(
     viewModel: PlannerViewModel,
-    classify: (GeoPoint) -> TerritoryRegion?,
     onBack: () -> Unit,
     onStartNavigation: (TourPlan) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var pendingNavigationPlan by remember { mutableStateOf<TourPlan?>(null) }
-    var navigationTermsRequestInFlight by remember { mutableStateOf(false) }
-    val startAfterPermissions: (TourPlan) -> Unit = { pending ->
-        if (!requiresGoogleNavigationTerms(pending)) {
-            onStartNavigation(pending)
-        } else {
-            val activity = context.findActivity()
-            if (activity == null) {
-                viewModel.navigationPermissionDenied(RouteErrorCopy.TERMS_FAILED)
-            } else if (!navigationTermsRequestInFlight) {
-                navigationTermsRequestInFlight = true
-                requestGoogleNavigationTerms(
-                    activity = activity,
-                    onReady = {
-                        navigationTermsRequestInFlight = false
-                        onStartNavigation(pending)
-                    },
-                    onError = { message ->
-                        navigationTermsRequestInFlight = false
-                        viewModel.navigationPermissionDenied(message)
-                    },
-                )
-            }
-        }
-    }
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { result ->
         if (result.values.any { it }) viewModel.setUseCurrentLocation() else viewModel.locationPermissionDenied()
     }
-    val overlayPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) {
-        val pending = pendingNavigationPlan
-        if (pending == null) return@rememberLauncherForActivityResult
-        val hasFineLocation = AndroidLocationProvider.hasFineLocationPermission(context)
-        val hasControl = NavigationControlAvailability.hasExternalTransitControl(context)
-        if (hasFineLocation && hasControl) {
-            pendingNavigationPlan = null
-            startAfterPermissions(pending)
-        } else {
-            viewModel.navigationPermissionDenied(
-                externalTransitPermissionError(hasFineLocation, hasControl, pending.executionStrategy)
-                    ?: externalMapStartFailureMessage(pending.executionStrategy),
-            )
-        }
-    }
     val navigationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) {
-        val pending = pendingNavigationPlan
-        if (pending == null) return@rememberLauncherForActivityResult
-        if (pending.executionStrategy.isExternalMapNavigation()) {
-            val hasFineLocation = AndroidLocationProvider.hasFineLocationPermission(context)
-            val hasControl = NavigationControlAvailability.hasExternalTransitControl(context)
-            when {
-                hasFineLocation && hasControl -> {
-                    pendingNavigationPlan = null
-                    startAfterPermissions(pending)
-                }
-                hasFineLocation -> {
-                    viewModel.navigationPermissionDenied(externalMapControlMessage(pending.executionStrategy))
-                    overlayPermissionLauncher.launch(overlaySettingsIntent(context))
-                }
-                else -> viewModel.navigationPermissionDenied(
-                    externalTransitPermissionError(hasFineLocation, hasControl, pending.executionStrategy)
-                        ?: externalMapStartFailureMessage(pending.executionStrategy),
-                )
-            }
-        } else {
-            pendingNavigationPlan = null
-            val hasLocation = AndroidLocationProvider.hasLocationPermission(context)
-            val hasNotifications = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-                PackageManager.PERMISSION_GRANTED
-            val permissionError = navigationPermissionError(hasLocation, hasNotifications)
-            if (permissionError == null) {
-                startAfterPermissions(pending)
-            } else {
-                viewModel.navigationPermissionDenied(permissionError)
-            }
-        }
+        val pending = pendingNavigationPlan ?: return@rememberLauncherForActivityResult
+        pendingNavigationPlan = null
+        val permissionError = navigationPermissionError(
+            hasLocation = AndroidLocationProvider.hasLocationPermission(context),
+            hasNotifications = hasNotificationPermission(context),
+        )
+        if (permissionError == null) onStartNavigation(pending) else viewModel.navigationPermissionDenied(permissionError)
     }
     val startNavigation: (TourPlan) -> Unit = { plan ->
-        if (plan.executionStrategy.isExternalMapNavigation()) {
-            NavigationControlAvailability.ensureChannel(context)
-            val hasFineLocation = AndroidLocationProvider.hasFineLocationPermission(context)
-            val hasControl = NavigationControlAvailability.hasExternalTransitControl(context)
-            if (hasFineLocation && hasControl) {
-                startAfterPermissions(plan)
-            } else {
-                pendingNavigationPlan = plan
-                val notificationPermissionMissing =
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.POST_NOTIFICATIONS,
-                        ) != PackageManager.PERMISSION_GRANTED
-                val permissions = externalTransitRuntimePermissions(
-                    hasFineLocation = hasFineLocation,
-                    requestNotificationPermission = !hasControl && notificationPermissionMissing,
-                )
-                if (permissions.isNotEmpty()) {
-                    navigationPermissionLauncher.launch(permissions.toTypedArray())
-                } else {
-                    viewModel.navigationPermissionDenied(
-                        externalMapControlMessage(plan.executionStrategy),
-                    )
-                    overlayPermissionLauncher.launch(overlaySettingsIntent(context))
-                }
-            }
+        val permissions = navigationRuntimePermissions(
+            hasLocation = AndroidLocationProvider.hasLocationPermission(context),
+            hasNotifications = hasNotificationPermission(context),
+        )
+        if (permissions.isEmpty()) {
+            onStartNavigation(plan)
         } else {
-            val hasLocation = AndroidLocationProvider.hasLocationPermission(context)
-            val hasNotifications = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-                PackageManager.PERMISSION_GRANTED
-            if (hasLocation && hasNotifications) {
-                startAfterPermissions(plan)
-            } else {
-                pendingNavigationPlan = plan
-                val permissions = buildList {
-                    if (!hasLocation) {
-                        add(Manifest.permission.ACCESS_FINE_LOCATION)
-                        add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                    }
-                    if (!hasNotifications) {
-                        add(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                }
-                navigationPermissionLauncher.launch(permissions.toTypedArray())
-            }
+            pendingNavigationPlan = plan
+            navigationPermissionLauncher.launch(permissions.toTypedArray())
         }
     }
     val plan = state.plan
@@ -213,7 +99,7 @@ fun PlannerRoute(
             TextAction(DraftCopy.BACK_TRIPS, onBack, Modifier.fillMaxWidth())
         }
     } else {
-        val stops = remember(state.selectedPoints, classify) { stopsMapContent(state.selectedPoints, classify) }
+        val stops = remember(state.selectedPoints) { stopsMapContent(state.selectedPoints) }
         val route = remember(plan) { plan?.let(::routeMapContent) }
         PlannerScreen(
             state = state,
@@ -238,7 +124,6 @@ fun PlannerRoute(
                 onTransitTravelModeToggle = viewModel::toggleTransitTravelMode,
                 onDwellChange = viewModel::setDwellMinutes,
                 onGenerate = viewModel::generate,
-                onUseAmapExternalFallback = viewModel::useAmapExternalFallback,
                 onCloseRoute = if (state.restoredTourId != null) onBack else viewModel::clearPlan,
                 onMove = viewModel::moveDraft,
                 onApplyOrder = viewModel::applyManualOrder,

@@ -111,7 +111,7 @@ class DiscoveryNearbyUiBenchmarkInstrumentedTest {
                     override fun saveCamera(camera: DiscoveryCameraPosition) = Unit
                 }, object : CurrentLocationProvider {
                     override suspend fun currentLocation(): GeoPoint = fixture.location.get()
-                }, { TerritoryRegion.OTHER }, SavedStateHandle(), trace = fixture.trace)
+                }, SavedStateHandle(), trace = fixture.trace)
                 owner.put("nearby-probe", requireNotNull(model))
                 ownerJob = requireNotNull(model).viewModelScope.coroutineContext[Job]
                 displayed.value = model
@@ -126,7 +126,7 @@ class DiscoveryNearbyUiBenchmarkInstrumentedTest {
                             displayed.value?.let { vm ->
                                 val state by vm.state.collectAsState()
                                 MapHomeScreen(
-                                    ui = HomeUi(discovery = state, privacyReady = true, imagesEnabled = true,
+                                    ui = HomeUi(discovery = state, imagesEnabled = true,
                                         classify = { TerritoryRegion.OTHER }),
                                     actions = HomeActions(
                                         onDetent = vm::setDetent, onPanelPresentation = vm::rememberPanel,

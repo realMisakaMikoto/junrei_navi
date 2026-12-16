@@ -3,13 +3,13 @@ package cn.anitabi.navigator.navigation
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.repository.SavedTour
 import org.junit.Assert.assertFalse
@@ -19,101 +19,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NavigationServiceActionPolicyTest {
-    @Test
-    fun `location foreground actions require fine permission before promotion`() {
-        assertTrue(
-            externalLocationForegroundActionRequiresFinePermission(
-                NavigationService.ACTION_PREPARE_HANDOFF,
-            ),
-        )
-        assertTrue(
-            externalLocationForegroundActionRequiresFinePermission(
-                NavigationService.ACTION_PREPARE_NEXT_HANDOFF,
-            ),
-        )
-        assertTrue(
-            externalLocationForegroundActionRequiresFinePermission(
-                NavigationService.ACTION_CONFIRM_EXTERNAL_ARRIVAL,
-            ),
-        )
-        assertTrue(
-            externalLocationForegroundActionRequiresFinePermission(
-                NavigationService.ACTION_RESUME_EXTERNAL,
-            ),
-        )
-    }
-
-    @Test
-    fun `pause and end stay available without location foreground promotion`() {
-        assertFalse(
-            externalLocationForegroundActionRequiresFinePermission(
-                NavigationService.ACTION_PAUSE_EXTERNAL,
-            ),
-        )
-        assertFalse(
-            externalLocationForegroundActionRequiresFinePermission(
-                NavigationService.ACTION_END_EXTERNAL,
-            ),
-        )
-        assertFalse(externalLocationForegroundActionRequiresFinePermission(null))
-    }
-
-    @Test
-    fun `external start and reload hints require fine location without changing road policy`() {
-        listOf(
-            NavigationService.ACTION_START,
-            NavigationService.ACTION_RELOAD_TOUR,
-            null,
-        ).forEach { action ->
-            assertTrue(locationForegroundRequestRequiresFinePermission(action, requireFineLocation = true))
-            assertFalse(locationForegroundRequestRequiresFinePermission(action, requireFineLocation = false))
-        }
-        assertTrue(
-            navigationPlanRequiresFineLocationForeground(
-                TravelMode.TRANSIT,
-                TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
-            ),
-        )
-        listOf(TravelMode.DRIVE, TravelMode.BIKE, TravelMode.WALK, TravelMode.TRANSIT).forEach { mode ->
-            assertTrue(
-                navigationPlanRequiresFineLocationForeground(
-                    mode,
-                    TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND,
-                ),
-            )
-        }
-        assertFalse(
-            navigationPlanRequiresFineLocationForeground(
-                TravelMode.WALK,
-                TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES,
-            ),
-        )
-    }
-
-    @Test
-    fun `location permission copy preserves Google Japan and identifies AMap`() {
-        assertEquals(
-            "需要精确定位权限才能继续日本公交行程",
-            externalLocationPermissionMessage(
-                TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
-                resume = false,
-            ),
-        )
-        assertEquals(
-            "需要精确定位权限才能恢复高德地图外部分段导航",
-            externalLocationPermissionMessage(
-                TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND,
-                resume = true,
-            ),
-        )
-    }
-
-    @Test
-    fun `external transit keeps receiving location fixes while stationary`() {
-        assertEquals(0f, navigationLocationUpdateMinDistanceMeters(isExternalJapanTransit = true), 0f)
-        assertEquals(2f, navigationLocationUpdateMinDistanceMeters(isExternalJapanTransit = false), 0f)
-    }
-
     @Test
     fun `foreground promotion failure preserves recovery data and stops running flags`() {
         val plan = plan()
@@ -155,31 +60,6 @@ class NavigationServiceActionPolicyTest {
                 assertFalse(promoted)
                 assertEquals(1, failures)
         }
-    }
-
-    @Test
-    fun `paused and terminal external progress hides the overlay immediately`() {
-        val navigating = NavigationProgress(tourId = "tour", state = NavigationState.NAVIGATING)
-
-        listOf(
-            NavigationState.NAVIGATING,
-            NavigationState.ARRIVING,
-            NavigationState.DWELLING,
-            NavigationState.NEXT_STOP,
-        ).forEach { state ->
-            assertFalse(externalTransitOverlayMustHideImmediately(navigating.copy(state = state)))
-        }
-        assertTrue(externalTransitOverlayMustHideImmediately(navigating.copy(isPaused = true)))
-        assertTrue(
-            externalTransitOverlayMustHideImmediately(
-                navigating.copy(state = NavigationState.COMPLETED),
-            ),
-        )
-        assertTrue(
-            externalTransitOverlayMustHideImmediately(
-                navigating.copy(state = NavigationState.ENDED),
-            ),
-        )
     }
 
     @Test
@@ -312,7 +192,7 @@ class NavigationServiceActionPolicyTest {
             estimatedDurationSeconds = 0.0,
             attribution = emptyList(),
             initialStart = point.coordinate,
-            executionStrategy = TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
+            mapProvider = MapProvider.TRANSITOUS,
         )
     }
 }

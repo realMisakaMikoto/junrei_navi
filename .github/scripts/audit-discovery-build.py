@@ -122,7 +122,7 @@ def main():
         require(re.fullmatch('[a-f0-9]{40}', args.source_sha) is not None, 'invalid_source_sha')
         result = subprocess.run([args.apkanalyzer, 'manifest', 'print', str(args.apk)], capture_output=True, timeout=120)
         require(result.returncode == 0, 'manifest_inspection_failed')
-        specification = importlib.util.spec_from_file_location('amap_dex_reader', Path(__file__).with_name('audit-amap-r8.py'))
+        specification = importlib.util.spec_from_file_location('dex_classes', Path(__file__).with_name('dex-classes.py'))
         reader = importlib.util.module_from_spec(specification)
         specification.loader.exec_module(reader)
         with zipfile.ZipFile(args.apk) as apk:

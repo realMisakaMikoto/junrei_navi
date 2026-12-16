@@ -130,3 +130,27 @@ export type NormalizedRoute = Readonly<{
   encodedPolyline?: string;
   legs: NormalizedRouteLeg[];
 }>;
+
+// v3: one Mapbox base map everywhere, so every shape the client receives is WGS-84.
+export type V3Provider = "GOOGLE" | "AMAP" | "TRANSITOUS";
+
+export type V3ProviderMetadata = Readonly<{
+  provider: V3Provider;
+  coordinateSystem: "WGS84";
+  regionDataVersion: string;
+  attribution?: string;
+}>;
+
+export type V3MatrixResponse = NormalizedMatrix & V3ProviderMetadata;
+export type V3RouteResponse = NormalizedRoute & V3ProviderMetadata;
+
+export type V3Policy = Readonly<{
+  apiVersion: "3";
+  regionDataVersion: string;
+  minimumAppVersion: string;
+  providers: Readonly<{
+    google: "enabled" | "disabled";
+    amap: "enabled" | "disabled";
+    transitous: "enabled" | "disabled";
+  }>;
+}>;

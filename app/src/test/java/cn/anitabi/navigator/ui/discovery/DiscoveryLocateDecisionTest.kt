@@ -1,7 +1,6 @@
 package cn.anitabi.navigator.ui.discovery
 
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.ui.copy.MessageCopy
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraCommand
 import cn.anitabi.navigator.ui.discovery.map.targetZoom
@@ -18,7 +17,7 @@ class DiscoveryLocateDecisionTest {
     private val nearTokyo = GeoPoint(35.6812, 139.7673)
     /** About 2 km north of [tokyo]. */
     private val farTokyo = GeoPoint(35.6992, 139.7671)
-    private val locating = DiscoveryUiState(locating = true, provider = MapProvider.AMAP)
+    private val locating = DiscoveryUiState(locating = true)
     private var sequence = 10L
 
     @Test fun quickFixMovesTheMapAndEndsTheWait() {
@@ -26,8 +25,7 @@ class DiscoveryLocateDecisionTest {
         val command = next.cameraCommand as DiscoveryCameraCommand.Locate
         assertFalse(next.locating)
         assertEquals(tokyo, next.location)
-        assertEquals(MapProvider.GOOGLE, next.provider)
-        assertEquals(MapProvider.GOOGLE, next.establishedLocationProvider)
+        assertTrue(next.locationEstablished)
         assertEquals(16f, command.zoom)
         assertTrue(command.animate)
         assertEquals(11L, command.sequence)
@@ -100,7 +98,6 @@ class DiscoveryLocateDecisionTest {
         }
         val revoked = settled.apply(LocatePhase.REFINE, DiscoveryLocationRead(null, DiscoveryLocateFailure.PERMISSION))
         assertNull(revoked.location)
-        assertNull(revoked.locationProvider)
     }
 
     @Test fun locateZoomFollowsAccuracy() {
@@ -121,7 +118,7 @@ class DiscoveryLocateDecisionTest {
     }
 
     private fun settledAt(location: GeoPoint) = DiscoveryUiState(
-        location = location, locationProvider = MapProvider.GOOGLE, establishedLocationProvider = MapProvider.GOOGLE,
+        location = location, locationEstablished = true,
     )
 
     private fun DiscoveryUiState.apply(
@@ -129,5 +126,5 @@ class DiscoveryLocateDecisionTest {
         read: DiscoveryLocationRead,
         initial: Boolean = false,
         mayMove: Boolean = true,
-    ) = located(phase, read, initial, mayMove, { MapProvider.GOOGLE }, { ++sequence })
+    ) = located(phase, read, initial, mayMove) { ++sequence }
 }

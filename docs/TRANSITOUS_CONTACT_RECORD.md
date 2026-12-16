@@ -33,3 +33,15 @@ realMisakaMikoto / https://github.com/realMisakaMikoto
 1. 保存维护者提出的附加限制，并落实到代码、发布检查清单和文档。
 2. 不公开对方不希望公开的个人信息。
 3. 每次发布重新检查 <https://transitous.org/api/>；如果政策或项目请求负载变化，重新评估并主动沟通。
+
+## v0.4：改由后端调用
+
+v0.2.1 到 v0.3.1 不使用 Transitous。从 v0.4 起，日本行程的公共交通重新使用 Transitous，但请求改由项目后端发出，手机不直接访问 Transitous：
+
+- 只调用 `https://api.transitous.org/api/v6/plan`，每段行程一次点对点查询；
+- User-Agent 为 `AnitabiNavigatorBackend/0.4 (+https://github.com/realMisakaMikoto/junrei_navi)`，可用 `ANITABI_TRANSITOUS_USER_AGENT` 覆盖；
+- 默认关闭，部署时以 `ANITABI_TRANSITOUS_ENABLED=1` 打开；后端每日自限 2,000 次查询（`ANITABI_TRANSITOUS_DAILY_LIMIT`），所有用户共享；
+- 公交行程不会自动重算，只在用户手动刷新后续公交或恢复中断的行程时重新查询；
+- 应用界面在使用 Transitous 的行程上显示「公共交通数据：Transitous 及其开放数据来源 · transitous.org」。
+
+负载或用法与上面不同时，应在发布前重新告知维护者。

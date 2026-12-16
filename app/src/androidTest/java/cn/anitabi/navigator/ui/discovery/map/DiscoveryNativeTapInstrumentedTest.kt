@@ -14,52 +14,35 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
-import cn.anitabi.navigator.TestAnitabiApplication
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
-import cn.anitabi.navigator.ui.map.isAmapNativeMapLibraryAvailable
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
-import com.google.android.gms.maps.GoogleMap
-import com.google.android.libraries.navigation.NavigationView
 import kotlin.math.abs
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
 
 /**
  * Platform finger taps on a dot, as a real fingertip makes them: a couple of pixels of wobble before
  * lifting. The points are republished every 200 ms, as a background detail sync does, so a tap can
- * never wait for the view to settle. Synthetic coordinates; AMap cases need an ARM device.
+ * never wait for the view to settle. Public city-centre coordinates in Japan and China.
  */
 class DiscoveryNativeTapInstrumentedTest {
     @get:Rule val composeRule = createComposeRule()
-    private val application = ApplicationProvider.getApplicationContext<TestAnitabiApplication>()
-    private var privacyWasReady = false
 
-    @Before fun rememberPrivacy() { privacyWasReady = application.container.amapPrivacyGate.isReady }
+    @Test fun japanFingerTapsOpenThePlaceWhilePointsRepublish() = tapsWhileRepublishing(JAPAN)
 
-    @After fun restorePrivacy() {
-        if (!privacyWasReady) InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            application.container.amapPrivacyGate.revoke()
-        }
-    }
+    @Test fun chinaFingerTapsOpenThePlaceWhilePointsRepublish() = tapsWhileRepublishing(CHINA)
 
-    @Test fun googleFingerTapsOpenThePlaceWhilePointsRepublish() = tapsWhileRepublishing(MapProvider.GOOGLE)
+    @Test fun japanTapRightAfterAPanOpensThePlace() = tapAfterPan(JAPAN)
 
-    @Test fun amapFingerTapsOpenThePlaceWhilePointsRepublish() = tapsWhileRepublishing(MapProvider.AMAP)
+    @Test fun chinaTapRightAfterAPanOpensThePlace() = tapAfterPan(CHINA)
 
-    @Test fun googleTapRightAfterAPanOpensThePlace() = tapAfterPan(MapProvider.GOOGLE)
-
-    @Test fun amapTapRightAfterAPanOpensThePlace() = tapAfterPan(MapProvider.AMAP)
-
-    private fun tapsWhileRepublishing(provider: MapProvider) {
-        val harness = settledHarness(provider)
+    private fun tapsWhileRepublishing(source: GeoPoint) {
+        val harness = settledHarness(source)
         val native = nativeMap(harness)
         val republisher = Republisher(harness).also { it.start() }
         try {
@@ -71,8 +54,8 @@ class DiscoveryNativeTapInstrumentedTest {
         }
     }
 
-    private fun tapAfterPan(provider: MapProvider) {
-        val harness = settledHarness(provider)
+    private fun tapAfterPan(source: GeoPoint) {
+        val harness = settledHarness(source)
         val native = nativeMap(harness)
         val republisher = Republisher(harness).also { it.start() }
         try {
@@ -80,7 +63,6 @@ class DiscoveryNativeTapInstrumentedTest {
             val origin = screenOrigin(native)
             val start = origin + Offset(native.view.width / 2f, native.view.height / 4f)
             val idles = harness.idles
-            // Leftwards: on AMap the WGS84 fixture shows a little east of the camera target.
             NativeTouch.swipe(start, start - Offset(native.view.width / 8f, 0f), steps = 12, stepMillis = 25L)
             composeRule.waitUntil(10_000) { harness.idles > idles }
             // Straight away: well inside the view's settle delay, before any view read could finish.
@@ -136,14 +118,8 @@ class DiscoveryNativeTapInstrumentedTest {
         return Offset(location[0].toFloat(), location[1].toFloat())
     }
 
-    private fun settledHarness(provider: MapProvider): Harness {
-        if (provider == MapProvider.AMAP) {
-            assumeTrue("AMap native library needs a supported ABI", isAmapNativeMapLibraryAvailable(application))
-            InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                assertTrue(application.container.amapPrivacyGate.prepareIfAllowed(true))
-            }
-        }
-        val harness = Harness(provider)
+    private fun settledHarness(source: GeoPoint): Harness {
+        val harness = Harness(source)
         show(harness)
         composeRule.waitUntil(30_000) {
             check(!harness.unavailable) { "Native SDK unavailable; this is a failed live map check" }
@@ -158,8 +134,8 @@ class DiscoveryNativeTapInstrumentedTest {
             SideEffect { harness.root = root }
             AnitabiTheme {
                 DiscoveryMap(
-                    dataVersion = "synthetic-tap-${harness.provider}", points = harness.points,
-                    provider = harness.provider, privacyReady = true, selectedIds = emptySet(), focusedPointId = null,
+                    dataVersion = "synthetic-tap", points = harness.points,
+                    selectedIds = emptySet(), focusedPointId = null,
                     imagesEnabled = false, darkTheme = false, padding = PADDING, cameraCommand = harness.command,
                     onVisibleIdsChanged = {},
                     onPointClick = { harness.clicks = harness.clicks + it },
@@ -175,12 +151,10 @@ class DiscoveryNativeTapInstrumentedTest {
     }
 
     private fun nativeMap(harness: Harness): NativeMap {
-        val view = composeRule.runOnIdle { NativeMap.attached(harness.root).single() }
-        if (view is NavigationView) {
-            composeRule.runOnIdle { view.getMapAsync { harness.googleMap = it } }
-            composeRule.waitUntil(10_000) { harness.googleMap != null }
-        }
-        return composeRule.runOnIdle { NativeMap.of(view, harness.googleMap, application) }
+        val view = composeRule.runOnIdle { NativeMap.attached(harness.root).single() as MapView }
+        composeRule.runOnIdle { view.getMapAsync { harness.map = it } }
+        composeRule.waitUntil(10_000) { harness.map != null }
+        return composeRule.runOnIdle { NativeMap.of(view, harness.map) }
     }
 
     /** Republishes the same places with new details on the main thread, as a background sync does. */
@@ -199,19 +173,18 @@ class DiscoveryNativeTapInstrumentedTest {
         fun stop() = InstrumentationRegistry.getInstrumentation().runOnMainSync { handler.removeCallbacks(this) }
     }
 
-    private class Harness(val provider: MapProvider) {
+    private class Harness(val source: GeoPoint) {
         lateinit var root: View
-        val source = if (provider == MapProvider.GOOGLE) GeoPoint(35.6812, 139.7671) else GeoPoint(31.2304, 121.4737)
         // About 450 m north: far outside the touch radius at street zoom, near enough to be on screen.
         private val neighbour = source.copy(latitude = source.latitude + .004)
         var points by mutableStateOf(listOf(
-            DiscoveryMapPoint(POINT_ID, 903L, source, provider, "", Color.MAGENTA),
-            DiscoveryMapPoint(NEIGHBOUR_ID, 904L, neighbour, provider, "", Color.CYAN),
+            DiscoveryMapPoint(POINT_ID, 903L, source, "", Color.MAGENTA),
+            DiscoveryMapPoint(NEIGHBOUR_ID, 904L, neighbour, "", Color.CYAN),
         ))
         var command by mutableStateOf<DiscoveryCameraCommand?>(
-            DiscoveryCameraCommand.Restore(1L, DiscoveryCameraPosition(source, STREET_ZOOM, provider = provider)),
+            DiscoveryCameraCommand.Restore(1L, DiscoveryCameraPosition(source, STREET_ZOOM)),
         )
-        @Volatile var googleMap: GoogleMap? = null
+        @Volatile var map: MapLibreMap? = null
         @Volatile var applied = emptyList<Long>()
         @Volatile var clicks = emptyList<String>()
         @Volatile var overlaps = emptyList<List<String>>()
@@ -222,6 +195,9 @@ class DiscoveryNativeTapInstrumentedTest {
     }
 
     private companion object {
+        /** Public city centres. */
+        val JAPAN = GeoPoint(35.6812, 139.7671)
+        val CHINA = GeoPoint(31.2304, 121.4737)
         const val POINT_ID = "synthetic::tap-target"
         const val NEIGHBOUR_ID = "synthetic::tap-neighbour"
         const val STREET_ZOOM = 15f

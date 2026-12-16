@@ -2,7 +2,6 @@ package cn.anitabi.navigator.ui.discovery
 
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadCounter
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadOutcome
@@ -80,21 +79,21 @@ class DiscoveryNearbyTest {
         assertCancelled(trace)
     }
 
-    @Test fun nearbyRevisionIgnoresMetadataGenerationOrderingAndProviderChanges() {
-        val first = prepareDiscoveryData(snapshot(listOf(point("a"), point("b"))), null, { TerritoryRegion.OTHER })
+    @Test fun nearbyRevisionIgnoresMetadataGenerationAndOrderingChanges() {
+        val first = prepareDiscoveryData(snapshot(listOf(point("a"), point("b"))), null)
         val updated = first.snapshot.copy(version = "synthetic-v2", checkedAtMillis = 200,
             points = first.snapshot.points.reversed().map { it.copy(name = "SYNTHETIC_NEW", imageUrl = "https://image.anitabi.cn/points/synthetic.jpg") })
-        val second = prepareDiscoveryData(updated, first, { null })
+        val second = prepareDiscoveryData(updated, first)
         assertEquals(first.nearbyRevision, second.nearbyRevision)
         assertNotEquals(first.mapDataVersion, second.mapDataVersion)
-        assertTrue(second.mapPoints.isEmpty())
+        assertEquals(second.pointsById.keys, second.mapPoints.map { it.id }.toSet())
         assertEquals(first.pointsById.keys, second.pointsById.keys)
         assertEquals(second.pointsById.keys,
             calculateDiscoveryNearby(second.pointsById.values, key()).entries.map { it.pointId }.toSet())
     }
 
     @Test fun nearbyRevisionChangesForCoordinatesMembersAndFilterMembership() {
-        val first = prepareDiscoveryData(snapshot(listOf(point("a"), point("b"))), null, { TerritoryRegion.OTHER })
+        val first = prepareDiscoveryData(snapshot(listOf(point("a"), point("b"))), null)
         val changes = listOf(
             first.snapshot.points.map { if (it.rawId == "a") it.copy(coordinate = GeoPoint(2.0, 3.0)) else it },
             first.snapshot.points + point("c"),
@@ -102,7 +101,7 @@ class DiscoveryNearbyTest {
             first.snapshot.points.map { if (it.rawId == "a") it.copy(subjectId = 2) else it },
         )
         changes.forEach { points ->
-            val result = prepareDiscoveryData(snapshot(points), first, { TerritoryRegion.OTHER })
+            val result = prepareDiscoveryData(snapshot(points), first)
             assertEquals(first.nearbyRevision + 1, result.nearbyRevision)
         }
     }

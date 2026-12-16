@@ -50,9 +50,8 @@ import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TravelMode
-import cn.anitabi.navigator.core.routing.EXTERNAL_AMAP_SOURCE
+import cn.anitabi.navigator.core.routing.AMAP_WEB_SERVICE_SOURCE
 import cn.anitabi.navigator.navigation.ActiveNavigationStore
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.navigation.NavigationRuntime
@@ -87,8 +86,6 @@ class AppShellInstrumentedTest {
         get() = ApplicationProvider.getApplicationContext()
     private val settings get() = application.container.appSettingsStore
     private var originalOnboarding = false
-    private var originalConsent = false
-    private var originalAmapReady = false
     private var originalAppearance = AppAppearance.SYSTEM
     private var originalCamera: DiscoveryCameraPosition? = null
     private var originalDraft: cn.anitabi.navigator.core.model.PlannerDraft? = null
@@ -107,15 +104,9 @@ class AppShellInstrumentedTest {
         originalCamera = application.container.discoveryPreferences.lastCamera()
         settings.markOnboardingComplete()
         settings.setAppearance(AppAppearance.LIGHT)
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            originalConsent = settings.hasCurrentAmapPrivacyConsent()
-            originalAmapReady = application.container.amapPrivacyGate.isReady
-            settings.setAmapPrivacyConsent(false)
-            application.container.amapPrivacyGate.revoke()
-        }
-        // A saved Amap view without consent takes the real list fallback before any map is usable.
+        // A fixed saved view keeps each launch's first camera independent of earlier runs.
         application.container.discoveryPreferences.saveCamera(
-            DiscoveryCameraPosition(GeoPoint(0.0, 0.0), 5f, 0f, 0f, MapProvider.AMAP),
+            DiscoveryCameraPosition(GeoPoint(0.0, 0.0), 5f, 0f, 0f),
         )
     }
 
@@ -133,12 +124,6 @@ class AppShellInstrumentedTest {
         if (camera == null) {
             application.getSharedPreferences("discovery_view", Context.MODE_PRIVATE).edit().clear().commit()
         } else application.container.discoveryPreferences.saveCamera(camera)
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            settings.setAmapPrivacyConsent(originalConsent)
-            if (originalAmapReady) application.container.amapPrivacyGate.prepareIfAllowed(originalConsent)
-            else application.container.amapPrivacyGate.revoke()
-        }
-        assertEquals(originalAmapReady, application.container.amapPrivacyGate.isReady)
     }
 
     @Test
@@ -271,7 +256,6 @@ class AppShellInstrumentedTest {
     @Test
     fun returningHomeKeepsActiveNavigationAndTripsReopensIt() {
         // No service is started: the running state only exercises the real navigation UI.
-        assertFalse(application.container.amapPrivacyGate.isReady)
         assertFalse(AndroidLocationProvider.hasLocationPermission(application))
         val originalRuntime = NavigationRuntime.state.value
         val originalActiveTourId = ActiveNavigationStore.get(application)
@@ -285,7 +269,7 @@ class AppShellInstrumentedTest {
             legs = listOf(TourLeg(
                 from = points.first().coordinate, to = points.last().coordinate,
                 mode = TravelMode.WALK, geometry = emptyList(), steps = emptyList(),
-                distanceMeters = 0.0, durationSeconds = 0.0, source = EXTERNAL_AMAP_SOURCE,
+                distanceMeters = 0.0, durationSeconds = 0.0, source = AMAP_WEB_SERVICE_SOURCE,
                 provider = MapProvider.AMAP, destinationPointId = points.last().id,
             )),
             mode = TravelMode.WALK,
@@ -295,10 +279,8 @@ class AppShellInstrumentedTest {
             attribution = emptyList(),
             initialStart = points.first().coordinate,
             state = NavigationState.NAVIGATING,
-            executionStrategy = TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND,
             mapProvider = MapProvider.AMAP,
             regionDataVersion = TEST_REGION_DATA_VERSION,
-            externalRouteFallback = true,
         )
         val runtime = NavigationRuntimeState(
             plan = plan,
@@ -319,7 +301,7 @@ class AppShellInstrumentedTest {
                 composeRule.onAllNodesWithTag("navigation-control-panel").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.onNodeWithTag("navigation-control-panel").assertIsDisplayed()
-            composeRule.onNodeWithText("\u9ad8\u5fb7\u5730\u56fe\u6682\u65f6\u65e0\u6cd5\u52a0\u8f7d").assertIsDisplayed()
+            composeRule.onNodeWithText("Synthetic active navigation").assertIsDisplayed()
             composeRule.onNodeWithText(SyntheticDiscoveryFixture.SUBJECT_NAME).assertIsDisplayed()
             composeRule.onNodeWithTag(TestTags.HOME).assertDoesNotExist()
             assertRuntimePreserved()
@@ -388,7 +370,7 @@ class AppShellInstrumentedTest {
         }
     }
 
-    /** Home is up with its card; no SDK map exists because the saved AMap view has no consent. */
+    /** Home is up with its card over the map. */
     private fun awaitHome() {
         composeRule.waitUntil(timeoutMillis = 15_000) {
             composeRule.onAllNodesWithTag(TestTags.HOME_SEARCH).fetchSemanticsNodes().isNotEmpty()
@@ -401,7 +383,10 @@ class AppShellInstrumentedTest {
             composeRule.onAllNodesWithTag(TestTags.HOME).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag(TestTags.HOME).assertIsDisplayed()
-        composeRule.onNodeWithTag(TestTags.DISCOVERY_MAP).assertDoesNotExist()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithTag(TestTags.DISCOVERY_MAP).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(TestTags.DISCOVERY_MAP).assertIsDisplayed()
         composeRule.onAllNodesWithTag(TestTags.SHEET).assertCountEquals(1)
     }
 

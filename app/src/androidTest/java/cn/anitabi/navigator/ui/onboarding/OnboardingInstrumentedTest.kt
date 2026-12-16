@@ -60,7 +60,6 @@ class OnboardingInstrumentedTest {
             awaitTag(TestTags.HOME)
             composeRule.onNodeWithTag(TestTags.HOME).assertIsDisplayed()
             assertTrue(hasRequiredLocationPermissions())
-            assertFalse(application.container.appSettingsStore.hasCurrentAmapPrivacyConsent())
             reportEvidence("ONBOARDING_COMPLETED_TO_DISCOVERY")
         }
 

@@ -12,6 +12,8 @@ import { SqliteQuotaLedger } from "./quota/ledger.js";
 import { TokenBucketLimiter } from "./rate-limit.js";
 import { TerritoryRegionClassifier } from "./region/classifier.js";
 import { V2RoutingService } from "./routing/service.js";
+import { V3RoutingService } from "./routing/v3.js";
+import { TransitousClient } from "./transitous/routes.js";
 
 const logger = new JsonSafeLogger();
 const config = loadConfig();
@@ -40,6 +42,14 @@ try {
     googleQuota: quota,
     upstreamQuota: quota,
   });
+  const transitous = config.transitous === undefined ? undefined : new TransitousClient({
+    userAgent: config.transitous.userAgent,
+    dailyLimit: config.transitous.dailyLimit,
+  });
+  const v3Routing = routing === undefined ? undefined : new V3RoutingService({
+    v2: routing,
+    ...(transitous === undefined ? {} : { transitous }),
+  });
   const app = buildApp({
     auth: new FirebaseJwtVerifier(config.projectId),
     routes: google,
@@ -54,6 +64,12 @@ try {
       ...(routing === undefined ? {} : { routing }),
       minimumAppVersion: config.minimumAppVersion,
       v1SunsetAt: config.v1SunsetAt,
+      googleAvailable: true,
+      amapAvailable: amap !== undefined,
+    },
+    v3: {
+      ...(v3Routing === undefined ? {} : { routing: v3Routing }),
+      minimumAppVersion: config.v3MinimumAppVersion,
       googleAvailable: true,
       amapAvailable: amap !== undefined,
     },

@@ -2,7 +2,6 @@
 """Check public bootstrap metadata before building an internal-test APK."""
 
 import argparse
-import datetime
 import json
 import os
 from pathlib import Path
@@ -11,6 +10,10 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+
+
+# Google for roads and transit abroad, AMap in mainland China, Transitous for transit in Japan.
+ROUTE_PROVIDERS = ("google", "amap", "transitous")
 
 
 class CompatibilityError(Exception):
@@ -67,50 +70,43 @@ def fetch_metadata(base_url, endpoint, opener):
     try:
         with opener.open(request, timeout=10) as response:
             if response.status != 200:
-                raise CompatibilityError("Backend bootstrap is unavailable; deploy and enable the compatible v2 backend first.")
+                raise CompatibilityError("Backend bootstrap is unavailable; deploy and enable the compatible v3 backend first.")
             if response.headers.get_content_type() != "application/json":
-                raise CompatibilityError("Backend bootstrap did not return JSON; check the reverse proxy and v2 deployment.")
+                raise CompatibilityError("Backend bootstrap did not return JSON; check the reverse proxy and v3 deployment.")
             payload = response.read(16385)
             if len(payload) > 16384:
                 raise CompatibilityError("Backend bootstrap metadata exceeds the allowed size.")
             data = json.loads(payload)
     except urllib.error.HTTPError as error:
         if error.code == 404:
-            raise CompatibilityError("Backend v2 endpoint is missing; deploy v2 before building this APK.") from None
-        raise CompatibilityError("Backend bootstrap is unavailable; deploy and enable the compatible v2 backend first.") from None
+            raise CompatibilityError("Backend v3 endpoint is missing; deploy v3 before building this APK.") from None
+        raise CompatibilityError("Backend bootstrap is unavailable; deploy and enable the compatible v3 backend first.") from None
     except (urllib.error.URLError, OSError, ValueError):
-        raise CompatibilityError("Cannot read backend bootstrap metadata; check HTTPS connectivity and the v2 deployment.") from None
+        raise CompatibilityError("Cannot read backend bootstrap metadata; check HTTPS connectivity and the v3 deployment.") from None
     if not isinstance(data, dict):
-        raise CompatibilityError("Backend bootstrap schema is invalid; deploy a compatible v2 backend.")
+        raise CompatibilityError("Backend bootstrap schema is invalid; deploy a compatible v3 backend.")
     return data
 
 
 def validate_policy(policy, region_version, app_version):
-    if policy.get("apiVersion") != "2":
-        raise CompatibilityError("Backend API version is incompatible; deploy v2 before building this APK.")
+    if policy.get("apiVersion") != "3":
+        raise CompatibilityError("Backend API version is incompatible; deploy v3 before building this APK.")
     if policy.get("regionDataVersion") != region_version:
         raise CompatibilityError("Backend region-data version differs from the APK; deploy the matching region asset.")
     if stable_version(app_version) < stable_version(policy.get("minimumAppVersion")):
         raise CompatibilityError("This app version is older than the backend minimum; update the candidate app version.")
-    sunset = policy.get("v1SunsetAt")
-    try:
-        if not isinstance(sunset, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{3})?Z", sunset):
-            raise ValueError()
-        datetime.datetime.fromisoformat(sunset.replace("Z", "+00:00"))
-    except ValueError:
-        raise CompatibilityError("Backend policy schema is invalid; configure a valid v1 sunset UTC instant.") from None
     providers = policy.get("providers")
-    if not isinstance(providers, dict) or any(providers.get(provider) != "enabled" for provider in ("google", "amap")):
-        raise CompatibilityError("Both route providers must be enabled; restore backend provider readiness before building.")
+    if not isinstance(providers, dict) or any(providers.get(provider) != "enabled" for provider in ROUTE_PROVIDERS):
+        raise CompatibilityError("Every route provider must be enabled; restore backend provider readiness before building.")
 
 
 def check_backend(base_url, region_version, app_version):
     base_url = validated_base_url(base_url)
     opener = urllib.request.build_opener(NoRedirect())
-    validate_policy(fetch_metadata(base_url, "/v2/policy", opener), region_version, app_version)
-    health = fetch_metadata(base_url, "/v2/health", opener)
-    if any(health.get(key) != "ok" for key in ("database", "regionData", "google", "amap")):
-        raise CompatibilityError("Backend v2 is not ready; restore database, region data, and both providers before building.")
+    validate_policy(fetch_metadata(base_url, "/v3/policy", opener), region_version, app_version)
+    health = fetch_metadata(base_url, "/v3/health", opener)
+    if any(health.get(key) != "ok" for key in ("database", "regionData", *ROUTE_PROVIDERS)):
+        raise CompatibilityError("Backend v3 is not ready; restore database, region data, and every provider before building.")
 
 
 def main():
@@ -124,7 +120,7 @@ def main():
     except CompatibilityError as error:
         print(f"Backend compatibility check failed: {error}", file=sys.stderr)
         return 1
-    print("Backend v2 bootstrap compatibility passed; live route acceptance and the formal release gate remain separate.")
+    print("Backend v3 bootstrap compatibility passed; live route acceptance and the formal release gate remain separate.")
     return 0
 
 

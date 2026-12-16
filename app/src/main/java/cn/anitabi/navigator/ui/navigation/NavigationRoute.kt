@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.isExternalMapNavigation
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.navigation.NavigationViewModel
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -37,7 +36,6 @@ import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.PanelDetent
-import cn.anitabi.navigator.ui.map.NavigationMapView
 import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.settings.openBackgroundSettings
 import cn.anitabi.navigator.ui.map.routeMapContent
@@ -64,19 +62,14 @@ fun NavigationRoute(
         MissingNavigationState(state.errorMessage ?: NavigationCopy.NONE, onBack = { onBack(null) })
         return
     }
-    val external = plan.executionStrategy.isExternalMapNavigation()
     val actions = NavigationActions(
         onBack = { onBack(plan.id) },
         onStop = {
             viewModel.stop()
-            if (!external) onBack(plan.id)
+            onBack(plan.id)
         },
         onArrived = viewModel::markArrived,
         onRefreshTransit = viewModel::refreshTransit,
-        onOpenExternalLeg = viewModel::openCurrentExternalLeg,
-        onStartNextExternalLeg = viewModel::startNextExternalLeg,
-        onPauseExternal = viewModel::pauseExternal,
-        onResumeExternal = viewModel::resumeExternal,
         onEditFuture = { viewModel.openFutureEditor(availablePoints) },
         onOpenBackgroundSettings = {
             onBackgroundTipDone()
@@ -131,22 +124,15 @@ internal fun NavigationScreen(
 }
 
 /**
- * Road guidance is drawn by Google inside its own view, so that view is laid out above the
- * card rather than under it: its header, footer and logo stay uncovered. Transit and external
- * tours show the route map with the card as padding. A tour waiting for its route creates no
- * map at all; its card opens fully.
+ * Every tour that has a route shows it on the route map, with the card as padding and the
+ * map following the user while guidance runs. A tour waiting for its route creates no map
+ * at all; its card opens fully.
  */
 @Composable
 private fun NavigationBackground(plan: TourPlan, state: NavigationRuntimeState, kind: NavigationKind, padding: PaddingValues) {
     when (kind) {
-        NavigationKind.ROAD -> NavigationMapView(
-            onMapReady = { map -> map.uiSettings.isMapToolbarEnabled = false },
-            navigationUiEnabled = true,
-            // Google's guidance header must not sit under the status bar.
-            modifier = Modifier.fillMaxSize().padding(padding).statusBarsPadding(),
-        )
         NavigationKind.RECOVER -> Box(Modifier.fillMaxSize().background(LocalAppColors.current.surfaceMuted))
-        NavigationKind.TRANSIT, NavigationKind.EXTERNAL -> {
+        NavigationKind.ROAD, NavigationKind.TRANSIT -> {
             val content = remember(plan) { routeMapContent(plan) }
             RouteMap(
                 content = content,

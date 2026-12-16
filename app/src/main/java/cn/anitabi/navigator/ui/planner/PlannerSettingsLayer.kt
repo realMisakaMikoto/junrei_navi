@@ -41,11 +41,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.RouteObjective
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
-import cn.anitabi.navigator.navigation.GoogleMapsTransitLauncher
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
@@ -108,7 +107,7 @@ private fun optionLayer(title: String, back: () -> Unit, content: @Composable Co
 
 @Composable
 private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, open: (PlannerLayer) -> Unit) {
-    val presentation = plannerTransitPresentation(state.mode, state.transitExecutionStrategy)
+    val presentation = plannerTransitPresentation(state.mode)
     val zone = transitZone(state.transitZoneId)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag(TestTags.PLANNER_SETTINGS)) {
         Segmented(
@@ -119,7 +118,6 @@ private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, open: (
             optionTag = { TestTags.plannerMode(MODES[it].name) },
         )
         if (googleRouteBetaNotice(state.mode) != null) Notice(PlannerCopy.BETA)
-        if (presentation.showExternalProviderMessage) Notice(PlannerCopy.JAPAN_TRANSIT)
         SettingRow(PlannerCopy.START, { open(PlannerLayer.START) }, value = startLabel(state))
         SettingRow(PlannerCopy.END, { open(PlannerLayer.END) }, value = endLabel(state))
         if (state.mode == TravelMode.TRANSIT) {
@@ -142,7 +140,7 @@ private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, open: (
                 value = transitOptionsSummaryLabel(state.transitRoutingPreference, state.transitTravelModes),
             )
         }
-        PlannerRouteError(state, actions, Modifier.padding(vertical = Space.m))
+        PlannerRouteError(state, Modifier.padding(vertical = Space.m))
     }
 }
 
@@ -158,33 +156,20 @@ private fun GenerateButton(state: PlannerUiState, onGenerate: () -> Unit) {
     )
 }
 
-/** The route error with its optional details sheet and AMap fallback; nothing when there is no error. */
+/** The route error with its optional details sheet; nothing when there is no error. */
 @Composable
-internal fun PlannerRouteError(state: PlannerUiState, actions: PlannerActions, modifier: Modifier = Modifier) {
+internal fun PlannerRouteError(state: PlannerUiState, modifier: Modifier = Modifier) {
     val message = state.errorMessage ?: return
-    val context = LocalContext.current
-    val launcher = remember(context) { GoogleMapsTransitLauncher(context) }
     var showDetails by remember(state.unavailableRouteSegment) { mutableStateOf(false) }
-    var launchFailed by remember(state.unavailableRouteSegment) { mutableStateOf(false) }
     PlannerErrorCard(
         message = message,
         unavailableRouteSegment = state.unavailableRouteSegment,
         onShowDetails = { showDetails = true },
-        showAmapExternalFallback = state.amapExternalFallbackAvailable,
-        onUseAmapExternalFallback = actions.onUseAmapExternalFallback,
         modifier = modifier,
     )
     val segment = state.unavailableRouteSegment
     if (showDetails && segment != null) {
-        val open = actions.onOpenGoogleMaps ?: { s: UnavailableRouteSegment ->
-            launcher.launch(s.origin.coordinate, s.destination.coordinate)
-        }
-        UnavailableRouteDetailsSheet(
-            segment = segment,
-            onDismiss = { showDetails = false },
-            googleMapsLaunchFailed = launchFailed,
-            onOpenGoogleMaps = { launchFailed = !open(segment) },
-        )
+        UnavailableRouteDetailsSheet(segment = segment, onDismiss = { showDetails = false })
     }
 }
 
@@ -246,7 +231,7 @@ private fun TimeChoices(state: PlannerUiState, actions: PlannerActions, back: ()
     val context = LocalContext.current
     val zone = transitZone(state.transitZoneId)
     val enabled = !state.isLoading
-    val amapTransit = state.transitExecutionStrategy == TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND
+    val amapTransit = state.transitProvider == MapProvider.AMAP
     var pendingMode by remember { mutableStateOf<TransitTimeMode?>(null) }
     var pendingDate by remember { mutableStateOf(state.transitDate) }
     var showTime by remember { mutableStateOf(false) }
@@ -337,7 +322,7 @@ private fun PreferenceChoices(state: PlannerUiState, actions: PlannerActions, ba
                 enabled = enabled,
             )
         }
-    val amapTransit = state.transitExecutionStrategy == TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND
+    val amapTransit = state.transitProvider == MapProvider.AMAP
     val chosen = selectedTransitTravelModes(state.transitTravelModes)
     SectionTitle(PlannerCopy.TRANSIT_MODES)
     if (amapTransit) Notice(PlannerCopy.TRANSIT_MODES_FIXED)

@@ -21,22 +21,13 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
-import cn.anitabi.navigator.TestAnitabiApplication
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.navigation.PhoneHeadingSample
 import cn.anitabi.navigator.navigation.freshPhoneHeadings
 import cn.anitabi.navigator.navigation.phoneHeadingFromRotation
 import cn.anitabi.navigator.security.AppAppearance
-import cn.anitabi.navigator.ui.map.OfficialAmapCoordinateConverter
-import cn.anitabi.navigator.ui.map.isAmapNativeMapLibraryAvailable
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
-import com.amap.api.maps.MapView as AmapNativeView
-import com.google.android.gms.maps.GoogleMap
-import com.google.android.gms.maps.model.LatLng
-import com.google.android.libraries.navigation.NavigationView
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -46,14 +37,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
 
 /**
  * Real SDK projection, marker pixels and native touches with authored positions/rotation vectors.
@@ -61,27 +52,14 @@ import org.junit.Test
  */
 class DiscoveryUserLocationNativeInstrumentedTest {
     @get:Rule val composeRule = createComposeRule()
-    private val application = ApplicationProvider.getApplicationContext<TestAnitabiApplication>()
-    private var privacyWasReady = false
 
-    @Before fun rememberPrivacy() { privacyWasReady = application.container.amapPrivacyGate.isReady }
+    @Test fun locateRendersFreshHeadingWithoutSelectingOrFollowingLocation() = verify(GeoPoint(0.0, 0.0))
 
-    @After fun restorePrivacy() {
-        if (!privacyWasReady) InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            application.container.amapPrivacyGate.revoke()
-        }
-    }
+    /** China shares the one WGS-84 map: the same fix must draw where the catalog says, unshifted. */
+    @Test fun chinaLocateRendersFreshHeadingWithoutSelectingOrFollowingLocation() = verify(GeoPoint(30.0, 110.0))
 
-    @Test fun googleLocateRendersFreshHeadingWithoutSelectingOrFollowingLocation() = verifyProvider(MapProvider.GOOGLE)
-
-    @Test fun amapLocateRendersFreshHeadingWithoutSelectingOrFollowingLocation() = verifyProvider(MapProvider.AMAP)
-
-    private fun verifyProvider(provider: MapProvider) {
-        if (provider == MapProvider.AMAP) InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            assertTrue("Native AMap fixture requires a supported installed ABI", isAmapNativeMapLibraryAvailable(application))
-            assertTrue("AMap privacy/key gate must precede SDK construction", application.container.amapPrivacyGate.prepareIfAllowed(true))
-        }
-        val harness = Harness(provider)
+    private fun verify(origin: GeoPoint) {
+        val harness = Harness(origin)
         val sourcePoints = harness.points.map { it.coordinate }
         show(harness)
         awaitReady(harness, listOf(1L))
@@ -132,14 +110,13 @@ class DiscoveryUserLocationNativeInstrumentedTest {
             assertTrue("A native location tap must not open overlap members", harness.overlaps.isEmpty())
             assertTrue("Location updates must preserve WGS84 catalog fixtures", sourcePoints == harness.points.map { it.coordinate })
             assertEquals("Passive updates must not replay Locate", listOf(1L), harness.applied)
-            harness.locationProvider = if (provider == MapProvider.GOOGLE) MapProvider.AMAP else MapProvider.GOOGLE
+            harness.location = null
         }
         awaitLocationAbsent(harness, native, movedAnchor, density)
         // Removing the location overlay must leave the catalog's stacked dots usable.
         composeRule.runOnIdle {
-            harness.location = null
             harness.cameraCommand = DiscoveryCameraCommand.Restore(2L,
-                DiscoveryCameraPosition(native.display(harness.points.first().coordinate), native.maxZoom(), provider = provider))
+                DiscoveryCameraPosition(native.display(harness.points.first().coordinate), native.maxZoom()))
         }
         awaitReady(harness, listOf(1L, 2L))
         val stackAnchor = composeRule.runOnIdle { native.project(harness.points.first().coordinate) }
@@ -182,15 +159,14 @@ class DiscoveryUserLocationNativeInstrumentedTest {
                         }.freshPhoneHeadings(SystemClock::elapsedRealtimeNanos).collect { harness.heading = it }
                     }
                     DiscoveryMap(
-                        dataVersion = "synthetic-location-${harness.provider}", points = harness.points,
-                        provider = harness.provider, privacyReady = true,
+                        dataVersion = "synthetic-location", points = harness.points,
                         selectedIds = emptySet(), focusedPointId = null, imagesEnabled = false,
                         darkTheme = harness.dark, padding = PADDING, cameraCommand = harness.cameraCommand,
                         onVisibleIdsChanged = { harness.visible = it },
                         onPointClick = { harness.clicks += it }, onOverlapClick = { harness.overlaps = harness.overlaps + listOf(it.toList()) },
                         onCameraChanged = {}, onManualMove = {}, onUnavailable = { harness.unavailable = true },
                         onCameraCommandApplied = { sequence, _ -> harness.applied += sequence },
-                        userLocation = harness.location, userLocationProvider = harness.locationProvider,
+                        userLocation = harness.location,
                         userHeading = harness.heading, modifier = Modifier.fillMaxSize().testTag(MAP_TAG),
                     )
                 }
@@ -207,29 +183,14 @@ class DiscoveryUserLocationNativeInstrumentedTest {
     }
 
     private fun nativeMap(harness: Harness): NativeMap {
-        val view = composeRule.runOnIdle { nativeViews(harness.root).single() }
-        return when (view) {
-            is NavigationView -> {
-                composeRule.runOnIdle { view.getMapAsync { harness.googleMap = it } }
-                composeRule.waitUntil(10_000) { harness.googleMap != null }
-                val map = requireNotNull(harness.googleMap)
-                NativeMap(view, { it }, { point -> map.projection.toScreenLocation(LatLng(point.latitude, point.longitude)).let {
-                    ScreenPoint(it.x.toFloat(), it.y.toFloat())
-                } }, { map.cameraPosition.let {
-                    DiscoveryCameraPosition(GeoPoint(it.target.latitude, it.target.longitude), it.zoom, it.bearing, it.tilt)
-                } }, { map.maxZoomLevel })
-            }
-            is AmapNativeView -> {
-                val converter = composeRule.runOnIdle { OfficialAmapCoordinateConverter(application) }
-                val display: (GeoPoint) -> GeoPoint = { converter.convert(it).let { GeoPoint(it.latitude, it.longitude) } }
-                NativeMap(view, display, { point -> display(point).let {
-                    view.map.projection.toScreenLocation(com.amap.api.maps.model.LatLng(it.latitude, it.longitude))
-                }.let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) } }, { view.map.cameraPosition.let {
-                    DiscoveryCameraPosition(GeoPoint(it.target.latitude, it.target.longitude), it.zoom, it.bearing, it.tilt, MapProvider.AMAP)
-                } }, { view.map.maxZoomLevel })
-            }
-            else -> error("Expected an actual provider SDK view")
-        }
+        val view = composeRule.runOnIdle { nativeViews(harness.root).single() as MapView }
+        composeRule.runOnIdle { view.getMapAsync { harness.map = it } }
+        composeRule.waitUntil(10_000) { harness.map != null }
+        val map = requireNotNull(harness.map)
+        val probe = composeRule.runOnIdle { cn.anitabi.navigator.ui.discovery.map.NativeMap.of(view, map) }
+        // The one map is WGS-84 everywhere, so display coordinates are the catalog's own.
+        return NativeMap(view, { it }, probe.project, probe.camera,
+            { map.maxZoomLevel.toFloat() + MapLibreDiscoveryMapAdapter.ZOOM_OFFSET })
     }
 
     /** Main-thread camera/projection checks never print geographic values. */
@@ -291,19 +252,17 @@ class DiscoveryUserLocationNativeInstrumentedTest {
     private data class SyntheticHeading(val degrees: Float, val screenRotation: Int = Surface.ROTATION_0,
         val declination: Float = 0f, val keepFresh: Boolean = true)
 
-    private class Harness(val provider: MapProvider) {
+    private class Harness(val originalLocation: GeoPoint) {
         lateinit var root: View
-        val originalLocation = if (provider == MapProvider.GOOGLE) GeoPoint(0.0, 0.0) else GeoPoint(30.0, 110.0)
         val points = IDS.sorted().map { DiscoveryMapPoint(it, 901L,
-            originalLocation.copy(latitude = originalLocation.latitude + .0015), provider, "", Color.MAGENTA) }
+            originalLocation.copy(latitude = originalLocation.latitude + .0015), "", Color.MAGENTA) }
         var location by mutableStateOf<GeoPoint?>(originalLocation)
-        var locationProvider by mutableStateOf(provider)
         var sensor by mutableStateOf<SyntheticHeading?>(null)
         var heading by mutableStateOf<Float?>(null)
         var dark by mutableStateOf(false)
         var showMap by mutableStateOf(true)
         var cameraCommand by mutableStateOf<DiscoveryCameraCommand>(DiscoveryCameraCommand.Locate(1L, originalLocation))
-        @Volatile var googleMap: GoogleMap? = null
+        @Volatile var map: MapLibreMap? = null
         @Volatile var singleSampleNanos = 0L
         @Volatile var visible = emptySet<String>()
         @Volatile var applied = emptyList<Long>()
@@ -317,7 +276,7 @@ class DiscoveryUserLocationNativeInstrumentedTest {
         val IDS = setOf("synthetic::location-catalog-first", "synthetic::location-catalog-second")
         val PADDING = DiscoveryMapPadding(left = 24, top = 48, right = 12, bottom = 120)
         fun nativeViews(root: View): List<View> = buildList {
-            if (root is NavigationView || root is AmapNativeView) add(root)
+            if (root is MapView) add(root)
             else if (root is ViewGroup) repeat(root.childCount) { addAll(nativeViews(root.getChildAt(it))) }
         }
         fun near(first: ScreenPoint, second: ScreenPoint) = abs(first.x - second.x) <= 3f && abs(first.y - second.y) <= 3f

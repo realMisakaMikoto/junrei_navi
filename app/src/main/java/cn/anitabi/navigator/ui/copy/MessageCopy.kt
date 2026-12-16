@@ -30,8 +30,6 @@ object RouteErrorCopy {
     const val MIXED_TRANSIT = "日本和日本以外的地点不能放进同一个公交行程"
     const val REGION_UNKNOWN = "没能判断这些地点所在的地区，路线没有查询"
     const val REGION_OUTDATED = "地区资料需要更新，请更新应用后重试"
-    const val AMAP_CONSENT = "先在设置里同意高德隐私政策，再规划中国大陆的路线"
-    const val GOOGLE_UNAVAILABLE = "Google 地图暂时不可用"
     const val UPGRADE = "请更新应用后再查询路线"
     const val SERVICE_DOWN = "路线服务暂时不可用，行程和导航进度都还在"
     const val BAD_RESPONSE = "路线服务返回的内容读不出来，请稍后再试"
@@ -39,23 +37,17 @@ object RouteErrorCopy {
 
     /** A transport failure: name the route service and a network that may be blocked. */
     const val NETWORK = "连不上路线服务，当前网络可能被拦截，请换个网络再试"
-    const val NO_TRANSIT_RIDE = "公交查询没有返回乘车路线，不会把全程步行当作公交；日本的部分公交不在 Google 路线服务里"
+    const val NO_TRANSIT_RIDE = "公交查询没有返回乘车路线，不会把全程步行当作公交；部分线路可能还没有收录"
     const val TIME_WINDOW = "请选择现在到 100 天内的时间"
     const val UNREACHABLE = "有一段路走不通"
     const val NEED_LOCATION = "从当前位置出发需要定位权限"
     const val NO_LOCATION = "暂时拿不到当前位置，请检查系统定位开关"
     const val TRANSIT_PAST = "公交最多只能查过去 7 天"
     const val TRANSIT_FUTURE = "公交最多只能查未来 100 天"
-    const val TERMS_FAILED = "打不开 Google 导航条款，请重新打开应用后再试"
     const val DETAILS = "详情"
-    const val AMAP_FALLBACK_BODY = "也可以按现在的顺序在高德地图里逐段打开，这里不会显示路线、距离和时间"
-    const val AMAP_FALLBACK = "按现在的顺序在高德地图打开"
     const val NO_DETAILS = "没有路线详情"
     const val START = "起点"
     const val END = "终点"
-    const val OPEN_GOOGLE_BODY = "会用公交模式打开 Google 地图，起点和终点填这两个坐标"
-    const val OPEN_GOOGLE_FAILED = "打不开 Google 地图，请先安装能打开地图链接的应用"
-    const val OPEN_GOOGLE = "在 Google 地图查看"
 
     fun segment(number: Int, count: Int) = "第 $number/$count 段在这个时间找不到公交或步行路线，请换个时间、顺序或出行方式"
     fun segmentMissing(number: Int, count: Int) = "第 $number/$count 段找不到公交或步行路线"
@@ -99,10 +91,8 @@ object ImageCopy {
 
 /** Shown in place of a map that could not start. */
 object MapCopy {
-    const val AMAP_DOWN = "高德地图暂时无法加载"
-    const val GOOGLE_DOWN = "Google 地图暂时无法加载"
+    const val MAP_DOWN = "地图暂时无法加载"
     const val KEPT = "地点、行程和导航进度都还在，请稍后重试"
-    const val AMAP_NOT_READY = "高德地图还没准备好，所以没有显示"
 }
 
 /** The transit timeline in the route preview. */

@@ -33,9 +33,10 @@ else
   exit 2
 fi
 
-forbidden_pattern='api\.openrouteservice\.org|api\.heigit\.org|api\.transitous\.org|tiles\.openfreemap\.org|org\.maplibre|organicmaps|"type":"service_account"|"private_key":|ANITABI_STORE_PASSWORD|ANITABI_KEY_PASSWORD|GOOGLE_SERVICE_ACCOUNT_JSON|AMAP_WEB_API_KEY|AMAP_WEB_KEY|AMAP_SIGNATURE_SECRET|AMAP_SECURITY_JS_CODE|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY'
+# Transitous, Google and AMap are reached only through the backend; their SDKs and keys never ship.
+forbidden_pattern='api\.openrouteservice\.org|api\.heigit\.org|api\.transitous\.org|tiles\.openfreemap\.org|organicmaps|com/google/android/libraries/navigation|com/amap/api|com/autonavi|"type":"service_account"|"private_key":|ANITABI_STORE_PASSWORD|ANITABI_KEY_PASSWORD|GOOGLE_SERVICE_ACCOUNT_JSON|AMAP_WEB_API_KEY|AMAP_WEB_KEY|AMAP_SIGNATURE_SECRET|AMAP_SECURITY_JS_CODE|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY'
 if LC_ALL=C grep -a -E -r -q -- "$forbidden_pattern" "$audit_dir"; then
-  echo "Forbidden legacy endpoint, SDK, server credential, or private-key marker found in APK" >&2
+  echo "Forbidden direct endpoint, map SDK, server credential, or private-key marker found in APK" >&2
   LC_ALL=C grep -a -E -r -l -- "$forbidden_pattern" "$audit_dir" | sed -n '1,20p' >&2
   exit 1
 fi
@@ -62,11 +63,6 @@ if [[ -n "$measurement_source_sha" ]]; then
 fi
 if ! LC_ALL=C grep -a -E -r -q -- "$required_pattern" "$audit_dir"; then
   echo "The fixed $required_description endpoint is missing from the APK" >&2
-  exit 1
-fi
-
-if ! LC_ALL=C grep -a -F -r -q -- 'com.amap.api.v2.apikey' "$audit_dir"; then
-  echo "The AMap Android manifest integration is missing from the APK" >&2
   exit 1
 fi
 

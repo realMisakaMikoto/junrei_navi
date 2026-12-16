@@ -4,7 +4,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.data.discovery.DiscoveryCache
 import cn.anitabi.navigator.data.discovery.DiscoveryParser
 import cn.anitabi.navigator.data.discovery.DiscoveryRepository
@@ -13,7 +12,6 @@ import cn.anitabi.navigator.data.discovery.DiscoverySource
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import java.util.ArrayDeque
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
@@ -53,37 +51,35 @@ class DiscoveryInitialPreparationProgressTest {
     @Before fun setUp() = Dispatchers.setMain(main)
     @After fun tearDown() = Dispatchers.resetMain()
 
-    @Test fun loadingFlagsDoNotCancelUsefulInitialClassification() = scenario {
+    @Test fun loadingFlagsDoNotCancelUsefulInitialPreparation() = scenario {
         val fixture = owner()
         val request = async { fixture.repository.ensureSubjectDetails(1) }
         runCurrent()
         assertTrue(1L in fixture.repository.state.value.loadingSubjectIds)
         fixture.worker.runOne()
         runCurrent()
-        assertEquals("The first scheduled classification must still make progress", 1, fixture.classifications.get())
+        assertTrue("The first scheduled preparation must still make progress", fixture.vm.state.value.mapPoints.isNotEmpty())
         fixture.detail.complete(detail())
         request.await()
         settle(fixture)
-        assertEquals(1, fixture.classifications.get())
         assertEquals("SYNTHETIC_DETAIL", fixture.vm.state.value.pointsById.getValue("1::a").displayName)
     }
 
-    @Test fun metadataSnapshotDoesNotReplaceQueuedInitialClassification() = scenario {
+    @Test fun metadataSnapshotDoesNotReplaceQueuedInitialPreparation() = scenario {
         val fixture = owner()
         fixture.detail.complete(detail())
         val request = async { fixture.repository.ensureSubjectDetails(1) }
         request.await()
         runCurrent()
         assertTrue(fixture.repository.state.value.snapshot!!.points.single().detailsLoaded)
+        // The queued coordinate work still completes; metadata only adds a cheap follow-up pass.
         fixture.worker.runOne()
         runCurrent()
-        assertEquals("Metadata must preserve the queued coordinate work", 1, fixture.classifications.get())
         settle(fixture)
-        assertEquals(1, fixture.classifications.get())
         assertEquals("SYNTHETIC_DETAIL", fixture.vm.state.value.pointsById.getValue("1::a").displayName)
     }
 
-    @Test fun changedGenerationStillRejectsTheQueuedOldClassification() = scenario {
+    @Test fun changedGenerationStillRejectsTheQueuedOldPreparation() = scenario {
         val fixture = owner()
         val refresh = fixture.repository.refresh(force = true)!!
         fixture.repository.state.first { it.snapshot?.modified == 200L }
@@ -91,7 +87,6 @@ class DiscoveryInitialPreparationProgressTest {
         assertEquals(200L, fixture.repository.state.value.snapshot!!.modified)
         fixture.worker.runOne()
         runCurrent()
-        assertEquals(0, fixture.classifications.get())
         assertTrue(fixture.vm.state.value.mapPoints.isEmpty())
         settle(fixture)
         assertEquals(GeoPoint(3.0, 4.0), fixture.vm.state.value.pointsById.getValue("1::a").coordinate)
@@ -118,7 +113,6 @@ class DiscoveryInitialPreparationProgressTest {
         stores.last().clear()
         fixture.worker.runOne()
         runCurrent()
-        assertEquals(0, fixture.classifications.get())
         assertTrue(fixture.vm.state.value.mapPoints.isEmpty())
     }
 
@@ -148,7 +142,6 @@ class DiscoveryInitialPreparationProgressTest {
 
     private suspend fun TestScope.owner(sameGenerationRepair: Boolean = false): Fixture {
         val worker = WorkerBarrier().also(workers::add)
-        val classifications = AtomicInteger()
         val detail = CompletableDeferred<JsonElement>()
         val canonical = DiscoveryParser.index(index(100, 3.0, 4.0))
         val initial = if (sameGenerationRepair) canonical.copy(
@@ -168,12 +161,12 @@ class DiscoveryInitialPreparationProgressTest {
             override fun saveCamera(camera: DiscoveryCameraPosition) = Unit
         }, object : CurrentLocationProvider {
             override suspend fun currentLocation(): GeoPoint = error("No location in preparation fixture")
-        }, { classifications.incrementAndGet(); TerritoryRegion.OTHER }, SavedStateHandle(), preparationDispatcher = worker)
+        }, SavedStateHandle(), preparationDispatcher = worker)
         stores += ViewModelStore().apply { put("initial-preparation", vm) }
         jobs += requireNotNull(vm.viewModelScope.coroutineContext[Job])
         worker.awaitTask()
-        assertEquals(0, classifications.get())
-        return Fixture(vm, repository, worker, classifications, detail)
+        assertTrue(vm.state.value.mapPoints.isEmpty())
+        return Fixture(vm, repository, worker, detail)
     }
 
     private class WorkerBarrier : CoroutineDispatcher() {
@@ -189,7 +182,7 @@ class DiscoveryInitialPreparationProgressTest {
     }
 
     private data class Fixture(val vm: DiscoveryViewModel, val repository: DiscoveryRepository,
-        val worker: WorkerBarrier, val classifications: AtomicInteger, val detail: CompletableDeferred<JsonElement>)
+        val worker: WorkerBarrier, val detail: CompletableDeferred<JsonElement>)
 
     private fun detail() = Json.parseToJsonElement("""[{"id":"a","name":"SYNTHETIC_DETAIL"}]""")
 

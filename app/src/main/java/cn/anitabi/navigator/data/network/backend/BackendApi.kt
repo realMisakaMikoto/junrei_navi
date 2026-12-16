@@ -23,14 +23,17 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
+/**
+ * Client for the backend's v3 routing contract: every shape comes back in WGS-84, Japanese transit
+ * is planned by Transitous, and the backend picks the provider from the coordinates.
+ */
 class BackendApi(
     private val httpClient: ApiHttpClient,
     private val tokenProvider: IdTokenProvider,
     private val json: Json = ApiHttpClient.defaultJson,
     private val baseUrl: String = BASE_URL,
-    val contractVersion: BackendContractVersion = BackendContractVersion.V2,
     private val regionDataVersion: () -> String? = { null },
-    private val appVersion: String = "0.2.5",
+    private val appVersion: String = BuildConfig.VERSION_NAME,
     private val monotonicMillis: () -> Long = { System.nanoTime() / 1_000_000L },
     private val sleeper: suspend (Long) -> Unit = { delay(it) },
 ) {
@@ -71,25 +74,6 @@ class BackendApi(
             provider = metadata.provider,
             coordinateSystem = metadata.coordinateSystem,
             regionDataVersion = metadata.regionDataVersion,
-        )
-    }
-
-    suspend fun matrixV1(
-        mode: TravelMode,
-        coordinates: List<GeoPoint>,
-        objective: RouteObjective,
-        departureTime: String? = null,
-    ): BackendMatrixResponse {
-        require(contractVersion == BackendContractVersion.V1_COMPAT) {
-            "v1 matrix requires explicit V1_COMPAT mode"
-        }
-        return matrix(
-            mode = mode,
-            coordinates = coordinates,
-            objective = objective,
-            departureTime = departureTime,
-            expectedProvider = MapProvider.GOOGLE,
-            expectedCoordinateSystem = CoordinateSystem.WGS84,
         )
     }
 
@@ -154,32 +138,9 @@ class BackendApi(
         )
     }
 
-    suspend fun routeV1(
-        mode: TravelMode,
-        locations: List<GeoPoint>,
-        departureTime: String? = null,
-        arrivalTime: String? = null,
-        transitRoutingPreference: TransitRoutingPreference = TransitRoutingPreference.RECOMMENDED,
-        transitTravelModes: Set<TransitTravelMode> = emptySet(),
-    ): BackendRouteResponse {
-        require(contractVersion == BackendContractVersion.V1_COMPAT) {
-            "v1 route requires explicit V1_COMPAT mode"
-        }
-        return route(
-            mode = mode,
-            locations = locations,
-            departureTime = departureTime,
-            arrivalTime = arrivalTime,
-            transitRoutingPreference = transitRoutingPreference,
-            transitTravelModes = transitTravelModes,
-            expectedProvider = MapProvider.GOOGLE,
-            expectedCoordinateSystem = CoordinateSystem.WGS84,
-        )
-    }
-
     suspend fun policy(): BackendPolicyResponse {
         val request = Request.Builder()
-            .url("${baseUrl.trimEnd('/')}/v2/policy")
+            .url("${baseUrl.trimEnd('/')}/${contractPath("policy")}")
             .get()
             .build()
         return httpClient.execute(
@@ -188,88 +149,14 @@ class BackendApi(
             errorMapper = ::mapBackendError,
         ).also { policy ->
             if (
-                policy.apiVersion != "2" ||
+                policy.apiVersion != CONTRACT_API_VERSION ||
                 policy.regionDataVersion.isBlank() ||
-                policy.minimumAppVersion.isBlank() ||
-                policy.v1SunsetAt.isBlank()
+                policy.minimumAppVersion.isBlank()
             ) {
-                throw ApiException.InvalidResponse(IllegalStateException("v2 routing policy is invalid"))
+                throw ApiException.InvalidResponse(IllegalStateException("v3 routing policy is invalid"))
             }
         }
     }
-
-    suspend fun reserveNavigation(
-        origin: GeoPoint,
-        destinations: List<GeoPoint>,
-        expectedProvider: MapProvider,
-    ): BackendNavigationReservation {
-        require(destinations.size in 1..25) { "Navigation reservation requires 1 to 25 destinations" }
-        if (contractVersion == BackendContractVersion.V1_COMPAT) {
-            return reserveNavigationV1(destinations.size)
-        }
-        val response = post(
-            path = "v2/navigation/reserve",
-            body = BackendV2NavigationReservationRequest(
-                origin = origin.toBackendCoordinate(),
-                destinations = destinations.map(GeoPoint::toBackendCoordinate),
-            ),
-            serializer = BackendV2NavigationReservationRequest.serializer(),
-            deserializer = BackendNavigationReservationWire.serializer(),
-        )
-        val metadata = resolveMetadata(
-            provider = response.provider,
-            coordinateSystem = response.coordinateSystem,
-            responseRegionDataVersion = response.regionDataVersion,
-            expectedProvider = expectedProvider,
-            expectedCoordinateSystem = CoordinateSystem.WGS84,
-        )
-        val executionStrategy = response.executionStrategy
-            ?: throw ApiException.InvalidResponse(
-                IllegalStateException("v2 navigation execution strategy is missing"),
-            )
-        val expectedStrategy = when (expectedProvider) {
-            MapProvider.GOOGLE -> BackendNavigationExecutionStrategy.GOOGLE_NAVIGATION_SDK
-            MapProvider.AMAP -> BackendNavigationExecutionStrategy.EXTERNAL_AMAP_MAINLAND
-        }
-        if (executionStrategy != expectedStrategy) {
-            throw ApiException.InvalidResponse(
-                IllegalStateException("Navigation execution strategy does not match the provider"),
-            )
-        }
-        return BackendNavigationReservation(
-            reservedDestinations = response.reservedDestinations,
-            executionStrategy = executionStrategy,
-            provider = metadata.provider,
-            coordinateSystem = metadata.coordinateSystem,
-            regionDataVersion = metadata.regionDataVersion,
-        )
-    }
-
-    /** Explicit compatibility entry point. Production code must not silently downgrade to v1. */
-    suspend fun reserveNavigationV1(destinationCount: Int): BackendNavigationReservation {
-        require(contractVersion == BackendContractVersion.V1_COMPAT) {
-            "v1 navigation reservation requires explicit V1_COMPAT mode"
-        }
-        require(destinationCount in 1..25) { "Navigation reservation requires 1 to 25 destinations" }
-        val response = post(
-            path = "v1/navigation/reserve",
-            body = BackendNavigationReservationRequest(destinationCount),
-            serializer = BackendNavigationReservationRequest.serializer(),
-            deserializer = BackendNavigationReservationWire.serializer(),
-        )
-        return BackendNavigationReservation(
-            reservedDestinations = response.reservedDestinations,
-            executionStrategy = response.executionStrategy
-                ?: BackendNavigationExecutionStrategy.GOOGLE_NAVIGATION_SDK,
-            provider = response.provider ?: MapProvider.GOOGLE,
-            coordinateSystem = response.coordinateSystem ?: CoordinateSystem.WGS84,
-            regionDataVersion = response.regionDataVersion ?: V1_COMPAT_REGION_DATA_VERSION,
-        )
-    }
-
-    @Deprecated("Use the coordinate-bearing v2 reservation or reserveNavigationV1 in explicit compatibility mode")
-    suspend fun reserveNavigation(destinationCount: Int): BackendNavigationReservation =
-        reserveNavigationV1(destinationCount)
 
     private suspend fun <RequestBody, ResponseBody> post(
         path: String,
@@ -278,17 +165,13 @@ class BackendApi(
         deserializer: DeserializationStrategy<ResponseBody>,
     ): ResponseBody {
         val token = tokenProvider.idToken()
-        val requestBuilder = Request.Builder()
+        val version = regionDataVersion()?.takeIf(String::isNotBlank)
+            ?: throw ApiException.RegionDataOutdated()
+        val request = Request.Builder()
             .url("${baseUrl.trimEnd('/')}/$path")
             .header("Authorization", "Bearer $token")
-        if (contractVersion == BackendContractVersion.V2) {
-            val version = regionDataVersion()?.takeIf(String::isNotBlank)
-                ?: throw ApiException.RegionDataOutdated()
-            requestBuilder
-                .header(REGION_DATA_VERSION_HEADER, version)
-                .header(APP_VERSION_HEADER, appVersion)
-        }
-        val request = requestBuilder
+            .header(REGION_DATA_VERSION_HEADER, version)
+            .header(APP_VERSION_HEADER, appVersion)
             .post(json.encodeToString(serializer, body).toRequestBody(JSON_MEDIA_TYPE))
             .build()
         return postMutex.withLock {
@@ -387,12 +270,10 @@ class BackendApi(
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         internal const val REGION_DATA_VERSION_HEADER = "X-Anitabi-Region-Data-Version"
         internal const val APP_VERSION_HEADER = "X-Anitabi-App-Version"
+        private const val CONTRACT_API_VERSION = "3"
     }
 
-    private fun contractPath(resource: String): String = when (contractVersion) {
-        BackendContractVersion.V2 -> "v2/$resource"
-        BackendContractVersion.V1_COMPAT -> "v1/$resource"
-    }
+    private fun contractPath(resource: String): String = "v$CONTRACT_API_VERSION/$resource"
 
     private fun resolveMetadata(
         provider: MapProvider?,
@@ -401,13 +282,6 @@ class BackendApi(
         expectedProvider: MapProvider,
         expectedCoordinateSystem: CoordinateSystem,
     ): ResolvedBackendMetadata {
-        if (contractVersion == BackendContractVersion.V1_COMPAT) {
-            return ResolvedBackendMetadata(
-                provider = provider ?: expectedProvider,
-                coordinateSystem = coordinateSystem ?: expectedCoordinateSystem,
-                regionDataVersion = responseRegionDataVersion ?: V1_COMPAT_REGION_DATA_VERSION,
-            )
-        }
         val expectedVersion = regionDataVersion()?.takeIf(String::isNotBlank)
             ?: throw ApiException.RegionDataOutdated()
         if (
@@ -427,18 +301,11 @@ class BackendApi(
     }
 }
 
-private const val V1_COMPAT_REGION_DATA_VERSION = "V1_COMPAT"
-
 private data class ResolvedBackendMetadata(
     val provider: MapProvider,
     val coordinateSystem: CoordinateSystem,
     val regionDataVersion: String,
 )
-
-enum class BackendContractVersion {
-    V2,
-    V1_COMPAT,
-}
 
 private fun String?.retryAfterMillis(): Long? = this
     ?.toLongOrNull()
@@ -476,15 +343,6 @@ data class BackendRouteRequest(
     val arrivalTime: String? = null,
     val transitRoutingPreference: String? = null,
     val transitTravelModes: List<String>? = null,
-)
-
-@Serializable
-data class BackendNavigationReservationRequest(val destinationCount: Int)
-
-@Serializable
-data class BackendV2NavigationReservationRequest(
-    val origin: BackendCoordinate,
-    val destinations: List<BackendCoordinate>,
 )
 
 interface BackendProviderMetadata {
@@ -573,35 +431,11 @@ data class BackendTransitDetails(
     val stopCount: Int? = null,
 )
 
-data class BackendNavigationReservation(
-    val reservedDestinations: Int,
-    val executionStrategy: BackendNavigationExecutionStrategy,
-    override val provider: MapProvider,
-    override val coordinateSystem: CoordinateSystem,
-    override val regionDataVersion: String,
-) : BackendProviderMetadata
-
-@Serializable
-private data class BackendNavigationReservationWire(
-    val reservedDestinations: Int,
-    val executionStrategy: BackendNavigationExecutionStrategy? = null,
-    val provider: MapProvider? = null,
-    val coordinateSystem: CoordinateSystem? = null,
-    val regionDataVersion: String? = null,
-)
-
-@Serializable
-enum class BackendNavigationExecutionStrategy {
-    GOOGLE_NAVIGATION_SDK,
-    EXTERNAL_AMAP_MAINLAND,
-}
-
 @Serializable
 data class BackendPolicyResponse(
     val apiVersion: String,
     val regionDataVersion: String,
     val minimumAppVersion: String,
-    val v1SunsetAt: String,
     val providers: BackendPolicyProviders,
 )
 
@@ -609,6 +443,7 @@ data class BackendPolicyResponse(
 data class BackendPolicyProviders(
     val google: BackendProviderStatus,
     val amap: BackendProviderStatus,
+    val transitous: BackendProviderStatus = BackendProviderStatus.DISABLED,
 )
 
 @Serializable

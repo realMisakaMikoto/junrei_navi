@@ -4,8 +4,6 @@ import android.graphics.Bitmap
 import android.animation.ValueAnimator
 import android.graphics.Color
 import android.graphics.Rect
-import android.os.Build
-import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,7 +26,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.anitabi.navigator.TestAnitabiApplication
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadOutcome
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadPhase
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadTrace
@@ -37,11 +34,7 @@ import cn.anitabi.navigator.data.images.AnitabiImageReference
 import cn.anitabi.navigator.data.images.AnitabiImageVariant
 import cn.anitabi.navigator.diagnostics.LocalDiscoveryTrace
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportToken
-import cn.anitabi.navigator.ui.map.OfficialAmapCoordinateConverter
-import cn.anitabi.navigator.ui.map.AmapMapView
-import cn.anitabi.navigator.ui.map.isAmapNativeMapLibraryAvailable
-import cn.anitabi.navigator.ui.map.NavigationMapView
-import cn.anitabi.navigator.ui.map.animateCameraRespectingMotion
+import cn.anitabi.navigator.ui.map.MapLibreMapView
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import coil3.ImageLoader
@@ -53,13 +46,6 @@ import coil3.intercept.Interceptor
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import coil3.request.ErrorResult
-import com.amap.api.maps.MapView as AmapNativeView
-import com.google.android.gms.maps.GoogleMap
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.android.gms.maps.model.CameraPosition
-import com.google.android.gms.maps.model.LatLng
-import com.google.android.gms.maps.model.MapColorScheme
-import com.google.android.libraries.navigation.NavigationView
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
@@ -67,7 +53,6 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
-import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,21 +61,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
 /**
- * Real SDK views/projection/dot and cover pixels/input; all point metadata and image pixels are authored fixtures.
- * Dot rendering does not certify authenticated base tiles; that is a separate provider availability check.
+ * Real MapLibre view/projection/dot and cover pixels/input; all point metadata and image pixels are authored fixtures.
+ * Dot rendering does not certify authenticated Mapbox base tiles; that is a separate availability check.
  */
 @OptIn(DelicateCoilApi::class)
 class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
     @Test
-    fun googleProjectionAndBitmapAnchorSurvivePresentationChanges() = verifyProvider(MapProvider.GOOGLE)
+    fun projectionAndBitmapAnchorSurvivePresentationChanges() = verifyMap()
 
     @Test
-    fun googleReadyViewportSpanRequiresAcceptedCurrentTokenAndIncludesDebounce() {
+    fun readyViewportSpanRequiresAcceptedCurrentTokenAndIncludesDebounce() {
         // Compose schedules LaunchedEffect delays in virtual time; this tests span placement, not device speed.
         val trace = DiscoveryLoadTrace(DiscoveryLoadTraceConfig(enabled = true),
             nanoTime = { composeRule.mainClock.currentTime * 1_000_000L })
-        val harness = Harness(MapProvider.GOOGLE, trace)
+        val harness = Harness(trace)
         val receivedToken = AtomicReference<DiscoveryViewportToken>()
         harness.viewportToken = DiscoveryViewportToken(dataVersion = "synthetic-ready", generation = 1)
         harness.viewportCalculated = { token, ids ->
@@ -133,10 +121,10 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
     }
 
     @Test
-    fun googleReadyViewportSpanClosesWhenMapDetachesDuringDebounce() {
+    fun readyViewportSpanClosesWhenMapDetachesDuringDebounce() {
         val trace = DiscoveryLoadTrace(DiscoveryLoadTraceConfig(enabled = true),
             nanoTime = { composeRule.mainClock.currentTime * 1_000_000L })
-        val harness = Harness(MapProvider.GOOGLE, trace)
+        val harness = Harness(trace)
         val callbacks = AtomicInteger()
         harness.viewportCalculated = { _, _ -> callbacks.incrementAndGet(); true }
         show(harness)
@@ -167,8 +155,8 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
     }
 
     @Test
-    fun googleTapOnStackedDotsListsEveryMemberWithoutMovingTheCamera() {
-        val harness = Harness(MapProvider.GOOGLE)
+    fun tapOnStackedDotsListsEveryMemberWithoutMovingTheCamera() {
+        val harness = Harness()
         val source = harness.points.first()
         val overlaps = mutableListOf<List<String>>()
         harness.points = listOf(source, source.copy(id = "synthetic::overlap-second"), source.copy(id = "synthetic::overlap-third"))
@@ -183,7 +171,7 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
         }
         val view = nativeView(harness)
         val project = projection(harness, view)
-        val sdk = requireNotNull(harness.googleMap)
+        val sdk = sdkOf(harness, view)
         val anchor = composeRule.runOnIdle { project() }
         awaitColor(harness, view, anchor, POINT_COLOR, "stacked-dots")
         val camera = composeRule.runOnIdle { sdk.cameraPosition }
@@ -193,25 +181,25 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
             assertEquals("One native tap must deliver every stacked member exactly once",
                 listOf(expected.sorted()), overlaps.map { it.sorted() })
             assertTrue("Stacked dots must not masquerade as a single point click", harness.clicks.isEmpty())
-            assertGoogleCameraRetained(sdk, camera)
+            assertCameraRetained(sdk, camera)
             assertTrue("Stacked dots must retain source coordinates", harness.points.all { it.coordinate == source.coordinate })
             assertSame(view, nativeViews(harness.root).single())
         }
     }
 
     @Test
-    fun googleMinimalFocusKeepsVisibleTapStillAndOnlyUncoversHiddenPoint() {
-        val harness = Harness(MapProvider.GOOGLE)
+    fun minimalFocusKeepsVisibleTapStillAndOnlyUncoversHiddenPoint() {
+        val harness = Harness()
         harness.imagesEnabled = false
         val sourceBits = harness.points.map { it.coordinate.latitude.toRawBits() to it.coordinate.longitude.toRawBits() }
         show(harness)
         awaitPoint(harness)
         val view = nativeView(harness)
         val project = projection(harness, view)
-        val sdk = requireNotNull(harness.googleMap)
+        val sdk = sdkOf(harness, view)
         val density = view.resources.displayMetrics.density
         val idleBeforeOffset = harness.cameraIdleCount
-        composeRule.runOnIdle { sdk.moveCamera(CameraUpdateFactory.scrollBy(-40f * density, 0f)) }
+        composeRule.runOnIdle { scrollBy(sdk, -40f * density, 0f) }
         composeRule.waitUntil(15_000) {
             harness.cameraIdleCount > idleBeforeOffset && harness.visibleIdleCount == harness.cameraIdleCount &&
                 harness.visible == setOf(POINT_ID)
@@ -232,7 +220,7 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
         awaitPresentation(harness)
         composeRule.runOnIdle {
             assertEquals(listOf(1L, 2L), harness.applied)
-            assertGoogleCameraRetained(sdk, visibleCamera)
+            assertCameraRetained(sdk, visibleCamera)
             assertTrue("Tapping an unobscured point must not recenter it", near(visibleAnchor, project()))
             harness.pointClick = null
             harness.padding = PADDING.copy(bottom = (view.height * .4f).roundToInt())
@@ -243,7 +231,7 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
         composeRule.runOnIdle {
             val content = harness.padding.content(view.width, view.height)
             val coveredY = content.bottom + 20f * density
-            sdk.moveCamera(CameraUpdateFactory.scrollBy(0f, project().y - coveredY))
+            scrollBy(sdk, 0f, project().y - coveredY)
         }
         composeRule.waitUntil(15_000) {
             check(!harness.unavailable) { "Native covered-point fixture unavailable" }
@@ -266,7 +254,7 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
             assertEquals(listOf(1L, 2L, 3L), harness.applied)
             assertTrue("Native minimum pan must match the safe-edge pixel reference", near(expectedAnchor, actual))
             assertFalse("Uncovering a point must not reframe it at the content centre", near(actual, harness.padding.content(view.width, view.height).center))
-            assertEquals("Minimum pan must retain zoom", coveredZoom, sdk.cameraPosition.zoom, .001f)
+            assertEquals("Minimum pan must retain zoom", coveredZoom, sdk.cameraPosition.zoom, .001)
             assertTrue("Minimum pan must preserve every source Double bit",
                 sourceBits == harness.points.map { it.coordinate.latitude.toRawBits() to it.coordinate.longitude.toRawBits() })
             assertSame(view, nativeViews(harness.root).single())
@@ -277,22 +265,18 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
     }
 
     @Test
-    fun googleFitAllIncludesDateLineMembersAndDistantOutlierInsidePadding() {
+    fun fitAllIncludesDateLineMembersAndDistantOutlierInsidePadding() {
         // Authored geometry only: three neighbours straddle the date line and one point is far away.
         val points = listOf(
-            DiscoveryMapPoint("synthetic::date-east", 901L, GeoPoint(3.125000000000004, 179.25000000000003),
-                MapProvider.GOOGLE, "", POINT_COLOR),
-            DiscoveryMapPoint("synthetic::date-west", 901L, GeoPoint(4.250000000000008, -179.12500000000003),
-                MapProvider.GOOGLE, "", POINT_COLOR),
-            DiscoveryMapPoint("synthetic::date-near", 901L, GeoPoint(5.375000000000012, 178.75000000000006),
-                MapProvider.GOOGLE, "", POINT_COLOR),
-            DiscoveryMapPoint(POINT_ID, 901L, GeoPoint(-28.625000000000004, 145.37500000000003),
-                MapProvider.GOOGLE, "", POINT_COLOR),
+            DiscoveryMapPoint("synthetic::date-east", 901L, GeoPoint(3.125000000000004, 179.25000000000003), "", POINT_COLOR),
+            DiscoveryMapPoint("synthetic::date-west", 901L, GeoPoint(4.250000000000008, -179.12500000000003), "", POINT_COLOR),
+            DiscoveryMapPoint("synthetic::date-near", 901L, GeoPoint(5.375000000000012, 178.75000000000006), "", POINT_COLOR),
+            DiscoveryMapPoint(POINT_ID, 901L, GeoPoint(-28.625000000000004, 145.37500000000003), "", POINT_COLOR),
         )
         val sourceBits = points.map { it.coordinate.latitude.toRawBits() to it.coordinate.longitude.toRawBits() }
         val dateLineIds = points.dropLast(1).mapTo(hashSetOf()) { it.id }
         val allIds = points.mapTo(hashSetOf()) { it.id }
-        val harness = Harness(MapProvider.GOOGLE).apply {
+        val harness = Harness().apply {
             this.points = points
             imagesEnabled = false
             cameraCommand = DiscoveryCameraCommand.FitAll(1L, dateLineIds)
@@ -302,17 +286,19 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
             check(!harness.unavailable) { "Native map unavailable during date-line fit" }
             harness.applied == listOf(1L) && harness.visible == dateLineIds
         }
-        val view = nativeView(harness) as NavigationView
-        var readyMap: GoogleMap? = null
-        composeRule.runOnIdle { view.getMapAsync { readyMap = it } }
-        composeRule.waitUntil(10_000) { readyMap != null }
-        val sdk = requireNotNull(readyMap)
+        val view = nativeView(harness)
+        val sdk = sdkOf(harness, view)
         val outlier = points.last().coordinate.let { LatLng(it.latitude, it.longitude) }
         val nearZoom = composeRule.runOnIdle {
-            val bounds = sdk.projection.visibleRegion.latLngBounds
-            assertTrue("The tight date-line viewport must cross the antimeridian",
-                bounds.southwest.longitude > bounds.northeast.longitude)
-            assertFalse("The distant outlier must start outside the tight viewport", bounds.contains(outlier))
+            // Screen projection takes the shortest way round, so a fit that went the long way would show the outlier.
+            val content = harness.padding.content(view.width, view.height)
+            points.dropLast(1).forEach { point ->
+                val screen = sdk.projection.toScreenLocation(LatLng(point.coordinate.latitude, point.coordinate.longitude))
+                assertTrue("The tight date-line viewport must frame its members", content.contains(ScreenPoint(screen.x, screen.y)))
+            }
+            val far = sdk.projection.toScreenLocation(outlier)
+            assertFalse("The distant outlier must start outside the tight viewport",
+                far.x in 0f..view.width.toFloat() && far.y in 0f..view.height.toFloat())
             sdk.cameraPosition.zoom
         }
         composeRule.runOnIdle {
@@ -329,29 +315,25 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
         val outlierAnchor = composeRule.runOnIdle {
             val content = harness.padding.content(view.width, view.height)
             val projection = sdk.projection
-            val bounds = projection.visibleRegion.latLngBounds
             assertTrue("FitAll must zoom out to include the distant outlier", sdk.cameraPosition.zoom < nearZoom)
-            assertTrue("Full framing must retain the date-line crossing", bounds.southwest.longitude > bounds.northeast.longitude)
             points.forEach { point ->
-                val position = LatLng(point.coordinate.latitude, point.coordinate.longitude)
-                val screen = projection.toScreenLocation(position)
-                assertTrue("Every original member must be inside the SDK visible bounds", bounds.contains(position))
+                val screen = projection.toScreenLocation(LatLng(point.coordinate.latitude, point.coordinate.longitude))
                 assertTrue("Every original member must fit inside measured panel padding",
-                    content.contains(ScreenPoint(screen.x.toFloat(), screen.y.toFloat())))
+                    content.contains(ScreenPoint(screen.x, screen.y)))
             }
             assertTrue("FitAll must preserve every source Double bit",
                 sourceBits == harness.points.map { it.coordinate.latitude.toRawBits() to it.coordinate.longitude.toRawBits() })
             assertSame(view, nativeViews(harness.root).single())
-            projection.toScreenLocation(outlier).let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) }
+            projection.toScreenLocation(outlier).let { ScreenPoint(it.x, it.y) }
         }
         awaitColor(harness, view, outlierAnchor, POINT_COLOR, "fit-all-outlier-dot")
         clickAnchor(harness, outlierAnchor)
     }
 
     @Test
-    fun googleFailedCoverKeepsTheWorkTappableWithoutRepeatedRequests() {
+    fun failedCoverKeepsTheWorkTappableWithoutRepeatedRequests() {
         failImage = true
-        val harness = Harness(MapProvider.GOOGLE)
+        val harness = Harness()
         harness.points = harness.points.map { it.copy(subjectTitle = WORK_TITLE, subjectImageUrl = SYNTHETIC_IMAGE_URL) }
         harness.cameraCommand = DiscoveryCameraCommand.Restore(1L, DiscoveryCameraPosition(harness.points.first().coordinate, REGION_ZOOM))
         show(harness)
@@ -378,17 +360,19 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
     }
 
     @Test
-    fun googleBrowsingThemeChangesInPlaceAndDisabledMotionMovesImmediately() {
+    fun browsingThemeChangesInPlace() {
         var dark by mutableStateOf(false)
-        var sdk: GoogleMap? = null
+        var sdk: MapLibreMap? = null
         var root: View? = null
         var unavailable = false
         composeRule.setContent {
             val currentRoot = LocalView.current.rootView
             SideEffect { root = currentRoot }
             AnitabiTheme(if (dark) AppAppearance.DARK else AppAppearance.LIGHT) {
-                NavigationMapView(
+                MapLibreMapView(
+                    darkTheme = dark,
                     onMapReady = { sdk = it },
+                    onStyleLoaded = { _, _ -> },
                     onUnavailable = { unavailable = true }, modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -397,35 +381,28 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
             check(!unavailable) { "Native browsing map unavailable" }
             sdk != null
         }
-        val view = composeRule.runOnIdle { nativeViews(requireNotNull(root)).single() as NavigationView }
+        val view = composeRule.runOnIdle { nativeViews(requireNotNull(root)).single() }
+        fun styleIs(name: String) = composeRule.runOnIdle { sdk!!.style?.takeIf { it.isFullyLoaded }?.json?.contains(name) == true }
+        composeRule.waitUntil(10_000) { styleIs(LIGHT_STYLE_NAME) }
         composeRule.runOnIdle { dark = true }
-        composeRule.waitUntil(10_000) {
-            composeRule.runOnIdle { sdk!!.mapColorScheme == MapColorScheme.DARK }
-        }
+        composeRule.waitUntil(10_000) { styleIs(DARK_STYLE_NAME) }
         composeRule.runOnIdle { dark = false }
-        composeRule.waitUntil(10_000) {
-            composeRule.runOnIdle { sdk!!.mapColorScheme == MapColorScheme.LIGHT }
-        }
+        composeRule.waitUntil(10_000) { styleIs(LIGHT_STYLE_NAME) }
         composeRule.runOnIdle {
             assertSame("Appearance changes must retain the active browsing view", view, nativeViews(requireNotNull(root)).single())
-            assertFalse("Run the reduced-motion case with emulator animations disabled", ValueAnimator.areAnimatorsEnabled())
-            val map = requireNotNull(sdk)
-            val zoom = (map.cameraPosition.zoom + 1f).coerceAtMost(map.maxZoomLevel)
-            map.animateCameraRespectingMotion(CameraUpdateFactory.zoomTo(zoom))
-            assertEquals("Disabled motion must update synchronously", zoom, map.cameraPosition.zoom, .001f)
         }
     }
 
     @Test
-    fun googleGestureSurvivesLateCoverAndMeasuredPanelPadding() {
-        val harness = Harness(MapProvider.GOOGLE)
+    fun gestureSurvivesLateCoverAndMeasuredPanelPadding() {
+        val harness = Harness()
         // Region zoom, so the work shows a cover: its colour disc first, the image once it loads.
         harness.cameraCommand = DiscoveryCameraCommand.Restore(1L, DiscoveryCameraPosition(harness.points.first().coordinate, REGION_ZOOM))
         show(harness)
         awaitPoint(harness)
         val view = nativeView(harness)
         val project = projection(harness, view)
-        val sdk = requireNotNull(harness.googleMap)
+        val sdk = sdkOf(harness, view)
         val sourceCoordinates = harness.points.associate { it.id to it.coordinate }
         val initialAnchor = composeRule.runOnIdle { project() }
         val initialCamera = composeRule.runOnIdle { sdk.cameraPosition }
@@ -454,7 +431,7 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
         composeRule.runOnIdle {
             assertTrue("The injected native drag must visibly change map framing",
                 abs(draggedAnchor.x - initialAnchor.x) > 24f * density)
-            assertEquals("A one-finger drag must retain zoom", initialCamera.zoom, draggedCamera.zoom, .001f)
+            assertEquals("A one-finger drag must retain zoom", initialCamera.zoom, draggedCamera.zoom, .001)
         }
         awaitColor(harness, view, draggedAnchor, POINT_COLOR, "gesture-dragged-dot")
 
@@ -469,7 +446,7 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
         composeRule.waitUntil(10_000) { imageRequests.get() > requestsBeforeMetadata }
         assertFalse("The fixture image must still be pending while the panel changes", gate.isCompleted)
         composeRule.runOnIdle {
-            assertGoogleCameraRetained(sdk, draggedCamera)
+            assertCameraRetained(sdk, draggedCamera)
             assertTrue("Metadata must retain the dragged geographic anchor", near(draggedAnchor, project()))
             harness.padding = PADDING.copy(bottom = (view.height * .3f).roundToInt())
             harness.presentationRevision++
@@ -480,9 +457,9 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
         composeRule.runOnIdle {
             val originalCentre = PADDING.content(view.width, view.height).center
             val paddedCentre = harness.padding.content(view.width, view.height).center
-            assertEquals("Measured panel padding must not refit or reset zoom", draggedCamera.zoom, paddedCamera.zoom, .001f)
-            assertEquals(draggedCamera.bearing, paddedCamera.bearing, .001f)
-            assertEquals(draggedCamera.tilt, paddedCamera.tilt, .001f)
+            assertEquals("Measured panel padding must not refit or reset zoom", draggedCamera.zoom, paddedCamera.zoom, .001)
+            assertEquals(draggedCamera.bearing, paddedCamera.bearing, .001)
+            assertEquals(draggedCamera.tilt, paddedCamera.tilt, .001)
             // Only bottom padding changes. Permit its vertical translation without losing the horizontal drag.
             assertEquals("Panel padding must preserve the user's horizontal framing",
                 draggedAnchor.x - originalCentre.x, paddedAnchor.x - paddedCentre.x, 3f)
@@ -492,7 +469,7 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
         gate.complete(Unit)
         awaitColor(harness, view, paddedAnchor, IMAGE_COLOR, "gesture-late-cover")
         composeRule.runOnIdle {
-            assertGoogleCameraRetained(sdk, paddedCamera)
+            assertCameraRetained(sdk, paddedCamera)
             assertTrue("The completed image must retain the padded geographic anchor", near(paddedAnchor, project()))
             assertSame(view, nativeViews(harness.root).single())
             assertEquals("Automatic focus must not be applied again", listOf(1L), harness.applied)
@@ -504,77 +481,20 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
     }
 
     @Test
-    fun amapProjectionAndBitmapAnchorSurvivePresentationChanges() = verifyProvider(MapProvider.AMAP)
-
-    @Test
-    fun unsupportedAmapAbiReportsUnavailableWithoutConstructingSdkView() {
-        assertFalse("Run this fixture only on an ABI without the AMap native library",
-            isAmapNativeMapLibraryAvailable(application))
-        prepareAmap()
-        val root = AtomicReference<View?>()
-        val unavailable = AtomicBoolean(false)
-        val ready = AtomicBoolean(false)
-        composeRule.setContent {
-            val currentRoot = LocalView.current.rootView
-            SideEffect { root.set(currentRoot) }
-            AnitabiTheme {
-                AmapMapView(privacyReady = true, onMapReady = { ready.set(true) },
-                    onUnavailable = { unavailable.set(true) }, modifier = Modifier.fillMaxSize())
-            }
-        }
-        composeRule.waitUntil(10_000) { unavailable.get() }
-        composeRule.runOnIdle {
-            assertFalse("An unsupported native library must never deliver a map", ready.get())
-            assertTrue("No native SDK View may be attached on the unsupported ABI",
-                nativeViews(requireNotNull(root.get())).isEmpty())
-        }
-    }
-
-    @Test
-    fun amapWorkCoverExposesItsTitleToNativeAccessibility() {
-        prepareAmap()
-        val harness = Harness(MapProvider.AMAP)
-        harness.points = harness.points.map { it.copy(subjectTitle = WORK_TITLE) }
-        // The WGS84 fixture is within a few pixels of its display position at region zoom.
-        harness.cameraCommand = DiscoveryCameraCommand.Restore(1L,
-            DiscoveryCameraPosition(harness.points.first().coordinate, REGION_ZOOM, provider = MapProvider.AMAP))
+    fun leavingTheMapDetachesItsOnlySdkView() {
+        val harness = Harness()
         show(harness)
         awaitPoint(harness)
-        val view = nativeView(harness) as AmapNativeView
-        composeRule.waitUntil(10_000) {
-            composeRule.runOnIdle { view.map.mapScreenMarkers.any { it.title == WORK_TITLE } }
-        }
-        // Dots are tile pixels, not markers: the work's cover is the only native marker.
-        composeRule.runOnIdle { assertEquals(1, view.map.mapScreenMarkers.size) }
-    }
-
-    @Test
-    fun switchingProvidersAndLeavingMapRetainsOnlyOneAttachedSdkView() {
-        prepareAmap()
-        val harness = Harness(MapProvider.GOOGLE)
-        show(harness)
-        awaitPoint(harness)
-        val first = nativeView(harness)
         composeRule.runOnIdle {
-            harness.provider = MapProvider.AMAP
-            harness.points = fixturePoints(MapProvider.AMAP)
-            harness.visible = emptySet()
-            harness.applied = emptyList()
-        }
-        awaitPoint(harness)
-        composeRule.runOnIdle {
-            val second = nativeViews(harness.root).single()
-            assertTrue(second is AmapNativeView)
-            assertFalse(first.isAttachedToWindow)
+            assertEquals(1, nativeViews(harness.root).size)
             harness.showMap = false
         }
         composeRule.waitForIdle()
         composeRule.runOnIdle { assertTrue(nativeViews(harness.root).isEmpty()) }
     }
 
-    private fun verifyProvider(provider: MapProvider) {
-        if (provider == MapProvider.AMAP) prepareAmap()
-        val harness = Harness(provider)
+    private fun verifyMap() {
+        val harness = Harness()
         show(harness)
         awaitPoint(harness)
         val view = nativeView(harness)
@@ -640,12 +560,8 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
         clickCover(harness, cover)
     }
 
-    /** The current camera at region zoom, in the SDK's own display coordinates. */
-    private fun regionCamera(harness: Harness, view: View): DiscoveryCameraPosition = when (view) {
-        is NavigationView -> requireNotNull(harness.googleMap).cameraPosition.target
-            .let { DiscoveryCameraPosition(GeoPoint(it.latitude, it.longitude), REGION_ZOOM, provider = MapProvider.GOOGLE) }
-        is AmapNativeView -> view.map.cameraPosition.target
-            .let { DiscoveryCameraPosition(GeoPoint(it.latitude, it.longitude), REGION_ZOOM, provider = MapProvider.AMAP) }
-        else -> error("Expected an actual provider SDK view")
-    }
+    /** The current camera target at region zoom. */
+    private fun regionCamera(harness: Harness, view: View): DiscoveryCameraPosition =
+        requireNotNull(sdkOf(harness, view).cameraPosition.target)
+            .let { DiscoveryCameraPosition(GeoPoint(it.latitude, it.longitude), REGION_ZOOM) }
 }

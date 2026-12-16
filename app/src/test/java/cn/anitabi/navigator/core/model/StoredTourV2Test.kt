@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.core.model
 
+import cn.anitabi.navigator.data.network.ApiHttpClient
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,19 +47,20 @@ class StoredTourV2Test {
     }
 
     @Test
-    fun `v0_2_4 records without fallback marker remain normal routes`() {
-        val planJson = json.encodeToString(TourPlan.serializer(), legacyPlan())
+    fun `v0_3 records with hand-off fields still load and no longer write them`() {
         val storedJson = json.encodeToString(
             StoredTourV2.serializer(),
             StoredTourV2.from(legacyPlan(), null),
         )
-
-        assertFalse(planJson.contains("externalRouteFallback"))
         assertFalse(storedJson.contains("externalRouteFallback"))
-        assertFalse(json.decodeFromString(TourPlan.serializer(), planJson).externalRouteFallback)
-        val restored = json.decodeFromString(StoredTourV2.serializer(), storedJson)
-        assertFalse(restored.externalRouteFallback)
-        assertFalse(restored.toUnresolvedPlan().externalRouteFallback)
+        assertFalse(storedJson.contains("executionStrategy"))
+
+        val legacyJson = storedJson.dropLast(1) +
+            ""","executionStrategy":"EXTERNAL_AMAP_MAINLAND","externalRouteFallback":true}"""
+        // Saved trips are read with the app's lenient JSON, which skips fields it no longer knows.
+        val restored = ApiHttpClient.defaultJson.decodeFromString(StoredTourV2.serializer(), legacyJson)
+
+        assertEquals(StoredTourV2.from(legacyPlan(), null), restored)
     }
 
     @Test

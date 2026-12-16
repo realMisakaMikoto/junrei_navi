@@ -1,18 +1,15 @@
 package cn.anitabi.navigator.ui.discovery.map
 
-import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.ui.map.OfficialAmapCoordinateConverter
-import com.amap.api.maps.MapView as AmapNativeView
-import com.google.android.gms.maps.GoogleMap
-import com.google.android.gms.maps.model.LatLng
-import com.google.android.libraries.navigation.NavigationView
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
 
 /**
- * One attached provider SDK view, read through that SDK's own projection. [display] turns a stored
- * WGS84 coordinate into the SDK's display coordinate. Use it on the main thread.
+ * The attached MapLibre view, read through its own projection. Stored WGS84 coordinates are
+ * drawn as they are, so [display] is the identity. Use it on the main thread.
  */
 internal data class NativeMap(
     val view: View,
@@ -21,27 +18,25 @@ internal data class NativeMap(
     val camera: () -> DiscoveryCameraPosition,
 ) {
     companion object {
-        /** [googleMap] must already be resolved for a [NavigationView]. */
-        fun of(view: View, googleMap: GoogleMap?, context: Context): NativeMap = when (view) {
-            is NavigationView -> {
-                val map = requireNotNull(googleMap) { "Resolve the Google map before probing it" }
-                NativeMap(view, { it }, { point ->
-                    map.projection.toScreenLocation(LatLng(point.latitude, point.longitude)).let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) }
-                }, { map.cameraPosition.let { DiscoveryCameraPosition(GeoPoint(it.target.latitude, it.target.longitude), it.zoom) } })
-            }
-            is AmapNativeView -> {
-                val converter = OfficialAmapCoordinateConverter(context)
-                NativeMap(view, { converter.convert(it).let { GeoPoint(it.latitude, it.longitude) } }, { point ->
-                    view.map.projection.toScreenLocation(com.amap.api.maps.model.LatLng(point.latitude, point.longitude))
-                        .let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) }
-                }, { view.map.cameraPosition.let { DiscoveryCameraPosition(GeoPoint(it.target.latitude, it.target.longitude), it.zoom) } })
-            }
-            else -> error("Expected an actual provider SDK view")
+        /** [map] must already be resolved for the [MapView]. */
+        fun of(view: View, map: MapLibreMap?): NativeMap {
+            check(view is MapView) { "Expected the MapLibre map view" }
+            val sdk = requireNotNull(map) { "Resolve the MapLibre map before probing it" }
+            return NativeMap(view, { it }, { point ->
+                sdk.projection.toScreenLocation(LatLng(point.latitude, point.longitude)).let { ScreenPoint(it.x, it.y) }
+            }, {
+                sdk.cameraPosition.let {
+                    val target = requireNotNull(it.target)
+                    // The app speaks Google-scale zoom; MapLibre's world is one level larger.
+                    DiscoveryCameraPosition(GeoPoint(target.latitude, target.longitude),
+                        it.zoom.toFloat() + MapLibreDiscoveryMapAdapter.ZOOM_OFFSET)
+                }
+            })
         }
 
-        /** Every attached Google or AMap SDK view under [root]. */
+        /** Every attached MapLibre view under [root]. */
         fun attached(root: View): List<View> = buildList {
-            if (root is NavigationView || root is AmapNativeView) add(root)
+            if (root is MapView) add(root)
             else if (root is ViewGroup) repeat(root.childCount) { addAll(attached(root.getChildAt(it))) }
         }
     }

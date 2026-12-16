@@ -16,9 +16,6 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
-import cn.anitabi.navigator.core.model.TravelMode
-import cn.anitabi.navigator.core.model.isExternalMapNavigation
 import cn.anitabi.navigator.core.region.JapanRegionDataException
 import cn.anitabi.navigator.core.region.TerritoryRegionDataException
 import cn.anitabi.navigator.core.routing.ActiveTourEditException
@@ -91,25 +88,7 @@ class NavigationViewModel(
                     return@launch
                 }
                 if (NavigationRuntime.state.value.isRunning) return@launch
-                if (saved.plan.executionStrategy.isExternalMapNavigation()) {
-                    val restoredPlan = restoreExternalJapanControlPlan(
-                        plan = saved.plan,
-                        routeNeedsRefresh = saved.routeNeedsRefresh,
-                        planner = planner,
-                    )
-                    NavigationRuntime.update { current ->
-                        navigationRuntimeAfterColdRecovery(
-                            current = current,
-                            recovered = NavigationRuntimeState(
-                                plan = restoredPlan,
-                                progress = progress,
-                                instruction = externalRecoveryInstruction(restoredPlan, progress.isPaused),
-                                isRunning = false,
-                                errorMessage = "请手动继续当前分段",
-                            ),
-                        )
-                    }
-                } else if (progress.state !in setOf(
+                if (progress.state !in setOf(
                         NavigationState.PLANNED,
                         NavigationState.COMPLETED,
                         NavigationState.ENDED,
@@ -135,73 +114,25 @@ class NavigationViewModel(
     }
 
     fun start(plan: TourPlan) {
-        externalPlanStartMismatch(plan)?.let { message ->
-            NavigationRuntime.update { it.copy(plan = plan, isRunning = false, errorMessage = message) }
-            return
-        }
-        if (
-            navigationPlanRequiresFineLocationForeground(plan.mode, plan.executionStrategy) &&
-            !AndroidLocationProvider.hasFineLocationPermission(getApplication())
-        ) {
-            NavigationRuntime.update {
-                it.copy(errorMessage = externalFineLocationMessage(plan, resume = false))
-            }
-            return
-        }
         val intent = Intent(getApplication(), NavigationService::class.java)
             .setAction(NavigationService.ACTION_START)
             .putExtra(NavigationService.EXTRA_TOUR_ID, plan.id)
-            .putExtra(
-                NavigationService.EXTRA_REQUIRE_FINE_LOCATION,
-                navigationPlanRequiresFineLocationForeground(plan.mode, plan.executionStrategy),
-            )
         try {
             ContextCompat.startForegroundService(getApplication(), intent)
         } catch (_: RuntimeException) {
             NavigationRuntime.update {
                 it.copy(isRunning = false, errorMessage = "无法启动定位导航，请保持应用在前台并重试")
             }
-            return
-        }
-        if (navigationPlanRequiresFineLocationForeground(plan.mode, plan.executionStrategy)) {
-            getApplication<Application>().startActivity(
-                TransitHandoffActivity.createIntent(
-                    getApplication(),
-                    TransitHandoffActivity.MODE_OPEN,
-                    plan.id,
-                    0,
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
         }
     }
 
     fun stop() {
-        val runtime = state.value
-        val currentPlan = runtime.plan
-        val progress = runtime.progress
-        if (
-            currentPlan?.executionStrategy?.isExternalMapNavigation() == true &&
-            progress != null
-        ) {
-            openHandoff(TransitHandoffActivity.MODE_END, currentPlan, progress.legIndex)
-            return
-        }
         getApplication<Application>().startService(
             Intent(getApplication(), NavigationService::class.java).setAction(NavigationService.ACTION_STOP),
         )
     }
 
     fun markArrived() {
-        val runtime = state.value
-        val currentPlan = runtime.plan
-        val progress = runtime.progress
-        if (
-            currentPlan?.executionStrategy?.isExternalMapNavigation() == true &&
-            progress != null
-        ) {
-            openHandoff(TransitHandoffActivity.MODE_CONFIRM_ARRIVAL, currentPlan, progress.legIndex)
-            return
-        }
         getApplication<Application>().startService(
             Intent(getApplication(), NavigationService::class.java).setAction(NavigationService.ACTION_MANUAL_ARRIVAL),
         )
@@ -213,48 +144,6 @@ class NavigationViewModel(
                 NavigationService.ACTION_REFRESH_TRANSIT,
             ),
         )
-    }
-
-    fun openCurrentExternalLeg() {
-        val currentPlan = state.value.plan ?: return
-        val progress = state.value.progress ?: return
-        openHandoff(TransitHandoffActivity.MODE_OPEN, currentPlan, progress.legIndex)
-    }
-
-    fun startNextExternalLeg() {
-        val currentPlan = state.value.plan ?: return
-        val progress = state.value.progress ?: return
-        openHandoff(TransitHandoffActivity.MODE_NEXT, currentPlan, progress.legIndex)
-    }
-
-    fun pauseExternal() {
-        getApplication<Application>().startService(
-            Intent(getApplication(), NavigationService::class.java)
-                .setAction(NavigationService.ACTION_PAUSE_EXTERNAL),
-        )
-    }
-
-    fun resumeExternal() {
-        val currentPlan = state.value.plan ?: return
-        if (!AndroidLocationProvider.hasFineLocationPermission(getApplication())) {
-            NavigationRuntime.update {
-                it.copy(errorMessage = externalFineLocationMessage(currentPlan, resume = true))
-            }
-            return
-        }
-        try {
-            ContextCompat.startForegroundService(
-                getApplication(),
-                Intent(getApplication(), NavigationService::class.java)
-                    .setAction(NavigationService.ACTION_RESUME_EXTERNAL)
-                    .putExtra(NavigationService.EXTRA_TOUR_ID, currentPlan.id)
-                    .putExtra(NavigationService.EXTRA_REQUIRE_FINE_LOCATION, true),
-            )
-        } catch (_: RuntimeException) {
-            NavigationRuntime.update {
-                it.copy(isRunning = false, errorMessage = "无法恢复定位导航，请保持应用在前台并重试")
-            }
-        }
     }
 
     fun openFutureEditor(availablePoints: List<PilgrimagePoint>) {
@@ -473,10 +362,6 @@ class NavigationViewModel(
                 .setAction(NavigationService.ACTION_RELOAD_TOUR)
                 .putExtra(NavigationService.EXTRA_TOUR_ID, plan.id)
                 .putExtra(NavigationService.EXTRA_RESULT_RECEIVER, receiver)
-                .putExtra(
-                    NavigationService.EXTRA_REQUIRE_FINE_LOCATION,
-                    navigationPlanRequiresFineLocationForeground(plan.mode, plan.executionStrategy),
-                )
             try {
                 ContextCompat.startForegroundService(getApplication(), intent)
             } catch (_: RuntimeException) {
@@ -484,22 +369,6 @@ class NavigationViewModel(
             }
         }
     } ?: TourReloadResult.TIMED_OUT
-
-    private fun openHandoff(mode: String, plan: TourPlan, legIndex: Int) {
-        if (
-            mode != TransitHandoffActivity.MODE_END &&
-            !AndroidLocationProvider.hasFineLocationPermission(getApplication())
-        ) {
-            NavigationRuntime.update {
-                it.copy(errorMessage = externalFineLocationMessage(plan, resume = false))
-            }
-            return
-        }
-        getApplication<Application>().startActivity(
-            TransitHandoffActivity.createIntent(getApplication(), mode, plan.id, legIndex)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
 
     class Factory(
         private val application: Application,
@@ -510,15 +379,6 @@ class NavigationViewModel(
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
             NavigationViewModel(application, repository, planner) as T
     }
-}
-
-internal suspend fun restoreExternalJapanControlPlan(
-    plan: TourPlan,
-    routeNeedsRefresh: Boolean,
-    planner: TourPlanner,
-): TourPlan {
-    require(plan.executionStrategy.isExternalMapNavigation())
-    return if (routeNeedsRefresh) planner.rebuild(plan, plan.orderedPoints) else plan
 }
 
 internal suspend fun loadNavigationRecoveryCandidate(
@@ -539,21 +399,18 @@ internal suspend fun loadNavigationRecoveryCandidate(
 
 internal enum class NavigationBootRestoreAction {
     CLEAR_STALE_POINTER,
-    IGNORE_NON_EXTERNAL,
-    SHOW_EXTERNAL_JAPAN_CONTROL,
+    IGNORE,
+    SHOW_RESTORE_ENTRY,
 }
 
+/** After a reboot, a trip still under way gets a notification that leads back into the app. */
 internal fun navigationBootRestoreAction(saved: SavedTour?): NavigationBootRestoreAction {
     val candidate = saved ?: return NavigationBootRestoreAction.CLEAR_STALE_POINTER
-    if (candidate.routingError != null) return NavigationBootRestoreAction.IGNORE_NON_EXTERNAL
+    if (candidate.routingError != null) return NavigationBootRestoreAction.IGNORE
     if (candidate.progress?.state !in RECOVERABLE_LEGACY_STATES) {
         return NavigationBootRestoreAction.CLEAR_STALE_POINTER
     }
-    return if (candidate.plan.executionStrategy.isExternalMapNavigation()) {
-        NavigationBootRestoreAction.SHOW_EXTERNAL_JAPAN_CONTROL
-    } else {
-        NavigationBootRestoreAction.IGNORE_NON_EXTERNAL
-    }
+    return NavigationBootRestoreAction.SHOW_RESTORE_ENTRY
 }
 
 internal fun storedRoutingErrorMessage(error: StoredRoutingError): String = when (error) {
@@ -561,31 +418,6 @@ internal fun storedRoutingErrorMessage(error: StoredRoutingError): String = when
     StoredRoutingError.MIXED_MAP_PROVIDERS -> "一次行程的起点和所有目的地必须使用同一地图提供方"
     StoredRoutingError.MIXED_TRANSIT_REGIONS -> "公交行程不能跨越不同的地区提供方"
     StoredRoutingError.REGION_DATA_OUTDATED -> REGION_DATA_ERROR_MESSAGE
-}
-
-internal fun externalRecoveryInstruction(plan: TourPlan, paused: Boolean): String = when {
-    plan.executionStrategy == TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN && paused ->
-        "已恢复暂停的日本公交行程，请手动恢复"
-    plan.executionStrategy == TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN ->
-        "已恢复日本公交行程，不会自动打开 Google 地图"
-    paused -> "已恢复暂停的高德地图外部分段导航，请手动恢复"
-    else -> "已恢复高德地图外部分段导航，不会自动打开高德地图"
-}
-
-internal fun externalPlanStartMismatch(plan: TourPlan): String? {
-    if (!plan.executionStrategy.isExternalMapNavigation()) return null
-    if (plan.regionDataVersion.isNullOrBlank()) return REGION_DATA_ERROR_MESSAGE
-    if (plan.legs.isEmpty()) return "当前外部分段路线尚未安全解析，未启动导航"
-    return plan.legs.firstNotNullOfOrNull { leg -> externalHandoffMismatch(plan, leg) }
-}
-
-private fun externalFineLocationMessage(plan: TourPlan, resume: Boolean): String = when {
-    plan.executionStrategy == TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN && resume ->
-        "需要精确定位权限才能恢复日本公交行程"
-    plan.executionStrategy == TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN ->
-        "需要精确定位权限才能继续日本公交分段导航"
-    resume -> "需要精确定位权限才能恢复高德地图外部分段导航"
-    else -> "需要精确定位权限才能继续高德地图外部分段导航"
 }
 
 internal fun navigationRuntimeAfterColdRecovery(

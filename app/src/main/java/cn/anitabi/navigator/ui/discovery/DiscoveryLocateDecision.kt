@@ -1,7 +1,6 @@
 package cn.anitabi.navigator.ui.discovery
 
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.ui.copy.MessageCopy
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraCommand
@@ -47,12 +46,11 @@ internal fun DiscoveryUiState.located(
     read: DiscoveryLocationRead,
     initial: Boolean,
     mayMove: Boolean,
-    classify: (GeoPoint) -> MapProvider?,
     nextSequence: () -> Long,
 ): DiscoveryUiState {
     val fix = read.fix
     return when {
-        fix != null -> locatedAt(phase, fix, initial, mayMove, classify(fix.coordinate), nextSequence)
+        fix != null -> locatedAt(phase, fix, initial, mayMove, nextSequence)
         phase == LocatePhase.QUICK && read.failure == null -> this
         phase == LocatePhase.REFINE -> refineFailed(read)
         else -> locateFailed(read, initial)
@@ -64,18 +62,15 @@ private fun DiscoveryUiState.locatedAt(
     fix: DiscoveryLocationFix,
     initial: Boolean,
     mayMove: Boolean,
-    classified: MapProvider?,
     nextSequence: () -> Long,
 ): DiscoveryUiState {
     val refining = phase == LocatePhase.REFINE
-    val move = mayMove && classified != null && (!refining || refinedFixMovedEnough(location, fix))
+    val move = mayMove && (!refining || refinedFixMovedEnough(location, fix))
     val next = copy(
         locating = false,
         location = fix.coordinate,
-        locationProvider = classified,
-        establishedLocationProvider = if (classified != null && (move || classified == provider)) classified
-        else establishedLocationProvider,
-        provider = if (move && classified != null) classified else provider,
+        locationShown = true,
+        locationEstablished = true,
         listMode = if (!initial && move) false else listMode,
         cameraCommand = if (move) DiscoveryCameraCommand.Locate(
             nextSequence(), fix.coordinate, discoveryLocateZoom(fix.accuracyMeters), animate = !initial,
@@ -89,7 +84,7 @@ private fun DiscoveryUiState.locatedAt(
 private fun DiscoveryUiState.locateFailed(read: DiscoveryLocationRead, initial: Boolean): DiscoveryUiState = copy(
     locating = false,
     location = null,
-    locationProvider = null,
+    locationShown = false,
     cameraCommand = if (read.permissionDenied && cameraCommand is DiscoveryCameraCommand.Locate) null else cameraCommand,
     message = if (initial) message else (read.failure ?: DiscoveryLocateFailure.UNAVAILABLE).message(),
 ).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA)
@@ -99,6 +94,6 @@ private fun DiscoveryUiState.refineFailed(read: DiscoveryLocationRead): Discover
     if (!read.permissionDenied) copy(locating = false) else copy(
         locating = false,
         location = null,
-        locationProvider = null,
+        locationShown = false,
         cameraCommand = cameraCommand.takeUnless { it is DiscoveryCameraCommand.Locate },
     )

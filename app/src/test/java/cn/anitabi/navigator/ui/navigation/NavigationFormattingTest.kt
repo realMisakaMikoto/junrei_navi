@@ -3,13 +3,13 @@ package cn.anitabi.navigator.ui.navigation
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.NavigationCopy
@@ -38,15 +38,15 @@ class NavigationFormattingTest {
     }
 
     @Test
-    fun kindFollowsStrategyThenMode() {
-        val road = plan()
-        assertEquals(NavigationKind.ROAD, navigationKind(road, running(road, NavigationState.NAVIGATING)))
-        val transit = plan(mode = TravelMode.TRANSIT)
-        assertEquals(NavigationKind.TRANSIT, navigationKind(transit, running(transit, NavigationState.NAVIGATING)))
-        assertTrue(hasTransitJourney(transit))
-        val external = plan(mode = TravelMode.TRANSIT, strategy = TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN)
-        assertEquals(NavigationKind.EXTERNAL, navigationKind(external, running(external, NavigationState.NAVIGATING)))
-        assertFalse(hasTransitJourney(external))
+    fun kindFollowsModeForEveryProvider() {
+        MapProvider.entries.forEach { provider ->
+            val road = plan(provider = provider)
+            assertEquals(NavigationKind.ROAD, navigationKind(road, running(road, NavigationState.NAVIGATING)))
+            assertFalse(hasTransitJourney(road))
+            val transit = plan(mode = TravelMode.TRANSIT, provider = provider)
+            assertEquals(NavigationKind.TRANSIT, navigationKind(transit, running(transit, NavigationState.NAVIGATING)))
+            assertTrue(hasTransitJourney(transit))
+        }
     }
 
     @Test
@@ -70,11 +70,6 @@ class NavigationFormattingTest {
         // Dwelling before the first leg still reads as leg 1.
         assertEquals("停留中 · 第 1 段 · 共 2 段", navigationStatusLine(plan, running(plan, NavigationState.DWELLING, legIndex = -1)))
         assertNull(navigationStatusLine(plan, running(plan, NavigationState.COMPLETED)))
-        val external = plan(strategy = TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND)
-        assertEquals(
-            "第 1 段 · 共 2 段 · ${NavigationCopy.WAITING_LOCATION}",
-            navigationStatusLine(external, running(external, NavigationState.NAVIGATING)),
-        )
     }
 
     @Test
@@ -88,15 +83,13 @@ class NavigationFormattingTest {
     }
 
     @Test
-    fun sourceAndOpenLabelNameTheService() {
-        assertEquals(NavigationCopy.SOURCE_NAVIGATION, navigationSource(plan()))
-        assertEquals(NavigationCopy.SOURCE, navigationSource(plan(mode = TravelMode.TRANSIT)))
-        val japan = plan(mode = TravelMode.TRANSIT, strategy = TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN)
-        assertEquals(NavigationCopy.SOURCE_JAPAN, navigationSource(japan))
-        assertEquals(NavigationCopy.OPEN_GOOGLE_MAPS, openLegLabel(japan))
-        val amap = plan(strategy = TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND)
-        assertEquals(NavigationCopy.SOURCE_AMAP, navigationSource(amap))
-        assertEquals(NavigationCopy.OPEN_AMAP, openLegLabel(amap))
+    fun sourceNamesTheRouteService() {
+        assertEquals(NavigationCopy.SOURCE_GOOGLE, navigationSource(plan()))
+        assertEquals(NavigationCopy.SOURCE_AMAP, navigationSource(plan(provider = MapProvider.AMAP)))
+        assertEquals(
+            NavigationCopy.SOURCE_TRANSITOUS,
+            navigationSource(plan(mode = TravelMode.TRANSIT, provider = MapProvider.TRANSITOUS)),
+        )
     }
 
     private fun running(plan: TourPlan, state: NavigationState, legIndex: Int = 0) = NavigationRuntimeState(
@@ -121,7 +114,7 @@ class NavigationFormattingTest {
     private fun plan(
         legs: List<TourLeg> = listOf(leg(start, a, a.id), leg(a, b, b.id)),
         mode: TravelMode = TravelMode.WALK,
-        strategy: TransitExecutionStrategy = TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES,
+        provider: MapProvider = MapProvider.GOOGLE,
     ) = TourPlan(
         id = "tour",
         anime = Anime(1L, "Anime"),
@@ -133,6 +126,6 @@ class NavigationFormattingTest {
         endPolicy = EndPolicy.OPEN,
         estimatedDurationSeconds = 1.0,
         attribution = emptyList(),
-        executionStrategy = strategy,
+        mapProvider = provider,
     )
 }

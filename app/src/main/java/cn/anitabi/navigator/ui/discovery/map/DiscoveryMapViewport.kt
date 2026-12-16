@@ -70,7 +70,6 @@ private suspend fun showDots(
 ) {
     val inputs = withContext(Dispatchers.Default) {
         points.mapNotNull { point ->
-            if (point.provider != scene.provider) return@mapNotNull null
             display[point.id]?.let { DiscoveryDotInput(point.id, point.subjectId, it, point.colorArgb) }
         }
     }
@@ -152,7 +151,7 @@ private class ViewportRead(
         val project = map.projector()
         delay(VIEWPORT_SETTLE_MILLIS)
         if (!current) return null
-        val metadata = withContext(Dispatchers.Default) { scene.points.filter { it.provider == scene.provider }.associateBy { it.id } }
+        val metadata = withContext(Dispatchers.Default) { scene.points.associateBy { it.id } }
         val candidates = withContext(Dispatchers.Default) {
             val worker = coroutineContext
             index.query(bounds) { worker.ensureActive() }.filter { it.id in metadata }

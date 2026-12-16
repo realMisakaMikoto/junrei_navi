@@ -27,14 +27,14 @@ val releaseStorePath = signingValue("ANITABI_STORE_FILE")
 val releaseStorePassword = signingValue("ANITABI_STORE_PASSWORD")
 val releaseKeyAlias = signingValue("ANITABI_KEY_ALIAS")
 val releaseKeyPassword = signingValue("ANITABI_KEY_PASSWORD")
-val navigationApiKey = (
-    signingValue("ANITABI_NAVIGATION_API_KEY")
-        ?: localProperties.getProperty("ANITABI_NAVIGATION_API_KEY")
-    ).orEmpty()
-val amapApiKey = (
-    signingValue("ANITABI_AMAP_API_KEY")
-        ?: localProperties.getProperty("ANITABI_AMAP_API_KEY")
-    ).orEmpty()
+// Public (pk.) token limited to styles, fonts and tiles; it ships inside the APK by design.
+val mapboxPublicToken = (
+    signingValue("ANITABI_MAPBOX_PUBLIC_TOKEN")
+        ?: localProperties.getProperty("ANITABI_MAPBOX_PUBLIC_TOKEN")
+    ).orEmpty().trim()
+require(mapboxPublicToken.isEmpty() || Regex("pk\\.[A-Za-z0-9._-]{20,400}").matches(mapboxPublicToken)) {
+    "ANITABI_MAPBOX_PUBLIC_TOKEN must be a Mapbox public (pk.) token"
+}
 val productionBackendBaseUrl = "https://api.anitabi.afunnypersonlol0.site"
 val backendBaseUrl = (
     signingValue("ANITABI_BACKEND_BASE_URL")
@@ -53,8 +53,6 @@ require(
 ) {
     "ANITABI_BACKEND_BASE_URL must be a normalized HTTPS URL without credentials, query, or fragment"
 }
-val amapApiKeyConfigured = amapApiKey.isNotBlank()
-val amapSdkArtifact = "com.amap.api:3dmap-location-search:11.2.000_loc11.2.000_sea9.8.0"
 val releaseSigningValues = listOf(
     releaseStorePath,
     releaseStorePassword,
@@ -90,13 +88,11 @@ android {
         applicationId = "cn.anitabi.navigator"
         minSdk = 26
         targetSdk = 37
-        versionCode = 14
-        versionName = "0.3.1"
+        versionCode = 15
+        versionName = "0.4.0"
 
         testInstrumentationRunner = "cn.anitabi.navigator.TestAnitabiRunner"
-        manifestPlaceholders["NAVIGATION_API_KEY"] = navigationApiKey
-        manifestPlaceholders["AMAP_API_KEY"] = amapApiKey.ifBlank { "ANITABI_AMAP_KEY_MISSING" }
-        buildConfigField("boolean", "AMAP_API_KEY_CONFIGURED", amapApiKeyConfigured.toString())
+        buildConfigField("String", "MAPBOX_PUBLIC_TOKEN", "\"$mapboxPublicToken\"")
         buildConfigField("String", "BACKEND_BASE_URL", "\"$backendBaseUrl\"")
         buildConfigField("boolean", "DISCOVERY_PROFILING", discoveryProfiling.toString())
         buildConfigField("boolean", "DRAFT_RECOVERY_FIXTURE", "false")
@@ -174,14 +170,9 @@ gradle.taskGraph.whenReady {
     if (requestsReleaseArtifact && discoveryMeasurement && !signInternalTestApks) {
         throw GradleException("Discovery measurement artifacts require the protected internal signing configuration")
     }
-    if (requestsReleaseArtifact && navigationApiKey.isBlank()) {
+    if (requestsReleaseArtifact && mapboxPublicToken.isBlank()) {
         throw GradleException(
-            "Release builds require ANITABI_NAVIGATION_API_KEY from an ignored local property or environment variable.",
-        )
-    }
-    if (requestsReleaseArtifact && !amapApiKeyConfigured) {
-        throw GradleException(
-            "Release builds require ANITABI_AMAP_API_KEY from an ignored local property or environment variable.",
+            "Release builds require ANITABI_MAPBOX_PUBLIC_TOKEN from an ignored local property or environment variable.",
         )
     }
     if (
@@ -214,8 +205,8 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.5.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.5.0")
     implementation("com.squareup.okhttp3:okhttp:5.4.0")
-    implementation("com.google.android.libraries.navigation:navigation:7.8.0")
-    implementation(amapSdkArtifact)
+    // The plain android-sdk artifact renders with Vulkan only and crashes on devices without it.
+    implementation("org.maplibre.gl:android-sdk-opengl:13.0.2")
     implementation("com.google.firebase:firebase-analytics")
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-crashlytics")

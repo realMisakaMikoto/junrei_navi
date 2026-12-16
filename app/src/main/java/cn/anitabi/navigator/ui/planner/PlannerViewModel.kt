@@ -12,15 +12,12 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.PlannerDraft
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
-import cn.anitabi.navigator.core.routing.AmapExternalFallbackRequest
 import cn.anitabi.navigator.core.routing.NoRouteException
 import cn.anitabi.navigator.core.routing.MixedTransitRegionException
-import cn.anitabi.navigator.core.routing.MapProviderUnavailableException
 import cn.anitabi.navigator.core.routing.REGION_DATA_ERROR_MESSAGE
 import cn.anitabi.navigator.core.routing.RoadPlanRequest
 import cn.anitabi.navigator.core.routing.TourPlanner
@@ -74,7 +71,6 @@ class PlannerViewModel(
     val state: StateFlow<PlannerUiState> = mutableState.asStateFlow()
     private var planningJob: Job? = null
     private var planningGeneration = 0L
-    private var pendingAmapExternalFallback: AmapExternalFallbackRequest? = null
     private var restoredTour: SavedTour? = null
     private var restoreGeneration = 0L
     private var restoringDraftId: String? = null
@@ -117,7 +113,7 @@ class PlannerViewModel(
                 }
                 restoredTour = saved
                 val pointsById = draft.selectedPoints.associateBy(PilgrimagePoint::id)
-                val progress = saved?.let { it.progress ?: it.storedTour.toNavigationProgress(it.plan.executionStrategy) }
+                val progress = saved?.let { it.progress ?: it.storedTour.toNavigationProgress() }
                 val blocked = when {
                     saved?.routingError != null -> SavedTripCopy.CANNOT_RESTORE
                     progress != null && progress.state !in setOf(NavigationState.PLANNED, NavigationState.COMPLETED, NavigationState.ENDED) ->
@@ -238,7 +234,6 @@ class PlannerViewModel(
         restoringDraftId = null
         cancelPlanning()
         restoredTour = null
-        pendingAmapExternalFallback = null
         val now = ZonedDateTime.now(clock).withSecond(0).withNano(0)
         mutableState.value = PlannerUiState(
             anime = anime,
@@ -259,14 +254,13 @@ class PlannerViewModel(
         restoredTour = saved
         val stored = saved.storedTour
         val unresolved = stored.toUnresolvedPlan(
-            resolvedExecutionStrategy = saved.plan.executionStrategy,
             resolvedMapProvider = saved.plan.mapProvider,
             resolvedRegionDataVersion = saved.plan.regionDataVersion,
         )
         val anchor = unresolved.transitAnchorTime?.let {
             runCatching { OffsetDateTime.parse(it).atZoneSameInstant(clock.zone) }.getOrNull()
         } ?: ZonedDateTime.now(clock).withSecond(0).withNano(0)
-        val progress = saved.progress ?: stored.toNavigationProgress(saved.plan.executionStrategy)
+        val progress = saved.progress ?: stored.toNavigationProgress()
         mutableState.value = PlannerUiState(
             anime = stored.displayAnime,
             selectedPoints = stored.selectedPoints,
@@ -281,7 +275,7 @@ class PlannerViewModel(
             transitZoneId = clock.zone.id,
             transitRoutingPreference = stored.transitRoutingPreference,
             transitTravelModes = stored.transitTravelModes,
-            transitExecutionStrategy = unresolved.executionStrategy,
+            transitProvider = saved.plan.mapProvider.takeIf { stored.mode == TravelMode.TRANSIT },
             dwellMinutesInput = stored.dwellMinutes.toString(),
             draftOrder = unresolved.orderedPoints,
             restoredTourId = stored.id,
@@ -305,11 +299,10 @@ class PlannerViewModel(
     private fun refreshSaved(saved: SavedTour) {
         val stored = saved.storedTour
         val unresolved = stored.toUnresolvedPlan(
-            resolvedExecutionStrategy = saved.plan.executionStrategy,
             resolvedMapProvider = saved.plan.mapProvider,
             resolvedRegionDataVersion = saved.plan.regionDataVersion,
         )
-        val progress = saved.progress ?: stored.toNavigationProgress(saved.plan.executionStrategy)
+        val progress = saved.progress ?: stored.toNavigationProgress()
         if (saved.routingError != null) {
             mutableState.update {
                 it.copy(errorMessage = SavedTripCopy.CANNOT_RESTORE)
@@ -358,16 +351,15 @@ class PlannerViewModel(
 
     fun setMode(mode: TravelMode) {
         if (state.value.isRestoringDraft) return
-        pendingAmapExternalFallback = null
         mutableState.update { current ->
             if (current.isLoading) current
             else {
                 val classification = if (
                     mode == TravelMode.TRANSIT &&
-                    current.transitExecutionStrategy == null &&
+                    current.transitProvider == null &&
                     current.transitRegionError == null
                 ) {
-                    runCatching { planner.transitExecutionStrategy(current.selectedPoints) }
+                    runCatching { planner.transitProvider(current.selectedPoints) }
                 } else {
                     null
                 }
@@ -375,11 +367,10 @@ class PlannerViewModel(
                     ?: current.transitRegionError
                 current.copy(
                     mode = mode,
-                    transitExecutionStrategy = classification?.getOrNull() ?: current.transitExecutionStrategy,
+                    transitProvider = classification?.getOrNull() ?: current.transitProvider,
                     transitRegionError = transitRegionError,
                     errorMessage = if (mode == TravelMode.TRANSIT) transitRegionError else null,
                     unavailableRouteSegment = null,
-                    amapExternalFallbackAvailable = false,
                     plan = null,
                 )
             }
@@ -389,27 +380,24 @@ class PlannerViewModel(
 
     fun setObjective(objective: RouteObjective) {
         if (state.value.isRestoringDraft) return
-        pendingAmapExternalFallback = null
         mutableState.update {
             if (it.isLoading) it
-            else it.copy(objective = objective, plan = null, amapExternalFallbackAvailable = false)
+            else it.copy(objective = objective, plan = null)
         }
         persistDraftInputs()
     }
 
     fun setEndPolicy(policy: EndPolicy) {
         if (state.value.isRestoringDraft) return
-        pendingAmapExternalFallback = null
         mutableState.update {
             if (it.isLoading) it
-            else it.copy(endPolicy = policy, plan = null, amapExternalFallbackAvailable = false)
+            else it.copy(endPolicy = policy, plan = null)
         }
         persistDraftInputs()
     }
 
     fun setStartPoint(pointId: String) {
         if (state.value.isRestoringDraft) return
-        pendingAmapExternalFallback = null
         mutableState.update { current ->
             if (current.isLoading) return@update current
             val fixedEnd = if (current.fixedEndPointId == pointId) {
@@ -422,7 +410,6 @@ class PlannerViewModel(
                 fixedEndPointId = fixedEnd,
                 useCurrentLocation = false,
                 plan = null,
-                amapExternalFallbackAvailable = false,
             )
         }
         persistDraftInputs()
@@ -430,7 +417,6 @@ class PlannerViewModel(
 
     fun setUseCurrentLocation() {
         if (state.value.isRestoringDraft) return
-        pendingAmapExternalFallback = null
         mutableState.update {
             if (it.isLoading) it
             else it.copy(
@@ -439,19 +425,16 @@ class PlannerViewModel(
                 plan = null,
                 errorMessage = null,
                 unavailableRouteSegment = null,
-                amapExternalFallbackAvailable = false,
             )
         }
         persistDraftInputs()
     }
 
     fun locationPermissionDenied() {
-        pendingAmapExternalFallback = null
         mutableState.update {
             it.copy(
                 errorMessage = RouteErrorCopy.NEED_LOCATION,
                 unavailableRouteSegment = null,
-                amapExternalFallbackAvailable = false,
             )
         }
     }
@@ -462,17 +445,15 @@ class PlannerViewModel(
 
     fun setFixedEndPoint(pointId: String) {
         if (state.value.isRestoringDraft) return
-        pendingAmapExternalFallback = null
         mutableState.update {
             if (it.isLoading) it
-            else it.copy(fixedEndPointId = pointId, plan = null, amapExternalFallbackAvailable = false)
+            else it.copy(fixedEndPointId = pointId, plan = null)
         }
         persistDraftInputs()
     }
 
     fun setTransitSchedule(mode: TransitTimeMode, date: LocalDate, time: LocalTime) {
         if (state.value.isRestoringDraft) return
-        pendingAmapExternalFallback = null
         mutableState.update {
             if (it.isLoading) it else it.copy(
                 transitTimeMode = mode,
@@ -481,7 +462,6 @@ class PlannerViewModel(
                 plan = null,
                 errorMessage = null,
                 unavailableRouteSegment = null,
-                amapExternalFallbackAvailable = false,
             )
         }
         persistDraftInputs()
@@ -489,7 +469,6 @@ class PlannerViewModel(
 
     fun setTransitRoutingPreference(preference: TransitRoutingPreference) {
         if (state.value.isRestoringDraft) return
-        pendingAmapExternalFallback = null
         mutableState.update {
             if (it.isLoading) it
             else it.copy(
@@ -497,7 +476,6 @@ class PlannerViewModel(
                 plan = null,
                 errorMessage = null,
                 unavailableRouteSegment = null,
-                amapExternalFallbackAvailable = false,
             )
         }
         persistDraftInputs()
@@ -505,7 +483,6 @@ class PlannerViewModel(
 
     fun toggleTransitTravelMode(mode: TransitTravelMode) {
         if (state.value.isRestoringDraft) return
-        pendingAmapExternalFallback = null
         mutableState.update {
             if (it.isLoading) it
             else it.copy(
@@ -513,7 +490,6 @@ class PlannerViewModel(
                 plan = null,
                 errorMessage = null,
                 unavailableRouteSegment = null,
-                amapExternalFallbackAvailable = false,
             )
         }
         persistDraftInputs()
@@ -521,13 +497,11 @@ class PlannerViewModel(
 
     fun setDwellMinutes(value: String) {
         if (state.value.isRestoringDraft) return
-        pendingAmapExternalFallback = null
         mutableState.update {
             if (it.isLoading) it
             else it.copy(
                 dwellMinutesInput = value.filter(Char::isDigit).take(3),
                 plan = null,
-                amapExternalFallbackAvailable = false,
             )
         }
         persistDraftInputs()
@@ -549,7 +523,6 @@ class PlannerViewModel(
             mutableState.update { it.copy(errorMessage = current.transitRegionError) }
             return
         }
-        pendingAmapExternalFallback = null
         mutableState.update {
             it.copy(
                 isLoading = true,
@@ -557,13 +530,11 @@ class PlannerViewModel(
                 unavailableRouteSegment = null,
                 plannedTransitSegments = 0,
                 totalTransitSegments = if (current.mode == TravelMode.TRANSIT) current.transitSegmentCount() else 0,
-                amapExternalFallbackAvailable = false,
             )
         }
         val generation = ++planningGeneration
         planningJob?.cancel()
         planningJob = viewModelScope.launch {
-            var fallbackRequest: AmapExternalFallbackRequest? = null
             try {
                 val draftRevision = matchingDraftRevision(current)
                 val startPoint = current.startPointId?.let { id -> current.selectedPoints.single { it.id == id } }
@@ -572,37 +543,26 @@ class PlannerViewModel(
                 } else {
                     requireNotNull(startPoint).coordinate
                 }
-                val executionStrategy = planner.executionStrategy(
-                    mode = current.mode,
-                    start = startCoordinate,
-                    points = current.selectedPoints,
-                )
-                if (generation == planningGeneration && current.mode == TravelMode.TRANSIT) {
-                    mutableState.update { it.copy(transitExecutionStrategy = executionStrategy) }
-                }
-                if (executionStrategy == TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND) {
-                    fallbackRequest = current.toAmapExternalFallbackRequest(
-                        anime = anime,
+                if (current.mode == TravelMode.TRANSIT) {
+                    val transitProvider = planner.routeProvider(
+                        mode = current.mode,
                         start = startCoordinate,
-                        startPointId = startPoint?.id,
+                        points = current.selectedPoints,
                     )
+                    if (generation == planningGeneration) {
+                        mutableState.update { it.copy(transitProvider = transitProvider) }
+                    }
                 }
                 val plan = if (current.mode == TravelMode.TRANSIT) {
-                    val anchorTime = if (
-                        executionStrategy != TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN
-                    ) {
-                        val now = currentTransitPlanningTime(clock.withZone(ZoneId.of(current.transitZoneId)))
-                        formatTransitDepartureTime(
-                            resolveTransitAnchor(
-                                mode = current.transitTimeMode,
-                                date = current.transitDate,
-                                time = current.transitTime,
-                                now = now,
-                            ).toOffsetDateTime(),
-                        )
-                    } else {
-                        null
-                    }
+                    val now = currentTransitPlanningTime(clock.withZone(ZoneId.of(current.transitZoneId)))
+                    val anchorTime = formatTransitDepartureTime(
+                        resolveTransitAnchor(
+                            mode = current.transitTimeMode,
+                            date = current.transitDate,
+                            time = current.transitTime,
+                            now = now,
+                        ).toOffsetDateTime(),
+                    )
                     planner.planTransit(
                         TransitPlanRequest(
                             anime = anime,
@@ -612,13 +572,7 @@ class PlannerViewModel(
                             endPolicy = current.endPolicy,
                             fixedEndPointId = current.fixedEndPointId,
                             manualOrderPointIds = current.draftOrder.map(PilgrimagePoint::id).takeIf { current.manualOrderRequested },
-                            timeMode = if (
-                                executionStrategy == TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN
-                            ) {
-                                TransitTimeMode.NOW
-                            } else {
-                                current.transitTimeMode
-                            },
+                            timeMode = current.transitTimeMode,
                             anchorTime = anchorTime,
                             routingPreference = current.transitRoutingPreference,
                             transitTravelModes = current.transitTravelModes,
@@ -651,7 +605,6 @@ class PlannerViewModel(
                 if (generation != planningGeneration) return@launch
                 linkSavedGeneration(current, draftRevision, plan.id)
                 if (generation != planningGeneration) return@launch
-                pendingAmapExternalFallback = null
                 mutableState.update {
                     it.copy(
                         plan = plan,
@@ -659,11 +612,10 @@ class PlannerViewModel(
                         isLoading = false,
                         plannedTransitSegments = 0,
                         totalTransitSegments = 0,
-                        amapExternalFallbackAvailable = false,
                     )
                 }
             } catch (exception: Exception) {
-                if (generation == planningGeneration) handleFailure(exception, fallbackRequest)
+                if (generation == planningGeneration) handleFailure(exception)
                 else if (exception is CancellationException) throw exception
             } finally {
                 if (generation == planningGeneration) planningJob = null
@@ -675,16 +627,14 @@ class PlannerViewModel(
         planningGeneration += 1
         planningJob?.cancel()
         planningJob = null
-        pendingAmapExternalFallback = null
         mutableState.update {
             if (!it.isLoading) {
-                it.copy(amapExternalFallbackAvailable = false)
+                it
             } else {
                 it.copy(
                     isLoading = false,
                     plannedTransitSegments = 0,
                     totalTransitSegments = 0,
-                    amapExternalFallbackAvailable = false,
                 )
             }
         }
@@ -697,12 +647,10 @@ class PlannerViewModel(
             val order = current.draftOrder.toMutableList()
             if (!current.canMove(fromIndex, toIndex)) return@update current
             order.add(toIndex, order.removeAt(fromIndex))
-            pendingAmapExternalFallback = null
             current.copy(
                 draftOrder = order,
                 orderChanged = true,
                 manualOrderRequested = true,
-                amapExternalFallbackAvailable = false,
             )
         }
         persistDraftInputs()
@@ -712,35 +660,16 @@ class PlannerViewModel(
         val current = state.value
         if (current.isLoading || current.restoredTourId != null) return
         val plan = current.plan ?: return
-        pendingAmapExternalFallback = null
         mutableState.update {
             it.copy(
                 isLoading = true,
                 errorMessage = null,
                 unavailableRouteSegment = null,
-                amapExternalFallbackAvailable = false,
             )
         }
         val generation = ++planningGeneration
         planningJob?.cancel()
         planningJob = viewModelScope.launch {
-            val fallbackRequest = if (plan.mapProvider == MapProvider.AMAP) {
-                AmapExternalFallbackRequest(
-                    anime = plan.anime,
-                    selectedPoints = plan.selectedPoints,
-                    orderedPoints = current.draftOrder,
-                    start = plan.initialStart ?: plan.legs.firstOrNull()?.from
-                        ?: current.draftOrder.first().coordinate,
-                    startPointId = current.startPointId.takeUnless { current.useCurrentLocation },
-                    mode = plan.mode,
-                    objective = plan.objective,
-                    endPolicy = plan.endPolicy,
-                    fixedEndPointId = current.fixedEndPointId,
-                    dwellMinutes = plan.dwellMinutes,
-                )
-            } else {
-                null
-            }
             try {
                 val draftRevision = matchingDraftRevision(current)
                 val planForRebuild = if (
@@ -760,59 +689,14 @@ class PlannerViewModel(
                 if (generation != planningGeneration) return@launch
                 linkSavedGeneration(current, draftRevision, updated.id)
                 if (generation == planningGeneration) {
-                    pendingAmapExternalFallback = null
                     mutableState.update {
                         it.copy(
                             plan = updated,
                             draftOrder = updated.orderedPoints,
                             orderChanged = false,
                             isLoading = false,
-                            amapExternalFallbackAvailable = false,
                         )
                     }
-                }
-            } catch (exception: Exception) {
-                if (generation == planningGeneration) handleFailure(exception, fallbackRequest)
-                else if (exception is CancellationException) throw exception
-            } finally {
-                if (generation == planningGeneration) planningJob = null
-            }
-        }
-    }
-
-    fun useAmapExternalFallback() {
-        val request = pendingAmapExternalFallback ?: return
-        if (state.value.isLoading || !state.value.amapExternalFallbackAvailable) return
-        val current = state.value
-        pendingAmapExternalFallback = null
-        mutableState.update {
-            it.copy(
-                isLoading = true,
-                errorMessage = null,
-                unavailableRouteSegment = null,
-                amapExternalFallbackAvailable = false,
-            )
-        }
-        val generation = ++planningGeneration
-        planningJob?.cancel()
-        planningJob = viewModelScope.launch {
-            try {
-                val draftRevision = matchingDraftRevision(current)
-                val fallback = planner.planAmapExternalFallback(request)
-                if (generation != planningGeneration) return@launch
-                repository.save(fallback)
-                if (generation != planningGeneration) return@launch
-                linkSavedGeneration(current, draftRevision, fallback.id)
-                if (generation != planningGeneration) return@launch
-                mutableState.update {
-                    it.copy(
-                        plan = fallback,
-                        draftOrder = fallback.orderedPoints,
-                        orderChanged = false,
-                        isLoading = false,
-                        plannedTransitSegments = 0,
-                        totalTransitSegments = 0,
-                    )
                 }
             } catch (exception: Exception) {
                 if (generation == planningGeneration) handleFailure(exception)
@@ -824,7 +708,6 @@ class PlannerViewModel(
     }
 
     fun clearPlan() {
-        pendingAmapExternalFallback = null
         mutableState.update {
             if (it.isLoading) it
             else it.copy(
@@ -833,7 +716,6 @@ class PlannerViewModel(
                 orderChanged = false,
                 errorMessage = null,
                 unavailableRouteSegment = null,
-                amapExternalFallbackAvailable = false,
             )
         }
     }
@@ -848,13 +730,8 @@ class PlannerViewModel(
         return true
     }
 
-    private fun handleFailure(
-        throwable: Throwable,
-        fallbackRequest: AmapExternalFallbackRequest? = null,
-    ) {
+    private fun handleFailure(throwable: Throwable) {
         if (throwable is CancellationException) throw throwable
-        val offer = fallbackRequest?.takeIf { isAmapExternalFallbackFailure(throwable) }
-        pendingAmapExternalFallback = offer
         mutableState.update {
             it.copy(
                 isLoading = false,
@@ -862,7 +739,6 @@ class PlannerViewModel(
                 unavailableRouteSegment = unavailableRouteSegmentDetails(throwable, it),
                 plannedTransitSegments = 0,
                 totalTransitSegments = 0,
-                amapExternalFallbackAvailable = offer != null,
             )
         }
     }
@@ -879,49 +755,6 @@ class PlannerViewModel(
     }
 }
 
-private fun PlannerUiState.toAmapExternalFallbackRequest(
-    anime: Anime,
-    start: GeoPoint,
-    startPointId: String?,
-): AmapExternalFallbackRequest {
-    val selectedStart = startPointId?.let { id -> selectedPoints.singleOrNull { it.id == id } }
-    val destinations = selectedPoints.filterNot { it.id == selectedStart?.id }
-    val fixedEnd = if (endPolicy == EndPolicy.FIXED) {
-        destinations.singleOrNull { it.id == fixedEndPointId }
-    } else {
-        null
-    }
-    val orderedPoints = listOfNotNull(selectedStart) +
-        destinations.filterNot { it.id == fixedEnd?.id } +
-        listOfNotNull(fixedEnd)
-    return AmapExternalFallbackRequest(
-        anime = anime,
-        selectedPoints = selectedPoints,
-        orderedPoints = orderedPoints,
-        start = start,
-        startPointId = startPointId,
-        mode = mode,
-        objective = objective,
-        endPolicy = endPolicy,
-        fixedEndPointId = fixedEndPointId,
-        dwellMinutes = dwellMinutesInput.toIntOrNull() ?: 15,
-    )
-}
-
-internal fun isAmapExternalFallbackFailure(throwable: Throwable): Boolean = when (throwable) {
-    is ApiException.BackendUnavailable,
-    is ApiException.Network,
-    is ApiException.Server,
-    is ApiException.UpstreamUnavailable,
-    is ApiException.QuotaExhausted,
-    is ApiException.RateLimited,
-    is ApiException.NoRoute,
-    is NoRouteException,
-    is TransitSegmentUnavailableException,
-    is TransitRideUnavailableException -> true
-    else -> false
-}
-
 internal fun plannerFailureMessage(throwable: Throwable): String = when (throwable) {
     is ApiException.Unauthenticated -> RouteErrorCopy.SIGN_IN
     is ApiException.InvalidArgument -> RouteErrorCopy.BAD_REQUEST
@@ -936,10 +769,6 @@ internal fun plannerFailureMessage(throwable: Throwable): String = when (throwab
     is ApiException.RegionUnresolved,
     is JourneyProviderResolutionException.RegionUnresolved -> RouteErrorCopy.REGION_UNKNOWN
     is ApiException.RegionDataOutdated -> RouteErrorCopy.REGION_OUTDATED
-    is MapProviderUnavailableException -> when (throwable.provider) {
-        cn.anitabi.navigator.core.model.MapProvider.AMAP -> RouteErrorCopy.AMAP_CONSENT
-        cn.anitabi.navigator.core.model.MapProvider.GOOGLE -> RouteErrorCopy.GOOGLE_UNAVAILABLE
-    }
     is ApiException.ClientUpgradeRequired -> RouteErrorCopy.UPGRADE
     is ApiException.BackendUnavailable, is ApiException.Server ->
         RouteErrorCopy.SERVICE_DOWN
@@ -1027,7 +856,8 @@ data class PlannerUiState(
     val transitZoneId: String = "UTC",
     val transitRoutingPreference: TransitRoutingPreference = TransitRoutingPreference.RECOMMENDED,
     val transitTravelModes: Set<TransitTravelMode> = emptySet(),
-    val transitExecutionStrategy: TransitExecutionStrategy? = null,
+    /** Who plans transit for these points; AMap cannot plan arrive-by trips or filter vehicles. */
+    val transitProvider: MapProvider? = null,
     val transitRegionError: String? = null,
     val dwellMinutesInput: String = "15",
     val plan: TourPlan? = null,
@@ -1041,7 +871,6 @@ data class PlannerUiState(
     val totalTransitSegments: Int = 0,
     val errorMessage: String? = null,
     val unavailableRouteSegment: UnavailableRouteSegment? = null,
-    val amapExternalFallbackAvailable: Boolean = false,
 ) {
     val canGenerate: Boolean
         get() = !isLoading && !isRestoringDraft && draftRecoveryError == null && anime != null && selectedPoints.size >= 2 &&
@@ -1049,10 +878,7 @@ data class PlannerUiState(
 
     fun transitSegmentCount(): Int =
         selectedPoints.size -
-            (if (
-                startPointId != null &&
-                transitExecutionStrategy != TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN
-            ) 1 else 0) +
+            (if (startPointId != null) 1 else 0) +
             (if (endPolicy == EndPolicy.RETURN_TO_START) 1 else 0)
 }
 

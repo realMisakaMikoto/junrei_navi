@@ -3,6 +3,7 @@ package cn.anitabi.navigator.core.navigation
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.PilgrimagePoint
@@ -140,6 +141,55 @@ class NavigationEngineTest {
 
         assertEquals(1, update.progress.stepIndex)
         assertEquals("右转", update.instruction)
+    }
+
+    @Test
+    fun `Google guidance announces the next step's turn with its distance`() {
+        val start = GeoPoint(0.0, 0.0)
+        val turn = GeoPoint(0.0005, 0.0)
+        val stop = point("a", 0.001)
+        val routeLeg = leg(start, stop.coordinate, "a").copy(
+            steps = listOf(
+                RouteStep("向北出发", 50.0, 30.0, start),
+                RouteStep("右转", 50.0, 30.0, turn),
+            ),
+        )
+        val engine = NavigationEngine(plan(listOf(stop), listOf(routeLeg), dwellMinutes = 0))
+        engine.start()
+
+        val far = engine.onLocation(start, 1_000L)
+        val near = engine.onLocation(GeoPoint(0.0001, 0.0), 2_000L)
+
+        assertEquals("60 米后，右转", far.instruction)
+        assertEquals("NAVIGATING:0:0", far.announcementKey)
+        assertEquals("40 米后，右转", near.instruction)
+        assertEquals("NAVIGATING:0:0:near", near.announcementKey)
+    }
+
+    @Test
+    fun `AMap guidance announces the current step's own turn`() {
+        val start = GeoPoint(0.0, 0.0)
+        val turn = GeoPoint(0.0005, 0.0)
+        val stop = point("a", 0.001)
+        val routeLeg = leg(start, stop.coordinate, "a").copy(
+            provider = MapProvider.AMAP,
+            steps = listOf(
+                RouteStep("沿路直行后右转", 50.0, 30.0, start),
+                RouteStep("到达终点", 50.0, 30.0, turn),
+            ),
+        )
+        val engine = NavigationEngine(plan(listOf(stop), listOf(routeLeg), dwellMinutes = 0))
+        engine.start()
+
+        assertEquals("60 米后，沿路直行后右转", engine.onLocation(start, 1_000L).instruction)
+    }
+
+    @Test
+    fun `guidance distances read the way a voice prompt says them`() {
+        assertEquals("10 米", formatGuidanceDistance(4.0))
+        assertEquals("340 米", formatGuidanceDistance(344.0))
+        assertEquals("1.0 公里", formatGuidanceDistance(999.0))
+        assertEquals("1.2 公里", formatGuidanceDistance(1_240.0))
     }
 
     private fun planWithTwoStops(dwellMinutes: Int): TourPlan {

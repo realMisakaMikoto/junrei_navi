@@ -1,3 +1,24 @@
+# 发布检查清单
+
+## v0.4 起的变化（先读）
+
+v0.4 改为全球一张 Mapbox 底图，所有导航都在应用内完成；路线仍由后端按地区选用 Google、高德或 Transitous。下面的 v0.2.5 清单继续作为基础，但这几部分从 v0.4 起不再适用：「高德 Android 与外部交接」整节；「提供方与坐标系隔离」中关于一个活动 MapView、按提供方切换地图和 GCJ-02 只画在高德地图上的条目；Navigation R8 审计；对 Google Play 服务、高德地图 App 和 Google 地图 App 的安装要求。v2 接口仍为旧客户端保留，不得改动。
+
+v0.4 新增的发布门禁：
+
+- [ ] Android 为 `versionCode=15`、`versionName=0.4.0`；后端 `ANITABI_V3_MINIMUM_APP_VERSION` 不高于该版本。
+- [ ] Mapbox 公开令牌只有样式、字体和瓦片读取权限，已按包名限制并设置用量告警；`ANITABI_MAPBOX_PUBLIC_TOKEN` 已存入 GitHub Actions Secrets，且不在仓库或附件中。
+- [ ] 地图上可见 Mapbox 与 OpenStreetMap 署名；关于页列出 Mapbox、OpenStreetMap、Google、高德和 Transitous。
+- [ ] 不偏移核对：分别取一个中国大陆点位和一个日本点位，与 anitabi.cn 网页上的同一点对比，落在同一建筑上。
+- [ ] v3 后端已按[部署步骤](../backend/deploy/DEPLOY_V3.md)部署，`transitous-live-smoke` 通过：`/v3/policy` 的 `regionDataVersion` 与 APK 一致，`google`、`amap`、`transitous` 均为 `enabled`；`/v3/health` 各项为 `ok`。
+- [ ] Transitous：`ANITABI_TRANSITOUS_ENABLED=1`，User-Agent 标明项目，日自限已确认；重新阅读 <https://transitous.org/api/> 并更新 [沟通记录](TRANSITOUS_CONTACT_RECORD.md)。
+- [ ] 日本公交覆盖实测：东京、神奈川（镰仓、江之岛）、京都、大阪、名古屋、静冈（沼津）、岐阜（飞驒高山）各 2～3 段巡礼点之间的查询，只记录查到率和缺失线路，不记录坐标。查到率不足时评估补充数据源。
+- [ ] 应用内导航（模拟器加 mock location，不用个人设备）：中国、日本各一段道路导航，检查语音、偏离重算和到达；一段日本公交时间线，检查刷新后续公交。
+- [ ] 高德路线额度（共享每日 200 次）能承受导航中的偏离重算，或已决定调高控制台额度。
+- [ ] 从 v0.3.1 覆盖安装：已保存的行程和进度保留；日本公交旧行程改由 Transitous 重新规划；旧的高德首页视角被丢弃；高德隐私同意记录被清除。
+- [ ] APK 内容审计通过：不含 Google Navigation SDK 或高德 SDK 的类，不含 Transitous 直连地址。
+- [ ] 发布说明写明：底图与导航方式变化、不再需要的外部地图应用、Mapbox 隐私变化、Transitous 在日本的已知缺口、额度限制。
+
 # v0.2.5 发布检查清单
 
 v0.2.5 将中国大陆/中国官方地图专用区与其他地区严格分流到不同地图提供方。任何书面授权、地区数据许可/审图、独立密钥、额度或真实隔离证据缺失时，发布状态必须保持 `BLOCKED`。合成数据、JVM、模拟器、Debug APK 或网页文档均不能替代这些门禁。

@@ -10,7 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.provider.Settings
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 
@@ -43,19 +42,7 @@ internal object NavigationControlAvailability {
             NotificationManager.IMPORTANCE_NONE
     }
 
-    fun overlayVisible(context: Context): Boolean = Settings.canDrawOverlays(context)
-
-    fun hasExternalTransitControl(context: Context): Boolean =
-        hasVisibleExternalTransitControl(
-            overlayVisible = { overlayVisible(context) },
-            notificationsVisible = { notificationsVisible(context) },
-        )
 }
-
-internal fun hasVisibleExternalTransitControl(
-    overlayVisible: () -> Boolean,
-    notificationsVisible: () -> Boolean,
-): Boolean = overlayVisible() || notificationsVisible()
 
 internal fun userVisibleActivityPendingIntent(
     context: Context,

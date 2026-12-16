@@ -23,6 +23,7 @@ test("the deployment egress inventory is an exact default-deny HTTPS host allowl
   assert.deepEqual(
     inventory.hosts.map(({ hostname }) => hostname).sort(),
     [
+      "api.transitous.org",
       "oauth2.googleapis.com",
       "restapi.amap.com",
       "routes.googleapis.com",
@@ -62,4 +63,20 @@ test("the candidate image packages a bounded AMap real-provider smoke", () => {
   assert.doesNotMatch(smoke, /console\.(?:log|error)\([^\n]*(?:apiKey|signingSecret)/);
   assert.match(runbook, /node scripts\/amap-live-smoke\.mjs/);
   assert.match(runbook, /Before switching traffic/);
+});
+
+test("the v3 runbook tries a candidate and a real Transitous trip before switching, and keeps the ledger", () => {
+  const testsDirectory = dirname(fileURLToPath(import.meta.url));
+  const backendDirectory = join(testsDirectory, "..");
+  const smoke = readFileSync(join(backendDirectory, "scripts", "transitous-live-smoke.mjs"), "utf8");
+  const runbook = readFileSync(join(backendDirectory, "deploy", "DEPLOY_V3.md"), "utf8");
+
+  assert.match(smoke, /new TransitousClient/);
+  assert.match(smoke, /process\.exitCode = 1/);
+  const candidateSmoke = runbook.indexOf("node scripts/transitous-live-smoke.mjs");
+  const backup = runbook.indexOf("node dist/admin.js backup");
+  const switchLive = runbook.indexOf('new_stack -p "$LIVE" up -d --no-build');
+  assert.ok(candidateSmoke > 0 && candidateSmoke < backup && backup < switchLive);
+  assert.match(runbook, /old_stack -p "\$LIVE" up -d --no-build/);
+  assert.doesNotMatch(runbook, /admin\.js restore/);
 });

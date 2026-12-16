@@ -26,11 +26,22 @@ class ExplicitDraftOrderTest {
             return RoadRoute(points.zipWithNext().map { (a, b) -> RoadRouteSegment(listOf(a, b), emptyList(), 10.0, 10.0) })
         }
     }
-    private val transit = object : TransitJourneyProvider {
-        override suspend fun journey(from: GeoPoint, to: GeoPoint, query: TransitJourneyQuery): TransitJourney {
+    private val transitContexts = mutableListOf<RoutingProviderContext>()
+    private val transit = object : ProviderAwareTransitJourneyProvider {
+        override suspend fun journey(from: GeoPoint, to: GeoPoint, query: TransitJourneyQuery): TransitJourney =
+            journey(from, to, query, RoutingProviderContext.GOOGLE)
+
+        override suspend fun journey(
+            from: GeoPoint,
+            to: GeoPoint,
+            query: TransitJourneyQuery,
+            context: RoutingProviderContext,
+        ): TransitJourney {
             requests += listOf(from, to)
+            transitContexts += context
+            val leg = TourLeg(from, to, TravelMode.TRANSIT, listOf(from, to), emptyList(), 10.0, 60.0, "TEST_ONLY")
             return TransitJourney(
-                listOf(TourLeg(from, to, TravelMode.TRANSIT, listOf(from, to), emptyList(), 10.0, 60.0, "TEST_ONLY")),
+                listOf(leg.copy(provider = context.provider)),
                 query.departureTime!!,
                 OffsetDateTime.parse(query.departureTime).plusMinutes(1).toString(),
             )
@@ -72,7 +83,7 @@ class ExplicitDraftOrderTest {
         assertTrue(requests.isEmpty())
     }
 
-    @Test fun `explicit transit sequence preserves adjacent requests and local Japan sequence`() = runTest {
+    @Test fun `explicit transit sequence keeps adjacent requests in Japan and elsewhere`() = runTest {
         val selected = points.take(3)
         val order = listOf(selected[0], selected[2], selected[1])
         val request = TransitPlanRequest(
@@ -84,9 +95,12 @@ class ExplicitDraftOrderTest {
         val plan = TourPlanner(road, transit).planTransit(request)
         assertEquals(order, plan.orderedPoints)
         assertEquals(order.zipWithNext().map { (a, b) -> listOf(a.coordinate, b.coordinate) }, requests)
+        val adjacent = requests.toList()
         requests.clear()
-        val local = TourPlanner(road, transit, classifyRegion = { JapanRegion.JAPAN }).planTransit(request)
-        assertEquals(order, local.orderedPoints)
-        assertTrue(requests.isEmpty())
+        transitContexts.clear()
+        val japan = TourPlanner(road, transit, classifyRegion = { JapanRegion.JAPAN }).planTransit(request)
+        assertEquals(order, japan.orderedPoints)
+        assertEquals(adjacent, requests)
+        assertTrue(transitContexts.all { it == RoutingProviderContext.TRANSITOUS })
     }
 }

@@ -103,7 +103,7 @@ class DiscoveryViewportToolbarLayoutInstrumentedTest {
                 override fun saveCamera(camera: DiscoveryCameraPosition) = Unit
             }, object : CurrentLocationProvider {
                 override suspend fun currentLocation(): GeoPoint = error("No location in toolbar fixture")
-            }, { TerritoryRegion.OTHER }, SavedStateHandle()).also {
+            }, SavedStateHandle()).also {
                 owner.put("toolbar-layout", it)
                 modelJob = requireNotNull(it.viewModelScope.coroutineContext[Job])
             }
@@ -119,7 +119,7 @@ class DiscoveryViewportToolbarLayoutInstrumentedTest {
                         val state by vm.state.collectAsState()
                         Box(Modifier.requiredSize(360.dp, 720.dp)) {
                             MapHomeScreen(
-                                ui = HomeUi(discovery = state, privacyReady = true, imagesEnabled = false,
+                                ui = HomeUi(discovery = state, imagesEnabled = false,
                                     classify = { TerritoryRegion.OTHER }),
                                 actions = HomeActions(
                                     onDetent = vm::setDetent, onPanelPresentation = vm::rememberPanel,

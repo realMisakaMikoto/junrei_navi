@@ -5,6 +5,7 @@ import type {
   RouteRequest,
   V2NavigationReservationRequest,
   V2Policy,
+  V3Policy,
 } from "./contract.js";
 import { ApiError, errorBody } from "./errors.js";
 import type { FirebaseTokenVerifier } from "./auth/firebase.js";
@@ -13,6 +14,7 @@ import { latencyBucket, type SafeLogger } from "./logging.js";
 import type { QuotaLedger } from "./quota/ledger.js";
 import { TokenBucketLimiter } from "./rate-limit.js";
 import type { V2RoutingService } from "./routing/service.js";
+import type { V3RoutingService } from "./routing/v3.js";
 import {
   matrixBodySchema,
   navigationReservationBodySchema,
@@ -28,6 +30,13 @@ export type V2AppDependencies = Readonly<{
   amapAvailable: boolean;
 }>;
 
+export type V3AppDependencies = Readonly<{
+  routing?: V3RoutingService;
+  minimumAppVersion: string;
+  googleAvailable: boolean;
+  amapAvailable: boolean;
+}>;
+
 export type AppDependencies = Readonly<{
   auth: FirebaseTokenVerifier;
   routes: RoutesProvider;
@@ -37,10 +46,12 @@ export type AppDependencies = Readonly<{
   allowInsecureForTests?: boolean;
   nowMillis?: () => number;
   v2?: V2AppDependencies;
+  v3?: V3AppDependencies;
 }>;
 
 export function buildApp(dependencies: AppDependencies): FastifyInstance {
   validateV2Configuration(dependencies.v2);
+  validateV3Configuration(dependencies.v3);
   const app = Fastify({
     logger: false,
     bodyLimit: 16 * 1_024,
@@ -80,6 +91,7 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
       throw new ApiError("RATE_LIMITED", { retryAfterSeconds: 1 });
     }
     if (endpoint.startsWith("/v2/")) requireV2Headers(request, dependencies.v2);
+    if (endpoint.startsWith("/v3/")) requireV3Headers(request, dependencies.v3);
   });
 
   app.get("/v1/health", async (_request, reply) => {
@@ -197,6 +209,8 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
     },
   );
 
+  registerV3Routes(app, dependencies);
+
   app.setErrorHandler((error, request, reply) => {
     const apiError = normalizeError(error);
     requestErrorCode.set(request, apiError.code);
@@ -274,15 +288,29 @@ function requireV2Headers(
 ): void {
   const routing = v2?.routing;
   if (v2 === undefined || routing === undefined) throw new ApiError("BACKEND_UNAVAILABLE");
+  requireClientHeaders(request, v2.minimumAppVersion, routing.regionDataVersion);
+}
+
+function requireV3Headers(
+  request: FastifyRequest,
+  v3: V3AppDependencies | undefined,
+): void {
+  const routing = v3?.routing;
+  if (v3 === undefined || routing === undefined) throw new ApiError("BACKEND_UNAVAILABLE");
+  requireClientHeaders(request, v3.minimumAppVersion, routing.regionDataVersion);
+}
+
+function requireClientHeaders(
+  request: FastifyRequest,
+  minimumAppVersion: string,
+  regionDataVersion: string,
+): void {
   const appVersion = request.headers["x-anitabi-app-version"];
-  if (
-    typeof appVersion !== "string" ||
-    !versionAtLeast(appVersion, v2.minimumAppVersion)
-  ) {
+  if (typeof appVersion !== "string" || !versionAtLeast(appVersion, minimumAppVersion)) {
     throw new ApiError("CLIENT_UPGRADE_REQUIRED");
   }
   const header = request.headers["x-anitabi-region-data-version"];
-  if (typeof header !== "string" || header !== routing.regionDataVersion) {
+  if (typeof header !== "string" || header !== regionDataVersion) {
     throw new ApiError("REGION_DATA_OUTDATED");
   }
 }
@@ -319,6 +347,12 @@ function validateV2Configuration(v2: V2AppDependencies | undefined): void {
   }
 }
 
+function validateV3Configuration(v3: V3AppDependencies | undefined): void {
+  if (v3 !== undefined && parseVersion(v3.minimumAppVersion) === undefined) {
+    throw new Error("The v3 minimum app version must be a stable semantic version");
+  }
+}
+
 function isCanonicalUtcInstant(value: string, milliseconds: number): boolean {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value)) return false;
   if (!Number.isFinite(milliseconds)) return false;
@@ -344,4 +378,72 @@ function routingPreview(
   routing: V2RoutingService,
 ): "GOOGLE" | "AMAP" {
   return routing.providerFor(coordinates, mode);
+}
+
+function registerV3Routes(app: FastifyInstance, dependencies: AppDependencies): void {
+  app.get("/v3/health", async (_request, reply) => {
+    const databaseHealth = dependencies.quota.health();
+    const providers = v3ProviderStates(dependencies);
+    const health = {
+      database: databaseHealth.healthy ? "ok" : "unavailable",
+      regionData: dependencies.v3?.routing === undefined ? "unavailable" : "ok",
+      google: providers.google === "enabled" ? "ok" : "unavailable",
+      amap: providers.amap === "enabled" ? "ok" : "unavailable",
+      transitous: providers.transitous === "enabled" ? "ok" : "unavailable",
+    } as const;
+    const available = Object.values(health).every((value) => value === "ok");
+    return reply.status(available ? 200 : 503).send(health);
+  });
+
+  app.get("/v3/policy", async (_request, reply) => {
+    const v3 = dependencies.v3;
+    const routing = v3?.routing;
+    if (v3 === undefined || routing === undefined) throw new ApiError("BACKEND_UNAVAILABLE");
+    const policy: V3Policy = {
+      apiVersion: "3",
+      regionDataVersion: routing.regionDataVersion,
+      minimumAppVersion: v3.minimumAppVersion,
+      providers: v3ProviderStates(dependencies),
+    };
+    return reply.send(policy);
+  });
+
+  app.post<{ Body: MatrixRequest }>(
+    "/v3/matrix",
+    { schema: { body: matrixBodySchema } },
+    async (request) => requireV3Routing(dependencies).matrix(request.body),
+  );
+
+  app.post<{ Body: RouteRequest }>(
+    "/v3/route",
+    { schema: { body: routeBodySchema } },
+    async (request) => {
+      if (request.body.mode === "TRANSIT" && request.body.locations.length !== 2) {
+        throw new ApiError("INVALID_ARGUMENT");
+      }
+      const routing = requireV3Routing(dependencies);
+      if (routing.providerFor(request.body) !== "AMAP") {
+        validateTransitTimeWindow(request.body, dependencies.nowMillis?.() ?? Date.now());
+      }
+      return routing.route(request.body);
+    },
+  );
+}
+
+function v3ProviderStates(dependencies: AppDependencies): V3Policy["providers"] {
+  const v3 = dependencies.v3;
+  const routing = v3?.routing;
+  const databaseHealth = dependencies.quota.health();
+  const googleReady = v3?.googleAvailable === true && databaseHealth.healthy && databaseHealth.billingEnabled;
+  return {
+    google: googleReady ? "enabled" : "disabled",
+    amap: v3?.amapAvailable === true && routing?.amapEnabled === true ? "enabled" : "disabled",
+    transitous: routing?.transitousEnabled === true ? "enabled" : "disabled",
+  };
+}
+
+function requireV3Routing(dependencies: AppDependencies): V3RoutingService {
+  const routing = dependencies.v3?.routing;
+  if (routing === undefined) throw new ApiError("BACKEND_UNAVAILABLE");
+  return routing;
 }

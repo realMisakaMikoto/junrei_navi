@@ -43,6 +43,10 @@ export class V2RoutingService {
     return this.dependencies.regions.classifyJourney(coordinates, mode).provider;
   }
 
+  regionsFor(coordinates: readonly Coordinate[], mode?: string): ReadonlySet<string> {
+    return this.dependencies.regions.classifyJourney(coordinates, mode).regions;
+  }
+
   matrixProviderAvailable(provider: "GOOGLE" | "AMAP"): boolean {
     return provider === "GOOGLE" || this.amapEnabled;
   }

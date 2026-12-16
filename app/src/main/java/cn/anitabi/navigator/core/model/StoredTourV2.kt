@@ -30,10 +30,10 @@ data class StoredTourV2(
     val dwellingUntilEpochMillis: Long? = null,
     val offRouteSinceEpochMillis: Long? = null,
     val lastRerouteEpochMillis: Long? = null,
-    val executionStrategy: TransitExecutionStrategy? = null,
+    // Before v0.4 this record also held `executionStrategy` and `externalRouteFallback` for handing
+    // legs to the Google Maps or AMap apps. Both are ignored on read; every route now runs in the app.
     val mapProvider: MapProvider? = null,
     val regionDataVersion: String? = null,
-    val externalRouteFallback: Boolean = false,
     val isPaused: Boolean = false,
     val pausedAtEpochMillis: Long? = null,
 ) {
@@ -42,7 +42,6 @@ data class StoredTourV2(
     }
 
     fun toUnresolvedPlan(
-        resolvedExecutionStrategy: TransitExecutionStrategy,
         resolvedMapProvider: MapProvider = mapProvider ?: MapProvider.GOOGLE,
         resolvedRegionDataVersion: String? = regionDataVersion,
     ): TourPlan {
@@ -80,46 +79,20 @@ data class StoredTourV2(
             dwellMinutes = dwellMinutes,
             initialStart = start,
             state = navigationState,
-            executionStrategy = resolvedExecutionStrategy,
             mapProvider = resolvedMapProvider,
             coordinateSystem = CoordinateSystem.WGS84,
             regionDataVersion = resolvedRegionDataVersion,
-            externalRouteFallback = externalRouteFallback,
         )
     }
 
-    fun toUnresolvedPlan(): TourPlan = toUnresolvedPlan(
-        requireNotNull(executionStrategy) {
-            "Legacy stored tours require coordinate-based execution strategy resolution"
-        },
-    )
-
-    fun toNavigationProgress(
-        resolvedExecutionStrategy: TransitExecutionStrategy,
-    ): NavigationProgress {
+    fun toNavigationProgress(): NavigationProgress {
         val pointsById = selectedPoints.associateBy(PilgrimagePoint::id)
         val ordered = manualOrderPointIds.mapNotNull(pointsById::get) +
             selectedPoints.filterNot { it.id in manualOrderPointIds.toSet() }
-        val restoredLegIndex = activeLegIndex ?: if (
-            resolvedExecutionStrategy.isExternalMapNavigation()
-        ) {
-            activePointId?.let { activeId ->
-                ordered.indexOfFirst { it.id == activeId }.takeIf { it >= 0 }
-            } ?: if (
-                endPolicy == EndPolicy.RETURN_TO_START &&
-                ordered.isNotEmpty() &&
-                ordered.all { it.id in completedPointIds }
-            ) {
-                ordered.size
-            } else {
-                0
-            }
-        } else {
-            val visits = ordered.filterNot { it.id == startPointId }
-            activePointId?.let { activeId ->
-                visits.indexOfFirst { it.id == activeId }.takeIf { it >= 0 }
-            } ?: 0
-        }
+        val visits = ordered.filterNot { it.id == startPointId }
+        val restoredLegIndex = activeLegIndex ?: activePointId?.let { activeId ->
+            visits.indexOfFirst { it.id == activeId }.takeIf { it >= 0 }
+        } ?: 0
         return NavigationProgress(
             tourId = id,
             legIndex = restoredLegIndex,
@@ -132,12 +105,6 @@ data class StoredTourV2(
             pausedAtEpochMillis = pausedAtEpochMillis,
         )
     }
-
-    fun toNavigationProgress(): NavigationProgress = toNavigationProgress(
-        requireNotNull(executionStrategy) {
-            "Legacy stored tours require coordinate-based execution strategy resolution"
-        },
-    )
 
     companion object {
         const val SCHEMA_VERSION = 2
@@ -182,10 +149,8 @@ data class StoredTourV2(
             dwellingUntilEpochMillis = progress?.dwellingUntilEpochMillis,
             offRouteSinceEpochMillis = progress?.offRouteSinceEpochMillis,
             lastRerouteEpochMillis = progress?.lastRerouteEpochMillis,
-            executionStrategy = plan.executionStrategy,
             mapProvider = plan.mapProvider,
             regionDataVersion = plan.regionDataVersion,
-            externalRouteFallback = plan.externalRouteFallback,
             isPaused = progress?.isPaused ?: false,
             pausedAtEpochMillis = progress?.pausedAtEpochMillis,
         )

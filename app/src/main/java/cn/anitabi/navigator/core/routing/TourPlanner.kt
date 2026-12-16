@@ -10,7 +10,6 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TransitTravelMode
@@ -19,7 +18,6 @@ import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.region.JapanRegion
 import cn.anitabi.navigator.core.region.ResolvedJourneyProvider
 import cn.anitabi.navigator.core.region.JourneyProviderResolutionException
-import cn.anitabi.navigator.core.region.TerritoryRegionDataException
 import cn.anitabi.navigator.core.region.resolveJourneyProvider
 import cn.anitabi.navigator.data.network.ApiException
 import java.time.Duration
@@ -38,27 +36,23 @@ class TourPlanner(
     private val classifyRegion: (GeoPoint) -> JapanRegion = { JapanRegion.NON_JAPAN },
     classifyTerritory: ((GeoPoint) -> TerritoryRegion?)? = null,
     private val regionDataVersion: () -> String? = { null },
-    private val isProviderAvailable: (MapProvider) -> Boolean = { true },
 ) {
     private val explicitTerritoryClassifier = classifyTerritory
     private val classifyTerritoryPoint: (GeoPoint) -> TerritoryRegion? = classifyTerritory ?: { point ->
         if (classifyRegion(point) == JapanRegion.JAPAN) TerritoryRegion.JAPAN else TerritoryRegion.OTHER
     }
 
-    fun transitExecutionStrategy(points: List<PilgrimagePoint>): TransitExecutionStrategy {
+    /** Who will plan public transport between these points: AMap, Transitous or Google. */
+    fun transitProvider(points: List<PilgrimagePoint>): MapProvider {
         require(points.isNotEmpty()) { "Select at least one pilgrimage point" }
-        return if (explicitTerritoryClassifier == null) {
-            classifyTransitExecutionStrategy(points, classifyRegion)
-        } else {
-            executionStrategy(TravelMode.TRANSIT, points.first().coordinate, points)
-        }
+        return routeProvider(TravelMode.TRANSIT, points.first().coordinate, points)
     }
 
-    fun executionStrategy(
+    fun routeProvider(
         mode: TravelMode,
         start: GeoPoint,
         points: List<PilgrimagePoint>,
-    ): TransitExecutionStrategy = resolveRouting(mode, start, points).executionStrategy(mode)
+    ): MapProvider = resolveRouting(mode, start, points).provider
 
     suspend fun planRoad(request: RoadPlanRequest): TourPlan {
         require(request.mode != TravelMode.TRANSIT) { "Road planner requires drive, bike or walk mode" }
@@ -111,7 +105,6 @@ class TourPlanner(
             attribution = routingContext.attribution(),
             initialStart = request.start,
             state = NavigationState.PLANNED,
-            executionStrategy = regionalRouting.executionStrategy(request.mode),
             mapProvider = routingContext.provider,
             coordinateSystem = routingContext.responseCoordinateSystem,
             regionDataVersion = regionDataVersion(),
@@ -125,15 +118,11 @@ class TourPlanner(
         require(request.selectedPoints.size >= 2) { "Select at least 2 pilgrimage points" }
         require(request.dwellMinutes >= 0) { "Dwell time cannot be negative" }
         val regionalRouting = resolveRouting(TravelMode.TRANSIT, request.start, request.selectedPoints)
-        val executionStrategy = regionalRouting.executionStrategy(TravelMode.TRANSIT)
-        if (executionStrategy == TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND) {
+        if (regionalRouting.provider == MapProvider.AMAP) {
             require(request.timeMode != TransitTimeMode.ARRIVE_BY) {
                 "AMap transit does not support arrive-by planning"
             }
             require(request.transitTravelModes.isEmpty()) { "AMap transit does not support transit-mode filters" }
-        }
-        if (executionStrategy == TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN) {
-            return planExternalJapanTransit(request)
         }
         val routingContext = regionalRouting.routingContext()
         val startPoint = request.startPointId?.let { id ->
@@ -188,83 +177,9 @@ class TourPlanner(
             dwellMinutes = request.dwellMinutes,
             initialStart = request.start,
             state = NavigationState.PLANNED,
-            executionStrategy = executionStrategy,
             mapProvider = routingContext.provider,
             coordinateSystem = routingContext.responseCoordinateSystem,
             regionDataVersion = regionDataVersion(),
-        )
-    }
-
-    fun planAmapExternalFallback(request: AmapExternalFallbackRequest): TourPlan {
-        require(request.selectedPoints.size >= 2) { "Select at least 2 pilgrimage points" }
-        require(
-            request.orderedPoints.size == request.selectedPoints.size &&
-                request.orderedPoints.map(PilgrimagePoint::id).toSet() ==
-                request.selectedPoints.map(PilgrimagePoint::id).toSet(),
-        ) {
-            "Fallback order must contain every selected point exactly once"
-        }
-        val selectedStart = request.startPointId?.let { id ->
-            request.selectedPoints.singleOrNull { it.id == id }
-                ?: throw IllegalArgumentException("Start point must be selected")
-        }
-        if (selectedStart != null) {
-            require(request.orderedPoints.firstOrNull()?.id == selectedStart.id) {
-                "Selected start must remain first in fallback order"
-            }
-        }
-        if (request.endPolicy == EndPolicy.FIXED) {
-            val fixedEndPointId = requireNotNull(request.fixedEndPointId) {
-                "A fixed end point is required"
-            }
-            require(fixedEndPointId != selectedStart?.id) {
-                "Fixed end must differ from the selected start"
-            }
-            require(request.orderedPoints.lastOrNull()?.id == fixedEndPointId) {
-                "Fixed end must remain last in fallback order"
-            }
-        }
-
-        val resolved = resolveRouting(request.mode, request.start, request.selectedPoints)
-        require(resolved.provider == MapProvider.AMAP) {
-            "External AMap fallback is only available for AMap journeys"
-        }
-        val fallbackRegionDataVersion = regionDataVersion()?.takeIf(String::isNotBlank)
-            ?: throw TerritoryRegionDataException("Approved region data version is unavailable")
-        val visits = if (selectedStart == null) {
-            request.orderedPoints
-        } else {
-            request.orderedPoints.drop(1)
-        }
-        return TourPlan(
-            id = UUID.randomUUID().toString(),
-            anime = request.anime,
-            selectedPoints = request.selectedPoints,
-            orderedPoints = request.orderedPoints,
-            legs = externalMapLegs(
-                start = request.start,
-                orderedPoints = visits,
-                endPolicy = request.endPolicy,
-                mode = request.mode,
-                strategy = TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND,
-                includeApproximateDistance = false,
-            ),
-            mode = request.mode,
-            objective = request.objective,
-            endPolicy = request.endPolicy,
-            estimatedDurationSeconds = 0.0,
-            attribution = listOf(EXTERNAL_AMAP_SOURCE),
-            transitTimeMode = TransitTimeMode.NOW,
-            transitRoutingPreference = TransitRoutingPreference.RECOMMENDED,
-            transitTravelModes = emptySet(),
-            dwellMinutes = request.dwellMinutes,
-            initialStart = request.start,
-            state = NavigationState.PLANNED,
-            executionStrategy = TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND,
-            mapProvider = MapProvider.AMAP,
-            coordinateSystem = CoordinateSystem.WGS84,
-            regionDataVersion = fallbackRegionDataVersion,
-            externalRouteFallback = true,
         )
     }
 
@@ -277,12 +192,6 @@ class TourPlanner(
         val remaining = plan.orderedPoints.filterNot { it.id in completedPointIds }
         val originalStart = plan.initialStart ?: plan.legs.firstOrNull()?.from ?: currentLocation
         requirePlanRouting(plan, currentLocation, remaining, originalStart)
-        if (
-            plan.executionStrategy == TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN ||
-            plan.isAmapExternalFallback()
-        ) {
-            return replanExternalJapanTransit(plan, currentLocation, completedPointIds)
-        }
         val routingContext = plan.routingContext()
         if (remaining.isEmpty()) {
             val returnItinerary = if (plan.endPolicy != EndPolicy.RETURN_TO_START) {
@@ -399,36 +308,6 @@ class TourPlanner(
         }
         val start = plan.initialStart ?: plan.legs.firstOrNull()?.from ?: orderedPoints.first().coordinate
         requirePlanRouting(plan, start, orderedPoints, plan.initialStart ?: start)
-        if (
-            plan.executionStrategy == TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN ||
-            plan.isAmapExternalFallback()
-        ) {
-            val externalPoints = if (
-                plan.isAmapExternalFallback() && orderedPoints.firstOrNull()?.coordinate == start
-            ) {
-                orderedPoints.drop(1)
-            } else {
-                orderedPoints
-            }
-            return plan.copy(
-                orderedPoints = orderedPoints,
-                legs = externalMapLegs(
-                    start = start,
-                    orderedPoints = externalPoints,
-                    endPolicy = plan.endPolicy,
-                    mode = plan.mode,
-                    strategy = plan.executionStrategy,
-                    includeApproximateDistance = !plan.isAmapExternalFallback(),
-                ),
-                estimatedDurationSeconds = 0.0,
-                departureTime = null,
-                arrivalTime = null,
-                transitTimeMode = TransitTimeMode.NOW,
-                transitAnchorTime = null,
-                transitRoutingPreference = TransitRoutingPreference.RECOMMENDED,
-                transitTravelModes = emptySet(),
-            )
-        }
         val routingContext = plan.routingContext()
         val visits = if (orderedPoints.firstOrNull()?.coordinate == start) orderedPoints.drop(1) else orderedPoints
         var transitItinerary: BuiltTransitItinerary? = null
@@ -483,21 +362,6 @@ class TourPlanner(
     ): ActiveFutureSuffix {
         val originalStart = plan.initialStart ?: start
         requirePlanRouting(plan, start, orderedFuturePoints, originalStart)
-        if (
-            plan.executionStrategy == TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN ||
-            plan.isAmapExternalFallback()
-        ) {
-            val legs = externalMapLegs(
-                start = start,
-                orderedPoints = orderedFuturePoints,
-                endPolicy = plan.endPolicy,
-                returnDestination = originalStart,
-                mode = plan.mode,
-                strategy = plan.executionStrategy,
-                includeApproximateDistance = !plan.isAmapExternalFallback(),
-            )
-            return ActiveFutureSuffix(legs = legs, estimatedDurationSeconds = 0.0)
-        }
         val routingContext = plan.routingContext()
         if (plan.mode == TravelMode.TRANSIT) {
             val itinerary = buildTransitItinerary(
@@ -726,11 +590,7 @@ class TourPlanner(
             RoadRoute(
                 listOf(
                     RoadRouteSegment(
-                        geometry = if (routingContext.responseCoordinateSystem == CoordinateSystem.WGS84) {
-                            listOf(from)
-                        } else {
-                            emptyList()
-                        },
+                        geometry = listOf(from),
                         steps = emptyList(),
                         distanceMeters = 0.0,
                         durationSeconds = 0.0,
@@ -740,7 +600,7 @@ class TourPlanner(
                 ),
             )
         } else {
-            roadDirections(TravelMode.WALK, listOf(from, to), routingContext)
+            roadDirections(TravelMode.WALK, listOf(from, to), routingContext.walkingContext())
         }
         if (route.segments.size != 1) {
             throw ApiException.InvalidResponse(IllegalStateException("Walking connector must contain one segment"))
@@ -929,60 +789,6 @@ class TourPlanner(
             )
         }
 
-    private fun planExternalJapanTransit(request: TransitPlanRequest): TourPlan {
-        val selectedStart = request.startPointId?.let { id ->
-            request.selectedPoints.singleOrNull { it.id == id }
-                ?: throw IllegalArgumentException("Start point must be selected")
-        }
-        val orderedPoints = explicitOrder(
-            request.manualOrderPointIds, request.selectedPoints, request.startPointId,
-            request.endPolicy, request.fixedEndPointId,
-        ) ?: if (selectedStart == null) {
-            optimizer.approximateGlobalOrder(
-                start = request.start,
-                points = request.selectedPoints,
-                endPolicy = request.endPolicy,
-                fixedEndPointId = request.fixedEndPointId,
-            )
-        } else {
-            val remaining = request.selectedPoints.filterNot { it.id == selectedStart.id }
-            listOf(selectedStart) + optimizer.approximateGlobalOrder(
-                start = selectedStart.coordinate,
-                points = remaining,
-                endPolicy = request.endPolicy,
-                fixedEndPointId = request.fixedEndPointId,
-            )
-        }
-        return TourPlan(
-            id = UUID.randomUUID().toString(),
-            anime = request.anime,
-            selectedPoints = request.selectedPoints,
-            orderedPoints = orderedPoints,
-            legs = externalMapLegs(
-                start = request.start,
-                orderedPoints = orderedPoints,
-                endPolicy = request.endPolicy,
-                mode = TravelMode.TRANSIT,
-                strategy = TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
-            ),
-            mode = TravelMode.TRANSIT,
-            objective = RouteObjective.FASTEST,
-            endPolicy = request.endPolicy,
-            estimatedDurationSeconds = 0.0,
-            attribution = listOf(EXTERNAL_GOOGLE_MAPS_SOURCE),
-            transitTimeMode = TransitTimeMode.NOW,
-            transitRoutingPreference = TransitRoutingPreference.RECOMMENDED,
-            transitTravelModes = emptySet(),
-            dwellMinutes = request.dwellMinutes,
-            initialStart = request.start,
-            state = NavigationState.PLANNED,
-            executionStrategy = TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
-            mapProvider = MapProvider.GOOGLE,
-            coordinateSystem = CoordinateSystem.WGS84,
-            regionDataVersion = regionDataVersion(),
-        )
-    }
-
     private suspend fun transitJourney(
         from: GeoPoint,
         to: GeoPoint,
@@ -1049,79 +855,6 @@ class TourPlanner(
         return provider()
     }
 
-    private fun replanExternalJapanTransit(
-        plan: TourPlan,
-        currentLocation: GeoPoint,
-        completedPointIds: Set<String>,
-    ): TourPlan {
-        val remaining = plan.orderedPoints.filterNot { it.id in completedPointIds }
-        val originalStart = plan.initialStart ?: currentLocation
-        val legs = externalMapLegs(
-            start = currentLocation,
-            orderedPoints = remaining,
-            endPolicy = plan.endPolicy,
-            returnDestination = originalStart,
-            mode = plan.mode,
-            strategy = plan.executionStrategy,
-            includeApproximateDistance = !plan.isAmapExternalFallback(),
-        )
-        return plan.copy(
-            orderedPoints = remaining,
-            legs = legs,
-            estimatedDurationSeconds = 0.0,
-            departureTime = null,
-            arrivalTime = null,
-            transitTimeMode = TransitTimeMode.NOW,
-            transitAnchorTime = null,
-            transitRoutingPreference = TransitRoutingPreference.RECOMMENDED,
-            transitTravelModes = emptySet(),
-            initialStart = originalStart,
-        )
-    }
-
-    private fun externalMapLegs(
-        start: GeoPoint,
-        orderedPoints: List<PilgrimagePoint>,
-        endPolicy: EndPolicy,
-        mode: TravelMode,
-        strategy: TransitExecutionStrategy,
-        returnDestination: GeoPoint = start,
-        includeApproximateDistance: Boolean = true,
-    ): List<TourLeg> {
-        val destinations = orderedPoints.map(PilgrimagePoint::coordinate) +
-            if (endPolicy == EndPolicy.RETURN_TO_START) listOf(returnDestination) else emptyList()
-        val destinationIds = orderedPoints.map(PilgrimagePoint::id) +
-            if (endPolicy == EndPolicy.RETURN_TO_START) listOf(null) else emptyList()
-        var origin = start
-        return destinations.mapIndexed { index, destination ->
-            TourLeg(
-                from = origin,
-                to = destination,
-                mode = mode,
-                geometry = emptyList(),
-                steps = emptyList(),
-                distanceMeters = if (includeApproximateDistance) {
-                    TourOptimizer.haversineMeters(origin, destination)
-                } else {
-                    0.0
-                },
-                durationSeconds = 0.0,
-                source = if (strategy == TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND) {
-                    EXTERNAL_AMAP_SOURCE
-                } else {
-                    EXTERNAL_GOOGLE_MAPS_SOURCE
-                },
-                provider = if (strategy == TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND) {
-                    MapProvider.AMAP
-                } else {
-                    MapProvider.GOOGLE
-                },
-                coordinateSystem = CoordinateSystem.WGS84,
-                destinationPointId = destinationIds[index],
-            ).also { origin = destination }
-        }
-    }
-
     private fun resolveRouting(
         mode: TravelMode,
         start: GeoPoint,
@@ -1142,11 +875,7 @@ class TourPlanner(
             destinations = destinations,
             mode = mode,
             classify = classifyTerritoryPoint,
-        ).also { resolved ->
-            if (!isProviderAvailable(resolved.provider)) {
-                throw MapProviderUnavailableException(resolved.provider)
-            }
-        }
+        )
     } catch (exception: JourneyProviderResolutionException.MixedTransitRegions) {
         if (explicitTerritoryClassifier == null) throw MixedTransitRegionException()
         throw exception
@@ -1161,54 +890,25 @@ class TourPlanner(
         val destinations = orderedPoints.map(PilgrimagePoint::coordinate) +
             if (plan.endPolicy == EndPolicy.RETURN_TO_START) listOf(returnDestination) else emptyList()
         val resolved = resolveRoutingCoordinates(plan.mode, start, destinations)
-        require(
-            resolved.provider == plan.mapProvider &&
-                resolved.executionStrategy(plan.mode) == plan.executionStrategy,
-        ) {
+        require(resolved.provider == plan.mapProvider) {
             "Map provider no longer matches the current journey"
         }
     }
 
 }
 
-private fun ResolvedJourneyProvider.executionStrategy(mode: TravelMode): TransitExecutionStrategy = when {
-    provider == MapProvider.AMAP -> TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND
-    mode == TravelMode.TRANSIT && regions == setOf(TerritoryRegion.JAPAN) ->
-        TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN
-    else -> TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES
+private fun ResolvedJourneyProvider.routingContext(): RoutingProviderContext = RoutingProviderContext(provider)
+
+private fun TourPlan.routingContext(): RoutingProviderContext {
+    require(coordinateSystem == CoordinateSystem.WGS84) { "Tour routes must be WGS-84" }
+    return RoutingProviderContext(mapProvider)
 }
 
-private fun ResolvedJourneyProvider.routingContext(): RoutingProviderContext = when (provider) {
-    MapProvider.GOOGLE -> RoutingProviderContext.GOOGLE
-    MapProvider.AMAP -> RoutingProviderContext.AMAP
-}
+private fun RoutingProviderContext.attribution(): List<String> = provider.routeAttribution()
 
-private fun TourPlan.routingContext(): RoutingProviderContext = when {
-    mapProvider == MapProvider.GOOGLE && coordinateSystem == CoordinateSystem.WGS84 ->
-        RoutingProviderContext.GOOGLE
-    mapProvider == MapProvider.AMAP && coordinateSystem == CoordinateSystem.GCJ02 ->
-        RoutingProviderContext.AMAP
-    mapProvider == MapProvider.AMAP &&
-        coordinateSystem == CoordinateSystem.WGS84 &&
-        legs.all { it.geometry.isEmpty() } -> RoutingProviderContext.AMAP
-    else -> throw IllegalArgumentException("Tour provider and route coordinate system do not match")
-}
-
-internal fun TourPlan.isAmapExternalFallback(): Boolean =
-    externalRouteFallback &&
-    executionStrategy == TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND &&
-        mapProvider == MapProvider.AMAP &&
-        coordinateSystem == CoordinateSystem.WGS84
-
-private fun RoutingProviderContext.attribution(): List<String> = when (provider) {
-    MapProvider.GOOGLE -> listOf(GOOGLE_ROUTES_SOURCE, "Google")
-    MapProvider.AMAP -> listOf(AMAP_WEB_SERVICE_SOURCE, "AMap")
-}
-
-private fun MapProvider.routeSource(): String = when (this) {
-    MapProvider.GOOGLE -> GOOGLE_ROUTES_SOURCE
-    MapProvider.AMAP -> AMAP_WEB_SERVICE_SOURCE
-}
+/** Transitous only plans rides, so a stretch it cannot ride is walked on a Google walking route. */
+private fun RoutingProviderContext.walkingContext(): RoutingProviderContext =
+    if (provider == MapProvider.TRANSITOUS) RoutingProviderContext.GOOGLE else this
 
 private val transitDepartureTimeFormatter = DateTimeFormatterBuilder()
     .append(DateTimeFormatter.ISO_LOCAL_DATE)
@@ -1248,19 +948,6 @@ data class TransitPlanRequest(
     val dwellMinutes: Int = 15,
 )
 
-data class AmapExternalFallbackRequest(
-    val anime: Anime,
-    val selectedPoints: List<PilgrimagePoint>,
-    val orderedPoints: List<PilgrimagePoint>,
-    val start: GeoPoint,
-    val startPointId: String? = null,
-    val mode: TravelMode,
-    val objective: RouteObjective,
-    val endPolicy: EndPolicy,
-    val fixedEndPointId: String? = null,
-    val dwellMinutes: Int = 15,
-)
-
 private data class BuiltTransitItinerary(
     val legs: List<TourLeg>,
     val departureTime: String,
@@ -1289,30 +976,10 @@ class TransitSegmentUnavailableException(
 
 class TransitRideUnavailableException : Exception("Transit itinerary contains no transit ride")
 
-class MapProviderUnavailableException(
-    val provider: MapProvider,
-) : IllegalStateException("${provider.name} map provider is not available")
-
 const val MIXED_TRANSIT_REGION_MESSAGE = "不支持此操作，请去除日本或日本以外的点。"
 const val REGION_DATA_ERROR_MESSAGE = "地区数据无法读取，请重新安装应用后重试"
-const val EXTERNAL_GOOGLE_MAPS_SOURCE = "Google Maps"
-const val EXTERNAL_AMAP_SOURCE = "AMap"
 
 class MixedTransitRegionException : IllegalArgumentException(MIXED_TRANSIT_REGION_MESSAGE)
-
-fun classifyTransitExecutionStrategy(
-    points: List<PilgrimagePoint>,
-    classifyRegion: (GeoPoint) -> JapanRegion,
-): TransitExecutionStrategy {
-    require(points.isNotEmpty()) { "Select at least one pilgrimage point" }
-    val regions = points.mapTo(mutableSetOf()) { classifyRegion(it.coordinate) }
-    if (regions.size > 1) throw MixedTransitRegionException()
-    return if (regions.single() == JapanRegion.JAPAN) {
-        TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN
-    } else {
-        TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES
-    }
-}
 
 /** Explicit user order bypasses only optimization, retaining regional checks and normal route windows. */
 private fun explicitOrder(

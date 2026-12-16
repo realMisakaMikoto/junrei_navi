@@ -25,7 +25,6 @@ import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TransitExecutionStrategy
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
@@ -37,14 +36,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
-/** Presentation/callback fixtures only: no maps, route engine, service, GPS or external activities. */
+/** Presentation/callback fixtures only: no maps, route engine, service or GPS. */
 class TransitPresentationInstrumentedTest {
     @get:Rule val composeRule = createComposeRule()
 
     @Test
     fun populatedTransitTimelineAndRefreshFailureKeepActionsReachableAtLargeFont() {
-        val harness = Harness(plan(TransitExecutionStrategy.IN_APP_GOOGLE_ROUTES))
-        show(harness, AppAppearance.DARK, fontScale = 1.5f, external = false)
+        val harness = Harness(plan(MapProvider.GOOGLE))
+        show(harness, AppAppearance.DARK, fontScale = 1.5f)
 
         composeRule.onNodeWithText(NEXT_INSTRUCTION).assertIsDisplayed()
         composeRule.onNodeWithText(CURRENT_LEG).performScrollTo().assertIsDisplayed()
@@ -71,58 +70,24 @@ class TransitPresentationInstrumentedTest {
     }
 
     @Test
-    fun japanExternalPausedResumeAndNextLegKeepExplicitCallbacks() {
-        verifyExternalControls(
-            TransitExecutionStrategy.EXTERNAL_GOOGLE_MAPS_JAPAN,
-            NavigationCopy.SOURCE_JAPAN, NavigationCopy.OPEN_GOOGLE_MAPS, AppAppearance.LIGHT, "japan",
-        )
-    }
+    fun transitousIsNamedAsTheSourceOfItsTimeline() =
+        verifyTimelineSource(MapProvider.TRANSITOUS, NavigationCopy.SOURCE_TRANSITOUS, AppAppearance.LIGHT)
 
     @Test
-    fun amapExternalPausedResumeAndNextLegKeepExplicitCallbacks() {
-        verifyExternalControls(
-            TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND,
-            NavigationCopy.SOURCE_AMAP, NavigationCopy.OPEN_AMAP, AppAppearance.DARK, "amap",
-        )
+    fun amapIsNamedAsTheSourceOfItsTimeline() =
+        verifyTimelineSource(MapProvider.AMAP, NavigationCopy.SOURCE_AMAP, AppAppearance.DARK)
+
+    private fun verifyTimelineSource(provider: MapProvider, source: String, appearance: AppAppearance) {
+        val harness = Harness(plan(provider))
+        show(harness, appearance, fontScale = 1f)
+        composeRule.onNodeWithText(source, substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(CURRENT_LEG).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(PANEL).captureFrontendReview("transit-${provider.name.lowercase()}-source")
+        composeRule.onNodeWithText(END_NAVIGATION).performScrollTo().assertIsEnabled().performClick()
+        composeRule.runOnIdle { assertEquals(listOf("stop"), harness.actions) }
     }
 
-    private fun verifyExternalControls(
-        strategy: TransitExecutionStrategy,
-        providerLabel: String,
-        openLeg: String,
-        appearance: AppAppearance,
-        scene: String,
-    ) {
-        val harness = Harness(plan(strategy))
-        harness.state = harness.state.copy(
-            isRunning = false, progress = requireNotNull(harness.state.progress).copy(isPaused = true),
-        )
-        show(harness, appearance, fontScale = 1f, external = true)
-        composeRule.onNodeWithText(providerLabel, substring = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(openLeg).assertDoesNotExist()
-        composeRule.onNodeWithText(RESUME).performScrollTo().assertIsEnabled()
-        composeRule.onNodeWithTag(PANEL).captureFrontendReview("external-$scene-paused")
-        composeRule.onNodeWithText(RESUME).performClick()
-        composeRule.onNodeWithText(openLeg).performScrollTo().assertIsEnabled().performClick()
-        composeRule.onNodeWithText(PAUSE).performScrollTo().assertIsEnabled().performClick()
-        composeRule.onNodeWithText(openLeg).assertDoesNotExist()
-        composeRule.onNodeWithText(RESUME).performScrollTo().assertIsEnabled().performClick()
-        composeRule.runOnIdle {
-            harness.state = harness.state.copy(
-                progress = requireNotNull(harness.state.progress).copy(state = NavigationState.NEXT_STOP),
-            )
-        }
-        composeRule.onNodeWithText(openLeg).assertDoesNotExist()
-        composeRule.onNodeWithText(NEXT_LEG).performScrollTo().assertIsEnabled()
-        composeRule.onNodeWithTag(PANEL).captureFrontendReview("external-$scene-next-leg")
-        composeRule.onNodeWithText(NEXT_LEG).performClick()
-        composeRule.onNodeWithText(END_TOUR).performScrollTo().assertIsEnabled().performClick()
-        composeRule.runOnIdle {
-            assertEquals(listOf("resume", "open", "pause", "resume", "next", "stop"), harness.actions)
-        }
-    }
-
-    private fun show(harness: Harness, appearance: AppAppearance, fontScale: Float, external: Boolean) {
+    private fun show(harness: Harness, appearance: AppAppearance, fontScale: Float) {
         composeRule.setContent {
             AnitabiTheme(appearance = appearance) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
@@ -134,13 +99,9 @@ class TransitPresentationInstrumentedTest {
                             harness.actions += "refresh"
                             harness.state = harness.state.copy(isRerouting = true)
                         },
-                        onOpenExternalLeg = { harness.actions += "open" },
-                        onStartNextExternalLeg = { harness.actions += "next" },
-                        onPauseExternal = { harness.setPaused(true) },
-                        onResumeExternal = { harness.setPaused(false) },
                         onEditFuture = {},
                         modifier = Modifier.requiredSize(360.dp, 320.dp),
-                        transitDetailsScrollable = !external, fillAvailableHeight = true,
+                        transitDetailsScrollable = true, fillAvailableHeight = true,
                     )
                 }
             }
@@ -155,18 +116,11 @@ class TransitPresentationInstrumentedTest {
             ),
             instruction = NEXT_INSTRUCTION, isRunning = true,
         ))
-
-        // This models only the state delivered back to the panel after its callback; no engine runs.
-        fun setPaused(paused: Boolean) {
-            actions += if (paused) "pause" else "resume"
-            state = state.copy(isRunning = !paused, progress = requireNotNull(state.progress).copy(isPaused = paused))
-        }
     }
 
-    private fun plan(strategy: TransitExecutionStrategy): TourPlan {
+    private fun plan(provider: MapProvider): TourPlan {
         val snapshot = SyntheticDiscoveryFixture.snapshot()
         val points = snapshot.points.map { it.toPilgrimagePoint() }
-        val provider = if (strategy == TransitExecutionStrategy.EXTERNAL_AMAP_MAINLAND) MapProvider.AMAP else MapProvider.GOOGLE
         val connector = TourLeg(
             from = points.first().coordinate, to = points.first().coordinate, mode = TravelMode.WALK,
             geometry = emptyList(), steps = emptyList(), distanceMeters = 0.0, durationSeconds = 0.0,
@@ -186,7 +140,7 @@ class TransitPresentationInstrumentedTest {
             selectedPoints = points, orderedPoints = listOf(points.last()), legs = listOf(connector, transit),
             mode = TravelMode.TRANSIT, objective = RouteObjective.FASTEST, endPolicy = EndPolicy.OPEN,
             estimatedDurationSeconds = 0.0, attribution = emptyList(), initialStart = points.first().coordinate,
-            executionStrategy = strategy, mapProvider = provider,
+            mapProvider = provider,
         )
     }
 
@@ -199,9 +153,5 @@ class TransitPresentationInstrumentedTest {
         const val REROUTING = NavigationCopy.REROUTING
         const val ARRIVED = NavigationCopy.ARRIVED
         const val END_NAVIGATION = NavigationCopy.END
-        const val NEXT_LEG = NavigationCopy.NEXT_LEG
-        const val RESUME = NavigationCopy.RESUME
-        const val PAUSE = NavigationCopy.PAUSE
-        const val END_TOUR = NavigationCopy.END_TRIP
     }
 }
