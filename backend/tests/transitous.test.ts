@@ -112,6 +112,48 @@ test("walking-only and cancelled itineraries are never returned as transit", asy
   await assert.rejects(empty.route(request()), apiError("NO_ROUTE"));
 });
 
+test("a trip with no ride in normal walking range is asked once more with longer walks", async () => {
+  const { client, urls } = scriptedClient([planPayload([walkOnlyItinerary()]), planPayload([transitItinerary()])]);
+  const route = await client.route(request({ arrivalTime: "2026-12-15T03:00:00Z", transitTravelModes: ["TRAIN"] }));
+
+  assert.equal(route.durationSeconds, durationOf(transitItinerary()));
+  assert.equal(urls.length, 2);
+  const [first, second] = urls;
+  assert.ok(first !== undefined && second !== undefined);
+  assert.equal(first.searchParams.has("maxPreTransitTime"), false);
+  assert.equal(second.searchParams.get("maxPreTransitTime"), "2400");
+  assert.equal(second.searchParams.get("maxPostTransitTime"), "2400");
+  second.searchParams.delete("maxPreTransitTime");
+  second.searchParams.delete("maxPostTransitTime");
+  assert.equal(second.toString(), first.toString(), "time, places and mode filters stay the same");
+});
+
+test("a trip that already has a ride is asked only once", async () => {
+  const { client, urls } = scriptedClient([planPayload([transitItinerary()])]);
+  await client.route(request());
+  assert.equal(urls.length, 1);
+});
+
+test("places within easy walking distance are not asked again", async () => {
+  const { client, urls } = scriptedClient([planPayload([])]);
+  await assert.rejects(client.route(request({ locations: [ORIGIN, STOP_A] })), apiError("NO_ROUTE"));
+  assert.equal(urls.length, 1);
+});
+
+test("the longer-walk query counts toward the daily ceiling and never replaces the first answer with an error", async () => {
+  const limited = scriptedClient([planPayload([])], { dailyLimit: 1 });
+  await assert.rejects(limited.client.route(request()), apiError("NO_ROUTE"));
+  assert.equal(limited.urls.length, 1, "the second query needs a unit of its own");
+
+  const failing = scriptedClient([planPayload([]), new Response("busy", { status: 429 })]);
+  await assert.rejects(failing.client.route(request()), apiError("NO_ROUTE"));
+  assert.equal(failing.urls.length, 2);
+
+  const broken = scriptedClient([new Response("down", { status: 500 })]);
+  await assert.rejects(broken.client.route(request()), apiError("UPSTREAM_UNAVAILABLE"));
+  assert.equal(broken.urls.length, 1, "an upstream failure is not a missing route");
+});
+
 test("routing preferences choose between fewer transfers, less walking and earliest arrival", async () => {
   const fast = transitItinerary({ id: "fast", transfers: 2, walkSeconds: 600, endTime: "2026-12-15T01:30:00Z" });
   const direct = transitItinerary({ id: "direct", transfers: 0, walkSeconds: 900, endTime: "2026-12-15T01:50:00Z" });
@@ -191,6 +233,26 @@ function fixedClient(payload: unknown): TransitousClient {
     now: () => NOW,
     fetch: async () => (payload instanceof Response ? payload : jsonResponse(payload)),
   });
+}
+
+/** Answers each query with the next payload and records the URLs asked. */
+function scriptedClient(
+  payloads: readonly unknown[],
+  options: { dailyLimit?: number } = {},
+): { client: TransitousClient; urls: URL[] } {
+  const urls: URL[] = [];
+  const client = new TransitousClient({
+    userAgent: USER_AGENT,
+    now: () => NOW,
+    ...options,
+    fetch: async (input) => {
+      const payload = payloads[urls.length];
+      urls.push(new URL(String(input)));
+      assert.ok(payload !== undefined, "unexpected extra query");
+      return payload instanceof Response ? payload : jsonResponse(payload);
+    },
+  });
+  return { client, urls };
 }
 
 function jsonResponse(payload: unknown): Response {

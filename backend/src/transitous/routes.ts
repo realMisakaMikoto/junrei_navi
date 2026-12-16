@@ -27,6 +27,12 @@ const DEFAULT_DAILY_LIMIT = 2_000;
 const MAX_CONCURRENCY = 2;
 const MAX_QUEUE = 16;
 const MAX_TEXT_LENGTH = 256;
+/** Transitous walks at most 15 minutes to or from a stop unless asked for more. */
+const LONGER_WALK_SECONDS = 2_400;
+/** Closer than this, a ride found only by walking further to a stop is no help. */
+const LONGER_WALK_MIN_TRIP_METERS = 1_000;
+/** Keeps both queries together within the app's 10-second wait in the usual case. */
+const LONGER_WALK_TIMEOUT_MILLIS = 5_000;
 const LONG_NUMERIC_ID = /^\d{5,}$/;
 
 type TransitRouteRequest = Extract<RouteRequest, { mode: "TRANSIT" }>;
@@ -55,6 +61,7 @@ export class TransitousClient implements TransitousRoutesProvider {
   private readonly semaphore = new AsyncSemaphore(MAX_CONCURRENCY, MAX_QUEUE);
   private readonly startLimiter: SlidingWindowStartLimiter;
   private readonly dailyLimit: number;
+  private readonly timeoutMillis: number;
   private usageDay = "";
   private usageCount = 0;
 
@@ -64,6 +71,7 @@ export class TransitousClient implements TransitousRoutesProvider {
     }
     this.fetchImplementation = options.fetch ?? fetch;
     this.now = options.now ?? (() => new Date());
+    this.timeoutMillis = options.timeoutMillis ?? DEFAULT_TIMEOUT_MILLIS;
     this.dailyLimit = options.dailyLimit ?? DEFAULT_DAILY_LIMIT;
     this.startLimiter = new SlidingWindowStartLimiter(
       options.requestStartsPerSecond ?? DEFAULT_REQUEST_STARTS_PER_SECOND,
@@ -77,10 +85,38 @@ export class TransitousClient implements TransitousRoutesProvider {
     if (origin === undefined || destination === undefined || request.locations.length !== 2) {
       throw new ApiError("INVALID_ARGUMENT");
     }
+    const url = planUrl(request, origin, destination, this.now);
     this.reserveDailyUnit();
-    const payload = await this.getJson(planUrl(request, origin, destination, this.now));
-    const itinerary = chooseItinerary(payload["itineraries"], request);
+    const payload = await this.getJson(url, this.timeoutMillis);
+    const itinerary =
+      chooseItinerary(payload["itineraries"], request) ??
+      (await this.longerWalkItinerary(url, request, origin, destination));
+    if (itinerary === undefined) throw new ApiError("NO_ROUTE");
     return normalizeItinerary(itinerary);
+  }
+
+  /**
+   * Asks once more with longer walks to and from the stops. The first query already answered
+   * "no ride", so a second one that cannot be made or fails leaves that answer standing.
+   */
+  private async longerWalkItinerary(
+    url: string,
+    request: TransitRouteRequest,
+    origin: Coordinate,
+    destination: Coordinate,
+  ): Promise<Itinerary | undefined> {
+    if (haversineMeters(origin, destination) < LONGER_WALK_MIN_TRIP_METERS) return undefined;
+    try {
+      this.reserveDailyUnit();
+      const payload = await this.getJson(
+        withLongerWalks(url),
+        Math.min(this.timeoutMillis, LONGER_WALK_TIMEOUT_MILLIS),
+      );
+      return chooseItinerary(payload["itineraries"], request);
+    } catch (error) {
+      if (error instanceof ApiError) return undefined;
+      throw error;
+    }
   }
 
   private reserveDailyUnit(): void {
@@ -93,8 +129,7 @@ export class TransitousClient implements TransitousRoutesProvider {
     this.usageCount += 1;
   }
 
-  private async getJson(url: string): Promise<Record<string, unknown>> {
-    const timeoutMillis = this.options.timeoutMillis ?? DEFAULT_TIMEOUT_MILLIS;
+  private async getJson(url: string, timeoutMillis: number): Promise<Record<string, unknown>> {
     const release = await this.semaphore.acquire(timeoutMillis);
     try {
       await this.startLimiter.acquire();
@@ -143,6 +178,13 @@ function planUrl(
   return url.toString();
 }
 
+function withLongerWalks(planUrlText: string): string {
+  const url = new URL(planUrlText);
+  url.searchParams.set("maxPreTransitTime", String(LONGER_WALK_SECONDS));
+  url.searchParams.set("maxPostTransitTime", String(LONGER_WALK_SECONDS));
+  return url.toString();
+}
+
 /** Transitous misreads fractions longer than milliseconds and plans for another day. */
 function wholeUtcSeconds(time: Date): string {
   return `${time.toISOString().slice(0, 19)}Z`;
@@ -181,17 +223,15 @@ type Itinerary = Readonly<{
 
 /**
  * Picks one itinerary that really uses transit and runs as scheduled; walking-only
- * plans are never presented as transit.
+ * plans are never presented as transit. `undefined` when there is none.
  */
-function chooseItinerary(value: unknown, request: TransitRouteRequest): Itinerary {
+function chooseItinerary(value: unknown, request: TransitRouteRequest): Itinerary | undefined {
   if (!Array.isArray(value)) throw new ApiError("UPSTREAM_UNAVAILABLE");
   const candidates = value.map(toItinerary).filter((itinerary) =>
     itinerary.legs.some((leg) => !isStreetMode(leg["mode"])) &&
     !itinerary.legs.some((leg) => leg["cancelled"] === true),
   );
-  const best = [...candidates].sort(itineraryComparator(request))[0];
-  if (best === undefined) throw new ApiError("NO_ROUTE");
-  return best;
+  return [...candidates].sort(itineraryComparator(request))[0];
 }
 
 function itineraryComparator(request: TransitRouteRequest): (a: Itinerary, b: Itinerary) => number {
