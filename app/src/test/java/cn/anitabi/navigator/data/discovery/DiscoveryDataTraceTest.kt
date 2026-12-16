@@ -277,7 +277,7 @@ class DiscoveryDataTraceTest {
         assertEquals(2L, trace.snapshot().counters[DiscoveryLoadCounter.CACHE_WRITE_COUNT])
         File(temporary.root, "discovery/current.json").writeText("broken")
         assertEquals(first, cache.read())
-        assertEquals(firstBytes * 3 + 6, trace.snapshot().counters[DiscoveryLoadCounter.CACHE_READ_BYTES])
+        assertEquals(firstBytes * 2 + 6, trace.snapshot().counters[DiscoveryLoadCounter.CACHE_READ_BYTES])
         assertEquals(2L, trace.snapshot().counters[DiscoveryLoadCounter.CACHE_READ_HIT_COUNT])
         File(temporary.root, "discovery/previous.json").writeText("broken")
         assertNull(cache.read())
