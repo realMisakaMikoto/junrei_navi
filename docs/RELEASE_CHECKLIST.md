@@ -10,7 +10,7 @@ v0.4 新增的发布门禁：
 - [ ] Mapbox 公开令牌只有样式、字体和瓦片读取权限，已按包名限制并设置用量告警；`ANITABI_MAPBOX_PUBLIC_TOKEN` 已存入 GitHub Actions Secrets，且不在仓库或附件中。
 - [ ] 地图上可见 Mapbox 与 OpenStreetMap 署名；关于页列出 Mapbox、OpenStreetMap、Google、高德和 Transitous。
 - [ ] 不偏移核对：分别取一个中国大陆点位和一个日本点位，与 anitabi.cn 网页上的同一点对比，落在同一建筑上。
-- [ ] v3 后端已部署：`/v3/policy` 的 `regionDataVersion` 与 APK 一致，`google`、`amap`、`transitous` 均为 `enabled`；`/v3/health` 各项为 `ok`。
+- [ ] v3 后端已按[部署步骤](../backend/deploy/DEPLOY_V3.md)部署，`transitous-live-smoke` 通过：`/v3/policy` 的 `regionDataVersion` 与 APK 一致，`google`、`amap`、`transitous` 均为 `enabled`；`/v3/health` 各项为 `ok`。
 - [ ] Transitous：`ANITABI_TRANSITOUS_ENABLED=1`，User-Agent 标明项目，日自限已确认；重新阅读 <https://transitous.org/api/> 并更新 [沟通记录](TRANSITOUS_CONTACT_RECORD.md)。
 - [ ] 日本公交覆盖实测：东京、神奈川（镰仓、江之岛）、京都、大阪、名古屋、静冈（沼津）、岐阜（飞驒高山）各 2～3 段巡礼点之间的查询，只记录查到率和缺失线路，不记录坐标。查到率不足时评估补充数据源。
 - [ ] 应用内导航（模拟器加 mock location，不用个人设备）：中国、日本各一段道路导航，检查语音、偏离重算和到达；一段日本公交时间线，检查刷新后续公交。
