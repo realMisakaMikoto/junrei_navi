@@ -19,7 +19,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
-import kotlin.math.roundToInt
 
 /** The view is read once the camera has rested this long. */
 private const val VIEWPORT_SETTLE_MILLIS = 300L
@@ -40,9 +39,9 @@ internal fun DiscoveryDotsEffect(
 ) {
     val indexReady = state.index?.key == scene.indexKey
     val points = rememberUpdatedState(scene.points)
-    LaunchedEffect(session, indexReady, state.displayPoints, scene.darkTheme, scene.density, state.width > 0) {
+    LaunchedEffect(session, indexReady, state.displayPoints, scene.darkTheme) {
         val active = session ?: return@LaunchedEffect
-        if (!indexReady || state.width <= 0) return@LaunchedEffect
+        if (!indexReady) return@LaunchedEffect
         val display = state.displayPoints
         // Conflated, never restarted: a list republished faster than the settle delay still draws.
         snapshotFlow { points.value }.conflate().collect { latest ->
@@ -61,7 +60,7 @@ internal fun DiscoveryDotsEffect(
     }
 }
 
-/** Shows a new dot layer when the drawn points, colours, theme or scale changed; otherwise nothing. */
+/** Shows a new dot layer when the drawn points, colours or theme changed; otherwise nothing. */
 private suspend fun showDots(
     session: DiscoveryMapSession,
     scene: DiscoveryMapScene,
@@ -73,17 +72,14 @@ private suspend fun showDots(
             display[point.id]?.let { DiscoveryDotInput(point.id, point.subjectId, it, point.colorArgb) }
         }
     }
-    val tileScreenPx = session.worldPixelsAtZoomZero(scene.density)
     val signature = withContext(Dispatchers.Default) { DiscoveryDotSnapshot.signatureOf(inputs) }
-    val key = DiscoveryDotLayerKey(signature, scene.darkTheme, scene.density, tileScreenPx.roundToInt())
+    val key = DiscoveryDotLayerKey(signature, scene.darkTheme)
     if (key == session.dots.key) return
     val snapshot = withContext(Dispatchers.Default) {
         val worker = coroutineContext
         DiscoveryDotSnapshot.build(inputs) { worker.ensureActive() }
     }
-    val source = DiscoveryDotSource(snapshot, tileScreenPx, discoveryTileBitmapPx(tileScreenPx), scene.density,
-        discoveryDotStrokeColor(scene.darkTheme))
-    session.dots.show(source, key)
+    session.dots.show(DiscoveryDotSource(snapshot, discoveryDotStrokeColor(scene.darkTheme)), key)
     session.dotRevision++
 }
 

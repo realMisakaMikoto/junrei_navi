@@ -477,14 +477,7 @@ class TourPlanner(
                 onProgress = onProgress,
             )
         }
-        if (
-            itinerary.legs.any {
-                it.from != it.to || it.distanceMeters > 0.0 || it.durationSeconds > 0.0
-            } &&
-            itinerary.legs.none { it.mode == TravelMode.TRANSIT }
-        ) {
-            throw TransitRideUnavailableException()
-        }
+        if (itinerary.lacksExpectedRide()) throw TransitRideUnavailableException()
         return itinerary
     }
 
@@ -499,7 +492,7 @@ class TourPlanner(
         routingContext: RoutingProviderContext,
         onProgress: (completedSegments: Int, segmentCount: Int) -> Unit,
     ): BuiltTransitItinerary {
-        val legs = mutableListOf<TourLeg>()
+        val segmentLegs = mutableListOf<List<TourLeg>>()
         var from = start
         var nextDeparture = departureTime
         var actualDeparture = departureTime
@@ -521,7 +514,7 @@ class TourPlanner(
                 actualDeparture = formatTransitDepartureTime(OffsetDateTime.parse(journey.departureTime))
             }
             actualArrival = formatTransitDepartureTime(OffsetDateTime.parse(journey.arrivalTime))
-            legs += journey.withDestinationPointId(orderedStops.getOrNull(index)?.id)
+            segmentLegs += journey.withDestinationPointId(orderedStops.getOrNull(index)?.id)
             onProgress(index + 1, destinations.size)
             if (index < destinations.lastIndex) {
                 nextDeparture = formatTransitDepartureTime(
@@ -530,7 +523,7 @@ class TourPlanner(
             }
             from = destination
         }
-        return BuiltTransitItinerary(legs, actualDeparture, actualArrival)
+        return BuiltTransitItinerary(segmentLegs, actualDeparture, actualArrival)
     }
 
     private suspend fun buildArriveByTransitItinerary(
@@ -576,7 +569,7 @@ class TourPlanner(
                 )
             }
         }
-        return BuiltTransitItinerary(segmentLegs.flatten(), actualDeparture, actualArrival)
+        return BuiltTransitItinerary(segmentLegs, actualDeparture, actualArrival)
     }
 
     private suspend fun transitJourneyOrWalk(
@@ -957,6 +950,16 @@ data class RoadPlanRequest(
     val manualOrderPointIds: List<String>? = null,
 )
 
+/** About twenty minutes on foot: closer than this, nobody waits for a ride. */
+internal const val SHORT_WALK_METERS = 1_500.0
+
+private fun List<TourLeg>.isShortWalk(): Boolean {
+    if (isEmpty() || any { it.mode != TravelMode.WALK }) return false
+    // The straight line too: a route may claim no length at all.
+    val straight = TourOptimizer.haversineMeters(first().from, last().to)
+    return maxOf(straight, sumOf(TourLeg::distanceMeters)) <= SHORT_WALK_METERS
+}
+
 data class TransitPlanRequest(
     val anime: Anime,
     val selectedPoints: List<PilgrimagePoint>,
@@ -973,10 +976,20 @@ data class TransitPlanRequest(
 )
 
 private data class BuiltTransitItinerary(
-    val legs: List<TourLeg>,
+    /** The legs of each stretch between two stops. */
+    val segments: List<List<TourLeg>>,
     val departureTime: String,
     val arrivalTime: String,
 ) {
+    val legs: List<TourLeg> = segments.flatten()
+
+    /**
+     * True when walking would only hide that no ride was found. Stops a short walk apart need no
+     * ride, so a trip of nothing else is planned as the walk it is.
+     */
+    fun lacksExpectedRide(): Boolean =
+        legs.none { it.mode == TravelMode.TRANSIT } && segments.any { !it.isShortWalk() }
+
     fun estimatedDurationSeconds(finalDwellMinutes: Int = 0): Double =
         Duration.between(
             OffsetDateTime.parse(departureTime),

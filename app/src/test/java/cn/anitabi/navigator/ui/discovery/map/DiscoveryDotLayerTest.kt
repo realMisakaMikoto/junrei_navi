@@ -50,10 +50,10 @@ class DiscoveryDotLayerTest {
         assertEquals(null, layer.key)
     }
 
-    private fun key(signature: Long) = DiscoveryDotLayerKey(signature, dark = false, density = 2f, tileScreenPx = 512)
+    private fun key(signature: Long) = DiscoveryDotLayerKey(signature, dark = false)
     private fun source(id: String) = DiscoveryDotSource(
         DiscoveryDotSnapshot.build(listOf(DiscoveryDotInput(id, 1, GeoPoint(35.0, 139.0), 1))),
-        tileScreenPx = 512.0, bitmapPx = 512, density = 2f, strokeColor = 0,
+        strokeColor = 0,
     )
 
     /** Records overlays only; every other map call is out of scope here. */

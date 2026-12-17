@@ -47,8 +47,7 @@ private fun DiscoveryMapSession.resolveTap(screen: ScreenPoint, displayPoints: M
         DiscoveryTapCandidate(id, project(display), snapshot.rankAt(index), display)
     }
     val atClosestZoom = camera.zoom >= map.maxZoom - MAX_ZOOM_EPSILON
-    // A dot drawn from a coarser tile can look slightly larger; one extra dp of slack covers it.
-    val dotRadius = discoveryDotStyle(camera.zoom, density).outerRadiusPx + density
+    val dotRadius = discoveryDotStyle(camera.zoom, density).outerRadiusPx
     return resolveDiscoveryTap(screen, candidates, dotRadius, touchRadius,
         overlapPx = if (atClosestZoom) DISCOVERY_TAP_OVERLAP_DP * density else 0f)
 }

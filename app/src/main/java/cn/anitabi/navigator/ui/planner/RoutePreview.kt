@@ -24,6 +24,10 @@ import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.isWalkedTransit
+import cn.anitabi.navigator.core.model.routeProvider
+import cn.anitabi.navigator.core.model.shownMode
+import cn.anitabi.navigator.core.routing.routeAttribution
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
@@ -65,7 +69,7 @@ private fun PreviewHeader(plan: TourPlan, onClose: () -> Unit) {
         title = if (hasEstimate) CommonCopy.duration((plan.estimatedDurationSeconds / 60).roundToInt()) else PlannerCopy.TITLE,
         subtitle = listOfNotNull(
             CommonCopy.distance(distance).takeIf { hasEstimate && distance > 0 },
-            modeLabel(plan.mode),
+            modeLabel(plan.shownMode),
         ).joinToString(" · "),
         closeLabel = CommonCopy.BACK,
         onClose = onClose,
@@ -89,7 +93,7 @@ internal fun RoutePreviewDetails(
 ) {
     val c = LocalAppColors.current
     val externalMap = plan.externalMap
-    val showTransitJourney = externalMap == null && plannerTransitPresentation(plan.mode).showTransitJourneyDetails
+    val showTransitJourney = externalMap == null && plannerTransitPresentation(plan.shownMode).showTransitJourneyDetails
     val startLocked = state.draftOrder.firstOrNull()?.id == state.startPointId
     val endLocked = state.endPolicy == EndPolicy.FIXED
     Column(modifier.testTag(TestTags.ROUTE_PREVIEW_DETAILS)) {
@@ -101,11 +105,12 @@ internal fun RoutePreviewDetails(
             item {
                 when {
                     externalMap != null -> Notice(ExternalMapCopy.preview(externalMap))
+                    plan.isWalkedTransit -> Notice(PreviewCopy.WALKED_TRANSIT)
                     plan.mode == TravelMode.TRANSIT -> TransitJourneySummaryCard(plan)
                 }
             }
             item { PlannerRouteError(state, onUseExternalMap, Modifier.padding(vertical = Space.xs)) }
-            if (externalMap == null && plan.mapProvider == MapProvider.GOOGLE && googleRouteBetaNotice(plan.mode) != null) {
+            if (externalMap == null && plan.routeProvider == MapProvider.GOOGLE && googleRouteBetaNotice(plan.shownMode) != null) {
                 item { Notice(PlannerCopy.BETA) }
             }
             if (showTransitJourney) {
@@ -128,7 +133,7 @@ internal fun RoutePreviewDetails(
                 // Route attribution stays visible under the stop list.
                 Column(Modifier.padding(top = Space.m)) {
                     Text(
-                        externalMap?.let(ExternalMapCopy::name) ?: when (plan.mapProvider) {
+                        externalMap?.let(ExternalMapCopy::name) ?: when (plan.routeProvider) {
                             MapProvider.AMAP -> PreviewCopy.AMAP
                             MapProvider.GOOGLE -> PreviewCopy.GOOGLE_MAPS
                             MapProvider.TRANSITOUS -> PreviewCopy.TRANSITOUS
@@ -136,7 +141,8 @@ internal fun RoutePreviewDetails(
                         style = MaterialTheme.typography.bodySmall,
                         color = c.inkMuted,
                     )
-                    plan.attribution.forEach { line ->
+                    val attribution = if (plan.isWalkedTransit) plan.routeProvider.routeAttribution() else plan.attribution
+                    attribution.forEach { line ->
                         Text(line, style = MaterialTheme.typography.bodySmall, color = c.inkMuted)
                     }
                 }

@@ -55,13 +55,13 @@ internal object MapLibreRuntime {
 }
 
 /**
- * Serves raster tiles that the app draws itself, such as discovery dots, to MapLibre without a
+ * Serves vector tiles that the app makes itself, such as discovery dots, to MapLibre without a
  * network: tile URLs use a reserved `.invalid` host that only this interceptor answers.
  */
 internal object LocalTileServer {
     const val HOST = "tiles.anitabi.invalid"
 
-    /** Draws one tile. `null` means the tile is empty; a [RuntimeException] means try again later. */
+    /** Makes one tile. `null` means the tile is empty; a [RuntimeException] means try again later. */
     fun interface TileSource {
         fun tile(x: Int, y: Int, zoom: Int): ByteArray?
     }
@@ -70,7 +70,7 @@ internal object LocalTileServer {
 
     private val entries = ConcurrentHashMap<String, Entry>()
     private val counter = AtomicLong()
-    private val png = "image/png".toMediaType()
+    private val vectorTile = "application/x-protobuf".toMediaType()
 
     fun register(source: TileSource, onTile: () -> Unit = {}): String {
         val id = "layer${counter.incrementAndGet()}"
@@ -82,7 +82,7 @@ internal object LocalTileServer {
         entries.remove(id)
     }
 
-    fun urlTemplate(id: String): String = "https://$HOST/$id/{z}/{x}/{y}.png"
+    fun urlTemplate(id: String): String = "https://$HOST/$id/{z}/{x}/{y}.pbf"
 
     val interceptor = Interceptor { chain ->
         val request = chain.request()
@@ -91,7 +91,7 @@ internal object LocalTileServer {
         val entry = segments.getOrNull(0)?.let(entries::get)
         val zoom = segments.getOrNull(1)?.toIntOrNull()
         val x = segments.getOrNull(2)?.toIntOrNull()
-        val y = segments.getOrNull(3)?.removeSuffix(".png")?.toIntOrNull()
+        val y = segments.getOrNull(3)?.removeSuffix(".pbf")?.toIntOrNull()
         val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
             .header("Cache-Control", "no-store")
         if (entry == null || zoom == null || x == null || y == null) {
@@ -106,7 +106,7 @@ internal object LocalTileServer {
         if (bytes == null) {
             response.code(404).message("Empty").body(ByteArray(0).toResponseBody()).build()
         } else {
-            response.code(200).message("OK").body(bytes.toResponseBody(png)).build()
+            response.code(200).message("OK").body(bytes.toResponseBody(vectorTile)).build()
         }
     }
 }
