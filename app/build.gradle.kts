@@ -64,6 +64,11 @@ val signInternalTestApks = signingValue("ANITABI_SIGN_INTERNAL_TEST_APKS") == "t
 val discoveryProfiling = providers.gradleProperty("ANITABI_DISCOVERY_PROFILING").orNull == "true"
 val draftRecoveryFixture = providers.gradleProperty("ANITABI_DRAFT_RECOVERY_FIXTURE").orNull == "true"
 val discoveryMeasurement = providers.gradleProperty("ANITABI_DISCOVERY_MEASUREMENT").orNull == "true"
+// Debug builds are signed with another key, so a release can never replace them; they check for
+// updates only when asked in Settings, unless this is set for a local test of the automatic path.
+val autoUpdateInDebug = providers.gradleProperty("ANITABI_AUTO_UPDATE").orNull == "true"
+// Profiling and measurement builds stay the build under test: no GitHub check or download at launch.
+val autoUpdateInRelease = !discoveryProfiling
 if (discoveryMeasurement && (!discoveryProfiling || draftRecoveryFixture)) {
     throw GradleException("Discovery measurement requires profiling and cannot include the draft recovery fixture")
 }
@@ -97,6 +102,7 @@ android {
         buildConfigField("boolean", "DISCOVERY_PROFILING", discoveryProfiling.toString())
         buildConfigField("boolean", "DRAFT_RECOVERY_FIXTURE", "false")
         buildConfigField("boolean", "DISCOVERY_MEASUREMENT", "false")
+        buildConfigField("boolean", "AUTO_UPDATE", autoUpdateInRelease.toString())
         manifestPlaceholders["DISCOVERY_PROFILING"] = discoveryProfiling.toString()
     }
 
@@ -114,6 +120,7 @@ android {
     buildTypes {
         getByName("debug") {
             buildConfigField("boolean", "DRAFT_RECOVERY_FIXTURE", draftRecoveryFixture.toString())
+            buildConfigField("boolean", "AUTO_UPDATE", autoUpdateInDebug.toString())
             manifestPlaceholders["DRAFT_RECOVERY_FIXTURE"] = draftRecoveryFixture.toString()
             manifestPlaceholders["DEBUG_APPLICATION_NAME"] = if (draftRecoveryFixture)
                 "cn.anitabi.navigator.recovery.PlannerRecoveryApplication" else "cn.anitabi.navigator.AnitabiApplication"

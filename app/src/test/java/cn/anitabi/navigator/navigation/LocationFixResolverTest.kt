@@ -172,6 +172,8 @@ class LocationFixResolverTest {
         var requestedFine: Boolean? = null
 
         override fun locationEnabled(): Boolean = enabled
+        override fun hasProvider(kind: LocationSourceKind): Boolean = true
+        override fun providerEnabled(kind: LocationSourceKind): Boolean = true
         override fun requestable(fine: Boolean): List<LocationSourceKind> {
             requestedFine = fine
             return if (fine) listOf(FUSED, NETWORK, GPS) else listOf(FUSED, NETWORK)

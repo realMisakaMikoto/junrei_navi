@@ -10,7 +10,7 @@ import java.lang.reflect.Modifier
 class CopyStyleTest {
     private val objects: List<Any> = listOf(
         CommonCopy, HomeCopy, SearchCopy, WorkCopy, PointCopy, TripCopy, TripsCopy,
-        PlannerCopy, PreviewCopy, RouteMapCopy, NavigationCopy, FutureStopsCopy, SavedTripCopy, SettingsCopy, WelcomeCopy, PermissionCopy,
+        PlannerCopy, PreviewCopy, RouteMapCopy, NavigationCopy, FutureStopsCopy, SavedTripCopy, SettingsCopy, UpdateCopy, WelcomeCopy, PermissionCopy,
         MessageCopy, RouteErrorCopy, DraftCopy, ImageCopy, MapCopy, TransitCopy, ExternalMapCopy,
     )
 
@@ -56,6 +56,9 @@ class CopyStyleTest {
         "transitBoard" to TransitCopy.boardPlatform("A"),
         "transitAlight" to TransitCopy.alightPlatform("B"),
         "transitPassing" to TransitCopy.passing("一站 → 二站"),
+        "updateAvailable" to UpdateCopy.available("0.4.2", 53),
+        "updateDownloading" to UpdateCopy.downloading(42),
+        "updateReady" to UpdateCopy.ready("0.4.2"),
     ) + ExternalMapApp.entries.flatMap { app ->
         listOf(
             "externalName$app" to ExternalMapCopy.name(app),

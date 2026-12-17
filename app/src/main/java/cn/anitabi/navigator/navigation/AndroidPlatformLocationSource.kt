@@ -19,15 +19,20 @@ class AndroidPlatformLocationSource(private val context: Context) : PlatformLoca
 
     override fun locationEnabled(): Boolean = manager?.let(LocationManagerCompat::isLocationEnabled) == true
 
+    override fun hasProvider(kind: LocationSourceKind): Boolean =
+        providerAnswer { manager -> LocationManagerCompat.hasProvider(manager, kind.providerName) }
+
+    override fun providerEnabled(kind: LocationSourceKind): Boolean =
+        providerAnswer { manager -> manager.isProviderEnabled(kind.providerName) }
+
     override fun requestable(fine: Boolean): List<LocationSourceKind> {
-        val manager = manager ?: return emptyList()
         // GPS needs the precise permission; asking it with only the approximate one throws.
         val candidates = buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(LocationSourceKind.FUSED)
             add(LocationSourceKind.NETWORK)
             if (fine) add(LocationSourceKind.GPS)
         }
-        return candidates.filter { kind -> manager.usable(kind.providerName) }
+        return candidates.filter { kind -> hasProvider(kind) && providerEnabled(kind) }
     }
 
     override fun lastKnown(kind: LocationSourceKind): LocationSample? {
@@ -63,12 +68,16 @@ class AndroidPlatformLocationSource(private val context: Context) : PlatformLoca
         }
     }
 
-    private fun LocationManager.usable(provider: String): Boolean = try {
-        LocationManagerCompat.hasProvider(this, provider) && isProviderEnabled(provider)
-    } catch (_: SecurityException) {
-        false
-    } catch (_: IllegalArgumentException) {
-        false
+    /** A provider the platform refuses to describe counts as absent or off, never as a failure. */
+    private inline fun providerAnswer(ask: (LocationManager) -> Boolean): Boolean {
+        val manager = manager ?: return false
+        return try {
+            ask(manager)
+        } catch (_: SecurityException) {
+            false
+        } catch (_: IllegalArgumentException) {
+            false
+        }
     }
 }
 

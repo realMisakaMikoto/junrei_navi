@@ -42,7 +42,6 @@ import cn.anitabi.navigator.ui.design.Space
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression.eq
@@ -311,8 +310,7 @@ private fun fitRoute(
     } else {
         val coordinates = content.cameraCoordinates()
         if (coordinates.isEmpty()) return
-        val bounds = LatLngBounds.Builder().includes(coordinates.map { it.latLng() }).build()
-        val fitted = map.getCameraForLatLngBounds(bounds, intArrayOf(
+        val fitted = map.getCameraForLatLngBounds(mapBounds(coordinates), intArrayOf(
             insets.left + fitMargin, insets.top + fitMargin, insets.right + fitMargin, insets.bottom + fitMargin,
         ), 0.0, 0.0) ?: return
         // The fitted target is the centre of the padded area, so the card padding keeps it there.

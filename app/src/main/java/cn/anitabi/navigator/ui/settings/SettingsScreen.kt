@@ -46,6 +46,7 @@ import cn.anitabi.navigator.telemetry.TelemetryConsentController
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.copy.UpdateCopy
 import cn.anitabi.navigator.ui.design.IconAction
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
@@ -54,11 +55,13 @@ import cn.anitabi.navigator.ui.design.Segmented
 import cn.anitabi.navigator.ui.design.SettingRow
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.SwitchRow
+import cn.anitabi.navigator.update.UpdateFailure
+import cn.anitabi.navigator.update.UpdateState
 
 private const val REPOSITORY_URL = "https://github.com/realMisakaMikoto/junrei_navi/blob/main"
 private const val LICENSE_URL = "$REPOSITORY_URL/LICENSE"
 private const val PRIVACY_URL = "$REPOSITORY_URL/PRIVACY.md"
-private val CONTENT_MAX_WIDTH = 640.dp
+internal val CONTENT_MAX_WIDTH = 640.dp
 
 private val AppearanceOrder = listOf(AppAppearance.SYSTEM, AppAppearance.LIGHT, AppAppearance.DARK)
 private val AppearanceLabels = listOf(SettingsCopy.FOLLOW_SYSTEM, SettingsCopy.LIGHT, SettingsCopy.DARK)
@@ -88,6 +91,8 @@ fun SettingsScreen(
     onImageMarkersEnabledChange: (Boolean) -> Unit = {},
     placesUpdating: Boolean = false,
     onUpdatePlaces: (() -> Unit)? = null,
+    update: UpdateState = UpdateState.Idle,
+    onUpdate: (() -> Unit)? = null,
 ) {
     val c = LocalAppColors.current
     val context = LocalContext.current
@@ -96,6 +101,14 @@ fun SettingsScreen(
     var telemetry by remember(telemetryConsentController) { mutableStateOf(telemetryConsentController.currentConsent()) }
     var dialog by rememberSaveable { mutableStateOf<SettingsDialog?>(null) }
     var openFailed by rememberSaveable { mutableStateOf(false) }
+    var locationCheckOpen by rememberSaveable { mutableStateOf(false) }
+    // Remembered above the early return so the list is where it was when the check closes.
+    val listScroll = rememberScrollState()
+
+    if (locationCheckOpen) {
+        LocationCheckScreen(onBack = { locationCheckOpen = false })
+        return
+    }
 
     Column(Modifier.fillMaxSize().background(c.surface).testTag(TestTags.SETTINGS)) {
         Row(
@@ -110,7 +123,7 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = Space.xs).semantics { heading() },
             )
         }
-        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag(TestTags.SETTINGS_CONTENT), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().verticalScroll(listScroll).testTag(TestTags.SETTINGS_CONTENT), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier
                     .widthIn(max = CONTENT_MAX_WIDTH)
@@ -164,9 +177,13 @@ fun SettingsScreen(
                     modifier = Modifier.heightIn(min = 56.dp).padding(vertical = Space.l),
                 )
                 HorizontalDivider(color = c.hairline)
+                if (onUpdate != null) {
+                    SettingRow(UpdateCopy.CHECK, onClick = onUpdate, value = updateValue(update), modifier = Modifier.testTag(TestTags.APP_UPDATE))
+                }
                 SettingRow(SettingsCopy.SOURCES, onClick = { dialog = SettingsDialog.SOURCES }, value = SettingsCopy.SOURCES_VALUE)
                 SettingRow(SettingsCopy.LICENSES, onClick = { openLink(LICENSE_URL) })
                 SettingRow(SettingsCopy.PRIVACY_POLICY, onClick = { openLink(PRIVACY_URL) })
+                SettingRow(SettingsCopy.LOCATION_CHECK, onClick = { locationCheckOpen = true })
             }
         }
     }
@@ -185,6 +202,27 @@ fun SettingsScreen(
         null -> Unit
     }
 }
+
+/** What the update row says next to its label. */
+internal fun updateValue(state: UpdateState): String? = when (state) {
+    UpdateState.Idle -> null
+    UpdateState.Checking -> UpdateCopy.CHECKING
+    UpdateState.UpToDate -> UpdateCopy.LATEST
+    is UpdateState.Available -> UpdateCopy.available(state.version.toString(), (state.sizeBytes + HALF_MEGABYTE) / MEGABYTE)
+    is UpdateState.Downloading -> UpdateCopy.downloading(state.percent)
+    is UpdateState.Ready -> UpdateCopy.ready(state.version.toString())
+    is UpdateState.Failed -> when (state.failure) {
+        UpdateFailure.CHECK_FAILED -> UpdateCopy.CHECK_FAILED
+        UpdateFailure.DOWNLOAD_FAILED -> UpdateCopy.DOWNLOAD_FAILED
+        UpdateFailure.BROKEN_DOWNLOAD -> UpdateCopy.BROKEN_DOWNLOAD
+        UpdateFailure.NOT_INSTALLABLE -> UpdateCopy.NOT_INSTALLABLE
+        UpdateFailure.NO_SPACE -> UpdateCopy.NO_SPACE
+        UpdateFailure.INSTALLER_UNAVAILABLE -> UpdateCopy.INSTALLER_UNAVAILABLE
+    }
+}
+
+private const val MEGABYTE = 1L shl 20
+private const val HALF_MEGABYTE = MEGABYTE / 2
 
 @Composable
 private fun SourceLink(label: String, onClick: () -> Unit) {

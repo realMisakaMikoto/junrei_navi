@@ -48,6 +48,7 @@ object TestTags {
     const val ONBOARDING_START = "onboarding-start"
     const val ONBOARDING_SKIP = "onboarding-skip"
     const val SETTINGS_CONTENT = "settings-content"
+    const val APP_UPDATE = "app-update"
 
     fun subjectFilter(id: Long) = "subject-filter-$id"
     fun plannerMode(name: String) = "planner-mode-$name"
