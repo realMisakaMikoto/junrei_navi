@@ -1,0 +1,173 @@
+package cn.anitabi.navigator.ui.settings
+
+import android.content.ClipboardManager
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import cn.anitabi.navigator.navigation.LocationCheckAnswer
+import cn.anitabi.navigator.navigation.LocationCheckDevice
+import cn.anitabi.navigator.navigation.LocationCheckReport
+import cn.anitabi.navigator.navigation.LocationCheckSkip
+import cn.anitabi.navigator.navigation.LocationPermissionState
+import cn.anitabi.navigator.navigation.LocationSourceCheck
+import cn.anitabi.navigator.navigation.LocationSourceKind
+import cn.anitabi.navigator.navigation.details
+import cn.anitabi.navigator.telemetry.TelemetryConsent
+import cn.anitabi.navigator.telemetry.TelemetryConsentController
+import cn.anitabi.navigator.telemetry.TelemetryConsentStore
+import cn.anitabi.navigator.telemetry.TelemetryRuntime
+import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * The location check page. Every case but the last answers for the platform with a made-up
+ * report; the last one opens the page from Settings and lets the device's own providers answer,
+ * so it only asserts what holds on any device.
+ */
+class LocationCheckScreenTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun showsOneSentenceThenDetailsThatCanBeCopied() {
+        val clipboard = RecordingClipboard()
+        val report = report(networkAnswers = true)
+        composeRule.setContent {
+            AnitabiTheme {
+                CompositionLocalProvider(LocalClipboard provides clipboard) {
+                    LocationCheckScreen(onBack = {}, check = { report })
+                }
+            }
+        }
+
+        composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_NETWORK_WORKS).assertIsDisplayed()
+        composeRule.onNodeWithText(report.details()).assertIsDisplayed()
+        // The note sits under the details, which can be taller than a small screen.
+        composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_PRIVACY).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_COPY).performScrollTo().performClick()
+        composeRule.runOnIdle {
+            assertEquals(report.details(), clipboard.entry?.clipData?.getItemAt(0)?.text?.toString())
+        }
+    }
+
+    @Test
+    fun checkingAgainAsksAgainAndShowsTheNewAnswer() {
+        var calls = 0
+        composeRule.setContent {
+            AnitabiTheme { LocationCheckScreen(onBack = {}, check = { report(networkAnswers = ++calls > 1) }) }
+        }
+
+        composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_NOTHING).assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_AGAIN).performClick()
+        composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_NETWORK_WORKS).assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(2, calls) }
+    }
+
+    @Test
+    fun aCheckThatBreaksSaysSoAndCanBeRunAgain() {
+        var calls = 0
+        composeRule.setContent {
+            AnitabiTheme {
+                LocationCheckScreen(onBack = {}, check = {
+                    if (++calls == 1) error("the platform refused") else report(networkAnswers = true)
+                })
+            }
+        }
+
+        composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_FAILED).assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_COPY).assertDoesNotExist()
+        composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_AGAIN).performClick()
+        composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_NETWORK_WORKS).assertIsDisplayed()
+    }
+
+    @Test
+    fun backButtonLeavesThePage() {
+        var left = 0
+        composeRule.setContent {
+            AnitabiTheme { LocationCheckScreen(onBack = { left++ }, check = { report(networkAnswers = true) }) }
+        }
+
+        composeRule.onNodeWithContentDescription(CommonCopy.BACK).performClick()
+        composeRule.runOnIdle { assertEquals(1, left) }
+    }
+
+    @Test
+    fun settingsRowOpensTheCheckOnTheDevicesOwnProvidersAndBackReturns() {
+        val controller = TelemetryConsentController(SilentConsentStore(), SilentTelemetryRuntime())
+        composeRule.setContent {
+            AnitabiTheme { SettingsScreen(onBack = {}, telemetryConsentController = controller) }
+        }
+
+        composeRule.onNodeWithTag(TestTags.SETTINGS_CONTENT).performScrollToNode(hasText(SettingsCopy.LOCATION_CHECK))
+        composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK).performClick()
+        // What the providers say depends on the device; that all four are listed does not.
+        composeRule.waitUntil(REAL_CHECK_TIMEOUT_MILLIS) {
+            composeRule.onAllNodesWithText("PASSIVE", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        LocationSourceKind.entries.forEach { kind ->
+            composeRule.onNodeWithText(kind.name, substring = true).assertIsDisplayed()
+        }
+        composeRule.onNodeWithContentDescription(CommonCopy.BACK).performClick()
+        composeRule.onNodeWithTag(TestTags.SETTINGS).assertIsDisplayed()
+    }
+
+    private fun report(networkAnswers: Boolean) = LocationCheckReport(
+        device = LocationCheckDevice(apiLevel = 34, manufacturer = "Acme", model = "Test Phone"),
+        locationEnabled = true,
+        permission = LocationPermissionState(approximate = true, precise = true),
+        sources = LocationSourceKind.entries.map { kind ->
+            val answer = when {
+                kind == LocationSourceKind.PASSIVE -> LocationCheckAnswer.NotAsked(LocationCheckSkip.CACHE_ONLY)
+                kind == LocationSourceKind.NETWORK && networkAnswers ->
+                    LocationCheckAnswer.Fix(accuracyMeters = 25.0, ageMillis = 0, tookMillis = 800)
+                else -> LocationCheckAnswer.TimedOut(waitedMillis = 20_000)
+            }
+            LocationSourceCheck(kind, exists = true, enabled = true, cache = null, answer = answer)
+        },
+    )
+
+    private class RecordingClipboard : Clipboard {
+        var entry: ClipEntry? = null
+
+        override suspend fun getClipEntry(): ClipEntry? = entry
+        override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+            entry = clipEntry
+        }
+        override val nativeClipboard: ClipboardManager
+            get() = error("The page only writes through setClipEntry")
+    }
+
+    private class SilentConsentStore : TelemetryConsentStore {
+        override fun telemetryConsent() = TelemetryConsent()
+        override fun setAnalyticsConsent(enabled: Boolean) = Unit
+        override fun setCrashlyticsConsent(enabled: Boolean) = Unit
+    }
+
+    private class SilentTelemetryRuntime : TelemetryRuntime {
+        override fun setAnalyticsCollectionEnabled(enabled: Boolean) = Unit
+        override fun resetAnalyticsData() = Unit
+        override fun setCrashlyticsCollectionEnabled(enabled: Boolean) = Unit
+        override fun deleteUnsentCrashReports() = Unit
+    }
+
+    private companion object {
+        /** Longer than the 20 seconds one provider may take, with room for a slow emulator. */
+        const val REAL_CHECK_TIMEOUT_MILLIS = 40_000L
+    }
+}
