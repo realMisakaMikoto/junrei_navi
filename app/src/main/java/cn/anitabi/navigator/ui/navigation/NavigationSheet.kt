@@ -206,6 +206,9 @@ private fun NavigationBody(
     if (state.isRerouting) {
         Notice(NavigationCopy.REROUTING, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
+    staleLocationNotice(plan, state)?.let { notice ->
+        Notice(notice, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
     state.errorMessage?.let { message ->
         Notice(message, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, warning = true)
     }

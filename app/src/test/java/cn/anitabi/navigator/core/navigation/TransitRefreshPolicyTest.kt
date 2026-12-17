@@ -11,7 +11,9 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -91,6 +93,48 @@ class TransitRefreshPolicyTest {
         )
     }
 
+    @Test
+    fun `with a last fix five minutes old a new route starts where the plan says the user is`() {
+        val leg = transitPlan(cancelled = false).legs.single()
+        val fiveMinutesAgo = TimedLocation(SEEN, NOW - 300_000L)
+
+        assertEquals(leg.to, TransitRefreshPolicy.origin(leg, NavigationState.NEXT_STOP, fiveMinutesAgo, NOW))
+        assertEquals(leg.from, TransitRefreshPolicy.origin(leg, NavigationState.NAVIGATING, fiveMinutesAgo, NOW))
+    }
+
+    @Test
+    fun `a new route starts at a fix from the last minute`() {
+        val leg = transitPlan(cancelled = false).legs.single()
+        fun origin(state: NavigationState, fixAgeMillis: Long) =
+            TransitRefreshPolicy.origin(leg, state, TimedLocation(SEEN, NOW - fixAgeMillis), NOW)
+
+        listOf(NavigationState.NAVIGATING, NavigationState.NEXT_STOP).forEach { state ->
+            assertEquals(SEEN, origin(state, fixAgeMillis = 0L))
+            assertEquals(SEEN, origin(state, TransitRefreshPolicy.ORIGIN_FIX_MAX_AGE_MILLIS))
+        }
+        assertEquals(leg.from, origin(NavigationState.NAVIGATING, TransitRefreshPolicy.ORIGIN_FIX_MAX_AGE_MILLIS + 1))
+        assertEquals(leg.to, origin(NavigationState.NEXT_STOP, TransitRefreshPolicy.ORIGIN_FIX_MAX_AGE_MILLIS + 1))
+        // A fix dated after now means the clock was set back, so nothing says how old it is.
+        assertEquals(leg.from, origin(NavigationState.NAVIGATING, fixAgeMillis = -1L))
+    }
+
+    @Test
+    fun `without any fix a new route starts at the end of a finished leg, or at the start of the one under way`() {
+        val leg = transitPlan(cancelled = false).legs.single()
+
+        assertEquals(leg.from, TransitRefreshPolicy.origin(leg, NavigationState.NAVIGATING, null, NOW))
+        listOf(NavigationState.ARRIVING, NavigationState.DWELLING, NavigationState.NEXT_STOP).forEach { state ->
+            assertEquals("$state", leg.to, TransitRefreshPolicy.origin(leg, state, null, NOW))
+        }
+    }
+
+    @Test
+    fun `without a leg only a fix from the last minute gives a new route its start`() {
+        assertNull(TransitRefreshPolicy.origin(null, NavigationState.NAVIGATING, null, NOW))
+        assertNull(TransitRefreshPolicy.origin(null, NavigationState.NAVIGATING, TimedLocation(SEEN, NOW - 300_000L), NOW))
+        assertEquals(SEEN, TransitRefreshPolicy.origin(null, NavigationState.NAVIGATING, TimedLocation(SEEN, NOW - 1_000L), NOW))
+    }
+
     private fun transitPlan(cancelled: Boolean): TourPlan {
         val from = GeoPoint(35.0, 139.0)
         val to = GeoPoint(35.1, 139.1)
@@ -137,5 +181,10 @@ class TransitRefreshPolicyTest {
             transit = plan.legs.single().transit?.copy(departureTime = nextDeparture),
         )
         return plan.copy(legs = listOf(first, second))
+    }
+
+    private companion object {
+        const val NOW = 1_800_000_000_000L
+        val SEEN = GeoPoint(35.02, 139.02)
     }
 }

@@ -6,6 +6,7 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.routeProvider
+import cn.anitabi.navigator.core.navigation.legEndsByTimetable
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
@@ -13,6 +14,9 @@ import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 
 private val TERMINAL_STATES = setOf(NavigationState.COMPLETED, NavigationState.ENDED)
+
+/** The user is on the way in these states; while dwelling at a place nothing waits for a position. */
+private val ON_THE_WAY_STATES = setOf(NavigationState.NAVIGATING, NavigationState.ARRIVING, NavigationState.NEXT_STOP)
 
 /** Which card and background the navigation screen shows. [key] picks the card's medium height. */
 internal enum class NavigationKind(val key: String, val defaultDetent: PanelDetent) {
@@ -74,6 +78,26 @@ internal fun navigationStatusLine(plan: TourPlan, state: NavigationRuntimeState)
     }
     val parts = listOfNotNull(stateLabel(progressState), NavigationCopy.leg(legNumber(state), plan.legs.size), distance)
     return parts.joinToString(" · ")
+}
+
+/**
+ * What the card says while no usable position comes in; null when there is nothing to say. A
+ * transit leg that the timetable can end goes on by it. Every other leg can only wait: a road is
+ * followed by position, and a chosen place is never reached by the clock.
+ */
+internal fun staleLocationNotice(plan: TourPlan, state: NavigationRuntimeState): String? {
+    val progress = state.progress ?: return null
+    if (!state.isLocationStale || !state.isRunning || progress.state !in ON_THE_WAY_STATES) return null
+    return when (navigationKind(plan, state)) {
+        NavigationKind.TRANSIT -> if (plan.legEndsByTimetable(progress.legIndex)) {
+            NavigationCopy.TIMETABLE_WITHOUT_LOCATION
+        } else {
+            NavigationCopy.WAITING_FOR_LOCATION
+        }
+        NavigationKind.ROAD -> NavigationCopy.WAITING_FOR_LOCATION
+        // The map app's card already says when it waits for a position.
+        NavigationKind.EXTERNAL, NavigationKind.RECOVER -> null
+    }
 }
 
 /** Only states the user can not see from the map get a word; driving along needs none. */

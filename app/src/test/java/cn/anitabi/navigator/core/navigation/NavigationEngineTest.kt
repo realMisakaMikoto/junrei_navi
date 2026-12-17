@@ -428,6 +428,124 @@ class NavigationEngineTest {
         assertEquals(NavigationState.ARRIVING, engine.onLocation(plan.legs[0].to, 2_000L).progress.state)
     }
 
+    @Test
+    fun `with no position after the first ride, guidance moves to the second ride when it leaves`() {
+        val trip = tripWithChange(timed = true)
+        val engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex = 0, state = NavigationState.NAVIGATING))
+        val firstArrival = SECOND_DEPARTURE - 300_000L
+
+        // The timetable ends the first ride, as it always did.
+        assertEquals(1, engine.tickEverySecond(firstArrival - 60_000L, firstArrival + 2_000L).progress.legIndex)
+        val beforeTheRideLeaves = engine.tickEverySecond(firstArrival + 3_000L, SECOND_DEPARTURE - 1_000L)
+        assertEquals(1, beforeTheRideLeaves.progress.legIndex)
+        assertEquals(NavigationState.NAVIGATING, beforeTheRideLeaves.progress.state)
+        assertTrue(beforeTheRideLeaves.isLocationStale)
+
+        assertEquals(NavigationState.ARRIVING, engine.onTick(SECOND_DEPARTURE).progress.state)
+        val onTheSecondRide = engine.tickEverySecond(SECOND_DEPARTURE + 1_000L, SECOND_DEPARTURE + 2_000L)
+        assertEquals(2, onTheSecondRide.progress.legIndex)
+        assertEquals(NavigationState.NAVIGATING, onTheSecondRide.progress.state)
+    }
+
+    @Test
+    fun `with no position the timetable never ends a walk to a chosen place`() {
+        val trip = tripWithChange(timed = true)
+        val withStop = trip.copy(legs = trip.legs.mapIndexed { index, leg -> if (index == 1) leg.copy(destinationPointId = "a") else leg })
+        val engine = NavigationEngine(withStop, NavigationProgress(trip.id, legIndex = 0, state = NavigationState.NAVIGATING))
+
+        val later = engine.tickEverySecond(SECOND_DEPARTURE - 360_000L, SECOND_DEPARTURE + 600_000L)
+
+        assertTrue(later.isLocationStale)
+        assertEquals("the first ride ended by its timetable", 1, later.progress.legIndex)
+        assertEquals(NavigationState.NAVIGATING, later.progress.state)
+        assertTrue(later.progress.completedPointIds.isEmpty())
+    }
+
+    @Test
+    fun `a current position away from the station keeps the change open when the ride leaves`() {
+        val trip = tripWithChange(timed = true)
+        val engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex = 1, state = NavigationState.NAVIGATING))
+        val onTheWalk = GeoPoint(0.0505, 0.0) // about 190 m short of the platform
+
+        engine.onLocation(onTheWalk, SECOND_DEPARTURE - 20_000L, accuracyMeters = 20.0)
+
+        assertEquals(NavigationState.NAVIGATING, engine.onTick(SECOND_DEPARTURE).progress.state)
+        assertEquals(NavigationState.NAVIGATING, engine.onTick(SECOND_DEPARTURE + 10_000L).progress.state)
+        // Thirty seconds without a position, and the timetable is all there is.
+        assertEquals(NavigationState.ARRIVING, engine.onTick(SECOND_DEPARTURE + 10_001L).progress.state)
+    }
+
+    @Test
+    fun `with no position the walk to a ride without a departure time stays open`() {
+        val trip = tripWithChange(timed = false)
+        val engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex = 1, state = NavigationState.NAVIGATING))
+
+        val later = engine.tickEverySecond(SECOND_DEPARTURE - 60_000L, SECOND_DEPARTURE + 600_000L)
+
+        assertTrue(later.isLocationStale)
+        assertEquals(1, later.progress.legIndex)
+        assertEquals(NavigationState.NAVIGATING, later.progress.state)
+    }
+
+    @Test
+    fun `a new engine trusts the timetable alone only after 30 seconds without a position`() {
+        val trip = tripWithChange(timed = true)
+        val engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex = 1, state = NavigationState.NAVIGATING))
+        val created = SECOND_DEPARTURE + 60_000L // the ride has already left
+
+        assertEquals(NavigationState.NAVIGATING, engine.onTick(created).progress.state)
+        assertEquals(NavigationState.NAVIGATING, engine.onTick(created + 30_000L).progress.state)
+        assertEquals(NavigationState.ARRIVING, engine.onTick(created + 30_001L).progress.state)
+    }
+
+    @Test
+    fun `a trip with an underground change runs by the timetable with no position at all`() {
+        val change = tripWithChange(timed = true)
+        val walkToTheStation = leg(GeoPoint(-0.002, 0.0), GeoPoint(0.0, 0.0), null)
+        val trip = change.copy(legs = listOf(walkToTheStation) + change.legs)
+        val engine = NavigationEngine(trip, NavigationProgress(trip.id, state = NavigationState.NAVIGATING))
+        val firstDeparture = SECOND_DEPARTURE - 900_000L
+        val end = SECOND_DEPARTURE + 900_000L
+
+        val legAt = (firstDeparture - 120_000L..end step 1_000L).associateWith { now -> engine.onTick(now).progress.legIndex }
+
+        assertEquals("walking to the first station", 0, legAt[firstDeparture - 1_000L])
+        assertEquals("on the first ride once it leaves", 1, legAt[firstDeparture + 2_000L])
+        assertEquals("still on it a second before it arrives", 1, legAt[SECOND_DEPARTURE - 301_000L])
+        assertEquals("changing once it arrives", 2, legAt[SECOND_DEPARTURE - 298_000L])
+        assertEquals("still changing a second before the next ride leaves", 2, legAt[SECOND_DEPARTURE - 1_000L])
+        assertEquals("on the second ride once it leaves", 3, legAt[SECOND_DEPARTURE + 2_000L])
+        assertEquals("walking to the place once it arrives", 4, legAt[SECOND_DEPARTURE + 602_000L])
+        // A chosen place is reached by position alone, so the trip waits on its last walk.
+        assertEquals(4, legAt[end])
+        assertEquals(NavigationState.NAVIGATING, engine.progress.state)
+        assertTrue(engine.progress.completedPointIds.isEmpty())
+        // Outside the exit the position is back, and the walk ends at the place as it always did.
+        val atThePlace = engine.onLocation(trip.legs.last().to, end + 1_000L, accuracyMeters = 10.0)
+        assertEquals(NavigationState.ARRIVING, atThePlace.progress.state)
+        assertFalse(atThePlace.isLocationStale)
+    }
+
+    @Test
+    fun `the last usable fix is remembered with its time, in memory only`() {
+        val plan = planWithTwoStops(dwellMinutes = 0)
+        val start = GeoPoint(0.0, 0.0)
+        val engine = NavigationEngine(plan)
+        engine.start()
+        assertNull(engine.lastUsableFix)
+
+        engine.onLocation(start, 1_000L, accuracyMeters = 100.0)
+        engine.onLocation(GeoPoint(0.0005, 0.0), 2_000L, accuracyMeters = 300.0)
+
+        assertEquals("a fix too coarse to use is not remembered", TimedLocation(start, 1_000L), engine.lastUsableFix)
+        // Nothing of it is saved: an engine made from the same progress starts without one.
+        assertNull(NavigationEngine(plan, engine.progress).lastUsableFix)
+    }
+
+    /** Ticks once a second, as the service does, and returns the last update. */
+    private fun NavigationEngine.tickEverySecond(fromEpochMillis: Long, untilEpochMillis: Long): NavigationUpdate =
+        (fromEpochMillis..untilEpochMillis step 1_000L).map(::onTick).last()
+
     /** A ride, a 244 m change, a second ride and the walk to the chosen place, all northwards. */
     private fun tripWithChange(timed: Boolean): TourPlan {
         val place = point("b", 0.11)

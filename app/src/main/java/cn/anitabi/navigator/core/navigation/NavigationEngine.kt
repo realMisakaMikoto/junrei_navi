@@ -8,7 +8,6 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.routing.TourOptimizer
-import java.time.OffsetDateTime
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -22,8 +21,12 @@ class NavigationEngine(
     var progress: NavigationProgress = initialProgress
         private set
 
-    /** The last fix that at least told the station; the next ride is judged from it. */
-    private var lastLocation: GeoPoint? = null
+    /**
+     * The last fix that at least told the station, and when it came. The next ride is judged from
+     * it, and a transit route that is planned again may start there. Kept in memory only.
+     */
+    var lastUsableFix: TimedLocation? = null
+        private set
 
     /** The last precise fix, so a timer tick keeps showing guidance measured from where the user is. */
     private var lastPreciseLocation: GeoPoint? = null
@@ -47,7 +50,7 @@ class NavigationEngine(
         val quality = locationFixQuality(accuracyMeters)
         if (quality == LocationFixQuality.UNUSABLE) return snapshot()
         freshness.onUsableFix(nowEpochMillis)
-        lastLocation = location
+        lastUsableFix = TimedLocation(location, nowEpochMillis)
         val isPrecise = quality == LocationFixQuality.PRECISE
         if (isPrecise) lastPreciseLocation = location
         val shown = ShownFix(location, accuracyMeters)
@@ -88,7 +91,7 @@ class NavigationEngine(
         val leg = currentLeg()
         progress = when (progress.state) {
             NavigationState.NAVIGATING -> {
-                val scheduledArrival = leg?.transit?.arrivalTime?.let(::parseEpochMillisOrNull)
+                val scheduledArrival = leg?.transit?.arrivalTime?.let(::timetableMillisOrNull)
                 val hasArrived = scheduledArrival != null && nowEpochMillis >= scheduledArrival
                 if (hasArrived || isNextRideLeaving(nowEpochMillis)) {
                     progress.copy(state = NavigationState.ARRIVING)
@@ -169,20 +172,23 @@ class NavigationEngine(
     /** Without a departure time only its last station counts: a street can follow the whole line. */
     private fun TourLeg.isRiddenAt(location: GeoPoint, nowEpochMillis: Long): Boolean {
         val ride = transit ?: return false
-        val departure = ride.departureTime?.let(::parseEpochMillisOrNull)
+        val departure = ride.departureTime?.let(::timetableMillisOrNull)
             ?: return TourOptimizer.haversineMeters(location, to) <= STATION_RADIUS_METERS
         return nowEpochMillis >= departure && distanceFromPathMeters(location) <= STATION_RADIUS_METERS
     }
 
-    /** The walk to a ride is over once the ride leaves and the user was last seen at its station. */
+    /**
+     * The walk to a ride is over once the ride leaves, if the user was last seen at its station.
+     * When no position has come for a while, as underground, the timetable is all there is, and
+     * the walk is over when the ride leaves wherever the user was last seen.
+     */
     private fun isNextRideLeaving(nowEpochMillis: Long): Boolean {
-        val walk = currentLeg() ?: return false
-        if (plan.mode != TravelMode.TRANSIT || walk.transit != null || walk.destinationPointId != null) return false
-        val departure = plan.legs.getOrNull(progress.legIndex + 1)?.transit?.departureTime
-            ?.let(::parseEpochMillisOrNull)
-            ?: return false
-        val location = lastLocation ?: return false
-        return nowEpochMillis >= departure && TourOptimizer.haversineMeters(location, walk.to) <= STATION_RADIUS_METERS
+        val departure = plan.nextRideDepartureMillis(progress.legIndex) ?: return false
+        if (nowEpochMillis < departure) return false
+        if (freshness.isStale) return true
+        val station = currentLeg()?.to ?: return false
+        val location = lastUsableFix?.coordinate ?: return false
+        return TourOptimizer.haversineMeters(location, station) <= STATION_RADIUS_METERS
     }
 
     private fun currentLeg(): TourLeg? = plan.legs.getOrNull(progress.legIndex)
@@ -278,10 +284,6 @@ class NavigationEngine(
         const val OFF_ROUTE_CONFIRMATION_MILLIS = 15_000L
         const val REROUTE_COOLDOWN_MILLIS = 60_000L
         private const val MIN_ANNOUNCED_DISTANCE_METERS = 20.0
-
-        private fun parseEpochMillisOrNull(value: String): Long? = runCatching {
-            OffsetDateTime.parse(value).toInstant().toEpochMilli()
-        }.getOrNull()
     }
 }
 
@@ -300,6 +302,9 @@ data class NavigationUpdate(
     /** No fix that at least tells the station has come for a while, so the shown position may be old. */
     val isLocationStale: Boolean = false,
 )
+
+/** A position and when it was known, on the clock the engine is driven by. */
+data class TimedLocation(val coordinate: GeoPoint, val atEpochMillis: Long)
 
 /** "350 米" or "1.2 公里", rounded the way a voice prompt reads it. */
 internal fun formatGuidanceDistance(meters: Double): String {

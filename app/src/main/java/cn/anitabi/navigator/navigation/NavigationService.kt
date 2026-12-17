@@ -17,6 +17,7 @@ import cn.anitabi.navigator.R
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.NavigationEngine
@@ -492,10 +493,7 @@ class NavigationService : Service(), TextToSpeech.OnInitListener {
         val key = "${update.progress.completedPointIds.size}:${update.progress.legIndex}:$cancelledLeg"
         if (key == lastTransitRefreshKey) return
         lastTransitRefreshKey = key
-        val location = update.currentLocation
-            ?: NavigationRuntime.state.value.currentLocation
-            ?: currentLeg?.to
-            ?: return
+        val location = transitRefreshOrigin(currentLeg, update.progress) ?: return
         reroute = serviceScope.launch { rerouteFrom(location, update.progress, expectedGeneration) }
     }
 
@@ -504,11 +502,13 @@ class NavigationService : Service(), TextToSpeech.OnInitListener {
         val currentPlan = plan ?: return
         val progress = engine?.progress ?: return
         if (currentPlan.mode != TravelMode.TRANSIT || reroute?.isActive == true) return
-        val location = NavigationRuntime.state.value.currentLocation
-            ?: currentPlan.legs.getOrNull(progress.legIndex)?.from
-            ?: return
+        val location = transitRefreshOrigin(currentPlan.legs.getOrNull(progress.legIndex), progress) ?: return
         reroute = serviceScope.launch { rerouteFrom(location, progress, generation) }
     }
+
+    /** Both refreshes start a new route from the same place; see [TransitRefreshPolicy.origin]. */
+    private fun transitRefreshOrigin(leg: TourLeg?, progress: NavigationProgress): GeoPoint? =
+        TransitRefreshPolicy.origin(leg, progress.state, engine?.lastUsableFix, System.currentTimeMillis())
 
     private fun completePendingReload(expectedGeneration: Long, tourId: String) {
         if (expectedGeneration != navigationGeneration) return
