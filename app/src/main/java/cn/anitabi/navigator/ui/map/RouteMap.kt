@@ -115,6 +115,9 @@ private fun routeColors(): RouteColors {
  * [padding] is the area covered by the card. It becomes the camera padding, so fitted routes,
  * the followed location and the attribution all stay in the part of the map the card leaves
  * free. The map fits its content again when the content or the settled padding changes.
+ *
+ * [approximateLocation] draws the location as a ring where it stands: it is old, or it only tells
+ * which station the user is at.
  */
 @Composable
 internal fun RouteMap(
@@ -123,6 +126,7 @@ internal fun RouteMap(
     padding: PaddingValues = PaddingValues(),
     currentLocation: GeoPoint? = null,
     followCurrentLocation: Boolean = false,
+    approximateLocation: Boolean = false,
 ) {
     if (content == null) {
         RouteMapUnavailable(modifier)
@@ -155,10 +159,12 @@ internal fun RouteMap(
         onViewportSizeChanged = { width, height -> viewport = IntSize(width, height) },
     )
 
-    LaunchedEffect(style, content, currentLocation, colors, stopIcons) {
+    LaunchedEffect(style, content, currentLocation, approximateLocation, colors, stopIcons) {
         val loaded = style?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
-        runCatching { drawRoute(loaded, content, currentLocation, colors, stopIcons) }
-            .onFailure { Log.w(LOG_TAG, "DRAW failed (${it.javaClass.name})") }
+        runCatching {
+            drawRoute(loaded, content, colors, stopIcons)
+            drawUser(loaded, currentLocation, approximateLocation)
+        }.onFailure { Log.w(LOG_TAG, "DRAW failed (${it.javaClass.name})") }
     }
 
     // Only a followed location moves the camera; a plain location update just redraws its dot.
@@ -202,7 +208,6 @@ private const val USER_STROKE = 0xffffffff.toInt()
 private fun drawRoute(
     style: Style,
     content: RouteMapContent,
-    currentLocation: GeoPoint?,
     colors: RouteColors,
     stopIcons: List<Bitmap>,
 ) {
@@ -227,8 +232,16 @@ private fun drawRoute(
     }
     style.getSourceAs<GeoJsonSource>(LINE_SOURCE)?.setGeoJson(FeatureCollection.fromFeatures(lines))
     style.getSourceAs<GeoJsonSource>(STOP_SOURCE)?.setGeoJson(FeatureCollection.fromFeatures(stops))
+}
+
+/** The user's dot, after [drawRoute] made its layer. A rough position swaps the colors: a ring, not a dot. */
+private fun drawUser(style: Style, location: GeoPoint?, approximate: Boolean) {
     style.getSourceAs<GeoJsonSource>(USER_SOURCE)?.setGeoJson(
-        FeatureCollection.fromFeatures(listOfNotNull(currentLocation?.let { Feature.fromGeometry(it.point()) })),
+        FeatureCollection.fromFeatures(listOfNotNull(location?.let { Feature.fromGeometry(it.point()) })),
+    )
+    style.getLayerAs<CircleLayer>(USER_LAYER)?.setProperties(
+        PropertyFactory.circleColor(if (approximate) USER_STROKE else USER_COLOR),
+        PropertyFactory.circleStrokeColor(if (approximate) USER_COLOR else USER_STROKE),
     )
 }
 

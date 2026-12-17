@@ -22,51 +22,69 @@ class NavigationEngine(
     var progress: NavigationProgress = initialProgress
         private set
 
-    /** The last GPS fix, so a timer tick keeps showing guidance measured from where the user is. */
+    /** The last fix that at least told the station; the next ride is judged from it. */
     private var lastLocation: GeoPoint? = null
+
+    /** The last precise fix, so a timer tick keeps showing guidance measured from where the user is. */
+    private var lastPreciseLocation: GeoPoint? = null
+
+    /** Kept in memory only: a new engine starts out trusting the position for a while. */
+    private val freshness = LocationFreshness()
 
     fun start(): NavigationUpdate {
         require(progress.state == NavigationState.PLANNED) { "Only a planned tour can be started" }
         progress = progress.copy(state = NavigationState.NAVIGATING)
-        return snapshot(location = null)
+        return snapshot()
     }
 
-    fun onLocation(location: GeoPoint, nowEpochMillis: Long): NavigationUpdate {
+    /**
+     * [accuracyMeters] says how far the fix is trusted. A precise one drives everything. One that
+     * only tells the station moves the shown position and the decisions made at the size of a
+     * station. A coarser one changes nothing. A caller that passes none is taken at its word.
+     */
+    fun onLocation(location: GeoPoint, nowEpochMillis: Long, accuracyMeters: Double = 0.0): NavigationUpdate {
+        freshness.onTime(nowEpochMillis)
+        val quality = locationFixQuality(accuracyMeters)
+        if (quality == LocationFixQuality.UNUSABLE) return snapshot()
+        freshness.onUsableFix(nowEpochMillis)
         lastLocation = location
-        if (progress.state != NavigationState.NAVIGATING) return snapshot(location)
+        val isPrecise = quality == LocationFixQuality.PRECISE
+        if (isPrecise) lastPreciseLocation = location
+        val shown = ShownFix(location, accuracyMeters)
+        if (progress.state != NavigationState.NAVIGATING) return snapshot(shown)
         boardedLegIndex(location, nowEpochMillis)?.let { progress = progress.copy(legIndex = it, stepIndex = 0) }
-        val leg = currentLeg() ?: return complete(location)
-        progress = progress.copy(stepIndex = advancedStepIndex(location, leg, progress.stepIndex))
-        val distanceToDestination = TourOptimizer.haversineMeters(location, leg.to)
-        val offRouteDistance = leg.distanceFromPathMeters(location)
-        var requestReroute = false
-
-        progress = if (plan.mode == TravelMode.TRANSIT || offRouteDistance <= plan.mode.offRouteThresholdMeters()) {
-            progress.copy(offRouteSinceEpochMillis = null)
-        } else {
-            val offRouteSince = progress.offRouteSinceEpochMillis ?: nowEpochMillis
-            val sustained = nowEpochMillis - offRouteSince >= OFF_ROUTE_CONFIRMATION_MILLIS
-            val cooledDown = progress.lastRerouteEpochMillis?.let {
-                nowEpochMillis - it >= REROUTE_COOLDOWN_MILLIS
-            } ?: true
-            if (sustained && cooledDown) {
-                requestReroute = true
-                progress.copy(
-                    offRouteSinceEpochMillis = offRouteSince,
-                    lastRerouteEpochMillis = nowEpochMillis,
-                )
-            } else {
-                progress.copy(offRouteSinceEpochMillis = offRouteSince)
-            }
-        }
-
-        if (distanceToDestination <= leg.arrivalRadiusMeters()) {
+        val leg = currentLeg() ?: return complete(shown)
+        val requestReroute = isPrecise && followRoute(location, leg, nowEpochMillis)
+        if (leg.isReachedAt(location, isPrecise)) {
             progress = progress.copy(state = NavigationState.ARRIVING, offRouteSinceEpochMillis = null)
         }
-        return snapshot(location, requestReroute)
+        return snapshot(shown, requestReroute)
+    }
+
+    /** Moves along the steps and keeps the off-route clock. True when the route should be planned again. */
+    private fun followRoute(location: GeoPoint, leg: TourLeg, nowEpochMillis: Long): Boolean {
+        progress = progress.copy(stepIndex = advancedStepIndex(location, leg, progress.stepIndex))
+        val isOnRoute = plan.mode == TravelMode.TRANSIT ||
+            leg.distanceFromPathMeters(location) <= plan.mode.offRouteThresholdMeters()
+        if (isOnRoute) {
+            progress = progress.copy(offRouteSinceEpochMillis = null)
+            return false
+        }
+        val offRouteSince = progress.offRouteSinceEpochMillis ?: nowEpochMillis
+        val sustained = nowEpochMillis - offRouteSince >= OFF_ROUTE_CONFIRMATION_MILLIS
+        val cooledDown = progress.lastRerouteEpochMillis?.let {
+            nowEpochMillis - it >= REROUTE_COOLDOWN_MILLIS
+        } ?: true
+        val requestReroute = sustained && cooledDown
+        progress = progress.copy(
+            offRouteSinceEpochMillis = offRouteSince,
+            lastRerouteEpochMillis = if (requestReroute) nowEpochMillis else progress.lastRerouteEpochMillis,
+        )
+        return requestReroute
     }
 
     fun onTick(nowEpochMillis: Long): NavigationUpdate {
+        freshness.onTime(nowEpochMillis)
         val leg = currentLeg()
         progress = when (progress.state) {
             NavigationState.NAVIGATING -> {
@@ -111,23 +129,29 @@ class NavigationEngine(
             }
             else -> progress
         }
-        return snapshot(location = null)
+        return snapshot()
     }
 
     fun manualArrival(): NavigationUpdate {
         if (progress.state == NavigationState.NAVIGATING) {
             progress = progress.copy(state = NavigationState.ARRIVING, offRouteSinceEpochMillis = null)
         }
-        return snapshot(location = null)
+        return snapshot()
     }
 
-    /** A ride with no timetable can only end by position, so it ends around its station. */
-    private fun TourLeg.arrivalRadiusMeters(): Double =
-        if (transit != null && transit.arrivalTime == null && destinationPointId == null) {
-            STATION_RADIUS_METERS
+    /**
+     * A ride with no timetable can only end by position, so it ends around its station, and a fix
+     * that tells the station is enough for that. Every other leg ends up close, by a precise fix.
+     */
+    private fun TourLeg.isReachedAt(location: GeoPoint, isPrecise: Boolean): Boolean {
+        val distance = TourOptimizer.haversineMeters(location, to)
+        val endsAtItsStation = transit != null && transit.arrivalTime == null && destinationPointId == null
+        return if (endsAtItsStation) {
+            distance <= STATION_RADIUS_METERS
         } else {
-            ARRIVAL_RADIUS_METERS
+            isPrecise && distance <= ARRIVAL_RADIUS_METERS
         }
+    }
 
     /**
      * The later ride the user is already on, when guidance missed the change to it because GPS is
@@ -176,14 +200,15 @@ class NavigationEngine(
         return index
     }
 
-    private fun complete(location: GeoPoint?): NavigationUpdate {
+    private fun complete(shown: ShownFix?): NavigationUpdate {
         progress = progress.copy(state = NavigationState.COMPLETED)
-        return snapshot(location)
+        return snapshot(shown)
     }
 
-    private fun snapshot(location: GeoPoint?, requestReroute: Boolean = false): NavigationUpdate {
+    /** [shown] is the fix this update puts on the map; without one the position stays where it was. */
+    private fun snapshot(shown: ShownFix? = null, requestReroute: Boolean = false): NavigationUpdate {
         val leg = currentLeg()
-        val position = location ?: lastLocation
+        val position = lastPreciseLocation
         val remaining = if (leg == null) {
             0.0
         } else {
@@ -195,7 +220,9 @@ class NavigationEngine(
         val nearManeuver = maneuver?.distanceMeters?.let { it <= plan.mode.preannounceMeters() } == true
         return NavigationUpdate(
             progress = progress,
-            currentLocation = location,
+            currentLocation = shown?.coordinate,
+            currentLocationAccuracyMeters = shown?.accuracyMeters,
+            isLocationStale = freshness.isStale,
             target = leg?.to,
             targetPointId = leg?.destinationPointId,
             remainingDistanceMeters = remaining,
@@ -232,6 +259,9 @@ class NavigationEngine(
         return Maneuver(instruction, at?.let { target -> position?.let { TourOptimizer.haversineMeters(it, target) } })
     }
 
+    /** A fix exact enough to be put on the map, with how exact it is. */
+    private data class ShownFix(val coordinate: GeoPoint, val accuracyMeters: Double)
+
     private data class Maneuver(val instruction: String, val distanceMeters: Double?) {
         fun text(): String = distanceMeters
             ?.takeIf { it >= MIN_ANNOUNCED_DISTANCE_METERS }
@@ -265,6 +295,10 @@ data class NavigationUpdate(
     val requestReroute: Boolean,
     /** Changes whenever the instruction is worth speaking again: a new step, or nearing its turn. */
     val announcementKey: String = "${progress.state}:${progress.legIndex}:${progress.stepIndex}",
+    /** How exact [currentLocation] is; null when this update brings no position. */
+    val currentLocationAccuracyMeters: Double? = null,
+    /** No fix that at least tells the station has come for a while, so the shown position may be old. */
+    val isLocationStale: Boolean = false,
 )
 
 /** "350 米" or "1.2 公里", rounded the way a voice prompt reads it. */

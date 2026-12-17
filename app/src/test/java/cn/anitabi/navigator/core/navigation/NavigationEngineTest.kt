@@ -16,6 +16,7 @@ import cn.anitabi.navigator.core.model.TravelMode
 import java.time.Instant
 import java.time.OffsetDateTime
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -293,6 +294,138 @@ class NavigationEngineTest {
         assertEquals("340 米", formatGuidanceDistance(344.0))
         assertEquals("1.0 公里", formatGuidanceDistance(999.0))
         assertEquals("1.2 公里", formatGuidanceDistance(1_240.0))
+    }
+
+    @Test
+    fun `a fix too coarse to use changes nothing, and the position counts as old after 30 seconds`() {
+        val plan = planWithTwoStops(dwellMinutes = 0)
+        val engine = NavigationEngine(plan)
+        val farFromRoute = GeoPoint(0.0005, 0.0045) // about 500 m beside the route
+        engine.start()
+        val onRoute = engine.onLocation(GeoPoint(0.0, 0.0), 0L, accuracyMeters = 10.0)
+        val progressOnRoute = engine.progress
+
+        val coarse = (2_000L..60_000L step 2_000L).map { now -> now to engine.onLocation(farFromRoute, now, accuracyMeters = 300.0) }
+
+        coarse.forEach { (now, update) ->
+            assertFalse("no new route is asked for at $now", update.requestReroute)
+            assertNull("the shown position stays where it was at $now", update.currentLocation)
+            assertEquals(onRoute.remainingDistanceMeters, update.remainingDistanceMeters, 0.0)
+            assertEquals("old only after 30 seconds, at $now", now > 30_000L, update.isLocationStale)
+        }
+        assertEquals(progressOnRoute, engine.progress)
+        // The off-route clock starts only when a precise fix says the same.
+        assertFalse(engine.onLocation(farFromRoute, 62_000L, accuracyMeters = 10.0).requestReroute)
+        val precise = engine.onLocation(farFromRoute, 77_000L, accuracyMeters = 10.0)
+        assertTrue(precise.requestReroute)
+        assertFalse(precise.isLocationStale)
+    }
+
+    @Test
+    fun `only a precise fix arrives at a chosen place`() {
+        val plan = planWithTwoStops(dwellMinutes = 0)
+        val nearPlace = GeoPoint(0.00082, 0.0) // about 20 m short of it
+        val engine = NavigationEngine(plan)
+        engine.start()
+
+        val rough = engine.onLocation(nearPlace, 1_000L, accuracyMeters = 100.0)
+
+        assertEquals(NavigationState.NAVIGATING, rough.progress.state)
+        assertEquals("it is still shown, as a rough position", nearPlace, rough.currentLocation)
+        assertEquals(100.0, rough.currentLocationAccuracyMeters)
+        assertEquals(NavigationState.ARRIVING, engine.onLocation(nearPlace, 2_000L, accuracyMeters = 10.0).progress.state)
+    }
+
+    @Test
+    fun `a fix that only tells the station leaves the turns and the off-route clock alone`() {
+        val start = GeoPoint(0.0, 0.0)
+        val turn = GeoPoint(0.0005, 0.0)
+        val stop = point("a", 0.001)
+        val routeLeg = leg(start, stop.coordinate, "a").copy(
+            steps = listOf(RouteStep("向北出发", 50.0, 30.0, start), RouteStep("右转", 50.0, 30.0, turn)),
+        )
+        val farFromRoute = GeoPoint(0.0005, 0.0045) // about 500 m beside the route
+        val engine = NavigationEngine(plan(listOf(stop), listOf(routeLeg), dwellMinutes = 0))
+        engine.start()
+        val precise = engine.onLocation(start, 0L, accuracyMeters = 10.0)
+
+        val atTurn = engine.onLocation(turn, 2_000L, accuracyMeters = 100.0)
+        val offRoute = (4_000L..64_000L step 2_000L).map { now -> engine.onLocation(farFromRoute, now, accuracyMeters = 100.0) }
+
+        assertEquals(0, atTurn.progress.stepIndex)
+        assertEquals("distances are still measured from the last precise fix", precise.instruction, atTurn.instruction)
+        assertEquals(precise.remainingDistanceMeters, atTurn.remainingDistanceMeters, 0.0)
+        assertTrue(offRoute.none { it.requestReroute })
+        assertNull(engine.progress.offRouteSinceEpochMillis)
+        assertEquals("the rough position is what the map shows", farFromRoute, offRoute.last().currentLocation)
+        assertFalse("a fix every two seconds keeps the position current", offRoute.last().isLocationStale)
+    }
+
+    @Test
+    fun `a fix that tells the station moves guidance to the ride the user is already on`() {
+        val trip = tripWithChange(timed = true)
+        val onSecondRide = GeoPoint(0.08, 0.0005)
+        fun legAt(accuracyMeters: Double): Int {
+            val engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex = 1, state = NavigationState.NAVIGATING))
+            return engine.onLocation(onSecondRide, SECOND_DEPARTURE + 300_000L, accuracyMeters).progress.legIndex
+        }
+
+        assertEquals(2, legAt(accuracyMeters = 100.0))
+        assertEquals("a coarser fix cannot tell the line", 1, legAt(accuracyMeters = 300.0))
+    }
+
+    @Test
+    fun `a fix that tells the station ends a ride without a timetable`() {
+        val trip = tripWithChange(timed = false)
+        val pastStation = GeoPoint(0.051, 0.0) // about 111 m past the first ride's last station
+        fun stateAt(accuracyMeters: Double): NavigationState {
+            val engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex = 0, state = NavigationState.NAVIGATING))
+            return engine.onLocation(pastStation, 1L, accuracyMeters).progress.state
+        }
+
+        assertEquals(NavigationState.ARRIVING, stateAt(accuracyMeters = 100.0))
+        assertEquals(NavigationState.NAVIGATING, stateAt(accuracyMeters = 300.0))
+    }
+
+    @Test
+    fun `a fix that tells the station lets the timetable end a change`() {
+        val trip = tripWithChange(timed = true)
+        val engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex = 1, state = NavigationState.NAVIGATING))
+        val nearPlatform = GeoPoint(0.0516, 0.0) // about 67 m short of it
+
+        val rough = engine.onLocation(nearPlatform, SECOND_DEPARTURE - 20_000L, accuracyMeters = 100.0)
+
+        assertEquals("67 m is not close enough to end a walk", NavigationState.NAVIGATING, rough.progress.state)
+        assertEquals(NavigationState.NAVIGATING, engine.onTick(SECOND_DEPARTURE - 1_000L).progress.state)
+        assertEquals(NavigationState.ARRIVING, engine.onTick(SECOND_DEPARTURE).progress.state)
+    }
+
+    @Test
+    fun `a position nobody refreshed counts as old 30 seconds after the engine first hears the time`() {
+        val plan = planWithTwoStops(dwellMinutes = 0)
+        val engine = NavigationEngine(plan, NavigationProgress(plan.id, state = NavigationState.NAVIGATING))
+        val start = GeoPoint(0.0, 0.0)
+
+        assertFalse(engine.onTick(1_000_000L).isLocationStale)
+        assertFalse(engine.onTick(1_030_000L).isLocationStale)
+        assertTrue(engine.onTick(1_030_001L).isLocationStale)
+        assertTrue("a fix too coarse to use is not news", engine.onLocation(start, 1_031_000L, accuracyMeters = 300.0).isLocationStale)
+        assertFalse(engine.onLocation(start, 1_032_000L, accuracyMeters = 100.0).isLocationStale)
+        assertFalse(engine.onTick(1_062_000L).isLocationStale)
+        assertTrue(engine.onTick(1_062_001L).isLocationStale)
+    }
+
+    @Test
+    fun `a fix whose accuracy nobody gave is taken as too coarse, and one passed without accuracy as precise`() {
+        val plan = planWithTwoStops(dwellMinutes = 0)
+        val engine = NavigationEngine(plan)
+        engine.start()
+
+        val unknown = engine.onLocation(plan.legs[0].to, 1_000L, accuracyMeters = Double.POSITIVE_INFINITY)
+
+        assertEquals(NavigationState.NAVIGATING, unknown.progress.state)
+        assertNull(unknown.currentLocation)
+        assertEquals(NavigationState.ARRIVING, engine.onLocation(plan.legs[0].to, 2_000L).progress.state)
     }
 
     /** A ride, a 244 m change, a second ride and the walk to the chosen place, all northwards. */

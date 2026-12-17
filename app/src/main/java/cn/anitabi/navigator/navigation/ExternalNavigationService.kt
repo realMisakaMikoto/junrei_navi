@@ -1,6 +1,5 @@
 package cn.anitabi.navigator.navigation
 
-import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -8,25 +7,22 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
-import android.os.Bundle
 import android.os.IBinder
-import android.os.Looper
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.MainActivity
 import cn.anitabi.navigator.R
-import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.navigation.ExternalMapEngine
 import cn.anitabi.navigator.core.navigation.ExternalTripFix
 import cn.anitabi.navigator.core.navigation.ExternalTripState
+import cn.anitabi.navigator.core.navigation.LocationFixQuality
+import cn.anitabi.navigator.core.navigation.LocationFreshness
 import cn.anitabi.navigator.core.navigation.isOver
+import cn.anitabi.navigator.core.navigation.locationFixQuality
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import kotlinx.coroutines.CancellationException
@@ -46,14 +42,17 @@ import kotlinx.coroutines.sync.withLock
  * notice an arrival, shows the floating window and the notification, and carries out what the user
  * picks there. Trips guided in this app run in [NavigationService] instead.
  */
-class ExternalNavigationService : Service(), LocationListener {
+class ExternalNavigationService : Service() {
     private data class Trip(val plan: TourPlan, val engine: ExternalMapEngine, val state: ExternalTripState) {
         val progress: NavigationProgress get() = state.progress
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val repository by lazy { (application as AnitabiApplication).container.tourRepository }
-    private val locationManager by lazy { getSystemService(Context.LOCATION_SERVICE) as LocationManager }
+    private val locationUpdates by lazy { NavigationLocationUpdates(this, ::onFix) }
+
+    /** How long ago the position was last known well enough to show, counted in elapsed realtime. */
+    private var freshness = LocationFreshness()
 
     /** One change at a time. Commands wait for their turn; fixes and ticks that come meanwhile are dropped. */
     private val lock = Mutex()
@@ -131,32 +130,31 @@ class ExternalNavigationService : Service(), LocationListener {
         super.onDestroy()
     }
 
-    override fun onLocationChanged(location: Location) {
-        val coordinate = GeoPoint(location.latitude, location.longitude)
-        NavigationRuntime.update { it.copy(currentLocation = coordinate) }
-        val fix = ExternalTripFix(
-            coordinate = coordinate,
-            accuracyMeters = if (location.hasAccuracy()) location.accuracy.toDouble() else Double.MAX_VALUE,
-            elapsedRealtimeMillis = location.elapsedRealtimeNanos / NANOS_PER_MILLI,
-        )
-        observe { running -> commit(running.engine.onLocation(running.state, fix)) }
+    /**
+     * The map shows a fix that at least tells the station. The arrival check gets every fix, as
+     * before, and judges by its own rule which ones count.
+     */
+    private fun onFix(fix: NavigationFix) {
+        if (locationFixQuality(fix.accuracyMeters) != LocationFixQuality.UNUSABLE) {
+            freshness.onUsableFix(SystemClock.elapsedRealtime())
+        }
+        NavigationRuntime.update { it.withFix(fix.coordinate, fix.accuracyMeters) }
+        val tripFix = ExternalTripFix(fix.coordinate, fix.accuracyMeters, fix.elapsedRealtimeMillis)
+        observe { running -> commit(running.engine.onLocation(running.state, tripFix)) }
     }
 
-    @Deprecated("Required by LocationListener on Android 8")
-    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
-
-    override fun onProviderEnabled(provider: String) = Unit
-
-    override fun onProviderDisabled(provider: String) = Unit
-
-    private fun tick() = observe { running ->
-        if (!isUnderControl()) {
-            commit(running.engine.pause(running.state, System.currentTimeMillis()))
-            stopWatching()
-            trip = null
-            report(ExternalMapCopy.NEED_CONTROL)
-        } else {
-            commit(running.engine.onTick(running.state, System.currentTimeMillis(), SystemClock.elapsedRealtime()))
+    private fun tick() {
+        freshness.onTime(SystemClock.elapsedRealtime())
+        NavigationRuntime.update { it.copy(isLocationStale = freshness.isStale) }
+        observe { running ->
+            if (!isUnderControl()) {
+                commit(running.engine.pause(running.state, System.currentTimeMillis()))
+                stopWatching()
+                trip = null
+                report(ExternalMapCopy.NEED_CONTROL)
+            } else {
+                commit(running.engine.onTick(running.state, System.currentTimeMillis(), SystemClock.elapsedRealtime()))
+            }
         }
     }
 
@@ -188,7 +186,8 @@ class ExternalNavigationService : Service(), LocationListener {
         publish(loaded, errorMessage = null, isRunning = false)
         if (!next.progress.isPaused) {
             requireTripCanRun()
-            startLocationUpdates()
+            freshness = LocationFreshness()
+            locationUpdates.start()
         }
         trip = loaded
         try {
@@ -339,13 +338,12 @@ class ExternalNavigationService : Service(), LocationListener {
             NavigationRuntimeState(
                 plan = shown.plan,
                 progress = shown.progress,
-                currentLocation = NavigationRuntime.state.value.currentLocation,
                 instruction = externalTripInstruction(shown.plan, shown.progress),
                 remainingDistanceMeters = shown.state.targetDistanceMeters ?: 0.0,
                 currentTargetDistanceMeters = shown.state.targetDistanceMeters,
                 isRunning = isRunning,
                 errorMessage = errorMessage,
-            ),
+            ).withPositionOf(NavigationRuntime.state.value),
         )
     }
 
@@ -367,17 +365,6 @@ class ExternalNavigationService : Service(), LocationListener {
     private fun isUnderControl(): Boolean = NavigationControlAvailability.notificationsVisible(this) ||
         NavigationControlAvailability.canShowOverlay(this) && overlay.isShowing
 
-    @SuppressLint("MissingPermission")
-    private fun startLocationUpdates() {
-        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-            .filter(locationManager::isProviderEnabled)
-        if (providers.isEmpty()) throw LocationUnavailableException("No location provider is enabled")
-        providers.forEach { provider ->
-            // Standing still has to count as well, so every fix is wanted, however close to the last.
-            locationManager.requestLocationUpdates(provider, LOCATION_INTERVAL_MILLIS, 0f, this, Looper.getMainLooper())
-        }
-    }
-
     private fun startTicker() {
         ticker?.cancel()
         ticker = serviceScope.launch {
@@ -389,7 +376,7 @@ class ExternalNavigationService : Service(), LocationListener {
     }
 
     private fun stopWatching() {
-        locationManager.removeUpdates(this)
+        locationUpdates.stop()
         ticker?.cancel()
         ticker = null
     }
@@ -458,8 +445,6 @@ class ExternalNavigationService : Service(), LocationListener {
         private const val REQUEST_STEP = 31
         private const val REQUEST_END = 32
         private const val REQUEST_PAUSE = 33
-        private const val NANOS_PER_MILLI = 1_000_000L
-        private const val LOCATION_INTERVAL_MILLIS = 2_000L
         private const val TICK_MILLIS = 1_000L
         private val GUIDED_STATES = setOf(NavigationState.NAVIGATING, NavigationState.ARRIVING)
         private val SPOKEN_STATES = setOf(

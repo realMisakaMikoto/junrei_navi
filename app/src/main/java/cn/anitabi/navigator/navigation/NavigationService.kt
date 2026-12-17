@@ -1,18 +1,13 @@
 package cn.anitabi.navigator.navigation
 
-import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
 import android.os.Bundle
 import android.os.IBinder
-import android.os.Looper
 import android.os.ResultReceiver
 import android.speech.tts.TextToSpeech
 import androidx.core.app.NotificationCompat
@@ -43,10 +38,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListener {
+class NavigationService : Service(), TextToSpeech.OnInitListener {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val container by lazy { (application as AnitabiApplication).container }
-    private val locationManager by lazy { getSystemService(Context.LOCATION_SERVICE) as LocationManager }
+    private val locationUpdates by lazy { NavigationLocationUpdates(this, ::onFix) }
     private var plan: TourPlan? = null
     private var engine: NavigationEngine? = null
     private var loadingTourId: String? = null
@@ -95,26 +90,19 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onLocationChanged(location: Location) {
+    /** The engine decides what a fix is exact enough for; only a precise one can ask for a new route. */
+    private fun onFix(fix: NavigationFix) {
         if (stopping) return
-        val current = GeoPoint(location.latitude, location.longitude)
-        val update = engine?.onLocation(current, System.currentTimeMillis()) ?: run {
-            NavigationRuntime.update { it.copy(currentLocation = current) }
+        val update = engine?.onLocation(fix.coordinate, System.currentTimeMillis(), fix.accuracyMeters) ?: run {
+            NavigationRuntime.update { it.withFix(fix.coordinate, fix.accuracyMeters) }
             return
         }
         val generation = navigationGeneration
         processUpdate(update, generation)
         if (update.requestReroute && reroute?.isActive != true) {
-            reroute = serviceScope.launch { rerouteFrom(current, update.progress, generation) }
+            reroute = serviceScope.launch { rerouteFrom(fix.coordinate, update.progress, generation) }
         }
     }
-
-    @Deprecated("Required by LocationListener on Android 8")
-    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
-
-    override fun onProviderEnabled(provider: String) = Unit
-
-    override fun onProviderDisabled(provider: String) = Unit
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
@@ -126,7 +114,7 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
     override fun onDestroy() {
         pendingReload?.receiver?.sendError("Navigation service stopped before the tour reloaded")
         pendingReload = null
-        runCatching { locationManager.removeUpdates(this) }
+        locationUpdates.stop()
         ticker?.cancel()
         loadJob?.cancel()
         reroute?.cancel()
@@ -186,7 +174,7 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
         val previousCleanup = cleanupJob
         val previousLoad = loadJob
         previousLoad?.cancel()
-        runCatching { locationManager.removeUpdates(this) }
+        locationUpdates.stop()
         ticker?.cancel()
         ticker = null
         val previousReroute = reroute
@@ -213,7 +201,7 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
         try {
             if (generation != navigationGeneration) return
             NavigationRuntime.update { it.copy(errorMessage = null) }
-            runCatching { locationManager.removeUpdates(this) }
+            locationUpdates.stop()
             val saved = tourId?.let { container.tourRepository.get(it) }
                 ?: error("没有可恢复的巡礼路线")
             saved.routingError?.let { routingError -> error(storedRoutingErrorMessage(routingError)) }
@@ -272,7 +260,7 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
             lastSavedProgress = initialProgress
             processUpdate(firstUpdate, generation)
             if (generation != navigationGeneration) return
-            startLocationUpdates()
+            locationUpdates.start()
             startTicker(generation)
             NavigationRestoreReceiver.cancelRestoreEntry(this)
             completePendingReload(generation, loadedPlan.id)
@@ -292,27 +280,6 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun startLocationUpdates() {
-        if (!AndroidLocationProvider.hasLocationPermission(this)) {
-            throw MissingLocationPermissionException()
-        }
-        var requested = false
-        listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).forEach { provider ->
-            if (locationManager.isProviderEnabled(provider)) {
-                locationManager.requestLocationUpdates(
-                    provider,
-                    LOCATION_INTERVAL_MILLIS,
-                    LOCATION_MIN_DISTANCE_METERS,
-                    this,
-                    Looper.getMainLooper(),
-                )
-                requested = true
-            }
-        }
-        if (!requested) throw LocationUnavailableException("No location provider is enabled")
-    }
-
     private fun startTicker(generation: Long) {
         ticker?.cancel()
         ticker = serviceScope.launch {
@@ -328,17 +295,17 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
         val currentPlan = plan ?: return
         container.tourRepository.noteRuntimeProgress(update.progress)
         val displayedText = update.spokenText()
+        val previous = NavigationRuntime.state.value
         NavigationRuntime.set(
             NavigationRuntimeState(
                 plan = currentPlan,
                 progress = update.progress,
-                currentLocation = update.currentLocation ?: NavigationRuntime.state.value.currentLocation,
                 instruction = displayedText,
                 remainingDistanceMeters = update.remainingDistanceMeters,
                 isRunning = update.progress.state !in setOf(NavigationState.COMPLETED, NavigationState.ENDED),
                 isRerouting = reroute?.isActive == true,
-                errorMessage = NavigationRuntime.state.value.errorMessage,
-            ),
+                errorMessage = previous.errorMessage,
+            ).withPositionOf(previous).withPositionFrom(update),
         )
         if (update.progress != lastSavedProgress) {
             val expectedProgress = lastSavedProgress ?: return
@@ -418,7 +385,7 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
         stopping = true
         container.tourRepository.noteRuntimeProgress(expectedProgress)
         lastSavedProgress = expectedProgress
-        runCatching { locationManager.removeUpdates(this) }
+        locationUpdates.stop()
         ticker?.cancel()
         ticker = null
         reroute?.cancel()
@@ -574,7 +541,7 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
                 NavigationRuntime.state.value.progress?.takeIf { it.tourId == loadedPlan.id }
             }
         val activeTourId = currentPlan?.id ?: loadingTourId ?: ActiveNavigationStore.get(this)
-        runCatching { locationManager.removeUpdates(this) }
+        locationUpdates.stop()
         val previousCleanup = cleanupJob
         ticker?.cancel()
         ticker = null
@@ -611,10 +578,9 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
                     NavigationRuntimeState(
                         plan = persisted.plan,
                         progress = persisted.progress,
-                        currentLocation = NavigationRuntime.state.value.currentLocation,
                         instruction = "导航已暂停，可从路线预览再次开始",
                         isRunning = false,
-                    ),
+                    ).withPositionOf(NavigationRuntime.state.value),
                 )
             } catch (exception: CancellationException) {
                 throw exception
@@ -677,7 +643,7 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
     ) {
         if (expectedGeneration != navigationGeneration) return
         stopping = true
-        runCatching { locationManager.removeUpdates(this) }
+        locationUpdates.stop()
         ticker?.cancel()
         ticker = null
         reroute?.cancel()
@@ -710,7 +676,7 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
         val progress = currentPlan?.let { resumableProgressAfterFailure(expectedProgress) }
         pendingReload?.receiver?.sendError(message)
         pendingReload = null
-        runCatching { locationManager.removeUpdates(this) }
+        locationUpdates.stop()
         ticker?.cancel()
         ticker = null
         val pendingReroute = reroute
@@ -816,7 +782,7 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
         stopping = true
         pendingReload?.receiver?.sendError(message)
         pendingReload = null
-        runCatching { locationManager.removeUpdates(this) }
+        locationUpdates.stop()
         ticker?.cancel()
         ticker = null
         loadJob?.cancel()
@@ -850,8 +816,6 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
         const val RESULT_ERROR = -1
         private const val ROUTE_REFRESH_REQUIRED_MESSAGE =
             "路线暂时无法刷新，请联网后重试；行程顺序和导航进度已保留"
-        private const val LOCATION_INTERVAL_MILLIS = 2_000L
-        private const val LOCATION_MIN_DISTANCE_METERS = 2f
         private const val PROGRESS_SAVE_FAILED_MESSAGE =
             "导航进度保存失败，已停止导航；恢复入口仍保留，请重试"
         private const val STOP_SAVE_FAILED_MESSAGE =

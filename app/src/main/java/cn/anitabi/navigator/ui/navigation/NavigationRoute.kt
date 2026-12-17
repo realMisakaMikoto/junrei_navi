@@ -148,6 +148,7 @@ private fun NavigationBackground(plan: TourPlan, state: NavigationRuntimeState, 
                 padding = padding,
                 currentLocation = state.currentLocation,
                 followCurrentLocation = state.isRunning,
+                approximateLocation = state.isLocationApproximate,
             )
         }
     }
