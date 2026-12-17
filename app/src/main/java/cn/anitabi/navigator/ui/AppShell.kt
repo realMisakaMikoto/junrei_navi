@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,6 +39,7 @@ import cn.anitabi.navigator.ui.settings.ignoresBatteryOptimizations
 import cn.anitabi.navigator.ui.search.SearchViewModel
 import cn.anitabi.navigator.ui.trips.SavedTripRoute
 import cn.anitabi.navigator.ui.trips.SavedTripsViewModel
+import cn.anitabi.navigator.update.launchInstaller
 import kotlinx.coroutines.launch
 
 /** Route names. Home is the start; every other screen is pushed on top of it. */
@@ -74,11 +76,19 @@ fun AppShell(
     val discovery by discoveryViewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var backgroundTip by remember { mutableStateOf(!container.appSettingsStore.hasSeenBackgroundTip()) }
+    val updater = container.appUpdater
+    val update by updater.state.collectAsStateWithLifecycle()
+    var foregroundEntries by remember { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
+        // An observer added while the screen is already started still receives ON_START, so a cold start checks too.
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> discoveryViewModel.setForeground(true)
+                Lifecycle.Event.ON_START -> {
+                    discoveryViewModel.setForeground(true)
+                    updater.onForeground()
+                    foregroundEntries++
+                }
                 Lifecycle.Event.ON_STOP -> discoveryViewModel.setForeground(false)
                 else -> Unit
             }
@@ -89,6 +99,13 @@ fun AppShell(
     }
     // Saved progress changes while navigating; keep the trips list in step with it.
     LaunchedEffect(navigation.plan?.id, navigation.progress?.state) { savedTrips.refresh() }
+    // A downloaded update goes to the system installer when the app is opened or the download finishes,
+    // never during a trip: installing ends the app. Ending a trip does not bring it up by itself.
+    LaunchedEffect(update, foregroundEntries) {
+        if (foregroundEntries == 0 || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@LaunchedEffect
+        val navigating = navigation.isRunning || route == AppRoutes.NAVIGATION
+        updater.apkToPrompt(navigating)?.let { apk -> if (!launchInstaller(context, apk)) updater.onInstallerUnavailable() }
+    }
 
     val openPlanner: () -> Unit = {
         scope.launch {
@@ -184,6 +201,10 @@ fun AppShell(
                 imageMarkersEnabled = imagesEnabled, onImageMarkersEnabledChange = onImagesEnabledChange,
                 placesUpdating = discovery.data.refreshing,
                 onUpdatePlaces = { discoveryViewModel.refresh() },
+                update = update,
+                onUpdate = {
+                    updater.onUserRequest()?.let { apk -> if (!launchInstaller(context, apk)) updater.onInstallerUnavailable() }
+                },
             )
         }
     }
