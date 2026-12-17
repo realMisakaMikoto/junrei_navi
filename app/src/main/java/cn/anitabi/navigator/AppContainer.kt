@@ -121,6 +121,8 @@ class AppContainer internal constructor(
         regionDataVersion = regionDataVersion,
         appVersion = BuildConfig.VERSION_NAME,
     )
+    /** Checks GitHub for a newer release whenever the app comes to the foreground; see [cn.anitabi.navigator.update.AppUpdater]. */
+    val appUpdater = cn.anitabi.navigator.update.createAppUpdater(appContext)
     val tourPlanner = TourPlanner(
         roadProvider = roadProviderOverride ?: BackendRoadRoutingProvider(backendApi),
         transitProvider = transitProviderOverride ?: BackendTransitJourneyProvider(backendApi),
