@@ -24,6 +24,12 @@ data class LocationSample(
 interface PlatformLocationSource {
     fun locationEnabled(): Boolean
 
+    /** Whether the device has [kind] at all, switched on or not. */
+    fun hasProvider(kind: LocationSourceKind): Boolean
+
+    /** Whether [kind] is switched on; `false` for a provider the device does not have. */
+    fun providerEnabled(kind: LocationSourceKind): Boolean
+
     /** Providers that exist, are switched on and may be asked with the granted permission. */
     fun requestable(fine: Boolean): List<LocationSourceKind>
 

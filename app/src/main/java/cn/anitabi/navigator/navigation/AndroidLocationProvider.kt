@@ -3,6 +3,8 @@ package cn.anitabi.navigator.navigation
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import cn.anitabi.navigator.core.model.GeoPoint
 
@@ -30,6 +32,14 @@ class AndroidLocationProvider(
     /** Only a cached fix, or `null`; never waits for a provider. */
     fun recentLocationFix(maxAgeMillis: Long, maxAccuracyMeters: Double): QualifiedLocationFix? =
         resolveRecentFix(source, permission(), maxAgeMillis, maxAccuracyMeters)?.toQualifiedFix()
+
+    /** Asks every provider once and reports what each said; the report holds no coordinate. */
+    internal suspend fun checkLocation(): LocationCheckReport = runLocationCheck(
+        source = source,
+        permission = permission(),
+        device = LocationCheckDevice(Build.VERSION.SDK_INT, Build.MANUFACTURER, Build.MODEL),
+        elapsedMillis = SystemClock::elapsedRealtime,
+    )
 
     private fun permission() = LocationPermissionState(
         approximate = hasLocationPermission(context),
