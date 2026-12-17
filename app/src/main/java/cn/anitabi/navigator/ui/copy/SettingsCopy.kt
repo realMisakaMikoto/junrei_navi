@@ -36,6 +36,23 @@ object SettingsCopy {
     fun version(name: String) = "版本 $name"
 }
 
+/** The update row under About. The release number says which one; the word for version stays out of copy. */
+object UpdateCopy {
+    const val CHECK = "检查更新"
+    const val CHECKING = "正在检查"
+    const val LATEST = "已是最新"
+    const val CHECK_FAILED = "没能连上 GitHub"
+    const val DOWNLOAD_FAILED = "没下完，点按继续"
+    const val BROKEN_DOWNLOAD = "文件不完整，点按重下"
+    const val NOT_INSTALLABLE = "安装包不能覆盖当前应用"
+    const val NO_SPACE = "存储空间不够"
+    const val INSTALLER_UNAVAILABLE = "没能打开系统安装程序"
+
+    fun available(release: String, megabytes: Long) = "$release 可下载 · $megabytes MB"
+    fun downloading(percent: Int) = "正在下载 $percent%"
+    fun ready(release: String) = "$release 可以安装"
+}
+
 object WelcomeCopy {
     /** CI cold-launch checks look for this label; keep it on the first screen. */
     const val LABEL = "初次使用设置"
