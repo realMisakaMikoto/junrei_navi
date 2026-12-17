@@ -11,6 +11,7 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
@@ -129,6 +130,67 @@ class NavigationFormattingTest {
         // With a ride in it the trip is Transitous's, short walks included.
         val ride = walk.copy(mode = TravelMode.TRANSIT, provider = MapProvider.TRANSITOUS)
         assertEquals(NavigationCopy.SOURCE_TRANSITOUS, navigationSource(rest.copy(legs = listOf(walk, ride))))
+    }
+
+    @Test
+    fun aTransitTripWithoutAPositionGoesOnByTheTimetableWhereItHasOne() {
+        val timed = TransitLegDetails(
+            vehicleMode = "SUBWAY",
+            departureTime = "2026-12-17T10:27:00+09:00",
+            arrivalTime = "2026-12-17T10:41:00+09:00",
+        )
+        val trip = plan(
+            legs = listOf(
+                leg(start, a, null),
+                leg(start, a, null).copy(transit = timed),
+                leg(start, a, null),
+                leg(start, a, null).copy(transit = TransitLegDetails(vehicleMode = "SUBWAY")),
+                leg(a, b, b.id),
+            ),
+            mode = TravelMode.TRANSIT,
+        )
+        fun notice(legIndex: Int) =
+            staleLocationNotice(trip, running(trip, NavigationState.NAVIGATING, legIndex).copy(isLocationStale = true))
+
+        assertEquals("the walk to a ride with a departure time", NavigationCopy.TIMETABLE_WITHOUT_LOCATION, notice(0))
+        assertEquals("a ride with an arrival time", NavigationCopy.TIMETABLE_WITHOUT_LOCATION, notice(1))
+        assertEquals("the walk to a ride without a timetable", NavigationCopy.WAITING_FOR_LOCATION, notice(2))
+        assertEquals("a ride without a timetable", NavigationCopy.WAITING_FOR_LOCATION, notice(3))
+        assertEquals("the walk to a chosen place", NavigationCopy.WAITING_FOR_LOCATION, notice(4))
+    }
+
+    @Test
+    fun aRoadTripWithoutAPositionWaitsForOne() {
+        val road = plan()
+        val stale = running(road, NavigationState.NAVIGATING).copy(isLocationStale = true)
+
+        assertEquals(NavigationCopy.WAITING_FOR_LOCATION, staleLocationNotice(road, stale))
+        assertNull("a current position needs no notice", staleLocationNotice(road, stale.copy(isLocationStale = false)))
+    }
+
+    @Test
+    fun aStalePositionIsOnlyMentionedWhileTheUserIsOnTheWay() {
+        val road = plan()
+        fun notice(state: NavigationState) = staleLocationNotice(road, running(road, state).copy(isLocationStale = true))
+
+        listOf(NavigationState.NAVIGATING, NavigationState.ARRIVING, NavigationState.NEXT_STOP).forEach { state ->
+            assertEquals("$state", NavigationCopy.WAITING_FOR_LOCATION, notice(state))
+        }
+        listOf(NavigationState.PLANNED, NavigationState.DWELLING, NavigationState.COMPLETED, NavigationState.ENDED).forEach { state ->
+            assertNull("$state", notice(state))
+        }
+        // A tour that is not running waits for nothing.
+        val stopped = running(road, NavigationState.NAVIGATING).copy(isLocationStale = true, isRunning = false)
+        assertNull(staleLocationNotice(road, stopped))
+    }
+
+    @Test
+    fun theMapAppCardKeepsItsOwnWordsForAMissingPosition() {
+        val external = plan().forExternalMap(ExternalMapApp.GOOGLE_MAPS)
+        val stale = running(external, NavigationState.NAVIGATING).copy(isLocationStale = true)
+
+        assertEquals(NavigationKind.EXTERNAL, navigationKind(external, stale))
+        assertNull(staleLocationNotice(external, stale))
     }
 
     private fun running(plan: TourPlan, state: NavigationState, legIndex: Int = 0) = NavigationRuntimeState(

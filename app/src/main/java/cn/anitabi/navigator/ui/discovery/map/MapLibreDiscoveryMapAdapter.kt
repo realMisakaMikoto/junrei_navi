@@ -8,6 +8,9 @@ import android.util.DisplayMetrics
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.navigation.normalizePhoneHeading
 import cn.anitabi.navigator.ui.map.LocalTileServer
+import cn.anitabi.navigator.ui.map.busiestLongitudeSpan
+import cn.anitabi.navigator.ui.map.mapBounds
+import cn.anitabi.navigator.ui.map.shortestLongitudeSpan
 import com.google.gson.JsonArray
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -109,7 +112,7 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
     }
 
     override fun bounds(): DiscoveryGeoBounds = map.projection.visibleRegion.latLngBounds.let {
-        DiscoveryGeoBounds(it.latitudeSouth, it.longitudeWest, it.latitudeNorth, it.longitudeEast)
+        visibleGeoBounds(it.latitudeSouth, it.longitudeWest, it.latitudeNorth, it.longitudeEast)
     }
 
     override fun camera(): DiscoveryCameraPosition = map.cameraPosition.let {
@@ -239,21 +242,38 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
             map.moveCamera(CameraUpdateFactory.newCameraPosition(cameraAt(coordinates.first().latLng(), SINGLE_POINT_ZOOM.coerceAtMost(maxZoom))))
             return onSettled()
         }
-        val bounds = LatLngBounds.Builder().includes(coordinates.map { it.latLng() }).build()
         val content = padding.content(width, height)
         val margin = minOf(content.right - content.left, content.bottom - content.top) * FIT_MARGIN_FRACTION
-        val fitted = map.getCameraForLatLngBounds(bounds, intArrayOf(
+        val insets = intArrayOf(
             (content.left + margin).toInt(), (content.top + margin).toInt(),
             (width - content.right + margin).toInt(), (height - content.bottom + margin).toInt(),
-        ), 0.0, 0.0)
-        val target = fitted?.target
-        if (target != null) {
-            // The fitted target is the centre of the content, so the content padding keeps it there.
-            map.moveCamera(CameraUpdateFactory.newCameraPosition(
-                cameraAt(target, fitted.zoom.toFloat() + ZOOM_OFFSET, bearing = 0.0, tilt = 0.0),
-            ))
+        )
+        val longitudes = coordinates.map { it.longitude }
+        val shortest = shortestLongitudeSpan(longitudes)
+        moveToFit(mapBounds(coordinates, shortest), insets)
+        // The map stops zooming out once the world fills the view's height, so a phone shows only
+        // about 200 degrees. Places that do not fit even the margins are framed where most of them are.
+        val contentWidth = content.right - content.left
+        if (shortest.width > longitudeWidth(contentWidth)) {
+            moveToFit(mapBounds(coordinates, busiestLongitudeSpan(longitudes, longitudeWidth(contentWidth - 2 * margin))), insets)
         }
         onSettled()
+    }
+
+    /** Moves to the camera that fits [bounds] inside [insets]; the content padding keeps it centred. */
+    private fun moveToFit(bounds: LatLngBounds, insets: IntArray) {
+        val fitted = map.getCameraForLatLngBounds(bounds, insets, 0.0, 0.0) ?: return
+        val target = fitted.target ?: return
+        map.moveCamera(CameraUpdateFactory.newCameraPosition(
+            cameraAt(target, fitted.zoom.toFloat() + ZOOM_OFFSET, bearing = 0.0, tilt = 0.0),
+        ))
+    }
+
+    /** Degrees of longitude that [pixels] cover at the current zoom; a whole turn when unmeasurable. */
+    private fun longitudeWidth(pixels: Float): Double {
+        val camera = camera()
+        val world = measuredWorldPixelsAtZoomZero(camera.center, camera.zoom, projector()) ?: return FULL_TURN_DEGREES
+        return pixels / worldPixels(world, camera.zoom) * FULL_TURN_DEGREES
     }
 
     override fun resetBearing(onSettled: () -> Unit) {
@@ -385,6 +405,7 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         const val ZOOM_OFFSET = 1f
         const val SINGLE_POINT_ZOOM = 16f
         const val FIT_MARGIN_FRACTION = .08f
+        const val FULL_TURN_DEGREES = 360.0
         const val ATTRIBUTION_MARGIN_PX = 16
         const val MARKER_SOURCE = "discovery-markers"
         const val MARKER_LAYER = "discovery-markers"

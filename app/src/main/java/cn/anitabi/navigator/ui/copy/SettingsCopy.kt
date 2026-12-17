@@ -22,6 +22,20 @@ object SettingsCopy {
     const val LICENSES = "开源许可"
     const val PRIVACY_POLICY = "隐私政策"
     const val OPEN_FAILED = "没能打开系统设置"
+    const val LOCATION_CHECK = "定位检查"
+    const val LOCATION_CHECK_RUNNING = "正在检查，最多要等 20 秒"
+    const val LOCATION_CHECK_FAILED = "检查没能完成，请再试一次"
+    const val LOCATION_CHECK_AGAIN = "重新检查"
+    const val LOCATION_CHECK_COPY = "复制详情"
+    const val LOCATION_CHECK_COPY_FAILED = "没能复制，可以长按详情来选中"
+    const val LOCATION_CHECK_DETAILS = "详情"
+    const val LOCATION_CHECK_PRIVACY = "结果不含经纬度，只显示在这一页，不会上传"
+    const val LOCATION_CHECK_NO_PERMISSION = "还没有定位权限，允许定位后再检查"
+    const val LOCATION_CHECK_OFF = "系统定位已关闭，打开后再检查"
+    const val LOCATION_CHECK_NETWORK_WORKS = "这里不靠卫星也能定位"
+    const val LOCATION_CHECK_APPROXIMATE = "只允许了模糊定位，卫星定位没有检查，改成精确定位后再试"
+    const val LOCATION_CHECK_SATELLITE_ONLY = "这里只有卫星定位有结果，可以在系统设置里打开位置信息精确度和 Wi-Fi 扫描后再试"
+    const val LOCATION_CHECK_NOTHING = "这里拿不到位置，可以在系统设置里打开位置信息精确度和 Wi-Fi 扫描后再试"
     const val SOURCES_VALUE = "anitabi · Bangumi"
     const val SOURCE_ANITABI = "anitabi · CC BY-NC-SA 4.0"
     const val SOURCE_BANGUMI = "Bangumi"
@@ -34,6 +48,23 @@ object SettingsCopy {
 
     /** About page only; the copy style check leaves this one out on purpose. */
     fun version(name: String) = "版本 $name"
+}
+
+/** The update row under About. The release number says which one; the word for version stays out of copy. */
+object UpdateCopy {
+    const val CHECK = "检查更新"
+    const val CHECKING = "正在检查"
+    const val LATEST = "已是最新"
+    const val CHECK_FAILED = "没能连上 GitHub"
+    const val DOWNLOAD_FAILED = "没下完，点按继续"
+    const val BROKEN_DOWNLOAD = "文件不完整，点按重下"
+    const val NOT_INSTALLABLE = "安装包不能覆盖当前应用"
+    const val NO_SPACE = "存储空间不够"
+    const val INSTALLER_UNAVAILABLE = "没能打开系统安装程序"
+
+    fun available(release: String, megabytes: Long) = "$release 可下载 · $megabytes MB"
+    fun downloading(percent: Int) = "正在下载 $percent%"
+    fun ready(release: String) = "$release 可以安装"
 }
 
 object WelcomeCopy {

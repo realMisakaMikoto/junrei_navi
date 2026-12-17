@@ -42,7 +42,6 @@ import cn.anitabi.navigator.ui.design.Space
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression.eq
@@ -116,6 +115,9 @@ private fun routeColors(): RouteColors {
  * [padding] is the area covered by the card. It becomes the camera padding, so fitted routes,
  * the followed location and the attribution all stay in the part of the map the card leaves
  * free. The map fits its content again when the content or the settled padding changes.
+ *
+ * [approximateLocation] draws the location as a ring where it stands: it is old, or it only tells
+ * which station the user is at.
  */
 @Composable
 internal fun RouteMap(
@@ -124,6 +126,7 @@ internal fun RouteMap(
     padding: PaddingValues = PaddingValues(),
     currentLocation: GeoPoint? = null,
     followCurrentLocation: Boolean = false,
+    approximateLocation: Boolean = false,
 ) {
     if (content == null) {
         RouteMapUnavailable(modifier)
@@ -156,10 +159,12 @@ internal fun RouteMap(
         onViewportSizeChanged = { width, height -> viewport = IntSize(width, height) },
     )
 
-    LaunchedEffect(style, content, currentLocation, colors, stopIcons) {
+    LaunchedEffect(style, content, currentLocation, approximateLocation, colors, stopIcons) {
         val loaded = style?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
-        runCatching { drawRoute(loaded, content, currentLocation, colors, stopIcons) }
-            .onFailure { Log.w(LOG_TAG, "DRAW failed (${it.javaClass.name})") }
+        runCatching {
+            drawRoute(loaded, content, colors, stopIcons)
+            drawUser(loaded, currentLocation, approximateLocation)
+        }.onFailure { Log.w(LOG_TAG, "DRAW failed (${it.javaClass.name})") }
     }
 
     // Only a followed location moves the camera; a plain location update just redraws its dot.
@@ -203,7 +208,6 @@ private const val USER_STROKE = 0xffffffff.toInt()
 private fun drawRoute(
     style: Style,
     content: RouteMapContent,
-    currentLocation: GeoPoint?,
     colors: RouteColors,
     stopIcons: List<Bitmap>,
 ) {
@@ -228,8 +232,16 @@ private fun drawRoute(
     }
     style.getSourceAs<GeoJsonSource>(LINE_SOURCE)?.setGeoJson(FeatureCollection.fromFeatures(lines))
     style.getSourceAs<GeoJsonSource>(STOP_SOURCE)?.setGeoJson(FeatureCollection.fromFeatures(stops))
+}
+
+/** The user's dot, after [drawRoute] made its layer. A rough position swaps the colors: a ring, not a dot. */
+private fun drawUser(style: Style, location: GeoPoint?, approximate: Boolean) {
     style.getSourceAs<GeoJsonSource>(USER_SOURCE)?.setGeoJson(
-        FeatureCollection.fromFeatures(listOfNotNull(currentLocation?.let { Feature.fromGeometry(it.point()) })),
+        FeatureCollection.fromFeatures(listOfNotNull(location?.let { Feature.fromGeometry(it.point()) })),
+    )
+    style.getLayerAs<CircleLayer>(USER_LAYER)?.setProperties(
+        PropertyFactory.circleColor(if (approximate) USER_STROKE else USER_COLOR),
+        PropertyFactory.circleStrokeColor(if (approximate) USER_COLOR else USER_STROKE),
     )
 }
 
@@ -298,8 +310,7 @@ private fun fitRoute(
     } else {
         val coordinates = content.cameraCoordinates()
         if (coordinates.isEmpty()) return
-        val bounds = LatLngBounds.Builder().includes(coordinates.map { it.latLng() }).build()
-        val fitted = map.getCameraForLatLngBounds(bounds, intArrayOf(
+        val fitted = map.getCameraForLatLngBounds(mapBounds(coordinates), intArrayOf(
             insets.left + fitMargin, insets.top + fitMargin, insets.right + fitMargin, insets.bottom + fitMargin,
         ), 0.0, 0.0) ?: return
         // The fitted target is the centre of the padded area, so the card padding keeps it there.

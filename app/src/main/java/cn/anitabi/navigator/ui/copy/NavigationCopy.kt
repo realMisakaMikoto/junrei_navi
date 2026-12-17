@@ -7,6 +7,8 @@ object NavigationCopy {
     const val END_TRIP = "结束行程"
     const val REFRESH_TRANSIT = "刷新公交"
     const val REROUTING = "偏离了路线，正在重新规划"
+    const val TIMETABLE_WITHOUT_LOCATION = "地下信号弱，按时刻表继续"
+    const val WAITING_FOR_LOCATION = "正在等待定位"
     const val EDIT_FUTURE = "编辑后续地点"
     const val STOPS = "地点"
     const val SOURCE_GOOGLE = "路线来自 Google Routes"
