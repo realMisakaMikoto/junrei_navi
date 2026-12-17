@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 
@@ -42,6 +43,10 @@ internal object NavigationControlAvailability {
             NotificationManager.IMPORTANCE_NONE
     }
 
+    fun canShowOverlay(context: Context): Boolean = Settings.canDrawOverlays(context)
+
+    /** A trip in a map app needs one of these to be controlled without coming back here. */
+    fun hasExternalTripControl(context: Context): Boolean = canShowOverlay(context) || notificationsVisible(context)
 }
 
 internal fun userVisibleActivityPendingIntent(

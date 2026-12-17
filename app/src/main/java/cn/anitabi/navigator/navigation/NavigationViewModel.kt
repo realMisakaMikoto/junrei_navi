@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.navigation
 
 import android.app.Application
+import android.app.Service
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -16,6 +17,9 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.continueAfterVisitedStops
+import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.core.model.withVisitedStopsFirst
 import cn.anitabi.navigator.core.region.JapanRegionDataException
 import cn.anitabi.navigator.core.region.TerritoryRegionDataException
 import cn.anitabi.navigator.core.routing.ActiveTourEditException
@@ -26,6 +30,7 @@ import cn.anitabi.navigator.core.routing.editActiveTourFuture
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.StoredRoutingError
 import cn.anitabi.navigator.data.repository.TourRepository
+import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,6 +93,10 @@ class NavigationViewModel(
                     return@launch
                 }
                 if (NavigationRuntime.state.value.isRunning) return@launch
+                if (saved.plan.externalMap != null && progress.isPaused) {
+                    NavigationRuntime.update { navigationRuntimeAfterColdRecovery(it, waitingState(saved.plan, progress)) }
+                    return@launch
+                }
                 if (progress.state !in setOf(
                         NavigationState.PLANNED,
                         NavigationState.COMPLETED,
@@ -96,7 +105,11 @@ class NavigationViewModel(
                     !NavigationRuntime.state.value.isRunning &&
                     AndroidLocationProvider.hasLocationPermission(getApplication())
                 ) {
-                    start(saved.plan)
+                    if (saved.plan.externalMap == null) {
+                        start(saved.plan)
+                    } else {
+                        launchExternalTrip(saved.plan, ExternalNavigationService.ACTION_START)
+                    }
                 }
             } catch (exception: CancellationException) {
                 throw exception
@@ -113,7 +126,13 @@ class NavigationViewModel(
         }
     }
 
+    /** Starts a new trip. One for a map app goes straight to its first leg there. */
     fun start(plan: TourPlan) {
+        stopOtherService(plan)
+        if (plan.externalMap != null) {
+            openHandoff(HandoffMode.OPEN, plan.id, legIndex = null)
+            return
+        }
         val intent = Intent(getApplication(), NavigationService::class.java)
             .setAction(NavigationService.ACTION_START)
             .putExtra(NavigationService.EXTRA_TOUR_ID, plan.id)
@@ -125,6 +144,88 @@ class NavigationViewModel(
             }
         }
     }
+
+    /** Goes on with a trip already under way. One for a map app waits here until a leg is opened. */
+    fun resume(plan: TourPlan) {
+        if (plan.externalMap == null) start(plan) else launchExternalTrip(plan, ExternalNavigationService.ACTION_RESUME)
+    }
+
+    /** Goes on in a map app with the stops that are left, after their route could not be planned here. */
+    fun useExternalMap() {
+        val current = state.value
+        val progress = current.progress ?: return
+        val plan = current.plan?.takeIf { current.offersExternalMap } ?: return
+        viewModelScope.launch {
+            try {
+                val external = plan.withVisitedStopsFirst(progress).forExternalMap()
+                val continued = external.continueAfterVisitedStops(progress)
+                repository.save(external, continued)
+                NavigationRuntime.set(waitingState(external, continued))
+                start(external)
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                NavigationRuntime.update { it.copy(errorMessage = navigationFailureMessage(exception)) }
+            }
+        }
+    }
+
+    /** One step of the running trip in a map app, for the leg that is on screen. */
+    internal fun handOff(mode: HandoffMode) {
+        val current = state.value
+        openHandoff(mode, current.plan?.id ?: return, current.progress?.legIndex)
+    }
+
+    fun pauseExternalTrip() {
+        val app = getApplication<Application>()
+        app.startService(ExternalNavigationService.intent(app, ExternalNavigationService.ACTION_PAUSE, state.value.plan?.id))
+    }
+
+    fun permissionDenied(message: String) {
+        NavigationRuntime.update { it.copy(errorMessage = message) }
+    }
+
+    private fun launchExternalTrip(plan: TourPlan, action: String) {
+        val app = getApplication<Application>()
+        stopOtherService(plan)
+        // Without this permission the service may not come to the foreground, which Android answers with a crash.
+        val isStarted = AndroidLocationProvider.hasLocationPermission(app) && try {
+            ContextCompat.startForegroundService(app, ExternalNavigationService.intent(app, action, plan.id))
+            true
+        } catch (_: RuntimeException) {
+            false
+        }
+        if (!isStarted) {
+            val message = if (AndroidLocationProvider.hasFineLocationPermission(app)) {
+                ExternalMapCopy.REOPEN_APP
+            } else {
+                ExternalMapCopy.NEED_PRECISE_LOCATION
+            }
+            NavigationRuntime.update { it.copy(plan = plan, isRunning = false, errorMessage = message) }
+        }
+    }
+
+    private fun openHandoff(mode: HandoffMode, tourId: String, legIndex: Int?) {
+        val app = getApplication<Application>()
+        app.startActivity(ExternalMapHandoffActivity.intent(app, mode, tourId, legIndex))
+    }
+
+    /** Only one trip runs at a time, whichever way it is guided. */
+    private fun stopOtherService(plan: TourPlan) {
+        val app = getApplication<Application>()
+        val other = if (plan.externalMap == null) ExternalNavigationService::class.java else NavigationService::class.java
+        app.stopService(Intent(app, other))
+    }
+
+    private fun serviceFor(plan: TourPlan): Class<out Service> =
+        if (plan.externalMap == null) NavigationService::class.java else ExternalNavigationService::class.java
+
+    private fun waitingState(plan: TourPlan, progress: NavigationProgress) = NavigationRuntimeState(
+        plan = plan,
+        progress = progress,
+        instruction = externalTripInstruction(plan, progress),
+        isRunning = false,
+    )
 
     fun stop() {
         getApplication<Application>().startService(
@@ -312,9 +413,8 @@ class NavigationViewModel(
                             activeTourId = activeTourId,
                         )
                     ) {
-                        getApplication<Application>().stopService(
-                            Intent(getApplication(), NavigationService::class.java),
-                        )
+                        val app = getApplication<Application>()
+                        app.stopService(Intent(app, serviceFor(result.plan)))
                         val message = "后续点已保存，但导航已暂停，请手动恢复"
                         NavigationRuntime.set(
                             NavigationRuntimeState(
@@ -358,8 +458,9 @@ class NavigationViewModel(
                     }
                 }
             }
-            val intent = Intent(getApplication(), NavigationService::class.java)
-                .setAction(NavigationService.ACTION_RELOAD_TOUR)
+            val isExternal = plan.externalMap != null
+            val intent = Intent(getApplication(), serviceFor(plan))
+                .setAction(if (isExternal) ExternalNavigationService.ACTION_RELOAD else NavigationService.ACTION_RELOAD_TOUR)
                 .putExtra(NavigationService.EXTRA_TOUR_ID, plan.id)
                 .putExtra(NavigationService.EXTRA_RESULT_RECEIVER, receiver)
             try {

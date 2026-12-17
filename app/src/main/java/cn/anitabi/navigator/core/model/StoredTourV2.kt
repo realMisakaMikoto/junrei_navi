@@ -30,12 +30,14 @@ data class StoredTourV2(
     val dwellingUntilEpochMillis: Long? = null,
     val offRouteSinceEpochMillis: Long? = null,
     val lastRerouteEpochMillis: Long? = null,
-    // Before v0.4 this record also held `executionStrategy` and `externalRouteFallback` for handing
-    // legs to the Google Maps or AMap apps. Both are ignored on read; every route now runs in the app.
+    // Before v0.4 this record also held `executionStrategy` and `externalRouteFallback`, which chose a
+    // map app by region. Both are ignored on read, so those trips are planned in the app.
     val mapProvider: MapProvider? = null,
     val regionDataVersion: String? = null,
     val isPaused: Boolean = false,
     val pausedAtEpochMillis: Long? = null,
+    /** Set when a map app guides this trip leg by leg because no route could be planned here. */
+    val externalMap: ExternalMapApp? = null,
 ) {
     init {
         require(schemaVersion == SCHEMA_VERSION) { "Unsupported stored tour schema" }
@@ -82,7 +84,7 @@ data class StoredTourV2(
             mapProvider = resolvedMapProvider,
             coordinateSystem = CoordinateSystem.WGS84,
             regionDataVersion = resolvedRegionDataVersion,
-        )
+        ).let { plan -> externalMap?.let(plan::forExternalMap) ?: plan }
     }
 
     fun toNavigationProgress(): NavigationProgress {
@@ -153,6 +155,7 @@ data class StoredTourV2(
             regionDataVersion = plan.regionDataVersion,
             isPaused = progress?.isPaused ?: false,
             pausedAtEpochMillis = progress?.pausedAtEpochMillis,
+            externalMap = plan.externalMap,
         )
 
         private fun inferSelectedAnimes(plan: TourPlan): List<Anime> {

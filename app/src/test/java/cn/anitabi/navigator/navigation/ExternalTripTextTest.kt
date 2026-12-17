@@ -1,0 +1,99 @@
+package cn.anitabi.navigator.navigation
+
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.ExternalMapApp
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.ui.copy.ExternalMapCopy
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ExternalTripTextTest {
+    @Test
+    fun `each state offers the one step that fits it`() {
+        val steps = NavigationState.entries.associateWith { externalTripStep(progress(it)) }
+
+        assertEquals(HandoffMode.OPEN, steps[NavigationState.NAVIGATING])
+        assertEquals(HandoffMode.ARRIVE, steps[NavigationState.ARRIVING])
+        assertEquals(HandoffMode.NEXT, steps[NavigationState.DWELLING])
+        assertEquals(HandoffMode.NEXT, steps[NavigationState.NEXT_STOP])
+        assertNull(steps[NavigationState.COMPLETED])
+        assertNull(steps[NavigationState.ENDED])
+        assertNull(externalTripStep(progress(NavigationState.NAVIGATING).copy(isPaused = true)))
+        assertEquals(ExternalMapCopy.LEAVE_EARLY, externalTripStepLabel(progress(NavigationState.DWELLING)))
+        assertEquals(ExternalMapCopy.NEXT_LEG, externalTripStepLabel(progress(NavigationState.NEXT_STOP)))
+    }
+
+    @Test
+    fun `the window names the stop, the leg and the distance`() {
+        val text = overlayText(plan(), progress(NavigationState.NAVIGATING), targetDistanceMeters = 1_234.0)
+
+        assertEquals("目标 · 一号", text.title)
+        assertEquals("第 1/3 段 · 1.2 公里", text.summary)
+        assertEquals("路线由 Google 地图规划", text.status)
+        assertEquals("1/3", text.legCounter)
+        assertEquals(ExternalMapCopy.OPEN_LEG, text.step)
+        assertTrue(text.isStepEnabled)
+        assertFalse(text.canLeaveEarly)
+    }
+
+    @Test
+    fun `while staying only leaving early is possible`() {
+        val text = overlayText(plan(), progress(NavigationState.DWELLING), targetDistanceMeters = null)
+
+        assertEquals("第 1/3 段 · 等待定位", text.summary)
+        assertEquals(ExternalMapCopy.STAYING, text.step)
+        assertFalse(text.isStepEnabled)
+        assertTrue(text.canLeaveEarly)
+    }
+
+    @Test
+    fun `the way back is named after where the trip started`() {
+        val back = progress(NavigationState.NAVIGATING).copy(legIndex = 2)
+
+        assertEquals("前往 出发时的位置，路线由 Google 地图规划", externalTripInstruction(plan(), back))
+        assertEquals(ExternalMapCopy.PAUSED, externalTripInstruction(plan(), back.copy(isPaused = true)))
+    }
+
+    @Test
+    fun `the name of the work makes room for the stop`() {
+        val named = plan().let { plan ->
+            plan.copy(selectedPoints = plan.selectedPoints.map { it.copy(name = "《作品》· ${it.name}") })
+        }
+
+        assertEquals("一号", externalTripTarget(named, progress(NavigationState.NAVIGATING)))
+        val odd = named.copy(selectedPoints = named.selectedPoints.map { it.copy(name = "《看板》前") })
+        assertEquals("《看板》前", externalTripTarget(odd, progress(NavigationState.NAVIGATING)))
+    }
+
+    private fun progress(state: NavigationState) = NavigationProgress("tour", state = state)
+
+    private fun plan(): TourPlan {
+        val points = listOf("一号", "二号").mapIndexed { index, name ->
+            PilgrimagePoint("point-$index", name, GeoPoint(35.0 + index, 139.0))
+        }
+        return TourPlan(
+            id = "tour",
+            anime = Anime(1, "TEST_ONLY"),
+            selectedPoints = points,
+            orderedPoints = points,
+            legs = emptyList(),
+            mode = TravelMode.TRANSIT,
+            objective = RouteObjective.FASTEST,
+            endPolicy = EndPolicy.RETURN_TO_START,
+            estimatedDurationSeconds = 0.0,
+            attribution = emptyList(),
+            initialStart = GeoPoint(34.9, 139.0),
+        ).forExternalMap(ExternalMapApp.GOOGLE_MAPS)
+    }
+}

@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.ui.planner
 
 import android.Manifest
+import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -34,5 +35,21 @@ class NavigationPermissionsTest {
             PermissionCopy.NAV_LOCATION_AND_NOTIFICATIONS,
             navigationPermissionError(hasLocation = false, hasNotifications = false),
         )
+    }
+
+    @Test
+    fun `a trip in a map app asks for the precise location and takes either control`() {
+        assertTrue(externalTripRuntimePermissions(hasPreciseLocation = true, hasNotifications = true).isEmpty())
+        assertEquals(
+            listOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ),
+            externalTripRuntimePermissions(hasPreciseLocation = false, hasNotifications = false),
+        )
+        assertNull(externalTripProblem(hasPreciseLocation = true, hasControl = true))
+        assertEquals(ExternalMapCopy.NEED_PRECISE_LOCATION, externalTripProblem(hasPreciseLocation = false, hasControl = true))
+        assertEquals(ExternalMapCopy.NEED_CONTROL, externalTripProblem(hasPreciseLocation = true, hasControl = false))
     }
 }

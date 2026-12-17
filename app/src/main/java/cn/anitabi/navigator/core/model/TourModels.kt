@@ -156,6 +156,8 @@ data class TourPlan(
     val mapProvider: MapProvider = MapProvider.GOOGLE,
     val coordinateSystem: CoordinateSystem = CoordinateSystem.WGS84,
     val regionDataVersion: String? = null,
+    /** Set when a map app guides this trip leg by leg; null when the app plans and guides it. */
+    val externalMap: ExternalMapApp? = null,
 )
 
 @Serializable

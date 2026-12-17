@@ -39,6 +39,7 @@ import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.settings.openBackgroundSettings
 import cn.anitabi.navigator.ui.map.routeMapContent
+import cn.anitabi.navigator.ui.planner.rememberExternalTripStarter
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
 
@@ -62,6 +63,7 @@ fun NavigationRoute(
         MissingNavigationState(state.errorMessage ?: NavigationCopy.NONE, onBack = { onBack(null) })
         return
     }
+    val startExternalTrip = rememberExternalTripStarter(onDenied = viewModel::permissionDenied)
     val actions = NavigationActions(
         onBack = { onBack(plan.id) },
         onStop = {
@@ -71,6 +73,12 @@ fun NavigationRoute(
         onArrived = viewModel::markArrived,
         onRefreshTransit = viewModel::refreshTransit,
         onEditFuture = { viewModel.openFutureEditor(availablePoints) },
+        onUseExternalMap = { startExternalTrip(viewModel::useExternalMap) },
+        externalTrip = ExternalTripActions(
+            onStep = viewModel::handOff,
+            onPause = viewModel::pauseExternalTrip,
+            onResume = { startExternalTrip { viewModel.resume(plan) } },
+        ),
         onOpenBackgroundSettings = {
             onBackgroundTipDone()
             openBackgroundSettings(context)
@@ -132,7 +140,7 @@ internal fun NavigationScreen(
 private fun NavigationBackground(plan: TourPlan, state: NavigationRuntimeState, kind: NavigationKind, padding: PaddingValues) {
     when (kind) {
         NavigationKind.RECOVER -> Box(Modifier.fillMaxSize().background(LocalAppColors.current.surfaceMuted))
-        NavigationKind.ROAD, NavigationKind.TRANSIT -> {
+        NavigationKind.ROAD, NavigationKind.TRANSIT, NavigationKind.EXTERNAL -> {
             val content = remember(plan) { routeMapContent(plan) }
             RouteMap(
                 content = content,

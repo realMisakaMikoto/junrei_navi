@@ -15,7 +15,7 @@ class PlannerFailureMessageTest {
         val message = plannerFailureMessage(ApiException.QuotaExhausted())
 
         assertEquals(
-            "这个月大家共用的路线查询次数用完了，下个月恢复，不会产生费用",
+            "大家共用的路线查询次数用完了，最晚下个月初恢复，不会产生费用",
             message,
         )
     }

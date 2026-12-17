@@ -28,6 +28,7 @@ import cn.anitabi.navigator.core.navigation.NavigationEngine
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
 import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.core.navigation.afterRouteRefresh
+import cn.anitabi.navigator.core.routing.isExternalMapFailure
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import java.time.OffsetDateTime
@@ -286,6 +287,7 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
                 },
                 saveAsUnresolved = routeRefreshRequired,
                 expectedGeneration = generation,
+                offersExternalMap = routeRefreshRequired && isExternalMapFailure(exception),
             )
         }
     }
@@ -696,6 +698,7 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
         message: String,
         saveAsUnresolved: Boolean = false,
         expectedGeneration: Long = navigationGeneration,
+        offersExternalMap: Boolean = false,
     ) {
         if (stopping || expectedGeneration != navigationGeneration) return
         stopping = true
@@ -717,7 +720,7 @@ class NavigationService : Service(), LocationListener, TextToSpeech.OnInitListen
         val previousCleanup = cleanupJob
         val pendingSave = progressSaveJob
         NavigationRuntime.update { previous ->
-            navigationRuntimeAfterFailure(previous, currentPlan, progress, message)
+            navigationRuntimeAfterFailure(previous, currentPlan, progress, message).copy(offersExternalMap = offersExternalMap)
         }
         cleanupJob = serviceScope.launch {
             previousCleanup?.join()
@@ -953,7 +956,7 @@ internal suspend fun completeNavigationCleanup(
 }
 
 internal fun navigationFailureMessage(throwable: Throwable): String = when (throwable) {
-    is ApiException.QuotaExhausted -> "本月共享路线额度已用尽，暂时无法开始；不会继续产生费用"
+    is ApiException.QuotaExhausted -> "大家共用的路线查询次数用完了，暂时无法开始；最晚下个月初恢复，不会产生费用"
     is ApiException.RateLimited -> "请求过于频繁，请稍后再试"
     is ApiException.Unauthenticated -> "匿名连接失败，请检查网络后重试"
     is ApiException.InvalidArgument -> "路线请求参数无效，请返回重新生成路线"

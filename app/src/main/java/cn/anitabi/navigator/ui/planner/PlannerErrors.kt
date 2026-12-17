@@ -46,6 +46,7 @@ internal fun PlannerErrorCard(
     unavailableRouteSegment: UnavailableRouteSegment?,
     onShowDetails: () -> Unit,
     modifier: Modifier = Modifier,
+    onUseExternalMap: (() -> Unit)? = null,
 ) {
     Surface(
         color = MaterialTheme.colorScheme.errorContainer,
@@ -93,6 +94,7 @@ internal fun PlannerErrorCard(
                     }
                 }
                 Text(message, style = MaterialTheme.typography.bodyMedium)
+                onUseExternalMap?.let { ExternalMapAction(it) }
             }
         }
     }

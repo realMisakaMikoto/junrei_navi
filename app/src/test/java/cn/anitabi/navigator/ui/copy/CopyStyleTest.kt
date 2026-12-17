@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.copy
 
+import cn.anitabi.navigator.core.model.ExternalMapApp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,7 +11,7 @@ class CopyStyleTest {
     private val objects: List<Any> = listOf(
         CommonCopy, HomeCopy, SearchCopy, WorkCopy, PointCopy, TripCopy, TripsCopy,
         PlannerCopy, PreviewCopy, RouteMapCopy, NavigationCopy, FutureStopsCopy, SavedTripCopy, SettingsCopy, WelcomeCopy, PermissionCopy,
-        MessageCopy, RouteErrorCopy, DraftCopy, ImageCopy, MapCopy, TransitCopy,
+        MessageCopy, RouteErrorCopy, DraftCopy, ImageCopy, MapCopy, TransitCopy, ExternalMapCopy,
     )
 
     private fun constants(): Map<String, String> = objects.flatMap { obj ->
@@ -55,6 +56,20 @@ class CopyStyleTest {
         "transitBoard" to TransitCopy.boardPlatform("A"),
         "transitAlight" to TransitCopy.alightPlatform("B"),
         "transitPassing" to TransitCopy.passing("一站 → 二站"),
+    ) + ExternalMapApp.entries.flatMap { app ->
+        listOf(
+            "externalName$app" to ExternalMapCopy.name(app),
+            "externalPreview$app" to ExternalMapCopy.preview(app),
+            "externalOpenIn$app" to ExternalMapCopy.openIn(app),
+            "externalPlannedBy$app" to ExternalMapCopy.plannedBy(app),
+            "externalFailed$app" to ExternalMapCopy.failed(app),
+            "externalHeading$app" to ExternalMapCopy.heading("海港站", app),
+        )
+    } + mapOf(
+        "externalArriving" to ExternalMapCopy.arriving("海港站"),
+        "externalStaying" to ExternalMapCopy.staying("海港站"),
+        "externalTarget" to ExternalMapCopy.overlayTarget("海港站"),
+        "externalSummary" to ExternalMapCopy.overlaySummary(1, 3, CommonCopy.distance(850.0)),
     )
 
     private val banned = listOf(

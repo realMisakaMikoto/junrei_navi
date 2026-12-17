@@ -77,6 +77,7 @@ fun PlannerRoute(
             navigationPermissionLauncher.launch(permissions.toTypedArray())
         }
     }
+    val startExternalTrip = rememberExternalTripStarter(onDenied = viewModel::navigationPermissionDenied)
     val plan = state.plan
     if (state.isRestoringDraft || state.draftRecoveryError != null) {
         PlannerRestorePage(DraftCopy.RESTORING_TITLE, onBack) {
@@ -93,6 +94,7 @@ fun PlannerRoute(
             Notice(DraftCopy.SAVED_BODY)
             if (state.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = LocalAppColors.current.ink)
             state.errorMessage?.let { Notice(it, warning = true) }
+            if (state.externalMapPlan != null && !state.isLoading) ExternalMapAction(viewModel::useExternalMap)
             if (!state.isLoading) {
                 InkButton(CommonCopy.RETRY, viewModel::generate, Modifier.fillMaxWidth().padding(top = Space.m))
             }
@@ -124,10 +126,17 @@ fun PlannerRoute(
                 onTransitTravelModeToggle = viewModel::toggleTransitTravelMode,
                 onDwellChange = viewModel::setDwellMinutes,
                 onGenerate = viewModel::generate,
+                onUseExternalMap = viewModel::useExternalMap,
                 onCloseRoute = if (state.restoredTourId != null) onBack else viewModel::clearPlan,
                 onMove = viewModel::moveDraft,
                 onApplyOrder = viewModel::applyManualOrder,
-                onStartNavigation = { plan?.let(startNavigation) },
+                onStartNavigation = {
+                    when {
+                        plan == null -> Unit
+                        plan.externalMap != null -> startExternalTrip { onStartNavigation(plan) }
+                        else -> startNavigation(plan)
+                    }
+                },
             ),
             mapContent = { padding ->
                 RouteMap(if (plan != null) route else stops, Modifier.fillMaxSize(), padding)

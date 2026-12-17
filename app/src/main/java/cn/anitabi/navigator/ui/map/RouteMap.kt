@@ -216,7 +216,8 @@ private fun drawRoute(
         val geometry = leg.geometry.ifEmpty { listOf(leg.from, leg.to) }.withoutConsecutiveDuplicates()
         if (geometry.size < 2) return@mapNotNull null
         Feature.fromGeometry(LineString.fromLngLats(geometry.map { it.point() })).apply {
-            addBooleanProperty(PROPERTY_WALK, content.transit && leg.mode == TravelMode.WALK)
+            // Dots also where only the order is known, so that a straight line never passes for a route.
+            addBooleanProperty(PROPERTY_WALK, leg.geometry.isEmpty() || content.transit && leg.mode == TravelMode.WALK)
         }
     }
     val stops = content.stops.mapIndexed { index, stop ->
