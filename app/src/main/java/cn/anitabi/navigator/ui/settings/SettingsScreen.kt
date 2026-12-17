@@ -58,7 +58,7 @@ import cn.anitabi.navigator.ui.design.SwitchRow
 private const val REPOSITORY_URL = "https://github.com/realMisakaMikoto/junrei_navi/blob/main"
 private const val LICENSE_URL = "$REPOSITORY_URL/LICENSE"
 private const val PRIVACY_URL = "$REPOSITORY_URL/PRIVACY.md"
-private val CONTENT_MAX_WIDTH = 640.dp
+internal val CONTENT_MAX_WIDTH = 640.dp
 
 private val AppearanceOrder = listOf(AppAppearance.SYSTEM, AppAppearance.LIGHT, AppAppearance.DARK)
 private val AppearanceLabels = listOf(SettingsCopy.FOLLOW_SYSTEM, SettingsCopy.LIGHT, SettingsCopy.DARK)
@@ -96,6 +96,14 @@ fun SettingsScreen(
     var telemetry by remember(telemetryConsentController) { mutableStateOf(telemetryConsentController.currentConsent()) }
     var dialog by rememberSaveable { mutableStateOf<SettingsDialog?>(null) }
     var openFailed by rememberSaveable { mutableStateOf(false) }
+    var locationCheckOpen by rememberSaveable { mutableStateOf(false) }
+    // Remembered above the early return so the list is where it was when the check closes.
+    val listScroll = rememberScrollState()
+
+    if (locationCheckOpen) {
+        LocationCheckScreen(onBack = { locationCheckOpen = false })
+        return
+    }
 
     Column(Modifier.fillMaxSize().background(c.surface).testTag(TestTags.SETTINGS)) {
         Row(
@@ -110,7 +118,7 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = Space.xs).semantics { heading() },
             )
         }
-        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag(TestTags.SETTINGS_CONTENT), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().verticalScroll(listScroll).testTag(TestTags.SETTINGS_CONTENT), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier
                     .widthIn(max = CONTENT_MAX_WIDTH)
@@ -167,6 +175,7 @@ fun SettingsScreen(
                 SettingRow(SettingsCopy.SOURCES, onClick = { dialog = SettingsDialog.SOURCES }, value = SettingsCopy.SOURCES_VALUE)
                 SettingRow(SettingsCopy.LICENSES, onClick = { openLink(LICENSE_URL) })
                 SettingRow(SettingsCopy.PRIVACY_POLICY, onClick = { openLink(PRIVACY_URL) })
+                SettingRow(SettingsCopy.LOCATION_CHECK, onClick = { locationCheckOpen = true })
             }
         }
     }
