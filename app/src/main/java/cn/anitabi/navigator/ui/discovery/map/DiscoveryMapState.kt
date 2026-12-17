@@ -98,7 +98,7 @@ internal class DiscoveryMapSession(val map: DiscoveryMapAdapter) {
 
     /**
      * Screen pixels the world spans at zoom 0, measured once through this map's projection. The map
-     * nominally uses 256 dp; a measurement close to that snaps to it so tiles stay exact.
+     * nominally uses 256 dp; a measurement close to that snaps to it.
      */
     fun worldPixelsAtZoomZero(density: Float): Double {
         measuredWorldPixels?.let { return it }

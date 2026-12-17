@@ -15,8 +15,20 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.expressions.Expression.get
+import org.maplibre.android.style.expressions.Expression.interpolate
+import org.maplibre.android.style.expressions.Expression.linear
+import org.maplibre.android.style.expressions.Expression.stop
+import org.maplibre.android.style.expressions.Expression.toColor
+import org.maplibre.android.style.expressions.Expression.zoom
+import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory.circleColor
+import org.maplibre.android.style.layers.PropertyFactory.circlePitchScale
+import org.maplibre.android.style.layers.PropertyFactory.circleRadius
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
 import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
 import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
 import org.maplibre.android.style.layers.PropertyFactory.iconImage
@@ -25,11 +37,10 @@ import org.maplibre.android.style.layers.PropertyFactory.iconPitchAlignment
 import org.maplibre.android.style.layers.PropertyFactory.iconRotate
 import org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment
 import org.maplibre.android.style.layers.PropertyFactory.symbolSortKey
-import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
-import org.maplibre.android.style.sources.RasterSource
 import org.maplibre.android.style.sources.TileSet
+import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
@@ -37,7 +48,7 @@ import org.maplibre.geojson.Point
 /**
  * Discovery on MapLibre. Coordinates are WGS-84 throughout, so display and source coordinates are
  * the same. Zoom crosses this boundary in Google's scale (a 256 dp world at zoom 0) because the
- * discovery logic, the saved cameras and the dot tiles were all tuned to it; MapLibre's own zoom is
+ * discovery logic, the saved cameras and the dot sizes were all tuned to it; MapLibre's own zoom is
  * one level lower for the same view.
  *
  * The map may change style at any time (a theme switch), which drops everything added at runtime,
@@ -45,7 +56,7 @@ import org.maplibre.geojson.Point
  */
 internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : DiscoveryMapAdapter {
     private class MarkerEntry(val coordinate: GeoPoint, val imageId: String, val offset: FloatArray, val z: Float)
-    private class DotEntry(val tileId: String, val zIndex: Float)
+    private class DotEntry(val tileId: String, val zIndex: Float, val strokeColor: Int)
     private class UserEntry(val coordinate: GeoPoint, val imageId: String, val rotation: Float)
 
     private val handler = Handler(Looper.getMainLooper())
@@ -155,7 +166,7 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
             ?.let { GeoPoint(it.latitude, it.longitude.wrapLongitude()) }
 
     override fun addDotOverlay(source: DiscoveryDotSource, zIndex: Float, onTile: () -> Unit): DiscoveryDotOverlay {
-        val entry = DotEntry(LocalTileServer.register({ x, y, zoom -> source.tile(x, y, zoom) }, onTile), zIndex)
+        val entry = DotEntry(LocalTileServer.register({ x, y, zoom -> source.tile(x, y, zoom) }, onTile), zIndex, source.strokeColor)
         dots += entry
         style?.let { installDots(it, entry) }
         return DiscoveryDotOverlay {
@@ -296,9 +307,18 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
             setMinZoom(0f)
             setMaxZoom(MAX_DOT_TILE_ZOOM)
         }
-        loaded.addSource(RasterSource(id, tiles, DOT_TILE_SIZE))
+        // Made in the app each time, so they must not push base map tiles out of the disk cache.
+        loaded.addSource(VectorSource(id, tiles).apply { setVolatile(true) })
+        // The map sizes the dots, not the tiles: a tile of another zoom, shown while a zoom is under
+        // way, still has dots of the right size. Within a tile they draw in the tile's order.
+        val dots = CircleLayer(id, id).withSourceLayer(DOT_TILE_LAYER).withProperties(
+            circleColor(toColor(get(DOT_COLOR_PROPERTY))), circleStrokeColor(entry.strokeColor),
+            circleRadius(dotSize(DOT_SMALL_RADIUS_DP, DOT_LARGE_RADIUS_DP)),
+            circleStrokeWidth(dotSize(DOT_SMALL_STROKE_DP, DOT_LARGE_STROKE_DP)),
+            circlePitchScale(Property.CIRCLE_PITCH_SCALE_VIEWPORT),
+        )
         // Newer dot layers draw above older ones, and every dot layer under the markers.
-        loaded.addLayerBelow(RasterLayer(id, id), MARKER_LAYER)
+        loaded.addLayerBelow(dots, MARKER_LAYER)
     }
 
     private fun scheduleFlush() {
@@ -367,13 +387,16 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         const val USER_LAYER = "discovery-user"
         const val USER_IMAGE = "discovery-user"
         const val TILEJSON_VERSION = "2.2.0"
-        /** Dot tiles are 256 dp, so MapLibre asks for them at Google's tile zoom. */
-        const val DOT_TILE_SIZE = 256
         const val MAX_DOT_TILE_ZOOM = 22f
 
         private fun dotLayerId(entry: DotEntry) = "discovery-dots:${entry.tileId}"
     }
 }
+
+/** A dot size that follows [discoveryDotStyle] at every moment of a zoom, in logical pixels. */
+private fun dotSize(smallDp: Float, largeDp: Float): Expression = interpolate(linear(), zoom(),
+    stop(DOT_SMALL_ZOOM - MapLibreDiscoveryMapAdapter.ZOOM_OFFSET, smallDp),
+    stop(DOT_LARGE_ZOOM - MapLibreDiscoveryMapAdapter.ZOOM_OFFSET, largeDp))
 
 /** Icon offset in MapLibre's logical pixels that puts the bitmap's anchor on the coordinate. */
 private fun anchorOffset(icon: DiscoveryMarkerBitmap): FloatArray {

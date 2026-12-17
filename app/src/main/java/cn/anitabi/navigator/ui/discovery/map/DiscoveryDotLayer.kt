@@ -34,7 +34,7 @@ internal object DotLayerSwapPolicy {
 }
 
 /** What a dot layer was drawn for; any change needs new tiles. */
-internal data class DiscoveryDotLayerKey(val signature: Long, val dark: Boolean, val density: Float, val tileScreenPx: Int)
+internal data class DiscoveryDotLayerKey(val signature: Long, val dark: Boolean)
 
 /**
  * Owns the dot overlays of one map on Main. The tile cache is never cleared in place: a change adds
