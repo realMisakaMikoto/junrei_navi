@@ -58,4 +58,29 @@ object TransitRefreshPolicy {
         leg ?: return null
         return if (state in LEG_FINISHED_STATES) leg.to else leg.from
     }
+
+    /**
+     * Whether a route planned again for [askedAt] still fits guidance that has since reached
+     * [current]. Every route planned again is checked here, the one after leaving a road route
+     * included. One planned at the end of a leg covers everything after that leg, so it still fits
+     * while the user is at that end or has only started the next leg: guidance leaves a finished
+     * leg a second after reaching it, sooner than any route comes back. Once a place is completed
+     * or guidance is past the start of the next leg, the route would lead back, so it does not
+     * fit. One planned while a leg is under way fits only as long as nothing has changed.
+     */
+    fun stillApplies(askedAt: NavigationProgress, current: NavigationProgress): Boolean {
+        if (current == askedAt) return true
+        if (askedAt.state !in LEG_FINISHED_STATES) return false
+        val stillAtEnd = current.legIndex == askedAt.legIndex && current.state in LEG_FINISHED_STATES
+        val startedNextLeg = current.legIndex == askedAt.legIndex + 1 && current.state == NavigationState.NAVIGATING
+        return (stillAtEnd || startedNextLeg) && current.apartFromLegPosition() == askedAt.apartFromLegPosition()
+    }
+
+    /** Everything but where on the trip guidance is: completed places and the rest must not change. */
+    private fun NavigationProgress.apartFromLegPosition(): NavigationProgress = copy(
+        legIndex = 0,
+        stepIndex = 0,
+        state = NavigationState.PLANNED,
+        dwellingUntilEpochMillis = null,
+    )
 }

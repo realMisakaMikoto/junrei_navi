@@ -135,6 +135,123 @@ class TransitRefreshPolicyTest {
         assertEquals(SEEN, TransitRefreshPolicy.origin(null, NavigationState.NAVIGATING, TimedLocation(SEEN, NOW - 1_000L), NOW))
     }
 
+    @Test
+    fun `a route planned again at a completed stop still applies once guidance moves into the next leg`() {
+        val plan = twoStopTransitPlan()
+        val engine = NavigationEngine(plan, NavigationProgress(tourId = plan.id, state = NavigationState.ARRIVING))
+        engine.onTick(NOW)
+        val atStop = engine.onTick(NOW + 1_000L)
+        assertEquals(NavigationState.NEXT_STOP, atStop.progress.state)
+        assertTrue(TransitRefreshPolicy.shouldRefresh(plan, atStop.progress, atStop.targetPointId, NOW + 1_000L))
+
+        // The service ticks once a second, so guidance is here before any route comes back.
+        engine.onTick(NOW + 2_000L)
+
+        assertEquals(NavigationState.NAVIGATING, engine.progress.state)
+        assertEquals(1, engine.progress.legIndex)
+        assertTrue(TransitRefreshPolicy.stillApplies(askedAt = atStop.progress, current = engine.progress))
+    }
+
+    @Test
+    fun `a route planned again after a missed connection still applies once guidance moves onto the ride`() {
+        val departure = java.time.OffsetDateTime.parse("2026-07-29T09:10:00+09:00").toInstant().toEpochMilli()
+        val late = departure + TransitRefreshPolicy.MISSED_CONNECTION_GRACE_MILLIS + 1
+        val plan = twoLegTransitPlan(nextDeparture = "2026-07-29T09:10:00+09:00")
+        val engine = NavigationEngine(plan, NavigationProgress(tourId = plan.id, state = NavigationState.ARRIVING))
+        val atChange = engine.onTick(late)
+        assertEquals(NavigationState.NEXT_STOP, atChange.progress.state)
+        assertTrue(TransitRefreshPolicy.shouldRefresh(plan, atChange.progress, atChange.targetPointId, late))
+
+        engine.onTick(late + 1_000L)
+
+        assertEquals(NavigationState.NAVIGATING, engine.progress.state)
+        assertEquals(1, engine.progress.legIndex)
+        assertTrue(TransitRefreshPolicy.stillApplies(askedAt = atChange.progress, current = engine.progress))
+    }
+
+    @Test
+    fun `a route planned again at a stop is dropped once guidance has gone past the start of the next leg`() {
+        val plan = twoStopTransitPlan()
+        val engine = NavigationEngine(plan, NavigationProgress(tourId = plan.id, state = NavigationState.ARRIVING))
+        engine.onTick(NOW)
+        val atStop = engine.onTick(NOW + 1_000L).progress
+        engine.onTick(NOW + 2_000L)
+
+        // The user reaches the next place before the new route comes back.
+        engine.onLocation(plan.legs[1].to, NOW + 3_000L, accuracyMeters = 5.0)
+        assertEquals(NavigationState.ARRIVING, engine.progress.state)
+        assertFalse(TransitRefreshPolicy.stillApplies(askedAt = atStop, current = engine.progress))
+        engine.onTick(NOW + 4_000L)
+        assertFalse(TransitRefreshPolicy.stillApplies(askedAt = atStop, current = engine.progress))
+
+        val onNextLeg = atStop.copy(legIndex = 1, state = NavigationState.NAVIGATING)
+        listOf(
+            onNextLeg.copy(legIndex = 2),
+            onNextLeg.copy(completedPointIds = atStop.completedPointIds + "next"),
+            atStop.copy(state = NavigationState.COMPLETED),
+            onNextLeg.copy(tourId = "other"),
+        ).forEach { current ->
+            assertFalse("$current", TransitRefreshPolicy.stillApplies(askedAt = atStop, current = current))
+        }
+    }
+
+    @Test
+    fun `a route planned again at the end of a leg still applies while the user is at that end`() {
+        val dwelling = NavigationProgress(
+            tourId = "tour",
+            state = NavigationState.DWELLING,
+            completedPointIds = setOf("stop"),
+            dwellingUntilEpochMillis = NOW,
+        )
+        val leaving = dwelling.copy(state = NavigationState.NEXT_STOP, dwellingUntilEpochMillis = null)
+
+        assertTrue(TransitRefreshPolicy.stillApplies(askedAt = dwelling, current = leaving))
+        assertTrue(
+            TransitRefreshPolicy.stillApplies(
+                askedAt = dwelling,
+                current = leaving.copy(legIndex = 1, state = NavigationState.NAVIGATING),
+            ),
+        )
+        // A change of trains completes nothing, but arriving at a place completes it, and a route
+        // planned before that still leads there.
+        val arriving = NavigationProgress(tourId = "tour", state = NavigationState.ARRIVING)
+        assertTrue(TransitRefreshPolicy.stillApplies(askedAt = arriving, current = arriving.copy(state = NavigationState.NEXT_STOP)))
+        assertFalse(TransitRefreshPolicy.stillApplies(askedAt = arriving, current = dwelling))
+    }
+
+    @Test
+    fun `a route planned again while a leg is under way applies only while guidance stays put`() {
+        val askedAt = NavigationProgress(tourId = "tour", legIndex = 1, state = NavigationState.NAVIGATING)
+
+        assertTrue(TransitRefreshPolicy.stillApplies(askedAt = askedAt, current = askedAt))
+        listOf(
+            askedAt.copy(stepIndex = 1),
+            askedAt.copy(state = NavigationState.ARRIVING),
+            askedAt.copy(legIndex = 2),
+        ).forEach { current ->
+            assertFalse("$current", TransitRefreshPolicy.stillApplies(askedAt = askedAt, current = current))
+        }
+    }
+
+    /** A ride to the place "stop", then a ride on to the place "next", with no time spent at either. */
+    private fun twoStopTransitPlan(): TourPlan {
+        val plan = transitPlan(cancelled = false)
+        val toStop = plan.legs.single()
+        val next = PilgrimagePoint("next", "Next", GeoPoint(35.2, 139.2))
+        val onward = toStop.copy(
+            from = toStop.to,
+            to = next.coordinate,
+            geometry = listOf(toStop.to, next.coordinate),
+            destinationPointId = next.id,
+        )
+        return plan.copy(
+            selectedPoints = plan.selectedPoints + next,
+            orderedPoints = plan.orderedPoints + next,
+            legs = listOf(toStop, onward),
+            dwellMinutes = 0,
+        )
+    }
+
     private fun transitPlan(cancelled: Boolean): TourPlan {
         val from = GeoPoint(35.0, 139.0)
         val to = GeoPoint(35.1, 139.1)
