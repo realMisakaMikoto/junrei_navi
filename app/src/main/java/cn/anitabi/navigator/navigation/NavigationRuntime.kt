@@ -18,6 +18,8 @@ data class NavigationRuntimeState(
     val isRunning: Boolean = false,
     val isRerouting: Boolean = false,
     val errorMessage: String? = null,
+    /** The rest of the route could not be planned here, and a map app may do better. */
+    val offersExternalMap: Boolean = false,
 )
 
 object NavigationRuntime {

@@ -16,6 +16,10 @@ import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.continueAfterVisitedStops
+import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.core.model.withVisitedStopsFirst
+import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.routing.NoRouteException
 import cn.anitabi.navigator.core.routing.MixedTransitRegionException
 import cn.anitabi.navigator.core.routing.REGION_DATA_ERROR_MESSAGE
@@ -25,6 +29,8 @@ import cn.anitabi.navigator.core.routing.TransitPlanRequest
 import cn.anitabi.navigator.core.routing.TransitRideUnavailableException
 import cn.anitabi.navigator.core.routing.TransitSegmentUnavailableException
 import cn.anitabi.navigator.core.routing.formatTransitDepartureTime
+import cn.anitabi.navigator.core.routing.isExternalMapFailure
+import cn.anitabi.navigator.core.routing.planForExternalMap
 import cn.anitabi.navigator.core.region.JapanRegionDataException
 import cn.anitabi.navigator.core.region.JourneyProviderResolutionException
 import cn.anitabi.navigator.core.region.TerritoryRegionDataException
@@ -161,7 +167,7 @@ class PlannerViewModel(
     suspend fun flushDraft(): String? {
         val id = state.value.draftId ?: return null
         if (draftRepository?.flush(id) != true) {
-            mutableState.update { it.copy(errorMessage = DraftCopy.SAVE_FAILED) }
+            mutableState.update { it.copy(errorMessage = DraftCopy.SAVE_FAILED, externalMapPlan = null) }
             return null
         }
         return id
@@ -301,7 +307,7 @@ class PlannerViewModel(
         val unresolved = stored.toUnresolvedPlan(
             resolvedMapProvider = saved.plan.mapProvider,
             resolvedRegionDataVersion = saved.plan.regionDataVersion,
-        )
+        ).copy(externalMap = null, legs = emptyList()) // Planning anew always tries this app first.
         val progress = saved.progress ?: stored.toNavigationProgress()
         if (saved.routingError != null) {
             mutableState.update {
@@ -315,7 +321,7 @@ class PlannerViewModel(
             }
             return
         }
-        mutableState.update { it.copy(isLoading = true) }
+        mutableState.update { it.copy(isLoading = true).withoutRouteError() }
         val generation = ++planningGeneration
         planningJob = viewModelScope.launch {
             try {
@@ -330,10 +336,12 @@ class PlannerViewModel(
                 }
                 val refreshed = planner.rebuild(planForRebuild, unresolved.orderedPoints)
                 if (generation != planningGeneration) return@launch
-                val savedCurrent = repository.publishRefreshedRouteIfCurrent(
-                    expected = saved,
-                    refreshedPlan = refreshed,
-                )
+                val savedCurrent = if (stored.externalMap == null) {
+                    repository.publishRefreshedRouteIfCurrent(expected = saved, refreshedPlan = refreshed)
+                } else {
+                    repository.save(refreshed, progress)
+                    true
+                }
                 if (generation != planningGeneration) return@launch
                 if (!savedCurrent) throw ConcurrentTourUpdateException()
                 restoredTour = saved.copy(plan = refreshed, progress = progress, routeNeedsRefresh = false)
@@ -341,7 +349,9 @@ class PlannerViewModel(
                     it.copy(plan = refreshed, draftOrder = refreshed.orderedPoints, isLoading = false)
                 }
             } catch (exception: Exception) {
-                if (generation == planningGeneration) handleFailure(exception)
+                if (generation == planningGeneration) {
+                    handleFailure(exception) { unresolved.takeUnless { progress.isOver }?.withVisitedStopsFirst(progress)?.forExternalMap() }
+                }
                 else if (exception is CancellationException) throw exception
             } finally {
                 if (generation == planningGeneration) planningJob = null
@@ -371,6 +381,7 @@ class PlannerViewModel(
                     transitRegionError = transitRegionError,
                     errorMessage = if (mode == TravelMode.TRANSIT) transitRegionError else null,
                     unavailableRouteSegment = null,
+                    externalMapPlan = null,
                     plan = null,
                 )
             }
@@ -382,7 +393,7 @@ class PlannerViewModel(
         if (state.value.isRestoringDraft) return
         mutableState.update {
             if (it.isLoading) it
-            else it.copy(objective = objective, plan = null)
+            else it.copy(objective = objective, plan = null, externalMapPlan = null)
         }
         persistDraftInputs()
     }
@@ -391,7 +402,7 @@ class PlannerViewModel(
         if (state.value.isRestoringDraft) return
         mutableState.update {
             if (it.isLoading) it
-            else it.copy(endPolicy = policy, plan = null)
+            else it.copy(endPolicy = policy, plan = null, externalMapPlan = null)
         }
         persistDraftInputs()
     }
@@ -410,6 +421,7 @@ class PlannerViewModel(
                 fixedEndPointId = fixedEnd,
                 useCurrentLocation = false,
                 plan = null,
+                externalMapPlan = null,
             )
         }
         persistDraftInputs()
@@ -423,31 +435,26 @@ class PlannerViewModel(
                 useCurrentLocation = true,
                 startPointId = null,
                 plan = null,
-                errorMessage = null,
-                unavailableRouteSegment = null,
-            )
+            ).withoutRouteError()
         }
         persistDraftInputs()
     }
 
     fun locationPermissionDenied() {
         mutableState.update {
-            it.copy(
-                errorMessage = RouteErrorCopy.NEED_LOCATION,
-                unavailableRouteSegment = null,
-            )
+            it.withoutRouteError().copy(errorMessage = RouteErrorCopy.NEED_LOCATION)
         }
     }
 
     fun navigationPermissionDenied(message: String) {
-        mutableState.update { it.copy(errorMessage = message, unavailableRouteSegment = null) }
+        mutableState.update { it.withoutRouteError().copy(errorMessage = message) }
     }
 
     fun setFixedEndPoint(pointId: String) {
         if (state.value.isRestoringDraft) return
         mutableState.update {
             if (it.isLoading) it
-            else it.copy(fixedEndPointId = pointId, plan = null)
+            else it.copy(fixedEndPointId = pointId, plan = null, externalMapPlan = null)
         }
         persistDraftInputs()
     }
@@ -460,9 +467,7 @@ class PlannerViewModel(
                 transitDate = date,
                 transitTime = time,
                 plan = null,
-                errorMessage = null,
-                unavailableRouteSegment = null,
-            )
+            ).withoutRouteError()
         }
         persistDraftInputs()
     }
@@ -474,9 +479,7 @@ class PlannerViewModel(
             else it.copy(
                 transitRoutingPreference = preference,
                 plan = null,
-                errorMessage = null,
-                unavailableRouteSegment = null,
-            )
+            ).withoutRouteError()
         }
         persistDraftInputs()
     }
@@ -488,9 +491,7 @@ class PlannerViewModel(
             else it.copy(
                 transitTravelModes = toggledTransitTravelModes(it.transitTravelModes, mode),
                 plan = null,
-                errorMessage = null,
-                unavailableRouteSegment = null,
-            )
+            ).withoutRouteError()
         }
         persistDraftInputs()
     }
@@ -502,6 +503,7 @@ class PlannerViewModel(
             else it.copy(
                 dwellMinutesInput = value.filter(Char::isDigit).take(3),
                 plan = null,
+                externalMapPlan = null,
             )
         }
         persistDraftInputs()
@@ -526,15 +528,14 @@ class PlannerViewModel(
         mutableState.update {
             it.copy(
                 isLoading = true,
-                errorMessage = null,
-                unavailableRouteSegment = null,
                 plannedTransitSegments = 0,
                 totalTransitSegments = if (current.mode == TravelMode.TRANSIT) current.transitSegmentCount() else 0,
-            )
+            ).withoutRouteError()
         }
         val generation = ++planningGeneration
         planningJob?.cancel()
         planningJob = viewModelScope.launch {
+            var externalMapPlan: () -> TourPlan? = { null }
             try {
                 val draftRevision = matchingDraftRevision(current)
                 val startPoint = current.startPointId?.let { id -> current.selectedPoints.single { it.id == id } }
@@ -563,22 +564,22 @@ class PlannerViewModel(
                             now = now,
                         ).toOffsetDateTime(),
                     )
-                    planner.planTransit(
-                        TransitPlanRequest(
-                            anime = anime,
-                            selectedPoints = current.selectedPoints,
-                            start = startCoordinate,
-                            startPointId = startPoint?.id,
-                            endPolicy = current.endPolicy,
-                            fixedEndPointId = current.fixedEndPointId,
-                            manualOrderPointIds = current.draftOrder.map(PilgrimagePoint::id).takeIf { current.manualOrderRequested },
-                            timeMode = current.transitTimeMode,
-                            anchorTime = anchorTime,
-                            routingPreference = current.transitRoutingPreference,
-                            transitTravelModes = current.transitTravelModes,
-                            dwellMinutes = current.dwellMinutesInput.toIntOrNull() ?: 15,
-                        ),
-                    ) { completed, total ->
+                    val request = TransitPlanRequest(
+                        anime = anime,
+                        selectedPoints = current.selectedPoints,
+                        start = startCoordinate,
+                        startPointId = startPoint?.id,
+                        endPolicy = current.endPolicy,
+                        fixedEndPointId = current.fixedEndPointId,
+                        manualOrderPointIds = current.draftOrder.map(PilgrimagePoint::id).takeIf { current.manualOrderRequested },
+                        timeMode = current.transitTimeMode,
+                        anchorTime = anchorTime,
+                        routingPreference = current.transitRoutingPreference,
+                        transitTravelModes = current.transitTravelModes,
+                        dwellMinutes = current.dwellMinutesInput.toIntOrNull() ?: 15,
+                    )
+                    externalMapPlan = { planner.planForExternalMap(request) }
+                    planner.planTransit(request) { completed, total ->
                         if (generation == planningGeneration) {
                             mutableState.update {
                                 it.copy(plannedTransitSegments = completed, totalTransitSegments = total)
@@ -586,19 +587,19 @@ class PlannerViewModel(
                         }
                     }
                 } else {
-                    planner.planRoad(
-                        RoadPlanRequest(
-                            anime = anime,
-                            selectedPoints = current.selectedPoints,
-                            start = startCoordinate,
-                            startPointId = startPoint?.id,
-                            mode = current.mode,
-                            objective = current.objective,
-                            endPolicy = current.endPolicy,
-                            fixedEndPointId = current.fixedEndPointId,
-                            manualOrderPointIds = current.draftOrder.map(PilgrimagePoint::id).takeIf { current.manualOrderRequested },
-                        ),
+                    val request = RoadPlanRequest(
+                        anime = anime,
+                        selectedPoints = current.selectedPoints,
+                        start = startCoordinate,
+                        startPointId = startPoint?.id,
+                        mode = current.mode,
+                        objective = current.objective,
+                        endPolicy = current.endPolicy,
+                        fixedEndPointId = current.fixedEndPointId,
+                        manualOrderPointIds = current.draftOrder.map(PilgrimagePoint::id).takeIf { current.manualOrderRequested },
                     )
+                    externalMapPlan = { planner.planForExternalMap(request) }
+                    planner.planRoad(request)
                 }
                 if (generation != planningGeneration) return@launch
                 repository.save(plan)
@@ -615,7 +616,42 @@ class PlannerViewModel(
                     )
                 }
             } catch (exception: Exception) {
-                if (generation == planningGeneration) handleFailure(exception)
+                if (generation == planningGeneration) {
+                    handleFailure(exception, externalMapPlan)
+                }
+                else if (exception is CancellationException) throw exception
+            } finally {
+                if (generation == planningGeneration) planningJob = null
+            }
+        }
+    }
+
+    /** Takes the offered trip for a map app: it is saved and previewed like any other plan. */
+    fun useExternalMap() {
+        val current = state.value
+        val plan = current.externalMapPlan ?: return
+        if (current.isLoading || current.isRestoringDraft) return
+        mutableState.update { it.copy(isLoading = true) }
+        val generation = ++planningGeneration
+        planningJob = viewModelScope.launch {
+            try {
+                val saved = restoredTour
+                if (saved == null) {
+                    val draftRevision = matchingDraftRevision(current)
+                    repository.save(plan)
+                    linkSavedGeneration(current, draftRevision, plan.id)
+                } else {
+                    repository.save(plan, plan.continueAfterVisitedStops(saved.progress ?: saved.storedTour.toNavigationProgress()))
+                    restoredTour = repository.get(plan.id)
+                }
+                if (generation != planningGeneration) return@launch
+                mutableState.update {
+                    it.copy(plan = plan, draftOrder = plan.orderedPoints, orderChanged = false, isLoading = false).withoutRouteError()
+                }
+                // What was already visited may have moved to the front, and the draft has to say the same.
+                if (saved != null) persistDraftInputs()
+            } catch (exception: Exception) {
+                if (generation == planningGeneration) handleFailure(exception) { plan }
                 else if (exception is CancellationException) throw exception
             } finally {
                 if (generation == planningGeneration) planningJob = null
@@ -651,6 +687,7 @@ class PlannerViewModel(
                 draftOrder = order,
                 orderChanged = true,
                 manualOrderRequested = true,
+                externalMapPlan = null,
             )
         }
         persistDraftInputs()
@@ -661,11 +698,7 @@ class PlannerViewModel(
         if (current.isLoading || current.restoredTourId != null) return
         val plan = current.plan ?: return
         mutableState.update {
-            it.copy(
-                isLoading = true,
-                errorMessage = null,
-                unavailableRouteSegment = null,
-            )
+            it.copy(isLoading = true).withoutRouteError()
         }
         val generation = ++planningGeneration
         planningJob?.cancel()
@@ -699,7 +732,9 @@ class PlannerViewModel(
                     }
                 }
             } catch (exception: Exception) {
-                if (generation == planningGeneration) handleFailure(exception)
+                if (generation == planningGeneration) {
+                    handleFailure(exception) { plan.copy(orderedPoints = current.draftOrder).forExternalMap() }
+                }
                 else if (exception is CancellationException) throw exception
             } finally {
                 if (generation == planningGeneration) planningJob = null
@@ -714,9 +749,7 @@ class PlannerViewModel(
                 plan = null,
                 draftOrder = if (it.manualOrderRequested) it.draftOrder else emptyList(),
                 orderChanged = false,
-                errorMessage = null,
-                unavailableRouteSegment = null,
-            )
+            ).withoutRouteError()
         }
     }
 
@@ -730,13 +763,16 @@ class PlannerViewModel(
         return true
     }
 
-    private fun handleFailure(throwable: Throwable) {
+    private fun handleFailure(throwable: Throwable, externalMapPlan: () -> TourPlan?) {
         if (throwable is CancellationException) throw throwable
+        // Only an extra way out, so a trip that cannot be offered must not hide the failure itself.
+        val offer = if (isExternalMapFailure(throwable)) runCatching(externalMapPlan).getOrNull() else null
         mutableState.update {
             it.copy(
                 isLoading = false,
                 errorMessage = plannerFailureMessage(throwable),
                 unavailableRouteSegment = unavailableRouteSegmentDetails(throwable, it),
+                externalMapPlan = offer,
                 plannedTransitSegments = 0,
                 totalTransitSegments = 0,
             )
@@ -871,6 +907,8 @@ data class PlannerUiState(
     val totalTransitSegments: Int = 0,
     val errorMessage: String? = null,
     val unavailableRouteSegment: UnavailableRouteSegment? = null,
+    /** The same trip for a map app, offered after a failure that app may get around. */
+    val externalMapPlan: TourPlan? = null,
 ) {
     val canGenerate: Boolean
         get() = !isLoading && !isRestoringDraft && draftRecoveryError == null && anime != null && selectedPoints.size >= 2 &&
@@ -881,6 +919,9 @@ data class PlannerUiState(
             (if (startPointId != null) 1 else 0) +
             (if (endPolicy == EndPolicy.RETURN_TO_START) 1 else 0)
 }
+
+private fun PlannerUiState.withoutRouteError(): PlannerUiState =
+    copy(errorMessage = null, unavailableRouteSegment = null, externalMapPlan = null)
 
 private const val MIXED_TRANSIT_REGION_FALLBACK = RouteErrorCopy.MIXED_TRANSIT
 private const val DRAFT_MISSING_MESSAGE = DraftCopy.MISSING

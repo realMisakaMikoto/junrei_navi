@@ -345,7 +345,8 @@ class TourRepository(
             } else {
                 resolvedProgress[id] ?: stored.toNavigationProgress()
             },
-            routeNeedsRefresh = resolved == null,
+            // A map app plans its own route, so such a trip is complete as it is stored.
+            routeNeedsRefresh = resolved == null && stored.externalMap == null,
         )
     }
 

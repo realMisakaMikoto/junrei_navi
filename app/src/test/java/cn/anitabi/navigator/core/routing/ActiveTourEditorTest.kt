@@ -13,6 +13,7 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.acceptsLegProvider
+import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.region.JapanRegion
 import java.time.OffsetDateTime
 import kotlinx.coroutines.runBlocking
@@ -92,6 +93,28 @@ class ActiveTourEditorTest {
             road.directionRequests.single(),
         )
         assertEquals(0, road.matrixCalls)
+    }
+
+    @Test
+    fun `later stops of a trip in a map app change without asking any service`() = runBlocking {
+        val road = RecordingRoadProvider()
+        val points = listOf(point("done", 1.0), point("current", 2.0), point("later", 3.0), point("last", 4.0))
+        val plan = plan(points = points, mode = TravelMode.WALK).forExternalMap()
+        val progress = progress(plan, legIndex = 1, completedPointIds = setOf("done"))
+
+        val result = editActiveTourFuture(
+            currentPlan = plan,
+            currentProgress = progress,
+            orderedFuturePoints = listOf(points[3], points[2]),
+            planner = planner(road = road, classifyRegion = { JapanRegion.NON_JAPAN }),
+        )
+
+        assertEquals(plan.externalMap, result.plan.externalMap)
+        assertEquals(progress, result.progress)
+        assertEquals(listOf("done", "current", "last", "later"), result.plan.orderedPoints.map { it.id })
+        assertEquals(result.plan.orderedPoints.map { it.id }, result.plan.legs.map { it.destinationPointId })
+        assertEquals(points[1].coordinate, result.plan.legs[2].from)
+        assertEquals(0, road.directionRequests.size)
     }
 
     @Test

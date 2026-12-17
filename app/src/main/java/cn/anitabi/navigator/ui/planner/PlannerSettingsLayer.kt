@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -28,6 +30,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -140,7 +143,14 @@ private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, open: (
                 value = transitOptionsSummaryLabel(state.transitRoutingPreference, state.transitTravelModes),
             )
         }
-        PlannerRouteError(state, Modifier.padding(vertical = Space.m))
+        // The card is below the fold of the half open sheet, where a failure would go unnoticed.
+        val errorInView = remember { BringIntoViewRequester() }
+        LaunchedEffect(state.errorMessage) { if (state.errorMessage != null) errorInView.bringIntoView() }
+        PlannerRouteError(
+            state,
+            actions.onUseExternalMap,
+            Modifier.bringIntoViewRequester(errorInView).padding(vertical = Space.m),
+        )
     }
 }
 
@@ -156,9 +166,9 @@ private fun GenerateButton(state: PlannerUiState, onGenerate: () -> Unit) {
     )
 }
 
-/** The route error with its optional details sheet; nothing when there is no error. */
+/** The route error with its optional details sheet and the way out to a map app; nothing when there is no error. */
 @Composable
-internal fun PlannerRouteError(state: PlannerUiState, modifier: Modifier = Modifier) {
+internal fun PlannerRouteError(state: PlannerUiState, onUseExternalMap: () -> Unit, modifier: Modifier = Modifier) {
     val message = state.errorMessage ?: return
     var showDetails by remember(state.unavailableRouteSegment) { mutableStateOf(false) }
     PlannerErrorCard(
@@ -166,6 +176,7 @@ internal fun PlannerRouteError(state: PlannerUiState, modifier: Modifier = Modif
         unavailableRouteSegment = state.unavailableRouteSegment,
         onShowDetails = { showDetails = true },
         modifier = modifier,
+        onUseExternalMap = onUseExternalMap.takeIf { state.externalMapPlan != null },
     )
     val segment = state.unavailableRouteSegment
     if (showDetails && segment != null) {

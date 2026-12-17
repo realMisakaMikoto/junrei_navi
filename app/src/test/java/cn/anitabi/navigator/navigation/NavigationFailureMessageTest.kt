@@ -16,9 +16,9 @@ import org.junit.Test
 
 class NavigationFailureMessageTest {
     @Test
-    fun `shared monthly quota error is localized and explains that billing has stopped`() {
+    fun `a used up shared quota says when it comes back and that nothing is charged`() {
         assertEquals(
-            "本月共享路线额度已用尽，暂时无法开始；不会继续产生费用",
+            "大家共用的路线查询次数用完了，暂时无法开始；最晚下个月初恢复，不会产生费用",
             navigationFailureMessage(ApiException.QuotaExhausted()),
         )
     }

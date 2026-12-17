@@ -22,8 +22,8 @@ object RouteErrorCopy {
     const val SIGN_IN = "没能连上路线服务，请检查网络后重试"
     const val BAD_REQUEST = "时间或地点有问题，请检查后重试"
 
-    /** The allowance is shared by everyone who uses the app; it is not a per-person limit. */
-    const val QUOTA = "这个月大家共用的路线查询次数用完了，下个月恢复，不会产生费用"
+    /** Shared by everyone who uses the app. Some services count by the day, others by the month. */
+    const val QUOTA = "大家共用的路线查询次数用完了，最晚下个月初恢复，不会产生费用"
     const val RATE_LIMITED = "查询太频繁，请稍后再试"
     const val UPSTREAM = "地图服务暂时不可用，请稍后再试"
     const val MIXED_MAPS = "起点和所有地点要在同一张地图的范围里"

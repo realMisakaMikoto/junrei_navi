@@ -15,6 +15,8 @@ import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TerritoryRegion
+import cn.anitabi.navigator.core.model.externalMapLegs
+import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.region.JapanRegion
 import cn.anitabi.navigator.core.region.ResolvedJourneyProvider
 import cn.anitabi.navigator.core.region.JourneyProviderResolutionException
@@ -34,7 +36,7 @@ class TourPlanner(
     private val optimizer: TourOptimizer = TourOptimizer(),
     private val classifyRegion: (GeoPoint) -> JapanRegion = { JapanRegion.NON_JAPAN },
     classifyTerritory: ((GeoPoint) -> TerritoryRegion?)? = null,
-    private val regionDataVersion: () -> String? = { null },
+    internal val regionDataVersion: () -> String? = { null },
 ) {
     private val explicitTerritoryClassifier = classifyTerritory
     private val classifyTerritoryPoint: (GeoPoint) -> TerritoryRegion? = classifyTerritory ?: { point ->
@@ -110,6 +112,24 @@ class TourPlanner(
         )
     }
 
+    /** The stops after the start in the user's own order, or by straight lines; asks no route service. */
+    fun orderStopsOffline(
+        start: GeoPoint,
+        points: List<PilgrimagePoint>,
+        startPointId: String?,
+        endPolicy: EndPolicy,
+        fixedEndPointId: String?,
+        manualOrderPointIds: List<String>?,
+    ): List<PilgrimagePoint> =
+        explicitOrder(manualOrderPointIds, points, startPointId, endPolicy, fixedEndPointId)
+            ?.filterNot { it.id == startPointId }
+            ?: optimizer.approximateGlobalOrder(
+                start = start,
+                points = points.filterNot { it.id == startPointId },
+                endPolicy = endPolicy,
+                fixedEndPointId = fixedEndPointId,
+            )
+
     suspend fun planTransit(
         request: TransitPlanRequest,
         onProgress: (completedSegments: Int, segmentCount: Int) -> Unit = { _, _ -> },
@@ -128,15 +148,13 @@ class TourPlanner(
             request.selectedPoints.singleOrNull { it.id == id }
                 ?: throw IllegalArgumentException("Start point must be selected")
         }
-        val stops = request.selectedPoints.filterNot { it.id == request.startPointId }
-        val orderedStops = explicitOrder(
-            request.manualOrderPointIds, request.selectedPoints, request.startPointId,
-            request.endPolicy, request.fixedEndPointId,
-        )?.filterNot { it.id == request.startPointId } ?: optimizer.approximateGlobalOrder(
+        val orderedStops = orderStopsOffline(
             start = request.start,
-            points = stops,
+            points = request.selectedPoints,
+            startPointId = request.startPointId,
             endPolicy = request.endPolicy,
             fixedEndPointId = request.fixedEndPointId,
+            manualOrderPointIds = request.manualOrderPointIds,
         )
         val itinerary = buildTransitItinerary(
             start = request.start,
@@ -307,6 +325,7 @@ class TourPlanner(
         }
         val start = plan.initialStart ?: plan.legs.firstOrNull()?.from ?: orderedPoints.first().coordinate
         requirePlanRouting(plan, start, orderedPoints, plan.initialStart ?: start)
+        plan.externalMap?.let { app -> return plan.copy(orderedPoints = orderedPoints).forExternalMap(app) }
         val routingContext = plan.routingContext()
         val visits = if (orderedPoints.firstOrNull()?.coordinate == start) orderedPoints.drop(1) else orderedPoints
         var transitItinerary: BuiltTransitItinerary? = null
@@ -361,6 +380,12 @@ class TourPlanner(
     ): ActiveFutureSuffix {
         val originalStart = plan.initialStart ?: start
         requirePlanRouting(plan, start, orderedFuturePoints, originalStart)
+        if (plan.externalMap != null) {
+            return ActiveFutureSuffix(
+                legs = plan.externalMapLegs(start, orderedFuturePoints, returnTo = originalStart),
+                estimatedDurationSeconds = 0.0,
+            )
+        }
         val routingContext = plan.routingContext()
         if (plan.mode == TravelMode.TRANSIT) {
             val itinerary = buildTransitItinerary(

@@ -46,6 +46,7 @@ import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
+import cn.anitabi.navigator.ui.planner.ExternalMapAction
 
 private val COMPACT_PANEL_HEIGHT = 360.dp
 private const val LARGE_FONT_SCALE = 1.5f
@@ -58,6 +59,9 @@ internal class NavigationActions(
     val onArrived: () -> Unit = {},
     val onRefreshTransit: () -> Unit = {},
     val onEditFuture: () -> Unit = {},
+    /** Goes on in a map app after the rest of the route could not be planned. */
+    val onUseExternalMap: () -> Unit = {},
+    val externalTrip: ExternalTripActions = ExternalTripActions(),
     /** Opens the system page for background running. Null hides the one-time tip. */
     val onOpenBackgroundSettings: (() -> Unit)? = null,
     val onDismissBackgroundTip: () -> Unit = {},
@@ -83,7 +87,8 @@ internal fun navigationSlots(
                 .testTag(TestTags.NAVIGATION_CONTROL_PANEL),
         ) { NavigationBody(plan, state, actions, showTransit) }
     },
-    footer = { NavigationFooter(state, actions) },
+    // A trip in a map app has nothing left to press once it is over.
+    footer = if (plan.externalMap != null && isTerminal(state.progress?.state)) null else ({ NavigationFooter(plan, state, actions) }),
 )
 
 /**
@@ -122,7 +127,7 @@ internal fun NavigationDetailPanel(
                 ) {
                     NavigationHeader(plan, state, onBack = null)
                     NavigationBody(plan, state, actions, transitDetailsScrollable)
-                    NavigationFooter(state, actions)
+                    NavigationFooter(plan, state, actions)
                 }
             } else {
                 Column(Modifier.fillMaxSize().then(padded)) {
@@ -130,7 +135,7 @@ internal fun NavigationDetailPanel(
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                         NavigationBody(plan, state, actions, transitDetailsScrollable)
                     }
-                    NavigationFooter(state, actions)
+                    NavigationFooter(plan, state, actions)
                 }
             }
         }
@@ -177,7 +182,7 @@ private fun NavigationBody(
     navigationStatusLine(plan, state)?.let { line ->
         Text(line, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
     }
-    if (state.instruction.isNotBlank()) {
+    if (state.instruction.isNotBlank() && state.instruction != navigationHeadline(plan, state)) {
         Text(
             state.instruction,
             color = c.ink,
@@ -204,6 +209,8 @@ private fun NavigationBody(
     state.errorMessage?.let { message ->
         Notice(message, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, warning = true)
     }
+    if (state.offersExternalMap) ExternalMapAction(actions.onUseExternalMap)
+    if (plan.externalMap != null && !isTerminal(progress?.state)) ExternalTripSettings()
     val openBackgroundSettings = actions.onOpenBackgroundSettings
     if (openBackgroundSettings != null && state.isRunning && !isTerminal(progress?.state)) {
         BackgroundTip(onOpen = openBackgroundSettings, onDismiss = actions.onDismissBackgroundTip)
@@ -248,13 +255,19 @@ private fun BackgroundTip(onOpen: () -> Unit, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun NavigationFooter(state: NavigationRuntimeState, actions: NavigationActions) {
+private fun NavigationFooter(plan: TourPlan, state: NavigationRuntimeState, actions: NavigationActions) {
+    val externalMap = plan.externalMap
+    val progress = state.progress
+    if (externalMap != null && progress != null) {
+        ExternalTripFooter(externalMap, state, progress, actions.externalTrip)
+        return
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
         OutlineButton(NavigationCopy.END, onClick = actions.onStop, modifier = Modifier.weight(1f))
         InkButton(
             NavigationCopy.ARRIVED,
             onClick = actions.onArrived,
-            enabled = state.isRunning && state.progress?.state == NavigationState.NAVIGATING,
+            enabled = state.isRunning && progress?.state == NavigationState.NAVIGATING,
             icon = Icons.Rounded.Flag,
             modifier = Modifier.weight(1f),
         )

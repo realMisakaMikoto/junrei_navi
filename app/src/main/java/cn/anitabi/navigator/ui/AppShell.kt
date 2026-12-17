@@ -168,7 +168,7 @@ fun AppShell(
                 repository = container.tourRepository, tourId = entry.arguments?.getString("id").orEmpty(),
                 runningTourId = navigation.plan?.id.takeIf { navigation.isRunning },
                 onBack = { controller.popBackStack() },
-                onResume = { saved -> navigationViewModel.start(saved.plan); openNavigation() },
+                onResume = { saved -> navigationViewModel.resume(saved.plan); openNavigation() },
                 onReplan = { saved ->
                     scope.launch {
                         plannerViewModel.prepareSavedDraft(saved)?.let { id -> controller.navigate(AppRoutes.planner(id)) }

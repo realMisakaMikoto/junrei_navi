@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui.navigation
 
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
@@ -11,6 +12,7 @@ import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.discovery.PanelDetent
@@ -55,6 +57,25 @@ class NavigationFormattingTest {
             assertEquals(NavigationKind.TRANSIT, navigationKind(transit, running(transit, NavigationState.NAVIGATING)))
             assertTrue(hasTransitJourney(transit))
         }
+    }
+
+    @Test
+    fun aTripInAMapAppHasItsOwnCardAndOnlyAStraightDistance() {
+        val plan = plan(mode = TravelMode.TRANSIT).copy(endPolicy = EndPolicy.RETURN_TO_START).forExternalMap(ExternalMapApp.GOOGLE_MAPS)
+        val state = running(plan, NavigationState.NAVIGATING)
+
+        assertEquals(NavigationKind.EXTERNAL, navigationKind(plan, state))
+        assertFalse(hasTransitJourney(plan))
+        assertEquals("第 1 段 · 共 ${plan.legs.size} 段 · 等待定位", navigationStatusLine(plan, state))
+        assertEquals(
+            "第 1 段 · 共 ${plan.legs.size} 段 · 直线 850 米",
+            navigationStatusLine(plan, state.copy(currentTargetDistanceMeters = 850.0)),
+        )
+        assertEquals("路线由 Google 地图规划", navigationSource(plan))
+        assertEquals(
+            NavigationCopy.BACK_TO_START,
+            navigationHeadline(plan, running(plan, NavigationState.NAVIGATING, legIndex = plan.legs.lastIndex)),
+        )
     }
 
     @Test

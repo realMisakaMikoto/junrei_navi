@@ -52,6 +52,7 @@ internal class PlannerActions(
     val onTransitTravelModeToggle: (TransitTravelMode) -> Unit = {},
     val onDwellChange: (String) -> Unit = {},
     val onGenerate: () -> Unit = {},
+    val onUseExternalMap: () -> Unit = {},
     /** Leaves the route preview; the planner clears the route, a reopened saved trip closes. */
     val onCloseRoute: () -> Unit = {},
     val onMove: (Int, Int) -> Unit = { _, _ -> },
