@@ -24,6 +24,22 @@ class DiscoveryMapEngineTest {
         assertEquals(3, index.query(DiscoveryGeoBounds(-90.0, -180.0, 90.0, 180.0)).size)
     }
 
+    @Test fun visibleRegionPastTheDateLineQueriesBothSides() {
+        // MapLibre reports a view across the date line with a longitude past 180.
+        val fixtures = listOf(
+            IndexedDiscoveryPoint("1::a", GeoPoint(1.0, 179.9)),
+            IndexedDiscoveryPoint("1::b", GeoPoint(1.0, -179.9)),
+            IndexedDiscoveryPoint("2::a", GeoPoint(1.0, 0.0)),
+        )
+        val index = DiscoverySpatialIndex(key, fixtures)
+        assertEquals(DiscoveryGeoBounds(-2.0, 170.0, 2.0, -170.0), visibleGeoBounds(-2.0, 170.0, 2.0, 190.0))
+        assertEquals(DiscoveryGeoBounds(-2.0, 170.0, 2.0, -170.0), visibleGeoBounds(-2.0, -190.0, 2.0, -170.0))
+        assertEquals(setOf("1::a", "1::b"), index.query(visibleGeoBounds(-2.0, 170.0, 2.0, 190.0)).map { it.id }.toSet())
+        // A view of the whole world and more, and an ordinary one.
+        assertEquals(3, index.query(visibleGeoBounds(-2.0, -200.0, 2.0, 400.0)).size)
+        assertEquals(DiscoveryGeoBounds(-2.0, 10.0, 2.0, 20.0), visibleGeoBounds(-2.0, 10.0, 2.0, 20.0))
+    }
+
     @Test fun indexMatchesBruteForceForWrappedAndOrdinaryQueries() {
         val random = Random(2718)
         val fixtures = List(10_000) { IndexedDiscoveryPoint("synthetic::$it", GeoPoint(random.nextDouble(-89.0, 89.0), random.nextDouble(-180.0, 180.0))) }

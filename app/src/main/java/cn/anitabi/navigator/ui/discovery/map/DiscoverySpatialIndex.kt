@@ -11,6 +11,16 @@ data class DiscoveryGeoBounds(val south: Double, val west: Double, val north: Do
         (if (west <= east) point.longitude in west..east else point.longitude >= west || point.longitude <= east)
 }
 
+/**
+ * A view as MapLibre reports it, as bounds the index can query. MapLibre gives a view across the
+ * date line a longitude past 180; a view wider than the world holds every longitude.
+ */
+internal fun visibleGeoBounds(south: Double, west: Double, north: Double, east: Double): DiscoveryGeoBounds =
+    if (east - west >= 360.0) DiscoveryGeoBounds(south, -180.0, north, 180.0)
+    else DiscoveryGeoBounds(south, west.wrappedLongitude(), north, east.wrappedLongitude())
+
+private fun Double.wrappedLongitude(): Double = if (this in -180.0..180.0) this else (this + 180.0).mod(360.0) - 180.0
+
 data class IndexedDiscoveryPoint(val id: String, val coordinate: GeoPoint)
 
 /** Latitude bands make nearby queries independent of the whole catalogue size. */
