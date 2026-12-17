@@ -6,17 +6,17 @@
 
 ## 下载
 
-- [v0.3.1](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.3.1)（当前版本）：定位更快更稳，定位后像 Google 地图一样飞过去；地点改成作品色圆点，点一下就打开地点。
+- [v0.4.0](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.4.0)（当前版本）：全球换成一张 Mapbox 地图，中国境内不偏移；驾车、骑行、步行和公交都在应用里导航，包括日本的公交。
 - [历史版本](https://github.com/realMisakaMikoto/junrei_navi/releases)
-- 支持 Android 8.0（API 26）及以上。
+- 支持 Android 8.0（API 26）及以上，需要 OpenGL ES 3.0。
 
-下载 `anitabi-v0.3.1.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.3.1 (14)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会重新判定地图地区并刷新路线。
+下载 `anitabi-v0.4.0.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.4.0 (15)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会在应用里重新规划路线。
 
-变化与已知限制见 [v0.3.1 发布说明](docs/RELEASE_NOTES_v0.3.1.md) 和 [前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
+变化与已知限制见 [v0.4.0 发布说明](docs/RELEASE_NOTES_v0.4.0.md) 和 [前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
 
 ## 地图和导航
 
-> 本节描述下一版本（v0.4，尚未发布）的行为。v0.3.1 仍使用 Google / 高德两套底图并跳转外部地图导航，见其[发布说明](docs/RELEASE_NOTES_v0.3.1.md)。
+> 本节描述 v0.4 的行为。v0.3.1 及更早版本使用 Google / 高德两套底图，部分导航要跳转外部地图，见其[发布说明](docs/RELEASE_NOTES_v0.3.1.md)。
 
 全球只有一张地图：底图是 Mapbox 矢量瓦片（`mapbox-streets-v8`，边界按中国视角），用开源的 MapLibre 渲染，坐标全部是 WGS-84，中国境内不偏移。
 
