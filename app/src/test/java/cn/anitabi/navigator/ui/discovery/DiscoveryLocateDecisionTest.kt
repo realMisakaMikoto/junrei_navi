@@ -100,6 +100,113 @@ class DiscoveryLocateDecisionTest {
         assertNull(revoked.location)
     }
 
+    @Test fun anEarlierFixIsShownAsARoughPositionWithANotice() {
+        val fourMinutesOld = DiscoveryLocationFix(tokyo, 40.0, ageMillis = 240_000)
+        val next = locating.apply(LocatePhase.EARLIER, DiscoveryLocationRead(fourMinutesOld))
+        val command = next.cameraCommand as DiscoveryCameraCommand.Locate
+        assertEquals(tokyo, next.location)
+        assertEquals(tokyo, command.coordinate)
+        assertTrue(next.locationShown)
+        assertTrue(next.locationEstablished)
+        assertTrue(next.isLocationApproximate)
+        assertEquals(NOW_MILLIS - 240_000, next.locationCapturedAtMillis)
+        assertEquals(MessageCopy.EARLIER_LOCATION, next.message)
+        assertFalse(next.locating)
+    }
+
+    @Test fun anEarlierFixAtStartupStaysQuiet() {
+        val next = locating.apply(LocatePhase.EARLIER, DiscoveryLocationRead(DiscoveryLocationFix(tokyo, 40.0)), initial = true)
+        assertNull(next.message)
+        assertTrue(next.isLocationApproximate)
+        assertFalse((next.cameraCommand as DiscoveryCameraCommand.Locate).animate)
+    }
+
+    @Test fun onlyAFreshReadWithoutSignalCallsForTheEarlierFix() {
+        val noSignal = DiscoveryLocationRead(null, DiscoveryLocateFailure.UNAVAILABLE)
+        assertTrue(noSignal.callsForEarlierFix(LocatePhase.FRESH))
+        // A refinement already has the quick fix on the map.
+        assertFalse(noSignal.callsForEarlierFix(LocatePhase.REFINE))
+        assertFalse(DiscoveryLocationRead(null, DiscoveryLocateFailure.PERMISSION).callsForEarlierFix(LocatePhase.FRESH))
+        assertFalse(DiscoveryLocationRead(null, DiscoveryLocateFailure.SERVICES_OFF).callsForEarlierFix(LocatePhase.FRESH))
+        assertFalse(DiscoveryLocationRead(DiscoveryLocationFix(tokyo)).callsForEarlierFix(LocatePhase.FRESH))
+    }
+
+    @Test fun aFixCoarserThan150MetersIsARoughPosition() {
+        fun shown(accuracyMeters: Double?) =
+            locating.apply(LocatePhase.FRESH, DiscoveryLocationRead(DiscoveryLocationFix(tokyo, accuracyMeters)))
+        assertTrue(shown(800.0).isLocationApproximate)
+        assertTrue(shown(800.0).locationShown)
+        assertEquals(800.0, shown(800.0).locationAccuracyMeters)
+        assertTrue(shown(150.1).isLocationApproximate)
+        assertFalse(shown(150.0).isLocationApproximate)
+        assertFalse(shown(20.0).isLocationApproximate)
+        // A fix that says nothing about its accuracy is taken at its word, as the located zoom does.
+        assertFalse(shown(null).isLocationApproximate)
+    }
+
+    @Test fun aFailedRefinementLeavesTheQuickFixAsARoughPosition() {
+        val quick = locating.apply(LocatePhase.QUICK, DiscoveryLocationRead(DiscoveryLocationFix(tokyo, 20.0)))
+        assertFalse(quick.isLocationApproximate)
+        val next = quick.apply(LocatePhase.REFINE, DiscoveryLocationRead(null, DiscoveryLocateFailure.UNAVAILABLE))
+        assertEquals(tokyo, next.location)
+        assertTrue(next.locationShown)
+        assertTrue(next.isLocationApproximate)
+        val refined = next.apply(LocatePhase.REFINE, DiscoveryLocationRead(DiscoveryLocationFix(nearTokyo, 15.0)))
+        assertFalse(refined.isLocationApproximate)
+    }
+
+    @Test fun aRefreshWithoutSignalKeepsTheOwnPointForTenMinutes() {
+        val shown = locating.apply(LocatePhase.FRESH, DiscoveryLocationRead(DiscoveryLocationFix(tokyo, 20.0)))
+        val noSignal = DiscoveryLocationRead(null, DiscoveryLocateFailure.UNAVAILABLE)
+        val kept = shown.refreshed(noSignal, NOW_MILLIS + TEN_MINUTES_MILLIS)
+        assertEquals(tokyo, kept.location)
+        assertTrue(kept.locationShown)
+        assertTrue(kept.isLocationApproximate)
+        assertEquals(shown.cameraCommand, kept.cameraCommand)
+        val hidden = kept.refreshed(noSignal, NOW_MILLIS + TEN_MINUTES_MILLIS + 1)
+        assertNull(hidden.location)
+        assertFalse(hidden.locationShown)
+        assertFalse(hidden.isLocationApproximate)
+    }
+
+    @Test fun theAgeOfAFixCountsTowardsTheTenMinutes() {
+        val sixMinutesOld = DiscoveryLocationFix(tokyo, 20.0, ageMillis = 360_000)
+        val shown = locating.apply(LocatePhase.EARLIER, DiscoveryLocationRead(sixMinutesOld))
+        val noSignal = DiscoveryLocationRead(null, DiscoveryLocateFailure.UNAVAILABLE)
+        assertTrue(shown.refreshed(noSignal, NOW_MILLIS + 240_000).locationShown)
+        assertFalse(shown.refreshed(noSignal, NOW_MILLIS + 240_001).locationShown)
+    }
+
+    @Test fun aGoodRefreshRestoresThePreciseLookWithoutMovingTheCamera() {
+        val shown = locating.apply(LocatePhase.FRESH, DiscoveryLocationRead(DiscoveryLocationFix(tokyo, 20.0)))
+        val kept = shown.refreshed(DiscoveryLocationRead(null, DiscoveryLocateFailure.UNAVAILABLE), NOW_MILLIS + 15_000)
+        val renewed = kept.refreshed(DiscoveryLocationRead(DiscoveryLocationFix(nearTokyo, 12.0)), NOW_MILLIS + 30_000)
+        assertEquals(nearTokyo, renewed.location)
+        assertFalse(renewed.isLocationApproximate)
+        assertEquals(NOW_MILLIS + 30_000, renewed.locationCapturedAtMillis)
+        assertEquals(shown.cameraCommand, renewed.cameraCommand)
+        assertEquals(shown.viewportToken, renewed.viewportToken)
+    }
+
+    @Test fun aRevokedPermissionOrSwitchedOffLocationRemovesTheOwnPointAtOnce() {
+        val shown = locating.apply(LocatePhase.FRESH, DiscoveryLocationRead(DiscoveryLocationFix(tokyo, 20.0)))
+        val switchedOff = shown.refreshed(DiscoveryLocationRead(null, DiscoveryLocateFailure.SERVICES_OFF), NOW_MILLIS + 15_000)
+        assertNull(switchedOff.location)
+        assertFalse(switchedOff.locationShown)
+        assertEquals(shown.cameraCommand, switchedOff.cameraCommand)
+        val revoked = shown.refreshed(DiscoveryLocationRead(null, DiscoveryLocateFailure.PERMISSION), NOW_MILLIS + 15_000)
+        assertNull(revoked.location)
+        assertFalse(revoked.locationShown)
+        assertNull(revoked.cameraCommand)
+    }
+
+    @Test fun aRefreshWithoutSignalHasNothingToKeepWhenThereWasNoPosition() {
+        val next = DiscoveryUiState().refreshed(DiscoveryLocationRead(null, DiscoveryLocateFailure.UNAVAILABLE), NOW_MILLIS)
+        assertNull(next.location)
+        assertFalse(next.locationShown)
+        assertFalse(next.isLocationApproximate)
+    }
+
     @Test fun locateZoomFollowsAccuracy() {
         assertEquals(16f, discoveryLocateZoom(null))
         assertEquals(16f, discoveryLocateZoom(150.0))
@@ -126,5 +233,12 @@ class DiscoveryLocateDecisionTest {
         read: DiscoveryLocationRead,
         initial: Boolean = false,
         mayMove: Boolean = true,
-    ) = located(phase, read, initial, mayMove) { ++sequence }
+        nowMillis: Long = NOW_MILLIS,
+    ) = located(phase, read, initial, mayMove, nowMillis) { ++sequence }
+
+    private companion object {
+        /** Any moment on the view model's clock; only differences from it matter. */
+        const val NOW_MILLIS = 1_000_000L
+        const val TEN_MINUTES_MILLIS = 600_000L
+    }
 }

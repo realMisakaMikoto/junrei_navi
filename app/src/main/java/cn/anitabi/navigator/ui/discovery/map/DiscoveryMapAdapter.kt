@@ -27,7 +27,14 @@ internal interface DiscoveryMapAdapter {
     fun addDotOverlay(source: DiscoveryDotSource, zIndex: Float, onTile: () -> Unit): DiscoveryDotOverlay
     fun upsert(id: String, coordinate: GeoPoint, title: String, icon: DiscoveryMarkerBitmap, selected: Boolean)
     fun remove(id: String)
-    fun setUserLocation(displayCoordinate: GeoPoint?, headingDegrees: Float?, density: Float, dark: Boolean)
+    /** [approximate] draws a position that only says roughly where the user is, without a heading. */
+    fun setUserLocation(
+        displayCoordinate: GeoPoint?,
+        headingDegrees: Float?,
+        density: Float,
+        dark: Boolean,
+        approximate: Boolean = false,
+    )
     fun restore(position: DiscoveryCameraPosition, onSettled: () -> Unit = {})
     fun focus(coordinate: GeoPoint, zoom: Float, content: ScreenRect, minimallyPan: Boolean = false, onSettled: () -> Unit = {})
     fun fit(coordinates: List<GeoPoint>, padding: DiscoveryMapPadding, width: Int, height: Int, onSettled: () -> Unit = {})

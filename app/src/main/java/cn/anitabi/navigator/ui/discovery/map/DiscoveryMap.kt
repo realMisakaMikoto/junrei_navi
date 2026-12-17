@@ -56,6 +56,8 @@ fun DiscoveryMap(
     onViewportCalculated: (DiscoveryViewportToken, Set<String>) -> Boolean = { _, _ -> false },
     userLocation: GeoPoint? = null,
     userHeading: Float? = null,
+    /** [userLocation] only says roughly where the user is: it is coarse, or it could not be renewed. */
+    userLocationApproximate: Boolean = false,
     motion: DiscoveryMotion = DiscoveryMotion.System,
     onSubjectClick: (Long) -> Unit = {},
 ) {
@@ -68,7 +70,7 @@ fun DiscoveryMap(
     val scene = DiscoveryMapScene(dataVersion, points, selectedIds, focusedPointId, imagesEnabled, darkTheme,
         padding, viewportToken, fontDensity)
 
-    DiscoveryUserLocationEffects(session, scene, userLocation, userHeading)
+    DiscoveryUserLocationEffects(session, scene, userLocation, userHeading, userLocationApproximate)
     DisposableEffect(padding, state.width, state.height, fontDensity, imagesEnabled) {
         state.generation.invalidate()
         events.value.onViewportInvalidated(DiscoveryViewportInvalidation.LAYOUT)
@@ -111,6 +113,7 @@ private fun DiscoveryUserLocationEffects(
     scene: DiscoveryMapScene,
     userLocation: GeoPoint?,
     userHeading: Float?,
+    approximate: Boolean,
 ) {
     LaunchedEffect(session, userLocation) {
         val active = session ?: return@LaunchedEffect
@@ -119,9 +122,13 @@ private fun DiscoveryUserLocationEffects(
         if (userLocation == null) return@LaunchedEffect
         active.userDisplayCoordinate = runCatching { active.map.displayCoordinate(USER_LOCATION_ID, userLocation) }.getOrNull()
     }
-    LaunchedEffect(session, session?.userDisplayCoordinate, userHeading, scene.density, scene.darkTheme) {
+    LaunchedEffect(session, session?.userDisplayCoordinate, userHeading, approximate, scene.density, scene.darkTheme) {
         // Heading never takes part in source conversion, dots or camera calculations.
-        runCatching { session?.map?.setUserLocation(session.userDisplayCoordinate, userHeading, scene.density, scene.darkTheme) }
+        runCatching {
+            session?.map?.setUserLocation(
+                session.userDisplayCoordinate, userHeading, scene.density, scene.darkTheme, approximate,
+            )
+        }
     }
 }
 

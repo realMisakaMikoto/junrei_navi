@@ -2,6 +2,7 @@ package cn.anitabi.navigator
 
 import android.graphics.Color
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -60,6 +61,7 @@ class MainActivity : ComponentActivity() {
                     createSavedStateHandle(),
                     locationSource = DiscoveryLocationSource.from(container.locationProvider),
                     trace = container.discoveryTrace,
+                    elapsedMillis = SystemClock::elapsedRealtime,
                 )
             }
         }

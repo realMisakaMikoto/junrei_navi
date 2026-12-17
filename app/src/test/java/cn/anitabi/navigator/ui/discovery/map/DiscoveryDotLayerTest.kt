@@ -83,7 +83,9 @@ class DiscoveryDotLayerTest {
         override fun fromScreen(point: ScreenPoint) = unused()
         override fun upsert(id: String, coordinate: GeoPoint, title: String, icon: DiscoveryMarkerBitmap, selected: Boolean) = unused()
         override fun remove(id: String) = unused()
-        override fun setUserLocation(displayCoordinate: GeoPoint?, headingDegrees: Float?, density: Float, dark: Boolean) = unused()
+        override fun setUserLocation(
+            displayCoordinate: GeoPoint?, headingDegrees: Float?, density: Float, dark: Boolean, approximate: Boolean,
+        ) = unused()
         override fun restore(position: DiscoveryCameraPosition, onSettled: () -> Unit) = unused()
         override fun focus(coordinate: GeoPoint, zoom: Float, content: ScreenRect, minimallyPan: Boolean, onSettled: () -> Unit) = unused()
         override fun fit(coordinates: List<GeoPoint>, padding: DiscoveryMapPadding, width: Int, height: Int, onSettled: () -> Unit) = unused()

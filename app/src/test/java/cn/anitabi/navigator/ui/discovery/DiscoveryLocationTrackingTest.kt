@@ -10,6 +10,7 @@ import cn.anitabi.navigator.data.discovery.DiscoverySnapshot
 import cn.anitabi.navigator.data.discovery.DiscoverySource
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.navigation.LocationServicesDisabledException
+import cn.anitabi.navigator.navigation.LocationUnavailableException
 import cn.anitabi.navigator.navigation.MissingLocationPermissionException
 import cn.anitabi.navigator.ui.copy.MessageCopy
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraCommand
@@ -332,14 +333,187 @@ class DiscoveryLocationTrackingTest {
         assertEquals(second, vm.state.value.location)
     }
 
+    @Test fun aRefreshThatTimesOutKeepsTheOwnPointAsARoughPosition() = locationTest {
+        var calls = 0
+        val vm = owner({ if (calls++ == 0) first else awaitForever() })
+        vm.setMapLocationActive(true)
+        vm.locate()
+        runCurrent()
+        assertFalse(vm.state.value.isLocationApproximate)
+        // The refresh starts after 15 seconds and gives up 12 seconds later.
+        advanceTimeBy(26_999)
+        runCurrent()
+        assertFalse(vm.state.value.isLocationApproximate)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(first, vm.state.value.location)
+        assertTrue(vm.state.value.locationShown)
+        assertTrue(vm.state.value.isLocationApproximate)
+        assertNull(vm.state.value.message)
+    }
+
+    @Test fun theOwnPointIsHiddenOnceItIsTenMinutesOld() = locationTest {
+        var calls = 0
+        val vm = owner({ if (calls++ == 0) first else throw LocationUnavailableException("No signal") })
+        vm.setMapLocationActive(true)
+        vm.locate()
+        runCurrent()
+        advanceTimeBy(600_000)
+        runCurrent()
+        assertEquals(first, vm.state.value.location)
+        assertTrue(vm.state.value.locationShown)
+        assertTrue(vm.state.value.isLocationApproximate)
+        advanceTimeBy(15_000)
+        runCurrent()
+        assertNull(vm.state.value.location)
+        assertFalse(vm.state.value.locationShown)
+    }
+
+    @Test fun theNextGoodReadRestoresThePreciseOwnPoint() = locationTest {
+        var calls = 0
+        val vm = owner({ when (calls++) {
+            0 -> first
+            1 -> throw LocationUnavailableException("No signal")
+            else -> second
+        } })
+        vm.setMapLocationActive(true)
+        vm.locate()
+        runCurrent()
+        advanceTimeBy(15_000)
+        runCurrent()
+        assertEquals(first, vm.state.value.location)
+        assertTrue(vm.state.value.isLocationApproximate)
+        advanceTimeBy(15_000)
+        runCurrent()
+        assertEquals(second, vm.state.value.location)
+        assertTrue(vm.state.value.locationShown)
+        assertFalse(vm.state.value.isLocationApproximate)
+    }
+
+    @Test fun switchedOffLocationRemovesTheOwnPointAtOnce() = locationTest {
+        var calls = 0
+        val vm = owner({ if (calls++ == 0) first else throw LocationServicesDisabledException() })
+        vm.setMapLocationActive(true)
+        vm.locate()
+        runCurrent()
+        advanceTimeBy(15_000)
+        runCurrent()
+        assertNull(vm.state.value.location)
+        assertFalse(vm.state.value.locationShown)
+    }
+
+    @Test fun aHeldPositionComesBackAsARoughOneWhenTheMapResumesWithoutSignal() = locationTest {
+        var calls = 0
+        val vm = owner({ if (calls++ == 0) first else throw LocationUnavailableException("No signal") })
+        vm.setMapLocationActive(true)
+        vm.locate()
+        runCurrent()
+        vm.setMapLocationActive(false)
+        assertFalse(vm.state.value.locationShown)
+        advanceTimeBy(180_000)
+        vm.setMapLocationActive(true)
+        runCurrent()
+        assertEquals(first, vm.state.value.location)
+        assertTrue(vm.state.value.locationShown)
+        assertTrue(vm.state.value.isLocationApproximate)
+        vm.setMapLocationActive(false)
+        advanceTimeBy(420_001)
+        vm.setMapLocationActive(true)
+        runCurrent()
+        assertNull(vm.state.value.location)
+        assertFalse(vm.state.value.locationShown)
+    }
+
+    @Test fun aCoarseFixIsShownAsARoughPosition() = locationTest {
+        val vm = owner(source(recent = { null }, fresh = { DiscoveryLocationFix(first, 800.0) }))
+        vm.setMapLocationActive(true)
+        vm.locate()
+        runCurrent()
+        assertEquals(first, vm.state.value.location)
+        assertTrue(vm.state.value.locationShown)
+        assertTrue(vm.state.value.isLocationApproximate)
+        assertNull(vm.state.value.message)
+    }
+
+    @Test fun locateWithoutSignalShowsTheLastKnownPositionAndSaysSo() = locationTest {
+        var lastKnownCalls = 0
+        val vm = owner(source(
+            recent = { null },
+            fresh = { awaitForever() },
+            lastKnown = { lastKnownCalls++; DiscoveryLocationFix(first, 60.0, ageMillis = 300_000) },
+        ))
+        vm.setMapLocationActive(true)
+        vm.locate()
+        runCurrent()
+        advanceTimeBy(19_999)
+        runCurrent()
+        assertTrue(vm.state.value.locating)
+        assertEquals(0, lastKnownCalls)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(1, lastKnownCalls)
+        assertFalse(vm.state.value.locating)
+        assertEquals(first, vm.state.value.location)
+        assertTrue(vm.state.value.locationShown)
+        assertTrue(vm.state.value.isLocationApproximate)
+        assertEquals(first, (vm.state.value.cameraCommand as DiscoveryCameraCommand.Locate).coordinate)
+        assertEquals(MessageCopy.EARLIER_LOCATION, vm.state.value.message)
+    }
+
+    @Test fun theLastKnownPositionIsHiddenWhenItIsTenMinutesOld() = locationTest {
+        val vm = owner(source(
+            recent = { null },
+            fresh = { throw LocationUnavailableException("No signal") },
+            lastKnown = { DiscoveryLocationFix(first, 60.0, ageMillis = 300_000) },
+        ))
+        vm.setMapLocationActive(true)
+        vm.locate()
+        runCurrent()
+        assertTrue(vm.state.value.locationShown)
+        // It was five minutes old when it was shown, so five more are left.
+        advanceTimeBy(300_000)
+        runCurrent()
+        assertTrue(vm.state.value.locationShown)
+        advanceTimeBy(15_000)
+        runCurrent()
+        assertNull(vm.state.value.location)
+        assertFalse(vm.state.value.locationShown)
+    }
+
+    @Test fun locateWithoutSignalOrLastKnownPositionStillSaysNoPositionCanBeHad() = locationTest {
+        val vm = owner(source(recent = { null }, fresh = { throw LocationUnavailableException("No signal") }))
+        vm.locate()
+        runCurrent()
+        assertEquals(MessageCopy.NO_LOCATION, vm.state.value.message)
+        assertNull(vm.state.value.location)
+        assertFalse(vm.state.value.locationShown)
+        assertFalse(vm.state.value.locating)
+    }
+
+    @Test fun theLastKnownPositionIsNotAskedForWhenLocationIsSwitchedOff() = locationTest {
+        var lastKnownCalls = 0
+        val vm = owner(source(
+            recent = { null },
+            fresh = { throw LocationServicesDisabledException() },
+            lastKnown = { lastKnownCalls++; DiscoveryLocationFix(first) },
+        ))
+        vm.locate()
+        runCurrent()
+        assertEquals(0, lastKnownCalls)
+        assertEquals(MessageCopy.LOCATION_OFF, vm.state.value.message)
+        assertNull(vm.state.value.location)
+    }
+
     private suspend fun awaitForever(): Nothing = kotlinx.coroutines.awaitCancellation()
 
     private fun source(
         recent: suspend () -> DiscoveryLocationFix?,
         fresh: suspend () -> DiscoveryLocationFix,
+        lastKnown: suspend () -> DiscoveryLocationFix? = { null },
     ) = object : DiscoveryLocationSource {
         override suspend fun recentFix(): DiscoveryLocationFix? = recent()
         override suspend fun freshFix(): DiscoveryLocationFix = fresh()
+        override suspend fun lastKnownFix(): DiscoveryLocationFix? = lastKnown()
     }
 
     private fun locationTest(block: suspend TestScope.() -> Unit) = runTest(dispatcher) {
@@ -377,7 +551,7 @@ class DiscoveryLocationTrackingTest {
             override fun saveCamera(camera: DiscoveryCameraPosition) = Unit
         }, object : CurrentLocationProvider {
             override suspend fun currentLocation(): GeoPoint = error("Use the injected freshness policy")
-        }, SavedStateHandle(), locationSource = locationSource)
+        }, SavedStateHandle(), locationSource = locationSource, elapsedMillis = { testScheduler.currentTime })
         owners += ViewModelStore().apply { put("location", vm) }
         ownerJobs += requireNotNull(vm.viewModelScope.coroutineContext[Job])
         return vm
