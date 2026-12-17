@@ -40,6 +40,8 @@ object PlannerCopy {
 }
 
 object PreviewCopy {
+    /** Shown for a transit trip without a ride in it, which is never passed off as transit. */
+    const val WALKED_TRANSIT = "这些地点离得很近，不用坐车，全程步行"
     const val ORDER = "调整顺序"
     const val ORDER_LOCKED = "顺序固定"
     const val REGENERATING = "正在重新生成"

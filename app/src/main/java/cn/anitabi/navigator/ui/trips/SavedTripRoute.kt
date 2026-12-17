@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.shownMode
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -106,7 +107,7 @@ internal fun SavedTripRoute(
                 SheetHeader(
                     title = tour?.let { it.storedTour.displayAnime.nameCn ?: it.storedTour.displayAnime.name } ?: TripsCopy.TITLE,
                     subtitle = tour?.let {
-                        "${modeLabel(it.plan.mode)} · " +
+                        "${modeLabel(it.plan.shownMode)} · " +
                             TripsCopy.progress(it.storedTour.completedPointIds.size, it.storedTour.selectedPoints.size)
                     },
                     closeLabel = CommonCopy.BACK,

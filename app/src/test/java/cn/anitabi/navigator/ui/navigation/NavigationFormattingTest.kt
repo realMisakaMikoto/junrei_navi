@@ -121,6 +121,16 @@ class NavigationFormattingTest {
         )
     }
 
+    @Test
+    fun theWalkLeftOfATransitTripNamesWhoPlannedTheWalk() {
+        val walk = leg(a, b, b.id).copy(provider = MapProvider.GOOGLE)
+        val rest = plan(mode = TravelMode.TRANSIT, provider = MapProvider.TRANSITOUS).copy(legs = listOf(walk))
+        assertEquals(NavigationCopy.SOURCE_GOOGLE, navigationSource(rest))
+        // With a ride in it the trip is Transitous's, short walks included.
+        val ride = walk.copy(mode = TravelMode.TRANSIT, provider = MapProvider.TRANSITOUS)
+        assertEquals(NavigationCopy.SOURCE_TRANSITOUS, navigationSource(rest.copy(legs = listOf(walk, ride))))
+    }
+
     private fun running(plan: TourPlan, state: NavigationState, legIndex: Int = 0) = NavigationRuntimeState(
         plan = plan,
         progress = NavigationProgress(tourId = plan.id, legIndex = legIndex, state = state),
@@ -149,7 +159,7 @@ class NavigationFormattingTest {
         anime = Anime(1L, "Anime"),
         selectedPoints = listOf(start, a, b),
         orderedPoints = listOf(start, a, b),
-        legs = legs,
+        legs = legs.map { it.copy(mode = mode) },
         mode = mode,
         objective = RouteObjective.FASTEST,
         endPolicy = EndPolicy.OPEN,

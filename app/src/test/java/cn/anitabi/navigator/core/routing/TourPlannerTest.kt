@@ -10,10 +10,13 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.isWalkedTransit
+import cn.anitabi.navigator.core.model.shownMode
 import cn.anitabi.navigator.data.network.ApiException
 import java.time.OffsetDateTime
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -231,6 +234,67 @@ class TourPlannerTest {
         assertTrue(exception.message.orEmpty().contains("no transit ride"))
         assertEquals(listOf(TravelMode.WALK, TravelMode.WALK), road.directionModes)
     }
+
+    @Test
+    fun `stops a short walk apart are planned as the walk they are`() = runBlocking {
+        TransitTimeMode.entries.forEach { timeMode ->
+            val road = FakeRoadProvider()
+            val plan = TourPlanner(road, AlwaysNoRouteTransitProvider()).planTransit(shortWalkRequest(timeMode))
+
+            assertEquals(listOf(TravelMode.WALK, TravelMode.WALK), plan.legs.map(TourLeg::mode))
+            assertEquals(listOf("near", "next"), plan.legs.map(TourLeg::destinationPointId))
+            assertTrue(plan.isWalkedTransit)
+            assertEquals(TravelMode.WALK, plan.shownMode)
+            assertEquals(listOf(TravelMode.WALK, TravelMode.WALK), road.directionModes)
+        }
+    }
+
+    @Test
+    fun `one stop too far to walk still needs a ride`() {
+        val planner = TourPlanner(FakeRoadProvider(), AlwaysNoRouteTransitProvider())
+        val request = shortWalkRequest().let { it.copy(selectedPoints = it.selectedPoints + point("far", 0.05)) }
+
+        assertThrows(TransitRideUnavailableException::class.java) { runBlocking { planner.planTransit(request) } }
+    }
+
+    @Test
+    fun `a close stop with a long way round still needs a ride`() {
+        val planner = TourPlanner(FakeRoadProvider(distanceMeters = SHORT_WALK_METERS + 1), AlwaysNoRouteTransitProvider())
+
+        assertThrows(TransitRideUnavailableException::class.java) { runBlocking { planner.planTransit(shortWalkRequest()) } }
+    }
+
+    @Test
+    fun `a trip goes on when only a short walk is left after the ride`() = runBlocking {
+        val transit = RideOnlyToFarTransitProvider()
+        val planner = TourPlanner(FakeRoadProvider(), transit)
+        val stops = listOf(point("station", 1.0), point("near", 1.005), point("next", 1.01))
+        val plan = planner.planTransit(shortWalkRequest().copy(selectedPoints = stops))
+        assertEquals(listOf(TravelMode.TRANSIT, TravelMode.WALK, TravelMode.WALK), plan.legs.map(TourLeg::mode))
+        assertFalse(plan.isWalkedTransit)
+        assertEquals(TravelMode.TRANSIT, plan.shownMode)
+
+        val rest = planner.replanRemaining(
+            plan = plan,
+            currentLocation = stops.first().coordinate,
+            completedPointIds = setOf("station"),
+            currentTime = "2026-07-29T10:00:00+09:00",
+        )
+
+        assertEquals(listOf("near", "next"), rest.orderedPoints.map { it.id })
+        assertEquals(listOf(TravelMode.WALK, TravelMode.WALK), rest.legs.map(TourLeg::mode))
+        assertTrue(rest.isWalkedTransit)
+        assertEquals(TravelMode.TRANSIT, rest.mode)
+    }
+
+    private fun shortWalkRequest(timeMode: TransitTimeMode = TransitTimeMode.NOW) = TransitPlanRequest(
+        anime = anime,
+        selectedPoints = listOf(point("near", 0.005), point("next", 0.01)),
+        start = GeoPoint(0.0, 0.0),
+        endPolicy = EndPolicy.OPEN,
+        timeMode = timeMode,
+        anchorTime = "2026-07-29T09:00:00+09:00",
+    )
 
     @Test
     fun `zero-valued walking fallback between different points is not transit evidence`() {
@@ -459,7 +523,7 @@ class TourPlannerTest {
     )
 }
 
-private class FakeRoadProvider : RoadRoutingProvider {
+private class FakeRoadProvider(private val distanceMeters: Double = 100.0) : RoadRoutingProvider {
     val matrixRequestSizes = mutableListOf<Int>()
     val directionRequestSizes = mutableListOf<Int>()
     val directionModes = mutableListOf<TravelMode>()
@@ -484,7 +548,7 @@ private class FakeRoadProvider : RoadRoutingProvider {
             RoadRouteSegment(
                 geometry = listOf(from, to),
                 steps = emptyList(),
-                distanceMeters = 100.0,
+                distanceMeters = distanceMeters,
                 durationSeconds = 60.0,
             )
         },
@@ -622,6 +686,14 @@ private class UnavailableTransitProvider : TransitJourneyProvider {
     ): TransitJourney {
         throw ApiException.UpstreamUnavailable()
     }
+}
+
+/** Rides between places far apart only, as a real timetable has none to the next corner. */
+private class RideOnlyToFarTransitProvider : TransitJourneyProvider {
+    private val rides = FakeTransitProvider()
+
+    override suspend fun journey(from: GeoPoint, to: GeoPoint, query: TransitJourneyQuery): TransitJourney =
+        if (TourOptimizer.haversineMeters(from, to) < SHORT_WALK_METERS) throw ApiException.NoRoute() else rides.journey(from, to, query)
 }
 
 private class AlwaysNoRouteTransitProvider : TransitJourneyProvider {

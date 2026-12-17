@@ -5,6 +5,7 @@ import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.routeProvider
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
@@ -94,7 +95,7 @@ internal fun canEditFutureStops(plan: TourPlan, state: NavigationRuntimeState): 
 }
 
 /** Who planned the route; Transitous also asks for its open-data credit. */
-internal fun navigationSource(plan: TourPlan): String = plan.externalMap?.let(ExternalMapCopy::plannedBy) ?: when (plan.mapProvider) {
+internal fun navigationSource(plan: TourPlan): String = plan.externalMap?.let(ExternalMapCopy::plannedBy) ?: when (plan.routeProvider) {
     MapProvider.GOOGLE -> NavigationCopy.SOURCE_GOOGLE
     MapProvider.AMAP -> NavigationCopy.SOURCE_AMAP
     MapProvider.TRANSITOUS -> NavigationCopy.SOURCE_TRANSITOUS
