@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.discovery.map
 import android.graphics.Color
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,6 +32,35 @@ class DiscoveryUserLocationArtworkTest {
             } finally {
                 dot.bitmap.recycle()
                 arrow.bitmap.recycle()
+            }
+        }
+    }
+
+    @Test fun approximatePositionIsARingOfTheSameSizeAndNeverHasAnArrow() {
+        for (density in listOf(1f, 1.5f, 2.75f)) for (dark in listOf(false, true)) {
+            val dot = discoveryUserLocationArtwork(DiscoveryUserLocationStyle(density, dark, false))
+            val ring = discoveryUserLocationArtwork(
+                DiscoveryUserLocationStyle(density, dark, headingAvailable = true, approximate = true),
+            )
+            try {
+                assertEquals(dot.bitmap.width, ring.bitmap.width)
+                assertEquals(dot.bitmap.height, ring.bitmap.height)
+                assertEquals(dot.anchorX, ring.anchorX, 0f)
+                assertEquals(dot.anchorY, ring.anchorY, 0f)
+                val center = dot.bitmap.width / 2
+                val north = (center - 14f * density).roundToInt()
+                assertEquals(0, Color.alpha(ring.bitmap.getPixel(center, north)))
+                // The middle takes the color of the outline around the dot.
+                val outline = dot.bitmap.getPixel(center, (center - 7.75f * density).roundToInt())
+                assertEquals(outline, ring.bitmap.getPixel(center, center))
+                assertNotEquals(dot.bitmap.getPixel(center, center), ring.bitmap.getPixel(center, center))
+                // What is left around it keeps the location color and the outline.
+                val band = (center - 4.75f * density).roundToInt()
+                assertEquals(dot.bitmap.getPixel(center, center), ring.bitmap.getPixel(center, band))
+                assertEquals(outline, ring.bitmap.getPixel(center, (center - 7.75f * density).roundToInt()))
+            } finally {
+                dot.bitmap.recycle()
+                ring.bitmap.recycle()
             }
         }
     }

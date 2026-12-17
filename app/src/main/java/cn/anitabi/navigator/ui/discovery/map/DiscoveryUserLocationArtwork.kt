@@ -8,7 +8,19 @@ import android.graphics.Path
 import androidx.core.graphics.createBitmap
 import kotlin.math.ceil
 
-internal data class DiscoveryUserLocationStyle(val density: Float, val dark: Boolean, val headingAvailable: Boolean)
+/**
+ * [approximate] is a position that only says roughly where the user is. It is drawn as a ring
+ * instead of a dot and never gets an arrow, since such a position has no direction worth showing.
+ */
+internal data class DiscoveryUserLocationStyle(
+    val density: Float,
+    val dark: Boolean,
+    val headingAvailable: Boolean,
+    val approximate: Boolean = false,
+)
+
+/** The middle taken out of an approximate position's dot, which leaves a ring of the same size. */
+private const val APPROXIMATE_HOLE_RADIUS_DP = 3.5f
 
 /** North points up; rotation belongs to the SDK marker, never to a newly rasterized bitmap. */
 internal fun discoveryUserLocationArtwork(style: DiscoveryUserLocationStyle): DiscoveryMarkerBitmap {
@@ -20,7 +32,7 @@ internal fun discoveryUserLocationArtwork(style: DiscoveryUserLocationStyle): Di
     val blue = if (style.dark) Color.rgb(138, 180, 248) else Color.rgb(23, 105, 224)
     val outline = if (style.dark) Color.rgb(32, 34, 38) else Color.WHITE
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    if (style.headingAvailable) {
+    if (style.headingAvailable && !style.approximate) {
         val arrow = Path().apply {
             moveTo(center, center - 17f * scale)
             lineTo(center - 10f * scale, center - 5f * scale)
@@ -40,5 +52,9 @@ internal fun discoveryUserLocationArtwork(style: DiscoveryUserLocationStyle): Di
     canvas.drawCircle(center, center, 9f * scale, paint)
     paint.color = blue
     canvas.drawCircle(center, center, 6f * scale, paint)
+    if (style.approximate) {
+        paint.color = outline
+        canvas.drawCircle(center, center, APPROXIMATE_HOLE_RADIUS_DP * scale, paint)
+    }
     return DiscoveryMarkerBitmap(bitmap, .5f, .5f)
 }

@@ -207,6 +207,11 @@ jobs:
           for name in committedTerminalRecordsClearLinkedDraftDurablyWithoutRemovingFormalTours oldAndUnrelatedTerminalSavesPreserveTheNewerLinkedOrUnlinkedDraft; do
             adb pull "/sdcard/Android/data/cn.anitabi.navigator/files/frontend-fix-v2/planner-draft-completion-$name.json" smoke-output/repair/
           done
+          adb shell am instrument -w \
+            -e class 'cn.anitabi.navigator.ui.discovery.map.DiscoveryUserLocationArtworkTest' \
+            cn.anitabi.navigator.test/cn.anitabi.navigator.TestAnitabiRunner \
+            2>&1 | tee smoke-output/own-location-artwork.txt
+          grep -Eq '^OK \([1-9][0-9]* tests\)' smoke-output/own-location-artwork.txt
       - name: Reset Android 8 after permission-system smoke
         if: matrix.label == 'android-8-api-26'
         run: |

@@ -132,7 +132,7 @@ Appearance follows the system by default, with explicit light and dark choices i
 - **Layers:** home, search, work, Bangumi-only work, place, overlapping members, trip, saved trips. Back returns one layer; each layer keeps its own stage and scroll position.
 - **Map overlays:** locate + layers capsule and the trip pill sit just above the card and hide when the card is large; the north button appears only after the map is rotated.
 - **Route pages:** planner, navigation and saved trips use the same map + card layout. Google padding always follows the card so the Google logo and legal text stay visible. Google road guidance places the SDK view above the card and below the status bar.
-- **Own location:** the heading arrow moves only when the heading changes by 2° or more, so a phone lying still does not redraw the map.
+- **Own location:** the heading arrow moves only when the heading changes by 2° or more, so a phone lying still does not redraw the map. A position coarser than 150 m, or one that could not be renewed, is a ring of the same size and colors without the arrow; it is hidden once it is ten minutes old.
 - **Reachability:** honor status/navigation bars, cutouts and the keyboard; the keyboard only shrinks the card's list and footer, never its handle or header. The system bars follow the app's own light/dark choice, not the phone's. Card footers (primary actions, and the reason an action is disabled) stay pinned outside the scrolling list. A list resting at the top stays at the top when rows arrive above its first row, so late notices and area chips are not inserted out of view.
 
 ## Elevation & Depth

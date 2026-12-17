@@ -61,7 +61,13 @@ data class DiscoveryUiState(
     val nearbyRevision: Long = 0,
     val nearbyResult: DiscoveryNearbyResult? = null,
     val location: GeoPoint? = null,
-    /** [location] is a live fix the map may draw; a paused or failed read keeps it for lists only. */
+    /** How exact [location] is, in meters; null when the platform did not say. */
+    val locationAccuracyMeters: Double? = null,
+    /** When [location] was read, on the view model's clock. */
+    val locationCapturedAtMillis: Long? = null,
+    /** No read could renew [location] since, so it is where the user was a moment ago. */
+    val isLocationStale: Boolean = false,
+    /** The map may draw [location]; a paused map keeps it for lists only. */
     val locationShown: Boolean = false,
     /** A fix has been shown on the map once, so the map has something to show without the index. */
     val locationEstablished: Boolean = false,
@@ -78,7 +84,13 @@ data class DiscoveryUiState(
     val nearbyKey: DiscoveryNearbyKey? get() = location?.takeIf { nearby }?.let { DiscoveryNearbyKey(nearbyRevision, it, filters) }
     val currentNearby: DiscoveryNearbyResult? get() = nearbyResult?.takeIf { it.key == nearbyKey }
     val nearbyPreparing: Boolean get() = nearbyKey != null && currentNearby == null
+
+    /** The map draws [location] as a rough position: it is coarse, or no read could renew it. */
+    val isLocationApproximate: Boolean
+        get() = isLocationStale || (locationAccuracyMeters ?: 0.0) > ROUGH_LOCATION_ACCURACY_METERS
 }
+
+private const val NANOS_PER_MILLI = 1_000_000L
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class DiscoveryViewModel(
@@ -90,6 +102,11 @@ class DiscoveryViewModel(
     private val trace: DiscoveryLoadTrace = DiscoveryLoadTrace(),
     private val preparationDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val nearbyDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    /**
+     * The clock the age of the own point is counted on. The app passes one that keeps running
+     * while the phone sleeps; this default stops then, which is enough for tests.
+     */
+    private val elapsedMillis: () -> Long = { System.nanoTime() / NANOS_PER_MILLI },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(DiscoveryUiState(
         panel = restorePanels(savedState),
@@ -224,7 +241,7 @@ class DiscoveryViewModel(
             initialLocationAttempted = true
             locationTrackingEnabled = false
             stopLocationWork()
-            mutableState.update { it.copy(location = null) }
+            mutableState.update { it.withoutOwnPoint() }
             return
         }
         if (initialLocationAttempted) return
@@ -255,13 +272,25 @@ class DiscoveryViewModel(
         }
     }
 
-    /** A cached fix moves the map at once; the fresh read then refines it or is the only read. */
+    /**
+     * A cached fix moves the map at once; the fresh read then refines it or is the only read.
+     * When that only read finds no signal, the last fix the system still holds is shown instead.
+     */
     private suspend fun runLocate(initial: Boolean, generation: Long, requestedIntent: Long) {
         val quick = readLocation(RECENT_LOCATION_TIMEOUT_MILLIS, missingIsFailure = false) { locationSource.recentFix() }
         if (!applyLocate(LocatePhase.QUICK, quick, initial, generation, requestedIntent)) return
         val phase = if (quick.fix != null) LocatePhase.REFINE else LocatePhase.FRESH
         val fresh = readLocation(LOCATE_TIMEOUT_MILLIS, missingIsFailure = true) { locationSource.freshFix() }
-        applyLocate(phase, fresh, initial, generation, requestedIntent)
+        val earlier = if (fresh.callsForEarlierFix(phase)) {
+            readLocation(RECENT_LOCATION_TIMEOUT_MILLIS, missingIsFailure = false) { locationSource.lastKnownFix() }
+        } else {
+            null
+        }
+        if (earlier?.fix != null) {
+            applyLocate(LocatePhase.EARLIER, earlier, initial, generation, requestedIntent)
+        } else {
+            applyLocate(phase, fresh, initial, generation, requestedIntent)
+        }
     }
 
     /** Publishes one read; returns whether the fresh read should follow this quick one. */
@@ -275,9 +304,10 @@ class DiscoveryViewModel(
         currentCoroutineContext().ensureActive()
         if (generation != locationGeneration || !foreground) return false
         if (read.permissionDenied) locationTrackingEnabled = false
+        val now = elapsedMillis()
         mutableState.update { current ->
             val mayMove = requestedIntent == cameraIntent && (!initial || !userMovedCamera)
-            current.located(phase, read, initial, mayMove) { ++sequence }
+            current.located(phase, read, initial, mayMove, now) { ++sequence }
         }
         return phase == LocatePhase.QUICK && read.failure == null
     }
@@ -312,12 +342,8 @@ class DiscoveryViewModel(
                 currentCoroutineContext().ensureActive()
                 if (generation != locationGeneration || !foreground || !mapLocationActive) return@launch
                 if (result.permissionDenied) locationTrackingEnabled = false
-                val location = result.fix?.coordinate
-                mutableState.update { it.copy(
-                    location = location, locationShown = location != null,
-                    cameraCommand = if (result.permissionDenied && it.cameraCommand is DiscoveryCameraCommand.Locate)
-                        null else it.cameraCommand,
-                ) }
+                val now = elapsedMillis()
+                mutableState.update { it.refreshed(result, now) }
                 if (result.permissionDenied) return@launch
                 delay(LOCATION_REFRESH_MILLIS)
             }

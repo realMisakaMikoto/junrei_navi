@@ -200,14 +200,20 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         handler.post { if (entry.imageId !in markerImages) runCatching { style?.removeImage(entry.imageId) } }
     }
 
-    override fun setUserLocation(displayCoordinate: GeoPoint?, headingDegrees: Float?, density: Float, dark: Boolean) {
+    override fun setUserLocation(
+        displayCoordinate: GeoPoint?,
+        headingDegrees: Float?,
+        density: Float,
+        dark: Boolean,
+        approximate: Boolean,
+    ) {
         if (displayCoordinate == null) {
             user = null
             flushUser()
             return
         }
-        val heading = headingDegrees?.let(::normalizePhoneHeading)
-        val look = DiscoveryUserLocationStyle(density, dark, heading != null)
+        val heading = headingDegrees?.takeUnless { approximate }?.let(::normalizePhoneHeading)
+        val look = DiscoveryUserLocationStyle(density, dark, heading != null, approximate)
         if (userImage?.first != look) {
             val bitmap = discoveryUserLocationArtwork(look).bitmap
             userImage = look to bitmap

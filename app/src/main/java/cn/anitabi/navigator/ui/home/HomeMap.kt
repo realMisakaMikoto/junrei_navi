@@ -66,15 +66,17 @@ internal fun HomeMap(
         d.mapPoints.filter { d.filters.isEmpty() || it.subjectId in d.filters }
     }
     val ownLocation = d.location.takeIf { d.locationShown }
+    // A rough position has no direction worth drawing, so the compass is left alone for it.
+    val ownLocationApproximate = d.isLocationApproximate
     val mapAvailable = d.mapAvailable()
 
     val headingProvider = remember(context, view) {
         PhoneHeadingProvider(context) { view.display?.rotation ?: android.view.Surface.ROTATION_0 }
     }
     var heading by remember(ownLocation, mapAvailable) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(ownLocation, mapAvailable, lifecycleOwner) {
+    LaunchedEffect(ownLocation, ownLocationApproximate, mapAvailable, lifecycleOwner) {
         heading = null
-        if (ownLocation == null || !mapAvailable) return@LaunchedEffect
+        if (ownLocation == null || ownLocationApproximate || !mapAvailable) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (AndroidLocationProvider.hasLocationPermission(context)) {
                 try { headingProvider.observe(ownLocation).collect { heading = steadyHeading(heading, it) } } finally { heading = null }
@@ -119,6 +121,7 @@ internal fun HomeMap(
                     onViewportCalculated = actions.onViewportCalculated,
                     userLocation = ownLocation,
                     userHeading = heading,
+                    userLocationApproximate = ownLocationApproximate,
                     onSubjectClick = actions.onMapWork,
                 )
             }
