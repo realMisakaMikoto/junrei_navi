@@ -6,13 +6,13 @@
 
 ## 下载
 
-- [v0.4.0](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.4.0)（当前版本）：全球换成一张 Mapbox 地图，中国境内不偏移；驾车、骑行、步行和公交都在应用里导航，包括日本的公交。
+- [v0.4.1](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.4.1)（当前版本）：全球换成一张 Mapbox 地图，中国境内不偏移；驾车、骑行、步行和公交都在应用里导航，包括日本的公交。本版修好了缩放时圆点变大，以及近距离公交行程生成失败。
 - [历史版本](https://github.com/realMisakaMikoto/junrei_navi/releases)
 - 支持 Android 8.0（API 26）及以上，需要 OpenGL ES 3.0。
 
-下载 `anitabi-v0.4.0.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.4.0 (15)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会在应用里重新规划路线。
+下载 `anitabi-v0.4.1.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.4.1 (16)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会在应用里重新规划路线。
 
-变化与已知限制见 [v0.4.0 发布说明](docs/RELEASE_NOTES_v0.4.0.md) 和 [前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
+变化与已知限制见 [v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
 
 ## 地图和导航
 
