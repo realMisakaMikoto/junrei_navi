@@ -6,7 +6,7 @@ v0.4 改为全球一张 Mapbox 底图，导航默认都在应用内完成，只�
 
 v0.4 新增的发布门禁：
 
-- [ ] Android 为 `versionCode=17`、`versionName=0.4.2`；后端 `ANITABI_V3_MINIMUM_APP_VERSION` 不高于该版本。
+- [ ] Android 为 `versionCode=18`、`versionName=0.4.3`；后端 `ANITABI_V3_MINIMUM_APP_VERSION` 不高于该版本。
 - [ ] Mapbox 公开令牌只有样式、字体和瓦片读取权限，已按包名限制并设置用量告警；`ANITABI_MAPBOX_PUBLIC_TOKEN` 已存入 GitHub Actions Secrets，且不在仓库或附件中。
 - [ ] 地图上可见 Mapbox 与 OpenStreetMap 署名；关于页列出 Mapbox、OpenStreetMap、Google、高德和 Transitous。
 - [ ] 不偏移核对：分别取一个中国大陆点位和一个日本点位，与 anitabi.cn 网页上的同一点对比，落在同一建筑上。
