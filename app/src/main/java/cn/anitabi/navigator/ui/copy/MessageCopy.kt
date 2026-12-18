@@ -100,7 +100,6 @@ object MapCopy {
 object TransitCopy {
     const val TITLE = "公交路线"
     const val WHOLE_TRIP = "步行和换乘"
-    const val TOTAL_TIME = "总用时"
     const val STOPS = "地点"
     const val RIDES = "乘车"
     const val NEXT_STOP = "下一个地点"

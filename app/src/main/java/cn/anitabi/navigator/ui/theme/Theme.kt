@@ -1,7 +1,11 @@
 package cn.anitabi.navigator.ui.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.ripple.RippleAlpha
+import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -20,6 +24,7 @@ import cn.anitabi.navigator.ui.design.AppColors
 import cn.anitabi.navigator.ui.design.DarkAppColors
 import cn.anitabi.navigator.ui.design.LightAppColors
 import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.QuietIndication
 
 // v0.3: Material 3 roles are derived from the neutral tokens in ui/design/Tokens.kt.
 // Primary is ink, not a brand hue; work colors carry identity on the map and in rows.
@@ -85,21 +90,24 @@ private val typography = Typography(
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 22.sp,
         lineHeight = 28.sp,
+        letterSpacing = (-0.2).sp,
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 18.sp,
         lineHeight = 24.sp,
     ),
+    // The quiet label above a group of rows.
     titleSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.3.sp,
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -142,7 +150,20 @@ private val typography = Typography(
 val NumericTextStyle = TextStyle(
     fontFamily = FontFamily.SansSerif,
     fontFeatureSettings = "tnum",
-    fontWeight = FontWeight.SemiBold,
+    fontWeight = FontWeight.Medium,
+)
+
+/**
+ * The one large figure of a card: how far is left, how long the whole trip takes. Light and
+ * wide, with digits of equal width so it does not shiver while it counts down.
+ */
+val DisplayNumeralStyle = TextStyle(
+    fontFamily = FontFamily.SansSerif,
+    fontFeatureSettings = "tnum",
+    fontWeight = FontWeight.Normal,
+    fontSize = 34.sp,
+    lineHeight = 40.sp,
+    letterSpacing = (-0.5).sp,
 )
 
 private val shapes = Shapes(
@@ -164,12 +185,12 @@ fun AnitabiTheme(
         AppAppearance.DARK -> true
     }
     val tokens = if (dark) DarkAppColors else LightAppColors
-    CompositionLocalProvider(LocalAppColors provides tokens) {
-        MaterialTheme(
-            colorScheme = schemeFrom(tokens),
-            typography = typography,
-            shapes = shapes,
-            content = content,
-        )
+    // Everything tappable shows the same faint wash of ink; Material's own controls ripple as faintly.
+    val ripple = RippleConfiguration(color = tokens.ink, rippleAlpha = RippleAlpha(0.08f, 0.05f, 0.05f, 0.08f))
+    CompositionLocalProvider(LocalAppColors provides tokens, LocalRippleConfiguration provides ripple) {
+        MaterialTheme(colorScheme = schemeFrom(tokens), typography = typography, shapes = shapes) {
+            // MaterialTheme names its ripple as the indication, so the wash is named inside it.
+            CompositionLocalProvider(LocalIndication provides QuietIndication, content = content)
+        }
     }
 }

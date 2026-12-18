@@ -7,7 +7,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * v0.3 surface and ink tokens, frozen from docs/design/frontend-v3-prototype.html.
+ * Surface and ink tokens: paper and ink, nothing else. The palette is the v0.3 one, frozen from
+ * docs/design/frontend-v3-prototype.html.
  *
  * Ink matches the marker artwork foreground (rgb 36,36,38 / 243,241,238) so map
  * markers and UI controls read as one system. Work colors come from [WorkColors].
@@ -75,24 +76,22 @@ object Size {
     val icon = 22.dp
     val searchCapsule = 48.dp
     val rowMin = 56.dp
-    val thumb = 56.dp
+    val thumb = 64.dp
+    val button = 52.dp
     val chip = 40.dp
     val pill = 44.dp
-    val handleWidth = 36.dp
+    val handleWidth = 32.dp
     val handleHeight = 4.dp
     val sideSheetWidth = 380.dp
 }
 
 object Shapes {
     val pill = RoundedCornerShape(percent = 50)
-    val sheet = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-    val card = RoundedCornerShape(14.dp)
-    val row = RoundedCornerShape(12.dp)
-    val thumb = RoundedCornerShape(10.dp)
-    val screenshot = RoundedCornerShape(18.dp)
+    val sheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val card = RoundedCornerShape(20.dp)
+    val row = RoundedCornerShape(16.dp)
+    val thumb = RoundedCornerShape(14.dp)
+    val screenshot = RoundedCornerShape(20.dp)
     val badge = RoundedCornerShape(8.dp)
-    val dialog = RoundedCornerShape(24.dp)
+    val dialog = RoundedCornerShape(28.dp)
 }
-
-/** Alpha used for the selected-row fill in a work's own color. */
-const val SELECTED_ROW_TINT_ALPHA = 0.14f

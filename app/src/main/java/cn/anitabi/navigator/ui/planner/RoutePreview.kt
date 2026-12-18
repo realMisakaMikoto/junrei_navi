@@ -1,22 +1,25 @@
 package cn.anitabi.navigator.ui.planner
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import cn.anitabi.navigator.core.model.EndPolicy
@@ -33,12 +36,15 @@ import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.copy.PreviewCopy
+import cn.anitabi.navigator.ui.design.Figure
+import cn.anitabi.navigator.ui.design.IconAction
 import cn.anitabi.navigator.ui.design.InkButton
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
+import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.modeLabel
 import kotlin.math.roundToInt
@@ -65,15 +71,24 @@ internal fun previewLayer(state: PlannerUiState, plan: TourPlan, actions: Planne
 private fun PreviewHeader(plan: TourPlan, onClose: () -> Unit) {
     val hasEstimate = plan.externalMap == null && plannerTransitPresentation(plan.mode).showRouteEstimateSummary
     val distance = plan.legs.sumOf { it.distanceMeters }
-    SheetHeader(
-        title = if (hasEstimate) CommonCopy.duration((plan.estimatedDurationSeconds / 60).roundToInt()) else PlannerCopy.TITLE,
-        subtitle = listOfNotNull(
-            CommonCopy.distance(distance).takeIf { hasEstimate && distance > 0 },
-            modeLabel(plan.shownMode),
-        ).joinToString(" · "),
-        closeLabel = CommonCopy.BACK,
-        onClose = onClose,
-    )
+    val details = listOfNotNull(
+        modeLabel(plan.shownMode),
+        CommonCopy.distance(distance).takeIf { hasEstimate && distance > 0 },
+    ).joinToString(" · ")
+    if (!hasEstimate) {
+        SheetHeader(PlannerCopy.TITLE, subtitle = details, closeLabel = CommonCopy.BACK, onClose = onClose)
+        return
+    }
+    // How long the whole route takes is the one thing this card is opened for, so it is the title.
+    Row(Modifier.fillMaxWidth().padding(bottom = Space.s), verticalAlignment = Alignment.Top) {
+        Figure(
+            CommonCopy.duration((plan.estimatedDurationSeconds / 60).roundToInt()),
+            // Caption and figure are read as one heading; alone, the column would be a heading with no words.
+            Modifier.weight(1f).padding(top = Space.xs).semantics(mergeDescendants = true) { heading() },
+            caption = details,
+        )
+        IconAction(Icons.Rounded.Close, CommonCopy.BACK, onClose, Modifier.testTag(TestTags.SHEET_CLOSE))
+    }
 }
 
 /**
@@ -97,41 +112,40 @@ internal fun RoutePreviewDetails(
     val startLocked = state.draftOrder.firstOrNull()?.id == state.startPointId
     val endLocked = state.endPolicy == EndPolicy.FIXED
     Column(modifier.testTag(TestTags.ROUTE_PREVIEW_DETAILS)) {
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(bottom = Space.m),
-            verticalArrangement = Arrangement.spacedBy(Space.xs),
-        ) {
-            item {
+        // The rows touch, so the line that joins the stops runs through; each part brings its own air.
+        LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = Space.m)) {
+            item(key = "preview:summary") {
                 when {
-                    externalMap != null -> Notice(ExternalMapCopy.preview(externalMap))
-                    plan.isWalkedTransit -> Notice(PreviewCopy.WALKED_TRANSIT)
-                    plan.mode == TravelMode.TRANSIT -> TransitJourneySummaryCard(plan)
+                    externalMap != null -> Notice(ExternalMapCopy.preview(externalMap), rowMotion())
+                    plan.isWalkedTransit -> Notice(PreviewCopy.WALKED_TRANSIT, rowMotion())
+                    plan.mode == TravelMode.TRANSIT -> TransitJourneySummary(plan, rowMotion().padding(top = Space.xs))
                 }
             }
-            item { PlannerRouteError(state, onUseExternalMap, Modifier.padding(vertical = Space.xs)) }
+            item(key = "preview:error") { PlannerRouteError(state, onUseExternalMap, rowMotion().padding(vertical = Space.xs)) }
             if (externalMap == null && plan.routeProvider == MapProvider.GOOGLE && googleRouteBetaNotice(plan.shownMode) != null) {
-                item { Notice(PlannerCopy.BETA) }
+                item(key = "preview:beta") { Notice(PlannerCopy.BETA, rowMotion()) }
             }
             if (showTransitJourney) {
-                item { TransitJourneyTimeline(sections = transitSections, plan = plan) }
+                item(key = "preview:journey") { TransitJourneyTimeline(transitSections, plan, rowMotion().padding(top = Space.l)) }
             }
-            item { SectionTitle(PreviewCopy.ORDER) }
+            item(key = "preview:order") { SectionTitle(PreviewCopy.ORDER, rowMotion()) }
             itemsIndexed(state.draftOrder, key = { _, point -> point.id }) { index, point ->
                 val locked = (startLocked && index == 0) || (endLocked && index == state.draftOrder.lastIndex)
-                ReorderPointCard(
+                ReorderStopRow(
                     point = point,
                     index = index,
+                    last = index == state.draftOrder.lastIndex,
                     locked = locked,
                     canMoveUp = !locked && index > 0 && !(startLocked && index == 1),
                     canMoveDown = !locked && index < state.draftOrder.lastIndex &&
                         !(endLocked && index == state.draftOrder.lastIndex - 1),
                     onMove = onMove,
+                    modifier = rowMotion(),
                 )
             }
-            item {
+            item(key = "preview:source") {
                 // Route attribution stays visible under the stop list.
-                Column(Modifier.padding(top = Space.m)) {
+                Column(rowMotion().padding(top = Space.l)) {
                     Text(
                         externalMap?.let(ExternalMapCopy::name) ?: when (plan.routeProvider) {
                             MapProvider.AMAP -> PreviewCopy.AMAP

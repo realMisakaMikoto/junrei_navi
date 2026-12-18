@@ -1,5 +1,9 @@
 package cn.anitabi.navigator.ui.home.layers
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,12 +19,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,7 +32,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.TestTags
@@ -39,15 +44,22 @@ import cn.anitabi.navigator.ui.copy.TripsCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.design.ChipRow
 import cn.anitabi.navigator.ui.design.IconAction
+import cn.anitabi.navigator.ui.design.InkMenu
+import cn.anitabi.navigator.ui.design.InkMenuItem
 import cn.anitabi.navigator.ui.design.ListRow
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
+import cn.anitabi.navigator.ui.design.NoticeAction
+import cn.anitabi.navigator.ui.design.PlainChip
+import cn.anitabi.navigator.ui.design.RowGroup
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.WorkChip
+import cn.anitabi.navigator.ui.design.pressScale
+import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.HOME_NEARBY_LIMIT
 import cn.anitabi.navigator.ui.home.HomeActions
 import cn.anitabi.navigator.ui.home.HomeDataStatus
@@ -70,9 +82,9 @@ private fun HomeHeader(actions: HomeActions) {
         Spacer(Modifier.width(Space.xs))
         Box {
             IconAction(Icons.Rounded.MoreHoriz, CommonCopy.MORE, { menu = true }, Modifier.testTag(TestTags.HOME_MENU))
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text(HomeCopy.MENU_TRIPS) }, onClick = { menu = false; actions.onOpenTrips() })
-                DropdownMenuItem(text = { Text(HomeCopy.MENU_SETTINGS) }, onClick = { menu = false; actions.onSettings() })
+            InkMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                InkMenuItem(HomeCopy.MENU_TRIPS, { menu = false; actions.onOpenTrips() }, icon = Icons.Rounded.Route)
+                InkMenuItem(HomeCopy.MENU_SETTINGS, { menu = false; actions.onSettings() }, icon = Icons.Rounded.Settings)
             }
         }
     }
@@ -82,12 +94,20 @@ private fun HomeHeader(actions: HomeActions) {
 @Composable
 internal fun SearchCapsule(hint: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
-    Surface(onClick = onClick, shape = Shapes.pill, color = c.surfaceMuted, modifier = modifier.heightIn(min = Size.touch)) {
-        Row(Modifier.padding(horizontal = Space.l), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Search, contentDescription = null, tint = c.inkMuted, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(Space.s))
-            Text(hint, style = MaterialTheme.typography.bodyLarge, color = c.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier
+            .pressScale(interaction, pressedScale = 0.985f)
+            .heightIn(min = Size.searchCapsule)
+            .clip(Shapes.pill)
+            .background(c.surfaceMuted)
+            .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick)
+            .padding(horizontal = Space.l),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Search, contentDescription = null, tint = c.inkMuted, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(Space.s))
+        Text(hint, style = MaterialTheme.typography.bodyLarge, color = c.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -105,23 +125,20 @@ private fun HomeBody(ctx: LayerContext) {
     val status = homeDataStatus(d.data)
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
-        ctx.ui.ongoing?.let { trip -> item(key = "ongoing") { OngoingRow(trip, actions.onResumeNavigation) } }
+        ctx.ui.ongoing?.let { trip -> item(key = "ongoing") { OngoingRow(trip, actions.onResumeNavigation, rowMotion()) } }
         when (status) {
-            HomeDataStatus.LOADING -> item(key = "status") { Notice(CommonCopy.LOADING) }
+            HomeDataStatus.LOADING -> item(key = "status") { Notice(CommonCopy.LOADING, rowMotion()) }
             HomeDataStatus.FAILED -> item(key = "status") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Notice(WorkCopy.COULD_NOT_LOAD, Modifier.weight(1f), warning = true)
-                    TextAction(CommonCopy.RETRY, actions.onRefresh)
-                }
+                NoticeAction(WorkCopy.COULD_NOT_LOAD, CommonCopy.RETRY, actions.onRefresh, rowMotion(), warning = true)
             }
-            HomeDataStatus.OFFLINE -> item(key = "status") { Notice(HomeCopy.OFFLINE) }
-            HomeDataStatus.PARTIAL -> item(key = "status") { Notice(HomeCopy.PARTIAL) }
+            HomeDataStatus.OFFLINE -> item(key = "status") { Notice(HomeCopy.OFFLINE, rowMotion()) }
+            HomeDataStatus.PARTIAL -> item(key = "status") { Notice(HomeCopy.PARTIAL, rowMotion()) }
             HomeDataStatus.READY -> Unit
         }
         if (area.isNotEmpty()) {
-            item(key = "area-title") { SectionTitle(HomeCopy.AREA) }
+            item(key = "area-title") { SectionTitle(HomeCopy.AREA, rowMotion()) }
             item(key = "area") {
-                ChipRow {
+                ChipRow(rowMotion()) {
                     area.forEach { work ->
                         WorkChip(
                             work.subject.name, workColor(work.subject.color, work.subject.id), { actions.onSubject(work.subject.id) },
@@ -132,16 +149,11 @@ private fun HomeBody(ctx: LayerContext) {
             }
         }
         if (d.location == null) {
-            item(key = "nearby-title") { SectionTitle(HomeCopy.NEARBY) }
-            item(key = "nearby-off") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Notice(HomeCopy.NEARBY_OFF, Modifier.weight(1f))
-                    TextAction(HomeCopy.NEARBY_ON, actions.onLocate)
-                }
-            }
+            item(key = "nearby-title") { SectionTitle(HomeCopy.NEARBY, rowMotion()) }
+            item(key = "nearby-off") { NoticeAction(HomeCopy.NEARBY_OFF, HomeCopy.NEARBY_ON, actions.onLocate, rowMotion()) }
         } else if (nearbyLoading || nearby.isNotEmpty()) {
-            item(key = "nearby-title") { SectionTitle(HomeCopy.NEARBY) }
-            if (nearbyLoading) item(key = "nearby-loading") { Notice(CommonCopy.LOADING) }
+            item(key = "nearby-title") { SectionTitle(HomeCopy.NEARBY, rowMotion()) }
+            if (nearbyLoading) item(key = "nearby-loading") { Notice(CommonCopy.LOADING, rowMotion()) }
             else items(nearby, key = { "nearby:" + it.first.id }) { (point, meters) ->
                 val subject = ctx.subjects[point.subjectId]
                 SpotRow(
@@ -153,21 +165,22 @@ private fun HomeBody(ctx: LayerContext) {
                     color = workColor(subject?.color, point.subjectId),
                     onOpen = { actions.onPoint(point.id, false) },
                     onToggle = { actions.onTogglePoint(point) },
+                    modifier = rowMotion(),
                 )
             }
         }
         if (recent.isNotEmpty()) {
-            item(key = "recent-title") { SectionTitle(HomeCopy.RECENT) }
+            item(key = "recent-title") { SectionTitle(HomeCopy.RECENT, rowMotion()) }
             items(recent, key = { "recent:" + it.id }) { subject ->
-                WorkRow(subject, listOfNotNull(subject.city, CommonCopy.points(subject.pointIds.size)).joinToString(" · ")) {
+                WorkRow(subject, listOfNotNull(subject.city, CommonCopy.points(subject.pointIds.size)).joinToString(" · "), rowMotion()) {
                     actions.onSubject(subject.id)
                 }
             }
         }
         if (cities.isNotEmpty()) {
-            item(key = "cities-title") { SectionTitle(HomeCopy.CITIES) }
+            item(key = "cities-title") { SectionTitle(HomeCopy.CITIES, rowMotion()) }
             item(key = "cities") {
-                ChipRow { cities.forEach { city -> PlainChip(city.name, { actions.onCity(city.toDiscoveryCity()) }, count = city.workCount) } }
+                ChipRow(rowMotion()) { cities.forEach { city -> PlainChip(city.name, { actions.onCity(city.toDiscoveryCity()) }, count = city.workCount) } }
             }
         }
         item(key = "trips") {
@@ -176,18 +189,21 @@ private fun HomeBody(ctx: LayerContext) {
                 onClick = actions.onOpenTrips,
                 subtitle = ctx.ui.saved.trips.takeIf { it.isNotEmpty() }?.let { CommonCopy.trips(it.size) },
                 trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = LocalAppColors.current.inkFaint) },
-                modifier = Modifier.padding(top = Space.m).testTag(TestTags.HOME_TRIPS),
+                modifier = rowMotion().padding(top = Space.m).testTag(TestTags.HOME_TRIPS),
             )
         }
     }
 }
 
+/** The trip under way, on its own block so it is the first thing seen. */
 @Composable
-internal fun OngoingRow(trip: OngoingTrip, onResume: () -> Unit) {
-    ListRow(
-        title = trip.title,
-        onClick = onResume,
-        subtitle = listOf(HomeCopy.ONGOING, TripsCopy.progress(trip.done, trip.total)).joinToString(" · "),
-        trailing = { TextAction(HomeCopy.BACK_TO_NAV, onResume) },
-    )
+internal fun OngoingRow(trip: OngoingTrip, onResume: () -> Unit, modifier: Modifier = Modifier) {
+    RowGroup(modifier.padding(top = Space.xs, bottom = Space.xs)) {
+        ListRow(
+            title = trip.title,
+            onClick = onResume,
+            subtitle = listOf(HomeCopy.ONGOING, TripsCopy.progress(trip.done, trip.total)).joinToString(" · "),
+            trailing = { TextAction(HomeCopy.BACK_TO_NAV, onResume) },
+        )
+    }
 }

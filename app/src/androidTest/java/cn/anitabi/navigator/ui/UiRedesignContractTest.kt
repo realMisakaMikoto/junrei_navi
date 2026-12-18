@@ -206,7 +206,8 @@ class UiRedesignContractTest {
             AnitabiTheme { SettingsScreen(onBack = {}, telemetryConsentController = controller) }
         }
 
-        composeRule.onNodeWithText(SettingsCopy.SOURCES).performClick()
+        // The about group is the last one of the page, below the first screenful.
+        composeRule.onNodeWithText(SettingsCopy.SOURCES).performScrollTo().performClick()
         listOf(
             SettingsCopy.SOURCE_MAPBOX, SettingsCopy.SOURCE_OSM, SettingsCopy.SOURCE_GOOGLE,
             SettingsCopy.SOURCE_AMAP, SettingsCopy.SOURCE_TRANSITOUS,

@@ -1,10 +1,9 @@
 package cn.anitabi.navigator.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,11 +14,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -28,6 +29,7 @@ import cn.anitabi.navigator.AppContainer
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.navigation.NavigationViewModel
 import cn.anitabi.navigator.security.AppAppearance
+import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewModel
 import cn.anitabi.navigator.ui.home.MapHomeRoute
 import cn.anitabi.navigator.ui.home.ongoingTrip
@@ -37,6 +39,8 @@ import cn.anitabi.navigator.ui.planner.PlannerViewModel
 import cn.anitabi.navigator.ui.settings.SettingsScreen
 import cn.anitabi.navigator.ui.settings.ignoresBatteryOptimizations
 import cn.anitabi.navigator.ui.search.SearchViewModel
+import cn.anitabi.navigator.ui.sheet.LocalSheetMotion
+import cn.anitabi.navigator.ui.sheet.SheetMotion
 import cn.anitabi.navigator.ui.trips.SavedTripRoute
 import cn.anitabi.navigator.ui.trips.SavedTripsViewModel
 import cn.anitabi.navigator.update.launchInstaller
@@ -52,6 +56,13 @@ internal object AppRoutes {
     fun planner(draftId: String) = "planner/$draftId"
     fun trip(id: String) = "trip/$id"
 }
+
+/**
+ * A page covers the whole screen and is pushed on top, so it slides in from the end side. Every
+ * other screen is a map with a card: those differ only in what the map and the card show, so one
+ * fades into the next while the card keeps its place.
+ */
+private fun NavBackStackEntry.isPage(): Boolean = destination.route == AppRoutes.SETTINGS
 
 @Composable
 fun AppShell(
@@ -134,10 +145,15 @@ fun AppShell(
         controller.navigate(AppRoutes.HOME) { popUpTo(AppRoutes.HOME) { inclusive = false }; launchSingleTop = true }
     }
 
+    val density = LocalDensity.current
+    val sheetMotion = remember { SheetMotion() }
+    CompositionLocalProvider(LocalSheetMotion provides sheetMotion) {
     NavHost(
         navController = controller, startDestination = AppRoutes.HOME, modifier = Modifier.fillMaxSize(),
-        enterTransition = { EnterTransition.None }, exitTransition = { ExitTransition.None },
-        popEnterTransition = { EnterTransition.None }, popExitTransition = { ExitTransition.None },
+        enterTransition = { if (targetState.isPage()) Motion.pageEnter(density, forward = true) else Motion.screenFadeIn },
+        exitTransition = { if (targetState.isPage()) Motion.pageExit(density, forward = true) else Motion.screenFadeOut },
+        popEnterTransition = { if (initialState.isPage()) Motion.pageEnter(density, forward = false) else Motion.screenFadeIn },
+        popExitTransition = { if (initialState.isPage()) Motion.pageExit(density, forward = false) else Motion.screenFadeOut },
     ) {
         composable(AppRoutes.HOME) {
             MapHomeRoute(
@@ -194,7 +210,6 @@ fun AppShell(
             )
         }
         composable(AppRoutes.SETTINGS) {
-            BackHandler { controller.popBackStack() }
             val amap = container.liveLocation.amap
             var amapAgreed by remember(amap) { mutableStateOf(amap.consent() == true) }
             SettingsScreen(
@@ -214,5 +229,6 @@ fun AppShell(
                 },
             )
         }
+    }
     }
 }

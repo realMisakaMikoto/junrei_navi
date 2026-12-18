@@ -45,6 +45,7 @@ import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
+import cn.anitabi.navigator.ui.design.riseIn
 
 private val LocationPermissions = arrayOf(
     Manifest.permission.ACCESS_FINE_LOCATION,
@@ -104,7 +105,7 @@ internal fun WelcomeScreen(saveFailed: Boolean, onAllow: () -> Unit, onSkip: () 
                     .navigationBarsPadding()
                     .padding(horizontal = Space.xxl, vertical = Space.l),
             ) {
-                Text(WelcomeCopy.LABEL, style = MaterialTheme.typography.labelLarge, color = c.inkMuted)
+                Text(WelcomeCopy.LABEL, style = MaterialTheme.typography.labelLarge, color = c.inkMuted, modifier = Modifier.riseIn(0))
                 Box(
                     Modifier.weight(1f).fillMaxWidth().padding(vertical = Space.xxl),
                     contentAlignment = Alignment.Center,
@@ -112,28 +113,28 @@ internal fun WelcomeScreen(saveFailed: Boolean, onAllow: () -> Unit, onSkip: () 
                     Image(
                         painter = painterResource(R.drawable.anitabi_brand_mark),
                         contentDescription = null,
-                        modifier = Modifier.size(132.dp),
+                        modifier = Modifier.size(132.dp).riseIn(1),
                     )
                 }
                 Text(
                     WelcomeCopy.TITLE,
                     style = MaterialTheme.typography.headlineLarge,
                     color = c.ink,
-                    modifier = Modifier.semantics { heading() },
+                    modifier = Modifier.riseIn(2).semantics { heading() },
                 )
                 Text(
                     WelcomeCopy.BODY,
                     style = MaterialTheme.typography.bodyLarge,
                     color = c.inkMuted,
-                    modifier = Modifier.padding(top = Space.s),
+                    modifier = Modifier.riseIn(3).padding(top = Space.s),
                 )
                 if (saveFailed) Notice(WelcomeCopy.SAVE_FAILED, Modifier.padding(top = Space.m), warning = true)
                 Spacer(Modifier.height(Space.xxl))
-                InkButton(WelcomeCopy.ALLOW, onAllow, Modifier.fillMaxWidth().testTag(TestTags.ONBOARDING_START))
+                InkButton(WelcomeCopy.ALLOW, onAllow, Modifier.riseIn(4).fillMaxWidth().testTag(TestTags.ONBOARDING_START))
                 TextAction(
                     WelcomeCopy.SKIP,
                     onSkip,
-                    Modifier.fillMaxWidth().padding(top = Space.s).testTag(TestTags.ONBOARDING_SKIP),
+                    Modifier.riseIn(5).fillMaxWidth().padding(top = Space.s).testTag(TestTags.ONBOARDING_SKIP),
                 )
             }
         }

@@ -1,5 +1,7 @@
 package cn.anitabi.navigator.ui.settings
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,19 +14,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,12 +30,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.BuildConfig
 import cn.anitabi.navigator.security.AppAppearance
@@ -47,14 +44,22 @@ import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.copy.UpdateCopy
-import cn.anitabi.navigator.ui.design.IconAction
+import cn.anitabi.navigator.ui.design.DialogAction
+import cn.anitabi.navigator.ui.design.InkDialog
 import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.Notice
+import cn.anitabi.navigator.ui.design.PageBar
+import cn.anitabi.navigator.ui.design.PageTitle
+import cn.anitabi.navigator.ui.design.RowGroup
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.Segmented
 import cn.anitabi.navigator.ui.design.SettingRow
+import cn.anitabi.navigator.ui.design.Shapes
+import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.SwitchRow
+import cn.anitabi.navigator.ui.design.ValueRow
 import cn.anitabi.navigator.update.UpdateFailure
 import cn.anitabi.navigator.update.UpdateState
 
@@ -105,27 +110,24 @@ fun SettingsScreen(
     var dialog by rememberSaveable { mutableStateOf<SettingsDialog?>(null) }
     var openFailed by rememberSaveable { mutableStateOf(false) }
     var locationCheckOpen by rememberSaveable { mutableStateOf(false) }
-    // Remembered above the early return so the list is where it was when the check closes.
+    // Remembered outside the two pages so the list is where it was when the check closes.
     val listScroll = rememberScrollState()
+    val density = LocalDensity.current
 
-    if (locationCheckOpen) {
+    // The check is a page of its own, pushed on top of the list and taken off again the same way.
+    AnimatedContent(
+        targetState = locationCheckOpen,
+        modifier = Modifier.fillMaxSize().background(c.surface),
+        transitionSpec = { Motion.pageEnter(density, forward = targetState) togetherWith Motion.pageExit(density, forward = targetState) },
+        label = "settings page",
+    ) { checking ->
+    if (checking) {
         LocationCheckScreen(onBack = { locationCheckOpen = false })
-        return
+        return@AnimatedContent
     }
 
     Column(Modifier.fillMaxSize().background(c.surface).testTag(TestTags.SETTINGS)) {
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 56.dp).padding(horizontal = Space.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconAction(Icons.AutoMirrored.Rounded.ArrowBack, CommonCopy.BACK, onBack)
-            Text(
-                SettingsCopy.TITLE,
-                style = MaterialTheme.typography.titleLarge,
-                color = c.ink,
-                modifier = Modifier.padding(start = Space.xs).semantics { heading() },
-            )
-        }
+        PageBar(CommonCopy.BACK, onBack)
         Box(Modifier.fillMaxSize().verticalScroll(listScroll).testTag(TestTags.SETTINGS_CONTENT), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier
@@ -134,6 +136,7 @@ fun SettingsScreen(
                     .navigationBarsPadding()
                     .padding(start = Space.l, end = Space.l, bottom = Space.xxl),
             ) {
+                PageTitle(SettingsCopy.TITLE)
                 SectionTitle(SettingsCopy.LOOK)
                 Segmented(
                     options = AppearanceLabels,
@@ -143,67 +146,71 @@ fun SettingsScreen(
                 )
 
                 SectionTitle(SettingsCopy.MAP)
-                SwitchRow(SettingsCopy.SHOW_SCREENSHOTS, imageMarkersEnabled, onImageMarkersEnabledChange)
+                RowGroup { SwitchRow(SettingsCopy.SHOW_SCREENSHOTS, imageMarkersEnabled, onImageMarkersEnabledChange) }
 
                 SectionTitle(SettingsCopy.PRIVACY)
-                SwitchRow(SettingsCopy.ANALYTICS, telemetry.analyticsEnabled, { enabled ->
-                    telemetryConsentController.setAnalyticsConsent(enabled)
-                    telemetry = telemetry.copy(analyticsEnabled = enabled)
-                })
-                SwitchRow(SettingsCopy.CRASH_REPORTS, telemetry.crashlyticsEnabled, { enabled ->
-                    telemetryConsentController.setCrashlyticsConsent(enabled)
-                    telemetry = telemetry.copy(crashlyticsEnabled = enabled)
-                })
-                if (amapLocationEnabled != null) {
-                    SwitchRow(SettingsCopy.AMAP_LOCATION, amapLocationEnabled, onAmapLocationChange)
+                RowGroup {
+                    SwitchRow(SettingsCopy.ANALYTICS, telemetry.analyticsEnabled, { enabled ->
+                        telemetryConsentController.setAnalyticsConsent(enabled)
+                        telemetry = telemetry.copy(analyticsEnabled = enabled)
+                    })
+                    SwitchRow(SettingsCopy.CRASH_REPORTS, telemetry.crashlyticsEnabled, { enabled ->
+                        telemetryConsentController.setCrashlyticsConsent(enabled)
+                        telemetry = telemetry.copy(crashlyticsEnabled = enabled)
+                    })
+                    if (amapLocationEnabled != null) {
+                        SwitchRow(SettingsCopy.AMAP_LOCATION, amapLocationEnabled, onAmapLocationChange)
+                    }
                 }
 
                 SectionTitle(SettingsCopy.NAVIGATION)
-                SettingRow(
-                    SettingsCopy.BACKGROUND_NAV,
-                    onClick = { openFailed = !openBackgroundSettings(context) },
-                    value = SettingsCopy.OPEN_SYSTEM_SETTINGS,
-                )
+                RowGroup {
+                    SettingRow(
+                        SettingsCopy.BACKGROUND_NAV,
+                        onClick = { openFailed = !openBackgroundSettings(context) },
+                        value = SettingsCopy.OPEN_SYSTEM_SETTINGS,
+                    )
+                    SettingRow(SettingsCopy.LOCATION_CHECK, onClick = { locationCheckOpen = true })
+                }
                 if (openFailed) Notice(SettingsCopy.OPEN_FAILED, warning = true)
 
                 if (onUpdatePlaces != null) {
                     SectionTitle(SettingsCopy.PLACES)
-                    SettingRow(
-                        SettingsCopy.UPDATE_PLACES,
-                        onClick = { if (!placesUpdating) onUpdatePlaces() },
-                        value = CommonCopy.LOADING.takeIf { placesUpdating },
-                    )
+                    RowGroup {
+                        SettingRow(
+                            SettingsCopy.UPDATE_PLACES,
+                            onClick = { if (!placesUpdating) onUpdatePlaces() },
+                            value = CommonCopy.LOADING.takeIf { placesUpdating },
+                        )
+                    }
                 }
 
                 SectionTitle(SettingsCopy.ABOUT)
-                Text(
-                    SettingsCopy.version(BuildConfig.VERSION_NAME),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = c.ink,
-                    modifier = Modifier.heightIn(min = 56.dp).padding(vertical = Space.l),
-                )
-                HorizontalDivider(color = c.hairline)
-                if (onUpdate != null) {
-                    SettingRow(UpdateCopy.CHECK, onClick = onUpdate, value = updateValue(update), modifier = Modifier.testTag(TestTags.APP_UPDATE))
+                RowGroup {
+                    ValueRow(SettingsCopy.version(BuildConfig.VERSION_NAME))
+                    if (onUpdate != null) {
+                        SettingRow(UpdateCopy.CHECK, onClick = onUpdate, value = updateValue(update), modifier = Modifier.testTag(TestTags.APP_UPDATE))
+                    }
+                    SettingRow(SettingsCopy.SOURCES, onClick = { dialog = SettingsDialog.SOURCES }, value = SettingsCopy.SOURCES_VALUE)
+                    SettingRow(SettingsCopy.LICENSES, onClick = { openLink(LICENSE_URL) })
+                    SettingRow(SettingsCopy.PRIVACY_POLICY, onClick = { openLink(PRIVACY_URL) })
                 }
-                SettingRow(SettingsCopy.SOURCES, onClick = { dialog = SettingsDialog.SOURCES }, value = SettingsCopy.SOURCES_VALUE)
-                SettingRow(SettingsCopy.LICENSES, onClick = { openLink(LICENSE_URL) })
-                SettingRow(SettingsCopy.PRIVACY_POLICY, onClick = { openLink(PRIVACY_URL) })
-                SettingRow(SettingsCopy.LOCATION_CHECK, onClick = { locationCheckOpen = true })
             }
         }
     }
+    }
 
     when (dialog) {
-        SettingsDialog.SOURCES -> AlertDialog(
+        SettingsDialog.SOURCES -> InkDialog(
             onDismissRequest = { dialog = null },
             title = { Text(SettingsCopy.SOURCES) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+                // Eight links are taller than a small screen at a large font size.
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
                     Sources.forEach { (label, url) -> SourceLink(label) { openLink(url) } }
                 }
             },
-            confirmButton = { TextButton(onClick = { dialog = null }) { Text(CommonCopy.CLOSE) } },
+            confirmButton = { DialogAction(CommonCopy.CLOSE, onClick = { dialog = null }) },
         )
         null -> Unit
     }
@@ -234,7 +241,11 @@ private const val HALF_MEGABYTE = MEGABYTE / 2
 private fun SourceLink(label: String, onClick: () -> Unit) {
     val c = LocalAppColors.current
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick),
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = Size.touch)
+            .clip(Shapes.badge)
+            .clickable(role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, color = c.ink, modifier = Modifier.weight(1f))

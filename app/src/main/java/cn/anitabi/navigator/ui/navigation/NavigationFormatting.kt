@@ -7,13 +7,19 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.routeProvider
 import cn.anitabi.navigator.core.navigation.legEndsByTimetable
+import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.discovery.PanelDetent
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import kotlin.math.roundToLong
 
 private val TERMINAL_STATES = setOf(NavigationState.COMPLETED, NavigationState.ENDED)
+private const val SECONDS_PER_MINUTE = 60L
 
 /** The user is on the way in these states; while dwelling at a place nothing waits for a position. */
 private val ON_THE_WAY_STATES = setOf(NavigationState.NAVIGATING, NavigationState.ARRIVING, NavigationState.NEXT_STOP)
@@ -66,12 +72,49 @@ internal fun navigationHeadline(plan: TourPlan, state: NavigationRuntimeState): 
     }
 }
 
-/** One quiet line under the title: state, leg and distance. Null when there is nothing to say. */
+/** The large figures of the card: how far the leg under way still goes, and how long that takes. */
+internal data class NavigationGlance(val distanceMeters: Double, val secondsLeft: Double?)
+
+/**
+ * How far the end of the leg under way is, and how long it still takes. The distance is what the
+ * route has left without the legs after this one. The time is the leg's planned time, cut down
+ * by the share of the straight way to its end that is already behind; a ride gets none, since
+ * its timetable says when it arrives. Null when there is nothing to tell: a map app guides, the
+ * user is not on the way, or no distance is known yet.
+ */
+internal fun navigationGlance(plan: TourPlan, state: NavigationRuntimeState): NavigationGlance? {
+    val progress = state.progress ?: return null
+    if (plan.externalMap != null || progress.state !in ON_THE_WAY_STATES) return null
+    val leg = activeLeg(plan, state) ?: return null
+    val later = plan.legs.drop(progress.legIndex + 1).sumOf(TourLeg::distanceMeters)
+    val distance = state.remainingDistanceMeters - later
+    if (state.remainingDistanceMeters <= 0.0 || distance <= 0.0) return null
+    val straight = TourOptimizer.haversineMeters(leg.from, leg.to)
+    val share = if (straight > 0.0) (distance / straight).coerceIn(0.0, 1.0) else 1.0
+    val seconds = (leg.durationSeconds * share).takeIf { leg.transit == null && leg.durationSeconds > 0.0 }
+    return NavigationGlance(distance, seconds)
+}
+
+/** The time on the clock [secondsLeft] from [now], to the nearest minute. */
+internal fun arrivalClock(secondsLeft: Double, now: LocalTime): String =
+    now.plusSeconds(secondsLeft.roundToLong() + SECONDS_PER_MINUTE / 2)
+        .truncatedTo(ChronoUnit.MINUTES)
+        .format(DateTimeFormatter.ofPattern("HH:mm"))
+
+/**
+ * One quiet line under the title: state, leg and what the whole route still has. On the last leg
+ * the large figure already says how far it is, so the line leaves it out while that figure shows.
+ * Null when there is nothing to say.
+ */
 internal fun navigationStatusLine(plan: TourPlan, state: NavigationRuntimeState): String? {
     val progressState = state.progress?.state
     if (progressState in TERMINAL_STATES || plan.legs.isEmpty()) return null
     val distance = if (plan.externalMap == null) {
-        state.remainingDistanceMeters.takeIf { it > 0.0 }?.let { NavigationCopy.remaining(CommonCopy.distance(it)) }
+        val onLastLeg = (state.progress?.legIndex ?: 0) >= plan.legs.lastIndex
+        val figureSaysIt = onLastLeg && navigationGlance(plan, state) != null
+        state.remainingDistanceMeters
+            .takeIf { it > 0.0 && !figureSaysIt }
+            ?.let { NavigationCopy.remainingRoute(CommonCopy.distance(it)) }
     } else {
         // Only the map app knows how long the way is.
         state.currentTargetDistanceMeters?.let(CommonCopy::straightDistance) ?: ExternalMapCopy.WAITING_LOCATION

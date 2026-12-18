@@ -36,7 +36,7 @@ class CopyStyleTest {
         "tripsProgress" to TripsCopy.progress(3, 7),
         "stay" to PlannerCopy.stay(15),
         "navLeg" to NavigationCopy.leg(2, 5),
-        "navRemaining" to NavigationCopy.remaining(CommonCopy.distance(850.0)),
+        "navRemainingRoute" to NavigationCopy.remainingRoute(CommonCopy.distance(850.0)),
         "navTowards" to NavigationCopy.towards("海港站"),
         "navStops" to NavigationCopy.stopCount(4),
         "navPlatform" to NavigationCopy.platform("A"),

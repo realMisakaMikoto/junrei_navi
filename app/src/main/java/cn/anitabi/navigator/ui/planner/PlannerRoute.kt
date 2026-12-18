@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.planner
 
+import cn.anitabi.navigator.ui.design.InkProgress
 import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.map.routeMapContent
 import cn.anitabi.navigator.ui.map.stopsMapContent
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,7 +82,7 @@ fun PlannerRoute(
     if (state.isRestoringDraft || state.draftRecoveryError != null) {
         PlannerRestorePage(DraftCopy.RESTORING_TITLE, onBack) {
             if (state.isRestoringDraft) {
-                LinearProgressIndicator(Modifier.fillMaxWidth(), color = LocalAppColors.current.ink)
+                InkProgress()
                 Notice(CommonCopy.LOADING)
             } else {
                 Notice(state.draftRecoveryError.orEmpty(), warning = true)
@@ -92,7 +92,7 @@ fun PlannerRoute(
     } else if (plan == null && state.restoredTourId != null) {
         PlannerRestorePage(state.anime?.nameCn ?: state.anime?.name ?: SavedTripCopy.REPLAN, onBack) {
             Notice(DraftCopy.SAVED_BODY)
-            if (state.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = LocalAppColors.current.ink)
+            if (state.isLoading) InkProgress()
             state.errorMessage?.let { Notice(it, warning = true) }
             if (state.externalMapPlan != null && !state.isLoading) ExternalMapAction(viewModel::useExternalMap)
             if (!state.isLoading) {

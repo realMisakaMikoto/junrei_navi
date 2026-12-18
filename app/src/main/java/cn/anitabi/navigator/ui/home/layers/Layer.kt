@@ -53,24 +53,3 @@ internal fun layerSlots(ctx: LayerContext, panel: DiscoveryPanel): LayerSlots = 
     DiscoveryPanel.Trip -> tripLayer(ctx)
     DiscoveryPanel.Trips -> tripsLayer(ctx)
 }
-
-/** Neutral capsule for things that are not a work, such as a city. */
-@Composable
-internal fun PlainChip(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, count: Int? = null) {
-    val c = LocalAppColors.current
-    Surface(
-        onClick = onClick,
-        shape = Shapes.pill,
-        color = c.surface,
-        border = BorderStroke(1.dp, c.hairline),
-        modifier = modifier.heightIn(min = Size.chip),
-    ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (count != null) {
-                Spacer(Modifier.width(Space.xs))
-                Text(count.toString(), style = MaterialTheme.typography.bodyMedium, color = c.inkMuted)
-            }
-        }
-    }
-}

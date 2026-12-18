@@ -7,9 +7,7 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +19,8 @@ import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.navigation.NavigationControlAvailability
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.design.DialogAction
+import cn.anitabi.navigator.ui.design.InkDialog
 
 /**
  * Asks for what a trip in a map app needs, one thing after another, and then runs the block given
@@ -78,12 +78,12 @@ internal fun rememberExternalTripStarter(onDenied: (String) -> Unit): (() -> Uni
 }
 
 @Composable
-private fun OverlayPermissionDialog(onOpenSettings: () -> Unit, onSkip: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
+private fun OverlayPermissionDialog(onOpenSettings: () -> Unit, onSkip: () -> Unit, onDismiss: () -> Unit) = InkDialog(
     onDismissRequest = onDismiss,
     title = { Text(ExternalMapCopy.OVERLAY_TITLE) },
     text = { Text(ExternalMapCopy.OVERLAY_BODY) },
-    confirmButton = { TextButton(onClick = onOpenSettings) { Text(SettingsCopy.OPEN_SYSTEM_SETTINGS) } },
-    dismissButton = { TextButton(onClick = onSkip) { Text(ExternalMapCopy.OVERLAY_SKIP) } },
+    confirmButton = { DialogAction(SettingsCopy.OPEN_SYSTEM_SETTINGS, onOpenSettings, primary = true) },
+    dismissButton = { DialogAction(ExternalMapCopy.OVERLAY_SKIP, onSkip) },
 )
 
 @SuppressLint("InlinedApi")

@@ -1,8 +1,9 @@
 package cn.anitabi.navigator.ui.home.layers
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -34,7 +35,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.data.images.AnitabiImageVariant
 import cn.anitabi.navigator.ui.TestTags
@@ -42,11 +42,14 @@ import cn.anitabi.navigator.ui.copy.PointCopy
 import cn.anitabi.navigator.ui.design.AddToggle
 import cn.anitabi.navigator.ui.design.ListRow
 import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.ROW_BLEED
 import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.WorkColors
 import cn.anitabi.navigator.ui.design.WorkDot
+import cn.anitabi.navigator.ui.design.bleed
+import cn.anitabi.navigator.ui.design.pressScale
 import cn.anitabi.navigator.ui.discovery.DiscoveryImage
 import cn.anitabi.navigator.ui.discovery.PanelPresentation
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -65,7 +68,7 @@ internal fun Thumb(url: String?, modifier: Modifier = Modifier) {
     )
 }
 
-/** A spot with its add/added toggle. Tinted in the work color once it is in the trip. */
+/** A spot with its add/added toggle, which turns to a check in the work color once it is in the trip. */
 @Composable
 internal fun SpotRow(
     id: String,
@@ -76,22 +79,22 @@ internal fun SpotRow(
     color: Color,
     onOpen: () -> Unit,
     onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     ListRow(
         title = title,
         subtitle = subtitle,
         onClick = onOpen,
-        selectedColor = color.takeIf { selected },
         leading = { Thumb(imageUrl, Modifier.testTag(TestTags.thumb(id))) },
         // Checkbox semantics carry the on/off state; the label names the action.
         trailing = { AddToggle(selected, color, PointCopy.ADD, onToggle) },
-        modifier = Modifier.testTag(TestTags.pointRow(id)),
+        modifier = modifier.testTag(TestTags.pointRow(id)),
     )
 }
 
 @Composable
-internal fun WorkRow(subject: DiscoverySubject, subtitle: String, onClick: () -> Unit) {
-    WorkRow(subject.name, subtitle, subject.anime.imageUrl, onClick)
+internal fun WorkRow(subject: DiscoverySubject, subtitle: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    WorkRow(subject.name, subtitle, subject.anime.imageUrl, onClick, modifier)
 }
 
 @Composable
@@ -119,9 +122,12 @@ internal fun GroupHeading(
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = Size.touch)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(top = Space.s)
+            .heightIn(min = Size.touch)
+            .bleed(ROW_BLEED)
+            .clip(Shapes.row)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = ROW_BLEED)
             .semantics { heading() },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -134,36 +140,24 @@ internal fun GroupHeading(
     }
 }
 
-/** Large screenshot with an optional "EP03 08:12" badge. */
+/** The scene as the work shows it: one large picture with nothing drawn over it. */
 @Composable
-internal fun Screenshot(url: String?, badge: String?, description: String?, onClick: (() -> Unit)? = null) {
-    val c = LocalAppColors.current
-    Box(
-        Modifier
+internal fun Screenshot(url: String?, description: String?, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    val interaction = remember { MutableInteractionSource() }
+    val opens = onClick != null && url != null
+    DiscoveryImage(
+        url, AnitabiImageVariant.DISPLAY,
+        modifier
             .fillMaxWidth()
             .padding(top = Space.xs)
+            .then(if (opens) Modifier.pressScale(interaction, pressedScale = 0.985f) else Modifier)
             .clip(Shapes.screenshot)
-            .then(if (onClick != null && url != null) Modifier.clickable(onClick = onClick) else Modifier),
-    ) {
-        DiscoveryImage(
-            url, AnitabiImageVariant.DISPLAY,
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-            description = description,
-            contentScale = ContentScale.Crop,
-            background = c.surfaceMuted,
-        )
-        if (badge != null) Text(
-            badge,
-            Modifier
-                .align(Alignment.BottomStart)
-                .padding(Space.s)
-                .clip(Shapes.badge)
-                .background(Color.Black.copy(alpha = 0.6f))
-                .padding(horizontal = Space.s, vertical = 2.dp),
-            color = Color.White,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-    }
+            .then(if (opens) Modifier.clickable(interaction, LocalIndication.current, onClick = requireNotNull(onClick)) else Modifier)
+            .aspectRatio(16f / 9f),
+        description = description,
+        contentScale = ContentScale.Crop,
+        background = LocalAppColors.current.surfaceMuted,
+    )
 }
 
 /**

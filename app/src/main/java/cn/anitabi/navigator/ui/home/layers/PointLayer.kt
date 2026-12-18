@@ -1,15 +1,21 @@
 package cn.anitabi.navigator.ui.home.layers
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,24 +25,36 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PointCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
-import cn.anitabi.navigator.ui.design.ChipRow
+import cn.anitabi.navigator.ui.design.Figure
 import cn.anitabi.navigator.ui.design.InkButton
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
+import cn.anitabi.navigator.ui.design.NoticeAction
 import cn.anitabi.navigator.ui.design.OutlineButton
+import cn.anitabi.navigator.ui.design.ROW_BLEED
+import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.SheetHeader
+import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
-import cn.anitabi.navigator.ui.design.WorkChip
+import cn.anitabi.navigator.ui.design.WorkDot
+import cn.anitabi.navigator.ui.design.bleed
+import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.discovery.DiscoveryImageViewer
 import cn.anitabi.navigator.ui.home.episodeNumber
+import cn.anitabi.navigator.ui.theme.NumericTextStyle
 
 internal fun pointLayer(ctx: LayerContext, pointId: String): LayerSlots {
     val point = ctx.discovery.pointsById[pointId]
@@ -75,39 +93,74 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?) {
             return@LazyColumn
         }
         val subject = ctx.subjects[point.subjectId]
+        val scene = CommonCopy.episodeBadge(episodeNumber(point.episode), point.timecodeSeconds?.toInt())
         item(key = "screenshot") {
-            if (point.imageUrl != null) {
-                val badge = CommonCopy.episodeBadge(episodeNumber(point.episode), point.timecodeSeconds?.toInt())
-                Screenshot(point.imageUrl, badge, point.displayName, onClick = { viewer = true })
-            } else {
-                Notice(PointCopy.NO_IMAGE)
-            }
+            if (point.imageUrl != null) Screenshot(point.imageUrl, point.displayName, rowMotion(), onClick = { viewer = true })
+            else Notice(PointCopy.NO_IMAGE, rowMotion())
         }
         if (subject != null) item(key = "work") {
-            ChipRow(Modifier.padding(top = Space.m)) {
-                WorkChip(subject.name, workColor(subject.color, subject.id), { actions.onSubject(subject.id) }, Modifier.testTag(TestTags.workChip(subject.id)))
+            SceneRow(subject.name, workColor(subject.color, subject.id), scene, { actions.onSubject(subject.id) }, rowMotion().testTag(TestTags.workChip(subject.id)))
+        } else if (scene != null) item(key = "scene") {
+            Text(scene, style = MaterialTheme.typography.bodyMedium.merge(NumericTextStyle), color = c.inkMuted, modifier = rowMotion().padding(top = Space.m))
+        }
+        d.location?.let { here ->
+            item(key = "distance") {
+                Figure(
+                    CommonCopy.distance(TourOptimizer.haversineMeters(here, point.coordinate)),
+                    rowMotion().padding(top = Space.s),
+                    caption = PointCopy.STRAIGHT,
+                )
             }
         }
         if (!point.detailsLoaded) item(key = "details") {
-            if (point.subjectId in d.data.loadingSubjectIds) Notice(CommonCopy.LOADING)
-            else Row(verticalAlignment = Alignment.CenterVertically) {
-                Notice(WorkCopy.COULD_NOT_LOAD, Modifier.weight(1f))
-                TextAction(CommonCopy.RETRY, { actions.onRetryDetails(point.subjectId) })
-            }
+            if (point.subjectId in d.data.loadingSubjectIds) Notice(CommonCopy.LOADING, rowMotion())
+            else NoticeAction(WorkCopy.COULD_NOT_LOAD, CommonCopy.RETRY, { actions.onRetryDetails(point.subjectId) }, rowMotion())
         }
         point.description?.takeIf(String::isNotBlank)?.let { text ->
             item(key = "description") {
-                Text(text, style = MaterialTheme.typography.bodyLarge, color = c.ink, modifier = Modifier.padding(top = Space.m))
+                Text(text, style = MaterialTheme.typography.bodyLarge, color = c.ink, modifier = rowMotion().padding(top = Space.m))
             }
         }
         point.source?.takeIf(String::isNotBlank)?.let { source ->
-            item(key = "source") { Notice(PointCopy.source(source)) }
+            item(key = "source") { Notice(PointCopy.source(source), rowMotion()) }
         }
         point.sourceUrl?.let { url ->
-            item(key = "link") { TextAction(PointCopy.OPEN_LINK, { runCatching { uriHandler.openUri(url) } }) }
+            item(key = "link") { TextAction(PointCopy.OPEN_LINK, { runCatching { uriHandler.openUri(url) } }, rowMotion().bleed(SCENE_LINK_BLEED)) }
         }
     }
     if (viewer && point?.imageUrl != null) DiscoveryImageViewer(point.imageUrl, onClose = { viewer = false })
+}
+
+/** How far the text link reaches left, so its words start on the card's edge line like the text above it. */
+private val SCENE_LINK_BLEED = Space.m
+
+/**
+ * Which work the place is from and where in it: the work's dot and name, then "EP03 08:12" in
+ * even digits. The whole row opens the work.
+ */
+@Composable
+private fun SceneRow(work: String, color: Color, scene: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(top = Space.s)
+            .heightIn(min = Size.touch)
+            .bleed(ROW_BLEED)
+            .clip(Shapes.row)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = ROW_BLEED),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WorkDot(color)
+        Spacer(Modifier.width(Space.s))
+        Text(work, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (scene != null) {
+            Spacer(Modifier.width(Space.s))
+            Text(scene, style = MaterialTheme.typography.bodyMedium.merge(NumericTextStyle), color = c.inkMuted, maxLines = 1)
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = c.inkFaint)
+    }
 }
 
 internal fun overlapLayer(ctx: LayerContext): LayerSlots {
@@ -129,6 +182,7 @@ internal fun overlapLayer(ctx: LayerContext): LayerSlots {
                         color = workColor(subject?.color, point.subjectId),
                         onOpen = { ctx.actions.onPoint(point.id, false) },
                         onToggle = { ctx.actions.onTogglePoint(point) },
+                        modifier = rowMotion(),
                     )
                 }
             }

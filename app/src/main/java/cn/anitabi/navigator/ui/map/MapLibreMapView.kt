@@ -2,13 +2,14 @@ package cn.anitabi.navigator.ui.map
 
 import android.content.Context
 import android.util.Log
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -21,9 +22,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -35,6 +36,10 @@ import cn.anitabi.navigator.data.discovery.DiscoveryLoadPhase
 import cn.anitabi.navigator.diagnostics.LocalDiscoveryTrace
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.MapCopy
+import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.Motion
+import cn.anitabi.navigator.ui.design.OutlineButton
+import cn.anitabi.navigator.ui.design.Space
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
@@ -87,11 +92,18 @@ internal fun MapLibreMapView(
     }
     requireNotNull(mapView)
     var map by remember(mapView) { mutableStateOf<MapLibreMap?>(null) }
+    // An empty map is a white sheet. It stays hidden behind map-coloured paper until its style
+    // has loaded, then fades in, so a screen change never flashes.
+    var styleShown by remember(mapView) { mutableStateOf(false) }
+    val mapAlpha by animateFloatAsState(if (styleShown) 1f else 0f, Motion.screen(), label = "map")
 
-    AndroidView(
-        factory = { mapView },
-        modifier = modifier.onSizeChanged { size -> currentOnSize.value(size.width, size.height) },
-    )
+    Box(
+        modifier
+            .background(LocalAppColors.current.surfaceMuted)
+            .onSizeChanged { size -> currentOnSize.value(size.width, size.height) },
+    ) {
+        AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = mapAlpha })
+    }
 
     DisposableEffect(lifecycle, mapView) {
         var started = false
@@ -144,6 +156,7 @@ internal fun MapLibreMapView(
         runCatching {
             ready.setStyle(Style.Builder().fromJson(MapLibreRuntime.styleJson(context, darkTheme))) { style ->
                 trace.mark(DiscoveryLoadPhase.BASEMAP_RENDER_OBSERVED)
+                styleShown = true
                 runCatching { currentOnStyleLoaded.value(ready, style) }
                     .onFailure { Log.w(LOG_TAG, "STYLE_CALLBACK failed (${it.javaClass.name})") }
             }
@@ -168,15 +181,14 @@ private fun createMapView(context: Context): MapView {
 
 @Composable
 private fun MapUnavailablePanel(modifier: Modifier, onRetry: () -> Unit) {
-    Surface(modifier = modifier) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(MapCopy.MAP_DOWN, style = MaterialTheme.typography.titleMedium)
-            Text(MapCopy.KEPT, modifier = Modifier.padding(top = 8.dp))
-            Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) { Text(CommonCopy.RETRY) }
-        }
+    val c = LocalAppColors.current
+    Column(
+        modifier = modifier.background(c.surfaceMuted).fillMaxSize().padding(Space.xxl),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(MapCopy.MAP_DOWN, style = MaterialTheme.typography.titleMedium, color = c.ink)
+        Text(MapCopy.KEPT, style = MaterialTheme.typography.bodyMedium, color = c.inkMuted, modifier = Modifier.padding(top = Space.s))
+        OutlineButton(CommonCopy.RETRY, onRetry, Modifier.padding(top = Space.l))
     }
 }
