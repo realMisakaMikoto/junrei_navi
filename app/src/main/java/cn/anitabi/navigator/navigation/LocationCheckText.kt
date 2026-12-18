@@ -51,7 +51,26 @@ internal fun LocationCheckReport.details(): String = buildList {
         add("  缓存：${source.cache?.text() ?: "没有"}")
         add("  本次：${source.answer.text()}")
     }
+    services?.let { extra ->
+        add("")
+        add("Google 融合定位：${if (extra.googleAvailable) "可用" else "这台手机没有"}")
+        add("高德定位：${extra.amap.text()}")
+    }
 }.joinToString("\n")
+
+/** AMap's own error codes are kept as numbers; 7 means the key does not match this package's signature. */
+private fun AmapLocationCheck.text(): String = when (this) {
+    AmapLocationCheck.NoKey -> "这个安装包没有带"
+    AmapLocationCheck.NotAsked -> "还没有问过是否使用"
+    AmapLocationCheck.Declined -> "已选择不用"
+    AmapLocationCheck.Idle -> "已同意，只在中国大陆运行，现在没有运行"
+    AmapLocationCheck.StartFailed -> "已同意，没能启动"
+    is AmapLocationCheck.Running -> when (errorCode) {
+        null -> "运行中，还没有结果"
+        0 -> "运行中，拿到位置"
+        else -> "运行中，出错 $errorCode"
+    }
+}
 
 private fun LocationPermissionState.label(): String = when {
     precise -> "精确"

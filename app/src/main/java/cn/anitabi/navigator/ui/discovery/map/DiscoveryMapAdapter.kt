@@ -35,6 +35,8 @@ internal interface DiscoveryMapAdapter {
         dark: Boolean,
         approximate: Boolean = false,
     )
+    /** The disc that says how exact the user's position is; a radius under one metre draws none. */
+    fun setUserAccuracy(displayCoordinate: GeoPoint?, radiusMeters: Float, dark: Boolean) = Unit
     fun restore(position: DiscoveryCameraPosition, onSettled: () -> Unit = {})
     fun focus(coordinate: GeoPoint, zoom: Float, content: ScreenRect, minimallyPan: Boolean = false, onSettled: () -> Unit = {})
     fun fit(coordinates: List<GeoPoint>, padding: DiscoveryMapPadding, width: Int, height: Int, onSettled: () -> Unit = {})

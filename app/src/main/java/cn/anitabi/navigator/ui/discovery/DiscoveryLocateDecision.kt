@@ -29,6 +29,12 @@ private const val MIN_RECENTER_METERS = 30.0
 /** A fix coarser than this tells the station, not the spot, and is drawn as a rough position. */
 internal const val ROUGH_LOCATION_ACCURACY_METERS = 150.0
 
+/** The own point moves every second; the nearby list is sorted again only after this much movement. */
+internal const val NEARBY_REMEASURE_METERS = 25.0
+
+/** The list measured this close to the new position stays on screen until the new one is ready. */
+internal const val NEARBY_KEEP_METERS = 200.0
+
 /** How long a position no read could renew stays on the map, counted from when it was read. */
 internal const val HELD_LOCATION_MAX_AGE_MILLIS = 10 * 60_000L
 
@@ -147,6 +153,10 @@ private fun DiscoveryUiState.withOwnPoint(
     locationCapturedAtMillis = nowMillis - fix.ageMillis,
     isLocationStale = stale,
     locationShown = true,
+    // Distances to every place are only measured again once the user has moved a little.
+    nearbyAnchor = nearbyAnchor
+        ?.takeIf { TourOptimizer.haversineMeters(it, fix.coordinate) <= NEARBY_REMEASURE_METERS }
+        ?: fix.coordinate,
 )
 
 /** No own point: nothing to draw, and nothing to measure nearby places from. */
@@ -156,4 +166,5 @@ internal fun DiscoveryUiState.withoutOwnPoint(): DiscoveryUiState = copy(
     locationCapturedAtMillis = null,
     isLocationStale = false,
     locationShown = false,
+    nearbyAnchor = null,
 )

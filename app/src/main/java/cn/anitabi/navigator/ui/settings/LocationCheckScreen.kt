@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.navigation.LocationCheckConclusion
 import cn.anitabi.navigator.navigation.LocationCheckReport
@@ -55,6 +56,8 @@ import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.Space
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** No check has finished yet; check numbers start at zero. */
@@ -180,5 +183,13 @@ private fun LocationCheckConclusion?.sentence(): String = when (this) {
 @Composable
 private fun rememberPlatformLocationCheck(): suspend () -> LocationCheckReport {
     val context = LocalContext.current.applicationContext
-    return remember(context) { { AndroidLocationProvider(context).checkLocation() } }
+    return remember(context) {
+        {
+            // Both at once: the system providers take up to twenty seconds, AMap up to ten.
+            coroutineScope {
+                val services = async { (context as? AnitabiApplication)?.container?.liveLocation?.servicesCheck() }
+                AndroidLocationProvider(context).checkLocation().copy(services = services.await())
+            }
+        }
+    }
 }

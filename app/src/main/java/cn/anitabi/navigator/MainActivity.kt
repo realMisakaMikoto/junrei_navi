@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
                     container.discoveryRepository, container.discoveryPreferences,
                     container.locationProvider,
                     createSavedStateHandle(),
-                    locationSource = DiscoveryLocationSource.from(container.locationProvider),
+                    locationSource = DiscoveryLocationSource.from(container.locationProvider, container.liveLocation.tracker),
                     trace = container.discoveryTrace,
                     elapsedMillis = SystemClock::elapsedRealtime,
                 )

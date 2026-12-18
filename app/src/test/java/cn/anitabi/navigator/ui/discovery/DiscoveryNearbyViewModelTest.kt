@@ -127,6 +127,36 @@ class DiscoveryNearbyViewModelTest {
         } finally { update.cancelAndJoin() }
     }
 
+    @Test fun aFewStepsKeepTheListOnScreenWhileItIsMeasuredAgain() = nearbyTest {
+        val fixture = fixture()
+        val initial = fixture.vm.state.value.currentNearby!!
+        fixture.location.set(GeoPoint(1.0005, 2.0))
+        fixture.vm.locate()
+        runCurrent()
+
+        assertTrue(fixture.vm.state.value.nearbyPreparing)
+        assertSame(initial, fixture.vm.state.value.shownNearby)
+        finishSort(fixture)
+        assertSame(fixture.vm.state.value.currentNearby, fixture.vm.state.value.shownNearby)
+        assertEquals(GeoPoint(1.0005, 2.0), fixture.vm.state.value.shownNearby!!.key.location)
+    }
+
+    @Test fun aJumpAcrossTownOrOtherFiltersStartTheListOver() = nearbyTest {
+        val fixture = fixture()
+        fixture.location.set(moved)
+        fixture.vm.locate()
+        runCurrent()
+        assertNull(fixture.vm.state.value.shownNearby)
+        finishSort(fixture)
+        assertEquals(moved, fixture.vm.state.value.shownNearby!!.key.location)
+
+        fixture.vm.toggleFilter(2)
+        runCurrent()
+        assertNull(fixture.vm.state.value.shownNearby)
+        finishSort(fixture)
+        assertEquals(listOf("2::c"), fixture.vm.state.value.shownNearby!!.entries.map { it.pointId })
+    }
+
     @Test fun relevantLocationAndFiltersRecalculateAndHidePreviousDistancesWhilePending() = nearbyTest {
         val fixture = fixture()
         fixture.location.set(moved)

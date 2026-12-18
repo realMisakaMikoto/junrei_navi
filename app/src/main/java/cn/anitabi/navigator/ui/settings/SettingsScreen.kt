@@ -93,6 +93,9 @@ fun SettingsScreen(
     onUpdatePlaces: (() -> Unit)? = null,
     update: UpdateState = UpdateState.Idle,
     onUpdate: (() -> Unit)? = null,
+    /** Whether the user agreed to AMap location; null on a build that cannot use it, which hides the switch. */
+    amapLocationEnabled: Boolean? = null,
+    onAmapLocationChange: (Boolean) -> Unit = {},
 ) {
     val c = LocalAppColors.current
     val context = LocalContext.current
@@ -151,6 +154,9 @@ fun SettingsScreen(
                     telemetryConsentController.setCrashlyticsConsent(enabled)
                     telemetry = telemetry.copy(crashlyticsEnabled = enabled)
                 })
+                if (amapLocationEnabled != null) {
+                    SwitchRow(SettingsCopy.AMAP_LOCATION, amapLocationEnabled, onAmapLocationChange)
+                }
 
                 SectionTitle(SettingsCopy.NAVIGATION)
                 SettingRow(

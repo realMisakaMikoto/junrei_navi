@@ -11,6 +11,10 @@
     <!-- App updates: Data Saver is honoured on metered networks, and new releases go to the system installer. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- AMap location, mainland China only and only after consent: Wi-Fi and assisted-GPS data for a faster fix. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_LOCATION_EXTRA_COMMANDS" />
 
     <application
         android:name=".AnitabiApplication"
@@ -80,5 +84,11 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+        <meta-data
+            android:name="com.amap.api.v2.apikey"
+            android:value="${AMAP_API_KEY}" />
+        <service
+            android:name="com.amap.api.location.APSService"
+            android:exported="false" />
     </application>
 </manifest>

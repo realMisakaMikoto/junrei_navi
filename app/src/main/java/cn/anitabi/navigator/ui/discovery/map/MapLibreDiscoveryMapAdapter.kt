@@ -7,7 +7,9 @@ import android.os.Looper
 import android.util.DisplayMetrics
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.navigation.normalizePhoneHeading
+import cn.anitabi.navigator.ui.map.ACCURACY_HALO_OPACITY
 import cn.anitabi.navigator.ui.map.LocalTileServer
+import cn.anitabi.navigator.ui.map.accuracyHalo
 import cn.anitabi.navigator.ui.map.busiestLongitudeSpan
 import cn.anitabi.navigator.ui.map.mapBounds
 import cn.anitabi.navigator.ui.map.shortestLongitudeSpan
@@ -26,12 +28,15 @@ import org.maplibre.android.style.expressions.Expression.stop
 import org.maplibre.android.style.expressions.Expression.toColor
 import org.maplibre.android.style.expressions.Expression.zoom
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
 import org.maplibre.android.style.layers.PropertyFactory.circlePitchScale
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.fillColor
+import org.maplibre.android.style.layers.PropertyFactory.fillOpacity
 import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
 import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
 import org.maplibre.android.style.layers.PropertyFactory.iconImage
@@ -61,6 +66,7 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
     private class MarkerEntry(val coordinate: GeoPoint, val imageId: String, val offset: FloatArray, val z: Float)
     private class DotEntry(val tileId: String, val zIndex: Float, val strokeColor: Int)
     private class UserEntry(val coordinate: GeoPoint, val imageId: String, val rotation: Float)
+    private class HaloEntry(val center: GeoPoint?, val radiusMeters: Float, val color: Int)
 
     private val handler = Handler(Looper.getMainLooper())
     private var style: Style? = null
@@ -69,6 +75,7 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
     private val dots = ArrayList<DotEntry>()
     private var user: UserEntry? = null
     private var userImage: Pair<DiscoveryUserLocationStyle, Bitmap>? = null
+    private var halo = HaloEntry(null, 0f, discoveryUserLocationColor(dark = false))
     private var flushPosted = false
     private var contentPadding = DoubleArray(4)
     private val removeListeners = ArrayList<() -> Unit>()
@@ -80,6 +87,9 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
     /** Installs this adapter's layers on a newly loaded style. */
     fun attach(loaded: Style) {
         style = loaded
+        // First, so the disc lies under every place and under the user's dot.
+        loaded.addSource(GeoJsonSource(USER_HALO_SOURCE))
+        loaded.addLayer(FillLayer(USER_HALO_LAYER, USER_HALO_SOURCE).withProperties(fillOpacity(ACCURACY_HALO_OPACITY)))
         loaded.addSource(GeoJsonSource(MARKER_SOURCE))
         loaded.addLayer(SymbolLayer(MARKER_LAYER, MARKER_SOURCE).withProperties(
             iconImage(get("image")), iconOffset(get("offset")), symbolSortKey(get("z")),
@@ -97,6 +107,7 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         dots.forEach { installDots(loaded, it) }
         flushMarkers()
         flushUser()
+        flushHalo()
     }
 
     override fun displayCoordinate(id: String, source: GeoPoint): GeoPoint = source
@@ -223,6 +234,11 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         flushUser()
     }
 
+    override fun setUserAccuracy(displayCoordinate: GeoPoint?, radiusMeters: Float, dark: Boolean) {
+        halo = HaloEntry(displayCoordinate, radiusMeters, discoveryUserLocationColor(dark))
+        flushHalo()
+    }
+
     override fun restore(position: DiscoveryCameraPosition, onSettled: () -> Unit) {
         map.moveCamera(CameraUpdateFactory.newCameraPosition(
             cameraAt(position.center.latLng(), position.zoom, position.bearing.toDouble(), position.tilt.toDouble()),
@@ -313,8 +329,10 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
                 dots.forEach { loaded.removeLayer(dotLayerId(it)); loaded.removeSource(dotLayerId(it)) }
                 loaded.removeLayer(MARKER_LAYER)
                 loaded.removeLayer(USER_LAYER)
+                loaded.removeLayer(USER_HALO_LAYER)
                 loaded.removeSource(MARKER_SOURCE)
                 loaded.removeSource(USER_SOURCE)
+                loaded.removeSource(USER_HALO_SOURCE)
                 markerImages.keys.forEach(loaded::removeImage)
                 loaded.removeImage(USER_IMAGE)
             }
@@ -379,6 +397,13 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         })))
     }
 
+    private fun flushHalo() {
+        val loaded = style ?: return
+        val current = halo
+        loaded.getLayerAs<FillLayer>(USER_HALO_LAYER)?.setProperties(fillColor(current.color))
+        loaded.getSourceAs<GeoJsonSource>(USER_HALO_SOURCE)?.setGeoJson(accuracyHalo(current.center, current.radiusMeters))
+    }
+
     /** Google-scale [zoom] to a MapLibre camera at [target], keeping the content padding. */
     private fun cameraAt(
         target: LatLng,
@@ -413,6 +438,8 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         const val USER_SOURCE = "discovery-user"
         const val USER_LAYER = "discovery-user"
         const val USER_IMAGE = "discovery-user"
+        const val USER_HALO_SOURCE = "discovery-user-halo"
+        const val USER_HALO_LAYER = "discovery-user-halo"
         const val TILEJSON_VERSION = "2.2.0"
         const val MAX_DOT_TILE_ZOOM = 22f
 

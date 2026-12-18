@@ -203,6 +203,32 @@ class LocationCheckTest {
         )
     }
 
+    @Test fun theOtherLocationServicesAreListedWhenTheCallerLooked() = runTest {
+        val plain = check(FakeSource())
+
+        assertFalse("高德" in plain.details())
+        val details = plain.copy(
+            services = LocationServicesCheck(googleAvailable = true, amap = AmapLocationCheck.Running(errorCode = 0)),
+        ).details()
+        assertTrue(details, "Google 融合定位：可用" in details)
+        assertTrue(details, "高德定位：运行中，拿到位置" in details)
+    }
+
+    @Test fun anAmapFailureKeepsItsCodeSoAKeyMismatchCanBeTold() = runTest {
+        val report = check(FakeSource())
+        fun amapLine(state: AmapLocationCheck) = report
+            .copy(services = LocationServicesCheck(googleAvailable = false, amap = state))
+            .details().lines().single { it.startsWith("高德定位：") }
+
+        assertEquals("高德定位：运行中，出错 7", amapLine(AmapLocationCheck.Running(errorCode = 7)))
+        assertEquals("高德定位：运行中，还没有结果", amapLine(AmapLocationCheck.Running(errorCode = null)))
+        assertEquals("高德定位：这个安装包没有带", amapLine(AmapLocationCheck.NoKey))
+        assertEquals("高德定位：还没有问过是否使用", amapLine(AmapLocationCheck.NotAsked))
+        assertEquals("高德定位：已选择不用", amapLine(AmapLocationCheck.Declined))
+        assertEquals("高德定位：已同意，只在中国大陆运行，现在没有运行", amapLine(AmapLocationCheck.Idle))
+        assertEquals("高德定位：已同意，没能启动", amapLine(AmapLocationCheck.StartFailed))
+    }
+
     private suspend fun TestScope.check(
         source: PlatformLocationSource,
         permission: LocationPermissionState = precise,

@@ -2,8 +2,14 @@ package cn.anitabi.navigator.ui.discovery
 
 import android.os.SystemClock
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.navigation.FusedFix
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
+import cn.anitabi.navigator.navigation.LocationUnavailableException
 import cn.anitabi.navigator.navigation.QualifiedLocationFix
+import cn.anitabi.navigator.navigation.location.LiveLocationTracker
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flow
 
 /**
  * A located point for the map, with its accuracy when the platform reported one. [ageMillis] is
@@ -28,6 +34,12 @@ interface DiscoveryLocationSource {
     /** The last fix the system still holds, ten minutes old at most; never waits for a provider. */
     suspend fun lastKnownFix(): DiscoveryLocationFix? = null
 
+    /**
+     * The position as it changes, about once a second while collected, or null for a source that
+     * can only be asked. The flow throws like [freshFix] when nothing can be listened to.
+     */
+    fun fixes(): Flow<DiscoveryLocationFix>? = null
+
     companion object {
         /** Cached fixes up to two minutes old are good enough to start moving the map. */
         private const val RECENT_MAX_AGE_MILLIS = 120_000L
@@ -40,7 +52,9 @@ interface DiscoveryLocationSource {
             override suspend fun freshFix(): DiscoveryLocationFix = DiscoveryLocationFix(fresh())
         }
 
-        fun from(provider: AndroidLocationProvider): DiscoveryLocationSource = object : DiscoveryLocationSource {
+        fun from(provider: AndroidLocationProvider, tracker: LiveLocationTracker? = null): DiscoveryLocationSource = object : DiscoveryLocationSource {
+            override fun fixes(): Flow<DiscoveryLocationFix>? = tracker?.let { live -> liveFixes(provider, live) }
+
             override suspend fun recentFix(): DiscoveryLocationFix? =
                 provider.recentLocationFix(RECENT_MAX_AGE_MILLIS, MAX_ACCURACY_METERS)?.discovery()
 
@@ -54,6 +68,31 @@ interface DiscoveryLocationSource {
 }
 
 private fun QualifiedLocationFix.discovery() = DiscoveryLocationFix(coordinate, accuracyMeters, ageMillis())
+
+/** Holds [live] while collected and lets go when the collector leaves. */
+private fun liveFixes(provider: AndroidLocationProvider, live: LiveLocationTracker): Flow<DiscoveryLocationFix> = flow {
+    provider.requireLocatable()
+    val holder = Any()
+    try {
+        if (!live.acquire(holder)) throw LocationUnavailableException("No location provider is enabled")
+        var lastShownAt: Long? = null
+        live.fixes.filterNotNull().collect { fix ->
+            val last = lastShownAt
+            if (fix.shownOnMap() && (last == null || fix.elapsedRealtimeMillis - last >= DISCOVERY_STREAM_INTERVAL_MILLIS)) {
+                lastShownAt = fix.elapsedRealtimeMillis
+                emit(DiscoveryLocationFix(fix.coordinate, fix.accuracyMeters))
+            }
+        }
+    } finally {
+        live.release(holder)
+    }
+}
+
+/** The map redraws the own point no more often than this, however many sources report. */
+private const val DISCOVERY_STREAM_INTERVAL_MILLIS = 900L
+private const val DISCOVERY_MAX_ACCURACY_METERS = 5_000.0
+
+private fun FusedFix.shownOnMap(): Boolean = accuracyMeters <= DISCOVERY_MAX_ACCURACY_METERS
 
 /** Counted the way the fix was qualified: on the clock that runs while the phone sleeps, when it has one. */
 private fun QualifiedLocationFix.ageMillis(): Long {

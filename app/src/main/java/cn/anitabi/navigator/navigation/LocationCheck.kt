@@ -55,7 +55,28 @@ internal data class LocationCheckReport(
     val locationEnabled: Boolean,
     val permission: LocationPermissionState,
     val sources: List<LocationSourceCheck>,
+    /** The location services beside the system's own; empty where the caller did not look. */
+    val services: LocationServicesCheck? = null,
 )
+
+/** Whether AMap location may run and what it last said. No variant can hold a coordinate. */
+internal sealed interface AmapLocationCheck {
+    /** This build carries no AMap key. */
+    data object NoKey : AmapLocationCheck
+    data object NotAsked : AmapLocationCheck
+    data object Declined : AmapLocationCheck
+
+    /** Agreed, and not running: the user is not in mainland China, or may not be located. */
+    data object Idle : AmapLocationCheck
+
+    /** Agreed and wanted here, but the service could not be brought up on this phone. */
+    data object StartFailed : AmapLocationCheck
+
+    /** Running; [errorCode] is AMap's code of the last answer, 0 for a position, null before the first. */
+    data class Running(val errorCode: Int?) : AmapLocationCheck
+}
+
+internal data class LocationServicesCheck(val googleAvailable: Boolean, val amap: AmapLocationCheck)
 
 /**
  * Asks FUSED, NETWORK and GPS for one current fix each, all at once, and reads every cached fix.

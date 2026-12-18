@@ -6,6 +6,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import cn.anitabi.navigator.ui.map.rememberAccuracyHaloMeters
+import cn.anitabi.navigator.ui.map.rememberLocationGlide
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -58,6 +61,8 @@ fun DiscoveryMap(
     userHeading: Float? = null,
     /** [userLocation] only says roughly where the user is: it is coarse, or it could not be renewed. */
     userLocationApproximate: Boolean = false,
+    /** How exact [userLocation] is, drawn as a disc around it; null draws none. */
+    userAccuracyMeters: Double? = null,
     motion: DiscoveryMotion = DiscoveryMotion.System,
     onSubjectClick: (Long) -> Unit = {},
 ) {
@@ -70,7 +75,7 @@ fun DiscoveryMap(
     val scene = DiscoveryMapScene(dataVersion, points, selectedIds, focusedPointId, imagesEnabled, darkTheme,
         padding, viewportToken, fontDensity)
 
-    DiscoveryUserLocationEffects(session, scene, userLocation, userHeading, userLocationApproximate)
+    DiscoveryUserLocationEffects(session, scene, userLocation, userHeading, userLocationApproximate, userAccuracyMeters)
     DisposableEffect(padding, state.width, state.height, fontDensity, imagesEnabled) {
         state.generation.invalidate()
         events.value.onViewportInvalidated(DiscoveryViewportInvalidation.LAYOUT)
@@ -114,23 +119,31 @@ private fun DiscoveryUserLocationEffects(
     userLocation: GeoPoint?,
     userHeading: Float?,
     approximate: Boolean,
+    accuracyMeters: Double?,
 ) {
-    LaunchedEffect(session, userLocation) {
+    val gliding = rememberLocationGlide(userLocation).shown
+    val heading = rememberUpdatedState(userHeading)
+    val haloMeters = rememberAccuracyHaloMeters(accuracyMeters)
+    // Both effects read their state here, not in composition: it changes on every frame.
+    LaunchedEffect(session, approximate, scene.density, scene.darkTheme) {
         val active = session ?: return@LaunchedEffect
-        active.userDisplayCoordinate = null
-        active.map.setUserLocation(null, null, scene.density, scene.darkTheme)
-        if (userLocation == null) return@LaunchedEffect
-        active.userDisplayCoordinate = runCatching { active.map.displayCoordinate(USER_LOCATION_ID, userLocation) }.getOrNull()
+        snapshotFlow { gliding.value to heading.value }.collect { (location, direction) ->
+            val display = location?.let { active.displayOf(it) }
+            active.userDisplayCoordinate = display
+            // Heading never takes part in source conversion, dots or camera calculations.
+            runCatching { active.map.setUserLocation(display, direction, scene.density, scene.darkTheme, approximate) }
+        }
     }
-    LaunchedEffect(session, session?.userDisplayCoordinate, userHeading, approximate, scene.density, scene.darkTheme) {
-        // Heading never takes part in source conversion, dots or camera calculations.
-        runCatching {
-            session?.map?.setUserLocation(
-                session.userDisplayCoordinate, userHeading, scene.density, scene.darkTheme, approximate,
-            )
+    LaunchedEffect(session, scene.darkTheme) {
+        val active = session ?: return@LaunchedEffect
+        snapshotFlow { gliding.value to haloMeters.value }.collect { (location, radius) ->
+            runCatching { active.map.setUserAccuracy(location?.let { active.displayOf(it) }, radius, scene.darkTheme) }
         }
     }
 }
+
+private fun DiscoveryMapSession.displayOf(location: GeoPoint): GeoPoint? =
+    runCatching { map.displayCoordinate(USER_LOCATION_ID, location) }.getOrNull()
 
 internal const val USER_LOCATION_ID = "__user_location"
 

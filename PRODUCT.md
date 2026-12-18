@@ -12,6 +12,7 @@ Anitabi Navigator (巡礼手帳) is a native Android app for discovering animati
 - Work chips open the work. Adding places to the trip never depends on map filters. Every valid point remains on the map as a dot in its work's color; none is clustered away or hidden while zooming.
 - Planner, navigation and saved trips use the same map + card layout. The card becomes a side panel on wide screens. Support dark appearance, font scaling and TalkBack.
 - Ask for notifications, overlay, AMap consent and background running only when the feature that needs them is used.
+- While a map is in front, the own position is renewed every second and its dot glides instead of jumping. It comes from the phone's own providers, Google's fused provider where the phone has it and, inside mainland China after consent, AMap's location service; leaving the map stops all of them.
 
 ## Durable constraints
 

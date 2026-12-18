@@ -82,6 +82,21 @@ class ApkRoleAuditTest(unittest.TestCase):
         self.audit(self.apk("ordinary"), [], 1)
         self.audit(self.apk("ordinary"), [REGION_SHA], 1)
 
+    def test_only_the_amap_location_sdk_may_ship(self):
+        allowed = ("Lcom/amap/api/location/AMapLocationClient;", "Lcom/amap/api/fence/GeoFence;",
+            "Lcom/amap/location/support/handler/AmapLooper;", "Lcom/autonavi/aps/amapapi/model/AMapLocationServer;",
+            "Lcom/loc/a;")
+        for name in allowed:
+            with self.subTest(allowed=name):
+                self.audit(self.apk("ordinary", marker=BACKEND, extra={"assets/classes.txt": name}), [])
+        forbidden = ("Lcom/amap/api/maps/MapView;", "Lcom/amap/api/mapcore/util/a;", "Lcom/amap/api/navi/AMapNavi;",
+            "Lcom/amap/api/services/route/RouteSearch;", "Lcom/amap/api/trace/LBSTraceClient;",
+            "Lcom/autonavi/amap/mapcore/MapCore;", "Lcom/autonavi/ae/gmap/GLMapEngine;",
+            "Lcom/autonavi/base/amap/mapcore/AeUtil;")
+        for name in forbidden:
+            with self.subTest(forbidden=name):
+                self.audit(self.apk("ordinary", marker=BACKEND, extra={"assets/classes.txt": name}), [], 1)
+
     def test_measurement_requires_actual_role_proof_and_fixed_localhost_endpoint(self):
         output = self.measurement(self.apk())
         self.assertIn("Discovery APK manifest and DEX audit passed (measurement)", output)

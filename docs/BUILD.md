@@ -32,6 +32,8 @@ Firebase 项目 ID 必须与应用所连接的后端相匹配，否则匿名 Tok
 
 Google Routes、高德 Web 服务和 Transitous 只由后端调用，Android 工程里没有它们的 Key。高德 Web 服务 Key 和数字签名私钥只允许由后端的只读 secret 文件注入。
 
+高德定位 SDK 用的是另一把 Android Key：`ANITABI_AMAP_API_KEY`（Gradle 属性、环境变量或 `local.properties`）。它在高德控制台绑定包名 `cn.anitabi.navigator` 和签名证书的 SHA1，随 APK 发布。没有它也能构建，这时高德定位关闭，只用手机系统和 Google 的定位；签名对不上时，设置里的“定位检查”会显示高德错误码 7。
+
 v0.2.5 Release 还要求把经过许可、地图审核和双人复核的地区资产放在不提交的生产输入位置 `app/src/main/assets/approved_regions/territory_regions_v1.json`。格式见 [地区数据格式](REGION_DATA_FORMAT_v1.md)，v0.2.5 固定来源、原始/派生哈希和可重复构建方式见 [生产地区数据来源记录](REGION_DATA_PROVENANCE_v0.2.5.md)。没有该资产时 Debug 构建仍可用于不含真实边界的单元测试，但地区规划必须 fail closed；Release 构建会拒绝继续。不得以测试夹具、Natural Earth 中国边界或矩形代替生产资产。
 
 服务账号 JSON 只能放在服务端，绝不能进入 Android 工程、APK 或 Git。
@@ -54,7 +56,7 @@ v0.2.5 Release 还要求把经过许可、地图审核和双人复核的地区�
 
 ## 正式签名
 
-从 v0.4 起 APK 不再包含 Google Navigation SDK 和高德 SDK，`app/proguard-rules.pro` 里也就没有它们的 R8 规则；MapLibre、OkHttp、Firebase 和 kotlinx.serialization 自带消费方规则。`.github/scripts/audit-apk.sh` 会拒绝含有这两个 SDK 类、Transitous 直连地址或服务端密钥标记的 APK。发布工作流和内部测试工作流仍可构建 v0.4 以前的候选提交，这时会运行候选提交自带的 Navigation SDK 与高德 R8 检查。
+从 v0.4 起 APK 不再包含 Google Navigation SDK 和高德的地图、导航、搜索 SDK。v0.4.2 之后 APK 带有高德定位 SDK（`com.amap.api:location`，只含 `armeabi-v7a` 和 `arm64-v8a` 的原生库）和 Google Play 服务的融合定位；高德定位 SDK 是不带规则的普通 jar，它的 R8 规则写在 `app/proguard-rules.pro` 里。MapLibre、OkHttp、Firebase、Google Play 服务和 kotlinx.serialization 自带消费方规则。`.github/scripts/audit-apk.sh` 会拒绝含有 Navigation SDK 类、高德地图/导航/搜索 SDK 类、Transitous 直连地址或服务端密钥标记的 APK，只放行高德定位 SDK 的包。发布工作流和内部测试工作流仍可构建 v0.4 以前的候选提交，这时会运行候选提交自带的 Navigation SDK 与高德 R8 检查。
 
 升级 MapLibre 后，除这些静态检查外，还应在正式签名包中实际打开地图，核对底图、点位、路线和持续渲染，不能把启动成功当作地图验收。
 
@@ -68,7 +70,8 @@ GitHub Actions 使用以下加密 Secrets：
 - `ANITABI_KEY_PASSWORD`
 - `ANITABI_GOOGLE_SERVICES_JSON_BASE64`
 - `ANITABI_MAPBOX_PUBLIC_TOKEN`
-- `ANITABI_NAVIGATION_API_KEY`、`ANITABI_AMAP_API_KEY`（仅在重新构建 v0.4 以前的候选提交时需要）
+- `ANITABI_AMAP_API_KEY`（高德定位 SDK 的 Android Key；留空时高德定位关闭）
+- `ANITABI_NAVIGATION_API_KEY`（仅在重新构建 v0.4 以前的候选提交时需要）
 - `ANITABI_V025_APPROVED_COMMIT`
 - `ANITABI_V025_REGION_DATA_URL`
 - `ANITABI_V025_REGION_DATA_BEARER_TOKEN`（仅在私有下载端要求 Bearer Token 时设置）

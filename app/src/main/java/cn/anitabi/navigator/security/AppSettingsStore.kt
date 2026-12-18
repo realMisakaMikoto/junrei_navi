@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.security
 
 import android.content.Context
+import cn.anitabi.navigator.navigation.location.AmapLocationConsentStore
 import androidx.core.content.edit
 import cn.anitabi.navigator.telemetry.TelemetryConsent
 import cn.anitabi.navigator.telemetry.TelemetryConsentStore
@@ -8,7 +9,7 @@ import java.security.KeyStore
 
 enum class AppAppearance { SYSTEM, LIGHT, DARK }
 
-class AppSettingsStore(context: Context) : TelemetryConsentStore {
+class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationConsentStore {
     private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
     init {
@@ -43,6 +44,14 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore {
         preferences.edit { putBoolean(PREFERENCE_BACKGROUND_TIP_SEEN, true) }
     }
 
+    /** Null until the user answered whether AMap may locate them in mainland China. */
+    override fun amapLocationConsent(): Boolean? =
+        if (preferences.contains(PREFERENCE_AMAP_LOCATION_CONSENT)) preferences.getBoolean(PREFERENCE_AMAP_LOCATION_CONSENT, false) else null
+
+    override fun setAmapLocationConsent(agreed: Boolean) {
+        preferences.edit(commit = true) { putBoolean(PREFERENCE_AMAP_LOCATION_CONSENT, agreed) }
+    }
+
     override fun telemetryConsent(): TelemetryConsent = TelemetryConsent(
         analyticsEnabled = preferences.getBoolean(PREFERENCE_ANALYTICS_CONSENT, false),
         crashlyticsEnabled = preferences.getBoolean(PREFERENCE_CRASHLYTICS_CONSENT, false),
@@ -67,7 +76,7 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore {
             remove(LEGACY_ORS_KEY)
             remove(LEGACY_ONBOARDING_COMPLETE)
         }
-        // The app no longer contains the AMap SDK, so its old privacy consent means nothing.
+        // That consent was for the AMap map and search SDK of v0.3; AMap location asks again on its own.
         if (preferences.contains(LEGACY_AMAP_PRIVACY_CONSENT_VERSION)) {
             preferences.edit(commit = true) { remove(LEGACY_AMAP_PRIVACY_CONSENT_VERSION) }
         }
@@ -85,6 +94,7 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore {
         internal const val PREFERENCE_IMAGE_MARKERS = "image_markers"
         internal const val PREFERENCE_ANALYTICS_CONSENT = "analytics_consent"
         internal const val PREFERENCE_CRASHLYTICS_CONSENT = "crashlytics_consent"
+        internal const val PREFERENCE_AMAP_LOCATION_CONSENT = "amap_location_consent"
         internal const val LEGACY_AMAP_PRIVACY_CONSENT_VERSION = "amap_privacy_consent_version"
         internal const val PREFERENCE_BACKGROUND_TIP_SEEN = "background_tip_seen"
         internal const val LEGACY_PREFERENCES_NAME = "secure_routing_settings"

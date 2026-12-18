@@ -98,7 +98,8 @@ private fun HomeBody(ctx: LayerContext) {
     val area = remember(d.visibleIds, d.pointsById, ctx.subjects) { areaWorks(d.visibleIds, d.pointsById, ctx.subjects) }
     val recent = remember(d.recentSubjectIds, ctx.subjects) { recentWorks(d.recentSubjectIds, ctx.subjects) }
     val cities = remember(d.data.snapshot?.subjects) { homeCities(d.data.snapshot?.subjects.orEmpty()) }
-    val nearby = d.currentNearby?.entries.orEmpty().take(HOME_NEARBY_LIMIT).mapNotNull { entry ->
+    val nearbyLoading = d.nearbyKey != null && d.shownNearby == null
+    val nearby = d.shownNearby?.entries.orEmpty().take(HOME_NEARBY_LIMIT).mapNotNull { entry ->
         d.pointsById[entry.pointId]?.let { it to entry.distanceMeters }
     }
     val status = homeDataStatus(d.data)
@@ -138,9 +139,9 @@ private fun HomeBody(ctx: LayerContext) {
                     TextAction(HomeCopy.NEARBY_ON, actions.onLocate)
                 }
             }
-        } else if (d.nearbyPreparing || nearby.isNotEmpty()) {
+        } else if (nearbyLoading || nearby.isNotEmpty()) {
             item(key = "nearby-title") { SectionTitle(HomeCopy.NEARBY) }
-            if (d.nearbyPreparing) item(key = "nearby-loading") { Notice(CommonCopy.LOADING) }
+            if (nearbyLoading) item(key = "nearby-loading") { Notice(CommonCopy.LOADING) }
             else items(nearby, key = { "nearby:" + it.first.id }) { (point, meters) ->
                 val subject = ctx.subjects[point.subjectId]
                 SpotRow(
