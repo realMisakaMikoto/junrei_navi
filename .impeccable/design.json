@@ -1,249 +1,306 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-09-20T16:09:51.646Z",
+  "generatedAt": "2026-12-18T00:00:00.000Z",
   "title": "Design System: Anitabi Navigator",
   "extensions": {
     "colorMeta": {
-      "vermilion": {
-        "role": "primary",
-        "displayName": "Journal vermilion"
-      },
-      "vermilion-dark": {
-        "role": "primary",
-        "displayName": "Dark journal vermilion"
-      },
-      "soft-vermilion": {
-        "role": "primary",
-        "displayName": "Soft selection surface"
-      },
-      "paper": {
+      "surface": {
         "role": "neutral",
-        "displayName": "Warm paper"
+        "displayName": "Paper: the card, pages and dialogs",
+        "tonalRamp": [
+          "#E6E6E3",
+          "#F2F2F0",
+          "#FFFFFF"
+        ]
       },
-      "paper-dark": {
+      "surface-muted": {
         "role": "neutral",
-        "displayName": "Dark warm paper"
+        "displayName": "Muted paper: search capsule, notices, row groups"
+      },
+      "surface-strong": {
+        "role": "neutral",
+        "displayName": "Strong paper: tracks, the handle, a stop that is done"
       },
       "ink": {
-        "role": "neutral",
-        "displayName": "Journal ink"
+        "role": "primary",
+        "displayName": "Ink: text and the primary action"
       },
-      "ink-dark": {
-        "role": "neutral",
-        "displayName": "Dark journal ink"
-      },
-      "supporting-ink": {
+      "ink-muted": {
         "role": "neutral",
         "displayName": "Supporting ink"
       },
-      "supporting-ink-dark": {
+      "ink-faint": {
         "role": "neutral",
-        "displayName": "Dark supporting ink"
+        "displayName": "Faint ink: hints, disabled text, a stop still ahead"
       },
-      "paper-surface": {
+      "hairline": {
         "role": "neutral",
-        "displayName": "Observed light paper surface levels",
+        "displayName": "Hairline: the card's edge and the footer line"
+      },
+      "on-ink": {
+        "role": "primary",
+        "displayName": "Text on ink"
+      },
+      "warning": {
+        "role": "neutral",
+        "displayName": "Status: warning notices"
+      },
+      "location": {
+        "role": "neutral",
+        "displayName": "Status: the own-location dot"
+      },
+      "surface-dark": {
+        "role": "neutral",
+        "displayName": "Dark paper",
         "tonalRamp": [
-          "#DEDDD8",
-          "#E6E5E0",
-          "#ECEBE6",
-          "#F2F1EC",
-          "#F8F7F3",
-          "#FDFCF8",
-          "#FFFFFF"
+          "#1E1E20",
+          "#2A2A2D",
+          "#353538"
         ]
       },
-      "paper-surface-dark": {
+      "surface-muted-dark": {
         "role": "neutral",
-        "displayName": "Observed dark paper surface levels",
-        "tonalRamp": [
-          "#14120F",
-          "#191612",
-          "#211E1A",
-          "#27231F",
-          "#322D27",
-          "#3D3730",
-          "#403A33"
-        ]
+        "displayName": "Dark muted paper"
       },
-      "map-surface": {
+      "surface-strong-dark": {
         "role": "neutral",
-        "displayName": "Observed light map surface levels",
-        "tonalRamp": [
-          "#E2E5E8",
-          "#E9ECEF",
-          "#EFF1F3",
-          "#F8F9FA",
-          "#FFFFFF"
-        ]
+        "displayName": "Dark strong paper"
       },
-      "map-surface-dark": {
+      "ink-dark": {
+        "role": "primary",
+        "displayName": "Dark-theme ink"
+      },
+      "ink-muted-dark": {
         "role": "neutral",
-        "displayName": "Observed dark map surface levels",
-        "tonalRamp": [
-          "#202226",
-          "#25272B",
-          "#303236",
-          "#3A3C40"
-        ]
+        "displayName": "Dark-theme supporting ink"
+      },
+      "ink-faint-dark": {
+        "role": "neutral",
+        "displayName": "Dark-theme faint ink"
+      },
+      "hairline-dark": {
+        "role": "neutral",
+        "displayName": "Dark-theme hairline"
+      },
+      "on-ink-dark": {
+        "role": "primary",
+        "displayName": "Dark-theme text on ink"
+      },
+      "warning-dark": {
+        "role": "neutral",
+        "displayName": "Dark-theme warning"
+      },
+      "location-dark": {
+        "role": "neutral",
+        "displayName": "Dark-theme own-location dot"
       }
     },
     "typographyMeta": {
-      "display": {
-        "displayName": "Large heading",
-        "purpose": "Explicit displaySmall and headlineLarge roles in Theme.kt."
+      "page-title": {
+        "displayName": "Page name",
+        "purpose": "headlineLarge; the first thing that scrolls on a full page such as Settings."
       },
       "headline": {
-        "displayName": "Page headline",
-        "purpose": "Explicit headlineMedium role."
+        "displayName": "Headline",
+        "purpose": "headlineMedium; the welcome screen and the next stop while navigating."
+      },
+      "sheet-title": {
+        "displayName": "Card title",
+        "purpose": "titleLarge with heading semantics; SemiBold is the heaviest weight in the app."
       },
       "title": {
-        "displayName": "Toolbar title",
-        "purpose": "Explicit headlineSmall and titleLarge roles."
+        "displayName": "Title",
+        "purpose": "titleMedium; the words beside a large figure and the first line of an error block. Dialog titles use headlineSmall (20 sp)."
       },
-      "section-title": {
-        "displayName": "Section and panel heading",
-        "purpose": "Explicit titleMedium role with heading semantics."
-      },
-      "row-title": {
-        "displayName": "Compact title",
-        "purpose": "Explicit titleSmall role."
+      "section-label": {
+        "displayName": "Group label",
+        "purpose": "titleSmall; the quiet label above a group of rows."
       },
       "body": {
-        "displayName": "Reading body",
+        "displayName": "Row title and body",
         "purpose": "bodyLarge with system Chinese fallback and font scaling."
       },
       "supporting": {
         "displayName": "Supporting text",
-        "purpose": "bodyMedium and bodySmall; loading, scope, source and secondary information."
+        "purpose": "bodyMedium and bodySmall; never below 14 sp."
       },
       "label": {
         "displayName": "Action label",
-        "purpose": "labelLarge; labelMedium and labelSmall retain their implemented medium weight."
+        "purpose": "labelLarge on buttons; labelMedium and labelSmall stay at 14 sp."
+      },
+      "figure": {
+        "displayName": "Large figure",
+        "purpose": "DisplayNumeralStyle with tabular figures: total time, distance left, arrival, straight distance. One per card."
       }
     },
     "shadows": [
       {
-        "name": "native-map-floating-control",
-        "value": "2dp",
-        "purpose": "Compose Surface shadowElevation for discovery search and circular controls; not a CSS shadow."
+        "name": "paper-card",
+        "value": "24dp, 7% ambient and 14% spot black, plus a 1dp hairline border",
+        "purpose": "paperShadow under the bottom card and the side panel; a third of the size before Android 9. Not a CSS shadow."
       },
       {
-        "name": "native-discovery-panel",
+        "name": "paper-floating-control",
+        "value": "10dp, 7% ambient and 14% spot black",
+        "purpose": "paperShadow under map controls, the trip pill, messages and menus."
+      },
+      {
+        "name": "segmented-thumb",
         "value": "3dp",
-        "purpose": "Compose Surface shadowElevation for the single discovery panel; not a CSS shadow."
+        "purpose": "The sliding selected block of a segmented control."
       }
     ],
     "motion": [
       {
-        "name": "main-destination-transition",
-        "value": "EnterTransition.None / ExitTransition.None",
-        "purpose": "AppShell disables navigation and pop transitions."
+        "name": "spatial",
+        "value": "spring(dampingRatio 0.86, stiffness 380)",
+        "purpose": "Things that travel: the card's height, a row finding its place, the selected block of a control."
       },
       {
-        "name": "material-control-motion",
-        "value": "Compose Material defaults",
-        "purpose": "Keep Android system animation scale behavior; no invented custom duration."
+        "name": "control",
+        "value": "spring(dampingRatio 0.9, stiffness 700)",
+        "purpose": "Small controls answering a finger; a pressed button gives way to 0.97 of its size."
+      },
+      {
+        "name": "fade",
+        "value": "180ms linear",
+        "purpose": "Whatever only appears or leaves; a leaving card layer fades in half that time."
+      },
+      {
+        "name": "screen",
+        "value": "220ms fast-out-slow-in",
+        "purpose": "Map screens cross-fade; Settings slides 24dp from the end side while it fades and back the other way."
+      },
+      {
+        "name": "card-layer",
+        "value": "fade plus 12dp vertical travel",
+        "purpose": "A layer of the card replacing another: rising when going deeper, sinking when coming back."
+      },
+      {
+        "name": "image",
+        "value": "200ms",
+        "purpose": "A picture fading in above a neutral block; no spinner."
+      },
+      {
+        "name": "entrance",
+        "value": "420ms per piece, 70ms apart",
+        "purpose": "The welcome screen's pieces rising in one after another, once."
+      },
+      {
+        "name": "system-switch",
+        "value": "Android animator duration scale",
+        "purpose": "Compose shortens all of it to nothing when system animations are off; map camera motion checks the same setting."
       }
     ],
     "breakpoints": [
       {
-        "name": "native-navigation-rail",
-        "value": "WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND"
-      },
-      {
-        "name": "native-discovery-side-panel",
+        "name": "native-side-panel",
         "value": "available width >= 840dp or width > height"
       }
     ]
   },
   "components": [
     {
-      "name": "Journal primary action",
+      "name": "Primary action",
       "kind": "button",
-      "refersTo": "journal-primary-action",
-      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. Filled journal action with the explicit 12 dp shape; not a global Material button override.",
-      "html": "<button class=\"ds-journal-action\">Continue</button>",
-      "css": ".ds-journal-action { min-height:48px; padding:12px 24px; border:0; border-radius:12px; background:#C93E4F; color:#FFFFFF; font:600 14px/20px system-ui,sans-serif; cursor:pointer; } .ds-journal-action:hover { filter:brightness(.96); } .ds-journal-action:active { filter:brightness(.9); } .ds-journal-action:focus-visible { outline:2px solid #C93E4F; outline-offset:3px; } .ds-journal-action:disabled { opacity:.38; cursor:default; }"
+      "refersTo": "primary-button",
+      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. InkButton: the one filled ink pill of a card layer, 52 dp tall, giving way slightly while pressed.",
+      "html": "<button class=\"ds-ink-button\">生成路线</button>",
+      "css": ".ds-ink-button { min-height:52px; padding:0 24px; border:0; border-radius:999px; background:#242426; color:#FFFFFF; font:500 16px/22px system-ui,sans-serif; cursor:pointer; transition:transform .12s; } .ds-ink-button:active { transform:scale(.97); }"
     },
     {
-      "name": "Dark journal primary action",
+      "name": "Dark primary action",
       "kind": "button",
-      "refersTo": "journal-primary-action-dark",
-      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. The separately defined dark primary and on-primary roles.",
-      "html": "<button class=\"ds-journal-action-dark\">Continue</button>",
-      "css": ".ds-journal-action-dark { min-height:48px; padding:12px 24px; border:0; border-radius:12px; background:#FFB4A6; color:#571C12; font:600 14px/20px system-ui,sans-serif; cursor:pointer; } .ds-journal-action-dark:hover { filter:brightness(.96); } .ds-journal-action-dark:active { filter:brightness(.9); } .ds-journal-action-dark:focus-visible { outline:2px solid #FFB4A6; outline-offset:3px; }"
+      "refersTo": "primary-button-dark",
+      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. The same action on dark paper: light ink with dark text.",
+      "html": "<button class=\"ds-ink-button-dark\">生成路线</button>",
+      "css": ".ds-ink-button-dark { min-height:52px; padding:0 24px; border:0; border-radius:999px; background:#F3F1EE; color:#1E1E20; font:500 16px/22px system-ui,sans-serif; cursor:pointer; }"
     },
     {
-      "name": "Local search field",
+      "name": "Search capsule",
       "kind": "input",
-      "refersTo": "search-field",
-      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. OutlinedTextField uses primary focus color; local keyboard search does not submit Bangumi.",
-      "html": "<label class=\"ds-search-label\">Works, places, cities<input class=\"ds-search-input\" placeholder=\"Search loaded map data\" type=\"search\"></label>",
-      "css": ".ds-search-label { display:grid; gap:8px; color:#5F625D; font:400 14px/20px system-ui,sans-serif; } .ds-search-input { min-height:56px; padding:0 16px; border:1px solid #C9C6BE; border-radius:10px; background:#FFFFFF; color:#20231F; font:400 16px/24px system-ui,sans-serif; } .ds-search-input:hover { border-color:#20231F; } .ds-search-input:focus-visible { outline:2px solid #C93E4F; outline-offset:0; }"
+      "refersTo": "search-capsule",
+      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. Opens the search layer of the card; local search never sends a Bangumi request.",
+      "html": "<label class=\"ds-search\"><span>搜作品、地点、城市</span></label>",
+      "css": ".ds-search { display:flex; align-items:center; min-height:48px; padding:0 16px; border-radius:999px; background:#F2F2F0; color:#5E5E63; font:400 16px/24px system-ui,sans-serif; }"
     },
     {
-      "name": "Primary navigation",
-      "kind": "nav",
-      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. Material navigation bar changes to rail at the medium window-width class; labels and selected state remain visible.",
-      "html": "<nav class=\"ds-main-nav\" aria-label=\"Primary\"><button aria-current=\"page\">Map</button><button>Search</button><button>Trips</button></nav>",
-      "css": ".ds-main-nav { display:flex; gap:8px; padding:12px; background:#F2F1EC; } .ds-main-nav button { flex:1; min-height:48px; padding:8px 16px; border:0; border-radius:16px; background:transparent; color:#5F625D; font:500 14px/20px system-ui,sans-serif; cursor:pointer; } .ds-main-nav button[aria-current] { background:#E5E6E1; color:#292B28; } .ds-main-nav button:hover { text-decoration:underline; } .ds-main-nav button:active { opacity:.8; } .ds-main-nav button:focus-visible { outline:2px solid #C93E4F; outline-offset:2px; }"
+      "name": "Bottom card",
+      "kind": "custom",
+      "refersTo": "bottom-card",
+      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. One card over the full-screen map with three stages; its layers replace each other with a fade and 12 dp of travel. This sample does not simulate stages, map padding or gestures.",
+      "html": "<section class=\"ds-card\"><i></i><h3>行程</h3><p>2 个地点</p></section>",
+      "css": ".ds-card { padding:8px 20px 20px; border:1px solid #E2E2DF; border-radius:28px 28px 0 0; background:#FFFFFF; color:#242426; box-shadow:0 -6px 24px rgba(0,0,0,.07); font:400 16px/24px system-ui,sans-serif; } .ds-card i { display:block; width:32px; height:4px; margin:0 auto 12px; border-radius:999px; background:#E6E6E3; } .ds-card h3 { margin:0; font:600 22px/28px system-ui,sans-serif; } .ds-card p { margin:0; color:#5E5E63; font-size:14px; line-height:20px; }"
     },
     {
-      "name": "Work filter",
-      "kind": "chip",
-      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. Native FilterChip has a 48 dp minimum target; a selected filter is independent of trip selection.",
-      "html": "<button class=\"ds-work-filter\" aria-pressed=\"true\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\"><path d=\"m5 12 4 4L19 6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg>Selected work</button>",
-      "css": ".ds-work-filter { display:inline-flex; align-items:center; gap:8px; min-height:48px; padding:8px 12px; border:1px solid #C9C6BE; border-radius:8px; background:#E5E6E1; color:#292B28; font:600 14px/20px system-ui,sans-serif; cursor:pointer; } .ds-work-filter:hover { filter:brightness(.97); } .ds-work-filter:active { filter:brightness(.92); } .ds-work-filter:focus-visible { outline:2px solid #C93E4F; outline-offset:2px; }"
-    },
-    {
-      "name": "Settings consent group",
+      "name": "Row group",
       "kind": "card",
-      "refersTo": "settings-group",
-      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. Native privacy and telemetry surfaces use a thin outline and warm-journal roles. Switch behavior is owned by Material.",
-      "html": "<section class=\"ds-consent-group\"><h3>Privacy choice</h3><p>Explanation and independent controls remain readable.</p></section>",
-      "css": ".ds-consent-group { padding:16px; border:1px solid #E2DFD7; border-radius:16px; background:#FFFFFF; color:#20231F; font:400 16px/24px system-ui,sans-serif; } .ds-consent-group h3 { margin:0 0 4px; font:600 17px/24px system-ui,sans-serif; } .ds-consent-group p { margin:0; color:#5F625D; font:400 14px/20px system-ui,sans-serif; }"
+      "refersTo": "row-group",
+      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. RowGroup: settings rows in one muted rounded block, told apart by space and never by divider lines.",
+      "html": "<section class=\"ds-rows\"><div><span>出发</span><em>现在的位置</em></div><div><span>结束</span><em>自由结束</em></div></section>",
+      "css": ".ds-rows { border-radius:20px; background:#F2F2F0; color:#242426; font:400 16px/24px system-ui,sans-serif; } .ds-rows div { display:flex; justify-content:space-between; align-items:center; min-height:56px; padding:0 16px; } .ds-rows em { color:#5E5E63; font-style:normal; font-size:14px; }"
     },
     {
-      "name": "Journal toolbar",
-      "kind": "custom",
-      "refersTo": "journal-toolbar",
-      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. JournalTopBar has a 64 dp minimum row plus status-bar inset, optional actions, heading semantics and a fine rule.",
-      "html": "<header class=\"ds-journal-toolbar\"><h2>Page title</h2><p>Supporting context</p></header>",
-      "css": ".ds-journal-toolbar { min-height:64px; padding:6px 20px; border-bottom:1px solid #E2DFD7; background:#F7F6F2; color:#20231F; display:flex; flex-direction:column; justify-content:center; } .ds-journal-toolbar h2 { margin:0; font:600 20px/26px system-ui,sans-serif; } .ds-journal-toolbar p { margin:0; color:#5F625D; font:400 14px/20px system-ui,sans-serif; }"
+      "name": "Work chip",
+      "kind": "chip",
+      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. WorkChip opens the work's layer and does not filter the map; drawn 40 dp tall with a 48 dp touch area. The dot carries the work's own color.",
+      "html": "<button class=\"ds-work-chip\"><i></i>有顶天家族 <small>12</small></button>",
+      "css": ".ds-work-chip { display:inline-flex; align-items:center; gap:8px; min-height:40px; padding:0 14px; border:0; border-radius:999px; background:#F2F2F0; color:#242426; font:400 14px/20px system-ui,sans-serif; } .ds-work-chip i { width:10px; height:10px; border-radius:50%; background:#2E9C7A; } .ds-work-chip small { color:#8A8A8F; font-size:14px; }"
     },
     {
-      "name": "Single discovery panel",
+      "name": "Segmented control",
       "kind": "custom",
-      "refersTo": "discovery-panel",
-      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. One measured native panel restores content-specific expansion and scroll state. This sample does not simulate map padding or panel gestures.",
-      "html": "<section class=\"ds-discovery-panel\"><header><h3>Visible places</h3><span>Loaded data status</span></header><p>Place details and source appear in the same panel.</p><footer>Trip selection remains available</footer></section>",
-      "css": ".ds-discovery-panel { border-radius:24px 24px 0 0; background:#FFFFFF; color:#202124; font:400 16px/24px system-ui,sans-serif; } .ds-discovery-panel header { min-height:64px; padding:8px 20px; border-bottom:1px solid #DDE1E5; } .ds-discovery-panel h3 { margin:0; font:600 17px/24px system-ui,sans-serif; } .ds-discovery-panel span { color:#53585F; font:400 14px/20px system-ui,sans-serif; } .ds-discovery-panel p { margin:0; padding:16px 20px; } .ds-discovery-panel footer { padding:8px 20px; color:#53585F; font:400 14px/20px system-ui,sans-serif; }"
+      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. Segmented: the selected block slides to the chosen option on the spatial spring.",
+      "html": "<div class=\"ds-segmented\"><button aria-pressed=\"true\">步行</button><button>骑行</button><button>驾车</button><button>公交</button></div>",
+      "css": ".ds-segmented { display:flex; padding:4px; border-radius:999px; background:#F2F2F0; } .ds-segmented button { flex:1; min-height:40px; border:0; border-radius:999px; background:transparent; color:#5E5E63; font:400 14px/20px system-ui,sans-serif; } .ds-segmented button[aria-pressed=true] { background:#FFFFFF; color:#242426; box-shadow:0 1px 3px rgba(0,0,0,.14); }"
+    },
+    {
+      "name": "Timeline stop",
+      "kind": "custom",
+      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. TimelineRow: a numbered stop on a rail with a hairline connecting it to its neighbours; done is a muted disc, next is ink, ahead is an outline.",
+      "html": "<ol class=\"ds-timeline\"><li class=\"done\"><b>1</b>狸谷不動院</li><li class=\"next\"><b>2</b>三条通り商店街</li><li><b>3</b>下鴨神社</li></ol>",
+      "css": ".ds-timeline { margin:0; padding:0; list-style:none; color:#242426; font:400 16px/24px system-ui,sans-serif; } .ds-timeline li { display:flex; align-items:center; gap:12px; min-height:48px; } .ds-timeline b { display:grid; place-items:center; width:28px; height:28px; border:1.5px solid #8A8A8F; border-radius:50%; font:500 14px/20px system-ui,sans-serif; } .ds-timeline .done b { border-color:#E6E6E3; background:#E6E6E3; color:#5E5E63; } .ds-timeline .next b { border-color:#242426; background:#242426; color:#FFFFFF; }"
+    },
+    {
+      "name": "Large figure",
+      "kind": "custom",
+      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. Figure: the one large, light number of a card with its unit small beside it and a quiet caption above.",
+      "html": "<p class=\"ds-figure\"><small>还有</small><b>1.2</b> 公里</p>",
+      "css": ".ds-figure { margin:0; color:#5E5E63; font:500 18px/40px system-ui,sans-serif; } .ds-figure small { display:block; font:400 14px/20px system-ui,sans-serif; } .ds-figure b { color:#242426; font:400 34px/40px system-ui,sans-serif; font-variant-numeric:tabular-nums; letter-spacing:-.5px; }"
+    },
+    {
+      "name": "Dialog",
+      "kind": "custom",
+      "refersTo": "dialog",
+      "description": "Schematic web token illustration only; Compose is authoritative and native verification remains separate. InkDialog: paper with 28 dp corners, a short title, one sentence, and text actions of which at most one is filled ink.",
+      "html": "<section class=\"ds-dialog\"><h3>清空行程</h3><p>已选的 2 个地点会被移除</p><footer><button>取消</button><button class=\"primary\">清空</button></footer></section>",
+      "css": ".ds-dialog { max-width:320px; padding:24px; border-radius:28px; background:#FFFFFF; color:#242426; font:400 16px/24px system-ui,sans-serif; } .ds-dialog h3 { margin:0 0 8px; font:600 20px/26px system-ui,sans-serif; } .ds-dialog p { margin:0 0 20px; color:#5E5E63; } .ds-dialog footer { display:flex; justify-content:flex-end; gap:8px; } .ds-dialog button { min-height:48px; padding:0 16px; border:0; border-radius:999px; background:transparent; color:#242426; font:500 16px/22px system-ui,sans-serif; } .ds-dialog .primary { background:#242426; color:#FFFFFF; }"
     }
   ],
   "narrative": {
-    "northStar": "Neutral map and warm paper travel journal",
-    "overview": "The approved direction pairs a quiet map with warm paper, ink and vermilion on lists and forms. Places and guidance carry the map experience; typography, spacing and fine separators organize the journal. Android Material 3 supplies controls and interaction, including system Back, readable states and touch feedback.\n\nThis is a record of the implemented design and the approved constraints. The implementation source is [Theme.kt](app/src/main/java/cn/anitabi/navigator/ui/theme/Theme.kt), with shared journal components, the app shell and discovery panel described below. All redesign screenshot fixtures use synthetic content; they do not prove real provider behavior. Final AMap and provider verification remains pending, and this document does not declare full acceptance. Evidence belongs in [the acceptance record](docs/FRONTEND_REDESIGN_ACCEPTANCE.md).",
+    "northStar": "A map app first, a journal second, drawn in ink on paper",
+    "overview": "The map fills the screen. One card at the bottom carries search, works, places, the trip and saved trips, and changes its content layer by layer. Surfaces are neutral paper, primary actions are dark ink, and the only strong color is each work's own color on its markers, chips and chosen places. Rows are grouped by space and muted blocks rather than lines, one large light figure leads a card where a number matters most, and every change of screen, card layer, row and control moves with one shared set of motion that follows the system's animation switch.",
     "keyCharacteristics": [
-      "Neutral map surfaces and separately designed warm light/dark journal surfaces.",
-      "System Chinese-capable typography, semantic Material colors and native controls.",
-      "One measured discovery panel with restored content, expansion and scroll context.",
-      "Clear selection, source and loading states without concealing valid places."
+      "Full-screen map with one bottom card in three stages; a side panel on wide windows.",
+      "Neutral light and dark paper, dark-ink primary actions, per-work accent colors.",
+      "Grouping by space and muted blocks, no divider lines; one large figure per card.",
+      "One set of springs and durations for the whole app, off when system animations are off.",
+      "System fonts, at least 14 sp text, 48 dp touch targets and TalkBack semantics."
     ],
     "rules": [],
     "dos": [
-      "Do keep neutral map chrome and warm journal surfaces within the shared Material type and control system.",
-      "Do preserve system Chinese font scaling, 48 dp touch targets, visible state cues and TalkBack semantics.",
-      "Do measure panel and inset space, restore each content's view context and keep essential actions reachable.",
-      "Do show source attribution and distinguish partial data, image failure, map failure and route failure.",
-      "Do retain the one-map, privacy, provider and saved-trip boundaries while changing presentation."
+      "Do keep one primary ink action per layer and let work colors carry identity.",
+      "Do keep every valid place on the map as a work-colored dot, also when covers fail or are turned off.",
+      "Do take every spring and duration from Motion and give list rows keys so they can slide.",
+      "Do keep 14 sp text, 48 dp targets and TalkBack labels at large font scales.",
+      "Do keep the one-active-map, AMap-consent, region fail-closed and saved-trip boundaries."
     ],
     "donts": [
-      "Don't enable wallpaper-derived branding or broad glass effects under this brief.",
-      "Don't hide valid places for visual density or performance, or change coordinates to fit a panel.",
-      "Don't make local keyboard search silently issue a Bangumi request.",
-      "Don't invent provider metrics or treat synthetic screenshots as real maps, routes, voice or device acceptance.",
-      "Don't declare the redesign fully accepted while real AMap and provider verification remains pending."
+      "Don't add tab bars, nested cards or a second sheet on top of the card.",
+      "Don't use wallpaper colors, blur or glass, or a brand accent other than work colors.",
+      "Don't separate rows with divider lines or tint a whole row to show a choice.",
+      "Don't show a spinner where a line or a neutral block will do, or let something appear without a transition.",
+      "Don't move geographic coordinates to fit the card, or make local search send a Bangumi request."
     ]
   }
 }

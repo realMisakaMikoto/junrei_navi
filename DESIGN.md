@@ -1,6 +1,6 @@
 ---
 name: Anitabi Navigator
-description: Full-screen map with one bottom card, neutral surfaces and per-work colors
+description: Full-screen map with one bottom card, ink on paper, per-work colors, one shared set of motion
 colors:
   surface: "#FFFFFF"
   surface-muted: "#F2F2F0"
@@ -23,6 +23,11 @@ colors:
   warning-dark: "#F0B25A"
   location-dark: "#6EA2F2"
 typography:
+  page-title:
+    fontFamily: system sans-serif
+    fontSize: 28sp
+    lineHeight: 34sp
+    fontWeight: 600
   headline:
     fontFamily: system sans-serif
     fontSize: 24sp
@@ -32,12 +37,17 @@ typography:
     fontFamily: system sans-serif
     fontSize: 22sp
     lineHeight: 28sp
-    fontWeight: 700
+    fontWeight: 600
   title:
     fontFamily: system sans-serif
     fontSize: 18sp
     lineHeight: 24sp
-    fontWeight: 600
+    fontWeight: 500
+  section-label:
+    fontFamily: system sans-serif
+    fontSize: 14sp
+    lineHeight: 20sp
+    fontWeight: 500
   body:
     fontFamily: system sans-serif
     fontSize: 16sp
@@ -53,14 +63,19 @@ typography:
     fontSize: 16sp
     lineHeight: 22sp
     fontWeight: 500
+  figure:
+    fontFamily: system sans-serif
+    fontSize: 34sp
+    lineHeight: 40sp
+    fontWeight: 400
 rounded:
   badge: 8dp
-  thumb: 10dp
-  row: 12dp
-  card: 14dp
-  screenshot: 18dp
-  sheet: 20dp
-  dialog: 24dp
+  thumb: 14dp
+  row: 16dp
+  card: 20dp
+  screenshot: 20dp
+  sheet: 28dp
+  dialog: 28dp
   pill: 50%
 spacing:
   xxs: 4dp
@@ -85,6 +100,10 @@ components:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     rounded: "{rounded.sheet}"
+  row-group:
+    backgroundColor: "{colors.surface-muted}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.card}"
   search-capsule:
     backgroundColor: "{colors.surface-muted}"
     textColor: "{colors.ink-muted}"
@@ -93,66 +112,92 @@ components:
     backgroundColor: "{colors.surface-muted}"
     textColor: "{colors.ink}"
     rounded: "{rounded.card}"
+  dialog:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.dialog}"
 ---
 
-# Design System: Anitabi Navigator (v0.3)
+# Design System: Anitabi Navigator
 
 ## Overview
 
-**North star: a map app first, a journal second.** The map fills the screen. One card at the bottom carries search, works, places, the trip and saved trips, and changes its content layer by layer. Surfaces are neutral; the only strong color in the interface is each work's own color on its markers, chips and selected rows. Primary buttons are dark ink.
+**North star: a map app first, a journal second, drawn in ink on paper.** The map fills the screen. One card at the bottom carries search, works, places, the trip and saved trips, and changes its content layer by layer. Surfaces are neutral paper; the only strong color in the interface is each work's own color on its markers, chips and selected rows. Primary buttons are dark ink. Nothing appears or leaves without moving: every change of screen, card layer, row and control uses one shared set of motion.
 
-This file records the implemented v0.3 design. The implementation source is [Tokens.kt](app/src/main/java/cn/anitabi/navigator/ui/design/Tokens.kt), [Components.kt](app/src/main/java/cn/anitabi/navigator/ui/design/Components.kt), [WorkColor.kt](app/src/main/java/cn/anitabi/navigator/ui/design/WorkColor.kt) and [Theme.kt](app/src/main/java/cn/anitabi/navigator/ui/theme/Theme.kt). The approved reference is the [prototype](docs/design/frontend-v3-prototype.html); structure, superseded v2 requirements and known limits are in [FRONTEND_V3_DESIGN.md](docs/FRONTEND_V3_DESIGN.md).
+This file records the implemented design. The implementation source is the `ui/design` package ([Tokens.kt](app/src/main/java/cn/anitabi/navigator/ui/design/Tokens.kt), [Motion.kt](app/src/main/java/cn/anitabi/navigator/ui/design/Motion.kt), [Press.kt](app/src/main/java/cn/anitabi/navigator/ui/design/Press.kt), [Buttons.kt](app/src/main/java/cn/anitabi/navigator/ui/design/Buttons.kt), [ListRows.kt](app/src/main/java/cn/anitabi/navigator/ui/design/ListRows.kt), [Controls.kt](app/src/main/java/cn/anitabi/navigator/ui/design/Controls.kt), [Overlays.kt](app/src/main/java/cn/anitabi/navigator/ui/design/Overlays.kt), [Progress.kt](app/src/main/java/cn/anitabi/navigator/ui/design/Progress.kt), [States.kt](app/src/main/java/cn/anitabi/navigator/ui/design/States.kt), [Timeline.kt](app/src/main/java/cn/anitabi/navigator/ui/design/Timeline.kt), [Pages.kt](app/src/main/java/cn/anitabi/navigator/ui/design/Pages.kt), [WorkColor.kt](app/src/main/java/cn/anitabi/navigator/ui/design/WorkColor.kt)) and [Theme.kt](app/src/main/java/cn/anitabi/navigator/ui/theme/Theme.kt). The structure comes from the v0.3 [prototype](docs/design/frontend-v3-prototype.html); the ink-and-paper pass that followed v0.4.2 changed shapes, type weights, components and motion, and where the prototype differs the Compose code wins. Structure, superseded v2 requirements and known limits are in [FRONTEND_V3_DESIGN.md](docs/FRONTEND_V3_DESIGN.md).
 
 **Key characteristics:**
 
 - Full-screen map, one bottom card with three stages; a side panel on wide windows.
 - Neutral light and dark surfaces, dark-ink primary actions, per-work accent colors.
+- Rows grouped by space and by muted blocks, not by divider lines; one large light figure per card where a number matters most.
+- One set of motion for the whole app, shortened to nothing when the system's animations are off.
 - Short, plain copy kept in `ui/copy` and checked by `CopyStyleTest`.
 - System fonts, at least 14 sp text, at least 48 dp touch targets, TalkBack semantics.
 
 ## Colors
 
-`AppColors` holds the surface and ink roles; `AnitabiTheme` maps them onto Material 3 roles so stock controls match. Components read `LocalAppColors` rather than copying literals.
+`AppColors` holds the surface and ink roles; `AnitabiTheme` maps them onto Material 3 roles so the two stock controls that remain (the date and time pickers) match. Components read `LocalAppColors` rather than copying literals.
 
-- **Surfaces:** `surface` for the card and dialogs, `surfaceMuted` for the search capsule, notices and secondary fills, `surfaceStrong` for pressed and track states, `hairline` for separators.
-- **Ink:** `ink` for text and primary buttons, `inkMuted` for supporting text, `inkFaint` for hints and disabled text. Ink equals the marker artwork foreground (rgb 36,36,38 light / 243,241,238 dark), so markers and controls read as one system.
-- **Work colors:** taken from the work's data color, falling back to the existing `subjectColor`. If contrast against the card surface is below 3:1, the color is darkened or lightened in small steps. Selected rows use the work color at 14% alpha.
+- **Surfaces:** `surface` for the card, pages and dialogs; `surfaceMuted` for the search capsule, notices, row groups and secondary fills; `surfaceStrong` for tracks, the handle and the circle of a stop that is done; `hairline` for the card's edge and the footer line.
+- **Ink:** `ink` for text and primary buttons, `inkMuted` for supporting text, `inkFaint` for hints, disabled text and the outline of a stop still ahead. Ink equals the marker artwork foreground (rgb 36,36,38 light / 243,241,238 dark), so markers and controls read as one system.
+- **Work colors:** taken from the work's data color, falling back to the existing `subjectColor`. If contrast against the card surface is below 3:1, the color is darkened or lightened in small steps. A chosen place shows a check in the work's color; rows are not tinted.
 - **Status:** `warning` for warning notices, `location` for the location dot.
 
 Appearance follows the system by default, with explicit light and dark choices in Settings. Wallpaper-derived Dynamic Color is not used.
 
 ## Typography
 
-`FontFamily.SansSerif` uses the device's system font and Chinese fallback. All text uses `sp` Material roles from `Theme.kt`; nothing in the app is smaller than 14 sp. Card titles use `titleLarge`, row titles and body text `bodyLarge`, supporting text `bodyMedium`, button labels `labelLarge`. `NumericTextStyle` adds tabular figures for changing numbers. Large text wraps and scrolls; it is never shrunk to keep a layout.
+`FontFamily.SansSerif` uses the device's system font and Chinese fallback. All text uses `sp` Material roles from `Theme.kt`; nothing in the app is smaller than 14 sp. Weights stop at SemiBold: page names use `headlineLarge` (28 sp), card titles `titleLarge` (22 sp, SemiBold), row titles and body text `bodyLarge`, supporting text `bodyMedium`, button labels `labelLarge`, the quiet label above a group of rows `titleSmall` (14 sp, Medium, slightly spaced).
+
+`NumericTextStyle` adds tabular figures for changing numbers. `DisplayNumeralStyle` (34 sp, Regular, tabular) is the one large figure of a card: the whole trip's time on the route preview, the distance left and the arrival time while navigating, the straight distance on a place. `Figure` draws it from ordinary copy such as "1.2 公里": whatever starts with a digit is large, the words beside it stay small, and it remains one piece of text for wrapping and TalkBack. Large text wraps and scrolls; it is never shrunk to keep a layout.
 
 ## Layout
 
 - **App shell:** five routes (`home`, `planner/{draftId}`, `navigation`, `trip/{id}`, `settings`), no bottom bar or rail. Active navigation is restored at startup.
 - **Bottom card:** three stages (small, medium, large). The medium stage is a fixed fraction of the window per layer; the large stage leaves 56 dp of map above it. Map padding updates only after the card settles. Dragging the map while the card is at medium tucks it to small. At 840 dp width or in landscape the card becomes a 380 dp side panel with the same layers.
 - **Layers:** home, search, work, Bangumi-only work, place, overlapping members, trip, saved trips. Back returns one layer; each layer keeps its own stage and scroll position.
-- **Map overlays:** locate + layers capsule and the trip pill sit just above the card and hide when the card is large; the north button appears only after the map is rotated.
-- **Route pages:** planner, navigation and saved trips use the same map + card layout. Google padding always follows the card so the Google logo and legal text stay visible. Google road guidance places the SDK view above the card and below the status bar.
+- **Map overlays:** locate + layers capsule and the trip pill sit just above the card and hide when the card is large; the trip pill starts 44 dp from the edge so it never covers the map's attribution mark; the north button appears only after the map is rotated.
+- **Route pages:** planner, navigation and saved trips use the same map + card layout. The route preview opens with the whole trip's time as its figure and lists the stops as a timeline with a connecting line; a transit journey puts its sections and legs on the same rail. The navigation card opens with the next stop, the distance left to it and the estimated arrival, above a 2 dp progress line and the stops as a timeline (done, next, ahead).
+- **Pages:** Settings is a full page: only a back arrow at the top, the page's name large as the first thing that scrolls, then groups of rows in muted rounded blocks under quiet labels. The location check is a second page inside it and slides the same way.
 - **Own location:** the heading arrow moves only when the heading changes by 2° or more, so a phone lying still does not redraw the map. A position coarser than 150 m, or one that could not be renewed, is a ring of the same size and colors without the arrow; it is hidden once it is ten minutes old.
 - **Reachability:** honor status/navigation bars, cutouts and the keyboard; the keyboard only shrinks the card's list and footer, never its handle or header. The system bars follow the app's own light/dark choice, not the phone's. Card footers (primary actions, and the reason an action is disabled) stay pinned outside the scrolling list. A list resting at the top stays at the top when rows arrive above its first row, so late notices and area chips are not inserted out of view.
 
 ## Elevation & Depth
 
-The card and floating controls use small native shadow elevation (about 2 dp). The card is opaque. No blur or glass.
+The card and the floating controls lie on the map like paper: `paperShadow` draws one wide, faint shadow (7% black) with a slightly darker line under the edge (14% black), 24 dp for the card and 10 dp for the map controls, the trip pill and messages, and the card adds a hairline border. Phones before Android 9 cannot soften a shadow's color, so theirs is a third of the size. Everything is opaque. No blur or glass.
 
-Top-level `NavHost` transitions are disabled. Map camera motion checks the system animator setting.
+A shadow never clips what casts it, and anything that fades keeps its shadow's room inside the part that fades, because a layer drawn below full opacity is clipped to its bounds.
+
+## Motion
+
+[Motion.kt](app/src/main/java/cn/anitabi/navigator/ui/design/Motion.kt) is the only place that names a spring or a duration.
+
+- **Things that travel** (the card's height, a row finding its new place, the selected block of a control) settle on `Motion.spatial()`: a spring with damping 0.86 and stiffness 380.
+- **Small controls answering a finger** use `Motion.control()`: damping 0.9, stiffness 700. Buttons, chips and pills give way to 0.97 of their size while pressed; every tappable thing shows a faint wash of ink instead of a ripple ([Press.kt](app/src/main/java/cn/anitabi/navigator/ui/design/Press.kt)); the theme names it as the indication inside `MaterialTheme`, which would otherwise put its ripple back.
+- **Whatever only appears or leaves** fades in 180 ms; pictures fade in over 200 ms above a neutral block, without a spinner.
+- **Screens:** the map screens (home, planner, navigation, saved trip) cross-fade in 220 ms, because their maps differ. Settings slides in 24 dp from the end side while it fades, and back out the other way. First launch cross-fades into the app, and the welcome screen's pieces rise in one after another (420 ms each, 70 ms apart), once.
+- **The card between screens:** `LocalSheetMotion` remembers the last card's height, so the next screen's card starts there and springs to its own stage; it reads as one card changing shape.
+- **Layers of the card:** the new layer fades in and travels 12 dp, rising when going deeper and sinking when coming back; the old one fades out in half the time. A leaving body stays where it was even when the next header is taller or shorter.
+- **Lists:** every row of a `LazyColumn` has a key and `rowMotion()`, so adding, removing and reordering slide the rest.
+- **Map:** a map fades in once its style has loaded, above a neutral block; floating controls scale and fade in and out.
+- **Controls:** `Segmented` slides its selected block, `AddToggle` turns its plus into a check with a light haptic, `TripPill` rolls its number, `ToastCapsule` drops in from the top edge, `InkProgress` animates its 2 dp line.
+
+Compose shortens all of it to nothing when the system's animations are switched off, and map camera motion checks the same setting.
 
 ## Shapes
 
-Card top corners 20 dp; rows 12 dp; cards and notices 14 dp; thumbnails 10 dp; place screenshots 18 dp; badges 8 dp; dialogs 24 dp. Buttons, chips, the search capsule and map controls are pills.
+Card top corners 28 dp; row groups, notices and muted blocks 20 dp; a pressed row 16 dp; thumbnails 14 dp (64 dp square); place screenshots 20 dp; badges 8 dp; dialogs 28 dp. Buttons (52 dp tall), chips, the search capsule and map controls are pills.
 
 ## Components
 
 - **Actions:** `InkButton` (filled ink pill, the one primary action of a layer), `OutlineButton`, `TextAction`, `IconAction`.
-- **Card structure:** `SheetHeader` (title, optional subtitle and actions, close button with a content description), `SectionTitle`, `Notice` (one sentence, optional warning tone).
-- **Lists:** `ListRow` (at least 56 dp, thumbnail or work dot, title, one supporting line), `AddToggle` (add/remove in the work color with a non-color check icon).
-- **Works:** `WorkDot`, `WorkChip` (opens the work layer; it does not filter; drawn 40 dp tall with Compose's 48 dp minimum touch area), `ChipRow`.
-- **Map:** `MapControls` (locate + layers), `TripPill` ("行程 · N"), `ToastCapsule`.
-- **Settings:** `SettingRow`, `SwitchRow`, `ChoiceRow`, `Segmented`.
+- **Card structure:** `SheetHeader` (title, optional subtitle and actions, close button with a content description), `SectionTitle`, `Notice` and `NoticeAction` (one sentence, optional warning tone), `EmptyNote` (one sentence and at most one action), `Figure`.
+- **Lists:** `ListRow` (at least 56 dp, thumbnail or work dot, title, one supporting line; no divider), `AddToggle` (add/remove in the work color with a non-color check icon), `TimelineRow` (a numbered stop on a rail: done, next or ahead; the rail and its circles grow with large text).
+- **Works:** `WorkDot`, `WorkChip` (opens the work layer; it does not filter; drawn 40 dp tall inside 48 dp of room), `PlainChip`, `ToggleChip` (ink when chosen, faint when it cannot be changed), `ChipRow`.
+- **Map:** `MapControls` (locate + layers), `MapButton`, `TripPill` ("行程 · N"), `ToastCapsule`.
+- **Pages and settings:** `PageBar`, `PageTitle`, `RowGroup`, `SettingRow`, `ValueRow`, `SwitchRow`, `ChoiceRow`, `Segmented`.
+- **Overlays and progress:** `InkDialog` with `DialogAction`, `InkMenu` with `InkMenuItem`, `InkProgress` (a 2 dp line, moving when the amount is unknown). Material's `AlertDialog`, progress indicators, buttons and dividers are not used. `InkMenu` is the stock `DropdownMenu` given the paper's shape, edge and shadow; the date and time pickers are the only other stock Material surfaces, colored by the theme.
 
 ## Copy
 
@@ -167,11 +212,14 @@ Copy lives in `ui/copy/*Copy.kt`. One sentence per message, no trailing full sto
 - Do keep the one-active-map, AMap-consent-before-SDK, region fail-closed and saved-trip boundaries.
 - Do keep Google's logo, legal text and SDK navigation chrome uncovered.
 - Do keep 14 sp text, 48 dp targets and TalkBack labels at large font scales.
+- Do take every spring and duration from `Motion`, give list rows keys and `rowMotion()`, and build a card layer's parts outside composition so the layer that leaves can still be drawn.
 
 ### Don't:
 
 - Don't add tab bars, nested cards or a second sheet on top of the card.
 - Don't use wallpaper colors, blur or glass, or a brand accent other than work colors.
+- Don't separate rows with divider lines or tint a whole row to show a choice.
 - Don't show technical status text, success toasts or multi-sentence messages.
+- Don't show a spinner where a line or a neutral block will do, or let something appear without a transition.
 - Don't move geographic coordinates to fit the card.
 - Don't make local search send a Bangumi request.
