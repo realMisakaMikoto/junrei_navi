@@ -33,8 +33,10 @@ else
   exit 2
 fi
 
-# Transitous, Google and AMap are reached only through the backend; their SDKs and keys never ship.
-forbidden_pattern='api\.openrouteservice\.org|api\.heigit\.org|api\.transitous\.org|tiles\.openfreemap\.org|organicmaps|com/google/android/libraries/navigation|com/amap/api|com/autonavi|"type":"service_account"|"private_key":|ANITABI_STORE_PASSWORD|ANITABI_KEY_PASSWORD|GOOGLE_SERVICE_ACCOUNT_JSON|AMAP_WEB_API_KEY|AMAP_WEB_KEY|AMAP_SIGNATURE_SECRET|AMAP_SECURITY_JS_CODE|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY'
+# Transitous, Google and AMap routes and maps are reached only through the backend; their map,
+# navigation and search SDKs and their server keys never ship. The AMap location SDK does ship
+# (com/amap/api/location, com/amap/api/fence, com/amap/location, com/autonavi/aps, com/loc).
+forbidden_pattern='api\.openrouteservice\.org|api\.heigit\.org|api\.transitous\.org|tiles\.openfreemap\.org|organicmaps|com/google/android/libraries/navigation|com/amap/api/(maps|mapcore|navi|services|trace|offlineservice|col)|com/autonavi/(amap|ae|base|mapcore)|"type":"service_account"|"private_key":|ANITABI_STORE_PASSWORD|ANITABI_KEY_PASSWORD|GOOGLE_SERVICE_ACCOUNT_JSON|AMAP_WEB_API_KEY|AMAP_WEB_KEY|AMAP_SIGNATURE_SECRET|AMAP_SECURITY_JS_CODE|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY'
 if LC_ALL=C grep -a -E -r -q -- "$forbidden_pattern" "$audit_dir"; then
   echo "Forbidden direct endpoint, map SDK, server credential, or private-key marker found in APK" >&2
   LC_ALL=C grep -a -E -r -l -- "$forbidden_pattern" "$audit_dir" | sed -n '1,20p' >&2

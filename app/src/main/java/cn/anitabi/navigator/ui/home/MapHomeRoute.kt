@@ -166,4 +166,5 @@ fun MapHomeRoute(
         ),
         actions = actions,
     )
+    AmapLocationConsentPrompt()
 }

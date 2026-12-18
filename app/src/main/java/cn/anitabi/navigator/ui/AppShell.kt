@@ -195,7 +195,14 @@ fun AppShell(
         }
         composable(AppRoutes.SETTINGS) {
             BackHandler { controller.popBackStack() }
+            val amap = container.liveLocation.amap
+            var amapAgreed by remember(amap) { mutableStateOf(amap.consent() == true) }
             SettingsScreen(
+                amapLocationEnabled = amapAgreed.takeIf { amap.available },
+                onAmapLocationChange = { agreed ->
+                    amap.answer(agreed)
+                    amapAgreed = agreed
+                },
                 onBack = { controller.popBackStack() }, telemetryConsentController = container.telemetryConsentController,
                 appearance = appearance, onAppearanceChange = onAppearanceChange,
                 imageMarkersEnabled = imagesEnabled, onImageMarkersEnabledChange = onImagesEnabledChange,

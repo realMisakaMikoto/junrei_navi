@@ -60,6 +60,15 @@ val releaseSigningValues = listOf(
     releaseKeyPassword,
 )
 val releaseSigningReady = releaseSigningValues.all { it != null }
+// The AMap Android key is bound to this package and its signing certificate, so it is not a
+// secret once shipped. Builds without it leave AMap location switched off.
+val amapApiKey = (
+    signingValue("ANITABI_AMAP_API_KEY")
+        ?: localProperties.getProperty("ANITABI_AMAP_API_KEY")
+    ).orEmpty().trim()
+require(amapApiKey.isEmpty() || Regex("[0-9A-Za-z]{16,64}").matches(amapApiKey)) {
+    "ANITABI_AMAP_API_KEY must be an AMap Android key"
+}
 val signInternalTestApks = signingValue("ANITABI_SIGN_INTERNAL_TEST_APKS") == "true"
 val discoveryProfiling = providers.gradleProperty("ANITABI_DISCOVERY_PROFILING").orNull == "true"
 val draftRecoveryFixture = providers.gradleProperty("ANITABI_DRAFT_RECOVERY_FIXTURE").orNull == "true"
@@ -103,6 +112,8 @@ android {
         buildConfigField("boolean", "DRAFT_RECOVERY_FIXTURE", "false")
         buildConfigField("boolean", "DISCOVERY_MEASUREMENT", "false")
         buildConfigField("boolean", "AUTO_UPDATE", autoUpdateInRelease.toString())
+        buildConfigField("boolean", "AMAP_API_KEY_CONFIGURED", amapApiKey.isNotEmpty().toString())
+        manifestPlaceholders["AMAP_API_KEY"] = amapApiKey
         manifestPlaceholders["DISCOVERY_PROFILING"] = discoveryProfiling.toString()
     }
 
@@ -214,6 +225,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.4.0")
     // The plain android-sdk artifact renders with Vulkan only and crashes on devices without it.
     implementation("org.maplibre.gl:android-sdk-opengl:13.0.2")
+    implementation("com.google.android.gms:play-services-location:21.4.0")
+    implementation("com.amap.api:location:11.3.101")
     implementation("com.google.firebase:firebase-analytics")
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-crashlytics")

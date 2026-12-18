@@ -22,6 +22,10 @@ internal data class DiscoveryUserLocationStyle(
 /** The middle taken out of an approximate position's dot, which leaves a ring of the same size. */
 private const val APPROXIMATE_HOLE_RADIUS_DP = 3.5f
 
+/** The blue of the user's dot, which its accuracy disc shares. */
+internal fun discoveryUserLocationColor(dark: Boolean): Int =
+    if (dark) Color.rgb(138, 180, 248) else Color.rgb(23, 105, 224)
+
 /** North points up; rotation belongs to the SDK marker, never to a newly rasterized bitmap. */
 internal fun discoveryUserLocationArtwork(style: DiscoveryUserLocationStyle): DiscoveryMarkerBitmap {
     val scale = style.density
@@ -29,7 +33,7 @@ internal fun discoveryUserLocationArtwork(style: DiscoveryUserLocationStyle): Di
     val bitmap = createBitmap(size, size)
     val canvas = Canvas(bitmap)
     val center = size / 2f
-    val blue = if (style.dark) Color.rgb(138, 180, 248) else Color.rgb(23, 105, 224)
+    val blue = discoveryUserLocationColor(style.dark)
     val outline = if (style.dark) Color.rgb(32, 34, 38) else Color.WHITE
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     if (style.headingAvailable && !style.approximate) {

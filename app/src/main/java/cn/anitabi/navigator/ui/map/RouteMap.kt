@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -48,6 +49,7 @@ import org.maplibre.android.style.expressions.Expression.eq
 import org.maplibre.android.style.expressions.Expression.get
 import org.maplibre.android.style.expressions.Expression.literal
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
@@ -127,6 +129,8 @@ internal fun RouteMap(
     currentLocation: GeoPoint? = null,
     followCurrentLocation: Boolean = false,
     approximateLocation: Boolean = false,
+    /** How exact [currentLocation] is, drawn as a disc around it; null draws none. */
+    locationAccuracyMeters: Double? = null,
 ) {
     if (content == null) {
         RouteMapUnavailable(modifier)
@@ -159,16 +163,24 @@ internal fun RouteMap(
         onViewportSizeChanged = { width, height -> viewport = IntSize(width, height) },
     )
 
-    LaunchedEffect(style, content, currentLocation, approximateLocation, colors, stopIcons) {
+    val glide = rememberLocationGlide(currentLocation)
+    val gliding = glide.shown
+    val haloMeters = rememberAccuracyHaloMeters(locationAccuracyMeters.takeIf { currentLocation != null })
+    val userColor = LocalAppColors.current.location.toArgb()
+    LaunchedEffect(style, content, approximateLocation, colors, stopIcons, userColor) {
         val loaded = style?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
-        runCatching {
-            drawRoute(loaded, content, colors, stopIcons)
-            drawUser(loaded, currentLocation, approximateLocation)
-        }.onFailure { Log.w(LOG_TAG, "DRAW failed (${it.javaClass.name})") }
+        runCatching { drawRoute(loaded, content, colors, stopIcons, userColor) }
+            .onFailure { Log.w(LOG_TAG, "DRAW failed (${it.javaClass.name})") }
+        // Read here, not in composition: the gliding point changes on every frame.
+        snapshotFlow { gliding.value to haloMeters.value }.collect { (location, radius) ->
+            runCatching { drawUser(loaded, location, approximateLocation, userColor, radius) }
+                .onFailure { Log.w(LOG_TAG, "DRAW failed (${it.javaClass.name})") }
+        }
     }
 
     // Only a followed location moves the camera; a plain location update just redraws its dot.
-    val followTarget = currentLocation.takeIf { followCurrentLocation }
+    // The camera goes where the dot is gliding to, over the same time, so the dot stays in its middle.
+    val followTarget = glide.goal.value.takeIf { followCurrentLocation }
     LaunchedEffect(map, style, insets, viewport, content.stops, content.legs, followTarget) {
         val ready = map ?: return@LaunchedEffect
         if (style == null || viewport.width <= 0 || viewport.height <= 0) return@LaunchedEffect
@@ -193,6 +205,8 @@ private fun RouteMapUnavailable(modifier: Modifier) {
 private const val LINE_SOURCE = "route-lines"
 private const val STOP_SOURCE = "route-stops"
 private const val USER_SOURCE = "route-user"
+private const val USER_HALO_SOURCE = "route-user-halo"
+private const val USER_HALO_LAYER = "route-user-halo"
 private const val LINE_LAYER = "route-line"
 private const val WALK_LAYER = "route-walk"
 private const val STOP_LAYER = "route-stop"
@@ -201,7 +215,6 @@ private const val STOP_IMAGE_PREFIX = "route-stop:"
 private const val PROPERTY_WALK = "walk"
 private const val PROPERTY_IMAGE = "image"
 private const val PROPERTY_ORDER = "order"
-private const val USER_COLOR = 0xff1e88e5.toInt()
 private const val USER_STROKE = 0xffffffff.toInt()
 
 /** Replaces the route sources; a new style gets its layers first. */
@@ -210,8 +223,9 @@ private fun drawRoute(
     content: RouteMapContent,
     colors: RouteColors,
     stopIcons: List<Bitmap>,
+    userColor: Int,
 ) {
-    ensureRouteLayers(style)
+    ensureRouteLayers(style, userColor)
     style.getLayerAs<LineLayer>(LINE_LAYER)?.setProperties(PropertyFactory.lineColor(colors.line))
     style.getLayerAs<LineLayer>(WALK_LAYER)?.setProperties(PropertyFactory.lineColor(colors.walk))
     stopIcons.forEachIndexed { index, icon -> style.addImage("$STOP_IMAGE_PREFIX$index", icon) }
@@ -235,21 +249,30 @@ private fun drawRoute(
 }
 
 /** The user's dot, after [drawRoute] made its layer. A rough position swaps the colors: a ring, not a dot. */
-private fun drawUser(style: Style, location: GeoPoint?, approximate: Boolean) {
+private fun drawUser(style: Style, location: GeoPoint?, approximate: Boolean, userColor: Int, haloMeters: Float) {
+    style.getSourceAs<GeoJsonSource>(USER_HALO_SOURCE)?.setGeoJson(accuracyHalo(location, haloMeters))
     style.getSourceAs<GeoJsonSource>(USER_SOURCE)?.setGeoJson(
         FeatureCollection.fromFeatures(listOfNotNull(location?.let { Feature.fromGeometry(it.point()) })),
     )
     style.getLayerAs<CircleLayer>(USER_LAYER)?.setProperties(
-        PropertyFactory.circleColor(if (approximate) USER_STROKE else USER_COLOR),
-        PropertyFactory.circleStrokeColor(if (approximate) USER_COLOR else USER_STROKE),
+        PropertyFactory.circleColor(if (approximate) USER_STROKE else userColor),
+        PropertyFactory.circleStrokeColor(if (approximate) userColor else USER_STROKE),
     )
 }
 
-private fun ensureRouteLayers(style: Style) {
+private fun ensureRouteLayers(style: Style, userColor: Int) {
     if (style.getSource(LINE_SOURCE) != null) return
     style.addSource(GeoJsonSource(LINE_SOURCE))
     style.addSource(GeoJsonSource(STOP_SOURCE))
     style.addSource(GeoJsonSource(USER_SOURCE))
+    style.addSource(GeoJsonSource(USER_HALO_SOURCE))
+    // First, so the disc lies under the route, the stops and the user's dot.
+    style.addLayer(
+        FillLayer(USER_HALO_LAYER, USER_HALO_SOURCE).withProperties(
+            PropertyFactory.fillColor(userColor),
+            PropertyFactory.fillOpacity(ACCURACY_HALO_OPACITY),
+        ),
+    )
     style.addLayer(
         LineLayer(LINE_LAYER, LINE_SOURCE).withFilter(eq(get(PROPERTY_WALK), literal(false))).withProperties(
             PropertyFactory.lineWidth(4f),
@@ -276,7 +299,7 @@ private fun ensureRouteLayers(style: Style) {
     style.addLayer(
         CircleLayer(USER_LAYER, USER_SOURCE).withProperties(
             PropertyFactory.circleRadius(7f),
-            PropertyFactory.circleColor(USER_COLOR),
+            PropertyFactory.circleColor(userColor),
             PropertyFactory.circleStrokeWidth(2f),
             PropertyFactory.circleStrokeColor(USER_STROKE),
         ),
@@ -317,7 +340,12 @@ private fun fitRoute(
         CameraPosition.Builder().target(fitted.target).zoom(fitted.zoom).bearing(0.0).tilt(0.0).padding(padding).build()
     }
     val update = CameraUpdateFactory.newCameraPosition(camera)
-    if (ValueAnimator.areAnimatorsEnabled()) map.easeCamera(update, CAMERA_MILLIS) else map.moveCamera(update)
+    when {
+        !ValueAnimator.areAnimatorsEnabled() -> map.moveCamera(update)
+        // Following keeps pace with the gliding dot: even speed, and there when the next position comes.
+        followTarget != null -> map.easeCamera(update, LOCATION_GLIDE_MILLIS, false)
+        else -> map.easeCamera(update, CAMERA_MILLIS)
+    }
 }
 
 /** MapLibre zoom levels: one less than the Google scale the rest of the app was tuned on. */

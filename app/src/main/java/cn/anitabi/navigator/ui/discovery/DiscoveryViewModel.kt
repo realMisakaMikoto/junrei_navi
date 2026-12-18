@@ -7,6 +7,7 @@ import androidx.annotation.MainThread
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.data.discovery.DiscoveryRepository
 import cn.anitabi.navigator.data.discovery.DiscoverySnapshot
@@ -32,6 +33,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -39,6 +41,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
@@ -69,6 +72,8 @@ data class DiscoveryUiState(
     val isLocationStale: Boolean = false,
     /** The map may draw [location]; a paused map keeps it for lists only. */
     val locationShown: Boolean = false,
+    /** Where the nearby list was last measured from; it follows [location] in steps, not every second. */
+    val nearbyAnchor: GeoPoint? = null,
     /** A fix has been shown on the map once, so the map has something to show without the index. */
     val locationEstablished: Boolean = false,
     val locating: Boolean = false,
@@ -81,9 +86,24 @@ data class DiscoveryUiState(
 ) {
     val visibleIds: Set<String> get() = viewportSnapshot?.takeIf { viewportIsCurrent(it.token) }?.visibleIds.orEmpty()
     val canSelectViewport: Boolean get() = visibleIds.isNotEmpty()
-    val nearbyKey: DiscoveryNearbyKey? get() = location?.takeIf { nearby }?.let { DiscoveryNearbyKey(nearbyRevision, it, filters) }
+    val nearbyKey: DiscoveryNearbyKey? get() = (nearbyAnchor ?: location)?.takeIf { nearby && location != null }
+        ?.let { DiscoveryNearbyKey(nearbyRevision, it, filters) }
     val currentNearby: DiscoveryNearbyResult? get() = nearbyResult?.takeIf { it.key == nearbyKey }
     val nearbyPreparing: Boolean get() = nearbyKey != null && currentNearby == null
+
+    /**
+     * What the nearby list shows. While a new position is being measured this is the list from a
+     * few steps back, so the list of someone on the move never blinks; its distances are off by no
+     * more than those steps. Other places, other filters or a jump across town start over.
+     */
+    val shownNearby: DiscoveryNearbyResult?
+        get() {
+            val key = nearbyKey ?: return null
+            return nearbyResult?.takeIf { old ->
+                old.key == key || old.key.revision == key.revision && old.key.filters == key.filters &&
+                    TourOptimizer.haversineMeters(old.key.location, key.location) <= NEARBY_KEEP_METERS
+            }
+        }
 
     /** The map draws [location] as a rough position: it is coarse, or no read could renew it. */
     val isLocationApproximate: Boolean
@@ -335,19 +355,65 @@ class DiscoveryViewModel(
         if (!foreground || !mapLocationActive || !locationTrackingEnabled ||
             locateJob?.isActive == true || locationTrackingJob?.isActive == true) return
         val generation = locationGeneration
+        val stream = locationSource.fixes()
         locationTrackingJob = viewModelScope.launch {
-            if (delayFirst) delay(LOCATION_REFRESH_MILLIS)
-            while (isActive) {
-                val result = readLocation(TRACKING_TIMEOUT_MILLIS, missingIsFailure = true) { locationSource.freshFix() }
-                currentCoroutineContext().ensureActive()
-                if (generation != locationGeneration || !foreground || !mapLocationActive) return@launch
-                if (result.permissionDenied) locationTrackingEnabled = false
-                val now = elapsedMillis()
-                mutableState.update { it.refreshed(result, now) }
-                if (result.permissionDenied) return@launch
-                delay(LOCATION_REFRESH_MILLIS)
-            }
+            if (stream != null) followLocation(stream, generation) else pollLocation(delayFirst, generation)
         }
+    }
+
+    /** A source that can only be asked is asked again every quarter of a minute. */
+    private suspend fun pollLocation(delayFirst: Boolean, generation: Long) {
+        if (delayFirst) delay(LOCATION_REFRESH_MILLIS)
+        while (currentCoroutineContext().isActive) {
+            val result = readLocation(TRACKING_TIMEOUT_MILLIS, missingIsFailure = true) { locationSource.freshFix() }
+            currentCoroutineContext().ensureActive()
+            if (!applyTracked(result, generation) || result.permissionDenied) return
+            delay(LOCATION_REFRESH_MILLIS)
+        }
+    }
+
+    /**
+     * Moves the own point with every position of [stream]. Half a minute without one turns the
+     * point into a rough one, as a failed read does. A stream that ends in a failure is taken as
+     * that failure and tried again later, unless the permission is what is missing.
+     */
+    private suspend fun followLocation(stream: Flow<DiscoveryLocationFix>, generation: Long) {
+        while (currentCoroutineContext().isActive) {
+            val failure = try {
+                // The wait starts with the stream, not with its first position: a stream that never
+                // says anything, as after coming back with no signal, is as silent as one that stopped.
+                stream.map<DiscoveryLocationFix, DiscoveryLocationFix?> { it }.onStart { emit(null) }.collectLatest { fix ->
+                    if (fix != null) applyTracked(DiscoveryLocationRead(fix), generation)
+                    while (true) {
+                        delay(LOCATION_SILENCE_MILLIS)
+                        applyTracked(DiscoveryLocationRead(null, DiscoveryLocateFailure.UNAVAILABLE), generation)
+                    }
+                }
+                DiscoveryLocateFailure.UNAVAILABLE
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: MissingLocationPermissionException) {
+                DiscoveryLocateFailure.PERMISSION
+            } catch (_: SecurityException) {
+                DiscoveryLocateFailure.PERMISSION
+            } catch (_: LocationServicesDisabledException) {
+                DiscoveryLocateFailure.SERVICES_OFF
+            } catch (_: Exception) {
+                DiscoveryLocateFailure.UNAVAILABLE
+            }
+            val read = DiscoveryLocationRead(null, failure)
+            if (!applyTracked(read, generation) || read.permissionDenied) return
+            delay(LOCATION_REFRESH_MILLIS)
+        }
+    }
+
+    /** Applies one background read; false once this tracking run is no longer the current one. */
+    private fun applyTracked(read: DiscoveryLocationRead, generation: Long): Boolean {
+        if (generation != locationGeneration || !foreground || !mapLocationActive) return false
+        if (read.permissionDenied) locationTrackingEnabled = false
+        val now = elapsedMillis()
+        mutableState.update { it.refreshed(read, now) }
+        return true
     }
 
     /** A timeout counts as a failure only for reads that were expected to produce a fix. */
@@ -553,6 +619,9 @@ class DiscoveryViewModel(
         /** Indoors the network and fused providers usually answer well before this. */
         const val LOCATE_TIMEOUT_MILLIS = 20_000L
         const val TRACKING_TIMEOUT_MILLIS = 12_000L
+
+        /** A stream of positions that has said nothing for this long no longer knows where the user is. */
+        const val LOCATION_SILENCE_MILLIS = 30_000L
     }
 }
 

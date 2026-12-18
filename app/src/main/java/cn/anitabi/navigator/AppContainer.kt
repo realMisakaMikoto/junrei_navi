@@ -62,7 +62,13 @@ class AppContainer internal constructor(
         store = appSettingsStore,
         runtime = FirebaseTelemetryRuntime(context),
     )
-    val locationProvider = AndroidLocationProvider(context)
+    internal val liveLocation = cn.anitabi.navigator.navigation.location.LiveLocation(
+        context = appContext,
+        consentStore = appSettingsStore,
+        // Asked long after construction, when the classifier below exists.
+        classify = { point -> territoryClassifier.classify(point) },
+    )
+    val locationProvider = AndroidLocationProvider(context, tracker = liveLocation.tracker)
     val territoryClassifier = run {
         val span = discoveryTrace.begin(cn.anitabi.navigator.data.discovery.DiscoveryLoadPhase.REGION_ASSET_READ)
         try {

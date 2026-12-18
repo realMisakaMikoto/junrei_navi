@@ -73,13 +73,16 @@ internal fun HomeMap(
     val headingProvider = remember(context, view) {
         PhoneHeadingProvider(context) { view.display?.rotation ?: android.view.Surface.ROTATION_0 }
     }
-    var heading by remember(ownLocation, mapAvailable) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(ownLocation, ownLocationApproximate, mapAvailable, lifecycleOwner) {
+    // The position changes every second; the compass is subscribed once for as long as there is one.
+    val located = ownLocation != null
+    var heading by remember(located, mapAvailable) { mutableStateOf<Float?>(null) }
+    LaunchedEffect(located, ownLocationApproximate, mapAvailable, lifecycleOwner) {
         heading = null
-        if (ownLocation == null || ownLocationApproximate || !mapAvailable) return@LaunchedEffect
+        val origin = ownLocation
+        if (origin == null || ownLocationApproximate || !mapAvailable) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (AndroidLocationProvider.hasLocationPermission(context)) {
-                try { headingProvider.observe(ownLocation).collect { heading = steadyHeading(heading, it) } } finally { heading = null }
+                try { headingProvider.observe(origin).collect { heading = steadyHeading(heading, it) } } finally { heading = null }
             }
         }
     }
@@ -122,6 +125,8 @@ internal fun HomeMap(
                     userLocation = ownLocation,
                     userHeading = heading,
                     userLocationApproximate = ownLocationApproximate,
+                    // A position that could not be renewed says nothing about how exact it still is.
+                    userAccuracyMeters = d.locationAccuracyMeters.takeIf { ownLocation != null && !d.isLocationStale },
                     onSubjectClick = actions.onMapWork,
                 )
             }

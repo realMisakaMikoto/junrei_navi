@@ -9,8 +9,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** How far someone may have walked or ridden since an older fix, used only to rank fixes. */
 private const val STALE_DRIFT_METERS_PER_SECOND = 1.5
 
-/** Cached fixes up to this age answer at once; older ones make way for a fresh request. */
-internal const val RECENT_FIX_MAX_AGE_MILLIS = 60_000L
+/**
+ * Cached fixes up to this age answer at once; older ones make way for a fresh request. A minute
+ * used to pass for recent, which put the start of a route where the user had been, not where they are.
+ */
+internal const val RECENT_FIX_MAX_AGE_MILLIS = 10_000L
 
 /** A current fix this good ends the race at once; a coarser one waits briefly for a better one. */
 internal const val GOOD_ENOUGH_ACCURACY_METERS = 50.0
