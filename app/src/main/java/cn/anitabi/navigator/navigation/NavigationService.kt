@@ -424,27 +424,30 @@ class NavigationService : Service(), TextToSpeech.OnInitListener {
                 currentTime = OffsetDateTime.now().toString(),
             )
             if (expectedGeneration != navigationGeneration) return
-            val updatedProgress = progress.copy(
+            progressSaveJob?.join()
+            // A route asked for at a stop comes back after guidance has left it for the next leg.
+            val current = engine?.progress
+            if (
+                expectedGeneration != navigationGeneration ||
+                stopping ||
+                current == null ||
+                !TransitRefreshPolicy.stillApplies(askedAt = progress, current = current)
+            ) return
+            val updatedProgress = current.copy(
                 legIndex = 0,
                 stepIndex = 0,
                 state = if (updatedPlan.legs.isEmpty()) NavigationState.COMPLETED else NavigationState.NAVIGATING,
                 offRouteSinceEpochMillis = null,
             )
-            progressSaveJob?.join()
-            if (
-                expectedGeneration != navigationGeneration ||
-                stopping ||
-                engine?.progress != progress
-            ) return
             val saved = container.tourRepository.saveActiveEditIfCurrent(
                 expectedPlan = oldPlan,
-                expectedProgress = progress,
+                expectedProgress = current,
                 updatedPlan = updatedPlan,
                 updatedProgress = updatedProgress,
             )
             if (
                 !saved || expectedGeneration != navigationGeneration ||
-                stopping || engine?.progress != progress
+                stopping || engine?.progress != current
             ) return
             container.tourRepository.noteRuntimeProgress(updatedProgress)
             plan = updatedPlan

@@ -354,6 +354,30 @@ class TourRepositoryTest {
     }
 
     @Test
+    fun `a route planned again at a stop saves against the progress guidance moved on to`() = runBlocking {
+        val repository = TourRepository(FakeTourPlanDao(), ApiHttpClient.defaultJson, now = { 123L })
+        val plan = fixturePlan()
+        val replanned = plan.copy(attribution = listOf("planned again"))
+        val atStop = NavigationProgress(
+            tourId = plan.id,
+            state = NavigationState.NEXT_STOP,
+            completedPointIds = setOf("first"),
+        )
+        val onNextLeg = atStop.copy(legIndex = 1, state = NavigationState.NAVIGATING)
+        val restarted = onNextLeg.copy(legIndex = 0)
+        repository.save(plan, atStop)
+        // The next tick moves guidance on, and its progress is saved before the new route comes back.
+        repository.noteRuntimeProgress(onNextLeg)
+        repository.saveProgressOnLatestPlan(plan, atStop, onNextLeg)
+
+        assertFalse(repository.saveActiveEditIfCurrent(plan, atStop, replanned, restarted))
+        assertTrue(repository.saveActiveEditIfCurrent(plan, onNextLeg, replanned, restarted))
+        val restored = requireNotNull(repository.get(plan.id))
+        assertEquals(replanned.attribution, restored.plan.attribution)
+        assertEquals(restarted, restored.progress)
+    }
+
+    @Test
     fun `new runtime progress rolls back a future edit that committed first`() = runBlocking {
         val repository = TourRepository(FakeTourPlanDao(), ApiHttpClient.defaultJson, now = { 123L })
         val plan = fixturePlan()
