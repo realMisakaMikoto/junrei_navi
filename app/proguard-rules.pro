@@ -7,6 +7,8 @@
 -keep class com.amap.api.fence.** { *; }
 -keep class com.amap.location.** { *; }
 -keep class com.autonavi.aps.** { *; }
+-keep class com.autonavi.jni.** { *; }
+-keep class com.amap.apis.** { *; }
 -keep class com.loc.** { *; }
 # Two optional helpers the SDK refers to and does not ship; it works without them.
 -dontwarn com.amap.ams.gnss.GnssSoftLocator

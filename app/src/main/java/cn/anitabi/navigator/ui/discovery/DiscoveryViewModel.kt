@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
@@ -379,8 +380,10 @@ class DiscoveryViewModel(
     private suspend fun followLocation(stream: Flow<DiscoveryLocationFix>, generation: Long) {
         while (currentCoroutineContext().isActive) {
             val failure = try {
-                stream.collectLatest { fix ->
-                    applyTracked(DiscoveryLocationRead(fix), generation)
+                // The wait starts with the stream, not with its first position: a stream that never
+                // says anything, as after coming back with no signal, is as silent as one that stopped.
+                stream.map<DiscoveryLocationFix, DiscoveryLocationFix?> { it }.onStart { emit(null) }.collectLatest { fix ->
+                    if (fix != null) applyTracked(DiscoveryLocationRead(fix), generation)
                     while (true) {
                         delay(LOCATION_SILENCE_MILLIS)
                         applyTracked(DiscoveryLocationRead(null, DiscoveryLocateFailure.UNAVAILABLE), generation)

@@ -130,6 +130,39 @@ class LocationFusionTest {
         assertTrue(distance(state, east(600.0)) < 1.0)
     }
 
+    @Test fun oneCoarseSampleDoesNotMakeAPositionSatellitesStillRenewLookCoarse() {
+        var state: FusionState? = null
+        listOf(4.0, 4.2, 4.1, 4.3).forEachIndexed { second, accuracy ->
+            state = LocationFusion.fuse(state, gps(start, second * 1_000L, accuracy), second * 1_000L)
+        }
+        // The best sample is now more than three seconds old, and a coarse one arrives nearby.
+        state = LocationFusion.fuse(state, network(east(20.0), 3_400, accuracy = 80.0), 3_400)
+        assertEquals(4.1, state!!.floor.accuracyMeters, 0.01)
+        assertTrue(state.fix.accuracyMeters < 10.0)
+    }
+
+    @Test fun theAccuracyFallsToTheCoarseSourceOnceThePreciseOneHasGoneQuiet() {
+        var state = LocationFusion.fuse(null, gps(start, 0, accuracy = 4.0), 0)
+        for (second in 1..8) {
+            state = LocationFusion.fuse(state, network(start, second * 1_000L, accuracy = 80.0), second * 1_000L)
+        }
+        assertEquals(80.0, state!!.fix.accuracyMeters, 0.01)
+    }
+
+    @Test fun aLateSampleFromASlowerSourceDoesNotPullAMovingPhoneBack() {
+        var state: FusionState? = null
+        val speed = 11.0
+        for (second in 0..20) {
+            state = LocationFusion.fuse(state, gps(east(speed * second), second * 1_000L), second * 1_000L)
+        }
+        val before = state!!.fix.coordinate
+        // Reported now, but measured 800 ms ago, where the phone then was.
+        val late = LiveFix(east(speed * 19.2), 5.0, 19_200, LocationOrigin.GOOGLE_FUSED)
+        state = LocationFusion.fuse(state, late, 20_050)
+        assertTrue(TourOptimizer.haversineMeters(before, state!!.fix.coordinate) < 0.5)
+        assertEquals(20_000L, state.fix.elapsedRealtimeMillis)
+    }
+
     @Test fun samplesOfTwoSourcesInTheSameInstantAreBothWeighed() {
         var state = LocationFusion.fuse(null, gps(start, 0), 0)
         state = LocationFusion.fuse(state, gps(start, 1_000), 1_000)

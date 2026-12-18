@@ -39,13 +39,36 @@ data class FusionState(
     val crossCovariance: Double,
     /** Uncertainty of the speed, in square metres per square second. */
     val speedVariance: Double,
-    /** The accuracy of the most exact sample of the last few seconds; the position claims no better. */
-    val floorAccuracyMeters: Double,
-    val floorAtMillis: Long,
+    /** The most exact sample of the last few seconds; the position claims to be no better. */
+    val floor: AccuracyFloor,
     /** Samples turned away in a row; enough of them mean the position itself is what is wrong. */
     val rejectedInARow: Int = 0,
 ) {
     val speedMetersPerSecond: Double get() = hypot(eastMetersPerSecond, northMetersPerSecond)
+}
+
+/**
+ * The accuracy of the most exact sample of the last few seconds, and of the best one that came
+ * after it. When the first grows too old the second takes its place, so one coarse sample
+ * arriving just then does not make a position that satellites still renew look coarse.
+ */
+data class AccuracyFloor(
+    val accuracyMeters: Double,
+    val atMillis: Long,
+    val nextAccuracyMeters: Double? = null,
+    val nextAtMillis: Long = 0L,
+) {
+    fun after(accuracy: Double, atMillis: Long): AccuracyFloor {
+        if (accuracy <= accuracyMeters) return AccuracyFloor(accuracy, atMillis)
+        val next = nextAccuracyMeters?.takeIf { atMillis - nextAtMillis <= WINDOW_MILLIS && it < accuracy }
+        val nextAt = if (next == null) atMillis else nextAtMillis
+        val runnerUp = next ?: accuracy
+        return if (atMillis - this.atMillis > WINDOW_MILLIS) AccuracyFloor(runnerUp, nextAt) else copy(nextAccuracyMeters = runnerUp, nextAtMillis = nextAt)
+    }
+
+    private companion object {
+        const val WINDOW_MILLIS = 3_000L
+    }
 }
 
 /**
@@ -79,7 +102,6 @@ object LocationFusion {
     private const val REJECTS_BEFORE_TAKEOVER = 3
     private const val METERS_PER_DEGREE = 111_320.0
     private const val MIN_SPEED_INTERVAL_SECONDS = 0.2
-    private const val FLOOR_WINDOW_MILLIS = 3_000L
 
     /** The state after [sample]; the same [state] back when the sample was turned away or too old. */
     fun fuse(state: FusionState?, sample: LiveFix, nowElapsedMillis: Long): FusionState? {
@@ -115,14 +137,17 @@ object LocationFusion {
     }
 
     private fun FusionState.aheadTo(sample: LiveFix): Ahead {
-        val seconds = max(0L, sample.elapsedRealtimeMillis - fix.elapsedRealtimeMillis) / 1_000.0
+        // A slower source may report a moment the position is already past. Its sample is compared
+        // with where the phone was then, so it does not pull a moving phone back.
+        val sinceFix = (sample.elapsedRealtimeMillis - fix.elapsedRealtimeMillis) / 1_000.0
+        val seconds = max(0.0, sinceFix)
         val offset = offsetMeters(fix.coordinate, sample.coordinate)
         return Ahead(
             seconds = seconds,
             eastOffset = offset.first,
             northOffset = offset.second,
-            missEast = offset.first - eastMetersPerSecond * seconds,
-            missNorth = offset.second - northMetersPerSecond * seconds,
+            missEast = offset.first - eastMetersPerSecond * sinceFix,
+            missNorth = offset.second - northMetersPerSecond * sinceFix,
             positionVariance = positionVariance + 2 * seconds * crossCovariance + seconds * seconds * speedVariance +
                 ACCELERATION_NOISE * seconds * seconds * seconds / 3,
             crossCovariance = crossCovariance + seconds * speedVariance + ACCELERATION_NOISE * seconds * seconds / 2,
@@ -139,7 +164,8 @@ object LocationFusion {
         // A speed no train reaches came from a bad sample; it is cut back, its direction kept.
         val excess = max(1.0, hypot(east, north) / MAX_SPEED_METERS_PER_SECOND)
         val remaining = (1 - positionGain) * ahead.positionVariance
-        val floor = floorAfter(sample, accuracy)
+        // Samples from one source repeat each other, so they never make the position surer than the best of them.
+        val floor = floor.after(accuracy, sample.elapsedRealtimeMillis)
         return FusionState(
             fix = FusedFix(
                 coordinate = moved(
@@ -147,7 +173,7 @@ object LocationFusion {
                     eastMetersPerSecond * ahead.seconds + positionGain * ahead.missEast,
                     northMetersPerSecond * ahead.seconds + positionGain * ahead.missNorth,
                 ),
-                accuracyMeters = max(sqrt(remaining), floor.first),
+                accuracyMeters = max(sqrt(remaining), floor.accuracyMeters),
                 elapsedRealtimeMillis = max(sample.elapsedRealtimeMillis, fix.elapsedRealtimeMillis),
                 origin = if (positionGain >= 0.5) sample.origin else fix.origin,
             ),
@@ -156,8 +182,7 @@ object LocationFusion {
             positionVariance = remaining,
             crossCovariance = (1 - positionGain) * ahead.crossCovariance,
             speedVariance = ahead.speedVariance - speedGain * ahead.crossCovariance,
-            floorAccuracyMeters = floor.first,
-            floorAtMillis = floor.second,
+            floor = floor,
         )
     }
 
@@ -187,18 +212,8 @@ object LocationFusion {
         positionVariance = accuracy * accuracy,
         crossCovariance = 0.0,
         speedVariance = UNKNOWN_SPEED_VARIANCE,
-        floorAccuracyMeters = accuracy,
-        floorAtMillis = sample.elapsedRealtimeMillis,
+        floor = AccuracyFloor(accuracy, sample.elapsedRealtimeMillis),
     )
-
-    /**
-     * Samples from one source repeat each other, so they never make the position surer than the
-     * best of them. Returns the accuracy the position may claim and when that was set.
-     */
-    private fun FusionState.floorAfter(sample: LiveFix, accuracy: Double): Pair<Double, Long> {
-        val renews = accuracy <= floorAccuracyMeters || sample.elapsedRealtimeMillis - floorAtMillis > FLOOR_WINDOW_MILLIS
-        return if (renews) accuracy to sample.elapsedRealtimeMillis else floorAccuracyMeters to floorAtMillis
-    }
 
     private fun LiveFix.usableAccuracyMeters(): Double? = when {
         accuracyMeters.isNaN() || accuracyMeters < 0 -> null

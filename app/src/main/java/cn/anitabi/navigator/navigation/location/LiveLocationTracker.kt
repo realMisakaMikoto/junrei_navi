@@ -42,17 +42,25 @@ class LiveLocationTracker(
     private var holders: Set<Any> = emptySet()
     private var state: FusionState? = null
     private var lingering: Job? = null
+    /** True from the moment the engines are being started until they have been stopped. */
+    private var active = false
     private var listening = false
     private var startedUnder: Any? = null
     private var optionalEnabled = false
     private var optionalListening = false
+
+    /**
+     * Whether [fix] still says where the phone is. The newest position stays in [fixes] after the
+     * sources go quiet, as underground, and whoever starts collecting then is handed it first.
+     */
+    fun isFresh(fix: FusedFix): Boolean = elapsedMillis() - fix.elapsedRealtimeMillis <= LocationFusion.MAX_SAMPLE_AGE_MILLIS
 
     /** Holds the tracker for [holder]; false when no source can be listened to right now. */
     fun acquire(holder: Any): Boolean {
         lingering?.cancel()
         lingering = null
         holders = holders + holder
-        if (!mutableRunning.value) {
+        if (!active) {
             startEngines()
         } else if (!listening || startedUnder != conditions()) {
             stopEngines()
@@ -78,15 +86,17 @@ class LiveLocationTracker(
     fun setOptionalEnabled(enabled: Boolean) {
         if (optionalEnabled == enabled) return
         optionalEnabled = enabled
-        if (!mutableRunning.value) return
+        if (!active) return
         if (enabled) startOptional() else stopOptional()
     }
 
     private fun startEngines() {
         startedUnder = conditions()
-        mutableRunning.value = true
+        active = true
         listening = engines.map { engine -> engine.start(::onSample) }.any { it }
         if (optionalEnabled) startOptional()
+        // Last: whoever watches this may switch the optional source at once, and must find it settled.
+        mutableRunning.value = true
     }
 
     private fun startOptional() {
@@ -109,12 +119,13 @@ class LiveLocationTracker(
         if (holders.isNotEmpty()) return
         stopEngines()
         state = null
+        active = false
         mutableRunning.value = false
         mutableFixes.value = null
     }
 
     private fun onSample(sample: LiveFix) {
-        if (!mutableRunning.value) return
+        if (!active) return
         val next = LocationFusion.fuse(state, sample, elapsedMillis())
         if (next === state) return
         state = next

@@ -39,18 +39,28 @@ internal class NavigationLocationUpdates(
      * Starts over with the sources that can be listened to now.
      *
      * @throws MissingLocationPermissionException without a location permission
+     * @throws LocationServicesDisabledException when the system's location is switched off
      * @throws LocationUnavailableException when no source can be listened to
      */
     fun start() {
         stop()
-        if (!AndroidLocationProvider.hasLocationPermission(context)) throw MissingLocationPermissionException()
+        // Google's provider accepts a request with the system's location switched off and then stays
+        // silent, so the switch is looked at here; guidance must not start without saying why it is blind.
+        AndroidLocationProvider(context).requireLocatable()
         if (!tracker.acquire(this)) {
             tracker.release(this)
             throw LocationUnavailableException(NO_PROVIDER_MESSAGE)
         }
         following = scope.launch {
+            var lastAtMillis: Long? = null
             tracker.fixes.filterNotNull().collect { fix ->
-                onFix(NavigationFix(fix.coordinate, fix.accuracyMeters, fix.elapsedRealtimeMillis))
+                // Several sources together report a few times a second; guidance, its notification and
+                // its voice need one position a second, and never one left over from before a tunnel.
+                val due = lastAtMillis?.let { fix.elapsedRealtimeMillis - it >= MIN_FIX_INTERVAL_MILLIS } ?: true
+                if (due && tracker.isFresh(fix)) {
+                    lastAtMillis = fix.elapsedRealtimeMillis
+                    onFix(NavigationFix(fix.coordinate, fix.accuracyMeters, fix.elapsedRealtimeMillis))
+                }
             }
         }
     }
@@ -75,5 +85,6 @@ internal class NavigationLocationUpdates(
 
     private companion object {
         const val NO_PROVIDER_MESSAGE = "No location provider is enabled"
+        const val MIN_FIX_INTERVAL_MILLIS = 900L
     }
 }

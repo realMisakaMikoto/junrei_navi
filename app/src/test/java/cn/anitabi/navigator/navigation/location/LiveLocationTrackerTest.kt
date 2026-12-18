@@ -2,9 +2,12 @@ package cn.anitabi.navigator.navigation.location
 
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.navigation.LiveFix
+import cn.anitabi.navigator.core.navigation.LocationFusion
 import cn.anitabi.navigator.core.navigation.LocationOrigin
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -58,6 +61,29 @@ class LiveLocationTrackerTest {
         advanceTimeBy(LiveLocationTracker.LINGER_MILLIS + 1)
         assertFalse(engine.running)
         assertFalse(tracker.running.value)
+    }
+
+    @Test fun aPositionKeptFromBeforeTheSourcesWentQuietIsNotFresh() = runTest {
+        val engine = FakeEngine()
+        val tracker = tracker(listOf(engine))
+        tracker.acquire("navigation")
+        engine.send(sample(at = 0))
+        val fix = requireNotNull(tracker.fixes.value)
+        assertTrue(tracker.isFresh(fix))
+        advanceTimeBy(LocationFusion.MAX_SAMPLE_AGE_MILLIS + 1)
+        assertEquals(fix, tracker.fixes.value)
+        assertFalse(tracker.isFresh(fix))
+    }
+
+    @Test fun aWatcherSwitchingTheOptionalSourceOnAsTheTrackerStartsStartsItOnce() = runTest {
+        val optional = FakeEngine()
+        val tracker = tracker(listOf(FakeEngine()), optional)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            tracker.running.collect { running -> tracker.setOptionalEnabled(running) }
+        }
+        tracker.acquire("map")
+        assertTrue(optional.running)
+        assertEquals(1, optional.starts)
     }
 
     @Test fun aSecondHolderKeepsTheEnginesRunningWithoutARestart() = runTest {

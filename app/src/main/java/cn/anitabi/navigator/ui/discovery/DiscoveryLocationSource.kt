@@ -78,7 +78,9 @@ private fun liveFixes(provider: AndroidLocationProvider, live: LiveLocationTrack
         var lastShownAt: Long? = null
         live.fixes.filterNotNull().collect { fix ->
             val last = lastShownAt
-            if (fix.shownOnMap() && (last == null || fix.elapsedRealtimeMillis - last >= DISCOVERY_STREAM_INTERVAL_MILLIS)) {
+            val due = last == null || fix.elapsedRealtimeMillis - last >= DISCOVERY_STREAM_INTERVAL_MILLIS
+            // The stream may have outlived its sources, as underground; what it still holds then is not now.
+            if (due && live.isFresh(fix) && fix.shownOnMap()) {
                 lastShownAt = fix.elapsedRealtimeMillis
                 emit(DiscoveryLocationFix(fix.coordinate, fix.accuracyMeters))
             }

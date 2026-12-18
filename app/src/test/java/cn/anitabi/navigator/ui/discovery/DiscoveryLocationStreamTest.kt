@@ -98,6 +98,26 @@ class DiscoveryLocationStreamTest {
         assertFalse(vm.state.value.isLocationApproximate)
     }
 
+    @Test fun aStreamThatNeverSpeaksIsAsSilentAsOneThatStopped() = locationTest {
+        val positions = MutableSharedFlow<DiscoveryLocationFix>()
+        val vm = owner(Stream { attempt -> if (attempt == 0) positions else MutableSharedFlow() })
+        vm.setMapLocationActive(true)
+        vm.locate()
+        runCurrent()
+        positions.emit(DiscoveryLocationFix(near, 5.0))
+        runCurrent()
+        // Back on the map with no signal: the sources were stopped and never report again.
+        vm.setMapLocationActive(false)
+        runCurrent()
+        vm.setMapLocationActive(true)
+        runCurrent()
+        assertFalse(vm.state.value.isLocationApproximate)
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertTrue(vm.state.value.isLocationApproximate)
+        assertEquals(near, vm.state.value.location)
+    }
+
     @Test fun aStreamWithoutPermissionHidesTheOwnPointAndIsNotTriedAgain() = locationTest {
         val source = Stream { flow { throw MissingLocationPermissionException() } }
         val vm = owner(source)
