@@ -8,6 +8,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.onboarding.OnboardingRoute
 import cn.anitabi.navigator.ui.search.SearchViewModel
 import cn.anitabi.navigator.ui.planner.PlannerViewModel
@@ -95,7 +97,8 @@ class MainActivity : ComponentActivity() {
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background),
                 ) {
-                    if (onboardingComplete) {
+                    Crossfade(onboardingComplete, animationSpec = Motion.screen(), label = "first run") { complete ->
+                    if (complete) {
                         AppShell(
                             container = container,
                             searchViewModel = searchViewModel,
@@ -113,6 +116,7 @@ class MainActivity : ComponentActivity() {
                             settingsStore = container.appSettingsStore,
                             onComplete = { onboardingComplete = true },
                         )
+                    }
                     }
                 }
             } }

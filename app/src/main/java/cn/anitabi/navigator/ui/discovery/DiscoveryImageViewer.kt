@@ -7,21 +7,19 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cn.anitabi.navigator.data.images.AnitabiImageVariant
 import cn.anitabi.navigator.ui.copy.ImageCopy
+import cn.anitabi.navigator.ui.design.IconAction
+import cn.anitabi.navigator.ui.design.Space
+import cn.anitabi.navigator.ui.design.TextAction
 
 @Composable
 internal fun DiscoveryImageViewer(url: String, onClose: () -> Unit) {
@@ -43,13 +41,16 @@ internal fun DiscoveryImageViewer(url: String, onClose: () -> Unit) {
                 imageModifier = Modifier.graphicsLayer {
                     scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y
                 })
-            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp)) {
-                Icon(Icons.Rounded.Close, ImageCopy.CLOSE_VIEWER, tint = Color.White)
-            }
-            if (!original) TextButton(onClick = { original = true },
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp)) {
-                Text(ImageCopy.FULL, color = Color.White)
-            }
+            IconAction(
+                Icons.Rounded.Close, ImageCopy.CLOSE_VIEWER, onClose,
+                Modifier.align(Alignment.TopStart).statusBarsPadding().padding(Space.s),
+                tint = Color.White,
+            )
+            if (!original) TextAction(
+                ImageCopy.FULL, { original = true },
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(Space.l),
+                color = Color.White,
+            )
         }
     }
 }

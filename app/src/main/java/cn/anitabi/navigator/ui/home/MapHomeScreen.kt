@@ -1,7 +1,7 @@
 package cn.anitabi.navigator.ui.home
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Navigation
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,26 +29,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadPhase
 import cn.anitabi.navigator.diagnostics.LocalDiscoveryTrace
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.HomeCopy
 import cn.anitabi.navigator.ui.copy.TripCopy
+import cn.anitabi.navigator.ui.design.InkMenu
 import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.MapButton
 import cn.anitabi.navigator.ui.design.MapControls
-import cn.anitabi.navigator.ui.design.Size
+import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.SwitchRow
-import cn.anitabi.navigator.ui.design.ToastCapsule
+import cn.anitabi.navigator.ui.design.ToastHost
 import cn.anitabi.navigator.ui.design.TripPill
+import cn.anitabi.navigator.ui.design.rememberLast
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.home.layers.LayerContext
+import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.layerSlots
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 import cn.anitabi.navigator.ui.sheet.SheetRatios
@@ -58,6 +56,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
 
 private const val TOAST_MILLIS = 2_500L
+
+/** Room kept around a floating control for its shadow. */
+private val FLOAT_INSET = Space.m
+
+/** The trip capsule starts past the map's attribution mark, which sits in the same corner and must stay in view. */
+private val PILL_START = 44.dp
 private val WIDE_MIN_WIDTH = 840.dp
 
 /** Full-screen map with one persistent card. Pure UI: state in, actions out. */
@@ -86,8 +90,8 @@ fun MapHomeScreen(
         if (toast != null) toast = null else actions.onMessageShown()
     }
     var bearing by remember { mutableFloatStateOf(0f) }
-    val slots = layerSlots(LayerContext(ui, actions, subjects, toast = { toast = it }), panel)
     val holder = rememberSaveableStateHolder()
+    val slots = savedLayer(holder, panel.key, layerSlots(LayerContext(ui, actions, subjects, toast = { toast = it }), panel))
     BoxWithConstraints(
         modifier.fillMaxSize().testTag(TestTags.HOME).drawWithContent {
             drawContent()
@@ -102,14 +106,26 @@ fun MapHomeScreen(
             mediumRatio = SheetRatios.of(panel.layerKind()),
             wide = wide,
             layerKey = panel.key,
+            layerDepth = d.panel.stack.size,
             background = { insets -> HomeMap(ui, actions, insets, { bearing = it }, mapContent) },
-            header = { holder.SaveableStateProvider("${panel.key}:header") { slots.header(this) } },
-            body = { holder.SaveableStateProvider(panel.key) { slots.body(this) } },
+            header = slots.header,
+            body = slots.body,
             footer = slots.footer,
             overlay = { insets -> HomeOverlay(ui, actions, insets, wide, bearing, shownToast) },
         )
     }
 }
+
+/**
+ * [slots] with what each part remembers kept under [key], so a layer comes back as it was left.
+ * Not a composable on purpose: the card draws the layer that is leaving from the parts it was
+ * last given, and only parts made outside composition still belong to that layer by then.
+ */
+private fun savedLayer(holder: SaveableStateHolder, key: String, slots: LayerSlots) = LayerSlots(
+    header = { holder.SaveableStateProvider("$key:header") { slots.header(this) } },
+    body = { holder.SaveableStateProvider(key) { slots.body(this) } },
+    footer = slots.footer,
+)
 
 @Composable
 private fun BoxScope.HomeOverlay(
@@ -122,43 +138,51 @@ private fun BoxScope.HomeOverlay(
 ) {
     val d = ui.discovery
     val count = ui.selection.selectedPointIds.size
-    // Floating controls sit just above the card and hide while it covers the map.
-    if (wide || !insets.expanded) {
-        val bottom = if (wide) Space.l else insets.liveBottom + Space.m
-        if (count > 0 && d.panel.current != DiscoveryPanel.Trip) TripPill(
-            TripCopy.pill(count), actions.onOpenTrip,
-            Modifier.align(Alignment.BottomStart).padding(start = insets.start + Space.m, bottom = bottom).testTag(TestTags.TRIP_PILL),
+    // Floating controls sit just above the card and hide while it covers the map. Each keeps
+    // [FLOAT_INSET] clear around itself inside the part that fades, so its shadow fades with it.
+    val afloat = wide || !insets.expanded
+    val bottom = if (wide) Space.l else insets.liveBottom + Space.m
+    val shownCount = rememberLast(count.takeIf { it > 0 }) ?: count
+    AnimatedVisibility(
+        visible = afloat && count > 0 && d.panel.current != DiscoveryPanel.Trip,
+        modifier = Modifier.align(Alignment.BottomStart).padding(start = insets.start),
+        enter = Motion.popIn,
+        exit = Motion.popOut,
+    ) {
+        TripPill(
+            TripCopy.pill(shownCount), actions.onOpenTrip,
+            Modifier.padding(start = PILL_START, top = FLOAT_INSET, end = FLOAT_INSET, bottom = bottom).testTag(TestTags.TRIP_PILL),
         )
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = Space.m, bottom = bottom)) {
+    }
+    AnimatedVisibility(afloat, Modifier.align(Alignment.BottomEnd), enter = Motion.popIn, exit = Motion.popOut) {
+        Box(Modifier.padding(start = FLOAT_INSET, top = FLOAT_INSET, end = FLOAT_INSET, bottom = bottom)) {
             var layers by remember { mutableStateOf(false) }
             MapControls(
                 HomeCopy.LOCATE, HomeCopy.LAYERS, actions.onLocate, { layers = true },
                 locatingDescription = HomeCopy.LOCATING.takeIf { d.locating },
             )
-            DropdownMenu(expanded = layers, onDismissRequest = { layers = false }) { LayersMenu(ui, actions) }
+            InkMenu(expanded = layers, onDismissRequest = { layers = false }) { LayersMenu(ui, actions) }
         }
     }
     val rotated = bearing.mod(360f).let { it > 1f && it < 359f }
-    if (rotated) Surface(
-        shape = androidx.compose.foundation.shape.CircleShape,
-        color = LocalAppColors.current.surface,
-        shadowElevation = 2.dp,
-        modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = Space.s, end = Space.m).testTag(TestTags.MAP_COMPASS),
+    AnimatedVisibility(
+        visible = rotated,
+        modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding(),
+        enter = Motion.popIn,
+        exit = Motion.popOut,
     ) {
-        Box(
-            Modifier
-                .size(Size.touch)
-                .clickable(role = Role.Button, onClick = actions.onResetBearing)
-                .semantics { contentDescription = HomeCopy.COMPASS },
-            contentAlignment = Alignment.Center,
+        MapButton(
+            HomeCopy.COMPASS, actions.onResetBearing,
+            Modifier.padding(start = FLOAT_INSET, top = Space.s, end = FLOAT_INSET, bottom = FLOAT_INSET).testTag(TestTags.MAP_COMPASS),
         ) {
             // The needle points to north on screen.
             Icon(Icons.Rounded.Navigation, null, Modifier.size(20.dp).rotate(-bearing), tint = LocalAppColors.current.ink)
         }
     }
-    if (toast != null) ToastCapsule(
+    ToastHost(
         toast,
-        Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = Space.s, start = insets.start).semantics { liveRegion = LiveRegionMode.Polite },
+        Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(start = insets.start),
+        inset = Space.s,
     )
 }
 

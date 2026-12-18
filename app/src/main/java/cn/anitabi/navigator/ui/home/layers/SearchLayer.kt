@@ -43,6 +43,7 @@ import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
 import cn.anitabi.navigator.ui.copy.SearchCopy
+import cn.anitabi.navigator.ui.design.EmptyNote
 import cn.anitabi.navigator.ui.design.IconAction
 import cn.anitabi.navigator.ui.design.ListRow
 import cn.anitabi.navigator.ui.design.LocalAppColors
@@ -52,6 +53,7 @@ import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
+import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.recentWorks
 
 internal fun searchLayer(ctx: LayerContext) = LayerSlots(
@@ -117,24 +119,24 @@ private fun SearchBody(ctx: LayerContext) {
         if (query.isEmpty()) {
             val recent = recentWorks(d.recentSubjectIds, ctx.subjects)
             if (recent.isNotEmpty()) {
-                item(key = "recent-title") { SectionTitle(HomeCopy.RECENT) }
+                item(key = "recent-title") { SectionTitle(HomeCopy.RECENT, rowMotion()) }
                 items(recent, key = { "recent:" + it.id }) { subject ->
-                    WorkRow(subject, CommonCopy.points(subject.pointIds.size)) { actions.onSubject(subject.id) }
+                    WorkRow(subject, CommonCopy.points(subject.pointIds.size), rowMotion()) { actions.onSubject(subject.id) }
                 }
             }
             return@LazyColumn
         }
-        if (!results.complete) item(key = "partial") { Notice(HomeCopy.PARTIAL) }
+        if (!results.complete) item(key = "partial") { Notice(HomeCopy.PARTIAL, rowMotion()) }
         if (results.subjects.isNotEmpty()) {
-            item(key = "works-title") { SectionTitle(SearchCopy.WORKS) }
+            item(key = "works-title") { SectionTitle(SearchCopy.WORKS, rowMotion()) }
             items(results.subjects, key = { "work:" + it.id }) { subject ->
-                WorkRow(subject, listOfNotNull(subject.city, CommonCopy.points(subject.pointIds.size)).joinToString(" · ")) {
+                WorkRow(subject, listOfNotNull(subject.city, CommonCopy.points(subject.pointIds.size)).joinToString(" · "), rowMotion()) {
                     actions.onSubject(subject.id)
                 }
             }
         }
         if (results.points.isNotEmpty()) {
-            item(key = "points-title") { SectionTitle(SearchCopy.POINTS) }
+            item(key = "points-title") { SectionTitle(SearchCopy.POINTS, rowMotion()) }
             items(results.points, key = { "point:" + it.id }) { point ->
                 val subject = ctx.subjects[point.subjectId]
                 SpotRow(
@@ -146,36 +148,37 @@ private fun SearchBody(ctx: LayerContext) {
                     color = workColor(subject?.color, point.subjectId),
                     onOpen = { actions.onPoint(point.id, false) },
                     onToggle = { actions.onTogglePoint(point) },
+                    modifier = rowMotion(),
                 )
             }
         }
         if (results.cities.isNotEmpty()) {
-            item(key = "cities-title") { SectionTitle(SearchCopy.CITIES) }
+            item(key = "cities-title") { SectionTitle(SearchCopy.CITIES, rowMotion()) }
             items(results.cities, key = { "city:" + it.name }) { city ->
-                ListRow(title = city.name, subtitle = CommonCopy.points(city.pointIds.size), onClick = { actions.onCity(city) })
+                ListRow(title = city.name, subtitle = CommonCopy.points(city.pointIds.size), onClick = { actions.onCity(city) }, modifier = rowMotion())
             }
         }
         if (results.subjects.isEmpty() && results.points.isEmpty() && results.cities.isEmpty()) {
-            item(key = "empty") { Notice(SearchCopy.empty(query)) }
+            item(key = "empty") { EmptyNote(SearchCopy.empty(query), rowMotion()) }
         }
         item(key = "bangumi") {
             ListRow(
                 title = SearchCopy.searchBangumi(query),
                 onClick = { bangumiAsked = query; actions.onSearchBangumi() },
                 leading = { Icon(Icons.Rounded.Search, contentDescription = null, tint = LocalAppColors.current.inkMuted) },
-                modifier = Modifier.padding(top = Space.s).testTag(TestTags.BANGUMI_SEARCH),
+                modifier = rowMotion().padding(top = Space.s).testTag(TestTags.BANGUMI_SEARCH),
             )
         }
         val asked = bangumiAsked == query
         when {
-            asked && selection.isLoading -> item(key = "bangumi-status") { Notice(CommonCopy.LOADING) }
-            asked && selection.errorMessage != null -> item(key = "bangumi-status") { Notice(SearchCopy.BANGUMI_FAILED, warning = true) }
+            asked && selection.isLoading -> item(key = "bangumi-status") { Notice(CommonCopy.LOADING, rowMotion()) }
+            asked && selection.errorMessage != null -> item(key = "bangumi-status") { Notice(SearchCopy.BANGUMI_FAILED, rowMotion(), warning = true) }
             asked && selection.bangumiQuery == query -> {
-                if (selection.searchResults.isEmpty()) item(key = "bangumi-status") { Notice(SearchCopy.empty(query)) }
+                if (selection.searchResults.isEmpty()) item(key = "bangumi-status") { Notice(SearchCopy.empty(query), rowMotion()) }
                 else {
-                    item(key = "bangumi-title") { SectionTitle(SearchCopy.BANGUMI_RESULTS) }
+                    item(key = "bangumi-title") { SectionTitle(SearchCopy.BANGUMI_RESULTS, rowMotion()) }
                     items(selection.searchResults, key = { "bangumi:" + it.subjectId }) { anime ->
-                        WorkRow(anime.nameCn ?: anime.name, null, anime.imageUrl, { actions.onBangumiWork(anime) })
+                        WorkRow(anime.nameCn ?: anime.name, null, anime.imageUrl, { actions.onBangumiWork(anime) }, rowMotion())
                     }
                 }
             }

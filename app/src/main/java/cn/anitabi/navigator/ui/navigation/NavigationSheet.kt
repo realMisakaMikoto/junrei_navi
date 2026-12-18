@@ -1,25 +1,29 @@
 package cn.anitabi.navigator.ui.navigation
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -37,16 +41,21 @@ import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
+import cn.anitabi.navigator.ui.design.Figure
 import cn.anitabi.navigator.ui.design.IconAction
 import cn.anitabi.navigator.ui.design.InkButton
+import cn.anitabi.navigator.ui.design.InkProgress
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.SectionTitle
+import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.planner.ExternalMapAction
+import java.time.LocalTime
+import kotlinx.coroutines.delay
 
 private val COMPACT_PANEL_HEIGHT = 360.dp
 private const val LARGE_FONT_SCALE = 1.5f
@@ -92,6 +101,12 @@ internal fun navigationSlots(
 )
 
 /**
+ * A group label sits lower in its row than the row's middle, because it keeps more room above
+ * it than below; an action beside it drops by half the difference to stand on the same line.
+ */
+private val LABEL_DROP = (Space.xl - Space.s) / 2
+
+/**
  * The navigation card on its own, without the map. Kept for the presentation tests and any
  * caller that lays the card out itself. Small or large-font panels scroll as one column.
  */
@@ -112,7 +127,7 @@ internal fun NavigationDetailPanel(
     )
     Surface(
         color = LocalAppColors.current.surface,
-        shape = MaterialTheme.shapes.large,
+        shape = Shapes.card,
         modifier = modifier.testTag(TestTags.NAVIGATION_CONTROL_PANEL),
     ) {
         BoxWithConstraints {
@@ -145,28 +160,53 @@ internal fun NavigationDetailPanel(
 @Composable
 private fun NavigationHeader(plan: TourPlan, state: NavigationRuntimeState, onBack: (() -> Unit)?) {
     val c = LocalAppColors.current
-    Row(Modifier.fillMaxWidth().padding(bottom = Space.xs), verticalAlignment = Alignment.Top) {
-        Column(Modifier.weight(1f).padding(top = Space.xs)) {
-            Text(
-                plan.anime.nameCn ?: plan.anime.name,
-                color = c.inkMuted,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                navigationHeadline(plan, state),
-                color = c.ink,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics {
-                    heading()
-                    liveRegion = LiveRegionMode.Polite
-                },
-            )
+    Column(Modifier.fillMaxWidth().padding(bottom = Space.xs)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f).padding(top = Space.xs)) {
+                Text(
+                    plan.anime.nameCn ?: plan.anime.name,
+                    color = c.inkMuted,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    navigationHeadline(plan, state),
+                    color = c.ink,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics {
+                        heading()
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                )
+            }
+            if (onBack != null) IconAction(Icons.Rounded.Close, CommonCopy.BACK, onBack)
         }
-        if (onBack != null) IconAction(Icons.Rounded.Close, CommonCopy.BACK, onBack)
+        // The header shows at every card height, so the two figures worth a glance live in it.
+        navigationGlance(plan, state)?.let { glance -> GlanceRow(glance) }
+    }
+}
+
+/** How often the arrival time is worked out again while no new position arrives; it shows minutes. */
+private const val CLOCK_TICK_MILLIS = 10_000L
+
+/** How far the stop is, and when the user gets there at the planned pace. */
+@Composable
+private fun GlanceRow(glance: NavigationGlance) {
+    // Standing still leaves the time left unchanged, but the clock moves on and the arrival with it.
+    val now by produceState(LocalTime.now(), glance) {
+        value = LocalTime.now()
+        while (true) {
+            delay(CLOCK_TICK_MILLIS)
+            value = LocalTime.now()
+        }
+    }
+    // Large text puts the second figure under the first instead of breaking it in two.
+    FlowRow(Modifier.fillMaxWidth().padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.xxl)) {
+        Figure(CommonCopy.distance(glance.distanceMeters), caption = NavigationCopy.LEFT)
+        glance.secondsLeft?.let { seconds -> Figure(arrivalClock(seconds, now), caption = NavigationCopy.ARRIVAL) }
     }
 }
 
@@ -193,14 +233,9 @@ private fun NavigationBody(
     val total = plan.selectedPoints.size
     if (total > 0) {
         val completed = progress?.completedPointIds.orEmpty().size
-        LinearProgressIndicator(
-            progress = { (completed.toFloat() / total).coerceIn(0f, 1f) },
-            color = c.ink,
-            trackColor = c.surfaceStrong,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = Space.m)
-                .semantics { stateDescription = NavigationCopy.progress(completed, total) },
+        InkProgress(
+            Modifier.padding(top = Space.m).semantics { stateDescription = NavigationCopy.progress(completed, total) },
+            fraction = completed.toFloat() / total,
         )
     }
     if (state.isRerouting) {
@@ -219,18 +254,22 @@ private fun NavigationBody(
         BackgroundTip(onOpen = openBackgroundSettings, onDismiss = actions.onDismissBackgroundTip)
     }
     if (showTransit) {
-        HorizontalDivider(color = c.hairline, modifier = Modifier.padding(top = Space.m))
-        TransitJourneyDetails(activeLeg(plan, state))
+        TransitJourneyDetails(
+            activeLeg(plan, state),
+            Modifier.padding(top = Space.l).clip(Shapes.card).background(c.surfaceMuted).padding(horizontal = Space.l),
+        )
         OutlineButton(
             NavigationCopy.REFRESH_TRANSIT,
             onClick = actions.onRefreshTransit,
             enabled = !state.isRerouting,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(top = Space.s),
         )
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         SectionTitle(NavigationCopy.STOPS, Modifier.weight(1f))
-        if (canEditFutureStops(plan, state)) TextAction(NavigationCopy.EDIT_FUTURE, actions.onEditFuture)
+        if (canEditFutureStops(plan, state)) {
+            TextAction(NavigationCopy.EDIT_FUTURE, actions.onEditFuture, Modifier.offset(y = LABEL_DROP))
+        }
     }
     TripStopList(
         points = plan.orderedPoints,

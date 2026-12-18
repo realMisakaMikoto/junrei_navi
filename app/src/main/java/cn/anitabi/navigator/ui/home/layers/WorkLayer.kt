@@ -1,13 +1,12 @@
 package cn.anitabi.navigator.ui.home.layers
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -16,8 +15,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -25,13 +24,17 @@ import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
+import cn.anitabi.navigator.ui.design.EmptyNote
 import cn.anitabi.navigator.ui.design.InkButton
 import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.Notice
+import cn.anitabi.navigator.ui.design.NoticeAction
 import cn.anitabi.navigator.ui.design.Segmented
 import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
+import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.episodeNumber
 import cn.anitabi.navigator.ui.home.hasEpisodes
 import cn.anitabi.navigator.ui.home.subjectGroups
@@ -48,6 +51,7 @@ internal fun workLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
                 subtitle = subject?.let { listOfNotNull(it.city, CommonCopy.points(points.size)).joinToString(" · ") },
                 closeLabel = CommonCopy.CLOSE,
                 onClose = ctx.actions.onBack,
+                color = subject?.let { workColor(it.color, subjectId) },
                 actions = {
                     if (points.isNotEmpty()) TextAction(WorkCopy.ALL_POINTS, { ctx.actions.onFitSubject(subjectId) }, Modifier.testTag(TestTags.WORK_ALL_POINTS))
                 },
@@ -84,16 +88,13 @@ private fun WorkBody(ctx: LayerContext, subjectId: Long, points: List<DiscoveryP
             item(key = "missing") { Notice(WorkCopy.COULD_NOT_LOAD, warning = true) }
             return@LazyColumn
         }
-        if (points.isEmpty()) item(key = "empty") { Notice(WorkCopy.NO_POINTS) }
+        if (points.isEmpty()) item(key = "empty") { EmptyNote(WorkCopy.NO_POINTS, rowMotion()) }
         if (episodes) item(key = "mode") {
-            Segmented(listOf(WorkCopy.BY_GROUP, WorkCopy.BY_EPISODE), if (byEpisode) 1 else 0, { actions.onGroupByEpisode(it == 1) })
+            Segmented(listOf(WorkCopy.BY_GROUP, WorkCopy.BY_EPISODE), if (byEpisode) 1 else 0, { actions.onGroupByEpisode(it == 1) }, rowMotion())
         }
         if (detailsMissing) item(key = "details") {
-            if (subjectId in d.data.loadingSubjectIds) Notice(CommonCopy.LOADING)
-            else Row(verticalAlignment = Alignment.CenterVertically) {
-                Notice(WorkCopy.COULD_NOT_LOAD, Modifier.weight(1f))
-                TextAction(CommonCopy.RETRY, { actions.onRetryDetails(subjectId) })
-            }
+            if (subjectId in d.data.loadingSubjectIds) Notice(CommonCopy.LOADING, rowMotion())
+            else NoticeAction(WorkCopy.COULD_NOT_LOAD, CommonCopy.RETRY, { actions.onRetryDetails(subjectId) }, rowMotion())
         }
         groups.forEach { (name, entries) ->
             val key = "$byEpisode:$name"
@@ -103,8 +104,8 @@ private fun WorkBody(ctx: LayerContext, subjectId: Long, points: List<DiscoveryP
                 GroupHeading(
                     text = "$name · ${entries.size}",
                     onClick = { collapsed = if (isCollapsed) collapsed - key else collapsed + key },
-                    trailing = { Icon(if (isCollapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess, null, tint = LocalAppColors.current.inkFaint) },
-                    modifier = Modifier.semantics { stateDescription = if (isCollapsed) CommonCopy.FOLDED else CommonCopy.UNFOLDED },
+                    trailing = { FoldArrow(isCollapsed) },
+                    modifier = rowMotion().semantics { stateDescription = if (isCollapsed) CommonCopy.FOLDED else CommonCopy.UNFOLDED },
                 )
             }
             if (!isCollapsed) items(entries, key = { it.id }) { point ->
@@ -117,10 +118,18 @@ private fun WorkBody(ctx: LayerContext, subjectId: Long, points: List<DiscoveryP
                     color = color,
                     onOpen = { actions.onPoint(point.id, false) },
                     onToggle = { actions.onTogglePoint(point) },
+                    modifier = rowMotion(),
                 )
             }
         }
     }
+}
+
+/** The arrow of a group that folds: it turns half a circle instead of being swapped for another. */
+@Composable
+private fun FoldArrow(folded: Boolean) {
+    val turn by animateFloatAsState(if (folded) 0f else 180f, Motion.control(), label = "fold")
+    Icon(Icons.Rounded.ExpandMore, contentDescription = null, tint = LocalAppColors.current.inkFaint, modifier = Modifier.rotate(turn))
 }
 
 /** "第 3 话 · 08:12" when the data has it. */
@@ -166,15 +175,12 @@ private fun RemoteWorkBody(ctx: LayerContext, subjectId: Long) {
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
         item(key = "list-only") { Notice(WorkCopy.LIST_ONLY) }
         when {
-            work == null -> item(key = "status") { Notice(WorkCopy.COULD_NOT_LOAD, warning = true) }
-            work.loading -> item(key = "status") { Notice(CommonCopy.LOADING) }
+            work == null -> item(key = "status") { Notice(WorkCopy.COULD_NOT_LOAD, rowMotion(), warning = true) }
+            work.loading -> item(key = "status") { Notice(CommonCopy.LOADING, rowMotion()) }
             work.failed || work.data == null -> item(key = "status") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Notice(WorkCopy.COULD_NOT_LOAD, Modifier.weight(1f), warning = true)
-                    TextAction(CommonCopy.RETRY, { actions.onRetryRemote(work.anime) })
-                }
+                NoticeAction(WorkCopy.COULD_NOT_LOAD, CommonCopy.RETRY, { actions.onRetryRemote(work.anime) }, rowMotion(), warning = true)
             }
-            work.data.points.isEmpty() -> item(key = "status") { Notice(WorkCopy.NO_POINTS) }
+            work.data.points.isEmpty() -> item(key = "status") { EmptyNote(WorkCopy.NO_POINTS, rowMotion()) }
             else -> items(work.data.points, key = { it.id }) { point ->
                 val id = "$subjectId::${point.id}"
                 val toggle = { actions.onToggleRemotePoint(work.anime, point) }
@@ -187,6 +193,7 @@ private fun RemoteWorkBody(ctx: LayerContext, subjectId: Long) {
                     color = color,
                     onOpen = toggle,
                     onToggle = toggle,
+                    modifier = rowMotion(),
                 )
             }
         }

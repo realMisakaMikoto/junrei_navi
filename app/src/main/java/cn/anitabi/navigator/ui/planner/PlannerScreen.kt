@@ -28,6 +28,9 @@ import java.time.LocalTime
 
 private val WIDE_MIN_WIDTH = 840.dp
 
+/** The preview lies above the settings and their option layers, so reaching it moves forward. */
+private const val PREVIEW_DEPTH = 2
+
 /** Card layers of the planner before a route exists. The route preview replaces them once a plan exists. */
 internal enum class PlannerLayer(val kind: String) {
     SETTINGS("planner:settings"),
@@ -95,6 +98,11 @@ internal fun PlannerScreen(
             mediumRatio = SheetRatios.of(kind),
             wide = wide,
             layerKey = layerKey,
+            layerDepth = when {
+                plan != null -> PREVIEW_DEPTH
+                layer == PlannerLayer.SETTINGS -> 0
+                else -> 1
+            },
             background = { insets -> mapContent(insets.mapPadding) },
             header = slots.header,
             body = slots.body,

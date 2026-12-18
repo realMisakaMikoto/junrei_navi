@@ -15,17 +15,12 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
@@ -41,7 +36,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.MapProvider
@@ -52,14 +46,19 @@ import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.design.ChoiceRow
+import cn.anitabi.navigator.ui.design.DialogAction
 import cn.anitabi.navigator.ui.design.InkButton
+import cn.anitabi.navigator.ui.design.InkDialog
 import cn.anitabi.navigator.ui.design.Notice
+import cn.anitabi.navigator.ui.design.RowGroup
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.Segmented
 import cn.anitabi.navigator.ui.design.SettingRow
+import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
+import cn.anitabi.navigator.ui.design.ToggleChip
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.modeLabel
 import java.time.Instant
@@ -121,27 +120,29 @@ private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, open: (
             optionTag = { TestTags.plannerMode(MODES[it].name) },
         )
         if (googleRouteBetaNotice(state.mode) != null) Notice(PlannerCopy.BETA)
-        SettingRow(PlannerCopy.START, { open(PlannerLayer.START) }, value = startLabel(state))
-        SettingRow(PlannerCopy.END, { open(PlannerLayer.END) }, value = endLabel(state))
-        if (state.mode == TravelMode.TRANSIT) {
-            SettingRow(PlannerCopy.STAY, { open(PlannerLayer.STAY) }, value = PlannerCopy.stay(state.dwellMinutesInput.toIntOrNull() ?: 0))
-        }
-        if (presentation.showTransitSchedule) {
-            val today = LocalDate.now(zone)
-            SettingRow(
-                PlannerCopy.TIME,
-                { open(PlannerLayer.TIME) },
-                value = transitScheduleLabel(state.transitTimeMode, state.transitDate, state.transitTime, today),
-            )
-        }
-        when {
-            state.mode != TravelMode.TRANSIT ->
-                SettingRow(PlannerCopy.PREFS, { open(PlannerLayer.PREFS) }, value = objectiveLabel(state.objective))
-            presentation.showTransitFilters -> SettingRow(
-                PlannerCopy.PREFS,
-                { open(PlannerLayer.PREFS) },
-                value = transitOptionsSummaryLabel(state.transitRoutingPreference, state.transitTravelModes),
-            )
+        RowGroup(Modifier.padding(top = Space.m)) {
+            SettingRow(PlannerCopy.START, { open(PlannerLayer.START) }, value = startLabel(state))
+            SettingRow(PlannerCopy.END, { open(PlannerLayer.END) }, value = endLabel(state))
+            if (state.mode == TravelMode.TRANSIT) {
+                SettingRow(PlannerCopy.STAY, { open(PlannerLayer.STAY) }, value = PlannerCopy.stay(state.dwellMinutesInput.toIntOrNull() ?: 0))
+            }
+            if (presentation.showTransitSchedule) {
+                val today = LocalDate.now(zone)
+                SettingRow(
+                    PlannerCopy.TIME,
+                    { open(PlannerLayer.TIME) },
+                    value = transitScheduleLabel(state.transitTimeMode, state.transitDate, state.transitTime, today),
+                )
+            }
+            when {
+                state.mode != TravelMode.TRANSIT ->
+                    SettingRow(PlannerCopy.PREFS, { open(PlannerLayer.PREFS) }, value = objectiveLabel(state.objective))
+                presentation.showTransitFilters -> SettingRow(
+                    PlannerCopy.PREFS,
+                    { open(PlannerLayer.PREFS) },
+                    value = transitOptionsSummaryLabel(state.transitRoutingPreference, state.transitTravelModes),
+                )
+            }
         }
         // The card is below the fold of the half open sheet, where a failure would go unnoticed.
         val errorInView = remember { BringIntoViewRequester() }
@@ -279,32 +280,39 @@ private fun TimeChoices(state: PlannerUiState, actions: PlannerActions, back: ()
         DatePickerDialog(
             onDismissRequest = { pendingMode = null },
             confirmButton = {
-                TextButton(
-                    enabled = dateState.selectedDateMillis != null,
+                DialogAction(
+                    PlannerCopy.NEXT,
                     onClick = {
                         pendingDate = Instant.ofEpochMilli(requireNotNull(dateState.selectedDateMillis)).atZone(ZoneOffset.UTC).toLocalDate()
                         showTime = true
                     },
-                ) { Text(PlannerCopy.NEXT) }
+                    enabled = dateState.selectedDateMillis != null,
+                    primary = true,
+                )
             },
-            dismissButton = { TextButton(onClick = { pendingMode = null }) { Text(CommonCopy.CANCEL) } },
+            dismissButton = { DialogAction(CommonCopy.CANCEL, { pendingMode = null }) },
+            shape = Shapes.dialog,
         ) { DatePicker(state = dateState) }
     } else {
         val initial = if (state.transitTimeMode == TransitTimeMode.NOW) LocalTime.now(zone) else state.transitTime
         val timeState = rememberTimePickerState(initial.hour, initial.minute, DateFormat.is24HourFormat(context))
         val close = { showTime = false; pendingMode = null }
-        AlertDialog(
+        InkDialog(
             onDismissRequest = close,
             title = { Text(if (mode == TransitTimeMode.ARRIVE_BY) PlannerCopy.ARRIVE_BY else PlannerCopy.DEPART_AT) },
             text = { TimePicker(state = timeState) },
             confirmButton = {
-                TextButton(onClick = {
-                    actions.onTransitScheduleChange(mode, pendingDate, LocalTime.of(timeState.hour, timeState.minute))
-                    close()
-                    back()
-                }) { Text(PlannerCopy.CONFIRM) }
+                DialogAction(
+                    PlannerCopy.CONFIRM,
+                    onClick = {
+                        actions.onTransitScheduleChange(mode, pendingDate, LocalTime.of(timeState.hour, timeState.minute))
+                        close()
+                        back()
+                    },
+                    primary = true,
+                )
             },
-            dismissButton = { TextButton(onClick = close) { Text(CommonCopy.CANCEL) } },
+            dismissButton = { DialogAction(CommonCopy.CANCEL, close) },
         )
     }
 }
@@ -337,20 +345,15 @@ private fun PreferenceChoices(state: PlannerUiState, actions: PlannerActions, ba
     val chosen = selectedTransitTravelModes(state.transitTravelModes)
     SectionTitle(PlannerCopy.TRANSIT_MODES)
     if (amapTransit) Notice(PlannerCopy.TRANSIT_MODES_FIXED)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
         allTransitTravelModes.forEach { mode ->
             val on = mode in chosen
-            FilterChip(
+            ToggleChip(
+                transitTravelModeLabel(mode),
                 selected = on,
-                onClick = { actions.onTransitTravelModeToggle(mode) },
-                // At least one kind of vehicle stays chosen.
+                onToggle = { actions.onTransitTravelModeToggle(mode) },
+                // At least one kind of vehicle stays chosen, so the last one cannot be switched off.
                 enabled = enabled && !amapTransit && (!on || chosen.size > 1),
-                label = { Text(transitTravelModeLabel(mode)) },
-                leadingIcon = if (on) {
-                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                } else {
-                    null
-                },
             )
         }
     }

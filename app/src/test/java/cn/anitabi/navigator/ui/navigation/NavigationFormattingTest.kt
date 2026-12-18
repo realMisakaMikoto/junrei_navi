@@ -14,9 +14,11 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.discovery.PanelDetent
+import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -91,10 +93,64 @@ class NavigationFormattingTest {
     }
 
     @Test
-    fun statusLineSaysStateLegAndDistance() {
+    fun theLargeFiguresAreTheLegUnderWayWithoutTheLegsAfterIt() {
+        val first = leg(start, a, a.id).copy(distanceMeters = 20_000.0, durationSeconds = 4_000.0)
+        val second = leg(a, b, b.id).copy(distanceMeters = 3_000.0, durationSeconds = 600.0)
+        val plan = plan(legs = listOf(first, second))
+        val straight = TourOptimizer.haversineMeters(start.coordinate, a.coordinate)
+        val onTheWay = running(plan, NavigationState.NAVIGATING)
+
+        val halfWay = navigationGlance(plan, onTheWay.copy(remainingDistanceMeters = straight / 2 + second.distanceMeters))
+        assertEquals(straight / 2, requireNotNull(halfWay).distanceMeters, 0.5)
+        assertEquals("half the straight way is half the planned time", 2_000.0, requireNotNull(halfWay.secondsLeft), 1.0)
+
+        // Without a position the route counts the whole leg, which is longer than the straight way.
+        val unlocated = navigationGlance(plan, onTheWay.copy(remainingDistanceMeters = first.distanceMeters + second.distanceMeters))
+        assertEquals(20_000.0, requireNotNull(unlocated).distanceMeters, 0.5)
+        assertEquals("never more than the planned time", 4_000.0, requireNotNull(unlocated.secondsLeft), 1.0)
+
+        val lastLeg = navigationGlance(plan, running(plan, NavigationState.NAVIGATING, legIndex = 1).copy(remainingDistanceMeters = 900.0))
+        assertEquals(900.0, requireNotNull(lastLeg).distanceMeters, 0.5)
+    }
+
+    @Test
+    fun aRideHasNoGuessedArrivalAndAStopHasNoFigures() {
+        val ride = leg(start, a, a.id).copy(
+            distanceMeters = 5_000.0,
+            durationSeconds = 900.0,
+            transit = TransitLegDetails(vehicleMode = "SUBWAY"),
+        )
+        val plan = plan(legs = listOf(ride), mode = TravelMode.TRANSIT)
+        val riding = running(plan, NavigationState.NAVIGATING).copy(remainingDistanceMeters = 5_000.0)
+
+        assertNull("the timetable says when a ride arrives", requireNotNull(navigationGlance(plan, riding)).secondsLeft)
+        assertNull("no distance is known yet", navigationGlance(plan, riding.copy(remainingDistanceMeters = 0.0)))
+        listOf(NavigationState.PLANNED, NavigationState.DWELLING, NavigationState.COMPLETED, NavigationState.ENDED).forEach { state ->
+            assertNull("$state", navigationGlance(plan, running(plan, state).copy(remainingDistanceMeters = 5_000.0)))
+        }
+        val external = plan().forExternalMap(ExternalMapApp.GOOGLE_MAPS)
+        assertNull(navigationGlance(external, running(external, NavigationState.NAVIGATING).copy(remainingDistanceMeters = 5_000.0)))
+    }
+
+    @Test
+    fun theArrivalIsAClockTimeToTheNearestMinute() {
+        assertEquals("10:00", arrivalClock(600.0, LocalTime.of(9, 50, 20)))
+        assertEquals("10:01", arrivalClock(600.0, LocalTime.of(9, 50, 40)))
+        assertEquals("past midnight", "00:00", arrivalClock(40.0, LocalTime.of(23, 59, 30)))
+    }
+
+    @Test
+    fun statusLineSaysStateLegAndWhatTheWholeRouteHasLeft() {
         val plan = plan()
         val navigating = running(plan, NavigationState.NAVIGATING).copy(remainingDistanceMeters = 850.0)
-        assertEquals("第 1 段 · 共 2 段 · 还有 850 米", navigationStatusLine(plan, navigating))
+        assertEquals("第 1 段 · 共 2 段 · 全程还有 850 米", navigationStatusLine(plan, navigating))
+        // On the last leg the large figure already says how far it is.
+        val lastLeg = running(plan, NavigationState.NAVIGATING, legIndex = 1).copy(remainingDistanceMeters = 850.0)
+        assertEquals("第 2 段 · 共 2 段", navigationStatusLine(plan, lastLeg))
+        // Before setting off there is no figure, so the line still says it.
+        val notStarted = running(plan, NavigationState.PLANNED, legIndex = 1).copy(remainingDistanceMeters = 850.0)
+        assertNull(navigationGlance(plan, notStarted))
+        assertTrue(requireNotNull(navigationStatusLine(plan, notStarted)).endsWith("第 2 段 · 共 2 段 · 全程还有 850 米"))
         // Unknown distance is left out rather than shown as zero.
         assertEquals("第 1 段 · 共 2 段", navigationStatusLine(plan, navigating.copy(remainingDistanceMeters = 0.0)))
         // Dwelling before the first leg still reads as leg 1.

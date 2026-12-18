@@ -9,16 +9,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,10 +33,8 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.navigation.LocationCheckConclusion
@@ -49,10 +43,11 @@ import cn.anitabi.navigator.navigation.conclusion
 import cn.anitabi.navigator.navigation.details
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
-import cn.anitabi.navigator.ui.design.IconAction
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.OutlineButton
+import cn.anitabi.navigator.ui.design.PageBar
+import cn.anitabi.navigator.ui.design.PageTitle
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.Space
 import kotlinx.coroutines.CancellationException
@@ -99,7 +94,7 @@ internal fun LocationCheckScreen(
     val running = finished != requested
     val c = LocalAppColors.current
     Column(Modifier.fillMaxSize().background(c.surface)) {
-        LocationCheckHeader(onBack)
+        PageBar(CommonCopy.BACK, onBack)
         Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier
@@ -108,6 +103,7 @@ internal fun LocationCheckScreen(
                     .navigationBarsPadding()
                     .padding(start = Space.l, end = Space.l, bottom = Space.xxl),
             ) {
+                PageTitle(SettingsCopy.LOCATION_CHECK)
                 Text(
                     if (running) SettingsCopy.LOCATION_CHECK_RUNNING else conclusion.sentence(),
                     style = MaterialTheme.typography.bodyLarge,
@@ -118,22 +114,6 @@ internal fun LocationCheckScreen(
                 Notice(SettingsCopy.LOCATION_CHECK_PRIVACY)
             }
         }
-    }
-}
-
-@Composable
-private fun LocationCheckHeader(onBack: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 56.dp).padding(horizontal = Space.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconAction(Icons.AutoMirrored.Rounded.ArrowBack, CommonCopy.BACK, onBack)
-        Text(
-            SettingsCopy.LOCATION_CHECK,
-            style = MaterialTheme.typography.titleLarge,
-            color = LocalAppColors.current.ink,
-            modifier = Modifier.padding(start = Space.xs).semantics { heading() },
-        )
     }
 }
 

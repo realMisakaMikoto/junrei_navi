@@ -14,12 +14,10 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +32,10 @@ import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.security.AppSettingsStore
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
+import cn.anitabi.navigator.ui.design.DialogAction
+import cn.anitabi.navigator.ui.design.InkDialog
+import cn.anitabi.navigator.ui.design.InkProgress
+import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import kotlin.coroutines.resume
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -190,8 +192,8 @@ private fun HandoffPage(state: HandoffUiState, onConfirm: () -> Unit, onRetry: (
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (state is HandoffUiState.Working) {
-                CircularProgressIndicator()
-                Text(ExternalMapCopy.WORKING, style = MaterialTheme.typography.bodyLarge)
+                Text(ExternalMapCopy.WORKING, style = MaterialTheme.typography.bodyLarge, color = LocalAppColors.current.inkMuted)
+                InkProgress(Modifier.width(WORKING_LINE_WIDTH))
             }
         }
     }
@@ -232,12 +234,13 @@ private fun HandoffDialog(
     dismiss: String,
     onConfirm: () -> Unit,
     onClose: () -> Unit,
-) = AlertDialog(
+) = InkDialog(
     onDismissRequest = onClose,
     title = { Text(title) },
     text = { Text(body) },
-    confirmButton = {
-        TextButton(onClick = onConfirm, modifier = Modifier.testTag("handoff-confirm")) { Text(confirm) }
-    },
-    dismissButton = { TextButton(onClick = onClose) { Text(dismiss) } },
+    confirmButton = { DialogAction(confirm, onConfirm, Modifier.testTag("handoff-confirm"), primary = true) },
+    dismissButton = { DialogAction(dismiss, onClose) },
 )
+
+/** The line that moves under "正在打开" while the map app is being called. */
+private val WORKING_LINE_WIDTH = 120.dp

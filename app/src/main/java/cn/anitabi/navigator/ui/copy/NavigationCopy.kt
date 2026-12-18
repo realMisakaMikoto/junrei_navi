@@ -38,7 +38,12 @@ object NavigationCopy {
     const val WALK_TO_NEXT = "步行到下一段"
     const val TAXI_TO_NEXT = "打车到下一段"
     fun leg(index: Int, total: Int) = "第 $index 段 · 共 $total 段"
-    fun remaining(distance: String) = "还有 $distance"
+    /** Above the large distance to the end of the leg under way. */
+    const val LEFT = "还有"
+    const val ARRIVAL = "预计到达"
+
+    /** What the whole route still has, beside the large figure for the leg under way. */
+    fun remainingRoute(distance: String) = "全程还有 $distance"
     fun towards(direction: String) = "开往 $direction"
     fun stopCount(n: Int) = "$n 站"
     fun platform(name: String) = "站台 $name"

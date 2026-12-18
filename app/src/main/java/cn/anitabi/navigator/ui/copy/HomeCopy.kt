@@ -52,6 +52,7 @@ object PointCopy {
     const val OPEN_LINK = "打开链接"
     const val NO_IMAGE = "没有截图"
     const val UNNAMED = "未命名地点"
+    const val STRAIGHT = "直线距离"
     fun source(name: String) = "来源：$name"
     fun overlap(n: Int) = "这里有 $n 个地点"
 }
@@ -64,6 +65,7 @@ object TripCopy {
     const val MIXED_REGIONS = "中国大陆和其他地区的地点不能排进同一条路线"
     const val CLEAR_TITLE = "清空行程？"
     const val EMPTY = "还没有地点，在地图或作品里点加号加入"
+    const val FIND = "去找地点"
     fun clearBody(n: Int) = "$n 个地点会从行程里移除"
     fun pill(n: Int) = "行程 · $n"
 }
