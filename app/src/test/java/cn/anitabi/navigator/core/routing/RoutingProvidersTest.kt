@@ -131,6 +131,72 @@ class RoutingProvidersTest {
     }
 
     @Test
+    fun `a walk served in place of a Transitous ride keeps the requested time and Google as its source`() = runBlocking {
+        val from = GeoPoint(38.5, -120.2)
+        val to = GeoPoint(43.252, -126.453)
+        server.enqueue(MockResponse().setBody(servedWalk(provider = "GOOGLE")))
+        server.enqueue(MockResponse().setBody(servedWalk(provider = "GOOGLE")))
+        val provider = BackendTransitJourneyProvider(api)
+
+        val departing = provider.journey(
+            from, to, TransitJourneyQuery(departureTime = "2026-07-29T09:00:00+09:00"), RoutingProviderContext.TRANSITOUS,
+        )
+        val arriving = provider.journey(
+            from, to, TransitJourneyQuery(arrivalTime = "2026-07-29T10:00:00+09:00"), RoutingProviderContext.TRANSITOUS,
+        )
+
+        assertEquals("2026-07-29T09:00:00+09:00", departing.departureTime)
+        assertEquals("2026-07-29T09:10:00+09:00", departing.arrivalTime)
+        assertEquals("2026-07-29T09:50:00+09:00", arriving.departureTime)
+        assertEquals("2026-07-29T10:00:00+09:00", arriving.arrivalTime)
+        val leg = departing.legs.single()
+        assertEquals(TravelMode.WALK, leg.mode)
+        assertEquals(MapProvider.GOOGLE, leg.provider)
+        assertEquals(GOOGLE_ROUTES_SOURCE, leg.source)
+        assertEquals(from to to, leg.from to leg.to)
+        assertEquals(3, leg.geometry.size)
+        assertEquals("直行", leg.steps.single().instruction)
+        repeat(2) { assertEquals("1", server.takeRequest().getHeader(BackendApi.WALK_FALLBACK_HEADER)) }
+    }
+
+    @Test
+    fun `a walk served in the AMap region stays with AMap`() = runBlocking {
+        server.enqueue(MockResponse().setBody(servedWalk(provider = "AMAP")))
+
+        val journey = BackendTransitJourneyProvider(api).journey(
+            from = GeoPoint(38.5, -120.2),
+            to = GeoPoint(43.252, -126.453),
+            query = TransitJourneyQuery(departureTime = "2026-07-29T09:00:00+08:00"),
+            context = RoutingProviderContext.AMAP,
+        )
+
+        assertEquals(MapProvider.AMAP, journey.legs.single().provider)
+        assertEquals(600.0, journey.legs.single().durationSeconds, 0.0)
+    }
+
+    @Test
+    fun `a served walk must be one stretch`() {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"distanceMeters":0,"durationSeconds":0,"legs":[],"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"TEST_ONLY-v1","servedMode":"WALK"}""",
+            ),
+        )
+        assertThrows(ApiException.InvalidResponse::class.java) {
+            runBlocking {
+                BackendTransitJourneyProvider(api).journey(
+                    from = GeoPoint(35.0, 139.0),
+                    to = GeoPoint(35.001, 139.0),
+                    query = TransitJourneyQuery(departureTime = "2026-07-29T09:00:00+09:00"),
+                    context = RoutingProviderContext.TRANSITOUS,
+                )
+            }
+        }
+    }
+
+    private fun servedWalk(provider: String): String =
+        """{"distanceMeters":1000,"durationSeconds":600,"legs":[{"distanceMeters":1000,"durationSeconds":600,"encodedPolyline":"_p~iF~ps|U_ulLnnqC_mqNvxq`@","steps":[{"travelMode":"WALK","distanceMeters":1000,"durationSeconds":600,"instruction":"直行"}]}],"provider":"$provider","coordinateSystem":"WGS84","regionDataVersion":"TEST_ONLY-v1","servedMode":"WALK"}"""
+
+    @Test
     fun `arrive-by journey includes the trailing walk in its actual arrival`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(

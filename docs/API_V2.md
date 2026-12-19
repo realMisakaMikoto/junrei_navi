@@ -38,7 +38,7 @@ v2 在现有 Firebase 匿名鉴权、HTTPS、JSON、HMAC-IP 防滥用和会话�
 
 ### `POST /v2/matrix`
 
-请求体沿用 v1 的 2–10 个 `coordinates`、道路 `mode`、`objective` 和可选 `departureTime`。Google 返回 WGS84；高德请求先在服务器上换算成 GCJ-02，上游 GCJ-02 结果以相同 precision-5 encoded-polyline 算法规范化（若响应包含折线）。
+请求体沿用 v1 的 2–10 个 `coordinates`、道路 `mode`、`objective` 和可选 `departureTime`。Google 返回 WGS84；高德请求先通过官方坐标转换，上游 GCJ-02 结果以相同 precision-5 encoded-polyline 算法规范化（若响应包含折线）。
 
 ### `POST /v2/route`
 

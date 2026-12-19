@@ -13,6 +13,7 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.backend.BackendApi
 import cn.anitabi.navigator.data.network.backend.BackendRouteLeg
+import cn.anitabi.navigator.data.network.backend.BackendRouteResponse
 import cn.anitabi.navigator.data.network.backend.BackendRouteStep
 import java.time.OffsetDateTime
 import kotlin.math.roundToLong
@@ -60,6 +61,27 @@ data class TravelMatrix(
 )
 
 data class RoadRoute(val segments: List<RoadRouteSegment>)
+
+internal fun RoadRoute.toTourLegs(
+    points: List<GeoPoint>,
+    mode: TravelMode,
+    destinationPointIds: List<String?>,
+): List<TourLeg> =
+    segments.mapIndexed { index, segment ->
+        TourLeg(
+            from = points[index],
+            to = points[index + 1],
+            mode = mode,
+            geometry = segment.geometry,
+            steps = segment.steps,
+            distanceMeters = segment.distanceMeters,
+            durationSeconds = segment.durationSeconds,
+            source = segment.provider.routeSource(),
+            provider = segment.provider,
+            coordinateSystem = segment.coordinateSystem,
+            destinationPointId = destinationPointIds.getOrNull(index),
+        )
+    }
 
 data class RoadRouteSegment(
     val geometry: List<GeoPoint>,
@@ -117,27 +139,28 @@ class BackendRoadRoutingProvider(private val api: BackendApi) : ProviderAwareRoa
         mode: TravelMode,
         points: List<GeoPoint>,
         context: RoutingProviderContext,
-    ): RoadRoute {
-        val response = api.route(
-            mode = mode,
-            locations = points,
-            expectedProvider = context.provider,
-            expectedCoordinateSystem = context.responseCoordinateSystem,
-        )
-        if (response.legs.size != points.size - 1) {
-            throw ApiException.InvalidResponse(IllegalStateException("Route leg count does not match locations"))
-        }
-        return RoadRoute(
-            response.legs.mapIndexed { index, leg ->
-                leg.toRoadSegment(
-                    from = points[index],
-                    to = points[index + 1],
-                    provider = response.provider,
-                    coordinateSystem = response.coordinateSystem,
-                )
-            },
-        )
+    ): RoadRoute = api.route(
+        mode = mode,
+        locations = points,
+        expectedProvider = context.provider,
+        expectedCoordinateSystem = context.responseCoordinateSystem,
+    ).toRoadRoute(points)
+}
+
+private fun BackendRouteResponse.toRoadRoute(points: List<GeoPoint>): RoadRoute {
+    if (legs.size != points.size - 1) {
+        throw ApiException.InvalidResponse(IllegalStateException("Route leg count does not match locations"))
     }
+    return RoadRoute(
+        legs.mapIndexed { index, leg ->
+            leg.toRoadSegment(
+                from = points[index],
+                to = points[index + 1],
+                provider = provider,
+                coordinateSystem = coordinateSystem,
+            )
+        },
+    )
 }
 
 private fun BackendRouteLeg.toRoadSegment(
@@ -228,7 +251,9 @@ class BackendTransitJourneyProvider(private val api: BackendApi) : ProviderAware
             transitTravelModes = query.transitTravelModes,
             expectedProvider = context.provider,
             expectedCoordinateSystem = context.responseCoordinateSystem,
+            walkFallbackProvider = context.walkingContext().provider,
         )
+        if (response.walkFallback) return response.toRoadRoute(listOf(from, to)).toWalkingJourney(from, to, query)
         val routeSteps = response.legs.flatMap(BackendRouteLeg::steps)
         val provider = response.provider
         val coordinateSystem = response.coordinateSystem
