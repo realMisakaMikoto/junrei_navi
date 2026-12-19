@@ -191,27 +191,31 @@ test("usage estimators exactly account for conversion, distance, geocode, and ro
   const client = new AmapRoutesClient({ apiKey: TEST_KEY, signingSecret: TEST_SECRET });
   assert.deepEqual(
     usageForMatrix({ mode: "DRIVE", coordinates: three, objective: "FASTEST" }),
-    { conversion: 0, geocode: 0, distance: 3, route: 0 },
+    { conversion: 1, geocode: 0, distance: 3, route: 0 },
   );
   assert.deepEqual(
     usageForMatrix({ mode: "BICYCLE", coordinates: three, objective: "SHORTEST" }),
-    { conversion: 0, geocode: 0, distance: 2, route: 0 },
+    { conversion: 1, geocode: 0, distance: 2, route: 0 },
   );
   assert.deepEqual(
     usageForRoute({ mode: "DRIVE", locations: syntheticCoordinates(12) }),
-    { conversion: 0, geocode: 0, distance: 0, route: 11 },
+    { conversion: 1, geocode: 0, distance: 0, route: 11 },
   );
   assert.deepEqual(
     usageForRoute({ mode: "TRANSIT", locations: three }),
-    { conversion: 0, geocode: 3, distance: 0, route: 2 },
+    { conversion: 1, geocode: 3, distance: 0, route: 2 },
   );
   assert.deepEqual(
     client.usageForMatrix({ mode: "DRIVE", coordinates: three, objective: "FASTEST" }),
-    [{ bucket: "distance", units: 3 }],
+    [
+      { bucket: "conversion", units: 1 },
+      { bucket: "distance", units: 3 },
+    ],
   );
   assert.deepEqual(
     client.usageForRoute({ mode: "TRANSIT", locations: three }),
     [
+      { bucket: "conversion", units: 1 },
       { bucket: "geocode", units: 3 },
       { bucket: "route", units: 2 },
     ],
@@ -226,6 +230,7 @@ test("driving route preserves exact adjacent legs and re-encodes GCJ-02 geometry
     signingSecret: TEST_SECRET,
     fetch: async (input) => {
       const url = new URL(String(input));
+      if (fixedEndpoint(url) === AMAP_CONVERT_URL) return conversionResponse(url);
       assert.equal(fixedEndpoint(url), AMAP_DRIVING_URL);
       capturedDrivingUrls.push(url);
       return roadResponse({ unknownBody: "must-not-pass-through" });
@@ -237,8 +242,8 @@ test("driving route preserves exact adjacent legs and re-encodes GCJ-02 geometry
   assert.deepEqual(
     capturedDrivingUrls.map((url) => [url.searchParams.get("origin"), url.searchParams.get("destination")]),
     [
-      [gcjPair(coordinates[0]), gcjPair(coordinates[1])],
-      [gcjPair(coordinates[1]), gcjPair(coordinates[2])],
+      [officialPair(coordinates[0]), officialPair(coordinates[1])],
+      [officialPair(coordinates[1]), officialPair(coordinates[2])],
     ],
   );
   assert.equal(capturedDrivingUrls.every((url) => !url.searchParams.has("waypoints")), true);
@@ -257,6 +262,7 @@ test("v5 road steps take their maneuver from the nested navi action", async () =
     signingSecret: TEST_SECRET,
     fetch: async (input) => {
       const url = new URL(String(input));
+      if (fixedEndpoint(url) === AMAP_CONVERT_URL) return conversionResponse(url);
       return roadResponse({ action: undefined, navi: { action: "左转", assistant_action: "" } });
     },
   });
@@ -276,7 +282,8 @@ test("walking and bicycle multi-leg routes call only their fixed v5 endpoints", 
       signingSecret: TEST_SECRET,
       fetch: async (input) => {
         const url = new URL(String(input));
-          assert.equal(fixedEndpoint(url), endpoint);
+        if (fixedEndpoint(url) === AMAP_CONVERT_URL) return conversionResponse(url);
+        assert.equal(fixedEndpoint(url), endpoint);
         routeCalls += 1;
         return mode === "BICYCLE" ? bicycleResponse() : roadResponse();
       },
@@ -296,9 +303,11 @@ test("transit reverse-geocodes cities, maps departure strategy, and merges norma
   let active = 0;
   let maximumActive = 0;
   const transitUrls: URL[] = [];
+  const geocodedPlaces: string[] = [];
   const client = new AmapRoutesClient({
     apiKey: TEST_KEY,
     signingSecret: TEST_SECRET,
+    requestStartsPerSecond: 1_000,
     now: () => new Date("2026-08-09T03:04:00Z"),
     fetch: async (input) => {
       const url = new URL(String(input));
@@ -307,8 +316,10 @@ test("transit reverse-geocodes cities, maps departure strategy, and merges norma
       maximumActive = Math.max(maximumActive, active);
       await delay(2);
       active -= 1;
+      if (endpoint === AMAP_CONVERT_URL) return conversionResponse(url);
       if (endpoint === AMAP_REVERSE_GEOCODE_URL) {
         geocodeCalls += 1;
+        geocodedPlaces.push(requireQuery(url, "location"));
         return amapJson({
           regeocode: {
             addressComponent: {
@@ -335,7 +346,16 @@ test("transit reverse-geocodes cities, maps departure strategy, and merges norma
 
   assert.equal(geocodeCalls, 3);
   assert.equal(transitCalls, 2);
-  assert.equal(maximumActive, 3);
+  // The cities are looked up while AMap converts the points, from this process's own conversion.
+  assert.equal(maximumActive, 4);
+  assert.deepEqual(geocodedPlaces.sort(), coordinates.map(localPair).sort());
+  assert.deepEqual(
+    transitUrls.map((url) => [url.searchParams.get("origin"), url.searchParams.get("destination")]),
+    [
+      [officialPair(coordinates[0]), officialPair(coordinates[1])],
+      [officialPair(coordinates[1]), officialPair(coordinates[2])],
+    ],
+  );
   assert.equal(route.legs.length, 2);
   assert.equal(route.distanceMeters, 2000);
   assert.equal(route.durationSeconds, 1200);
@@ -369,6 +389,7 @@ test("transit NOW uses the injected clock and unsupported arrival/filter semanti
     fetch: async (input) => {
       const url = new URL(String(input));
       const endpoint = fixedEndpoint(url);
+      if (endpoint === AMAP_CONVERT_URL) return conversionResponse(url);
       if (endpoint === AMAP_REVERSE_GEOCODE_URL) {
         return amapJson({ regeocode: { addressComponent: { adcode: "110000" } } });
       }
@@ -418,14 +439,16 @@ test("a call refused for too many requests in a second is made once more after a
       requestStartSleep: async (milliseconds) => {
         waits.push(milliseconds);
       },
-      fetch: async () => {
+      fetch: async (input) => {
+        const url = new URL(String(input));
         calls += 1;
-        return calls === 1 ? Response.json({ status: "0", infocode }) : roadResponse();
+        if (calls === 1) return Response.json({ status: "0", infocode });
+        return fixedEndpoint(url) === AMAP_CONVERT_URL ? conversionResponse(url) : roadResponse();
       },
     });
     const route = await client.route({ mode: "WALK", locations: syntheticCoordinates(2) });
     assert.equal(route.legs.length, 1);
-    assert.equal(calls, 2);
+    assert.equal(calls, 3);
     assert.deepEqual(waits, [1_100]);
   }
 });
@@ -636,10 +659,14 @@ function verifySignature(url: URL): void {
   );
 }
 
-function gcjPair(coordinate: Coordinate | undefined): string | undefined {
+/** What the fake conversion answers: the point itself, which no local conversion would give. */
+function officialPair(coordinate: Coordinate | undefined): string | undefined {
   if (coordinate === undefined) return undefined;
-  const { latitude, longitude } = wgs84ToGcj02(coordinate);
-  return `${Number(longitude.toFixed(6))},${Number(latitude.toFixed(6))}`;
+  return `${Number(coordinate.longitude.toFixed(6))},${Number(coordinate.latitude.toFixed(6))}`;
+}
+
+function localPair(coordinate: Coordinate): string | undefined {
+  return officialPair(wgs84ToGcj02(coordinate));
 }
 
 function hasCode(code: string): (error: unknown) => boolean {

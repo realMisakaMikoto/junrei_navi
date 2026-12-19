@@ -60,7 +60,7 @@ test("the candidate image packages a bounded AMap real-provider smoke", () => {
   for (const mode of ["DRIVE", "WALK", "BICYCLE", "TRANSIT"]) {
     assert.match(smoke, new RegExp(`mode: "${mode}"`));
   }
-  assert.match(smoke, /MAX_CONVERSION_DIFFERENCE_METERS = 1;/);
+  assert.match(smoke, /MAX_CONVERSION_DIFFERENCE_METERS = 10;/);
   assert.match(smoke, /openAmapConnection/);
   assert.doesNotMatch(smoke, /console\.(?:log|error)\([^\n]*(?:apiKey|signingSecret)/);
   assert.match(runbook, /node scripts\/amap-live-smoke\.mjs/);

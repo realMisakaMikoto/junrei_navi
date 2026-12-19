@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
-import { AMAP_DISTANCE_URL, AmapRoutesClient, usageForMatrix } from "../src/amap/routes.js";
+import { AMAP_CONVERT_URL, AMAP_DISTANCE_URL, AmapRoutesClient, usageForMatrix } from "../src/amap/routes.js";
 import type { Coordinate, NormalizedMatrix } from "../src/contract.js";
 import { haversineMeters } from "../src/geo/distance.js";
 
@@ -68,6 +68,7 @@ test("a walking matrix measures each pair once and uses it in both directions", 
   const matrix = await client.matrix(request);
 
   assert.deepEqual(calls.map(({ type, origins }) => [type, origins.length]), [["3", 1], ["3", 2]]);
+  assert.deepEqual(calls.map(({ destination }) => destination), ["110,30.01", "110.01,30.01"]);
   assert.equal(calls.length, usageForMatrix(request).distance);
   assert.deepEqual(pair(matrix, 1, 2), { distanceMeters: 1_001, durationSeconds: 801 });
   assert.equal(matrix.elements.length, 9);
@@ -108,7 +109,8 @@ test("a pair AMap gives no length for is estimated instead of failing the order"
   }
   const refused = new AmapRoutesClient({
     ...CREDENTIALS,
-    fetch: async () => Response.json({ status: "0", infocode: "20801" }),
+    fetch: async (input) =>
+      conversionResponse(new URL(String(input))) ?? Response.json({ status: "0", infocode: "20801" }),
   });
   const matrix = await refused.matrix({ mode: "WALK", coordinates: NEAR, objective: "FASTEST" });
   assert.equal(matrix.elements.every(({ status }) => status === "OK"), true);
@@ -122,7 +124,8 @@ test("an upstream failure is not hidden behind estimates", async () => {
   );
   const exhausted = new AmapRoutesClient({
     ...CREDENTIALS,
-    fetch: async () => Response.json({ status: "0", infocode: "10044" }),
+    fetch: async (input) =>
+      conversionResponse(new URL(String(input))) ?? Response.json({ status: "0", infocode: "10044" }),
   });
   await assert.rejects(
     exhausted.matrix({ mode: "BICYCLE", coordinates: NEAR, objective: "FASTEST" }),
@@ -148,6 +151,8 @@ function distanceClient(answer: (call: DistanceCall) => Promise<readonly Distanc
     ...CREDENTIALS,
     fetch: async (input) => {
       const url = new URL(String(input));
+      const converted = conversionResponse(url);
+      if (converted !== undefined) return converted;
       assert.equal(`${url.origin}${url.pathname}`, AMAP_DISTANCE_URL);
       const call = {
         type: url.searchParams.get("type"),
@@ -159,6 +164,13 @@ function distanceClient(answer: (call: DistanceCall) => Promise<readonly Distanc
     },
   });
   return { client, calls };
+}
+
+/** Answers the conversion with the points themselves, so the distances show which points were sent. */
+function conversionResponse(url: URL): Response | undefined {
+  if (`${url.origin}${url.pathname}` !== AMAP_CONVERT_URL) return undefined;
+  const locations = (url.searchParams.get("locations") ?? "").replaceAll("|", ";");
+  return Response.json({ status: "1", infocode: "10000", locations });
 }
 
 function pair(matrix: NormalizedMatrix, originIndex: number, destinationIndex: number): {

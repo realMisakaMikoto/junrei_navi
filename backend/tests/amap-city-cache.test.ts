@@ -3,7 +3,12 @@ import { inspect } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { CityCodeCache } from "../src/amap/city-cache.js";
-import { AMAP_REVERSE_GEOCODE_URL, AMAP_TRANSIT_URL, AmapRoutesClient } from "../src/amap/routes.js";
+import {
+  AMAP_CONVERT_URL,
+  AMAP_REVERSE_GEOCODE_URL,
+  AMAP_TRANSIT_URL,
+  AmapRoutesClient,
+} from "../src/amap/routes.js";
 import type { Coordinate, RouteRequest } from "../src/contract.js";
 
 const PLACE_A = { latitude: 30.123456, longitude: 110.654321 };
@@ -124,6 +129,9 @@ function transitClient(cityCodes?: CityCodeCache, options: { failFirstGeocode?: 
     fetch: async (input) => {
       const url = new URL(String(input));
       const endpoint = `${url.origin}${url.pathname}`;
+      if (endpoint === AMAP_CONVERT_URL) {
+        return amapJson({ locations: (url.searchParams.get("locations") ?? "").replaceAll("|", ";") });
+      }
       if (endpoint === AMAP_REVERSE_GEOCODE_URL) {
         geocodeCalls += 1;
         if (options.failFirstGeocode === true && geocodeCalls === 1) return new Response(null, { status: 503 });
