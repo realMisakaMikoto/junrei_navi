@@ -45,7 +45,7 @@ internal fun DiscoveryDotsEffect(
         val display = state.displayPoints
         // Conflated, never restarted: a list republished faster than the settle delay still draws.
         snapshotFlow { points.value }.conflate().collect { latest ->
-            delay(DOT_LAYER_SETTLE_MILLIS)
+            if (active.wholeDots?.areOf(latest, display) != true) delay(DOT_LAYER_SETTLE_MILLIS)
             try { showDots(active, scene, display, latest) }
             catch (error: CancellationException) { throw error }
             catch (_: RuntimeException) { events.value.onUnavailable() }
@@ -67,20 +67,28 @@ private suspend fun showDots(
     display: Map<String, GeoPoint>,
     points: List<DiscoveryMapPoint>,
 ) {
-    val inputs = withContext(Dispatchers.Default) {
-        points.mapNotNull { point ->
-            display[point.id]?.let { DiscoveryDotInput(point.id, point.subjectId, it, point.colorArgb) }
-        }
-    }
-    val signature = withContext(Dispatchers.Default) { DiscoveryDotSnapshot.signatureOf(inputs) }
-    val key = DiscoveryDotLayerKey(signature, scene.darkTheme)
+    val known = listOfNotNull(session.dots.snapshot, session.wholeDots?.snapshot)
+    val snapshot = session.wholeDots?.takeIf { it.areOf(points, display) }?.snapshot
+        ?: withContext(Dispatchers.Default) { dotSnapshot(points, display, known) }
+    if (scene.showsEveryWork) session.wholeDots = DiscoveryWholeDots(points, display, snapshot)
+    val key = DiscoveryDotLayerKey(snapshot.signature, scene.darkTheme)
     if (key == session.dots.key) return
-    val snapshot = withContext(Dispatchers.Default) {
-        val worker = coroutineContext
-        DiscoveryDotSnapshot.build(inputs) { worker.ensureActive() }
-    }
     session.dots.show(DiscoveryDotSource(snapshot, discoveryDotStrokeColor(scene.darkTheme)), key)
     session.dotRevision++
+}
+
+/** The dots of [points]: one of the [known] sets if it is the same, as after a change of details only. */
+private suspend fun dotSnapshot(
+    points: List<DiscoveryMapPoint>,
+    display: Map<String, GeoPoint>,
+    known: List<DiscoveryDotSnapshot>,
+): DiscoveryDotSnapshot {
+    val inputs = points.mapNotNull { point ->
+        display[point.id]?.let { DiscoveryDotInput(point.id, point.subjectId, it, point.colorArgb) }
+    }
+    val signature = DiscoveryDotSnapshot.signatureOf(inputs)
+    val worker = coroutineContext
+    return known.find { it.signature == signature } ?: DiscoveryDotSnapshot.build(inputs) { worker.ensureActive() }
 }
 
 /** Reads the settled view: the dots inside the visible content area and the covers to show. */

@@ -33,7 +33,7 @@ internal fun WorldPoint.toGeo(): GeoPoint {
 }
 
 /** The east-west offset from [this] to [other] along the shorter way round the world. */
-private fun WorldPoint.wrappedDx(other: WorldPoint): Double {
+internal fun WorldPoint.wrappedDx(other: WorldPoint): Double {
     val dx = other.x - x
     return when {
         dx > .5 -> dx - 1.0
@@ -71,6 +71,27 @@ internal fun measuredWorldPixelsAtZoomZero(center: GeoPoint, zoom: Float, projec
     if (!pixels.isFinite() || pixels < 1.0) return null
     return pixels / (spanDegrees / 360.0) / 2.0.pow(zoom.toDouble())
 }
+
+/**
+ * About what a phone shows around the middle of [camera], whichever way the map is turned. For
+ * asking what is there while the map itself shows only some works.
+ */
+internal fun boundsAround(camera: DiscoveryCameraPosition): DiscoveryGeoBounds {
+    val middle = camera.center.toWorld()
+    val reach = AREA_REACH_DP / worldPixels(WORLD_DP, camera.zoom)
+    return visibleGeoBounds(
+        south = WorldPoint(middle.x, middle.y + reach).toGeo().latitude,
+        west = camera.center.longitude - reach * 360.0,
+        north = WorldPoint(middle.x, middle.y - reach).toGeo().latitude,
+        east = camera.center.longitude + reach * 360.0,
+    )
+}
+
+/** Half the width of a common phone. */
+private const val AREA_REACH_DP = 200.0
+
+/** The width of the world at zoom 0 in the zoom scale of [DiscoveryCameraPosition]. */
+private const val WORLD_DP = 256.0
 
 private fun wrapLongitude(longitude: Double): Double = ((longitude + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
 

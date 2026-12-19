@@ -67,7 +67,7 @@ class DiscoveryViewportSelectionRegressionTest {
 
     @Test fun changingFilterImmediatelyInvalidatesTheOldArea() = runTest(dispatcher) {
         val vm = owner()
-        vm.toggleFilter(1)
+        vm.setPinned(listOf(1), pinned = true)
         assertTrue(vm.state.value.visibleIds.isEmpty())
     }
 
@@ -183,9 +183,9 @@ class DiscoveryViewportSelectionRegressionTest {
     @Test fun filterRoundTripDoesNotMakeOldTokenValidAgain() = runTest(dispatcher) {
         val vm = owner()
         val old = vm.state.value.viewportToken
-        vm.toggleFilter(1)
-        vm.toggleFilter(1)
-        assertTrue(vm.state.value.filters.isEmpty())
+        vm.setPinned(listOf(1), pinned = true)
+        vm.clearPins()
+        assertFalse(vm.state.value.scope.isLimited)
         assertFalse(vm.viewportCalculated(old, setOf("1::a")))
         assertTrue(vm.state.value.viewportToken.filterRevision > old.filterRevision)
     }

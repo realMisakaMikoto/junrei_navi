@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 
 /**
- * dataVersion identifies the coordinate/member set, including active subject filters.
+ * dataVersion identifies the coordinate/member set, including which works are shown.
  * Detail-only changes may replace points without rebuilding the spatial index or the dot tiles.
  *
  * Every point is a dot drawn into map tiles, so none disappears while the map zooms. Only work
@@ -63,6 +63,8 @@ fun DiscoveryMap(
     userLocationApproximate: Boolean = false,
     /** How exact [userLocation] is, drawn as a disc around it; null draws none. */
     userAccuracyMeters: Double? = null,
+    /** Rings the areas the [points] lie in and fades the rest of the map; null while every work is shown. */
+    outlineColorArgb: Int? = null,
     motion: DiscoveryMotion = DiscoveryMotion.System,
     onSubjectClick: (Long) -> Unit = {},
 ) {
@@ -73,7 +75,7 @@ fun DiscoveryMap(
     val state = remember { DiscoveryMapState() }
     val session = remember(state.adapter) { state.adapter?.let(::DiscoveryMapSession) }
     val scene = DiscoveryMapScene(dataVersion, points, selectedIds, focusedPointId, imagesEnabled, darkTheme,
-        padding, viewportToken, fontDensity)
+        padding, viewportToken, fontDensity, outlineColorArgb)
 
     DiscoveryUserLocationEffects(session, scene, userLocation, userHeading, userLocationApproximate, userAccuracyMeters)
     DisposableEffect(padding, state.width, state.height, fontDensity, imagesEnabled) {
@@ -83,10 +85,11 @@ fun DiscoveryMap(
     }
     DiscoveryMapView(state, darkTheme, modifier, events)
     DiscoveryMapListeners(state, session, scene.density, currentCommand, events)
-    DiscoveryIndexEffect(state, scene, events)
+    DiscoveryIndexEffect(state, session, scene, events)
     DiscoveryConfigureEffect(state, session, scene, currentCommand, events)
     DiscoveryCommandEffect(state, session, scene, cameraCommand, motion, events)
     DiscoveryDotsEffect(state, session, scene, events)
+    DiscoveryOutlineEffect(state, session, scene)
     DiscoveryViewportEffect(state, session, scene, cameraCommand, events)
     DiscoveryMarkersEffect(state, session, scene, imageRetryRevision, events)
 }
@@ -200,14 +203,25 @@ private fun DiscoveryMapListeners(
 }
 
 @Composable
-private fun DiscoveryIndexEffect(state: DiscoveryMapState, scene: DiscoveryMapScene, events: State<DiscoveryMapEvents>) {
+private fun DiscoveryIndexEffect(
+    state: DiscoveryMapState,
+    session: DiscoveryMapSession?,
+    scene: DiscoveryMapScene,
+    events: State<DiscoveryMapEvents>,
+) {
     val trace = LocalDiscoveryTrace.current
     val currentPoints = rememberUpdatedState(scene.points)
-    LaunchedEffect(state.adapter, scene.dataVersion) {
-        val map = state.adapter ?: return@LaunchedEffect
+    LaunchedEffect(session, scene.dataVersion) {
+        val active = session ?: return@LaunchedEffect
+        val map = active.map
         state.generation.invalidate()
         state.index = null
         events.value.onVisibleIdsChanged(emptySet())
+        active.wholeIndex?.takeIf { it.index.key == scene.indexKey }?.let { known ->
+            state.displayPoints = known.displayPoints
+            state.index = known.index
+            return@LaunchedEffect
+        }
         try {
             val source = currentPoints.value
             val converted = LinkedHashMap<String, GeoPoint>(source.size)
@@ -226,6 +240,7 @@ private fun DiscoveryIndexEffect(state: DiscoveryMapState, scene: DiscoveryMapSc
             // Old display points stay until now so covers and highlights never blink during a rebuild.
             state.displayPoints = converted
             state.index = rebuilt
+            if (scene.showsEveryWork) active.wholeIndex = DiscoveryWholeIndex(rebuilt, converted)
         } catch (error: CancellationException) { throw error }
         catch (_: RuntimeException) { events.value.onUnavailable() }
     }

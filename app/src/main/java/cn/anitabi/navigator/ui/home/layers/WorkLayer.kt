@@ -1,7 +1,9 @@
 package cn.anitabi.navigator.ui.home.layers
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,6 +25,7 @@ import androidx.compose.ui.semantics.stateDescription
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.ScopeCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.design.EmptyNote
 import cn.anitabi.navigator.ui.design.InkButton
@@ -30,6 +33,7 @@ import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.NoticeAction
+import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.Segmented
 import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
@@ -59,16 +63,28 @@ internal fun workLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
         },
         body = { WorkBody(ctx, subjectId, points) },
         footer = if (points.isEmpty()) null else {
-            {
-                InkButton(
-                    WorkCopy.ADD_ALL,
-                    onClick = { ctx.actions.onAddAll(subjectId).takeIf { it > 0 }?.let { ctx.toast(WorkCopy.addedAll(it)) } },
-                    enabled = remaining > 0,
-                    modifier = Modifier.fillMaxWidth().testTag(TestTags.WORK_ADD_ALL),
-                )
-            }
+            { WorkActions(ctx, subjectId, remaining) }
         },
     )
+}
+
+/** Keeping the work on the map, and adding its places to the trip. */
+@Composable
+private fun WorkActions(ctx: LayerContext, subjectId: Long, remaining: Int) {
+    val pinned = subjectId in ctx.discovery.scope.pinnedIds
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+        OutlineButton(
+            if (pinned) ScopeCopy.UNPIN else ScopeCopy.PIN,
+            onClick = { ctx.actions.onSetPinned(listOf(subjectId), !pinned) },
+            modifier = Modifier.weight(1f).testTag(TestTags.WORK_PIN),
+        )
+        InkButton(
+            WorkCopy.ADD_ALL,
+            onClick = { ctx.actions.onAddAll(subjectId).takeIf { it > 0 }?.let { ctx.toast(WorkCopy.addedAll(it)) } },
+            enabled = remaining > 0,
+            modifier = Modifier.weight(1f).testTag(TestTags.WORK_ADD_ALL),
+        )
+    }
 }
 
 @Composable
@@ -89,6 +105,7 @@ private fun WorkBody(ctx: LayerContext, subjectId: Long, points: List<DiscoveryP
             return@LazyColumn
         }
         if (points.isEmpty()) item(key = "empty") { EmptyNote(WorkCopy.NO_POINTS, rowMotion()) }
+        seriesSections(ctx, subjectId)
         if (episodes) item(key = "mode") {
             Segmented(listOf(WorkCopy.BY_GROUP, WorkCopy.BY_EPISODE), if (byEpisode) 1 else 0, { actions.onGroupByEpisode(it == 1) }, rowMotion())
         }

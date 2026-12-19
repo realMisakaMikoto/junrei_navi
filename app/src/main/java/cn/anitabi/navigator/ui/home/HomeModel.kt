@@ -11,6 +11,8 @@ import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.discovery.DiscoveryCity
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
+import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
+import cn.anitabi.navigator.ui.discovery.map.boundsAround
 import cn.anitabi.navigator.ui.search.SearchUiState
 
 /** Pure decisions behind the home card; no Compose, so they are tested on the JVM. */
@@ -43,6 +45,7 @@ internal fun DiscoveryPanel.layerKind(): String = when (this) {
     DiscoveryPanel.Overlap -> "overlap"
     DiscoveryPanel.Trip -> "trip"
     DiscoveryPanel.Trips -> "trips"
+    DiscoveryPanel.Shown -> "shown"
 }
 
 internal data class AreaWork(val subject: DiscoverySubject, val count: Int)
@@ -58,6 +61,30 @@ internal fun areaWorks(
     .mapNotNull { (id, count) -> subjects[id]?.let { AreaWork(it, count) } }
     .sortedWith(compareByDescending<AreaWork> { it.count }.thenBy { it.subject.id })
     .take(limit)
+
+/** The rows of the card that chooses the works on the map; no work is in two of the groups. */
+internal data class ShownRows(
+    val pinned: List<DiscoverySubject> = emptyList(),
+    val area: List<DiscoverySubject> = emptyList(),
+    val recent: List<DiscoverySubject> = emptyList(),
+) {
+    val isEmpty: Boolean get() = pinned.isEmpty() && area.isEmpty() && recent.isEmpty()
+}
+
+/**
+ * The pinned works, then those around the middle of the map, then the ones opened last. It looks
+ * at all places, not at those drawn: with a work pinned the others are off the map, and they are
+ * what someone comes here to add.
+ */
+internal fun shownRows(discovery: DiscoveryUiState, subjects: Map<Long, DiscoverySubject>): ShownRows {
+    val pinned = discovery.pinnedSubjectIds.mapNotNull(subjects::get)
+    val bounds = discovery.camera?.let(::boundsAround)
+    val near = if (bounds == null) emptySet() else
+        discovery.mapPoints.filter { bounds.contains(it.coordinate) }.mapTo(HashSet()) { it.id }
+    val area = areaWorks(near, discovery.pointsById, subjects).map { it.subject } - pinned.toSet()
+    val recent = recentWorks(discovery.recentSubjectIds, subjects, RECENT_SUBJECT_LIMIT) - pinned.toSet() - area.toSet()
+    return ShownRows(pinned, area, recent)
+}
 
 internal data class HomeCity(val name: String, val workCount: Int, val pointIds: Set<String>) {
     fun toDiscoveryCity() = DiscoveryCity(name, pointIds)

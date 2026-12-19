@@ -110,6 +110,7 @@ private fun DiscoveryMapSession.run(
             state.displayPoints.filterKeys { command.pointIds == null || it in command.pointIds }.values.toList(),
             scene.padding, state.width, state.height, onSettled,
         )
+        is DiscoveryCameraCommand.FitCoordinates -> map.fit(command.coordinates, scene.padding, state.width, state.height, onSettled)
         is DiscoveryCameraCommand.Restore -> map.restore(command.camera, onSettled)
         is DiscoveryCameraCommand.ResetBearing -> map.resetBearing(onSettled)
         is DiscoveryCameraCommand.Locate -> locate(command, content, state, motion, onSettled)

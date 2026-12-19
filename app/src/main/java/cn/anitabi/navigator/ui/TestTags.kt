@@ -27,6 +27,12 @@ object TestTags {
     const val WORK_ADD_ALL = "work-add-all"
     const val WORK_ALL_POINTS = "work-all-points"
     const val HOME_TRIPS = "home-trips"
+    const val WORK_PIN = "work-pin"
+    const val SERIES_PIN_ALL = "series-pin-all"
+    const val SCOPE_PILL = "scope-pill"
+    const val SCOPE_CLEAR = "scope-clear"
+    const val LAYERS_AUTO_SERIES = "layers-auto-series"
+    const val LAYERS_CHOOSE = "layers-choose"
 
     // Kept from v0.2 because existing tests and scripts use them.
     const val DISCOVERY_SCREEN = "discovery-screen"
@@ -50,7 +56,9 @@ object TestTags {
     const val SETTINGS_CONTENT = "settings-content"
     const val APP_UPDATE = "app-update"
 
-    fun subjectFilter(id: Long) = "subject-filter-$id"
+    fun seriesChip(id: Long) = "series-chip-$id"
+    fun relatedChip(id: Long) = "related-chip-$id"
+    fun shownRow(id: Long) = "shown-row-$id"
     fun plannerMode(name: String) = "planner-mode-$name"
     fun workChip(id: Long) = "work-chip-$id"
     fun pointRow(id: String) = "point-row-$id"

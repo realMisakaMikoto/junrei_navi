@@ -7,8 +7,10 @@ import android.os.Looper
 import android.util.DisplayMetrics
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.navigation.normalizePhoneHeading
+import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.map.ACCURACY_HALO_OPACITY
 import cn.anitabi.navigator.ui.map.LocalTileServer
+import cn.anitabi.navigator.ui.map.RingVertex
 import cn.anitabi.navigator.ui.map.accuracyHalo
 import cn.anitabi.navigator.ui.map.busiestLongitudeSpan
 import cn.anitabi.navigator.ui.map.mapBounds
@@ -29,12 +31,14 @@ import org.maplibre.android.style.expressions.Expression.toColor
 import org.maplibre.android.style.expressions.Expression.zoom
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
 import org.maplibre.android.style.layers.PropertyFactory.circlePitchScale
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.fillAntialias
 import org.maplibre.android.style.layers.PropertyFactory.fillColor
 import org.maplibre.android.style.layers.PropertyFactory.fillOpacity
 import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
@@ -44,8 +48,14 @@ import org.maplibre.android.style.layers.PropertyFactory.iconOffset
 import org.maplibre.android.style.layers.PropertyFactory.iconPitchAlignment
 import org.maplibre.android.style.layers.PropertyFactory.iconRotate
 import org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment
+import org.maplibre.android.style.layers.PropertyFactory.lineColor
+import org.maplibre.android.style.layers.PropertyFactory.lineCap
+import org.maplibre.android.style.layers.PropertyFactory.lineJoin
+import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
+import org.maplibre.android.style.layers.PropertyFactory.lineWidth
 import org.maplibre.android.style.layers.PropertyFactory.symbolSortKey
 import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.layers.TransitionOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.android.style.sources.TileSet
 import org.maplibre.android.style.sources.VectorSource
@@ -67,6 +77,7 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
     private class DotEntry(val tileId: String, val zIndex: Float, val strokeColor: Int)
     private class UserEntry(val coordinate: GeoPoint, val imageId: String, val rotation: Float)
     private class HaloEntry(val center: GeoPoint?, val radiusMeters: Float, val color: Int)
+    private class OutlineEntry(val rings: List<List<RingVertex>>, val color: Int, val paper: Int)
 
     private val handler = Handler(Looper.getMainLooper())
     private var style: Style? = null
@@ -76,6 +87,7 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
     private var user: UserEntry? = null
     private var userImage: Pair<DiscoveryUserLocationStyle, Bitmap>? = null
     private var halo = HaloEntry(null, 0f, discoveryUserLocationColor(dark = false))
+    private var outline: OutlineEntry? = null
     private var flushPosted = false
     private var contentPadding = DoubleArray(4)
     private val removeListeners = ArrayList<() -> Unit>()
@@ -87,7 +99,8 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
     /** Installs this adapter's layers on a newly loaded style. */
     fun attach(loaded: Style) {
         style = loaded
-        // First, so the disc lies under every place and under the user's dot.
+        // First, so the rings and the disc lie under every place and under the user's dot.
+        installOutline(loaded)
         loaded.addSource(GeoJsonSource(USER_HALO_SOURCE))
         loaded.addLayer(FillLayer(USER_HALO_LAYER, USER_HALO_SOURCE).withProperties(fillOpacity(ACCURACY_HALO_OPACITY)))
         loaded.addSource(GeoJsonSource(MARKER_SOURCE))
@@ -108,6 +121,7 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         flushMarkers()
         flushUser()
         flushHalo()
+        flushOutline()
     }
 
     override fun displayCoordinate(id: String, source: GeoPoint): GeoPoint = source
@@ -239,6 +253,11 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         flushHalo()
     }
 
+    override fun setOutline(rings: List<List<RingVertex>>, colorArgb: Int?, dark: Boolean) {
+        outline = colorArgb?.takeIf { rings.isNotEmpty() }?.let { OutlineEntry(rings, it, discoveryDotStrokeColor(dark)) }
+        flushOutline()
+    }
+
     override fun restore(position: DiscoveryCameraPosition, onSettled: () -> Unit) {
         map.moveCamera(CameraUpdateFactory.newCameraPosition(
             cameraAt(position.center.latLng(), position.zoom, position.bearing.toDouble(), position.tilt.toDouble()),
@@ -330,9 +349,12 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
                 loaded.removeLayer(MARKER_LAYER)
                 loaded.removeLayer(USER_LAYER)
                 loaded.removeLayer(USER_HALO_LAYER)
+                OUTLINE_LAYERS.forEach(loaded::removeLayer)
                 loaded.removeSource(MARKER_SOURCE)
                 loaded.removeSource(USER_SOURCE)
                 loaded.removeSource(USER_HALO_SOURCE)
+                loaded.removeSource(OUTLINE_SOURCE)
+                loaded.removeSource(VEIL_SOURCE)
                 markerImages.keys.forEach(loaded::removeImage)
                 loaded.removeImage(USER_IMAGE)
             }
@@ -342,7 +364,32 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         markerImages.clear()
         user = null
         userImage = null
+        outline = null
         style = null
+    }
+
+    private fun installOutline(loaded: Style) {
+        val fade = TransitionOptions(Motion.FADE_MILLIS.toLong(), 0)
+        // Colours start out black, so only the opacity may fade.
+        val atOnce = TransitionOptions(0, 0)
+        loaded.addSource(GeoJsonSource(VEIL_SOURCE))
+        loaded.addSource(GeoJsonSource(OUTLINE_SOURCE))
+        loaded.addLayer(FillLayer(VEIL_LAYER, VEIL_SOURCE).apply {
+            fillColorTransition = atOnce
+            fillOpacityTransition = fade
+            // The line covers the edge; smoothing it would only show the joints between tiles.
+            setProperties(fillAntialias(false), fillOpacity(0f))
+        })
+        for ((id, width) in listOf(OUTLINE_CASING_LAYER to OUTLINE_CASING_DP, OUTLINE_LAYER to OUTLINE_LINE_DP)) {
+            loaded.addLayer(LineLayer(id, OUTLINE_SOURCE).apply {
+                lineColorTransition = atOnce
+                lineOpacityTransition = fade
+                // The round cap closes the gap where a ring ends at its own start.
+                setProperties(
+                    lineWidth(width), lineJoin(Property.LINE_JOIN_ROUND), lineCap(Property.LINE_CAP_ROUND), lineOpacity(0f),
+                )
+            })
+        }
     }
 
     private fun installDots(loaded: Style, entry: DotEntry) {
@@ -404,6 +451,26 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         loaded.getSourceAs<GeoJsonSource>(USER_HALO_SOURCE)?.setGeoJson(accuracyHalo(current.center, current.radiusMeters))
     }
 
+    private fun flushOutline() {
+        val loaded = style ?: return
+        val current = outline
+        val veil = loaded.getLayerAs<FillLayer>(VEIL_LAYER)
+        val casing = loaded.getLayerAs<LineLayer>(OUTLINE_CASING_LAYER)
+        val line = loaded.getLayerAs<LineLayer>(OUTLINE_LAYER)
+        if (current == null) {
+            // The shapes stay for the fade; at zero the map skips these layers.
+            veil?.setProperties(fillOpacity(0f))
+            casing?.setProperties(lineOpacity(0f))
+            line?.setProperties(lineOpacity(0f))
+            return
+        }
+        loaded.getSourceAs<GeoJsonSource>(VEIL_SOURCE)?.setGeoJson(outlineVeil(current.rings))
+        loaded.getSourceAs<GeoJsonSource>(OUTLINE_SOURCE)?.setGeoJson(outlineLines(current.rings))
+        veil?.setProperties(fillColor(current.paper), fillOpacity(OUTLINE_VEIL_OPACITY))
+        casing?.setProperties(lineColor(current.paper), lineOpacity(OUTLINE_CASING_OPACITY))
+        line?.setProperties(lineColor(current.color), lineOpacity(1f))
+    }
+
     /** Google-scale [zoom] to a MapLibre camera at [target], keeping the content padding. */
     private fun cameraAt(
         target: LatLng,
@@ -440,6 +507,12 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         const val USER_IMAGE = "discovery-user"
         const val USER_HALO_SOURCE = "discovery-user-halo"
         const val USER_HALO_LAYER = "discovery-user-halo"
+        const val VEIL_SOURCE = "discovery-veil"
+        const val VEIL_LAYER = "discovery-veil"
+        const val OUTLINE_SOURCE = "discovery-outline"
+        const val OUTLINE_CASING_LAYER = "discovery-outline-casing"
+        const val OUTLINE_LAYER = "discovery-outline"
+        val OUTLINE_LAYERS = listOf(VEIL_LAYER, OUTLINE_CASING_LAYER, OUTLINE_LAYER)
         const val TILEJSON_VERSION = "2.2.0"
         const val MAX_DOT_TILE_ZOOM = 22f
 

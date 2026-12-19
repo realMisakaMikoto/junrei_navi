@@ -70,6 +70,7 @@ object SheetRatios {
         "overlap" to 0.42f,
         "trip" to 0.52f,
         "trips" to 0.52f,
+        "shown" to 0.52f,
         "planner:settings" to 0.58f,
         "planner:option" to 0.5f,
         "planner:preview" to 0.6f,

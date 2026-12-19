@@ -52,4 +52,5 @@ internal fun layerSlots(ctx: LayerContext, panel: DiscoveryPanel): LayerSlots = 
     DiscoveryPanel.Overlap -> overlapLayer(ctx)
     DiscoveryPanel.Trip -> tripLayer(ctx)
     DiscoveryPanel.Trips -> tripsLayer(ctx)
+    DiscoveryPanel.Shown -> shownLayer(ctx)
 }

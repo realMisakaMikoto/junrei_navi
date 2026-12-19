@@ -25,12 +25,17 @@ class DiscoveryPreferences(context: Context) : DiscoveryCameraStore {
         ).takeIf { it.zoom.isFinite() && it.bearing.isFinite() && it.tilt.isFinite() }
     }.getOrNull()
 
-    override fun recentSubjects(): List<Long> = preferences.getString("recent_subjects", null)
-        ?.split(',')?.mapNotNull(String::toLongOrNull).orEmpty()
+    override fun recentSubjects(): List<Long> = subjectIds(RECENT_KEY)
+    override fun saveRecentSubjects(ids: List<Long>) = saveSubjectIds(RECENT_KEY, ids)
+    override fun pinnedSubjects(): List<Long> = subjectIds(PINNED_KEY)
+    override fun savePinnedSubjects(ids: List<Long>) = saveSubjectIds(PINNED_KEY, ids)
+    override fun autoSeries(): Boolean = preferences.getBoolean(AUTO_SERIES_KEY, true)
+    override fun saveAutoSeries(enabled: Boolean) = preferences.edit { putBoolean(AUTO_SERIES_KEY, enabled) }
 
-    override fun saveRecentSubjects(ids: List<Long>) {
-        preferences.edit { putString("recent_subjects", ids.joinToString(",")) }
-    }
+    private fun subjectIds(key: String): List<Long> =
+        preferences.getString(key, null)?.split(',')?.mapNotNull(String::toLongOrNull).orEmpty()
+
+    private fun saveSubjectIds(key: String, ids: List<Long>) = preferences.edit { putString(key, ids.joinToString(",")) }
 
     override fun saveCamera(camera: DiscoveryCameraPosition) {
         preferences.edit {
@@ -45,6 +50,9 @@ class DiscoveryPreferences(context: Context) : DiscoveryCameraStore {
     }
 
     private companion object {
+        const val RECENT_KEY = "recent_subjects"
+        const val PINNED_KEY = "pinned_subjects"
+        const val AUTO_SERIES_KEY = "auto_series"
         const val CRS_KEY = "crs"
         const val WGS84 = "WGS84"
         const val LEGACY_PROVIDER_KEY = "provider"

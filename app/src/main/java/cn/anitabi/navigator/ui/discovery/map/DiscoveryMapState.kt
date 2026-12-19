@@ -37,8 +37,11 @@ internal class DiscoveryMapScene(
     val padding: DiscoveryMapPadding,
     val viewportToken: DiscoveryViewportToken?,
     val fontDensity: Density,
+    /** The colour of the rings around the places shown; null draws none. */
+    val outlineColorArgb: Int? = null,
 ) {
     val density: Float get() = fontDensity.density
+    val showsEveryWork: Boolean get() = outlineColorArgb == null
     val indexKey: DiscoveryIndexKey get() = DiscoveryIndexKey(dataVersion)
 }
 
@@ -79,6 +82,20 @@ internal class DiscoveryMapState {
     val generation = DiscoveryRequestGeneration()
 }
 
+/** Where the places of every work are on this map. */
+internal class DiscoveryWholeIndex(val index: DiscoverySpatialIndex, val displayPoints: Map<String, GeoPoint>)
+
+/** The dots of every work, and the lists they were made from. */
+internal class DiscoveryWholeDots(
+    private val points: List<DiscoveryMapPoint>,
+    private val displayPoints: Map<String, GeoPoint>,
+    val snapshot: DiscoveryDotSnapshot,
+) {
+    /** Whether these are certainly the dots of [points]; a list published anew has to be compared first. */
+    fun areOf(points: List<DiscoveryMapPoint>, displayPoints: Map<String, GeoPoint>): Boolean =
+        this.points === points && this.displayPoints === displayPoints
+}
+
 /** State that lives exactly as long as one SDK map. */
 @Stable
 internal class DiscoveryMapSession(val map: DiscoveryMapAdapter) {
@@ -94,6 +111,9 @@ internal class DiscoveryMapSession(val map: DiscoveryMapAdapter) {
     /** Bumped whenever a dot layer is added, so the sweep that retires the old one restarts. */
     var dotRevision by mutableIntStateOf(0)
     val markers = DiscoveryMarkerSet(map)
+    /** Kept while only some works are shown, so that the whole map is back at once. Plain: nothing is drawn from them directly. */
+    var wholeIndex: DiscoveryWholeIndex? = null
+    var wholeDots: DiscoveryWholeDots? = null
     private var measuredWorldPixels: Double? = null
 
     /**

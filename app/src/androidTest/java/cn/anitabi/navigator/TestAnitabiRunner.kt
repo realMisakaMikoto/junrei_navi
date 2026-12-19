@@ -9,6 +9,7 @@ import cn.anitabi.navigator.data.discovery.DiscoveryCache
 import cn.anitabi.navigator.data.discovery.DiscoveryParser
 import cn.anitabi.navigator.data.discovery.DiscoverySnapshot
 import cn.anitabi.navigator.data.discovery.DiscoverySource
+import cn.anitabi.navigator.data.series.SeriesLookup
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 
@@ -58,6 +59,7 @@ class TestAnitabiApplication : AnitabiApplication() {
         },
         discoverySourceOverride = SyntheticDiscoveryFixture,
         discoveryCacheOverride = MemoryDiscoveryCache(SyntheticDiscoveryFixture.snapshot()),
+        seriesLookupOverride = SeriesLookup.None,
     )
 }
 

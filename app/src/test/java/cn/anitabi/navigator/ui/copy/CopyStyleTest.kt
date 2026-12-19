@@ -9,7 +9,7 @@ import java.lang.reflect.Modifier
 /** Keeps UI copy plain: no jargon, no exclamation, no emoji, no chatty particles. */
 class CopyStyleTest {
     private val objects: List<Any> = listOf(
-        CommonCopy, HomeCopy, SearchCopy, WorkCopy, PointCopy, TripCopy, TripsCopy,
+        CommonCopy, HomeCopy, SearchCopy, WorkCopy, ScopeCopy, PointCopy, TripCopy, TripsCopy,
         PlannerCopy, PreviewCopy, RouteMapCopy, NavigationCopy, FutureStopsCopy, SavedTripCopy, SettingsCopy, UpdateCopy, WelcomeCopy, PermissionCopy,
         MessageCopy, RouteErrorCopy, DraftCopy, ImageCopy, MapCopy, TransitCopy, ExternalMapCopy,
     )
@@ -28,6 +28,8 @@ class CopyStyleTest {
         "bangumi" to SearchCopy.searchBangumi("海街"),
         "empty" to SearchCopy.empty("海街"),
         "addedAll" to WorkCopy.addedAll(9),
+        "series" to ScopeCopy.series(4),
+        "scopePill" to ScopeCopy.pill(3),
         "source" to PointCopy.source("anitabi"),
         "overlap" to PointCopy.overlap(2),
         "clearBody" to TripCopy.clearBody(3),

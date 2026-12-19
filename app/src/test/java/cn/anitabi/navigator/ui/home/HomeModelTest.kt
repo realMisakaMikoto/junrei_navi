@@ -18,6 +18,9 @@ import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.data.repository.PilgrimageData
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
+import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPoint
 import cn.anitabi.navigator.ui.search.SearchUiState
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import org.junit.Assert.assertEquals
@@ -47,6 +50,28 @@ class HomeModelTest {
         val points = listOf(point(5, "a"), point(4, "b"))
         val works = areaWorks(setOf("5::a", "4::b"), points.associateBy { it.id }, listOf(subject(4), subject(5)).associateBy { it.id })
         assertEquals(listOf(4L, 5L), works.map { it.subject.id })
+    }
+
+    @Test fun theWorksToChooseAreGroupedWithoutRepeats() {
+        val near = GeoPoint(35.0, 135.0)
+        val far = GeoPoint(43.0, 141.0)
+        val points = listOf(1L to near, 2L to near, 3L to far, 4L to far, 5L to near)
+            .map { (work, at) -> DiscoveryPoint(work, "a", at) }
+        val subjects = (1L..5L).map { subject(it, points = listOf("$it::a")) }.associateBy { it.id }
+        val state = DiscoveryUiState(
+            mapPoints = points.map { DiscoveryMapPoint(it.id, it.subjectId, it.coordinate, "S", 0) },
+            pointsById = points.associateBy { it.id },
+            pinnedSubjectIds = listOf(3, 1, 99),
+            recentSubjectIds = listOf(5, 4, 3),
+            camera = DiscoveryCameraPosition(near, 12f),
+        )
+        // Only pinned works are drawn now, and those around the camera are still offered.
+        val rows = shownRows(state, subjects)
+        assertEquals(listOf(3L, 1L), rows.pinned.map { it.id })
+        assertEquals(listOf(2L, 5L), rows.area.map { it.id })
+        assertEquals(listOf(4L), rows.recent.map { it.id })
+        assertFalse(rows.isEmpty)
+        assertTrue(shownRows(DiscoveryUiState(), subjects).isEmpty)
     }
 
     @Test fun citiesGroupWorksAndSkipBlankOrEmpty() {
@@ -157,6 +182,7 @@ class HomeModelTest {
         val panels = listOf(
             DiscoveryPanel.Overview, DiscoveryPanel.Search, DiscoveryPanel.Subject(1), DiscoveryPanel.RemoteWork(1),
             DiscoveryPanel.Point("1::a"), DiscoveryPanel.Overlap, DiscoveryPanel.Trip, DiscoveryPanel.Trips,
+            DiscoveryPanel.Shown,
         )
         panels.forEach { assertTrue(it.key, SheetRatios.of(it.layerKind()) != SheetRatios.DEFAULT) }
     }

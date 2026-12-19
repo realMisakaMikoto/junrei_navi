@@ -25,6 +25,10 @@ import cn.anitabi.navigator.data.discovery.DiscoveryCache
 import cn.anitabi.navigator.data.discovery.DiscoverySource
 import cn.anitabi.navigator.data.discovery.FileDiscoveryCache
 import cn.anitabi.navigator.data.discovery.HttpDiscoverySource
+import cn.anitabi.navigator.data.series.BangumiSeriesSource
+import cn.anitabi.navigator.data.series.FileSeriesCache
+import cn.anitabi.navigator.data.series.SeriesLookup
+import cn.anitabi.navigator.data.series.SeriesRepository
 import cn.anitabi.navigator.ui.discovery.DiscoveryPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +48,7 @@ class AppContainer internal constructor(
     roadProviderOverride: cn.anitabi.navigator.core.routing.RoadRoutingProvider? = null,
     transitProviderOverride: cn.anitabi.navigator.core.routing.TransitJourneyProvider? = null,
     plannerDraftRepositoryOverride: cn.anitabi.navigator.data.repository.PlannerDraftRepository? = null,
+    seriesLookupOverride: SeriesLookup? = null,
 ) {
     constructor(context: Context) : this(
         context = context,
@@ -99,6 +104,8 @@ class AppContainer internal constructor(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         trace = discoveryTrace,
     )
+    val seriesLookup: SeriesLookup = seriesLookupOverride
+        ?: SeriesRepository(BangumiSeriesSource(bangumiApi), FileSeriesCache(appContext.cacheDir))
     val pilgrimageRepository = PilgrimageRepository(
         api = AnitabiApi(httpClient),
         cacheDao = database.pilgrimageCacheDao(),
