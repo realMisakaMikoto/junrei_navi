@@ -7,8 +7,9 @@ const WALK_FIRST_STRAIGHT_METERS = 400;
 const WALK_FIRST_ROUTE_METERS = 600;
 /** A walk that takes longer than this to plan no longer holds up the search for a ride. */
 const WALK_HEAD_START_MILLIS = 2_000;
-/** The app gives up on an answer after 10 seconds, so a walk is not started later than this. */
+/** The app gives up on an answer after 10 seconds, so a late walk is not started or waited for. */
 const WALK_START_BUDGET_MILLIS = 7_000;
+const WALK_FINISH_BUDGET_MILLIS = 9_000;
 
 export type TransitRouteRequest = Extract<RouteRequest, { mode: "TRANSIT" }>;
 
@@ -21,8 +22,8 @@ export type WalkFallbackDependencies = Readonly<{
 type WalkOutcome = Readonly<{ route: V3RouteResponse }> | Readonly<{ failure: unknown }>;
 
 /**
- * Plans a ride, or the walk instead where there is none, within one request. Only "no route" makes
- * a walk stand in for a ride; any other failure of the ride is reported as it is.
+ * Plans a ride, or the walk instead where there is none, within one request. Beyond a short hop only
+ * "no route" makes a walk stand in for a ride; any other failure of the ride is reported as it is.
  */
 export async function routeRideOrWalk(
   request: TransitRouteRequest,
@@ -37,12 +38,25 @@ export async function routeRideOrWalk(
   const isRefused = provider === "AMAP" &&
     (request.arrivalTime !== undefined || request.transitTravelModes !== undefined);
   if (!isRefused && straightLineMeters(request) <= WALK_FIRST_STRAIGHT_METERS) {
-    const planned = walk();
-    const early = await withinHeadStart(planned);
-    return early !== undefined && isShortWalk(early) ? served(early) : rideOr(ride, () => planned);
+    return shortWalkOrRide(walk(), ride);
   }
-  return rideOr(ride, async (noRide) =>
-    clock() - startedAt < WALK_START_BUDGET_MILLIS ? walk() : { failure: noRide });
+  return rideOr(ride, async (noRide) => {
+    const elapsed = clock() - startedAt;
+    if (elapsed >= WALK_START_BUDGET_MILLIS) return { failure: noRide };
+    return (await within(walk(), WALK_FINISH_BUDGET_MILLIS - elapsed)) ?? { failure: noRide };
+  });
+}
+
+/** A short walk is the answer whenever it arrives before a ride, even if the ride then fails. */
+async function shortWalkOrRide(
+  planned: Promise<WalkOutcome>,
+  ride: () => Promise<V3RouteResponse>,
+): Promise<V3RouteResponse> {
+  const early = await within(planned, WALK_HEAD_START_MILLIS);
+  if (early !== undefined && isShortWalk(early)) return served(early);
+  const riding = rideOr(ride, () => planned);
+  const shortWalk = planned.then((outcome) => isShortWalk(outcome) ? served(outcome) : riding);
+  return Promise.any([shortWalk, riding]).catch(() => riding);
 }
 
 async function rideOr(
@@ -58,13 +72,13 @@ async function rideOr(
 }
 
 /** The walk if it is planned in time, otherwise nothing while it goes on being planned. */
-async function withinHeadStart(planned: Promise<WalkOutcome>): Promise<WalkOutcome | undefined> {
+async function within(planned: Promise<WalkOutcome>, millis: number): Promise<WalkOutcome | undefined> {
   let timer: NodeJS.Timeout | undefined;
-  const headStart = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), WALK_HEAD_START_MILLIS);
+  const timeUp = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), millis);
   });
   try {
-    return await Promise.race([planned, headStart]);
+    return await Promise.race([planned, timeUp]);
   } finally {
     clearTimeout(timer);
   }

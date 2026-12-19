@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import type { Coordinate, RouteRequest, V3Provider, V3RouteResponse } from "../src/contract.js";
 import { ApiError, type ApiErrorCode } from "../src/errors.js";
 import { routeRideOrWalk, type TransitRouteRequest } from "../src/routing/walk-fallback.js";
@@ -45,31 +45,58 @@ test("a short hop whose walk fails takes the ride, or reports the walk's failure
 });
 
 test("a walk that is slow to plan does not hold up the ride", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const started: string[] = [];
-  let finishWalk: (route: V3RouteResponse) => void = () => undefined;
-  const routeWith = (answer: () => Promise<V3RouteResponse>) => routeRideOrWalk(transitRequest(300), {
-    provider: "TRANSITOUS",
-    clock: () => 0,
-    routeOnce: (request) => {
-      started.push(request.mode);
-      return request.mode === "WALK" ? new Promise((resolve) => { finishWalk = resolve; }) : answer();
-    },
-  });
-
-  const found = routeWith(async () => ride());
+  const { started, answer, finished } = slowRequest(t, 300);
   t.mock.timers.tick(1_999);
-  await Promise.resolve();
+  await settle();
   assert.deepEqual(started, ["WALK"]);
   t.mock.timers.tick(1);
-  assert.deepEqual(await found, ride());
+  await settle();
   assert.deepEqual(started, ["WALK", "TRANSIT"]);
+  answer.TRANSIT(ride());
+  assert.deepEqual(await finished, ride());
+});
 
-  const none = routeWith(async () => { throw new ApiError("NO_ROUTE"); });
-  t.mock.timers.tick(2_000);
-  await new Promise((resolve) => setImmediate(resolve));
-  finishWalk(walk(320));
-  assert.deepEqual(await none, { ...walk(320), servedMode: "WALK" });
+test("a slow short walk is still the answer before a ride, or after the ride failed", async (t) => {
+  for (const rideAnswer of [undefined, "NO_ROUTE", "UPSTREAM_UNAVAILABLE"] as const) {
+    const { answer, finished } = slowRequest(t, 300);
+    t.mock.timers.tick(2_000);
+    await settle();
+    if (rideAnswer !== undefined) answer.TRANSIT(rideAnswer);
+    await settle();
+    answer.WALK(walk(320));
+    assert.deepEqual(await finished, { ...walk(320), servedMode: "WALK" });
+    answer.TRANSIT("UPSTREAM_UNAVAILABLE");
+    await settle();
+  }
+});
+
+test("a slow walk that is long or fails leaves the ride's own result", async (t) => {
+  for (const walkAnswer of [walk(900), "UPSTREAM_UNAVAILABLE"] as const) {
+    const found = slowRequest(t, 300);
+    t.mock.timers.tick(2_000);
+    await settle();
+    found.answer.WALK(walkAnswer);
+    await settle();
+    found.answer.TRANSIT(ride());
+    assert.deepEqual(await found.finished, ride());
+
+    const failed = slowRequest(t, 300);
+    t.mock.timers.tick(2_000);
+    await settle();
+    failed.answer.TRANSIT("QUOTA_EXHAUSTED");
+    failed.answer.WALK(walkAnswer);
+    await assert.rejects(failed.finished, hasCode("QUOTA_EXHAUSTED"));
+  }
+});
+
+test("a late walk is not waited for longer than the app waits", async (t) => {
+  const { started, answer, finished } = slowRequest(t, 5_000, 6_900);
+  answer.TRANSIT("NO_ROUTE");
+  await settle();
+  assert.deepEqual(started, ["TRANSIT", "WALK"]);
+  const refused = assert.rejects(finished, hasCode("NO_ROUTE"));
+  t.mock.timers.tick(2_100);
+  await refused;
 });
 
 test("beyond a short hop a walk is asked for only after finding no ride", async () => {
@@ -126,6 +153,31 @@ test("what AMap transit cannot do is refused, however short the trip", async () 
   });
   assert.equal(japan.result.servedMode, "WALK");
 });
+
+type SlowAnswers = Record<"WALK" | "TRANSIT", (answer: Answer) => void>;
+
+/** A request whose walk and ride are answered by hand, on a clock that only moves by hand. */
+function slowRequest(t: TestContext, straightMeters: number, elapsedAfterStart = 0) {
+  t.mock.timers.reset();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const started: string[] = [];
+  const answer: SlowAnswers = { WALK: () => undefined, TRANSIT: () => undefined };
+  let readings = 0;
+  const finished = routeRideOrWalk(transitRequest(straightMeters), {
+    provider: "TRANSITOUS",
+    clock: () => (readings++ === 0 ? 0 : elapsedAfterStart),
+    routeOnce: (request) => new Promise((resolve, reject) => {
+      started.push(request.mode);
+      answer[request.mode === "WALK" ? "WALK" : "TRANSIT"] = (value) =>
+        typeof value === "string" ? reject(new ApiError(value)) : resolve(value);
+    }),
+  });
+  return { started, answer, finished };
+}
+
+function settle(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
 
 async function plan(scenario: Scenario, asked: string[] = []): Promise<Readonly<{
   result: V3RouteResponse;
