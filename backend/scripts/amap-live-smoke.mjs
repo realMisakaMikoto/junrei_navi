@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
+import { performance } from "node:perf_hooks";
+import { openAmapConnection } from "../dist/amap/connection.js";
 import { AmapRoutesClient } from "../dist/amap/routes.js";
 import { ApiError } from "../dist/errors.js";
+import { haversineMeters } from "../dist/geo/distance.js";
+import { wgs84ToGcj02 } from "../dist/geo/gcj02.js";
+
+const MAX_CONVERSION_DIFFERENCE_METERS = 1;
 
 const apiKey = readCredential(
   process.env.ANITABI_AMAP_API_KEY_FILE ?? "/run/anitabi-secrets/amap-web-key",
@@ -11,7 +17,23 @@ const signingSecret = readCredential(
 );
 if (apiKey === signingSecret) fail("CREDENTIAL_REUSE");
 
-const client = new AmapRoutesClient({ apiKey, signingSecret });
+const connection = openAmapConnection();
+const client = new AmapRoutesClient({ apiKey, signingSecret, fetch: connection.fetch });
+// Public places in six cities, for comparing the local conversion with AMap's own.
+const conversionFixtures = [
+  { latitude: 39.9087, longitude: 116.3975 },
+  { latitude: 31.2304, longitude: 121.4737 },
+  { latitude: 30.6571, longitude: 104.0659 },
+  { latitude: 23.1291, longitude: 113.2644 },
+  { latitude: 43.8256, longitude: 87.6168 },
+  { latitude: 45.8038, longitude: 126.535 },
+];
+// The first and last are more than 5 km apart; each is within reach of the middle one.
+const walkingMatrixFixture = [
+  { latitude: 39.9087, longitude: 116.3975 },
+  { latitude: 39.9251, longitude: 116.389 },
+  { latitude: 39.96, longitude: 116.389 },
+];
 const fixtures = [
   {
     mode: "DRIVE",
@@ -42,18 +64,66 @@ const fixtures = [
     ],
   },
 ];
+// The same trip again: its cities are known by now and a connection is already open.
+const repeatedFixture = { ...fixtures.at(-1) };
 
 try {
-  for (const [index, fixture] of fixtures.entries()) {
-    if (index > 0) await delay(1_500);
-    const route = await client.route(fixture);
-    verifyRoute(fixture.mode, route);
-    console.log(`AMap ${fixture.mode} route: OK`);
+  for (const fixture of fixtures) {
+    const { value, milliseconds } = await timed(() => client.route(fixture));
+    verifyRoute(fixture.mode, value);
+    console.log(`AMap ${fixture.mode} route: OK (${milliseconds} ms)`);
+    await delay(1_500);
   }
+  const repeated = await timed(() => client.route(repeatedFixture));
+  verifyRoute(repeatedFixture.mode, repeated.value);
+  console.log(`AMap TRANSIT route again: OK (${repeated.milliseconds} ms)`);
+
+  await delay(1_500);
+  const walking = await timed(() =>
+    client.matrix({ mode: "WALK", coordinates: walkingMatrixFixture, objective: "FASTEST" }));
+  verifyWalkingMatrix(walking.value);
+  console.log(`AMap WALK matrix: OK (${walking.milliseconds} ms)`);
+
+  await delay(1_500);
+  const difference = await largestConversionDifference();
+  if (difference > MAX_CONVERSION_DIFFERENCE_METERS) fail("CONVERSION_DIFFERS");
+  console.log(`AMap coordinate conversion: OK (at most ${difference.toFixed(2)} m apart)`);
   console.log("AMap live provider smoke: PASS");
 } catch (error) {
   if (error instanceof ApiError) fail(error.code);
   fail("UNEXPECTED_FAILURE");
+} finally {
+  connection.close();
+}
+
+async function timed(run) {
+  const start = performance.now();
+  const value = await run();
+  return { value, milliseconds: Math.round(performance.now() - start) };
+}
+
+async function largestConversionDifference() {
+  const official = await client.convertCoordinates(conversionFixtures);
+  return Math.max(...conversionFixtures.map((coordinate, index) =>
+    haversineMeters(wgs84ToGcj02(coordinate), official[index])));
+}
+
+function verifyWalkingMatrix(matrix) {
+  if (matrix.elements.length !== 9) fail("INVALID_MATRIX_SIZE");
+  for (const [origin, destination] of [[0, 1], [1, 2]]) {
+    const element = matrix.elements.find(
+      ({ originIndex, destinationIndex }) => originIndex === origin && destinationIndex === destination,
+    );
+    if (element === undefined || !(element.distanceMeters > 0) || !(element.durationSeconds > 0)) {
+      fail("INVALID_WALKING_DISTANCE");
+    }
+    const straight = haversineMeters(
+      wgs84ToGcj02(walkingMatrixFixture[origin]),
+      wgs84ToGcj02(walkingMatrixFixture[destination]),
+    );
+    // The client falls back to this estimate, which here would mean AMap measured nothing.
+    if (element.distanceMeters === Math.round(straight * 1.3)) fail("WALK_NOT_MEASURED");
+  }
 }
 
 function readCredential(path) {

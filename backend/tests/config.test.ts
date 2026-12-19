@@ -30,6 +30,9 @@ test("AMap stays disabled unless every daily and monthly quota is configured", (
     const amap = loadConfig(fixture.environment).amap;
     assert.ok(amap);
     assert.deepEqual(amap.limits.route, { daily: 10, monthly: 100 });
+    assert.equal(amap.preconnect, true);
+    fixture.environment["ANITABI_AMAP_PRECONNECT"] = "0";
+    assert.equal(loadConfig(fixture.environment).amap?.preconnect, false);
   } finally {
     fixture.close();
   }
