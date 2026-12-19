@@ -22,6 +22,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -42,6 +43,7 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryViewportInvalidation
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMap
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPadding
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
+import cn.anitabi.navigator.ui.discovery.subjectColor
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 
 /**
@@ -62,8 +64,9 @@ internal fun HomeMap(
     val context = LocalContext.current
     val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val points = remember(d.mapPoints, d.filters) {
-        d.mapPoints.filter { d.filters.isEmpty() || it.subjectId in d.filters }
+    val shownIds = d.scope.shownIds
+    val points = remember(d.mapPoints, shownIds) {
+        if (shownIds.isEmpty()) d.mapPoints else d.mapPoints.filter { it.subjectId in shownIds }
     }
     val ownLocation = d.location.takeIf { d.locationShown }
     // A rough position has no direction worth drawing, so the compass is left alone for it.
@@ -103,7 +106,7 @@ internal fun HomeMap(
                 DisposableEffect(Unit) { onDispose { detached() } }
                 val mapModifier = Modifier.fillMaxSize().testTag(TestTags.DISCOVERY_MAP)
                 if (mapContent != null) mapContent(mapModifier) else DiscoveryMap(
-                    dataVersion = "${d.mapDataVersion}:${d.filters.sorted()}",
+                    dataVersion = "${d.mapDataVersion}:${shownIds.sorted()}",
                     points = points,
                     selectedIds = ui.selection.selectedPointIds,
                     focusedPointId = (d.panel.current as? cn.anitabi.navigator.ui.discovery.DiscoveryPanel.Point)?.pointId,
@@ -127,7 +130,8 @@ internal fun HomeMap(
                     userLocationApproximate = ownLocationApproximate,
                     // A position that could not be renewed says nothing about how exact it still is.
                     userAccuracyMeters = d.locationAccuracyMeters.takeIf { ownLocation != null && !d.isLocationStale },
-                    onSubjectClick = actions.onMapWork,
+                    outlineColorArgb = d.outlineColorArgb(c.ink.toArgb()),
+                    onSubjectClick = actions.onSubject,
                 )
             }
             d.mapFailed -> MapMessage(insets) {
@@ -136,6 +140,13 @@ internal fun HomeMap(
             }
         }
     }
+}
+
+/** The open work's own colour, [ink] when only pinned works are shown, none when every work is. */
+private fun DiscoveryUiState.outlineColorArgb(ink: Int): Int? {
+    if (!scope.isLimited) return null
+    val open = scope.openId?.let { id -> data.snapshot?.subjects?.find { it.id == id } } ?: return ink
+    return subjectColor(open.color, open.id)
 }
 
 /** Whether the live map may be shown: in map mode, with places or an established location. */

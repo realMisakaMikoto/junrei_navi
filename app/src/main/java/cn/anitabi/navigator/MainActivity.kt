@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
                     locationSource = DiscoveryLocationSource.from(container.locationProvider, container.liveLocation.tracker),
                     trace = container.discoveryTrace,
                     elapsedMillis = SystemClock::elapsedRealtime,
+                    seriesLookup = container.seriesLookup,
                 )
             }
         }

@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,12 +35,15 @@ import cn.anitabi.navigator.data.discovery.DiscoveryLoadPhase
 import cn.anitabi.navigator.diagnostics.LocalDiscoveryTrace
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.HomeCopy
+import cn.anitabi.navigator.ui.copy.ScopeCopy
 import cn.anitabi.navigator.ui.copy.TripCopy
 import cn.anitabi.navigator.ui.design.InkMenu
+import cn.anitabi.navigator.ui.design.InkMenuItem
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.MapButton
 import cn.anitabi.navigator.ui.design.MapControls
 import cn.anitabi.navigator.ui.design.Motion
+import cn.anitabi.navigator.ui.design.ScopePill
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.SwitchRow
 import cn.anitabi.navigator.ui.design.ToastHost
@@ -142,17 +146,19 @@ private fun BoxScope.HomeOverlay(
     // [FLOAT_INSET] clear around itself inside the part that fades, so its shadow fades with it.
     val afloat = wide || !insets.expanded
     val bottom = if (wide) Space.l else insets.liveBottom + Space.m
-    val shownCount = rememberLast(count.takeIf { it > 0 }) ?: count
-    AnimatedVisibility(
-        visible = afloat && count > 0 && d.panel.current != DiscoveryPanel.Trip,
-        modifier = Modifier.align(Alignment.BottomStart).padding(start = insets.start),
-        enter = Motion.popIn,
-        exit = Motion.popOut,
+    val pinned = d.scope.pinnedIds.size
+    // The pills share the room between their shadows, and the trip's takes the place next to the card.
+    Column(
+        Modifier.align(Alignment.BottomStart).padding(start = insets.start, bottom = bottom - FLOAT_INSET),
+        verticalArrangement = Arrangement.spacedBy(-FLOAT_INSET),
     ) {
-        TripPill(
-            TripCopy.pill(shownCount), actions.onOpenTrip,
-            Modifier.padding(start = PILL_START, top = FLOAT_INSET, end = FLOAT_INSET, bottom = bottom).testTag(TestTags.TRIP_PILL),
-        )
+        val room = Modifier.padding(start = PILL_START, top = FLOAT_INSET, end = FLOAT_INSET, bottom = FLOAT_INSET)
+        CountPill(pinned, visible = afloat && d.panel.current != DiscoveryPanel.Shown) { shown ->
+            ScopePill(ScopeCopy.pill(shown), actions.onOpenShown, room.testTag(TestTags.SCOPE_PILL))
+        }
+        CountPill(count, visible = afloat && d.panel.current != DiscoveryPanel.Trip) { shown ->
+            TripPill(TripCopy.pill(shown), actions.onOpenTrip, room.testTag(TestTags.TRIP_PILL))
+        }
     }
     AnimatedVisibility(afloat, Modifier.align(Alignment.BottomEnd), enter = Motion.popIn, exit = Motion.popOut) {
         Box(Modifier.padding(start = FLOAT_INSET, top = FLOAT_INSET, end = FLOAT_INSET, bottom = bottom)) {
@@ -161,7 +167,7 @@ private fun BoxScope.HomeOverlay(
                 HomeCopy.LOCATE, HomeCopy.LAYERS, actions.onLocate, { layers = true },
                 locatingDescription = HomeCopy.LOCATING.takeIf { d.locating },
             )
-            InkMenu(expanded = layers, onDismissRequest = { layers = false }) { LayersMenu(ui, actions) }
+            InkMenu(expanded = layers, onDismissRequest = { layers = false }) { LayersMenu(ui, actions, close = { layers = false }) }
         }
     }
     val rotated = bearing.mod(360f).let { it > 1f && it < 359f }
@@ -186,9 +192,20 @@ private fun BoxScope.HomeOverlay(
     )
 }
 
+/** A pill for something counted, shown while there is any; it leaves still showing the last number. */
 @Composable
-private fun LayersMenu(ui: HomeUi, actions: HomeActions) {
-    Column(Modifier.width(280.dp).padding(horizontal = Space.l, vertical = Space.xs)) {
-        SwitchRow(HomeCopy.SHOW_SCREENSHOTS, ui.imagesEnabled, actions.onImagesEnabled)
+private fun CountPill(count: Int, visible: Boolean, pill: @Composable (Int) -> Unit) {
+    val shown = rememberLast(count.takeIf { it > 0 }) ?: count
+    AnimatedVisibility(visible && count > 0, enter = Motion.popIn, exit = Motion.popOut) { pill(shown) }
+}
+
+@Composable
+private fun LayersMenu(ui: HomeUi, actions: HomeActions, close: () -> Unit) {
+    Column(Modifier.width(280.dp).padding(vertical = Space.xs)) {
+        Column(Modifier.padding(horizontal = Space.l)) {
+            SwitchRow(HomeCopy.SHOW_SCREENSHOTS, ui.imagesEnabled, actions.onImagesEnabled)
+            SwitchRow(ScopeCopy.AUTO_SERIES, ui.discovery.autoSeries, actions.onAutoSeries, Modifier.testTag(TestTags.LAYERS_AUTO_SERIES))
+        }
+        InkMenuItem(ScopeCopy.CHOOSE, { close(); actions.onOpenShown() }, Modifier.testTag(TestTags.LAYERS_CHOOSE))
     }
 }

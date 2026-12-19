@@ -156,8 +156,9 @@ Appearance follows the system by default, with explicit light and dark choices i
 
 - **App shell:** five routes (`home`, `planner/{draftId}`, `navigation`, `trip/{id}`, `settings`), no bottom bar or rail. Active navigation is restored at startup.
 - **Bottom card:** three stages (small, medium, large). The medium stage is a fixed fraction of the window per layer; the large stage leaves 56 dp of map above it. Map padding updates only after the card settles. Dragging the map while the card is at medium tucks it to small. At 840 dp width or in landscape the card becomes a 380 dp side panel with the same layers.
-- **Layers:** home, search, work, Bangumi-only work, place, overlapping members, trip, saved trips. Back returns one layer; each layer keeps its own stage and scroll position.
-- **Map overlays:** locate + layers capsule and the trip pill sit just above the card and hide when the card is large; the trip pill starts 44 dp from the edge so it never covers the map's attribution mark; the north button appears only after the map is rotated.
+- **Layers:** home, search, work, Bangumi-only work, place, overlapping members, trip, saved trips, shown works. Back returns one layer; each layer keeps its own stage and scroll position.
+- **Map overlays:** locate + layers capsule and the trip pill sit just above the card and hide when the card is large; the pill for pinned works stands above the trip pill while any work is pinned; both start 44 dp from the edge so they never cover the map's attribution mark; the north button appears only after the map is rotated.
+- **Works on the map:** an open work and its series, or the pinned works, are ringed area by area: a 3 dp line in the open work's color, ink when only pinned works are shown, on a 6 dp paper casing. Outside the rings 45% paper lies over the map, so roads and names stay readable. Rings and veil lie under every dot, cover and marker, and fade in and out.
 - **Route pages:** planner, navigation and saved trips use the same map + card layout. The route preview opens with the whole trip's time as its figure and lists the stops as a timeline with a connecting line; a transit journey puts its sections and legs on the same rail. The navigation card opens with the next stop, the distance left to it and the estimated arrival, above a 2 dp progress line and the stops as a timeline (done, next, ahead).
 - **Pages:** Settings is a full page: only a back arrow at the top, the page's name large as the first thing that scrolls, then groups of rows in muted rounded blocks under quiet labels. The location check is a second page inside it and slides the same way.
 - **Own location:** the heading arrow moves only when the heading changes by 2° or more, so a phone lying still does not redraw the map. A position coarser than 150 m, or one that could not be renewed, is a ring of the same size and colors without the arrow; it is hidden once it is ten minutes old.
@@ -194,8 +195,8 @@ Card top corners 28 dp; row groups, notices and muted blocks 20 dp; a pressed ro
 - **Actions:** `InkButton` (filled ink pill, the one primary action of a layer), `OutlineButton`, `TextAction`, `IconAction`.
 - **Card structure:** `SheetHeader` (title, optional subtitle and actions, close button with a content description), `SectionTitle`, `Notice` and `NoticeAction` (one sentence, optional warning tone), `EmptyNote` (one sentence and at most one action), `Figure`.
 - **Lists:** `ListRow` (at least 56 dp, thumbnail or work dot, title, one supporting line; no divider), `AddToggle` (add/remove in the work color with a non-color check icon), `TimelineRow` (a numbered stop on a rail: done, next or ahead; the rail and its circles grow with large text).
-- **Works:** `WorkDot`, `WorkChip` (opens the work layer; it does not filter; drawn 40 dp tall inside 48 dp of room), `PlainChip`, `ToggleChip` (ink when chosen, faint when it cannot be changed), `ChipRow`.
-- **Map:** `MapControls` (locate + layers), `MapButton`, `TripPill` ("行程 · N"), `ToastCapsule`.
+- **Works:** `WorkDot`, `WorkChip` (opens the work layer, which also leaves only that work and its series on the map; drawn 40 dp tall inside 48 dp of room), `PlainChip`, `ToggleChip` (ink when chosen, faint when it cannot be changed), `ChipRow`.
+- **Map:** `MapControls` (locate + layers), `MapButton`, `TripPill` ("行程 · N", ink), `ScopePill` ("固定显示 · N", paper, opens the layer of shown works), `ToastCapsule`.
 - **Pages and settings:** `PageBar`, `PageTitle`, `RowGroup`, `SettingRow`, `ValueRow`, `SwitchRow`, `ChoiceRow`, `Segmented`.
 - **Overlays and progress:** `InkDialog` with `DialogAction`, `InkMenu` with `InkMenuItem`, `InkProgress` (a 2 dp line, moving when the amount is unknown). Material's `AlertDialog`, progress indicators, buttons and dividers are not used. `InkMenu` is the stock `DropdownMenu` given the paper's shape, edge and shadow; the date and time pickers are the only other stock Material surfaces, colored by the theme.
 
@@ -208,7 +209,7 @@ Copy lives in `ui/copy/*Copy.kt`. One sentence per message, no trailing full sto
 ### Do:
 
 - Do keep one primary ink action per layer and let work colors carry identity.
-- Do keep every valid place on the map as a work-colored dot, never clustered away or hidden while zooming, and keep places when covers fail or are turned off.
+- Do draw every valid place of the works shown as a work-colored dot, never clustered away or hidden while zooming, show every work unless one is open or pinned, and keep places when covers fail or are turned off.
 - Do keep the one-active-map, AMap-consent-before-SDK, region fail-closed and saved-trip boundaries.
 - Do keep Google's logo, legal text and SDK navigation chrome uncovered.
 - Do keep 14 sp text, 48 dp targets and TalkBack labels at large font scales.

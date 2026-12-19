@@ -150,7 +150,7 @@ class DiscoveryNearbyViewModelTest {
         finishSort(fixture)
         assertEquals(moved, fixture.vm.state.value.shownNearby!!.key.location)
 
-        fixture.vm.toggleFilter(2)
+        fixture.vm.setPinned(listOf(2), pinned = true)
         runCurrent()
         assertNull(fixture.vm.state.value.shownNearby)
         finishSort(fixture)
@@ -167,13 +167,13 @@ class DiscoveryNearbyViewModelTest {
         finishSort(fixture)
         assertEquals(moved, fixture.vm.state.value.currentNearby!!.key.location)
         assertCounts(fixture, 2, 6)
-        fixture.vm.toggleFilter(2)
+        fixture.vm.setPinned(listOf(2), pinned = true)
         runCurrent()
         assertNull(fixture.vm.state.value.currentNearby)
         finishSort(fixture)
         assertEquals(listOf("2::c"), fixture.vm.state.value.currentNearby!!.entries.map { it.pointId })
         assertCounts(fixture, 3, 7)
-        fixture.vm.clearFilters()
+        fixture.vm.clearPins()
         runCurrent()
         finishSort(fixture)
         assertEquals(3, fixture.vm.state.value.currentNearby!!.entries.size)
@@ -211,7 +211,7 @@ class DiscoveryNearbyViewModelTest {
             val obsoleteKey = fixture.vm.state.value.nearbyKey!!
             fixture.worker.runNext()
             // A has finished on the CPU dispatcher, but its Main continuation has not resumed.
-            fixture.vm.toggleFilter(2)
+            fixture.vm.setPinned(listOf(2), pinned = true)
             runCurrent()
             assertTrue(published.none { it?.key == obsoleteKey })
             assertNull(fixture.vm.state.value.currentNearby)

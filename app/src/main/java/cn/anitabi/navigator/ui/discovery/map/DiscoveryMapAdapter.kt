@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui.discovery.map
 
 import android.graphics.Bitmap
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.ui.map.RingVertex
 
 internal data class DiscoveryMarkerBitmap(val bitmap: Bitmap, val anchorX: Float = .5f, val anchorY: Float = .5f)
 
@@ -37,6 +38,8 @@ internal interface DiscoveryMapAdapter {
     )
     /** The disc that says how exact the user's position is; a radius under one metre draws none. */
     fun setUserAccuracy(displayCoordinate: GeoPoint?, radiusMeters: Float, dark: Boolean) = Unit
+    /** Draws the [rings] under every place and fades the map outside them; a null colour takes both away. */
+    fun setOutline(rings: List<List<RingVertex>>, colorArgb: Int?, dark: Boolean) = Unit
     fun restore(position: DiscoveryCameraPosition, onSettled: () -> Unit = {})
     fun focus(coordinate: GeoPoint, zoom: Float, content: ScreenRect, minimallyPan: Boolean = false, onSettled: () -> Unit = {})
     fun fit(coordinates: List<GeoPoint>, padding: DiscoveryMapPadding, width: Int, height: Int, onSettled: () -> Unit = {})

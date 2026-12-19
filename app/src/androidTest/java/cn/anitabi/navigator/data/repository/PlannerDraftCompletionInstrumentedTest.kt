@@ -168,6 +168,7 @@ class PlannerDraftCompletionInstrumentedTest {
         ))
         val container = AppContainer(
             context, classifyTerritoryOverride = { TerritoryRegion.OTHER }, regionDataVersionOverride = { REGION },
+            seriesLookupOverride = cn.anitabi.navigator.data.series.SeriesLookup.None,
             discoverySourceOverride = object : DiscoverySource {
                 override suspend fun index(cacheToken: String): JsonElement = unexpectedSource()
                 override suspend fun page(page: Int, cacheToken: String): JsonElement = unexpectedSource()

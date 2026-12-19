@@ -122,6 +122,7 @@ class DiscoveryMeasurementApplication : AnitabiApplication() {
             discoverySourceOverride = HttpDiscoverySource(createAppUserAgentInterceptor(),
                 transport.builder().addInterceptor(transport.dataMapping(settings)), discoveryDiagnostics.trace),
             discoveryCacheOverride = FileDiscoveryCache(cacheGroup(settings), discoveryDiagnostics.trace),
+            seriesLookupOverride = cn.anitabi.navigator.data.series.SeriesLookup.None,
             plannerDraftRepositoryOverride = PlannerDraftRepository(FilePlannerDraftStorage(File(fixtureFiles, "draft"))),
             roadProviderOverride = object : RoadRoutingProvider {
                 override suspend fun matrix(mode: TravelMode, points: List<GeoPoint>, objective: RouteObjective): TravelMatrix = unexpectedRouting()

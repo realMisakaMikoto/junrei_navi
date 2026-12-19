@@ -44,8 +44,11 @@ class HomeActions(
     val onSearchBangumi: () -> Unit = {},
     val onBangumiWork: (Anime) -> Unit = {},
     val onSubject: (Long) -> Unit = {},
-    /** A work cover tapped on the map: opens the work where the map already is. */
-    val onMapWork: (Long) -> Unit = {},
+    val onSetPinned: (subjectIds: Collection<Long>, pinned: Boolean) -> Unit = { _, _ -> },
+    val onClearPins: () -> Unit = {},
+    val onOpenShown: () -> Unit = {},
+    val onAutoSeries: (Boolean) -> Unit = {},
+    val onRetrySeries: () -> Unit = {},
     val onPoint: (id: String, fromMap: Boolean) -> Unit = { _, _ -> },
     val onOverlap: (List<String>) -> Unit = {},
     val onCity: (DiscoveryCity) -> Unit = {},

@@ -31,7 +31,7 @@ class DiscoveryPanelStateTest {
     }
 
     @Test fun homeLayersRestoreFromTheirKeys() {
-        listOf(DiscoveryPanel.Search, DiscoveryPanel.Trip, DiscoveryPanel.Trips, DiscoveryPanel.RemoteWork(7))
+        listOf(DiscoveryPanel.Search, DiscoveryPanel.Trip, DiscoveryPanel.Trips, DiscoveryPanel.Shown, DiscoveryPanel.RemoteWork(7))
             .forEach { assertEquals(it, DiscoveryPanel.fromKey(it.key)) }
         assertNull(DiscoveryPanel.fromKey("remote:bad"))
     }

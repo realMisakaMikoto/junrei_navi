@@ -74,6 +74,7 @@ class PlannerRecoveryApplication : AnitabiApplication() {
             classifyTerritoryOverride = { TerritoryRegion.OTHER },
             regionDataVersionOverride = { "TEST_ONLY_DRAFT_RECOVERY" },
             discoverySourceOverride = RecoveryDiscoverySource,
+            seriesLookupOverride = cn.anitabi.navigator.data.series.SeriesLookup.None,
             discoveryCacheOverride = object : DiscoveryCache {
                 private var value = RecoveryDiscoverySource.snapshot()
                 @Synchronized override fun read(): DiscoverySnapshot = value

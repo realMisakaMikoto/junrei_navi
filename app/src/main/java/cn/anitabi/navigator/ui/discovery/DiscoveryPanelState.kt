@@ -19,6 +19,8 @@ sealed class DiscoveryPanel(val key: String) {
     data object Trip : DiscoveryPanel("trip")
     /** Ongoing, draft and saved trips. */
     data object Trips : DiscoveryPanel("trips")
+    /** The works the user keeps on the map, and others to keep. */
+    data object Shown : DiscoveryPanel("shown")
     /** A Bangumi work without spots on the map; its spots are listed only. */
     data class RemoteWork(val subjectId: Long) : DiscoveryPanel("remote:$subjectId")
 
@@ -29,6 +31,7 @@ sealed class DiscoveryPanel(val key: String) {
             key == "search" -> Search
             key == "trip" -> Trip
             key == "trips" -> Trips
+            key == "shown" -> Shown
             key.startsWith("remote:") -> key.removePrefix("remote:").toLongOrNull()?.let(::RemoteWork)
             key.startsWith("subject:") -> key.removePrefix("subject:").toLongOrNull()?.let(::Subject)
             key.startsWith("point:") -> key.removePrefix("point:").takeIf(String::isNotBlank)?.let(::Point)

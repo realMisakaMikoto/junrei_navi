@@ -46,6 +46,24 @@ object WorkCopy {
     fun addedAll(n: Int) = "已加入 $n 个地点"
 }
 
+/** Which works the map shows: the ones kept on it and a work's series. */
+object ScopeCopy {
+    const val PIN = "固定显示"
+    const val UNPIN = "取消固定"
+    const val PIN_ALL = "全部固定"
+    const val RELATED = "相关作品"
+    const val SERIES_FAILED = "没查到同系列的作品"
+    const val TITLE = "显示的作品"
+    const val PINNED = "已固定"
+    const val UNPINNED = "刚取消固定"
+    const val SHOW_ALL = "显示全部"
+    const val EMPTY = "这里还没有作品，移动地图或搜一部作品"
+    const val AUTO_SERIES = "同系列作品一起显示"
+    const val CHOOSE = "选择显示的作品"
+    fun series(n: Int) = "同系列 · $n"
+    fun pill(n: Int) = "固定显示 · $n"
+}
+
 object PointCopy {
     const val ADD = "加入行程"
     const val ADDED = "已加入"

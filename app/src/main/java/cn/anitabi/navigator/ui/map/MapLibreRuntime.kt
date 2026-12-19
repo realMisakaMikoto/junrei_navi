@@ -2,6 +2,8 @@ package cn.anitabi.navigator.ui.map
 
 import android.app.ActivityManager
 import android.content.Context
+import android.net.ConnectivityManager
+import android.util.Log
 import cn.anitabi.navigator.BuildConfig
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -21,6 +23,7 @@ import java.util.concurrent.atomic.AtomicLong
 internal object MapLibreRuntime {
     private const val TOKEN_PLACEHOLDER = "{{MAPBOX_TOKEN}}"
     private const val OPENGL_ES_3 = 0x00030000
+    private const val LOG_TAG = "MapLibreRuntime"
     private val styles = ConcurrentHashMap<Boolean, String>()
 
     @Volatile private var ready = false
@@ -38,10 +41,27 @@ internal object MapLibreRuntime {
             if (ready) return
             MapLibre.getInstance(context.applicationContext)
             HttpRequestUtil.setOkHttpClient(
-                OkHttpClient.Builder().addInterceptor(LocalTileServer.interceptor).build(),
+                OkHttpClient.Builder().addInterceptor(LocalTileServer.interceptor)
+                    .addInterceptor(keepRequestingTiles(context)).build(),
             )
             ready = true
         }
+    }
+
+    /**
+     * MapLibre asks for no tiles while the phone is offline, not even for those [LocalTileServer]
+     * makes without a network, and the app's own dots would be missing then. So it is told there
+     * always is a connection, and the returned [NetworkHold] keeps the other requests waiting.
+     */
+    private fun keepRequestingTiles(context: Context): NetworkHold {
+        MapLibre.setConnected(true)
+        val connectivity = context.applicationContext.getSystemService(ConnectivityManager::class.java)
+        val hold = NetworkHold(isOnline = connectivity.activeNetwork != null)
+        runCatching { connectivity.registerDefaultNetworkCallback(hold) }.onFailure {
+            Log.w(LOG_TAG, "NETWORK_CALLBACK failed (${it.javaClass.name})")
+            hold.setOnline(true)
+        }
+        return hold
     }
 
     /** The style JSON for the theme; a blank token leaves the base map empty but the app usable. */

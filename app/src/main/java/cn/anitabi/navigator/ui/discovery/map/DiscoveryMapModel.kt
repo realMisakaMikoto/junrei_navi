@@ -36,6 +36,8 @@ sealed interface DiscoveryCameraCommand {
     val sequence: Long
     data class Focus(override val sequence: Long, val pointId: String, val minimallyPan: Boolean = false) : DiscoveryCameraCommand
     data class FitAll(override val sequence: Long, val pointIds: Set<String>? = null) : DiscoveryCameraCommand
+    /** Frames an area whether or not its places are on the map, as a city while only some works are shown. */
+    data class FitCoordinates(override val sequence: Long, val coordinates: List<GeoPoint>) : DiscoveryCameraCommand
     data class Restore(override val sequence: Long, val camera: DiscoveryCameraPosition) : DiscoveryCameraCommand
     data class ResetBearing(override val sequence: Long) : DiscoveryCameraCommand
     /**

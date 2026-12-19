@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LocationSearching
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -305,13 +307,26 @@ fun MapButton(contentDescription: String, onClick: () -> Unit, modifier: Modifie
     ) { content() }
 }
 
-/**
- * "行程 · N" capsule floating above the card. When the number changes the old one leaves upward
- * and the new one arrives from below; the words around it stay where they are.
- */
+/** "行程 · N" capsule floating above the card. */
 @Composable
 fun TripPill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
+    FloatingPill(text, Icons.Rounded.Route, onClick, modifier, fill = c.ink, ink = c.onInk)
+}
+
+/** "固定显示 · N" capsule above the trip's: paper, because it tells what is shown and the trip leads on. */
+@Composable
+fun ScopePill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
+    FloatingPill(text, Icons.Rounded.PushPin, onClick, modifier, fill = c.surface, ink = c.ink)
+}
+
+/**
+ * A capsule with a count at its end. When the number changes the old one leaves upward and the
+ * new one arrives from below; the words around it stay where they are.
+ */
+@Composable
+private fun FloatingPill(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier, fill: Color, ink: Color) {
     val interaction = remember { MutableInteractionSource() }
     val number = text.takeLastWhile(Char::isDigit)
     val words = text.dropLast(number.length)
@@ -322,16 +337,16 @@ fun TripPill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
             .height(Size.pill)
             .paperShadow(Shapes.pill, 10.dp)
             .clip(Shapes.pill)
-            .background(c.ink)
+            .background(fill)
             .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick)
             .padding(start = Space.m, end = Space.l)
             // One sentence for a screen reader, however many pieces draw it.
             .clearAndSetSemantics { this.text = AnnotatedString(text) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Rounded.Route, contentDescription = null, tint = c.onInk, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(Space.s))
-        Text(words, style = MaterialTheme.typography.labelLarge, color = c.onInk)
+        Text(words, style = MaterialTheme.typography.labelLarge, color = ink)
         AnimatedContent(
             targetState = number,
             transitionSpec = {
@@ -339,9 +354,9 @@ fun TripPill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
                 (fadeIn(Motion.fade()) + slideInVertically(Motion.control()) { if (up) it else -it }) togetherWith
                     (fadeOut(Motion.fade()) + slideOutVertically(Motion.control()) { if (up) -it else it })
             },
-            label = "trip count",
+            label = "pill count",
         ) { shown ->
-            Text(shown, style = MaterialTheme.typography.labelLarge, color = c.onInk)
+            Text(shown, style = MaterialTheme.typography.labelLarge, color = ink)
         }
     }
 }

@@ -1,0 +1,77 @@
+package cn.anitabi.navigator.ui.home.layers
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import cn.anitabi.navigator.data.discovery.DiscoverySubject
+import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.HomeCopy
+import cn.anitabi.navigator.ui.copy.ScopeCopy
+import cn.anitabi.navigator.ui.design.AddToggle
+import cn.anitabi.navigator.ui.design.EmptyNote
+import cn.anitabi.navigator.ui.design.ListRow
+import cn.anitabi.navigator.ui.design.SectionTitle
+import cn.anitabi.navigator.ui.design.SheetHeader
+import cn.anitabi.navigator.ui.design.Space
+import cn.anitabi.navigator.ui.design.TextAction
+import cn.anitabi.navigator.ui.design.rowMotion
+import cn.anitabi.navigator.ui.home.shownRows
+
+/** Chooses the works that stay on the map. */
+internal fun shownLayer(ctx: LayerContext) = LayerSlots(
+    header = {
+        SheetHeader(
+            title = ScopeCopy.TITLE,
+            closeLabel = CommonCopy.CLOSE,
+            onClose = ctx.actions.onBack,
+            actions = {
+                if (ctx.discovery.scope.pinnedIds.isNotEmpty()) {
+                    // An open work under this layer still limits the map when no work is pinned any more.
+                    val label = if (ctx.discovery.scope.openId == null) ScopeCopy.SHOW_ALL else ScopeCopy.UNPIN
+                    TextAction(label, ctx.actions.onClearPins, Modifier.testTag(TestTags.SCOPE_CLEAR))
+                }
+            },
+        )
+    },
+    body = { ShownBody(ctx) },
+)
+
+@Composable
+private fun ShownBody(ctx: LayerContext) {
+    val d = ctx.discovery
+    // Worked out once on the way in: choosing a work changes its check, never the row under the finger.
+    val rows = remember(ctx.subjects) { shownRows(d, ctx.subjects) }
+    val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, ctx.actions.onPanelPresentation)
+    LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
+        if (rows.isEmpty) item(key = "empty") { EmptyNote(ScopeCopy.EMPTY, rowMotion()) }
+        val stillPinned = rows.pinned.any { it.id in d.scope.pinnedIds }
+        workGroup(ctx, if (stillPinned) ScopeCopy.PINNED else ScopeCopy.UNPINNED, rows.pinned)
+        workGroup(ctx, HomeCopy.AREA, rows.area)
+        workGroup(ctx, HomeCopy.RECENT, rows.recent)
+    }
+}
+
+private fun LazyListScope.workGroup(ctx: LayerContext, title: String, works: List<DiscoverySubject>) {
+    if (works.isEmpty()) return
+    item(key = "title:$title") { SectionTitle(title, rowMotion()) }
+    items(works, key = { it.id }) { work ->
+        val pinned = work.id in ctx.discovery.scope.pinnedIds
+        ListRow(
+            title = work.name,
+            subtitle = listOfNotNull(work.city, CommonCopy.points(work.pointIds.size)).joinToString(" · "),
+            onClick = { ctx.actions.onSubject(work.id) },
+            leading = { Thumb(work.anime.imageUrl) },
+            trailing = {
+                AddToggle(pinned, workColor(work.color, work.id), ScopeCopy.PIN, { ctx.actions.onSetPinned(listOf(work.id), !pinned) })
+            },
+            modifier = rowMotion().testTag(TestTags.shownRow(work.id)),
+        )
+    }
+}
