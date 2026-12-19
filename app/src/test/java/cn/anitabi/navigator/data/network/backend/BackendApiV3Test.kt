@@ -17,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -236,6 +237,77 @@ class BackendApiV3Test {
             assertFalse(exception.message.orEmpty().contains("private provider detail"))
         }
         assertEquals(cases.size, server.requestCount)
+    }
+
+    @Test
+    fun `the walk header is sent only when a walk may stand in for the ride`() = runBlocking {
+        server.enqueue(MockResponse().setBody(routeBody(provider = "TRANSITOUS")))
+        server.enqueue(MockResponse().setBody(routeBody(provider = "TRANSITOUS")))
+
+        val plain = transitRoute(walkFallbackProvider = null)
+        val withFallback = transitRoute(walkFallbackProvider = MapProvider.GOOGLE)
+
+        assertFalse(plain.walkFallback)
+        assertFalse(withFallback.walkFallback)
+        assertNull(server.takeRequest().getHeader(BackendApi.WALK_FALLBACK_HEADER))
+        val request = server.takeRequest()
+        assertEquals("1", request.getHeader(BackendApi.WALK_FALLBACK_HEADER))
+        assertFalse(request.body.readUtf8().contains("walk", ignoreCase = true))
+    }
+
+    @Test
+    fun `a served walk must come from the walking provider`() {
+        server.enqueue(MockResponse().setBody(routeBody(provider = "GOOGLE", servedMode = "WALK")))
+        val walk = runBlocking { transitRoute(walkFallbackProvider = MapProvider.GOOGLE) }
+        assertTrue(walk.walkFallback)
+        assertEquals(MapProvider.GOOGLE, walk.provider)
+
+        assertInvalidTransit(routeBody(provider = "TRANSITOUS", servedMode = "WALK"), MapProvider.GOOGLE)
+        assertInvalidTransit(routeBody(provider = "GOOGLE"), MapProvider.GOOGLE)
+    }
+
+    @Test
+    fun `a served mode that was not asked for or is unknown is refused`() {
+        assertInvalidTransit(routeBody(provider = "GOOGLE", servedMode = "WALK"), walkFallbackProvider = null)
+        assertInvalidTransit(routeBody(provider = "GOOGLE", servedMode = "FERRY"), MapProvider.GOOGLE)
+    }
+
+    @Test
+    fun `only transit can ask for a walk in its place`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                api.route(
+                    mode = TravelMode.WALK,
+                    locations = points(),
+                    expectedProvider = MapProvider.GOOGLE,
+                    expectedCoordinateSystem = CoordinateSystem.WGS84,
+                    walkFallbackProvider = MapProvider.GOOGLE,
+                )
+            }
+        }
+        assertEquals(0, server.requestCount)
+    }
+
+    private fun assertInvalidTransit(body: String, walkFallbackProvider: MapProvider?) {
+        server.enqueue(MockResponse().setBody(body))
+        assertThrows(ApiException.InvalidResponse::class.java) {
+            runBlocking { transitRoute(walkFallbackProvider) }
+        }
+    }
+
+    private suspend fun transitRoute(walkFallbackProvider: MapProvider?) = api.route(
+        mode = TravelMode.TRANSIT,
+        locations = points(),
+        departureTime = "2026-07-29T09:00:00+09:00",
+        expectedProvider = MapProvider.TRANSITOUS,
+        expectedCoordinateSystem = CoordinateSystem.WGS84,
+        walkFallbackProvider = walkFallbackProvider,
+    )
+
+    private fun routeBody(provider: String, servedMode: String? = null): String {
+        val served = servedMode?.let { ""","servedMode":"$it"""" }.orEmpty()
+        return """{"distanceMeters":500,"durationSeconds":400,"legs":[],"provider":"$provider",""" +
+            """"coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"$served}"""
     }
 
     private fun assertMissingEndpoint(path: String, request: suspend () -> Unit) {

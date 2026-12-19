@@ -11,6 +11,7 @@ import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.acceptsLegProvider
 import cn.anitabi.navigator.core.region.JapanRegion
+import cn.anitabi.navigator.data.network.ApiException
 import java.time.OffsetDateTime
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -46,6 +47,54 @@ class JapanTransitPlanningIntegrationTest {
         assertTrue(plan.legs.all(plan::acceptsLegProvider))
         assertTrue(plan.attribution.contains(TRANSITOUS_ATTRIBUTION))
     }
+
+    @Test
+    fun `a Google walk served for a Transitous stretch needs no second request`() = runBlocking {
+        val road = CountingRoadProvider()
+        val transit = CountingTransitProvider { from, to ->
+            if (TourOptimizer.haversineMeters(from, to) < SHORT_WALK_METERS) servedWalk(from, to, MapProvider.GOOGLE) else null
+        }
+        val planner = TourPlanner(road, transit, classifyRegion = ::regionByLongitude)
+        val points = listOf(point("station", 35.6762, 139.6503), point("next", 35.6790, 139.6503))
+
+        val plan = planner.planTransit(transitRequest(points = points, start = GeoPoint(35.6, 139.6917)))
+
+        assertEquals(listOf(TravelMode.TRANSIT, TravelMode.WALK), plan.legs.map(TourLeg::mode))
+        assertEquals(listOf(MapProvider.TRANSITOUS, MapProvider.GOOGLE), plan.legs.map(TourLeg::provider))
+        assertEquals(listOf("station", "next"), plan.legs.map(TourLeg::destinationPointId))
+        assertTrue(plan.legs.all(plan::acceptsLegProvider))
+        assertEquals(2, transit.journeyCalls)
+        assertEquals(0, road.directionCalls)
+    }
+
+    @Test
+    fun `a ride or a walk from a provider that does not belong to the trip is refused`() {
+        val points = listOf(point("station", 35.6762, 139.6503), point("next", 35.6790, 139.6503))
+        val answers = listOf<(GeoPoint, GeoPoint) -> TourLeg?>(
+            { from, to -> servedWalk(from, to, MapProvider.GOOGLE).copy(mode = TravelMode.TRANSIT) },
+            { from, to -> servedWalk(from, to, MapProvider.AMAP) },
+        )
+        answers.forEach { answer ->
+            val planner = TourPlanner(
+                CountingRoadProvider(), CountingTransitProvider(answer), classifyRegion = ::regionByLongitude,
+            )
+            assertThrows(ApiException.InvalidResponse::class.java) {
+                runBlocking { planner.planTransit(transitRequest(points = points, start = GeoPoint(35.6, 139.6917))) }
+            }
+        }
+    }
+
+    private fun servedWalk(from: GeoPoint, to: GeoPoint, provider: MapProvider) = TourLeg(
+        from = from,
+        to = to,
+        mode = TravelMode.WALK,
+        geometry = listOf(from, to),
+        steps = emptyList(),
+        distanceMeters = 320.0,
+        durationSeconds = 600.0,
+        source = provider.routeSource(),
+        provider = provider,
+    )
 
     @Test
     fun `all non Japanese points keep Google transit`() = runBlocking {
@@ -147,7 +196,9 @@ private class CountingRoadProvider : RoadRoutingProvider {
 }
 
 /** Answers as the provider the planner asked for, so every leg carries that provider. */
-private class CountingTransitProvider : ProviderAwareTransitJourneyProvider {
+private class CountingTransitProvider(
+    private val ownAnswer: (GeoPoint, GeoPoint) -> TourLeg? = { _, _ -> null },
+) : ProviderAwareTransitJourneyProvider {
     var journeyCalls = 0
     val contexts = mutableListOf<RoutingProviderContext>()
 
@@ -171,7 +222,7 @@ private class CountingTransitProvider : ProviderAwareTransitJourneyProvider {
             ?: OffsetDateTime.parse(requireNotNull(query.departureTime)).plusMinutes(10).toString()
         return TransitJourney(
             legs = listOf(
-                TourLeg(
+                ownAnswer(from, to) ?: TourLeg(
                     from = from,
                     to = to,
                     mode = TravelMode.TRANSIT,
