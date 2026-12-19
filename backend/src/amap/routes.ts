@@ -102,7 +102,7 @@ export function usageForMatrix(request: MatrixRequest): AmapUsage {
   validateMatrixRequest(request);
   const count = request.coordinates.length;
   return {
-    conversion: 0,
+    conversion: conversionCalls(count),
     geocode: 0,
     distance: request.mode === "DRIVE" ? count : count - 1,
     route: 0,
@@ -114,7 +114,7 @@ export function usageForRoute(request: RouteRequest): AmapUsage {
   validateRouteRequest(request);
   const count = request.locations.length;
   return {
-    conversion: 0,
+    conversion: conversionCalls(count),
     geocode: request.mode === "TRANSIT" ? count : 0,
     distance: 0,
     route: count - 1,
@@ -185,7 +185,7 @@ export class AmapRoutesClient {
 
   async matrix(request: MatrixRequest): Promise<NormalizedMatrix> {
     usageForMatrix(request);
-    const coordinates = request.coordinates.map(wgs84ToGcj02);
+    const coordinates = await this.convertCoordinates(request.coordinates);
     const getJson: AmapGetJson = (endpoint, parameters) => this.getJson(endpoint, parameters);
     const elements =
       request.mode === "DRIVE"
@@ -199,9 +199,8 @@ export class AmapRoutesClient {
 
   async route(request: RouteRequest): Promise<NormalizedRoute> {
     usageForRoute(request);
-    const coordinates = request.locations.map(wgs84ToGcj02);
     if (request.mode === "DRIVE" || request.mode === "WALK" || request.mode === "BICYCLE") {
-      const pairs = adjacentPairs(coordinates);
+      const pairs = adjacentPairs(await this.convertCoordinates(request.locations));
       const legs = await mapWithConcurrency(pairs, MAX_UPSTREAM_CONCURRENCY, ([origin, destination]) =>
         this.roadLeg([origin, destination], request.mode),
       );
@@ -209,12 +208,10 @@ export class AmapRoutesClient {
     }
 
     const transitRequest = request as TransitRouteRequest;
-    const known = this.reservedCityCodes.get(request) ?? this.knownCityCodes(request);
-    const cityCodes = await mapWithConcurrency(
-      coordinates,
-      MAX_UPSTREAM_CONCURRENCY,
-      async (coordinate, index) => known[index] ?? this.lookUpCityCode(coordinate),
-    );
+    const [coordinates, cityCodes] = await Promise.all([
+      this.convertCoordinates(request.locations),
+      this.cityCodesFor(request),
+    ]);
     const departure = chinaDateAndTime(transitRequest.departureTime, this.now);
     const strategy = transitStrategy(transitRequest.transitRoutingPreference);
     const pairs = adjacentPairs(coordinates);
@@ -227,7 +224,10 @@ export class AmapRoutesClient {
     return combineLegs(legs);
   }
 
-  /** AMap's own conversion. Requests convert locally; the live smoke compares the two with this. */
+  /**
+   * AMap's own conversion, for every point a route or distance is asked for. The published
+   * transform agrees with it at sea level but is up to about 8 m off on the Tibetan Plateau.
+   */
   async convertCoordinates(coordinates: readonly Coordinate[]): Promise<Coordinate[]> {
     validateCoordinates(coordinates, 1, 400);
     const batches: Coordinate[][] = [];
@@ -276,6 +276,16 @@ export class AmapRoutesClient {
 
   private knownCityCodes(request: RouteRequest): readonly KnownCityCode[] {
     return request.locations.map((location) => this.cityCodes.get(wgs84ToGcj02(location)));
+  }
+
+  /** A few metres do not change the city, so this need not wait for AMap's own conversion. */
+  private cityCodesFor(request: RouteRequest): Promise<readonly string[]> {
+    const known = this.reservedCityCodes.get(request) ?? this.knownCityCodes(request);
+    return mapWithConcurrency(
+      request.locations.map(wgs84ToGcj02),
+      MAX_UPSTREAM_CONCURRENCY,
+      async (coordinate, index) => known[index] ?? this.lookUpCityCode(coordinate),
+    );
   }
 
   private async lookUpCityCode(coordinate: Coordinate): Promise<string> {
@@ -392,6 +402,10 @@ function normalizeRoadLeg(payload: Record<string, unknown>, mode: RoadMode): Leg
     leg: withEncodedPolyline(legBase, points),
     points,
   };
+}
+
+function conversionCalls(count: number): number {
+  return Math.ceil(count / MAX_CONVERSION_BATCH_SIZE);
 }
 
 function toUpstreamReservations(usage: AmapUsage): readonly UpstreamReservation[] {

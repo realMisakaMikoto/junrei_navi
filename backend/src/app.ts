@@ -425,7 +425,9 @@ function registerV3Routes(app: FastifyInstance, dependencies: AppDependencies): 
       if (routing.providerFor(request.body) !== "AMAP") {
         validateTransitTimeWindow(request.body, dependencies.nowMillis?.() ?? Date.now());
       }
-      return routing.route(request.body);
+      return routing.route(request.body, {
+        walkFallback: request.headers["x-anitabi-walk-fallback"] === "1",
+      });
     },
   );
 }

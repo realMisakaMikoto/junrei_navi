@@ -3,7 +3,12 @@ import { inspect } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { CityCodeCache } from "../src/amap/city-cache.js";
-import { AMAP_REVERSE_GEOCODE_URL, AMAP_TRANSIT_URL, AmapRoutesClient } from "../src/amap/routes.js";
+import {
+  AMAP_CONVERT_URL,
+  AMAP_REVERSE_GEOCODE_URL,
+  AMAP_TRANSIT_URL,
+  AmapRoutesClient,
+} from "../src/amap/routes.js";
 import type { Coordinate, RouteRequest } from "../src/contract.js";
 
 const PLACE_A = { latitude: 30.123456, longitude: 110.654321 };
@@ -79,6 +84,8 @@ test("each stretch of a trip looks up only the cities not seen yet and reserves 
     geocodes.push(reserved);
   }
   assert.deepEqual(geocodes, [2, 1, 0]);
+  assert.equal(units(fixture.client, transitRequest(PLACE_A, PLACE_B), "conversion"), 1);
+  assert.equal(fixture.conversionCalls(), 3);
   assert.equal(fixture.transitCalls(), 3);
 });
 
@@ -105,15 +112,17 @@ function transitRequest(from: Coordinate, to: Coordinate): RouteRequest {
   return { mode: "TRANSIT", locations: [from, to], departureTime: "2026-08-09T00:30:00Z" };
 }
 
-function units(client: AmapRoutesClient, request: RouteRequest): number {
-  return client.usageForRoute(request).find(({ bucket }) => bucket === "geocode")?.units ?? 0;
+function units(client: AmapRoutesClient, request: RouteRequest, kind = "geocode"): number {
+  return client.usageForRoute(request).find(({ bucket }) => bucket === kind)?.units ?? 0;
 }
 
 function transitClient(cityCodes?: CityCodeCache, options: { failFirstGeocode?: boolean } = {}): Readonly<{
   client: AmapRoutesClient;
+  conversionCalls: () => number;
   geocodeCalls: () => number;
   transitCalls: () => number;
 }> {
+  let conversionCalls = 0;
   let geocodeCalls = 0;
   let transitCalls = 0;
   const client = new AmapRoutesClient({
@@ -124,6 +133,10 @@ function transitClient(cityCodes?: CityCodeCache, options: { failFirstGeocode?: 
     fetch: async (input) => {
       const url = new URL(String(input));
       const endpoint = `${url.origin}${url.pathname}`;
+      if (endpoint === AMAP_CONVERT_URL) {
+        conversionCalls += 1;
+        return amapJson({ locations: (url.searchParams.get("locations") ?? "").replaceAll("|", ";") });
+      }
       if (endpoint === AMAP_REVERSE_GEOCODE_URL) {
         geocodeCalls += 1;
         if (options.failFirstGeocode === true && geocodeCalls === 1) return new Response(null, { status: 503 });
@@ -136,7 +149,12 @@ function transitClient(cityCodes?: CityCodeCache, options: { failFirstGeocode?: 
       return amapJson(rideResponse());
     },
   });
-  return { client, geocodeCalls: () => geocodeCalls, transitCalls: () => transitCalls };
+  return {
+    client,
+    conversionCalls: () => conversionCalls,
+    geocodeCalls: () => geocodeCalls,
+    transitCalls: () => transitCalls,
+  };
 }
 
 function rideResponse(): Record<string, unknown> {

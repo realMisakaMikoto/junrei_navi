@@ -142,7 +142,10 @@ export type V3ProviderMetadata = Readonly<{
 }>;
 
 export type V3MatrixResponse = NormalizedMatrix & V3ProviderMetadata;
-export type V3RouteResponse = NormalizedRoute & V3ProviderMetadata;
+export type V3RouteResponse = NormalizedRoute & V3ProviderMetadata & Readonly<{
+  /** Set when a transit request is answered with a walk; `provider` is then the walk's provider. */
+  servedMode?: "WALK";
+}>;
 
 export type V3Policy = Readonly<{
   apiVersion: "3";
