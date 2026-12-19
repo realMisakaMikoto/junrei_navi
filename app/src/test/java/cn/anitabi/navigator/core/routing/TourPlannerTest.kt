@@ -48,6 +48,55 @@ class TourPlannerTest {
     }
 
     @Test
+    fun `no matrix is asked for when the order is already decided`() = runBlocking {
+        val cases = listOf(
+            RoadPlanRequest(
+                anime = anime,
+                selectedPoints = listOf(point("a", 0.1), point("b", 0.2)),
+                start = GeoPoint(0.1, 0.0),
+                startPointId = "a",
+                mode = TravelMode.WALK,
+                objective = RouteObjective.FASTEST,
+                endPolicy = EndPolicy.OPEN,
+            ) to listOf("a", "b"),
+            RoadPlanRequest(
+                anime = anime,
+                selectedPoints = listOf(point("a", 0.1), point("b", 0.2)),
+                start = GeoPoint(0.0, 0.0),
+                mode = TravelMode.WALK,
+                objective = RouteObjective.SHORTEST,
+                endPolicy = EndPolicy.FIXED,
+                fixedEndPointId = "a",
+            ) to listOf("b", "a"),
+        )
+        cases.forEach { (request, expectedOrder) ->
+            val road = FakeRoadProvider()
+            val plan = TourPlanner(road, FakeTransitProvider()).planRoad(request)
+
+            assertEquals(expectedOrder, plan.orderedPoints.map { it.id })
+            assertEquals(emptyList<Int>(), road.matrixRequestSizes)
+            assertEquals(1, road.directionRequestSizes.size)
+        }
+    }
+
+    @Test
+    fun `a matrix is still asked for while two stops can trade places`() = runBlocking {
+        val road = FakeRoadProvider()
+        TourPlanner(road, FakeTransitProvider()).planRoad(
+            RoadPlanRequest(
+                anime = anime,
+                selectedPoints = listOf(point("a", 0.1), point("b", 0.2), point("c", 0.3)),
+                start = GeoPoint(0.0, 0.0),
+                mode = TravelMode.WALK,
+                objective = RouteObjective.FASTEST,
+                endPolicy = EndPolicy.FIXED,
+                fixedEndPointId = "c",
+            ),
+        )
+        assertEquals(listOf(4), road.matrixRequestSizes)
+    }
+
+    @Test
     fun `transit planner chains dwell time into the next request`() = runBlocking {
         val transit = FakeTransitProvider()
         val planner = TourPlanner(FakeRoadProvider(), transit)
