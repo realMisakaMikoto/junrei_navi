@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { buildApp } from "./app.js";
+import { openAmapConnection, type AmapConnection } from "./amap/connection.js";
 import { AmapRoutesClient } from "./amap/routes.js";
 import { FirebaseJwtVerifier } from "./auth/firebase.js";
 import { loadConfig } from "./config.js";
@@ -31,9 +32,11 @@ try {
   const oauth = GoogleOAuthTokenProvider.fromFile(config.serviceAccountFile);
   const google = new GoogleRoutesClient({ projectId: config.projectId, oauth });
   const regions = loadRegions(config.regionDataFile);
+  const amapConnection = config.amap?.preconnect === true ? openAmapConnection() : undefined;
   const amap = config.amap === undefined ? undefined : loadAmap(
     config.amap.apiKeyFile,
     config.amap.signatureSecretFile,
+    amapConnection,
   );
   const routing = regions === undefined ? undefined : new V2RoutingService({
     regions,
@@ -87,6 +90,7 @@ try {
           // Leave the marker behind when close is uncertain so restore stays blocked.
         })
         .finally(() => {
+          amapConnection?.close();
           logger.write({ level: "info", event: "shutdown" });
           process.exit(0);
         });
@@ -105,11 +109,16 @@ function loadRegions(path: string): TerritoryRegionClassifier | undefined {
   }
 }
 
-function loadAmap(apiKeyFile: string, signatureSecretFile: string): AmapRoutesClient | undefined {
+function loadAmap(
+  apiKeyFile: string,
+  signatureSecretFile: string,
+  connection: AmapConnection | undefined,
+): AmapRoutesClient | undefined {
   try {
     return new AmapRoutesClient({
       apiKey: readSecret(apiKeyFile),
       signingSecret: readSecret(signatureSecretFile),
+      ...(connection === undefined ? {} : { fetch: connection.fetch }),
     });
   } catch {
     return undefined;

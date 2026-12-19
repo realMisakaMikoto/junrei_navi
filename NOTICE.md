@@ -12,7 +12,7 @@
 
 应用不直接调用以下服务，所有请求都经过项目自建后端。
 
-- 中国大陆路线、公交与坐标转换：[高德 Web 服务 API](https://lbs.amap.com/api/webservice/summary/)。服务端把结果从 GCJ-02 换算为 WGS-84 后返回，界面标注「路线来自高德地图」。
+- 中国大陆路线与公交：[高德 Web 服务 API](https://lbs.amap.com/api/webservice/summary/)。服务端把请求坐标换算为 GCJ-02，把结果从 GCJ-02 换算为 WGS-84 后返回，界面标注「路线来自高德地图」。
 - 日本公共交通：[Transitous](https://transitous.org/)，使用其公开的 MOTIS 路由 API。公交数据来自各运营方和社区公开的时刻表，许可各不相同；界面标注「公共交通数据：Transitous 及其开放数据来源 · transitous.org」。使用方式见 [Transitous 沟通记录](docs/TRANSITOUS_CONTACT_RECORD.md)。
 - 其他地区的路线矩阵、道路路线与公共交通：[Google Routes API](https://developers.google.com/maps/documentation/routes)。界面保留 Google 署名。
 

@@ -3,7 +3,7 @@ export type SafeLogEvent = Readonly<{
   event: "request_complete" | "startup" | "shutdown";
   endpoint?: string;
   statusCode?: number;
-  latencyBucket?: "lt_100ms" | "100_499ms" | "500_1999ms" | "gte_2000ms";
+  latencyBucket?: LatencyBucket;
   errorCode?: string;
 }>;
 
@@ -11,7 +11,13 @@ export interface SafeLogger {
   write(event: SafeLogEvent): void;
 }
 
-export type LatencyBucket = "lt_100ms" | "100_499ms" | "500_1999ms" | "gte_2000ms";
+export type LatencyBucket =
+  | "lt_100ms"
+  | "100_499ms"
+  | "500_1999ms"
+  | "2000_4999ms"
+  | "5000_9999ms"
+  | "gte_10000ms";
 
 export class JsonSafeLogger implements SafeLogger {
   constructor(private readonly sink: (line: string) => void = console.log) {}
@@ -25,5 +31,7 @@ export function latencyBucket(milliseconds: number): LatencyBucket {
   if (milliseconds < 100) return "lt_100ms";
   if (milliseconds < 500) return "100_499ms";
   if (milliseconds < 2_000) return "500_1999ms";
-  return "gte_2000ms";
+  if (milliseconds < 5_000) return "2000_4999ms";
+  if (milliseconds < 10_000) return "5000_9999ms";
+  return "gte_10000ms";
 }
