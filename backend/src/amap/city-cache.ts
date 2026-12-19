@@ -25,6 +25,7 @@ export class CityCodeCache {
   private readonly ttlMillis: number;
   private readonly maxEntries: number;
   private readonly clock: () => number;
+  private expiry: NodeJS.Timeout | undefined;
 
   constructor(options: CityCodeCacheOptions = {}) {
     this.ttlMillis = options.ttlMillis ?? DEFAULT_TTL_MILLIS;
@@ -46,9 +47,31 @@ export class CityCodeCache {
     // Deleting first moves a renewed entry to the end, so the first key is always the oldest.
     this.entries.delete(digest);
     this.entries.set(digest, { cityCode, expiresAt: this.clock() + this.ttlMillis });
-    if (this.entries.size <= this.maxEntries) return;
-    const oldest = this.entries.keys().next().value;
-    if (oldest !== undefined) this.entries.delete(oldest);
+    if (this.entries.size > this.maxEntries) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest !== undefined) this.entries.delete(oldest);
+    }
+    this.scheduleExpiry();
+  }
+
+  /** Entries also go when nobody asks for them again, so none is held longer than promised. */
+  private scheduleExpiry(): void {
+    const oldest = this.entries.values().next().value;
+    if (this.expiry !== undefined || oldest === undefined) return;
+    this.expiry = setTimeout(() => {
+      this.expiry = undefined;
+      this.dropExpired();
+      this.scheduleExpiry();
+    }, Math.max(1, oldest.expiresAt - this.clock()));
+    this.expiry.unref();
+  }
+
+  private dropExpired(): void {
+    const now = this.clock();
+    for (const [digest, entry] of this.entries) {
+      if (now < entry.expiresAt) return;
+      this.entries.delete(digest);
+    }
   }
 
   private digest(coordinate: Coordinate): string {

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { inspect } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { CityCodeCache } from "../src/amap/city-cache.js";
 import { AMAP_REVERSE_GEOCODE_URL, AMAP_TRANSIT_URL, AmapRoutesClient } from "../src/amap/routes.js";
@@ -24,6 +25,21 @@ test("a city is remembered for a day for the same six-decimal coordinate only", 
   now = 0;
   assert.equal(cache.get(PLACE_A), undefined);
 });
+
+test("a city nobody asks for again is gone once its time is up", async () => {
+  const cache = new CityCodeCache({ ttlMillis: 30 });
+  cache.set(PLACE_A, "1");
+  await delay(15);
+  cache.set(PLACE_B, "2");
+  assert.equal(heldEntries(cache), 2);
+  for (let waited = 0; heldEntries(cache) > 0 && waited < 2_000; waited += 5) await delay(5);
+  assert.equal(heldEntries(cache), 0);
+});
+
+/** Looks inside on purpose: asking the cache would itself drop an expired entry. */
+function heldEntries(cache: CityCodeCache): number {
+  return (cache as unknown as { entries: ReadonlyMap<string, unknown> }).entries.size;
+}
 
 test("the cache stays within its size and lets the oldest entry go", () => {
   const cache = new CityCodeCache({ maxEntries: 2 });

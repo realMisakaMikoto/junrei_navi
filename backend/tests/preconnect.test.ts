@@ -80,6 +80,21 @@ test("old spares are replaced while requests are recent and then left to run out
   assert.equal(host.connected(), 0);
 });
 
+test("a request without a spare opens its own connection before any spare", async () => {
+  const opened: string[] = [];
+  const pool = new PreconnectPool({
+    size: 2,
+    connect: async (signal) => {
+      opened.push(signal === undefined ? "own" : "spare");
+      throw new Error("refused");
+    },
+  });
+  await assert.rejects(preconnectingFetch(ORIGIN, pool)(`${ORIGIN}/`));
+  await delay(10);
+  assert.deepEqual(opened, ["own", "spare", "spare"]);
+  pool.close();
+});
+
 test("a pool never holds more connections than its size", async (t) => {
   const host = await startHost(t);
   const pool = host.pool({ size: 3 });
@@ -114,6 +129,7 @@ test("closing the pool drops spares, abandons handshakes and opens nothing more"
     }),
   });
   stuck.take();
+  await delay(5);
   stuck.close();
   assert.equal(abandoned, true);
 });
@@ -198,6 +214,25 @@ test("redirects and unrequested encodings are refused without a second request",
   await assert.rejects(fetchOnSpare(`${ORIGIN}/moved`), /redirect/);
   await assert.rejects(fetchOnSpare(`${ORIGIN}/br`), /encoding/);
   assert.equal(host.requests.length, 2);
+});
+
+test("an answer that cannot be used is refused at once and not asked for again", async (t) => {
+  const answers: Readonly<Record<string, string>> = {
+    "/switch": "HTTP/1.1 101 Switching Protocols\r\nupgrade: other\r\nconnection: upgrade\r\n\r\n",
+    "/status": "HTTP/1.1 999 Odd\r\ncontent-length: 0\r\n\r\n",
+    "/garbled": "HTTP/1.1 200 OK\r\nbroken header\r\n\r\n",
+  };
+  const host = await startHost(t, (request) => request.socket.end(answers[request.url ?? ""]));
+  const pool = host.pool({ size: 1 });
+  pool.take();
+  for (const [index, path] of Object.keys(answers).entries()) {
+    // Every request takes the spare and has the next one opened.
+    await eventually(() => host.opened() === index + 1);
+    await delay(10);
+    await assert.rejects(preconnectingFetch(ORIGIN, pool)(`${ORIGIN}${path}`));
+  }
+  await delay(20);
+  assert.deepEqual(host.requests.map(({ url }) => url), Object.keys(answers));
 });
 
 test("only plain GET requests to the pool's own HTTPS origin are sent", async () => {

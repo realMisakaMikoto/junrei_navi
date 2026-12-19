@@ -14,6 +14,9 @@ const DEFAULT_CONNECT_TIMEOUT_MILLIS = 8_000;
 /** Node gives up on an address after 250 ms by default, which a slow but healthy one can need. */
 const ADDRESS_ATTEMPT_MILLIS = 1_000;
 const BODYLESS_STATUSES: readonly number[] = [204, 205, 304];
+const MAX_STATUS = 599;
+/** How Node names a connection the other side has already closed. */
+const DROPPED_CONNECTION_CODES: readonly unknown[] = ["ECONNRESET", "ECONNABORTED", "EPIPE"];
 
 /** Opens a connection and resolves once a request can be written to it. */
 export type SocketConnector = (signal?: AbortSignal) => Promise<Socket>;
@@ -58,7 +61,8 @@ export class PreconnectPool {
   take(): Socket | undefined {
     this.lastUsedAt = this.clock();
     const socket = this.takeUsable();
-    this.refill();
+    // Only a few host names are looked up at a time, so a request without a spare goes first.
+    setImmediate(() => this.refill());
     return socket;
   }
 
@@ -150,17 +154,17 @@ function isUsable(socket: Socket): boolean {
 }
 
 /** Certificate and host name are always verified; the socket is handed out only after that. */
-export function tlsConnector(host: string): SocketConnector {
+export function tlsConnector(host: string, port = HTTPS_PORT): SocketConnector {
   // Node's typings leave the address-attempt time out of the TLS options, though it is passed on.
   const options: ConnectionOptions & TcpNetConnectOpts = {
     host,
-    port: HTTPS_PORT,
+    port,
     servername: host,
     ALPNProtocols: ["http/1.1"],
     rejectUnauthorized: true,
     autoSelectFamilyAttemptTimeout: ADDRESS_ATTEMPT_MILLIS,
   };
-  return (signal) => socketReady(tlsConnect(options), "secureConnect", signal);
+  return (signal) => socketReady(tlsConnect(options).setNoDelay(true), "secureConnect", signal);
 }
 
 export function socketReady(
@@ -203,15 +207,16 @@ export function preconnectingFetch(origin: string, pool: PreconnectPool): typeof
         return toResponse(await exchange(url, headers, signal, spare));
       } catch (error) {
         // The host may have dropped the spare as the request went out; a GET is safe to send again.
-        if (signal?.aborted === true || error instanceof RefusedAnswerError) throw error;
+        if (!isDroppedConnection(error)) throw error;
       }
     }
     return toResponse(await exchange(url, headers, signal, await pool.connect(signal)));
   };
 }
 
-/** The host did answer, with something a request must not be repeated for. */
-class RefusedAnswerError extends Error {}
+function isDroppedConnection(error: unknown): boolean {
+  return error instanceof Error && "code" in error && DROPPED_CONNECTION_CODES.includes(error.code);
+}
 
 function permittedUrl(input: Parameters<typeof fetch>[0], init: RequestInit | undefined, origin: string): URL {
   if (typeof input !== "string" && !(input instanceof URL)) {
@@ -246,6 +251,13 @@ function exchange(
       ...(signal === undefined ? {} : { signal }),
     });
     request.once("response", resolve);
+    // Node emits neither an answer nor an error when the host switches protocols.
+    request.once("upgrade", (_message, upgraded) => {
+      upgraded.destroy();
+      reject(new Error("The host answered by switching protocols"));
+    });
+    // Whatever else may end a request, it must not be waited for after that.
+    request.once("close", () => reject(new Error("The request ended without an answer")));
     // Also catches errors after the answer began; the body stream reports those to its reader.
     request.on("error", reject);
     request.end();
@@ -254,9 +266,9 @@ function exchange(
 
 function toResponse(message: IncomingMessage): Response {
   const status = message.statusCode ?? 0;
-  if (status < 200 || (status >= 300 && status < 400)) {
+  if (status < 200 || (status >= 300 && status < 400) || status > MAX_STATUS) {
     message.destroy();
-    throw new RefusedAnswerError("The host answered with a redirect or an unusable status");
+    throw new Error("The host answered with a redirect or an unusable status");
   }
   const headers = new Headers();
   for (const [name, value] of Object.entries(message.headers)) {
@@ -270,7 +282,7 @@ function toResponse(message: IncomingMessage): Response {
   if (encoding !== "gzip") {
     if (encoding !== "identity") {
       message.destroy();
-      throw new RefusedAnswerError("The host answered in an encoding that was not asked for");
+      throw new Error("The host answered in an encoding that was not asked for");
     }
     return new Response(webBody(message), { status, headers });
   }
