@@ -5,8 +5,8 @@ import { haversineMeters } from "../geo/distance.js";
 /** So close that a walk is planned without asking for a ride, unless the streets make it longer. */
 const WALK_FIRST_STRAIGHT_METERS = 400;
 const WALK_FIRST_ROUTE_METERS = 600;
-/** So close that AMap often knows no ride; the walk is then fetched while the ride is looked for. */
-const WALK_ALONGSIDE_STRAIGHT_METERS = 1_500;
+/** A walk that takes longer than this to plan no longer holds up the search for a ride. */
+const WALK_HEAD_START_MILLIS = 2_000;
 /** The app gives up on an answer after 10 seconds, so a walk is not started later than this. */
 const WALK_START_BUDGET_MILLIS = 7_000;
 
@@ -30,24 +30,18 @@ export async function routeRideOrWalk(
 ): Promise<V3RouteResponse> {
   const { provider, routeOnce, clock } = dependencies;
   const startedAt = clock();
+  const ride = (): Promise<V3RouteResponse> => routeOnce(request);
   const walk = (): Promise<WalkOutcome> => settled(routeOnce({ mode: "WALK", locations: request.locations }));
 
-  const straightMeters = straightLineMeters(request);
   // AMap refuses these outright; the ride is asked for first so that the refusal is what comes back.
   const isRefused = provider === "AMAP" &&
     (request.arrivalTime !== undefined || request.transitTravelModes !== undefined);
-
-  if (!isRefused && straightMeters <= WALK_FIRST_STRAIGHT_METERS) {
-    const outcome = await walk();
-    if ("route" in outcome && outcome.route.distanceMeters <= WALK_FIRST_ROUTE_METERS) return served(outcome);
-    return rideOr(() => routeOnce(request), async () => outcome);
+  if (!isRefused && straightLineMeters(request) <= WALK_FIRST_STRAIGHT_METERS) {
+    const planned = walk();
+    const early = await withinHeadStart(planned);
+    return early !== undefined && isShortWalk(early) ? served(early) : rideOr(ride, () => planned);
   }
-  if (!isRefused && provider === "AMAP" && straightMeters <= WALK_ALONGSIDE_STRAIGHT_METERS) {
-    const ride = routeOnce(request);
-    const outcome = walk();
-    return rideOr(() => ride, () => outcome);
-  }
-  return rideOr(() => routeOnce(request), async (noRide) =>
+  return rideOr(ride, async (noRide) =>
     clock() - startedAt < WALK_START_BUDGET_MILLIS ? walk() : { failure: noRide });
 }
 
@@ -61,6 +55,23 @@ async function rideOr(
     if (!(error instanceof ApiError) || error.code !== "NO_ROUTE") throw error;
     return served(await walk(error));
   }
+}
+
+/** The walk if it is planned in time, otherwise nothing while it goes on being planned. */
+async function withinHeadStart(planned: Promise<WalkOutcome>): Promise<WalkOutcome | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  const headStart = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), WALK_HEAD_START_MILLIS);
+  });
+  try {
+    return await Promise.race([planned, headStart]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function isShortWalk(outcome: WalkOutcome): boolean {
+  return "route" in outcome && outcome.route.distanceMeters <= WALK_FIRST_ROUTE_METERS;
 }
 
 function served(outcome: WalkOutcome): V3RouteResponse {

@@ -44,29 +44,36 @@ test("a short hop whose walk fails takes the ride, or reports the walk's failure
   );
 });
 
-test("AMap trips up to 1,500 m ask for ride and walk together and prefer the ride", async () => {
+test("a walk that is slow to plan does not hold up the ride", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const started: string[] = [];
-  let releaseRide: (route: V3RouteResponse) => void = () => undefined;
-  const pending = routeRideOrWalk(transitRequest(1_400), {
-    provider: "AMAP",
+  let finishWalk: (route: V3RouteResponse) => void = () => undefined;
+  const routeWith = (answer: () => Promise<V3RouteResponse>) => routeRideOrWalk(transitRequest(300), {
+    provider: "TRANSITOUS",
     clock: () => 0,
     routeOnce: (request) => {
       started.push(request.mode);
-      return request.mode === "WALK"
-        ? Promise.reject(new ApiError("UPSTREAM_UNAVAILABLE"))
-        : new Promise((resolve) => { releaseRide = resolve; });
+      return request.mode === "WALK" ? new Promise((resolve) => { finishWalk = resolve; }) : answer();
     },
   });
-  assert.deepEqual(started, ["TRANSIT", "WALK"]);
-  releaseRide(ride());
-  assert.deepEqual(await pending, ride());
 
-  const none = await plan({ straightMeters: 1_400, ride: "NO_ROUTE", walk: walk(1_800) });
-  assert.deepEqual(none.result, { ...walk(1_800), servedMode: "WALK" });
+  const found = routeWith(async () => ride());
+  t.mock.timers.tick(1_999);
+  await Promise.resolve();
+  assert.deepEqual(started, ["WALK"]);
+  t.mock.timers.tick(1);
+  assert.deepEqual(await found, ride());
+  assert.deepEqual(started, ["WALK", "TRANSIT"]);
+
+  const none = routeWith(async () => { throw new ApiError("NO_ROUTE"); });
+  t.mock.timers.tick(2_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  finishWalk(walk(320));
+  assert.deepEqual(await none, { ...walk(320), servedMode: "WALK" });
 });
 
-test("longer trips, and trips outside AMap, ask for a walk only after finding no ride", async () => {
-  for (const [provider, straightMeters] of [["AMAP", 1_600], ["TRANSITOUS", 500], ["GOOGLE", 500]] as const) {
+test("beyond a short hop a walk is asked for only after finding no ride", async () => {
+  for (const [provider, straightMeters] of [["AMAP", 410], ["TRANSITOUS", 500], ["GOOGLE", 5_000]] as const) {
     const found = await plan({ provider, straightMeters, ride: ride(), walk: walk(2_000) });
     assert.deepEqual(found.asked, ["TRANSIT"]);
     assert.deepEqual(found.result, ride());
