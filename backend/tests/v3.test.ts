@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildApp } from "../src/app.js";
 import type { Coordinate, MatrixRequest, NormalizedRoute, RouteRequest } from "../src/contract.js";
+import { ApiError } from "../src/errors.js";
 import { wgs84ToGcj02 } from "../src/geo/gcj02.js";
 import { decodePolyline, encodePolyline } from "../src/geo/polyline.js";
 import type { RoutesProvider } from "../src/google/routes.js";
@@ -182,6 +183,77 @@ test("v3 rejects transit with more than one origin-destination pair before any p
   }
 });
 
+test("a transit request is answered with a walk only when the app asks for that", async () => {
+  const fixture = createV3App({ transitousHasRide: false });
+  try {
+    const payload = { mode: "TRANSIT", locations: [JAPAN_A, JAPAN_B] };
+    for (const header of [undefined, "0", "true"]) {
+      const response = await fixture.app.inject(withWalkFallback(v3Request("/v3/route", payload), header));
+      assert.equal(response.statusCode, 404);
+      assert.equal(response.json().error.code, "NO_ROUTE");
+    }
+    assert.equal(fixture.google.routeCalls, 0);
+
+    const response = await fixture.app.inject(withWalkFallback(v3Request("/v3/route", payload), "1"));
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.servedMode, "WALK");
+    assert.equal(body.provider, "GOOGLE");
+    assert.equal(body.coordinateSystem, "WGS84");
+    assert.equal(body.attribution, undefined);
+    assert.deepEqual(fixture.google.routeModes, ["WALK"]);
+    assert.deepEqual(fixture.ledger.reservations, [{ bucket: "route", units: 1 }]);
+  } finally {
+    await fixture.app.close();
+  }
+});
+
+test("a short AMap hop comes back as a WGS-84 walk from AMap", async () => {
+  const fixture = createV3App();
+  try {
+    const next = { ...CHINA_A, latitude: CHINA_A.latitude + 0.002 };
+    const response = await fixture.app.inject(
+      withWalkFallback(v3Request("/v3/route", { mode: "TRANSIT", locations: [CHINA_A, next] }), "1"),
+    );
+    const body = response.json();
+    assert.equal(body.servedMode, "WALK");
+    assert.equal(body.provider, "AMAP");
+    const first = decodePolyline(body.encodedPolyline)[0]!;
+    assert.ok(Math.abs(first.latitude - SHAPE_WGS[0]!.latitude) < 2e-5);
+  } finally {
+    await fixture.app.close();
+  }
+});
+
+test("the walk header leaves rides, other modes and v2 as they are", async () => {
+  const fixture = createV3App();
+  try {
+    const ride = await fixture.app.inject(
+      withWalkFallback(v3Request("/v3/route", { mode: "TRANSIT", locations: [JAPAN_A, JAPAN_B] }), "1"),
+    );
+    assert.equal(ride.json().provider, "TRANSITOUS");
+    assert.equal("servedMode" in ride.json(), false);
+    const drive = await fixture.app.inject(
+      withWalkFallback(v3Request("/v3/route", { mode: "DRIVE", locations: [JAPAN_A, JAPAN_B] }), "1"),
+    );
+    assert.equal("servedMode" in drive.json(), false);
+    const v2 = await fixture.app.inject(
+      withWalkFallback(v3Request("/v2/route", { mode: "TRANSIT", locations: [OTHER_A, OTHER_B] }, "0.2.5"), "1"),
+    );
+    assert.equal("servedMode" in v2.json(), false);
+  } finally {
+    await fixture.app.close();
+  }
+});
+
+function withWalkFallback(
+  request: ReturnType<typeof v3Request>,
+  value: string | undefined,
+): ReturnType<typeof v3Request> {
+  if (value === undefined) return request;
+  return { ...request, headers: { ...request.headers, "x-anitabi-walk-fallback": value } };
+}
+
 function v3Request(
   url: string,
   payload: unknown,
@@ -241,14 +313,18 @@ class FakeLedger implements QuotaLedger, UpstreamUsageLedger {
 }
 
 class FakeGoogle implements RoutesProvider {
-  routeCalls = 0;
+  readonly routeModes: string[] = [];
+
+  get routeCalls(): number {
+    return this.routeModes.length;
+  }
 
   async matrix(_request: MatrixRequest) {
     return { elements: [] };
   }
 
-  async route(_request: RouteRequest): Promise<NormalizedRoute> {
-    this.routeCalls += 1;
+  async route(request: RouteRequest): Promise<NormalizedRoute> {
+    this.routeModes.push(request.mode);
     return { distanceMeters: 1, durationSeconds: 1, legs: [] };
   }
 }
@@ -274,8 +350,11 @@ class FakeAmap implements AmapRoutesProvider {
 class FakeTransitous implements TransitousRoutesProvider {
   calls = 0;
 
+  constructor(private readonly hasRide: boolean) {}
+
   async route(): Promise<NormalizedRoute> {
     this.calls += 1;
+    if (!this.hasRide) throw new ApiError("NO_ROUTE");
     return {
       distanceMeters: 5_000,
       durationSeconds: 900,
@@ -293,10 +372,10 @@ class FakeTransitous implements TransitousRoutesProvider {
   }
 }
 
-function createV3App(options: { transitous?: boolean } = {}) {
+function createV3App(options: { transitous?: boolean; transitousHasRide?: boolean } = {}) {
   const ledger = new FakeLedger();
   const google = new FakeGoogle();
-  const transitous = new FakeTransitous();
+  const transitous = new FakeTransitous(options.transitousHasRide ?? true);
   const v2Routing = new V2RoutingService({
     regions: syntheticRegionClassifier(),
     google,

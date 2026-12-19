@@ -1,3 +1,4 @@
+import { performance } from "node:perf_hooks";
 import type {
   MatrixRequest,
   RouteRequest,
@@ -9,10 +10,17 @@ import { ApiError } from "../errors.js";
 import { routeGcj02ToWgs84 } from "../geo/gcj02.js";
 import { TRANSITOUS_ATTRIBUTION, type TransitousRoutesProvider } from "../transitous/routes.js";
 import type { V2RoutingService } from "./service.js";
+import { routeRideOrWalk } from "./walk-fallback.js";
 
 export type V3RoutingDependencies = Readonly<{
   v2: V2RoutingService;
   transitous?: TransitousRoutesProvider;
+  clock?: () => number;
+}>;
+
+export type V3RouteOptions = Readonly<{
+  /** Whether the client can take a walk as the answer to a transit request. */
+  walkFallback?: boolean;
 }>;
 
 /**
@@ -46,7 +54,16 @@ export class V3RoutingService {
     return { ...response, coordinateSystem: "WGS84" };
   }
 
-  async route(request: RouteRequest): Promise<V3RouteResponse> {
+  async route(request: RouteRequest, options: V3RouteOptions = {}): Promise<V3RouteResponse> {
+    if (request.mode !== "TRANSIT" || options.walkFallback !== true) return this.routeOnce(request);
+    return routeRideOrWalk(request, {
+      provider: this.providerFor(request),
+      routeOnce: (single) => this.routeOnce(single),
+      clock: this.dependencies.clock ?? (() => performance.now()),
+    });
+  }
+
+  private async routeOnce(request: RouteRequest): Promise<V3RouteResponse> {
     if (this.providerFor(request) === "TRANSITOUS") {
       if (request.mode !== "TRANSIT") throw new ApiError("INVALID_ARGUMENT");
       const transitous = this.dependencies.transitous;
