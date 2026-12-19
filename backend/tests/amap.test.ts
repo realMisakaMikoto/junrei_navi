@@ -3,10 +3,10 @@ import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import type { Coordinate } from "../src/contract.js";
+import { wgs84ToGcj02 } from "../src/geo/gcj02.js";
 import {
   AMAP_BICYCLING_URL,
   AMAP_CONVERT_URL,
-  AMAP_DISTANCE_URL,
   AMAP_DRIVING_URL,
   AMAP_REVERSE_GEOCODE_URL,
   AMAP_TRANSIT_URL,
@@ -72,7 +72,7 @@ test("every outbound coordinate is rounded to six decimals and negative zero is 
   ]);
 });
 
-test("the client-wide semaphore caps simultaneous independent calls at two", async () => {
+test("the client-wide semaphore caps simultaneous independent calls at four", async () => {
   let active = 0;
   let maximumActive = 0;
   const client = new AmapRoutesClient({
@@ -89,9 +89,9 @@ test("the client-wide semaphore caps simultaneous independent calls at two", asy
     },
   });
   await Promise.all(
-    syntheticCoordinates(6).map((coordinate) => client.convertCoordinates([coordinate])),
+    syntheticCoordinates(8).map((coordinate) => client.convertCoordinates([coordinate])),
   );
-  assert.equal(maximumActive, 2);
+  assert.equal(maximumActive, 4);
 });
 
 test("the client starts at most three upstream requests in any rolling second", async () => {
@@ -146,21 +146,21 @@ test("the client-wide semaphore rejects safely when its bounded queue is saturat
     fetch: async (input) => {
       const url = checkedUrl(input, AMAP_CONVERT_URL);
       fetchCalls += 1;
-      if (fetchCalls <= 2) await activeGate;
+      if (fetchCalls <= 4) await activeGate;
       return conversionResponse(url);
     },
   });
-  const admitted = Array.from({ length: 66 }, () =>
+  const admitted = Array.from({ length: 68 }, () =>
     client.convertCoordinates(syntheticCoordinates(1)));
   await delay(0);
-  assert.equal(fetchCalls, 2);
+  assert.equal(fetchCalls, 4);
   await assert.rejects(
     client.convertCoordinates(syntheticCoordinates(1)),
     hasCode("UPSTREAM_UNAVAILABLE"),
   );
   releaseActive?.();
   await Promise.all(admitted);
-  assert.equal(fetchCalls, 66);
+  assert.equal(fetchCalls, 68);
 });
 
 test("semaphore acquisition times out and removes the waiter without consuming a permit", async () => {
@@ -169,21 +169,21 @@ test("semaphore acquisition times out and removes the waiter without consuming a
     apiKey: TEST_KEY,
     signingSecret: TEST_SECRET,
     timeoutMillis: 10,
+    requestStartsPerSecond: 1_000,
     fetch: async (input) => new Promise<Response>((resolve) => {
       held.push({ url: checkedUrl(input, AMAP_CONVERT_URL), resolve });
     }),
   });
-  const first = client.convertCoordinates(syntheticCoordinates(1));
-  const second = client.convertCoordinates(syntheticCoordinates(1));
-  while (held.length < 2) await delay(0);
+  const admitted = Array.from({ length: 4 }, () => client.convertCoordinates(syntheticCoordinates(1)));
+  while (held.length < 4) await delay(0);
   await assert.rejects(
     client.convertCoordinates(syntheticCoordinates(1)),
     hasCode("UPSTREAM_UNAVAILABLE"),
   );
-  assert.equal(held.length, 2);
+  assert.equal(held.length, 4);
   for (const pending of held) pending.resolve(conversionResponse(pending.url));
-  await Promise.all([first, second]);
-  assert.equal(held.length, 2);
+  await Promise.all(admitted);
+  assert.equal(held.length, 4);
 });
 
 test("usage estimators exactly account for conversion, distance, geocode, and route calls", () => {
@@ -191,110 +191,31 @@ test("usage estimators exactly account for conversion, distance, geocode, and ro
   const client = new AmapRoutesClient({ apiKey: TEST_KEY, signingSecret: TEST_SECRET });
   assert.deepEqual(
     usageForMatrix({ mode: "DRIVE", coordinates: three, objective: "FASTEST" }),
-    { conversion: 1, geocode: 0, distance: 3, route: 0 },
+    { conversion: 0, geocode: 0, distance: 3, route: 0 },
   );
   assert.deepEqual(
     usageForMatrix({ mode: "BICYCLE", coordinates: three, objective: "SHORTEST" }),
-    { conversion: 1, geocode: 0, distance: 0, route: 6 },
+    { conversion: 0, geocode: 0, distance: 2, route: 0 },
   );
   assert.deepEqual(
     usageForRoute({ mode: "DRIVE", locations: syntheticCoordinates(12) }),
-    { conversion: 1, geocode: 0, distance: 0, route: 11 },
+    { conversion: 0, geocode: 0, distance: 0, route: 11 },
   );
   assert.deepEqual(
     usageForRoute({ mode: "TRANSIT", locations: three }),
-    { conversion: 1, geocode: 3, distance: 0, route: 2 },
+    { conversion: 0, geocode: 3, distance: 0, route: 2 },
   );
   assert.deepEqual(
     client.usageForMatrix({ mode: "DRIVE", coordinates: three, objective: "FASTEST" }),
-    [
-      { bucket: "conversion", units: 1 },
-      { bucket: "distance", units: 3 },
-    ],
+    [{ bucket: "distance", units: 3 }],
   );
   assert.deepEqual(
     client.usageForRoute({ mode: "TRANSIT", locations: three }),
     [
-      { bucket: "conversion", units: 1 },
       { bucket: "geocode", units: 3 },
       { bucket: "route", units: 2 },
     ],
   );
-});
-
-test("driving matrix batches origins by destination and never exceeds two upstream calls", async () => {
-  const coordinates = syntheticCoordinates(3);
-  let distanceCalls = 0;
-  let active = 0;
-  let maximumActive = 0;
-  const client = new AmapRoutesClient({
-    apiKey: TEST_KEY,
-    signingSecret: TEST_SECRET,
-    fetch: async (input) => {
-      const url = new URL(String(input));
-      verifySignature(url);
-      if (fixedEndpoint(url) === AMAP_CONVERT_URL) return conversionResponse(url);
-      assert.equal(fixedEndpoint(url), AMAP_DISTANCE_URL);
-      assert.equal(url.searchParams.get("type"), "1");
-      const origins = requireQuery(url, "origins").split("|");
-      assert.equal(origins.length, 2);
-      distanceCalls += 1;
-      active += 1;
-      maximumActive = Math.max(maximumActive, active);
-      await delay(2);
-      active -= 1;
-      return amapJson({
-        results: origins.map((_, index) => ({
-          distance: String(100 + index),
-          duration: String(10 + index),
-          ignored: "must-not-pass-through",
-        })),
-      });
-    },
-  });
-
-  const matrix = await client.matrix({ mode: "DRIVE", coordinates, objective: "FASTEST" });
-  assert.equal(distanceCalls, 3);
-  assert.equal(maximumActive, 2);
-  assert.equal(matrix.elements.length, 9);
-  assert.deepEqual(matrix.elements[0], {
-    originIndex: 0,
-    destinationIndex: 0,
-    status: "OK",
-    distanceMeters: 0,
-    durationSeconds: 0,
-  });
-  assert.equal(matrix.elements.filter((element) => element.status === "OK").length, 9);
-  assert.equal(JSON.stringify(matrix).includes("must-not-pass-through"), false);
-});
-
-test("walking and bicycle matrices use directed v5 route pairs and preserve unreachable elements", async () => {
-  for (const [mode, endpoint] of [
-    ["WALK", AMAP_WALKING_URL],
-    ["BICYCLE", AMAP_BICYCLING_URL],
-  ] as const) {
-    let routeCalls = 0;
-    const client = new AmapRoutesClient({
-      apiKey: TEST_KEY,
-      signingSecret: TEST_SECRET,
-      fetch: async (input) => {
-        const url = new URL(String(input));
-        if (fixedEndpoint(url) === AMAP_CONVERT_URL) return conversionResponse(url);
-        assert.equal(fixedEndpoint(url), endpoint);
-        routeCalls += 1;
-        if (routeCalls === 2) return amapJson({ route: { paths: [] } });
-        return mode === "BICYCLE" ? bicycleResponse() : roadResponse();
-      },
-    });
-    const matrix = await client.matrix({
-      mode,
-      coordinates: syntheticCoordinates(3),
-      objective: "SHORTEST",
-    });
-    assert.equal(routeCalls, 6);
-    assert.equal(matrix.elements.length, 9);
-    assert.equal(matrix.elements.some((element) => element.status === "UNREACHABLE"), true);
-  }
 });
 
 test("driving route preserves exact adjacent legs and re-encodes GCJ-02 geometry", async () => {
@@ -305,7 +226,6 @@ test("driving route preserves exact adjacent legs and re-encodes GCJ-02 geometry
     signingSecret: TEST_SECRET,
     fetch: async (input) => {
       const url = new URL(String(input));
-      if (fixedEndpoint(url) === AMAP_CONVERT_URL) return conversionResponse(url);
       assert.equal(fixedEndpoint(url), AMAP_DRIVING_URL);
       capturedDrivingUrls.push(url);
       return roadResponse({ unknownBody: "must-not-pass-through" });
@@ -317,8 +237,8 @@ test("driving route preserves exact adjacent legs and re-encodes GCJ-02 geometry
   assert.deepEqual(
     capturedDrivingUrls.map((url) => [url.searchParams.get("origin"), url.searchParams.get("destination")]),
     [
-      [coordinatePair(coordinates[0]), coordinatePair(coordinates[1])],
-      [coordinatePair(coordinates[1]), coordinatePair(coordinates[2])],
+      [gcjPair(coordinates[0]), gcjPair(coordinates[1])],
+      [gcjPair(coordinates[1]), gcjPair(coordinates[2])],
     ],
   );
   assert.equal(capturedDrivingUrls.every((url) => !url.searchParams.has("waypoints")), true);
@@ -337,7 +257,6 @@ test("v5 road steps take their maneuver from the nested navi action", async () =
     signingSecret: TEST_SECRET,
     fetch: async (input) => {
       const url = new URL(String(input));
-      if (fixedEndpoint(url) === AMAP_CONVERT_URL) return conversionResponse(url);
       return roadResponse({ action: undefined, navi: { action: "左转", assistant_action: "" } });
     },
   });
@@ -357,8 +276,7 @@ test("walking and bicycle multi-leg routes call only their fixed v5 endpoints", 
       signingSecret: TEST_SECRET,
       fetch: async (input) => {
         const url = new URL(String(input));
-        if (fixedEndpoint(url) === AMAP_CONVERT_URL) return conversionResponse(url);
-        assert.equal(fixedEndpoint(url), endpoint);
+          assert.equal(fixedEndpoint(url), endpoint);
         routeCalls += 1;
         return mode === "BICYCLE" ? bicycleResponse() : roadResponse();
       },
@@ -385,7 +303,6 @@ test("transit reverse-geocodes cities, maps departure strategy, and merges norma
     fetch: async (input) => {
       const url = new URL(String(input));
       const endpoint = fixedEndpoint(url);
-      if (endpoint === AMAP_CONVERT_URL) return conversionResponse(url);
       active += 1;
       maximumActive = Math.max(maximumActive, active);
       await delay(2);
@@ -418,7 +335,7 @@ test("transit reverse-geocodes cities, maps departure strategy, and merges norma
 
   assert.equal(geocodeCalls, 3);
   assert.equal(transitCalls, 2);
-  assert.equal(maximumActive, 2);
+  assert.equal(maximumActive, 3);
   assert.equal(route.legs.length, 2);
   assert.equal(route.distanceMeters, 2000);
   assert.equal(route.durationSeconds, 1200);
@@ -452,7 +369,6 @@ test("transit NOW uses the injected clock and unsupported arrival/filter semanti
     fetch: async (input) => {
       const url = new URL(String(input));
       const endpoint = fixedEndpoint(url);
-      if (endpoint === AMAP_CONVERT_URL) return conversionResponse(url);
       if (endpoint === AMAP_REVERSE_GEOCODE_URL) {
         return amapJson({ regeocode: { addressComponent: { adcode: "110000" } } });
       }
@@ -492,6 +408,45 @@ test("transit NOW uses the injected clock and unsupported arrival/filter semanti
   assert.equal(fetchCalls, 0);
 });
 
+test("a call refused for too many requests in a second is made once more after a pause", async () => {
+  for (const infocode of ["10019", "10020", "10021"]) {
+    let calls = 0;
+    const waits: number[] = [];
+    const client = new AmapRoutesClient({
+      apiKey: TEST_KEY,
+      signingSecret: TEST_SECRET,
+      requestStartSleep: async (milliseconds) => {
+        waits.push(milliseconds);
+      },
+      fetch: async () => {
+        calls += 1;
+        return calls === 1 ? Response.json({ status: "0", infocode }) : roadResponse();
+      },
+    });
+    const route = await client.route({ mode: "WALK", locations: syntheticCoordinates(2) });
+    assert.equal(route.legs.length, 1);
+    assert.equal(calls, 2);
+    assert.deepEqual(waits, [1_100]);
+  }
+});
+
+test("a call refused twice, or refused for any other reason, is not repeated", async () => {
+  for (const [infocode, expectedCalls] of [["10020", 2], ["10004", 1], ["10044", 1], ["20800", 1]] as const) {
+    let calls = 0;
+    const client = new AmapRoutesClient({
+      apiKey: TEST_KEY,
+      signingSecret: TEST_SECRET,
+      requestStartSleep: async () => undefined,
+      fetch: async () => {
+        calls += 1;
+        return Response.json({ status: "0", infocode });
+      },
+    });
+    await assert.rejects(client.route({ mode: "WALK", locations: syntheticCoordinates(2) }));
+    assert.equal(calls, expectedCalls);
+  }
+});
+
 test("safe upstream mapping ignores non-success bodies and maps only bounded codes", async () => {
   let cancelled = false;
   const body = new ReadableStream<Uint8Array>({
@@ -520,6 +475,7 @@ test("safe upstream mapping ignores non-success bodies and maps only bounded cod
     const client = new AmapRoutesClient({
       apiKey: TEST_KEY,
       signingSecret: TEST_SECRET,
+      requestStartSleep: async () => undefined,
       fetch: async () => Response.json({
         status: "0",
         infocode,
@@ -680,8 +636,10 @@ function verifySignature(url: URL): void {
   );
 }
 
-function coordinatePair(coordinate: Coordinate | undefined): string | undefined {
-  return coordinate === undefined ? undefined : `${coordinate.longitude},${coordinate.latitude}`;
+function gcjPair(coordinate: Coordinate | undefined): string | undefined {
+  if (coordinate === undefined) return undefined;
+  const { latitude, longitude } = wgs84ToGcj02(coordinate);
+  return `${Number(longitude.toFixed(6))},${Number(latitude.toFixed(6))}`;
 }
 
 function hasCode(code: string): (error: unknown) => boolean {

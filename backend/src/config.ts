@@ -10,6 +10,8 @@ export type AmapRuntimeConfig = Readonly<{
   apiKeyFile: string;
   signatureSecretFile: string;
   limits: AmapUpstreamLimits;
+  /** Opens connections to AMap ahead of requests; `ANITABI_AMAP_PRECONNECT=0` turns it off. */
+  preconnect: boolean;
 }>;
 
 export type TransitousRuntimeConfig = Readonly<{
@@ -125,6 +127,7 @@ function loadAmapConfig(environment: NodeJS.ProcessEnv): AmapRuntimeConfig | und
     signatureSecretFile:
       environment["ANITABI_AMAP_SIGNATURE_SECRET_FILE"] ?? "/run/secrets/amap_signature_secret",
     limits,
+    preconnect: environment["ANITABI_AMAP_PRECONNECT"] !== "0",
   };
 }
 

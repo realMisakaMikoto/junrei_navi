@@ -5,7 +5,6 @@ import type {
   Coordinate,
   MatrixRequest,
   NormalizedMatrix,
-  NormalizedMatrixElement,
   NormalizedRoute,
   NormalizedRouteLeg,
   NormalizedRouteStep,
@@ -15,18 +14,34 @@ import type {
   TransitRoutingPreference,
 } from "../contract.js";
 import { ApiError } from "../errors.js";
+import { wgs84ToGcj02 } from "../geo/gcj02.js";
 import { encodePolyline, MAX_POLYLINE_POINTS } from "../geo/polyline.js";
 import type { UpstreamReservation } from "../quota/ledger.js";
 import {
   AsyncSemaphore,
   cancelBody,
+  mapWithConcurrency,
   readBoundedJson,
   SlidingWindowStartLimiter,
 } from "../upstream/http.js";
+import { CityCodeCache } from "./city-cache.js";
+import { drivingMatrix, onFootMatrix, type AmapGetJson } from "./matrix.js";
+import {
+  formatCoordinatePair,
+  optionalAmapNumber,
+  optionalRecord,
+  optionalSafeString,
+  parseCoordinatePair,
+  requireAmapNumber,
+  requireRecord,
+  requireString,
+  sumFinite,
+} from "./values.js";
+
+export { AMAP_DISTANCE_URL } from "./matrix.js";
 
 export const AMAP_CONVERT_URL =
   "https://restapi.amap.com/v3/assistant/coordinate/convert";
-export const AMAP_DISTANCE_URL = "https://restapi.amap.com/v3/distance";
 export const AMAP_DRIVING_URL = "https://restapi.amap.com/v5/direction/driving";
 export const AMAP_WALKING_URL = "https://restapi.amap.com/v5/direction/walking";
 export const AMAP_BICYCLING_URL = "https://restapi.amap.com/v5/direction/bicycling";
@@ -35,7 +50,8 @@ export const AMAP_TRANSIT_URL =
 export const AMAP_REVERSE_GEOCODE_URL = "https://restapi.amap.com/v3/geocode/regeo";
 
 const MAX_CONVERSION_BATCH_SIZE = 40;
-const MAX_UPSTREAM_CONCURRENCY = 2;
+/** Above the start limit on purpose: the number of starts per second is what AMap counts. */
+const MAX_UPSTREAM_CONCURRENCY = 4;
 const MAX_UPSTREAM_QUEUE = 64;
 const DEFAULT_MAX_REQUEST_STARTS_PER_SECOND = 3;
 const MAX_CONFIGURED_REQUEST_STARTS_PER_SECOND = 1_000;
@@ -43,6 +59,9 @@ const DEFAULT_TIMEOUT_MILLIS = 8_000;
 const MAX_TIMEOUT_MILLIS = 30_000;
 const DEFAULT_MAX_RESPONSE_BYTES = 1_048_576;
 const MAX_CONFIGURED_RESPONSE_BYTES = 2_097_152;
+/** AMap refused the call only because too many started in the same second. */
+const QPS_REFUSAL_CODES: readonly unknown[] = ["10019", "10020", "10021"];
+const QPS_RETRY_PAUSE_MILLIS = 1_100;
 
 export type AmapUsage = Readonly<{
   conversion: number;
@@ -61,14 +80,12 @@ export type AmapRoutesClientOptions = Readonly<{
   requestStartsPerSecond?: number;
   requestStartClock?: () => number;
   requestStartSleep?: (milliseconds: number) => Promise<void>;
-}>;
-
-type CoordinateWithIndex = Readonly<{
-  coordinate: Coordinate;
-  index: number;
+  cityCodes?: CityCodeCache;
 }>;
 
 type TransitRouteRequest = Extract<RouteRequest, { mode: "TRANSIT" }>;
+
+type KnownCityCode = string | undefined;
 
 type StepWithGeometry = Readonly<{
   step: NormalizedRouteStep;
@@ -80,22 +97,24 @@ type LegWithGeometry = Readonly<{
   points: Coordinate[];
 }>;
 
+/** The most calls a matrix can take; walks and rides are measured once for both directions. */
 export function usageForMatrix(request: MatrixRequest): AmapUsage {
   validateMatrixRequest(request);
   const count = request.coordinates.length;
   return {
-    conversion: Math.ceil(count / MAX_CONVERSION_BATCH_SIZE),
+    conversion: 0,
     geocode: 0,
-    distance: request.mode === "DRIVE" ? count : 0,
-    route: request.mode === "DRIVE" ? 0 : count * (count - 1),
+    distance: request.mode === "DRIVE" ? count : count - 1,
+    route: 0,
   };
 }
 
+/** The most calls a route can take, with no city known beforehand. */
 export function usageForRoute(request: RouteRequest): AmapUsage {
   validateRouteRequest(request);
   const count = request.locations.length;
   return {
-    conversion: Math.ceil(count / MAX_CONVERSION_BATCH_SIZE),
+    conversion: 0,
     geocode: request.mode === "TRANSIT" ? count : 0,
     distance: 0,
     route: count - 1,
@@ -108,6 +127,10 @@ export class AmapRoutesClient {
   private readonly maxResponseBytes: number;
   private readonly now: () => Date;
   private readonly requestStartLimiter: SlidingWindowStartLimiter;
+  private readonly sleep: (milliseconds: number) => Promise<void>;
+  private readonly cityCodes: CityCodeCache;
+  /** What was known when the quota was reserved, so the route makes exactly the calls it paid for. */
+  private readonly reservedCityCodes = new WeakMap<RouteRequest, readonly KnownCityCode[]>();
   private readonly fetchSemaphore = new AsyncSemaphore(
     MAX_UPSTREAM_CONCURRENCY,
     MAX_UPSTREAM_QUEUE,
@@ -131,6 +154,8 @@ export class AmapRoutesClient {
       "AMap response limit",
     );
     this.now = options.now ?? (() => new Date());
+    this.sleep = options.requestStartSleep ?? ((milliseconds) => delay(milliseconds));
+    this.cityCodes = options.cityCodes ?? new CityCodeCache();
     this.requestStartLimiter = new SlidingWindowStartLimiter(
       boundedInteger(
         options.requestStartsPerSecond ?? DEFAULT_MAX_REQUEST_STARTS_PER_SECOND,
@@ -139,7 +164,7 @@ export class AmapRoutesClient {
         "AMap request-start limit",
       ),
       options.requestStartClock ?? (() => performance.now()),
-      options.requestStartSleep ?? ((milliseconds) => delay(milliseconds)),
+      this.sleep,
     );
   }
 
@@ -148,16 +173,24 @@ export class AmapRoutesClient {
   }
 
   usageForRoute(request: RouteRequest): readonly UpstreamReservation[] {
-    return toUpstreamReservations(usageForRoute(request));
+    const usage = usageForRoute(request);
+    if (request.mode !== "TRANSIT") return toUpstreamReservations(usage);
+    const known = this.knownCityCodes(request);
+    this.reservedCityCodes.set(request, known);
+    return toUpstreamReservations({
+      ...usage,
+      geocode: known.filter((cityCode) => cityCode === undefined).length,
+    });
   }
 
   async matrix(request: MatrixRequest): Promise<NormalizedMatrix> {
     usageForMatrix(request);
-    const coordinates = await this.convertCoordinates(request.coordinates);
+    const coordinates = request.coordinates.map(wgs84ToGcj02);
+    const getJson: AmapGetJson = (endpoint, parameters) => this.getJson(endpoint, parameters);
     const elements =
       request.mode === "DRIVE"
-        ? await this.drivingMatrix(coordinates)
-        : await this.pairwiseRouteMatrix(coordinates, request.mode);
+        ? await drivingMatrix(coordinates, getJson, MAX_UPSTREAM_CONCURRENCY)
+        : await onFootMatrix(coordinates, request.mode, getJson, MAX_UPSTREAM_CONCURRENCY);
     if (!elements.some((element) => element.originIndex !== element.destinationIndex && element.status === "OK")) {
       throw new ApiError("NO_ROUTE");
     }
@@ -166,7 +199,7 @@ export class AmapRoutesClient {
 
   async route(request: RouteRequest): Promise<NormalizedRoute> {
     usageForRoute(request);
-    const coordinates = await this.convertCoordinates(request.locations);
+    const coordinates = request.locations.map(wgs84ToGcj02);
     if (request.mode === "DRIVE" || request.mode === "WALK" || request.mode === "BICYCLE") {
       const pairs = adjacentPairs(coordinates);
       const legs = await mapWithConcurrency(pairs, MAX_UPSTREAM_CONCURRENCY, ([origin, destination]) =>
@@ -176,10 +209,11 @@ export class AmapRoutesClient {
     }
 
     const transitRequest = request as TransitRouteRequest;
+    const known = this.reservedCityCodes.get(request) ?? this.knownCityCodes(request);
     const cityCodes = await mapWithConcurrency(
       coordinates,
       MAX_UPSTREAM_CONCURRENCY,
-      (coordinate) => this.reverseGeocodeCityCode(coordinate),
+      async (coordinate, index) => known[index] ?? this.lookUpCityCode(coordinate),
     );
     const departure = chinaDateAndTime(transitRequest.departureTime, this.now);
     const strategy = transitStrategy(transitRequest.transitRoutingPreference);
@@ -193,6 +227,7 @@ export class AmapRoutesClient {
     return combineLegs(legs);
   }
 
+  /** AMap's own conversion. Requests convert locally; the live smoke compares the two with this. */
   async convertCoordinates(coordinates: readonly Coordinate[]): Promise<Coordinate[]> {
     validateCoordinates(coordinates, 1, 400);
     const batches: Coordinate[][] = [];
@@ -221,89 +256,6 @@ export class AmapRoutesClient {
     return converted;
   }
 
-  private async drivingMatrix(coordinates: readonly Coordinate[]): Promise<NormalizedMatrixElement[]> {
-    const tasks = coordinates.map((destination, destinationIndex) => ({ destination, destinationIndex }));
-    const columns = await mapWithConcurrency(
-      tasks,
-      MAX_UPSTREAM_CONCURRENCY,
-      async ({ destination, destinationIndex }) => {
-        const origins: CoordinateWithIndex[] = coordinates.flatMap((coordinate, index) =>
-          index === destinationIndex ? [] : [{ coordinate, index }],
-        );
-        const payload = await this.getJson(AMAP_DISTANCE_URL, {
-          destination: formatCoordinatePair(destination),
-          origins: origins.map(({ coordinate }) => formatCoordinatePair(coordinate)).join("|"),
-          type: "1",
-        });
-        const results = payload["results"];
-        if (!Array.isArray(results) || results.length !== origins.length) {
-          throw new ApiError("UPSTREAM_UNAVAILABLE");
-        }
-        return origins.map(({ index: originIndex }, resultIndex): NormalizedMatrixElement => {
-          const result = requireRecord(results[resultIndex]);
-          const distance = optionalAmapNumber(result["distance"]);
-          const duration = optionalAmapNumber(result["duration"]);
-          if (distance === undefined && duration === undefined) {
-            return { originIndex, destinationIndex, status: "UNREACHABLE" };
-          }
-          if (distance === undefined || duration === undefined) throw new ApiError("UPSTREAM_UNAVAILABLE");
-          return {
-            originIndex,
-            destinationIndex,
-            status: "OK",
-            distanceMeters: distance,
-            durationSeconds: duration,
-          };
-        });
-      },
-    );
-
-    const byPair = new Map<string, NormalizedMatrixElement>();
-    for (const column of columns) {
-      for (const element of column) byPair.set(matrixKey(element.originIndex, element.destinationIndex), element);
-    }
-    return matrixOrder(coordinates.length, byPair);
-  }
-
-  private async pairwiseRouteMatrix(
-    coordinates: readonly Coordinate[],
-    mode: Exclude<RoadMode, "DRIVE">,
-  ): Promise<NormalizedMatrixElement[]> {
-    const pairs: Array<Readonly<{ origin: Coordinate; destination: Coordinate; originIndex: number; destinationIndex: number }>> = [];
-    for (let originIndex = 0; originIndex < coordinates.length; originIndex += 1) {
-      for (let destinationIndex = 0; destinationIndex < coordinates.length; destinationIndex += 1) {
-        if (originIndex === destinationIndex) continue;
-        const origin = coordinates[originIndex];
-        const destination = coordinates[destinationIndex];
-        if (origin === undefined || destination === undefined) throw new ApiError("UPSTREAM_UNAVAILABLE");
-        pairs.push({ origin, destination, originIndex, destinationIndex });
-      }
-    }
-    const routed = await mapWithConcurrency(pairs, MAX_UPSTREAM_CONCURRENCY, async (pair) => {
-      try {
-        const leg = await this.roadLeg([pair.origin, pair.destination], mode);
-        return {
-          originIndex: pair.originIndex,
-          destinationIndex: pair.destinationIndex,
-          status: "OK",
-          distanceMeters: leg.leg.distanceMeters,
-          durationSeconds: leg.leg.durationSeconds,
-        } satisfies NormalizedMatrixElement;
-      } catch (error) {
-        if (error instanceof ApiError && error.code === "NO_ROUTE") {
-          return {
-            originIndex: pair.originIndex,
-            destinationIndex: pair.destinationIndex,
-            status: "UNREACHABLE",
-          } satisfies NormalizedMatrixElement;
-        }
-        throw error;
-      }
-    });
-    const byPair = new Map(routed.map((element) => [matrixKey(element.originIndex, element.destinationIndex), element]));
-    return matrixOrder(coordinates.length, byPair);
-  }
-
   private async roadLeg(coordinates: readonly Coordinate[], mode: RoadMode): Promise<LegWithGeometry> {
     const origin = coordinates[0];
     const destination = coordinates.at(-1);
@@ -320,6 +272,16 @@ export class AmapRoutesClient {
     }
     const payload = await this.getJson(roadUrl(mode), parameters);
     return normalizeRoadLeg(payload, mode);
+  }
+
+  private knownCityCodes(request: RouteRequest): readonly KnownCityCode[] {
+    return request.locations.map((location) => this.cityCodes.get(wgs84ToGcj02(location)));
+  }
+
+  private async lookUpCityCode(coordinate: Coordinate): Promise<string> {
+    const cityCode = await this.reverseGeocodeCityCode(coordinate);
+    this.cityCodes.set(coordinate, cityCode);
+    return cityCode;
   }
 
   private async reverseGeocodeCityCode(coordinate: Coordinate): Promise<string> {
@@ -367,25 +329,7 @@ export class AmapRoutesClient {
     }
     const release = await this.fetchSemaphore.acquire(this.timeoutMillis);
     try {
-      await this.requestStartLimiter.acquire();
-      let response: Response;
-      try {
-        response = await this.fetchImplementation(url, {
-          method: "GET",
-          headers: { accept: "application/json" },
-          redirect: "error",
-          signal: AbortSignal.timeout(this.timeoutMillis),
-        });
-      } catch {
-        throw new ApiError("UPSTREAM_UNAVAILABLE");
-      }
-      if (!response.ok) {
-        await cancelBody(response);
-        if (response.status === 429) throw new ApiError("RATE_LIMITED");
-        throw new ApiError("UPSTREAM_UNAVAILABLE");
-      }
-      const payload = await readBoundedJson(response, this.maxResponseBytes);
-      const record = requireRecord(payload);
+      const record = await this.fetchRecordOnceMoreIfRushed(url);
       if (record["status"] !== "1" || record["infocode"] !== "10000") {
         throw amapApiError(record["infocode"]);
       }
@@ -393,6 +337,34 @@ export class AmapRoutesClient {
     } finally {
       release();
     }
+  }
+
+  private async fetchRecordOnceMoreIfRushed(url: string): Promise<Record<string, unknown>> {
+    const record = await this.fetchRecord(url);
+    if (!QPS_REFUSAL_CODES.includes(record["infocode"])) return record;
+    await this.sleep(QPS_RETRY_PAUSE_MILLIS);
+    return this.fetchRecord(url);
+  }
+
+  private async fetchRecord(url: string): Promise<Record<string, unknown>> {
+    await this.requestStartLimiter.acquire();
+    let response: Response;
+    try {
+      response = await this.fetchImplementation(url, {
+        method: "GET",
+        headers: { accept: "application/json" },
+        redirect: "error",
+        signal: AbortSignal.timeout(this.timeoutMillis),
+      });
+    } catch {
+      throw new ApiError("UPSTREAM_UNAVAILABLE");
+    }
+    if (!response.ok) {
+      await cancelBody(response);
+      if (response.status === 429) throw new ApiError("RATE_LIMITED");
+      throw new ApiError("UPSTREAM_UNAVAILABLE");
+    }
+    return requireRecord(await readBoundedJson(response, this.maxResponseBytes));
   }
 }
 
@@ -612,35 +584,6 @@ function normalizeVehicleType(value: unknown): string | undefined {
   return undefined;
 }
 
-function matrixOrder(
-  size: number,
-  byPair: ReadonlyMap<string, NormalizedMatrixElement>,
-): NormalizedMatrixElement[] {
-  const elements: NormalizedMatrixElement[] = [];
-  for (let originIndex = 0; originIndex < size; originIndex += 1) {
-    for (let destinationIndex = 0; destinationIndex < size; destinationIndex += 1) {
-      if (originIndex === destinationIndex) {
-        elements.push({
-          originIndex,
-          destinationIndex,
-          status: "OK",
-          distanceMeters: 0,
-          durationSeconds: 0,
-        });
-        continue;
-      }
-      const element = byPair.get(matrixKey(originIndex, destinationIndex));
-      if (element === undefined) throw new ApiError("UPSTREAM_UNAVAILABLE");
-      elements.push(element);
-    }
-  }
-  return elements;
-}
-
-function matrixKey(originIndex: number, destinationIndex: number): string {
-  return `${originIndex}:${destinationIndex}`;
-}
-
 function roadUrl(mode: RoadMode): string {
   if (mode === "DRIVE") return AMAP_DRIVING_URL;
   if (mode === "WALK") return AMAP_WALKING_URL;
@@ -718,25 +661,6 @@ function optionalTransitPolyline(value: unknown): Coordinate[] {
   return optionalPolyline(nested === undefined ? value : nested["polyline"]);
 }
 
-function parseCoordinatePair(value: string): Coordinate {
-  const pieces = value.split(",");
-  if (pieces.length !== 2) throw new ApiError("UPSTREAM_UNAVAILABLE");
-  const longitude = parseCoordinateNumber(pieces[0], -180, 180);
-  const latitude = parseCoordinateNumber(pieces[1], -90, 90);
-  return { latitude, longitude };
-}
-
-function parseCoordinateNumber(value: string | undefined, minimum: number, maximum: number): number {
-  if (value === undefined || !/^-?(?:0|[1-9]\d{0,2})(?:\.\d{1,12})?$/.test(value)) {
-    throw new ApiError("UPSTREAM_UNAVAILABLE");
-  }
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < minimum || parsed > maximum) {
-    throw new ApiError("UPSTREAM_UNAVAILABLE");
-  }
-  return parsed;
-}
-
 function mergeGeometry(groups: readonly (readonly Coordinate[])[]): Coordinate[] {
   const merged: Coordinate[] = [];
   for (const group of groups) {
@@ -812,74 +736,6 @@ function isRfc3339(value: string): boolean {
     Number.isFinite(Date.parse(value));
 }
 
-function formatCoordinatePair(coordinate: Coordinate): string {
-  return `${formatCoordinate(coordinate.longitude)},${formatCoordinate(coordinate.latitude)}`;
-}
-
-function formatCoordinate(value: number): string {
-  const normalized = Object.is(value, -0) ? 0 : value;
-  return normalized.toFixed(6).replace(/(?:\.0+|(?:(\.\d*?)0+))$/, "$1");
-}
-
-function requireAmapNumber(value: unknown): number {
-  const parsed = optionalAmapNumber(value);
-  if (parsed === undefined) throw new ApiError("UPSTREAM_UNAVAILABLE");
-  return parsed;
-}
-
-function optionalAmapNumber(value: unknown): number | undefined {
-  if (value === undefined || value === "") return undefined;
-  if (typeof value === "number") {
-    if (Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER) return value;
-    throw new ApiError("UPSTREAM_UNAVAILABLE");
-  }
-  if (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value)) {
-    throw new ApiError("UPSTREAM_UNAVAILABLE");
-  }
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < 0 || parsed > Number.MAX_SAFE_INTEGER) {
-    throw new ApiError("UPSTREAM_UNAVAILABLE");
-  }
-  return parsed;
-}
-
-function requireString(value: unknown, minimumLength: number, maximumLength: number): string {
-  if (typeof value !== "string" || value.length < minimumLength || value.length > maximumLength) {
-    throw new ApiError("UPSTREAM_UNAVAILABLE");
-  }
-  return value;
-}
-
-function optionalSafeString(value: unknown, maximumLength: number): string | undefined {
-  if (value === undefined || value === "") return undefined;
-  const text = requireString(value, 1, maximumLength);
-  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text)) {
-    throw new ApiError("UPSTREAM_UNAVAILABLE");
-  }
-  return text;
-}
-
-function requireRecord(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new ApiError("UPSTREAM_UNAVAILABLE");
-  }
-  return value as Record<string, unknown>;
-}
-
-function optionalRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function sumFinite(values: readonly number[]): number {
-  const sum = values.reduce((total, value) => total + value, 0);
-  if (!Number.isFinite(sum) || sum < 0 || sum > Number.MAX_SAFE_INTEGER) {
-    throw new ApiError("UPSTREAM_UNAVAILABLE");
-  }
-  return sum;
-}
-
 function requireGeometryForNontrivialLeg(
   distanceMeters: number,
   durationSeconds: number,
@@ -888,30 +744,6 @@ function requireGeometryForNontrivialLeg(
   if ((distanceMeters > 0 || durationSeconds > 0) && points.length < 2) {
     throw new ApiError("UPSTREAM_UNAVAILABLE");
   }
-}
-
-async function mapWithConcurrency<T, R>(
-  values: readonly T[],
-  concurrency: number,
-  mapper: (value: T, index: number) => Promise<R>,
-): Promise<R[]> {
-  const results: Array<R | undefined> = new Array(values.length);
-  let nextIndex = 0;
-  const worker = async (): Promise<void> => {
-    while (true) {
-      const index = nextIndex;
-      nextIndex += 1;
-      if (index >= values.length) return;
-      const value = values[index];
-      if (value === undefined) throw new ApiError("BACKEND_UNAVAILABLE");
-      results[index] = await mapper(value, index);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(concurrency, values.length) }, () => worker()));
-  return results.map((result) => {
-    if (result === undefined) throw new ApiError("BACKEND_UNAVAILABLE");
-    return result;
-  });
 }
 
 function isSafeCredential(value: string): boolean {

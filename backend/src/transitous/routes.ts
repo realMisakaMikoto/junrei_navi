@@ -9,6 +9,7 @@ import type {
   TransitTravelMode,
 } from "../contract.js";
 import { ApiError } from "../errors.js";
+import { haversineMeters } from "../geo/distance.js";
 import { CLIENT_POLYLINE_PRECISION, decodePolyline, encodePolyline } from "../geo/polyline.js";
 import {
   AsyncSemaphore,
@@ -390,17 +391,6 @@ function pathLengthMeters(points: readonly Coordinate[]): number {
     if (previous !== undefined && current !== undefined) total += haversineMeters(previous, current);
   }
   return Math.round(total);
-}
-
-function haversineMeters(a: Coordinate, b: Coordinate): number {
-  const earthRadiusMeters = 6_371_008.8;
-  const toRadians = (degrees: number): number => (degrees * Math.PI) / 180;
-  const latitudeDelta = toRadians(b.latitude - a.latitude);
-  const longitudeDelta = toRadians(b.longitude - a.longitude);
-  const h =
-    Math.sin(latitudeDelta / 2) ** 2 +
-    Math.cos(toRadians(a.latitude)) * Math.cos(toRadians(b.latitude)) * Math.sin(longitudeDelta / 2) ** 2;
-  return 2 * earthRadiusMeters * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
 function requireInstant(value: unknown): number {

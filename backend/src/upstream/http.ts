@@ -138,3 +138,28 @@ export class SlidingWindowStartLimiter {
     }
   }
 }
+
+/** Maps in order with at most `concurrency` calls under way; the first failure rejects the whole map. */
+export async function mapWithConcurrency<T, R>(
+  values: readonly T[],
+  concurrency: number,
+  mapper: (value: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results: Array<R | undefined> = new Array(values.length);
+  let nextIndex = 0;
+  const worker = async (): Promise<void> => {
+    while (true) {
+      const index = nextIndex;
+      nextIndex += 1;
+      if (index >= values.length) return;
+      const value = values[index];
+      if (value === undefined) throw new ApiError("BACKEND_UNAVAILABLE");
+      results[index] = await mapper(value, index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, values.length) }, () => worker()));
+  return results.map((result) => {
+    if (result === undefined) throw new ApiError("BACKEND_UNAVAILABLE");
+    return result;
+  });
+}
