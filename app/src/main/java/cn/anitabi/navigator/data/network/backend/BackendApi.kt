@@ -86,6 +86,7 @@ class BackendApi(
         transitTravelModes: Set<TransitTravelMode> = emptySet(),
         expectedProvider: MapProvider,
         expectedCoordinateSystem: CoordinateSystem,
+        walkFallbackProvider: MapProvider? = null,
     ): BackendRouteResponse {
         require(locations.size in 2..12) { "Route requires 2 to 12 locations" }
         require(mode != TravelMode.TRANSIT || locations.size == 2) {
@@ -101,6 +102,9 @@ class BackendApi(
                     transitTravelModes.isEmpty()),
         ) {
             "Transit time and routing preferences require transit mode"
+        }
+        require(mode == TravelMode.TRANSIT || walkFallbackProvider == null) {
+            "Only a transit route can be answered with a walk"
         }
         val response = post(
             path = contractPath("route"),
@@ -119,12 +123,14 @@ class BackendApi(
             ),
             serializer = BackendRouteRequest.serializer(),
             deserializer = BackendRouteWireResponse.serializer(),
+            extraHeaders = if (walkFallbackProvider == null) emptyMap() else mapOf(WALK_FALLBACK_HEADER to "1"),
         )
+        val walkFallback = isServedWalk(response.servedMode, walkFallbackProvider)
         val metadata = resolveMetadata(
             provider = response.provider,
             coordinateSystem = response.coordinateSystem,
             responseRegionDataVersion = response.regionDataVersion,
-            expectedProvider = expectedProvider,
+            expectedProvider = walkFallbackProvider?.takeIf { walkFallback } ?: expectedProvider,
             expectedCoordinateSystem = expectedCoordinateSystem,
         )
         return BackendRouteResponse(
@@ -135,7 +141,16 @@ class BackendApi(
             provider = metadata.provider,
             coordinateSystem = metadata.coordinateSystem,
             regionDataVersion = metadata.regionDataVersion,
+            walkFallback = walkFallback,
         )
+    }
+
+    private fun isServedWalk(servedMode: String?, walkFallbackProvider: MapProvider?): Boolean {
+        if (servedMode == null) return false
+        if (servedMode != SERVED_MODE_WALK || walkFallbackProvider == null) {
+            throw ApiException.InvalidResponse(IllegalStateException("Route was served in a mode that was not asked for"))
+        }
+        return true
     }
 
     suspend fun policy(): BackendPolicyResponse {
@@ -163,6 +178,7 @@ class BackendApi(
         body: RequestBody,
         serializer: SerializationStrategy<RequestBody>,
         deserializer: DeserializationStrategy<ResponseBody>,
+        extraHeaders: Map<String, String> = emptyMap(),
     ): ResponseBody {
         val token = tokenProvider.idToken()
         val version = regionDataVersion()?.takeIf(String::isNotBlank)
@@ -172,6 +188,7 @@ class BackendApi(
             .header("Authorization", "Bearer $token")
             .header(REGION_DATA_VERSION_HEADER, version)
             .header(APP_VERSION_HEADER, appVersion)
+            .apply { extraHeaders.forEach { (name, value) -> header(name, value) } }
             .post(json.encodeToString(serializer, body).toRequestBody(JSON_MEDIA_TYPE))
             .build()
         return postMutex.withLock {
@@ -270,6 +287,10 @@ class BackendApi(
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         internal const val REGION_DATA_VERSION_HEADER = "X-Anitabi-Region-Data-Version"
         internal const val APP_VERSION_HEADER = "X-Anitabi-App-Version"
+
+        /** Asks for the walk in the same answer when there is no ride. Older servers ignore it. */
+        internal const val WALK_FALLBACK_HEADER = "X-Anitabi-Walk-Fallback"
+        private const val SERVED_MODE_WALK = "WALK"
         private const val CONTRACT_API_VERSION = "3"
     }
 
@@ -383,6 +404,8 @@ data class BackendRouteResponse(
     override val provider: MapProvider,
     override val coordinateSystem: CoordinateSystem,
     override val regionDataVersion: String,
+    /** The route is a walk given in place of the transit that was asked for. */
+    val walkFallback: Boolean = false,
 ) : BackendProviderMetadata
 
 @Serializable
@@ -394,6 +417,7 @@ private data class BackendRouteWireResponse(
     val provider: MapProvider? = null,
     val coordinateSystem: CoordinateSystem? = null,
     val regionDataVersion: String? = null,
+    val servedMode: String? = null,
 )
 
 @Serializable

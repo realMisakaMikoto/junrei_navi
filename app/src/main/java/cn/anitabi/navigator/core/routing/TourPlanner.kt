@@ -28,7 +28,6 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeFormatterBuilder
 import java.util.Locale
 import java.util.UUID
-import kotlin.math.roundToLong
 
 class TourPlanner(
     private val roadProvider: RoadRoutingProvider,
@@ -619,23 +618,7 @@ class TourPlanner(
         } else {
             roadDirections(TravelMode.WALK, listOf(from, to), routingContext.walkingContext())
         }
-        if (route.segments.size != 1) {
-            throw ApiException.InvalidResponse(IllegalStateException("Walking connector must contain one segment"))
-        }
-        val durationSeconds = route.segments.single().durationSeconds.roundToLong()
-        val requestedDeparture = query.departureTime?.let(OffsetDateTime::parse)
-        val requestedArrival = query.arrivalTime?.let(OffsetDateTime::parse)
-        val departure = requestedDeparture ?: requireNotNull(requestedArrival).minusSeconds(durationSeconds)
-        val arrival = requestedArrival ?: departure.plusSeconds(durationSeconds)
-        return TransitJourney(
-            legs = route.toTourLegs(
-                points = listOf(from, to),
-                mode = TravelMode.WALK,
-                destinationPointIds = listOf(null),
-            ),
-            departureTime = formatTransitDepartureTime(departure),
-            arrivalTime = formatTransitDepartureTime(arrival),
-        )
+        return route.toWalkingJourney(from, to, query)
     }
 
     private fun TransitJourney.withDestinationPointId(pointId: String?): List<TourLeg> =
@@ -668,6 +651,14 @@ class TourPlanner(
         val refined = ArrayList<PilgrimagePoint>(approximate.size)
         var anchor = start
         approximate.chunked(TourRequestBatcher.MAX_MATRIX_LOCATIONS - 1).forEachIndexed { index, window ->
+            val isLastWindow = index == (approximate.size - 1) / (TourRequestBatcher.MAX_MATRIX_LOCATIONS - 1)
+            val endsFixed = isLastWindow && endPolicy == EndPolicy.FIXED
+            // With at most one stop free to move there is no order to choose, so none is asked about.
+            if (window.size - (if (endsFixed) 1 else 0) <= 1) {
+                refined += window
+                anchor = window.last().coordinate
+                return@forEachIndexed
+            }
             val matrix = roadMatrixProvider(
                 mode = mode,
                 points = listOf(anchor) + window.map(PilgrimagePoint::coordinate),
@@ -678,12 +669,7 @@ class TourPlanner(
                 RouteObjective.FASTEST -> matrix.durations
                 RouteObjective.SHORTEST -> matrix.distances
             }
-            val isLastWindow = index == (approximate.size - 1) / (TourRequestBatcher.MAX_MATRIX_LOCATIONS - 1)
-            val localEndPolicy = if (isLastWindow && endPolicy == EndPolicy.FIXED) {
-                EndPolicy.FIXED
-            } else {
-                EndPolicy.OPEN
-            }
+            val localEndPolicy = if (endsFixed) EndPolicy.FIXED else EndPolicy.OPEN
             val localFixedEndIndex = if (localEndPolicy == EndPolicy.FIXED) window.lastIndex else null
             val localOrder = optimizer.optimizeRoad(costs, localEndPolicy, localFixedEndIndex)
             val orderedWindow = localOrder.map(window::get)
@@ -785,27 +771,6 @@ class TourPlanner(
         return ranges
     }
 
-    private fun RoadRoute.toTourLegs(
-        points: List<GeoPoint>,
-        mode: TravelMode,
-        destinationPointIds: List<String?>,
-    ): List<TourLeg> =
-        segments.mapIndexed { index, segment ->
-            TourLeg(
-                from = points[index],
-                to = points[index + 1],
-                mode = mode,
-                geometry = segment.geometry,
-                steps = segment.steps,
-                distanceMeters = segment.distanceMeters,
-                durationSeconds = segment.durationSeconds,
-                source = segment.provider.routeSource(),
-                provider = segment.provider,
-                coordinateSystem = segment.coordinateSystem,
-                destinationPointId = destinationPointIds.getOrNull(index),
-            )
-        }
-
     private suspend fun transitJourney(
         from: GeoPoint,
         to: GeoPoint,
@@ -819,10 +784,14 @@ class TourPlanner(
         } else {
             provider.journey(from, to, query)
         }
+        // The backend may answer with the walk instead, which can come from another provider.
+        val isWalk = journey.legs.all { it.mode == TravelMode.WALK }
+        val acceptedContexts = listOfNotNull(routingContext, routingContext.walkingContext().takeIf { isWalk })
         if (
-            journey.legs.any {
-                it.provider != routingContext.provider ||
-                    it.coordinateSystem != routingContext.responseCoordinateSystem
+            acceptedContexts.none { accepted ->
+                journey.legs.all {
+                    it.provider == accepted.provider && it.coordinateSystem == accepted.responseCoordinateSystem
+                }
             }
         ) {
             throw ApiException.InvalidResponse(
@@ -922,10 +891,6 @@ private fun TourPlan.routingContext(): RoutingProviderContext {
 }
 
 private fun RoutingProviderContext.attribution(): List<String> = provider.routeAttribution()
-
-/** Transitous only plans rides, so a stretch it cannot ride is walked on a Google walking route. */
-private fun RoutingProviderContext.walkingContext(): RoutingProviderContext =
-    if (provider == MapProvider.TRANSITOUS) RoutingProviderContext.GOOGLE else this
 
 /** Whole seconds only: Transitous takes the microseconds of an Android clock for another day. */
 private val transitDepartureTimeFormatter = DateTimeFormatterBuilder()
