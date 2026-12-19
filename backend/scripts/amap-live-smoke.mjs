@@ -8,7 +8,8 @@ import { wgs84ToGcj02 } from "../dist/geo/gcj02.js";
 
 // AMap's conversion grows apart from the published transform with altitude: nothing at sea level,
 // about 8 m at 4,500 m. Only city lookups and the shapes sent back use the published transform.
-const MAX_CONVERSION_DIFFERENCE_METERS = 10;
+const MAX_LOW_DIFFERENCE_METERS = 1;
+const MAX_HIGH_DIFFERENCE_METERS = 10;
 
 const apiKey = readCredential(
   process.env.ANITABI_AMAP_API_KEY_FILE ?? "/run/anitabi-secrets/amap-web-key",
@@ -21,15 +22,15 @@ if (apiKey === signingSecret) fail("CREDENTIAL_REUSE");
 
 const connection = openAmapConnection();
 const client = new AmapRoutesClient({ apiKey, signingSecret, fetch: connection.fetch });
-// Public places in six cities, Lhasa for its altitude, to compare the published transform with AMap's.
-const conversionFixtures = [
+// Public places in Beijing, Shanghai, Chengdu, Guangzhou and Harbin, and one in Lhasa.
+const lowFixtures = [
   { latitude: 39.9087, longitude: 116.3975 },
   { latitude: 31.2304, longitude: 121.4737 },
   { latitude: 30.6571, longitude: 104.0659 },
   { latitude: 23.1291, longitude: 113.2644 },
-  { latitude: 29.6577, longitude: 91.1175 },
   { latitude: 45.8038, longitude: 126.535 },
 ];
+const highFixture = { latitude: 29.6577, longitude: 91.1175 };
 // The first and last are more than 5 km apart; each is within reach of the middle one.
 const walkingMatrixFixture = [
   { latitude: 39.9087, longitude: 116.3975 },
@@ -87,9 +88,11 @@ try {
   console.log(`AMap WALK matrix: OK (${walking.milliseconds} ms)`);
 
   await delay(1_500);
-  const difference = await largestConversionDifference();
-  if (difference > MAX_CONVERSION_DIFFERENCE_METERS) fail("CONVERSION_DIFFERS");
-  console.log(`AMap coordinate conversion: OK (at most ${difference.toFixed(2)} m apart)`);
+  const differences = await conversionDifferences([...lowFixtures, highFixture]);
+  const high = differences.at(-1);
+  const low = Math.max(...differences.slice(0, -1));
+  if (!(low <= MAX_LOW_DIFFERENCE_METERS && high <= MAX_HIGH_DIFFERENCE_METERS)) fail("CONVERSION_DIFFERS");
+  console.log(`AMap coordinate conversion: OK (${low.toFixed(2)} m apart low down, ${high.toFixed(2)} m in Lhasa)`);
   console.log("AMap live provider smoke: PASS");
 } catch (error) {
   if (error instanceof ApiError) fail(error.code);
@@ -104,10 +107,10 @@ async function timed(run) {
   return { value, milliseconds: Math.round(performance.now() - start) };
 }
 
-async function largestConversionDifference() {
-  const official = await client.convertCoordinates(conversionFixtures);
-  return Math.max(...conversionFixtures.map((coordinate, index) =>
-    haversineMeters(wgs84ToGcj02(coordinate), official[index])));
+async function conversionDifferences(coordinates) {
+  const official = await client.convertCoordinates(coordinates);
+  return coordinates.map((coordinate, index) =>
+    haversineMeters(wgs84ToGcj02(coordinate), official[index]));
 }
 
 function verifyWalkingMatrix(matrix) {
