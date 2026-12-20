@@ -6,7 +6,7 @@ v0.4 改为全球一张 Mapbox 底图，导航默认都在应用内完成，只�
 
 v0.4 新增的发布门禁：
 
-- [ ] Android 为 `versionCode=19`、`versionName=0.4.4`；后端 `ANITABI_V3_MINIMUM_APP_VERSION` 不高于该版本。
+- [ ] Android 为 `versionCode=20`、`versionName=0.5.0`；后端 `ANITABI_V3_MINIMUM_APP_VERSION` 不高于该版本。
 - [ ] Mapbox 公开令牌只有样式、字体和瓦片读取权限，已按包名限制并设置用量告警；`ANITABI_MAPBOX_PUBLIC_TOKEN` 已存入 GitHub Actions Secrets，且不在仓库或附件中。
 - [ ] 地图上可见 Mapbox 与 OpenStreetMap 署名；关于页列出 Mapbox、OpenStreetMap、Google、高德和 Transitous。
 - [ ] 不偏移核对：分别取一个中国大陆点位和一个日本点位，与 anitabi.cn 网页上的同一点对比，落在同一建筑上。
@@ -18,8 +18,16 @@ v0.4 新增的发布门禁：
 - [ ] 外部链接只含当前这一段的目的地和出行方式（高德另有地点名称、应用名和 `dev=1`），坐标是 WGS-84；外部导航期间不显示 ETA、班次或路线详情。
 - [ ] 高德路线额度（共享每日 4,000 次、每月 100,000 次）能承受导航中的偏离重算，或已决定调高上限。四类上限每月合计不能超过高德控制台的配额。
 - [ ] 从 v0.3.1 覆盖安装：已保存的行程和进度保留；日本公交旧行程改由 Transitous 重新规划；旧的高德首页视角被丢弃；高德隐私同意记录被清除。
-- [ ] APK 内容审计通过：不含 Google Navigation SDK 或高德 SDK 的类，不含 Transitous 直连地址。
+- [ ] APK 内容审计通过：不含 Google Navigation SDK 或高德地图、导航、搜索 SDK 的类，不含任何服务端密钥。
 - [ ] 发布说明写明：底图与导航方式变化、外部地图只作兜底、Mapbox 隐私变化、Transitous 在日本的已知缺口、额度限制。
+
+v0.5.0 起的路线服务门禁：
+
+- [ ] 全新安装和从上一版覆盖安装后，“路线服务”都是“官方服务器”，行为与上一版相同。
+- [ ] 选“自己的 Key”和“自己的服务器”时，`SelectedRoutesApiTest` 证明官方客户端和匿名登录都不会创建；在模拟器上各查一条日本公交。
+- [ ] `backend/own/setup.sh` 能从空目录装好服务器，打印的连接码可以直接在应用里用；`add`、`remove` 生效。
+- [ ] 官方后端忽略 `X-Anitabi-Provider`，也没有 `/v3/access`（`tests/v3.test.ts`）。
+- [ ] 发布说明写明用真 Key 测过哪几家，没测过的如实列出。
 
 v0.4.2 起的自动更新门禁。已安装的应用按这些规则找到并接受新版本，任何一条不符，它们都会跳过或拒绝这次发布（规则详见 [自动更新](APP_UPDATE.md)）：
 

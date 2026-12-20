@@ -9,10 +9,13 @@
 ## 客户端与服务端密钥边界
 
 - APK 只包含一个 Mapbox 公开访问令牌（`pk.`），只开放样式、字体和瓦片读取权限，并在 Mapbox 账户里设置用量告警。它不得具有任何写入或私有数据权限。从 v0.4 起 APK 不再包含 Google Navigation Android Key 或高德 Android Key。
+- 从 v0.5.0 起，用户可以在应用里填写自己的 Google、高德、Mapbox Key 和自建服务器的连接码。它们用 Android Keystore 加密保存，只发给各自所属的服务，不进入日志、异常信息、崩溃报告和备份。连接码只接受 HTTPS 地址，请求不跟随跳转。官方登录令牌不会发给自建服务器。
+- 只有 `data/network/direct` 可以直接访问 Google Routes、高德 Web 服务和 Transitous，由源码审计检查。
 - Firebase Android 配置不作为服务端凭据使用，并由源码审计阻止误提交。
 - Google 服务账号私钥只保存在受限的服务端或部署密钥位置，不进入 APK、源码、Git、应用日志或发布附件。
-- 高德 Web 服务 Key 与数字签名私钥只从后端只读 secret 文件注入，不进入 APK、源码、Git、日志、备份或发布附件。
-- Transitous 不需要密钥；后端以标明项目身份的 User-Agent 调用，并按日自限查询次数。
+- 项目的高德 Web 服务 Key 与数字签名私钥只从后端只读 secret 文件注入，不进入 APK、源码、Git、日志、备份或发布附件。
+- Transitous 不需要密钥；后端、手机和自建服务器都以标明项目身份的 User-Agent 调用，并按日自限查询次数。
+- 自建服务器（`backend/own/`）的访问码和 Key 只放在它自己的 `secrets/` 目录里，已在 `.gitignore` 和 `.dockerignore` 中排除；访问码按摘要、以固定时间比较。
 - Release keystore 必须位于项目工作区外。GitHub Actions 只从加密 Secrets 恢复到临时目录。
 - 丢失固定签名私钥后无法为现有安装提供可覆盖升级的 APK，因此必须保存受保护的离线备份。
 
@@ -20,7 +23,7 @@
 
 - 应用使用 Firebase 匿名鉴权，不要求邮箱、姓名或密码。
 - Firebase Analytics 和 Crashlytics 默认关闭，分别取得用户同意后才启用，并支持撤回。
-- 路线请求只把 WGS-84 坐标、模式、优化目标和时间发送到项目自建 HTTPS API。Android 不能选择提供方；Android 与后端使用同版本、经批准的地区数据独立判定完整行程。
+- 路线请求默认只把 WGS-84 坐标、模式、优化目标和时间发送到项目自建 HTTPS API；用户改选自己的 Key 或服务器后，只发给所选的一方，失败时不换用其他方式。对项目 API，Android 不能选择提供方；Android 与后端使用同版本、经批准的地区数据独立判定完整行程。
 - 中国大陆/官方地图专用区只允许高德，日本公交只允许 Transitous，其他行程只允许 Google。地区缺失、损坏、版本不符、边界不确定、重叠或跨提供方行程均在计费和上游调用前失败；任何提供方或坐标系不一致的响应都会被丢弃。后端只返回 WGS-84。
 - 地图瓦片由 Android 直接从 Mapbox 加载，Mapbox 会收到设备 IP 和浏览范围；具体见隐私政策。
 - Google、高德与 Transitous 的路线矩阵、折线、步骤、预计时间和公交详情仅保存在进程内存中，不持久化到 Room、SharedPreferences、文件或备份。持久化坐标保持 WGS-84。
