@@ -84,6 +84,23 @@ test("v3 POSTs require auth, the v3 minimum app version and the current region d
   }
 });
 
+test("the official server works out the provider itself, whatever an app says", async () => {
+  const fixture = createV3App();
+  try {
+    const request = v3Request("/v3/route", { mode: "WALK", locations: [JAPAN_A, JAPAN_B] });
+    const answer = await fixture.app.inject({
+      ...request,
+      headers: { ...request.headers, "x-anitabi-provider": "AMAP" },
+    });
+    assert.equal(answer.statusCode, 200);
+    assert.equal(answer.json().provider, "GOOGLE");
+    const access = await fixture.app.inject(v3Request("/v3/access", {}));
+    assert.equal(access.statusCode, 404);
+  } finally {
+    await fixture.app.close();
+  }
+});
+
 test("Japanese transit goes to Transitous without spending Google quota", async () => {
   const fixture = createV3App();
   try {

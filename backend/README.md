@@ -40,6 +40,18 @@ Reservations are deliberately not refunded after an upstream failure. Database e
 
 AMap uses a separate STRICT `upstream_usage` table without changing the legacy `quota_usage` constraints. Coordinate conversion, reverse geocoding, distance, and route calls each have independently configured daily and monthly limits. All calls for one route or matrix are reserved atomically before its first upstream request and are not refunded (a transit request with the walk header may reserve two routes, one after the other): a transit route reserves a reverse geocode only for endpoints whose city is not remembered, a walking or bicycle matrix one distance call fewer than it has places, and neither the single repeat after a per-second refusal nor the one on a new connection is counted. Every route and matrix also reserves one conversion, so the conversion limit caps how many of them AMap can serve. Missing any AMap limit disables AMap.
 
+## A user's own server
+
+`own/` runs the same v3 routing for a user of the app and the people they share it with. [`docs/SELF_HOST.md`](../docs/SELF_HOST.md) is the guide for them. It is another entry point (`dist/own/index.js`, sources in `src/own/`); nothing in it changes the official server. What is different:
+
+- POSTs need an access code from `secrets/access-codes` instead of a Firebase token. There is one code per line with an optional name behind it. Codes are compared as SHA-256 digests in constant time. The app sends no official sign-in to such a server.
+- There is no region data. The app names the provider it worked out in `X-Anitabi-Provider` (`GOOGLE`, `AMAP` or `TRANSITOUS`), and `X-Anitabi-Region-Data-Version` goes back as it came. The official server takes no notice of the first header.
+- Google and AMap are asked with plain API keys from `secrets/google-api-key` and `secrets/amap-web-key`. Each is optional. A provider without a key is refused with `503 PROVIDER_DISABLED`, a code the official server never sends, before anything is counted.
+- `POST /v3/access` with the body `{}` goes through the same checks as a route and answers `{"apiVersion":"3","providers":{...}}`. The app's test button uses it. `GET /health` is for the container. The v1 and v2 paths, `/v3/policy` and `/v3/health` are not there.
+- The Google limits are those above. AMap gets 1,200 calls a day and 36,000 a month for each kind, Transitous 500 a day.
+
+`own/compose.yaml` publishes the API on loopback only. Its `caddy` profile adds HTTPS with automatic certificates; `setup.sh` switches it on unless the user has a reverse proxy.
+
 ## Local verification
 
 ```text

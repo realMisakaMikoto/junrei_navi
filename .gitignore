@@ -21,3 +21,8 @@ backend/dist/
 backend/*.sqlite*
 backend/.env
 /AGENT.md
+
+# A self-hosted server: keys, access codes, settings and counts stay on its machine.
+backend/own/.env
+backend/own/secrets/
+backend/own/data/

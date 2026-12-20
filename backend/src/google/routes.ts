@@ -48,9 +48,12 @@ export interface RoutesProvider {
   route(request: RouteRequest): Promise<NormalizedRoute>;
 }
 
-export type GoogleRoutesClientOptions = Readonly<{
-  projectId: string;
-  oauth: OAuthTokenProvider;
+/** A service account of a project, or the API key a user's own server is given. */
+export type GoogleCredentials =
+  | Readonly<{ projectId: string; oauth: OAuthTokenProvider }>
+  | Readonly<{ apiKey: string }>;
+
+export type GoogleRoutesClientOptions = GoogleCredentials & Readonly<{
   fetch?: typeof fetch;
   timeoutMillis?: number;
 }>;
@@ -60,7 +63,9 @@ export class GoogleRoutesClient implements RoutesProvider {
   private readonly timeoutMillis: number;
 
   constructor(private readonly options: GoogleRoutesClientOptions) {
-    if (!options.projectId || options.projectId.length > 128) {
+    if ("apiKey" in options) {
+      if (!/^[\x21-\x7e]{1,256}$/.test(options.apiKey)) throw new Error("A Google API key is required");
+    } else if (!options.projectId || options.projectId.length > 128) {
       throw new Error("A Google Cloud project ID is required");
     }
     this.fetchImplementation = options.fetch ?? fetch;
@@ -137,16 +142,15 @@ export class GoogleRoutesClient implements RoutesProvider {
   }
 
   private async postJson(url: string, fieldMask: string, body: object): Promise<unknown> {
-    const accessToken = await this.options.oauth.getAccessToken();
+    const credentials = await this.credentialHeaders();
     let response: Response;
     try {
       response = await this.fetchImplementation(url, {
         method: "POST",
         headers: {
-          authorization: `Bearer ${accessToken}`,
+          ...credentials,
           "content-type": "application/json",
           "x-goog-fieldmask": fieldMask,
-          "x-goog-user-project": this.options.projectId,
         },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(this.timeoutMillis),
@@ -160,6 +164,14 @@ export class GoogleRoutesClient implements RoutesProvider {
     } catch (error) {
       throw new ApiError("UPSTREAM_UNAVAILABLE", { cause: error });
     }
+  }
+
+  private async credentialHeaders(): Promise<Readonly<Record<string, string>>> {
+    if ("apiKey" in this.options) return { "x-goog-api-key": this.options.apiKey };
+    return {
+      authorization: `Bearer ${await this.options.oauth.getAccessToken()}`,
+      "x-goog-user-project": this.options.projectId,
+    };
   }
 }
 

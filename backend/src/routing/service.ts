@@ -12,7 +12,7 @@ import type {
 import { ApiError } from "../errors.js";
 import type { RoutesProvider } from "../google/routes.js";
 import type { QuotaLedger, UpstreamReservation, UpstreamUsageLedger } from "../quota/ledger.js";
-import { providerForRegion, TerritoryRegionClassifier } from "../region/classifier.js";
+import { providerForRegion, type RegionClassifier } from "../region/classifier.js";
 
 export interface AmapRoutesProvider extends RoutesProvider {
   usageForMatrix(request: MatrixRequest): readonly UpstreamReservation[];
@@ -20,7 +20,7 @@ export interface AmapRoutesProvider extends RoutesProvider {
 }
 
 export type V2RoutingDependencies = Readonly<{
-  regions: TerritoryRegionClassifier;
+  regions: RegionClassifier;
   google: RoutesProvider;
   amap?: AmapRoutesProvider;
   googleQuota: QuotaLedger;
