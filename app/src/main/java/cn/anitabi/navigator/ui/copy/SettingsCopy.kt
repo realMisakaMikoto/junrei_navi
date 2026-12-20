@@ -9,6 +9,7 @@ object SettingsCopy {
     const val DARK = "深色"
     const val MAP = "地图"
     const val SHOW_SCREENSHOTS = "地图上显示作品封面"
+    const val ROUTES = "路线"
     const val PRIVACY = "隐私"
     const val ANALYTICS = "匿名使用统计"
     const val CRASH_REPORTS = "崩溃报告"

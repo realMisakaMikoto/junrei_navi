@@ -51,9 +51,16 @@ export type JourneyRegion = Readonly<{
   regions: ReadonlySet<TerritoryRegion>;
 }>;
 
+/** Tells which provider serves a place. A user's own server asks the app instead of region data. */
+export interface RegionClassifier {
+  readonly metadata: Readonly<{ version: string }>;
+  classify(coordinate: Coordinate): TerritoryRegion | undefined;
+  classifyJourney(coordinates: readonly Coordinate[], mode?: string): JourneyRegion;
+}
+
 export class RegionDataError extends Error {}
 
-export class TerritoryRegionClassifier {
+export class TerritoryRegionClassifier implements RegionClassifier {
   private constructor(
     readonly metadata: RegionDataMetadata,
     private readonly features: ReadonlyArray<RegionFeature>,

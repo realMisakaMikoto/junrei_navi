@@ -26,10 +26,12 @@ import cn.anitabi.navigator.data.local.TourPlanDao
 import cn.anitabi.navigator.data.local.TourPlanEntity
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.ApiHttpClient
+import cn.anitabi.navigator.data.network.KeyProblem
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.navigation.LocationUnavailableException
 import cn.anitabi.navigator.navigation.MissingLocationPermissionException
+import cn.anitabi.navigator.security.KeyService
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -220,6 +222,7 @@ class ExternalMapFallbackTest {
             ApiException.QuotaExhausted(), ApiException.RateLimited(), ApiException.UpstreamUnavailable(),
             ApiException.BackendUnavailable(), ApiException.NoRoute(), ApiException.Network(IOException("TEST_ONLY")),
             NoRouteException("TEST_ONLY"), TransitRideUnavailableException(),
+            ApiException.KeyMissing(KeyService.AMAP), ApiException.KeyRejected(KeyService.GOOGLE, KeyProblem.INVALID),
         )
         val useless = listOf(
             ApiException.ClientUpgradeRequired(), ApiException.MixedMapProviders(), ApiException.RegionUnresolved(),

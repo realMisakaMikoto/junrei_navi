@@ -33,12 +33,13 @@ else
   exit 2
 fi
 
-# Transitous, Google and AMap routes and maps are reached only through the backend; their map,
-# navigation and search SDKs and their server keys never ship. The AMap location SDK does ship
-# (com/amap/api/location, com/amap/api/fence, com/amap/location, com/autonavi/aps, com/loc).
-forbidden_pattern='api\.openrouteservice\.org|api\.heigit\.org|api\.transitous\.org|tiles\.openfreemap\.org|organicmaps|com/google/android/libraries/navigation|com/amap/api/(maps|mapcore|navi|services|trace|offlineservice|col)|com/autonavi/(amap|ae|base|mapcore)|"type":"service_account"|"private_key":|ANITABI_STORE_PASSWORD|ANITABI_KEY_PASSWORD|GOOGLE_SERVICE_ACCOUNT_JSON|AMAP_WEB_API_KEY|AMAP_WEB_KEY|AMAP_SIGNATURE_SECRET|AMAP_SECURITY_JS_CODE|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY'
+# Google, AMap and Transitous may be asked for routes directly, but only with keys the user types in
+# (data/network/direct). No key of the project's for them, and none of their map, navigation and
+# search SDKs, ever ships. The AMap location SDK does ship (com/amap/api/location, com/amap/api/fence,
+# com/amap/location, com/autonavi/aps, com/loc).
+forbidden_pattern='api\.openrouteservice\.org|api\.heigit\.org|tiles\.openfreemap\.org|organicmaps|com/google/android/libraries/navigation|com/amap/api/(maps|mapcore|navi|services|trace|offlineservice|col)|com/autonavi/(amap|ae|base|mapcore)|"type":"service_account"|"private_key":|ANITABI_STORE_PASSWORD|ANITABI_KEY_PASSWORD|GOOGLE_SERVICE_ACCOUNT_JSON|AMAP_WEB_API_KEY|AMAP_WEB_KEY|AMAP_SIGNATURE_SECRET|AMAP_SECURITY_JS_CODE|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY'
 if LC_ALL=C grep -a -E -r -q -- "$forbidden_pattern" "$audit_dir"; then
-  echo "Forbidden direct endpoint, map SDK, server credential, or private-key marker found in APK" >&2
+  echo "Forbidden endpoint, map SDK, server credential, or private-key marker found in APK" >&2
   LC_ALL=C grep -a -E -r -l -- "$forbidden_pattern" "$audit_dir" | sed -n '1,20p' >&2
   exit 1
 fi

@@ -56,7 +56,7 @@ v0.2.5 Release 还要求把经过许可、地图审核和双人复核的地区�
 
 ## 正式签名
 
-从 v0.4 起 APK 不再包含 Google Navigation SDK 和高德的地图、导航、搜索 SDK。v0.4.2 之后 APK 带有高德定位 SDK（`com.amap.api:location`，只含 `armeabi-v7a` 和 `arm64-v8a` 的原生库）和 Google Play 服务的融合定位；高德定位 SDK 是不带规则的普通 jar，它的 R8 规则写在 `app/proguard-rules.pro` 里。MapLibre、OkHttp、Firebase、Google Play 服务和 kotlinx.serialization 自带消费方规则。`.github/scripts/audit-apk.sh` 会拒绝含有 Navigation SDK 类、高德地图/导航/搜索 SDK 类、Transitous 直连地址或服务端密钥标记的 APK，只放行高德定位 SDK 的包。发布工作流和内部测试工作流仍可构建 v0.4 以前的候选提交，这时会运行候选提交自带的 Navigation SDK 与高德 R8 检查。
+从 v0.4 起 APK 不再包含 Google Navigation SDK 和高德的地图、导航、搜索 SDK。v0.4.2 之后 APK 带有高德定位 SDK（`com.amap.api:location`，只含 `armeabi-v7a` 和 `arm64-v8a` 的原生库）和 Google Play 服务的融合定位；高德定位 SDK 是不带规则的普通 jar，它的 R8 规则写在 `app/proguard-rules.pro` 里。MapLibre、OkHttp、Firebase、Google Play 服务和 kotlinx.serialization 自带消费方规则。`.github/scripts/audit-apk.sh` 会拒绝含有 Navigation SDK 类、高德地图/导航/搜索 SDK 类或服务端密钥标记的 APK，只放行高德定位 SDK 的包。从 v0.5.0 起 APK 里有 Google Routes、高德 Web 服务和 Transitous 的地址，只在用户选了“自己的 Key”时使用；源码审计保证只有 `data/network/direct` 会用到它们。发布工作流和内部测试工作流仍可构建 v0.4 以前的候选提交，这时会运行候选提交自带的 Navigation SDK 与高德 R8 检查。
 
 升级 MapLibre 后，除这些静态检查外，还应在正式签名包中实际打开地图，核对底图、点位、路线和持续渲染，不能把启动成功当作地图验收。
 

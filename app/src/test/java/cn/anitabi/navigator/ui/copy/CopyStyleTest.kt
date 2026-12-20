@@ -1,7 +1,12 @@
 package cn.anitabi.navigator.ui.copy
 
 import cn.anitabi.navigator.core.model.ExternalMapApp
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.TurnKind
+import cn.anitabi.navigator.core.routing.RouteSource
+import cn.anitabi.navigator.data.network.KeyProblem
+import cn.anitabi.navigator.data.network.OwnServerProblem
+import cn.anitabi.navigator.security.KeyService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,7 +17,7 @@ class CopyStyleTest {
     private val objects: List<Any> = listOf(
         CommonCopy, HomeCopy, SearchCopy, WorkCopy, ScopeCopy, PointCopy, TripCopy, TripsCopy,
         PlannerCopy, PreviewCopy, RouteMapCopy, NavigationCopy, GuidanceCopy, FutureStopsCopy, SavedTripCopy, SettingsCopy, UpdateCopy, WelcomeCopy, PermissionCopy,
-        MessageCopy, RouteErrorCopy, DraftCopy, ImageCopy, MapCopy, TransitCopy, ExternalMapCopy,
+        KeyCopy, MessageCopy, RouteErrorCopy, DraftCopy, ImageCopy, MapCopy, TransitCopy, ExternalMapCopy,
     )
 
     private fun constants(): Map<String, String> = objects.flatMap { obj ->
@@ -92,7 +97,25 @@ class CopyStyleTest {
         "externalStaying" to ExternalMapCopy.staying("海港站"),
         "externalTarget" to ExternalMapCopy.overlayTarget("海港站"),
         "externalSummary" to ExternalMapCopy.overlaySummary(1, 3, CommonCopy.distance(850.0)),
-    )
+    ) + routeService()
+
+    private fun routeService(): Map<String, String> = mapOf(
+        "keyFilled" to KeyCopy.filled("ab12"),
+        "keyUsed" to KeyCopy.used(12, 9_000),
+        "serverAll" to KeyCopy.serverWorks(MapProvider.entries.toSet()),
+        "serverSome" to KeyCopy.serverWorks(setOf(MapProvider.AMAP)),
+        "serverNone" to KeyCopy.serverWorks(emptySet()),
+    ) + KeyService.entries.flatMap { service ->
+        listOf(
+            "keyUse$service" to KeyCopy.use(service),
+            "keyDelete$service" to KeyCopy.deleteTitle(service),
+            "keyDeleteBody$service" to KeyCopy.deleteBody(service),
+            "keyUnreachable$service" to KeyCopy.unreachable(service),
+            "keyMissing$service" to KeyCopy.missing(service),
+        ) + KeyProblem.entries.map { "keyRejected$service$it" to KeyCopy.rejected(service, it) }
+    } + OwnServerProblem.entries.flatMap { problem ->
+        (MapProvider.entries + null).map { "ownServer$problem$it" to KeyCopy.ownServer(problem, it) }
+    } + RouteSource.entries.flatMap { listOf("source$it" to KeyCopy.name(it), "sourceUse$it" to KeyCopy.use(it)) }
 
     private val banned = listOf(
         "索引", "核对", "发现数据", "提供方", "数据源", "缓存", "版本", "SDK",
@@ -110,6 +133,15 @@ class CopyStyleTest {
             for (word in banned) assertTrue("$key contains '$word': $text", !text.contains(word))
             assertTrue("$key ends with a period: $text", !text.endsWith("。") && !text.endsWith("."))
             assertTrue("$key has surrounding spaces: '$text'", text == text.trim())
+        }
+    }
+
+    @Test
+    fun theServerTestReadsNaturally() {
+        assertEquals("连上了，Google、高德、Transitous 都能用", KeyCopy.serverWorks(MapProvider.entries.toSet()))
+        assertEquals("连上了，能用：高德；没开通：Google、Transitous", KeyCopy.serverWorks(setOf(MapProvider.AMAP)))
+        for ((key, text) in routeService()) {
+            assertTrue("$key has a space before a mark: $text", !Regex(" [，；：、]").containsMatchIn(text))
         }
     }
 

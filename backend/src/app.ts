@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type {
   MatrixRequest,
   NavigationReservationRequest,
@@ -7,12 +7,18 @@ import type {
   V2Policy,
   V3Policy,
 } from "./contract.js";
-import { ApiError, errorBody } from "./errors.js";
+import { ApiError } from "./errors.js";
 import type { FirebaseTokenVerifier } from "./auth/firebase.js";
 import type { RoutesProvider } from "./google/routes.js";
-import { latencyBucket, type SafeLogger } from "./logging.js";
+import {
+  createHttpServer,
+  parseVersion,
+  requireAppVersion,
+  validateTransitTimeWindow,
+} from "./http-server.js";
+import type { SafeLogger } from "./logging.js";
 import type { QuotaLedger } from "./quota/ledger.js";
-import { TokenBucketLimiter } from "./rate-limit.js";
+import type { TokenBucketLimiter } from "./rate-limit.js";
 import type { V2RoutingService } from "./routing/service.js";
 import type { V3RoutingService } from "./routing/v3.js";
 import {
@@ -52,46 +58,17 @@ export type AppDependencies = Readonly<{
 export function buildApp(dependencies: AppDependencies): FastifyInstance {
   validateV2Configuration(dependencies.v2);
   validateV3Configuration(dependencies.v3);
-  const app = Fastify({
-    logger: false,
-    bodyLimit: 16 * 1_024,
-    ajv: { customOptions: { removeAdditional: false } },
-    // The container port is published on host loopback only. The configured
-    // reverse proxy overwrites forwarded headers, so the container trusts that hop.
-    trustProxy: true,
-  });
-  const requestStartedAt = new WeakMap<FastifyRequest, number>();
-  const requestErrorCode = new WeakMap<FastifyRequest, string>();
-
-  app.addHook("onRequest", async (request) => {
-    requestStartedAt.set(request, performance.now());
-  });
-
-  app.addHook("preHandler", async (request) => {
-    if (request.method !== "POST") return;
-    const endpoint = routeTemplate(request);
-    if (endpoint.startsWith("/v1/") && v1Expired(dependencies)) {
-      throw new ApiError("CLIENT_UPGRADE_REQUIRED");
-    }
-    if (!dependencies.allowInsecureForTests && request.protocol !== "https") {
-      throw new ApiError("INVALID_ARGUMENT");
-    }
-    if (!isJsonContentType(request.headers["content-type"])) {
-      throw new ApiError("INVALID_ARGUMENT");
-    }
-
-    const authorization = request.headers.authorization;
-    if (typeof authorization !== "string" || !authorization.startsWith("Bearer ")) {
-      throw new ApiError("UNAUTHENTICATED");
-    }
-    const token = authorization.slice("Bearer ".length);
-    if (token.length === 0 || token.length > 8_192) throw new ApiError("UNAUTHENTICATED");
-    await dependencies.auth.verify(token);
-    if (!dependencies.rateLimiter.consume(request.ip)) {
-      throw new ApiError("RATE_LIMITED", { retryAfterSeconds: 1 });
-    }
-    if (endpoint.startsWith("/v2/")) requireV2Headers(request, dependencies.v2);
-    if (endpoint.startsWith("/v3/")) requireV3Headers(request, dependencies.v3);
+  const app = createHttpServer({
+    ...dependencies,
+    beforeAuth: (endpoint) => {
+      if (endpoint.startsWith("/v1/") && v1Expired(dependencies)) {
+        throw new ApiError("CLIENT_UPGRADE_REQUIRED");
+      }
+    },
+    afterAuth: (endpoint, request) => {
+      if (endpoint.startsWith("/v2/")) requireV2Headers(request, dependencies.v2);
+      if (endpoint.startsWith("/v3/")) requireV3Headers(request, dependencies.v3);
+    },
   });
 
   app.get("/v1/health", async (_request, reply) => {
@@ -211,71 +188,10 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
 
   registerV3Routes(app, dependencies);
 
-  app.setErrorHandler((error, request, reply) => {
-    const apiError = normalizeError(error);
-    requestErrorCode.set(request, apiError.code);
-    if (apiError.retryAfterSeconds !== undefined) {
-      reply.header("Retry-After", String(apiError.retryAfterSeconds));
-    }
-    void reply.status(apiError.statusCode).send(errorBody(apiError));
-  });
-
-  app.addHook("onResponse", async (request, reply) => {
-    const start = requestStartedAt.get(request) ?? performance.now();
-    const errorCode = requestErrorCode.get(request);
-    dependencies.logger.write({
-      level: reply.statusCode >= 500 ? "error" : reply.statusCode >= 400 ? "warn" : "info",
-      event: "request_complete",
-      endpoint: routeTemplate(request),
-      statusCode: reply.statusCode,
-      latencyBucket: latencyBucket(performance.now() - start),
-      ...(errorCode === undefined ? {} : { errorCode }),
-    });
-  });
-
-  app.addHook("onClose", async () => {
-    dependencies.quota.close();
-  });
-
   return app;
 }
 
-const DAY_MILLIS = 24 * 60 * 60 * 1_000;
 const LEGACY_UNBOUNDED_REMAINING_TODAY = 2_147_483_647;
-
-function validateTransitTimeWindow(request: RouteRequest, nowMillis: number): void {
-  if (request.mode !== "TRANSIT") return;
-  const value = request.departureTime ?? request.arrivalTime;
-  if (value === undefined) return;
-  const timeMillis = Date.parse(value);
-  if (
-    !Number.isFinite(timeMillis) ||
-    timeMillis < nowMillis - 7 * DAY_MILLIS ||
-    timeMillis > nowMillis + 100 * DAY_MILLIS
-  ) {
-    throw new ApiError("INVALID_ARGUMENT");
-  }
-}
-
-function normalizeError(error: unknown): ApiError {
-  if (error instanceof ApiError) return error;
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    ("validation" in error || ("code" in error && error.code === "FST_ERR_CTP_BODY_TOO_LARGE"))
-  ) {
-    return new ApiError("INVALID_ARGUMENT", { cause: error });
-  }
-  return new ApiError("BACKEND_UNAVAILABLE", { cause: error });
-}
-
-function isJsonContentType(value: string | undefined): boolean {
-  return value?.split(";", 1)[0]?.trim().toLowerCase() === "application/json";
-}
-
-function routeTemplate(request: FastifyRequest): string {
-  return request.routeOptions.url ?? "unknown";
-}
 
 function v1Expired(dependencies: AppDependencies): boolean {
   const sunset = dependencies.v2?.v1SunsetAt;
@@ -305,35 +221,11 @@ function requireClientHeaders(
   minimumAppVersion: string,
   regionDataVersion: string,
 ): void {
-  const appVersion = request.headers["x-anitabi-app-version"];
-  if (typeof appVersion !== "string" || !versionAtLeast(appVersion, minimumAppVersion)) {
-    throw new ApiError("CLIENT_UPGRADE_REQUIRED");
-  }
+  requireAppVersion(request, minimumAppVersion);
   const header = request.headers["x-anitabi-region-data-version"];
   if (typeof header !== "string" || header !== regionDataVersion) {
     throw new ApiError("REGION_DATA_OUTDATED");
   }
-}
-
-function versionAtLeast(candidate: string, minimum: string): boolean {
-  const candidateParts = parseVersion(candidate);
-  const minimumParts = parseVersion(minimum);
-  if (candidateParts === undefined || minimumParts === undefined) return false;
-  for (let index = 0; index < 3; index += 1) {
-    const candidatePart = candidateParts[index] ?? 0;
-    const minimumPart = minimumParts[index] ?? 0;
-    if (candidatePart !== minimumPart) return candidatePart > minimumPart;
-  }
-  return true;
-}
-
-function parseVersion(value: string): readonly [number, number, number] | undefined {
-  if (value.length > 64) return undefined;
-  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(value);
-  if (match === null) return undefined;
-  const parts = match.slice(1, 4).map(Number);
-  if (!parts.every(Number.isSafeInteger)) return undefined;
-  return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0];
 }
 
 function validateV2Configuration(v2: V2AppDependencies | undefined): void {

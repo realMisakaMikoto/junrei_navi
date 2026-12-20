@@ -72,7 +72,8 @@ export type AmapUsage = Readonly<{
 
 export type AmapRoutesClientOptions = Readonly<{
   apiKey: string;
-  signingSecret: string;
+  /** Only for a key with digital signatures switched on in the AMap console. */
+  signingSecret?: string;
   fetch?: typeof fetch;
   timeoutMillis?: number;
   maxResponseBytes?: number;
@@ -137,7 +138,8 @@ export class AmapRoutesClient {
   );
 
   constructor(private readonly options: AmapRoutesClientOptions) {
-    if (!isSafeCredential(options.apiKey) || !isSafeCredential(options.signingSecret)) {
+    const { apiKey, signingSecret } = options;
+    if (!isSafeCredential(apiKey) || (signingSecret !== undefined && !isSafeCredential(signingSecret))) {
       throw new Error("AMap credentials are required");
     }
     this.fetchImplementation = options.fetch ?? fetch;
@@ -333,7 +335,7 @@ export class AmapRoutesClient {
   private async getJson(endpoint: string, parameters: Readonly<Record<string, string>>): Promise<Record<string, unknown>> {
     let url: string;
     try {
-      url = signedUrl(endpoint, parameters, this.options.apiKey, this.options.signingSecret);
+      url = requestUrl(endpoint, parameters, this.options.apiKey, this.options.signingSecret);
     } catch {
       throw new ApiError("BACKEND_UNAVAILABLE");
     }
@@ -632,20 +634,20 @@ function adjacentPairs<T>(values: readonly T[]): Array<readonly [T, T]> {
   return pairs;
 }
 
-function signedUrl(
+function requestUrl(
   endpoint: string,
   parameters: Readonly<Record<string, string>>,
   apiKey: string,
-  signingSecret: string,
+  signingSecret: string | undefined,
 ): string {
-  const unsignedParameters = { ...parameters, key: apiKey, output: "json" };
-  const entries = Object.entries(unsignedParameters).sort(([left], [right]) =>
+  const entries = Object.entries({ ...parameters, key: apiKey, output: "json" }).sort(([left], [right]) =>
     left < right ? -1 : left > right ? 1 : 0,
   );
-  const canonicalQuery = entries.map(([key, value]) => `${key}=${value}`).join("&");
-  const signature = createHash("md5").update(canonicalQuery + signingSecret, "utf8").digest("hex");
   const url = new URL(endpoint);
   for (const [key, value] of entries) url.searchParams.append(key, value);
+  if (signingSecret === undefined) return url.toString();
+  const canonicalQuery = entries.map(([key, value]) => `${key}=${value}`).join("&");
+  const signature = createHash("md5").update(canonicalQuery + signingSecret, "utf8").digest("hex");
   url.searchParams.append("sig", signature);
   return url.toString();
 }

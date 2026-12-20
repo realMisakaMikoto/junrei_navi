@@ -16,6 +16,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -24,8 +25,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
- * Client for the backend's v3 routing contract: every shape comes back in WGS-84, Japanese transit
- * is planned by Transitous, and the backend picks the provider from the coordinates.
+ * Client for the backend's v3 routing contract: every shape comes back in WGS-84 and Japanese transit
+ * is planned by Transitous. The official server picks the provider from the coordinates itself. A
+ * user's own server has no region data and is told instead, which is what [declaresProvider] is for.
  */
 class BackendApi(
     private val httpClient: ApiHttpClient,
@@ -36,16 +38,18 @@ class BackendApi(
     private val appVersion: String = BuildConfig.VERSION_NAME,
     private val monotonicMillis: () -> Long = { System.nanoTime() / 1_000_000L },
     private val sleeper: suspend (Long) -> Unit = { delay(it) },
-) {
+    private val declaresProvider: Boolean = false,
+) : RoutesApi {
     private val postMutex = Mutex()
     private var pacedAfterRateLimit = false
     private var nextPostAtMillis = 0L
     private var lastPostStartedAtMillis = 0L
-    suspend fun matrix(
+
+    override suspend fun matrix(
         mode: TravelMode,
         coordinates: List<GeoPoint>,
         objective: RouteObjective,
-        departureTime: String? = null,
+        departureTime: String?,
         expectedProvider: MapProvider,
         expectedCoordinateSystem: CoordinateSystem,
     ): BackendMatrixResponse {
@@ -61,6 +65,7 @@ class BackendApi(
             ),
             serializer = BackendMatrixRequest.serializer(),
             deserializer = BackendMatrixWireResponse.serializer(),
+            extraHeaders = providerHeader(expectedProvider),
         )
         val metadata = resolveMetadata(
             provider = response.provider,
@@ -77,16 +82,16 @@ class BackendApi(
         )
     }
 
-    suspend fun route(
+    override suspend fun route(
         mode: TravelMode,
         locations: List<GeoPoint>,
-        departureTime: String? = null,
-        arrivalTime: String? = null,
-        transitRoutingPreference: TransitRoutingPreference = TransitRoutingPreference.RECOMMENDED,
-        transitTravelModes: Set<TransitTravelMode> = emptySet(),
+        departureTime: String?,
+        arrivalTime: String?,
+        transitRoutingPreference: TransitRoutingPreference,
+        transitTravelModes: Set<TransitTravelMode>,
         expectedProvider: MapProvider,
         expectedCoordinateSystem: CoordinateSystem,
-        walkFallbackProvider: MapProvider? = null,
+        walkFallbackProvider: MapProvider?,
     ): BackendRouteResponse {
         require(locations.size in 2..12) { "Route requires 2 to 12 locations" }
         require(mode != TravelMode.TRANSIT || locations.size == 2) {
@@ -123,7 +128,8 @@ class BackendApi(
             ),
             serializer = BackendRouteRequest.serializer(),
             deserializer = BackendRouteWireResponse.serializer(),
-            extraHeaders = if (walkFallbackProvider == null) emptyMap() else mapOf(WALK_FALLBACK_HEADER to "1"),
+            extraHeaders = providerHeader(expectedProvider) +
+                if (walkFallbackProvider == null) emptyMap() else mapOf(WALK_FALLBACK_HEADER to "1"),
         )
         val walkFallback = isServedWalk(response.servedMode, walkFallbackProvider)
         val metadata = resolveMetadata(
@@ -145,12 +151,27 @@ class BackendApi(
         )
     }
 
+    private fun providerHeader(provider: MapProvider): Map<String, String> =
+        if (declaresProvider) mapOf(PROVIDER_HEADER to provider.name) else emptyMap()
+
     private fun isServedWalk(servedMode: String?, walkFallbackProvider: MapProvider?): Boolean {
         if (servedMode == null) return false
         if (servedMode != SERVED_MODE_WALK || walkFallbackProvider == null) {
             throw ApiException.InvalidResponse(IllegalStateException("Route was served in a mode that was not asked for"))
         }
         return true
+    }
+
+    /** Asks a user's own server whether it takes the access code, and for the providers it has keys for. */
+    suspend fun access(): BackendAccessResponse = post(
+        path = contractPath("access"),
+        body = JsonObject(emptyMap()),
+        serializer = JsonObject.serializer(),
+        deserializer = BackendAccessResponse.serializer(),
+    ).also { access ->
+        if (access.apiVersion != CONTRACT_API_VERSION) {
+            throw ApiException.InvalidResponse(IllegalStateException("The server speaks another version of the contract"))
+        }
     }
 
     suspend fun policy(): BackendPolicyResponse {
@@ -261,6 +282,7 @@ class BackendApi(
             }
             "UPSTREAM_UNAVAILABLE" -> ApiException.UpstreamUnavailable()
             "BACKEND_UNAVAILABLE" -> ApiException.BackendUnavailable()
+            "PROVIDER_DISABLED" -> ApiException.ProviderDisabled()
             "MIXED_MAP_PROVIDERS" -> ApiException.MixedMapProviders()
             "MIXED_TRANSIT_REGIONS" -> ApiException.MixedTransitRegions()
             "REGION_UNRESOLVED" -> ApiException.RegionUnresolved()
@@ -290,6 +312,9 @@ class BackendApi(
 
         /** Asks for the walk in the same answer when there is no ride. Older servers ignore it. */
         internal const val WALK_FALLBACK_HEADER = "X-Anitabi-Walk-Fallback"
+
+        /** Names the provider for a user's own server. The official one does not read it. */
+        internal const val PROVIDER_HEADER = "X-Anitabi-Provider"
         private const val SERVED_MODE_WALK = "WALK"
         private const val CONTRACT_API_VERSION = "3"
     }
@@ -366,19 +391,6 @@ data class BackendRouteRequest(
     val transitTravelModes: List<String>? = null,
 )
 
-interface BackendProviderMetadata {
-    val provider: MapProvider
-    val coordinateSystem: CoordinateSystem
-    val regionDataVersion: String
-}
-
-data class BackendMatrixResponse(
-    val elements: List<BackendMatrixElement>,
-    override val provider: MapProvider,
-    override val coordinateSystem: CoordinateSystem,
-    override val regionDataVersion: String,
-) : BackendProviderMetadata
-
 @Serializable
 private data class BackendMatrixWireResponse(
     val elements: List<BackendMatrixElement> = emptyList(),
@@ -386,27 +398,6 @@ private data class BackendMatrixWireResponse(
     val coordinateSystem: CoordinateSystem? = null,
     val regionDataVersion: String? = null,
 )
-
-@Serializable
-data class BackendMatrixElement(
-    val originIndex: Int,
-    val destinationIndex: Int,
-    val status: String,
-    val distanceMeters: Double? = null,
-    val durationSeconds: Double? = null,
-)
-
-data class BackendRouteResponse(
-    val distanceMeters: Double,
-    val durationSeconds: Double,
-    val encodedPolyline: String? = null,
-    val legs: List<BackendRouteLeg> = emptyList(),
-    override val provider: MapProvider,
-    override val coordinateSystem: CoordinateSystem,
-    override val regionDataVersion: String,
-    /** The route is a walk given in place of the transit that was asked for. */
-    val walkFallback: Boolean = false,
-) : BackendProviderMetadata
 
 @Serializable
 private data class BackendRouteWireResponse(
@@ -421,45 +412,16 @@ private data class BackendRouteWireResponse(
 )
 
 @Serializable
-data class BackendRouteLeg(
-    val distanceMeters: Double,
-    val durationSeconds: Double,
-    val encodedPolyline: String? = null,
-    val steps: List<BackendRouteStep> = emptyList(),
-)
-
-@Serializable
-data class BackendRouteStep(
-    val travelMode: String,
-    val distanceMeters: Double,
-    val durationSeconds: Double,
-    val encodedPolyline: String? = null,
-    val instruction: String? = null,
-    val maneuver: String? = null,
-    val transit: BackendTransitDetails? = null,
-)
-
-@Serializable
-data class BackendTransitDetails(
-    val departureStop: String? = null,
-    val arrivalStop: String? = null,
-    val departureTime: String? = null,
-    val arrivalTime: String? = null,
-    val departureTimeZone: String? = null,
-    val arrivalTimeZone: String? = null,
-    val lineName: String? = null,
-    val lineShortName: String? = null,
-    val headsign: String? = null,
-    val vehicleName: String? = null,
-    val vehicleType: String? = null,
-    val stopCount: Int? = null,
-)
-
-@Serializable
 data class BackendPolicyResponse(
     val apiVersion: String,
     val regionDataVersion: String,
     val minimumAppVersion: String,
+    val providers: BackendPolicyProviders,
+)
+
+@Serializable
+data class BackendAccessResponse(
+    val apiVersion: String,
     val providers: BackendPolicyProviders,
 )
 

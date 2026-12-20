@@ -45,6 +45,7 @@ import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.navigation.LocationUnavailableException
 import cn.anitabi.navigator.navigation.MissingLocationPermissionException
 import cn.anitabi.navigator.ui.copy.DraftCopy
+import cn.anitabi.navigator.ui.copy.keyFailureMessage
 import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import cn.anitabi.navigator.ui.copy.SavedTripCopy
@@ -795,7 +796,8 @@ internal fun plannerFailureMessage(throwable: Throwable): String = when (throwab
     is ApiException.Unauthenticated -> RouteErrorCopy.SIGN_IN
     is ApiException.InvalidArgument -> RouteErrorCopy.BAD_REQUEST
     is ApiException.NoRoute, is ApiException.NotFound -> PlannerCopy.NO_ROUTE
-    is ApiException.QuotaExhausted -> RouteErrorCopy.QUOTA
+    is ApiException.KeyMissing, is ApiException.KeyRejected, is ApiException.OwnServer, is ApiException.QuotaExhausted ->
+        keyFailureMessage(throwable) ?: RouteErrorCopy.FAILED
     is ApiException.RateLimited -> RouteErrorCopy.RATE_LIMITED
     is ApiException.UpstreamUnavailable -> RouteErrorCopy.UPSTREAM
     is ApiException.MixedMapProviders,

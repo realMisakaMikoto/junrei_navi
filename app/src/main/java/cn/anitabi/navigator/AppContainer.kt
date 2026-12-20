@@ -7,7 +7,19 @@ import cn.anitabi.navigator.data.network.ApiHttpClient
 import cn.anitabi.navigator.data.network.UserAgentInterceptor
 import cn.anitabi.navigator.data.network.anitabi.AnitabiApi
 import cn.anitabi.navigator.data.network.backend.BackendApi
+import cn.anitabi.navigator.data.network.backend.OwnServerRoutesApi
+import cn.anitabi.navigator.data.network.backend.RoutesApi
+import cn.anitabi.navigator.data.network.backend.SelectedRoutesApi
+import cn.anitabi.navigator.data.network.backend.createOwnServerHttpClient
 import cn.anitabi.navigator.data.network.bangumi.BangumiApi
+import cn.anitabi.navigator.data.network.direct.AmapClient
+import cn.anitabi.navigator.data.network.direct.DirectRoutesApi
+import cn.anitabi.navigator.data.network.direct.GoogleRoutesClient
+import cn.anitabi.navigator.data.network.direct.PreferencesUsageStore
+import cn.anitabi.navigator.data.network.direct.ProviderHttp
+import cn.anitabi.navigator.data.network.direct.ProviderKeyCheck
+import cn.anitabi.navigator.data.network.direct.ProviderUsageMeter
+import cn.anitabi.navigator.data.network.direct.TransitousClient
 import cn.anitabi.navigator.data.repository.PilgrimageRepository
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.core.model.GeoPoint
@@ -16,6 +28,7 @@ import cn.anitabi.navigator.core.routing.BackendRoadRoutingProvider
 import cn.anitabi.navigator.core.routing.BackendTransitJourneyProvider
 import cn.anitabi.navigator.core.routing.TourPlanner
 import cn.anitabi.navigator.core.region.FailClosedTerritoryClassifier
+import cn.anitabi.navigator.security.ApiKeyStore
 import cn.anitabi.navigator.security.AppSettingsStore
 import cn.anitabi.navigator.telemetry.FirebaseTelemetryRuntime
 import cn.anitabi.navigator.telemetry.TelemetryConsentController
@@ -30,6 +43,8 @@ import cn.anitabi.navigator.data.series.FileSeriesCache
 import cn.anitabi.navigator.data.series.SeriesLookup
 import cn.anitabi.navigator.data.series.SeriesRepository
 import cn.anitabi.navigator.ui.discovery.DiscoveryPreferences
+import cn.anitabi.navigator.ui.settings.KeyDesk
+import cn.anitabi.navigator.ui.settings.StoredKeyDesk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -96,6 +111,8 @@ class AppContainer internal constructor(
         json = json,
     )
 
+    private val ownServerHttpClient by lazy { createOwnServerHttpClient(createAppUserAgentInterceptor(), json) }
+
     val bangumiApi = BangumiApi(httpClient, json)
     val discoveryPreferences = DiscoveryPreferences(appContext)
     val discoveryRepository = DiscoveryRepository(
@@ -127,18 +144,52 @@ class AppContainer internal constructor(
             }
         },
     )
-    val backendApi = BackendApi(
-        httpClient = httpClient,
-        tokenProvider = FirebaseAnonymousTokenProvider(),
-        json = json,
-        regionDataVersion = regionDataVersion,
-        appVersion = BuildConfig.VERSION_NAME,
+    /** The user's own keys and the code of their own server. Most people have none of them. */
+    val apiKeyStore = ApiKeyStore(appContext)
+    private val providerUsage = ProviderUsageMeter(
+        PreferencesUsageStore(appContext.getSharedPreferences(PreferencesUsageStore.PREFERENCES_NAME, Context.MODE_PRIVATE)),
+    )
+    private val providerHttp = ProviderHttp.create(createAppUserAgentInterceptor())
+    private val googleRoutes = GoogleRoutesClient(providerHttp, apiKeyStore, providerUsage)
+    private val amapRoutes = AmapClient(providerHttp, apiKeyStore)
+    private val ownServerRoutes = OwnServerRoutesApi(apiKeyStore) { code ->
+        BackendApi(
+            httpClient = ownServerHttpClient,
+            tokenProvider = { code.accessCode },
+            json = json,
+            baseUrl = code.address,
+            regionDataVersion = regionDataVersion,
+            declaresProvider = true,
+        )
+    }
+    private val routesApi: RoutesApi = SelectedRoutesApi(
+        source = appSettingsStore::routeSource,
+        official = {
+            BackendApi(
+                httpClient = httpClient,
+                tokenProvider = FirebaseAnonymousTokenProvider(),
+                json = json,
+                regionDataVersion = regionDataVersion,
+            )
+        },
+        ownKeys = {
+            DirectRoutesApi(googleRoutes, amapRoutes, TransitousClient(providerHttp, providerUsage), regionDataVersion)
+        },
+        ownServer = { ownServerRoutes },
+    )
+    /** Everything the page for the route service can do. */
+    val keyDesk: KeyDesk = StoredKeyDesk(
+        store = apiKeyStore,
+        settings = appSettingsStore,
+        usage = providerUsage,
+        keyCheck = ProviderKeyCheck(providerHttp, apiKeyStore, googleRoutes, amapRoutes),
+        ownServer = ownServerRoutes,
     )
     /** Checks GitHub for a newer release whenever the app comes to the foreground; see [cn.anitabi.navigator.update.AppUpdater]. */
     val appUpdater = cn.anitabi.navigator.update.createAppUpdater(appContext)
     val tourPlanner = TourPlanner(
-        roadProvider = roadProviderOverride ?: BackendRoadRoutingProvider(backendApi),
-        transitProvider = transitProviderOverride ?: BackendTransitJourneyProvider(backendApi),
+        roadProvider = roadProviderOverride ?: BackendRoadRoutingProvider(routesApi),
+        transitProvider = transitProviderOverride ?: BackendTransitJourneyProvider(routesApi),
         classifyTerritory = classifyTerritory,
         regionDataVersion = regionDataVersion,
     )

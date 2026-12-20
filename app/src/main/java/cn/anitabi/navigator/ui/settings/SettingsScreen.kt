@@ -38,10 +38,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.BuildConfig
+import cn.anitabi.navigator.core.routing.RouteSource
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.telemetry.TelemetryConsentController
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.KeyCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.copy.UpdateCopy
 import cn.anitabi.navigator.ui.design.DialogAction
@@ -63,7 +65,7 @@ import cn.anitabi.navigator.ui.design.ValueRow
 import cn.anitabi.navigator.update.UpdateFailure
 import cn.anitabi.navigator.update.UpdateState
 
-private const val REPOSITORY_URL = "https://github.com/realMisakaMikoto/junrei_navi/blob/main"
+internal const val REPOSITORY_URL = "https://github.com/realMisakaMikoto/junrei_navi/blob/main"
 private const val LICENSE_URL = "$REPOSITORY_URL/LICENSE"
 private const val PRIVACY_URL = "$REPOSITORY_URL/PRIVACY.md"
 internal val CONTENT_MAX_WIDTH = 640.dp
@@ -85,7 +87,7 @@ private val Sources = listOf(
 
 private enum class SettingsDialog { SOURCES }
 
-/** One plain page: appearance, map, privacy, navigation, places and about. */
+/** One plain page: appearance, map, routes, privacy, navigation, places and about. */
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
@@ -101,6 +103,8 @@ fun SettingsScreen(
     /** Whether the user agreed to AMap location; null on a build that cannot use it, which hides the switch. */
     amapLocationEnabled: Boolean? = null,
     onAmapLocationChange: (Boolean) -> Unit = {},
+    routeSource: RouteSource = RouteSource.OFFICIAL,
+    onRouteService: () -> Unit = {},
 ) {
     val c = LocalAppColors.current
     val context = LocalContext.current
@@ -147,6 +151,16 @@ fun SettingsScreen(
 
                 SectionTitle(SettingsCopy.MAP)
                 RowGroup { SwitchRow(SettingsCopy.SHOW_SCREENSHOTS, imageMarkersEnabled, onImageMarkersEnabledChange) }
+
+                SectionTitle(SettingsCopy.ROUTES)
+                RowGroup {
+                    SettingRow(
+                        KeyCopy.TITLE,
+                        onClick = onRouteService,
+                        value = KeyCopy.name(routeSource),
+                        modifier = Modifier.testTag(TestTags.ROUTE_SERVICE_ENTRY),
+                    )
+                }
 
                 SectionTitle(SettingsCopy.PRIVACY)
                 RowGroup {

@@ -9,8 +9,8 @@ object PolylineDecoder {
         val factor = 10.0.pow(precision)
         val points = mutableListOf<GeoPoint>()
         var index = 0
-        var latitude = 0
-        var longitude = 0
+        var latitude = 0L
+        var longitude = 0L
 
         while (index < encoded.length) {
             val latitudeChunk = decodeChunk(encoded, index)
@@ -28,18 +28,18 @@ object PolylineDecoder {
 
     private fun decodeChunk(encoded: String, startIndex: Int): Chunk {
         var index = startIndex
-        var result = 0
+        var result = 0L
         var shift = 0
         var byte: Int
         do {
             require(index < encoded.length) { "Malformed encoded polyline" }
             byte = encoded[index++].code - 63
-            result = result or ((byte and 0x1f) shl shift)
+            result = result or ((byte and 0x1f).toLong() shl shift)
             shift += 5
         } while (byte >= 0x20)
-        val value = if (result and 1 != 0) (result shr 1).inv() else result shr 1
+        val value = if (result and 1L != 0L) (result shr 1).inv() else result shr 1
         return Chunk(value, index)
     }
 
-    private data class Chunk(val value: Int, val nextIndex: Int)
+    private data class Chunk(val value: Long, val nextIndex: Int)
 }
