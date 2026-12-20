@@ -4,15 +4,14 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.RouteStep
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.routing.TourOptimizer
-import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 class NavigationEngine(
     private val plan: TourPlan,
@@ -34,6 +33,29 @@ class NavigationEngine(
     /** Kept in memory only: a new engine starts out trusting the position for a while. */
     private val freshness = LocationFreshness()
 
+    /** The measured way of each leg, made when it is first asked for. */
+    private val lines = mutableMapOf<Int, RouteLine>()
+
+    /** Where on its leg each step starts, measured once too: a long drive has many of both. */
+    private val stepStarts = mutableMapOf<Int, List<Double>>()
+
+    /** Where on which leg the user was last, so that a street the route uses twice is not mixed up. */
+    private var lastAlong: LegPlace? = null
+
+    /** The step whose turn was told last, which can be the one before the step under way. */
+    private var toldStep: LegStep? = null
+
+    /** Since when the user has been going on after a turn that no position came near. Memory only. */
+    private var missedTurnSinceEpochMillis: Long? = null
+
+    /**
+     * Where the user was when the stay began, and since when they have been walking away. Null as
+     * long as only the timetable says that they are at the place: a late ride is still on its way.
+     */
+    private var stayedAt: GeoPoint? = null
+    private var leavingSinceEpochMillis: Long? = null
+    private var arrivedByTimetable = false
+
     fun start(): NavigationUpdate {
         require(progress.state == NavigationState.PLANNED) { "Only a planned tour can be started" }
         progress = progress.copy(state = NavigationState.NAVIGATING)
@@ -54,11 +76,13 @@ class NavigationEngine(
         val isPrecise = quality == LocationFixQuality.PRECISE
         if (isPrecise) lastPreciseLocation = location
         val shown = ShownFix(location, accuracyMeters)
+        if (progress.state == NavigationState.DWELLING && isPrecise) leaveWhenWalkingAway(location, nowEpochMillis)
         if (progress.state != NavigationState.NAVIGATING) return snapshot(shown)
         boardedLegIndex(location, nowEpochMillis)?.let { progress = progress.copy(legIndex = it, stepIndex = 0) }
         val leg = currentLeg() ?: return complete(shown)
         val requestReroute = isPrecise && followRoute(location, leg, nowEpochMillis)
         if (leg.isReachedAt(location, isPrecise)) {
+            arrivedByTimetable = false
             progress = progress.copy(state = NavigationState.ARRIVING, offRouteSinceEpochMillis = null)
         }
         return snapshot(shown, requestReroute)
@@ -66,9 +90,10 @@ class NavigationEngine(
 
     /** Moves along the steps and keeps the off-route clock. True when the route should be planned again. */
     private fun followRoute(location: GeoPoint, leg: TourLeg, nowEpochMillis: Long): Boolean {
-        progress = progress.copy(stepIndex = advancedStepIndex(location, leg, progress.stepIndex))
+        val reached = advancedStepIndex(location, leg, progress.stepIndex)
+        progress = progress.copy(stepIndex = passedStepIndex(leg, reached, nowEpochMillis) ?: reached)
         val isOnRoute = plan.mode == TravelMode.TRANSIT ||
-            leg.distanceFromPathMeters(location) <= plan.mode.offRouteThresholdMeters()
+            distanceFromLegMeters(progress.legIndex, location) <= plan.mode.offRouteThresholdMeters()
         if (isOnRoute) {
             progress = progress.copy(offRouteSinceEpochMillis = null)
             return false
@@ -94,6 +119,7 @@ class NavigationEngine(
                 val scheduledArrival = leg?.transit?.arrivalTime?.let(::timetableMillisOrNull)
                 val hasArrived = scheduledArrival != null && nowEpochMillis >= scheduledArrival
                 if (hasArrived || isNextRideLeaving(nowEpochMillis)) {
+                    arrivedByTimetable = true
                     progress.copy(state = NavigationState.ARRIVING)
                 } else {
                     progress
@@ -104,6 +130,8 @@ class NavigationEngine(
                 if (pointId == null) {
                     progress.copy(state = NavigationState.NEXT_STOP)
                 } else {
+                    stayedAt = lastPreciseLocation.takeUnless { arrivedByTimetable }
+                    leavingSinceEpochMillis = null
                     progress.copy(
                         state = NavigationState.DWELLING,
                         completedPointIds = progress.completedPointIds + pointId,
@@ -123,6 +151,7 @@ class NavigationEngine(
                 if (nextLegIndex >= plan.legs.size) {
                     progress.copy(state = NavigationState.COMPLETED, legIndex = plan.legs.lastIndex.coerceAtLeast(0))
                 } else {
+                    missedTurnSinceEpochMillis = null
                     progress.copy(
                         state = NavigationState.NAVIGATING,
                         legIndex = nextLegIndex,
@@ -137,9 +166,46 @@ class NavigationEngine(
 
     fun manualArrival(): NavigationUpdate {
         if (progress.state == NavigationState.NAVIGATING) {
+            arrivedByTimetable = false
             progress = progress.copy(state = NavigationState.ARRIVING, offRouteSinceEpochMillis = null)
         }
         return snapshot()
+    }
+
+    /**
+     * Ends the stay at a place before its time is up. The next leg starts as it does after a full
+     * stay; after the last place there is none, so the tour is complete at once.
+     */
+    fun leaveStop(): NavigationUpdate {
+        if (progress.state == NavigationState.DWELLING) {
+            val next = if (progress.legIndex >= plan.legs.lastIndex) NavigationState.COMPLETED else NavigationState.NEXT_STOP
+            progress = progress.copy(state = next, dwellingUntilEpochMillis = null)
+        }
+        return snapshot()
+    }
+
+    /**
+     * Nobody should have to tell the app that they have left. Someone who keeps away from the
+     * place, and from where they stood when the stay began, for a few seconds has moved on. The
+     * second condition is for a place marked as reached from afar, because it can not be entered:
+     * the stay there must not end at once. Places can also lie closer together than that; then
+     * standing at the next one is what tells it. Nobody leaves a place before being seen there.
+     */
+    private fun leaveWhenWalkingAway(location: GeoPoint, nowEpochMillis: Long) {
+        val place = currentLeg()?.to ?: return
+        val radius = plan.mode.leaveRadiusMeters()
+        val stayed = stayedAt ?: location.takeIf { TourOptimizer.haversineMeters(it, place) <= radius } ?: return
+        stayedAt = stayed
+        val isAway = listOf(stayed, place).all { TourOptimizer.haversineMeters(location, it) > radius }
+        val since = if (isAway || isAtNextPlace(location, place)) leavingSinceEpochMillis ?: nowEpochMillis else null
+        leavingSinceEpochMillis = since
+        if (since != null && nowEpochMillis - since >= plan.mode.leaveConfirmationMillis()) leaveStop()
+    }
+
+    private fun isAtNextPlace(location: GeoPoint, place: GeoPoint): Boolean {
+        val next = plan.legs.getOrNull(progress.legIndex + 1)?.takeIf { it.destinationPointId != null }?.to ?: return false
+        val distance = TourOptimizer.haversineMeters(location, next)
+        return distance <= ARRIVAL_RADIUS_METERS && distance < TourOptimizer.haversineMeters(location, place)
     }
 
     /**
@@ -161,20 +227,21 @@ class NavigationEngine(
      * poor inside stations. A chosen place in between is never skipped.
      */
     private fun boardedLegIndex(location: GeoPoint, nowEpochMillis: Long): Int? {
-        val current = currentLeg() ?: return null
-        if (plan.mode != TravelMode.TRANSIT || current.distanceFromPathMeters(location) <= STATION_RADIUS_METERS) return null
+        if (currentLeg() == null) return null
+        if (plan.mode != TravelMode.TRANSIT || distanceFromLegMeters(progress.legIndex, location) <= STATION_RADIUS_METERS) return null
         val nextStop = (progress.legIndex..plan.legs.lastIndex)
             .firstOrNull { plan.legs[it].destinationPointId != null }
             ?: plan.legs.lastIndex
-        return (nextStop downTo progress.legIndex + 1).firstOrNull { plan.legs[it].isRiddenAt(location, nowEpochMillis) }
+        return (nextStop downTo progress.legIndex + 1).firstOrNull { isRidden(it, location, nowEpochMillis) }
     }
 
     /** Without a departure time only its last station counts: a street can follow the whole line. */
-    private fun TourLeg.isRiddenAt(location: GeoPoint, nowEpochMillis: Long): Boolean {
-        val ride = transit ?: return false
+    private fun isRidden(legIndex: Int, location: GeoPoint, nowEpochMillis: Long): Boolean {
+        val leg = plan.legs[legIndex]
+        val ride = leg.transit ?: return false
         val departure = ride.departureTime?.let(::timetableMillisOrNull)
-            ?: return TourOptimizer.haversineMeters(location, to) <= STATION_RADIUS_METERS
-        return nowEpochMillis >= departure && distanceFromPathMeters(location) <= STATION_RADIUS_METERS
+            ?: return TourOptimizer.haversineMeters(location, leg.to) <= STATION_RADIUS_METERS
+        return nowEpochMillis >= departure && distanceFromLegMeters(legIndex, location) <= STATION_RADIUS_METERS
     }
 
     /**
@@ -193,6 +260,29 @@ class NavigationEngine(
 
     private fun currentLeg(): TourLeg? = plan.legs.getOrNull(progress.legIndex)
 
+    private fun lineOf(legIndex: Int): RouteLine = lines.getOrPut(legIndex) { plan.legs[legIndex].routeLine() }
+
+    private fun distanceFromLegMeters(legIndex: Int, location: GeoPoint): Double =
+        lineOf(legIndex).locate(location)?.offsetMeters ?: Double.POSITIVE_INFINITY
+
+    /** Where on the leg under way the user was last seen exactly; null before that. */
+    private fun routePosition(): RoutePosition? {
+        val location = lastPreciseLocation?.takeIf { currentLeg() != null } ?: return null
+        val around = lastAlong?.takeIf { it.legIndex == progress.legIndex }?.alongMeters ?: beginningOfStep()
+        return lineOf(progress.legIndex).locate(location, around)
+            ?.also { lastAlong = LegPlace(progress.legIndex, it.alongMeters) }
+    }
+
+    /**
+     * Where on the leg to look for the first position: around the step under way, so that a route
+     * coming back past its start is not taken up near its end.
+     */
+    private fun beginningOfStep(): Double? {
+        val leg = currentLeg() ?: return null
+        val isPlaced = leg.steps.getOrNull(progress.stepIndex)?.coordinate != null
+        return if (isPlaced) alongOfStep(progress.stepIndex, leg) else 0.0.takeIf { progress.stepIndex == 0 }
+    }
+
     private fun advancedStepIndex(location: GeoPoint, leg: TourLeg, currentIndex: Int): Int {
         fun isAt(index: Int): Boolean = leg.steps[index].coordinate
             ?.let { TourOptimizer.haversineMeters(location, it) <= STEP_ADVANCE_RADIUS_METERS } == true
@@ -206,6 +296,22 @@ class NavigationEngine(
         return index
     }
 
+    /**
+     * The last step after [currentIndex] whose turn lies well behind the user on the route, once
+     * that has held for a few seconds. After a gap in the positions or a short cut no position came
+     * near the turn, and being on the route again the user would be told that turn for ever.
+     */
+    private fun passedStepIndex(leg: TourLeg, currentIndex: Int, nowEpochMillis: Long): Int? {
+        val along = routePosition()?.takeIf { plan.mode != TravelMode.TRANSIT && it.offsetMeters <= STEP_ADVANCE_RADIUS_METERS }?.alongMeters
+        val passed = along?.let {
+            (currentIndex + 1..leg.steps.lastIndex).lastOrNull { step -> it - alongOfStep(step, leg) > STEP_ADVANCE_RADIUS_METERS }
+        }
+        val since = missedTurnSinceEpochMillis ?: nowEpochMillis
+        val isSure = passed != null && nowEpochMillis - since >= MISSED_TURN_CONFIRMATION_MILLIS
+        missedTurnSinceEpochMillis = since.takeIf { passed != null && !isSure }
+        return passed?.takeIf { isSure }
+    }
+
     private fun complete(shown: ShownFix?): NavigationUpdate {
         progress = progress.copy(state = NavigationState.COMPLETED)
         return snapshot(shown)
@@ -214,16 +320,13 @@ class NavigationEngine(
     /** [shown] is the fix this update puts on the map; without one the position stays where it was. */
     private fun snapshot(shown: ShownFix? = null, requestReroute: Boolean = false): NavigationUpdate {
         val leg = currentLeg()
-        val position = lastPreciseLocation
-        val remaining = if (leg == null) {
-            0.0
-        } else {
-            val currentLegDistance = position?.let { TourOptimizer.haversineMeters(it, leg.to) }
-                ?: leg.distanceMeters
-            currentLegDistance + plan.legs.drop(progress.legIndex + 1).sumOf(TourLeg::distanceMeters)
-        }
-        val maneuver = leg?.let { upcomingManeuver(it, position) }
-        val nearManeuver = maneuver?.distanceMeters?.let { it <= plan.mode.preannounceMeters() } == true
+        val onRoute = routePosition()
+        val legLeft = leg?.let { legMetersLeft(it, onRoute) } ?: 0.0
+        val remaining = legLeft + plan.legs.drop(progress.legIndex + 1).sumOf(TourLeg::distanceMeters)
+        val guidance = leg?.let { guidanceFor(it, onRoute) }
+        val told = toldStep?.takeIf { it.legIndex == progress.legIndex }?.stepIndex ?: progress.stepIndex
+        // Near the place itself there is no turn left, and the one already made must not be told again.
+        val nearManeuver = guidance?.takeIf(Guidance::isInstructionAhead)?.distanceMeters?.let { it <= plan.mode.preannounceMeters() } == true
         return NavigationUpdate(
             progress = progress,
             currentLocation = shown?.coordinate,
@@ -232,7 +335,7 @@ class NavigationEngine(
             target = leg?.to,
             targetPointId = leg?.destinationPointId,
             remainingDistanceMeters = remaining,
-            instruction = maneuver?.text()
+            instruction = guidance?.spoken()
                 ?: leg?.steps?.getOrNull(progress.stepIndex)?.instruction
                 ?: leg?.transit?.let { transit ->
                     buildString {
@@ -242,38 +345,95 @@ class NavigationEngine(
                 }
                 ?: "继续前往下一站",
             requestReroute = requestReroute,
-            announcementKey = "${progress.state}:${progress.legIndex}:${progress.stepIndex}" +
+            announcementKey = "${progress.state}:${progress.legIndex}:$told" +
                 if (nearManeuver) ":near" else "",
+            guidance = guidance,
+            routePosition = onRoute,
+        )
+    }
+
+    /** How far the end of [leg] still is along the route; beside the route never less than straight there. */
+    private fun legMetersLeft(leg: TourLeg, onRoute: RoutePosition?): Double {
+        val location = lastPreciseLocation
+        if (onRoute == null || location == null) return leg.distanceMeters
+        return max(onRoute.leftMeters, TourOptimizer.haversineMeters(location, leg.to))
+    }
+
+    /**
+     * The turn ahead on a road leg. Google names a step by the maneuver at its start, so the next
+     * step tells the turn ahead, and on the last step the user is already making its turn; AMap
+     * names a step by the maneuver at its end, so the current step tells the turn ahead. After the
+     * last turn the place itself is what is ahead. Transit legs are followed by stop, not by turn.
+     */
+    private fun guidanceFor(leg: TourLeg, onRoute: RoutePosition?): Guidance? {
+        if (plan.mode == TravelMode.TRANSIT || progress.state != NavigationState.NAVIGATING) return null
+        val index = toldStepIndex(leg, onRoute)
+        val current = leg.steps.getOrNull(index) ?: return null
+        val next = leg.steps.getOrNull(index + 1)
+        val namesItsEnd = leg.provider != MapProvider.GOOGLE
+        val told = if (namesItsEnd || next == null) current else next
+        // What AMap says of its last step is that the place is reached, whatever words it uses.
+        val isLastTurn = index + 1 == leg.steps.lastIndex
+        val after = leg.steps.getOrNull(index + if (namesItsEnd) 1 else 2)
+        return Guidance(
+            turn = if (next == null) TurnKind.ARRIVE else told.turn,
+            instruction = told.instruction,
+            distanceMeters = metersUntil(index + 1, leg, onRoute),
+            then = when {
+                next == null -> null
+                isLastTurn -> TurnKind.ARRIVE
+                else -> after?.turn
+            },
+            // Google's last step is about a turn already being made, so no distance belongs to it.
+            isInstructionAhead = namesItsEnd || next != null,
         )
     }
 
     /**
-     * The turn to announce on a road leg. Google names a step by the maneuver at its start, so the
-     * next step's text is the turn ahead, and on the last step the user is already making its turn;
-     * AMap names a step by the maneuver at its end, so the current step's text is the turn ahead.
-     * Transit legs are followed by stop, not by turn.
+     * The step whose turn the user is told. A step counts as begun some way before its turn, and
+     * until the turn is made the user still has to see it, so the one before is told for as long
+     * as the turn lies ahead. Once made, a turn is not told again when the position wavers.
      */
-    private fun upcomingManeuver(leg: TourLeg, position: GeoPoint?): Maneuver? {
-        if (plan.mode == TravelMode.TRANSIT || progress.state != NavigationState.NAVIGATING) return null
-        val current = leg.steps.getOrNull(progress.stepIndex) ?: return null
-        val next = leg.steps.getOrNull(progress.stepIndex + 1)
-        val (instruction, at) = when {
-            leg.provider != MapProvider.GOOGLE -> current.instruction to (next?.coordinate ?: leg.to)
-            next != null -> next.instruction to next.coordinate
-            else -> current.instruction to null
+    private fun toldStepIndex(leg: TourLeg, onRoute: RoutePosition?): Int {
+        fun isAhead(step: Int): Boolean = onRoute != null && leg.steps.getOrNull(step)?.coordinate != null &&
+            alongOfStep(step, leg) - onRoute.alongMeters > TURN_MADE_METERS
+
+        val told = toldStep?.takeIf { it.legIndex == progress.legIndex }?.stepIndex ?: 0
+        var index = progress.stepIndex
+        while (index > told && isAhead(index)) index -= 1
+        toldStep = LegStep(progress.legIndex, index)
+        return index
+    }
+
+    /** How far the start of the step at [index], or the end of the leg after the last one, still is along the route. */
+    private fun metersUntil(index: Int, leg: TourLeg, onRoute: RoutePosition?): Double? {
+        val location = lastPreciseLocation ?: return null
+        val straight = TourOptimizer.haversineMeters(location, leg.steps.getOrNull(index)?.coordinate ?: leg.to)
+        if (onRoute == null) return straight
+        return max(straight, alongOfStep(index, leg) - onRoute.alongMeters)
+    }
+
+    /** Where on the line the step at [index] starts; the end of the line after the last step, or without a place. */
+    private fun alongOfStep(index: Int, leg: TourLeg): Double =
+        stepStarts.getOrPut(progress.legIndex) { startsOfSteps(leg, lineOf(progress.legIndex)) }.getOrNull(index)
+            ?: lineOf(progress.legIndex).lengthMeters
+
+    /** The place of each step, looked for around the length of the steps before it. */
+    private fun startsOfSteps(leg: TourLeg, line: RouteLine): List<Double> {
+        val whole = leg.steps.sumOf(RouteStep::distanceMeters)
+        val before = leg.steps.runningFold(0.0) { sum, step -> sum + step.distanceMeters }
+        return leg.steps.mapIndexed { index, step ->
+            val expected = if (whole > 0.0) line.lengthMeters * (before[index] / whole) else 0.0
+            if (step.coordinate == null) line.lengthMeters else line.locate(step.coordinate, expected)?.alongMeters ?: expected
         }
-        return Maneuver(instruction, at?.let { target -> position?.let { TourOptimizer.haversineMeters(it, target) } })
     }
 
     /** A fix exact enough to be put on the map, with how exact it is. */
     private data class ShownFix(val coordinate: GeoPoint, val accuracyMeters: Double)
 
-    private data class Maneuver(val instruction: String, val distanceMeters: Double?) {
-        fun text(): String = distanceMeters
-            ?.takeIf { it >= MIN_ANNOUNCED_DISTANCE_METERS }
-            ?.let { "${formatGuidanceDistance(it)}后，$instruction" }
-            ?: instruction
-    }
+    private data class LegPlace(val legIndex: Int, val alongMeters: Double)
+
+    private data class LegStep(val legIndex: Int, val stepIndex: Int)
 
     companion object {
         const val ARRIVAL_RADIUS_METERS = 35.0
@@ -281,9 +441,12 @@ class NavigationEngine(
         /** A station is large and GPS only returns at its exit. */
         const val STATION_RADIUS_METERS = 150.0
         const val STEP_ADVANCE_RADIUS_METERS = 30.0
+
+        /** As close to a turn as a position can tell that it is being made. */
+        const val TURN_MADE_METERS = 10.0
+        const val MISSED_TURN_CONFIRMATION_MILLIS = 5_000L
         const val OFF_ROUTE_CONFIRMATION_MILLIS = 15_000L
         const val REROUTE_COOLDOWN_MILLIS = 60_000L
-        private const val MIN_ANNOUNCED_DISTANCE_METERS = 20.0
     }
 }
 
@@ -301,7 +464,34 @@ data class NavigationUpdate(
     val currentLocationAccuracyMeters: Double? = null,
     /** No fix that at least tells the station has come for a while, so the shown position may be old. */
     val isLocationStale: Boolean = false,
+    /** The turn ahead on a road leg; null on rides, at places and where the route has no steps. */
+    val guidance: Guidance? = null,
+    /** Where on the leg under way the user is; null before the first exact position. */
+    val routePosition: RoutePosition? = null,
 )
+
+/** The next thing to do on a road. */
+data class Guidance(
+    /** Null when the route service named no turn that is known; the words still tell it. */
+    val turn: TurnKind?,
+    val instruction: String,
+    /** How far away it is; null without a position. */
+    val distanceMeters: Double?,
+    /** What follows right after it. */
+    val then: TurnKind? = null,
+    /** False when [instruction] is about a turn the user is already making. */
+    val isInstructionAhead: Boolean = true,
+) {
+    /** One sentence for the voice and the notification. */
+    internal fun spoken(): String = distanceMeters
+        ?.takeIf { isInstructionAhead && it >= MIN_ANNOUNCED_DISTANCE_METERS }
+        ?.let { "${formatGuidanceDistance(it)}后，$instruction" }
+        ?: instruction
+
+    private companion object {
+        const val MIN_ANNOUNCED_DISTANCE_METERS = 20.0
+    }
+}
 
 /** A position and when it was known, on the clock the engine is driven by. */
 data class TimedLocation(val coordinate: GeoPoint, val atEpochMillis: Long)
@@ -324,37 +514,19 @@ private fun TravelMode.preannounceMeters(): Double = when (this) {
     TravelMode.TRANSIT -> 0.0
 }
 
+/** Further than anyone goes to find the angle of a scene, or with a car to find a place to park. */
+private fun TravelMode.leaveRadiusMeters(): Double = when (this) {
+    TravelMode.DRIVE -> 500.0
+    TravelMode.BIKE, TravelMode.WALK, TravelMode.TRANSIT -> 80.0
+}
+
+private fun TravelMode.leaveConfirmationMillis(): Long = when (this) {
+    TravelMode.DRIVE -> 30_000L
+    TravelMode.BIKE, TravelMode.WALK, TravelMode.TRANSIT -> 10_000L
+}
+
 private fun TravelMode.offRouteThresholdMeters(): Double = when (this) {
     TravelMode.DRIVE -> 100.0
     TravelMode.BIKE, TravelMode.WALK -> 60.0
     TravelMode.TRANSIT -> Double.POSITIVE_INFINITY
 }
-
-private fun TourLeg.distanceFromPathMeters(location: GeoPoint): Double =
-    distanceToGeometryMeters(location, geometry.ifEmpty { listOf(from, to) })
-
-private fun distanceToGeometryMeters(point: GeoPoint, geometry: List<GeoPoint>): Double {
-    if (geometry.isEmpty()) return Double.POSITIVE_INFINITY
-    if (geometry.size == 1) return TourOptimizer.haversineMeters(point, geometry.single())
-    return geometry.zipWithNext().minOf { (start, end) -> distanceToSegmentMeters(point, start, end) }
-}
-
-private fun distanceToSegmentMeters(point: GeoPoint, start: GeoPoint, end: GeoPoint): Double {
-    val referenceLatitude = Math.toRadians(point.latitude)
-    fun GeoPoint.localX(): Double = Math.toRadians(longitude - point.longitude) * cos(referenceLatitude) * EARTH_RADIUS
-    fun GeoPoint.localY(): Double = Math.toRadians(latitude - point.latitude) * EARTH_RADIUS
-    val startX = start.localX()
-    val startY = start.localY()
-    val endX = end.localX()
-    val endY = end.localY()
-    val deltaX = endX - startX
-    val deltaY = endY - startY
-    val lengthSquared = deltaX * deltaX + deltaY * deltaY
-    if (lengthSquared == 0.0) return sqrt(startX * startX + startY * startY)
-    val projection = max(0.0, min(1.0, -(startX * deltaX + startY * deltaY) / lengthSquared))
-    val nearestX = startX + projection * deltaX
-    val nearestY = startY + projection * deltaY
-    return sqrt(nearestX * nearestX + nearestY * nearestY)
-}
-
-private const val EARTH_RADIUS = 6_371_000.0

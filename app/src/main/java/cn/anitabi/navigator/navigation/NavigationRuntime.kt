@@ -3,9 +3,11 @@ package cn.anitabi.navigator.navigation
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.navigation.Guidance
 import cn.anitabi.navigator.core.navigation.LocationFixQuality
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
 import cn.anitabi.navigator.core.navigation.PRECISE_FIX_ACCURACY_METERS
+import cn.anitabi.navigator.core.navigation.RoutePosition
 import cn.anitabi.navigator.core.navigation.locationFixQuality
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +30,10 @@ data class NavigationRuntimeState(
     val currentLocationAccuracyMeters: Double? = null,
     /** No fix that at least tells the station has come for a while, so [currentLocation] may be old. */
     val isLocationStale: Boolean = false,
+    /** The turn ahead on a road; null on rides, at places and where the route has no steps. */
+    val guidance: Guidance? = null,
+    /** Where on the leg under way the user is; null before the first exact position. */
+    val routePosition: RoutePosition? = null,
 ) {
     /** The map draws such a position as a rough one: it is old, or it only tells the station. */
     val isLocationApproximate: Boolean

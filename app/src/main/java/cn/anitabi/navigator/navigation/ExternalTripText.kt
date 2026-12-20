@@ -4,6 +4,7 @@ import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.placeNameOf
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
@@ -57,7 +58,7 @@ internal fun externalTripInstruction(plan: TourPlan, progress: NavigationProgres
 internal fun externalTripTarget(plan: TourPlan, progress: NavigationProgress): String {
     val id = plan.legs.getOrNull(progress.legIndex)?.destinationPointId ?: return ExternalMapCopy.STARTED_FROM
     val name = plan.selectedPoints.firstOrNull { it.id == id }?.name ?: return ExternalMapCopy.STARTED_FROM
-    return if (name.startsWith('《')) name.substringAfter("》· ", missingDelimiterValue = name) else name
+    return placeNameOf(name).name
 }
 
 /** Everything the floating window shows. */

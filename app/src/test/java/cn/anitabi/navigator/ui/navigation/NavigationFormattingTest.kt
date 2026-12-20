@@ -1,23 +1,21 @@
 package cn.anitabi.navigator.ui.navigation
 
-import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.ExternalMapApp
-import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
-import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
-import cn.anitabi.navigator.core.model.PilgrimagePoint
-import cn.anitabi.navigator.core.model.RouteObjective
-import cn.anitabi.navigator.core.model.TourLeg
-import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
-import cn.anitabi.navigator.core.routing.TourOptimizer
-import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.core.navigation.RoutePosition
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.navigation.NavigationFixtures.a
+import cn.anitabi.navigator.ui.navigation.NavigationFixtures.b
+import cn.anitabi.navigator.ui.navigation.NavigationFixtures.leg
+import cn.anitabi.navigator.ui.navigation.NavigationFixtures.plan
+import cn.anitabi.navigator.ui.navigation.NavigationFixtures.running
+import cn.anitabi.navigator.ui.navigation.NavigationFixtures.start
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,10 +24,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NavigationFormattingTest {
-    private val start = PilgrimagePoint("start", "Start", GeoPoint(1.0, 1.0))
-    private val a = PilgrimagePoint("a", "Stop A", GeoPoint(1.1, 1.1))
-    private val b = PilgrimagePoint("b", "Stop B", GeoPoint(1.2, 1.2))
-
     @Test
     fun aRideShowsTheLocalTimeAtTheStopAndItsPlatform() {
         assertEquals(listOf("10:41", "站台 3"), transitStopDetails("2026-12-17T01:41:00Z", "Asia/Tokyo", "3"))
@@ -97,14 +91,14 @@ class NavigationFormattingTest {
         val first = leg(start, a, a.id).copy(distanceMeters = 20_000.0, durationSeconds = 4_000.0)
         val second = leg(a, b, b.id).copy(distanceMeters = 3_000.0, durationSeconds = 600.0)
         val plan = plan(legs = listOf(first, second))
-        val straight = TourOptimizer.haversineMeters(start.coordinate, a.coordinate)
         val onTheWay = running(plan, NavigationState.NAVIGATING)
 
-        val halfWay = navigationGlance(plan, onTheWay.copy(remainingDistanceMeters = straight / 2 + second.distanceMeters))
-        assertEquals(straight / 2, requireNotNull(halfWay).distanceMeters, 0.5)
-        assertEquals("half the straight way is half the planned time", 2_000.0, requireNotNull(halfWay.secondsLeft), 1.0)
+        val position = RoutePosition(start.coordinate, 10_000.0, lengthMeters = 20_000.0, offsetMeters = 0.0, segmentIndex = 0, bearingDegrees = 0f)
+        val halfWay = navigationGlance(plan, onTheWay.copy(remainingDistanceMeters = 13_000.0, routePosition = position))
+        assertEquals(10_000.0, requireNotNull(halfWay).distanceMeters, 0.5)
+        assertEquals("half the way is half the planned time", 2_000.0, requireNotNull(halfWay.secondsLeft), 1.0)
 
-        // Without a position the route counts the whole leg, which is longer than the straight way.
+        // Without a position the whole leg is still to go.
         val unlocated = navigationGlance(plan, onTheWay.copy(remainingDistanceMeters = first.distanceMeters + second.distanceMeters))
         assertEquals(20_000.0, requireNotNull(unlocated).distanceMeters, 0.5)
         assertEquals("never more than the planned time", 4_000.0, requireNotNull(unlocated.secondsLeft), 1.0)
@@ -248,41 +242,4 @@ class NavigationFormattingTest {
         assertEquals(NavigationKind.EXTERNAL, navigationKind(external, stale))
         assertNull(staleLocationNotice(external, stale))
     }
-
-    private fun running(plan: TourPlan, state: NavigationState, legIndex: Int = 0) = NavigationRuntimeState(
-        plan = plan,
-        progress = NavigationProgress(tourId = plan.id, legIndex = legIndex, state = state),
-        instruction = "",
-        isRunning = true,
-    )
-
-    private fun leg(from: PilgrimagePoint, to: PilgrimagePoint, destination: String?) = TourLeg(
-        from = from.coordinate,
-        to = to.coordinate,
-        mode = TravelMode.WALK,
-        geometry = listOf(from.coordinate, to.coordinate),
-        steps = emptyList(),
-        distanceMeters = 1.0,
-        durationSeconds = 1.0,
-        source = "test",
-        destinationPointId = destination,
-    )
-
-    private fun plan(
-        legs: List<TourLeg> = listOf(leg(start, a, a.id), leg(a, b, b.id)),
-        mode: TravelMode = TravelMode.WALK,
-        provider: MapProvider = MapProvider.GOOGLE,
-    ) = TourPlan(
-        id = "tour",
-        anime = Anime(1L, "Anime"),
-        selectedPoints = listOf(start, a, b),
-        orderedPoints = listOf(start, a, b),
-        legs = legs.map { it.copy(mode = mode) },
-        mode = mode,
-        objective = RouteObjective.FASTEST,
-        endPolicy = EndPolicy.OPEN,
-        estimatedDurationSeconds = 1.0,
-        attribution = emptyList(),
-        mapProvider = provider,
-    )
 }

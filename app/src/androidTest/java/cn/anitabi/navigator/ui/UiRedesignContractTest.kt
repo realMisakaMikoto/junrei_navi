@@ -267,8 +267,9 @@ class UiRedesignContractTest {
 
         composeRule.onNodeWithTag("navigation-control-panel").assertIsDisplayed()
         composeRule.onNodeWithTag("navigation-control-panel").captureFrontendReview("paper-navigation-controls")
-        composeRule.onNodeWithText(NavigationCopy.ARRIVED).assertIsEnabled().performClick()
-        composeRule.onNodeWithText(NavigationCopy.END).performClick()
+        // 850 m away the place can not be in sight, so arriving is a claim the user makes.
+        composeRule.onNodeWithText(NavigationCopy.I_ARRIVED).assertIsEnabled().performClick()
+        composeRule.onNodeWithText(NavigationCopy.END_NOW).performClick()
         composeRule.runOnIdle {
             assertTrue(arrived)
             assertTrue(stopped)

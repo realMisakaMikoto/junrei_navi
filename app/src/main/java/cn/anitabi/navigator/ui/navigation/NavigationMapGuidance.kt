@@ -1,0 +1,57 @@
+package cn.anitabi.navigator.ui.navigation
+
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.ui.map.FollowFraming
+import cn.anitabi.navigator.ui.map.GuidanceView
+import cn.anitabi.navigator.ui.map.MapGuidance
+import cn.anitabi.navigator.ui.map.followFraming
+
+/** On the way the map stays with the user; at a place it shows the way to the next one, and otherwise the whole route. */
+internal fun initialView(kind: NavigationKind, isRunning: Boolean): GuidanceView =
+    if (isRunning && kind != NavigationKind.AT_STOP) GuidanceView.FOLLOW else GuidanceView.OVERVIEW
+
+/** The user and the way ahead of them, for the map. */
+internal fun mapGuidance(
+    plan: TourPlan,
+    state: NavigationRuntimeState,
+    kind: NavigationKind,
+    view: GuidanceView,
+    isHeadingUp: Boolean,
+): MapGuidance {
+    val progressState = state.progress?.state
+    val isAtStop = kind == NavigationKind.AT_STOP
+    val legIndex = when {
+        progressState == NavigationState.COMPLETED -> plan.legs.size
+        isAtStop -> (state.progress?.legIndex ?: 0) + 1
+        else -> activeLegIndex(plan, state)
+    }
+    val isUnderWay = state.isRunning && !isAtStop && progressState != NavigationState.NEXT_STOP
+    return MapGuidance(
+        location = state.currentLocation,
+        framing = framing(plan, isHeadingUp),
+        legIndex = legIndex,
+        position = state.routePosition.takeIf { isUnderWay },
+        isApproximate = state.isLocationApproximate,
+        // A position that could not be renewed says nothing about how exact it still is.
+        accuracyMeters = state.currentLocationAccuracyMeters.takeUnless { state.isLocationStale },
+        // Inside a vehicle the phone still tells where the user faces better than a line on the map.
+        isOnFoot = plan.mode == TravelMode.WALK || plan.mode == TravelMode.TRANSIT || plan.externalMap != null,
+        view = view,
+        overviewLegs = overviewLegs(plan, kind, legIndex, state.isRunning),
+    )
+}
+
+/** A map app guides by its own map; this one only shows where the stops are, so north stays up. */
+private fun framing(plan: TourPlan, isHeadingUp: Boolean): FollowFraming =
+    followFraming(if (plan.externalMap != null) TravelMode.TRANSIT else plan.mode, isHeadingUp)
+
+private fun overviewLegs(plan: TourPlan, kind: NavigationKind, legIndex: Int, isRunning: Boolean): IntRange = when {
+    !isRunning || legIndex !in plan.legs.indices -> IntRange.EMPTY
+    kind == NavigationKind.AT_STOP -> legIndex..(legIndex..plan.legs.lastIndex)
+        .firstOrNull { plan.legs[it].destinationPointId != null }.let { it ?: plan.legs.lastIndex }
+    kind == NavigationKind.EXTERNAL -> IntRange.EMPTY
+    else -> legIndex..plan.legs.lastIndex
+}

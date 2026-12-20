@@ -4,6 +4,16 @@ package cn.anitabi.navigator.ui.copy
 object NavigationCopy {
     const val ARRIVED = "到达"
     const val END = "结束导航"
+
+    /** Beside the figures there is room for two characters, and what ends is plain to see. */
+    const val END_NOW = "结束"
+    const val GO_ON = "去下一站"
+    const val FINISH = "完成"
+
+    /** Before the place is near the user has to tell the app, so the button speaks for them. */
+    const val I_ARRIVED = "我已到达"
+    const val BACK_HOME = "回到首页"
+    const val KEEP_RUNNING = "回到首页，导航继续"
     const val END_TRIP = "结束行程"
     const val REFRESH_TRANSIT = "刷新公交"
     const val REROUTING = "偏离了路线，正在重新规划"
@@ -37,10 +47,13 @@ object NavigationCopy {
     const val REALTIME = "实时班次"
     const val WALK_TO_NEXT = "步行到下一段"
     const val TAXI_TO_NEXT = "打车到下一段"
+    const val LAST_STOP = "这是最后一站"
+
     fun leg(index: Int, total: Int) = "第 $index 段 · 共 $total 段"
-    /** Above the large distance to the end of the leg under way. */
-    const val LEFT = "还有"
-    const val ARRIVAL = "预计到达"
+    fun arrivedAt(name: String) = "已到 $name"
+    fun nextStop(name: String) = "下一站 $name"
+    fun arrival(clock: String) = "$clock 到达"
+    fun done(done: Int, total: Int) = "$done / $total"
 
     /** What the whole route still has, beside the large figure for the leg under way. */
     fun remainingRoute(distance: String) = "全程还有 $distance"

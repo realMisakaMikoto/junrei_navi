@@ -321,6 +321,13 @@ fun ScopePill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) 
     FloatingPill(text, Icons.Rounded.PushPin, onClick, modifier, fill = c.surface, ink = c.ink)
 }
 
+/** A paper capsule that takes the map somewhere, as "回到我的位置". */
+@Composable
+fun MapPill(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
+    FloatingPill(text, icon, onClick, modifier, fill = c.surface, ink = c.ink)
+}
+
 /**
  * A capsule with a count at its end. When the number changes the old one leaves upward and the
  * new one arrives from below; the words around it stay where they are.

@@ -95,6 +95,8 @@ data class RouteStep(
     val distanceMeters: Double,
     val durationSeconds: Double,
     val coordinate: GeoPoint? = null,
+    /** The turn [instruction] is about, where the route service names it in a way that is known. */
+    val turn: TurnKind? = null,
 )
 
 @Serializable

@@ -16,23 +16,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import cn.anitabi.navigator.navigation.AndroidLocationProvider
-import cn.anitabi.navigator.navigation.PhoneHeadingProvider
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
@@ -44,6 +35,7 @@ import cn.anitabi.navigator.ui.discovery.map.DiscoveryMap
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPadding
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.subjectColor
+import cn.anitabi.navigator.ui.map.rememberPhoneHeading
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 
 /**
@@ -61,9 +53,6 @@ internal fun HomeMap(
 ) {
     val d = ui.discovery
     val density = LocalDensity.current
-    val context = LocalContext.current
-    val view = LocalView.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val shownIds = d.scope.shownIds
     val points = remember(d.mapPoints, shownIds) {
         if (shownIds.isEmpty()) d.mapPoints else d.mapPoints.filter { it.subjectId in shownIds }
@@ -73,22 +62,7 @@ internal fun HomeMap(
     val ownLocationApproximate = d.isLocationApproximate
     val mapAvailable = d.mapAvailable()
 
-    val headingProvider = remember(context, view) {
-        PhoneHeadingProvider(context) { view.display?.rotation ?: android.view.Surface.ROTATION_0 }
-    }
-    // The position changes every second; the compass is subscribed once for as long as there is one.
-    val located = ownLocation != null
-    var heading by remember(located, mapAvailable) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(located, ownLocationApproximate, mapAvailable, lifecycleOwner) {
-        heading = null
-        val origin = ownLocation
-        if (origin == null || ownLocationApproximate || !mapAvailable) return@LaunchedEffect
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (AndroidLocationProvider.hasLocationPermission(context)) {
-                try { headingProvider.observe(origin).collect { heading = steadyHeading(heading, it) } } finally { heading = null }
-            }
-        }
-    }
+    val heading by rememberPhoneHeading(ownLocation, enabled = !ownLocationApproximate && mapAvailable)
 
     val padding = DiscoveryMapPadding(
         left = with(density) { insets.start.roundToPx() },

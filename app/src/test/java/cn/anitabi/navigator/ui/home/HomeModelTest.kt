@@ -21,6 +21,7 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPoint
+import cn.anitabi.navigator.ui.map.steadyHeading
 import cn.anitabi.navigator.ui.search.SearchUiState
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import org.junit.Assert.assertEquals

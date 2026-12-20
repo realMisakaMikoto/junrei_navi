@@ -45,7 +45,7 @@ class TransitPresentationInstrumentedTest {
         val harness = Harness(plan(MapProvider.GOOGLE))
         show(harness, AppAppearance.DARK, fontScale = 1.5f)
 
-        composeRule.onNodeWithText(NEXT_INSTRUCTION).assertIsDisplayed()
+        composeRule.onNodeWithText(NEXT_INSTRUCTION).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(CURRENT_LEG).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag(PANEL).captureFrontendReview("transit-current-timeline")
         listOf("Synthetic departure", "Synthetic transfer", "Synthetic arrival").forEach { stop ->
@@ -152,6 +152,6 @@ class TransitPresentationInstrumentedTest {
         const val REFRESH = NavigationCopy.REFRESH_TRANSIT
         const val REROUTING = NavigationCopy.REROUTING
         const val ARRIVED = NavigationCopy.ARRIVED
-        const val END_NAVIGATION = NavigationCopy.END
+        const val END_NAVIGATION = NavigationCopy.END_NOW
     }
 }
