@@ -300,14 +300,19 @@ class NavigationEngine(
      * The last step after [currentIndex] whose turn lies well behind the user on the route, once
      * that has held for a few seconds. After a gap in the positions or a short cut no position came
      * near the turn, and being on the route again the user would be told that turn for ever.
+     * Beside the route it takes as long as giving the route up further away, because there it can
+     * also be the satellites; in between no new route is asked for, so the old turn would stay.
      */
     private fun passedStepIndex(leg: TourLeg, currentIndex: Int, nowEpochMillis: Long): Int? {
-        val along = routePosition()?.takeIf { plan.mode != TravelMode.TRANSIT && it.offsetMeters <= STEP_ADVANCE_RADIUS_METERS }?.alongMeters
-        val passed = along?.let {
-            (currentIndex + 1..leg.steps.lastIndex).lastOrNull { step -> it - alongOfStep(step, leg) > STEP_ADVANCE_RADIUS_METERS }
+        val place = routePosition()
+            ?.takeIf { plan.mode != TravelMode.TRANSIT && it.offsetMeters <= plan.mode.offRouteThresholdMeters() }
+        val passed = place?.let {
+            (currentIndex + 1..leg.steps.lastIndex).lastOrNull { step -> it.alongMeters - alongOfStep(step, leg) > STEP_ADVANCE_RADIUS_METERS }
         }
+        val isBeside = place != null && place.offsetMeters > STEP_ADVANCE_RADIUS_METERS
+        val confirmation = if (isBeside) OFF_ROUTE_CONFIRMATION_MILLIS else MISSED_TURN_CONFIRMATION_MILLIS
         val since = missedTurnSinceEpochMillis ?: nowEpochMillis
-        val isSure = passed != null && nowEpochMillis - since >= MISSED_TURN_CONFIRMATION_MILLIS
+        val isSure = passed != null && nowEpochMillis - since >= confirmation
         missedTurnSinceEpochMillis = since.takeIf { passed != null && !isSure }
         return passed?.takeIf { isSure }
     }
