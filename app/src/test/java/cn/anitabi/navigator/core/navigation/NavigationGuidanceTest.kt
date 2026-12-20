@@ -106,6 +106,22 @@ class NavigationGuidanceTest {
     }
 
     @Test
+    fun `a turn is left behind too when the positions stay some way beside the route`() {
+        val engine = engineFor(MapProvider.GOOGLE, null, TurnKind.RIGHT, TurnKind.LEFT)
+        engine.onLocation(GeoPoint(0.001, 0.0), 0L)
+
+        // 45 m beside the street after the turn: too far to be on it, too near for another route.
+        val beside = GeoPoint(0.0016, 0.001)
+        val early = (20_000L..34_000L step 1_000L).map { now -> engine.onLocation(beside, now) }
+        assertEquals("that far away it can still be the satellites", setOf(0), early.map { it.progress.stepIndex }.toSet())
+        assertEquals("no other route is asked for", false, early.any { it.requestReroute })
+
+        val sure = engine.onLocation(beside, 35_000L)
+        assertEquals(1, sure.progress.stepIndex)
+        assertEquals(TurnKind.LEFT, sure.guidance?.turn)
+    }
+
+    @Test
     fun `a stray position further along does not skip the turn ahead`() {
         val engine = engineFor(MapProvider.GOOGLE, null, TurnKind.RIGHT, TurnKind.LEFT)
         engine.onLocation(GeoPoint(0.001, 0.0), 0L)
