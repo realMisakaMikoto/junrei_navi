@@ -10,6 +10,7 @@ import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.turnKindOf
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.backend.BackendApi
 import cn.anitabi.navigator.data.network.backend.BackendRouteLeg
@@ -181,6 +182,7 @@ private fun BackendRouteLeg.toRoadSegment(
                 distanceMeters = step.distanceMeters,
                 durationSeconds = step.durationSeconds,
                 coordinate = stepGeometry.firstOrNull(),
+                turn = turnKindOf(step.maneuver),
             )
         },
         distanceMeters = distanceMeters,

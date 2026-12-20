@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
@@ -60,6 +61,7 @@ import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.security.AppSettingsStore
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
+import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.copy.PointCopy
 import cn.anitabi.navigator.ui.copy.TripCopy
@@ -298,11 +300,12 @@ class AppShellInstrumentedTest {
         }
         fun assertNavigationVisible() {
             composeRule.waitUntil(timeoutMillis = 15_000) {
-                composeRule.onAllNodesWithTag("navigation-control-panel").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithTag(TestTags.NAVIGATION_HEADER).fetchSemanticsNodes().isNotEmpty()
             }
-            composeRule.onNodeWithTag("navigation-control-panel").assertIsDisplayed()
-            composeRule.onNodeWithText("Synthetic active navigation").assertIsDisplayed()
-            composeRule.onNodeWithText(SyntheticDiscoveryFixture.SUBJECT_NAME).assertIsDisplayed()
+            composeRule.onNodeWithTag(TestTags.NAVIGATION_HEADER).assertIsDisplayed()
+            composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).assertIsDisplayed()
+                .assertContentDescriptionContains("Synthetic active navigation", substring = true)
+            composeRule.onNodeWithText(NavigationCopy.nextStop(points.last().name)).assertIsDisplayed()
             composeRule.onNodeWithTag(TestTags.HOME).assertDoesNotExist()
             assertRuntimePreserved()
         }
@@ -310,16 +313,16 @@ class AppShellInstrumentedTest {
             NavigationRuntime.set(runtime)
             ActivityScenario.launch(MainActivity::class.java).use {
                 assertNavigationVisible()
-                composeRule.onNodeWithContentDescription("\u8fd4\u56de").performClick()
+                Espresso.pressBack()
                 awaitHome()
-                composeRule.onNodeWithTag("navigation-control-panel").assertDoesNotExist()
+                composeRule.onNodeWithTag(TestTags.NAVIGATION_HEADER).assertDoesNotExist()
                 assertRuntimePreserved()
 
                 // The home card offers a way back; so does "my trips" in the menu.
                 composeRule.onNodeWithText(TripsCopy.progress(1, 2), substring = true).assertIsDisplayed()
                 composeRule.onNodeWithText(HomeCopy.BACK_TO_NAV).performClick()
                 assertNavigationVisible()
-                composeRule.onNodeWithContentDescription("\u8fd4\u56de").performClick()
+                Espresso.pressBack()
                 awaitHome()
                 openMenu(HomeCopy.MENU_TRIPS)
                 assertLayer(TripsCopy.TITLE)

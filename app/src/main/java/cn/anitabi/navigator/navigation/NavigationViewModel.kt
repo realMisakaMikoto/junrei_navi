@@ -239,6 +239,13 @@ class NavigationViewModel(
         )
     }
 
+    /** Ends the stay at the place just reached and goes on to the next one. */
+    fun leaveStop() {
+        getApplication<Application>().startService(
+            Intent(getApplication(), NavigationService::class.java).setAction(NavigationService.ACTION_LEAVE_STOP),
+        )
+    }
+
     fun refreshTransit() {
         getApplication<Application>().startService(
             Intent(getApplication(), NavigationService::class.java).setAction(

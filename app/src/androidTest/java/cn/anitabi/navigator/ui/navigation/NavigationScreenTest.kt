@@ -1,0 +1,307 @@
+package cn.anitabi.navigator.ui.navigation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertContentDescriptionContains
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TourLeg
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.TurnKind
+import cn.anitabi.navigator.core.navigation.Guidance
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.security.AppAppearance
+import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.captureFrontendReview
+import cn.anitabi.navigator.ui.copy.GuidanceCopy
+import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.ui.copy.PermissionCopy
+import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.map.GuidanceView
+import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/** The navigation screen with a plain area in place of the map: no route service, service or GPS. */
+class NavigationScreenTest {
+    @get:Rule val composeRule = createComposeRule()
+
+    private val done = mutableListOf<String>()
+    private var state by mutableStateOf(onTheWay())
+    private lateinit var map: GuidanceMapState
+
+    @Test
+    fun onTheWayTheNextTurnIsOnTopAndTheSmallCardHasTheRest() {
+        show()
+
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).assertIsDisplayed()
+            .assertContentDescriptionContains("120 米后左转，进入合成路，然后右转")
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_HEADER).assertIsDisplayed()
+        composeRule.onNodeWithText("下一站 合成站一").assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_CONTROL_PANEL).assertDoesNotExist()
+        composeRule.onNodeWithText(NavigationCopy.ARRIVED).assertDoesNotExist()
+        composeRule.onRoot().captureFrontendReview("navigation-road-light")
+
+        composeRule.onNodeWithText(NavigationCopy.END_NOW).performClick()
+        composeRule.runOnIdle { assertEquals(listOf("stop"), done) }
+    }
+
+    @Test
+    fun nearThePlaceTheSmallCardOffersToArrive() {
+        state = onTheWay().copy(remainingDistanceMeters = 90.0 + NEXT_LEG_METERS)
+        show(AppAppearance.DARK)
+
+        composeRule.onNodeWithText(NavigationCopy.ARRIVED).assertIsDisplayed()
+        composeRule.onRoot().captureFrontendReview("navigation-road-near-dark")
+        composeRule.onNodeWithText(NavigationCopy.ARRIVED).performClick()
+        composeRule.runOnIdle { assertEquals(listOf("arrived"), done) }
+    }
+
+    @Test
+    fun theOneTimeHintAboutTheLockScreenShowsWithoutOpeningTheCard() {
+        show(hintsAboutBackground = true)
+        composeRule.onNodeWithText(PermissionCopy.BACKGROUND_TIP).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_CONTROL_PANEL).assertDoesNotExist()
+        composeRule.onRoot().captureFrontendReview("navigation-road-hint-light")
+        composeRule.onNodeWithText(PermissionCopy.NOT_NOW).performClick()
+        composeRule.runOnIdle { assertEquals(listOf("hint dismissed"), done) }
+    }
+
+    @Test
+    fun theHintIsNotToldAgainAtAPlace() {
+        state = atStop(legIndex = 0)
+        show(hintsAboutBackground = true)
+        composeRule.onNodeWithText(NavigationCopy.GO_ON).assertIsDisplayed()
+        composeRule.onNodeWithText(PermissionCopy.BACKGROUND_TIP).assertDoesNotExist()
+    }
+
+    @Test
+    fun atAPlaceOneTapLeadsOnToTheNext() {
+        state = atStop(legIndex = 0)
+        show(AppAppearance.DARK)
+
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).assertDoesNotExist()
+        composeRule.onNodeWithText("已到 合成站一").assertIsDisplayed()
+        composeRule.onNodeWithText("下一站 合成站二").assertIsDisplayed()
+        composeRule.onRoot().captureFrontendReview("navigation-stop-dark")
+        composeRule.onNodeWithText(NavigationCopy.GO_ON).assertIsDisplayed().performClick()
+        composeRule.onNodeWithText(NavigationCopy.END_NOW).assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(listOf("leave"), done) }
+    }
+
+    @Test
+    fun atTheLastPlaceTheSameTapFinishesTheTrip() {
+        state = atStop(legIndex = 1)
+        show()
+
+        composeRule.onNodeWithText(NavigationCopy.LAST_STOP).assertIsDisplayed()
+        composeRule.onNodeWithText(NavigationCopy.GO_ON).assertDoesNotExist()
+        composeRule.onRoot().captureFrontendReview("navigation-last-stop-light")
+        composeRule.onNodeWithText(NavigationCopy.FINISH).performClick()
+        composeRule.runOnIdle { assertEquals(listOf("leave"), done) }
+    }
+
+    @Test
+    fun aMovedMapOffersTheWayBackToTheUser() {
+        show()
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).assertDoesNotExist()
+
+        composeRule.runOnIdle { map.view = GuidanceView.FREE }
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).assertIsDisplayed()
+        // It is drawn lower than that; what counts is where a finger may land.
+        val touch = composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).fetchSemanticsNode().touchBoundsInRoot
+        assertTrue("$touch", touch.height >= with(composeRule.density) { 48.dp.toPx() } - 1f)
+        composeRule.onRoot().captureFrontendReview("navigation-road-moved-light")
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).performClick()
+        composeRule.runOnIdle { assertEquals(GuidanceView.FOLLOW, map.view) }
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).assertDoesNotExist()
+
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_OVERVIEW).performClick()
+        composeRule.runOnIdle { assertEquals(GuidanceView.OVERVIEW, map.view) }
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).assertIsDisplayed()
+    }
+
+    @Test
+    fun theMapButtonsSwitchVoiceAndOrientationAndSayWhatATapDoes() {
+        show()
+        listOf(TestTags.NAVIGATION_ORIENTATION, TestTags.NAVIGATION_VOICE, TestTags.NAVIGATION_OVERVIEW).forEach { tag ->
+            composeRule.onNodeWithTag(tag).assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        }
+
+        composeRule.onNodeWithContentDescription(GuidanceCopy.VOICE_OFF).performClick()
+        composeRule.onNodeWithContentDescription(GuidanceCopy.VOICE_ON).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(GuidanceCopy.NORTH_UP).performClick()
+        composeRule.onNodeWithContentDescription(GuidanceCopy.HEADING_UP).assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(listOf("voice false", "heading false"), done) }
+    }
+
+    @Test
+    fun aProblemShowsOnTheMapAndLeavesAgain() {
+        composeRule.mainClock.autoAdvance = false
+        show()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        state = onTheWay().copy(errorMessage = PROBLEM)
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).assertContentDescriptionContains(PROBLEM, substring = true)
+        composeRule.mainClock.advanceTimeBy(9_000)
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER)
+            .assertContentDescriptionContains("120 米后左转，进入合成路，然后右转")
+    }
+
+    @Test
+    fun aRideKeepsItsTimetableOpenUnderItsBanner() {
+        state = riding()
+        show()
+
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).assertContentDescriptionContains("合成线", substring = true)
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_CONTROL_PANEL).assertIsDisplayed()
+        composeRule.onNodeWithText(NavigationCopy.ARRIVED).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_ORIENTATION).assertDoesNotExist()
+        composeRule.onRoot().captureFrontendReview("navigation-ride-light")
+    }
+
+    @Test
+    fun largeTextKeepsTheTurnAndTheWayOnInSight() {
+        show(AppAppearance.DARK, fontScale = 1.5f)
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).assertIsDisplayed()
+        composeRule.onNodeWithText(NavigationCopy.END_NOW).assertIsDisplayed()
+        composeRule.onRoot().captureFrontendReview("navigation-road-large-text")
+
+        composeRule.runOnIdle { state = atStop(legIndex = 0) }
+        composeRule.onNodeWithText(NavigationCopy.GO_ON).assertIsDisplayed()
+        composeRule.onNodeWithText(NavigationCopy.END_NOW).assertIsDisplayed()
+        composeRule.onRoot().captureFrontendReview("navigation-stop-large-text")
+    }
+
+    @Test
+    fun onItsSideThePhoneShowsTheTurnNextToTheCard() {
+        // As large as a phone on its side; the screen of the device may be upright.
+        show(size = DpSize(720.dp, 340.dp))
+        val card = composeRule.onNodeWithTag(TestTags.NAVIGATION_HEADER).fetchSemanticsNode().boundsInRoot
+        val banner = composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).fetchSemanticsNode().boundsInRoot
+        assertTrue("the turn must not lie on the card", banner.left >= card.right)
+    }
+
+    private fun show(
+        appearance: AppAppearance = AppAppearance.LIGHT,
+        fontScale: Float? = null,
+        size: DpSize? = null,
+        hintsAboutBackground: Boolean = false,
+    ) {
+        composeRule.setContent {
+            var isVoiceOn by remember { mutableStateOf(true) }
+            var isHeadingUp by remember { mutableStateOf(true) }
+            val density = LocalDensity.current
+            AnitabiTheme(appearance = appearance) {
+                CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
+                    Box(if (size == null) Modifier.fillMaxSize() else Modifier.requiredSize(size)) {
+                        NavigationScreen(
+                            requireNotNull(state.plan),
+                            state,
+                            NavigationActions(
+                                onBack = { done += "back" },
+                                onStop = { done += "stop" },
+                                onArrived = { done += "arrived" },
+                                onLeaveStop = { done += "leave" },
+                                onOpenBackgroundSettings = { done += "settings"; Unit }.takeIf { hintsAboutBackground },
+                                onDismissBackgroundTip = { done += "hint dismissed" },
+                            ),
+                            settings = GuidanceSettings(
+                                isVoiceOn, isHeadingUp,
+                                onVoiceChange = { isVoiceOn = it; done += "voice $it" },
+                                onHeadingUpChange = { isHeadingUp = it; done += "heading $it" },
+                            ),
+                        ) { _, _, guided ->
+                            map = guided
+                            Box(Modifier.fillMaxSize().background(LocalAppColors.current.surfaceMuted))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val PROBLEM = "合成的网络问题"
+        const val NEXT_LEG_METERS = 280.0
+        val start = GeoPoint(35.0, 139.0)
+        val first = PilgrimagePoint("a", "《合成作品》· 合成站一", GeoPoint(35.006, 139.0))
+        val second = PilgrimagePoint("b", "《合成作品》· 合成站二", GeoPoint(35.0085, 139.0))
+
+        fun onTheWay() = NavigationRuntimeState(
+            plan = plan(),
+            progress = NavigationProgress("synthetic-navigation", state = NavigationState.NAVIGATING),
+            currentLocation = start,
+            remainingDistanceMeters = 650.0 + NEXT_LEG_METERS,
+            instruction = "左转，进入合成路",
+            isRunning = true,
+            guidance = Guidance(TurnKind.LEFT, "左转，进入合成路", 120.0, then = TurnKind.RIGHT, isInstructionAhead = true),
+        )
+
+        fun atStop(legIndex: Int) = onTheWay().copy(
+            progress = NavigationProgress(
+                "synthetic-navigation", legIndex = legIndex, state = NavigationState.DWELLING,
+                completedPointIds = listOf("a", "b").take(legIndex + 1).toSet(),
+            ),
+            guidance = null,
+            remainingDistanceMeters = NEXT_LEG_METERS * (1 - legIndex),
+        )
+
+        fun riding(): NavigationRuntimeState {
+            val ride = TransitLegDetails(
+                vehicleMode = "SUBWAY", line = "合成线", direction = "合成终点", departureStop = "合成南站", arrivalStop = "合成北站",
+                stopCount = 4, departureTime = "2026-12-20T09:00:00+09:00", arrivalTime = "2026-12-20T09:20:00+09:00",
+            )
+            val plan = plan().let { plan ->
+                plan.copy(mode = TravelMode.TRANSIT, legs = listOf(plan.legs[0].copy(mode = TravelMode.TRANSIT, transit = ride), plan.legs[1]))
+            }
+            return onTheWay().copy(plan = plan, guidance = null, instruction = "合成线 · 开往 合成终点")
+        }
+
+        fun plan(): TourPlan {
+            val toFirst = TourLeg(
+                from = start, to = first.coordinate, mode = TravelMode.WALK, geometry = listOf(start, first.coordinate), steps = emptyList(),
+                distanceMeters = 650.0, durationSeconds = 540.0, source = "Synthetic presentation fixture", destinationPointId = first.id,
+            )
+            val toSecond = toFirst.copy(
+                from = first.coordinate, to = second.coordinate, geometry = listOf(first.coordinate, second.coordinate),
+                distanceMeters = NEXT_LEG_METERS, durationSeconds = 230.0, destinationPointId = second.id,
+            )
+            return TourPlan(
+                id = "synthetic-navigation", anime = Anime(1L, "Synthetic"), selectedPoints = listOf(first, second),
+                orderedPoints = listOf(first, second), legs = listOf(toFirst, toSecond), mode = TravelMode.WALK,
+                objective = RouteObjective.FASTEST, endPolicy = EndPolicy.OPEN, estimatedDurationSeconds = 770.0, attribution = emptyList(),
+            )
+        }
+    }
+}

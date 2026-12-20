@@ -1,0 +1,91 @@
+package cn.anitabi.navigator.core.navigation
+
+import cn.anitabi.navigator.core.model.GeoPoint
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** All around the equator, where a thousandth of a degree is 111.19 m both ways. */
+class RouteLineTest {
+    private val corner = RouteLine(listOf(GeoPoint(0.0, 0.0), GeoPoint(0.001, 0.0), GeoPoint(0.001, 0.001)))
+
+    @Test
+    fun `a position is found on the line with the way behind it and the way it goes there`() {
+        val north = requireNotNull(corner.locate(GeoPoint(0.0005, 0.0001)))
+        assertEquals(55.6, north.alongMeters, 0.1)
+        assertEquals(11.1, north.offsetMeters, 0.1)
+        assertEquals(222.4, north.lengthMeters, 0.1)
+        assertEquals(166.8, north.leftMeters, 0.1)
+        assertEquals(0f, north.bearingDegrees, 0.1f)
+        assertEquals(0, north.segmentIndex)
+
+        val east = requireNotNull(corner.locate(GeoPoint(0.0011, 0.0005)))
+        assertEquals(166.8, east.alongMeters, 0.1)
+        assertEquals(90f, east.bearingDegrees, 0.1f)
+        assertEquals(1, east.segmentIndex)
+    }
+
+    @Test
+    fun `beyond its ends the line ends`() {
+        assertEquals(0.0, requireNotNull(corner.locate(GeoPoint(-0.01, 0.0))).alongMeters, 0.0)
+        assertEquals(0.0, requireNotNull(corner.locate(GeoPoint(0.001, 0.01))).leftMeters, 1e-6)
+    }
+
+    @Test
+    fun `a street used there and back keeps the user on the passage they are on`() {
+        val thereAndBack = RouteLine(listOf(GeoPoint(0.0, 0.0), GeoPoint(0.002, 0.0), GeoPoint(0.002, 0.00002), GeoPoint(0.0, 0.00002)))
+        val halfWay = GeoPoint(0.001, 0.00001)
+
+        val goingThere = requireNotNull(thereAndBack.locate(halfWay, aroundMeters = 100.0))
+        val comingBack = requireNotNull(thereAndBack.locate(halfWay, aroundMeters = 330.0))
+
+        assertEquals(111.2, goingThere.alongMeters, 0.5)
+        assertEquals(0f, goingThere.bearingDegrees, 0.1f)
+        assertEquals(335.8, comingBack.alongMeters, 0.5)
+        assertEquals(180f, comingBack.bearingDegrees, 0.1f)
+    }
+
+    @Test
+    fun `a user who cut a corner is found where they are, not where they were`() {
+        val detour = RouteLine(listOf(GeoPoint(0.0, 0.0), GeoPoint(0.01, 0.0), GeoPoint(0.01, 0.002), GeoPoint(0.0, 0.002)))
+
+        val found = requireNotNull(detour.locate(GeoPoint(0.001, 0.002), aroundMeters = 111.0))
+
+        assertEquals("straight across to the way back", 2, found.segmentIndex)
+        assertEquals(0.0, found.offsetMeters, 0.1)
+    }
+
+    @Test
+    fun `repeated points give no direction of their own`() {
+        val repeated = RouteLine(listOf(GeoPoint(0.0, 0.0), GeoPoint(0.0, 0.0), GeoPoint(0.0, 0.001), GeoPoint(0.0, 0.001)))
+        assertEquals(2, repeated.points.size)
+        assertEquals(90f, requireNotNull(repeated.locate(GeoPoint(0.0, 0.0))).bearingDegrees, 0.1f)
+    }
+
+    @Test
+    fun `a line of one point or none still answers`() {
+        assertNull(RouteLine(emptyList()).locate(GeoPoint(0.0, 0.0)))
+        val single = requireNotNull(RouteLine(listOf(GeoPoint(0.0, 0.0))).locate(GeoPoint(0.001, 0.0)))
+        assertEquals(111.2, single.offsetMeters, 0.1)
+        assertEquals(0.0, single.lengthMeters, 0.0)
+    }
+
+    @Test
+    fun `the line is split where the user is`() {
+        val (passed, ahead) = corner.splitAt(requireNotNull(corner.locate(GeoPoint(0.001, 0.0005))))
+        assertEquals(listOf(GeoPoint(0.0, 0.0), GeoPoint(0.001, 0.0)), passed.dropLast(1))
+        assertEquals(passed.last(), ahead.first())
+        assertEquals(listOf(GeoPoint(0.001, 0.001)), ahead.drop(1))
+        assertEquals(0.0005, ahead.first().longitude, 1e-9)
+    }
+
+    @Test
+    fun `directions are counted clockwise from north`() {
+        val origin = GeoPoint(0.0, 0.0)
+        assertEquals(0f, bearingBetween(origin, GeoPoint(0.001, 0.0)), 0.1f)
+        assertEquals(90f, bearingBetween(origin, GeoPoint(0.0, 0.001)), 0.1f)
+        assertEquals(180f, bearingBetween(origin, GeoPoint(-0.001, 0.0)), 0.1f)
+        assertTrue(bearingBetween(origin, GeoPoint(0.0, -0.001)) in 269f..271f)
+    }
+}

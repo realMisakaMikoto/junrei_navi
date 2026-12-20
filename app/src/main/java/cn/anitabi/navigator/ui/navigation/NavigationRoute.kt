@@ -15,12 +15,16 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -36,6 +40,7 @@ import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.settings.openBackgroundSettings
 import cn.anitabi.navigator.ui.map.routeMapContent
@@ -50,6 +55,7 @@ fun NavigationRoute(
     viewModel: NavigationViewModel,
     availablePoints: List<PilgrimagePoint>,
     onBack: (String?) -> Unit,
+    settings: GuidanceSettings = GuidanceSettings(),
     showBackgroundTip: Boolean = false,
     onBackgroundTipDone: () -> Unit = {},
 ) {
@@ -71,6 +77,7 @@ fun NavigationRoute(
             onBack(plan.id)
         },
         onArrived = viewModel::markArrived,
+        onLeaveStop = viewModel::leaveStop,
         onRefreshTransit = viewModel::refreshTransit,
         onEditFuture = { viewModel.openFutureEditor(availablePoints) },
         onUseExternalMap = { startExternalTrip(viewModel::useExternalMap) },
@@ -86,7 +93,11 @@ fun NavigationRoute(
         }.takeIf { showBackgroundTip },
         onDismissBackgroundTip = onBackgroundTipDone,
     )
-    NavigationScreen(plan, state, actions) { kind, padding -> NavigationBackground(plan, state, kind, padding) }
+    val isOnTheRoad = navigationKind(plan, state) == NavigationKind.ROAD && state.isRunning
+    if (isOnTheRoad) KeepScreenOn()
+    NavigationScreen(plan, state, actions, settings = settings) { kind, padding, map ->
+        NavigationBackground(plan, state, kind, padding, map, settings.isHeadingUp)
+    }
 
     if (editState.isOpen) {
         FutureStopsEditor(
@@ -100,9 +111,19 @@ fun NavigationRoute(
     }
 }
 
+/** Nobody can tap a dark screen awake at every corner. Only while turns are told: a ride or a stay can take an hour. */
+@Composable
+private fun KeepScreenOn() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+}
+
 /**
- * Map with one card on top. [background] draws behind the card with the card's settled
- * padding; tests pass a plain box so no map is created.
+ * Map with one card on top and what to do next above it. [background] draws behind them with
+ * the room they take as padding; tests pass a plain box so no map is created.
  */
 @Composable
 internal fun NavigationScreen(
@@ -110,20 +131,28 @@ internal fun NavigationScreen(
     state: NavigationRuntimeState,
     actions: NavigationActions,
     modifier: Modifier = Modifier,
-    background: @Composable BoxScope.(NavigationKind, PaddingValues) -> Unit = { _, _ -> },
+    settings: GuidanceSettings = GuidanceSettings(),
+    background: @Composable BoxScope.(NavigationKind, PaddingValues, GuidanceMapState) -> Unit = { _, _, _ -> },
 ) {
     val kind = navigationKind(plan, state)
-    val detents = remember(plan.id) { mutableStateMapOf<NavigationKind, PanelDetent>() }
+    // What the user chose for the card while on the way is not meant for the news after it.
+    val detents = remember(plan.id) { mutableStateMapOf<Pair<NavigationKind, Boolean>, PanelDetent>() }
+    val detentKey = kind to state.isRunning
+    val map = remember(plan.id, kind, state.isRunning) { GuidanceMapState(initialView(kind, state.isRunning)) }
+    var bannerHeight by remember { mutableStateOf(0.dp) }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = maxWidth >= WIDE_MIN_WIDTH || maxWidth > maxHeight
         val slots = navigationSlots(plan, state, actions, showTransit = hasTransitJourney(plan))
         SheetScaffold(
-            detent = detents[kind] ?: kind.defaultDetent,
-            onDetentChange = { detents[kind] = it },
+            detent = detents[detentKey] ?: defaultDetent(kind, state.isRunning),
+            onDetentChange = { detents[detentKey] = it },
             mediumRatio = SheetRatios.of(kind.key),
             wide = wide,
             layerKey = kind.key,
-            background = { insets -> background(kind, insets.mapPadding) },
+            background = { insets ->
+                background(kind, PaddingValues(start = insets.start, top = bannerHeight, bottom = insets.settledBottom), map)
+            },
+            overlay = { insets -> NavigationOverlay(plan, state, kind, map, settings, insets, wide) { bannerHeight = it } },
             header = slots.header,
             body = slots.body,
             footer = slots.footer,
@@ -132,24 +161,30 @@ internal fun NavigationScreen(
 }
 
 /**
- * Every tour that has a route shows it on the route map, with the card as padding and the
- * map following the user while guidance runs. A tour waiting for its route creates no map
- * at all; its card opens fully.
+ * Every tour that has a route shows it on the route map, with the card and the banner as padding
+ * and the map following the user while guidance runs. A tour waiting for its route creates no
+ * map at all; its card opens fully.
  */
 @Composable
-private fun NavigationBackground(plan: TourPlan, state: NavigationRuntimeState, kind: NavigationKind, padding: PaddingValues) {
+private fun NavigationBackground(
+    plan: TourPlan,
+    state: NavigationRuntimeState,
+    kind: NavigationKind,
+    padding: PaddingValues,
+    map: GuidanceMapState,
+    isHeadingUp: Boolean,
+) {
     when (kind) {
         NavigationKind.RECOVER -> Box(Modifier.fillMaxSize().background(LocalAppColors.current.surfaceMuted))
-        NavigationKind.ROAD, NavigationKind.TRANSIT, NavigationKind.EXTERNAL -> {
+        NavigationKind.ROAD, NavigationKind.TRANSIT, NavigationKind.AT_STOP, NavigationKind.EXTERNAL -> {
             val content = remember(plan) { routeMapContent(plan) }
             RouteMap(
                 content = content,
                 modifier = Modifier.fillMaxSize(),
                 padding = padding,
-                currentLocation = state.currentLocation,
-                followCurrentLocation = state.isRunning,
-                approximateLocation = state.isLocationApproximate,
-                locationAccuracyMeters = state.currentLocationAccuracyMeters.takeUnless { state.isLocationStale },
+                guidance = mapGuidance(plan, state, kind, map.view, isHeadingUp),
+                onMovedByUser = { map.view = GuidanceView.FREE },
+                onBearing = { map.bearing = it },
             )
         }
     }

@@ -9,7 +9,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.IBinder
 import android.os.ResultReceiver
-import android.speech.tts.TextToSpeech
 import androidx.core.app.NotificationCompat
 import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.MainActivity
@@ -27,8 +26,8 @@ import cn.anitabi.navigator.core.navigation.afterRouteRefresh
 import cn.anitabi.navigator.core.routing.isExternalMapFailure
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
+import cn.anitabi.navigator.ui.copy.NavigationCopy
 import java.time.OffsetDateTime
-import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-class NavigationService : Service(), TextToSpeech.OnInitListener {
+class NavigationService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val container by lazy { (application as AnitabiApplication).container }
     private val locationUpdates by lazy { NavigationLocationUpdates(this, ::onFix) }
@@ -52,10 +51,8 @@ class NavigationService : Service(), TextToSpeech.OnInitListener {
     private var progressSaveJob: Job? = null
     private var cleanupJob: Job? = null
     private var lastSavedProgress: NavigationProgress? = null
-    private var lastSpokenKey: String? = null
     private var lastTransitRefreshKey: String? = null
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
+    private lateinit var voice: NavigationVoice
     private var stopping = false
     private var navigationGeneration = 0L
 
@@ -74,13 +71,14 @@ class NavigationService : Service(), TextToSpeech.OnInitListener {
     override fun onCreate() {
         super.onCreate()
         NavigationControlAvailability.ensureChannel(this)
-        tts = TextToSpeech(this, this)
+        voice = NavigationVoice(this, container.appSettingsStore::isVoiceGuidanceOn)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> stopNavigation()
             ACTION_MANUAL_ARRIVAL -> processUpdate(engine?.manualArrival())
+            ACTION_LEAVE_STOP -> processUpdate(engine?.leaveStop())
             ACTION_REFRESH_TRANSIT -> refreshTransitRoute()
             ACTION_START -> startNavigation(intent.getStringExtra(EXTRA_TOUR_ID), startId)
             ACTION_RELOAD_TOUR -> reloadNavigation(intent, startId)
@@ -105,13 +103,6 @@ class NavigationService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) {
-            val result = tts?.setLanguage(Locale.SIMPLIFIED_CHINESE)
-            ttsReady = result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED
-        }
-    }
-
     override fun onDestroy() {
         pendingReload?.receiver?.sendError("Navigation service stopped before the tour reloaded")
         pendingReload = null
@@ -120,8 +111,7 @@ class NavigationService : Service(), TextToSpeech.OnInitListener {
         loadJob?.cancel()
         reroute?.cancel()
         cleanupJob?.cancel()
-        tts?.stop()
-        tts?.shutdown()
+        voice.close()
         plan?.id?.let { container.tourRepository.clearRuntimeProgress(it) }
         NavigationRuntime.update { it.copy(isRunning = false, isRerouting = false) }
         serviceScope.cancel()
@@ -184,7 +174,7 @@ class NavigationService : Service(), TextToSpeech.OnInitListener {
         engine = null
         plan = null
         lastSavedProgress = null
-        lastSpokenKey = null
+        voice.startOver()
         lastTransitRefreshKey = null
         val pendingSave = progressSaveJob
         loadJob = serviceScope.launch {
@@ -306,6 +296,8 @@ class NavigationService : Service(), TextToSpeech.OnInitListener {
                 isRunning = update.progress.state !in setOf(NavigationState.COMPLETED, NavigationState.ENDED),
                 isRerouting = reroute?.isActive == true,
                 errorMessage = previous.errorMessage,
+                guidance = update.guidance,
+                routePosition = update.routePosition,
             ).withPositionOf(previous).withPositionFrom(update),
         )
         if (update.progress != lastSavedProgress) {
@@ -346,7 +338,7 @@ class NavigationService : Service(), TextToSpeech.OnInitListener {
             }
         }
         updateNotification(displayedText)
-        speak(displayedText, update.announcementKey)
+        voice.speak(displayedText, update.announcementKey)
         refreshTransitWhenNeeded(update, expectedGeneration)
     }
 
@@ -747,12 +739,6 @@ class NavigationService : Service(), TextToSpeech.OnInitListener {
         NavigationState.ENDED -> "巡礼行程已结束"
     }
 
-    private fun speak(text: String, key: String) {
-        if (!ttsReady || key == lastSpokenKey) return
-        lastSpokenKey = key
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "navigation-$key")
-    }
-
     private fun updateNotification(text: String) {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(NOTIFICATION_ID, notification(text))
@@ -774,8 +760,13 @@ class NavigationService : Service(), TextToSpeech.OnInitListener {
             .setOnlyAlertOnce(true)
             .setCategory(navigationNotificationCategory())
 
+        val progress = engine?.progress
+        if (progress?.state == NavigationState.DWELLING) {
+            val isLast = progress.legIndex >= plan?.legs?.lastIndex ?: -1
+            builder.addAction(0, if (isLast) NavigationCopy.FINISH else NavigationCopy.GO_ON, servicePendingIntent(2, ACTION_LEAVE_STOP))
+        }
         if (plan != null) {
-            builder.addAction(0, "结束", servicePendingIntent(1, ACTION_STOP))
+            builder.addAction(0, NavigationCopy.END_NOW, servicePendingIntent(1, ACTION_STOP))
         }
         return builder.build()
     }
@@ -808,6 +799,7 @@ class NavigationService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_START = "cn.anitabi.navigator.navigation.START"
         const val ACTION_STOP = "cn.anitabi.navigator.navigation.STOP"
         const val ACTION_MANUAL_ARRIVAL = "cn.anitabi.navigator.navigation.MANUAL_ARRIVAL"
+        const val ACTION_LEAVE_STOP = "cn.anitabi.navigator.navigation.LEAVE_STOP"
         const val ACTION_REFRESH_TRANSIT = "cn.anitabi.navigator.navigation.REFRESH_TRANSIT"
         const val ACTION_RELOAD_TOUR = "cn.anitabi.navigator.navigation.RELOAD_TOUR"
         const val EXTRA_TOUR_ID = "tour_id"

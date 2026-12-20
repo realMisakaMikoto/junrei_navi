@@ -7,6 +7,7 @@ import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.data.auth.IdTokenProvider
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.ApiHttpClient
@@ -54,7 +55,7 @@ class RoutingProvidersTest {
         )
         server.enqueue(
             MockResponse().setBody(
-                """{"distanceMeters":1000,"durationSeconds":600,"legs":[{"distanceMeters":1000,"durationSeconds":600,"encodedPolyline":"_p~iF~ps|U_ulLnnqC_mqNvxq`@","steps":[{"travelMode":"WALK","distanceMeters":1000,"durationSeconds":600,"encodedPolyline":"_p~iF~ps|U_ulLnnqC_mqNvxq`@","instruction":"直行"}]}],"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"TEST_ONLY-v1"}""",
+                """{"distanceMeters":1000,"durationSeconds":600,"legs":[{"distanceMeters":1000,"durationSeconds":600,"encodedPolyline":"_p~iF~ps|U_ulLnnqC_mqNvxq`@","steps":[{"travelMode":"WALK","distanceMeters":1000,"durationSeconds":600,"encodedPolyline":"_p~iF~ps|U_ulLnnqC_mqNvxq`@","instruction":"直行","maneuver":"TURN_LEFT"}]}],"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"TEST_ONLY-v1"}""",
             ),
         )
         val provider = BackendRoadRoutingProvider(api)
@@ -67,6 +68,7 @@ class RoutingProvidersTest {
         assertEquals(600.0, matrix.durations[1][0])
         assertEquals(3, route.segments.single().geometry.size)
         assertEquals("直行", route.segments.single().steps.single().instruction)
+        assertEquals("the turn comes along with its words", TurnKind.LEFT, route.segments.single().steps.single().turn)
     }
 
     @Test

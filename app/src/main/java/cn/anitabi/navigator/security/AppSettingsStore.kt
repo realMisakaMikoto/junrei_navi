@@ -37,6 +37,20 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationCo
         preferences.edit { putBoolean(PREFERENCE_IMAGE_MARKERS, enabled) }
     }
 
+    /** Whether turns and arrivals are read aloud. */
+    fun isVoiceGuidanceOn(): Boolean = preferences.getBoolean(PREFERENCE_VOICE_GUIDANCE, true)
+
+    fun setVoiceGuidanceOn(on: Boolean) {
+        preferences.edit { putBoolean(PREFERENCE_VOICE_GUIDANCE, on) }
+    }
+
+    /** Whether the map turns with the user under guidance, so that ahead is up; otherwise north is. */
+    fun isMapHeadingUp(): Boolean = preferences.getBoolean(PREFERENCE_MAP_HEADING_UP, true)
+
+    fun setMapHeadingUp(headingUp: Boolean) {
+        preferences.edit { putBoolean(PREFERENCE_MAP_HEADING_UP, headingUp) }
+    }
+
     /** The one-time tip about letting navigation keep running in the background. */
     fun hasSeenBackgroundTip(): Boolean = preferences.getBoolean(PREFERENCE_BACKGROUND_TIP_SEEN, false)
 
@@ -92,6 +106,8 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationCo
         internal const val PREFERENCE_ONBOARDING_COMPLETE = "onboarding_complete"
         internal const val PREFERENCE_APPEARANCE = "appearance"
         internal const val PREFERENCE_IMAGE_MARKERS = "image_markers"
+        internal const val PREFERENCE_VOICE_GUIDANCE = "voice_guidance"
+        internal const val PREFERENCE_MAP_HEADING_UP = "map_heading_up"
         internal const val PREFERENCE_ANALYTICS_CONSENT = "analytics_consent"
         internal const val PREFERENCE_CRASHLYTICS_CONSENT = "crashlytics_consent"
         internal const val PREFERENCE_AMAP_LOCATION_CONSENT = "amap_location_consent"

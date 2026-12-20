@@ -33,6 +33,7 @@ import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewModel
 import cn.anitabi.navigator.ui.home.MapHomeRoute
 import cn.anitabi.navigator.ui.home.ongoingTrip
+import cn.anitabi.navigator.ui.navigation.GuidanceSettings
 import cn.anitabi.navigator.ui.navigation.NavigationRoute
 import cn.anitabi.navigator.ui.planner.PlannerRoute
 import cn.anitabi.navigator.ui.planner.PlannerViewModel
@@ -87,6 +88,8 @@ fun AppShell(
     val discovery by discoveryViewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var backgroundTip by remember { mutableStateOf(!container.appSettingsStore.hasSeenBackgroundTip()) }
+    var voiceGuidance by remember { mutableStateOf(container.appSettingsStore.isVoiceGuidanceOn()) }
+    var mapHeadingUp by remember { mutableStateOf(container.appSettingsStore.isMapHeadingUp()) }
     val updater = container.appUpdater
     val update by updater.state.collectAsStateWithLifecycle()
     var foregroundEntries by remember { mutableIntStateOf(0) }
@@ -192,6 +195,12 @@ fun AppShell(
         composable(AppRoutes.NAVIGATION) {
             NavigationRoute(
                 navigationViewModel, selection.combinedPilgrimageData?.points.orEmpty(), closeNavigation,
+                settings = GuidanceSettings(
+                    isVoiceOn = voiceGuidance,
+                    isHeadingUp = mapHeadingUp,
+                    onVoiceChange = { container.appSettingsStore.setVoiceGuidanceOn(it); voiceGuidance = it },
+                    onHeadingUpChange = { container.appSettingsStore.setMapHeadingUp(it); mapHeadingUp = it },
+                ),
                 showBackgroundTip = backgroundTip && !ignoresBatteryOptimizations(context),
                 onBackgroundTipDone = { container.appSettingsStore.markBackgroundTipSeen(); backgroundTip = false },
             )

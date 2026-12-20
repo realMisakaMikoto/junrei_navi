@@ -60,7 +60,13 @@ fun EmptyNote(text: String, modifier: Modifier = Modifier, action: String? = nul
  * drawn large. It stays one piece of text, so it wraps and is read aloud as the sentence it is.
  */
 @Composable
-fun Figure(text: String, modifier: Modifier = Modifier, caption: String? = null, color: Color? = null) {
+fun Figure(
+    text: String,
+    modifier: Modifier = Modifier,
+    caption: String? = null,
+    color: Color? = null,
+    unitColor: Color? = null,
+) {
     val c = LocalAppColors.current
     val ink = color ?: c.ink
     val unit = MaterialTheme.typography.titleMedium
@@ -68,7 +74,7 @@ fun Figure(text: String, modifier: Modifier = Modifier, caption: String? = null,
         text.split(' ').filter(String::isNotEmpty).forEachIndexed { index, part ->
             if (index > 0) append(' ')
             val large = part.first().isDigit()
-            val style = if (large) DisplayNumeralStyle.toSpanStyle().copy(color = ink) else SpanStyle(color = c.inkMuted)
+            val style = if (large) DisplayNumeralStyle.toSpanStyle().copy(color = ink) else SpanStyle(color = unitColor ?: c.inkMuted)
             withStyle(style) { append(part) }
         }
     }

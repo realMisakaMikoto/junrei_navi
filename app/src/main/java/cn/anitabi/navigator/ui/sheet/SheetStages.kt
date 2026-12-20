@@ -78,6 +78,7 @@ object SheetRatios {
         // Navigation keeps its actions pinned under the stop list, so these are taller than the prototype.
         "nav:road" to 0.42f,
         "nav:transit" to 0.5f,
+        "nav:stop" to 0.42f,
         "nav:external" to 0.55f,
         "nav:recover" to 0.6f,
     )

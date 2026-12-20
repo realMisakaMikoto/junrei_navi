@@ -1,0 +1,375 @@
+package cn.anitabi.navigator.core.navigation
+
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.RouteStep
+import cn.anitabi.navigator.core.model.TourLeg
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.TurnKind
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** What the turn banner and the "next stop" button stand on. Near the equator, 0.001 degrees are 111 m. */
+class NavigationGuidanceTest {
+    private val start = GeoPoint(0.0, 0.0)
+    private val turn = GeoPoint(0.002, 0.0)
+    private val secondTurn = GeoPoint(0.002, 0.002)
+    private val first = point("a", GeoPoint(0.004, 0.002))
+    private val second = point("b", GeoPoint(0.006, 0.002))
+
+    @Test
+    fun `Google's arrow is the one of the next step, and the one after it follows`() {
+        val engine = engineFor(MapProvider.GOOGLE, TurnKind.STRAIGHT, TurnKind.RIGHT, TurnKind.LEFT)
+
+        val before = requireNotNull(engine.onLocation(GeoPoint(0.001, 0.0), 0L).guidance)
+        assertEquals(TurnKind.RIGHT, before.turn)
+        assertEquals(111.2, requireNotNull(before.distanceMeters), 0.5)
+        assertEquals(TurnKind.LEFT, before.then)
+
+        val between = requireNotNull(engine.onLocation(GeoPoint(0.002, 0.001), 1L).also { engine.onLocation(turn, 2L) }.guidance)
+        assertEquals(TurnKind.RIGHT, between.turn)
+        val afterTurn = requireNotNull(engine.onLocation(GeoPoint(0.002, 0.001), 3L).guidance)
+        assertEquals(TurnKind.LEFT, afterTurn.turn)
+        assertEquals("after the last turn comes the place", TurnKind.ARRIVE, afterTurn.then)
+
+        engine.onLocation(secondTurn, 4L)
+        val last = requireNotNull(engine.onLocation(GeoPoint(0.003, 0.002), 5L).guidance)
+        assertEquals(TurnKind.ARRIVE, last.turn)
+        assertEquals("to the place itself", 111.2, requireNotNull(last.distanceMeters), 0.5)
+        assertNull(last.then)
+        assertEquals("the last turn is behind, so no distance is spoken for it", "step 2", last.spoken())
+    }
+
+    @Test
+    fun `AMap's arrow is the one of the step under way`() {
+        val engine = engineFor(MapProvider.AMAP, TurnKind.RIGHT, TurnKind.LEFT, null)
+
+        val before = requireNotNull(engine.onLocation(GeoPoint(0.001, 0.0), 0L).guidance)
+        assertEquals(TurnKind.RIGHT, before.turn)
+        assertEquals(TurnKind.LEFT, before.then)
+        assertEquals("110 米后，step 0", before.spoken())
+
+        engine.onLocation(turn, 1L)
+        val afterTurn = requireNotNull(engine.onLocation(GeoPoint(0.002, 0.001), 2L).guidance)
+        assertEquals(TurnKind.LEFT, afterTurn.turn)
+        assertEquals(TurnKind.ARRIVE, afterTurn.then)
+
+        engine.onLocation(secondTurn, 3L)
+        assertEquals(TurnKind.ARRIVE, requireNotNull(engine.onLocation(GeoPoint(0.003, 0.002), 4L).guidance).turn)
+    }
+
+    @Test
+    fun `a turn is told until it is made, for both services`() {
+        listOf(MapProvider.GOOGLE, MapProvider.AMAP).forEach { provider ->
+            // Google names a step by the turn at its start, AMap by the one at its end.
+            val turns = if (provider == MapProvider.GOOGLE) arrayOf(null, TurnKind.RIGHT, TurnKind.LEFT) else arrayOf(TurnKind.RIGHT, TurnKind.LEFT, null)
+            val engine = engineFor(provider, *turns)
+
+            val justBefore = engine.onLocation(GeoPoint(0.0018, 0.0), 0L) // 22 m before the turn
+            assertEquals("$provider", 1, justBefore.progress.stepIndex)
+            assertEquals("$provider", TurnKind.RIGHT, justBefore.guidance?.turn)
+            assertEquals("$provider", 22.2, requireNotNull(justBefore.guidance?.distanceMeters), 0.5)
+
+            val made = engine.onLocation(GeoPoint(0.00195, 0.0), 1_000L) // 5 m before it
+            assertEquals("$provider", TurnKind.LEFT, made.guidance?.turn)
+            val wavering = engine.onLocation(GeoPoint(0.0018, 0.0), 2_000L)
+            assertEquals("$provider does not go back to it", TurnKind.LEFT, wavering.guidance?.turn)
+        }
+    }
+
+    @Test
+    fun `a turn no position came near is left behind once the user keeps going after it`() {
+        listOf(MapProvider.GOOGLE, MapProvider.AMAP).forEach { provider ->
+            val turns = if (provider == MapProvider.GOOGLE) arrayOf(null, TurnKind.RIGHT, TurnKind.LEFT) else arrayOf(TurnKind.RIGHT, TurnKind.LEFT, null)
+            val engine = engineFor(provider, *turns)
+            engine.onLocation(GeoPoint(0.001, 0.0), 0L)
+
+            // The satellites come back 111 m after the turn, on the street it leads into.
+            val back = engine.onLocation(GeoPoint(0.002, 0.001), 20_000L)
+            assertEquals("$provider: one position proves nothing yet", 0, back.progress.stepIndex)
+            val going = (21_000L..25_000L step 1_000L).map { now -> engine.onLocation(GeoPoint(0.002, 0.0011), now) }.last()
+            assertEquals("$provider", 1, going.progress.stepIndex)
+            assertEquals("$provider", TurnKind.LEFT, going.guidance?.turn)
+            assertEquals("$provider", 100.0, requireNotNull(going.guidance?.distanceMeters), 1.0)
+        }
+    }
+
+    @Test
+    fun `a stray position further along does not skip the turn ahead`() {
+        val engine = engineFor(MapProvider.GOOGLE, null, TurnKind.RIGHT, TurnKind.LEFT)
+        engine.onLocation(GeoPoint(0.001, 0.0), 0L)
+        engine.onLocation(GeoPoint(0.002, 0.001), 1_000L)
+        engine.onLocation(GeoPoint(0.0011, 0.0), 2_000L)
+        val later = engine.onLocation(GeoPoint(0.002, 0.001), 7_000L)
+        assertEquals("the time starts again with each stray position", TurnKind.RIGHT, later.guidance?.turn)
+        assertEquals(TurnKind.RIGHT, engine.onLocation(GeoPoint(0.0012, 0.0), 8_000L).guidance?.turn)
+    }
+
+    @Test
+    fun `a turn missed on one leg does not skip a turn of the next`() {
+        val plan = plan(MapProvider.GOOGLE, listOf(null, TurnKind.RIGHT, TurnKind.LEFT)).let { plan ->
+            plan.copy(legs = listOf(plan.legs[0], plan.legs[0].copy(destinationPointId = "b")))
+        }
+        val engine = NavigationEngine(plan, NavigationProgress("tour", state = NavigationState.NAVIGATING))
+        engine.onLocation(GeoPoint(0.002, 0.001), 1_000L)
+        engine.manualArrival()
+        engine.onTick(2_000L)
+        engine.leaveStop()
+        engine.onTick(3_000L)
+        assertEquals(1, engine.progress.legIndex)
+
+        assertEquals(0, engine.onLocation(GeoPoint(0.002, 0.001), 60_000L).progress.stepIndex)
+    }
+
+    @Test
+    fun `near a turn the same words are not spoken again as a new step`() {
+        val engine = engineFor(MapProvider.GOOGLE, null, TurnKind.RIGHT, TurnKind.LEFT)
+        val near = engine.onLocation(GeoPoint(0.0016, 0.0), 0L) // 44 m before the turn
+        val nearer = engine.onLocation(GeoPoint(0.0018, 0.0), 1_000L)
+        assertEquals(near.announcementKey, nearer.announcementKey)
+    }
+
+    @Test
+    fun `a turn already made is not spoken again just before the place`() {
+        val engine = engineFor(MapProvider.GOOGLE, null, TurnKind.RIGHT, TurnKind.LEFT)
+        engine.onLocation(turn, 0L)
+        engine.onLocation(secondTurn, 1_000L)
+        val onTheLastStreet = engine.onLocation(GeoPoint(0.003, 0.002), 2_000L)
+        val nearThePlace = engine.onLocation(GeoPoint(0.0036, 0.002), 3_000L) // 44 m before it
+        assertEquals(NavigationState.NAVIGATING, nearThePlace.progress.state)
+        assertEquals(onTheLastStreet.announcementKey, nearThePlace.announcementKey)
+    }
+
+    @Test
+    fun `a route that comes back past its start begins at its start`() {
+        val outAndBack = listOf(start, GeoPoint(0.002, 0.0), GeoPoint(0.002, 0.0001), GeoPoint(-0.002, 0.0001))
+        val plan = plan(MapProvider.GOOGLE, listOf(null, null, null)).let { plan ->
+            plan.copy(legs = listOf(plan.legs[0].copy(geometry = outAndBack, to = outAndBack.last(), steps = emptyList()), plan.legs[1]))
+        }
+        val engine = NavigationEngine(plan, NavigationProgress("tour", state = NavigationState.NAVIGATING))
+        // Closer to the way back than to the way out, as satellites have it.
+        val position = requireNotNull(engine.onLocation(GeoPoint(0.0, 0.00009), 0L).routePosition)
+        assertEquals(0.0, position.alongMeters, 1.0)
+    }
+
+    @Test
+    fun `a turn the service did not name in a known way has no arrow but keeps its words`() {
+        val guidance = requireNotNull(engineFor(MapProvider.AMAP, null, null, null).onLocation(start, 0L).guidance)
+        assertNull(guidance.turn)
+        assertNull(guidance.then)
+        assertEquals("step 0", guidance.instruction)
+    }
+
+    @Test
+    fun `what is left is counted along the route and not straight through the houses`() {
+        val engine = engineFor(MapProvider.GOOGLE, null, null, null)
+
+        val update = engine.onLocation(GeoPoint(0.001, 0.0), 0L)
+
+        // 111 m to the turn, 222 m east, 222 m north, and the second leg of 222 m.
+        assertEquals(111.2 + 222.4 + 222.4 + 222.0, update.remainingDistanceMeters, 1.5)
+        val position = requireNotNull(update.routePosition)
+        assertEquals(111.2, position.alongMeters, 0.5)
+        assertEquals(0f, position.bearingDegrees, 0.1f)
+    }
+
+    @Test
+    fun `before the first position the whole leg is left and the turn has no distance`() {
+        val update = engineFor(MapProvider.GOOGLE, null, TurnKind.RIGHT, null).onTick(0L)
+        assertNull(update.routePosition)
+        assertEquals(555.0 + 222.0, update.remainingDistanceMeters, 0.1)
+        assertNull(requireNotNull(update.guidance).distanceMeters)
+        assertEquals("step 1", update.instruction)
+    }
+
+    @Test
+    fun `a stay can be ended at any moment, by the way a full stay ends`() {
+        val engine = stayingAtFirst()
+
+        assertEquals(NavigationState.NEXT_STOP, engine.leaveStop().progress.state)
+        assertNull(engine.progress.dwellingUntilEpochMillis)
+        assertEquals(setOf("a"), engine.progress.completedPointIds)
+        assertEquals(NavigationState.NAVIGATING, engine.onTick(3_000L).progress.state)
+        assertEquals(1, engine.progress.legIndex)
+        assertNotNull(engine.onLocation(GeoPoint(0.005, 0.002), 4_000L).routePosition)
+    }
+
+    @Test
+    fun `leaving a place early has a transit trip planned again, as a full stay does`() {
+        val engine = stayingAtFirst()
+        val left = engine.leaveStop()
+        val transit = plan(MapProvider.GOOGLE, listOf(null, null, null)).copy(mode = TravelMode.TRANSIT)
+        assertTrue(TransitRefreshPolicy.shouldRefresh(transit, left.progress, left.targetPointId, 3_000L))
+    }
+
+    @Test
+    fun `leaving the last place completes the tour`() {
+        val engine = stayingAtFirst()
+        engine.leaveStop()
+        engine.onTick(3_000L)
+        engine.onLocation(second.coordinate, 4_000L)
+        engine.onTick(5_000L)
+
+        assertEquals("at once, with no next place to head for", NavigationState.COMPLETED, engine.leaveStop().progress.state)
+        assertEquals(setOf("a", "b"), engine.progress.completedPointIds)
+        assertEquals(NavigationState.COMPLETED, engine.onTick(6_000L).progress.state)
+    }
+
+    @Test
+    fun `there is nothing to leave while on the way`() {
+        val engine = engineFor(MapProvider.GOOGLE, null, null, null)
+        assertEquals(NavigationState.NAVIGATING, engine.leaveStop().progress.state)
+    }
+
+    @Test
+    fun `walking on ends the stay after ten seconds away`() {
+        val engine = stayingAtFirst()
+        val onTheWayToTheNext = GeoPoint(0.005, 0.002) // 111 m from the place
+
+        assertEquals(NavigationState.DWELLING, engine.onLocation(onTheWayToTheNext, 10_000L).progress.state)
+        assertEquals(NavigationState.DWELLING, engine.onLocation(onTheWayToTheNext, 19_999L).progress.state)
+        assertEquals(NavigationState.NEXT_STOP, engine.onLocation(onTheWayToTheNext, 20_000L).progress.state)
+    }
+
+    @Test
+    fun `looking for the angle of a scene and a single stray fix do not end the stay`() {
+        val engine = stayingAtFirst()
+        val around = GeoPoint(0.0045, 0.002) // 56 m from the place
+        val astray = GeoPoint(0.006, 0.004)
+
+        (10_000L..60_000L step 1_000L).forEach { now -> engine.onLocation(around, now) }
+        engine.onLocation(astray, 61_000L)
+        (62_000L..80_000L step 1_000L).forEach { now -> engine.onLocation(around, now) }
+        engine.onLocation(astray, 81_000L)
+
+        assertEquals(NavigationState.DWELLING, engine.progress.state)
+    }
+
+    @Test
+    fun `a rough position does not end the stay`() {
+        val engine = stayingAtFirst()
+        (10_000L..60_000L step 1_000L).forEach { now -> engine.onLocation(GeoPoint(0.006, 0.004), now, accuracyMeters = 100.0) }
+        assertEquals(NavigationState.DWELLING, engine.progress.state)
+    }
+
+    @Test
+    fun `a place marked as reached from afar keeps its stay until the user moves on from there`() {
+        val engine = engineFor(MapProvider.GOOGLE, null, null, null)
+        val outsideTheFence = GeoPoint(0.002, 0.0015) // about 230 m from the place
+        engine.onLocation(outsideTheFence, 0L)
+        engine.manualArrival()
+        engine.onTick(1_000L)
+
+        (2_000L..60_000L step 1_000L).forEach { now -> engine.onLocation(outsideTheFence, now) }
+        assertEquals(NavigationState.DWELLING, engine.progress.state)
+
+        val movedOn = GeoPoint(0.002, 0.0)
+        (61_000L..71_000L step 1_000L).forEach { now -> engine.onLocation(movedOn, now) }
+        assertEquals(NavigationState.NEXT_STOP, engine.progress.state)
+    }
+
+    @Test
+    fun `standing at a next place close by ends the stay too`() {
+        val neighbour = point("b", GeoPoint(0.0045, 0.002)) // 56 m from the first place
+        val engine = NavigationEngine(
+            plan(MapProvider.GOOGLE, listOf(null, null, null), next = neighbour),
+            NavigationProgress("tour", legIndex = 0, state = NavigationState.NAVIGATING),
+        )
+        engine.onLocation(first.coordinate, 0L)
+        engine.onTick(1_000L)
+
+        (2_000L..12_000L step 1_000L).forEach { now -> engine.onLocation(neighbour.coordinate, now) }
+        engine.onTick(13_000L)
+
+        assertEquals(1, engine.progress.legIndex)
+        assertEquals(NavigationState.ARRIVING, engine.onLocation(neighbour.coordinate, 14_000L).progress.state)
+    }
+
+    @Test
+    fun `a stay taken up again after a restart ends by walking once the user was seen at the place`() {
+        val engine = NavigationEngine(
+            plan(MapProvider.GOOGLE, listOf(null, null, null)),
+            NavigationProgress("tour", state = NavigationState.DWELLING, completedPointIds = setOf("a"), dwellingUntilEpochMillis = 900_000L),
+        )
+        (0L..30_000L step 1_000L).forEach { now -> engine.onLocation(GeoPoint(0.007 + now / 1e7, 0.002), now) }
+        assertEquals("nothing says that they were there", NavigationState.DWELLING, engine.progress.state)
+        engine.onLocation(first.coordinate, 31_000L)
+        (32_000L..42_000L step 1_000L).forEach { now -> engine.onLocation(GeoPoint(0.005, 0.002), now) }
+        assertEquals(NavigationState.NEXT_STOP, engine.progress.state)
+    }
+
+    @Test
+    fun `a ride that runs late does not leave its place before it got there`() {
+        val plan = plan(MapProvider.GOOGLE, listOf(null, null, null)).let { plan ->
+            val ride = TransitLegDetails(vehicleMode = "BUS", arrivalTime = "1970-01-01T00:01:00Z")
+            plan.copy(mode = TravelMode.TRANSIT, legs = listOf(plan.legs[0].copy(mode = TravelMode.TRANSIT, transit = ride, steps = emptyList()), plan.legs[1]))
+        }
+        val engine = NavigationEngine(plan, NavigationProgress("tour", state = NavigationState.NAVIGATING))
+        engine.onLocation(start, 50_000L)
+        engine.onTick(60_000L)
+        engine.onTick(61_000L)
+        assertEquals("the timetable says they are there", NavigationState.DWELLING, engine.progress.state)
+        // The bus is still on its way, 11 m further every second.
+        (62_000L..90_000L step 1_000L).forEach { now -> engine.onLocation(GeoPoint((now - 62_000L) / 1e7, 0.0), now) }
+        assertEquals(NavigationState.DWELLING, engine.progress.state)
+
+        engine.onLocation(first.coordinate, 200_000L)
+        (201_000L..211_000L step 1_000L).forEach { now -> engine.onLocation(GeoPoint(0.005, 0.002), now) }
+        assertEquals("from there on the stay ends as any other", NavigationState.NEXT_STOP, engine.progress.state)
+    }
+
+    @Test
+    fun `looking for a place to park does not end the stay, driving on does`() {
+        val far = point("b", GeoPoint(0.05, 0.002))
+        val plan = plan(MapProvider.GOOGLE, listOf(null, null, null), next = far).copy(mode = TravelMode.DRIVE)
+        val engine = NavigationEngine(plan, NavigationProgress("tour", state = NavigationState.NAVIGATING))
+        engine.onLocation(first.coordinate, 1_000L)
+        engine.onTick(2_000L)
+        (3_000L..120_000L step 1_000L).forEach { now -> engine.onLocation(GeoPoint(0.0065, 0.002), now) } // 278 m on
+        assertEquals(NavigationState.DWELLING, engine.progress.state)
+        (121_000L..151_000L step 1_000L).forEach { now -> engine.onLocation(GeoPoint(0.009, 0.002), now) } // 556 m on
+        assertEquals(NavigationState.NEXT_STOP, engine.progress.state)
+    }
+
+    private fun stayingAtFirst(): NavigationEngine = engineFor(MapProvider.GOOGLE, null, null, null).apply {
+        onLocation(first.coordinate, 1_000L)
+        onTick(2_000L)
+        assertEquals(NavigationState.DWELLING, progress.state)
+    }
+
+    private fun engineFor(provider: MapProvider, vararg turns: TurnKind?) = NavigationEngine(
+        plan(provider, turns.toList()),
+        NavigationProgress("tour", state = NavigationState.NAVIGATING),
+    )
+
+    private fun plan(provider: MapProvider, turns: List<TurnKind?>, next: PilgrimagePoint = second): TourPlan {
+        val steps = turns.zip(listOf(start, turn, secondTurn)).mapIndexed { index, (kind, at) -> RouteStep("step $index", 185.0, 130.0, at, kind) }
+        val legs = listOf(
+            leg(listOf(start, turn, secondTurn, first.coordinate), steps, provider, "a", 555.0),
+            leg(listOf(first.coordinate, next.coordinate), emptyList(), provider, "b", 222.0),
+        )
+        return TourPlan(
+            id = "tour", anime = Anime(1, "Test"), selectedPoints = listOf(first, next), orderedPoints = listOf(first, next),
+            legs = legs, mode = TravelMode.WALK, objective = RouteObjective.FASTEST, endPolicy = EndPolicy.OPEN,
+            estimatedDurationSeconds = 600.0, attribution = emptyList(), dwellMinutes = 15,
+        )
+    }
+
+    private fun leg(geometry: List<GeoPoint>, steps: List<RouteStep>, provider: MapProvider, destination: String, meters: Double) = TourLeg(
+        from = geometry.first(), to = geometry.last(), mode = TravelMode.WALK, geometry = geometry, steps = steps,
+        distanceMeters = meters, durationSeconds = 300.0, source = "test", provider = provider, destinationPointId = destination,
+    )
+
+    private fun point(id: String, coordinate: GeoPoint) = PilgrimagePoint(id, id, coordinate)
+}

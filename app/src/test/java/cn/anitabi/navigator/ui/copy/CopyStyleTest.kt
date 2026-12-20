@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.ui.copy
 
 import cn.anitabi.navigator.core.model.ExternalMapApp
+import cn.anitabi.navigator.core.model.TurnKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,7 +11,7 @@ import java.lang.reflect.Modifier
 class CopyStyleTest {
     private val objects: List<Any> = listOf(
         CommonCopy, HomeCopy, SearchCopy, WorkCopy, ScopeCopy, PointCopy, TripCopy, TripsCopy,
-        PlannerCopy, PreviewCopy, RouteMapCopy, NavigationCopy, FutureStopsCopy, SavedTripCopy, SettingsCopy, UpdateCopy, WelcomeCopy, PermissionCopy,
+        PlannerCopy, PreviewCopy, RouteMapCopy, NavigationCopy, GuidanceCopy, FutureStopsCopy, SavedTripCopy, SettingsCopy, UpdateCopy, WelcomeCopy, PermissionCopy,
         MessageCopy, RouteErrorCopy, DraftCopy, ImageCopy, MapCopy, TransitCopy, ExternalMapCopy,
     )
 
@@ -43,6 +44,16 @@ class CopyStyleTest {
         "navStops" to NavigationCopy.stopCount(4),
         "navPlatform" to NavigationCopy.platform("A"),
         "navProgress" to NavigationCopy.progress(1, 3),
+        "navArrivedAt" to NavigationCopy.arrivedAt("海港站"),
+        "navNextStop" to NavigationCopy.nextStop("海港站"),
+        "navArrival" to NavigationCopy.arrival("12:27"),
+        "navDone" to NavigationCopy.done(1, 3),
+        "guideArrive" to GuidanceCopy.arriveAt("海港站"),
+        "guideWalk" to GuidanceCopy.walkTo("海港站"),
+        "guideHead" to GuidanceCopy.headTo("海港站"),
+        "guideAlight" to GuidanceCopy.alightAt("海港站", 4),
+        "guideAlightOnly" to GuidanceCopy.alightAt("海港站", null),
+        "guideDeparts" to GuidanceCopy.departs("10:27"),
         "segment" to RouteErrorCopy.segment(2, 5),
         "segmentMissing" to RouteErrorCopy.segmentMissing(2, 5),
         "latitude" to RouteErrorCopy.latitude("35.000000"),
@@ -61,7 +72,13 @@ class CopyStyleTest {
         "updateAvailable" to UpdateCopy.available("0.4.2", 53),
         "updateDownloading" to UpdateCopy.downloading(42),
         "updateReady" to UpdateCopy.ready("0.4.2"),
-    ) + ExternalMapApp.entries.flatMap { app ->
+    ) + TurnKind.entries.flatMap { turn ->
+        listOf(
+            "turn$turn" to GuidanceCopy.turn(turn),
+            "then$turn" to GuidanceCopy.then(turn),
+            "inDistance$turn" to GuidanceCopy.inDistance(CommonCopy.distance(120.0), GuidanceCopy.turn(turn)),
+        )
+    } + ExternalMapApp.entries.flatMap { app ->
         listOf(
             "externalName$app" to ExternalMapCopy.name(app),
             "externalPreview$app" to ExternalMapCopy.preview(app),

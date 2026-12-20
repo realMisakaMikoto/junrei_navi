@@ -13,36 +13,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.TestTags
-import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
-import cn.anitabi.navigator.ui.design.Figure
-import cn.anitabi.navigator.ui.design.IconAction
 import cn.anitabi.navigator.ui.design.InkButton
 import cn.anitabi.navigator.ui.design.InkProgress
 import cn.anitabi.navigator.ui.design.LocalAppColors
@@ -54,18 +48,21 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.planner.ExternalMapAction
-import java.time.LocalTime
-import kotlinx.coroutines.delay
 
 private val COMPACT_PANEL_HEIGHT = 360.dp
 private const val LARGE_FONT_SCALE = 1.5f
 
+/** Going on is what nearly everyone wants at a place, so its button is the wider one. */
+private const val GO_ON_WEIGHT = 2f
+
 /** Everything the navigation card can ask for. Defaults do nothing, so tests pass only what they check. */
 internal class NavigationActions(
-    /** Leaves the screen; navigation keeps running and home offers a way back. Null hides the button. */
+    /** Leaves the screen; navigation keeps running and home offers a way back. Null hides every button for it. */
     val onBack: (() -> Unit)? = null,
     val onStop: () -> Unit = {},
     val onArrived: () -> Unit = {},
+    /** Ends the stay at a place and goes on to the next one, or finishes after the last. */
+    val onLeaveStop: () -> Unit = {},
     val onRefreshTransit: () -> Unit = {},
     val onEditFuture: () -> Unit = {},
     /** Goes on in a map app after the rest of the route could not be planned. */
@@ -77,9 +74,9 @@ internal class NavigationActions(
 )
 
 /**
- * Card slots for the navigation screen. The header names the tour and the next stop and stays
- * visible at every card height; the body holds progress, the transit leg and the stop list;
- * the footer keeps the actions within reach.
+ * Card slots for the navigation screen. The header tells what counts right now and stays visible
+ * at every card height; the body holds progress, the transit leg and the stop list; the footer
+ * keeps the main step within reach wherever the card is open by itself.
  */
 internal fun navigationSlots(
     plan: TourPlan,
@@ -87,7 +84,7 @@ internal fun navigationSlots(
     actions: NavigationActions,
     showTransit: Boolean,
 ): LayerSlots = LayerSlots(
-    header = { NavigationHeader(plan, state, actions.onBack) },
+    header = { NavigationHeader(plan, state, actions) },
     body = {
         Column(
             Modifier
@@ -96,8 +93,7 @@ internal fun navigationSlots(
                 .testTag(TestTags.NAVIGATION_CONTROL_PANEL),
         ) { NavigationBody(plan, state, actions, showTransit) }
     },
-    // A trip in a map app has nothing left to press once it is over.
-    footer = if (plan.externalMap != null && isTerminal(state.progress?.state)) null else ({ NavigationFooter(plan, state, actions) }),
+    footer = if (hasFooter(plan, state)) ({ NavigationFooter(plan, state, actions) }) else null,
 )
 
 /**
@@ -140,73 +136,20 @@ internal fun NavigationDetailPanel(
                         .verticalScroll(rememberScrollState())
                         .then(padded),
                 ) {
-                    NavigationHeader(plan, state, onBack = null)
+                    NavigationHeader(plan, state, actions)
                     NavigationBody(plan, state, actions, transitDetailsScrollable)
-                    NavigationFooter(plan, state, actions)
+                    if (hasFooter(plan, state)) NavigationFooter(plan, state, actions)
                 }
             } else {
                 Column(Modifier.fillMaxSize().then(padded)) {
-                    NavigationHeader(plan, state, onBack = null)
+                    NavigationHeader(plan, state, actions)
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                         NavigationBody(plan, state, actions, transitDetailsScrollable)
                     }
-                    NavigationFooter(plan, state, actions)
+                    if (hasFooter(plan, state)) NavigationFooter(plan, state, actions)
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun NavigationHeader(plan: TourPlan, state: NavigationRuntimeState, onBack: (() -> Unit)?) {
-    val c = LocalAppColors.current
-    Column(Modifier.fillMaxWidth().padding(bottom = Space.xs)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f).padding(top = Space.xs)) {
-                Text(
-                    plan.anime.nameCn ?: plan.anime.name,
-                    color = c.inkMuted,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    navigationHeadline(plan, state),
-                    color = c.ink,
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics {
-                        heading()
-                        liveRegion = LiveRegionMode.Polite
-                    },
-                )
-            }
-            if (onBack != null) IconAction(Icons.Rounded.Close, CommonCopy.BACK, onBack)
-        }
-        // The header shows at every card height, so the two figures worth a glance live in it.
-        navigationGlance(plan, state)?.let { glance -> GlanceRow(glance) }
-    }
-}
-
-/** How often the arrival time is worked out again while no new position arrives; it shows minutes. */
-private const val CLOCK_TICK_MILLIS = 10_000L
-
-/** How far the stop is, and when the user gets there at the planned pace. */
-@Composable
-private fun GlanceRow(glance: NavigationGlance) {
-    // Standing still leaves the time left unchanged, but the clock moves on and the arrival with it.
-    val now by produceState(LocalTime.now(), glance) {
-        value = LocalTime.now()
-        while (true) {
-            delay(CLOCK_TICK_MILLIS)
-            value = LocalTime.now()
-        }
-    }
-    // Large text puts the second figure under the first instead of breaking it in two.
-    FlowRow(Modifier.fillMaxWidth().padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.xxl)) {
-        Figure(CommonCopy.distance(glance.distanceMeters), caption = NavigationCopy.LEFT)
-        glance.secondsLeft?.let { seconds -> Figure(arrivalClock(seconds, now), caption = NavigationCopy.ARRIVAL) }
     }
 }
 
@@ -219,10 +162,16 @@ private fun NavigationBody(
 ) {
     val c = LocalAppColors.current
     val progress = state.progress
-    navigationStatusLine(plan, state)?.let { line ->
-        Text(line, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
+    val kind = navigationKind(plan, state)
+    val isGuided = state.isRunning && !isTerminal(progress?.state)
+    // At a place the header has said it all, and on the road the next turn stands at the top of the map.
+    val saysInstruction = kind != NavigationKind.AT_STOP && !(kind == NavigationKind.ROAD && isGuided)
+    if (!headerSaysStatus(plan, state)) {
+        navigationStatusLine(plan, state)?.let { line ->
+            Text(line, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
+        }
     }
-    if (state.instruction.isNotBlank() && state.instruction != navigationHeadline(plan, state)) {
+    if (saysInstruction && state.instruction.isNotBlank() && state.instruction != navigationHeadline(plan, state)) {
         Text(
             state.instruction,
             color = c.ink,
@@ -248,11 +197,17 @@ private fun NavigationBody(
         Notice(message, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, warning = true)
     }
     if (state.offersExternalMap) ExternalMapAction(actions.onUseExternalMap)
-    if (plan.externalMap != null && !isTerminal(progress?.state)) ExternalTripSettings()
-    val openBackgroundSettings = actions.onOpenBackgroundSettings
-    if (openBackgroundSettings != null && state.isRunning && !isTerminal(progress?.state)) {
-        BackgroundTip(onOpen = openBackgroundSettings, onDismiss = actions.onDismissBackgroundTip)
+    if (kind == NavigationKind.ROAD && isGuided && !isNearStop(plan, state)) {
+        OutlineButton(
+            NavigationCopy.I_ARRIVED,
+            onClick = actions.onArrived,
+            enabled = progress?.state == NavigationState.NAVIGATING,
+            icon = Icons.Rounded.Flag,
+            modifier = Modifier.fillMaxWidth().padding(top = Space.m),
+        )
     }
+    if (plan.externalMap != null && !isTerminal(progress?.state)) ExternalTripSettings()
+    if (kind == NavigationKind.TRANSIT || kind == NavigationKind.EXTERNAL) BackgroundTip(state, actions)
     if (showTransit) {
         TransitJourneyDetails(
             activeLeg(plan, state),
@@ -282,37 +237,88 @@ private fun NavigationBody(
         style = MaterialTheme.typography.labelMedium,
         modifier = Modifier.padding(top = Space.m, bottom = Space.s),
     )
+    val leave = actions.onBack
+    if (leave != null && isGuided && plan.externalMap == null) TextAction(NavigationCopy.KEEP_RUNNING, leave)
 }
 
-/** Shown once: navigation stops when the phone locks unless the system lets it run. */
+/**
+ * Shown once: navigation stops when the phone locks unless the system lets it run. On the road
+ * the card is closed, so there it stands in the header; a hint nobody sees is none. At a place
+ * the user has seen it on the way there.
+ */
 @Composable
-private fun BackgroundTip(onOpen: () -> Unit, onDismiss: () -> Unit) {
+internal fun BackgroundTip(state: NavigationRuntimeState, actions: NavigationActions) {
+    val onOpen = actions.onOpenBackgroundSettings ?: return
+    if (!state.isRunning || isTerminal(state.progress?.state)) return
     Column(Modifier.fillMaxWidth().padding(top = Space.s)) {
         Notice(PermissionCopy.BACKGROUND_TIP)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextAction(PermissionCopy.NOT_NOW, onDismiss)
+            TextAction(PermissionCopy.NOT_NOW, actions.onDismissBackgroundTip)
             TextAction(SettingsCopy.OPEN_SYSTEM_SETTINGS, onOpen)
         }
     }
+}
+
+/** On the road the buttons stand in the header, and a trip in a map app has none once it is over. */
+private fun hasFooter(plan: TourPlan, state: NavigationRuntimeState): Boolean = when (navigationKind(plan, state)) {
+    NavigationKind.ROAD -> !state.isRunning || isTerminal(state.progress?.state)
+    NavigationKind.EXTERNAL -> !isTerminal(state.progress?.state)
+    NavigationKind.TRANSIT, NavigationKind.AT_STOP, NavigationKind.RECOVER -> true
 }
 
 @Composable
 private fun NavigationFooter(plan: TourPlan, state: NavigationRuntimeState, actions: NavigationActions) {
     val externalMap = plan.externalMap
     val progress = state.progress
-    if (externalMap != null && progress != null) {
-        ExternalTripFooter(externalMap, state, progress, actions.externalTrip)
-        return
+    val kind = navigationKind(plan, state)
+    val fill = Modifier.fillMaxWidth()
+    when {
+        externalMap != null && progress != null -> ExternalTripFooter(externalMap, state, progress, actions.externalTrip)
+        kind == NavigationKind.RECOVER -> RecoverFooter(actions)
+        kind == NavigationKind.AT_STOP -> StopFooter(plan, state, actions)
+        isTerminal(progress?.state) -> InkButton(NavigationCopy.BACK_HOME, onClick = actions.onStop, modifier = fill)
+        !state.isRunning -> OutlineButton(NavigationCopy.END, onClick = actions.onStop, modifier = fill)
+        else -> InkButton(
+            NavigationCopy.ARRIVED,
+            onClick = actions.onArrived,
+            enabled = progress?.state == NavigationState.NAVIGATING,
+            icon = Icons.Rounded.Flag,
+            modifier = fill,
+        )
     }
+}
+
+@Composable
+private fun RecoverFooter(actions: NavigationActions) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
         OutlineButton(NavigationCopy.END, onClick = actions.onStop, modifier = Modifier.weight(1f))
         InkButton(
             NavigationCopy.ARRIVED,
             onClick = actions.onArrived,
-            enabled = state.isRunning && progress?.state == NavigationState.NAVIGATING,
+            enabled = false,
             icon = Icons.Rounded.Flag,
             modifier = Modifier.weight(1f),
         )
     }
 }
 
+/** On to the next place in one step; after the last one the same step finishes the trip. */
+@Composable
+private fun StopFooter(plan: TourPlan, state: NavigationRuntimeState, actions: NavigationActions) {
+    val hasRoute = plan.legs.isNotEmpty()
+    if (hasRoute && nextStop(plan, state) == null) {
+        InkButton(NavigationCopy.FINISH, onClick = actions.onLeaveStop, icon = Icons.Rounded.Check, modifier = Modifier.fillMaxWidth())
+        return
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+        OutlineButton(NavigationCopy.END_NOW, onClick = actions.onStop, modifier = Modifier.weight(1f))
+        if (hasRoute) {
+            InkButton(
+                NavigationCopy.GO_ON,
+                onClick = actions.onLeaveStop,
+                icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                modifier = Modifier.weight(GO_ON_WEIGHT),
+            )
+        }
+    }
+}
