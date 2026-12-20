@@ -38,6 +38,16 @@ class StoredTourV2Test {
     }
 
     @Test
+    fun `places reached before a new route come first when a trip is read back`() {
+        val points = listOf("s", "a", "c", "d").map { PilgrimagePoint(it, it, GeoPoint(35.0, 139.0 + it.first().code / 100.0)) }
+        // Planned again after s and a: the stored order holds only what was left.
+        val replanned = legacyPlan().copy(selectedPoints = points, orderedPoints = points.drop(2), legs = emptyList())
+        val stored = StoredTourV2.from(replanned, NavigationProgress(replanned.id, completedPointIds = setOf("s", "a")))
+
+        assertEquals(listOf("s", "a", "c", "d"), stored.toUnresolvedPlan().orderedPoints.map(PilgrimagePoint::id))
+    }
+
+    @Test
     fun `stored tour conversion is idempotent`() {
         val first = StoredTourV2.from(legacyPlan(), null)
         val decoded = json.decodeFromString(StoredTourV2.serializer(), json.encodeToString(first))

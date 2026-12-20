@@ -51,6 +51,39 @@ class NavigationEngineTest {
     }
 
     @Test
+    fun `a trip stopped during a stay goes on to the next place, not back to the one reached`() {
+        val plan = planWithTwoStops(dwellMinutes = 15)
+        // "结束" while staying at a keeps the leg to a and the place as reached, and saves the trip as planned.
+        val stopped = NavigationProgress(plan.id, legIndex = 0, stepIndex = 2, completedPointIds = setOf("a"))
+        val engine = NavigationEngine(plan, stopped)
+
+        assertEquals(NavigationState.NAVIGATING, engine.start().progress.state)
+        assertEquals(1, engine.progress.legIndex)
+        assertEquals(0, engine.progress.stepIndex)
+        // Still standing at a does not start a second stay there.
+        assertEquals(NavigationState.NAVIGATING, engine.onLocation(plan.legs[0].to, 1_000L).progress.state)
+    }
+
+    @Test
+    fun `a trip stopped at its last place is complete when continued`() {
+        val plan = planWithTwoStops(dwellMinutes = 15)
+        val stopped = NavigationProgress(plan.id, legIndex = 1, completedPointIds = setOf("a", "b"))
+
+        assertEquals(NavigationState.COMPLETED, NavigationEngine(plan, stopped).start().progress.state)
+    }
+
+    @Test
+    fun `a trip stopped on the way keeps its leg and step`() {
+        val plan = planWithTwoStops(dwellMinutes = 15)
+        val stopped = NavigationProgress(plan.id, legIndex = 1, stepIndex = 2, completedPointIds = setOf("a"))
+        val engine = NavigationEngine(plan, stopped)
+
+        engine.start()
+        assertEquals(1, engine.progress.legIndex)
+        assertEquals(2, engine.progress.stepIndex)
+    }
+
+    @Test
     fun `arrival dwell next stop and completion follow the documented state sequence`() {
         val plan = planWithTwoStops(dwellMinutes = 1)
         val engine = NavigationEngine(plan)

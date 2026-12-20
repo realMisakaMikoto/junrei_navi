@@ -47,6 +47,7 @@ import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
+import cn.anitabi.navigator.ui.map.firstStopNumber
 import cn.anitabi.navigator.ui.planner.ExternalMapAction
 
 private val COMPACT_PANEL_HEIGHT = 360.dp
@@ -230,6 +231,7 @@ private fun NavigationBody(
         points = plan.orderedPoints,
         completedIds = progress?.completedPointIds.orEmpty(),
         currentId = navigationTargetId(plan, state).takeUnless { isTerminal(progress?.state) },
+        firstNumber = firstStopNumber(plan, progress?.completedPointIds.orEmpty()),
     )
     Text(
         navigationSource(plan),

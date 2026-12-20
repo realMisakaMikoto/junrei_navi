@@ -337,6 +337,84 @@ class AppShellInstrumentedTest {
     }
 
     @Test
+    fun aReplannedTripKeepsStopNumbersAndAStoppedOneLeavesHome() {
+        assertFalse(AndroidLocationProvider.hasLocationPermission(application))
+        val originalRuntime = NavigationRuntime.state.value
+        val originalActiveTourId = ActiveNavigationStore.get(application)
+        val running = replannedRuntime()
+        val stopNumber = { number: Int ->
+            hasText("$number") and hasAnyAncestor(hasTestTag(TestTags.SHEET))
+        }
+        try {
+            NavigationRuntime.set(running)
+            ActivityScenario.launch(MainActivity::class.java).use {
+                composeRule.waitUntil(timeoutMillis = 15_000) {
+                    composeRule.onAllNodesWithTag(TestTags.NAVIGATION_HEADER).fetchSemanticsNodes().isNotEmpty()
+                }
+                composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
+                composeRule.waitUntil(timeoutMillis = 10_000) {
+                    composeRule.onAllNodes(stopNumber(2), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                }
+                composeRule.onAllNodes(stopNumber(1), useUnmergedTree = true).assertCountEquals(0)
+
+                // "结束" stops guidance; the trip waits in 我的行程, not on the home screen.
+                NavigationRuntime.set(stopped(running))
+                Espresso.pressBack()
+                awaitHome()
+                composeRule.onNodeWithText(HomeCopy.BACK_TO_NAV).assertDoesNotExist()
+                composeRule.onNodeWithText(TripsCopy.progress(1, 2), substring = true).assertDoesNotExist()
+            }
+        } finally {
+            NavigationRuntime.set(originalRuntime)
+            if (originalActiveTourId == null) ActiveNavigationStore.clear(application)
+            else ActiveNavigationStore.set(application, originalActiveTourId)
+        }
+    }
+
+    /** The first place was reached, then the rest was planned again: only the last one is in the order. */
+    private fun replannedRuntime(): NavigationRuntimeState {
+        val fixture = SyntheticDiscoveryFixture.snapshot()
+        val points = fixture.points.map { it.toPilgrimagePoint() }
+        val plan = TourPlan(
+            id = "synthetic-app-shell-replanned-tour",
+            anime = fixture.subjects.single().anime,
+            selectedPoints = points,
+            orderedPoints = listOf(points.last()),
+            legs = listOf(TourLeg(
+                from = points.first().coordinate, to = points.last().coordinate,
+                mode = TravelMode.WALK, geometry = emptyList(), steps = emptyList(),
+                distanceMeters = 0.0, durationSeconds = 0.0, source = AMAP_WEB_SERVICE_SOURCE,
+                provider = MapProvider.AMAP, destinationPointId = points.last().id,
+            )),
+            mode = TravelMode.WALK,
+            objective = RouteObjective.FASTEST,
+            endPolicy = EndPolicy.OPEN,
+            estimatedDurationSeconds = 0.0,
+            attribution = emptyList(),
+            initialStart = points.first().coordinate,
+            state = NavigationState.NAVIGATING,
+            mapProvider = MapProvider.AMAP,
+            regionDataVersion = TEST_REGION_DATA_VERSION,
+        )
+        return NavigationRuntimeState(
+            plan = plan,
+            progress = NavigationProgress(
+                tourId = plan.id, completedPointIds = setOf(points.first().id),
+                state = NavigationState.NAVIGATING,
+            ),
+            instruction = "Synthetic replanned navigation",
+            isRunning = true,
+        )
+    }
+
+    /** What "结束" leaves: guidance off, the progress saved as planned with what was reached. */
+    private fun stopped(running: NavigationRuntimeState) = running.copy(
+        progress = running.progress?.copy(state = NavigationState.PLANNED),
+        instruction = "Synthetic stopped navigation",
+        isRunning = false,
+    )
+
+    @Test
     fun appearanceChangesImmediatelyAndPersistsAcrossFreshLaunch() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitHome()

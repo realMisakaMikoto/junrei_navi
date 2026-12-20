@@ -164,6 +164,29 @@ class FrontendRemainingFlowsTest {
     }
 
     @Test
+    fun aTripStoppedPartWayOffersGoingOnAndPlanningAgain() = runBlocking<Unit> {
+        val repository = repository()
+        val plan = fixturePlan()
+        // What "结束" saves: planned again, with the first place reached.
+        repository.save(plan, NavigationProgress(plan.id, completedPointIds = setOf(plan.orderedPoints.first().id)))
+        val expected = requireNotNull(repository.get(plan.id))
+        var resumed: SavedTour? = null
+        var replanned: SavedTour? = null
+        composeRule.setContent {
+            AnitabiTheme {
+                SavedTripRoute(repository, plan.id, onBack = {},
+                    onResume = { resumed = it }, onReplan = { replanned = it }, map = { _, _ -> })
+            }
+        }
+        composeRule.onNodeWithText(REPLAN).assertIsDisplayed().assertIsEnabled()
+        composeRule.onNodeWithText(CONTINUE).assertIsDisplayed().assertIsEnabled().performClick()
+        composeRule.runOnIdle { assertEquals(expected, resumed); assertEquals(null, replanned) }
+        composeRule.onNodeWithText(REPLAN).performClick()
+        composeRule.runOnIdle { assertEquals(expected, replanned) }
+        assertEquals(expected, repository.get(plan.id))
+    }
+
+    @Test
     fun futureEditorKeepsFixedEndAndShowsConcurrentStateFailureWithoutSaving() = runBlocking<Unit> {
         val repository = repository()
         val base = fixturePlan()

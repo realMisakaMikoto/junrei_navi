@@ -61,15 +61,32 @@ internal data class RouteMapContent(
     val transit: Boolean = false,
     /** Stops carry their visiting order only once a route exists; before that they are plain dots. */
     val numbered: Boolean = true,
+    /** The number of the first stop drawn; stops reached before a new route was planned come first. */
+    val firstNumber: Int = 1,
 )
 
 /** A planned route, or null when its legs or coordinate system do not match the map. */
-internal fun routeMapContent(plan: TourPlan): RouteMapContent? =
+internal fun routeMapContent(plan: TourPlan, completedIds: Set<String> = emptySet()): RouteMapContent? =
     if (routeGeometryMismatch(plan) != null) {
         null
     } else {
-        RouteMapContent(plan.orderedPoints, plan.legs, plan.mode == TravelMode.TRANSIT)
+        RouteMapContent(
+            plan.orderedPoints,
+            plan.legs,
+            plan.mode == TravelMode.TRANSIT,
+            firstNumber = firstStopNumber(plan, completedIds),
+        )
     }
+
+/**
+ * A new route is planned only for the stops still ahead, so the reached ones drop out of the
+ * order. They keep their numbers: the first stop in the order comes after them.
+ */
+internal fun firstStopNumber(plan: TourPlan, completedIds: Set<String>): Int {
+    if (completedIds.isEmpty()) return 1
+    val inOrder = plan.orderedPoints.mapTo(HashSet(), PilgrimagePoint::id)
+    return 1 + plan.selectedPoints.count { it.id in completedIds && it.id !in inOrder }
+}
 
 /** Stops before a route exists. Every place shares the one WGS-84 map. */
 internal fun stopsMapContent(points: List<PilgrimagePoint>): RouteMapContent? =
@@ -117,8 +134,10 @@ internal fun RouteMap(
     val statusTop = WindowInsets.statusBars.getTop(density)
     val insets = padding.toPx(density, LocalLayoutDirection.current).let { it.copy(top = maxOf(it.top, statusTop)) }
     val colors = routeColors()
-    val stopIcons = remember(content.stops.size, content.numbered, colors, density) {
-        List(content.stops.size) { index -> stopBitmap((index + 1).takeIf { content.numbered }, density, colors) }
+    val stopIcons = remember(content.stops.size, content.numbered, content.firstNumber, colors, density) {
+        List(content.stops.size) { index ->
+            stopBitmap((content.firstNumber + index).takeIf { content.numbered }, density, colors)
+        }
     }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }

@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui.home
 
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.RouteObjective
@@ -199,11 +200,35 @@ class HomeModelTest {
 
         assertEquals(null, ongoingTrip(NavigationRuntimeState()))
         assertEquals(OngoingTrip("W7-cn", done = 1, total = 3),
-            ongoingTrip(NavigationRuntimeState(plan = plan, progress = progress(NavigationState.NAVIGATING))))
+            ongoingTrip(NavigationRuntimeState(plan = plan, progress = progress(NavigationState.NAVIGATING), isRunning = true)))
         assertEquals(OngoingTrip("W7-cn", done = 0, total = 3), ongoingTrip(NavigationRuntimeState(plan = plan)))
         assertEquals(null, ongoingTrip(NavigationRuntimeState(plan = plan, progress = progress(NavigationState.COMPLETED))))
         assertEquals(null, ongoingTrip(NavigationRuntimeState(plan = plan, progress = progress(NavigationState.ENDED))))
         assertEquals("W7", ongoingTrip(NavigationRuntimeState(plan = plan.copy(anime = Anime(7, "W7"))))?.title)
+    }
+
+    @Test fun aTripEndedOnItsScreenLeavesTheHomeScreen() {
+        val stops = listOf("a", "b").map { PilgrimagePoint(it, "S-$it", GeoPoint(1.0, 2.0)) }
+        val plan = TourPlan(
+            id = "t", anime = Anime(7, "W7"), selectedPoints = stops, orderedPoints = stops,
+            legs = emptyList(), mode = TravelMode.WALK, objective = RouteObjective.SHORTEST,
+            endPolicy = EndPolicy.OPEN, estimatedDurationSeconds = 0.0, attribution = emptyList(),
+        )
+        val stopped = NavigationRuntimeState(
+            plan = plan,
+            // What "结束" leaves: the progress is saved as planned, with the place reached.
+            progress = NavigationProgress("t", completedPointIds = setOf("a"), state = NavigationState.PLANNED),
+            isRunning = false,
+        )
+
+        // "结束" keeps the trip in 我的行程 to go on later; home no longer calls it under way.
+        assertEquals(null, ongoingTrip(stopped))
+        // A trip that could not be saved or restored still leads back to its message.
+        assertEquals("W7", ongoingTrip(stopped.copy(errorMessage = "x"))?.title)
+        // A new route is being asked for: guidance goes on.
+        assertEquals("W7", ongoingTrip(stopped.copy(isRerouting = true))?.title)
+        // A trip in a map app waits on its own card between legs.
+        assertEquals("W7", ongoingTrip(stopped.copy(plan = plan.copy(externalMap = ExternalMapApp.AMAP)))?.title)
     }
 
     @Test
