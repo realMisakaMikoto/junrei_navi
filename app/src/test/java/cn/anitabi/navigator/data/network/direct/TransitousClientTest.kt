@@ -104,6 +104,43 @@ class TransitousClientTest {
     }
 
     @Test
+    fun `a ride whose shape it could not cover in its time is drawn and measured stop to stop`() {
+        // Modelled on a two-minute hop between neighbouring stations 803 m apart that came with a 13.7 km loop.
+        script(plan(rideAlong(listOf(HOP_FROM, HOP_TO), LOOP, 120)))
+        val hop = route()
+        val hopRide = hop.legs.single().steps.single()
+        assertEquals(listOf(HOP_FROM, HOP_TO), PolylineDecoder.decode(requireNotNull(hopRide.encodedPolyline), 5))
+        assertEquals(listOf(HOP_FROM, HOP_TO), PolylineDecoder.decode(requireNotNull(hop.encodedPolyline), 5))
+        assertEquals(801.0, hopRide.distanceMeters, 0.0)
+        assertEquals(801.0, hop.distanceMeters, 0.0)
+
+        // Stops in between are joined in their order: 2.9 times as long as they are, at 100 km/h.
+        script(plan(rideAlong(LINE_STOPS, LINE_DETOUR, 420)))
+        val lineRide = route().legs.single().steps.single()
+        assertEquals(LINE_STOPS, PolylineDecoder.decode(requireNotNull(lineRide.encodedPolyline), 5))
+        assertEquals(4_003.0, lineRide.distanceMeters, 0.0)
+        assertEquals(4, lineRide.transit?.stopCount)
+    }
+
+    @Test
+    fun `a long shape the ride can cover in its time, or cannot be checked, is kept`() {
+        val kept = listOf(
+            // Switchbacks up a hill: 3.7 times as long as its stops, at 22 km/h.
+            Triple(rideAlong(listOf(HILL_FOOT, HILL_TOP), SWITCHBACKS, 600), SWITCHBACKS, 3_655.0),
+            // A fast train round a curve: 1.4 times as long as its stops, at 70 km/h.
+            Triple(rideAlong(listOf(CURVE_FROM, CURVE_TO), CURVE, 240), CURVE, 4_679.0),
+            // A loop whose arrival stop has no place to measure it against.
+            Triple(rideAlong(listOf(HOP_FROM, HOP_TO), LOOP, 120, placeless = true), LOOP, 14_225.0),
+        )
+        kept.forEach { (itinerary, shape, meters) ->
+            script(plan(itinerary))
+            val ride = route().legs.single().steps.single()
+            assertEquals(shape, PolylineDecoder.decode(requireNotNull(ride.encodedPolyline), 5))
+            assertEquals(meters, ride.distanceMeters, 0.0)
+        }
+    }
+
+    @Test
     fun `a walk all the way and a cancelled ride are never given as a ride`() {
         for (useless in listOf(plan(WALK_ONLY), plan(ride(cancelled = true)), plan())) {
             script(useless, useless)
@@ -207,6 +244,19 @@ class TransitousClientTest {
         val STOP_A = GeoPoint(10.002, 40.002)
         val STOP_B = GeoPoint(10.05, 40.05)
         val DESTINATION = GeoPoint(10.051, 40.052)
+
+        // Rides measured against their stops joined in order.
+        val HOP_FROM = GeoPoint(10.1, 40.1)
+        val HOP_TO = GeoPoint(10.1072, 40.1)
+        val LOOP = listOf(HOP_FROM, GeoPoint(10.08, 40.1), GeoPoint(10.08, 40.128), GeoPoint(10.12, 40.128), GeoPoint(10.12, 40.1), HOP_TO)
+        val LINE_STOPS = listOf(10.2, 10.209, 10.218, 10.227, 10.236).map { GeoPoint(it, 40.1) }
+        val LINE_DETOUR = listOf(GeoPoint(10.2, 40.1), GeoPoint(10.2, 40.135), GeoPoint(10.236, 40.135), GeoPoint(10.236, 40.1))
+        val HILL_FOOT = GeoPoint(10.3, 40.1)
+        val HILL_TOP = GeoPoint(10.309, 40.1)
+        val SWITCHBACKS = listOf(HILL_FOOT, GeoPoint(10.303, 40.108), GeoPoint(10.306, 40.092), HILL_TOP)
+        val CURVE_FROM = GeoPoint(10.4, 40.1)
+        val CURVE_TO = GeoPoint(10.43, 40.1)
+        val CURVE = listOf(CURVE_FROM, GeoPoint(10.415, 40.115), CURVE_TO)
         val WALK_ONLY = """{"duration":3600,"startTime":"2026-12-15T01:00:00Z","endTime":"2026-12-15T02:00:00Z","transfers":0,
             "legs":[{"mode":"WALK","duration":3600,"distance":6000,"from":${place("START", "NORMAL")},
             "to":${place("END", "NORMAL")},"legGeometry":${shape(ORIGIN, DESTINATION)}}]}"""
@@ -219,6 +269,20 @@ class TransitousClientTest {
         fun shape(vararg points: GeoPoint): String {
             val encoded = PolylineEncoder.encode(points.toList(), 6).replace("\\", "\\\\")
             return """{"points":"$encoded","precision":6}"""
+        }
+
+        /** One ride along [stops] in [seconds], shaped as [path]; a [placeless] arrival stop has no lat and lon. */
+        fun rideAlong(stops: List<GeoPoint>, path: List<GeoPoint>, seconds: Int, placeless: Boolean = false): String {
+            val places = stops.mapIndexed { index, stop ->
+                place("Synthetic Stop $index", "TRANSIT", ""","lat":${stop.latitude},"lon":${stop.longitude}""")
+            }
+            val arrival = if (placeless) place("Synthetic Stop ${stops.lastIndex}", "TRANSIT") else places.last()
+            val start = "2026-12-15T01:00:00Z"
+            val end = Instant.parse(start).plusSeconds(seconds.toLong())
+            return """{"duration":$seconds,"startTime":"$start","endTime":"$end","transfers":0,"legs":[
+                {"mode":"REGIONAL_RAIL","duration":$seconds,"from":${places.first()},"to":$arrival,
+                "intermediateStops":[${places.drop(1).dropLast(1).joinToString(",")}],"routeShortName":"SL",
+                "legGeometry":${shape(*path.toTypedArray())}}]}"""
         }
 
         fun ride(

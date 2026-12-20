@@ -17,6 +17,7 @@ import {
   readBoundedJson,
   SlidingWindowStartLimiter,
 } from "../upstream/http.js";
+import { pathMeters, stopsInsteadOfShape } from "./ride-shape.js";
 
 export const TRANSITOUS_PLAN_URL = "https://api.transitous.org/api/v6/plan";
 export const TRANSITOUS_ATTRIBUTION = "Transitous · https://transitous.org";
@@ -284,9 +285,13 @@ function normalizeItinerary(itinerary: Itinerary): NormalizedRoute {
 }
 
 function normalizeLeg(leg: Record<string, unknown>): Readonly<{ step: NormalizedRouteStep; points: Coordinate[] }> {
-  const points = legPoints(leg["legGeometry"]);
-  const distanceMeters = optionalNonNegativeNumber(leg["distance"]) ?? pathLengthMeters(points);
+  const shape = legPoints(leg["legGeometry"]);
   const durationSeconds = requireNonNegativeNumber(leg["duration"]);
+  const stops = isStreetMode(leg["mode"]) ? undefined : stopsInsteadOfShape(leg, shape, durationSeconds);
+  const points = stops ?? shape;
+  const distanceMeters = stops === undefined
+    ? optionalNonNegativeNumber(leg["distance"]) ?? pathLengthMeters(points)
+    : pathLengthMeters(stops);
   const encodedPolyline = points.length >= 2 ? encodePolyline(points, CLIENT_POLYLINE_PRECISION) : undefined;
   const to = requireRecord(leg["to"]);
   const base: NormalizedRouteStep = isStreetMode(leg["mode"])
@@ -384,13 +389,7 @@ function legPoints(value: unknown): Coordinate[] {
 }
 
 function pathLengthMeters(points: readonly Coordinate[]): number {
-  let total = 0;
-  for (let index = 1; index < points.length; index += 1) {
-    const previous = points[index - 1];
-    const current = points[index];
-    if (previous !== undefined && current !== undefined) total += haversineMeters(previous, current);
-  }
-  return Math.round(total);
+  return Math.round(pathMeters(points));
 }
 
 function requireInstant(value: unknown): number {

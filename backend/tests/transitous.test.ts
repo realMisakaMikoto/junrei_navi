@@ -14,6 +14,36 @@ const STOP_A = { latitude: 10.002, longitude: 40.002 };
 const STOP_B = { latitude: 10.05, longitude: 40.05 };
 const DESTINATION = { latitude: 10.051, longitude: 40.052 };
 
+// Rides measured against their stops joined in order.
+const HOP_FROM = { latitude: 10.1, longitude: 40.1 };
+const HOP_TO = { latitude: 10.1072, longitude: 40.1 };
+const LOOP = [
+  HOP_FROM,
+  { latitude: 10.08, longitude: 40.1 },
+  { latitude: 10.08, longitude: 40.128 },
+  { latitude: 10.12, longitude: 40.128 },
+  { latitude: 10.12, longitude: 40.1 },
+  HOP_TO,
+];
+const LINE_STOPS = [10.2, 10.209, 10.218, 10.227, 10.236].map((latitude) => ({ latitude, longitude: 40.1 }));
+const LINE_DETOUR = [
+  { latitude: 10.2, longitude: 40.1 },
+  { latitude: 10.2, longitude: 40.135 },
+  { latitude: 10.236, longitude: 40.135 },
+  { latitude: 10.236, longitude: 40.1 },
+];
+const HILL_FOOT = { latitude: 10.3, longitude: 40.1 };
+const HILL_TOP = { latitude: 10.309, longitude: 40.1 };
+const SWITCHBACKS = [
+  HILL_FOOT,
+  { latitude: 10.303, longitude: 40.108 },
+  { latitude: 10.306, longitude: 40.092 },
+  HILL_TOP,
+];
+const CURVE_FROM = { latitude: 10.4, longitude: 40.1 };
+const CURVE_TO = { latitude: 10.43, longitude: 40.1 };
+const CURVE = [CURVE_FROM, { latitude: 10.415, longitude: 40.115 }, CURVE_TO];
+
 type TransitRequest = Extract<RouteRequest, { mode: "TRANSIT" }>;
 
 test("plan requests carry place, time, arrive-by, mode filters and an identifying User-Agent", async () => {
@@ -99,6 +129,42 @@ test("an itinerary normalizes to walk and transit steps with WGS-84 precision-5 
   assert.deepEqual(shape[0], ORIGIN);
   assert.deepEqual(shape.at(-1), DESTINATION);
   assert.deepEqual(decodePolyline(steps[1]?.encodedPolyline ?? ""), [STOP_A, STOP_B]);
+});
+
+test("a ride whose shape it could not cover in its time is drawn and measured stop to stop", async () => {
+  // Modelled on a two-minute hop between neighbouring stations 803 m apart that came with a 13.7 km loop.
+  const hop = await fixedClient(planPayload([rideItinerary([HOP_FROM, HOP_TO], LOOP, 120)])).route(request());
+  const hopRide = hop.legs[0]?.steps[0];
+  assert.deepEqual(decodePolyline(hopRide?.encodedPolyline ?? ""), [HOP_FROM, HOP_TO]);
+  assert.deepEqual(decodePolyline(hop.encodedPolyline ?? ""), [HOP_FROM, HOP_TO]);
+  assert.equal(hopRide?.distanceMeters, 801);
+  assert.equal(hop.distanceMeters, 801);
+
+  // Stops in between are joined in their order: 2.9 times as long as they are, at 100 km/h.
+  const line = await fixedClient(planPayload([rideItinerary(LINE_STOPS, LINE_DETOUR, 420)])).route(request());
+  const lineRide = line.legs[0]?.steps[0];
+  assert.deepEqual(decodePolyline(lineRide?.encodedPolyline ?? ""), LINE_STOPS);
+  assert.equal(lineRide?.distanceMeters, 4_003);
+  assert.equal(lineRide?.transit?.stopCount, 4);
+});
+
+test("a long shape the ride can cover in its time, or cannot be checked, is kept", async () => {
+  const placeless = rideItinerary([HOP_FROM, HOP_TO], LOOP, 120);
+  placeless.legs[0] = { ...placeless.legs[0], to: { name: "Synthetic Stop 1", vertexType: "TRANSIT" } };
+  const kept: Array<[SyntheticItinerary, Coordinate[], number]> = [
+    // Switchbacks up a hill: 3.7 times as long as its stops, at 22 km/h.
+    [rideItinerary([HILL_FOOT, HILL_TOP], SWITCHBACKS, 600), SWITCHBACKS, 3_655],
+    // A fast train round a curve: 1.4 times as long as its stops, at 70 km/h.
+    [rideItinerary([CURVE_FROM, CURVE_TO], CURVE, 240), CURVE, 4_679],
+    // A loop whose arrival stop has no place to measure it against.
+    [placeless, LOOP, 14_225],
+  ];
+  for (const [itinerary, shape, meters] of kept) {
+    const route = await fixedClient(planPayload([itinerary])).route(request());
+    const ride = route.legs[0]?.steps[0];
+    assert.deepEqual(decodePolyline(ride?.encodedPolyline ?? ""), shape);
+    assert.equal(ride?.distanceMeters, meters);
+  }
 });
 
 test("walking-only and cancelled itineraries are never returned as transit", async () => {
@@ -328,6 +394,28 @@ function transitItinerary(options: {
         legGeometry: geometry([STOP_B, DESTINATION]),
       },
     ],
+  };
+}
+
+/** One ride along [stops] in [seconds], with its own [shape]. */
+function rideItinerary(stops: readonly Coordinate[], shape: Coordinate[], seconds: number): SyntheticItinerary {
+  const places = stops.map((stop, index) => place(`Synthetic Stop ${index}`, stop, "TRANSIT"));
+  const startTime = "2026-12-15T01:00:00Z";
+  return {
+    id: "ride",
+    duration: seconds,
+    startTime,
+    endTime: new Date(Date.parse(startTime) + seconds * 1_000).toISOString(),
+    transfers: 0,
+    legs: [{
+      mode: "REGIONAL_RAIL",
+      duration: seconds,
+      from: places[0],
+      to: places.at(-1),
+      intermediateStops: places.slice(1, -1),
+      routeShortName: "SL",
+      legGeometry: geometry(shape),
+    }],
   };
 }
 

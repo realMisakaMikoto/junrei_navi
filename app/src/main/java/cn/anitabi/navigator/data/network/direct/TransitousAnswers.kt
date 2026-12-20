@@ -5,7 +5,6 @@ import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.routing.PolylineDecoder
 import cn.anitabi.navigator.core.routing.PolylineEncoder
-import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.data.network.backend.BackendRouteLeg
 import cn.anitabi.navigator.data.network.backend.BackendRouteStep
 import cn.anitabi.navigator.data.network.backend.BackendTransitDetails
@@ -74,13 +73,16 @@ internal fun readItinerary(itinerary: Itinerary): ProviderRoute {
 }
 
 private fun readLeg(leg: JsonObject): Pair<BackendRouteStep, List<GeoPoint>> {
-    val points = leg["legGeometry"].requireObject().points()
+    val shape = leg["legGeometry"].requireObject().points()
     val destination = leg["to"].requireObject()
+    val durationSeconds = leg["duration"].requireAmount()
     val onStreet = leg.isOnStreet()
+    val stops = if (onStreet) null else leg.stopsInsteadOfShape(shape, durationSeconds)
+    val points = stops ?: shape
     val step = BackendRouteStep(
         travelMode = (if (onStreet) TravelMode.WALK else TravelMode.TRANSIT).wireName,
-        distanceMeters = leg["distance"].amountOrNull() ?: points.lengthMeters(),
-        durationSeconds = leg["duration"].requireAmount(),
+        distanceMeters = if (stops == null) leg["distance"].amountOrNull() ?: points.lengthMeters() else stops.lengthMeters(),
+        durationSeconds = durationSeconds,
         encodedPolyline = points.encodedOrNull(),
         instruction = if (onStreet) destination.stopNameOrNull()?.let { "步行至$it" } else null,
         transit = if (onStreet) null else readRide(leg, leg["from"].requireObject(), destination),
@@ -140,8 +142,7 @@ private fun JsonObject.points(): List<GeoPoint> {
     return runCatching { PolylineDecoder.decode(text, precision) }.getOrElse { throw unexpectedAnswer() }
 }
 
-private fun List<GeoPoint>.lengthMeters(): Double =
-    zipWithNext { from, to -> TourOptimizer.haversineMeters(from, to) }.sum().roundToLong().toDouble()
+private fun List<GeoPoint>.lengthMeters(): Double = pathMeters().roundToLong().toDouble()
 
 private fun List<GeoPoint>.encodedOrNull(): String? = takeIf { it.size >= 2 }?.let { PolylineEncoder.encode(it) }
 
