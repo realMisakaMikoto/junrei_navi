@@ -1,8 +1,12 @@
 package cn.anitabi.navigator.data.network.direct
 
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.routing.TourOptimizer
 import kotlin.math.abs
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -38,8 +42,21 @@ internal fun JsonObject.stopsInsteadOfShape(shape: List<GeoPoint>, durationSecon
     return stops.takeIf { isFarLonger && isTooFast }
 }
 
-internal fun List<GeoPoint>.pathMeters(): Double =
-    zipWithNext { from, to -> TourOptimizer.haversineMeters(from, to) }.sum()
+internal fun List<GeoPoint>.pathMeters(): Double = zipWithNext(::groundMeters).sum()
+
+/**
+ * The official server's straight-line distance (backend/src/geo/distance.ts), with its Earth radius,
+ * so that a ride near the limits is judged and measured the same way on both.
+ */
+private fun groundMeters(from: GeoPoint, to: GeoPoint): Double {
+    val latitudeDelta = Math.toRadians(to.latitude - from.latitude)
+    val longitudeDelta = Math.toRadians(to.longitude - from.longitude)
+    val h = sin(latitudeDelta / 2).let { it * it } +
+        cos(Math.toRadians(from.latitude)) * cos(Math.toRadians(to.latitude)) * sin(longitudeDelta / 2).let { it * it }
+    return 2 * EARTH_RADIUS_METERS * asin(min(1.0, sqrt(h)))
+}
+
+private const val EARTH_RADIUS_METERS = 6_371_008.8
 
 private fun JsonObject.rideStops(): List<GeoPoint>? {
     val intermediate = when (val value = get("intermediateStops")) {

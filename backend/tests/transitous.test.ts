@@ -132,7 +132,7 @@ test("an itinerary normalizes to walk and transit steps with WGS-84 precision-5 
 });
 
 test("a ride whose shape it could not cover in its time is drawn and measured stop to stop", async () => {
-  // Modelled on a two-minute hop between neighbouring stations 803 m apart that came with a 13.7 km loop.
+  // Modelled on a two-minute hop between neighbouring stations about 800 m apart that came with a 13.7 km loop.
   const hop = await fixedClient(planPayload([rideItinerary([HOP_FROM, HOP_TO], LOOP, 120)])).route(request());
   const hopRide = hop.legs[0]?.steps[0];
   assert.deepEqual(decodePolyline(hopRide?.encodedPolyline ?? ""), [HOP_FROM, HOP_TO]);
@@ -149,15 +149,26 @@ test("a ride whose shape it could not cover in its time is drawn and measured st
 });
 
 test("a long shape the ride can cover in its time, or cannot be checked, is kept", async () => {
-  const placeless = rideItinerary([HOP_FROM, HOP_TO], LOOP, 120);
-  placeless.legs[0] = { ...placeless.legs[0], to: { name: "Synthetic Stop 1", vertexType: "TRANSIT" } };
+  const loop = rideItinerary([HOP_FROM, HOP_TO], LOOP, 120);
+  const loopRide = loop.legs[0];
+  const curve = rideItinerary([CURVE_FROM, CURVE_TO], CURVE, 240);
+  const walk = {
+    mode: "WALK",
+    duration: 120,
+    from: place("START", HOP_FROM, "NORMAL"),
+    to: place("Synthetic Stop 0", HOP_TO, "TRANSIT"),
+    legGeometry: geometry(LOOP),
+  };
   const kept: Array<[SyntheticItinerary, Coordinate[], number]> = [
     // Switchbacks up a hill: 3.7 times as long as its stops, at 22 km/h.
     [rideItinerary([HILL_FOOT, HILL_TOP], SWITCHBACKS, 600), SWITCHBACKS, 3_655],
     // A fast train round a curve: 1.4 times as long as its stops, at 70 km/h.
-    [rideItinerary([CURVE_FROM, CURVE_TO], CURVE, 240), CURVE, 4_679],
-    // A loop whose arrival stop has no place to measure it against.
-    [placeless, LOOP, 14_225],
+    [curve, CURVE, 4_679],
+    // Loops with nothing to measure them against: a stop without a place, stops in between that are no list.
+    [{ ...loop, legs: [{ ...loopRide, to: { name: "Synthetic Stop 1", vertexType: "TRANSIT" } }] }, LOOP, 14_225],
+    [{ ...loop, legs: [{ ...loopRide, intermediateStops: "none" }] }, LOOP, 14_225],
+    // A walk is never a ride, however fast its shape would be.
+    [{ ...curve, legs: [walk, ...curve.legs] }, LOOP, 14_225],
   ];
   for (const [itinerary, shape, meters] of kept) {
     const route = await fixedClient(planPayload([itinerary])).route(request());

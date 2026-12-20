@@ -81,7 +81,7 @@ private fun readLeg(leg: JsonObject): Pair<BackendRouteStep, List<GeoPoint>> {
     val points = stops ?: shape
     val step = BackendRouteStep(
         travelMode = (if (onStreet) TravelMode.WALK else TravelMode.TRANSIT).wireName,
-        distanceMeters = if (stops == null) leg["distance"].amountOrNull() ?: points.lengthMeters() else stops.lengthMeters(),
+        distanceMeters = stops?.lengthMeters() ?: leg["distance"].amountOrNull() ?: points.lengthMeters(),
         durationSeconds = durationSeconds,
         encodedPolyline = points.encodedOrNull(),
         instruction = if (onStreet) destination.stopNameOrNull()?.let { "步行至$it" } else null,

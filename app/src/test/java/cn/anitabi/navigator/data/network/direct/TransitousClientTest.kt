@@ -105,7 +105,7 @@ class TransitousClientTest {
 
     @Test
     fun `a ride whose shape it could not cover in its time is drawn and measured stop to stop`() {
-        // Modelled on a two-minute hop between neighbouring stations 803 m apart that came with a 13.7 km loop.
+        // Modelled on a two-minute hop between neighbouring stations about 800 m apart that came with a 13.7 km loop.
         script(plan(rideAlong(listOf(HOP_FROM, HOP_TO), LOOP, 120)))
         val hop = route()
         val hopRide = hop.legs.single().steps.single()
@@ -124,17 +124,24 @@ class TransitousClientTest {
 
     @Test
     fun `a long shape the ride can cover in its time, or cannot be checked, is kept`() {
+        val loop = rideAlong(listOf(HOP_FROM, HOP_TO), LOOP, 120)
+        val curve = rideAlong(listOf(CURVE_FROM, CURVE_TO), CURVE, 240)
+        val walk = """{"mode":"WALK","duration":120,"from":${place("START", "NORMAL", at(HOP_FROM))},
+            "to":${place("Synthetic Stop 0", "TRANSIT", at(HOP_TO))},"legGeometry":${shape(*LOOP.toTypedArray())}}"""
         val kept = listOf(
             // Switchbacks up a hill: 3.7 times as long as its stops, at 22 km/h.
             Triple(rideAlong(listOf(HILL_FOOT, HILL_TOP), SWITCHBACKS, 600), SWITCHBACKS, 3_655.0),
             // A fast train round a curve: 1.4 times as long as its stops, at 70 km/h.
-            Triple(rideAlong(listOf(CURVE_FROM, CURVE_TO), CURVE, 240), CURVE, 4_679.0),
-            // A loop whose arrival stop has no place to measure it against.
+            Triple(curve, CURVE, 4_679.0),
+            // Loops with nothing to measure them against: a stop without a place, stops in between that are no list.
             Triple(rideAlong(listOf(HOP_FROM, HOP_TO), LOOP, 120, placeless = true), LOOP, 14_225.0),
+            Triple(loop.replace(""""intermediateStops":[]""", """"intermediateStops":"none""""), LOOP, 14_225.0),
+            // A walk is never a ride, however fast its shape would be.
+            Triple(curve.replace(""""legs":[""", """"legs":[$walk,"""), LOOP, 14_225.0),
         )
         kept.forEach { (itinerary, shape, meters) ->
             script(plan(itinerary))
-            val ride = route().legs.single().steps.single()
+            val ride = route().legs.single().steps.first()
             assertEquals(shape, PolylineDecoder.decode(requireNotNull(ride.encodedPolyline), 5))
             assertEquals(meters, ride.distanceMeters, 0.0)
         }
@@ -271,11 +278,12 @@ class TransitousClientTest {
             return """{"points":"$encoded","precision":6}"""
         }
 
+        /** The fields that give a place its position. */
+        fun at(point: GeoPoint) = ""","lat":${point.latitude},"lon":${point.longitude}"""
+
         /** One ride along [stops] in [seconds], shaped as [path]; a [placeless] arrival stop has no lat and lon. */
         fun rideAlong(stops: List<GeoPoint>, path: List<GeoPoint>, seconds: Int, placeless: Boolean = false): String {
-            val places = stops.mapIndexed { index, stop ->
-                place("Synthetic Stop $index", "TRANSIT", ""","lat":${stop.latitude},"lon":${stop.longitude}""")
-            }
+            val places = stops.mapIndexed { index, stop -> place("Synthetic Stop $index", "TRANSIT", at(stop)) }
             val arrival = if (placeless) place("Synthetic Stop ${stops.lastIndex}", "TRANSIT") else places.last()
             val start = "2026-12-15T01:00:00Z"
             val end = Instant.parse(start).plusSeconds(seconds.toLong())
