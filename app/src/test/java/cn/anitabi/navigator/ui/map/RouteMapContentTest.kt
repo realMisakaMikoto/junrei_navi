@@ -46,6 +46,22 @@ class RouteMapContentTest {
     }
 
     @Test
+    fun stopsReachedBeforeANewRouteKeepTheirNumbers() {
+        val leg = leg(MapProvider.GOOGLE, CoordinateSystem.WGS84)
+        val replanned = plan(MapProvider.GOOGLE, CoordinateSystem.WGS84, leg, TravelMode.WALK).copy(orderedPoints = listOf(a))
+
+        // b was reached, then the rest was planned again from where the user stood: a is stop 2.
+        assertEquals(2, requireNotNull(routeMapContent(replanned, completedIds = setOf("b"))).firstNumber)
+        assertEquals(2, firstStopNumber(replanned, setOf("b")))
+        // Before any new route every stop is still in the order and counts from 1.
+        val whole = plan(MapProvider.GOOGLE, CoordinateSystem.WGS84, leg, TravelMode.WALK)
+        assertEquals(1, requireNotNull(routeMapContent(whole, completedIds = setOf("b"))).firstNumber)
+        assertEquals(1, requireNotNull(routeMapContent(whole)).firstNumber)
+        // An id that is not one of the trip's places does not count.
+        assertEquals(1, firstStopNumber(replanned, setOf("gone")))
+    }
+
+    @Test
     fun aRouteWhoseLegsBelongToAnotherProviderIsNotDrawn() {
         val leg = leg(MapProvider.AMAP, CoordinateSystem.WGS84)
         assertNull(routeMapContent(plan(MapProvider.GOOGLE, CoordinateSystem.WGS84, leg, TravelMode.WALK)))

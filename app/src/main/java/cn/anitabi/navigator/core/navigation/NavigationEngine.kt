@@ -56,9 +56,19 @@ class NavigationEngine(
     private var leavingSinceEpochMillis: Long? = null
     private var arrivedByTimetable = false
 
+    /**
+     * A trip stopped during a stay is saved on the leg to the place it had reached. It goes on
+     * with the next leg, so the place is not headed for, nor stayed at, a second time.
+     */
     fun start(): NavigationUpdate {
         require(progress.state == NavigationState.PLANNED) { "Only a planned tour can be started" }
-        progress = progress.copy(state = NavigationState.NAVIGATING)
+        var legIndex = progress.legIndex
+        while (plan.legs.getOrNull(legIndex)?.destinationPointId?.let { it in progress.completedPointIds } == true) legIndex++
+        progress = when {
+            legIndex == progress.legIndex -> progress.copy(state = NavigationState.NAVIGATING)
+            legIndex > plan.legs.lastIndex -> progress.copy(state = NavigationState.COMPLETED, legIndex = plan.legs.lastIndex)
+            else -> progress.copy(state = NavigationState.NAVIGATING, legIndex = legIndex, stepIndex = 0)
+        }
         return snapshot()
     }
 

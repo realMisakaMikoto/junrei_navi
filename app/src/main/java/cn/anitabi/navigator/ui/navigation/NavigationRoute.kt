@@ -177,7 +177,8 @@ private fun NavigationBackground(
     when (kind) {
         NavigationKind.RECOVER -> Box(Modifier.fillMaxSize().background(LocalAppColors.current.surfaceMuted))
         NavigationKind.ROAD, NavigationKind.TRANSIT, NavigationKind.AT_STOP, NavigationKind.EXTERNAL -> {
-            val content = remember(plan) { routeMapContent(plan) }
+            val completed = state.progress?.completedPointIds.orEmpty()
+            val content = remember(plan, completed) { routeMapContent(plan, completed) }
             RouteMap(
                 content = content,
                 modifier = Modifier.fillMaxSize(),

@@ -2,11 +2,13 @@ package cn.anitabi.navigator.ui.trips
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -27,6 +29,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.shownMode
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
@@ -37,6 +40,7 @@ import cn.anitabi.navigator.ui.copy.TripsCopy
 import cn.anitabi.navigator.ui.design.InkButton
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
+import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
@@ -44,6 +48,7 @@ import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.home.layers.modeLabel
 import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.map.RouteMapContent
+import cn.anitabi.navigator.ui.map.firstStopNumber
 import cn.anitabi.navigator.ui.map.routeMapContent
 import cn.anitabi.navigator.ui.navigation.TripStopList
 import cn.anitabi.navigator.ui.sheet.SheetRatios
@@ -52,7 +57,6 @@ import kotlinx.coroutines.CancellationException
 
 private val WIDE_MIN_WIDTH = 840.dp
 private const val SAVED_KIND = "saved"
-private val IN_PROGRESS_EXCLUDED = setOf(NavigationState.PLANNED, NavigationState.COMPLETED, NavigationState.ENDED)
 
 /**
  * One saved trip: its stops on the map and one card with the order and progress. An
@@ -89,7 +93,7 @@ internal fun SavedTripRoute(
     BackHandler(onBack = onBack)
     var detent by rememberSaveable { mutableStateOf(PanelDetent.HALF) }
     val tour = saved
-    val content = remember(tour) { tour?.plan?.let(::routeMapContent) }
+    val content = remember(tour) { tour?.let { routeMapContent(it.plan, it.storedTour.completedPointIds) } }
     val c = LocalAppColors.current
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -147,6 +151,7 @@ private fun SavedTripBody(tour: SavedTour, runningTourId: String?) {
         points = tour.plan.orderedPoints,
         completedIds = tour.storedTour.completedPointIds,
         modifier = Modifier.padding(bottom = Space.m),
+        firstNumber = firstStopNumber(tour.plan, tour.storedTour.completedPointIds),
     )
 }
 
@@ -157,22 +162,43 @@ private fun SavedTripAction(
     onResume: (SavedTour) -> Unit,
     onReplan: (SavedTour) -> Unit,
 ) {
-    if (tour.storedTour.navigationState !in IN_PROGRESS_EXCLUDED) {
-        InkButton(
+    val canContinue = canContinueTrip(tour.storedTour)
+    val canReplan = canReplanTrip(tour.storedTour)
+    val continueEnabled = !anotherTripRunning(tour, runningTourId) && tour.routingError == null
+    val replanEnabled = runningTourId == null && tour.plan.selectedPoints.size >= 2 && tour.routingError == null
+    when {
+        canContinue && canReplan -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            OutlineButton(SavedTripCopy.REPLAN, onClick = { onReplan(tour) }, modifier = Modifier.weight(1f), enabled = replanEnabled)
+            InkButton(SavedTripCopy.CONTINUE, onClick = { onResume(tour) }, enabled = continueEnabled, modifier = Modifier.weight(1f))
+        }
+        canContinue -> InkButton(
             SavedTripCopy.CONTINUE,
             onClick = { onResume(tour) },
-            enabled = !anotherTripRunning(tour, runningTourId) && tour.routingError == null,
+            enabled = continueEnabled,
             modifier = Modifier.fillMaxWidth(),
         )
-    } else {
-        InkButton(
+        else -> InkButton(
             SavedTripCopy.REPLAN,
             onClick = { onReplan(tour) },
-            enabled = runningTourId == null && tour.plan.selectedPoints.size >= 2 && tour.routingError == null,
+            enabled = replanEnabled,
             modifier = Modifier.fillMaxWidth(),
         )
     }
 }
+
+/**
+ * A trip under way goes on where it was. So does one stopped with "结束": it is saved as planned
+ * but keeps the places already reached (the start does not count).
+ */
+internal fun canContinueTrip(tour: StoredTourV2): Boolean = when (tour.navigationState) {
+    NavigationState.COMPLETED, NavigationState.ENDED -> false
+    NavigationState.PLANNED -> tour.completedPointIds.any { it != tour.startPointId }
+    else -> true
+}
+
+/** Anything not under way can be planned anew; a stopped trip too, since going on may not work. */
+internal fun canReplanTrip(tour: StoredTourV2): Boolean =
+    tour.navigationState in setOf(NavigationState.PLANNED, NavigationState.COMPLETED, NavigationState.ENDED)
 
 private fun anotherTripRunning(tour: SavedTour, runningTourId: String?): Boolean =
     runningTourId != null && runningTourId != tour.plan.id

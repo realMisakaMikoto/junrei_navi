@@ -48,8 +48,11 @@ data class StoredTourV2(
         resolvedRegionDataVersion: String? = regionDataVersion,
     ): TourPlan {
         val pointsById = selectedPoints.associateBy(PilgrimagePoint::id)
-        val ordered = manualOrderPointIds.mapNotNull(pointsById::get) +
-            selectedPoints.filterNot { it.id in manualOrderPointIds.toSet() }
+        val ordered = manualOrderPointIds.toSet().let { inOrder ->
+            // A route planned again on the way holds only what was left; what was reached came before it.
+            val (reached, rest) = selectedPoints.filterNot { it.id in inOrder }.partition { it.id in completedPointIds }
+            reached + manualOrderPointIds.mapNotNull(pointsById::get) + rest
+        }
         val legacyAnchorTime = transitAnchorTime ?: departureTime
         val restoredTimeMode = transitTimeMode ?: if (mode == TravelMode.TRANSIT && legacyAnchorTime != null) {
             TransitTimeMode.DEPART_AT
