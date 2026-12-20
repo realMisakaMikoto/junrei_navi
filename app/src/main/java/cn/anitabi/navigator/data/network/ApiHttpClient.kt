@@ -1,5 +1,7 @@
 package cn.anitabi.navigator.data.network
 
+import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.security.KeyService
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -44,6 +46,7 @@ class ApiHttpClient(
     userAgentInterceptor: UserAgentInterceptor,
     private val json: Json = defaultJson,
     clientBuilder: OkHttpClient.Builder = OkHttpClient.Builder(),
+    private val maxErrorBodyLength: Int = MAX_ERROR_BODY_LENGTH,
 ) {
     private val client = clientBuilder
         .retryOnConnectionFailure(false)
@@ -66,7 +69,7 @@ class ApiHttpClient(
         if (response.status !in 200..299) {
             throw errorMapper(
                 response.status,
-                response.body.take(MAX_ERROR_BODY_LENGTH),
+                response.body.take(maxErrorBodyLength),
                 response.retryAfter,
             )
         }
@@ -158,6 +161,45 @@ private data class HttpResponseBody(
     val body: String,
 )
 
+/** Why a service turns a key down, in terms of what can be changed in its console. */
+enum class KeyProblem {
+    /** Unknown, mistyped, expired or deleted. */
+    INVALID,
+
+    /** The key asks for signed requests, which need a second secret that this app does not take. */
+    SIGNATURE,
+
+    /** Made for another kind of client, such as an Android SDK key used for web requests. */
+    WRONG_KIND,
+
+    /** The service this app uses is switched off for the key or its project. */
+    NOT_ENABLED,
+
+    /** Limited to addresses, sites or apps that this phone is not one of. */
+    RESTRICTED,
+
+    /** The account behind it has no billing set up. */
+    BILLING,
+}
+
+/** What keeps the user's own server from answering, in terms of what its owner can look at. */
+enum class OwnServerProblem {
+    /** Nothing answers at the address. */
+    UNREACHABLE,
+
+    /** Something answers, but it is not a server of this app or it is out of order. */
+    NOT_WORKING,
+
+    /** It has no key for the provider. */
+    PROVIDER_OFF,
+
+    /** The provider turned it down or did not answer it. */
+    UPSTREAM,
+
+    /** It reached the limit it was set up with. */
+    QUOTA,
+}
+
 sealed class ApiException(message: String, cause: Throwable? = null) : Exception(message, cause) {
     class NotFound : ApiException("Resource not found")
     class RateLimited(val retryAfterMillis: Long? = null) : ApiException("API rate limit reached")
@@ -170,9 +212,23 @@ sealed class ApiException(message: String, cause: Throwable? = null) : Exception
     class Unauthenticated(cause: Throwable? = null) : ApiException("Authentication failed", cause)
     class InvalidArgument : ApiException("The request is invalid")
     class NoRoute : ApiException("No route is available")
-    class QuotaExhausted : ApiException("The shared monthly routing quota is exhausted")
+    /** The free amount of [provider] is used up, by the provider's own count or by this app's. */
+    class QuotaExhausted(val provider: MapProvider? = null) : ApiException("The routing quota is exhausted")
+
+    /** The user has not given a key for a service that answers only to one. */
+    class KeyMissing(val service: KeyService) : ApiException("No key is set for $service")
+
+    /** The service knows the key and refuses it. [problem] says what its owner can change. */
+    class KeyRejected(val service: KeyService, val problem: KeyProblem) : ApiException("$service refused the key: $problem")
     class UpstreamUnavailable : ApiException("The routing provider is unavailable")
     class BackendUnavailable : ApiException("The routing backend is unavailable")
+
+    /** A server that has no key for the provider the route needs. */
+    class ProviderDisabled : ApiException("The server has no key for the provider")
+
+    /** The user's own server did not give a route; [provider] is the one the route needed. */
+    class OwnServer(val problem: OwnServerProblem, val provider: MapProvider? = null, cause: Throwable? = null) :
+        ApiException("The user's own server failed: $problem", cause)
     class MixedMapProviders : ApiException("All journey locations must use the same map provider")
     class MixedTransitRegions : ApiException("Japanese and non-Japanese transit locations cannot be mixed")
     class RegionUnresolved : ApiException("The map region could not be resolved safely")

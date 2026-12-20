@@ -784,7 +784,7 @@ class TourPlanner(
         } else {
             provider.journey(from, to, query)
         }
-        // The backend may answer with the walk instead, which can come from another provider.
+        // The routes API may answer with the walk instead, which can come from another provider.
         val isWalk = journey.legs.all { it.mode == TravelMode.WALK }
         val acceptedContexts = listOfNotNull(routingContext, routingContext.walkingContext().takeIf { isWalk })
         if (

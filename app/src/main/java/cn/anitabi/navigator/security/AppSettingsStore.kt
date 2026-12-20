@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.security
 
 import android.content.Context
+import cn.anitabi.navigator.core.routing.RouteSource
 import cn.anitabi.navigator.navigation.location.AmapLocationConsentStore
 import androidx.core.content.edit
 import cn.anitabi.navigator.telemetry.TelemetryConsent
@@ -49,6 +50,16 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationCo
 
     fun setMapHeadingUp(headingUp: Boolean) {
         preferences.edit { putBoolean(PREFERENCE_MAP_HEADING_UP, headingUp) }
+    }
+
+    /** Whom to ask for routes. A name this version does not know counts as the official server. */
+    fun routeSource(): RouteSource = RouteSource.entries.firstOrNull {
+        it.name == preferences.getString(PREFERENCE_ROUTE_SOURCE, null)
+    } ?: RouteSource.OFFICIAL
+
+    /** Written before it returns: a choice against the official server must not be lost with the process. */
+    fun setRouteSource(source: RouteSource) {
+        preferences.edit(commit = true) { putString(PREFERENCE_ROUTE_SOURCE, source.name) }
     }
 
     /** The one-time tip about letting navigation keep running in the background. */
@@ -108,6 +119,7 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationCo
         internal const val PREFERENCE_IMAGE_MARKERS = "image_markers"
         internal const val PREFERENCE_VOICE_GUIDANCE = "voice_guidance"
         internal const val PREFERENCE_MAP_HEADING_UP = "map_heading_up"
+        internal const val PREFERENCE_ROUTE_SOURCE = "route_source"
         internal const val PREFERENCE_ANALYTICS_CONSENT = "analytics_consent"
         internal const val PREFERENCE_CRASHLYTICS_CONSENT = "crashlytics_consent"
         internal const val PREFERENCE_AMAP_LOCATION_CONSENT = "amap_location_consent"

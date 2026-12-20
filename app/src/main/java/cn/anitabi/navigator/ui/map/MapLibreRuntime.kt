@@ -5,10 +5,12 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.util.Log
 import cn.anitabi.navigator.BuildConfig
+import cn.anitabi.navigator.security.ApiKey
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.maplibre.android.MapLibre
@@ -18,15 +20,21 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * One MapLibre setup per process: the shared HTTP client, with the in-process tile server in front
- * of it, and the app's styles with the Mapbox public token filled in.
+ * of it, and the app's styles. The Mapbox token joins each request on its way out: the user's own, or
+ * else the public one this app was built with.
  */
 internal object MapLibreRuntime {
-    private const val TOKEN_PLACEHOLDER = "{{MAPBOX_TOKEN}}"
+    private const val TOKEN_QUERY = "?access_token={{MAPBOX_TOKEN}}"
     private const val OPENGL_ES_3 = 0x00030000
     private const val LOG_TAG = "MapLibreRuntime"
     private val styles = ConcurrentHashMap<Boolean, String>()
 
     @Volatile private var ready = false
+
+    private val builtInToken: ApiKey? = BuildConfig.MAPBOX_PUBLIC_TOKEN.takeIf(String::isNotBlank)?.let(::ApiKey)
+
+    /** The token the maps on screen use; null in a build without one while the user has none either. */
+    @Volatile private var mapboxToken: ApiKey? = builtInToken
 
     /**
      * MapLibre's renderer needs OpenGL ES 3.0 and kills the process without it: the crash is in
@@ -40,8 +48,11 @@ internal object MapLibreRuntime {
         synchronized(this) {
             if (ready) return
             MapLibre.getInstance(context.applicationContext)
+            // It would write down the address of every request it drops, and so where the user looked.
+            HttpRequestUtil.setLogEnabled(false)
             HttpRequestUtil.setOkHttpClient(
                 OkHttpClient.Builder().addInterceptor(LocalTileServer.interceptor)
+                    .addInterceptor(MapboxTokenInterceptor { mapboxToken })
                     .addInterceptor(keepRequestingTiles(context)).build(),
             )
             ready = true
@@ -64,14 +75,49 @@ internal object MapLibreRuntime {
         return hold
     }
 
-    /** The style JSON for the theme; a blank token leaves the base map empty but the app usable. */
-    fun styleJson(context: Context, dark: Boolean): String = styles.getOrPut(dark) {
-        val asset = if (dark) "map/style-dark.json" else "map/style-light.json"
-        context.applicationContext.assets.open(asset).bufferedReader().use { it.readText() }
-            .replace(TOKEN_PLACEHOLDER, BuildConfig.MAPBOX_PUBLIC_TOKEN)
+    /** The style JSON for the theme; without any token the base map stays empty and the app usable. */
+    fun styleJson(context: Context, dark: Boolean, ownToken: ApiKey?): String {
+        val token = ownToken ?: builtInToken
+        mapboxToken = token
+        val style = styles.getOrPut(dark) {
+            val asset = if (dark) "map/style-dark.json" else "map/style-light.json"
+            context.applicationContext.assets.open(asset).bufferedReader().use { it.readText() }
+        }
+        return style.replace(TOKEN_QUERY, if (token == null) "?${MapboxTokenInterceptor.NO_TOKEN}" else "")
+    }
+}
+
+/**
+ * Adds the Mapbox token to what is asked of Mapbox, and only there: MapLibre logs the
+ * addresses it was given and keeps them as plain text in its cache, so the styles hold no token.
+ *
+ * Without a token nothing is sent that Mapbox would only refuse. The answer is then "nothing here"
+ * and not an error, because MapLibre holds back every layer of a tile, the app's own included,
+ * until its letters have arrived.
+ */
+internal class MapboxTokenInterceptor(private val token: () -> ApiKey?) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        if (request.url.host != MAPBOX_HOST || !request.isHttps) return chain.proceed(request)
+        val key = token()?.takeUnless { NO_TOKEN in request.url.queryParameterNames } ?: return nothingFor(request)
+        val signed = request.url.newBuilder().setQueryParameter(TOKEN_PARAMETER, key.value).build()
+        // MapLibre gets back the request it made, not the one with the token.
+        return chain.proceed(request.newBuilder().url(signed).build()).newBuilder().request(request).build()
     }
 
-    val hasMapboxToken: Boolean get() = BuildConfig.MAPBOX_PUBLIC_TOKEN.isNotBlank()
+    private fun nothingFor(request: Request): Response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+        .code(HTTP_NO_CONTENT).message("No token")
+        .header("Cache-Control", "no-store")
+        .body(ByteArray(0).toResponseBody())
+        .build()
+
+    companion object {
+        /** Marks the addresses of a style made without a token, so that no cached map answers for them. */
+        const val NO_TOKEN = "no-token"
+        private const val MAPBOX_HOST = "api.mapbox.com"
+        private const val TOKEN_PARAMETER = "access_token"
+        private const val HTTP_NO_CONTENT = 204
+    }
 }
 
 /**

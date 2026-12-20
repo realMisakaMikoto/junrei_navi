@@ -34,12 +34,17 @@ import cn.anitabi.navigator.data.discovery.DiscoveryLoadError
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadOutcome
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadPhase
 import cn.anitabi.navigator.diagnostics.LocalDiscoveryTrace
+import cn.anitabi.navigator.security.KeyService
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.MapCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.Space
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
@@ -49,8 +54,8 @@ private const val LOG_TAG = "MapLibreMapView"
 
 /**
  * The app's one base map: MapLibre drawing the app's own style over Mapbox vector tiles, in WGS-84
- * everywhere. [onStyleLoaded] runs after every style load, including a theme change, because a new
- * style drops every source, layer and image added at runtime.
+ * everywhere. [onStyleLoaded] runs after every style load, including a theme change and a new Mapbox
+ * token, because a new style drops every source, layer and image added at runtime.
  */
 @Composable
 internal fun MapLibreMapView(
@@ -63,6 +68,7 @@ internal fun MapLibreMapView(
 ) {
     val context = LocalContext.current
     val trace = LocalDiscoveryTrace.current
+    val apiKeys = LocalApiKeys.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val currentOnMapReady = rememberUpdatedState(onMapReady)
     val currentOnStyleLoaded = rememberUpdatedState(onStyleLoaded)
@@ -151,18 +157,22 @@ internal fun MapLibreMapView(
         }
     }
 
-    LaunchedEffect(map, darkTheme) {
+    LaunchedEffect(map, darkTheme, apiKeys) {
         val ready = map ?: return@LaunchedEffect
-        runCatching {
-            ready.setStyle(Style.Builder().fromJson(MapLibreRuntime.styleJson(context, darkTheme))) { style ->
-                trace.mark(DiscoveryLoadPhase.BASEMAP_RENDER_OBSERVED)
-                styleShown = true
-                runCatching { currentOnStyleLoaded.value(ready, style) }
-                    .onFailure { Log.w(LOG_TAG, "STYLE_CALLBACK failed (${it.javaClass.name})") }
+        // The first read decrypts the keys, which is too slow for the main thread.
+        val tokens = withContext(Dispatchers.IO) { apiKeys.keys }.map { it[KeyService.MAPBOX] }.distinctUntilChanged()
+        tokens.collect { token ->
+            runCatching {
+                ready.setStyle(Style.Builder().fromJson(MapLibreRuntime.styleJson(context, darkTheme, token))) { style ->
+                    trace.mark(DiscoveryLoadPhase.BASEMAP_RENDER_OBSERVED)
+                    styleShown = true
+                    runCatching { currentOnStyleLoaded.value(ready, style) }
+                        .onFailure { Log.w(LOG_TAG, "STYLE_CALLBACK failed (${it.javaClass.name})") }
+                }
+            }.onFailure {
+                Log.w(LOG_TAG, "STYLE failed (${it.javaClass.name})")
+                runtimeFailure = true
             }
-        }.onFailure {
-            Log.w(LOG_TAG, "STYLE failed (${it.javaClass.name})")
-            runtimeFailure = true
         }
     }
 }

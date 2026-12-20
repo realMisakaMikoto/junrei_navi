@@ -12,10 +12,10 @@ import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.turnKindOf
 import cn.anitabi.navigator.data.network.ApiException
-import cn.anitabi.navigator.data.network.backend.BackendApi
 import cn.anitabi.navigator.data.network.backend.BackendRouteLeg
 import cn.anitabi.navigator.data.network.backend.BackendRouteResponse
 import cn.anitabi.navigator.data.network.backend.BackendRouteStep
+import cn.anitabi.navigator.data.network.backend.RoutesApi
 import java.time.OffsetDateTime
 import kotlin.math.roundToLong
 
@@ -29,7 +29,7 @@ interface RoadRoutingProvider {
     suspend fun directions(mode: TravelMode, points: List<GeoPoint>): RoadRoute
 }
 
-/** The provider the backend is expected to plan with; v3 answers every provider in WGS-84. */
+/** The provider that is asked to plan; every one of them is answered in WGS-84. */
 data class RoutingProviderContext(
     val provider: MapProvider,
     val responseCoordinateSystem: CoordinateSystem = CoordinateSystem.WGS84,
@@ -93,7 +93,7 @@ data class RoadRouteSegment(
     val coordinateSystem: CoordinateSystem = CoordinateSystem.WGS84,
 )
 
-class BackendRoadRoutingProvider(private val api: BackendApi) : ProviderAwareRoadRoutingProvider {
+class BackendRoadRoutingProvider(private val api: RoutesApi) : ProviderAwareRoadRoutingProvider {
     override suspend fun matrix(
         mode: TravelMode,
         points: List<GeoPoint>,
@@ -231,7 +231,7 @@ data class TransitJourney(
     val arrivalTime: String,
 )
 
-class BackendTransitJourneyProvider(private val api: BackendApi) : ProviderAwareTransitJourneyProvider {
+class BackendTransitJourneyProvider(private val api: RoutesApi) : ProviderAwareTransitJourneyProvider {
     override suspend fun journey(
         from: GeoPoint,
         to: GeoPoint,

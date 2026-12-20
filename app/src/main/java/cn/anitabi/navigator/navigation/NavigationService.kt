@@ -27,6 +27,7 @@ import cn.anitabi.navigator.core.routing.isExternalMapFailure
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.ui.copy.keyFailureMessage
 import java.time.OffsetDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -260,7 +261,8 @@ class NavigationService : Service() {
         } catch (exception: Exception) {
             failAndStop(
                 if (routeRefreshRequired) {
-                    ROUTE_REFRESH_REQUIRED_MESSAGE
+                    // Trying again does not help when a key is missing, refused or used up.
+                    ownSourceFailureMessage(exception) ?: ROUTE_REFRESH_REQUIRED_MESSAGE
                 } else {
                     navigationFailureMessage(exception)
                 },
@@ -914,8 +916,14 @@ internal suspend fun completeNavigationCleanup(
     }
 }
 
+/** What the user can change about their own keys or server; null when the official server is the one that failed. */
+private fun ownSourceFailureMessage(throwable: Throwable): String? =
+    if (throwable is ApiException.QuotaExhausted && throwable.provider == null) null else keyFailureMessage(throwable)
+
 internal fun navigationFailureMessage(throwable: Throwable): String = when (throwable) {
-    is ApiException.QuotaExhausted -> "大家共用的路线查询次数用完了，暂时无法开始；最晚下个月初恢复，不会产生费用"
+    is ApiException.KeyMissing, is ApiException.KeyRejected, is ApiException.OwnServer, is ApiException.QuotaExhausted ->
+        ownSourceFailureMessage(throwable)
+            ?: "大家共用的路线查询次数用完了，暂时无法开始；最晚下个月初恢复，不会产生费用"
     is ApiException.RateLimited -> "请求过于频繁，请稍后再试"
     is ApiException.Unauthenticated -> "匿名连接失败，请检查网络后重试"
     is ApiException.InvalidArgument -> "路线请求参数无效，请返回重新生成路线"

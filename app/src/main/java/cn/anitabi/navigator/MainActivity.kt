@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import cn.anitabi.navigator.ui.design.Motion
+import cn.anitabi.navigator.ui.map.LocalApiKeys
 import cn.anitabi.navigator.ui.onboarding.OnboardingRoute
 import cn.anitabi.navigator.ui.search.SearchViewModel
 import cn.anitabi.navigator.ui.planner.PlannerViewModel
@@ -80,6 +81,7 @@ class MainActivity : ComponentActivity() {
             var imagesEnabled by remember { mutableStateOf(container.appSettingsStore.imageMarkersEnabled()) }
             androidx.compose.runtime.CompositionLocalProvider(
                 cn.anitabi.navigator.diagnostics.LocalDiscoveryTrace provides diagnostics.trace,
+                LocalApiKeys provides container.apiKeyStore,
             ) { AnitabiTheme(appearance = appearance) {
                 val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                 // The bars follow the app's own light or dark choice, which can differ from the

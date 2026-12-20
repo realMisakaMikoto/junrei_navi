@@ -34,7 +34,7 @@ fun resolveJourneyProvider(
     if (mode == TravelMode.TRANSIT && TerritoryRegion.JAPAN in regions && regions.size > 1) {
         throw JourneyProviderResolutionException.MixedTransitRegions()
     }
-    // Google Routes has no Japanese public transport; the backend plans it with Transitous.
+    // Google Routes has no Japanese public transport; Transitous plans it.
     val provider = if (mode == TravelMode.TRANSIT && regions == setOf(TerritoryRegion.JAPAN)) {
         MapProvider.TRANSITOUS
     } else {

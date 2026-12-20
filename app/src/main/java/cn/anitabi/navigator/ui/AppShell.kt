@@ -37,6 +37,7 @@ import cn.anitabi.navigator.ui.navigation.GuidanceSettings
 import cn.anitabi.navigator.ui.navigation.NavigationRoute
 import cn.anitabi.navigator.ui.planner.PlannerRoute
 import cn.anitabi.navigator.ui.planner.PlannerViewModel
+import cn.anitabi.navigator.ui.settings.RouteServiceScreen
 import cn.anitabi.navigator.ui.settings.SettingsScreen
 import cn.anitabi.navigator.ui.settings.ignoresBatteryOptimizations
 import cn.anitabi.navigator.ui.search.SearchViewModel
@@ -54,6 +55,7 @@ internal object AppRoutes {
     const val NAVIGATION = "navigation"
     const val TRIP = "trip/{id}"
     const val SETTINGS = "settings"
+    const val ROUTE_SERVICE = "route-service"
     fun planner(draftId: String) = "planner/$draftId"
     fun trip(id: String) = "trip/$id"
 }
@@ -63,7 +65,9 @@ internal object AppRoutes {
  * other screen is a map with a card: those differ only in what the map and the card show, so one
  * fades into the next while the card keeps its place.
  */
-private fun NavBackStackEntry.isPage(): Boolean = destination.route == AppRoutes.SETTINGS
+private fun NavBackStackEntry.isPage(): Boolean = destination.route in PAGES
+
+private val PAGES = setOf(AppRoutes.SETTINGS, AppRoutes.ROUTE_SERVICE)
 
 @Composable
 fun AppShell(
@@ -236,8 +240,12 @@ fun AppShell(
                 onUpdate = {
                     updater.onUserRequest()?.let { apk -> if (!launchInstaller(context, apk)) updater.onInstallerUnavailable() }
                 },
+                // Read again whenever this page comes back from the one where it is changed.
+                routeSource = container.keyDesk.source(),
+                onRouteService = { controller.navigate(AppRoutes.ROUTE_SERVICE) { launchSingleTop = true } },
             )
         }
+        composable(AppRoutes.ROUTE_SERVICE) { RouteServiceScreen(container.keyDesk, onBack = { controller.popBackStack() }) }
     }
     }
 }

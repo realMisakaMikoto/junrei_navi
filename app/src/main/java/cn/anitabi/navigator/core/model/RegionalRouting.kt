@@ -19,11 +19,11 @@ enum class MapProvider {
     GOOGLE,
     AMAP,
 
-    /** Japanese public transport, planned by the backend through Transitous. */
+    /** Japanese public transport, planned by Transitous. */
     TRANSITOUS,
 }
 
-/** The backend converts AMap's GCJ-02 shapes, so the app only ever sees WGS-84. */
+/** AMap's GCJ-02 shapes are converted as they arrive, so the rest of the app only ever sees WGS-84. */
 @Serializable
 enum class CoordinateSystem {
     WGS84,

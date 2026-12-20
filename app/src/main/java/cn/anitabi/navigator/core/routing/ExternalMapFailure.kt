@@ -4,6 +4,9 @@ import cn.anitabi.navigator.data.network.ApiException
 
 /** Whether a map app may still help: the route service failed or knows no route. */
 internal fun isExternalMapFailure(throwable: Throwable): Boolean = when (throwable) {
+    is ApiException.KeyMissing,
+    is ApiException.KeyRejected,
+    is ApiException.OwnServer,
     is ApiException.QuotaExhausted,
     is ApiException.RateLimited,
     is ApiException.UpstreamUnavailable,

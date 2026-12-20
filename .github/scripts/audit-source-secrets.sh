@@ -5,6 +5,10 @@ if git ls-files --error-unmatch app/google-services.json >/dev/null 2>&1; then
   echo "app/google-services.json must remain ignored and untracked" >&2
   exit 1
 fi
+if [[ -n "$(git ls-files -- backend/own/.env backend/own/secrets backend/own/data)" ]]; then
+  echo "The settings, keys and access codes of a self-hosted server must remain untracked" >&2
+  exit 1
+fi
 
 secret_pattern='AIza[0-9A-Za-z_-]{35}|"private_key_id"[[:space:]]*:[[:space:]]*"[0-9a-f]{20,}"|"private_key"[[:space:]]*:[[:space:]]*"-----BEGIN|^-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|ANITABI_GOOGLE_SERVICES_JSON_BASE64[[:space:]]*='
 amap_secret_pattern="(ANITABI_AMAP_(ANDROID_)?API_KEY|AMAP_(WEB_)?API_KEY|AMAP_(WEB_)?KEY|AMAP_SIGNATURE_SECRET|AMAP_SECURITY_JS_CODE)[[:space:]]*[:=][[:space:]]*['\"]?[0-9A-Za-z]{16,}"
@@ -14,8 +18,11 @@ if git grep -I -q -E "$secret_pattern|$amap_secret_pattern|$release_secret_patte
   exit 1
 fi
 
-if git grep -I -q -E 'restapi\.amap\.com|/v[345]/direction/|/v3/assistant/coordinate/convert' -- app; then
-  echo "Android source must not call AMap Web Service endpoints directly" >&2
+# Since v0.5.0 users can let the app ask with their own keys. Only that package may know the addresses,
+# so that no other part of the app starts to ask a provider by itself.
+if git grep -I -q -E 'restapi\.amap\.com|/v[345]/direction/|/v3/assistant/coordinate/convert|routes\.googleapis\.com|api\.transitous\.org' \
+  -- app ':(exclude)app/src/*/java/cn/anitabi/navigator/data/network/direct/*'; then
+  echo "Only data/network/direct may call Google Routes, AMap or Transitous" >&2
   exit 1
 fi
 
