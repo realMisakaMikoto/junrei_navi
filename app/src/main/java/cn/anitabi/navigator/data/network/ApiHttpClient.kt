@@ -6,6 +6,7 @@ import java.io.IOException
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import okhttp3.Call
 import okhttp3.Callback
@@ -60,19 +61,7 @@ class ApiHttpClient(
             { status, body, _ -> ApiException.fromStatus(status, body) },
         observer: ApiHttpObserver? = null,
     ): T {
-        val response = try {
-            client.newCall(request).awaitBody(observer)
-        } catch (exception: IOException) {
-            throw ApiException.Network(exception)
-        }
-
-        if (response.status !in 200..299) {
-            throw errorMapper(
-                response.status,
-                response.body.take(maxErrorBodyLength),
-                response.retryAfter,
-            )
-        }
+        val response = answer(request, errorMapper, observer)
         observer.notifySafely { onParseStarted() }
         return try {
             json.decodeFromString(deserializer, response.body).also {
@@ -82,6 +71,25 @@ class ApiHttpClient(
             observer.notifySafely { onParseCompleted(success = false) }
             throw ApiException.InvalidResponse(exception)
         }
+    }
+
+    /** Returns when the answer is a good one, whatever is in it. */
+    suspend fun reach(request: Request, errorMapper: (status: Int, body: String, retryAfter: String?) -> ApiException) {
+        answer(request, errorMapper, observer = null)
+    }
+
+    private suspend fun answer(
+        request: Request,
+        errorMapper: (status: Int, body: String, retryAfter: String?) -> ApiException,
+        observer: ApiHttpObserver?,
+    ): HttpResponseBody {
+        val response = try {
+            client.newCall(request).awaitBody(observer)
+        } catch (exception: IOException) {
+            throw ApiException.Network(exception)
+        }
+        if (response.status in 200..299) return response
+        throw errorMapper(response.status, response.body.take(maxErrorBodyLength), response.retryAfter)
     }
 
     private suspend fun Call.awaitBody(observer: ApiHttpObserver?): HttpResponseBody = suspendCancellableCoroutine { continuation ->
@@ -117,7 +125,10 @@ class ApiHttpClient(
     companion object {
         private const val MAX_ERROR_BODY_LENGTH = 500
 
+        @OptIn(ExperimentalSerializationApi::class)
         val defaultJson = Json {
+            // Otherwise the exception for an answer that cannot be read quotes it, places and all.
+            exceptionsWithDebugInfo = false
             ignoreUnknownKeys = true
             coerceInputValues = true
             explicitNulls = false

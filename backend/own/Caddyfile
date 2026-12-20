@@ -1,16 +1,24 @@
+{
+	# These two write the caller's address when a request goes wrong. Trouble with certificates and
+	# with the start is still logged.
+	log default {
+		exclude http.log.error http.handlers.reverse_proxy
+	}
+}
+
 # Gets and renews the certificate by itself. It writes no access log, so no place or code is kept.
 {$ANITABI_ADDRESS} {
-    request_body {
-        max_size 16KB
-    }
+	request_body {
+		max_size 16KB
+	}
 
-    header {
-        Strict-Transport-Security "max-age=31536000"
-        X-Content-Type-Options "nosniff"
-    }
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+	}
 
-    reverse_proxy api:8787 {
-        header_up X-Forwarded-For {remote_host}
-        header_up X-Forwarded-Proto https
-    }
+	reverse_proxy api:8787 {
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto https
+	}
 }

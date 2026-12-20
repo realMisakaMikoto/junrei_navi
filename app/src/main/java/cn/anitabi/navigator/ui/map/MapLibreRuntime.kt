@@ -93,7 +93,7 @@ internal object MapLibreRuntime {
  *
  * Without a token nothing is sent that Mapbox would only refuse. The answer is then "nothing here"
  * and not an error, because MapLibre holds back every layer of a tile, the app's own included,
- * until its letters have arrived.
+ * until its letters have arrived. The same goes for a token that Mapbox refuses.
  */
 internal class MapboxTokenInterceptor(private val token: () -> ApiKey?) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -101,12 +101,17 @@ internal class MapboxTokenInterceptor(private val token: () -> ApiKey?) : Interc
         if (request.url.host != MAPBOX_HOST || !request.isHttps) return chain.proceed(request)
         val key = token()?.takeUnless { NO_TOKEN in request.url.queryParameterNames } ?: return nothingFor(request)
         val signed = request.url.newBuilder().setQueryParameter(TOKEN_PARAMETER, key.value).build()
+        val answer = chain.proceed(request.newBuilder().url(signed).build())
+        if (answer.code in REFUSED) {
+            answer.close()
+            return nothingFor(request)
+        }
         // MapLibre gets back the request it made, not the one with the token.
-        return chain.proceed(request.newBuilder().url(signed).build()).newBuilder().request(request).build()
+        return answer.newBuilder().request(request).build()
     }
 
     private fun nothingFor(request: Request): Response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
-        .code(HTTP_NO_CONTENT).message("No token")
+        .code(HTTP_NO_CONTENT).message("No usable token")
         .header("Cache-Control", "no-store")
         .body(ByteArray(0).toResponseBody())
         .build()
@@ -117,6 +122,7 @@ internal class MapboxTokenInterceptor(private val token: () -> ApiKey?) : Interc
         private const val MAPBOX_HOST = "api.mapbox.com"
         private const val TOKEN_PARAMETER = "access_token"
         private const val HTTP_NO_CONTENT = 204
+        private val REFUSED = setOf(401, 403)
     }
 }
 

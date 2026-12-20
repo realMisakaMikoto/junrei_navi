@@ -13,6 +13,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 umask 077
 
 readonly CODES=secrets/access-codes
+# A server set up by root gives its files to a user that nobody on the machine is.
+readonly NOBODYS_ID=64787
 
 say() { printf '%s\n' "$*"; }
 fail() { printf '%s\n' "$*" >&2; exit 1; }
@@ -20,7 +22,12 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 setting() { sed -n "s/^$1=//p" .env 2>/dev/null | head -n 1; }
 
 require_docker() {
-  docker compose version >/dev/null 2>&1 || fail "这台服务器还没有 Docker 和 Docker Compose，请先安装，或检查当前用户能不能运行 docker。"
+  docker compose version >/dev/null 2>&1 || fail "这台服务器还没有 Docker 和 Docker Compose，请先安装。"
+  docker info >/dev/null 2>&1 || fail "连不上 Docker。请检查它有没有在运行，或者改用 sudo 运行本脚本。"
+}
+
+require_owner() {
+  [[ ! -e .env || -r .env ]] || fail "这里是用别的用户设置的，请换回那个用户，或者用 sudo 运行本脚本。"
 }
 
 require_setup() {
@@ -32,21 +39,32 @@ ask_settings() {
   say "应用只接受 HTTPS 地址，所以需要一个指向这台服务器的域名。"
   say "  1) 自动申请证书（80 和 443 端口要空着，并能从外面访问）"
   say "  2) 我已有反向代理或隧道，由它负责 HTTPS"
-  local way address profile pattern='^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$'
+  local way address profile
   read -rp "选 1 或 2：" way
   case $way in
     1) profile=caddy ;;
-    2) profile='' pattern='^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$' ;;
+    2) profile='' ;;
     *) fail "请输入 1 或 2。" ;;
   esac
   read -rp "域名，例如 routes.example.com：" address
-  [[ $address =~ $pattern && $address == *.* ]] || fail "域名不对，只填域名，不要带 https:// 和路径。"
+  is_domain "$address" "$profile" || fail "域名不对。只填域名，不要带 https:// 和路径，也不能用 IP 地址。"
   printf 'ANITABI_ADDRESS=%s\nCOMPOSE_PROFILES=%s\nANITABI_RUN_AS=%s\n' "$address" "$profile" "$(run_as)" >.env
+}
+
+# Labels of letters, digits and hyphens, the last one not a number. Only behind one's own proxy may
+# a port follow, because certificates are only given out for port 443.
+is_domain() {
+  local label='[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?' name=$1 port
+  if [[ -z $2 && $name =~ ^(.+):([0-9]{1,5})$ ]]; then
+    name=${BASH_REMATCH[1]} port=$((10#${BASH_REMATCH[2]}))
+    ((port >= 1 && port <= 65535)) || return 1
+  fi
+  [[ ${#name} -le 253 && $name =~ ^($label\.)+$label$ && ! ${name##*.} =~ ^[0-9]+$ ]]
 }
 
 # The server must be able to read the keys and write its counts, but has no need to be root.
 run_as() {
-  if [[ $(id -u) -eq 0 ]]; then printf '1000:1000'; else printf '%s:%s' "$(id -u)" "$(id -g)"; fi
+  if [[ $(id -u) -eq 0 ]]; then printf '%s:%s' "$NOBODYS_ID" "$NOBODYS_ID"; else printf '%s:%s' "$(id -u)" "$(id -g)"; fi
 }
 
 ask_key() {
@@ -70,7 +88,8 @@ require_name() {
   [[ $1 =~ ^[^[:space:]#]+$ ]] || fail "请写上一个不带空格的名字，例如 ./setup.sh add 小明"
 }
 
-has_name() { awk -v name="$1" '$2 == name { found = 1 } END { exit !found }' "$CODES"; }
+# Names are compared as text: to awk, 7 and 007 would otherwise be the same.
+has_name() { NAME=$1 awk '($2 "") == (ENVIRON["NAME"] "") { found = 1 } END { exit !found }' "$CODES"; }
 
 print_codes() {
   say "把下面整行粘贴到应用的“设置 → 路线服务 → 自己的服务器”。有它的人都能用这台服务器，请不要公开。"
@@ -78,12 +97,25 @@ print_codes() {
   say ""
 }
 
+# Root gives the files to whoever the server runs as, also when someone else set it up before.
+hand_over_files() {
+  if [[ $(id -u) -eq 0 ]]; then chown -R "$(setting ANITABI_RUN_AS)" secrets data; fi
+}
+
 start() {
-  if [[ $(id -u) -eq 0 ]]; then chown -R 1000:1000 secrets data; fi
+  hand_over_files
   if ! docker compose up -d --build --force-recreate --wait; then
     docker compose logs --tail 20 api >&2 || true
     fail "没有启动成功，原因见上面几行。"
   fi
+}
+
+# The server reads the codes when it starts. Nothing is built here, so that taking a code back does
+# not depend on a download.
+reload_codes() {
+  hand_over_files
+  docker compose up -d --no-build --no-deps --force-recreate --wait api ||
+    fail "连接码已经改好，但服务器没有重新启动，现在可能还认旧的连接码。请再运行一次 ./setup.sh"
 }
 
 check_address() {
@@ -96,8 +128,10 @@ check_address() {
     sleep 5
   done
   say "从这台服务器还打不开 https://$address 。请检查域名解析、80 和 443 端口，或你的反向代理，然后在应用里测试。"
+  say "域名填错的话，删掉 .env 再运行一次 ./setup.sh，Key 和连接码都会保留。"
 }
 
+require_owner
 mkdir -p secrets data
 case ${1:-} in
   '')
@@ -116,7 +150,7 @@ case ${1:-} in
     require_name "${2:-}"
     ! has_name "$2" || fail "已经有叫“$2”的连接码了。"
     add_code "$2"
-    start
+    reload_codes
     print_codes
     ;;
   remove)
@@ -124,10 +158,10 @@ case ${1:-} in
     require_setup
     require_name "${2:-}"
     has_name "$2" || fail "没有叫“$2”的连接码。"
-    awk -v name="$2" '$2 != name' "$CODES" >"$CODES.new"
+    NAME=$2 awk '($2 "") != (ENVIRON["NAME"] "")' "$CODES" >"$CODES.new"
     grep -qv '^[[:space:]]*\(#\|$\)' "$CODES.new" || { rm "$CODES.new"; fail "这是最后一个连接码，请先用 add 加一个新的。"; }
     mv "$CODES.new" "$CODES"
-    start
+    reload_codes
     say "“$2”的连接码已作废。"
     ;;
   codes)

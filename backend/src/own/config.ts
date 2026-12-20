@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_TRANSITOUS_USER_AGENT } from "../config.js";
 import type { AmapUpstreamLimits } from "../quota/ledger.js";
@@ -58,8 +58,13 @@ function readKey(directory: string, name: string): string | undefined {
 }
 
 function readOptional(path: string): string | undefined {
-  if (!existsSync(path)) return undefined;
-  const bytes = readFileSync(path);
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw new Error(`${path} cannot be read; its owner must be ANITABI_RUN_AS from .env`, { cause: error });
+  }
   if (bytes.byteLength > MAX_SECRET_FILE_BYTES) throw new Error(`${path} is too large`);
   const text = bytes.toString("utf8");
   return text.trim().length === 0 ? undefined : text;

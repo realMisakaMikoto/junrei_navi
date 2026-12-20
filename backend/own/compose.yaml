@@ -28,7 +28,7 @@ services:
     pids_limit: 128
     mem_limit: 512m
     # The log holds no place or code, only which kind of request went well or wrong.
-    logging:
+    logging: &small-log
       driver: local
       options:
         max-size: 5m
@@ -60,6 +60,7 @@ services:
       - caddy-config:/config
     security_opt:
       - no-new-privileges:true
+    logging: *small-log
 
 volumes:
   caddy-data:

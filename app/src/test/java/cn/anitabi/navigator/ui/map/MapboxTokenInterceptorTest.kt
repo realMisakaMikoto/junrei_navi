@@ -13,10 +13,11 @@ import org.junit.Test
 class MapboxTokenInterceptorTest {
     private var token: ApiKey? = null
     private val sent = mutableListOf<String>()
+    private var status = 200
     private val client = OkHttpClient.Builder().addInterceptor(MapboxTokenInterceptor { token }).addInterceptor(
         Interceptor { chain ->
             sent += chain.request().url.toString()
-            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(status).message("status")
                 .body(ByteArray(0).toResponseBody()).build()
         },
     ).build()
@@ -41,6 +42,21 @@ class MapboxTokenInterceptorTest {
         token = ApiKey("pk.other")
         ask(TILE)
         assertEquals(listOf("$TILE?access_token=pk.test", "$TILE?access_token=pk.other"), sent)
+    }
+
+    @Test
+    fun `a refused token leaves the map empty instead of broken`() {
+        token = ApiKey("pk.refused")
+        for (refused in listOf(401, 403)) {
+            status = refused
+            val answer = ask(TILE)
+            assertEquals(204, answer.code)
+            assertEquals("no-store", answer.header("Cache-Control"))
+        }
+        status = 500
+        assertEquals("trouble that may pass stays an error", 500, ask(TILE).code)
+        status = 403
+        assertEquals("nobody else's refusal is touched", 403, ask("https://example.org/picture.png").code)
     }
 
     @Test

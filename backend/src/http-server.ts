@@ -1,6 +1,6 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import type { RouteRequest } from "./contract.js";
-import { ApiError, errorBody } from "./errors.js";
+import { ApiError, errorBody, type ApiErrorCode } from "./errors.js";
 import { latencyBucket, type SafeLogger } from "./logging.js";
 import type { QuotaLedger } from "./quota/ledger.js";
 import type { TokenBucketLimiter } from "./rate-limit.js";
@@ -11,6 +11,13 @@ export type HttpServerOptions = Readonly<{
   rateLimiter: TokenBucketLimiter;
   logger: SafeLogger;
   allowInsecureForTests?: boolean;
+  /**
+   * Believes the forwarded headers of the nearest proxy only. Without it the whole chain counts,
+   * which is right where the proxy overwrites the headers, as the official one does.
+   */
+  trustsOnlyNearestProxy?: boolean;
+  /** What a POST without HTTPS is answered with, `INVALID_ARGUMENT` unless said otherwise. */
+  insecureCode?: ApiErrorCode;
   /** Runs for every POST before anything else about it is looked at. */
   beforeAuth?: (endpoint: string) => void;
   /** Runs for every POST of a caller who was let in. */
@@ -28,7 +35,7 @@ export function createHttpServer(options: HttpServerOptions): FastifyInstance {
     ajv: { customOptions: { removeAdditional: false } },
     // The container port is published on host loopback only. The configured
     // reverse proxy overwrites forwarded headers, so the container trusts that hop.
-    trustProxy: true,
+    trustProxy: options.trustsOnlyNearestProxy === true ? (_address, hop) => hop < 1 : true,
   });
   const requestStartedAt = new WeakMap<FastifyRequest, number>();
   const requestErrorCode = new WeakMap<FastifyRequest, string>();
@@ -42,7 +49,7 @@ export function createHttpServer(options: HttpServerOptions): FastifyInstance {
     const endpoint = routeTemplate(request);
     options.beforeAuth?.(endpoint);
     if (!options.allowInsecureForTests && request.protocol !== "https") {
-      throw new ApiError("INVALID_ARGUMENT");
+      throw new ApiError(options.insecureCode ?? "INVALID_ARGUMENT");
     }
     if (!isJsonContentType(request.headers["content-type"])) {
       throw new ApiError("INVALID_ARGUMENT");

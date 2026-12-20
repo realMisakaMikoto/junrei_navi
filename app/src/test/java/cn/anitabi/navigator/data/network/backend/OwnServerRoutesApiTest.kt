@@ -120,6 +120,17 @@ class OwnServerRoutesApiTest {
     }
 
     @Test
+    fun `a server that refuses the test itself is at fault and not the trip`() {
+        for (answer in listOf(refusal(400, "INVALID_ARGUMENT"), MockResponse().setResponseCode(400).setBody("bad request"))) {
+            server.enqueue(answer)
+            val failure = assertThrows(ApiException.OwnServer::class.java) { runBlocking { api.check() } }
+            assertEquals(OwnServerProblem.NOT_WORKING, failure.problem)
+        }
+        server.enqueue(refusal(400, "INVALID_ARGUMENT"))
+        assertThrows("a trip can be wrong", ApiException.InvalidArgument::class.java) { askRoute() }
+    }
+
+    @Test
     fun `what is wrong is told as the server's trouble and never as the official one's`() {
         val expected = listOf(
             refusal(503, "PROVIDER_DISABLED") to OwnServerProblem.PROVIDER_OFF,

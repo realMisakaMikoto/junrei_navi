@@ -63,7 +63,12 @@ class OwnServerRoutesApi(
 
     /** The providers the server has keys for. Throws what is wrong when it cannot be used. */
     suspend fun check(): Set<MapProvider> {
-        val providers = ask(null) { it.access() }.providers
+        val providers = try {
+            ask(null) { it.access() }.providers
+        } catch (refused: ApiException.InvalidArgument) {
+            // There is nothing in this question that could be wrong.
+            throw ApiException.OwnServer(OwnServerProblem.NOT_WORKING, null, refused)
+        }
         return buildSet {
             if (providers.google == BackendProviderStatus.ENABLED) add(MapProvider.GOOGLE)
             if (providers.amap == BackendProviderStatus.ENABLED) add(MapProvider.AMAP)

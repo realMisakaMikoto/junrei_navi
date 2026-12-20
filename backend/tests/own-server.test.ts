@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -66,6 +66,11 @@ test("only the access codes have to be there; each key switches on its own provi
     assert.throws(() => loadOwnConfig(environment), (error: Error) => error.message === "amap-web-key does not hold one key");
   });
   withSecrets({ "access-codes": CODE }, (environment) => {
+    // A folder in its place cannot be read, as a file of another user cannot.
+    mkdirSync(join(environment["ANITABI_OWN_SECRETS"]!, "google-api-key"));
+    assert.throws(() => loadOwnConfig(environment), /google-api-key cannot be read/);
+  });
+  withSecrets({ "access-codes": CODE }, (environment) => {
     assert.throws(() => loadOwnConfig({ ...environment, ANITABI_PORT: "0" }), /ANITABI_PORT/);
   });
 });
@@ -80,7 +85,8 @@ test("every POST needs HTTPS, an access code and an app that knows this kind of 
   try {
     const https = { "x-forwarded-proto": "https" };
     const plain = await fixture.app.inject(ask("/v3/access", {}));
-    assert.equal(plain.statusCode, 400);
+    // Not INVALID_ARGUMENT, which the app would take for a fault in the trip.
+    assert.deepEqual([plain.statusCode, plain.json().error.code], [503, "BACKEND_UNAVAILABLE"]);
     const allowed = await fixture.app.inject(ask("/v3/access", {}, https));
     assert.equal(allowed.statusCode, 200);
     const stranger = await fixture.app.inject(ask("/v3/access", {}, { ...https, authorization: `Bearer ${FRIEND_CODE}` }));
@@ -89,6 +95,20 @@ test("every POST needs HTTPS, an access code and an app that knows this kind of 
     assert.equal(silent.statusCode, 401);
     const old = await fixture.app.inject(ask("/v3/access", {}, { ...https, "x-anitabi-app-version": "0.4.4" }));
     assert.equal(old.statusCode, 426);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("nobody gets around the rate limit by making up where they come from", async () => {
+  const fixture = createOwnApp({ requestsAtOnce: 2 });
+  try {
+    const from = (address: string) => fixture.app.inject(ask("/v3/access", {}, { "x-forwarded-for": address }));
+    // The last address is the one the proxy in front of the server added itself.
+    assert.equal((await from("10.0.0.1, 203.0.113.9")).statusCode, 200);
+    assert.equal((await from("10.0.0.2, 203.0.113.9")).statusCode, 200);
+    assert.equal((await from("10.0.0.3, 203.0.113.9")).statusCode, 429);
+    assert.equal((await from("10.0.0.3, 203.0.113.10")).statusCode, 200);
   } finally {
     await fixture.close();
   }
@@ -243,7 +263,14 @@ test("Google and AMap take a plain API key", async () => {
   assert.equal(asked[0]?.searchParams.has("sig"), false);
 });
 
-type OwnAppOptions = { google?: boolean; amap?: boolean; transitous?: boolean; ride?: boolean; allowInsecureForTests?: boolean };
+type OwnAppOptions = {
+  google?: boolean;
+  amap?: boolean;
+  transitous?: boolean;
+  ride?: boolean;
+  allowInsecureForTests?: boolean;
+  requestsAtOnce?: number;
+};
 
 function createOwnApp(options: OwnAppOptions = {}) {
   const calls = { google: 0, amap: 0, transitous: 0 };
@@ -261,7 +288,11 @@ function createOwnApp(options: OwnAppOptions = {}) {
   const app = buildOwnApp({
     auth: AccessCodeVerifier.fromText(CODE),
     quota,
-    rateLimiter: new TokenBucketLimiter({ ipCapacity: 100, ipRefillPerSecond: 100, ipHmacKey: new Uint8Array(32).fill(3) }),
+    rateLimiter: new TokenBucketLimiter({
+      ipCapacity: options.requestsAtOnce ?? 100,
+      ipRefillPerSecond: options.requestsAtOnce === undefined ? 100 : 0.001,
+      ipHmacKey: new Uint8Array(32).fill(3),
+    }),
     logger: { write: (event) => { log.push(event); } },
     allowInsecureForTests: options.allowInsecureForTests ?? true,
     minimumAppVersion: "0.5.0",

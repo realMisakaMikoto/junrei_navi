@@ -13,18 +13,29 @@ import okhttp3.Request
 /** How long the answer to one request may stay silent. */
 private class SilenceLimit(val millis: Int)
 
-/** One JSON question to a provider, with a single time limit from the first byte to the last. */
+/** One question to a provider, with a single time limit from the first byte to the last. */
 internal class ProviderHttp(private val client: ApiHttpClient) {
     suspend fun json(
         request: Request,
         timeoutMillis: Long,
         onError: (status: Int, body: String) -> ApiException,
-    ): JsonElement = withTimeoutOrNull(timeoutMillis) {
+    ): JsonElement = ask(request, timeoutMillis) { limited ->
+        client.execute(limited, JsonElement.serializer(), errorMapper = { status, body, _ -> onError(status, body) })
+    }
+
+    /** Returns when the provider has answered with a success; what it sent does not matter. */
+    suspend fun reach(request: Request, timeoutMillis: Long, onError: (status: Int) -> ApiException): Unit =
+        ask(request, timeoutMillis) { limited -> client.reach(limited) { status, _, _ -> onError(status) } }
+
+    private suspend fun <T : Any> ask(
+        request: Request,
+        timeoutMillis: Long,
+        send: suspend (Request) -> T,
+    ): T = withTimeoutOrNull(timeoutMillis) {
         // OkHttp only looks whether a connection is dead after its own limit has passed. Left to the
         // limit above, a connection that a network change cut off would be used for every later request.
         val limit = SilenceLimit((timeoutMillis - SILENCE_MARGIN_MILLIS).coerceAtLeast(1).toInt())
-        val limited = request.newBuilder().tag(SilenceLimit::class.java, limit).build()
-        client.execute(limited, JsonElement.serializer(), errorMapper = { status, body, _ -> onError(status, body) })
+        send(request.newBuilder().tag(SilenceLimit::class.java, limit).build())
     } ?: throw ApiException.Network(InterruptedIOException("No answer in time"))
 
     companion object {

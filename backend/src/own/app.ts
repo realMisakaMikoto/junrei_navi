@@ -11,7 +11,10 @@ import {
 import { matrixBodySchema, routeBodySchema } from "../schemas.js";
 import type { OwnRouting } from "./routing.js";
 
-export type OwnAppDependencies = Omit<HttpServerOptions, "beforeAuth" | "afterAuth"> & Readonly<{
+export type OwnAppDependencies = Omit<
+  HttpServerOptions,
+  "beforeAuth" | "afterAuth" | "trustsOnlyNearestProxy" | "insecureCode"
+> & Readonly<{
   routing: OwnRouting;
   minimumAppVersion: string;
   nowMillis?: () => number;
@@ -32,6 +35,10 @@ export function buildOwnApp(dependencies: OwnAppDependencies): FastifyInstance {
   }
   const app = createHttpServer({
     ...dependencies,
+    // Some tunnels only add to what a caller claims, so the address comes from the nearest proxy.
+    trustsOnlyNearestProxy: true,
+    // A proxy that does not say HTTPS is a fault of the server, not of the trip that was asked for.
+    insecureCode: "BACKEND_UNAVAILABLE",
     afterAuth: (_endpoint, request) => requireAppVersion(request, minimumAppVersion),
   });
 

@@ -118,6 +118,7 @@ object KeyCopy {
         KeyProblem.WRONG_KIND -> "这把${inSentence(service)} Key 的类型不对，请重新添加一把，选“Web服务”，不要选“Web端(JS API)”"
         KeyProblem.NOT_ENABLED -> when (service) {
             KeyService.GOOGLE -> "这把 Google Key 还不能用 Routes API，请在控制台开通，并检查 Key 的 API 限制"
+            KeyService.MAPBOX -> "这个令牌打不开地图，请在 Mapbox 勾选 styles:read 和 fonts:read，并去掉 URL 限制"
             else -> "这把${inSentence(service)} Key 没有这项服务的权限，请在控制台检查"
         }
         KeyProblem.RESTRICTED -> when (service) {
@@ -179,5 +180,6 @@ internal fun keyFailureMessage(throwable: Throwable): String? = when (throwable)
 internal fun keyTestMessage(service: KeyService, throwable: Throwable): String = keyFailureMessage(throwable) ?: when (throwable) {
     is ApiException.Network -> KeyCopy.unreachable(service)
     is ApiException.RateLimited -> RouteErrorCopy.RATE_LIMITED
+    is ApiException.ClientUpgradeRequired -> RouteErrorCopy.UPGRADE
     else -> RouteErrorCopy.UPSTREAM
 }
