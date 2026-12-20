@@ -161,6 +161,7 @@ internal fun arrivalClock(secondsLeft: Double, now: LocalTime): String =
 /**
  * One quiet line under the title: state, leg and what the whole route still has. On the last leg
  * the large figure already says how far it is, so the line leaves it out while that figure shows.
+ * Where the title names the leg, because no chosen place ends it, the line does not say it again.
  * Null when there is nothing to say.
  */
 internal fun navigationStatusLine(plan: TourPlan, state: NavigationRuntimeState): String? {
@@ -176,8 +177,8 @@ internal fun navigationStatusLine(plan: TourPlan, state: NavigationRuntimeState)
         // Only the map app knows how long the way is.
         state.currentTargetDistanceMeters?.let(CommonCopy::straightDistance) ?: ExternalMapCopy.WAITING_LOCATION
     }
-    val parts = listOfNotNull(stateLabel(progressState), NavigationCopy.leg(legNumber(plan, state), plan.legs.size), distance)
-    return parts.joinToString(" · ")
+    val leg = NavigationCopy.leg(legNumber(plan, state), plan.legs.size).takeUnless { it == navigationHeadline(plan, state) }
+    return listOfNotNull(stateLabel(progressState), leg, distance).joinToString(" · ").ifEmpty { null }
 }
 
 /**

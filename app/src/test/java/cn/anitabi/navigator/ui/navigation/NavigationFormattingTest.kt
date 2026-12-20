@@ -153,6 +153,16 @@ class NavigationFormattingTest {
     }
 
     @Test
+    fun statusLineDoesNotRepeatTheLegTheTitleAlreadyNames() {
+        // A walk to a station leads to no chosen place, so the title can only name the leg.
+        val plan = plan(mode = TravelMode.TRANSIT).let { plan -> plan.copy(legs = plan.legs.map { it.copy(destinationPointId = null) }) }
+        val state = running(plan, NavigationState.NAVIGATING).copy(remainingDistanceMeters = 850.0)
+        assertEquals("第 1 段 · 共 2 段", navigationHeadline(plan, state))
+        assertEquals("全程还有 850 米", navigationStatusLine(plan, state))
+        assertNull(navigationStatusLine(plan, state.copy(remainingDistanceMeters = 0.0)))
+    }
+
+    @Test
     fun futureStopsAreEditableOnlyWhileStopsRemain() {
         val plan = plan()
         assertTrue(canEditFutureStops(plan, running(plan, NavigationState.NAVIGATING)))
