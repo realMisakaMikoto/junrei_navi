@@ -1,23 +1,28 @@
 import { mkdirSync, readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { buildApp } from "./app.js";
 import { openAmapConnection, type AmapConnection } from "./amap/connection.js";
 import { AmapRoutesClient } from "./amap/routes.js";
 import { FirebaseJwtVerifier } from "./auth/firebase.js";
+import { ANSWER_CACHE_FILE, SqliteAnswerStore } from "./cache/answer-store.js";
 import { loadConfig } from "./config.js";
 import { createApiRuntimeMarker, removeApiRuntimeMarker } from "./database-lifecycle.js";
+import { deriveKey, deviceQuotaKey } from "./derived-keys.js";
 import { GoogleOAuthTokenProvider } from "./google/oauth.js";
 import { GoogleRoutesClient } from "./google/routes.js";
 import { JsonSafeLogger } from "./logging.js";
 import { SqliteQuotaLedger } from "./quota/ledger.js";
 import { TokenBucketLimiter } from "./rate-limit.js";
 import { TerritoryRegionClassifier } from "./region/classifier.js";
+import { CachedGoogleRoutes } from "./routing/google-cache.js";
 import { V2RoutingService } from "./routing/service.js";
 import { V3RoutingService } from "./routing/v3.js";
 import { TransitousClient } from "./transitous/routes.js";
 
 const logger = new JsonSafeLogger();
 const config = loadConfig();
+const HOUR_MILLIS = 60 * 60 * 1_000;
+const DAY_MILLIS = 24 * HOUR_MILLIS;
 mkdirSync(dirname(config.databasePath), { recursive: true, mode: 0o700 });
 const runtimeMarker = createApiRuntimeMarker(config.databasePath);
 let runtimeMarkerReleased = false;
@@ -28,9 +33,17 @@ const releaseRuntimeMarker = (): void => {
 };
 
 try {
-  const quota = SqliteQuotaLedger.open(config.databasePath, config.amap?.limits);
+  const quota = SqliteQuotaLedger.open(config.databasePath, config.amap?.limits, config.googleLimits);
   const oauth = GoogleOAuthTokenProvider.fromFile(config.serviceAccountFile);
   const google = new GoogleRoutesClient({ projectId: config.projectId, oauth });
+  const answerStore = openAnswerStore(join(dirname(config.databasePath), ANSWER_CACHE_FILE), config.googleCacheDays);
+  const pruneTimer = answerStore === undefined ? undefined : startPruning(answerStore);
+  const googleCache = answerStore === undefined ? undefined : new CachedGoogleRoutes({
+    google,
+    store: answerStore,
+    keySecret: deriveKey(config.ipHmacKey, "google-answer-cache-v1"),
+    onStoreError: reportCacheUnavailable,
+  });
   const regions = loadRegions(config.regionDataFile);
   const amapConnection = config.amap?.preconnect === true ? openAmapConnection() : undefined;
   const amap = config.amap === undefined ? undefined : loadAmap(
@@ -44,6 +57,7 @@ try {
     ...(amap === undefined ? {} : { amap }),
     googleQuota: quota,
     upstreamQuota: quota,
+    ...(googleCache === undefined ? {} : { googleCache }),
   });
   const transitous = config.transitous === undefined ? undefined : new TransitousClient({
     userAgent: config.transitous.userAgent,
@@ -63,6 +77,7 @@ try {
       ipHmacKey: config.ipHmacKey,
     }),
     logger,
+    deviceKey: deviceQuotaKey(config.ipHmacKey),
     v2: {
       ...(routing === undefined ? {} : { routing }),
       minimumAppVersion: config.minimumAppVersion,
@@ -91,6 +106,8 @@ try {
         })
         .finally(() => {
           amapConnection?.close();
+          clearInterval(pruneTimer);
+          answerStore?.close();
           logger.write({ level: "info", event: "shutdown" });
           process.exit(0);
         });
@@ -99,6 +116,36 @@ try {
 } catch (error) {
   // Startup may already hold SQLite. Keep the marker for explicit stale-marker recovery.
   throw error;
+}
+
+/** Without the shared cache every request goes to Google as before, so a failure here is not fatal. */
+function openAnswerStore(path: string, days: number): SqliteAnswerStore | undefined {
+  if (days === 0) return undefined;
+  try {
+    return SqliteAnswerStore.open(path, { ttlMillis: days * DAY_MILLIS });
+  } catch {
+    reportCacheUnavailable();
+    return undefined;
+  }
+}
+
+function reportCacheUnavailable(): void {
+  logger.write({ level: "warn", event: "google_cache_unavailable" });
+}
+
+/** Expired answers are gone within an hour even on a quiet server. */
+function startPruning(store: SqliteAnswerStore): NodeJS.Timeout {
+  const prune = (): void => {
+    try {
+      store.prune(Date.now());
+    } catch {
+      reportCacheUnavailable();
+    }
+  };
+  prune();
+  const timer = setInterval(prune, HOUR_MILLIS);
+  timer.unref();
+  return timer;
 }
 
 function loadRegions(path: string): TerritoryRegionClassifier | undefined {

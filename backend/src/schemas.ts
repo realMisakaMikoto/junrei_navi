@@ -25,6 +25,15 @@ export const matrixBodySchema = {
   },
 } as const;
 
+/** v1 and v2 keep their contract; only v3 apps may say that the first point is only a start. */
+export const v3MatrixBodySchema = {
+  ...matrixBodySchema,
+  properties: {
+    ...matrixBodySchema.properties,
+    firstIsOriginOnly: { type: "boolean" },
+  },
+} as const;
+
 export const routeBodySchema = {
   type: "object",
   additionalProperties: false,

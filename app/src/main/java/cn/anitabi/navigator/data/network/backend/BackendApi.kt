@@ -41,6 +41,9 @@ class BackendApi(
     private val declaresProvider: Boolean = false,
 ) : RoutesApi {
     private val postMutex = Mutex()
+
+    /** Cleared for good once the server refuses the field, as one from before it does. */
+    @Volatile private var serverTakesFirstIsOriginOnly = true
     private var pacedAfterRateLimit = false
     private var nextPostAtMillis = 0L
     private var lastPostStartedAtMillis = 0L
@@ -52,21 +55,30 @@ class BackendApi(
         departureTime: String?,
         expectedProvider: MapProvider,
         expectedCoordinateSystem: CoordinateSystem,
+        firstIsOriginOnly: Boolean,
     ): BackendMatrixResponse {
         require(mode != TravelMode.TRANSIT) { "Transit has no matrix request" }
         require(coordinates.size in 2..10) { "Matrix requires 2 to 10 coordinates" }
-        val response = post(
-            path = contractPath("matrix"),
-            body = BackendMatrixRequest(
-                mode = mode.backendName(),
-                coordinates = coordinates.map(GeoPoint::toBackendCoordinate),
-                departureTime = departureTime,
-                objective = objective.name,
-            ),
-            serializer = BackendMatrixRequest.serializer(),
-            deserializer = BackendMatrixWireResponse.serializer(),
-            extraHeaders = providerHeader(expectedProvider),
+        val body = BackendMatrixRequest(
+            mode = mode.backendName(),
+            coordinates = coordinates.map(GeoPoint::toBackendCoordinate),
+            departureTime = departureTime,
+            objective = objective.name,
         )
+        // Only the official server is told: a user's own server may be older and refuse the field.
+        val asksFirstIsOriginOnly = firstIsOriginOnly && !declaresProvider && serverTakesFirstIsOriginOnly
+        val response = if (!asksFirstIsOriginOnly) {
+            postMatrix(body, expectedProvider)
+        } else {
+            try {
+                postMatrix(body.copy(firstIsOriginOnly = true), expectedProvider)
+            } catch (refused: ApiException.InvalidArgument) {
+                // A server rolled back to before the field refuses it, and then the full square works.
+                // Only when it does is the field dropped from now on: a refusal for any other reason
+                // fails again here and leaves it as it was.
+                postMatrix(body, expectedProvider).also { serverTakesFirstIsOriginOnly = false }
+            }
+        }
         val metadata = resolveMetadata(
             provider = response.provider,
             coordinateSystem = response.coordinateSystem,
@@ -81,6 +93,14 @@ class BackendApi(
             regionDataVersion = metadata.regionDataVersion,
         )
     }
+
+    private suspend fun postMatrix(body: BackendMatrixRequest, expectedProvider: MapProvider) = post(
+        path = contractPath("matrix"),
+        body = body,
+        serializer = BackendMatrixRequest.serializer(),
+        deserializer = BackendMatrixWireResponse.serializer(),
+        extraHeaders = providerHeader(expectedProvider),
+    )
 
     override suspend fun route(
         mode: TravelMode,
@@ -379,6 +399,8 @@ data class BackendMatrixRequest(
     val coordinates: List<BackendCoordinate>,
     val departureTime: String? = null,
     val objective: String,
+    /** Left out unless true, so the request is exactly what older servers know. */
+    val firstIsOriginOnly: Boolean? = null,
 )
 
 @Serializable

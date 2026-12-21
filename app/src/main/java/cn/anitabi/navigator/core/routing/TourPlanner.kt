@@ -809,8 +809,9 @@ class TourPlanner(
     ): TravelMatrix {
         val provider = roadProvider as? ProviderAwareRoadRoutingProvider
             ?: requireGoogleOnlyProvider(routingContext, "road matrix") { roadProvider }
+        // A window's first point is where it starts; ordering never asks how to get back to it.
         return if (provider is ProviderAwareRoadRoutingProvider) {
-            provider.matrix(mode, points, objective, routingContext)
+            provider.matrixFromStart(mode, points, objective, routingContext)
         } else {
             provider.matrix(mode, points, objective)
         }

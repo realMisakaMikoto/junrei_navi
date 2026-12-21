@@ -8,7 +8,7 @@ import {
   validateTransitTimeWindow,
   type HttpServerOptions,
 } from "../http-server.js";
-import { matrixBodySchema, routeBodySchema } from "../schemas.js";
+import { routeBodySchema, v3MatrixBodySchema } from "../schemas.js";
 import type { OwnRouting } from "./routing.js";
 
 export type OwnAppDependencies = Omit<
@@ -52,7 +52,7 @@ export function buildOwnApp(dependencies: OwnAppDependencies): FastifyInstance {
     providers: routing.providers,
   }));
 
-  app.post<{ Body: MatrixRequest }>("/v3/matrix", { schema: { body: matrixBodySchema } }, async (request) => {
+  app.post<{ Body: MatrixRequest }>("/v3/matrix", { schema: { body: v3MatrixBodySchema } }, async (request) => {
     const provider = declaredProvider(request);
     // Transitous only plans rides, and a matrix is always of roads.
     if (provider === "TRANSITOUS") throw new ApiError("INVALID_ARGUMENT");

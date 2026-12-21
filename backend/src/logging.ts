@@ -1,6 +1,6 @@
 export type SafeLogEvent = Readonly<{
   level: "info" | "warn" | "error";
-  event: "request_complete" | "startup" | "shutdown";
+  event: "request_complete" | "startup" | "shutdown" | "google_cache_unavailable";
   endpoint?: string;
   statusCode?: number;
   latencyBucket?: LatencyBucket;

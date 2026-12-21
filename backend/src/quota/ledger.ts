@@ -1,17 +1,32 @@
 import Database from "better-sqlite3";
 import { ApiError } from "../errors.js";
 
-export const QUOTA_LIMITS = {
-  matrix: { monthly: 9_000 },
-  route: { monthly: 9_000 },
-  navigation: { monthly: 900 },
-} as const;
+export const QUOTA_BUCKETS = ["matrix", "route", "navigation"] as const;
+export type QuotaBucket = (typeof QUOTA_BUCKETS)[number];
 
-export type QuotaBucket = keyof typeof QUOTA_LIMITS;
+export type QuotaLimit = Readonly<{
+  /** Shared by every user, per UTC month. */
+  monthly: number;
+  /** For each signed-in device, per UTC day. */
+  deviceDaily: number;
+}>;
+export type QuotaLimits = Readonly<Record<QuotaBucket, QuotaLimit>>;
+
+/**
+ * Defaults, also for a user's own server. The months stay below Google's free 10,000 calls or
+ * elements, and a device's day is far above what planning and navigating a long trip asks for.
+ */
+export const QUOTA_LIMITS: QuotaLimits = {
+  matrix: { monthly: 9_000, deviceDaily: 2_000 },
+  route: { monthly: 9_000, deviceDaily: 500 },
+  navigation: { monthly: 900, deviceDaily: 100 },
+};
 
 export type QuotaReservation = Readonly<{
   bucket: QuotaBucket;
   units: number;
+  /** The opaque key of the device that asked (an HMAC of its uid); without one only the month counts. */
+  device?: string;
   now?: Date;
 }>;
 
@@ -46,10 +61,15 @@ export interface UpstreamUsageLedger {
 type UsageRow = { used: unknown };
 type MetadataRow = { value: string };
 
+// Device rows are told apart from the inert per-UID rows of old ledgers, which are never touched.
+const DEVICE_SUBJECT_PREFIX = "d1:";
+const DEVICE_KEY_PATTERN = /^[0-9a-f]{64}$/;
+
 export class SqliteQuotaLedger implements QuotaLedger {
   private healthy = true;
+  private lastDevicePruneDay = "";
   private readonly reserveTransaction: (
-    reservation: Required<QuotaReservation>,
+    reservation: QuotaReservation & Readonly<{ now: Date }>,
   ) => QuotaReservationResult;
   private readonly reserveAmapTransaction: (
     reservations: readonly UpstreamReservation[],
@@ -59,6 +79,7 @@ export class SqliteQuotaLedger implements QuotaLedger {
   constructor(
     private readonly database: Database.Database,
     private readonly amapLimits?: AmapUpstreamLimits,
+    private readonly limits: QuotaLimits = QUOTA_LIMITS,
   ) {
     try {
       database.pragma("journal_mode = WAL");
@@ -66,8 +87,8 @@ export class SqliteQuotaLedger implements QuotaLedger {
       database.pragma("busy_timeout = 5000");
       database.exec(`
         CREATE TABLE IF NOT EXISTS quota_usage (
-          -- The uid dimension remains schema-compatible with existing ledgers.
-          -- New reservations only read and write the global dimension.
+          -- The uid dimension holds each device's daily usage under an HMAC of its uid
+          -- ('d1:' subjects). Rows of older ledgers with other subjects stay inert.
           dimension TEXT NOT NULL CHECK (dimension IN ('global', 'uid')),
           bucket TEXT NOT NULL CHECK (bucket IN ('matrix', 'route', 'navigation')),
           subject TEXT NOT NULL,
@@ -94,6 +115,7 @@ export class SqliteQuotaLedger implements QuotaLedger {
         ) STRICT;
       `);
       if (amapLimits !== undefined) validateAmapLimits(amapLimits);
+      validateQuotaLimits(limits);
       const integrityRows = database.pragma("integrity_check") as Array<Record<string, string>>;
       const integrityValues = integrityRows.flatMap((row) => Object.values(row));
       if (integrityValues.length !== 1 || integrityValues[0] !== "ok") {
@@ -108,18 +130,32 @@ export class SqliteQuotaLedger implements QuotaLedger {
     }
 
     this.reserveTransaction = database.transaction(
-      (reservation: Required<QuotaReservation>): QuotaReservationResult => {
+      (reservation: QuotaReservation & Readonly<{ now: Date }>): QuotaReservationResult => {
         if (!this.billingEnabled()) throw new ApiError("BACKEND_UNAVAILABLE");
 
-        const limits = QUOTA_LIMITS[reservation.bucket];
+        const limits = this.limits[reservation.bucket];
         const month = reservation.now.toISOString().slice(0, 7);
+        const day = reservation.now.toISOString().slice(0, 10);
         const monthlyUsed = this.readGlobalUsage(reservation.bucket, month);
 
         if (monthlyUsed + reservation.units > limits.monthly) {
           throw new ApiError("QUOTA_EXHAUSTED");
         }
+        const subject = reservation.device === undefined
+          ? undefined
+          : `${DEVICE_SUBJECT_PREFIX}${reservation.device}`;
+        if (
+          subject !== undefined &&
+          this.readDeviceUsage(reservation.bucket, subject, day) + reservation.units > limits.deviceDaily
+        ) {
+          throw new ApiError("QUOTA_EXHAUSTED");
+        }
 
         this.addGlobalUsage(reservation.bucket, month, reservation.units);
+        if (subject !== undefined) {
+          this.addDeviceUsage(reservation.bucket, subject, day, reservation.units);
+          this.pruneDeviceUsage(day);
+        }
 
         const nextMonthly = monthlyUsed + reservation.units;
         return {
@@ -156,9 +192,13 @@ export class SqliteQuotaLedger implements QuotaLedger {
     ).immediate;
   }
 
-  static open(path: string, amapLimits?: AmapUpstreamLimits): QuotaLedger & UpstreamUsageLedger {
+  static open(
+    path: string,
+    amapLimits?: AmapUpstreamLimits,
+    limits?: QuotaLimits,
+  ): QuotaLedger & UpstreamUsageLedger {
     try {
-      return new SqliteQuotaLedger(new Database(path), amapLimits);
+      return new SqliteQuotaLedger(new Database(path), amapLimits, limits);
     } catch {
       return new UnavailableQuotaLedger();
     }
@@ -167,6 +207,9 @@ export class SqliteQuotaLedger implements QuotaLedger {
   reserve(reservation: QuotaReservation): QuotaReservationResult {
     if (!this.healthy) throw new ApiError("BACKEND_UNAVAILABLE");
     if (!Number.isSafeInteger(reservation.units) || reservation.units <= 0) {
+      throw new ApiError("INVALID_ARGUMENT");
+    }
+    if (reservation.device !== undefined && !DEVICE_KEY_PATTERN.test(reservation.device)) {
       throw new ApiError("INVALID_ARGUMENT");
     }
 
@@ -256,6 +299,36 @@ export class SqliteQuotaLedger implements QuotaLedger {
       .run(bucket, period, units);
   }
 
+  private readDeviceUsage(bucket: QuotaBucket, subject: string, day: string): number {
+    const row = this.database
+      .prepare(
+        "SELECT used FROM quota_usage WHERE dimension = 'uid' AND bucket = ? AND subject = ? AND period = ?",
+      )
+      .get(bucket, subject, day) as UsageRow | undefined;
+    return requireSafeStoredUsage(row?.used);
+  }
+
+  private addDeviceUsage(bucket: QuotaBucket, subject: string, day: string, units: number): void {
+    this.database
+      .prepare(`
+        INSERT INTO quota_usage(dimension, bucket, subject, period, used)
+        VALUES ('uid', ?, ?, ?, ?)
+        ON CONFLICT(dimension, bucket, subject, period)
+        DO UPDATE SET used = used + excluded.used
+      `)
+      .run(bucket, subject, day, units);
+  }
+
+  /** Once a UTC day, forgets device days before yesterday; only today's count is ever read. */
+  private pruneDeviceUsage(day: string): void {
+    if (day === this.lastDevicePruneDay) return;
+    const yesterday = new Date(Date.parse(`${day}T00:00:00Z`) - 24 * 60 * 60 * 1_000).toISOString().slice(0, 10);
+    this.database
+      .prepare("DELETE FROM quota_usage WHERE dimension = 'uid' AND subject LIKE ? AND period < ?")
+      .run(`${DEVICE_SUBJECT_PREFIX}%`, yesterday);
+    this.lastDevicePruneDay = day;
+  }
+
   private readAmapUsage(
     bucket: AmapUpstreamBucket,
     periodKind: "day" | "month",
@@ -313,6 +386,18 @@ function validateAmapLimits(limits: AmapUpstreamLimits): void {
       !Number.isSafeInteger(value.daily) || value.daily <= 0 ||
       !Number.isSafeInteger(value.monthly) || value.monthly <= 0 ||
       value.daily > value.monthly
+    ) {
+      throw new ApiError("BACKEND_UNAVAILABLE");
+    }
+  }
+}
+
+function validateQuotaLimits(limits: QuotaLimits): void {
+  for (const bucket of QUOTA_BUCKETS) {
+    const value = limits[bucket];
+    if (
+      !Number.isSafeInteger(value.monthly) || value.monthly <= 0 ||
+      !Number.isSafeInteger(value.deviceDaily) || value.deviceDaily <= 0
     ) {
       throw new ApiError("BACKEND_UNAVAILABLE");
     }

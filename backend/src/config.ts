@@ -2,8 +2,13 @@ import { readFileSync } from "node:fs";
 import { ApiError } from "./errors.js";
 import {
   AMAP_UPSTREAM_BUCKETS,
+  QUOTA_BUCKETS,
+  QUOTA_LIMITS,
   type AmapUpstreamBucket,
   type AmapUpstreamLimits,
+  type QuotaLimit,
+  type QuotaBucket,
+  type QuotaLimits,
 } from "./quota/ledger.js";
 
 export type AmapRuntimeConfig = Readonly<{
@@ -22,6 +27,8 @@ export type TransitousRuntimeConfig = Readonly<{
 export const DEFAULT_TRANSITOUS_USER_AGENT =
   "AnitabiNavigatorBackend/0.4 (+https://github.com/realMisakaMikoto/junrei_navi)";
 const DEFAULT_TRANSITOUS_DAILY_LIMIT = 2_000;
+const DEFAULT_GOOGLE_CACHE_DAYS = 30;
+const MAX_GOOGLE_CACHE_DAYS = 30;
 const SEMANTIC_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 
 export type RuntimeConfig = Readonly<{
@@ -37,6 +44,10 @@ export type RuntimeConfig = Readonly<{
   amap?: AmapRuntimeConfig;
   v3MinimumAppVersion: string;
   transitous?: TransitousRuntimeConfig;
+  /** Google caps: today's values unless `ANITABI_GOOGLE_<BUCKET>_MONTHLY_LIMIT` and so on say otherwise. */
+  googleLimits: QuotaLimits;
+  /** How long a shared Google road answer is kept; 0 turns the cache off. */
+  googleCacheDays: number;
 }>;
 
 export function loadConfig(environment: NodeJS.ProcessEnv = process.env): RuntimeConfig {
@@ -74,6 +85,8 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): Runtim
   const v1SunsetAt = new Date(releaseAtMillis + 14 * 24 * 60 * 60 * 1_000).toISOString();
   const amap = loadAmapConfig(environment);
   const transitous = loadTransitousConfig(environment);
+  const googleLimits = loadGoogleLimits(environment);
+  const googleCacheDays = loadGoogleCacheDays(environment);
   return {
     projectId: googleProjectId,
     serviceAccountFile:
@@ -89,7 +102,51 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): Runtim
     ...(amap === undefined ? {} : { amap }),
     v3MinimumAppVersion,
     ...(transitous === undefined ? {} : { transitous }),
+    googleLimits,
+    googleCacheDays,
   };
+}
+
+// The most one request reserves: a matrix of 10 places, one route, a navigation of 25 destinations.
+// A cap below that would refuse every such request.
+const LARGEST_GOOGLE_REQUEST: Readonly<Record<QuotaBucket, number>> = { matrix: 100, route: 1, navigation: 25 };
+
+/**
+ * Raising a cap means paying Google for what goes beyond its free usage: set a budget alert and
+ * per-day quotas in Google Cloud first (docs/GOOGLE_QUOTA_BILLING.md). A value that is set but not a
+ * whole number of at least one request stops the server instead of falling back to a default.
+ */
+function loadGoogleLimits(environment: NodeJS.ProcessEnv): QuotaLimits {
+  const limits = {} as Record<QuotaBucket, QuotaLimit>;
+  for (const bucket of QUOTA_BUCKETS) {
+    const prefix = `ANITABI_GOOGLE_${bucket.toUpperCase()}`;
+    const limit = (suffix: string, fallback: number): number => {
+      const value = optionalPositiveInteger(environment, `${prefix}_${suffix}`) ?? fallback;
+      if (value < LARGEST_GOOGLE_REQUEST[bucket]) throw new ApiError("BACKEND_UNAVAILABLE");
+      return value;
+    };
+    limits[bucket] = {
+      monthly: limit("MONTHLY_LIMIT", QUOTA_LIMITS[bucket].monthly),
+      deviceDaily: limit("DEVICE_DAILY_LIMIT", QUOTA_LIMITS[bucket].deviceDaily),
+    };
+  }
+  return limits;
+}
+
+function loadGoogleCacheDays(environment: NodeJS.ProcessEnv): number {
+  const value = environment["ANITABI_GOOGLE_CACHE_DAYS"];
+  if (value === undefined || value === "") return DEFAULT_GOOGLE_CACHE_DAYS;
+  const days = value === "0" ? 0 : positiveInteger(value);
+  if (days === undefined || days > MAX_GOOGLE_CACHE_DAYS) throw new ApiError("BACKEND_UNAVAILABLE");
+  return days;
+}
+
+function optionalPositiveInteger(environment: NodeJS.ProcessEnv, name: string): number | undefined {
+  const value = environment[name];
+  if (value === undefined || value === "") return undefined;
+  const parsed = positiveInteger(value);
+  if (parsed === undefined) throw new ApiError("BACKEND_UNAVAILABLE");
+  return parsed;
 }
 
 function loadTransitousConfig(environment: NodeJS.ProcessEnv): TransitousRuntimeConfig | undefined {

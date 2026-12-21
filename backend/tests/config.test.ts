@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { loadConfig } from "../src/config.js";
+import { QUOTA_LIMITS } from "../src/quota/ledger.js";
 
 test("runtime config derives the v1 sunset exactly fourteen days after release", () => {
   const fixture = environmentFixture();
@@ -76,6 +77,46 @@ test("Transitous is opt-in with a descriptive User-Agent and a positive daily ce
     delete fixture.environment["ANITABI_TRANSITOUS_USER_AGENT"];
     fixture.environment["ANITABI_V3_MINIMUM_APP_VERSION"] = "0.4.0-beta";
     assert.throws(() => loadConfig(fixture.environment), hasCode("BACKEND_UNAVAILABLE"));
+  } finally {
+    fixture.close();
+  }
+});
+
+test("Google caps keep today's values unless set, and a bad value stops the server", () => {
+  const fixture = environmentFixture();
+  try {
+    const defaults = loadConfig(fixture.environment);
+    assert.deepEqual(defaults.googleLimits, QUOTA_LIMITS);
+    assert.equal(defaults.googleCacheDays, 30);
+
+    fixture.environment["ANITABI_GOOGLE_MATRIX_MONTHLY_LIMIT"] = "40000";
+    fixture.environment["ANITABI_GOOGLE_MATRIX_DEVICE_DAILY_LIMIT"] = "100";
+    fixture.environment["ANITABI_GOOGLE_ROUTE_DEVICE_DAILY_LIMIT"] = "50";
+    fixture.environment["ANITABI_GOOGLE_NAVIGATION_MONTHLY_LIMIT"] = "";
+    fixture.environment["ANITABI_GOOGLE_CACHE_DAYS"] = "7";
+    const raised = loadConfig(fixture.environment);
+    assert.deepEqual(raised.googleLimits, {
+      matrix: { monthly: 40_000, deviceDaily: 100 },
+      route: { monthly: QUOTA_LIMITS.route.monthly, deviceDaily: 50 },
+      navigation: QUOTA_LIMITS.navigation,
+    });
+    assert.equal(raised.googleCacheDays, 7);
+    fixture.environment["ANITABI_GOOGLE_CACHE_DAYS"] = "0";
+    assert.equal(loadConfig(fixture.environment).googleCacheDays, 0);
+
+    for (const [name, value] of [
+      ["ANITABI_GOOGLE_MATRIX_MONTHLY_LIMIT", "0"],
+      ["ANITABI_GOOGLE_ROUTE_MONTHLY_LIMIT", "9k"],
+      ["ANITABI_GOOGLE_MATRIX_DEVICE_DAILY_LIMIT", "-1"],
+      // Below one request: every 10-place matrix or 25-destination navigation would be refused.
+      ["ANITABI_GOOGLE_MATRIX_DEVICE_DAILY_LIMIT", "99"],
+      ["ANITABI_GOOGLE_NAVIGATION_MONTHLY_LIMIT", "24"],
+      ["ANITABI_GOOGLE_CACHE_DAYS", "31"],
+      ["ANITABI_GOOGLE_CACHE_DAYS", "forever"],
+    ] as const) {
+      const broken = { ...fixture.environment, [name]: value };
+      assert.throws(() => loadConfig(broken), hasCode("BACKEND_UNAVAILABLE"), `${name}=${value}`);
+    }
   } finally {
     fixture.close();
   }

@@ -15,6 +15,10 @@ import kotlinx.serialization.Serializable
  * clients in `data.network.direct` fill in the same ones. Every shape is in WGS-84.
  */
 interface RoutesApi {
+    /**
+     * With [firstIsOriginOnly] nothing is asked about getting back to the first coordinate, so its
+     * column may be missing from the answer. Only the official server is told; the others ignore it.
+     */
     suspend fun matrix(
         mode: TravelMode,
         coordinates: List<GeoPoint>,
@@ -22,6 +26,7 @@ interface RoutesApi {
         departureTime: String? = null,
         expectedProvider: MapProvider,
         expectedCoordinateSystem: CoordinateSystem,
+        firstIsOriginOnly: Boolean = false,
     ): BackendMatrixResponse
 
     suspend fun route(

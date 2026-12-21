@@ -40,7 +40,9 @@ class OwnServerRoutesApi(
         departureTime: String?,
         expectedProvider: MapProvider,
         expectedCoordinateSystem: CoordinateSystem,
+        firstIsOriginOnly: Boolean,
     ): BackendMatrixResponse = ask(expectedProvider) {
+        // An own server may be older than the field, so it is always asked for the full square.
         it.matrix(mode, coordinates, objective, departureTime, expectedProvider, expectedCoordinateSystem)
     }
 
