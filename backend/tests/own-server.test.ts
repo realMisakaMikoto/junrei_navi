@@ -166,6 +166,22 @@ test("the app's word decides the provider, and its region data version goes back
   }
 });
 
+test("an own server of this version takes the v3 matrix field and counts n·(n−1) Google elements", async () => {
+  const fixture = createOwnApp();
+  try {
+    const matrix = await fixture.app.inject(ask(
+      "/v3/matrix",
+      { mode: "WALK", coordinates: PLACES, objective: "FASTEST", firstIsOriginOnly: true },
+      { "x-anitabi-provider": "GOOGLE" },
+    ));
+    assert.equal(matrix.statusCode, 200);
+    assert.equal(fixture.calls.google, 1);
+    assert.equal(fixture.matrixUsed(), PLACES.length * (PLACES.length - 1));
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("a provider without a key is refused by name and counts nothing", async () => {
   const fixture = createOwnApp({ google: false, amap: false });
   try {
@@ -276,6 +292,18 @@ function createOwnApp(options: OwnAppOptions = {}) {
   const calls = { google: 0, amap: 0, transitous: 0 };
   const log: SafeLogEvent[] = [];
   const quota = SqliteQuotaLedger.open(":memory:", OWN_SERVER_AMAP_LIMITS);
+  let matrixUnits = 0;
+  const countingQuota: typeof quota = {
+    reserve: (reservation) => {
+      const result = quota.reserve(reservation);
+      if (reservation.bucket === "matrix") matrixUnits += reservation.units;
+      return result;
+    },
+    health: () => quota.health(),
+    close: () => quota.close(),
+    reserveAmap: (reservations, now) => quota.reserveAmap(reservations, now),
+    amapHealth: () => quota.amapHealth(),
+  };
   const google = new FakeRoutes(() => { calls.google += 1; });
   const amap = new FakeRoutes(() => { calls.amap += 1; });
   const transitous: TransitousRoutesProvider = {
@@ -297,13 +325,13 @@ function createOwnApp(options: OwnAppOptions = {}) {
     allowInsecureForTests: options.allowInsecureForTests ?? true,
     minimumAppVersion: "0.5.0",
     routing: new OwnRouting({
-      quota,
+      quota: countingQuota,
       ...(options.google === false ? {} : { google }),
       ...(options.amap === false ? {} : { amap }),
       ...(options.transitous === false ? {} : { transitous }),
     }),
   });
-  return { app, calls, log, close: () => app.close() };
+  return { app, calls, log, matrixUsed: () => matrixUnits, close: () => app.close() };
 }
 
 class FakeRoutes implements RoutesProvider, AmapRoutesProvider {

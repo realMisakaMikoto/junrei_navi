@@ -36,6 +36,7 @@ internal class DirectRoutesApi(
         departureTime: String?,
         expectedProvider: MapProvider,
         expectedCoordinateSystem: CoordinateSystem,
+        firstIsOriginOnly: Boolean,
     ): BackendMatrixResponse {
         require(mode != TravelMode.TRANSIT) { "Transit has no matrix request" }
         require(coordinates.size in 2..MAX_MATRIX_PLACES) { "Matrix requires 2 to 10 coordinates" }

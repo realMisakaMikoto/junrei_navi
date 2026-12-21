@@ -72,6 +72,25 @@ class RoutingProvidersTest {
     }
 
     @Test
+    fun `a matrix from a window's start leaves the way back to it unknown`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"elements":[{"originIndex":0,"destinationIndex":1,"status":"OK","distanceMeters":1000,"durationSeconds":600},{"originIndex":1,"destinationIndex":1,"status":"OK","distanceMeters":0,"durationSeconds":0}],"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"TEST_ONLY-v1"}""",
+            ),
+        )
+        val points = listOf(GeoPoint(38.5, -120.2), GeoPoint(43.252, -126.453))
+
+        val matrix = BackendRoadRoutingProvider(api)
+            .matrixFromStart(TravelMode.WALK, points, RouteObjective.FASTEST, RoutingProviderContext.GOOGLE)
+
+        assertTrue(server.takeRequest().body.readUtf8().contains(""""firstIsOriginOnly":true"""))
+        assertEquals(600.0, matrix.durations[0][1])
+        assertNull(matrix.durations[1][0])
+        assertEquals(0.0, matrix.durations[0][0])
+        assertEquals(0.0, matrix.distances[1][1])
+    }
+
+    @Test
     fun `transit provider keeps Google line stop times and uses no invented platform`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(

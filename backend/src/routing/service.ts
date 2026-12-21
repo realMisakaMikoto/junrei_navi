@@ -10,9 +10,10 @@ import type {
   V2RouteResponse,
 } from "../contract.js";
 import { ApiError } from "../errors.js";
-import type { RoutesProvider } from "../google/routes.js";
-import type { QuotaLedger, UpstreamReservation, UpstreamUsageLedger } from "../quota/ledger.js";
+import { googleMatrixElementCount, type RoutesProvider } from "../google/routes.js";
+import type { QuotaBucket, QuotaLedger, UpstreamReservation, UpstreamUsageLedger } from "../quota/ledger.js";
 import { providerForRegion, type RegionClassifier } from "../region/classifier.js";
+import type { CachedGoogleRoutes, ReserveUnits } from "./google-cache.js";
 
 export interface AmapRoutesProvider extends RoutesProvider {
   usageForMatrix(request: MatrixRequest): readonly UpstreamReservation[];
@@ -25,6 +26,14 @@ export type V2RoutingDependencies = Readonly<{
   amap?: AmapRoutesProvider;
   googleQuota: QuotaLedger;
   upstreamQuota: UpstreamUsageLedger;
+  /** Google road answers shared between users. Only the official server has one. */
+  googleCache?: CachedGoogleRoutes;
+}>;
+
+/** Who asked, as far as quota is concerned. */
+export type RoutingCaller = Readonly<{
+  /** The opaque key of the signed-in device, for its daily cap; none means no per-device cap. */
+  device?: string;
 }>;
 
 export class V2RoutingService {
@@ -51,13 +60,13 @@ export class V2RoutingService {
     return provider === "GOOGLE" || this.amapEnabled;
   }
 
-  async matrix(request: MatrixRequest): Promise<V2MatrixResponse> {
+  async matrix(request: MatrixRequest, caller: RoutingCaller = {}): Promise<V2MatrixResponse> {
     const selection = this.dependencies.regions.classifyJourney(request.coordinates, request.mode);
     if (selection.provider === "GOOGLE") {
-      this.dependencies.googleQuota.reserve({
-        bucket: "matrix",
-        units: request.coordinates.length ** 2,
-      });
+      const reserve = this.googleReserver("matrix", caller);
+      const cache = this.dependencies.googleCache;
+      if (cache !== undefined) return this.withMetadata(await cache.matrix(request, reserve), "GOOGLE", "WGS84");
+      reserve(googleMatrixElementCount(request));
       return this.withMetadata(await this.dependencies.google.matrix(request), "GOOGLE", "WGS84");
     }
     const amap = this.requireAmap();
@@ -65,10 +74,16 @@ export class V2RoutingService {
     return this.withMetadata(await amap.matrix(request), "AMAP", "GCJ02");
   }
 
-  async route(request: RouteRequest): Promise<V2RouteResponse> {
+  async route(request: RouteRequest, caller: RoutingCaller = {}): Promise<V2RouteResponse> {
     const selection = this.dependencies.regions.classifyJourney(request.locations, request.mode);
     if (selection.provider === "GOOGLE") {
-      this.dependencies.googleQuota.reserve({ bucket: "route", units: 1 });
+      const reserve = this.googleReserver("route", caller);
+      const cache = this.dependencies.googleCache;
+      // Transit depends on the time it is asked for, so it is never shared.
+      if (cache !== undefined && request.mode !== "TRANSIT") {
+        return this.withMetadata(await cache.route(request, reserve), "GOOGLE", "WGS84");
+      }
+      reserve(1);
       return this.withMetadata(await this.dependencies.google.route(request), "GOOGLE", "WGS84");
     }
     if (
@@ -82,14 +97,14 @@ export class V2RoutingService {
     return this.withMetadata(await amap.route(request), "AMAP", "GCJ02");
   }
 
-  reserveNavigation(request: V2NavigationReservationRequest): V2NavigationReservation {
+  reserveNavigation(
+    request: V2NavigationReservationRequest,
+    caller: RoutingCaller = {},
+  ): V2NavigationReservation {
     const coordinates = [request.origin, ...request.destinations];
     const selection = this.dependencies.regions.classifyJourney(coordinates);
     if (selection.provider === "GOOGLE") {
-      this.dependencies.googleQuota.reserve({
-        bucket: "navigation",
-        units: request.destinations.length,
-      });
+      this.googleReserver("navigation", caller)(request.destinations.length);
       return {
         reservedDestinations: request.destinations.length,
         executionStrategy: "GOOGLE_NAVIGATION_SDK",
@@ -114,6 +129,16 @@ export class V2RoutingService {
       if (region === undefined) throw new ApiError("REGION_UNRESOLVED");
       if (providerForRegion(region) === "AMAP") throw new ApiError("CLIENT_UPGRADE_REQUIRED");
     }
+  }
+
+  private googleReserver(bucket: QuotaBucket, caller: RoutingCaller): ReserveUnits {
+    return (units) => {
+      this.dependencies.googleQuota.reserve({
+        bucket,
+        units,
+        ...(caller.device === undefined ? {} : { device: caller.device }),
+      });
+    };
   }
 
   private requireAmap(): AmapRoutesProvider {

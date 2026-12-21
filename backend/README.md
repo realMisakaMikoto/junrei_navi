@@ -28,13 +28,19 @@ No production geometry is committed. `/run/region-data/territories.json` must be
 
 Reservations use `BEGIN IMMEDIATE` SQLite transactions and UTC month boundaries:
 
-| Bucket | Monthly global |
-| --- | ---: |
-| Matrix Essentials | 9,000 elements |
-| Compute Routes Essentials | 9,000 requests |
-| Navigation Request | 900 destinations |
+| Bucket | Monthly global | Per device per UTC day |
+| --- | ---: | ---: |
+| Matrix Essentials | 9,000 elements | 2,000 elements |
+| Compute Routes Essentials | 9,000 requests | 500 requests |
+| Navigation Request | 900 destinations | 100 destinations |
 
-There is no daily per-UID quota. Firebase Anonymous UID verification remains mandatory, but new reservations neither read nor write UID usage rows. Existing UID rows remain inert in legacy SQLite ledgers so the global billing ledger does not require a destructive migration. The in-process anti-abuse limiter uses only an HMAC of the request IP, with a capacity of 60 requests and a refill rate of 5 requests per second. It evicts digests after 15 idle minutes and retains at most 10,000 least-recently-used digests.
+These are defaults. `ANITABI_GOOGLE_<MATRIX|ROUTE|NAVIGATION>_MONTHLY_LIMIT` and `..._DEVICE_DAILY_LIMIT` override them; unset or empty keeps the default, and anything but a whole number of at least one request (100 matrix elements, 1 route, 25 navigation destinations) stops startup. Set a budget alert and per-day quotas in Google Cloud before raising a monthly cap past the free tier: [`docs/GOOGLE_QUOTA_BILLING.md`](../docs/GOOGLE_QUOTA_BILLING.md).
+
+A device is a verified Firebase Anonymous UID. Its usage is kept in the `uid` rows of `quota_usage` under `d1:` and an HMAC of the UID (a key derived from the IP HMAC key), never the UID itself, and rows older than yesterday are deleted once a day. A reservation checks the monthly cap first, then the device's day; either one exceeded returns `429 QUOTA_EXHAUSTED`. An answer from the cache below costs nothing and counts against neither. Requests without a principal (none in production) only count against the monthly cap. UID rows from older ledgers, under other subjects, stay inert. The in-process anti-abuse limiter uses only an HMAC of the request IP, with a capacity of 60 requests and a refill rate of 5 requests per second. It evicts digests after 15 idle minutes and retains at most 10,000 least-recently-used digests.
+
+A v3 matrix body may carry `firstIsOriginOnly: true`: the caller never needs travel times back to the first place. Google is then asked with that place as an origin only, n·(n−1) elements instead of n², and the answer has no elements with destination index 0. Without the field nothing changes. AMap ignores it; the own server accepts it.
+
+Google WALK, BICYCLE and DRIVE answers (whole routes, and matrix elements one pair at a time) are kept for `ANITABI_GOOGLE_CACHE_DAYS` (default 30, at most 30, `0` switches it off) in `google-answer-cache.sqlite`, a SQLite file of its own beside the ledger, shared by every caller. Keeping it apart leaves the ledger's backups, startup integrity check and health independent of it. Keys are HMACs of exactly what is sent to Google (fields asked for, mode settings and coordinates) under a key derived from the IP HMAC key; no coordinate is stored as a key, and the caller is not recorded. Only elements Google reports as reachable are kept. A matrix with some pairs cached asks Google for the missing pairs only, as one rectangle of origins × destinations or, when that costs fewer elements, whole missing rows or columns plus a rectangle for the rest, and reserves exactly what it asks. If one of those requests fails, what the others brought back is still kept. A request answered entirely from the cache reserves nothing, so it is served even while billing is switched off or the ledger is unavailable; Google is not asked. Transit and AMap are never cached. Expired rows, and the rows closest to expiry past 20,000 routes or 500,000 matrix elements, are deleted at startup and every hour, with `secure_delete` on. If the cache fails, the process stops using it until restart, logs `google_cache_unavailable` once and asks Google directly. Backups copy only the ledger, so they never hold cached answers.
 
 Reservations are deliberately not refunded after an upstream failure. Database errors and a disabled billing flag fail closed. Restores always disable billing until an operator compares the restored ledger with Google and AMap usage and runs the explicit audited-enable command. Every running API process holds a unique marker beside SQLite, so blue/green peers can coexist while any live or stale marker prevents an offline restore. Restore first verifies a temporary copy, then quarantines the prior database and its WAL/SHM sidecars as one recoverable set; it must never run through `docker compose exec` against a live API container.
 
@@ -48,7 +54,7 @@ AMap uses a separate STRICT `upstream_usage` table without changing the legacy `
 - There is no region data. The app names the provider it worked out in `X-Anitabi-Provider` (`GOOGLE`, `AMAP` or `TRANSITOUS`), and `X-Anitabi-Region-Data-Version` goes back as it came. The official server takes no notice of the first header.
 - Google and AMap are asked with plain API keys from `secrets/google-api-key` and `secrets/amap-web-key`. Each is optional. A provider without a key is refused with `503 PROVIDER_DISABLED`, a code the official server never sends, before anything is counted.
 - `POST /v3/access` with the body `{}` goes through the same checks as a route and answers `{"apiVersion":"3","providers":{...}}`. The app's test button uses it. `GET /health` is for the container. The v1 and v2 paths, `/v3/policy` and `/v3/health` are not there.
-- The Google limits are those above. AMap gets 1,200 calls a day and 36,000 a month for each kind, Transitous 500 a day.
+- The Google monthly limits are the defaults above, with no per-device cap and no answer cache. AMap gets 1,200 calls a day and 36,000 a month for each kind, Transitous 500 a day.
 
 `own/compose.yaml` publishes the API on loopback only. Its `caddy` profile adds HTTPS with automatic certificates; `setup.sh` switches it on unless the user has a reverse proxy.
 

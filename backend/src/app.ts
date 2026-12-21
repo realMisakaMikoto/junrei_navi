@@ -19,13 +19,14 @@ import {
 import type { SafeLogger } from "./logging.js";
 import type { QuotaLedger } from "./quota/ledger.js";
 import type { TokenBucketLimiter } from "./rate-limit.js";
-import type { V2RoutingService } from "./routing/service.js";
+import type { RoutingCaller, V2RoutingService } from "./routing/service.js";
 import type { V3RoutingService } from "./routing/v3.js";
 import {
   matrixBodySchema,
   navigationReservationBodySchema,
   routeBodySchema,
   v2NavigationReservationBodySchema,
+  v3MatrixBodySchema,
 } from "./schemas.js";
 
 export type V2AppDependencies = Readonly<{
@@ -51,6 +52,11 @@ export type AppDependencies = Readonly<{
   logger: SafeLogger;
   allowInsecureForTests?: boolean;
   nowMillis?: () => number;
+  /**
+   * Turns the anonymous uid of a caller into the opaque key its daily Google quota is counted under.
+   * Without it there is no per-device cap.
+   */
+  deviceKey?: (uid: string) => string;
   v2?: V2AppDependencies;
   v3?: V3AppDependencies;
 }>;
@@ -58,6 +64,8 @@ export type AppDependencies = Readonly<{
 export function buildApp(dependencies: AppDependencies): FastifyInstance {
   validateV2Configuration(dependencies.v2);
   validateV3Configuration(dependencies.v3);
+  const callers = new WeakMap<FastifyRequest, RoutingCaller>();
+  const callerOf = (request: FastifyRequest): RoutingCaller => callers.get(request) ?? {};
   const app = createHttpServer({
     ...dependencies,
     beforeAuth: (endpoint) => {
@@ -65,9 +73,12 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
         throw new ApiError("CLIENT_UPGRADE_REQUIRED");
       }
     },
-    afterAuth: (endpoint, request) => {
+    afterAuth: (endpoint, request, principal) => {
       if (endpoint.startsWith("/v2/")) requireV2Headers(request, dependencies.v2);
       if (endpoint.startsWith("/v3/")) requireV3Headers(request, dependencies.v3);
+      if (dependencies.deviceKey !== undefined && typeof principal === "string") {
+        callers.set(request, { device: dependencies.deviceKey(principal) });
+      }
     },
   });
 
@@ -122,7 +133,7 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
       dependencies.v2?.routing?.assertV1GoogleCoordinates(request.body.coordinates);
       requireV1RegionSafety(dependencies);
       const elementCount = request.body.coordinates.length ** 2;
-      dependencies.quota.reserve({ bucket: "matrix", units: elementCount });
+      dependencies.quota.reserve({ bucket: "matrix", units: elementCount, ...callerOf(request) });
       return dependencies.routes.matrix(request.body);
     },
   );
@@ -137,7 +148,7 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
       dependencies.v2?.routing?.assertV1GoogleCoordinates(request.body.locations);
       requireV1RegionSafety(dependencies);
       validateTransitTimeWindow(request.body, dependencies.nowMillis?.() ?? Date.now());
-      dependencies.quota.reserve({ bucket: "route", units: 1 });
+      dependencies.quota.reserve({ bucket: "route", units: 1, ...callerOf(request) });
       return dependencies.routes.route(request.body);
     },
   );
@@ -145,7 +156,7 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
   app.post<{ Body: MatrixRequest }>(
     "/v2/matrix",
     { schema: { body: matrixBodySchema } },
-    async (request) => requireV2Routing(dependencies).matrix(request.body),
+    async (request) => requireV2Routing(dependencies).matrix(request.body, callerOf(request)),
   );
 
   app.post<{ Body: RouteRequest }>(
@@ -160,14 +171,14 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
       if (selection === "GOOGLE") {
         validateTransitTimeWindow(request.body, dependencies.nowMillis?.() ?? Date.now());
       }
-      return routing.route(request.body);
+      return routing.route(request.body, callerOf(request));
     },
   );
 
   app.post<{ Body: V2NavigationReservationRequest }>(
     "/v2/navigation/reserve",
     { schema: { body: v2NavigationReservationBodySchema } },
-    async (request) => requireV2Routing(dependencies).reserveNavigation(request.body),
+    async (request) => requireV2Routing(dependencies).reserveNavigation(request.body, callerOf(request)),
   );
 
   app.post<{ Body: NavigationReservationRequest }>(
@@ -177,6 +188,7 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
       dependencies.quota.reserve({
         bucket: "navigation",
         units: request.body.destinationCount,
+        ...callerOf(request),
       });
       return {
         reservedDestinations: request.body.destinationCount,
@@ -186,7 +198,7 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
     },
   );
 
-  registerV3Routes(app, dependencies);
+  registerV3Routes(app, dependencies, callerOf);
 
   return app;
 }
@@ -272,7 +284,11 @@ function routingPreview(
   return routing.providerFor(coordinates, mode);
 }
 
-function registerV3Routes(app: FastifyInstance, dependencies: AppDependencies): void {
+function registerV3Routes(
+  app: FastifyInstance,
+  dependencies: AppDependencies,
+  callerOf: (request: FastifyRequest) => RoutingCaller,
+): void {
   app.get("/v3/health", async (_request, reply) => {
     const databaseHealth = dependencies.quota.health();
     const providers = v3ProviderStates(dependencies);
@@ -302,8 +318,8 @@ function registerV3Routes(app: FastifyInstance, dependencies: AppDependencies): 
 
   app.post<{ Body: MatrixRequest }>(
     "/v3/matrix",
-    { schema: { body: matrixBodySchema } },
-    async (request) => requireV3Routing(dependencies).matrix(request.body),
+    { schema: { body: v3MatrixBodySchema } },
+    async (request) => requireV3Routing(dependencies).matrix(request.body, callerOf(request)),
   );
 
   app.post<{ Body: RouteRequest }>(
@@ -319,6 +335,7 @@ function registerV3Routes(app: FastifyInstance, dependencies: AppDependencies): 
       }
       return routing.route(request.body, {
         walkFallback: request.headers["x-anitabi-walk-fallback"] === "1",
+        caller: callerOf(request),
       });
     },
   );

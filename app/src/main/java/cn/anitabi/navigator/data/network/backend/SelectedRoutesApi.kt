@@ -39,8 +39,10 @@ class SelectedRoutesApi(
         departureTime: String?,
         expectedProvider: MapProvider,
         expectedCoordinateSystem: CoordinateSystem,
-    ): BackendMatrixResponse =
-        selected().matrix(mode, coordinates, objective, departureTime, expectedProvider, expectedCoordinateSystem)
+        firstIsOriginOnly: Boolean,
+    ): BackendMatrixResponse = selected().matrix(
+        mode, coordinates, objective, departureTime, expectedProvider, expectedCoordinateSystem, firstIsOriginOnly,
+    )
 
     override suspend fun route(
         mode: TravelMode,

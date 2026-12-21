@@ -304,6 +304,97 @@ class BackendApiV3Test {
         walkFallbackProvider = walkFallbackProvider,
     )
 
+    @Test
+    fun `the official server is told when the first point is only a start`() = runBlocking {
+        server.enqueue(MockResponse().setBody(matrixBody()))
+        server.enqueue(MockResponse().setBody(matrixBody()))
+
+        askMatrix(api, firstIsOriginOnly = true)
+        askMatrix(api, firstIsOriginOnly = false)
+
+        assertTrue(server.takeRequest().body.readUtf8().contains(""""firstIsOriginOnly":true"""))
+        assertFalse("without it the request is the one older servers know", server.takeRequest().body.readUtf8().contains("firstIsOriginOnly"))
+    }
+
+    @Test
+    fun `a user's own server is never told, as it may be older than the field`() = runBlocking {
+        val ownServer = BackendApi(
+            httpClient = ApiHttpClient(UserAgentInterceptor("AnitabiNavigator", "test", "https://example.org")),
+            tokenProvider = IdTokenProvider { "TEST_ONLY_access_code" },
+            baseUrl = server.url("/").toString(),
+            regionDataVersion = { REGION_VERSION },
+            appVersion = "0.5.0",
+            declaresProvider = true,
+        )
+        server.enqueue(MockResponse().setBody(matrixBody()))
+
+        askMatrix(ownServer, firstIsOriginOnly = true)
+
+        assertFalse(server.takeRequest().body.readUtf8().contains("firstIsOriginOnly"))
+    }
+
+    @Test
+    fun `a server that refuses the field gets the full square, then and from then on`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(400)
+                .setBody("""{"error":{"code":"INVALID_ARGUMENT","message":"The request is invalid."}}"""),
+        )
+        server.enqueue(MockResponse().setBody(matrixBody()))
+        server.enqueue(MockResponse().setBody(matrixBody()))
+
+        val answer = askMatrix(api, firstIsOriginOnly = true)
+        askMatrix(api, firstIsOriginOnly = true)
+
+        assertEquals(1, answer.elements.size)
+        assertEquals(3, server.requestCount)
+        assertTrue(server.takeRequest().body.readUtf8().contains("firstIsOriginOnly"))
+        assertFalse(server.takeRequest().body.readUtf8().contains("firstIsOriginOnly"))
+        assertFalse(server.takeRequest().body.readUtf8().contains("firstIsOriginOnly"))
+    }
+
+    @Test
+    fun `a request refused with and without the field keeps the field for the next one`() = runBlocking {
+        repeat(2) {
+            server.enqueue(
+                MockResponse().setResponseCode(400)
+                    .setBody("""{"error":{"code":"INVALID_ARGUMENT","message":"The request is invalid."}}"""),
+            )
+        }
+        server.enqueue(MockResponse().setBody(matrixBody()))
+
+        assertThrows(ApiException.InvalidArgument::class.java) { runBlocking { askMatrix(api, firstIsOriginOnly = true) } }
+        askMatrix(api, firstIsOriginOnly = true)
+
+        assertEquals(3, server.requestCount)
+        assertTrue(server.takeRequest().body.readUtf8().contains("firstIsOriginOnly"))
+        assertFalse(server.takeRequest().body.readUtf8().contains("firstIsOriginOnly"))
+        assertTrue("the server knows the field, it refused something else", server.takeRequest().body.readUtf8().contains("firstIsOriginOnly"))
+    }
+
+    @Test
+    fun `a refusal of a full square is not asked again`() {
+        server.enqueue(
+            MockResponse().setResponseCode(400)
+                .setBody("""{"error":{"code":"INVALID_ARGUMENT","message":"The request is invalid."}}"""),
+        )
+
+        assertThrows(ApiException.InvalidArgument::class.java) { runBlocking { askMatrix(api, firstIsOriginOnly = false) } }
+        assertEquals(1, server.requestCount)
+    }
+
+    private suspend fun askMatrix(routes: BackendApi, firstIsOriginOnly: Boolean) = routes.matrix(
+        mode = TravelMode.WALK,
+        coordinates = points(),
+        objective = RouteObjective.FASTEST,
+        expectedProvider = MapProvider.GOOGLE,
+        expectedCoordinateSystem = CoordinateSystem.WGS84,
+        firstIsOriginOnly = firstIsOriginOnly,
+    )
+
+    private fun matrixBody(): String =
+        """{"elements":[{"originIndex":0,"destinationIndex":1,"status":"OK","distanceMeters":10,"durationSeconds":8}],""" +
+            """"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}"""
+
     private fun routeBody(provider: String, servedMode: String? = null): String {
         val served = servedMode?.let { ""","servedMode":"$it"""" }.orEmpty()
         return """{"distanceMeters":500,"durationSeconds":400,"legs":[],"provider":"$provider",""" +

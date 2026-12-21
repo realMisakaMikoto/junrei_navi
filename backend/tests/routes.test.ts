@@ -81,6 +81,30 @@ test("matrix client uses only the fixed upstream and returns normalized reachabl
   });
 });
 
+test("a matrix element outside what was asked is an upstream fault", async () => {
+  const client = new GoogleRoutesClient({
+    projectId: "anitabi-test",
+    oauth,
+    fetch: async () => Response.json([
+      { originIndex: 0, destinationIndex: 1, condition: "ROUTE_EXISTS", distanceMeters: 5, duration: "5s" },
+      { originIndex: 0, destinationIndex: 2, condition: "ROUTE_EXISTS", distanceMeters: 5, duration: "5s" },
+    ]),
+  });
+  await assert.rejects(
+    client.matrix({
+      mode: "WALK",
+      coordinates: [
+        { latitude: 35, longitude: 139 },
+        { latitude: 35.1, longitude: 139.1 },
+        { latitude: 35.2, longitude: 139.2 },
+      ],
+      objective: "FASTEST",
+      firstIsOriginOnly: true,
+    }),
+    { code: "UPSTREAM_UNAVAILABLE" },
+  );
+});
+
 test("transit route uses exactly one origin/destination pair and strips the Google response", async () => {
   let capturedBody: Record<string, unknown> | undefined;
   const client = new GoogleRoutesClient({

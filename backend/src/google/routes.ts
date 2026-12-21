@@ -7,6 +7,7 @@ import type {
   NormalizedRouteLeg,
   NormalizedRouteStep,
   NormalizedTransitDetails,
+  RoadMode,
   RouteRequest,
   TravelMode,
 } from "../contract.js";
@@ -43,9 +44,66 @@ const ROUTE_FIELD_MASK = [
   "routes.legs.steps.transitDetails.stopCount",
 ].join(",");
 
+/**
+ * The fields each kind of answer is asked for. The shared cache keys on them, so asking for other
+ * fields never reads an old answer; a change to what normalizeRoute or normalizeMatrixElement makes
+ * of them must bump KEY_VERSION in routing/google-cache.ts.
+ */
+export const GOOGLE_ANSWER_FIELDS = { matrix: MATRIX_FIELD_MASK, route: ROUTE_FIELD_MASK } as const;
+
+const LANGUAGE_CODE = "zh-CN";
+
 export interface RoutesProvider {
   matrix(request: MatrixRequest): Promise<NormalizedMatrix>;
   route(request: RouteRequest): Promise<NormalizedRoute>;
+}
+
+/** Any origins against any destinations; Google bills origins × destinations elements. */
+export type MatrixGrid = Readonly<{
+  mode: RoadMode;
+  origins: readonly Coordinate[];
+  destinations: readonly Coordinate[];
+}>;
+
+export interface MatrixGridProvider {
+  /** Indices in the answer count within `origins` and `destinations`; no route at all is not an error here. */
+  matrixGrid(grid: MatrixGrid): Promise<NormalizedMatrixElement[]>;
+}
+
+/**
+ * Everything a matrix request says besides its places. Two requests with the same settings and
+ * places get the same answer, so the shared cache keys on exactly this.
+ */
+export function googleMatrixSettings(mode: RoadMode): Readonly<Record<string, unknown>> {
+  return {
+    travelMode: mode,
+    languageCode: LANGUAGE_CODE,
+    units: "METRIC",
+    ...(mode === "DRIVE" ? { routingPreference: "TRAFFIC_UNAWARE" } : {}),
+  };
+}
+
+/** Everything a walking, cycling or driving route request says besides its places. */
+export function googleRoadRouteSettings(mode: RoadMode): Readonly<Record<string, unknown>> {
+  return {
+    ...routeSettings(mode),
+    ...(mode === "DRIVE"
+      ? { routingPreference: "TRAFFIC_UNAWARE", routeModifiers: fixedRouteModifiers() }
+      : {}),
+  };
+}
+
+/** Elements Google bills for a matrix request: every origin against every destination. */
+export function googleMatrixElementCount(request: MatrixRequest): number {
+  const count = request.coordinates.length;
+  return count * (request.firstIsOriginOnly === true ? count - 1 : count);
+}
+
+/** A matrix in which no place can be reached from another has no route, as before. */
+export function requireSomeRoute(elements: readonly NormalizedMatrixElement[]): void {
+  if (!elements.some((element) => element.status === "OK" && element.originIndex !== element.destinationIndex)) {
+    throw new ApiError("NO_ROUTE");
+  }
 }
 
 /** A service account of a project, or the API key a user's own server is given. */
@@ -58,7 +116,7 @@ export type GoogleRoutesClientOptions = GoogleCredentials & Readonly<{
   timeoutMillis?: number;
 }>;
 
-export class GoogleRoutesClient implements RoutesProvider {
+export class GoogleRoutesClient implements RoutesProvider, MatrixGridProvider {
   private readonly fetchImplementation: typeof fetch;
   private readonly timeoutMillis: number;
 
@@ -73,23 +131,35 @@ export class GoogleRoutesClient implements RoutesProvider {
   }
 
   async matrix(request: MatrixRequest): Promise<NormalizedMatrix> {
-    const locations = request.coordinates.map(toGoogleWaypoint);
-    const body: Record<string, unknown> = {
-      origins: locations.map((waypoint) => ({ waypoint })),
-      destinations: locations.map((waypoint) => ({ waypoint })),
-      travelMode: request.mode,
-      languageCode: "zh-CN",
-      units: "METRIC",
-    };
-    if (request.mode === "DRIVE") body["routingPreference"] = "TRAFFIC_UNAWARE";
+    // Without column 0 the destinations start at coordinate 1, and their indices are moved back.
+    const firstDestination = request.firstIsOriginOnly === true ? 1 : 0;
+    const grid = await this.matrixGrid({
+      mode: request.mode,
+      origins: request.coordinates,
+      destinations: request.coordinates.slice(firstDestination),
+    });
+    const elements = firstDestination === 0 ? grid : grid.map((element) => ({
+      ...element,
+      destinationIndex: element.destinationIndex + firstDestination,
+    }));
+    requireSomeRoute(elements);
+    return { elements };
+  }
 
+  async matrixGrid(grid: MatrixGrid): Promise<NormalizedMatrixElement[]> {
+    const body = {
+      origins: grid.origins.map((coordinate) => ({ waypoint: toGoogleWaypoint(coordinate) })),
+      destinations: grid.destinations.map((coordinate) => ({ waypoint: toGoogleWaypoint(coordinate) })),
+      ...googleMatrixSettings(grid.mode),
+    };
     const payload = await this.postJson(GOOGLE_MATRIX_URL, MATRIX_FIELD_MASK, body);
     if (!Array.isArray(payload)) throw new ApiError("UPSTREAM_UNAVAILABLE");
     const elements = payload.map(normalizeMatrixElement);
-    if (!elements.some((element) => element.status === "OK" && element.originIndex !== element.destinationIndex)) {
-      throw new ApiError("NO_ROUTE");
-    }
-    return { elements };
+    const outside = elements.some((element) =>
+      element.originIndex >= grid.origins.length || element.destinationIndex >= grid.destinations.length
+    );
+    if (outside) throw new ApiError("UPSTREAM_UNAVAILABLE");
+    return elements;
   }
 
   async route(request: RouteRequest): Promise<NormalizedRoute> {
@@ -100,17 +170,10 @@ export class GoogleRoutesClient implements RoutesProvider {
     const body: Record<string, unknown> = {
       origin: toGoogleWaypoint(origin),
       destination: toGoogleWaypoint(destination),
-      travelMode: request.mode,
-      computeAlternativeRoutes: false,
-      languageCode: "zh-CN",
-      units: "METRIC",
+      ...(request.mode === "TRANSIT" ? routeSettings("TRANSIT") : googleRoadRouteSettings(request.mode)),
     };
     if (request.mode !== "TRANSIT") {
       body["intermediates"] = intermediates.map(toGoogleWaypoint);
-    }
-    if (request.mode === "DRIVE") {
-      body["routingPreference"] = "TRAFFIC_UNAWARE";
-      body["routeModifiers"] = fixedRouteModifiers();
     }
     if (request.mode === "TRANSIT") {
       if (request.departureTime !== undefined) body["departureTime"] = request.departureTime;
@@ -186,6 +249,15 @@ function toGoogleWaypoint(coordinate: Coordinate): object {
   };
 }
 
+function routeSettings(mode: TravelMode): Record<string, unknown> {
+  return {
+    travelMode: mode,
+    computeAlternativeRoutes: false,
+    languageCode: LANGUAGE_CODE,
+    units: "METRIC",
+  };
+}
+
 function fixedRouteModifiers(): object {
   return {
     avoidTolls: false,
@@ -194,6 +266,7 @@ function fixedRouteModifiers(): object {
   };
 }
 
+// The shared cache stores what this makes: see GOOGLE_ANSWER_FIELDS before changing it.
 function normalizeMatrixElement(value: unknown): NormalizedMatrixElement {
   const record = getRecord(value);
   const originIndex = requireNonNegativeInteger(record["originIndex"]);
@@ -212,6 +285,7 @@ function normalizeMatrixElement(value: unknown): NormalizedMatrixElement {
   };
 }
 
+// The shared cache stores what this makes: see GOOGLE_ANSWER_FIELDS before changing it.
 function normalizeRoute(value: unknown): NormalizedRoute {
   const record = getRecord(value);
   const legsValue = record["legs"];

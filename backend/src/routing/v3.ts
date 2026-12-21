@@ -9,7 +9,7 @@ import type {
 import { ApiError } from "../errors.js";
 import { routeGcj02ToWgs84 } from "../geo/gcj02.js";
 import { TRANSITOUS_ATTRIBUTION, type TransitousRoutesProvider } from "../transitous/routes.js";
-import type { V2RoutingService } from "./service.js";
+import type { RoutingCaller, V2RoutingService } from "./service.js";
 import { routeRideOrWalk } from "./walk-fallback.js";
 
 export type V3RoutingDependencies = Readonly<{
@@ -21,6 +21,7 @@ export type V3RoutingDependencies = Readonly<{
 export type V3RouteOptions = Readonly<{
   /** Whether the client can take a walk as the answer to a transit request. */
   walkFallback?: boolean;
+  caller?: RoutingCaller;
 }>;
 
 /**
@@ -48,22 +49,23 @@ export class V3RoutingService {
     return provider;
   }
 
-  async matrix(request: MatrixRequest): Promise<V3MatrixResponse> {
+  async matrix(request: MatrixRequest, caller: RoutingCaller = {}): Promise<V3MatrixResponse> {
     // A matrix carries no geometry, so only the declared coordinate system changes.
-    const response = await this.dependencies.v2.matrix(request);
+    const response = await this.dependencies.v2.matrix(request, caller);
     return { ...response, coordinateSystem: "WGS84" };
   }
 
   async route(request: RouteRequest, options: V3RouteOptions = {}): Promise<V3RouteResponse> {
-    if (request.mode !== "TRANSIT" || options.walkFallback !== true) return this.routeOnce(request);
+    const caller = options.caller ?? {};
+    if (request.mode !== "TRANSIT" || options.walkFallback !== true) return this.routeOnce(request, caller);
     return routeRideOrWalk(request, {
       provider: this.providerFor(request),
-      routeOnce: (single) => this.routeOnce(single),
+      routeOnce: (single) => this.routeOnce(single, caller),
       clock: this.dependencies.clock ?? (() => performance.now()),
     });
   }
 
-  private async routeOnce(request: RouteRequest): Promise<V3RouteResponse> {
+  private async routeOnce(request: RouteRequest, caller: RoutingCaller): Promise<V3RouteResponse> {
     if (this.providerFor(request) === "TRANSITOUS") {
       if (request.mode !== "TRANSIT") throw new ApiError("INVALID_ARGUMENT");
       const transitous = this.dependencies.transitous;
@@ -76,7 +78,7 @@ export class V3RoutingService {
         attribution: TRANSITOUS_ATTRIBUTION,
       };
     }
-    const response = await this.dependencies.v2.route(request);
+    const response = await this.dependencies.v2.route(request, caller);
     const { provider, coordinateSystem: _coordinateSystem, regionDataVersion, ...route } = response;
     const shapes = provider === "AMAP" ? routeGcj02ToWgs84(route) : route;
     return { ...shapes, provider, coordinateSystem: "WGS84", regionDataVersion };

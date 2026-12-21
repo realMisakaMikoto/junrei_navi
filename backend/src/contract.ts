@@ -26,6 +26,12 @@ export type MatrixRequest = Readonly<{
   coordinates: Coordinate[];
   departureTime?: string;
   objective: RouteObjective;
+  /**
+   * v3 only: the first coordinate is only a start, so nothing is asked about getting back to it.
+   * Google then leaves out column 0 and bills n·(n−1) elements; the answer keeps the request's
+   * indices. AMap ignores it and answers the full square.
+   */
+  firstIsOriginOnly?: boolean;
 }>;
 
 type TransitTime =

@@ -20,8 +20,8 @@ export type HttpServerOptions = Readonly<{
   insecureCode?: ApiErrorCode;
   /** Runs for every POST before anything else about it is looked at. */
   beforeAuth?: (endpoint: string) => void;
-  /** Runs for every POST of a caller who was let in. */
-  afterAuth?: (endpoint: string, request: FastifyRequest) => void;
+  /** Runs for every POST of a caller who was let in, with what `auth.verify` said about them. */
+  afterAuth?: (endpoint: string, request: FastifyRequest, principal: unknown) => void;
 }>;
 
 /**
@@ -54,11 +54,11 @@ export function createHttpServer(options: HttpServerOptions): FastifyInstance {
     if (!isJsonContentType(request.headers["content-type"])) {
       throw new ApiError("INVALID_ARGUMENT");
     }
-    await options.auth.verify(bearerToken(request));
+    const principal = await options.auth.verify(bearerToken(request));
     if (!options.rateLimiter.consume(request.ip)) {
       throw new ApiError("RATE_LIMITED", { retryAfterSeconds: 1 });
     }
-    options.afterAuth?.(endpoint, request);
+    options.afterAuth?.(endpoint, request, principal);
   });
 
   app.setErrorHandler((error, request, reply) => {

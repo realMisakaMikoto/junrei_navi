@@ -87,6 +87,7 @@ class SelectedRoutesApiTest {
             departureTime: String?,
             expectedProvider: MapProvider,
             expectedCoordinateSystem: CoordinateSystem,
+            firstIsOriginOnly: Boolean,
         ): BackendMatrixResponse {
             asked += "$source matrix"
             failure?.let { throw it }

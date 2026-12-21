@@ -49,6 +49,18 @@ interface ProviderAwareRoadRoutingProvider : RoadRoutingProvider {
         context: RoutingProviderContext,
     ): TravelMatrix
 
+    /**
+     * The same matrix for when the first point is only where the trip starts: nothing is asked about
+     * getting back to it, so its column may stay unknown and reads as no route. Google bills 90
+     * elements instead of 100 for a window of ten.
+     */
+    suspend fun matrixFromStart(
+        mode: TravelMode,
+        points: List<GeoPoint>,
+        objective: RouteObjective,
+        context: RoutingProviderContext,
+    ): TravelMatrix = matrix(mode, points, objective, context)
+
     suspend fun directions(
         mode: TravelMode,
         points: List<GeoPoint>,
@@ -105,6 +117,21 @@ class BackendRoadRoutingProvider(private val api: RoutesApi) : ProviderAwareRoad
         points: List<GeoPoint>,
         objective: RouteObjective,
         context: RoutingProviderContext,
+    ): TravelMatrix = askMatrix(mode, points, objective, context, firstIsOriginOnly = false)
+
+    override suspend fun matrixFromStart(
+        mode: TravelMode,
+        points: List<GeoPoint>,
+        objective: RouteObjective,
+        context: RoutingProviderContext,
+    ): TravelMatrix = askMatrix(mode, points, objective, context, firstIsOriginOnly = true)
+
+    private suspend fun askMatrix(
+        mode: TravelMode,
+        points: List<GeoPoint>,
+        objective: RouteObjective,
+        context: RoutingProviderContext,
+        firstIsOriginOnly: Boolean,
     ): TravelMatrix {
         val response = api.matrix(
             mode = mode,
@@ -112,6 +139,7 @@ class BackendRoadRoutingProvider(private val api: RoutesApi) : ProviderAwareRoad
             objective = objective,
             expectedProvider = context.provider,
             expectedCoordinateSystem = context.responseCoordinateSystem,
+            firstIsOriginOnly = firstIsOriginOnly,
         )
         val durations = List(points.size) { MutableList<Double?>(points.size) { null } }
         val distances = List(points.size) { MutableList<Double?>(points.size) { null } }
