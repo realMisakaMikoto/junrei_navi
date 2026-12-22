@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.BuildConfig
 import cn.anitabi.navigator.core.routing.RouteSource
+import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.telemetry.TelemetryConsentController
 import cn.anitabi.navigator.ui.TestTags
@@ -96,7 +97,7 @@ fun SettingsScreen(
     onAppearanceChange: (AppAppearance) -> Unit = {},
     imageMarkersEnabled: Boolean = true,
     onImageMarkersEnabledChange: (Boolean) -> Unit = {},
-    placesUpdating: Boolean = false,
+    places: DiscoveryState = DiscoveryState(),
     onUpdatePlaces: (() -> Unit)? = null,
     update: UpdateState = UpdateState.Idle,
     onUpdate: (() -> Unit)? = null,
@@ -190,13 +191,7 @@ fun SettingsScreen(
 
                 if (onUpdatePlaces != null) {
                     SectionTitle(SettingsCopy.PLACES)
-                    RowGroup {
-                        SettingRow(
-                            SettingsCopy.UPDATE_PLACES,
-                            onClick = { if (!placesUpdating) onUpdatePlaces() },
-                            value = CommonCopy.LOADING.takeIf { placesUpdating },
-                        )
-                    }
+                    RowGroup { PlacesRow(places, onUpdatePlaces) }
                 }
 
                 SectionTitle(SettingsCopy.ABOUT)

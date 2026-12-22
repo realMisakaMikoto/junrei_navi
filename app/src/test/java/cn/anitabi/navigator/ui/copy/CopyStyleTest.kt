@@ -77,6 +77,7 @@ class CopyStyleTest {
         "transitBoard" to TransitCopy.boardPlatform("A"),
         "transitAlight" to TransitCopy.alightPlatform("B"),
         "transitPassing" to TransitCopy.passing("一站 → 二站"),
+        "placesCurrent" to SettingsCopy.placesCurrent("今天 14:05"),
         "updateAvailable" to UpdateCopy.available("0.4.2", 53),
         "updateDownloading" to UpdateCopy.downloading(42),
         "updateReady" to UpdateCopy.ready("0.4.2"),

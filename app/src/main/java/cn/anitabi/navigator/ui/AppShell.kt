@@ -243,7 +243,7 @@ fun AppShell(
                 onBack = { controller.leave(AppRoutes.SETTINGS) }, telemetryConsentController = container.telemetryConsentController,
                 appearance = appearance, onAppearanceChange = onAppearanceChange,
                 imageMarkersEnabled = imagesEnabled, onImageMarkersEnabledChange = onImagesEnabledChange,
-                placesUpdating = discovery.data.refreshing,
+                places = discovery.data,
                 onUpdatePlaces = { discoveryViewModel.refresh() },
                 update = update,
                 onUpdate = {

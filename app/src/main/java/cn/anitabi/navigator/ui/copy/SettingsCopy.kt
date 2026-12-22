@@ -18,6 +18,11 @@ object SettingsCopy {
     const val OPEN_SYSTEM_SETTINGS = "去系统设置"
     const val PLACES = "地点"
     const val UPDATE_PLACES = "更新地点"
+    const val PLACES_UPDATING = "正在更新"
+    const val PLACES_UNFINISHED = "没更新完，点按继续"
+    const val PLACES_NO_NETWORK = "没连上，点按重试"
+    const val PLACES_FAILED = "没能更新，点按重试"
+    const val PLACES_NOT_KEPT = "没能存下来，请清理存储空间"
     const val ABOUT = "关于"
     const val SOURCES = "数据来源"
     const val LICENSES = "开源许可"
@@ -51,6 +56,9 @@ object SettingsCopy {
     const val SOURCE_AMAP = "高德路线"
     const val SOURCE_TRANSITOUS = "Transitous 日本公交"
     const val SOURCE_FIREBASE = "Firebase"
+
+    /** [checkedAt] is a day and a time, as 今天 14:05. */
+    fun placesCurrent(checkedAt: String) = "已是最新 · $checkedAt"
 
     /** About page only; the copy style check leaves this one out on purpose. */
     fun version(name: String) = "版本 $name"
