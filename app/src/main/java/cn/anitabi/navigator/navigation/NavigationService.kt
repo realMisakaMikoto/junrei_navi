@@ -66,7 +66,7 @@ class NavigationService : Service() {
     override fun onCreate() {
         super.onCreate()
         NavigationControlAvailability.ensureChannel(this)
-        voice = NavigationVoice(this, container.appSettingsStore::isVoiceGuidanceOn)
+        voice = NavigationVoice(PhoneSpeech(this), isOn = container.appSettingsStore::isVoiceGuidanceOn)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -262,13 +262,13 @@ class NavigationService : Service() {
         if (stopping || expectedGeneration != navigationGeneration || update == null) return
         val currentPlan = plan ?: return
         container.tourRepository.noteRuntimeProgress(update.progress)
-        val displayedText = update.spokenText()
+        val sentence = navigationSentence(currentPlan, update)
         val previous = NavigationRuntime.state.value
         NavigationRuntime.set(
             NavigationRuntimeState(
                 plan = currentPlan,
                 progress = update.progress,
-                instruction = displayedText,
+                instruction = sentence.shown,
                 remainingDistanceMeters = update.remainingDistanceMeters,
                 isRunning = update.progress.state !in setOf(NavigationState.COMPLETED, NavigationState.ENDED),
                 isRerouting = reroute?.isActive == true,
@@ -316,8 +316,8 @@ class NavigationService : Service() {
                 )
             }
         }
-        updateNotification(displayedText)
-        voice.speak(displayedText, update.announcementKey)
+        updateNotification(sentence.shown)
+        voice.speak(sentence.spoken, update.announcementKey, sentence.isNews)
         refreshTransitWhenNeeded(update, expectedGeneration)
     }
 
@@ -435,6 +435,8 @@ class NavigationService : Service() {
             plan = updatedPlan
             engine = NavigationEngine(updatedPlan, updatedProgress)
             lastSavedProgress = updatedProgress
+            // The hints are numbered from the start of a route, so this one has the numbers of the last.
+            if (updatedPlan.mode == TravelMode.TRANSIT) voice.takeNewTimetable() else voice.startOver()
             if (expectedGeneration != navigationGeneration) return
             processUpdate(engine?.onTick(System.currentTimeMillis()), expectedGeneration)
             if (updatedProgress.state in setOf(NavigationState.COMPLETED, NavigationState.ENDED)) {
@@ -635,6 +637,7 @@ class NavigationService : Service() {
             previousCleanup?.join()
             pendingSave?.join()
             delay(2_000L)
+            voice.letFinish()
             if (expectedGeneration != navigationGeneration) return@launch
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -705,24 +708,6 @@ class NavigationService : Service() {
                 },
             )
         }
-    }
-
-    private fun NavigationUpdate.spokenText(): String = when (progress.state) {
-        NavigationState.PLANNED -> "准备开始巡礼"
-        NavigationState.NAVIGATING -> instruction
-        NavigationState.ARRIVING -> if (targetPointId == null && plan?.mode == TravelMode.TRANSIT) {
-            "即将到达本段终点，请准备下车或换乘"
-        } else {
-            "已到达当前巡礼点"
-        }
-        NavigationState.DWELLING -> "已到达，开始停留"
-        NavigationState.NEXT_STOP -> if (targetPointId == null && plan?.mode == TravelMode.TRANSIT) {
-            "继续下一换乘段"
-        } else {
-            "准备前往下一站"
-        }
-        NavigationState.COMPLETED -> "巡礼路线已完成"
-        NavigationState.ENDED -> "巡礼行程已结束"
     }
 
     private fun updateNotification(text: String) {

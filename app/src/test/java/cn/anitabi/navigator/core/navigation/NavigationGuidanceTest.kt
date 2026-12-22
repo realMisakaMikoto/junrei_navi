@@ -15,6 +15,7 @@ import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -154,6 +155,19 @@ class NavigationGuidanceTest {
         val near = engine.onLocation(GeoPoint(0.0016, 0.0), 0L) // 44 m before the turn
         val nearer = engine.onLocation(GeoPoint(0.0018, 0.0), 1_000L)
         assertEquals(near.announcementKey, nearer.announcementKey)
+    }
+
+    @Test
+    fun `waiting at the lights before a turn does not have it announced again and again`() {
+        val engine = engineFor(MapProvider.GOOGLE, null, TurnKind.RIGHT, TurnKind.LEFT)
+        val far = engine.onLocation(GeoPoint(0.0013, 0.0), 0L) // 78 m before the turn
+        val close = engine.onLocation(GeoPoint(0.0016, 0.0), 1_000L) // 44 m
+        val wavering = listOf(0.0015, 0.0016, 0.0015).mapIndexed { index, latitude -> // 56 m, 44 m, 56 m
+            engine.onLocation(GeoPoint(latitude, 0.0), 2_000L + index * 1_000L)
+        }
+
+        assertNotEquals("from close by it is told a second time", far.announcementKey, close.announcementKey)
+        assertEquals(setOf(close.announcementKey), wavering.map { it.announcementKey }.toSet())
     }
 
     @Test

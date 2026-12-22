@@ -66,7 +66,7 @@ class ExternalNavigationService : Service() {
     override fun onCreate() {
         super.onCreate()
         NavigationControlAvailability.ensureChannel(this)
-        voice = NavigationVoice(this, (application as AnitabiApplication).container.appSettingsStore::isVoiceGuidanceOn)
+        voice = NavigationVoice(PhoneSpeech(this), isOn = (application as AnitabiApplication).container.appSettingsStore::isVoiceGuidanceOn)
         overlay = NavigationOverlayController(
             context = this,
             openHandoff = { mode, plan, progress ->

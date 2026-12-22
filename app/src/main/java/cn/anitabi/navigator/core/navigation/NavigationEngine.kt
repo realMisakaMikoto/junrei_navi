@@ -10,8 +10,9 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.routing.TourOptimizer
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 class NavigationEngine(
     private val plan: TourPlan,
@@ -44,6 +45,9 @@ class NavigationEngine(
 
     /** The step whose turn was told last, which can be the one before the step under way. */
     private var toldStep: LegStep? = null
+
+    /** The turn that was announced a second time from close by. */
+    private var nearTurn: LegStep? = null
 
     /** Since when the user has been going on after a turn that no position came near. Memory only. */
     private var missedTurnSinceEpochMillis: Long? = null
@@ -358,8 +362,7 @@ class NavigationEngine(
         val remaining = legLeft + plan.legs.drop(progress.legIndex + 1).sumOf(TourLeg::distanceMeters)
         val guidance = leg?.let { guidanceFor(it, onRoute) }
         val told = toldStep?.takeIf { it.legIndex == progress.legIndex }?.stepIndex ?: progress.stepIndex
-        // Near the place itself there is no turn left, and the one already made must not be told again.
-        val nearManeuver = guidance?.takeIf(Guidance::isInstructionAhead)?.distanceMeters?.let { it <= plan.mode.preannounceMeters() } == true
+        val nearMark = if (isNearTurn(guidance, told)) ":near" else ""
         return NavigationUpdate(
             progress = progress,
             currentLocation = shown?.coordinate,
@@ -368,21 +371,25 @@ class NavigationEngine(
             target = leg?.to,
             targetPointId = leg?.destinationPointId,
             remainingDistanceMeters = remaining,
-            instruction = guidance?.spoken()
-                ?: leg?.steps?.getOrNull(progress.stepIndex)?.instruction
-                ?: leg?.transit?.let { transit ->
-                    buildString {
-                        append(transit.line ?: transit.vehicleMode)
-                        transit.direction?.let { append(" · 开往 $it") }
-                    }
-                }
-                ?: "继续前往下一站",
+            instruction = guidance?.spoken() ?: leg?.steps?.getOrNull(progress.stepIndex)?.instruction.orEmpty(),
             requestReroute = requestReroute,
-            announcementKey = "${progress.state}:${progress.legIndex}:$told" +
-                if (nearManeuver) ":near" else "",
+            announcementKey = "${progress.state}:${progress.legIndex}:$told$nearMark",
             guidance = guidance,
             routePosition = onRoute,
         )
+    }
+
+    /**
+     * Whether the turn that [guidance] tells with the step at [stepIndex] was close by at any time.
+     * Someone waiting at the lights wavers around that distance, and hears of the turn once all the
+     * same. Near the place itself there is no turn left, and the one made last is not told again.
+     */
+    private fun isNearTurn(guidance: Guidance?, stepIndex: Int): Boolean {
+        guidance ?: return false
+        val turn = LegStep(progress.legIndex, stepIndex)
+        val metersToTurn = guidance.distanceMeters.takeIf { guidance.isInstructionAhead }
+        if (metersToTurn != null && metersToTurn <= plan.mode.preannounceMeters()) nearTurn = turn
+        return nearTurn == turn
     }
 
     /** How far the end of [leg] still is along the route; beside the route never less than straight there. */
@@ -489,6 +496,7 @@ data class NavigationUpdate(
     val target: GeoPoint?,
     val targetPointId: String?,
     val remainingDistanceMeters: Double,
+    /** The words of the route for the step under way; blank where it has none, as on a ride. */
     val instruction: String,
     val requestReroute: Boolean,
     /** Changes whenever the instruction is worth speaking again: a new step, or nearing its turn. */
@@ -518,7 +526,7 @@ data class Guidance(
     /** One sentence for the voice and the notification. */
     internal fun spoken(): String = distanceMeters
         ?.takeIf { isInstructionAhead && it >= MIN_ANNOUNCED_DISTANCE_METERS }
-        ?.let { "${formatGuidanceDistance(it)}后，$instruction" }
+        ?.let { NavigationMessageCopy.inDistance(CommonCopy.distance(it), instruction) }
         ?: instruction
 
     private companion object {
@@ -528,16 +536,6 @@ data class Guidance(
 
 /** A position and when it was known, on the clock the engine is driven by. */
 data class TimedLocation(val coordinate: GeoPoint, val atEpochMillis: Long)
-
-/** "350 米" or "1.2 公里", rounded the way a voice prompt reads it. */
-internal fun formatGuidanceDistance(meters: Double): String {
-    val roundedMeters = (meters / 10.0).roundToInt() * 10
-    return if (roundedMeters < 1_000) {
-        "${roundedMeters.coerceAtLeast(10)} 米"
-    } else {
-        "${(meters / 100.0).roundToInt() / 10.0} 公里"
-    }
-}
 
 /** How far ahead of a turn it is announced a second time. */
 private fun TravelMode.preannounceMeters(): Double = when (this) {

@@ -36,6 +36,25 @@ object NavigationMessageCopy {
 
     /** Under [NavigationCopy.RECOVER_TITLE] in the notification after the phone was restarted. */
     const val RESTORE = "点一下回到应用继续"
+
+    const val BACK_AT_START = "已回到起点"
+
+    /** Where a taxi waits that follows a walk; no service names the spot. */
+    const val PICK_UP = "上车点"
+
+    fun taxiTo(place: String) = "打车到 $place"
+
+    /** A sentence for the voice, which takes a breath at the comma. */
+    fun inDistance(distance: String, what: String) = "${distance}后，$what"
+
+    /** A ride as far as it is known: what to get on, which way it goes and where to get off. */
+    fun ride(line: String?, direction: String?, stop: String?) = listOfNotNull(
+        line?.let(RouteTextCopy::take) ?: RouteTextCopy.TAKE_TRANSIT,
+        direction?.let { "开往 $it" },
+        stop?.let { "在 $it 下车" },
+    ).joinToString("，")
+
+    fun getOffAt(stop: String?) = if (stop == null) "准备下车" else "准备在 $stop 下车"
 }
 
 /** What stands in a route where its service gave no words, and the credit it asks for. */

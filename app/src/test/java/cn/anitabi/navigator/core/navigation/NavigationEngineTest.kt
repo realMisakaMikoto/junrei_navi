@@ -345,10 +345,12 @@ class NavigationEngineTest {
 
     @Test
     fun `guidance distances read the way a voice prompt says them`() {
-        assertEquals("10 米", formatGuidanceDistance(4.0))
-        assertEquals("340 米", formatGuidanceDistance(344.0))
-        assertEquals("1.0 公里", formatGuidanceDistance(999.0))
-        assertEquals("1.2 公里", formatGuidanceDistance(1_240.0))
+        fun spokenAt(meters: Double) = Guidance(turn = null, instruction = "右转", distanceMeters = meters).spoken()
+
+        assertEquals("a turn right here needs no distance", "右转", spokenAt(19.0))
+        assertEquals("340 米后，右转", spokenAt(344.0))
+        assertEquals("1.0 公里后，右转", spokenAt(999.0))
+        assertEquals("1.2 公里后，右转", spokenAt(1_240.0))
     }
 
     @Test
