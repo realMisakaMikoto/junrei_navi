@@ -7,6 +7,7 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.mapProvider
+import cn.anitabi.navigator.core.model.reachedCount
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
@@ -163,7 +164,7 @@ fun ongoingTrip(navigation: NavigationRuntimeState): OngoingTrip? {
     if (isStoppedByUser(navigation, plan)) return null
     return OngoingTrip(
         title = plan.anime.nameCn ?: plan.anime.name,
-        done = navigation.progress?.completedPointIds?.size ?: 0,
+        done = plan.reachedCount(navigation.progress),
         total = plan.selectedPoints.size,
     )
 }

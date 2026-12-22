@@ -47,8 +47,8 @@ import cn.anitabi.navigator.ui.map.routeMapContent
 import cn.anitabi.navigator.ui.planner.rememberExternalTripStarter
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
+import cn.anitabi.navigator.ui.sheet.isSidePanel
 
-private val WIDE_MIN_WIDTH = 840.dp
 
 @Composable
 fun NavigationRoute(
@@ -141,7 +141,7 @@ internal fun NavigationScreen(
     val map = remember(plan.id, kind, state.isRunning) { GuidanceMapState(initialView(kind, state.isRunning)) }
     var bannerHeight by remember { mutableStateOf(0.dp) }
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val wide = maxWidth >= WIDE_MIN_WIDTH || maxWidth > maxHeight
+        val wide = isSidePanel(maxWidth, maxHeight)
         val slots = navigationSlots(plan, state, actions, showTransit = hasTransitJourney(plan))
         SheetScaffold(
             detent = detents[detentKey] ?: defaultDetent(kind, state.isRunning),

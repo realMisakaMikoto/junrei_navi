@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.reachedCount
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -173,7 +174,7 @@ private fun StopHeader(plan: TourPlan, state: NavigationRuntimeState) {
 private fun PlaceRow(text: String, plan: TourPlan, state: NavigationRuntimeState, style: TextStyle, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
     val total = plan.selectedPoints.size
-    val done = state.progress?.completedPointIds.orEmpty().size
+    val done = plan.reachedCount(state.progress)
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.m)) {
         Text(
             text,

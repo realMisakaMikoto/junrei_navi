@@ -57,6 +57,7 @@ import cn.anitabi.navigator.ui.home.layers.layerSlots
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
+import cn.anitabi.navigator.ui.sheet.isSidePanel
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
 
@@ -65,7 +66,6 @@ private val FLOAT_INSET = Space.m
 
 /** The trip capsule starts past the map's attribution mark, which sits in the same corner and must stay in view. */
 private val PILL_START = 44.dp
-private val WIDE_MIN_WIDTH = 840.dp
 
 /** Full-screen map with one persistent card. Pure UI: state in, actions out. */
 @Composable
@@ -106,7 +106,7 @@ fun MapHomeScreen(
             if (shellDrawn.compareAndSet(false, true)) trace.mark(DiscoveryLoadPhase.SHELL_DRAWN)
         },
     ) {
-        val wide = maxWidth >= WIDE_MIN_WIDTH || maxWidth > maxHeight
+        val wide = isSidePanel(maxWidth, maxHeight)
         SheetScaffold(
             detent = d.panel.presentation.detent,
             onDetentChange = actions.onDetent,

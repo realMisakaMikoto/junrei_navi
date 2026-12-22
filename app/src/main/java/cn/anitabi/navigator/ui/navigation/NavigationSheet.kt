@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,6 +31,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.reachedCount
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.NavigationCopy
@@ -182,7 +182,7 @@ private fun NavigationBody(
     }
     val total = plan.selectedPoints.size
     if (total > 0) {
-        val completed = progress?.completedPointIds.orEmpty().size
+        val completed = plan.reachedCount(progress)
         InkProgress(
             Modifier.padding(top = Space.m).semantics { stateDescription = NavigationCopy.progress(completed, total) },
             fraction = completed.toFloat() / total,

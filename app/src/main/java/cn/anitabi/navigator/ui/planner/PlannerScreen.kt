@@ -13,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
@@ -23,10 +22,10 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
+import cn.anitabi.navigator.ui.sheet.isSidePanel
 import java.time.LocalDate
 import java.time.LocalTime
 
-private val WIDE_MIN_WIDTH = 840.dp
 
 /** The preview lies above the settings and their option layers, so reaching it moves forward. */
 private const val PREVIEW_DEPTH = 2
@@ -101,7 +100,7 @@ internal fun PlannerScreen(
     BackHandler(enabled = plan == null && !isReplan && layer != PlannerLayer.SETTINGS, onBack = toSettings)
 
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val wide = maxWidth >= WIDE_MIN_WIDTH || maxWidth > maxHeight
+        val wide = isSidePanel(maxWidth, maxHeight)
         val slots = when {
             plan != null -> previewLayer(state, plan, actions)
             isReplan -> replanLayer(state, actions)

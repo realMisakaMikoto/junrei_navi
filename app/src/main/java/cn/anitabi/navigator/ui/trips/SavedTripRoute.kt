@@ -27,9 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.StoredTourV2
+import cn.anitabi.navigator.core.model.reachedCount
 import cn.anitabi.navigator.core.model.shownMode
 import cn.anitabi.navigator.data.repository.PlannerDraftState
 import cn.anitabi.navigator.data.repository.SavedTour
@@ -56,9 +56,9 @@ import cn.anitabi.navigator.ui.map.routeMapContent
 import cn.anitabi.navigator.ui.navigation.TripStopList
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
+import cn.anitabi.navigator.ui.sheet.isSidePanel
 import kotlinx.coroutines.CancellationException
 
-private val WIDE_MIN_WIDTH = 840.dp
 private const val SAVED_KIND = "saved"
 
 /**
@@ -110,7 +110,7 @@ internal fun SavedTripRoute(
     val c = LocalAppColors.current
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= WIDE_MIN_WIDTH || maxWidth > maxHeight
+        val wide = isSidePanel(maxWidth, maxHeight)
         SheetScaffold(
             detent = detent,
             onDetentChange = { detent = it },
@@ -125,7 +125,7 @@ internal fun SavedTripRoute(
                     title = tour?.let { it.storedTour.displayAnime.nameCn ?: it.storedTour.displayAnime.name } ?: TripsCopy.TITLE,
                     subtitle = tour?.let {
                         "${modeLabel(it.plan.shownMode)} · " +
-                            TripsCopy.progress(it.storedTour.completedPointIds.size, it.storedTour.selectedPoints.size)
+                            TripsCopy.progress(it.storedTour.reachedCount(), it.storedTour.selectedPoints.size)
                     },
                     closeLabel = CommonCopy.BACK,
                     onClose = onBack,
