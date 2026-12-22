@@ -30,7 +30,8 @@ fun mergePilgrimageData(selections: Collection<PilgrimageData>): PilgrimageData?
         Anime(
             subjectId = 0,
             name = selections.joinToString(" + ") { it.anime.name },
-            nameCn = "${selections.size} 部作品联合巡礼",
+            // Named after the work chosen first: several trips of "2 部作品" could not be told apart.
+            nameCn = "《${selections.first().anime.let { it.nameCn ?: it.name }}》等 ${selections.size} 部作品",
             imageUrl = selections.first().anime.imageUrl,
         )
     } else {
