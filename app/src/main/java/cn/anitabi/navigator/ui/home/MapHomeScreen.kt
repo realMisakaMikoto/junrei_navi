@@ -148,7 +148,7 @@ private fun BoxScope.HomeOverlay(
     // Floating controls sit just above the card and hide while it covers the map. Each keeps
     // [FLOAT_INSET] clear around itself inside the part that fades, so its shadow fades with it.
     val afloat = wide || !insets.expanded
-    val bottom = if (wide) Space.l else insets.liveBottom + Space.m
+    val bottom = insets.liveBottom + if (wide) Space.l else Space.m
     val pinned = d.scope.pinnedIds.size
     // The pills share the room between their shadows, and the trip's takes the place next to the card.
     Column(
@@ -164,7 +164,7 @@ private fun BoxScope.HomeOverlay(
         }
     }
     AnimatedVisibility(afloat, Modifier.align(Alignment.BottomEnd), enter = Motion.popIn, exit = Motion.popOut) {
-        Box(Modifier.padding(start = FLOAT_INSET, top = FLOAT_INSET, end = FLOAT_INSET, bottom = bottom)) {
+        Box(Modifier.padding(start = FLOAT_INSET, top = FLOAT_INSET, end = insets.end + FLOAT_INSET, bottom = bottom)) {
             var layers by remember { mutableStateOf(false) }
             MapControls(
                 HomeCopy.LOCATE, HomeCopy.LAYERS, actions.onLocate, { layers = true },
@@ -176,7 +176,7 @@ private fun BoxScope.HomeOverlay(
     val rotated = bearing.mod(360f).let { it > 1f && it < 359f }
     AnimatedVisibility(
         visible = rotated,
-        modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding(),
+        modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = insets.end),
         enter = Motion.popIn,
         exit = Motion.popOut,
     ) {
@@ -190,7 +190,7 @@ private fun BoxScope.HomeOverlay(
     }
     ToastHost(
         toast,
-        Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(start = insets.start),
+        Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(start = insets.start, end = insets.end),
         inset = Space.s,
     )
 }

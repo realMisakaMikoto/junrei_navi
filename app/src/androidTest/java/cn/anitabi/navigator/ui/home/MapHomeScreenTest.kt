@@ -17,8 +17,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -43,6 +45,8 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.TerritoryRegion
@@ -164,6 +168,30 @@ class MapHomeScreenTest {
         composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.MAP_LOCATE).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.MAP_LAYERS).assertIsDisplayed()
+    }
+
+    @Test fun aBarAtTheEndOfALandscapeWindowCoversNoControl() {
+        val harness = Harness(selected = setOf(id(101, 0)))
+        show(harness, width = 640.dp, height = 360.dp, bars = Insets.of(0, 0, SIDE_BAR, 0))
+        val home = composeRule.onNodeWithTag(TestTags.HOME).getUnclippedBoundsInRoot()
+        val sheet = composeRule.onNodeWithTag(TestTags.SHEET).getUnclippedBoundsInRoot()
+        assertEquals("the panel is not on that side", Size.sideSheetWidth.value, (sheet.right - sheet.left).value, 1f)
+        listOf(TestTags.MAP_LOCATE, TestTags.MAP_LAYERS, TestTags.TRIP_PILL).forEach { tag ->
+            val control = composeRule.onNodeWithTag(tag).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue("$tag $control in $home", control.right <= home.right - SIDE_BAR.dp)
+        }
+    }
+
+    @Test fun aBarAtTheStartOfALandscapeWindowCoversNothingOfThePanel() {
+        val harness = Harness(selected = setOf(id(101, 0)))
+        show(harness, width = 640.dp, height = 360.dp, bars = Insets.of(SIDE_BAR, 0, 0, 0))
+        val home = composeRule.onNodeWithTag(TestTags.HOME).getUnclippedBoundsInRoot()
+        val sheet = composeRule.onNodeWithTag(TestTags.SHEET).getUnclippedBoundsInRoot()
+        assertEquals(Size.sideSheetWidth.value + SIDE_BAR, (sheet.right - sheet.left).value, 1f)
+        val search = composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("$search in $home", search.left >= home.left + SIDE_BAR.dp)
+        val pill = composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("$pill beside $sheet", pill.left >= sheet.right)
     }
 
     @Test fun locateControlSaysWhileItIsLocatingAndStaysTappable() {
@@ -479,13 +507,26 @@ class MapHomeScreenTest {
 
     private fun sheetHeight(): Dp = composeRule.onNodeWithTag(TestTags.SHEET).getUnclippedBoundsInRoot().let { it.bottom - it.top }
 
-    private fun show(harness: Harness, width: Dp = 360.dp, height: Dp = 720.dp, fontScale: Float = 1f, dark: Boolean = false) {
-        composeRule.setContent {
+    /** [bars] are the system bars the window is told it has; without them it has those of the device. */
+    private fun show(
+        harness: Harness,
+        width: Dp = 360.dp,
+        height: Dp = 720.dp,
+        fontScale: Float = 1f,
+        dark: Boolean = false,
+        bars: Insets? = null,
+    ) {
+        val content = @Composable {
             CompositionLocalProvider(LocalDensity provides Density(1f, fontScale), LocalUriHandler provides harness.uriHandler) {
                 AnitabiTheme(appearance = if (dark) AppAppearance.DARK else AppAppearance.LIGHT) {
                     Box(Modifier.requiredSize(width, height)) { harness.Content(dark) }
                 }
             }
+        }
+        val insets = bars?.let { WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.navigationBars(), it).build() }
+        composeRule.setContent {
+            if (insets == null) content()
+            else DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets), content)
         }
     }
 
@@ -574,6 +615,9 @@ class MapHomeScreenTest {
 
     private companion object {
         const val POINTS_PER_SUBJECT = 16
+
+        /** As wide as the bar with three buttons, which stands at a side in landscape. */
+        const val SIDE_BAR = 48
         const val SUBJECT_101 = "Synthetic Subject 101"
         const val SOURCE_URL = "https://example.com/synthetic-source"
         const val MISSING_DETAILS = "102::point-missing"

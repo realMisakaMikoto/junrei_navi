@@ -11,6 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,10 +24,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -53,19 +64,24 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.paperShadow
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 
-/** What the map and floating controls need to know about the card. */
+/**
+ * What the map and floating controls need to know about the card, and about the system bars and
+ * the display cutout around it. In landscape those take room at the sides, on some phones both.
+ */
 data class SheetInsets(
     /** Live card height, follows the finger and animation; use for floating controls. */
     val liveBottom: Dp,
     /** Card height once it has settled; use for map padding only. */
     val settledBottom: Dp,
-    /** Width covered on the start side when the card is a side panel. */
+    /** Width covered on the start side: by the side panel with the bar it stands on, or by a bar alone. */
     val start: Dp,
     val expanded: Boolean,
     /** Layer whose height [settledBottom] belongs to; camera moves wait for the current one. */
     val settledKey: Any? = null,
+    /** Width a system bar or a cutout covers on the end side. */
+    val end: Dp = 0.dp,
 ) {
-    val mapPadding: PaddingValues get() = PaddingValues(start = start, bottom = settledBottom)
+    val mapPadding: PaddingValues get() = PaddingValues(start = start, end = end, bottom = settledBottom)
 }
 
 /**
@@ -132,18 +148,33 @@ fun SheetScaffold(
     }
 }
 
+/**
+ * The room system bars and a display cutout take. The keyboard is not in it: what floats over the
+ * map stays where it is while somebody types.
+ */
+@Composable
+private fun barsAndCutout(): PaddingValues = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+
 /** The card beside the map: as tall as the window, without stages and without a handle. */
 @Composable
 private fun BoxScope.SidePanel(parts: SheetParts) {
     val colors = LocalAppColors.current
-    val insets = SheetInsets(0.dp, 0.dp, Size.sideSheetWidth, expanded = false, settledKey = parts.layerKey)
+    val direction = LocalLayoutDirection.current
+    val bars = barsAndCutout()
+    // The panel stands on whatever is at its edge, so it is wider by that much and keeps its room.
+    val width = Size.sideSheetWidth + bars.calculateStartPadding(direction)
+    val bottom = bars.calculateBottomPadding()
+    val insets = SheetInsets(
+        bottom, bottom, start = width, expanded = false, settledKey = parts.layerKey, end = bars.calculateEndPadding(direction),
+    )
+    val ownSides = WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)
     Box(Modifier.fillMaxSize()) { parts.background(this, insets) }
     Surface(
         color = colors.surface,
         border = BorderStroke(1.dp, colors.hairline),
-        modifier = Modifier.width(Size.sideSheetWidth).fillMaxHeight().paperShadow(Shapes.row, SHEET_SHADOW).testTag(TestTags.SHEET),
+        modifier = Modifier.width(width).fillMaxHeight().paperShadow(Shapes.row, SHEET_SHADOW).testTag(TestTags.SHEET),
     ) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = SHEET_GUTTER)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(ownSides).padding(horizontal = SHEET_GUTTER)) {
             Box(Modifier.height(Space.s))
             Column(Modifier.onSizeChanged { parts.headerHeights.measured(it.height.toFloat()) }) {
                 LayerSwitch(parts.layerKey, parts.memory, parts.layer) { shown, _ -> Column { shown.header(this) } }
@@ -156,7 +187,9 @@ private fun BoxScope.SidePanel(parts: SheetParts) {
             }
         }
     }
-    Box(Modifier.fillMaxSize()) { parts.overlay(this, insets) }
+    // What floats beside the panel has nothing left to keep clear of on the panel's side.
+    val beside = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
+    Box(beside) { parts.overlay(this, insets) }
 }
 
 /** The card at the bottom of the map, as tall as its stage, a finger or the way between two stages says. */
@@ -168,16 +201,19 @@ private fun BoxWithConstraintsScope.BottomCard(
     mediumRatio: Float,
 ) {
     val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
     val colors = LocalAppColors.current
+    val bars = barsAndCutout()
     var headerPx by remember(parts.layerKey) { mutableFloatStateOf(0f) }
     val heights = sheetHeights(headerPx, mediumRatio)
     val card = rememberCardHeight(detent, heights, parts.layerKey)
     val insets = SheetInsets(
         liveBottom = with(density) { card.px.toDp() },
         settledBottom = with(density) { card.rest.height.toDp() },
-        start = 0.dp,
+        start = bars.calculateStartPadding(direction),
         expanded = detent == PanelDetent.EXPANDED,
         settledKey = card.rest.layerKey,
+        end = bars.calculateEndPadding(direction),
     )
     val release = { growing: Float ->
         val stage = SheetStages.settle(detent, card.px, growing, heights)
@@ -197,7 +233,8 @@ private fun BoxWithConstraintsScope.BottomCard(
             .paperShadow(Shapes.sheet, SHEET_SHADOW)
             .testTag(TestTags.SHEET),
     ) {
-        Column(Modifier.fillMaxSize().cardGestures(card, heights, release)) {
+        val ownSides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+        Column(Modifier.fillMaxSize().cardGestures(card, heights, release).windowInsetsPadding(ownSides)) {
             CardHeader(parts, detent, onDetentChange) { headerPx = it }
             // Below the compact stage only the handle and header fit; the list and footer would be
             // squeezed. They stay as long as a finger holds the card, which may well be on the list.
