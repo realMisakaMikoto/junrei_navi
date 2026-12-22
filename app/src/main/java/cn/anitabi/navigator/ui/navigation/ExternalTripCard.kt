@@ -52,7 +52,9 @@ internal fun ExternalTripFooter(
     if (progress.isOver) return
     val isWaiting = !state.isRunning
     Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
-        if (!isWaiting) StepRow(app, progress, actions.onStep)
+        if (!isWaiting) {
+            StepRow(app, progress, state.plan?.let { externalTripStepLabel(it, progress) }, actions.onStep)
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             OutlineButton(
                 if (isWaiting) ExternalMapCopy.RESUME else ExternalMapCopy.PAUSE,
@@ -69,7 +71,7 @@ internal fun ExternalTripFooter(
 }
 
 @Composable
-private fun StepRow(app: ExternalMapApp, progress: NavigationProgress, onStep: (HandoffMode) -> Unit) {
+private fun StepRow(app: ExternalMapApp, progress: NavigationProgress, label: String?, onStep: (HandoffMode) -> Unit) {
     val isOnTheWay = progress.state in setOf(NavigationState.NAVIGATING, NavigationState.ARRIVING)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
         if (isOnTheWay) {
@@ -83,7 +85,6 @@ private fun StepRow(app: ExternalMapApp, progress: NavigationProgress, onStep: (
             )
         } else {
             val step = externalTripStep(progress)
-            val label = externalTripStepLabel(progress)
             if (step != null && label != null) InkButton(label, onClick = { onStep(step) }, modifier = Modifier.weight(1f))
         }
     }

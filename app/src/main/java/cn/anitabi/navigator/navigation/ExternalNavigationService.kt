@@ -401,7 +401,7 @@ class ExternalNavigationService : Service() {
         if (shown == null || shown.progress.isOver) return builder.build()
 
         externalTripStep(shown.progress)?.let { step ->
-            builder.addAction(0, externalTripStepLabel(shown.progress), handoffPendingIntent(REQUEST_STEP, step, shown))
+            builder.addAction(0, externalTripStepLabel(shown.plan, shown.progress), handoffPendingIntent(REQUEST_STEP, step, shown))
         }
         val (label, action) = if (shown.progress.isPaused) {
             ExternalMapCopy.RESUME to ACTION_RESUME
