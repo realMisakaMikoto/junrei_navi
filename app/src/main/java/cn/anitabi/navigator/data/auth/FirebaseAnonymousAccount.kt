@@ -3,9 +3,10 @@ package cn.anitabi.navigator.data.auth
 import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlin.coroutines.suspendCoroutine
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 /** Firebase's anonymous sign-in. */
 internal class FirebaseAnonymousAccount(
@@ -16,7 +17,7 @@ internal class FirebaseAnonymousAccount(
 
     override suspend fun signIn() {
         if (auth.currentUser != null) auth.signOut()
-        checkNotNull(auth.signInAnonymously().awaitResult().user) { "Firebase returned no anonymous user" }
+        checkNotNull(auth.signInAnonymously().await().user) { "Firebase returned no anonymous user" }
     }
 
     override fun signOut() = auth.signOut()
@@ -24,7 +25,7 @@ internal class FirebaseAnonymousAccount(
     override suspend fun token(): String {
         val user = checkNotNull(auth.currentUser) { "Nobody is signed in to Firebase" }
         val token = try {
-            user.getIdToken(false).awaitResult().token
+            user.getIdToken(false).await().token
         } catch (refused: FirebaseAuthInvalidUserException) {
             throw accountFailure(refused.errorCode, refused)
         }
@@ -32,18 +33,13 @@ internal class FirebaseAnonymousAccount(
     }
 }
 
-/**
- * Waits for Firebase, also when the caller has been cancelled: a task of Firebase cannot be called off,
- * and whoever comes next must not start a second sign-in while the first is still under way.
- */
-private suspend fun <T> Task<T>.awaitResult(): T = suspendCoroutine { continuation ->
-    addOnCompleteListener { task ->
+/** Waits for Firebase. It cannot be called off, but whoever gives up need not wait for its answer. */
+internal suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { continuation ->
+    addOnCompleteListener(Executor(Runnable::run)) { task ->
         if (task.isSuccessful) {
             continuation.resume(task.result)
         } else {
-            continuation.resumeWithException(
-                task.exception ?: IllegalStateException("Firebase task failed"),
-            )
+            continuation.resumeWithException(task.exception ?: IllegalStateException("Firebase task failed"))
         }
     }
 }

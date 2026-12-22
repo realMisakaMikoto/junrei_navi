@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -98,6 +99,32 @@ class AnonymousTokenProviderTest {
     }
 
     @Test
+    fun `a request that is given up while it waits for its token lets the next one through at once`() = runTest {
+        val account = FakeAccount(pauses = true)
+        val provider = FirebaseAnonymousTokenProvider(account)
+
+        val givenUp = launch { provider.idToken() }
+        runCurrent()
+        givenUp.cancel()
+
+        assertEquals("token-0", provider.idToken())
+        assertEquals(PAUSE_MILLIS, currentTime)
+    }
+
+    @Test
+    fun `a sign-in outlives the request that began it, and the next one does not start another`() = runTest {
+        val account = FakeAccount(signedIn = false, pauses = true)
+        val provider = FirebaseAnonymousTokenProvider(account)
+
+        val givenUp = launch { provider.idToken() }
+        runCurrent()
+        givenUp.cancel()
+
+        assertEquals("token-1", provider.idToken())
+        assertEquals(1, account.signIns)
+    }
+
+    @Test
     fun `only deleted and revoked accounts count as gone`() {
         val failure = IOException()
 
@@ -122,8 +149,8 @@ class AnonymousTokenProviderTest {
             private set
 
         override suspend fun signIn() {
-            pause()
             signIns++
+            pause()
             number++
             isSignedIn = true
         }
@@ -142,7 +169,11 @@ class AnonymousTokenProviderTest {
         }
 
         private suspend fun pause() {
-            if (pauses) delay(100)
+            if (pauses) delay(PAUSE_MILLIS)
         }
+    }
+
+    private companion object {
+        const val PAUSE_MILLIS = 100L
     }
 }
