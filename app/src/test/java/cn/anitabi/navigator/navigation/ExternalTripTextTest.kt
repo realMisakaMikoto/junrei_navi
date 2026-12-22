@@ -41,7 +41,7 @@ class ExternalTripTextTest {
         assertEquals("目标 · 一号", text.title)
         assertEquals("第 1/3 段 · 1.2 公里", text.summary)
         assertEquals("路线由 Google 地图规划", text.status)
-        assertEquals("1/3", text.legCounter)
+        assertEquals("1/3", text.ball)
         assertEquals(ExternalMapCopy.OPEN_LEG, text.step)
         assertTrue(text.isStepEnabled)
         assertFalse(text.canLeaveEarly)
@@ -55,6 +55,15 @@ class ExternalTripTextTest {
         assertEquals(ExternalMapCopy.STAYING, text.step)
         assertFalse(text.isStepEnabled)
         assertTrue(text.canLeaveEarly)
+    }
+
+    @Test
+    fun `folded into the ball the window still says when the user is needed`() {
+        val balls = NavigationState.entries.associateWith { overlayText(plan(), progress(it), targetDistanceMeters = null).ball }
+
+        assertEquals(ExternalMapCopy.BALL_ARRIVED, balls[NavigationState.ARRIVING])
+        assertEquals("1/3", balls[NavigationState.DWELLING])
+        assertEquals(ExternalMapCopy.BALL_LEAVE, balls[NavigationState.NEXT_STOP])
     }
 
     @Test

@@ -66,7 +66,8 @@ internal data class OverlayText(
     val title: String,
     val summary: String,
     val status: String,
-    val legCounter: String,
+    /** On the ball: which leg this is, or what waits for the user. */
+    val ball: String,
     val description: String,
     /** The label of the main button, also while staying at a stop, when it cannot be pressed. */
     val step: String,
@@ -92,7 +93,11 @@ internal fun overlayText(plan: TourPlan, progress: NavigationProgress, targetDis
         title = ExternalMapCopy.overlayTarget(target),
         summary = summary,
         status = status,
-        legCounter = "$legNumber/$legCount",
+        ball = when (progress.state) {
+            NavigationState.ARRIVING -> ExternalMapCopy.BALL_ARRIVED
+            NavigationState.NEXT_STOP -> ExternalMapCopy.BALL_LEAVE
+            else -> "$legNumber/$legCount"
+        },
         description = listOf(ExternalMapCopy.overlayTarget(target), summary, status).joinToString("，"),
         step = if (isStaying) ExternalMapCopy.STAYING else externalTripStepLabel(progress) ?: ExternalMapCopy.OPEN_LEG,
         isStepEnabled = !isStaying,

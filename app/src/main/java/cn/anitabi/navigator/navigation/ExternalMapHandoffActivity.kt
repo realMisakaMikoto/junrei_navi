@@ -63,18 +63,24 @@ class ExternalMapHandoffActivity : ComponentActivity() {
             AnitabiTheme(appearance = appearance) {
                 val state by viewModel.state.collectAsStateWithLifecycle()
                 LaunchedEffect(state) { follow(state) }
-                HandoffPage(state, onConfirm = viewModel::confirm, onRetry = viewModel::retry, onClose = ::finish)
+                HandoffPage(
+                    state = state,
+                    onConfirm = viewModel::confirm,
+                    onRetry = viewModel::retry,
+                    onOpenApp = ::finishInApp,
+                    onClose = ::finish,
+                )
             }
         }
     }
 
     override fun onStart() {
         super.onStart()
-        openHandoffPages.update { it + 1 }
+        appPagesOnScreen.update { it + 1 }
     }
 
     override fun onStop() {
-        openHandoffPages.update { it - 1 }
+        appPagesOnScreen.update { it - 1 }
         super.onStop()
     }
 
@@ -90,9 +96,14 @@ class ExternalMapHandoffActivity : ComponentActivity() {
             is HandoffUiState.Open -> {
                 if (openInExternalMap(this, state.app, state.url)) finish() else viewModel.fail(ExternalMapCopy.failed(state.app))
             }
-            HandoffUiState.Done -> finish()
+            is HandoffUiState.Done -> if (state.isTripOver) finishInApp() else finish()
             else -> Unit
         }
+    }
+
+    private fun finishInApp() {
+        startActivity(openAppIntent(this))
+        finish()
     }
 
     companion object {
@@ -108,7 +119,8 @@ internal sealed interface HandoffUiState {
     data object AskAboutEnding : HandoffUiState
     data class Failed(val message: String) : HandoffUiState
     data class Open(val app: ExternalMapApp, val url: String) : HandoffUiState
-    data object Done : HandoffUiState
+    /** After the last stop the window and the notification are gone, so the app shows how the trip ended. */
+    data class Done(val isTripOver: Boolean) : HandoffUiState
 }
 
 /** Outlives a rotation, so a step that is already on its way is not asked for twice. */
@@ -150,7 +162,7 @@ internal class HandoffViewModel(application: Application) : AndroidViewModel(app
             // The step is done and saved by now; trying again only means opening the map again.
             if (result is HandoffResult.Open) request = HandoffRequest(HandoffMode.OPEN, sent.tourId, legIndex = null)
             mutableState.value = when (result) {
-                HandoffResult.Done -> HandoffUiState.Done
+                HandoffResult.Done -> HandoffUiState.Done(isTripOver = sent.mode == HandoffMode.NEXT)
                 HandoffResult.AskAboutEarlyArrival -> HandoffUiState.AskAboutEarlyArrival
                 is HandoffResult.Open -> HandoffUiState.Open(result.app, result.url)
                 is HandoffResult.Failed -> HandoffUiState.Failed(result.message)
@@ -184,7 +196,13 @@ internal class HandoffViewModel(application: Application) : AndroidViewModel(app
 }
 
 @Composable
-private fun HandoffPage(state: HandoffUiState, onConfirm: () -> Unit, onRetry: () -> Unit, onClose: () -> Unit) {
+private fun HandoffPage(
+    state: HandoffUiState,
+    onConfirm: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenApp: () -> Unit,
+    onClose: () -> Unit,
+) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             Modifier.fillMaxSize(),
@@ -220,9 +238,10 @@ private fun HandoffPage(state: HandoffUiState, onConfirm: () -> Unit, onRetry: (
             confirm = CommonCopy.RETRY,
             dismiss = ExternalMapCopy.BACK_TO_APP,
             onConfirm = onRetry,
+            onDismiss = onOpenApp,
             onClose = onClose,
         )
-        is HandoffUiState.Open, HandoffUiState.Working, HandoffUiState.Done -> Unit
+        is HandoffUiState.Open, HandoffUiState.Working, is HandoffUiState.Done -> Unit
     }
 }
 
@@ -234,12 +253,13 @@ private fun HandoffDialog(
     dismiss: String,
     onConfirm: () -> Unit,
     onClose: () -> Unit,
+    onDismiss: () -> Unit = onClose,
 ) = InkDialog(
     onDismissRequest = onClose,
     title = { Text(title) },
     text = { Text(body) },
     confirmButton = { DialogAction(confirm, onConfirm, Modifier.testTag("handoff-confirm"), primary = true) },
-    dismissButton = { DialogAction(dismiss, onClose) },
+    dismissButton = { DialogAction(dismiss, onDismiss) },
 )
 
 /** The line that moves under "正在打开" while the map app is being called. */

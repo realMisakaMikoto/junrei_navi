@@ -7,8 +7,11 @@ import android.os.ResultReceiver
 import cn.anitabi.navigator.core.model.ExternalMapApp
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** How many handoff pages are on screen. The floating window makes room for them, or it would cover their questions. */
-internal val openHandoffPages = MutableStateFlow(0)
+/**
+ * How many of this app's own pages are on screen. The floating window belongs over map apps: here it
+ * would cover the map, the same buttons on the card, and the questions of the handoff page.
+ */
+internal val appPagesOnScreen = MutableStateFlow(0)
 
 /** What the handoff page asks of [ExternalNavigationService]. A null leg means whichever is current. */
 internal data class HandoffRequest(
