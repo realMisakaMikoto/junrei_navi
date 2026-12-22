@@ -68,8 +68,8 @@ internal class SavedTripActions(
  * unfinished trip continues where it stopped, one not started is planned again in the same
  * order, and the places of one that is over can be walked again as a new trip. Routes are never
  * stored: only while the app still has one in memory is it drawn, and can the trip begin at once.
- * Planning takes the place of the places chosen at home, so while [placesAtStake] of those are
- * in no trip yet the user is asked first. [refusal] says why going on did not start.
+ * Planning takes the place of the places chosen at home, so while that would lose some of them
+ * ([placesAtStake]) the user is asked first. [refusal] says why going on did not start.
  * [map] draws the route map; tests pass an empty box so no map is created.
  */
 @Composable
@@ -78,7 +78,7 @@ internal fun SavedTripRoute(
     tourId: String,
     actions: SavedTripActions,
     runningTourId: String? = null,
-    placesAtStake: Int = 0,
+    placesAtStake: (SavedTour) -> Int = { 0 },
     refusal: String? = null,
     map: @Composable BoxScope.(RouteMapContent?, PaddingValues) -> Unit = { content, padding ->
         RouteMap(content, Modifier.fillMaxSize(), padding)
@@ -123,7 +123,7 @@ internal fun SavedTripRoute(
                     if (tour == null) TripMissing(page) else SavedTripBody(tour)
                 }
             },
-            footer = tour?.let { { SavedTripFooter(it, runningTourId, placesAtStake, refusal, actions) } },
+            footer = tour?.let { { SavedTripFooter(it, runningTourId, placesAtStake(it), refusal, actions) } },
         )
     }
 }
