@@ -53,7 +53,7 @@ private fun List<TourLeg>.modeOnATransitTrip(): TravelMode = when {
 }
 
 private fun List<TourLeg>.firstRide(): NextRide? {
-    val before = takeWhile { it.transit == null }
+    val before = takeWhile { !it.isRide() }
     val ride = getOrNull(before.size)?.transit ?: return null
     val isByTaxi = before.any { it.mode == TravelMode.DRIVE }
     return NextRide(ride, before.sumOf(TourLeg::durationSeconds), if (isByTaxi) TransitVehicle.TAXI else TransitVehicle.WALK)
