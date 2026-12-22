@@ -255,7 +255,7 @@ fun MapControls(
     locatingDescription: String? = null,
 ) {
     val c = LocalAppColors.current
-    val locateModifier = Modifier.size(Size.touch).testTag(TestTags.MAP_LOCATE).let { base ->
+    val locateModifier = Modifier.testTag(TestTags.MAP_LOCATE).let { base ->
         if (locatingDescription == null) base else base.semantics { stateDescription = locatingDescription }
     }
     Column(
@@ -268,7 +268,7 @@ fun MapControls(
             tint = if (locatingDescription == null) null else c.location,
         )
         Box(Modifier.width(DIVIDER_WIDTH).height(1.dp).background(c.hairline))
-        IconAction(Icons.Rounded.Layers, layersLabel, onLayers, Modifier.size(Size.touch).testTag(TestTags.MAP_LAYERS))
+        IconAction(Icons.Rounded.Layers, layersLabel, onLayers, Modifier.testTag(TestTags.MAP_LAYERS))
     }
 }
 
