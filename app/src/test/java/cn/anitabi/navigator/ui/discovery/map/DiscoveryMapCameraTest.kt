@@ -98,7 +98,7 @@ class DiscoveryMapCameraTest {
         assertEquals(1L, session.pendingCommand)
 
         follow(locate, padding = high)
-        while (applied.isEmpty()) map.land()
+        map.landUntil { applied.isNotEmpty() }
         assertEquals(osaka, applied.single().second.center)
         assertEquals(16f, applied.single().second.zoom)
         assertNull(session.pendingCommand)
@@ -125,7 +125,7 @@ class DiscoveryMapCameraTest {
     @Test fun theNextLocateIsMeasuredFromWhatIsOnTheScreen() {
         showing(saved.copy(zoom = 18f))
         follow(DiscoveryCameraCommand.Locate(1, tokyo, zoom = 14f, animate = true))
-        while (applied.isEmpty()) map.land()
+        map.landUntil { applied.isNotEmpty() }
         map.view = map.view.copy(zoom = 12f)
         follow(DiscoveryCameraCommand.Locate(2, tokyo, zoom = 14f, animate = true))
         assertEquals(14f, map.legs.last().zoom)
@@ -137,7 +137,7 @@ class DiscoveryMapCameraTest {
         follow(locate)
         follow(locate, version = "v2")
         assertEquals(1, map.legs.size)
-        while (applied.isEmpty()) map.land()
+        map.landUntil { applied.isNotEmpty() }
         val legs = map.legs.size
         follow(locate, version = "v3")
         assertEquals("A finished command is not run again", legs, map.legs.size)
@@ -162,7 +162,7 @@ class DiscoveryMapCameraTest {
         assertFalse("The next view is already asked for", session.restsForGood(state, locate))
         follow(locate)
         assertFalse(session.restsForGood(state, locate))
-        while (applied.isEmpty()) map.land()
+        map.landUntil { applied.isNotEmpty() }
         assertTrue("Until the caller clears it, a finished command is still there", session.restsForGood(state, locate))
         assertTrue(session.restsForGood(state, null))
     }

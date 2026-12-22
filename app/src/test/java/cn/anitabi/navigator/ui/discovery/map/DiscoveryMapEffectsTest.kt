@@ -167,7 +167,7 @@ class DiscoveryMapEffectsTest {
         leg.cancel()
         assertEquals(emptyList<Long>(), applied)
         assertTrue("It flies on from where it is", map.legs.size > 1)
-        while (applied.isEmpty()) map.land()
+        map.landUntil { applied.isNotEmpty() }
         assertEquals(osaka, map.view.center)
         assertEquals(16f, map.view.zoom)
         assertEquals(listOf(1L), applied)

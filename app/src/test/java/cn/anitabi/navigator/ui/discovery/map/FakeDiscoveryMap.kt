@@ -30,6 +30,12 @@ internal class FakeDiscoveryMap(
         leg.finish()
     }
 
+    /** Ends the legs of a flight, of which there are two at most, until it [isOver]. */
+    fun landUntil(isOver: () -> Boolean) {
+        repeat(2) { if (!isOver()) land() }
+        check(isOver()) { "The flight did not arrive" }
+    }
+
     override val maxZoom = 21f
     override val minZoom = 1f
     override val centresOnContent = true
