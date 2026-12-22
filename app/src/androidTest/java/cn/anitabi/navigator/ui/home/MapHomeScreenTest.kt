@@ -56,6 +56,7 @@ import cn.anitabi.navigator.ui.copy.ScopeCopy
 import cn.anitabi.navigator.ui.copy.TripCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.design.Size
+import cn.anitabi.navigator.ui.design.toastMillis
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoverySeries
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
@@ -191,7 +192,9 @@ class MapHomeScreenTest {
         composeRule.mainClock.advanceTimeBy(100)
         composeRule.onNodeWithText(message).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.SHEET_LIST).assertDoesNotExist()
-        composeRule.mainClock.advanceTimeBy(3_000)
+        composeRule.mainClock.advanceTimeBy(toastMillis(message) - 500)
+        composeRule.onNodeWithText(message).assertIsDisplayed()
+        composeRule.mainClock.advanceTimeBy(1_500)
         composeRule.onNodeWithText(message).assertDoesNotExist()
         composeRule.runOnIdle { assertEquals(1, harness.messagesShown) }
     }
