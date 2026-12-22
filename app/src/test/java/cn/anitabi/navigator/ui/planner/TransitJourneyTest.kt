@@ -48,7 +48,8 @@ class TransitJourneyTest {
             rows(trip).map(JourneyRow::title),
         )
         val sameSpot = here.copy(destinationPointId = fixtures.a.id)
-        assertEquals("the place is where the last one was", listOf("步行到 Stop A"), rows(fixtures.transitPlan(sameSpot)).map(JourneyRow::title))
+        val nowhere = fixtures.transitPlan(sameSpot)
+        assertEquals("the place is where the last one was", listOf("步行到 Stop A"), rows(nowhere).map(JourneyRow::title))
         val toTheDoor = fixtures.transitPlan(fixtures.taxi(), sameSpot)
         assertEquals("the step before it leads to the place", listOf("打车到 Stop A"), rows(toTheDoor).map(JourneyRow::title))
     }

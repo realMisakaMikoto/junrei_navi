@@ -11,16 +11,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertContentDescriptionContains
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -31,12 +36,14 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.navigation.Guidance
+import cn.anitabi.navigator.core.region.localZone
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
@@ -47,6 +54,10 @@ import cn.anitabi.navigator.ui.copy.PermissionCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -193,6 +204,51 @@ class NavigationScreenTest {
     }
 
     @Test
+    fun timesAreThoseOfThePlacesAndSaySoOnce() {
+        val now = OffsetDateTime.now(ZoneOffset.UTC)
+        state = riding(leaves = now.minusMinutes(5).toString(), arrives = now.plusMinutes(20).toString())
+        // Whichever time the device keeps, that of one of the two is another.
+        fun offset(zone: ZoneId?) = zone?.rules?.getOffset(Instant.now())
+        val elsewhere = listOf(TerritoryRegion.JAPAN, TerritoryRegion.MAINLAND_CHINA)
+            .first { offset(it.localZone()) != offset(ZoneId.systemDefault()) }
+        show(regionOfThePlaces = elsewhere)
+
+        val whoseTime = NavigationCopy.localTime("").trim()
+        composeRule.onAllNodesWithText(whoseTime, substring = true).assertCountEquals(1)
+        composeRule.onRoot().captureFrontendReview("navigation-ride-elsewhere-light")
+    }
+
+    @Test
+    fun theNextPartOpensAtTheTopOfItsCard() {
+        state = riding()
+        show()
+        fun position() = composeRule.onNodeWithTag(TestTags.NAVIGATION_CONTROL_PANEL).fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange].value()
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_CONTROL_PANEL)
+            .performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> scroll(0f, 200f) }
+        composeRule.waitForIdle()
+        val leftAt = position()
+        assertTrue("the list must be long enough to scroll", leftAt > 0f)
+
+        composeRule.runOnIdle { state = state.copy(remainingDistanceMeters = 500.0) }
+        composeRule.waitForIdle()
+        assertEquals("the ride goes on and the list stays", leftAt, position(), 0f)
+
+        composeRule.runOnIdle { state = state.copy(progress = state.progress?.copy(legIndex = 1), remainingDistanceMeters = 200.0) }
+        composeRule.waitForIdle()
+        assertEquals(0f, position(), 0f)
+    }
+
+    @Test
+    fun atAPlaceTheCardSaysWhichRideComesNext() {
+        state = beforeRide()
+        show()
+        composeRule.onNodeWithText("下一站 合成站二").assertIsDisplayed()
+        composeRule.onNodeWithText("步行 4 分 · 地铁 合成线 · 从 合成南站 上车").assertIsDisplayed()
+        composeRule.onRoot().captureFrontendReview("navigation-stop-before-ride-light")
+    }
+
+    @Test
     fun largeTextKeepsTheTurnAndTheWayOnInSight() {
         show(AppAppearance.DARK, fontScale = 1.5f)
         composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).assertIsDisplayed()
@@ -219,6 +275,7 @@ class NavigationScreenTest {
         fontScale: Float? = null,
         size: DpSize? = null,
         hintsAboutBackground: Boolean = false,
+        regionOfThePlaces: TerritoryRegion? = null,
     ) {
         composeRule.setContent {
             var isVoiceOn by remember { mutableStateOf(true) }
@@ -243,6 +300,7 @@ class NavigationScreenTest {
                                 onVoiceChange = { isVoiceOn = it; done += "voice $it" },
                                 onHeadingUpChange = { isHeadingUp = it; done += "heading $it" },
                             ),
+                            classify = { regionOfThePlaces },
                         ) { _, _, guided ->
                             map = guided
                             Box(Modifier.fillMaxSize().background(LocalAppColors.current.surfaceMuted))
@@ -256,6 +314,10 @@ class NavigationScreenTest {
     private companion object {
         const val PROBLEM = "合成的网络问题"
         const val NEXT_LEG_METERS = 280.0
+
+        /** A ride that is over by now. */
+        const val LEFT_AT = "2026-12-20T09:00:00+09:00"
+        const val ARRIVED_AT = "2026-12-20T09:20:00+09:00"
         val start = GeoPoint(35.0, 139.0)
         val first = PilgrimagePoint("a", "《合成作品》· 合成站一", GeoPoint(35.006, 139.0))
         val second = PilgrimagePoint("b", "《合成作品》· 合成站二", GeoPoint(35.0085, 139.0))
@@ -279,16 +341,28 @@ class NavigationScreenTest {
             remainingDistanceMeters = NEXT_LEG_METERS * (1 - legIndex),
         )
 
-        fun riding(): NavigationRuntimeState {
-            val ride = TransitLegDetails(
-                vehicleMode = "SUBWAY", line = "合成线", direction = "合成终点", departureStop = "合成南站", arrivalStop = "合成北站",
-                stopCount = 4, departureTime = "2026-12-20T09:00:00+09:00", arrivalTime = "2026-12-20T09:20:00+09:00",
-            )
+        fun riding(leaves: String = LEFT_AT, arrives: String = ARRIVED_AT): NavigationRuntimeState {
             val plan = plan().let { plan ->
-                plan.copy(mode = TravelMode.TRANSIT, legs = listOf(plan.legs[0].copy(mode = TravelMode.TRANSIT, transit = ride), plan.legs[1]))
+                val ride = plan.legs[0].copy(mode = TravelMode.TRANSIT, transit = ride(leaves, arrives))
+                plan.copy(mode = TravelMode.TRANSIT, legs = listOf(ride, plan.legs[1]))
             }
             return onTheWay().copy(plan = plan, guidance = null, instruction = "合成线 · 开往 合成终点")
         }
+
+        /** At the first place; a walk to a station, a ride that has left by now and another walk lead to the second. */
+        fun beforeRide(): NavigationRuntimeState {
+            val plan = plan().let { plan ->
+                val toStation = plan.legs[1].copy(destinationPointId = null)
+                val ride = toStation.copy(mode = TravelMode.TRANSIT, transit = ride(LEFT_AT, ARRIVED_AT))
+                plan.copy(mode = TravelMode.TRANSIT, legs = listOf(plan.legs[0], toStation, ride, plan.legs[1]))
+            }
+            return atStop(legIndex = 0).copy(plan = plan)
+        }
+
+        private fun ride(leaves: String, arrives: String) = TransitLegDetails(
+            vehicleMode = "SUBWAY", line = "合成线", direction = "合成终点", departureStop = "合成南站", arrivalStop = "合成北站",
+            stopCount = 4, departureTime = leaves, arrivalTime = arrives,
+        )
 
         fun plan(): TourPlan {
             val toFirst = TourLeg(
