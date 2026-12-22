@@ -44,6 +44,7 @@ class CopyStyleTest {
         "tripsProgress" to TripsCopy.progress(3, 7),
         "tripsReplace" to SavedTripCopy.replaceBody(4),
         "stay" to PlannerCopy.stay(15),
+        "noStay" to PlannerCopy.stay(0),
         "navLeg" to NavigationCopy.leg(2, 5),
         "navRemainingRoute" to NavigationCopy.remainingRoute(CommonCopy.distance(850.0)),
         "navTowards" to NavigationCopy.towards("海港站"),
@@ -64,6 +65,7 @@ class CopyStyleTest {
         "segmentMissing" to RouteErrorCopy.segmentMissing(2, 5),
         "latitude" to RouteErrorCopy.latitude("35.000000"),
         "longitude" to RouteErrorCopy.longitude("139.000000"),
+        "transitLeaves" to TransitCopy.leaves("10:27"),
         "transitCount" to TransitCopy.count(4),
         "transitRides" to TransitCopy.rides(2),
         "transitVia" to TransitCopy.via("山手线"),
@@ -158,9 +160,13 @@ class CopyStyleTest {
     fun unitsReadNaturally() {
         assertEquals("800 米", CommonCopy.distance(796.0))
         assertEquals("1.2 公里", CommonCopy.distance(1_234.0))
+        assertEquals("990 米", CommonCopy.distance(994.0))
+        assertEquals("1.0 公里", CommonCopy.distance(996.0))
         assertEquals("120 公里", CommonCopy.distance(120_400.0))
         assertEquals("直线 1.2 公里", CommonCopy.straightDistance(1_234.0))
         assertEquals("8 分", CommonCopy.duration(8))
+        assertEquals("1 分", CommonCopy.duration(0))
+        assertEquals("1 小时 20 分", CommonCopy.travelTime(4_790.0))
         assertEquals("2 小时", CommonCopy.duration(120))
         assertEquals("2 小时 10 分", CommonCopy.duration(130))
         assertEquals("EP03 08:12", CommonCopy.episodeBadge(3, 492))

@@ -122,14 +122,16 @@ class HomeModelTest {
         assertEquals("S-a", groups[0].points.single().name)
     }
 
-    @Test fun tripCheckNeedsTwoSpotsOnOneMap() {
+    @Test fun tripCheckNeedsSpotsOnOneMap() {
         val classify: (GeoPoint) -> TerritoryRegion? = { when {
             it.latitude < 10 -> TerritoryRegion.JAPAN
             it.latitude < 20 -> TerritoryRegion.MAINLAND_CHINA
             else -> null
         } }
         fun trip(vararg latitudes: Double) = latitudes.mapIndexed { i, lat -> TripPoint("1::$i", "S$i", null, GeoPoint(lat, 2.0)) }
-        assertFalse(tripCheck(trip(1.0), classify).canPlan)
+        assertFalse(tripCheck(emptyList(), classify).canPlan)
+        // One place is planned from where the user is.
+        assertTrue(tripCheck(trip(1.0), classify).canPlan)
         assertTrue(tripCheck(trip(1.0, 2.0), classify).canPlan)
         assertTrue(tripCheck(trip(11.0, 12.0), classify).canPlan)
         val mixed = tripCheck(trip(1.0, 11.0), classify)

@@ -6,11 +6,10 @@ import androidx.lifecycle.viewModelScope
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.MapProvider
-import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.PlannerDraft
 import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTimeMode
@@ -20,44 +19,27 @@ import cn.anitabi.navigator.core.model.continueAfterVisitedStops
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.model.withVisitedStopsFirst
 import cn.anitabi.navigator.core.navigation.isOver
-import cn.anitabi.navigator.core.routing.NoRouteException
-import cn.anitabi.navigator.core.routing.MixedTransitRegionException
-import cn.anitabi.navigator.core.routing.REGION_DATA_ERROR_MESSAGE
-import cn.anitabi.navigator.core.routing.RoadPlanRequest
+import cn.anitabi.navigator.core.region.localZoneOf
 import cn.anitabi.navigator.core.routing.TourPlanner
-import cn.anitabi.navigator.core.routing.TransitPlanRequest
-import cn.anitabi.navigator.core.routing.TransitRideUnavailableException
-import cn.anitabi.navigator.core.routing.TransitSegmentUnavailableException
 import cn.anitabi.navigator.core.routing.formatTransitDepartureTime
 import cn.anitabi.navigator.core.routing.isExternalMapFailure
 import cn.anitabi.navigator.core.routing.planForExternalMap
-import cn.anitabi.navigator.core.region.JapanRegionDataException
-import cn.anitabi.navigator.core.region.JourneyProviderResolutionException
-import cn.anitabi.navigator.core.region.TerritoryRegionDataException
-import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.images.samePlanningPoints
-import cn.anitabi.navigator.data.repository.TourRepository
-import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
-import cn.anitabi.navigator.data.repository.SavedTour
-import cn.anitabi.navigator.data.repository.PlannerDraftRepository
 import cn.anitabi.navigator.data.repository.PlannerDraftProblem
+import cn.anitabi.navigator.data.repository.PlannerDraftRepository
+import cn.anitabi.navigator.data.repository.PlannerDraftState
+import cn.anitabi.navigator.data.repository.SavedTour
+import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
-import cn.anitabi.navigator.navigation.LocationUnavailableException
-import cn.anitabi.navigator.navigation.MissingLocationPermissionException
 import cn.anitabi.navigator.ui.copy.DraftCopy
-import cn.anitabi.navigator.ui.copy.keyFailureMessage
-import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
-import cn.anitabi.navigator.ui.copy.SavedTripCopy
+import cn.anitabi.navigator.ui.copy.SettingsCopy
 import java.time.Clock
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.OffsetDateTime
-import java.time.ZonedDateTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.UUID
-import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,7 +47,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import cn.anitabi.navigator.ui.copy.RouteMapCopy
 
 class PlannerViewModel(
     private val planner: TourPlanner,
@@ -73,9 +54,12 @@ class PlannerViewModel(
     private val locationProvider: CurrentLocationProvider,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val draftRepository: PlannerDraftRepository? = null,
+    private val classify: (GeoPoint) -> TerritoryRegion? = { null },
+    private val isOffline: () -> Boolean = { false },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(PlannerUiState())
     val state: StateFlow<PlannerUiState> = mutableState.asStateFlow()
+    private val replanner = SavedTripReplanner(planner, repository, locationProvider, clock)
     private var planningJob: Job? = null
     private var planningGeneration = 0L
     private var restoredTour: SavedTour? = null
@@ -83,73 +67,19 @@ class PlannerViewModel(
     private var restoringDraftId: String? = null
     private var appliedDraftRevision = -1L
 
+    // region Opening the planner
+
     fun restoreDraft(draftId: String) {
         if (restoringDraftId == draftId) return
-        if (state.value.draftId == draftId && state.value.draftRecoveryError == null &&
-            appliedDraftRevision == draftRepository?.state?.value?.revision) return
         val drafts = draftRepository ?: run { showDraftProblem(PlannerDraftProblem.MISSING); return }
+        if (keepsShowing(drafts, draftId)) return
         cancelPlanning()
         val generation = ++restoreGeneration
         restoringDraftId = draftId
         mutableState.value = PlannerUiState(isRestoringDraft = true)
         viewModelScope.launch {
             try {
-                val loaded = drafts.awaitLoaded()
-                if (generation != restoreGeneration) return@launch
-                val captured = loaded.draft?.takeIf { it.draftId == draftId }
-                if (captured == null || captured.selectedPoints.size < 2) {
-                    showDraftProblem(loaded.problem ?: PlannerDraftProblem.MISSING)
-                    return@launch
-                }
-                val saved = captured.sourceTourId?.let { repository.get(it) }
-                if (generation != restoreGeneration) return@launch
-                val owned = drafts.stateForUnchangedInputs(draftId, loaded.revision)
-                val draft = owned?.draft
-                if (owned == null || draft == null) {
-                    showDraftProblem(PlannerDraftProblem.MISSING)
-                    return@launch
-                }
-                appliedDraftRevision = owned.revision
-                if (draft.sourceTourId != null && saved == null) {
-                    showDraftProblem(PlannerDraftProblem.MISSING)
-                    return@launch
-                }
-                if (saved != null && !draft.matchesSavedInputs(saved)) {
-                    showDraftProblem(PlannerDraftProblem.MISSING)
-                    return@launch
-                }
-                restoredTour = saved
-                val pointsById = draft.selectedPoints.associateBy(PilgrimagePoint::id)
-                val progress = saved?.let { it.progress ?: it.storedTour.toNavigationProgress() }
-                val blocked = when {
-                    saved?.routingError != null -> SavedTripCopy.CANNOT_RESTORE
-                    progress != null && progress.state !in setOf(NavigationState.PLANNED, NavigationState.COMPLETED, NavigationState.ENDED) ->
-                        DraftCopy.HAS_PROGRESS
-                    else -> null
-                }
-                mutableState.value = PlannerUiState(
-                    draftId = draft.draftId,
-                    anime = draft.displayAnime,
-                    selectedPoints = draft.selectedPoints,
-                    mode = draft.mode,
-                    objective = draft.objective,
-                    endPolicy = draft.endPolicy,
-                    startPointId = draft.startPointId,
-                    useCurrentLocation = draft.useCurrentLocation,
-                    fixedEndPointId = draft.fixedEndPointId,
-                    dwellMinutesInput = draft.dwellMinutesInput,
-                    transitTimeMode = draft.transitTimeMode,
-                    transitDate = LocalDate.parse(draft.transitDate),
-                    transitTime = LocalTime.parse(draft.transitTime),
-                    transitZoneId = draft.transitZoneId,
-                    transitRoutingPreference = draft.transitRoutingPreference,
-                    transitTravelModes = draft.transitTravelModes,
-                    draftOrder = draft.manualOrderPointIds.map(pointsById::getValue),
-                    manualOrderRequested = draft.manualOrderRequested,
-                    restoredTourId = draft.sourceTourId,
-                    restoredNavigationState = progress?.state,
-                    errorMessage = blocked,
-                )
+                readDraft(drafts, draftId) { generation == restoreGeneration }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -160,24 +90,62 @@ class PlannerViewModel(
         }
     }
 
-    /**
-     * Fills the planner with a saved trip and returns the draft that holds it. A draft that could
-     * not be stored is still in memory and still planned; the home screen says it was not kept.
-     */
-    suspend fun prepareSavedDraft(saved: SavedTour): String? {
-        configureSaved(saved)
-        val id = state.value.draftId ?: return null
-        draftRepository?.flush(id)
-        return id
+    /** The draft is on screen already and at most its pictures are new, so whatever runs may go on. */
+    private fun keepsShowing(drafts: PlannerDraftRepository, draftId: String): Boolean {
+        if (state.value.draftId != draftId || state.value.draftRecoveryError != null) return false
+        val current = drafts.stateForUnchangedInputs(draftId, appliedDraftRevision) ?: return false
+        appliedDraftRevision = current.revision
+        val places = current.draft?.selectedPoints.orEmpty()
+        val byId = places.associateBy(PilgrimagePoint::id)
+        mutableState.update { shown ->
+            shown.copy(selectedPoints = places, draftOrder = shown.draftOrder.map { byId[it.id] ?: it })
+        }
+        return true
     }
 
-    suspend fun flushDraft(): String? {
-        val id = state.value.draftId ?: return null
-        if (draftRepository?.flush(id) != true) {
-            mutableState.update { it.copy(errorMessage = DraftCopy.SAVE_FAILED, externalMapPlan = null) }
-            return null
-        }
-        return id
+    private suspend fun readDraft(drafts: PlannerDraftRepository, draftId: String, isCurrent: () -> Boolean) {
+        val loaded = drafts.awaitLoaded()
+        if (!isCurrent()) return
+        val captured = loaded.draft?.takeIf { it.draftId == draftId && it.selectedPoints.isNotEmpty() }
+            ?: return showDraftProblem(loaded.problem ?: PlannerDraftProblem.MISSING)
+        val saved = captured.sourceTourId?.let { repository.get(it) }
+        if (!isCurrent()) return
+        val owned = drafts.stateForUnchangedInputs(draftId, loaded.revision)
+        val draft = owned?.draft
+        val isTripUnchanged = draft != null && if (saved == null) draft.sourceTourId == null else draft.matchesSavedInputs(saved)
+        if (draft == null || !isTripUnchanged) return showDraftProblem(PlannerDraftProblem.MISSING)
+        restoredTour = saved
+        appliedDraftRevision = owned.revision
+        mutableState.value = draft.toUiState(saved).withTransitProvider()
+    }
+
+    private fun PlannerDraft.toUiState(saved: SavedTour?): PlannerUiState {
+        val pointsById = selectedPoints.associateBy(PilgrimagePoint::id)
+        val progress = saved?.currentProgress()
+        return PlannerUiState(
+            draftId = draftId,
+            anime = displayAnime,
+            selectedPoints = selectedPoints,
+            mode = mode,
+            objective = objective,
+            endPolicy = endPolicy,
+            startPointId = startPointId,
+            useCurrentLocation = useCurrentLocation,
+            fixedEndPointId = fixedEndPointId,
+            dwellMinutesInput = dwellMinutesInput,
+            transitTimeMode = transitTimeMode,
+            transitDate = LocalDate.parse(transitDate),
+            transitTime = LocalTime.parse(transitTime),
+            transitZoneId = transitZoneId,
+            transitRoutingPreference = transitRoutingPreference,
+            transitTravelModes = transitTravelModes,
+            draftOrder = manualOrderPointIds.map(pointsById::getValue),
+            manualOrderRequested = manualOrderRequested,
+            restoredTourId = sourceTourId,
+            restoredNavigationState = progress?.state,
+            completedPointIds = progress?.completedPointIds.orEmpty(),
+            errorMessage = saved?.replanObstacle(),
+        )
     }
 
     private fun showDraftProblem(problem: PlannerDraftProblem) {
@@ -186,10 +154,92 @@ class PlannerViewModel(
             PlannerDraftProblem.CORRUPT -> DraftCopy.CORRUPT
             PlannerDraftProblem.UNSUPPORTED -> DraftCopy.UNSUPPORTED
             PlannerDraftProblem.WRITE_FAILED -> DraftCopy.UNREADABLE
-            PlannerDraftProblem.MISSING -> DRAFT_MISSING_MESSAGE
+            PlannerDraftProblem.MISSING -> DraftCopy.MISSING
         }
         mutableState.value = PlannerUiState(draftRecoveryError = message, errorMessage = message)
     }
+
+    fun configure(anime: Anime, points: List<PilgrimagePoint>) {
+        require(points.isNotEmpty())
+        val zone = zoneOf(points)
+        val now = ZonedDateTime.now(clock.withZone(zone)).withSecond(0).withNano(0)
+        startOver(
+            PlannerUiState(
+                anime = anime,
+                selectedPoints = points,
+                startPointId = points.first().id,
+                fixedEndPointId = points.last().id,
+                transitDate = now.toLocalDate(),
+                transitTime = now.toLocalTime(),
+                transitZoneId = zone.id,
+            ),
+            selectedAnimes = listOf(anime),
+        )
+    }
+
+    /** Fills the planner with a saved trip whose places and settings stay as they are. Asks no service. */
+    fun configureSaved(saved: SavedTour) {
+        val progress = saved.currentProgress()
+        val filled = saved.toUiState(zoneOf(saved.storedTour.selectedPoints), clock).copy(
+            restoredTourId = saved.storedTour.id,
+            restoredNavigationState = progress.state,
+            completedPointIds = progress.completedPointIds,
+            errorMessage = saved.replanObstacle(),
+        )
+        startOver(filled, saved.storedTour.selectedAnimes, saved)
+    }
+
+    /**
+     * Fills the planner with a saved trip and returns the draft that holds it. A draft that could
+     * not be stored is still in memory and still planned; the home screen says it was not kept.
+     */
+    suspend fun prepareSavedDraft(saved: SavedTour): String? {
+        configureSaved(saved)
+        return keepDraft()
+    }
+
+    /** As [prepareSavedDraft], and asks for the route as soon as the planner is on screen. */
+    suspend fun prepareReplan(saved: SavedTour): String? {
+        configureSaved(saved)
+        mutableState.update { it.copy(isReplanRequested = saved.replanObstacle() == null) }
+        return keepDraft()
+    }
+
+    /** The places, order and settings of a finished trip for a new one; the old one stays a record. */
+    suspend fun prepareAgain(saved: SavedTour): String? {
+        val filled = saved.toUiStateAgain(zoneOf(saved.storedTour.selectedPoints), clock)
+        startOver(filled, saved.storedTour.selectedAnimes)
+        return keepDraft()
+    }
+
+    private suspend fun keepDraft(): String? {
+        val id = state.value.draftId ?: return null
+        draftRepository?.flush(id)
+        return id
+    }
+
+    suspend fun flushDraft(): String? {
+        val id = state.value.draftId ?: return null
+        if (draftRepository?.flush(id) == true) return id
+        mutableState.update { it.withError(DraftCopy.SAVE_FAILED, PlannerProblem.SAVE) }
+        return null
+    }
+
+    private fun startOver(filled: PlannerUiState, selectedAnimes: List<Anime>, saved: SavedTour? = null) {
+        restoreGeneration += 1
+        restoringDraftId = null
+        cancelPlanning()
+        restoredTour = saved
+        mutableState.value = filled.withTransitProvider()
+        persistNewDraft(selectedAnimes)
+    }
+
+    /** The clock the places keep, so that a chosen time is the time there. */
+    private fun zoneOf(points: List<PilgrimagePoint>): ZoneId =
+        localZoneOf(points.map(PilgrimagePoint::coordinate), classify) ?: clock.zone
+
+    // endregion
+    // region The draft
 
     private fun persistNewDraft(selectedAnimes: List<Anime>) {
         val drafts = draftRepository ?: return
@@ -227,7 +277,7 @@ class PlannerViewModel(
     }
 
     private suspend fun matchingDraftRevision(inputs: PlannerUiState): Long? {
-        val stored = draftRepository?.awaitLoaded() ?: return null
+        val stored: PlannerDraftState = draftRepository?.awaitLoaded() ?: return null
         val draft = stored.draft ?: return null
         if (draft.draftId != inputs.draftId || draft.displayAnime != inputs.anime || !draft.selectedPoints.samePlanningPoints(inputs.selectedPoints)) return null
         return stored.revision.takeIf { inputs.toDraft(draft).withValidEndpointOrder() == draft }
@@ -237,400 +287,162 @@ class PlannerViewModel(
         val drafts = draftRepository ?: return
         val id = inputs.draftId ?: return
         if (revision == null || !drafts.linkGeneratedTour(id, revision, tourId)) return
-        check(drafts.flush(id)) { DraftCopy.LINK_FAILED }
+        if (!drafts.flush(id)) throw PlannerStorageException(IllegalStateException("The draft could not be linked to its trip"))
         appliedDraftRevision = drafts.state.value.revision
     }
 
-    fun configure(anime: Anime, points: List<PilgrimagePoint>) {
-        require(points.size >= 2)
-        restoreGeneration += 1
-        restoringDraftId = null
-        cancelPlanning()
-        restoredTour = null
-        val now = ZonedDateTime.now(clock).withSecond(0).withNano(0)
-        mutableState.value = PlannerUiState(
-            anime = anime,
-            selectedPoints = points,
-            startPointId = points.first().id,
-            fixedEndPointId = points.last().id,
-            transitDate = now.toLocalDate(),
-            transitTime = now.toLocalTime(),
-            transitZoneId = clock.zone.id,
-        )
-        persistNewDraft(listOf(anime))
-    }
+    // endregion
+    // region Settings
 
-    fun configureSaved(saved: SavedTour) {
-        restoreGeneration += 1
-        restoringDraftId = null
-        cancelPlanning()
-        restoredTour = saved
-        val stored = saved.storedTour
-        val unresolved = stored.toUnresolvedPlan(
-            resolvedMapProvider = saved.plan.mapProvider,
-            resolvedRegionDataVersion = saved.plan.regionDataVersion,
-        )
-        val anchor = unresolved.transitAnchorTime?.let {
-            runCatching { OffsetDateTime.parse(it).atZoneSameInstant(clock.zone) }.getOrNull()
-        } ?: ZonedDateTime.now(clock).withSecond(0).withNano(0)
-        val progress = saved.progress ?: stored.toNavigationProgress()
-        mutableState.value = PlannerUiState(
-            anime = stored.displayAnime,
-            selectedPoints = stored.selectedPoints,
-            mode = stored.mode,
-            objective = stored.objective,
-            endPolicy = stored.endPolicy,
-            startPointId = stored.startPointId,
-            fixedEndPointId = stored.fixedEndPointId,
-            transitTimeMode = unresolved.transitTimeMode,
-            transitDate = anchor.toLocalDate(),
-            transitTime = anchor.toLocalTime(),
-            transitZoneId = clock.zone.id,
-            transitRoutingPreference = stored.transitRoutingPreference,
-            transitTravelModes = stored.transitTravelModes,
-            transitProvider = saved.plan.mapProvider.takeIf { stored.mode == TravelMode.TRANSIT },
-            dwellMinutesInput = stored.dwellMinutes.toString(),
-            draftOrder = unresolved.orderedPoints,
-            restoredTourId = stored.id,
-            restoredNavigationState = progress.state,
-        )
-        persistNewDraft(stored.selectedAnimes)
-        if (saved.routingError != null) {
-            mutableState.update {
-                it.copy(errorMessage = SavedTripCopy.CANNOT_RESTORE)
-            }
-            return
-        }
-        if (progress.state !in setOf(NavigationState.PLANNED, NavigationState.COMPLETED, NavigationState.ENDED)) {
-            mutableState.update {
-                it.copy(errorMessage = DraftCopy.HAS_PROGRESS)
-            }
-            return
-        }
-    }
-
-    private fun refreshSaved(saved: SavedTour) {
-        val stored = saved.storedTour
-        val unresolved = stored.toUnresolvedPlan(
-            resolvedMapProvider = saved.plan.mapProvider,
-            resolvedRegionDataVersion = saved.plan.regionDataVersion,
-        ).copy(externalMap = null, legs = emptyList()) // Planning anew always tries this app first.
-        val progress = saved.progress ?: stored.toNavigationProgress()
-        if (saved.routingError != null) {
-            mutableState.update {
-                it.copy(errorMessage = SavedTripCopy.CANNOT_RESTORE)
-            }
-            return
-        }
-        if (progress.state !in setOf(NavigationState.PLANNED, NavigationState.COMPLETED, NavigationState.ENDED)) {
-            mutableState.update {
-                it.copy(errorMessage = DraftCopy.HAS_PROGRESS)
-            }
-            return
-        }
-        mutableState.update { it.copy(isLoading = true).withoutRouteError() }
-        val generation = ++planningGeneration
-        planningJob = viewModelScope.launch {
-            try {
-                val planForRebuild = if (
-                    unresolved.mode == TravelMode.TRANSIT && unresolved.transitTimeMode == TransitTimeMode.NOW
-                ) {
-                    unresolved.copy(
-                        departureTime = formatTransitDepartureTime(currentTransitPlanningTime(clock).toOffsetDateTime()),
-                    )
-                } else {
-                    unresolved
-                }
-                val refreshed = planner.rebuild(planForRebuild, unresolved.orderedPoints)
-                if (generation != planningGeneration) return@launch
-                val savedCurrent = if (stored.externalMap == null) {
-                    repository.publishRefreshedRouteIfCurrent(expected = saved, refreshedPlan = refreshed)
-                } else {
-                    repository.save(refreshed, progress)
-                    true
-                }
-                if (generation != planningGeneration) return@launch
-                if (!savedCurrent) throw ConcurrentTourUpdateException()
-                restoredTour = saved.copy(plan = refreshed, progress = progress, routeNeedsRefresh = false)
-                mutableState.update {
-                    it.copy(plan = refreshed, draftOrder = refreshed.orderedPoints, isLoading = false)
-                }
-            } catch (exception: Exception) {
-                if (generation == planningGeneration) {
-                    handleFailure(exception) { unresolved.takeUnless { progress.isOver }?.withVisitedStopsFirst(progress)?.forExternalMap() }
-                }
-                else if (exception is CancellationException) throw exception
-            } finally {
-                if (generation == planningGeneration) planningJob = null
-            }
-        }
+    /** One change to the settings. A route or a failure found for the old ones goes with it. */
+    private fun edit(change: PlannerUiState.() -> PlannerUiState) {
+        if (state.value.isRestoringDraft) return
+        mutableState.update { it.withInputs(change) }
+        persistDraftInputs()
     }
 
     fun setMode(mode: TravelMode) {
         if (state.value.isRestoringDraft) return
         mutableState.update { current ->
-            if (current.isLoading) current
-            else {
-                val classification = if (
-                    mode == TravelMode.TRANSIT &&
-                    current.transitProvider == null &&
-                    current.transitRegionError == null
-                ) {
-                    runCatching { planner.transitProvider(current.selectedPoints) }
-                } else {
-                    null
-                }
-                val transitRegionError = classification?.exceptionOrNull()?.let(::plannerFailureMessage)
-                    ?: current.transitRegionError
-                current.copy(
-                    mode = mode,
-                    transitProvider = classification?.getOrNull() ?: current.transitProvider,
-                    transitRegionError = transitRegionError,
-                    errorMessage = if (mode == TravelMode.TRANSIT) transitRegionError else null,
-                    unavailableRouteSegment = null,
-                    externalMapPlan = null,
-                    plan = null,
-                )
-            }
+            current.withInputs { copy(mode = mode) }.takeUnless { current.isLoading }?.withTransitProvider()?.let {
+                val regionError = it.transitRegionError
+                if (mode == TravelMode.TRANSIT && regionError != null) it.withError(regionError) else it
+            } ?: current
         }
         persistDraftInputs()
     }
 
-    fun setObjective(objective: RouteObjective) {
-        if (state.value.isRestoringDraft) return
-        mutableState.update {
-            if (it.isLoading) it
-            else it.copy(objective = objective, plan = null, externalMapPlan = null)
-        }
-        persistDraftInputs()
+    fun setObjective(objective: RouteObjective) = edit { copy(objective = objective) }
+
+    fun setEndPolicy(policy: EndPolicy) = edit { copy(endPolicy = policy) }
+
+    fun setStartPoint(pointId: String) = edit {
+        val fixedEnd = if (fixedEndPointId == pointId) selectedPoints.lastOrNull { it.id != pointId }?.id else fixedEndPointId
+        copy(startPointId = pointId, fixedEndPointId = fixedEnd, useCurrentLocation = false)
     }
 
-    fun setEndPolicy(policy: EndPolicy) {
-        if (state.value.isRestoringDraft) return
-        mutableState.update {
-            if (it.isLoading) it
-            else it.copy(endPolicy = policy, plan = null, externalMapPlan = null)
-        }
-        persistDraftInputs()
+    fun setUseCurrentLocation() = edit { copy(useCurrentLocation = true, startPointId = null) }
+
+    fun setFixedEndPoint(pointId: String) = edit { copy(fixedEndPointId = pointId) }
+
+    /** Lets the app put the places in order again after the user had done so. */
+    fun setAutomaticOrder() = edit { copy(manualOrderRequested = false, draftOrder = emptyList(), orderChanged = false) }
+
+    fun setTransitSchedule(mode: TransitTimeMode, date: LocalDate, time: LocalTime) =
+        edit { copy(transitTimeMode = mode, transitDate = date, transitTime = time) }
+
+    fun setTransitRoutingPreference(preference: TransitRoutingPreference) =
+        edit { copy(transitRoutingPreference = preference) }
+
+    fun toggleTransitTravelMode(mode: TransitTravelMode) =
+        edit { copy(transitTravelModes = toggledTransitTravelModes(transitTravelModes, mode)) }
+
+    fun setDwellMinutes(value: String) = edit { copy(dwellMinutesInput = value.filter(Char::isDigit).take(3)) }
+
+    /** Who plans transit here decides which of its settings exist, so it is known before they are shown. */
+    private fun PlannerUiState.withTransitProvider(): PlannerUiState {
+        if (mode != TravelMode.TRANSIT || transitProvider != null || transitRegionError != null || selectedPoints.isEmpty()) return this
+        val answer = runCatching { planner.transitProvider(selectedPoints) }
+        return copy(transitProvider = answer.getOrNull(), transitRegionError = answer.exceptionOrNull()?.let(::plannerFailureMessage))
     }
 
-    fun setStartPoint(pointId: String) {
-        if (state.value.isRestoringDraft) return
-        mutableState.update { current ->
-            if (current.isLoading) return@update current
-            val fixedEnd = if (current.fixedEndPointId == pointId) {
-                current.selectedPoints.lastOrNull { it.id != pointId }?.id
-            } else {
-                current.fixedEndPointId
-            }
-            current.copy(
-                startPointId = pointId,
-                fixedEndPointId = fixedEnd,
-                useCurrentLocation = false,
-                plan = null,
-                externalMapPlan = null,
-            )
-        }
-        persistDraftInputs()
-    }
-
-    fun setUseCurrentLocation() {
-        if (state.value.isRestoringDraft) return
-        mutableState.update {
-            if (it.isLoading) it
-            else it.copy(
-                useCurrentLocation = true,
-                startPointId = null,
-                plan = null,
-            ).withoutRouteError()
-        }
-        persistDraftInputs()
-    }
+    // endregion
+    // region Permissions
 
     fun locationPermissionDenied() {
         mutableState.update {
-            it.withoutRouteError().copy(errorMessage = RouteErrorCopy.NEED_LOCATION)
+            it.copy(isReplanRequested = false).withError(RouteErrorCopy.NEED_LOCATION, PlannerProblem.START_LOCATION)
         }
     }
 
     fun navigationPermissionDenied(message: String) {
-        mutableState.update { it.withoutRouteError().copy(errorMessage = message) }
+        mutableState.update { it.withError(message, PlannerProblem.NAVIGATION) }
     }
 
-    fun setFixedEndPoint(pointId: String) {
-        if (state.value.isRestoringDraft) return
-        mutableState.update {
-            if (it.isLoading) it
-            else it.copy(fixedEndPointId = pointId, plan = null, externalMapPlan = null)
-        }
-        persistDraftInputs()
+    /** The user came back from the system settings with what the message asked for. */
+    fun problemSolved(problem: PlannerProblem) {
+        mutableState.update { if (it.errorMessage != null && it.problem == problem) it.withoutRouteError() else it }
     }
 
-    fun setTransitSchedule(mode: TransitTimeMode, date: LocalDate, time: LocalTime) {
-        if (state.value.isRestoringDraft) return
-        mutableState.update {
-            if (it.isLoading) it else it.copy(
-                transitTimeMode = mode,
-                transitDate = date,
-                transitTime = time,
-                plan = null,
-            ).withoutRouteError()
-        }
-        persistDraftInputs()
+    /** The settings page that was to help does not open on this phone; the card says so and stays. */
+    fun systemSettingsUnavailable() {
+        mutableState.update { it.withError(SettingsCopy.OPEN_FAILED, it.problem) }
     }
 
-    fun setTransitRoutingPreference(preference: TransitRoutingPreference) {
-        if (state.value.isRestoringDraft) return
-        mutableState.update {
-            if (it.isLoading) it
-            else it.copy(
-                transitRoutingPreference = preference,
-                plan = null,
-            ).withoutRouteError()
-        }
-        persistDraftInputs()
-    }
-
-    fun toggleTransitTravelMode(mode: TransitTravelMode) {
-        if (state.value.isRestoringDraft) return
-        mutableState.update {
-            if (it.isLoading) it
-            else it.copy(
-                transitTravelModes = toggledTransitTravelModes(it.transitTravelModes, mode),
-                plan = null,
-            ).withoutRouteError()
-        }
-        persistDraftInputs()
-    }
-
-    fun setDwellMinutes(value: String) {
-        if (state.value.isRestoringDraft) return
-        mutableState.update {
-            if (it.isLoading) it
-            else it.copy(
-                dwellMinutesInput = value.filter(Char::isDigit).take(3),
-                plan = null,
-                externalMapPlan = null,
-            )
-        }
-        persistDraftInputs()
-    }
+    // endregion
+    // region Planning
 
     fun generate() {
         val current = state.value
         if (current.isLoading || current.isRestoringDraft) return
-        restoredTour?.let {
-            refreshSaved(it)
-            return
-        }
+        restoredTour?.let { return replan(it) }
         val anime = current.anime
-        if (anime == null || current.selectedPoints.size < 2 || current.draftRecoveryError != null) {
-            mutableState.update { it.copy(errorMessage = it.draftRecoveryError ?: DRAFT_MISSING_MESSAGE) }
+        val obstacle = when {
+            current.draftRecoveryError != null -> current.draftRecoveryError
+            anime == null || current.selectedPoints.isEmpty() -> DraftCopy.MISSING
+            current.mode == TravelMode.TRANSIT -> current.transitRegionError
+            else -> null
+        }
+        if (anime == null || obstacle != null) {
+            mutableState.update { it.withError(obstacle ?: DraftCopy.MISSING) }
             return
         }
-        if (current.mode == TravelMode.TRANSIT && current.transitRegionError != null) {
-            mutableState.update { it.copy(errorMessage = current.transitRegionError) }
-            return
-        }
-        mutableState.update {
-            it.copy(
-                isLoading = true,
-                plannedTransitSegments = 0,
-                totalTransitSegments = if (current.mode == TravelMode.TRANSIT) current.transitSegmentCount() else 0,
-            ).withoutRouteError()
-        }
-        val generation = ++planningGeneration
-        planningJob?.cancel()
-        planningJob = viewModelScope.launch {
-            var externalMapPlan: () -> TourPlan? = { null }
-            try {
-                val draftRevision = matchingDraftRevision(current)
-                val startPoint = current.startPointId?.let { id -> current.selectedPoints.single { it.id == id } }
-                val startCoordinate = if (current.useCurrentLocation) {
-                    locationProvider.currentLocation()
-                } else {
-                    requireNotNull(startPoint).coordinate
+        var externalMapPlan: () -> TourPlan? = { null }
+        launchPlanning({ externalMapPlan() }) { isCurrent ->
+            val draftRevision = matchingDraftRevision(current)
+            val start = current.startPoint?.coordinate ?: locationProvider.currentLocation()
+            val plan = if (current.mode == TravelMode.TRANSIT) {
+                val provider = planner.routeProvider(current.mode, start, current.selectedPoints)
+                if (isCurrent()) mutableState.update { it.copy(transitProvider = provider) }
+                val request = current.transitRequest(anime, start, clock)
+                externalMapPlan = { planner.planForExternalMap(request) }
+                planner.planTransit(request) { completed, total ->
+                    if (isCurrent()) mutableState.update { it.copy(plannedTransitSegments = completed, totalTransitSegments = total) }
                 }
-                if (current.mode == TravelMode.TRANSIT) {
-                    val transitProvider = planner.routeProvider(
-                        mode = current.mode,
-                        start = startCoordinate,
-                        points = current.selectedPoints,
-                    )
-                    if (generation == planningGeneration) {
-                        mutableState.update { it.copy(transitProvider = transitProvider) }
-                    }
-                }
-                val plan = if (current.mode == TravelMode.TRANSIT) {
-                    val now = currentTransitPlanningTime(clock.withZone(ZoneId.of(current.transitZoneId)))
-                    val anchorTime = formatTransitDepartureTime(
-                        resolveTransitAnchor(
-                            mode = current.transitTimeMode,
-                            date = current.transitDate,
-                            time = current.transitTime,
-                            now = now,
-                        ).toOffsetDateTime(),
-                    )
-                    val request = TransitPlanRequest(
-                        anime = anime,
-                        selectedPoints = current.selectedPoints,
-                        start = startCoordinate,
-                        startPointId = startPoint?.id,
-                        endPolicy = current.endPolicy,
-                        fixedEndPointId = current.fixedEndPointId,
-                        manualOrderPointIds = current.draftOrder.map(PilgrimagePoint::id).takeIf { current.manualOrderRequested },
-                        timeMode = current.transitTimeMode,
-                        anchorTime = anchorTime,
-                        routingPreference = current.transitRoutingPreference,
-                        transitTravelModes = current.transitTravelModes,
-                        dwellMinutes = current.dwellMinutesInput.toIntOrNull() ?: 15,
-                    )
-                    externalMapPlan = { planner.planForExternalMap(request) }
-                    planner.planTransit(request) { completed, total ->
-                        if (generation == planningGeneration) {
-                            mutableState.update {
-                                it.copy(plannedTransitSegments = completed, totalTransitSegments = total)
-                            }
-                        }
-                    }
-                } else {
-                    val request = RoadPlanRequest(
-                        anime = anime,
-                        selectedPoints = current.selectedPoints,
-                        start = startCoordinate,
-                        startPointId = startPoint?.id,
-                        mode = current.mode,
-                        objective = current.objective,
-                        endPolicy = current.endPolicy,
-                        fixedEndPointId = current.fixedEndPointId,
-                        manualOrderPointIds = current.draftOrder.map(PilgrimagePoint::id).takeIf { current.manualOrderRequested },
-                    )
-                    externalMapPlan = { planner.planForExternalMap(request) }
-                    planner.planRoad(request)
-                }
-                if (generation != planningGeneration) return@launch
-                repository.save(plan)
-                if (generation != planningGeneration) return@launch
-                linkSavedGeneration(current, draftRevision, plan.id)
-                if (generation != planningGeneration) return@launch
-                mutableState.update {
-                    it.copy(
-                        plan = plan,
-                        draftOrder = plan.orderedPoints,
-                        isLoading = false,
-                        plannedTransitSegments = 0,
-                        totalTransitSegments = 0,
-                    )
-                }
-            } catch (exception: Exception) {
-                if (generation == planningGeneration) {
-                    handleFailure(exception, externalMapPlan)
-                }
-                else if (exception is CancellationException) throw exception
-            } finally {
-                if (generation == planningGeneration) planningJob = null
+            } else {
+                val request = current.roadRequest(anime, start)
+                externalMapPlan = { planner.planForExternalMap(request) }
+                planner.planRoad(request)
             }
+            if (!isCurrent()) return@launchPlanning
+            store { repository.save(plan) }
+            if (!isCurrent()) return@launchPlanning
+            linkSavedGeneration(current, draftRevision, plan.id)
+            if (isCurrent()) mutableState.update { it.withPlan(plan) }
         }
+    }
+
+    private fun replan(saved: SavedTour) {
+        val obstacle = saved.replanObstacle()
+        if (obstacle != null) {
+            mutableState.update { it.copy(isReplanRequested = false).withError(obstacle) }
+            return
+        }
+        val progress = saved.currentProgress()
+        val offer = { saved.withoutRoute().takeUnless { progress.isOver }?.withVisitedStopsFirst(progress)?.forExternalMap() }
+        launchPlanning(offer) { isCurrent ->
+            val replanned = replanner.replan(saved)
+            if (isCurrent()) showSavedRoute(replanned)
+        }
+    }
+
+    /** Shows the new route of a saved trip and lets the draft say the same as the record. */
+    private fun showSavedRoute(replanned: ReplannedTrip) {
+        val saved = replanned.saved
+        val progress = saved.currentProgress()
+        restoredTour = saved
+        mutableState.update {
+            it.withPlan(replanned.plan, replanned.notices).copy(
+                draftOrder = saved.storedTour.toUnresolvedPlan().orderedPoints,
+                completedPointIds = progress.completedPointIds,
+                restoredNavigationState = progress.state,
+                transitTimeMode = replanned.plan.transitTimeMode,
+            )
+        }
+        val id = state.value.draftId ?: return
+        restoreGeneration += 1
+        draftRepository?.update(id) { it.following(saved.storedTour) }
+        appliedDraftRevision = draftRepository?.state?.value?.revision ?: -1
     }
 
     /** Takes the offered trip for a map app: it is saved and previewed like any other plan. */
@@ -638,30 +450,17 @@ class PlannerViewModel(
         val current = state.value
         val plan = current.externalMapPlan ?: return
         if (current.isLoading || current.isRestoringDraft) return
-        mutableState.update { it.copy(isLoading = true) }
-        val generation = ++planningGeneration
-        planningJob = viewModelScope.launch {
-            try {
-                val saved = restoredTour
-                if (saved == null) {
-                    val draftRevision = matchingDraftRevision(current)
-                    repository.save(plan)
-                    linkSavedGeneration(current, draftRevision, plan.id)
-                } else {
-                    repository.save(plan, plan.continueAfterVisitedStops(saved.progress ?: saved.storedTour.toNavigationProgress()))
-                    restoredTour = repository.get(plan.id)
-                }
-                if (generation != planningGeneration) return@launch
-                mutableState.update {
-                    it.copy(plan = plan, draftOrder = plan.orderedPoints, orderChanged = false, isLoading = false).withoutRouteError()
-                }
-                // What was already visited may have moved to the front, and the draft has to say the same.
-                if (saved != null) persistDraftInputs()
-            } catch (exception: Exception) {
-                if (generation == planningGeneration) handleFailure(exception) { plan }
-                else if (exception is CancellationException) throw exception
-            } finally {
-                if (generation == planningGeneration) planningJob = null
+        launchPlanning({ plan }) { isCurrent ->
+            val saved = restoredTour
+            if (saved == null) {
+                val draftRevision = matchingDraftRevision(current)
+                store { repository.save(plan) }
+                linkSavedGeneration(current, draftRevision, plan.id)
+                if (isCurrent()) mutableState.update { it.withPlan(plan) }
+            } else {
+                store { repository.save(plan, plan.continueAfterVisitedStops(saved.currentProgress())) }
+                val kept = requireNotNull(repository.get(plan.id))
+                if (isCurrent()) showSavedRoute(ReplannedTrip(kept, plan, notices = emptyList()))
             }
         }
     }
@@ -670,82 +469,31 @@ class PlannerViewModel(
         planningGeneration += 1
         planningJob?.cancel()
         planningJob = null
-        mutableState.update {
-            if (!it.isLoading) {
-                it
-            } else {
-                it.copy(
-                    isLoading = false,
-                    plannedTransitSegments = 0,
-                    totalTransitSegments = 0,
-                )
-            }
-        }
+        mutableState.update { it.copy(isReplanRequested = false).notLoading() }
     }
 
     fun moveDraft(fromIndex: Int, toIndex: Int) {
         if (state.value.isRestoringDraft) return
         mutableState.update { current ->
-            if (current.isLoading || current.restoredTourId != null) return@update current
-            val order = current.draftOrder.toMutableList()
-            if (!current.canMove(fromIndex, toIndex)) return@update current
-            order.add(toIndex, order.removeAt(fromIndex))
-            current.copy(
-                draftOrder = order,
-                orderChanged = true,
-                manualOrderRequested = true,
-                externalMapPlan = null,
-            )
+            if (current.isLoading || current.isSavedTrip || !current.canMove(fromIndex, toIndex)) return@update current
+            val order = current.draftOrder.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
+            current.copy(draftOrder = order.toList(), orderChanged = true, manualOrderRequested = true).withoutRouteError()
         }
         persistDraftInputs()
     }
 
     fun applyManualOrder() {
         val current = state.value
-        if (current.isLoading || current.restoredTourId != null) return
+        if (current.isLoading || current.isSavedTrip) return
         val plan = current.plan ?: return
-        mutableState.update {
-            it.copy(isLoading = true).withoutRouteError()
-        }
-        val generation = ++planningGeneration
-        planningJob?.cancel()
-        planningJob = viewModelScope.launch {
-            try {
-                val draftRevision = matchingDraftRevision(current)
-                val planForRebuild = if (
-                    plan.mode == TravelMode.TRANSIT && plan.transitTimeMode == TransitTimeMode.NOW
-                ) {
-                    plan.copy(
-                        departureTime = formatTransitDepartureTime(
-                            currentTransitPlanningTime(clock).toOffsetDateTime(),
-                        ),
-                    )
-                } else {
-                    plan
-                }
-                val updated = planner.rebuild(planForRebuild, current.draftOrder)
-                if (generation != planningGeneration) return@launch
-                repository.save(updated)
-                if (generation != planningGeneration) return@launch
-                linkSavedGeneration(current, draftRevision, updated.id)
-                if (generation == planningGeneration) {
-                    mutableState.update {
-                        it.copy(
-                            plan = updated,
-                            draftOrder = updated.orderedPoints,
-                            orderChanged = false,
-                            isLoading = false,
-                        )
-                    }
-                }
-            } catch (exception: Exception) {
-                if (generation == planningGeneration) {
-                    handleFailure(exception) { plan.copy(orderedPoints = current.draftOrder).forExternalMap() }
-                }
-                else if (exception is CancellationException) throw exception
-            } finally {
-                if (generation == planningGeneration) planningJob = null
-            }
+        launchPlanning({ plan.copy(orderedPoints = current.draftOrder).forExternalMap() }) { isCurrent ->
+            val draftRevision = matchingDraftRevision(current)
+            val updated = planner.rebuild(plan.leavingNow(clock), current.draftOrder)
+            if (!isCurrent()) return@launchPlanning
+            store { repository.save(updated) }
+            if (!isCurrent()) return@launchPlanning
+            linkSavedGeneration(current, draftRevision, updated.id)
+            if (isCurrent()) mutableState.update { it.withPlan(updated) }
         }
     }
 
@@ -756,246 +504,80 @@ class PlannerViewModel(
                 plan = null,
                 draftOrder = if (it.manualOrderRequested) it.draftOrder else emptyList(),
                 orderChanged = false,
+                notices = emptyList(),
             ).withoutRouteError()
         }
     }
 
-    private fun PlannerUiState.canMove(fromIndex: Int, toIndex: Int): Boolean {
-        if (fromIndex !in draftOrder.indices || toIndex !in draftOrder.indices) return false
-        val startLocked = draftOrder.firstOrNull()?.id == startPointId
-        if (startLocked && (fromIndex == 0 || toIndex == 0)) return false
-        if (endPolicy == EndPolicy.FIXED && (fromIndex == draftOrder.lastIndex || toIndex == draftOrder.lastIndex)) {
-            return false
-        }
-        return true
-    }
-
-    private fun handleFailure(throwable: Throwable, externalMapPlan: () -> TourPlan?) {
-        if (throwable is CancellationException) throw throwable
-        // Only an extra way out, so a trip that cannot be offered must not hide the failure itself.
-        val offer = if (isExternalMapFailure(throwable)) runCatching(externalMapPlan).getOrNull() else null
+    /**
+     * Runs one planning request. Another request, an edit or closing the page outdates it: [block]
+     * asks its argument before it stores or shows anything.
+     */
+    private fun launchPlanning(externalMapPlan: () -> TourPlan?, block: suspend (isCurrent: () -> Boolean) -> Unit) {
+        planningJob?.cancel()
+        val generation = ++planningGeneration
         mutableState.update {
             it.copy(
-                isLoading = false,
-                errorMessage = plannerFailureMessage(throwable),
-                unavailableRouteSegment = unavailableRouteSegmentDetails(throwable, it),
-                externalMapPlan = offer,
+                isLoading = true,
+                isReplanRequested = false,
                 plannedTransitSegments = 0,
-                totalTransitSegments = 0,
+                totalTransitSegments = if (it.mode == TravelMode.TRANSIT && !it.isSavedTrip) it.transitSegmentCount() else 0,
+            ).withoutRouteError()
+        }
+        planningJob = viewModelScope.launch {
+            try {
+                block { generation == planningGeneration }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (exception: Exception) {
+                if (generation == planningGeneration) showFailure(exception, externalMapPlan)
+            } finally {
+                if (generation == planningGeneration) planningJob = null
+            }
+        }
+    }
+
+    private fun showFailure(failure: Exception, externalMapPlan: () -> TourPlan?) {
+        // Only an extra way out, so a trip that cannot be offered must not hide the failure itself.
+        val offer = if (isExternalMapFailure(failure)) runCatching(externalMapPlan).getOrNull() else null
+        mutableState.update {
+            it.notLoading().withError(plannerFailureMessage(failure, isOffline()), plannerProblem(failure)).copy(
+                unavailableRouteSegment = unavailableRouteSegmentDetails(failure, it),
+                externalMapPlan = offer,
             )
         }
     }
+
+    /** Tells a full or broken storage from a route that could not be found. */
+    private suspend fun store(write: suspend () -> Unit) {
+        try {
+            write()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            throw PlannerStorageException(failure)
+        }
+    }
+
+    // endregion
 
     class Factory(
         private val planner: TourPlanner,
         private val repository: TourRepository,
         private val locationProvider: CurrentLocationProvider,
         private val draftRepository: PlannerDraftRepository,
+        private val classify: (GeoPoint) -> TerritoryRegion?,
+        private val isOffline: () -> Boolean,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            PlannerViewModel(planner, repository, locationProvider, draftRepository = draftRepository) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = PlannerViewModel(
+            planner, repository, locationProvider,
+            draftRepository = draftRepository, classify = classify, isOffline = isOffline,
+        ) as T
     }
 }
 
-internal fun plannerFailureMessage(throwable: Throwable): String = when (throwable) {
-    is ApiException.Unauthenticated -> RouteErrorCopy.SIGN_IN
-    is ApiException.InvalidArgument -> RouteErrorCopy.BAD_REQUEST
-    is ApiException.NoRoute, is ApiException.NotFound -> PlannerCopy.NO_ROUTE
-    is ApiException.KeyMissing, is ApiException.KeyRejected, is ApiException.OwnServer, is ApiException.QuotaExhausted ->
-        keyFailureMessage(throwable) ?: RouteErrorCopy.FAILED
-    is ApiException.RateLimited -> RouteErrorCopy.RATE_LIMITED
-    is ApiException.UpstreamUnavailable -> RouteErrorCopy.UPSTREAM
-    is ApiException.MixedMapProviders,
-    is JourneyProviderResolutionException.MixedMapProviders -> RouteErrorCopy.MIXED_MAPS
-    is ApiException.MixedTransitRegions,
-    is JourneyProviderResolutionException.MixedTransitRegions -> MIXED_TRANSIT_REGION_FALLBACK
-    is ApiException.RegionUnresolved,
-    is JourneyProviderResolutionException.RegionUnresolved -> RouteErrorCopy.REGION_UNKNOWN
-    is ApiException.RegionDataOutdated -> RouteErrorCopy.REGION_OUTDATED
-    is ApiException.ClientUpgradeRequired -> RouteErrorCopy.UPGRADE
-    is ApiException.BackendUnavailable, is ApiException.Server ->
-        RouteErrorCopy.SERVICE_DOWN
-    is ApiException.InvalidResponse -> RouteErrorCopy.BAD_RESPONSE
-    is ApiException.InvalidCredentials, is ApiException.Forbidden, is ApiException.Http ->
-        RouteErrorCopy.FAILED
-    is ApiException.Network -> RouteErrorCopy.NETWORK
-    is TransitSegmentUnavailableException ->
-        RouteErrorCopy.segment(throwable.segmentNumber, throwable.segmentCount)
-    is TransitRideUnavailableException ->
-        RouteErrorCopy.NO_TRANSIT_RIDE
-    is MixedTransitRegionException -> throwable.message ?: MIXED_TRANSIT_REGION_FALLBACK
-    is JapanRegionDataException, is TerritoryRegionDataException -> REGION_DATA_ERROR_MESSAGE
-    is InvalidTransitScheduleException -> throwable.message ?: RouteErrorCopy.TIME_WINDOW
-    is NoRouteException -> RouteErrorCopy.UNREACHABLE
-    is MissingLocationPermissionException -> RouteErrorCopy.NEED_LOCATION
-    is LocationUnavailableException -> RouteErrorCopy.NO_LOCATION
-    else -> throwable.message ?: PlannerCopy.FAILED
-}
-
-internal fun resolveTransitAnchor(
-    mode: TransitTimeMode,
-    date: LocalDate,
-    time: LocalTime,
-    now: ZonedDateTime,
-): ZonedDateTime {
-    if (mode == TransitTimeMode.NOW) return now
-    val selected = LocalDateTime.of(date, time).atZone(now.zone)
-    if (selected.toInstant().isBefore(now.toInstant().minus(7, ChronoUnit.DAYS))) {
-        throw InvalidTransitScheduleException(RouteErrorCopy.TRANSIT_PAST)
-    }
-    if (selected.toInstant().isAfter(now.toInstant().plus(100, ChronoUnit.DAYS))) {
-        throw InvalidTransitScheduleException(RouteErrorCopy.TRANSIT_FUTURE)
-    }
-    return selected
-}
-
-class InvalidTransitScheduleException(message: String) : IllegalArgumentException(message)
-
-internal fun currentTransitPlanningTime(clock: Clock): ZonedDateTime = ZonedDateTime.now(clock)
-
-internal val allTransitTravelModes = listOf(
-    TransitTravelMode.BUS,
-    TransitTravelMode.SUBWAY,
-    TransitTravelMode.TRAIN,
-    TransitTravelMode.LIGHT_RAIL,
-)
-
-internal fun selectedTransitTravelModes(storedModes: Set<TransitTravelMode>): Set<TransitTravelMode> =
-    if (storedModes.isEmpty()) allTransitTravelModes.toSet() else storedModes
-
-internal fun toggledTransitTravelModes(
-    storedModes: Set<TransitTravelMode>,
-    toggledMode: TransitTravelMode,
-): Set<TransitTravelMode> {
-    val selected = selectedTransitTravelModes(storedModes).toMutableSet()
-    if (toggledMode in selected) {
-        if (selected.size == 1) return storedModes
-        selected -= toggledMode
-    } else {
-        selected += toggledMode
-    }
-    return if (selected.size == allTransitTravelModes.size && selected.containsAll(allTransitTravelModes)) {
-        emptySet()
-    } else {
-        selected
-    }
-}
-
-data class PlannerUiState(
-    val draftId: String? = null,
-    val draftRecoveryError: String? = null,
-    val isRestoringDraft: Boolean = false,
-    val anime: Anime? = null,
-    val selectedPoints: List<PilgrimagePoint> = emptyList(),
-    val mode: TravelMode = TravelMode.WALK,
-    val objective: RouteObjective = RouteObjective.FASTEST,
-    val endPolicy: EndPolicy = EndPolicy.OPEN,
-    val startPointId: String? = null,
-    val useCurrentLocation: Boolean = false,
-    val fixedEndPointId: String? = null,
-    val transitTimeMode: TransitTimeMode = TransitTimeMode.NOW,
-    val transitDate: LocalDate = LocalDate.of(1970, 1, 1),
-    val transitTime: LocalTime = LocalTime.MIDNIGHT,
-    val transitZoneId: String = "UTC",
-    val transitRoutingPreference: TransitRoutingPreference = TransitRoutingPreference.RECOMMENDED,
-    val transitTravelModes: Set<TransitTravelMode> = emptySet(),
-    /** Who plans transit for these points; AMap cannot plan arrive-by trips or filter vehicles. */
-    val transitProvider: MapProvider? = null,
-    val transitRegionError: String? = null,
-    val dwellMinutesInput: String = "15",
-    val plan: TourPlan? = null,
-    val restoredTourId: String? = null,
-    val restoredNavigationState: NavigationState? = null,
-    val draftOrder: List<PilgrimagePoint> = emptyList(),
-    val orderChanged: Boolean = false,
-    val manualOrderRequested: Boolean = false,
-    val isLoading: Boolean = false,
-    val plannedTransitSegments: Int = 0,
-    val totalTransitSegments: Int = 0,
-    val errorMessage: String? = null,
-    val unavailableRouteSegment: UnavailableRouteSegment? = null,
-    /** The same trip for a map app, offered after a failure that app may get around. */
-    val externalMapPlan: TourPlan? = null,
-) {
-    val canGenerate: Boolean
-        get() = !isLoading && !isRestoringDraft && draftRecoveryError == null && anime != null && selectedPoints.size >= 2 &&
-            (restoredNavigationState == null || restoredNavigationState in setOf(NavigationState.PLANNED, NavigationState.COMPLETED, NavigationState.ENDED))
-
-    fun transitSegmentCount(): Int =
-        selectedPoints.size -
-            (if (startPointId != null) 1 else 0) +
-            (if (endPolicy == EndPolicy.RETURN_TO_START) 1 else 0)
-}
-
-private fun PlannerUiState.withoutRouteError(): PlannerUiState =
-    copy(errorMessage = null, unavailableRouteSegment = null, externalMapPlan = null)
-
-private const val MIXED_TRANSIT_REGION_FALLBACK = RouteErrorCopy.MIXED_TRANSIT
-private const val DRAFT_MISSING_MESSAGE = DraftCopy.MISSING
-
-private fun PlannerUiState.toDraft(previous: PlannerDraft): PlannerDraft = previous.copy(
-    mode = mode,
-    objective = objective,
-    endPolicy = endPolicy,
-    startPointId = startPointId,
-    useCurrentLocation = useCurrentLocation,
-    fixedEndPointId = fixedEndPointId,
-    manualOrderPointIds = (draftOrder.ifEmpty { selectedPoints }).map(PilgrimagePoint::id),
-    manualOrderRequested = manualOrderRequested,
-    dwellMinutesInput = dwellMinutesInput,
-    transitTimeMode = transitTimeMode,
-    transitDate = transitDate.toString(),
-    transitTime = transitTime.toString(),
-    transitZoneId = transitZoneId,
-    transitRoutingPreference = transitRoutingPreference,
-    transitTravelModes = transitTravelModes,
-)
-
-private fun PlannerDraft.matchesSavedInputs(saved: SavedTour): Boolean {
-    val stored = saved.storedTour
-    val anchor = saved.plan.transitAnchorTime?.takeIf { mode == TravelMode.TRANSIT }?.let {
-        OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.of(transitZoneId))
-    }
-    // Road plans retain the model's legacy DEPART_AT default without having a transit anchor.
-    val scheduleMatches = mode != TravelMode.TRANSIT || transitTimeMode == TransitTimeMode.NOW ||
-        anchor != null && anchor.toLocalDate() == LocalDate.parse(transitDate) && anchor.toLocalTime() == LocalTime.parse(transitTime)
-    return sourceTourId == stored.id && selectedAnimes == stored.selectedAnimes &&
-        selectedPoints.samePlanningPoints(stored.selectedPoints) && manualOrderPointIds == saved.plan.orderedPoints.map(PilgrimagePoint::id) &&
-        savedStart == stored.start && startPointId == stored.startPointId && mode == stored.mode &&
-        objective == stored.objective && endPolicy == stored.endPolicy && fixedEndPointId == stored.fixedEndPointId &&
-        dwellMinutesInput == stored.dwellMinutes.toString() && transitTimeMode == saved.plan.transitTimeMode && scheduleMatches &&
-        transitRoutingPreference == stored.transitRoutingPreference && transitTravelModes == stored.transitTravelModes
-}
-
-data class UnavailableRouteSegment(
-    val segmentNumber: Int,
-    val segmentCount: Int,
-    val origin: UnavailableRouteEndpoint,
-    val destination: UnavailableRouteEndpoint,
-)
-
-data class UnavailableRouteEndpoint(
-    val name: String,
-    val coordinate: GeoPoint,
-)
-
-internal fun unavailableRouteSegmentDetails(
-    throwable: Throwable,
-    state: PlannerUiState,
-): UnavailableRouteSegment? {
-    val failure = throwable as? TransitSegmentUnavailableException ?: return null
-
-    fun endpoint(coordinate: GeoPoint): UnavailableRouteEndpoint {
-        val point = state.selectedPoints.firstOrNull { it.coordinate == coordinate }
-        val name = point?.name ?: if (state.useCurrentLocation) RouteMapCopy.CURRENT_LOCATION else RouteErrorCopy.START
-        return UnavailableRouteEndpoint(name = name, coordinate = coordinate)
-    }
-
-    return UnavailableRouteSegment(
-        segmentNumber = failure.segmentNumber,
-        segmentCount = failure.segmentCount,
-        origin = endpoint(failure.from),
-        destination = endpoint(failure.to),
-    )
-}
+/** A route that leaves now is planned for the moment it is asked for, not for when it first was. */
+private fun TourPlan.leavingNow(clock: Clock): TourPlan =
+    if (mode != TravelMode.TRANSIT || transitTimeMode != TransitTimeMode.NOW) this
+    else copy(departureTime = formatTransitDepartureTime(currentTransitPlanningTime(clock).toOffsetDateTime()))

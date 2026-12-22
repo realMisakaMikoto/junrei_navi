@@ -63,10 +63,11 @@ private const val SAVED_KIND = "saved"
 
 /**
  * One saved trip: its stops on the map and one card with the order and progress. An
- * unfinished trip continues where it stopped; a finished or unstarted one is planned again
- * in the same order. Routes are never stored, so the map shows numbered stops only.
- * Planning it anew takes the place of the places chosen at home, so while [placesAtStake] of
- * those are in no trip yet the user is asked first.
+ * unfinished trip continues where it stopped, one not started is planned again in the same
+ * order, and the places of one that is over can be walked again as a new trip. Routes are never
+ * stored, so the map shows numbered stops only.
+ * Planning takes the place of the places chosen at home, so while [placesAtStake] of those are
+ * in no trip yet the user is asked first.
  * [map] draws the route map; tests pass an empty box so no map is created.
  */
 @Composable
@@ -78,6 +79,7 @@ internal fun SavedTripRoute(
     onBack: () -> Unit,
     onResume: (SavedTour) -> Unit,
     onReplan: (SavedTour) -> Unit,
+    onAgain: (SavedTour) -> Unit = {},
     map: @Composable BoxScope.(RouteMapContent?, PaddingValues) -> Unit = { content, padding ->
         RouteMap(content, Modifier.fillMaxSize(), padding)
     },
@@ -100,8 +102,9 @@ internal fun SavedTripRoute(
     var detent by rememberSaveable { mutableStateOf(PanelDetent.HALF) }
     var asking by remember(tourId) { mutableStateOf(false) }
     val tour = saved
+    val plan: (SavedTour) -> Unit = { if (isTripOver(it.storedTour)) onAgain(it) else onReplan(it) }
     if (asking && tour != null) {
-        ReplaceChosenPlaces(placesAtStake, onConfirm = { asking = false; onReplan(tour) }, onDismiss = { asking = false })
+        ReplaceChosenPlaces(placesAtStake, onConfirm = { asking = false; plan(tour) }, onDismiss = { asking = false })
     }
     val content = remember(tour) { tour?.let { routeMapContent(it.plan, it.storedTour.completedPointIds) } }
     val c = LocalAppColors.current
@@ -147,7 +150,7 @@ internal fun SavedTripRoute(
                 }
             },
             footer = tour?.let {
-                { SavedTripAction(it, runningTourId, onResume, onReplan = { if (placesAtStake > 0) asking = true else onReplan(it) }) }
+                { SavedTripAction(it, runningTourId, onResume, onPlan = { if (placesAtStake > 0) asking = true else plan(it) }) }
             },
         )
     }
@@ -187,15 +190,15 @@ private fun SavedTripAction(
     tour: SavedTour,
     runningTourId: String?,
     onResume: (SavedTour) -> Unit,
-    onReplan: () -> Unit,
+    onPlan: () -> Unit,
 ) {
     val canContinue = canContinueTrip(tour.storedTour)
     val canReplan = canReplanTrip(tour.storedTour)
     val continueEnabled = !anotherTripRunning(tour, runningTourId) && tour.routingError == null
-    val replanEnabled = runningTourId == null && tour.plan.selectedPoints.size >= 2 && tour.routingError == null
+    val planEnabled = runningTourId == null && tour.routingError == null
     when {
         canContinue && canReplan -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            OutlineButton(SavedTripCopy.REPLAN, onClick = onReplan, modifier = Modifier.weight(1f), enabled = replanEnabled)
+            OutlineButton(SavedTripCopy.REPLAN, onClick = onPlan, modifier = Modifier.weight(1f), enabled = planEnabled)
             InkButton(SavedTripCopy.CONTINUE, onClick = { onResume(tour) }, enabled = continueEnabled, modifier = Modifier.weight(1f))
         }
         canContinue -> InkButton(
@@ -205,9 +208,9 @@ private fun SavedTripAction(
             modifier = Modifier.fillMaxWidth(),
         )
         else -> InkButton(
-            SavedTripCopy.REPLAN,
-            onClick = onReplan,
-            enabled = replanEnabled,
+            if (isTripOver(tour.storedTour)) SavedTripCopy.AGAIN else SavedTripCopy.REPLAN,
+            onClick = onPlan,
+            enabled = planEnabled,
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -224,8 +227,11 @@ internal fun canContinueTrip(tour: StoredTourV2): Boolean = when (tour.navigatio
 }
 
 /** Anything not under way can be planned anew; a stopped trip too, since going on may not work. */
-internal fun canReplanTrip(tour: StoredTourV2): Boolean =
-    tour.navigationState in setOf(NavigationState.PLANNED, NavigationState.COMPLETED, NavigationState.ENDED)
+internal fun canReplanTrip(tour: StoredTourV2): Boolean = tour.navigationState == NavigationState.PLANNED || isTripOver(tour)
+
+/** A trip that is over stays as the record it is: its places are walked again as a new trip. */
+internal fun isTripOver(tour: StoredTourV2): Boolean =
+    tour.navigationState == NavigationState.COMPLETED || tour.navigationState == NavigationState.ENDED
 
 private fun anotherTripRunning(tour: SavedTour, runningTourId: String?): Boolean =
     runningTourId != null && runningTourId != tour.plan.id

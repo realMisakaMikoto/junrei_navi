@@ -79,7 +79,9 @@ object TripCopy {
     const val TITLE = "行程"
     const val CLEAR = "清空"
     const val PLAN = "规划路线"
-    const val MIN_TWO = "至少选 2 个地点"
+
+    /** A single place is no order to plan, so the way leads there from where the user is. */
+    const val ONE_PLACE = "只有 1 个地点，从当前位置直接过去"
     const val MIXED_REGIONS = "中国大陆和其他地区的地点不能排进同一条路线"
     const val CLEAR_TITLE = "清空行程？"
     const val EMPTY = "还没有地点，在地图或作品里点加号加入"

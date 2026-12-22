@@ -1,5 +1,11 @@
 package cn.anitabi.navigator.ui.planner
 
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
@@ -16,14 +22,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import cn.anitabi.navigator.ui.copy.PermissionCopy
 
 class PlannerFormattingTest {
     @Test
     fun `transit UTC timestamps use the stop time zone`() {
         assertEquals("09:01", formatTransitTime("2026-07-30T00:01:00Z", "Asia/Tokyo"))
         assertEquals("00:01", formatTransitTime("2026-07-30T00:01:00Z", null))
-        assertEquals("时间未知", formatTransitTime(null, "Asia/Tokyo"))
     }
 
     @Test
@@ -35,26 +39,33 @@ class PlannerFormattingTest {
             departureTimeZone = "Asia/Tokyo",
             arrivalTimeZone = "Asia/Tokyo",
         )
-        assertEquals("09:01 → 09:31 · 30m", formatRideTime(timed, 1_800.0))
-        assertEquals("09:01 → 时间未知 · 30m", formatRideTime(timed.copy(arrivalTime = null), 1_800.0))
-        assertEquals("30m", formatRideTime(TransitLegDetails(vehicleMode = "SUBWAY"), 1_800.0))
+        assertEquals("09:01 → 09:31 · 30 分", formatRideTime(timed, 1_800.0))
+        assertEquals("09:01 出发 · 30 分", formatRideTime(timed.copy(arrivalTime = null), 1_800.0))
+        assertEquals("09:31 到达 · 30 分", formatRideTime(timed.copy(departureTime = null), 1_800.0))
+        assertEquals("1 小时 30 分", formatRideTime(TransitLegDetails(vehicleMode = "SUBWAY"), 5_400.0))
     }
 
     @Test
-    fun `navigation requires both location and notification permissions`() {
-        assertNull(navigationPermissionError(hasLocation = true, hasNotifications = true))
-        assertEquals(
-            PermissionCopy.NAV_LOCATION,
-            navigationPermissionError(hasLocation = false, hasNotifications = true),
+    fun `the way by timetable lasts from leaving to arriving`() {
+        val place = PilgrimagePoint("a", "Place", GeoPoint(35.0, 139.0))
+        val plan = TourPlan(
+            id = "TEST_ONLY",
+            anime = Anime(1, "TEST_ONLY"),
+            selectedPoints = listOf(place),
+            orderedPoints = listOf(place),
+            legs = emptyList(),
+            mode = TravelMode.TRANSIT,
+            objective = RouteObjective.FASTEST,
+            endPolicy = EndPolicy.OPEN,
+            // Counts the stay at the last place as well.
+            estimatedDurationSeconds = 134 * 60.0,
+            attribution = emptyList(),
+            departureTime = "2026-12-23T10:00:00+09:00",
+            arrivalTime = "2026-12-23T11:59:00+09:00",
         )
-        assertEquals(
-            PermissionCopy.NAV_NOTIFICATIONS,
-            navigationPermissionError(hasLocation = true, hasNotifications = false),
-        )
-        assertEquals(
-            PermissionCopy.NAV_LOCATION_AND_NOTIFICATIONS,
-            navigationPermissionError(hasLocation = false, hasNotifications = false),
-        )
+        assertEquals(119, plan.wayMinutes())
+        assertEquals(134, plan.copy(arrivalTime = null).wayMinutes())
+        assertEquals(134, plan.copy(mode = TravelMode.WALK).wayMinutes())
     }
 
     @Test

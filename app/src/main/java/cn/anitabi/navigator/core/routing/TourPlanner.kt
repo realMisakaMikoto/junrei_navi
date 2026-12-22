@@ -56,7 +56,7 @@ class TourPlanner(
 
     suspend fun planRoad(request: RoadPlanRequest): TourPlan {
         require(request.mode != TravelMode.TRANSIT) { "Road planner requires drive, bike or walk mode" }
-        require(request.selectedPoints.size >= 2) { "Select at least 2 pilgrimage points" }
+        require(request.selectedPoints.isNotEmpty()) { "Select at least one pilgrimage point" }
         val startPoint = request.startPointId?.let { id ->
             request.selectedPoints.singleOrNull { it.id == id }
                 ?: throw IllegalArgumentException("Start point must be selected")
@@ -133,7 +133,7 @@ class TourPlanner(
         request: TransitPlanRequest,
         onProgress: (completedSegments: Int, segmentCount: Int) -> Unit = { _, _ -> },
     ): TourPlan {
-        require(request.selectedPoints.size >= 2) { "Select at least 2 pilgrimage points" }
+        require(request.selectedPoints.isNotEmpty()) { "Select at least one pilgrimage point" }
         require(request.dwellMinutes >= 0) { "Dwell time cannot be negative" }
         val regionalRouting = resolveRouting(TravelMode.TRANSIT, request.start, request.selectedPoints)
         if (regionalRouting.provider == MapProvider.AMAP) {
@@ -199,11 +199,16 @@ class TourPlanner(
         )
     }
 
+    /**
+     * The way on from [currentLocation] through the places not visited yet. They are put in the
+     * order that suits the new position, unless [keepOrder] says that order is the user's own.
+     */
     suspend fun replanRemaining(
         plan: TourPlan,
         currentLocation: GeoPoint,
         completedPointIds: Set<String>,
         currentTime: String,
+        keepOrder: Boolean = false,
     ): TourPlan {
         val remaining = plan.orderedPoints.filterNot { it.id in completedPointIds }
         val originalStart = plan.initialStart ?: plan.legs.firstOrNull()?.from ?: currentLocation
@@ -259,7 +264,7 @@ class TourPlanner(
         var transitItinerary: BuiltTransitItinerary? = null
         val orderedRemaining: List<PilgrimagePoint>
         if (plan.mode == TravelMode.TRANSIT) {
-            orderedRemaining = when (plan.endPolicy) {
+            orderedRemaining = if (keepOrder) remaining else when (plan.endPolicy) {
                 EndPolicy.FIXED -> {
                     val fixedEnd = remaining.lastOrNull()
                     if (fixedEnd == null) emptyList()
@@ -281,7 +286,7 @@ class TourPlanner(
             )
             legs = transitItinerary.legs
         } else {
-            orderedRemaining = orderRoadStops(
+            orderedRemaining = if (keepOrder) remaining else orderRoadStops(
                 start = currentLocation,
                 stops = remaining,
                 mode = plan.mode,
@@ -979,10 +984,7 @@ class TransitSegmentUnavailableException(
 
 class TransitRideUnavailableException : Exception("Transit itinerary contains no transit ride")
 
-const val MIXED_TRANSIT_REGION_MESSAGE = "不支持此操作，请去除日本或日本以外的点。"
-const val REGION_DATA_ERROR_MESSAGE = "地区数据无法读取，请重新安装应用后重试"
-
-class MixedTransitRegionException : IllegalArgumentException(MIXED_TRANSIT_REGION_MESSAGE)
+class MixedTransitRegionException : IllegalArgumentException("Transit cannot join places in Japan with places elsewhere")
 
 /** Explicit user order bypasses only optimization, retaining regional checks and normal route windows. */
 private fun explicitOrder(

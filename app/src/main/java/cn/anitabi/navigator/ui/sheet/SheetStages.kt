@@ -74,6 +74,7 @@ object SheetRatios {
         "planner:settings" to 0.58f,
         "planner:option" to 0.5f,
         "planner:preview" to 0.6f,
+        "planner:replan" to 0.52f,
         "saved" to 0.52f,
         // Navigation keeps its actions pinned under the stop list, so these are taller than the prototype.
         "nav:road" to 0.42f,

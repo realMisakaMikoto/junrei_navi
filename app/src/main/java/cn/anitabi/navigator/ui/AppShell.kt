@@ -226,9 +226,10 @@ fun AppShell(
                 onBack = { controller.leave(AppRoutes.TRIP) },
                 onResume = { saved -> navigationViewModel.resume(saved.plan); openNavigation() },
                 onReplan = { saved ->
-                    scope.launch {
-                        plannerViewModel.prepareSavedDraft(saved)?.let { id -> controller.open(AppRoutes.planner(id)) }
-                    }
+                    scope.launch { plannerViewModel.prepareReplan(saved)?.let { id -> controller.open(AppRoutes.planner(id)) } }
+                },
+                onAgain = { saved ->
+                    scope.launch { plannerViewModel.prepareAgain(saved)?.let { id -> controller.open(AppRoutes.planner(id)) } }
                 },
             )
         }

@@ -114,7 +114,7 @@ internal fun tripGroups(selection: SearchUiState): List<TripGroup> =
     }
 
 internal data class TripCheck(val count: Int, val mixedRegions: Boolean) {
-    val canPlan: Boolean get() = count >= 2 && !mixedRegions
+    val canPlan: Boolean get() = count >= 1 && !mixedRegions
 }
 
 /**

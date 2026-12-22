@@ -1,0 +1,316 @@
+package cn.anitabi.navigator.ui.planner
+
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitTimeMode
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.ui.copy.DraftCopy
+import cn.anitabi.navigator.ui.copy.RouteErrorCopy
+import cn.anitabi.navigator.ui.copy.SavedTripCopy
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/** Planning a saved trip again: from where the user is, in the same order, and nothing lost when that fails. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ReplanSavedTripTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val fixture by lazy { PlannerFixture(scope) }
+    private val viewModel get() = fixture.viewModel
+
+    private val oldStart = GeoPoint(35.0, 139.0)
+    private val here = GeoPoint(35.02, 139.02)
+    private val places = placesNorthOf(35.0, "a", "b", "c", "d")
+    private val order = listOf("b", "a", "c", "d")
+
+    @Before
+    fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `a trip from where the user was starts where they are now`() = runTest(dispatcher) {
+        fixture.position = { here }
+        viewModel.configureSaved(fixture.store(trip()))
+        assertTrue(fixture.state.replansFromHere)
+
+        viewModel.generate()
+        advanceUntilIdle()
+
+        assertEquals(order, fixture.state.plan?.orderedPoints?.map { it.id })
+        assertEquals(listOf(here) + order.map(::coordinateOf), fixture.routes.roads.single())
+        assertEquals(emptyList<String>(), fixture.state.notices)
+        assertEquals(0, fixture.routes.matrices)
+        val kept = fixture.stored(TRIP)
+        assertEquals(here, kept.storedTour.start)
+        assertEquals(order, kept.storedTour.manualOrderPointIds)
+        assertFalse(kept.routeNeedsRefresh)
+    }
+
+    @Test
+    fun `without a position it starts where it did and says so`() = runTest(dispatcher) {
+        val before = fixture.store(trip())
+        viewModel.configureSaved(before)
+        viewModel.generate()
+        advanceUntilIdle()
+
+        assertEquals(listOf(oldStart) + order.map(::coordinateOf), fixture.routes.roads.single())
+        assertEquals(listOf(SavedTripCopy.OLD_START), fixture.state.notices)
+        assertEquals(before.storedTour, fixture.stored(TRIP).storedTour)
+        assertEquals("Nothing the user owns has changed", 0, fixture.dao.writes)
+    }
+
+    @Test
+    fun `a trip looked at from another city is not walked from there`() = runTest(dispatcher) {
+        fixture.position = { GeoPoint(43.0, 141.3) }
+        viewModel.configureSaved(fixture.store(trip()))
+        viewModel.generate()
+        advanceUntilIdle()
+
+        assertEquals(oldStart, fixture.routes.roads.single().first())
+        assertEquals(listOf(SavedTripCopy.OLD_START), fixture.state.notices)
+    }
+
+    @Test
+    fun `a trip that began at one of its places begins there again`() = runTest(dispatcher) {
+        fixture.position = { here }
+        viewModel.configureSaved(fixture.store(trip().copy(initialStart = coordinateOf("b"))))
+        assertFalse(fixture.state.replansFromHere)
+
+        viewModel.generate()
+        advanceUntilIdle()
+
+        assertEquals(order.map(::coordinateOf), fixture.routes.roads.single())
+        assertEquals("The position plays no part", 0, fixture.positionRequests)
+        assertEquals(emptyList<String>(), fixture.state.notices)
+    }
+
+    @Test
+    fun `a stopped trip goes on from here through what is left`() = runTest(dispatcher) {
+        fixture.position = { here }
+        val stopped = NavigationProgress(TRIP, legIndex = 1, completedPointIds = setOf("b"), state = NavigationState.PLANNED)
+        viewModel.configureSaved(fixture.store(trip(), stopped))
+        viewModel.generate()
+        advanceUntilIdle()
+
+        assertEquals(listOf("a", "c", "d"), fixture.state.plan?.orderedPoints?.map { it.id })
+        assertEquals(listOf(here) + listOf("a", "c", "d").map(::coordinateOf), fixture.routes.roads.single())
+        assertEquals("The order is the user's own", 0, fixture.routes.matrices)
+        assertEquals("The card still shows the whole trip", order, fixture.state.draftOrder.map { it.id })
+        assertEquals(setOf("b"), fixture.state.completedPointIds)
+        val kept = fixture.stored(TRIP)
+        assertEquals(setOf("b"), kept.progress?.completedPointIds)
+        assertEquals(NavigationState.PLANNED, kept.progress?.state)
+        assertEquals("The first leg leads to the next place", 0, kept.progress?.legIndex)
+        assertEquals("A round trip still ends where it began", oldStart, kept.storedTour.start)
+        assertEquals(order, kept.storedTour.toUnresolvedPlan().orderedPoints.map { it.id })
+    }
+
+    @Test
+    fun `a stopped trip without a position goes on from the last place reached`() = runTest(dispatcher) {
+        val stopped = NavigationProgress(TRIP, legIndex = 2, completedPointIds = linkedSetOf("b", "a"), state = NavigationState.PLANNED)
+        viewModel.configureSaved(fixture.store(trip(), stopped))
+        viewModel.generate()
+        advanceUntilIdle()
+
+        assertEquals(listOf("a", "c", "d").map(::coordinateOf), fixture.routes.roads.single())
+        assertEquals(listOf(SavedTripCopy.LAST_PLACE_START), fixture.state.notices)
+    }
+
+    @Test
+    fun `a departure that has passed becomes leaving now, and the card says so`() = runTest(dispatcher) {
+        fixture.position = { here }
+        val transit = trip().copy(
+            mode = TravelMode.TRANSIT,
+            transitTimeMode = TransitTimeMode.DEPART_AT,
+            transitAnchorTime = "2026-12-20T09:00:00+08:00",
+        )
+        viewModel.configureSaved(fixture.store(transit))
+        viewModel.generate()
+        advanceUntilIdle()
+
+        assertEquals("2026-12-22T10:00:00+08:00", fixture.routes.journeys.first().departureTime)
+        assertEquals(listOf(SavedTripCopy.TIME_PASSED), fixture.state.notices)
+        assertEquals(TransitTimeMode.NOW, fixture.state.transitTimeMode)
+        assertEquals(TransitTimeMode.NOW, fixture.stored(TRIP).storedTour.transitTimeMode)
+    }
+
+    @Test
+    fun `a departure still ahead is kept`() = runTest(dispatcher) {
+        fixture.position = { here }
+        val transit = trip().copy(
+            mode = TravelMode.TRANSIT,
+            transitTimeMode = TransitTimeMode.DEPART_AT,
+            transitAnchorTime = "2026-12-23T09:00:00+08:00",
+        )
+        viewModel.configureSaved(fixture.store(transit))
+        viewModel.generate()
+        advanceUntilIdle()
+
+        assertEquals("2026-12-23T09:00:00+08:00", fixture.routes.journeys.first().departureTime)
+        assertEquals(emptyList<String>(), fixture.state.notices)
+        assertEquals(TransitTimeMode.DEPART_AT, fixture.stored(TRIP).storedTour.transitTimeMode)
+    }
+
+    @Test
+    fun `a trip that changed while its route was looked up stays as it became`() = runTest(dispatcher) {
+        fixture.position = { here }
+        val gate = CompletableDeferred<Unit>()
+        fixture.routes.gate = gate
+        viewModel.configureSaved(fixture.store(trip()))
+        viewModel.generate()
+        runCurrent()
+        val changed = trip().copy(orderedPoints = trip().orderedPoints.reversed())
+        fixture.store(changed)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertNull(fixture.state.plan)
+        assertEquals(RouteErrorCopy.CHANGED, fixture.state.errorMessage)
+        assertEquals(0, fixture.dao.writes)
+        assertEquals(changed.orderedPoints.map { it.id }, fixture.stored(TRIP).storedTour.manualOrderPointIds)
+    }
+
+    @Test
+    fun `the new route outlives a restart of the app`() = runTest(dispatcher) {
+        fixture.position = { here }
+        val id = requireNotNull(viewModel.prepareReplan(fixture.store(trip())))
+        viewModel.generate()
+        advanceUntilIdle()
+        val requests = fixture.routes.requests
+
+        val reopened = fixture.reopenedPlanner()
+        reopened.restoreDraft(id)
+        advanceUntilIdle()
+
+        assertNull(reopened.state.value.draftRecoveryError)
+        assertEquals(TRIP, reopened.state.value.restoredTourId)
+        assertTrue(reopened.state.value.canGenerate)
+        assertFalse("Only a tap may ask for a route", reopened.state.value.isReplanRequested)
+        assertEquals(requests, fixture.routes.requests)
+    }
+
+    @Test
+    fun `asking for a trip again is remembered until the planner is on screen`() = runTest(dispatcher) {
+        val id = viewModel.prepareReplan(fixture.store(trip()))
+        advanceUntilIdle()
+
+        assertEquals(id, fixture.state.draftId)
+        assertTrue(fixture.state.isReplanRequested)
+        assertEquals("Opening alone asks no service", 0, fixture.routes.requests)
+
+        viewModel.generate()
+        assertFalse(fixture.state.isReplanRequested)
+        advanceUntilIdle()
+        assertEquals(1, fixture.routes.requests)
+    }
+
+    @Test
+    fun `a trip under way is not planned again behind its back`() = runTest(dispatcher) {
+        val underWay = NavigationProgress(TRIP, legIndex = 1, completedPointIds = setOf("b"), state = NavigationState.NAVIGATING)
+        viewModel.prepareReplan(fixture.store(trip(), underWay))
+        advanceUntilIdle()
+
+        assertFalse(fixture.state.isReplanRequested)
+        assertFalse(fixture.state.canGenerate)
+        assertEquals(DraftCopy.HAS_PROGRESS, fixture.state.errorMessage)
+        viewModel.generate()
+        advanceUntilIdle()
+        assertEquals(0, fixture.routes.requests)
+    }
+
+    @Test
+    fun `walking a finished trip again makes a new one in the order it was visited`() = runTest(dispatcher) {
+        fixture.position = { here }
+        val visited = linkedSetOf("b", "c", "a", "d")
+        val over = NavigationProgress(TRIP, legIndex = 4, completedPointIds = visited, state = NavigationState.COMPLETED)
+        val old = fixture.store(trip().copy(state = NavigationState.COMPLETED), over)
+
+        viewModel.prepareAgain(old)
+        assertFalse(fixture.state.isSavedTrip)
+        assertTrue(fixture.state.startsHere)
+        assertEquals(visited.toList(), fixture.state.draftOrder.map { it.id })
+        assertEquals(emptySet<String>(), fixture.state.completedPointIds)
+        assertEquals("Preparing asks no service", 0, fixture.routes.requests)
+
+        viewModel.generate()
+        advanceUntilIdle()
+
+        val again = requireNotNull(fixture.state.plan)
+        assertNotEquals(TRIP, again.id)
+        assertEquals(visited.toList(), again.orderedPoints.map { it.id })
+        assertEquals(0, fixture.routes.matrices)
+        assertEquals(old.storedTour, fixture.stored(TRIP).storedTour)
+        assertEquals(old.progress, fixture.stored(TRIP).progress)
+        assertEquals(emptySet<String>(), fixture.stored(again.id).storedTour.completedPointIds)
+    }
+
+    @Test
+    fun `walking again from one of the places starts there and leaves now`() = runTest(dispatcher) {
+        val ended = trip().copy(
+            initialStart = coordinateOf("b"),
+            mode = TravelMode.TRANSIT,
+            transitTimeMode = TransitTimeMode.DEPART_AT,
+            transitAnchorTime = "2026-12-20T09:00:00+08:00",
+            state = NavigationState.ENDED,
+        )
+        viewModel.prepareAgain(fixture.store(ended))
+
+        assertEquals("b", fixture.state.startPointId)
+        assertFalse(fixture.state.startsHere)
+        assertEquals(TransitTimeMode.NOW, fixture.state.transitTimeMode)
+        assertEquals("d", fixture.state.fixedEndPointId)
+        assertEquals(EndPolicy.OPEN, fixture.state.endPolicy)
+    }
+
+    private fun coordinateOf(id: String): GeoPoint = places.single { it.id == id }.coordinate
+
+    private fun trip() = TourPlan(
+        id = TRIP,
+        anime = Anime(1, "TEST_ONLY"),
+        selectedPoints = places,
+        orderedPoints = order.map { id -> places.single { it.id == id } },
+        legs = emptyList(),
+        mode = TravelMode.WALK,
+        objective = RouteObjective.FASTEST,
+        endPolicy = EndPolicy.OPEN,
+        estimatedDurationSeconds = 0.0,
+        attribution = emptyList(),
+        initialStart = oldStart,
+        transitTimeMode = TransitTimeMode.NOW,
+        mapProvider = MapProvider.GOOGLE,
+    )
+
+    private companion object {
+        const val TRIP = "TEST_ONLY_TRIP"
+    }
+}

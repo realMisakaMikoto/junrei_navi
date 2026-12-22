@@ -36,6 +36,7 @@ internal enum class PlannerLayer(val kind: String) {
     SETTINGS("planner:settings"),
     START("planner:option"),
     END("planner:option"),
+    ORDER("planner:option"),
     STAY("planner:option"),
     TIME("planner:option"),
     PREFS("planner:option"),
@@ -50,12 +51,15 @@ internal class PlannerActions(
     val onStartChange: (String) -> Unit = {},
     val onUseCurrentLocation: () -> Unit = {},
     val onFixedEndChange: (String) -> Unit = {},
+    val onAutomaticOrder: () -> Unit = {},
     val onTransitScheduleChange: (TransitTimeMode, LocalDate, LocalTime) -> Unit = { _, _, _ -> },
     val onTransitPreferenceChange: (TransitRoutingPreference) -> Unit = {},
     val onTransitTravelModeToggle: (TransitTravelMode) -> Unit = {},
     val onDwellChange: (String) -> Unit = {},
     val onGenerate: () -> Unit = {},
+    val onCancel: () -> Unit = {},
     val onUseExternalMap: () -> Unit = {},
+    val onOpenSettings: (PlannerProblem) -> Unit = {},
     /** Leaves the route preview; the planner clears the route, a reopened saved trip closes. */
     val onCloseRoute: () -> Unit = {},
     val onMove: (Int, Int) -> Unit = { _, _ -> },
@@ -65,7 +69,8 @@ internal class PlannerActions(
 
 /**
  * Route map with one card on top, like the home screen. Before a route exists the card
- * holds the settings and its option layers; afterwards it holds the route preview.
+ * holds the settings and its option layers, or the saved trip a new route is looked up for;
+ * afterwards it holds the route preview.
  * [mapContent] draws the map with the card's settled padding; tests pass a plain box.
  */
 @Composable
@@ -78,18 +83,28 @@ internal fun PlannerScreen(
     var layer by rememberSaveable { mutableStateOf(PlannerLayer.SETTINGS) }
     val detents = remember { mutableStateMapOf<String, PanelDetent>() }
     val plan = state.plan
-    val kind = if (plan != null) "planner:preview" else layer.kind
-    val layerKey = if (plan != null) "preview" else layer.name
+    val isReplan = plan == null && state.isSavedTrip
+    val kind = when {
+        plan != null -> "planner:preview"
+        isReplan -> "planner:replan"
+        else -> layer.kind
+    }
+    val layerKey = when {
+        plan != null -> "preview"
+        isReplan -> "replan"
+        else -> layer.name
+    }
     val detent = detents[layerKey] ?: PanelDetent.HALF
     val toSettings = { layer = PlannerLayer.SETTINGS }
 
     BackHandler(enabled = plan != null, onBack = actions.onCloseRoute)
-    BackHandler(enabled = plan == null && layer != PlannerLayer.SETTINGS, onBack = toSettings)
+    BackHandler(enabled = plan == null && !isReplan && layer != PlannerLayer.SETTINGS, onBack = toSettings)
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = maxWidth >= WIDE_MIN_WIDTH || maxWidth > maxHeight
         val slots = when {
             plan != null -> previewLayer(state, plan, actions)
+            isReplan -> replanLayer(state, actions)
             else -> settingsLayers(state, layer, actions, open = { layer = it }, back = toSettings)
         }
         SheetScaffold(
@@ -100,7 +115,7 @@ internal fun PlannerScreen(
             layerKey = layerKey,
             layerDepth = when {
                 plan != null -> PREVIEW_DEPTH
-                layer == PlannerLayer.SETTINGS -> 0
+                isReplan || layer == PlannerLayer.SETTINGS -> 0
                 else -> 1
             },
             background = { insets -> mapContent(insets.mapPadding) },

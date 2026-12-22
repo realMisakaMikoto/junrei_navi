@@ -85,8 +85,6 @@ object WelcomeCopy {
 
 object PermissionCopy {
     const val BACKGROUND_TIP = "锁屏后也要继续导航，请在系统设置里允许后台运行"
-    const val NAV_LOCATION_AND_NOTIFICATIONS = "开始导航需要定位和通知权限"
     const val NAV_LOCATION = "开始导航需要定位权限"
-    const val NAV_NOTIFICATIONS = "锁屏后继续导航需要通知权限"
     const val NOT_NOW = "以后再说"
 }

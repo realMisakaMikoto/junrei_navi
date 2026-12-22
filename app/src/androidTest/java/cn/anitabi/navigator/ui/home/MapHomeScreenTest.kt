@@ -106,13 +106,13 @@ class MapHomeScreenTest {
         composeRule.runOnIdle { assertEquals(1, harness.addAllRequests) }
     }
 
-    @Test fun planNeedsTwoSpotsOnOneMap() {
+    @Test fun planNeedsSpotsOnOneMap() {
         val harness = Harness(selected = setOf(id(101, 0)))
         show(harness)
         composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertIsDisplayed()
         composeRule.onNodeWithText(TripCopy.pill(1)).performClick()
-        composeRule.onNodeWithText(TripCopy.MIN_TWO).assertIsDisplayed()
-        composeRule.onNodeWithTag(TestTags.TRIP_PLAN).assertIsNotEnabled()
+        composeRule.onNodeWithText(TripCopy.ONE_PLACE).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.TRIP_PLAN).assertIsEnabled()
 
         harness.selectedIds = setOf(id(101, 0), id(101, 13))
         composeRule.onNodeWithText(TripCopy.MIXED_REGIONS).assertIsDisplayed()

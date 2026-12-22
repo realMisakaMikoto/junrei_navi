@@ -43,16 +43,20 @@ object CommonCopy {
 
     /** 800 米 below one kilometre, otherwise 1.2 公里. */
     fun distance(meters: Double): String {
-        if (meters < 1_000) return "${((meters / 10).roundToInt() * 10).coerceAtLeast(10)} 米"
+        val rounded = (meters / 10).roundToInt() * 10
+        if (rounded < 1_000) return "${rounded.coerceAtLeast(10)} 米"
         val km = meters / 1_000
         return if (km >= 100) "${km.roundToInt()} 公里" else String.format(Locale.ROOT, "%.1f 公里", km)
     }
 
     fun straightDistance(meters: Double) = "直线 ${distance(meters)}"
 
-    /** 8 分, 2 小时 10 分, 3 小时. */
+    /** How long a way takes that was given in [seconds]. */
+    fun travelTime(seconds: Double) = duration((seconds / 60).roundToInt())
+
+    /** 8 分, 2 小时 10 分, 3 小时. No way takes no time at all, so the least is 1 分. */
     fun duration(totalMinutes: Int): String {
-        val m = totalMinutes.coerceAtLeast(0)
+        val m = totalMinutes.coerceAtLeast(1)
         val h = m / 60
         val rest = m % 60
         return when {

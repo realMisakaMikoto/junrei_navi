@@ -81,6 +81,12 @@ object FutureStopsCopy {
 object SavedTripCopy {
     const val CONTINUE = "继续行程"
     const val REPLAN = "重新规划路线"
+
+    /** A finished trip stays as the record it is; this plans the same places as a new one. */
+    const val AGAIN = "再走一次"
+    const val OLD_START = "没能从现在的位置出发，路线从上次的出发位置开始"
+    const val LAST_PLACE_START = "没能从现在的位置出发，路线从上一个到过的地点开始"
+    const val TIME_PASSED = "原来选的时间已经过了，改成现在出发"
     const val FAILED = "这个行程打不开，请返回后重试"
     const val GONE = "这个行程已经不在了"
     const val NEEDS_NETWORK = "联网后会重新规划路线"

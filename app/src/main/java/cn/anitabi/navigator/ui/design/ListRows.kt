@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -173,6 +174,7 @@ fun ChoiceRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     enabled: Boolean = true,
+    leading: (@Composable () -> Unit)? = null,
 ) {
     val c = LocalAppColors.current
     val inset = LocalRowInset.current
@@ -185,6 +187,10 @@ fun ChoiceRow(
             .padding(horizontal = rowPadding(inset)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(Space.m))
+        }
         Column(Modifier.weight(1f).padding(vertical = Space.s)) {
             Text(label, style = MaterialTheme.typography.bodyLarge, color = if (enabled) c.ink else c.inkFaint)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = c.inkMuted)
@@ -224,10 +230,23 @@ fun SettingRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier
             .padding(horizontal = rowPadding(inset)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = c.ink, modifier = Modifier.weight(1f).padding(vertical = Space.s))
+        // The label is short and says what the row is; a long value, as a place's name, gives way.
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = c.ink,
+            modifier = (if (value == null) Modifier.weight(1f) else Modifier).padding(vertical = Space.s),
+        )
         if (value != null) {
-            Spacer(Modifier.width(Space.s))
-            Text(value, style = MaterialTheme.typography.bodyMedium, color = c.inkMuted)
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.inkMuted,
+                textAlign = TextAlign.End,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = Space.m, top = Space.s, bottom = Space.s),
+            )
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = c.inkFaint)
     }

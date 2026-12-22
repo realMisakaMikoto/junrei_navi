@@ -24,13 +24,13 @@ import cn.anitabi.navigator.core.region.JapanRegionDataException
 import cn.anitabi.navigator.core.region.TerritoryRegionDataException
 import cn.anitabi.navigator.core.routing.ActiveTourEditException
 import cn.anitabi.navigator.core.routing.MixedTransitRegionException
-import cn.anitabi.navigator.core.routing.REGION_DATA_ERROR_MESSAGE
 import cn.anitabi.navigator.core.routing.TourPlanner
 import cn.anitabi.navigator.core.routing.editActiveTourFuture
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.StoredRoutingError
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
+import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -117,7 +117,7 @@ class NavigationViewModel(
                 val message = if (
                     exception is JapanRegionDataException || exception is TerritoryRegionDataException
                 ) {
-                    REGION_DATA_ERROR_MESSAGE
+                    RouteErrorCopy.REGION_DATA
                 } else {
                     exception.message ?: "无法恢复导航行程，请稍后重试"
                 }
@@ -440,7 +440,7 @@ class NavigationViewModel(
             } catch (exception: Exception) {
                 val message = when (exception) {
                     is MixedTransitRegionException -> exception.message
-                    is JapanRegionDataException, is TerritoryRegionDataException -> REGION_DATA_ERROR_MESSAGE
+                    is JapanRegionDataException, is TerritoryRegionDataException -> RouteErrorCopy.REGION_DATA
                     is ActiveTourEditException -> "无法保存后续点，请保持已完成点和当前点不变"
                     else -> exception.message ?: "无法保存后续点，请稍后重试"
                 }
@@ -525,7 +525,7 @@ internal fun storedRoutingErrorMessage(error: StoredRoutingError): String = when
     StoredRoutingError.REGION_UNRESOLVED -> "无法安全判定地图地区，未启动导航"
     StoredRoutingError.MIXED_MAP_PROVIDERS -> "一次行程的起点和所有目的地必须使用同一地图提供方"
     StoredRoutingError.MIXED_TRANSIT_REGIONS -> "公交行程不能跨越不同的地区提供方"
-    StoredRoutingError.REGION_DATA_OUTDATED -> REGION_DATA_ERROR_MESSAGE
+    StoredRoutingError.REGION_DATA_OUTDATED -> RouteErrorCopy.REGION_DATA
 }
 
 internal fun navigationRuntimeAfterColdRecovery(

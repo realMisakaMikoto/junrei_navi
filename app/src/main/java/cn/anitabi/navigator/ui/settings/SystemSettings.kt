@@ -17,8 +17,18 @@ internal fun ignoresBatteryOptimizations(context: Context): Boolean =
  * when that one is missing. Returns false when neither page opens.
  */
 internal fun openBackgroundSettings(context: Context): Boolean =
-    tryStart(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) ||
-        tryStart(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
+    tryStart(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) || openAppSettings(context)
+
+/**
+ * Opens the app's own page in the system settings, the only place where a permission can still be
+ * given once Android has stopped asking for it. Returns false when it does not open.
+ */
+internal fun openAppSettings(context: Context): Boolean =
+    tryStart(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
+
+/** Opens the system page with the location switch, or the settings themselves when that one is missing. */
+internal fun openLocationSettings(context: Context): Boolean =
+    tryStart(context, Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) || tryStart(context, Intent(Settings.ACTION_SETTINGS))
 
 private fun tryStart(context: Context, intent: Intent): Boolean = runCatching {
     if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

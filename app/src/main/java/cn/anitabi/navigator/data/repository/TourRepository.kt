@@ -68,20 +68,35 @@ class TourRepository(
         if (StoredTourV2.from(savedPlan, null) != StoredTourV2.from(refreshedPlan, null)) {
             return@writeAtomically false
         }
-        val progressStamp = runtimeProgress.get()
-        if (
-            progressStamp?.tourId == refreshedPlan.id &&
-            progressStamp.progress != expected.progress
-        ) {
-            return@writeAtomically false
-        }
-        val current = dao.get(refreshedPlan.id)?.toSavedTour() ?: return@writeAtomically false
-        if (current != expected || runtimeProgress.get() != progressStamp) {
-            return@writeAtomically false
-        }
+        if (!isStillCurrent(expected)) return@writeAtomically false
         // New route legs must not re-derive or persist the user's existing progress.
         publishResolved(refreshedPlan, expected.progress)
         true
+    }
+
+    /**
+     * Keeps a saved trip that was planned again from another start, for the places still to visit
+     * or for another time. Refused when the trip changed while its route was being looked up.
+     */
+    suspend fun saveReplannedIfCurrent(
+        expected: SavedTour,
+        replanned: TourPlan,
+        progress: NavigationProgress,
+    ): Boolean = writeAtomically {
+        require(expected.storedTour.id == replanned.id && progress.tourId == replanned.id)
+        if (!isStillCurrent(expected)) return@writeAtomically false
+        persist(replanned, progress)
+        publishResolved(replanned, progress)
+        true
+    }
+
+    /** Whether nobody saved or moved on with this trip since [expected] was read. */
+    private suspend fun isStillCurrent(expected: SavedTour): Boolean {
+        val id = expected.storedTour.id
+        val stamp = runtimeProgress.get()
+        if (stamp?.tourId == id && stamp.progress != expected.progress) return false
+        val current = dao.get(id)?.toSavedTour() ?: return false
+        return current == expected && runtimeProgress.get() == stamp
     }
 
     suspend fun saveActiveEditIfCurrent(

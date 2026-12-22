@@ -38,6 +38,7 @@ import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.TransitCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Shapes
@@ -78,12 +79,10 @@ internal fun TransitJourneySummary(plan: TourPlan, modifier: Modifier = Modifier
     Column(modifier.fillMaxWidth().clip(Shapes.card).background(c.surfaceMuted).padding(Space.l)) {
         Text(TransitCopy.TITLE, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
         Text(
-            if (departure != null || arrival != null) {
-                "${formatTransitTime(departure, firstTransit?.departureTimeZone)} → " +
-                    formatTransitTime(arrival, lastTransit?.arrivalTimeZone)
-            } else {
-                TransitCopy.WHOLE_TRIP
-            },
+            formatTimeSpan(
+                departure = departure?.let { formatTransitTime(it, firstTransit?.departureTimeZone) },
+                arrival = arrival?.let { formatTransitTime(it, lastTransit?.arrivalTimeZone) },
+            ) ?: TransitCopy.WHOLE_TRIP,
             color = c.ink,
             style = MaterialTheme.typography.titleLarge.merge(NumericTextStyle),
         )
@@ -96,7 +95,7 @@ internal fun TransitJourneySummary(plan: TourPlan, modifier: Modifier = Modifier
         ) {
             SummaryValue(TransitCopy.count(plan.orderedPoints.size), TransitCopy.STOPS, Modifier.weight(1f))
             SummaryValue(TransitCopy.rides(transitLegs.size), TransitCopy.RIDES, Modifier.weight(1f))
-            SummaryValue(formatDistance(walkingDistance), TransitCopy.WALK, Modifier.weight(1f))
+            SummaryValue(CommonCopy.distance(walkingDistance), TransitCopy.WALK, Modifier.weight(1f))
         }
         Text(
             "${transitPreferenceLabel(plan.transitRoutingPreference)} · " + transitTravelModesLabel(plan.transitTravelModes),
@@ -142,7 +141,12 @@ internal fun groupTransitJourneySections(legs: List<TourLeg>): List<TransitJourn
  * and rides that lead there.
  */
 @Composable
-internal fun TransitJourneyTimeline(sections: List<TransitJourneySection>, plan: TourPlan, modifier: Modifier = Modifier) {
+internal fun TransitJourneyTimeline(
+    sections: List<TransitJourneySection>,
+    plan: TourPlan,
+    modifier: Modifier = Modifier,
+    firstNumber: Int = 1,
+) {
     val c = LocalAppColors.current
     Column(modifier.fillMaxWidth()) {
         sections.forEachIndexed { index, section ->
@@ -153,7 +157,12 @@ internal fun TransitJourneyTimeline(sections: List<TransitJourneySection>, plan:
             } else {
                 TransitCopy.NEXT_STOP
             }
-            TimelineRow(number = index + 1, mark = StopMark.NEXT, first = index == 0, last = section.legs.isEmpty()) {
+            TimelineRow(
+                number = firstNumber + plan.placeOf(section),
+                mark = StopMark.NEXT,
+                first = index == 0,
+                last = section.legs.isEmpty(),
+            ) {
                 Column(Modifier.weight(1f).padding(vertical = Space.s)) {
                     Text(
                         TransitCopy.goTo(destination),
@@ -164,8 +173,8 @@ internal fun TransitJourneyTimeline(sections: List<TransitJourneySection>, plan:
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        "${formatDuration(section.legs.sumOf(TourLeg::durationSeconds))} · " +
-                            formatDistance(section.legs.sumOf(TourLeg::distanceMeters)),
+                        "${CommonCopy.travelTime(section.legs.sumOf(TourLeg::durationSeconds))} · " +
+                            CommonCopy.distance(section.legs.sumOf(TourLeg::distanceMeters)),
                         color = c.inkMuted,
                         style = MaterialTheme.typography.bodyMedium.merge(NumericTextStyle),
                     )
@@ -180,6 +189,10 @@ internal fun TransitJourneyTimeline(sections: List<TransitJourneySection>, plan:
         }
     }
 }
+
+/** Where the place a part leads to stands in the order, so it has the number it has on the map; the way back comes last. */
+private fun TourPlan.placeOf(section: TransitJourneySection): Int =
+    orderedPoints.indexOfFirst { it.id == section.destinationPointId }.takeIf { it >= 0 } ?: orderedPoints.size
 
 /** One walk or ride on the line. [showConnector] is false for the last one, where the line ends. */
 @Composable
@@ -251,7 +264,7 @@ private fun LegDetails(leg: TourLeg, expanded: Boolean, walkingInstruction: Stri
     val lines = if (expanded) Int.MAX_VALUE else 2
     when {
         leg.mode == TravelMode.WALK -> {
-            LegLine(TransitCopy.about(formatDuration(leg.durationSeconds), formatDistance(leg.distanceMeters)))
+            LegLine(TransitCopy.about(CommonCopy.travelTime(leg.durationSeconds), CommonCopy.distance(leg.distanceMeters)))
             walkingInstruction?.let { LegLine(it, maxLines = lines) }
         }
         transit != null -> {
@@ -266,7 +279,7 @@ private fun LegDetails(leg: TourLeg, expanded: Boolean, walkingInstruction: Stri
             }
             RideStatus(cancelled = transit.cancelled, realtime = transit.realtime)
         }
-        else -> LegLine(TransitCopy.about(formatDuration(leg.durationSeconds), formatDistance(leg.distanceMeters)))
+        else -> LegLine(TransitCopy.about(CommonCopy.travelTime(leg.durationSeconds), CommonCopy.distance(leg.distanceMeters)))
     }
 }
 

@@ -73,8 +73,8 @@ internal fun tripLayer(ctx: LayerContext): LayerSlots {
             }
         },
         footer = {
-            // The reason the plan button is disabled stays next to it, however far the list is scrolled.
-            if (check.count == 1) Notice(TripCopy.MIN_TWO)
+            // What the button will do, or why it does nothing, stays next to it however far the list is scrolled.
+            if (check.count == 1) Notice(TripCopy.ONE_PLACE)
             if (check.mixedRegions) Notice(TripCopy.MIXED_REGIONS, warning = true)
             InkButton(TripCopy.PLAN, ctx.actions.onPlan, Modifier.fillMaxWidth().testTag(TestTags.TRIP_PLAN), enabled = check.canPlan)
         },

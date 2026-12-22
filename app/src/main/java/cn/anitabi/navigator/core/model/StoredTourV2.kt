@@ -49,8 +49,10 @@ data class StoredTourV2(
     ): TourPlan {
         val pointsById = selectedPoints.associateBy(PilgrimagePoint::id)
         val ordered = manualOrderPointIds.toSet().let { inOrder ->
-            // A route planned again on the way holds only what was left; what was reached came before it.
-            val (reached, rest) = selectedPoints.filterNot { it.id in inOrder }.partition { it.id in completedPointIds }
+            // A route planned again on the way holds only what was left. What was reached came
+            // before it, in the order it was reached in: the set keeps that.
+            val reached = completedPointIds.filterNot { it in inOrder }.mapNotNull(pointsById::get)
+            val rest = selectedPoints.filterNot { it.id in inOrder || it.id in completedPointIds }
             reached + manualOrderPointIds.mapNotNull(pointsById::get) + rest
         }
         val legacyAnchorTime = transitAnchorTime ?: departureTime

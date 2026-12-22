@@ -24,6 +24,7 @@ object RouteErrorCopy {
     const val MIXED_TRANSIT = "日本和日本以外的地点不能放进同一个公交行程"
     const val REGION_UNKNOWN = "没能判断这些地点所在的地区，路线没有查询"
     const val REGION_OUTDATED = "地区资料需要更新，请更新应用后重试"
+    const val REGION_DATA = "地区资料读不出来，请重新安装应用后再试"
     const val UPGRADE = "请更新应用后再查询路线"
     const val SERVICE_DOWN = "路线服务暂时不可用，行程和导航进度都还在"
     const val BAD_RESPONSE = "路线服务返回的内容读不出来，请稍后再试"
@@ -31,11 +32,13 @@ object RouteErrorCopy {
 
     /** A transport failure: name the route service and a network that may be blocked. */
     const val NETWORK = "连不上路线服务，当前网络可能被拦截，请换个网络再试"
+    const val OFFLINE = "手机没有连上网络，联网后再试"
     const val NO_TRANSIT_RIDE = "公交查询没有返回乘车路线，不会把全程步行当作公交；部分线路可能还没有收录"
-    const val TIME_WINDOW = "请选择现在到 100 天内的时间"
     const val UNREACHABLE = "有一段路走不通"
     const val NEED_LOCATION = "从当前位置出发需要定位权限"
-    const val NO_LOCATION = "暂时拿不到当前位置，请检查系统定位开关"
+    const val NO_LOCATION = "到窗边或室外再试一次"
+    const val CHANGED = "这个行程刚刚有变化，请返回后再试"
+    const val NOT_SAVED = "路线查到了，但没能存下来，请清理存储空间后再试"
     const val TRANSIT_PAST = "公交最多只能查过去 7 天"
     const val TRANSIT_FUTURE = "公交最多只能查未来 100 天"
     const val DETAILS = "详情"
@@ -61,10 +64,8 @@ object DraftCopy {
     const val UNSUPPORTED = "这份路线设置来自旧的应用，请返回首页重新选择"
     const val UNREADABLE = "路线设置读不出来，请返回首页并检查存储空间"
     const val MISSING = "没有找到要恢复的路线设置，请返回首页重新选择"
-    const val LINK_FAILED = "行程已保存，但这份设置没能关联上，请清理存储空间后重试"
     const val HAS_PROGRESS = "这个行程已经开始导航，请到行程页继续"
     const val SAVED_BODY = "地点、顺序和设置不变，重新查询路线"
-    const val BACK_TRIPS = "返回行程"
 }
 
 /** Screenshot states. Failures keep the place on the map; only the picture is missing. */
@@ -114,6 +115,7 @@ object TransitCopy {
     /** Google asks apps to say that its walking and cycling routes are still in beta. */
     const val BETA_NOTICE = "Google 地图的步行和骑行路线仍是测试版，请以现场道路和交通规则为准"
 
+    fun leaves(clock: String) = "$clock 出发"
     fun count(n: Int) = "$n 个"
     fun towards(direction: String) = "开往 $direction"
     fun rides(n: Int) = "$n 段"

@@ -334,7 +334,7 @@ class ActiveTourEditorTest {
             },
         )
 
-        val exception = assertThrows(MixedTransitRegionException::class.java) {
+        assertThrows(MixedTransitRegionException::class.java) {
             runBlocking {
                 editActiveTourFuture(
                     currentPlan = plan,
@@ -345,7 +345,6 @@ class ActiveTourEditorTest {
             }
         }
 
-        assertEquals(MIXED_TRANSIT_REGION_MESSAGE, exception.message)
         assertEquals(original, plan)
         assertEquals(0, road.matrixCalls)
         assertTrue(road.directionRequests.isEmpty())

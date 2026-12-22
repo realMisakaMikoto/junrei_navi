@@ -10,14 +10,10 @@ import cn.anitabi.navigator.data.network.ApiHttpClient
 import cn.anitabi.navigator.data.network.UserAgentInterceptor
 import cn.anitabi.navigator.data.network.anitabi.AnitabiApi
 import cn.anitabi.navigator.data.network.bangumi.BangumiApi
+import cn.anitabi.navigator.data.repository.MemoryDraftStorage
 import cn.anitabi.navigator.data.repository.PilgrimageRepository
-import cn.anitabi.navigator.data.repository.PlannerDraftEnvelope
 import cn.anitabi.navigator.data.repository.PlannerDraftProblem
-import cn.anitabi.navigator.data.repository.PlannerDraftRead
 import cn.anitabi.navigator.data.repository.PlannerDraftRepository
-import cn.anitabi.navigator.data.repository.PlannerDraftStorage
-import java.io.IOException
-import java.time.ZoneId
 import java.util.TimeZone
 import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.TimeUnit
@@ -221,19 +217,6 @@ class SearchViewModelTest {
         )
         val places = PilgrimageRepository(AnitabiApi(http), NoCache, ApiHttpClient.defaultJson)
         return SearchViewModel(BangumiApi(http), places, drafts, classify)
-    }
-}
-
-private class MemoryDraftStorage : PlannerDraftStorage {
-    var failWrites = false
-    private var kept: PlannerDraftEnvelope? = null
-
-    override suspend fun read(): PlannerDraftRead =
-        kept?.let { PlannerDraftRead.Loaded(it) } ?: PlannerDraftRead.Unavailable(PlannerDraftProblem.MISSING)
-
-    override suspend fun write(envelope: PlannerDraftEnvelope) {
-        if (failWrites) throw IOException("Synthetic full storage")
-        kept = envelope
     }
 }
 
