@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -22,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
@@ -133,9 +131,8 @@ internal fun RoutePreviewDetails(
     val externalMap = plan.externalMap
     val showTransitJourney = externalMap == null && plannerTransitPresentation(plan.shownMode).showTransitJourneyDetails
     val canReorder = !state.isSavedTrip && state.draftOrder.size > 1
-    val startLocked = state.draftOrder.firstOrNull()?.id == state.startPointId
-    val endLocked = state.endPolicy == EndPolicy.FIXED
     val list = rememberLazyListState()
+    val order = rememberStopOrder(state, list, onMove)
     ScrollToError(state) { list.animateScrollToItem(0) }
     Column(modifier.testTag(TestTags.ROUTE_PREVIEW_DETAILS)) {
         // The rows touch, so the line that joins the stops runs through; each part brings its own air.
@@ -166,20 +163,7 @@ internal fun RoutePreviewDetails(
             }
             item(key = "preview:order") { SectionTitle(if (canReorder) PreviewCopy.ORDER else NavigationCopy.STOPS, rowMotion()) }
             if (!canReorder) item(key = "preview:stops") { TripStopList(state.draftOrder, state.completedPointIds, rowMotion()) }
-            if (canReorder) itemsIndexed(state.draftOrder, key = { _, point -> point.id }) { index, point ->
-                val locked = (startLocked && index == 0) || (endLocked && index == state.draftOrder.lastIndex)
-                ReorderStopRow(
-                    point = point,
-                    index = index,
-                    last = index == state.draftOrder.lastIndex,
-                    locked = locked,
-                    canMoveUp = !locked && index > 0 && !(startLocked && index == 1),
-                    canMoveDown = !locked && index < state.draftOrder.lastIndex &&
-                        !(endLocked && index == state.draftOrder.lastIndex - 1),
-                    onMove = onMove,
-                    modifier = rowMotion(),
-                )
-            }
+            if (canReorder) stopOrder(state, order)
             item(key = "preview:source") {
                 // Route attribution stays visible under the stop list.
                 Column(rowMotion().padding(top = Space.l)) {

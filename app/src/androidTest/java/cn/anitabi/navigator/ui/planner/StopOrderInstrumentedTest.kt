@@ -1,0 +1,212 @@
+package cn.anitabi.navigator.ui.planner
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.ui.copy.OrderCopy
+import cn.anitabi.navigator.ui.copy.PlannerCopy
+import cn.anitabi.navigator.ui.copy.PreviewCopy
+import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+
+/** The order of a new trip, put right by hand. */
+@OptIn(ExperimentalTestApi::class)
+class StopOrderInstrumentedTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private var state by mutableStateOf(PlannerUiState())
+
+    @Test
+    fun aPlaceFollowsTheFingerThreePlacesDownByItsHandle() {
+        showPreview(6)
+        val before = row(2).fetchSemanticsNode()
+        val step = before.size.height.toFloat()
+
+        row(2).performTouchInput {
+            down(handle())
+            pull(step * 1.4f)
+        }
+        // It is under the finger while the others have already made room for it.
+        val carried = composeRule.onNodeWithText(name(2), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.y
+        assertEquals(before.boundsInRoot.center.y + step * 1.4f, carried, step * 0.1f)
+        assertEquals(listOf(1, 3, 2, 4, 5, 6), order())
+
+        row(2).performTouchInput {
+            pull(step * 1.6f)
+            up()
+        }
+        assertEquals(listOf(1, 3, 4, 5, 2, 6), order())
+        assertEquals(before.boundsInRoot.top + step * 3, row(2).fetchSemanticsNode().boundsInRoot.top, 2f)
+        row(2).assert(says(OrderCopy.position(5, 6)))
+    }
+
+    @Test
+    fun aLongPressOnItsNameLiftsAPlaceAndASwipeDoesNot() {
+        showPreview(6)
+        val step = row(5).fetchSemanticsNode().size.height.toFloat()
+
+        row(5).performTouchInput {
+            down(name())
+            pull(-step * 2)
+            up()
+        }
+        assertEquals((1..6).toList(), order())
+
+        row(5).performTouchInput {
+            down(name())
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            pull(-step * 3)
+            up()
+        }
+        assertEquals(listOf(1, 5, 2, 3, 4, 6), order())
+    }
+
+    @Test
+    fun theListRunsOnUnderAPlaceHeldAtItsEdge() {
+        showPreview(24)
+        row(2).performTouchInput {
+            down(handle())
+            pull(5_000f)
+        }
+        // Holding it there is enough: the list goes on by itself until the place is the last one.
+        row(2).assertIsDisplayed()
+        assertEquals((1..24) - 2 + 2, order())
+        row(2).performTouchInput { up() }
+        row(2).assertIsDisplayed().assert(says(OrderCopy.position(24, 24)))
+    }
+
+    @Test
+    fun aChosenStartAndEndStayWhereTheyAre() {
+        showPreview(5, startPointId = id(1), endPolicy = EndPolicy.FIXED)
+        row(1).assert(says(PreviewCopy.ORDER_LOCKED))
+        row(5).assert(says(PreviewCopy.ORDER_LOCKED))
+        row(3).performTouchInput {
+            down(handle())
+            pull(-2_000f)
+            up()
+        }
+        assertEquals(listOf(1, 3, 2, 4, 5), order())
+        row(1).performTouchInput {
+            down(handle())
+            pull(2_000f)
+            up()
+        }
+        assertEquals(listOf(1, 3, 2, 4, 5), order())
+    }
+
+    @Test
+    fun theArrowsAndAScreenReaderMoveAPlaceByOne() {
+        showPreview(4)
+        composeRule.onNode(hasContentDescription(PreviewCopy.MOVE_DOWN) and hasAnyAncestor(hasText(name(2)))).performClick()
+        assertEquals(listOf(1, 3, 2, 4), order())
+        row(4).performCustomAccessibilityActionWithLabel(PreviewCopy.MOVE_UP)
+        assertEquals(listOf(1, 3, 4, 2), order())
+        row(4).assert(says(OrderCopy.position(3, 4)))
+    }
+
+    @Test
+    fun theOwnOrderCanBeChangedBeforeThereIsARoute() {
+        state = previewState(4).copy(plan = null, orderChanged = false, manualOrderRequested = true)
+        composeRule.setContent {
+            AnitabiTheme { PlannerScreen(state = state, actions = PlannerActions(onMove = ::move)) }
+        }
+        composeRule.onNodeWithText(PlannerCopy.ORDER).performScrollTo().performClick()
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(name(1)))
+        row(1).performCustomAccessibilityActionWithLabel(PreviewCopy.MOVE_DOWN)
+        assertEquals(listOf(2, 1, 3, 4), order())
+    }
+
+    private fun showPreview(count: Int, startPointId: String? = null, endPolicy: EndPolicy = EndPolicy.OPEN) {
+        state = previewState(count).copy(startPointId = startPointId, endPolicy = endPolicy)
+        composeRule.setContent {
+            AnitabiTheme {
+                RoutePreviewDetails(
+                    state = state,
+                    plan = requireNotNull(state.plan),
+                    transitSections = emptyList(),
+                    onMove = ::move,
+                    onApplyOrder = {},
+                    onStartNavigation = {},
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+
+    private fun move(from: Int, to: Int) {
+        val order = state.draftOrder.toMutableList().apply { add(to, removeAt(from)) }
+        state = state.copy(draftOrder = order, orderChanged = true, manualOrderRequested = true)
+    }
+
+    private fun previewState(count: Int): PlannerUiState {
+        val points = (1..count).map { PilgrimagePoint(id(it), name(it), GeoPoint(35.0 + it / 100.0, 135.0)) }
+        val anime = Anime(subjectId = 7, name = "Pilgrimage Story", nameCn = "巡礼物语")
+        val plan = TourPlan(
+            id = "stop-order",
+            anime = anime,
+            selectedPoints = points,
+            orderedPoints = points,
+            legs = emptyList(),
+            mode = TravelMode.WALK,
+            objective = RouteObjective.FASTEST,
+            endPolicy = EndPolicy.OPEN,
+            estimatedDurationSeconds = 2_520.0,
+            attribution = listOf("Local UI fixture"),
+        )
+        return PlannerUiState(anime = anime, selectedPoints = points, plan = plan, draftOrder = points)
+    }
+
+    private fun id(number: Int) = "p$number"
+
+    private fun name(number: Int) = "第${number}处"
+
+    private fun row(number: Int) = composeRule.onNodeWithText(name(number))
+
+    private fun order(): List<Int> = composeRule.runOnIdle { state.draftOrder.map { it.id.drop(1).toInt() } }
+
+    private fun says(description: String) = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, description)
+
+    private fun TouchInjectionScope.handle() = Offset(right - 20.dp.toPx(), centerY)
+
+    private fun TouchInjectionScope.name() = Offset(width * 0.3f, centerY)
+
+    /** Moves the finger by [distance] in steps, as a hand does. */
+    private fun TouchInjectionScope.pull(distance: Float) {
+        repeat(STEPS) { moveBy(Offset(0f, distance / STEPS)) }
+    }
+
+    private companion object {
+        const val STEPS = 20
+    }
+}

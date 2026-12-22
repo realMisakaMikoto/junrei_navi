@@ -87,13 +87,13 @@ fun Figure(
 
 /**
  * How a row of a list arrives, leaves and finds its new place when the rows around it change:
- * it fades in and out, and slides the rest of the way.
+ * it fades in and out, and [slides] the rest of the way unless something else moves it.
  */
 // It starts a row's modifier from the list's own scope, the only place a row can be animated,
 // so it cannot be an extension of Modifier as lint asks of other modifier factories.
 @SuppressLint("ModifierFactoryExtensionFunction")
-fun LazyItemScope.rowMotion(): Modifier = Modifier.animateItem(
+fun LazyItemScope.rowMotion(slides: Boolean = true): Modifier = Modifier.animateItem(
     fadeInSpec = Motion.fade(),
-    placementSpec = Motion.spatial(IntOffset.VisibilityThreshold),
+    placementSpec = if (slides) Motion.spatial(IntOffset.VisibilityThreshold) else null,
     fadeOutSpec = Motion.fade(),
 )
