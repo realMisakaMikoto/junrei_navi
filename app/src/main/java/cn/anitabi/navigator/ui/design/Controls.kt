@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.TestTags
 
 private val SEGMENT_TRACK_PADDING = 3.dp
+private val SEGMENT_MIN_HEIGHT = Size.touch - SEGMENT_TRACK_PADDING * 2
 private val CHIP_PADDING = 14.dp
 private val WORK_DOT = 14.dp
 private val DIVIDER_WIDTH = 24.dp
@@ -154,33 +155,17 @@ private fun ChipLabel(text: String, count: Int?) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (count != null) {
         Spacer(Modifier.width(Space.xs))
-        Text(count.toString(), style = MaterialTheme.typography.bodyMedium, color = c.inkFaint)
+        Text(count.toString(), style = MaterialTheme.typography.bodyMedium, color = c.inkMuted)
     }
 }
 
 /** A capsule that is chosen or not, as one kind of vehicle among several; the chosen ones are ink. */
 @Composable
 fun ToggleChip(text: String, selected: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    val c = LocalAppColors.current
+    val paint = LocalAppColors.current.chip(selected, enabled)
     val interaction = remember { MutableInteractionSource() }
-    val fill by animateColorAsState(
-        when {
-            !selected -> c.surfaceMuted
-            enabled -> c.ink
-            else -> c.inkFaint
-        },
-        Motion.fade(),
-        label = "chip fill",
-    )
-    val ink by animateColorAsState(
-        when {
-            selected -> c.onInk
-            enabled -> c.ink
-            else -> c.inkFaint
-        },
-        Motion.fade(),
-        label = "chip ink",
-    )
+    val fill by animateColorAsState(paint.fill, Motion.fade(), label = "chip fill")
+    val ink by animateColorAsState(paint.ink, Motion.fade(), label = "chip ink")
     Row(
         modifier
             .minimumInteractiveComponentSize()
@@ -192,7 +177,7 @@ fun ToggleChip(text: String, selected: Boolean, onToggle: () -> Unit, modifier: 
             .padding(horizontal = CHIP_PADDING, vertical = Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        ControlLabel(text, ink, MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -234,25 +219,22 @@ fun Segmented(
                     .background(c.surface, Shapes.pill),
             )
         }
-        Row {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             options.forEachIndexed { index, label ->
                 val on = index == selected
                 val ink by animateColorAsState(if (on) c.ink else c.inkMuted, Motion.fade(), label = "segment ink")
                 Box(
                     Modifier
                         .weight(1f)
-                        .heightIn(min = Size.chip)
+                        .heightIn(min = SEGMENT_MIN_HEIGHT)
                         .clip(Shapes.pill)
                         .selectable(selected = on, enabled = enabled, role = Role.Tab, onClick = { onSelect(index) })
-                        .then(if (optionTag != null) Modifier.testTag(optionTag(index)) else Modifier),
+                        .then(if (optionTag != null) Modifier.testTag(optionTag(index)) else Modifier)
+                        .padding(horizontal = Space.xs, vertical = Space.xxs),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
-                        color = ink,
-                    )
+                    val weight = if (on) FontWeight.Medium else FontWeight.Normal
+                    ControlLabel(label, ink, MaterialTheme.typography.bodyMedium.copy(fontWeight = weight))
                 }
             }
         }
@@ -273,7 +255,7 @@ fun MapControls(
     locatingDescription: String? = null,
 ) {
     val c = LocalAppColors.current
-    val locateModifier = Modifier.size(Size.touch).testTag(TestTags.MAP_LOCATE).let { base ->
+    val locateModifier = Modifier.testTag(TestTags.MAP_LOCATE).let { base ->
         if (locatingDescription == null) base else base.semantics { stateDescription = locatingDescription }
     }
     Column(
@@ -286,7 +268,7 @@ fun MapControls(
             tint = if (locatingDescription == null) null else c.location,
         )
         Box(Modifier.width(DIVIDER_WIDTH).height(1.dp).background(c.hairline))
-        IconAction(Icons.Rounded.Layers, layersLabel, onLayers, Modifier.size(Size.touch).testTag(TestTags.MAP_LAYERS))
+        IconAction(Icons.Rounded.Layers, layersLabel, onLayers, Modifier.testTag(TestTags.MAP_LAYERS))
     }
 }
 
@@ -342,19 +324,20 @@ private fun FloatingPill(text: String, icon: ImageVector, onClick: () -> Unit, m
         modifier
             .minimumInteractiveComponentSize()
             .pressScale(interaction)
-            .height(Size.pill)
+            .heightIn(min = Size.pill)
             .paperShadow(Shapes.pill, 10.dp)
             .clip(Shapes.pill)
             .background(fill)
             .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick)
-            .padding(start = Space.m, end = Space.l)
+            .padding(start = Space.m, end = Space.l, top = Space.s, bottom = Space.s)
             // One sentence for a screen reader, however many pieces draw it.
             .clearAndSetSemantics { this.text = AnnotatedString(text) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(Space.s))
-        Text(words, style = MaterialTheme.typography.labelLarge, color = ink)
+        // The number is measured first: words that need a second line leave it its place.
+        Text(words, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, color = ink)
         AnimatedContent(
             targetState = number,
             transitionSpec = {

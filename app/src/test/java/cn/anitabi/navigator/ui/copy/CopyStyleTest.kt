@@ -16,7 +16,7 @@ import java.lang.reflect.Modifier
 class CopyStyleTest {
     private val objects: List<Any> = listOf(
         CommonCopy, HomeCopy, SearchCopy, WorkCopy, ScopeCopy, PointCopy, TripCopy, TripsCopy,
-        PlannerCopy, PreviewCopy, RouteMapCopy, NavigationCopy, GuidanceCopy, FutureStopsCopy, SavedTripCopy, SettingsCopy, UpdateCopy, WelcomeCopy, PermissionCopy,
+        PlannerCopy, PreviewCopy, OrderCopy, RouteMapCopy, NavigationCopy, GuidanceCopy, FutureStopsCopy, SavedTripCopy, SettingsCopy, UpdateCopy, WelcomeCopy, PermissionCopy,
         KeyCopy, MessageCopy, RouteErrorCopy, DraftCopy, ImageCopy, MapCopy, TransitCopy, ExternalMapCopy,
         NavigationMessageCopy, RouteTextCopy,
     )
@@ -46,6 +46,7 @@ class CopyStyleTest {
         "tripsReplace" to SavedTripCopy.replaceBody(4),
         "stay" to PlannerCopy.stay(15),
         "noStay" to PlannerCopy.stay(0),
+        "orderPosition" to OrderCopy.position(3, 7),
         "passed" to PlannerCopy.passed("今天 09:00 出发"),
         "navLeg" to NavigationCopy.leg(2, 5),
         "navRemainingRoute" to NavigationCopy.remainingRoute(CommonCopy.distance(850.0)),

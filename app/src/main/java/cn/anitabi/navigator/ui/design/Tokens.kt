@@ -20,6 +20,7 @@ data class AppColors(
     val surfaceStrong: Color,
     val ink: Color,
     val inkMuted: Color,
+    /** For signs, and for controls that cannot be used. Words that tell something are never this faint. */
     val inkFaint: Color,
     val hairline: Color,
     val onInk: Color,
@@ -58,6 +59,21 @@ val DarkAppColors = AppColors(
 
 val LocalAppColors = staticCompositionLocalOf { LightAppColors }
 
+/** What a filled control is painted with, and the words on it. */
+@Immutable
+internal data class FillAndInk(val fill: Color, val ink: Color)
+
+/**
+ * The ink capsule of a card or a dialog. One that cannot be pressed often says what is going on,
+ * as "正在生成路线" does, so its words stay as easy to read as others.
+ */
+internal fun AppColors.capsule(enabled: Boolean): FillAndInk =
+    if (enabled) FillAndInk(ink, onInk) else FillAndInk(surfaceStrong, inkMuted)
+
+/** A chip that is chosen or not. What is chosen can be read even while it cannot be changed. */
+internal fun AppColors.chip(selected: Boolean, enabled: Boolean): FillAndInk =
+    if (selected) FillAndInk(if (enabled) ink else inkMuted, onInk) else FillAndInk(surfaceMuted, if (enabled) ink else inkFaint)
+
 /** Spacing scale in dp; every layout distance should come from here. */
 object Space {
     val xxs = 4.dp
@@ -69,10 +85,12 @@ object Space {
     val xxl = 24.dp
 }
 
-/** Fixed component sizes; touch targets never go below [touch]. */
+/**
+ * Component sizes. What holds words takes its height as the least one and grows with the text;
+ * what can be tapped is never smaller than [touch], even where less of it is drawn.
+ */
 object Size {
     val touch = 48.dp
-    val iconButton = 44.dp
     val icon = 22.dp
     val searchCapsule = 48.dp
     val rowMin = 56.dp
@@ -86,7 +104,11 @@ object Size {
 }
 
 object Shapes {
-    val pill = RoundedCornerShape(percent = 50)
+    /**
+     * A capsule up to the height of a button. What large text makes taller becomes a rounded block,
+     * as rounder corners would cut into its first and last line.
+     */
+    val pill = RoundedCornerShape(Size.button / 2)
     val sheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val card = RoundedCornerShape(20.dp)
     val row = RoundedCornerShape(16.dp)

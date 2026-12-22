@@ -3,8 +3,11 @@ package cn.anitabi.navigator.ui.design
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -33,18 +36,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.TestTags
 
 private val HEADER_MIN_HEIGHT = 52.dp
+private const val HEADER_LINES = 2
 private val NOTICE_ICON = 18.dp
 
 /** How far the wash under a finger reaches past a row's text on the bare card. */
@@ -66,24 +71,68 @@ fun SheetHeader(
 ) {
     val c = LocalAppColors.current
     Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = HEADER_MIN_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
-            if (color != null) {
-                WorkDot(color)
-                Spacer(Modifier.width(Space.s))
-            }
-            Text(
-                title,
-                style = MaterialTheme.typography.titleLarge,
-                color = c.ink,
-                modifier = Modifier.weight(1f).semantics { heading() },
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            actions()
-            if (onClose != null && closeLabel != null) IconAction(Icons.Rounded.Close, closeLabel, onClose, Modifier.testTag(TestTags.SHEET_CLOSE))
-        }
+        HeaderLine(
+            title = {
+                if (color != null) {
+                    WorkDot(color)
+                    Spacer(Modifier.width(Space.s))
+                }
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = c.ink,
+                    modifier = Modifier.semantics { heading() },
+                    maxLines = HEADER_LINES,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            actions = actions,
+            close = {
+                if (onClose != null && closeLabel != null) {
+                    IconAction(Icons.Rounded.Close, closeLabel, onClose, Modifier.testTag(TestTags.SHEET_CLOSE))
+                }
+            },
+        )
         if (subtitle != null) {
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = c.inkMuted, modifier = Modifier.padding(bottom = Space.s))
+        }
+    }
+}
+
+/**
+ * The title, what can be done here, and the way out. Where large text would leave a title only a
+ * few characters beside the actions, they go below it and the title has the line for itself.
+ */
+@Composable
+private fun HeaderLine(
+    title: @Composable RowScope.() -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+    close: @Composable () -> Unit,
+) {
+    Layout(
+        content = {
+            Row(verticalAlignment = Alignment.CenterVertically, content = title)
+            Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+            Box { close() }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { (name, buttons, wayOut), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val cross = wayOut.measure(loose)
+        val side = buttons.measure(loose)
+        val line = constraints.maxWidth - cross.width
+        val beside = (line - side.width).coerceAtLeast(0)
+        val goesBelow = fontScale > 1f && name.maxIntrinsicWidth(Constraints.Infinity) > beside * HEADER_LINES
+        val words = name.measure(loose.copy(maxWidth = if (goesBelow) line else beside))
+        val height = maxOf(HEADER_MIN_HEIGHT.roundToPx(), words.height, if (goesBelow) 0 else side.height)
+        layout(constraints.maxWidth, height + if (goesBelow) side.height else 0) {
+            words.placeRelative(0, (height - words.height) / 2)
+            cross.placeRelative(line, (height - cross.height) / 2)
+            if (goesBelow) {
+                side.placeRelative(constraints.maxWidth - side.width, height)
+            } else {
+                side.placeRelative(beside, (height - side.height) / 2)
+            }
         }
     }
 }
@@ -204,17 +253,10 @@ fun ChoiceRow(
 /** A row that only states something, as the version does; there is nothing to tap. */
 @Composable
 fun ValueRow(label: String, modifier: Modifier = Modifier, value: String? = null) {
-    val c = LocalAppColors.current
     Row(
         modifier.fillMaxWidth().heightIn(min = Size.rowMin).padding(horizontal = LocalRowInset.current),
         verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = c.ink, modifier = Modifier.weight(1f).padding(vertical = Space.s))
-        if (value != null) {
-            Spacer(Modifier.width(Space.s))
-            Text(value, style = MaterialTheme.typography.bodyMedium, color = c.inkMuted)
-        }
-    }
+    ) { LabelAndValue(label, value) }
 }
 
 @Composable
@@ -230,25 +272,25 @@ fun SettingRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier
             .padding(horizontal = rowPadding(inset)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The label is short and says what the row is; a long value, as a place's name, gives way.
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = c.ink,
-            modifier = (if (value == null) Modifier.weight(1f) else Modifier).padding(vertical = Space.s),
-        )
-        if (value != null) {
-            Text(
-                value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.inkMuted,
-                textAlign = TextAlign.End,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(start = Space.m, top = Space.s, bottom = Space.s),
-            )
-        }
+        LabelAndValue(label, value)
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = c.inkFaint)
+    }
+}
+
+/**
+ * What a row is about and what it is set to, at the two ends of one line. A value too long for
+ * that, as a place's name or anything in large text, stands below the label; both are whole.
+ */
+@Composable
+private fun RowScope.LabelAndValue(label: String, value: String?) {
+    val c = LocalAppColors.current
+    FlowRow(
+        Modifier.weight(1f).padding(vertical = Space.s),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = c.ink, modifier = Modifier.padding(end = Space.m))
+        if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, color = c.inkMuted)
     }
 }
 
@@ -270,13 +312,14 @@ fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Uni
         Switch(
             checked = checked,
             onCheckedChange = null,
+            // On is solid ink; off is an outline on paper, as shades of paper alone could hardly be told apart.
             colors = SwitchDefaults.colors(
                 checkedTrackColor = c.ink,
                 checkedThumbColor = c.onInk,
                 checkedBorderColor = c.ink,
-                uncheckedTrackColor = c.surfaceStrong,
-                uncheckedThumbColor = c.surface,
-                uncheckedBorderColor = c.surfaceStrong,
+                uncheckedTrackColor = c.surface,
+                uncheckedThumbColor = c.inkFaint,
+                uncheckedBorderColor = c.inkFaint,
             ),
         )
     }
