@@ -57,16 +57,29 @@ class NavigationEngine(
     private var arrivedByTimetable = false
 
     /**
+     * Where a stay takes place that was under way when the app was closed. The rest of the trip was
+     * planned again since then, so no leg leads to that place any more: it is the place reached
+     * last. The one the trip began at was ticked off without a stay.
+     */
+    private val reopenedStay: GeoPoint? by lazy {
+        val placesById = plan.selectedPoints.associateBy { it.id }
+        initialProgress.completedPointIds.mapNotNull { placesById[it]?.coordinate }.lastOrNull { it != plan.initialStart }
+            ?: plan.legs.firstOrNull()?.from
+    }
+
+    /**
      * A trip stopped during a stay is saved on the leg to the place it had reached. It goes on
-     * with the next leg, so the place is not headed for, nor stayed at, a second time.
+     * with the next leg, so the place is not headed for, nor stayed at, a second time. One that was
+     * reopened during that stay has no leg under way at all, and goes on with the first.
      */
     fun start(): NavigationUpdate {
         require(progress.state == NavigationState.PLANNED) { "Only a planned tour can be started" }
-        var legIndex = progress.legIndex
+        var legIndex = progress.legIndex.coerceAtLeast(0)
         while (plan.legs.getOrNull(legIndex)?.destinationPointId?.let { it in progress.completedPointIds } == true) legIndex++
         progress = when {
             legIndex == progress.legIndex -> progress.copy(state = NavigationState.NAVIGATING)
-            legIndex > plan.legs.lastIndex -> progress.copy(state = NavigationState.COMPLETED, legIndex = plan.legs.lastIndex)
+            legIndex > plan.legs.lastIndex ->
+                progress.copy(state = NavigationState.COMPLETED, legIndex = plan.legs.lastIndex.coerceAtLeast(0))
             else -> progress.copy(state = NavigationState.NAVIGATING, legIndex = legIndex, stepIndex = 0)
         }
         return snapshot()
@@ -121,14 +134,19 @@ class NavigationEngine(
         return requestReroute
     }
 
-    fun onTick(nowEpochMillis: Long): NavigationUpdate {
+    /**
+     * [holdsTimetable] says that a new route is being asked for because the timetable of this one
+     * no longer holds. Until it is here, that timetable must not move the trip on: the new route
+     * starts where the trip was when it was asked for, and would lead back.
+     */
+    fun onTick(nowEpochMillis: Long, holdsTimetable: Boolean = false): NavigationUpdate {
         freshness.onTime(nowEpochMillis)
         val leg = currentLeg()
         progress = when (progress.state) {
             NavigationState.NAVIGATING -> {
                 val scheduledArrival = leg?.transit?.arrivalTime?.let(::timetableMillisOrNull)
                 val hasArrived = scheduledArrival != null && nowEpochMillis >= scheduledArrival
-                if (hasArrived || isNextRideLeaving(nowEpochMillis)) {
+                if (!holdsTimetable && (hasArrived || isNextRideLeaving(nowEpochMillis))) {
                     arrivedByTimetable = true
                     progress.copy(state = NavigationState.ARRIVING)
                 } else {
@@ -202,7 +220,7 @@ class NavigationEngine(
      * standing at the next one is what tells it. Nobody leaves a place before being seen there.
      */
     private fun leaveWhenWalkingAway(location: GeoPoint, nowEpochMillis: Long) {
-        val place = currentLeg()?.to ?: return
+        val place = currentLeg()?.to ?: reopenedStay ?: return
         val radius = plan.mode.leaveRadiusMeters()
         val stayed = stayedAt ?: location.takeIf { TourOptimizer.haversineMeters(it, place) <= radius } ?: return
         stayedAt = stayed

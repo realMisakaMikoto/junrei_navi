@@ -13,6 +13,7 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.navigation.resumableProgressAfterFailure
 import java.time.Instant
 import java.time.OffsetDateTime
 import org.junit.Assert.assertFalse
@@ -62,6 +63,27 @@ class NavigationEngineTest {
         assertEquals(0, engine.progress.stepIndex)
         // Still standing at a does not start a second stay there.
         assertEquals(NavigationState.NAVIGATING, engine.onLocation(plan.legs[0].to, 1_000L).progress.state)
+    }
+
+    @Test
+    fun `a trip reopened during a stay, stopped and continued still has its places ahead`() {
+        val plan = planWithTwoStops(dwellMinutes = 15)
+        // Opened again after the app was closed at a place: the rest of the trip was planned from there.
+        val reopened = NavigationProgress(
+            tourId = plan.id,
+            legIndex = 3,
+            state = NavigationState.DWELLING,
+            completedPointIds = setOf("reached before"),
+            dwellingUntilEpochMillis = 900_000L,
+        ).afterRouteRefresh(hasRemainingLegs = true)
+        val stopped = requireNotNull(resumableProgressAfterFailure(reopened))
+        assertEquals(-1, stopped.legIndex)
+        assertEquals(NavigationState.PLANNED, stopped.state)
+        val engine = NavigationEngine(plan, stopped)
+
+        assertEquals(NavigationState.NAVIGATING, engine.start().progress.state)
+        assertEquals(0, engine.progress.legIndex)
+        assertEquals("a", engine.onTick(1_000L).targetPointId)
     }
 
     @Test

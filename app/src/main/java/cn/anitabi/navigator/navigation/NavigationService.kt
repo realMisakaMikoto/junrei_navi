@@ -16,7 +16,6 @@ import cn.anitabi.navigator.R
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
-import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.NavigationEngine
@@ -278,7 +277,8 @@ class NavigationService : Service() {
         ticker = serviceScope.launch {
             while (isActive && generation == navigationGeneration) {
                 delay(1_000L)
-                processUpdate(engine?.onTick(System.currentTimeMillis()), generation)
+                val update = engine?.onTick(System.currentTimeMillis(), holdsTimetable = reroute?.isActive == true)
+                processUpdate(update, generation)
             }
         }
     }
@@ -490,7 +490,7 @@ class NavigationService : Service() {
         val key = "${update.progress.completedPointIds.size}:${update.progress.legIndex}:$cancelledLeg"
         if (key == lastTransitRefreshKey) return
         lastTransitRefreshKey = key
-        val location = transitRefreshOrigin(currentLeg, update.progress) ?: return
+        val location = transitRefreshOrigin(currentPlan, update.progress) ?: return
         reroute = serviceScope.launch { rerouteFrom(location, update.progress, expectedGeneration) }
     }
 
@@ -499,13 +499,13 @@ class NavigationService : Service() {
         val currentPlan = plan ?: return
         val progress = engine?.progress ?: return
         if (currentPlan.mode != TravelMode.TRANSIT || reroute?.isActive == true) return
-        val location = transitRefreshOrigin(currentPlan.legs.getOrNull(progress.legIndex), progress) ?: return
+        val location = transitRefreshOrigin(currentPlan, progress) ?: return
         reroute = serviceScope.launch { rerouteFrom(location, progress, generation) }
     }
 
     /** Both refreshes start a new route from the same place; see [TransitRefreshPolicy.origin]. */
-    private fun transitRefreshOrigin(leg: TourLeg?, progress: NavigationProgress): GeoPoint? =
-        TransitRefreshPolicy.origin(leg, progress.state, engine?.lastUsableFix, System.currentTimeMillis())
+    private fun transitRefreshOrigin(currentPlan: TourPlan, progress: NavigationProgress): GeoPoint? =
+        TransitRefreshPolicy.origin(currentPlan, progress, engine?.lastUsableFix, System.currentTimeMillis())
 
     private fun completePendingReload(expectedGeneration: Long, tourId: String) {
         if (expectedGeneration != navigationGeneration) return

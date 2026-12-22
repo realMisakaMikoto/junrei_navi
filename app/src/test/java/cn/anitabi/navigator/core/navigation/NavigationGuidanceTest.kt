@@ -326,6 +326,41 @@ class NavigationGuidanceTest {
     }
 
     @Test
+    fun `a stay goes on by walking away although the plan made after a restart has no leg to its place`() {
+        val began = GeoPoint(0.02, 0.0)
+        val home = point("home", began)
+        // What is left was planned again from the place: only the way to b.
+        val plan = plan(MapProvider.GOOGLE, listOf(null, null, null)).let { plan ->
+            plan.copy(selectedPoints = listOf(home) + plan.selectedPoints, orderedPoints = listOf(second), legs = plan.legs.drop(1), initialStart = began)
+        }
+        val reopened = NavigationProgress(
+            "tour", legIndex = 1, state = NavigationState.DWELLING,
+            completedPointIds = setOf("a", "home"), dwellingUntilEpochMillis = 900_000L,
+        ).afterRouteRefresh(hasRemainingLegs = true)
+        val engine = NavigationEngine(plan, reopened)
+
+        engine.onLocation(first.coordinate, 1_000L)
+        (2_000L..12_000L step 1_000L).forEach { now -> engine.onLocation(GeoPoint(0.005, 0.002), now) } // 111 m from it
+
+        assertEquals(NavigationState.NEXT_STOP, engine.progress.state)
+        assertEquals("b", engine.onTick(13_000L).targetPointId)
+    }
+
+    @Test
+    fun `a stay taken up again without its leg waits like any other until the user was seen there`() {
+        val plan = plan(MapProvider.GOOGLE, listOf(null, null, null)).let { it.copy(orderedPoints = listOf(second), legs = it.legs.drop(1)) }
+        val engine = NavigationEngine(
+            plan,
+            NavigationProgress(
+                "tour", legIndex = -1, state = NavigationState.DWELLING,
+                completedPointIds = setOf("a"), dwellingUntilEpochMillis = 900_000L,
+            ),
+        )
+        (0L..30_000L step 1_000L).forEach { now -> engine.onLocation(GeoPoint(0.007 + now / 1e7, 0.002), now) }
+        assertEquals(NavigationState.DWELLING, engine.progress.state)
+    }
+
+    @Test
     fun `a ride that runs late does not leave its place before it got there`() {
         val plan = plan(MapProvider.GOOGLE, listOf(null, null, null)).let { plan ->
             val ride = TransitLegDetails(vehicleMode = "BUS", arrivalTime = "1970-01-01T00:01:00Z")
