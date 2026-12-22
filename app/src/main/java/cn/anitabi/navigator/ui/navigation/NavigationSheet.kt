@@ -164,37 +164,10 @@ private fun NavigationBody(
     showTransit: Boolean,
     clock: PlaceClock,
 ) {
-    val c = LocalAppColors.current
     val progress = state.progress
     val kind = navigationKind(plan, state)
     val isGuided = isGuided(state)
-    if (!headerSaysStatus(plan, state)) {
-        navigationStatusLine(plan, state)?.let { line ->
-            Text(line, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-    cardInstruction(plan, state)?.let { words ->
-        Text(
-            words,
-            color = c.ink,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(top = Space.xs).semantics { liveRegion = LiveRegionMode.Polite },
-        )
-    }
-    val total = plan.selectedPoints.size
-    if (total > 0) {
-        val completed = plan.reachedCount(progress)
-        InkProgress(
-            Modifier.padding(top = Space.m).semantics { stateDescription = NavigationCopy.progress(completed, total) },
-            fraction = completed.toFloat() / total,
-        )
-    }
-    cardNotices(plan, state).forEach { notice ->
-        Notice(notice, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-    }
-    state.errorMessage?.let { message ->
-        Notice(message, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, warning = true)
-    }
+    CardNews(plan, state)
     if (state.offersExternalMap) ExternalMapAction(actions.onUseExternalMap)
     if (kind == NavigationKind.ROAD && isGuided && !isNearStop(plan, state)) {
         OutlineButton(
@@ -211,7 +184,8 @@ private fun NavigationBody(
         cardRide(plan, state)?.let { ride ->
             TransitJourneyDetails(
                 ride,
-                Modifier.padding(top = Space.l).clip(Shapes.card).background(c.surfaceMuted).padding(horizontal = Space.l),
+                Modifier.padding(top = Space.l).clip(Shapes.card).background(LocalAppColors.current.surfaceMuted)
+                    .padding(horizontal = Space.l),
                 saysLocalTime = rideNamesItsClock(plan, state, clock, rememberNow()),
             )
         }
@@ -222,10 +196,53 @@ private fun NavigationBody(
             modifier = Modifier.fillMaxWidth().padding(top = Space.s),
         )
     }
+    PlacesOfTrip(plan, state, actions.onEditFuture)
+    RouteCredits(plan, Modifier.padding(top = Space.m, bottom = Space.s))
+    val leave = actions.onBack
+    if (leave != null && isGuided && plan.externalMap == null) TextAction(NavigationCopy.KEEP_RUNNING, leave)
+}
+
+/** What is going on, as far as neither the header nor the banner says it, and how much of the trip is done. */
+@Composable
+private fun CardNews(plan: TourPlan, state: NavigationRuntimeState) {
+    val c = LocalAppColors.current
+    if (!headerSaysStatus(plan, state)) {
+        navigationStatusLine(plan, state)?.let { line ->
+            Text(line, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    cardInstruction(plan, state)?.let { words ->
+        Text(
+            words,
+            color = c.ink,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(top = Space.xs).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+    val total = plan.selectedPoints.size
+    if (total > 0) {
+        val completed = plan.reachedCount(state.progress)
+        InkProgress(
+            Modifier.padding(top = Space.m).semantics { stateDescription = NavigationCopy.progress(completed, total) },
+            fraction = completed.toFloat() / total,
+        )
+    }
+    cardNotices(plan, state).forEach { notice ->
+        Notice(notice, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+    state.errorMessage?.let { message ->
+        Notice(message, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, warning = true)
+    }
+}
+
+/** The places in their order. Those still ahead can be changed while the trip is under way. */
+@Composable
+private fun PlacesOfTrip(plan: TourPlan, state: NavigationRuntimeState, onEditFuture: () -> Unit) {
+    val progress = state.progress
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         SectionTitle(NavigationCopy.STOPS, Modifier.weight(1f))
         if (canEditFutureStops(plan, state)) {
-            TextAction(NavigationCopy.EDIT_FUTURE, actions.onEditFuture, Modifier.offset(y = LABEL_DROP))
+            TextAction(NavigationCopy.EDIT_FUTURE, onEditFuture, Modifier.offset(y = LABEL_DROP))
         }
     }
     TripStopList(
@@ -234,9 +251,6 @@ private fun NavigationBody(
         currentId = headedForId(plan, state).takeUnless { isTerminal(progress?.state) },
         firstNumber = firstStopNumber(plan, progress?.completedPointIds.orEmpty()),
     )
-    RouteCredits(plan, Modifier.padding(top = Space.m, bottom = Space.s))
-    val leave = actions.onBack
-    if (leave != null && isGuided && plan.externalMap == null) TextAction(NavigationCopy.KEEP_RUNNING, leave)
 }
 
 /**
