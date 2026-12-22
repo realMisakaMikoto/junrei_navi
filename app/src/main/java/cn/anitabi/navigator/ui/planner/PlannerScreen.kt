@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -81,6 +82,8 @@ internal fun PlannerScreen(
 ) {
     var layer by rememberSaveable { mutableStateOf(PlannerLayer.SETTINGS) }
     val detents = remember { mutableStateMapOf<String, PanelDetent>() }
+    // Kept outside the layers: coming back from an option finds the row that was tapped where it was.
+    val settingsScroll = rememberScrollState()
     val plan = state.plan
     val isReplan = plan == null && state.isSavedTrip
     val kind = when {
@@ -104,7 +107,7 @@ internal fun PlannerScreen(
         val slots = when {
             plan != null -> previewLayer(state, plan, actions)
             isReplan -> replanLayer(state, actions)
-            else -> settingsLayers(state, layer, actions, open = { layer = it }, back = toSettings)
+            else -> settingsLayers(state, layer, actions, settingsScroll, open = { layer = it }, back = toSettings)
         }
         SheetScaffold(
             detent = detent,

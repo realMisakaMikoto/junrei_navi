@@ -68,6 +68,9 @@ import cn.anitabi.navigator.ui.home.areaWorks
 import cn.anitabi.navigator.ui.home.homeCities
 import cn.anitabi.navigator.ui.home.homeDataStatus
 import cn.anitabi.navigator.ui.home.recentWorks
+import cn.anitabi.navigator.ui.trips.NextTripRow
+import cn.anitabi.navigator.ui.trips.nextTrip
+import java.time.Instant
 
 internal fun homeLayer(ctx: LayerContext) = LayerSlots(
     header = { HomeHeader(ctx.actions) },
@@ -123,9 +126,13 @@ private fun HomeBody(ctx: LayerContext) {
         d.pointsById[entry.pointId]?.let { it to entry.distanceMeters }
     }
     val status = homeDataStatus(d.data)
+    val next = remember(ctx.ui.saved.trips) { nextTrip(ctx.ui.saved.trips, Instant.now()) }
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
         ctx.ui.ongoing?.let { trip -> item(key = "ongoing") { OngoingRow(trip, actions.onResumeNavigation, rowMotion()) } }
+        if (ctx.ui.ongoing == null && next != null) item(key = "next") {
+            NextTripRow(next, { actions.onSavedTrip(next.tour.storedTour.id) }, rowMotion())
+        }
         when (status) {
             HomeDataStatus.LOADING -> item(key = "status") { Notice(CommonCopy.LOADING, rowMotion()) }
             HomeDataStatus.FAILED -> item(key = "status") {

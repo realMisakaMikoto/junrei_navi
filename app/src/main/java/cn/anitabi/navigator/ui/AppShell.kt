@@ -161,6 +161,7 @@ fun AppShell(
     }
     val closeNavigation: (String?) -> Unit = { id ->
         searchViewModel.closeNavigation(id)
+        discoveryViewModel.openHome()
         controller.navigate(AppRoutes.HOME) { popUpTo(AppRoutes.HOME) { inclusive = false }; launchSingleTop = true }
     }
 
