@@ -52,6 +52,14 @@ private const val DIALOG_START_SCALE = 0.94f
 private val MENU_MIN_WIDTH = 200.dp
 
 /**
+ * How high a menu floats above the page. It is a window of its own, with just enough room around
+ * it for the shadow of something 8 dp high. The light comes from the top edge of the screen and
+ * stretches shadows further down the page, so with more than this the shadow of a menu that opens
+ * in the lower half ends in a straight line.
+ */
+private val MENU_SHADOW = 6.dp
+
+/**
  * A question that needs an answer before anything else: a quiet sheet of paper with the title,
  * one sentence or a short list, and its actions at the bottom edge. It takes the same parts as
  * Material's alert dialog, so a caller only names what goes where.
@@ -169,7 +177,7 @@ fun InkMenu(
         shape = Shapes.card,
         containerColor = c.surface,
         tonalElevation = 0.dp,
-        shadowElevation = 10.dp,
+        shadowElevation = MENU_SHADOW,
         border = BorderStroke(1.dp, c.hairline),
         content = content,
     )
