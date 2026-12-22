@@ -11,6 +11,7 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import kotlin.math.max
 
@@ -426,6 +427,7 @@ class NavigationEngine(
             },
             // Google's last step is about a turn already being made, so no distance belongs to it.
             isInstructionAhead = namesItsEnd || next != null,
+            wayMeters = told.distanceMeters.takeIf { namesItsEnd },
         )
     }
 
@@ -496,7 +498,7 @@ data class NavigationUpdate(
     val target: GeoPoint?,
     val targetPointId: String?,
     val remainingDistanceMeters: Double,
-    /** The words of the route for the step under way; blank where it has none, as on a ride. */
+    /** What the route says for now, with how far it is; blank where it has no words, as on a ride. */
     val instruction: String,
     val requestReroute: Boolean,
     /** Changes whenever the instruction is worth speaking again: a new step, or nearing its turn. */
@@ -522,15 +524,30 @@ data class Guidance(
     val then: TurnKind? = null,
     /** False when [instruction] is about a turn the user is already making. */
     val isInstructionAhead: Boolean = true,
+    /** How long the way is that [instruction] tells up to the turn, as AMap's words do; null when it tells the turn alone. */
+    val wayMeters: Double? = null,
 ) {
-    /** One sentence for the voice and the notification. */
-    internal fun spoken(): String = distanceMeters
-        ?.takeIf { isInstructionAhead && it >= MIN_ANNOUNCED_DISTANCE_METERS }
-        ?.let { NavigationMessageCopy.inDistance(CommonCopy.distance(it), instruction) }
-        ?: instruction
+    /** What to do at the turn itself; null when there are only words for the whole way to it. [arrival] tells that the place is reached. */
+    internal fun atTurn(arrival: String): String? = when {
+        turn == TurnKind.ARRIVE -> arrival
+        wayMeters == null && instruction.isNotBlank() -> instruction
+        else -> turn?.let(GuidanceCopy::turn)
+    }
+
+    /**
+     * One sentence for the voice. Words for a whole way hold its length and are right at its
+     * beginning; further on only the turn is still ahead.
+     */
+    internal fun spoken(arrival: String = GuidanceCopy.turn(TurnKind.ARRIVE)): String {
+        val meters = distanceMeters?.takeIf { isInstructionAhead } ?: return instruction
+        val isWholeWayAhead = wayMeters != null && meters >= wayMeters * WHOLE_WAY_SHARE
+        val what = atTurn(arrival).takeUnless { isWholeWayAhead } ?: return instruction
+        return if (meters < MIN_ANNOUNCED_DISTANCE_METERS) what else NavigationMessageCopy.inDistance(CommonCopy.distance(meters), what)
+    }
 
     private companion object {
         const val MIN_ANNOUNCED_DISTANCE_METERS = 20.0
+        const val WHOLE_WAY_SHARE = 0.8
     }
 }
 

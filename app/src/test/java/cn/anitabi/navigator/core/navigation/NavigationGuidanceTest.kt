@@ -59,7 +59,7 @@ class NavigationGuidanceTest {
         val before = requireNotNull(engine.onLocation(GeoPoint(0.001, 0.0), 0L).guidance)
         assertEquals(TurnKind.RIGHT, before.turn)
         assertEquals(TurnKind.LEFT, before.then)
-        assertEquals("110 米后，step 0", before.spoken())
+        assertEquals("what is left of the way is shorter than the words say", "110 米后，右转", before.spoken())
 
         engine.onLocation(turn, 1L)
         val afterTurn = requireNotNull(engine.onLocation(GeoPoint(0.002, 0.001), 2L).guidance)
@@ -68,6 +68,19 @@ class NavigationGuidanceTest {
 
         engine.onLocation(secondTurn, 3L)
         assertEquals(TurnKind.ARRIVE, requireNotNull(engine.onLocation(GeoPoint(0.003, 0.002), 4L).guidance).turn)
+    }
+
+    @Test
+    fun `words that tell a whole way are not joined with the distance of its end`() {
+        val way = "沿某路向北步行200米右转"
+        fun spokenAt(turn: TurnKind?, meters: Double?) = Guidance(turn, way, meters, wayMeters = 200.0).spoken(arrival = "到达 神社")
+
+        assertEquals("at its beginning", way, spokenAt(TurnKind.RIGHT, 190.0))
+        assertEquals("50 米后，右转", spokenAt(TurnKind.RIGHT, 50.0))
+        assertEquals("a turn right here needs no distance", "右转", spokenAt(TurnKind.RIGHT, 12.0))
+        assertEquals("50 米后，到达 神社", spokenAt(TurnKind.ARRIVE, 50.0))
+        assertEquals("of a turn without a name only the words tell", way, spokenAt(null, 50.0))
+        assertEquals("nobody knows how far", way, spokenAt(TurnKind.RIGHT, null))
     }
 
     @Test

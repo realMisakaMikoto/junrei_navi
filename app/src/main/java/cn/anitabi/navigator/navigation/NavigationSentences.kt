@@ -49,10 +49,14 @@ private fun silent(shown: String) = NavigationSentence(shown, spoken = null)
 private fun news(text: String) = NavigationSentence(text, isNews = true)
 
 private fun roadSentence(plan: TourPlan, update: NavigationUpdate): NavigationSentence {
-    val words = update.instruction.ifBlank { headingFor(plan, plan.wayFrom(update.progress.legIndex)) }
+    val way = plan.wayFrom(update.progress.legIndex)
+    val guidance = update.guidance
+    // A route knows no more of the place than that it is the destination.
+    val words = guidance?.spoken(arrival = GuidanceCopy.arriveAt(plan.goalOf(way))) ?: update.instruction
+    val shown = words.ifBlank { headingFor(plan, way) }
     // Only a position tells how far the turn is, and its words alone would have it made right here.
-    val isTurnSomewhere = update.guidance?.let { it.isInstructionAhead && it.distanceMeters == null } == true
-    return NavigationSentence(words, spoken = words.takeUnless { isTurnSomewhere })
+    val isTurnSomewhere = guidance != null && guidance.isInstructionAhead && guidance.distanceMeters == null
+    return NavigationSentence(shown, spoken = shown.takeUnless { isTurnSomewhere })
 }
 
 /** A ride, or a walk between rides. Google cuts such a walk into a leg for every turn, and it stays one walk. */

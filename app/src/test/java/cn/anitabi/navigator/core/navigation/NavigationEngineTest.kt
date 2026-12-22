@@ -13,6 +13,7 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.navigation.resumableProgressAfterFailure
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -326,21 +327,23 @@ class NavigationEngineTest {
     }
 
     @Test
-    fun `AMap guidance announces the current step's own turn`() {
+    fun `AMap guidance tells the way of the current step up to its turn`() {
         val start = GeoPoint(0.0, 0.0)
         val turn = GeoPoint(0.0005, 0.0)
         val stop = point("a", 0.001)
         val routeLeg = leg(start, stop.coordinate, "a").copy(
             provider = MapProvider.AMAP,
             steps = listOf(
-                RouteStep("沿路直行后右转", 50.0, 30.0, start),
-                RouteStep("到达终点", 50.0, 30.0, turn),
+                RouteStep("沿某路向北步行56米右转", 56.0, 40.0, start, TurnKind.RIGHT),
+                RouteStep("步行55米到达目的地", 55.0, 40.0, turn),
             ),
         )
         val engine = NavigationEngine(plan(listOf(stop), listOf(routeLeg), dwellMinutes = 0))
         engine.start()
 
-        assertEquals("60 米后，沿路直行后右转", engine.onLocation(start, 1_000L).instruction)
+        assertEquals("the words hold the distance already", "沿某路向北步行56米右转", engine.onLocation(start, 1_000L).instruction)
+        val closer = engine.onLocation(GeoPoint(0.0001, 0.0), 2_000L)
+        assertEquals("further on only the turn is ahead", "40 米后，右转", closer.instruction)
     }
 
     @Test

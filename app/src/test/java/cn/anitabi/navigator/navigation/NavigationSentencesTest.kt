@@ -4,6 +4,7 @@ import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.navigation.Guidance
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
@@ -34,6 +35,14 @@ class NavigationSentencesTest {
         assertEquals("右转", withoutPosition.shown)
         assertNull(withoutPosition.spoken)
         assertEquals("the turn under way needs no distance", "右转", alreadyTurning.spoken)
+    }
+
+    @Test
+    fun `just before a place its name is told, not that some destination is near`() {
+        val guidance = Guidance(TurnKind.ARRIVE, "步行200米到达目的地", distanceMeters = 48.0, wayMeters = 200.0)
+
+        assertEquals("50 米后，到达 神社", roadSentence(guidance).spoken)
+        assertEquals("the way there comes first", guidance.instruction, roadSentence(guidance.copy(distanceMeters = 195.0)).spoken)
     }
 
     @Test
