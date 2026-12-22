@@ -77,7 +77,7 @@ fun DiscoveryMap(
         onCameraChanged, onManualMove, onUnavailable, onCameraCommandApplied, onViewportInvalidated, onViewportCalculated))
     val currentCommand = rememberUpdatedState(cameraCommand)
     val state = remember { DiscoveryMapState() }
-    val session = remember(state.adapter) { state.adapter?.let(::DiscoveryMapSession) }
+    val session = remember(state.adapter) { state.adapter?.let { DiscoveryMapSession(it) } }
     val scene = DiscoveryMapScene(dataVersion, points, selectedIds, focusedPointId, imagesEnabled, darkTheme,
         padding, viewportToken, fontDensity, outlineColorArgb, startCamera, isCardSettled)
 

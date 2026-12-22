@@ -102,7 +102,7 @@ internal class DiscoveryWholeDots(
 
 /** State that lives exactly as long as one SDK map. */
 @Stable
-internal class DiscoveryMapSession(val map: DiscoveryMapAdapter) {
+internal class DiscoveryMapSession(val map: DiscoveryMapAdapter, clock: () -> Long = SystemClock::uptimeMillis) {
     /** The command whose move is under way; null while the map rests or follows the user's fingers. */
     var pendingCommand by mutableStateOf<Long?>(null)
     var cameraRequestGeneration = 0
@@ -118,7 +118,7 @@ internal class DiscoveryMapSession(val map: DiscoveryMapAdapter) {
     val flights = DiscoveryFlightRunner()
     /** Only a map that has already shown a settled camera flies; a new map jumps into place. */
     var mapSettled = false
-    val dots = DiscoveryDotLayer(map, SystemClock::uptimeMillis)
+    val dots = DiscoveryDotLayer(map, clock)
     /** Bumped whenever a dot layer is added, so the sweep that retires the old one restarts. */
     var dotRevision by mutableIntStateOf(0)
     val markers = DiscoveryMarkerSet(map)
