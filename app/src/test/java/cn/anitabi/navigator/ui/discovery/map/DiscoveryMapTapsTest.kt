@@ -11,7 +11,8 @@ class DiscoveryMapTapsTest {
     private val session = DiscoveryMapSession(map) { 0L }
     private val opened = mutableListOf<Any>()
     private val events = DiscoveryMapEvents(
-        onVisibleIdsChanged = {}, onPointClick = { opened.add(it) }, onOverlapClick = { opened.add(it) }, onSubjectClick = { opened.add(it) },
+        onVisibleIdsChanged = {},
+        onPointClick = { opened.add(it) }, onOverlapClick = { opened.add(it) }, onSubjectClick = { opened.add(it) },
         onCameraChanged = {}, onManualMove = {}, onUnavailable = { throw AssertionError("The map must not count as broken") },
         onCameraCommandApplied = { _, _ -> }, onViewportInvalidated = {}, onViewportCalculated = { _, _ -> false },
     )

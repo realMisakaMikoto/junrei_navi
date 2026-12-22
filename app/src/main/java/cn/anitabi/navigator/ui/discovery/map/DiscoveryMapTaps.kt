@@ -58,7 +58,11 @@ private fun DiscoveryMapSession.highlighted(pointId: String, displayPoints: Map<
 }
 
 /** The dots drawn within a finger's reach of [spot], the nearest first. */
-private fun DiscoveryMapSession.dotsNear(spot: GeoPoint, displayPoints: Map<String, GeoPoint>, density: Float): List<DiscoveryTapCandidate> {
+private fun DiscoveryMapSession.dotsNear(
+    spot: GeoPoint,
+    displayPoints: Map<String, GeoPoint>,
+    density: Float,
+): List<DiscoveryTapCandidate> {
     val snapshot = dots.snapshot
     val worldPixels = worldPixels(worldPixelsAtZoomZero(density), map.camera().zoom)
     val project = map.projector()

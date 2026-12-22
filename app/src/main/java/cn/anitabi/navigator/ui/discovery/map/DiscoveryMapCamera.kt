@@ -47,7 +47,9 @@ internal fun DiscoveryCommandEffect(
     events: State<DiscoveryMapEvents>,
 ) {
     val newest = rememberUpdatedState(command)
-    LaunchedEffect(session, state.index, scene.dataVersion, command?.sequence, scene.isCardSettled, scene.padding, state.width, state.height) {
+    LaunchedEffect(
+        session, state.index, scene.dataVersion, command?.sequence, scene.isCardSettled, scene.padding, state.width, state.height,
+    ) {
         val active = session ?: return@LaunchedEffect
         try {
             if (command == null) active.dropPendingCommand()
