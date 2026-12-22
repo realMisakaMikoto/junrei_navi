@@ -715,6 +715,8 @@ private class FakeTourPlanDao(
         entities[entity.id] = entity
     }
 
+    override suspend fun delete(id: String) { entities.remove(id) }
+
     override suspend fun finishLegacyMigration(id: String, storedTourJson: String, updatedAtEpochMillis: Long) {
         error("Not used")
     }

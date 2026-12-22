@@ -283,6 +283,8 @@ private class RecoveryLookupDao(
 
     override suspend fun upsert(entity: TourPlanEntity) = error("Not used")
 
+    override suspend fun delete(id: String) = error("Not used")
+
     override suspend fun finishLegacyMigration(
         id: String,
         storedTourJson: String,

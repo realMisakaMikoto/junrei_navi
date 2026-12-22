@@ -18,6 +18,7 @@ object TestTags {
     const val TRIP_PILL = "trip-pill"
     const val TRIP_PLAN = "trip-plan"
     const val TRIP_CLEAR = "trip-clear"
+    const val TRIP_DELETE = "trip-delete"
     const val SETTINGS = "settings-screen"
     const val SHEET_CLOSE = "sheet-close"
     const val SHEET_LIST = "sheet-list"

@@ -96,6 +96,11 @@ object TripsCopy {
     const val CONTINUE = "继续"
     const val EMPTY = "还没有保存的行程"
     const val FAILED = "行程没加载出来"
-    fun meta(points: Int, mode: String) = "$points 个地点 · $mode"
+
+    /** How far a trip got: planned and never begun, walked to the end, or ended on the way. */
+    const val READY = "待出发"
+    const val FINISHED = "走完了"
+    const val ENDED = "已结束"
     fun progress(done: Int, total: Int) = "已到 $done / $total"
+    fun unreadable(n: Int) = "还有 $n 个行程读不出来，记录都留着"
 }

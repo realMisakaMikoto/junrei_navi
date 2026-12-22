@@ -7,6 +7,7 @@ import cn.anitabi.navigator.core.model.TravelMode
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
 
 internal fun transitScheduleLabel(
@@ -16,14 +17,9 @@ internal fun transitScheduleLabel(
     today: LocalDate,
 ): String {
     if (mode == TransitTimeMode.NOW) return "现在出发"
-    val dateLabel = when {
-        date == today -> "今天"
-        date.year == today.year -> "${date.monthValue}月${date.dayOfMonth}日"
-        else -> "${date.year}年${date.monthValue}月${date.dayOfMonth}日"
-    }
     val timeLabel = time.format(DateTimeFormatter.ofPattern("HH:mm"))
     val action = if (mode == TransitTimeMode.ARRIVE_BY) "前到达" else "出发"
-    return "$dateLabel $timeLabel $action"
+    return "${CommonCopy.day(date, today)} $timeLabel $action"
 }
 
 internal fun transitPreferenceLabel(preference: TransitRoutingPreference): String = when (preference) {

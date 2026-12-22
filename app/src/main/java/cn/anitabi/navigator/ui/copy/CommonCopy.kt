@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.copy
 
+import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -16,6 +17,7 @@ object CommonCopy {
     const val LOADING = "加载中"
     const val MORE = "更多"
     const val REMOVE = "移出"
+    const val DELETE = "删除"
     const val EXPAND = "展开"
     const val COLLAPSE = "收起"
     const val FOLDED = "已收起"
@@ -39,6 +41,15 @@ object CommonCopy {
         val m = (s % 3600) / 60
         val sec = s % 60
         return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, sec) else String.format(Locale.ROOT, "%02d:%02d", m, sec)
+    }
+
+    /** 今天, 12月22日, and the year only when it is another one. */
+    fun day(date: LocalDate, today: LocalDate): String = when {
+        date == today -> "今天"
+        date == today.minusDays(1) -> "昨天"
+        date == today.plusDays(1) -> "明天"
+        date.year == today.year -> "${date.monthValue}月${date.dayOfMonth}日"
+        else -> "${date.year}年${date.monthValue}月${date.dayOfMonth}日"
     }
 
     /** 800 米 below one kilometre, otherwise 1.2 公里. */

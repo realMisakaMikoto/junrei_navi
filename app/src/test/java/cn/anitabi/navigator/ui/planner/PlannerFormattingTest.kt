@@ -91,8 +91,12 @@ class PlannerFormattingTest {
             transitScheduleLabel(TransitTimeMode.DEPART_AT, today, LocalTime.of(12, 36), today),
         )
         assertEquals(
-            "8月1日 09:00 前到达",
+            "明天 09:00 前到达",
             transitScheduleLabel(TransitTimeMode.ARRIVE_BY, today.plusDays(1), LocalTime.of(9, 0), today),
+        )
+        assertEquals(
+            "8月2日 09:00 前到达",
+            transitScheduleLabel(TransitTimeMode.ARRIVE_BY, today.plusDays(2), LocalTime.of(9, 0), today),
         )
     }
 
