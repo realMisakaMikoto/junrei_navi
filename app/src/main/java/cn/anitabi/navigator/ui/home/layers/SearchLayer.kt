@@ -1,56 +1,35 @@
 package cn.anitabi.navigator.ui.home.layers
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
 import cn.anitabi.navigator.ui.copy.SearchCopy
 import cn.anitabi.navigator.ui.design.EmptyNote
-import cn.anitabi.navigator.ui.design.IconAction
 import cn.anitabi.navigator.ui.design.ListRow
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.SectionTitle
-import cn.anitabi.navigator.ui.design.Shapes
-import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.rowMotion
@@ -63,44 +42,9 @@ internal fun searchLayer(ctx: LayerContext) = LayerSlots(
 
 @Composable
 private fun SearchHeader(ctx: LayerContext) {
-    val c = LocalAppColors.current
-    val query = ctx.ui.selection.query
-    val focus = remember { FocusRequester() }
-    val focusManager = LocalFocusManager.current
-    // Focus once when search opens; coming back from a result keeps the keyboard closed.
-    var focused by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (!focused) {
-            focused = true
-            runCatching { focus.requestFocus() }
-        }
-    }
+    val selection = ctx.ui.selection
     Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-        BasicTextField(
-            value = query,
-            onValueChange = ctx.actions.onQuery,
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink),
-            cursorBrush = SolidColor(c.ink),
-            // The keyboard key only closes the keyboard; Bangumi is asked only from its own row.
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-            modifier = Modifier.weight(1f).focusRequester(focus).testTag(TestTags.SEARCH_FIELD),
-            decorationBox = { field ->
-                Row(
-                    Modifier.clip(Shapes.pill).background(c.surfaceMuted).heightIn(min = Size.touch).padding(start = Space.l, end = Space.xxs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = c.inkMuted, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(Space.s))
-                    Box(Modifier.weight(1f)) {
-                        if (query.isEmpty()) Text(HomeCopy.SEARCH_HINT, style = MaterialTheme.typography.bodyLarge, color = c.inkMuted, maxLines = 1)
-                        field()
-                    }
-                    if (query.isNotEmpty()) IconAction(Icons.Rounded.Close, CommonCopy.CLOSE, { ctx.actions.onQuery("") })
-                }
-            },
-        )
+        SearchField(selection.searchOpening, selection.query, ctx.actions.onQuery, Modifier.weight(1f))
         Spacer(Modifier.width(Space.xs))
         TextAction(CommonCopy.CANCEL, ctx.actions.onBack)
     }

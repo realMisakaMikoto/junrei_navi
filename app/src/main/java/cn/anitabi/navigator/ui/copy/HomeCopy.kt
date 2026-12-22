@@ -25,6 +25,7 @@ object HomeCopy {
 }
 
 object SearchCopy {
+    const val CLEAR = "清空"
     const val WORKS = "作品"
     const val POINTS = "地点"
     const val CITIES = "城市"

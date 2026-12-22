@@ -89,7 +89,7 @@ fun MapHomeRoute(
             onDetent = viewModel::setDetent,
             onPanelPresentation = viewModel::rememberPanel,
             onBack = viewModel::backPanel,
-            onOpenSearch = viewModel::openSearch,
+            onOpenSearch = { selection.startSearch(); viewModel.openSearch() },
             onQuery = selection::updateQuery,
             onSearchBangumi = selection::search,
             onBangumiWork = { anime ->
