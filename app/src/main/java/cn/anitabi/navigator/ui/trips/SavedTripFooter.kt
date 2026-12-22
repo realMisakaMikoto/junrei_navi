@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.data.repository.PlannerDraftState
@@ -121,6 +122,12 @@ internal fun DeleteTripAction(onDelete: suspend () -> Boolean, onDeleted: () -> 
 /** Places chosen at home that no saved trip has: gone for good once another trip's take their place. */
 internal fun PlannerDraftState.placesNotYetInATrip(): Int =
     draft?.takeIf { it.generatedTourId == null && it.sourceTourId == null }?.selectedPoints?.size ?: 0
+
+/** How many chosen places planning [trip] anew would take away. None while the trip has them all itself. */
+internal fun PlannerDraftState.placesLostTo(trip: SavedTour): Int {
+    val inTrip = trip.storedTour.selectedPoints.mapTo(HashSet(), PilgrimagePoint::id)
+    return if (draft?.selectedPoints.orEmpty().all { it.id in inTrip }) 0 else placesNotYetInATrip()
+}
 
 /**
  * A trip under way goes on where it was. So does one stopped with "结束": it is saved as planned
