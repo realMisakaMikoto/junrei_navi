@@ -432,6 +432,11 @@ class MapHomeScreenTest {
         composeRule.onNodeWithText(HomeCopy.PARTIAL).assertIsDisplayed()
         // Partial data still shows the spots it has.
         composeRule.onNodeWithTag(TestTags.workChip(101)).assertIsDisplayed()
+
+        harness.state = fixture().let { it.copy(data = it.data.copy(error = DiscoveryError.NETWORK)) }
+        composeRule.onNodeWithText(HomeCopy.OFFLINE).assertIsDisplayed()
+        composeRule.onNodeWithText(CommonCopy.RETRY).performClick()
+        composeRule.runOnIdle { assertEquals(2, harness.refreshRequests) }
     }
 
     @Test fun spotWithoutDetailsCanStillBeAddedAndLinksOpenOnlyOnTap() {

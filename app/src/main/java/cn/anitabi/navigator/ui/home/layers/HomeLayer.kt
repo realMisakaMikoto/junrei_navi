@@ -128,7 +128,9 @@ private fun HomeBody(ctx: LayerContext) {
             HomeDataStatus.FAILED -> item(key = "status") {
                 NoticeAction(WorkCopy.COULD_NOT_LOAD, CommonCopy.RETRY, actions.onRefresh, rowMotion(), warning = true)
             }
-            HomeDataStatus.OFFLINE -> item(key = "status") { Notice(HomeCopy.OFFLINE, rowMotion()) }
+            HomeDataStatus.OFFLINE -> item(key = "status") {
+                NoticeAction(HomeCopy.OFFLINE, CommonCopy.RETRY, actions.onRefresh, rowMotion())
+            }
             HomeDataStatus.PARTIAL -> item(key = "status") { Notice(HomeCopy.PARTIAL, rowMotion()) }
             HomeDataStatus.READY -> Unit
         }
