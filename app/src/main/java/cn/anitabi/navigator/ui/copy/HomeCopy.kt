@@ -77,6 +77,7 @@ object PointCopy {
     const val ADD = "加入行程"
     const val ADDED = "已加入"
     const val OPEN_LINK = "打开链接"
+    const val LINK_FAILED = "没能打开链接"
     const val NO_IMAGE = "没有截图"
     const val UNNAMED = "未命名地点"
     const val STRAIGHT = "直线距离"

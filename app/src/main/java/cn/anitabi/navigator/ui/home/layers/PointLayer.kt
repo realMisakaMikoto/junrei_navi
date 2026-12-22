@@ -125,7 +125,14 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?) {
             item(key = "source") { Notice(PointCopy.source(source), rowMotion()) }
         }
         point.sourceUrl?.let { url ->
-            item(key = "link") { TextAction(PointCopy.OPEN_LINK, { runCatching { uriHandler.openUri(url) } }, rowMotion().bleed(SCENE_LINK_BLEED)) }
+            item(key = "link") {
+                TextAction(
+                    PointCopy.OPEN_LINK,
+                    // A phone without a browser, or an address no app takes.
+                    { if (runCatching { uriHandler.openUri(url) }.isFailure) ctx.toast(PointCopy.LINK_FAILED) },
+                    rowMotion().bleed(SCENE_LINK_BLEED),
+                )
+            }
         }
     }
     if (viewer && point?.imageUrl != null) DiscoveryImageViewer(point.imageUrl, onClose = { viewer = false })

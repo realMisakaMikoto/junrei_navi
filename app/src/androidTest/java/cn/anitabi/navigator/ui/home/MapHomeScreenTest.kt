@@ -453,6 +453,11 @@ class MapHomeScreenTest {
         composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasText(PointCopy.OPEN_LINK))
         composeRule.onNodeWithText(PointCopy.OPEN_LINK).performClick()
         composeRule.runOnIdle { assertEquals(listOf(SOURCE_URL), harness.openedUris) }
+        composeRule.onNodeWithText(PointCopy.LINK_FAILED).assertDoesNotExist()
+
+        harness.opensUris = false
+        composeRule.onNodeWithText(PointCopy.OPEN_LINK).performClick()
+        composeRule.onNodeWithText(PointCopy.LINK_FAILED).assertIsDisplayed()
     }
 
     @Test fun imagesOffKeepsEverySpotAndItsRow() {
@@ -622,8 +627,12 @@ class MapHomeScreenTest {
         var seriesRetries = 0
         var totalFakeMaps = 0
         val openedUris = mutableListOf<String>()
+        var opensUris = true
         val uriHandler = object : UriHandler {
-            override fun openUri(uri: String) { openedUris += uri }
+            override fun openUri(uri: String) {
+                require(opensUris) { "No app takes the address" }
+                openedUris += uri
+            }
         }
 
         fun open(panel: DiscoveryPanel, series: SeriesResult? = null) {
