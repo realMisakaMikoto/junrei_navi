@@ -88,7 +88,11 @@ class DiscoveryRepository(
                 val cached = state.value.snapshot
                 if (!forced && cached != null && cached.detailsCurrent &&
                     now() - cached.checkedAtMillis in 0 until UPDATE_INTERVAL_MILLIS
-                ) continue
+                ) {
+                    // The places are known to be current, whatever went wrong since they were checked.
+                    mutableState.update { it.copy(error = null) }
+                    continue
+                }
                 mutableState.update { it.copy(refreshing = true, error = null) }
                 updateRound()
             } catch (cancelled: CancellationException) {
@@ -97,7 +101,10 @@ class DiscoveryRepository(
                 }
                 throw cancelled
             } catch (failure: Exception) {
-                mutableState.update { it.copy(error = failure.toDiscoveryError()) }
+                val error = failure.toDiscoveryError()
+                // An update the user asked for is still owed when there is a network again.
+                if (error == DiscoveryError.NETWORK) synchronized(workLock) { pendingForce = pendingForce || forced }
+                mutableState.update { it.copy(error = error) }
             } finally {
                 mutableState.update { it.copy(refreshing = false) }
             }
@@ -114,6 +121,19 @@ class DiscoveryRepository(
         } else {
             updateJob?.cancel()
             subjectRequests.values.toList().forEach { it.cancel() }
+        }
+    }
+
+    /**
+     * The phone has a network it did not have before: what failed without one is tried again. A round
+     * that is under way is followed by another, because its first requests may have come too early.
+     * The second one ends at once when nothing is missing.
+     */
+    fun onNetworkAvailable() {
+        synchronized(workLock) {
+            if (updateJob == null && state.value.error != DiscoveryError.NETWORK) return
+            pendingRefresh = true
+            if (foreground && updateJob == null) startRefreshLocked()
         }
     }
 
@@ -221,18 +241,29 @@ class DiscoveryRepository(
             return networkMutex.withLock {
                 currentCoroutineContext().ensureActive()
                 if (!foreground) throw CancellationException("Discovery is paused")
-                if (lastRequestAt != Long.MIN_VALUE) delay((requestIntervalMillis - (now() - lastRequestAt)).coerceAtLeast(0))
+                // Bounded on both sides: a phone clock that was set back must not turn a second into hours.
+                if (lastRequestAt != Long.MIN_VALUE) {
+                    delay((requestIntervalMillis - (now() - lastRequestAt)).coerceIn(0, requestIntervalMillis))
+                }
                 currentCoroutineContext().ensureActive()
                 if (!foreground) throw CancellationException("Discovery is paused")
                 lastRequestAt = now()
                 trace.end(queued)
-                block().also { currentCoroutineContext().ensureActive() }
+                block().also {
+                    currentCoroutineContext().ensureActive()
+                    clearNetworkError()
+                }
             }
         } catch (cancelled: CancellationException) {
             trace.end(queued, DiscoveryLoadOutcome.CANCELLED)
             trace.increment(DiscoveryLoadCounter.CANCELLED_WORK_COUNT)
             throw cancelled
         }
+    }
+
+    /** Something answered, so a message about the network no longer holds. */
+    private fun clearNetworkError() = mutableState.update {
+        if (it.error == DiscoveryError.NETWORK) it.copy(error = null) else it
     }
 
     private suspend fun <T> withSnapshotLock(block: suspend () -> T): T {
@@ -282,5 +313,7 @@ private fun DiscoverySnapshot?.orEmptyPages(): Set<Int> = this?.loadedPages.orEm
 
 private fun Exception.toDiscoveryError(): DiscoveryError = when (this) {
     is DiscoveryFormatException, is ApiException.InvalidResponse -> DiscoveryError.INVALID_DATA
+    is ApiException.Network -> DiscoveryError.NETWORK
+    is ApiException -> DiscoveryError.SERVICE
     else -> DiscoveryError.NETWORK
 }

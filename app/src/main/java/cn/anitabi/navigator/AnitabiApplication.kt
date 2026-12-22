@@ -3,6 +3,7 @@ package cn.anitabi.navigator
 import android.app.Application
 import android.content.Context
 import cn.anitabi.navigator.data.images.createAppImageLoader
+import cn.anitabi.navigator.data.network.watchForNetwork
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 
@@ -18,6 +19,7 @@ open class AnitabiApplication : Application(), SingletonImageLoader.Factory {
         discoveryDiagnostics.trace.mark(cn.anitabi.navigator.data.discovery.DiscoveryLoadPhase.LAUNCH)
         if (!initializeContainerOnCreate()) return
         container.telemetryConsentController.applyStoredConsent()
+        watchForNetwork(this) { container.discoveryRepository.onNetworkAvailable() }
     }
 
     override fun newImageLoader(context: Context): ImageLoader = createAppImageLoader(context)
