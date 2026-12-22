@@ -50,11 +50,16 @@ internal fun goalOf(plan: TourPlan, part: List<TourLeg>): String {
  * goes on to the first place that is not reached yet.
  */
 internal fun headedForId(plan: TourPlan, state: NavigationRuntimeState): String? {
-    val progress = state.progress
-    if (plan.legs.isEmpty()) return plan.orderedPoints.firstOrNull { it.id !in progress?.completedPointIds.orEmpty() }?.id
-    val index = progress?.legIndex ?: 0
-    val ahead = plan.legsToNextPlace(if (progress?.state in LEG_BEHIND_STATES) index + 1 else index)
-    return (ahead.lastOrNull() ?: plan.legs.last()).destinationPointId
+    if (plan.legs.isEmpty()) {
+        return plan.orderedPoints.firstOrNull { it.id !in state.progress?.completedPointIds.orEmpty() }?.id
+    }
+    return (legsAhead(plan, state).lastOrNull() ?: plan.legs.last()).destinationPointId
+}
+
+/** The way to the next place from the leg under way on; at a place from the leg after it. */
+private fun legsAhead(plan: TourPlan, state: NavigationRuntimeState): List<TourLeg> {
+    val index = state.progress?.legIndex ?: 0
+    return plan.legsToNextPlace(if (state.progress?.state in LEG_BEHIND_STATES) index + 1 else index)
 }
 
 internal fun headedForName(plan: TourPlan, state: NavigationRuntimeState): String? = placeName(plan, headedForId(plan, state))
@@ -62,7 +67,7 @@ internal fun headedForName(plan: TourPlan, state: NavigationRuntimeState): Strin
 /** The ride the card has the timetable of. */
 internal data class CardRide(
     val details: TransitLegDetails,
-    /** False while the user still walks to its station. */
+    /** False while the user still walks to its station, and on a trip that was stopped. */
     val isUnderWay: Boolean,
 )
 
@@ -72,9 +77,9 @@ internal data class CardRide(
  */
 internal fun cardRide(plan: TourPlan, state: NavigationRuntimeState): CardRide? {
     if (navigationKind(plan, state) != NavigationKind.TRANSIT || isTerminal(state.progress?.state)) return null
-    val ahead = plan.legsToNextPlace(activeLegIndex(plan, state))
+    val ahead = legsAhead(plan, state)
     val ride = ahead.firstNotNullOfOrNull(TourLeg::transit) ?: return null
-    return CardRide(ride, isUnderWay = ahead.first().transit != null)
+    return CardRide(ride, isUnderWay = state.isRunning && ahead.first().transit != null)
 }
 
 /** What the open card is about. Its list starts at the top again when this changes, and only then. */

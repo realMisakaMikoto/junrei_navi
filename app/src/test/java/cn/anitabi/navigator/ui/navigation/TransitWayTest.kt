@@ -47,6 +47,14 @@ class TransitWayTest {
     }
 
     @Test
+    fun `on a trip that was stopped no ride is under way, and the one to the place it is at is over`() {
+        val direct = with(fixtures) { transitPlan(ride(subway).copy(destinationPointId = a.id), walk(), ride(bus), walk(to = b)) }
+        fun stopped(state: NavigationState) = cardRide(direct, fixtures.running(direct, state).copy(isRunning = false))
+        assertEquals(CardRide(subway, isUnderWay = false), stopped(NavigationState.NAVIGATING))
+        assertEquals(CardRide(bus, isUnderWay = false), stopped(NavigationState.DWELLING))
+    }
+
+    @Test
     fun `a new part of the trip begins with the ride and with the next place`() {
         assertEquals("the same walk goes on", part(legIndex = 0), part(legIndex = 1))
         val parts = listOf(part(legIndex = 1), part(legIndex = 2), part(legIndex = 3), part(legIndex = 4), part(legIndex = 5))

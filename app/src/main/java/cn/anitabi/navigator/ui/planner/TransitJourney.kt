@@ -80,13 +80,9 @@ internal data class JourneyRow(
             leg.transit?.run { departurePlatform != null || arrivalPlatform != null || intermediateStops.isNotEmpty() } == true
 }
 
-/**
- * The walks and rides of this part in their order. A walk is one row however many turns it has.
- * Between two stops at the same spot some services list one of no length, which is no step.
- */
+/** The walks and rides of this part in their order. A walk is one row however many turns it has. */
 internal fun TransitJourneySection.rows(plan: TourPlan): List<JourneyRow> {
-    val joined = legs.withJoinedWalks()
-    val steps = joined.filter { it.isRide() || it.distanceMeters > 0.0 || it.durationSeconds > 0.0 }.ifEmpty { joined }
+    val steps = legs.withJoinedWalks().withoutEmptyWalks()
     return steps.mapIndexed { index, leg ->
         if (leg.isRide()) return@mapIndexed JourneyRow(leg, leg.rideName())
         val goal = goalOf(plan, steps.drop(index))
@@ -97,6 +93,15 @@ internal fun TransitJourneySection.rows(plan: TourPlan): List<JourneyRow> {
 
 private fun TourLeg.turns(): List<String> =
     steps.map(RouteStep::instruction).filterNot { it.isBlank() || namesOnlyTheGoal(it) }
+
+/**
+ * Between two stops at the same spot some services list a walk of no length, which is no step. At
+ * the end of a part it is the one that names the place, and the step before it leads there.
+ */
+private fun List<TourLeg>.withoutEmptyWalks(): List<TourLeg> {
+    val steps = filter { it.isRide() || it.distanceMeters > 0.0 || it.durationSeconds > 0.0 }.ifEmpty { return this }
+    return steps.dropLast(1) + steps.last().copy(destinationPointId = last().destinationPointId)
+}
 
 /** A walk that comes in several legs, one for every turn, is one row like any other walk. */
 private fun List<TourLeg>.withJoinedWalks(): List<TourLeg> = fold(emptyList()) { rows, leg ->
