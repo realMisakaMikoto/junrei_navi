@@ -96,6 +96,9 @@ suspend fun editActiveTourFuture(
     val workingPlan = currentPlan.copy(
         selectedPoints = selectedPoints,
         orderedPoints = lockedOrderedPoints + orderedFuturePoints,
+        // Taking a place out says nothing about the order of the others; moving or adding one does.
+        isOrderByHand = currentPlan.isOrderByHand ||
+            orderedFuturePoints != originalFuturePoints.filter { it in orderedFuturePoints },
     )
     if (orderedFuturePoints == originalFuturePoints) {
         return ActiveTourEditResult(plan = currentPlan, progress = currentProgress)

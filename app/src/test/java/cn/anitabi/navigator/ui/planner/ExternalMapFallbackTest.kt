@@ -142,6 +142,7 @@ class ExternalMapFallbackTest {
         assertEquals(ExternalMapApp.AMAP, plan.externalMap)
         assertEquals(listOf("point-3", "point-1", "point-2"), plan.orderedPoints.map { it.id })
         assertEquals(plan.orderedPoints.map { it.id }, plan.legs.map { it.destinationPointId })
+        assertTrue(plan.isOrderByHand)
     }
 
     @Test

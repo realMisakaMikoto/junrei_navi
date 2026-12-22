@@ -18,6 +18,7 @@ import cn.anitabi.navigator.core.region.JapanRegion
 import java.time.OffsetDateTime
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -78,6 +79,7 @@ class ActiveTourEditorTest {
         )
 
         assertEquals(listOf("current", "move", "inserted", "keep"), result.plan.orderedPoints.map { it.id })
+        assertTrue("leaving the route must not sort this again", result.plan.isOrderByHand)
         assertEquals(result.plan.orderedPoints.map { it.id }, result.plan.selectedPoints.map { it.id })
         assertEquals(plan.id, result.plan.id)
         assertEquals(progress, result.progress)
@@ -93,6 +95,21 @@ class ActiveTourEditorTest {
             road.directionRequests.single(),
         )
         assertEquals(0, road.matrixCalls)
+    }
+
+    @Test
+    fun `taking a later stop out leaves it open whose order the others are in`() = runBlocking {
+        val points = listOf(point("current", 1.0), point("delete", 2.0), point("keep", 3.0), point("last", 4.0))
+        val plan = plan(points = points, mode = TravelMode.WALK)
+        suspend fun edited(current: TourPlan) = editActiveTourFuture(
+            currentPlan = current,
+            currentProgress = progress(current, legIndex = 0),
+            orderedFuturePoints = points.drop(2),
+            planner = planner(road = RecordingRoadProvider(), classifyRegion = { JapanRegion.NON_JAPAN }),
+        ).plan
+
+        assertFalse(edited(plan).isOrderByHand)
+        assertTrue(edited(plan.copy(isOrderByHand = true)).isOrderByHand)
     }
 
     @Test

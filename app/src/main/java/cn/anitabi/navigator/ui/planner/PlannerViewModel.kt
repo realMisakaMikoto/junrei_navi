@@ -485,7 +485,7 @@ class PlannerViewModel(
     fun applyManualOrder() {
         val current = state.value
         if (current.isLoading || current.isSavedTrip) return
-        val plan = current.plan ?: return
+        val plan = current.plan?.copy(isOrderByHand = true) ?: return
         launchPlanning({ plan.copy(orderedPoints = current.draftOrder).forExternalMap() }) { isCurrent ->
             val draftRevision = matchingDraftRevision(current)
             val updated = planner.rebuild(plan.leavingNow(clock), current.draftOrder)
