@@ -6,9 +6,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.os.Bundle
 import android.os.IBinder
-import android.os.ResultReceiver
 import androidx.core.app.NotificationCompat
 import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.MainActivity
@@ -22,6 +20,7 @@ import cn.anitabi.navigator.core.navigation.NavigationEngine
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
 import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.core.navigation.afterRouteRefresh
+import cn.anitabi.navigator.core.navigation.stageOf
 import cn.anitabi.navigator.core.routing.isExternalMapFailure
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
@@ -55,11 +54,6 @@ class NavigationService : Service() {
     private lateinit var voice: NavigationVoice
     private var stopping = false
     private var navigationGeneration = 0L
-
-    private data class PendingReload(
-        val tourId: String,
-        val receiver: ResultReceiver,
-    )
 
     private data class PersistedNavigationStop(
         val plan: TourPlan,
@@ -104,7 +98,7 @@ class NavigationService : Service() {
     }
 
     override fun onDestroy() {
-        pendingReload?.receiver?.sendError("Navigation service stopped before the tour reloaded")
+        pendingReload?.failed()
         pendingReload = null
         locationUpdates.stop()
         ticker?.cancel()
@@ -120,14 +114,8 @@ class NavigationService : Service() {
 
     private fun reloadNavigation(intent: Intent, startId: Int) {
         val tourId = intent.getStringExtra(EXTRA_TOUR_ID)
-        if (tourId.isNullOrBlank()) {
-            intent.resultReceiver()?.sendError("Missing tour to reload")
-            return
-        }
         supersedePendingReload()
-        intent.resultReceiver()?.let { receiver ->
-            pendingReload = PendingReload(tourId, receiver)
-        }
+        pendingReload = tourId?.let { PendingReload.from(intent, it) }
         startNavigation(tourId, startId, preservePendingReload = true)
     }
 
@@ -318,9 +306,7 @@ class NavigationService : Service() {
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (_: ConcurrentTourUpdateException) {
-                    if (expectedGeneration == navigationGeneration && !stopping) {
-                        startNavigation(currentPlan.id, preservePendingReload = true)
-                    }
+                    loadChangedTrip(currentPlan, expectedGeneration)
                     return@launch
                 } catch (_: Exception) {
                     if (expectedGeneration == navigationGeneration && !stopping) {
@@ -330,6 +316,10 @@ class NavigationService : Service() {
                             expectedGeneration = expectedGeneration,
                         )
                     }
+                    return@launch
+                }
+                if (committed.plan != currentPlan) {
+                    loadChangedTrip(currentPlan, expectedGeneration)
                     return@launch
                 }
                 finishPersistedTerminalIfCurrent(
@@ -342,6 +332,15 @@ class NavigationService : Service() {
         updateNotification(displayedText)
         voice.speak(displayedText, update.announcementKey)
         refreshTransitWhenNeeded(update, expectedGeneration)
+    }
+
+    /**
+     * Goes on with what is saved now, after somebody changed the trip while [oldPlan] was running.
+     * A new route that has taken its place meanwhile is what was saved last, so there is nothing to do.
+     */
+    private fun loadChangedTrip(oldPlan: TourPlan, expectedGeneration: Long) {
+        if (expectedGeneration != navigationGeneration || stopping || plan !== oldPlan) return
+        startNavigation(oldPlan.id, preservePendingReload = true)
     }
 
     private fun finishPersistedTerminalIfCurrent(
@@ -439,9 +438,11 @@ class NavigationService : Service() {
                 updatedPlan = updatedPlan,
                 updatedProgress = updatedProgress,
             )
+            // The user may have made a turn on the old route while this was written, but reached no place.
+            val now = engine?.progress
             if (
-                !saved || expectedGeneration != navigationGeneration ||
-                stopping || engine?.progress != current
+                !saved || expectedGeneration != navigationGeneration || stopping ||
+                now == null || oldPlan.stageOf(now) != oldPlan.stageOf(current)
             ) return
             container.tourRepository.noteRuntimeProgress(updatedProgress)
             plan = updatedPlan
@@ -515,16 +516,12 @@ class NavigationService : Service() {
             return
         }
         val runtime = NavigationRuntime.state.value
-        if (runtime.plan?.id != tourId || !runtime.isRunning) {
-            request.receiver.sendError("The reloaded navigation is not active")
-        } else {
-            request.receiver.send(RESULT_RELOADED, Bundle.EMPTY)
-        }
+        if (runtime.plan?.id == tourId && runtime.isRunning) request.reloaded() else request.failed()
         pendingReload = null
     }
 
     private fun supersedePendingReload() {
-        pendingReload?.receiver?.send(RESULT_RELOAD_SUPERSEDED, Bundle.EMPTY)
+        pendingReload?.superseded()
         pendingReload = null
     }
 
@@ -671,7 +668,7 @@ class NavigationService : Service() {
                 ?: NavigationRuntime.state.value.progress?.takeIf { it.tourId == loadedPlan.id }
         }
         val progress = currentPlan?.let { resumableProgressAfterFailure(expectedProgress) }
-        pendingReload?.receiver?.sendError(message)
+        pendingReload?.failed()
         pendingReload = null
         locationUpdates.stop()
         ticker?.cancel()
@@ -776,7 +773,7 @@ class NavigationService : Service() {
     private fun stopAfterForegroundPromotionFailure(message: String, startId: Int?) {
         ++navigationGeneration
         stopping = true
-        pendingReload?.receiver?.sendError(message)
+        pendingReload?.failed()
         pendingReload = null
         locationUpdates.stop()
         ticker?.cancel()
@@ -836,21 +833,6 @@ internal fun shouldFinalizePersistedTerminalNavigation(
         !stopping &&
         currentPlan == persistedPlan &&
         currentProgress == persistedProgress
-
-@Suppress("DEPRECATION")
-private fun Intent.resultReceiver(): ResultReceiver? =
-    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-        getParcelableExtra(NavigationService.EXTRA_RESULT_RECEIVER, ResultReceiver::class.java)
-    } else {
-        getParcelableExtra(NavigationService.EXTRA_RESULT_RECEIVER)
-    }
-
-private fun ResultReceiver.sendError(message: String) {
-    send(
-        NavigationService.RESULT_ERROR,
-        Bundle().apply { putString(NavigationService.EXTRA_RESULT_MESSAGE, message) },
-    )
-}
 
 internal fun tryLocationForegroundPromotion(
     promote: () -> Unit,

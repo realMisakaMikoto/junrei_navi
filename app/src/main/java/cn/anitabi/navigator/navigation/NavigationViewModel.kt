@@ -1,18 +1,12 @@
 package cn.anitabi.navigator.navigation
 
 import android.app.Application
-import android.app.Service
 import android.content.Intent
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.ResultReceiver
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
@@ -22,33 +16,25 @@ import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.model.withVisitedStopsFirst
 import cn.anitabi.navigator.core.region.JapanRegionDataException
 import cn.anitabi.navigator.core.region.TerritoryRegionDataException
-import cn.anitabi.navigator.core.routing.ActiveTourEditException
-import cn.anitabi.navigator.core.routing.MixedTransitRegionException
 import cn.anitabi.navigator.core.routing.TourPlanner
-import cn.anitabi.navigator.core.routing.editActiveTourFuture
+import cn.anitabi.navigator.data.network.isPhoneOffline
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.StoredRoutingError
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
-import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
 
 class NavigationViewModel(
     application: Application,
     private val repository: TourRepository,
-    private val planner: TourPlanner,
+    planner: TourPlanner,
 ) : AndroidViewModel(application) {
     val state: StateFlow<NavigationRuntimeState> = NavigationRuntime.state
-    private val mutableEditState = MutableStateFlow(ActiveTourEditUiState())
-    val editState: StateFlow<ActiveTourEditUiState> = mutableEditState.asStateFlow()
+    private val laterStops = LaterStopsEditor(repository, planner, ServiceGuidance(application)) { isPhoneOffline(application) }
+    val editState: StateFlow<ActiveTourEditUiState> = laterStops.state
 
     init {
         viewModelScope.launch {
@@ -217,9 +203,6 @@ class NavigationViewModel(
         app.stopService(Intent(app, other))
     }
 
-    private fun serviceFor(plan: TourPlan): Class<out Service> =
-        if (plan.externalMap == null) NavigationService::class.java else ExternalNavigationService::class.java
-
     private fun waitingState(plan: TourPlan, progress: NavigationProgress) = NavigationRuntimeState(
         plan = plan,
         progress = progress,
@@ -254,229 +237,19 @@ class NavigationViewModel(
         )
     }
 
-    fun openFutureEditor(availablePoints: List<PilgrimagePoint>) {
-        val currentPlan = state.value.plan ?: return
-        val progress = state.value.progress ?: return
-        val recoveredBetweenLegs = progress.legIndex == -1 &&
-            progress.state in setOf(NavigationState.DWELLING, NavigationState.NEXT_STOP)
-        val currentPointIndex = if (recoveredBetweenLegs) {
-            -1
-        } else {
-            val currentPointId = currentPlan.legs.indices
-                .drop(progress.legIndex.coerceAtLeast(0))
-                .firstNotNullOfOrNull { currentPlan.legs[it].destinationPointId }
-                ?: return
-            currentPlan.orderedPoints.indexOfFirst { it.id == currentPointId }
-                .takeIf { it >= 0 }
-                ?: return
-        }
-        val locked = currentPlan.orderedPoints.take(currentPointIndex + 1)
-            .mapTo(mutableSetOf()) { it.id } + progress.completedPointIds
-        val candidates = (availablePoints + currentPlan.selectedPoints)
-            .distinctBy(PilgrimagePoint::id)
-            .filterNot { it.id in locked }
-        mutableEditState.value = ActiveTourEditUiState(
-            isOpen = true,
-            futurePoints = currentPlan.orderedPoints.drop(currentPointIndex + 1),
-            availablePoints = candidates,
-            lockedPointIds = locked,
-            fixedEndPointId = currentPlan.orderedPoints.lastOrNull()?.id
-                ?.takeIf { currentPlan.endPolicy == EndPolicy.FIXED },
-        )
-    }
+    fun openFutureEditor(availablePoints: List<PilgrimagePoint>) = laterStops.open(availablePoints)
 
-    fun closeFutureEditor() {
-        mutableEditState.value = ActiveTourEditUiState()
-    }
+    fun closeFutureEditor() = laterStops.close()
 
-    fun addFuturePoint(pointId: String) {
-        mutableEditState.update { current ->
-            val point = current.availablePoints.firstOrNull { it.id == pointId } ?: return@update current
-            if (
-                current.fixedEndPointId != null &&
-                current.fixedEndPointId in current.lockedPointIds
-            ) return@update current
-            if (current.futurePoints.any { it.id == pointId }) current
-            else {
-                val updated = current.futurePoints.toMutableList()
-                val fixedEndIndex = updated.indexOfFirst { it.id == current.fixedEndPointId }
-                updated.add(if (fixedEndIndex >= 0) fixedEndIndex else updated.size, point)
-                current.copy(futurePoints = updated, errorMessage = null)
-            }
-        }
-    }
+    fun addFuturePoint(pointId: String) = laterStops.add(pointId)
 
-    fun removeFuturePoint(pointId: String) {
-        mutableEditState.update { current ->
-            if (pointId == current.fixedEndPointId) return@update current
-            current.copy(
-                futurePoints = current.futurePoints.filterNot { it.id == pointId },
-                errorMessage = null,
-            )
-        }
-    }
+    fun removeFuturePoint(pointId: String) = laterStops.remove(pointId)
 
-    fun moveFuturePoint(index: Int, delta: Int) {
-        mutableEditState.update { current ->
-            val target = index + delta
-            if (index !in current.futurePoints.indices || target !in current.futurePoints.indices) return@update current
-            if (
-                current.futurePoints[index].id == current.fixedEndPointId ||
-                current.futurePoints[target].id == current.fixedEndPointId
-            ) return@update current
-            val moved = current.futurePoints.toMutableList()
-            val point = moved.removeAt(index)
-            moved.add(target, point)
-            current.copy(futurePoints = moved, errorMessage = null)
-        }
-    }
+    fun moveFuturePoint(index: Int, delta: Int) = laterStops.move(index, delta)
 
     fun saveFuturePoints() {
-        val draft = editState.value
-        if (!draft.isOpen || draft.isSaving) return
-        val currentPlan = state.value.plan ?: return
-        val currentProgress = state.value.progress ?: return
-        viewModelScope.launch {
-            mutableEditState.update { it.copy(isSaving = true, errorMessage = null) }
-            try {
-                val result = editActiveTourFuture(
-                    currentPlan = currentPlan,
-                    currentProgress = currentProgress,
-                    orderedFuturePoints = draft.futurePoints,
-                    planner = planner,
-                )
-                if (result.plan == currentPlan && result.progress == currentProgress) {
-                    mutableEditState.value = ActiveTourEditUiState()
-                    return@launch
-                }
-                val beforeSave = NavigationRuntime.state.value
-                if (beforeSave.plan != currentPlan || beforeSave.progress != currentProgress) {
-                    throw ActiveTourEditException("Navigation state changed while editing")
-                }
-                val saved = repository.saveActiveEditIfCurrent(
-                    expectedPlan = currentPlan,
-                    expectedProgress = currentProgress,
-                    updatedPlan = result.plan,
-                    updatedProgress = result.progress,
-                )
-                if (!saved) throw ActiveTourEditException("Navigation state changed while saving")
-                if (!beforeSave.isRunning) {
-                    NavigationRuntime.update {
-                        it.copy(
-                            plan = result.plan,
-                            progress = result.progress,
-                            isRunning = false,
-                            isRerouting = false,
-                            errorMessage = null,
-                        )
-                    }
-                    mutableEditState.value = ActiveTourEditUiState()
-                    return@launch
-                }
-                val reloadResult = requestTourReload(result.plan)
-                if (reloadResult == TourReloadResult.SUPERSEDED) {
-                    mutableEditState.update {
-                        it.copy(
-                            isSaving = false,
-                            errorMessage = "新的导航操作已接管，保存结果尚未确认，请重试",
-                        )
-                    }
-                    return@launch
-                }
-                if (reloadResult == TourReloadResult.TIMED_OUT) {
-                    mutableEditState.update {
-                        it.copy(
-                            isSaving = false,
-                            errorMessage = "保存结果尚未确认，导航仍在重新加载，请稍后重试",
-                        )
-                    }
-                    return@launch
-                }
-                val reloaded = NavigationRuntime.state.value
-                if (
-                    reloadResult != TourReloadResult.RELOADED ||
-                    reloaded.plan != result.plan ||
-                    !reloaded.isRunning
-                ) {
-                    val latestPersisted = runCatching { repository.get(result.plan.id) }.getOrNull()
-                    if (!activeEditPlanStillPersisted(result.plan, latestPersisted)) {
-                        mutableEditState.update {
-                            it.copy(
-                                isSaving = false,
-                                errorMessage = "导航进度已变化，后续点未保存，请重试",
-                            )
-                        }
-                        return@launch
-                    }
-                    val activeTourId = ActiveNavigationStore.get(getApplication())
-                    if (
-                        shouldStopAfterReloadFailure(
-                            requestedPlan = result.plan,
-                            requestedProgress = result.progress,
-                            expectedRuntimePlan = currentPlan,
-                            expectedRuntimeProgress = currentProgress,
-                            latestPersisted = latestPersisted,
-                            runtime = reloaded,
-                            activeTourId = activeTourId,
-                        )
-                    ) {
-                        val app = getApplication<Application>()
-                        app.stopService(Intent(app, serviceFor(result.plan)))
-                        val message = "后续点已保存，但导航已暂停，请手动恢复"
-                        NavigationRuntime.set(
-                            NavigationRuntimeState(
-                                plan = result.plan,
-                                progress = result.progress,
-                                instruction = message,
-                                isRunning = false,
-                                errorMessage = message,
-                            ),
-                        )
-                    }
-                }
-                mutableEditState.value = ActiveTourEditUiState()
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (exception: Exception) {
-                val message = when (exception) {
-                    is MixedTransitRegionException -> exception.message
-                    is JapanRegionDataException, is TerritoryRegionDataException -> RouteErrorCopy.REGION_DATA
-                    is ActiveTourEditException -> "无法保存后续点，请保持已完成点和当前点不变"
-                    else -> exception.message ?: "无法保存后续点，请稍后重试"
-                }
-                mutableEditState.update { it.copy(isSaving = false, errorMessage = message) }
-            }
-        }
+        viewModelScope.launch { laterStops.save() }
     }
-
-    private suspend fun requestTourReload(plan: TourPlan): TourReloadResult =
-        withTimeoutOrNull(RELOAD_TIMEOUT_MILLIS) {
-        suspendCancellableCoroutine { continuation ->
-            val receiver = object : ResultReceiver(Handler(Looper.getMainLooper())) {
-                override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
-                    if (continuation.isActive) {
-                        continuation.resume(
-                            when (resultCode) {
-                                NavigationService.RESULT_RELOADED -> TourReloadResult.RELOADED
-                                NavigationService.RESULT_RELOAD_SUPERSEDED -> TourReloadResult.SUPERSEDED
-                                else -> TourReloadResult.FAILED
-                            },
-                        )
-                    }
-                }
-            }
-            val isExternal = plan.externalMap != null
-            val intent = Intent(getApplication(), serviceFor(plan))
-                .setAction(if (isExternal) ExternalNavigationService.ACTION_RELOAD else NavigationService.ACTION_RELOAD_TOUR)
-                .putExtra(NavigationService.EXTRA_TOUR_ID, plan.id)
-                .putExtra(NavigationService.EXTRA_RESULT_RECEIVER, receiver)
-            try {
-                ContextCompat.startForegroundService(getApplication(), intent)
-            } catch (_: RuntimeException) {
-                if (continuation.isActive) continuation.resume(TourReloadResult.FAILED)
-            }
-        }
-    } ?: TourReloadResult.TIMED_OUT
 
     class Factory(
         private val application: Application,
@@ -545,56 +318,9 @@ internal fun navigationRuntimeAfterColdRecovery(
     }
 }
 
-internal fun shouldStopAfterReloadFailure(
-    requestedPlan: TourPlan,
-    requestedProgress: NavigationProgress,
-    expectedRuntimePlan: TourPlan,
-    expectedRuntimeProgress: NavigationProgress,
-    latestPersisted: SavedTour?,
-    runtime: NavigationRuntimeState,
-    activeTourId: String?,
-): Boolean {
-    return activeTourId == requestedPlan.id &&
-        latestPersisted?.plan == requestedPlan &&
-        latestPersisted.progress == requestedProgress &&
-        runtime.plan == expectedRuntimePlan &&
-        runtime.progress == expectedRuntimeProgress
-}
-
-internal fun activeEditPlanStillPersisted(
-    requestedPlan: TourPlan,
-    latestPersisted: SavedTour?,
-): Boolean = latestPersisted?.plan == requestedPlan
-
-internal enum class TourReloadResult {
-    RELOADED,
-    SUPERSEDED,
-    TIMED_OUT,
-    FAILED,
-}
-
-data class ActiveTourEditUiState(
-    val isOpen: Boolean = false,
-    val futurePoints: List<PilgrimagePoint> = emptyList(),
-    val availablePoints: List<PilgrimagePoint> = emptyList(),
-    val lockedPointIds: Set<String> = emptySet(),
-    val fixedEndPointId: String? = null,
-    val isSaving: Boolean = false,
-    val errorMessage: String? = null,
-) {
-    val addablePoints: List<PilgrimagePoint>
-        get() = if (fixedEndPointId != null && fixedEndPointId in lockedPointIds) {
-            emptyList()
-        } else {
-            availablePoints.filter { candidate -> futurePoints.none { it.id == candidate.id } }
-        }
-}
-
 private val RECOVERABLE_LEGACY_STATES = setOf(
     NavigationState.NAVIGATING,
     NavigationState.ARRIVING,
     NavigationState.DWELLING,
     NavigationState.NEXT_STOP,
 )
-
-private const val RELOAD_TIMEOUT_MILLIS = 10_000L

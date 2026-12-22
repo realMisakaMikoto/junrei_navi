@@ -52,6 +52,7 @@ import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import cn.anitabi.navigator.ui.trips.SavedTripRoute
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.FutureStopsCopy
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.SavedTripCopy
 import cn.anitabi.navigator.ui.trips.MemoryTourDao
 import cn.anitabi.navigator.ui.trips.SavedTripActions
@@ -318,7 +319,7 @@ class FrontendRemainingFlowsTest {
         const val DELETE = CommonCopy.REMOVE
         const val SAVE = FutureStopsCopy.SAVE
         const val CANCEL = CommonCopy.CANCEL
-        const val EDIT_FAILED = "\u65e0\u6cd5\u4fdd\u5b58\u540e\u7eed\u70b9\uff0c\u8bf7\u4fdd\u6301\u5df2\u5b8c\u6210\u70b9\u548c\u5f53\u524d\u70b9\u4e0d\u53d8"
+        const val EDIT_FAILED = NavigationMessageCopy.EDIT_CLOSED
         const val CLOSE_IMAGE = "\u5173\u95ed\u56fe\u7247"
         const val IMAGE_FAILED = "\u56fe\u7247\u8fde\u63a5\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u7f51\u7edc\u540e\u91cd\u8bd5"
         const val IMAGE_OK = "https://image.anitabi.cn/synthetic-frontend-image.png"
