@@ -315,8 +315,6 @@ internal class NavigationOverlayController(
             externalTripStep(progress)?.let { openHandoff(it, plan, progress) }
         }
 
-        override fun onLeaveEarly() = withTrip { plan, progress -> openHandoff(HandoffMode.NEXT, plan, progress) }
-
         override fun onPause() {
             pause()
             openApp()

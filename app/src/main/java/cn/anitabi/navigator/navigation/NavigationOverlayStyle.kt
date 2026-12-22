@@ -10,7 +10,6 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
-import android.util.StateSet
 import android.view.View
 import androidx.compose.ui.graphics.toArgb
 import cn.anitabi.navigator.security.AppAppearance
@@ -62,14 +61,10 @@ private fun AppColors.toOverlayPalette() = OverlayPalette(
     outline = hairline.toArgb(),
 )
 
-/** One color while the view can be pressed and another while it cannot. */
-internal fun overlayStateColors(enabled: Int, disabled: Int): ColorStateList =
-    ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), StateSet.WILD_CARD), intArrayOf(disabled, enabled))
-
 /** A pill that is a little smaller than the area to touch, like the chips in the app. */
-internal fun pillOverlayBackground(colors: ColorStateList, pressed: Int, density: Float): Drawable {
+internal fun pillOverlayBackground(color: Int, pressed: Int, density: Float): Drawable {
     val pill = GradientDrawable().apply {
-        color = colors
+        setColor(color)
         cornerRadius = PILL_HEIGHT_DP / 2f * density
     }
     val sides = (PILL_SIDE_INSET_DP * density).roundToInt()

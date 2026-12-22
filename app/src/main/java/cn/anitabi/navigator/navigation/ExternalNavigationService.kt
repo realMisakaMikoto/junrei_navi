@@ -234,7 +234,7 @@ class ExternalNavigationService : Service() {
     private suspend fun handOff(request: HandoffRequest, reply: HandoffReply) {
         if (request.mode == HandoffMode.END) {
             end(request.tourId)
-            reply.done()
+            reply.done(isTripOver = false)
             return
         }
         if (trip?.plan?.id != request.tourId || trip?.progress?.isPaused == true) begin(request.tourId, resume = false)
@@ -258,7 +258,7 @@ class ExternalNavigationService : Service() {
         if (!isPossible) throw ExternalTripException(ExternalMapCopy.NOT_NOW)
         commit(next)
         if (request.mode == HandoffMode.ARRIVE || next.progress.isOver) {
-            reply.done()
+            reply.done(isTripOver = next.progress.isOver)
         } else {
             reply.open(requireNotNull(current.plan.externalMap), legUrl(current.plan, next.progress))
         }
@@ -401,7 +401,7 @@ class ExternalNavigationService : Service() {
         if (shown == null || shown.progress.isOver) return builder.build()
 
         externalTripStep(shown.progress)?.let { step ->
-            builder.addAction(0, externalTripStepLabel(shown.progress), handoffPendingIntent(REQUEST_STEP, step, shown))
+            builder.addAction(0, externalTripStepLabel(shown.plan, shown.progress), handoffPendingIntent(REQUEST_STEP, step, shown))
         }
         val (label, action) = if (shown.progress.isPaused) {
             ExternalMapCopy.RESUME to ACTION_RESUME

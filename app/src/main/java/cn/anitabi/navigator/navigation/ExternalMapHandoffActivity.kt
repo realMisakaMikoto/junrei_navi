@@ -119,7 +119,7 @@ internal sealed interface HandoffUiState {
     data object AskAboutEnding : HandoffUiState
     data class Failed(val message: String) : HandoffUiState
     data class Open(val app: ExternalMapApp, val url: String) : HandoffUiState
-    /** After the last stop the window and the notification are gone, so the app shows how the trip ended. */
+    /** After the last stop nothing is left in the map app, so this app shows how the trip ended. */
     data class Done(val isTripOver: Boolean) : HandoffUiState
 }
 
@@ -162,7 +162,7 @@ internal class HandoffViewModel(application: Application) : AndroidViewModel(app
             // The step is done and saved by now; trying again only means opening the map again.
             if (result is HandoffResult.Open) request = HandoffRequest(HandoffMode.OPEN, sent.tourId, legIndex = null)
             mutableState.value = when (result) {
-                HandoffResult.Done -> HandoffUiState.Done(isTripOver = sent.mode == HandoffMode.NEXT)
+                is HandoffResult.Done -> HandoffUiState.Done(result.isTripOver)
                 HandoffResult.AskAboutEarlyArrival -> HandoffUiState.AskAboutEarlyArrival
                 is HandoffResult.Open -> HandoffUiState.Open(result.app, result.url)
                 is HandoffResult.Failed -> HandoffUiState.Failed(result.message)
