@@ -12,6 +12,7 @@ import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.discovery.DiscoveryCity
+import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyEntry
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanelState
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
@@ -23,6 +24,9 @@ import cn.anitabi.navigator.ui.search.SearchUiState
 
 internal const val HOME_AREA_CHIP_LIMIT = 12
 internal const val HOME_NEARBY_LIMIT = 3
+
+/** About an hour by train. The nearest places of all may be a flight away, and that is not nearby. */
+internal const val HOME_NEARBY_METERS = 50_000.0
 internal const val HOME_RECENT_LIMIT = 5
 internal const val HOME_CITY_LIMIT = 6
 
@@ -167,6 +171,30 @@ internal fun homeDataStatus(data: cn.anitabi.navigator.data.discovery.DiscoveryS
     data.error == cn.anitabi.navigator.data.discovery.DiscoveryError.NETWORK -> HomeDataStatus.OFFLINE
     !data.detailsCurrent && (data.refreshing || data.loadingSubjectIds.isNotEmpty()) -> HomeDataStatus.PARTIAL
     else -> HomeDataStatus.READY
+}
+
+/** What the home card can tell about the places around the user. */
+internal sealed interface HomeNearby {
+    /** There is no position, and nobody is asking for one right now. */
+    data object Off : HomeNearby
+
+    /** The position, the places or the distances between them are still on their way. */
+    data object Looking : HomeNearby
+
+    data object None : HomeNearby
+
+    data class Found(val entries: List<DiscoveryNearbyEntry>) : HomeNearby
+}
+
+/** Null when there are no places to look among; the card then says that they could not be loaded. */
+internal fun homeNearby(discovery: DiscoveryUiState): HomeNearby? {
+    if (discovery.location == null) return if (discovery.locating) HomeNearby.Looking else HomeNearby.Off
+    if (homeDataStatus(discovery.data) == HomeDataStatus.FAILED) return null
+    val measured = discovery.shownNearby
+    if (measured == null || !discovery.data.indexAvailable) return HomeNearby.Looking
+    // The nearest come first.
+    val near = measured.entries.asSequence().takeWhile { it.distanceMeters <= HOME_NEARBY_METERS }.take(HOME_NEARBY_LIMIT).toList()
+    return if (near.isEmpty()) HomeNearby.None else HomeNearby.Found(near)
 }
 
 /**

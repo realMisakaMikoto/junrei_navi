@@ -18,6 +18,9 @@ import cn.anitabi.navigator.data.discovery.DiscoverySnapshot
 import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.data.repository.PilgrimageData
+import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyEntry
+import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyKey
+import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyResult
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanelState
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
@@ -201,6 +204,40 @@ class HomeModelTest {
         assertEquals(HomeDataStatus.OFFLINE, homeDataStatus(DiscoveryState(partial, initialized = true, error = DiscoveryError.NETWORK)))
         assertEquals(HomeDataStatus.PARTIAL, homeDataStatus(DiscoveryState(partial, initialized = true, refreshing = true)))
         assertEquals(HomeDataStatus.READY, homeDataStatus(DiscoveryState(partial, initialized = true)))
+    }
+
+    @Test fun nearbySaysWhatIsMissingUntilThereArePlaces() {
+        val here = GeoPoint(1.0, 2.0)
+        val places = DiscoverySnapshot("v1", 1, 10, listOf(subject(1, points = listOf("1::a"))), listOf(point(1, "a")))
+        val loaded = DiscoveryUiState(data = DiscoveryState(places, initialized = true))
+        assertEquals(HomeNearby.Off, homeNearby(loaded))
+        assertEquals("asked for", HomeNearby.Looking, homeNearby(loaded.copy(locating = true)))
+        val found = loaded.copy(location = here)
+        assertEquals("the list is not switched on yet", HomeNearby.Looking, homeNearby(found))
+        assertEquals("nothing is measured yet", HomeNearby.Looking, homeNearby(found.copy(nearby = true)))
+        // Without places there is a result as well, and it says nothing about what is near.
+        val nothing = found.copy(nearby = true, nearbyResult = DiscoveryNearbyResult(DiscoveryNearbyKey(0, here, emptySet()), emptyList()))
+        assertEquals(HomeNearby.Looking, homeNearby(nothing.copy(data = DiscoveryState())))
+        assertEquals(null, homeNearby(nothing.copy(data = DiscoveryState(initialized = true))))
+        assertEquals(HomeNearby.None, homeNearby(nothing))
+    }
+
+    @Test fun nearbyListsTheNearestAndNothingFarAway() {
+        val here = GeoPoint(1.0, 2.0)
+        val places = DiscoverySnapshot("v1", 1, 10, listOf(subject(1, points = listOf("1::a"))), listOf(point(1, "a")))
+        fun around(vararg meters: Double) = DiscoveryUiState(
+            data = DiscoveryState(places, initialized = true),
+            location = here,
+            nearby = true,
+            nearbyResult = DiscoveryNearbyResult(
+                DiscoveryNearbyKey(0, here, emptySet()),
+                meters.map { DiscoveryNearbyEntry("1::$it", it) },
+            ),
+        )
+        fun distances(nearby: HomeNearby?) = (nearby as HomeNearby.Found).entries.map { it.distanceMeters }
+        assertEquals(listOf(10.0, 20.0, 30.0), distances(homeNearby(around(10.0, 20.0, 30.0, 40.0))))
+        assertEquals(listOf(10.0, HOME_NEARBY_METERS), distances(homeNearby(around(10.0, HOME_NEARBY_METERS, HOME_NEARBY_METERS + 1))))
+        assertEquals(HomeNearby.None, homeNearby(around(2_000_000.0)))
     }
 
     @Test fun everyLayerHasItsOwnCardRatio() {

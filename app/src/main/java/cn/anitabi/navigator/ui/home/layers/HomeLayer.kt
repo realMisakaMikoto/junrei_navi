@@ -60,13 +60,13 @@ import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.WorkChip
 import cn.anitabi.navigator.ui.design.pressScale
 import cn.anitabi.navigator.ui.design.rowMotion
-import cn.anitabi.navigator.ui.home.HOME_NEARBY_LIMIT
 import cn.anitabi.navigator.ui.home.HomeActions
 import cn.anitabi.navigator.ui.home.HomeDataStatus
 import cn.anitabi.navigator.ui.home.OngoingTrip
 import cn.anitabi.navigator.ui.home.areaWorks
 import cn.anitabi.navigator.ui.home.homeCities
 import cn.anitabi.navigator.ui.home.homeDataStatus
+import cn.anitabi.navigator.ui.home.homeNearby
 import cn.anitabi.navigator.ui.home.recentWorks
 
 internal fun homeLayer(ctx: LayerContext) = LayerSlots(
@@ -118,10 +118,7 @@ private fun HomeBody(ctx: LayerContext) {
     val area = remember(d.visibleIds, d.pointsById, ctx.subjects) { areaWorks(d.visibleIds, d.pointsById, ctx.subjects) }
     val recent = remember(d.recentSubjectIds, ctx.subjects) { recentWorks(d.recentSubjectIds, ctx.subjects) }
     val cities = remember(d.data.snapshot?.subjects) { homeCities(d.data.snapshot?.subjects.orEmpty()) }
-    val nearbyLoading = d.nearbyKey != null && d.shownNearby == null
-    val nearby = d.shownNearby?.entries.orEmpty().take(HOME_NEARBY_LIMIT).mapNotNull { entry ->
-        d.pointsById[entry.pointId]?.let { it to entry.distanceMeters }
-    }
+    val nearby = homeNearby(d)
     val status = homeDataStatus(d.data)
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
@@ -148,27 +145,7 @@ private fun HomeBody(ctx: LayerContext) {
                 }
             }
         }
-        if (d.location == null) {
-            item(key = "nearby-title") { SectionTitle(HomeCopy.NEARBY, rowMotion()) }
-            item(key = "nearby-off") { NoticeAction(HomeCopy.NEARBY_OFF, HomeCopy.NEARBY_ON, actions.onLocate, rowMotion()) }
-        } else if (nearbyLoading || nearby.isNotEmpty()) {
-            item(key = "nearby-title") { SectionTitle(HomeCopy.NEARBY, rowMotion()) }
-            if (nearbyLoading) item(key = "nearby-loading") { Notice(CommonCopy.LOADING, rowMotion()) }
-            else items(nearby, key = { "nearby:" + it.first.id }) { (point, meters) ->
-                val subject = ctx.subjects[point.subjectId]
-                SpotRow(
-                    id = point.id,
-                    title = point.displayName,
-                    subtitle = listOfNotNull(CommonCopy.straightDistance(meters), subject?.name).joinToString(" · "),
-                    imageUrl = point.imageUrl,
-                    selected = point.id in ctx.selectedIds,
-                    color = workColor(subject?.color, point.subjectId),
-                    onOpen = { actions.onPoint(point.id, false) },
-                    onToggle = { actions.onTogglePoint(point) },
-                    modifier = rowMotion(),
-                )
-            }
-        }
+        if (nearby != null) nearbySection(ctx, nearby)
         if (recent.isNotEmpty()) {
             item(key = "recent-title") { SectionTitle(HomeCopy.RECENT, rowMotion()) }
             items(recent, key = { "recent:" + it.id }) { subject ->

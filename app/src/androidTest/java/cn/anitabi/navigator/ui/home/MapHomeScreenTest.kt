@@ -38,8 +38,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.Density
@@ -50,6 +51,7 @@ import androidx.core.view.WindowInsetsCompat
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.TerritoryRegion
+import cn.anitabi.navigator.data.discovery.DiscoveryError
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.data.discovery.DiscoverySnapshot
 import cn.anitabi.navigator.data.discovery.DiscoveryState
@@ -66,6 +68,9 @@ import cn.anitabi.navigator.ui.copy.ScopeCopy
 import cn.anitabi.navigator.ui.copy.TripCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.design.Size
+import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyEntry
+import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyKey
+import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyResult
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoverySeries
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
@@ -362,6 +367,34 @@ class MapHomeScreenTest {
         composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasText(HomeCopy.NEARBY_OFF))
         composeRule.onNodeWithText(HomeCopy.NEARBY_ON).performClick()
         composeRule.runOnIdle { assertEquals(1, harness.locateRequests) }
+    }
+
+    @Test fun nearbyKeepsItsPlaceInTheListFromTheQuestionToThePlaces() {
+        // The message about the network stays above, so the list is scrolled and not at its top.
+        val harness = Harness(fixture().let { it.copy(viewportSnapshot = null, data = it.data.copy(error = DiscoveryError.NETWORK)) })
+        show(harness)
+        val title = composeRule.onNodeWithText(HomeCopy.NEARBY)
+        composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToKey("nearby-title")
+        val top = title.assertIsDisplayed().getUnclippedBoundsInRoot().top.value
+        composeRule.onNodeWithText(HomeCopy.NEARBY_ON).performClick()
+
+        val asked = harness.state.copy(locating = true)
+        val here = GeoPoint(0.0, 0.0)
+        val located = asked.copy(locating = false, location = here)
+        val measured = DiscoveryNearbyKey(0, here, emptySet())
+        val none = located.copy(nearby = true, nearbyResult = DiscoveryNearbyResult(measured, emptyList()))
+        val found = none.copy(nearbyResult = DiscoveryNearbyResult(measured, listOf(DiscoveryNearbyEntry(id(101, 0), 120.0))))
+        listOf(
+            asked to HomeCopy.NEARBY_LOOKING,
+            located to HomeCopy.NEARBY_LOOKING,
+            none to HomeCopy.NEARBY_NONE,
+            found to "Synthetic Point 101-0",
+        ).forEach { (state, text) ->
+            composeRule.runOnIdle { harness.state = state }
+            composeRule.onNodeWithText(text).assertIsDisplayed()
+            composeRule.onNodeWithText(HomeCopy.NEARBY_ON).assertDoesNotExist()
+            assertEquals(text, top, title.assertIsDisplayed().getUnclippedBoundsInRoot().top.value, 1f)
+        }
     }
 
     @Test fun failedAndPartialDataSayWhatIsMissing() {
