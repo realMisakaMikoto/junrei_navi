@@ -72,9 +72,9 @@ class ExternalNavigationService : Service() {
                 startActivity(ExternalMapHandoffActivity.intent(this, mode, plan.id, progress.legIndex))
             },
             pause = { startService(intent(this, ACTION_PAUSE, trip?.plan?.id)) },
-            openApp = { startActivity(appIntent()) },
+            openApp = { startActivity(openAppIntent(this)) },
         )
-        serviceScope.launch { openHandoffPages.collect { overlay.isHidden = it > 0 } }
+        serviceScope.launch { appPagesOnScreen.collect { overlay.isHidden = it > 0 } }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -234,7 +234,7 @@ class ExternalNavigationService : Service() {
     private suspend fun handOff(request: HandoffRequest, reply: HandoffReply) {
         if (request.mode == HandoffMode.END) {
             end(request.tourId)
-            reply.done()
+            reply.done(isTripOver = false)
             return
         }
         if (trip?.plan?.id != request.tourId || trip?.progress?.isPaused == true) begin(request.tourId, resume = false)
@@ -258,7 +258,7 @@ class ExternalNavigationService : Service() {
         if (!isPossible) throw ExternalTripException(ExternalMapCopy.NOT_NOW)
         commit(next)
         if (request.mode == HandoffMode.ARRIVE || next.progress.isOver) {
-            reply.done()
+            reply.done(isTripOver = next.progress.isOver)
         } else {
             reply.open(requireNotNull(current.plan.externalMap), legUrl(current.plan, next.progress))
         }
@@ -394,14 +394,14 @@ class ExternalNavigationService : Service() {
             .setSmallIcon(R.drawable.ic_navigation_notification)
             .setContentTitle(ExternalMapCopy.NOTIFICATION_TITLE)
             .setContentText(text)
-            .setContentIntent(userVisibleActivityPendingIntent(this, REQUEST_APP, appIntent()))
+            .setContentIntent(userVisibleActivityPendingIntent(this, REQUEST_APP, openAppIntent(this)))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(navigationNotificationCategory())
         if (shown == null || shown.progress.isOver) return builder.build()
 
         externalTripStep(shown.progress)?.let { step ->
-            builder.addAction(0, externalTripStepLabel(shown.progress), handoffPendingIntent(REQUEST_STEP, step, shown))
+            builder.addAction(0, externalTripStepLabel(shown.plan, shown.progress), handoffPendingIntent(REQUEST_STEP, step, shown))
         }
         val (label, action) = if (shown.progress.isPaused) {
             ExternalMapCopy.RESUME to ACTION_RESUME
@@ -427,9 +427,6 @@ class ExternalNavigationService : Service() {
         intent(this, action, tourId),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
-
-    private fun appIntent(): Intent = Intent(this, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
     private fun notificationManager() = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -459,6 +456,10 @@ class ExternalNavigationService : Service() {
             Intent(context, ExternalNavigationService::class.java).setAction(action).putExtra(EXTRA_TOUR_ID, tourId)
     }
 }
+
+/** Brings the app to the front as it was left. */
+internal fun openAppIntent(context: Context): Intent = Intent(context, MainActivity::class.java)
+    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
 /** Something the user should read as it is. */
 internal class ExternalTripException(message: String) : Exception(message)

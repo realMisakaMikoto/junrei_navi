@@ -1,0 +1,149 @@
+package cn.anitabi.navigator.ui.trips
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.StoredTourV2
+import cn.anitabi.navigator.core.model.isUnstarted
+import cn.anitabi.navigator.data.repository.PlannerDraftState
+import cn.anitabi.navigator.data.repository.SavedTour
+import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.PreviewCopy
+import cn.anitabi.navigator.ui.copy.SavedTripCopy
+import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.design.DialogAction
+import cn.anitabi.navigator.ui.design.InkButton
+import cn.anitabi.navigator.ui.design.InkDialog
+import cn.anitabi.navigator.ui.design.Notice
+import cn.anitabi.navigator.ui.design.NoticeAction
+import cn.anitabi.navigator.ui.design.OutlineButton
+import cn.anitabi.navigator.ui.design.Space
+import cn.anitabi.navigator.ui.design.TextAction
+import java.time.Instant
+import java.time.OffsetDateTime
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/** The buttons for a saved trip, and right above them why one of them does nothing. */
+@Composable
+internal fun SavedTripFooter(
+    tour: SavedTour,
+    runningTourId: String?,
+    placesAtStake: Int,
+    refusal: String?,
+    actions: SavedTripActions,
+) {
+    val plan = { if (isTripOver(tour.storedTour)) actions.onAgain(tour) else actions.onReplan(tour) }
+    var isAsking by remember(tour) { mutableStateOf(false) }
+    if (isAsking) ReplaceChosenPlaces(placesAtStake, onConfirm = { isAsking = false; plan() }, onDismiss = { isAsking = false })
+    Column(Modifier.fillMaxWidth()) {
+        if (anotherTripRunning(tour, runningTourId)) Notice(SavedTripCopy.ANOTHER_RUNNING, warning = true)
+        if (tour.routingError != null) Notice(SavedTripCopy.CANNOT_RESTORE, warning = true)
+        if (refusal != null) NoticeAction(refusal, SettingsCopy.OPEN_SYSTEM_SETTINGS, actions.onOpenSettings, warning = true)
+        SavedTripButtons(tour, runningTourId, actions.onResume, onPlan = { if (placesAtStake > 0) isAsking = true else plan() })
+    }
+}
+
+@Composable
+private fun SavedTripButtons(tour: SavedTour, runningTourId: String?, onResume: (SavedTour) -> Unit, onPlan: () -> Unit) {
+    val canGo = canContinueTrip(tour.storedTour) || canStartTrip(tour, Instant.now())
+    val goLabel = if (tour.storedTour.isUnstarted) PreviewCopy.START else SavedTripCopy.CONTINUE
+    val goEnabled = !anotherTripRunning(tour, runningTourId) && tour.routingError == null
+    val planEnabled = runningTourId == null && tour.routingError == null
+    when {
+        canGo && canReplanTrip(tour.storedTour) -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            OutlineButton(SavedTripCopy.REPLAN, onClick = onPlan, modifier = Modifier.weight(1f), enabled = planEnabled)
+            InkButton(goLabel, onClick = { onResume(tour) }, enabled = goEnabled, modifier = Modifier.weight(1f))
+        }
+        canGo -> InkButton(goLabel, onClick = { onResume(tour) }, enabled = goEnabled, modifier = Modifier.fillMaxWidth())
+        else -> InkButton(
+            if (isTripOver(tour.storedTour)) SavedTripCopy.AGAIN else SavedTripCopy.REPLAN,
+            onClick = onPlan,
+            enabled = planEnabled,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun ReplaceChosenPlaces(count: Int, onConfirm: () -> Unit, onDismiss: () -> Unit) = InkDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(SavedTripCopy.REPLACE_TITLE) },
+    text = { Text(SavedTripCopy.replaceBody(count)) },
+    confirmButton = { DialogAction(SavedTripCopy.REPLACE, onConfirm, warning = true) },
+    dismissButton = { DialogAction(CommonCopy.CANCEL, onDismiss) },
+)
+
+/** Asks once and then deletes. Nothing brings a deleted trip back, so [onFailed] keeps the page open. */
+@Composable
+internal fun DeleteTripAction(onDelete: suspend () -> Boolean, onDeleted: () -> Unit, onFailed: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var isAsking by rememberSaveable { mutableStateOf(false) }
+    var isDeleting by remember { mutableStateOf(false) }
+    val delete: () -> Unit = {
+        isAsking = false
+        isDeleting = true
+        scope.launch {
+            val isGone = try {
+                onDelete()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            isDeleting = false
+            if (isGone) onDeleted() else onFailed()
+        }
+    }
+    TextAction(CommonCopy.DELETE, { isAsking = true }, Modifier.testTag(TestTags.TRIP_DELETE), enabled = !isDeleting)
+    if (isAsking) InkDialog(
+        onDismissRequest = { isAsking = false },
+        title = { Text(SavedTripCopy.DELETE_TITLE) },
+        text = { Text(SavedTripCopy.DELETE_BODY) },
+        confirmButton = { DialogAction(CommonCopy.DELETE, delete, warning = true) },
+        dismissButton = { DialogAction(CommonCopy.CANCEL, { isAsking = false }) },
+    )
+}
+
+/** Places chosen at home that no saved trip has: gone for good once another trip's take their place. */
+internal fun PlannerDraftState.placesNotYetInATrip(): Int =
+    draft?.takeIf { it.generatedTourId == null && it.sourceTourId == null }?.selectedPoints?.size ?: 0
+
+/**
+ * A trip under way goes on where it was. So does one stopped with "结束": it is saved as planned
+ * but keeps the places already reached (the start does not count).
+ */
+internal fun canContinueTrip(tour: StoredTourV2): Boolean = !tour.isUnstarted && !isTripOver(tour)
+
+/**
+ * A trip never started begins at once while its route is still in memory. Once its first ride has
+ * left, another route is needed.
+ */
+internal fun canStartTrip(tour: SavedTour, now: Instant): Boolean {
+    if (!tour.storedTour.isUnstarted || tour.routeNeedsRefresh) return false
+    val departure = tour.plan.departureTime?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
+    return departure == null || departure > now
+}
+
+/** Anything not under way can be planned anew; a stopped trip too, since going on may not work. */
+internal fun canReplanTrip(tour: StoredTourV2): Boolean = tour.navigationState == NavigationState.PLANNED || isTripOver(tour)
+
+/** A trip that is over stays as the record it is: its places are walked again as a new trip. */
+internal fun isTripOver(tour: StoredTourV2): Boolean =
+    tour.navigationState == NavigationState.COMPLETED || tour.navigationState == NavigationState.ENDED
+
+private fun anotherTripRunning(tour: SavedTour, runningTourId: String?): Boolean =
+    runningTourId != null && runningTourId != tour.plan.id

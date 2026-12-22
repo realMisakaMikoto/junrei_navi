@@ -44,7 +44,10 @@ internal class PlannerFixture(
     val dao = MemoryTourDao()
     val repository = TourRepository(dao, ApiHttpClient.defaultJson)
     val draftStorage = MemoryDraftStorage()
-    val drafts = PlannerDraftRepository(draftStorage, scope)
+
+    /** Saved trips that are walked to the end, as the draft repository is told. */
+    val completedTours = mutableSetOf<String>()
+    val drafts = PlannerDraftRepository(draftStorage, scope, isTourComplete = { it in completedTours })
     var isOffline = false
     var positionRequests = 0
         private set
@@ -182,6 +185,10 @@ internal class MemoryTourDao : TourPlanDao {
         if (failWrites) throw IllegalStateException("TEST_ONLY storage is full")
         writes += 1
         entities[entity.id] = entity
+    }
+    override suspend fun delete(id: String) {
+        if (failWrites) throw IllegalStateException("TEST_ONLY storage is full")
+        entities.remove(id)
     }
     override suspend fun finishLegacyMigration(id: String, storedTourJson: String, updatedAtEpochMillis: Long) = Unit
     override suspend fun recordMigrationError(id: String, message: String) = Unit

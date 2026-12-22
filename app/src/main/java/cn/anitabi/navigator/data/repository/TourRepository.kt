@@ -10,6 +10,7 @@ import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.acceptsLegProvider
+import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.core.region.JapanRegion
 import cn.anitabi.navigator.core.region.JourneyProviderResolutionException
 import cn.anitabi.navigator.core.region.resolveJourneyProvider
@@ -87,6 +88,38 @@ class TourRepository(
         if (!isStillCurrent(expected)) return@writeAtomically false
         persist(replanned, progress)
         publishResolved(replanned, progress)
+        true
+    }
+
+    /**
+     * Keeps a newly planned trip. A trip of the same places that was never started is the same plan
+     * with other settings, so the new one takes its place and trying things out does not fill the
+     * list. Returns the plan as it is kept.
+     */
+    suspend fun saveGenerated(plan: TourPlan): TourPlan = writeAtomically {
+        val kept = unstartedTripOfSamePlaces(plan)?.let { id -> plan.copy(id = id) } ?: plan
+        persist(kept, null)
+        publishResolved(kept, null)
+        kept
+    }
+
+    private suspend fun unstartedTripOfSamePlaces(plan: TourPlan): String? {
+        val places = plan.selectedPoints.mapTo(hashSetOf(), PilgrimagePoint::id)
+        return dao.getIdsMostRecentFirst().firstOrNull { id ->
+            val stored = dao.get(id)?.let { entity -> readable { entity.toStoredTour() } }
+            stored != null && stored.isUnstarted && runtimeProgress.get()?.tourId != id &&
+                stored.displayAnime.subjectId == plan.anime.subjectId &&
+                stored.selectedPoints.mapTo(hashSetOf(), PilgrimagePoint::id) == places
+        }
+    }
+
+    /** Deletes a trip for good. Refused, and answered with false, while it is under way. */
+    suspend fun delete(id: String): Boolean = writeAtomically {
+        if (runtimeProgress.get()?.tourId == id) return@writeAtomically false
+        dao.delete(id)
+        wroteDuringOperation = true
+        resolvedRoutes.remove(id)
+        resolvedProgress.remove(id)
         true
     }
 
@@ -299,9 +332,16 @@ class TourRepository(
 
     suspend fun getMostRecent(): SavedTour? = readConsistently { dao.getMostRecent()?.toSavedTour() }
 
-    suspend fun getSavedTours(): List<SavedTour> = readConsistently {
-        dao.getIdsMostRecentFirst().mapNotNull { id -> dao.get(id)?.toSavedTour() }
+    /** Every trip, the one saved last first. */
+    suspend fun getSavedTrips(): SavedTrips = readConsistently {
+        val entities = dao.getIdsMostRecentFirst().mapNotNull { id -> dao.get(id) }
+        val records = entities.mapNotNull { entity ->
+            readable { entity.toSavedTour() }?.let { TripRecord(it, entity.updatedAtEpochMillis) }
+        }
+        SavedTrips(records, unreadable = entities.size - records.size)
     }
+
+    suspend fun getSavedTours(): List<SavedTour> = getSavedTrips().records.map(TripRecord::tour)
 
     suspend fun getMostRecentInStates(states: Set<NavigationState>): SavedTour? = readConsistently {
         findMostRecentInStates(states)
@@ -321,7 +361,7 @@ class TourRepository(
         for (id in dao.getIdsMostRecentFirst()) {
             if (id == stopAtTourId) return null
             val entity = dao.get(id) ?: continue
-            val stored = entity.toStoredTour() ?: continue
+            val stored = readable { entity.toStoredTour() } ?: continue
             if (stored.navigationState !in states) continue
             return entity.toSavedTour(stored)
         }
@@ -331,6 +371,13 @@ class TourRepository(
     suspend fun getMostRecentRecoveryError(): String? = readConsistently { dao.getMostRecentMigrationError() }
 
     private suspend fun <T> readConsistently(block: suspend () -> T): T = writeMutex.withLock { block() }
+
+    /** Null for a record this version cannot read: it stays stored, and hides no other trip. */
+    private suspend fun <T> readable(read: suspend () -> T?): T? = try {
+        read()
+    } catch (_: IllegalArgumentException) {
+        null
+    }
 
     private suspend fun TourPlanEntity.toSavedTour(): SavedTour? =
         toStoredTour()?.let { toSavedTour(it) }
@@ -519,6 +566,12 @@ internal data class ProgressCommitResult(
     val plan: TourPlan,
     val progress: NavigationProgress,
 )
+
+/** A saved trip and when it was last saved. */
+data class TripRecord(val tour: SavedTour, val savedAtEpochMillis: Long)
+
+/** The trips that can be read, and how many more are stored that cannot. */
+data class SavedTrips(val records: List<TripRecord> = emptyList(), val unreadable: Int = 0)
 
 data class SavedTour(
     val storedTour: StoredTourV2,

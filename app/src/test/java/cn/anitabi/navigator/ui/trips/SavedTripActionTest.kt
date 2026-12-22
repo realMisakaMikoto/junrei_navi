@@ -12,6 +12,8 @@ import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.repository.PlannerDraftState
+import cn.anitabi.navigator.data.repository.SavedTour
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,6 +47,19 @@ class SavedTripActionTest {
         assertFalse(canContinueTrip(stored(NavigationState.PLANNED, emptySet())))
         assertFalse(canContinueTrip(stored(NavigationState.COMPLETED, setOf("a", "b", "c"))))
         assertFalse(canContinueTrip(stored(NavigationState.ENDED, setOf("a"))))
+    }
+
+    @Test
+    fun aTripNeverStartedBeginsAtOnceWhileItsRouteIsKnown() {
+        val now = Instant.parse("2026-12-22T01:00:00Z")
+        fun saved(state: NavigationState = NavigationState.PLANNED, isRouteLost: Boolean = false, departure: String? = null) = SavedTour(
+            stored(state, emptySet()), plan.copy(departureTime = departure), progress = null, routeNeedsRefresh = isRouteLost,
+        )
+        assertTrue(canStartTrip(saved(), now))
+        assertTrue(canStartTrip(saved(departure = "2026-12-22T10:05:00+09:00"), now))
+        assertFalse("Its first ride has left", canStartTrip(saved(departure = "2026-12-22T09:55:00+09:00"), now))
+        assertFalse(canStartTrip(saved(isRouteLost = true), now))
+        assertFalse(canStartTrip(saved(NavigationState.COMPLETED), now))
     }
 
     @Test

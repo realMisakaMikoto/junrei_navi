@@ -54,6 +54,9 @@ interface TourPlanDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: TourPlanEntity)
 
+    @Query("DELETE FROM tour_plans WHERE id = :id")
+    suspend fun delete(id: String)
+
     @Query(
         """UPDATE tour_plans
         SET storedTourJson = :storedTourJson,

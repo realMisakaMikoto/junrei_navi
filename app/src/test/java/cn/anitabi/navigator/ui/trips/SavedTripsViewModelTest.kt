@@ -1,9 +1,11 @@
 package cn.anitabi.navigator.ui.trips
 
 import androidx.lifecycle.ViewModelStore
-import cn.anitabi.navigator.data.repository.SavedTour
+import cn.anitabi.navigator.data.repository.SavedTrips
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -30,17 +32,17 @@ class SavedTripsViewModelTest {
 
     @Test fun loadsOnceAndReportsLoaded() = runTest(main) {
         var calls = 0
-        val vm = owned(SavedTripsViewModel { calls++; emptyList() })
+        val vm = owned(SavedTripsViewModel({ calls++; SavedTrips(unreadable = 1) }))
         assertFalse(vm.state.value.loaded)
         vm.refresh()
         assertTrue(vm.state.value.loading)
         runCurrent()
-        assertEquals(SavedTripsState(trips = emptyList(), loaded = true), vm.state.value)
+        assertEquals(SavedTripsState(trips = emptyList(), unreadable = 1, loaded = true), vm.state.value)
         assertEquals(1, calls)
     }
 
     @Test fun failureIsShownAndStopsLoading() = runTest(main) {
-        val vm = owned(SavedTripsViewModel { throw IllegalStateException("synthetic") })
+        val vm = owned(SavedTripsViewModel({ throw IllegalStateException("synthetic") }))
         vm.refresh()
         runCurrent()
         assertTrue(vm.state.value.failed)
@@ -49,18 +51,34 @@ class SavedTripsViewModelTest {
     }
 
     @Test fun newerRefreshReplacesAnOlderOne() = runTest(main) {
-        val first = CompletableDeferred<List<SavedTour>>()
-        val second = CompletableDeferred<List<SavedTour>>()
+        val first = CompletableDeferred<SavedTrips>()
+        val second = CompletableDeferred<SavedTrips>()
         val answers = ArrayDeque(listOf(first, second))
-        val vm = owned(SavedTripsViewModel { answers.removeFirst().await() })
+        val vm = owned(SavedTripsViewModel({ answers.removeFirst().await() }))
         vm.refresh()
         runCurrent()
         vm.refresh()
         runCurrent()
-        second.complete(emptyList())
+        second.complete(SavedTrips())
         runCurrent()
         assertTrue(vm.state.value.loaded)
         assertFalse(vm.state.value.loading)
         assertTrue(answers.isEmpty())
+    }
+
+    @Test fun whileFollowedTheListIsReadAgainAfterEveryChange() = runTest(main) {
+        val changes = MutableStateFlow(0L)
+        var calls = 0
+        val vm = owned(SavedTripsViewModel({ calls++; SavedTrips() }, changes))
+        val shown = launch { vm.follow() }
+        runCurrent()
+        assertEquals(1, calls)
+        changes.value = 1L
+        runCurrent()
+        assertEquals(2, calls)
+        shown.cancel()
+        changes.value = 2L
+        runCurrent()
+        assertEquals(2, calls)
     }
 }
