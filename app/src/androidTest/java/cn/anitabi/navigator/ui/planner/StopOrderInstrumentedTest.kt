@@ -11,12 +11,14 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
@@ -147,6 +149,17 @@ class StopOrderInstrumentedTest {
         assertEquals(listOf(2, 1, 3, 4), order())
     }
 
+    @Test
+    fun aPlaceKeepsItsOwnNameWithItsWorkBelowWhereATripHasSeveral() {
+        showPreview(3)
+        // As the places of several works arrive here: the work is written in front of the place.
+        composeRule.runOnIdle {
+            state = state.copy(draftOrder = state.draftOrder.mapIndexed { index, point -> point.copy(name = "《${WORKS[index]}》· ${point.name}") })
+        }
+        composeRule.onAllNodesWithText("《", substring = true, useUnmergedTree = true).assertCountEquals(0)
+        WORKS.forEachIndexed { index, work -> row(index + 1).assertIsDisplayed().assert(hasText(work)) }
+    }
+
     private fun showPreview(count: Int, startPointId: String? = null, endPolicy: EndPolicy = EndPolicy.OPEN) {
         state = previewState(count).copy(startPointId = startPointId, endPolicy = endPolicy)
         composeRule.setContent {
@@ -207,6 +220,7 @@ class StopOrderInstrumentedTest {
     }
 
     private companion object {
+        val WORKS = listOf("巡礼物语", "海边的故事", "巡礼物语")
         const val STEPS = 20
     }
 }
