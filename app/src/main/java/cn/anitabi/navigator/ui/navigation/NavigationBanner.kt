@@ -102,13 +102,15 @@ private fun Guidance.words(): String = instruction.ifBlank { turn?.let(GuidanceC
 private fun transitBanner(plan: TourPlan, state: NavigationRuntimeState): NavigationBanner {
     val part = plan.legsToNextPlace(activeLegIndex(plan, state))
     val leg = part.firstOrNull() ?: return NavigationBanner(BannerSign.Wait, null, CommonCopy.LOADING)
-    val ride = leg.transit ?: return walkBanner(plan, state, part)
-    val departure = ride.departureTime?.let { GuidanceCopy.departs(formatTransitTime(it, ride.departureTimeZone)) }
+    if (!leg.isRide()) return walkBanner(plan, state, part)
+    // Now and then a service only says that there is a ride. It is still not a walk.
+    val ride = leg.transit
+    val departure = ride?.departureTime?.let { GuidanceCopy.departs(formatTransitTime(it, ride.departureTimeZone)) }
     return NavigationBanner(
         sign = BannerSign.Ride(leg.vehicle()),
-        figure = listOfNotNull(ride.rideName(), departure).joinToString(" · "),
-        text = GuidanceCopy.alightAt(ride.arrivalStop ?: NavigationCopy.ARRIVAL_STOP, ride.rideLength()),
-        note = BannerNote(NavigationCopy.CANCELLED, isWarning = true).takeIf { ride.cancelled },
+        figure = listOfNotNull(ride?.rideName() ?: leg.vehicle().word, departure).joinToString(" · "),
+        text = GuidanceCopy.alightAt(ride?.arrivalStop ?: NavigationCopy.ARRIVAL_STOP, ride?.rideLength()),
+        note = BannerNote(NavigationCopy.CANCELLED, isWarning = true).takeIf { ride?.cancelled == true },
     )
 }
 

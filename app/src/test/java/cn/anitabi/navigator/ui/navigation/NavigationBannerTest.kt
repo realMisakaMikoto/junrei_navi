@@ -5,7 +5,6 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
-import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.navigation.Guidance
@@ -139,6 +138,40 @@ class NavigationBannerTest {
     }
 
     @Test
+    fun `a ride of which nothing more is known is still no walk`() {
+        val plan = transitPlan(null)
+
+        assertEquals("步行到 出发站", banner(plan, located(plan)).text)
+        val ride = banner(plan, located(plan, legIndex = 1).copy(remainingDistanceMeters = 900.0))
+        assertEquals(BannerSign.Ride(TransitVehicle.OTHER), ride.sign)
+        assertEquals("公共交通", ride.figure)
+        assertEquals("公共交通，在 到达站 下车", ride.description)
+    }
+
+    @Test
+    fun `a taxi has its own sign, and a walk to it leads to where it waits`() {
+        val details = TransitLegDetails(vehicleMode = "TRAIN", departureStop = "南站")
+        val plan = with(NavigationFixtures) { transitPlan(walk(), taxi(), walk(), ride(details), taxi(to = a)) }
+
+        assertEquals("步行到 上车点", banner(plan, located(plan)).text)
+        val toStation = banner(plan, located(plan, legIndex = 1).copy(remainingDistanceMeters = 1_204.0))
+        assertEquals(BannerSign.Taxi, toStation.sign)
+        assertEquals("打车到 南站，1.2 公里", toStation.description)
+        assertEquals("the last steps from the taxi", "步行到 南站", banner(plan, located(plan, legIndex = 2)).text)
+        assertEquals("打车到 Stop A", banner(plan, located(plan, legIndex = 4)).text)
+    }
+
+    @Test
+    fun `a walk that is cut into several legs is one walk`() {
+        val details = TransitLegDetails(vehicleMode = "SUBWAY", departureStop = "南站")
+        val plan = with(NavigationFixtures) { transitPlan(walk(200.0), walk(150.0), ride(details, 4_000.0), walk(100.0, to = a)) }
+
+        val banner = banner(plan, located(plan).copy(remainingDistanceMeters = 4_400.0))
+        assertEquals("步行到 南站", banner.text)
+        assertEquals("what is left of both pieces", "300 米", banner.figure)
+    }
+
+    @Test
     fun `a ride that is planned again keeps showing the ride`() {
         val plan = transitPlan(TransitLegDetails(vehicleMode = "SUBWAY", line = "2 号线"))
         val banner = banner(plan, located(plan, legIndex = 1).copy(isRerouting = true))
@@ -155,10 +188,6 @@ class NavigationBannerTest {
         NavigationFixtures.running(plan, state, legIndex).copy(currentLocation = GeoPoint(1.0, 1.0))
 
     /** A walk to the station, a ride and a walk to the place. */
-    private fun transitPlan(ride: TransitLegDetails): TourPlan = with(NavigationFixtures) {
-        plan(
-            legs = listOf(leg(start, a, null), leg(start, a, null).copy(transit = ride), leg(start, a, a.id)),
-            mode = TravelMode.TRANSIT,
-        ).let { plan -> plan.copy(legs = plan.legs.map { if (it.transit == null) it.copy(mode = TravelMode.WALK) else it }) }
-    }
+    private fun transitPlan(ride: TransitLegDetails?): TourPlan =
+        with(NavigationFixtures) { transitPlan(walk(), ride(ride), walk(to = a)) }
 }

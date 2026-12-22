@@ -109,7 +109,9 @@ object TransitCopy {
     const val LIGHT_RAIL = "轻轨"
     const val TRAM = "有轨电车"
     const val MONORAIL = "单轨电车"
-    const val TRAIN = "火车"
+
+    /** Commuter trains and express trains alike, in Japan as on the mainland. */
+    const val TRAIN = "列车"
     const val COACH = "长途巴士"
     const val BUS = "公交"
     const val FERRY = "轮渡"

@@ -114,7 +114,7 @@ internal fun navigationGlance(plan: TourPlan, state: NavigationRuntimeState): Na
     val ofThisLeg = distance - further.sumOf(TourLeg::distanceMeters)
     val share = if (whole != null) (ofThisLeg / whole).coerceIn(0.0, 1.0) else 1.0
     val seconds = leg.durationSeconds * share + further.sumOf(TourLeg::durationSeconds)
-    return NavigationGlance(distance, seconds.takeIf { leg.transit == null && it > 0.0 })
+    return NavigationGlance(distance, seconds.takeIf { !leg.isRide() && it > 0.0 })
 }
 
 /** From here on "到达" stands in the small card too: the place can be in sight before the app knows. */

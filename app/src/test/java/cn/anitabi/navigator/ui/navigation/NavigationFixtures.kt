@@ -10,6 +10,7 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 
@@ -55,4 +56,17 @@ internal object NavigationFixtures {
         attribution = emptyList(),
         mapProvider = provider,
     )
+
+    /** A piece of a transit trip; [to] is the place it ends at, and most pieces end at none. */
+    fun walk(meters: Double = 1.0, seconds: Double = 1.0, to: PilgrimagePoint? = null) =
+        leg(start, to ?: a, to?.id).copy(distanceMeters = meters, durationSeconds = seconds)
+
+    fun taxi(meters: Double = 1.0, seconds: Double = 1.0, to: PilgrimagePoint? = null) =
+        walk(meters, seconds, to).copy(mode = TravelMode.DRIVE)
+
+    fun ride(details: TransitLegDetails?, meters: Double = 1.0, seconds: Double = 1.0) =
+        walk(meters, seconds).copy(mode = TravelMode.TRANSIT, transit = details)
+
+    /** A transit trip; each of its [legs] keeps how it is travelled. */
+    fun transitPlan(vararg legs: TourLeg) = plan(mode = TravelMode.TRANSIT).copy(legs = legs.toList())
 }
