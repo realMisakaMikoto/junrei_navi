@@ -92,6 +92,7 @@ fun RouteServiceScreen(desk: KeyDesk, onBack: () -> Unit) {
                     .padding(start = Space.l, end = Space.l, bottom = Space.xxl),
             ) {
                 PageTitle(KeyCopy.TITLE)
+                SectionTitle(KeyCopy.CHOICE)
                 SourceChoice(source) { picked ->
                     desk.choose(picked)
                     source = picked

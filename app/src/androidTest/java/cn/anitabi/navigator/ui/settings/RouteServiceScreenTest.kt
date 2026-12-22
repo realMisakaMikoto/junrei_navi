@@ -28,6 +28,7 @@ import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -64,6 +65,16 @@ class RouteServiceScreenTest {
         assertEquals(RouteSource.OWN_SERVER, desk.source())
         listOf(SERVER, MAPBOX).forEach { composeRule.onNodeWithTag(TestTags.keyPaste(it)).assertExists() }
         listOf(AMAP, GOOGLE).forEach { composeRule.onNodeWithTag(TestTags.keyPaste(it)).assertDoesNotExist() }
+    }
+
+    @Test
+    fun theChoiceStandsUnderItsOwnLabelAsEveryGroupOfSettingsDoes() {
+        show()
+        val title = composeRule.onNodeWithText(KeyCopy.TITLE).fetchSemanticsNode().boundsInRoot
+        val label = composeRule.onNodeWithText(KeyCopy.CHOICE).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val first = composeRule.onNodeWithTag(TestTags.routeSource("OFFICIAL")).fetchSemanticsNode().boundsInRoot
+        assertTrue(title.bottom < label.top)
+        assertTrue(label.bottom < first.top)
     }
 
     @Test

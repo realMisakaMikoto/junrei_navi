@@ -16,6 +16,9 @@ object KeyCopy {
 
     /** Leads here from a route that could not be planned. */
     const val OPEN = "去设置路线服务"
+
+    /** The label above the three ways to have routes looked up. */
+    const val CHOICE = "查询方式"
     const val INTRO = "选了哪一种就只用哪一种，查不到时不会换成别的"
     const val OFFICIAL = "官方服务器"
     const val OFFICIAL_USE = "不用填写，查询次数由大家共用"
