@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -118,21 +119,10 @@ private fun HomeBody(ctx: LayerContext) {
     val recent = remember(d.recentSubjectIds, ctx.subjects) { recentWorks(d.recentSubjectIds, ctx.subjects) }
     val cities = remember(d.data.snapshot?.subjects) { homeCities(d.data.snapshot?.subjects.orEmpty()) }
     val nearby = homeNearby(d)
-    val status = homeDataStatus(d.data)
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
         ctx.ui.ongoing?.let { trip -> item(key = "ongoing") { OngoingRow(trip, actions.onResumeNavigation, rowMotion()) } }
-        when (status) {
-            HomeDataStatus.LOADING -> item(key = "status") { Notice(CommonCopy.LOADING, rowMotion()) }
-            HomeDataStatus.FAILED -> item(key = "status") {
-                NoticeAction(WorkCopy.COULD_NOT_LOAD, CommonCopy.RETRY, actions.onRefresh, rowMotion(), warning = true)
-            }
-            HomeDataStatus.OFFLINE -> item(key = "status") {
-                NoticeAction(HomeCopy.OFFLINE, CommonCopy.RETRY, actions.onRefresh, rowMotion())
-            }
-            HomeDataStatus.PARTIAL -> item(key = "status") { Notice(HomeCopy.PARTIAL, rowMotion()) }
-            HomeDataStatus.READY -> Unit
-        }
+        dataStatus(homeDataStatus(d.data), actions.onRefresh)
         if (area.isNotEmpty()) {
             item(key = "area-title") { SectionTitle(HomeCopy.AREA, rowMotion()) }
             item(key = "area") {
@@ -170,6 +160,21 @@ private fun HomeBody(ctx: LayerContext) {
                 trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = LocalAppColors.current.inkFaint) },
                 modifier = rowMotion().padding(top = Space.m).testTag(TestTags.HOME_TRIPS),
             )
+        }
+    }
+}
+
+/** The one row about the places as a whole, while there is something to say about them. */
+private fun LazyListScope.dataStatus(status: HomeDataStatus, onRefresh: () -> Unit) {
+    if (status == HomeDataStatus.READY) return
+    item(key = "status") {
+        when (status) {
+            HomeDataStatus.LOADING -> Notice(CommonCopy.LOADING, rowMotion())
+            HomeDataStatus.FAILED -> NoticeAction(WorkCopy.COULD_NOT_LOAD, CommonCopy.RETRY, onRefresh, rowMotion(), warning = true)
+            HomeDataStatus.OFFLINE -> NoticeAction(HomeCopy.OFFLINE, CommonCopy.RETRY, onRefresh, rowMotion())
+            HomeDataStatus.PARTIAL -> Notice(HomeCopy.PARTIAL, rowMotion())
+            HomeDataStatus.STALE -> NoticeAction(HomeCopy.STALE, CommonCopy.RETRY, onRefresh, rowMotion())
+            HomeDataStatus.READY -> Unit
         }
     }
 }

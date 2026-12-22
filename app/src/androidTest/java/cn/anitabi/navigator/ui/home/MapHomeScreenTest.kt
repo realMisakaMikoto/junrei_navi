@@ -514,6 +514,13 @@ class MapHomeScreenTest {
         composeRule.onNodeWithText(HomeCopy.OFFLINE).assertIsDisplayed()
         composeRule.onNodeWithText(CommonCopy.RETRY).performClick()
         composeRule.runOnIdle { assertEquals(2, harness.refreshRequests) }
+
+        // An answer that could not be used is no matter of the network.
+        harness.state = fixture().let { it.copy(data = it.data.copy(error = DiscoveryError.INVALID_DATA)) }
+        composeRule.onNodeWithText(HomeCopy.OFFLINE).assertDoesNotExist()
+        composeRule.onNodeWithText(HomeCopy.STALE).assertIsDisplayed()
+        composeRule.onNodeWithText(CommonCopy.RETRY).performClick()
+        composeRule.runOnIdle { assertEquals(3, harness.refreshRequests) }
     }
 
     @Test fun aRestoredCardWaitsForItsWorkBeforeItSaysThatItFailed() {

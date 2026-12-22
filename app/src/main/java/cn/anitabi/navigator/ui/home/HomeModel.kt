@@ -9,7 +9,9 @@ import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.mapProvider
 import cn.anitabi.navigator.core.model.reachedCount
+import cn.anitabi.navigator.data.discovery.DiscoveryError
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
+import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.discovery.DiscoveryCity
@@ -103,11 +105,21 @@ internal data class HomeCity(val name: String, val workCount: Int, val pointIds:
     fun toDiscoveryCity() = DiscoveryCity(name, pointIds)
 }
 
-/** Cities named by the works themselves, most works first. */
-internal fun homeCities(subjects: List<DiscoverySubject>, limit: Int = HOME_CITY_LIMIT): List<HomeCity> =
+/**
+ * Cities named by the works themselves, most works first. Names that are equal once they are
+ * [fold]ed are one city written in several ways, shown under the name that most works give it.
+ */
+internal fun homeCities(
+    subjects: List<DiscoverySubject>,
+    limit: Int = HOME_CITY_LIMIT,
+    fold: (String) -> String = { it },
+): List<HomeCity> =
     subjects.filter { !it.city.isNullOrBlank() && it.pointIds.isNotEmpty() }
-        .groupBy { it.city!!.trim() }
-        .map { (name, works) -> HomeCity(name, works.size, works.flatMapTo(linkedSetOf()) { it.pointIds }) }
+        .groupBy { fold(it.city!!.trim()) }
+        .map { (_, works) ->
+            val name = works.groupingBy { it.city!!.trim() }.eachCount().maxBy { it.value }.key
+            HomeCity(name, works.size, works.flatMapTo(linkedSetOf()) { it.pointIds })
+        }
         .sortedWith(compareByDescending<HomeCity> { it.workCount }.thenBy { it.name })
         .take(limit)
 
@@ -176,13 +188,18 @@ internal fun chosenPointIds(subjectId: Long, selected: Set<String>): Set<String>
     return selected.filterTo(linkedSetOf()) { it.startsWith(prefix) }
 }
 
-/** What the home card says about the spot data, in one line at most. */
-internal enum class HomeDataStatus { LOADING, FAILED, OFFLINE, PARTIAL, READY }
+/**
+ * What the home card says about the spot data, in one line at most. [OFFLINE] is an update that got
+ * no answer, which may be the network's fault; [STALE] one that got an answer but no new places.
+ */
+internal enum class HomeDataStatus { LOADING, FAILED, OFFLINE, PARTIAL, STALE, READY }
 
-internal fun homeDataStatus(data: cn.anitabi.navigator.data.discovery.DiscoveryState): HomeDataStatus = when {
+internal fun homeDataStatus(data: DiscoveryState): HomeDataStatus = when {
     !data.indexAvailable -> if (!data.initialized || data.refreshing) HomeDataStatus.LOADING else HomeDataStatus.FAILED
-    data.error == cn.anitabi.navigator.data.discovery.DiscoveryError.NETWORK -> HomeDataStatus.OFFLINE
+    data.error == DiscoveryError.NETWORK -> HomeDataStatus.OFFLINE
     !data.detailsCurrent && (data.refreshing || data.loadingSubjectIds.isNotEmpty()) -> HomeDataStatus.PARTIAL
+    // The places are up to date also when the phone could not keep them for the next start.
+    data.error != null && data.error != DiscoveryError.CACHE -> HomeDataStatus.STALE
     else -> HomeDataStatus.READY
 }
 

@@ -121,6 +121,19 @@ class HomeModelTest {
         assertEquals(setOf("1::a", "2::b"), cities.first().toDiscoveryCity().pointIds)
     }
 
+    @Test fun aCityWrittenInTwoWaysIsOneCityUnderItsUsualName() {
+        val works = listOf(
+            subject(1, "City-A", listOf("1::a")),
+            subject(2, "CityA", listOf("2::b")),
+            subject(3, "CityB", listOf("3::c")),
+            subject(4, "CityA ", listOf("4::d")),
+        )
+        val cities = homeCities(works, fold = { it.replace("-", "") })
+        assertEquals(listOf("CityA" to 3, "CityB" to 1), cities.map { it.name to it.workCount })
+        assertEquals(setOf("1::a", "2::b", "4::d"), cities.first().pointIds)
+        assertEquals("nothing is taken for the same", listOf("CityA", "City-A", "CityB"), homeCities(works).map { it.name })
+    }
+
     @Test fun recentWorksKeepOrderAndDropUnknown() {
         val subjects = listOf(subject(1), subject(2), subject(3)).associateBy { it.id }
         assertEquals(listOf(3L, 1L), recentWorks(listOf(3, 9, 1, 3), subjects).map { it.id })
@@ -218,6 +231,21 @@ class HomeModelTest {
         assertEquals(HomeDataStatus.OFFLINE, homeDataStatus(DiscoveryState(partial, initialized = true, error = DiscoveryError.NETWORK)))
         assertEquals(HomeDataStatus.PARTIAL, homeDataStatus(DiscoveryState(partial, initialized = true, refreshing = true)))
         assertEquals(HomeDataStatus.READY, homeDataStatus(DiscoveryState(partial, initialized = true)))
+    }
+
+    @Test fun aFailedUpdateSaysWhetherThereWasAnAnswer() {
+        val places = DiscoverySnapshot("v1", 1, 10, listOf(subject(1, points = listOf("1::a"))), listOf(point(1, "a")))
+        DiscoveryError.entries.forEach { error ->
+            val expected = when (error) {
+                DiscoveryError.NETWORK -> HomeDataStatus.OFFLINE
+                // The new places are there, they only could not be kept.
+                DiscoveryError.CACHE -> HomeDataStatus.READY
+                else -> HomeDataStatus.STALE
+            }
+            assertEquals(error.name, expected, homeDataStatus(DiscoveryState(places, initialized = true, error = error)))
+        }
+        val goingOn = DiscoveryState(places, initialized = true, refreshing = true, error = DiscoveryError.INVALID_DATA)
+        assertEquals("one page failed, the others are still coming", HomeDataStatus.PARTIAL, homeDataStatus(goingOn))
     }
 
     @Test fun nearbySaysWhatIsMissingUntilThereArePlaces() {
