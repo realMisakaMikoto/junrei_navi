@@ -1,0 +1,36 @@
+package cn.anitabi.navigator.navigation
+
+import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.data.repository.StoredRoutingError
+import cn.anitabi.navigator.ui.copy.MessageCopy
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
+import cn.anitabi.navigator.ui.copy.PermissionCopy
+import cn.anitabi.navigator.ui.copy.RouteErrorCopy
+import cn.anitabi.navigator.ui.planner.plannerFailureMessage
+
+/** A trip cannot start or go on. [userText] is what the user reads about it; the message is for the log. */
+internal class TripRefusedException(val userText: String, cause: Throwable? = null) :
+    Exception("The trip can not go on as asked", cause)
+
+/**
+ * One plain sentence for what stopped navigation. What an exception says itself is meant for the
+ * log, so a failure nobody foresaw only says that navigation did not start. [isOffline] tells a
+ * phone without any network from a service that is out of reach.
+ */
+internal fun navigationFailureMessage(throwable: Throwable, isOffline: Boolean = false): String = when (throwable) {
+    is TripRefusedException -> throwable.userText
+    is MissingLocationPermissionException -> PermissionCopy.NAV_LOCATION
+    is LocationServicesDisabledException -> MessageCopy.LOCATION_OFF
+    is LocationUnavailableException -> NavigationMessageCopy.NO_POSITION
+    is ApiException -> plannerFailureMessage(throwable, isOffline)
+    // The planner calls everything it does not know a failed search for a route, which this need not be.
+    else -> plannerFailureMessage(throwable).takeUnless { it == RouteErrorCopy.FAILED } ?: NavigationMessageCopy.NOT_STARTED
+}
+
+/** Why a saved trip has no map to be shown on. */
+internal fun storedRoutingErrorMessage(error: StoredRoutingError): String = when (error) {
+    StoredRoutingError.REGION_UNRESOLVED -> RouteErrorCopy.REGION_UNKNOWN
+    StoredRoutingError.MIXED_MAP_PROVIDERS -> RouteErrorCopy.MIXED_MAPS
+    StoredRoutingError.MIXED_TRANSIT_REGIONS -> RouteErrorCopy.MIXED_TRANSIT
+    StoredRoutingError.REGION_DATA_OUTDATED -> RouteErrorCopy.REGION_DATA
+}

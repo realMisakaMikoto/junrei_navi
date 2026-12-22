@@ -1,0 +1,229 @@
+package cn.anitabi.navigator.navigation
+
+import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.navigation.isOver
+import cn.anitabi.navigator.core.navigation.stageOf
+import cn.anitabi.navigator.core.routing.ActiveTourEditException
+import cn.anitabi.navigator.core.routing.TourPlanner
+import cn.anitabi.navigator.core.routing.editActiveTourFuture
+import cn.anitabi.navigator.data.repository.SavedTour
+import cn.anitabi.navigator.data.repository.TourRepository
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
+import cn.anitabi.navigator.ui.planner.PlannerStorageException
+import cn.anitabi.navigator.ui.planner.plannerFailureMessage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+data class ActiveTourEditUiState(
+    val isOpen: Boolean = false,
+    val futurePoints: List<PilgrimagePoint> = emptyList(),
+    val availablePoints: List<PilgrimagePoint> = emptyList(),
+    val lockedPointIds: Set<String> = emptySet(),
+    val fixedEndPointId: String? = null,
+    val isSaving: Boolean = false,
+    val errorMessage: String? = null,
+) {
+    val addablePoints: List<PilgrimagePoint>
+        get() = if (fixedEndPointId != null && fixedEndPointId in lockedPointIds) {
+            emptyList()
+        } else {
+            availablePoints.filter { candidate -> futurePoints.none { it.id == candidate.id } }
+        }
+}
+
+/** What the editor of the later places asks of the guidance that runs the trip. */
+internal interface RunningGuidance {
+    /** Lets it go on with [plan] as it was just saved. */
+    suspend fun reload(plan: TourPlan): TourReloadResult
+
+    /** The trip the app would come back to after a restart. */
+    fun activeTourId(): String?
+
+    fun stop(plan: TourPlan)
+}
+
+/**
+ * The places after the one the user heads for, while the trip is under way: keeps what the user
+ * does to the list, looks up the new way and hands it to the guidance. The user walks on in the
+ * meantime, which changes nothing about the later places until one of them is reached.
+ */
+internal class LaterStopsEditor(
+    private val repository: TourRepository,
+    private val planner: TourPlanner,
+    private val guidance: RunningGuidance,
+    private val isOffline: () -> Boolean = { false },
+) {
+    private val mutableState = MutableStateFlow(ActiveTourEditUiState())
+    val state: StateFlow<ActiveTourEditUiState> = mutableState.asStateFlow()
+
+    fun open(availablePoints: List<PilgrimagePoint>) {
+        mutableState.value = laterStops(NavigationRuntime.state.value, availablePoints) ?: return
+    }
+
+    fun close() {
+        mutableState.value = ActiveTourEditUiState()
+    }
+
+    fun add(pointId: String) = mutableState.update { current ->
+        val point = current.addablePoints.firstOrNull { it.id == pointId } ?: return@update current
+        val end = current.futurePoints.indexOfFirst { it.id == current.fixedEndPointId }
+        val index = if (end >= 0) end else current.futurePoints.size
+        val before = current.futurePoints.take(index)
+        current.copy(futurePoints = before + point + current.futurePoints.drop(index), errorMessage = null)
+    }
+
+    fun remove(pointId: String) = mutableState.update { current ->
+        if (pointId == current.fixedEndPointId) return@update current
+        current.copy(futurePoints = current.futurePoints.filterNot { it.id == pointId }, errorMessage = null)
+    }
+
+    fun move(index: Int, delta: Int) = mutableState.update { current ->
+        val moved = current.futurePoints.getOrNull(index) ?: return@update current
+        val passed = current.futurePoints.getOrNull(index + delta) ?: return@update current
+        if (current.fixedEndPointId == moved.id || current.fixedEndPointId == passed.id) return@update current
+        val others = current.futurePoints - moved
+        val target = index + delta
+        current.copy(futurePoints = others.take(target) + moved + others.drop(target), errorMessage = null)
+    }
+
+    suspend fun save() {
+        val draft = state.value
+        if (!draft.isOpen || draft.isSaving) return
+        val plan = NavigationRuntime.state.value.plan ?: return
+        val progress = NavigationRuntime.state.value.progress ?: return
+        mutableState.update { it.copy(isSaving = true, errorMessage = null) }
+        try {
+            commit(plan, progress, draft.futurePoints)
+            close()
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (_: ActiveTourEditException) {
+            mutableState.update { it.onWhatIsAheadNow() }
+        } catch (exception: Exception) {
+            mutableState.update { it.copy(isSaving = false, errorMessage = plannerFailureMessage(exception, isOffline())) }
+        }
+    }
+
+    private suspend fun commit(plan: TourPlan, askedAt: NavigationProgress, later: List<PilgrimagePoint>) {
+        val edited = editActiveTourFuture(plan, askedAt, later, planner).plan
+        if (edited == plan) return
+        val now = NavigationRuntime.state.value
+        val progress = now.progress?.takeIf { now.plan == plan && plan.stageOf(it) == plan.stageOf(askedAt) }
+            ?: throw ActiveTourEditException("The trip went on while the way to its later places was looked up")
+        if (!store(plan, edited, progress)) {
+            throw ActiveTourEditException("The trip went on while its later places were saved")
+        }
+        if (now.isRunning) {
+            handOver(plan, edited, progress)
+        } else {
+            NavigationRuntime.update {
+                it.copy(plan = edited, progress = progress, isRunning = false, isRerouting = false, errorMessage = null)
+            }
+        }
+    }
+
+    private suspend fun store(plan: TourPlan, edited: TourPlan, progress: NavigationProgress): Boolean = try {
+        repository.saveActiveEditIfCurrent(plan, progress, edited, progress)
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (exception: Exception) {
+        throw PlannerStorageException(exception)
+    }
+
+    /** Guidance that did not answer may still run the old way; it must not go on beside the saved one. */
+    private suspend fun handOver(plan: TourPlan, edited: TourPlan, progress: NavigationProgress) {
+        val result = guidance.reload(edited)
+        val runtime = NavigationRuntime.state.value
+        val isOnNewWay = runtime.isRunning && runtime.plan?.id == edited.id && runtime.plan != plan
+        if (result == TourReloadResult.RELOADED && isOnNewWay) return
+        val persisted = persistedTrip(edited.id)
+        if (!activeEditPlanStillPersisted(edited, persisted)) {
+            throw ActiveTourEditException("The trip went on before guidance took over its later places")
+        }
+        // Another command has the trip now, or it is still being loaded: either goes on with what was saved.
+        if (result == TourReloadResult.SUPERSEDED || result == TourReloadResult.TIMED_OUT) return
+        if (shouldStopAfterReloadFailure(edited, progress, plan, progress, persisted, runtime, guidance.activeTourId())) {
+            guidance.stop(edited)
+            NavigationRuntime.set(
+                NavigationRuntimeState(
+                    plan = edited,
+                    progress = progress,
+                    errorMessage = NavigationMessageCopy.EDIT_SAVED_STOPPED,
+                ).withPositionOf(runtime),
+            )
+        }
+    }
+
+    /** Null also when it cannot be read: then nobody can promise that the change was kept. */
+    private suspend fun persistedTrip(id: String): SavedTour? = try {
+        repository.get(id)
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/** What can be changed in the trip on screen, or null while it is not under way or no place is ahead. */
+internal fun laterStops(runtime: NavigationRuntimeState, availablePoints: List<PilgrimagePoint>): ActiveTourEditUiState? {
+    val plan = runtime.plan ?: return null
+    val progress = runtime.progress?.takeUnless { it.isOver || it.state == NavigationState.PLANNED } ?: return null
+    val isBetweenLegs = progress.legIndex == -1 && progress.state in STATES_AT_A_PLACE
+    val ahead = if (isBetweenLegs) {
+        -1
+    } else {
+        val target = plan.legs.drop(progress.legIndex.coerceAtLeast(0)).firstNotNullOfOrNull { it.destinationPointId }
+        plan.orderedPoints.indexOfFirst { it.id == target }.takeIf { it >= 0 } ?: return null
+    }
+    val locked = plan.orderedPoints.take(ahead + 1).mapTo(mutableSetOf()) { it.id } + progress.completedPointIds
+    return ActiveTourEditUiState(
+        isOpen = true,
+        futurePoints = plan.orderedPoints.drop(ahead + 1),
+        availablePoints = (availablePoints + plan.selectedPoints).distinctBy(PilgrimagePoint::id).filterNot { it.id in locked },
+        lockedPointIds = locked,
+        fixedEndPointId = plan.orderedPoints.lastOrNull()?.id?.takeIf { plan.endPolicy == EndPolicy.FIXED },
+    )
+}
+
+/** Keeps what the user did to the places that are still ahead, so that saving again is all there is to do. */
+private fun ActiveTourEditUiState.onWhatIsAheadNow(): ActiveTourEditUiState {
+    val ahead = laterStops(NavigationRuntime.state.value, availablePoints)
+        ?: return copy(isSaving = false, errorMessage = NavigationMessageCopy.EDIT_CLOSED)
+    return ahead.copy(
+        futurePoints = futurePoints.filterNot { it.id in ahead.lockedPointIds },
+        errorMessage = NavigationMessageCopy.EDIT_REFUSED,
+    )
+}
+
+/** True when guidance still runs the trip as it was before [requestedPlan] was saved, at the stage it was saved for. */
+internal fun shouldStopAfterReloadFailure(
+    requestedPlan: TourPlan,
+    requestedProgress: NavigationProgress,
+    expectedRuntimePlan: TourPlan,
+    expectedRuntimeProgress: NavigationProgress,
+    latestPersisted: SavedTour?,
+    runtime: NavigationRuntimeState,
+    activeTourId: String?,
+): Boolean {
+    val persisted = latestPersisted?.progress ?: return false
+    val running = runtime.progress ?: return false
+    return activeTourId == requestedPlan.id &&
+        latestPersisted.plan == requestedPlan &&
+        requestedPlan.stageOf(persisted) == requestedPlan.stageOf(requestedProgress) &&
+        runtime.plan == expectedRuntimePlan &&
+        expectedRuntimePlan.stageOf(running) == expectedRuntimePlan.stageOf(expectedRuntimeProgress)
+}
+
+internal fun activeEditPlanStillPersisted(
+    requestedPlan: TourPlan,
+    latestPersisted: SavedTour?,
+): Boolean = latestPersisted?.plan == requestedPlan
+
+private val STATES_AT_A_PLACE = setOf(NavigationState.DWELLING, NavigationState.NEXT_STOP)

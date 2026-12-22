@@ -18,7 +18,8 @@ data class NavigationRuntimeState(
     val plan: TourPlan? = null,
     val progress: NavigationProgress? = null,
     val currentLocation: GeoPoint? = null,
-    val instruction: String = "准备开始巡礼",
+    /** What there is to do right now, or what the app is busy with. Empty when [errorMessage] says it all. */
+    val instruction: String = "",
     val remainingDistanceMeters: Double = 0.0,
     val currentTargetDistanceMeters: Double? = null,
     val isRunning: Boolean = false,

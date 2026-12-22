@@ -17,6 +17,7 @@ import cn.anitabi.navigator.data.network.backend.BackendRouteResponse
 import cn.anitabi.navigator.data.network.backend.BackendRouteStep
 import cn.anitabi.navigator.data.network.backend.BackendTransitDetails
 import cn.anitabi.navigator.data.network.backend.RoutesApi
+import cn.anitabi.navigator.ui.copy.RouteTextCopy
 import java.time.OffsetDateTime
 import kotlin.math.roundToLong
 
@@ -222,10 +223,10 @@ private fun BackendRouteLeg.toRoadSegment(
 }
 
 private fun roadInstruction(travelMode: String): String = when (travelMode) {
-    "DRIVE" -> "沿路线继续行驶"
-    "BICYCLE" -> "沿路线继续骑行"
-    "TRANSIT" -> "乘坐公共交通"
-    else -> "沿路线继续步行"
+    "DRIVE" -> RouteTextCopy.DRIVE_ON
+    "BICYCLE" -> RouteTextCopy.RIDE_ON
+    "TRANSIT" -> RouteTextCopy.TAKE_TRANSIT
+    else -> RouteTextCopy.WALK_ON
 }
 
 interface TransitJourneyProvider {
@@ -433,11 +434,11 @@ private fun List<BackendRouteStep>.toTransitLegs(
         val line = named?.line
         val direction = named?.direction
         val instruction = step.instruction?.takeIf(String::isNotBlank) ?: when {
-            step.travelMode == "DRIVE" -> "打车前往下一站"
-            transit == null -> "步行前往下一站"
-            line != null && direction != null -> "$line · 开往 $direction"
-            line != null -> "乘坐 $line"
-            else -> "乘坐公共交通"
+            step.travelMode == "DRIVE" -> RouteTextCopy.TAXI_TO_NEXT
+            transit == null -> RouteTextCopy.WALK_TO_NEXT
+            line != null && direction != null -> RouteTextCopy.towards(line, direction)
+            line != null -> RouteTextCopy.take(line)
+            else -> RouteTextCopy.TAKE_TRANSIT
         }
         TourLeg(
             from = from,
@@ -516,4 +517,4 @@ const val AMAP_WEB_SERVICE_SOURCE = "AMap Web Service"
 /** The pace of AMap's own walking routes. */
 private const val AMAP_WALKING_METERS_PER_SECOND = 1.25
 const val TRANSITOUS_SOURCE = "Transitous"
-const val TRANSITOUS_ATTRIBUTION = "公共交通数据：Transitous 及其开放数据来源 · transitous.org"
+const val TRANSITOUS_ATTRIBUTION = RouteTextCopy.TRANSITOUS_CREDIT

@@ -38,6 +38,8 @@ data class StoredTourV2(
     val pausedAtEpochMillis: Long? = null,
     /** Set when a map app guides this trip leg by leg because no route could be planned here. */
     val externalMap: ExternalMapApp? = null,
+    /** Whether the user made the order above, which is stored for every trip. Older records do not tell. */
+    val isOrderByHand: Boolean = false,
 ) {
     init {
         require(schemaVersion == SCHEMA_VERSION) { "Unsupported stored tour schema" }
@@ -89,6 +91,7 @@ data class StoredTourV2(
             mapProvider = resolvedMapProvider,
             coordinateSystem = CoordinateSystem.WGS84,
             regionDataVersion = resolvedRegionDataVersion,
+            isOrderByHand = isOrderByHand,
         ).let { plan -> externalMap?.let(plan::forExternalMap) ?: plan }
     }
 
@@ -161,6 +164,7 @@ data class StoredTourV2(
             isPaused = progress?.isPaused ?: false,
             pausedAtEpochMillis = progress?.pausedAtEpochMillis,
             externalMap = plan.externalMap,
+            isOrderByHand = plan.isOrderByHand,
         )
 
         private fun inferSelectedAnimes(plan: TourPlan): List<Anime> {

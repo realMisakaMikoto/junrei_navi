@@ -11,8 +11,15 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.KeyProblem
 import cn.anitabi.navigator.data.network.OwnServerProblem
+import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
+import cn.anitabi.navigator.data.repository.StoredRoutingError
 import cn.anitabi.navigator.security.KeyService
-import cn.anitabi.navigator.ui.copy.KeyCopy
+import cn.anitabi.navigator.ui.copy.MessageCopy
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
+import cn.anitabi.navigator.ui.copy.PermissionCopy
+import cn.anitabi.navigator.ui.copy.PlannerCopy
+import cn.anitabi.navigator.ui.copy.RouteErrorCopy
+import cn.anitabi.navigator.ui.copy.keyFailureMessage
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -21,43 +28,69 @@ import org.junit.Test
 
 class NavigationFailureMessageTest {
     @Test
-    fun `a used up shared quota says when it comes back and that nothing is charged`() {
-        assertEquals(
-            "大家共用的路线查询次数用完了，暂时无法开始；最晚下个月初恢复，不会产生费用",
-            navigationFailureMessage(ApiException.QuotaExhausted()),
-        )
+    fun `a used up quota, a key or an own server is told as while planning`() {
+        listOf(
+            ApiException.QuotaExhausted(),
+            ApiException.QuotaExhausted(MapProvider.GOOGLE),
+            ApiException.KeyMissing(KeyService.AMAP),
+            ApiException.KeyRejected(KeyService.GOOGLE, KeyProblem.INVALID),
+            ApiException.OwnServer(OwnServerProblem.UNREACHABLE, MapProvider.GOOGLE),
+        ).forEach { failure ->
+            assertEquals(requireNotNull(keyFailureMessage(failure)), navigationFailureMessage(failure))
+        }
     }
 
     @Test
-    fun `trouble with the user's own key or server says so`() {
-        assertEquals(KeyCopy.QUOTA_GOOGLE, navigationFailureMessage(ApiException.QuotaExhausted(MapProvider.GOOGLE)))
-        assertEquals(
-            "还没有填写高德 Key，请到设置的“路线服务”里填写",
-            navigationFailureMessage(ApiException.KeyMissing(KeyService.AMAP)),
-        )
-        assertEquals(
-            "Google Key 不对或已作废，请重新粘贴",
-            navigationFailureMessage(ApiException.KeyRejected(KeyService.GOOGLE, KeyProblem.INVALID)),
-        )
-        assertEquals(
-            "连不上你的服务器，请检查网络和服务器是否在运行",
-            navigationFailureMessage(ApiException.OwnServer(OwnServerProblem.UNREACHABLE, MapProvider.GOOGLE)),
-        )
-    }
+    fun `a network error tells a phone without network from a service out of reach`() {
+        val failure = ApiException.Network(IOException("private network detail"))
 
-    @Test
-    fun `network error does not expose the exception message`() {
-        assertEquals(
-            "无法连接路线服务，请检查网络后重试",
-            navigationFailureMessage(ApiException.Network(IOException("private network detail"))),
-        )
+        assertEquals(RouteErrorCopy.NETWORK, navigationFailureMessage(failure))
+        assertEquals(RouteErrorCopy.OFFLINE, navigationFailureMessage(failure, isOffline = true))
     }
 
     @Test
     fun `upstream failure is not described as missing transit coverage`() {
+        assertEquals(RouteErrorCopy.UPSTREAM, navigationFailureMessage(ApiException.UpstreamUnavailable()))
+        assertEquals(PlannerCopy.NO_ROUTE, navigationFailureMessage(ApiException.NoRoute()))
+    }
+
+    @Test
+    fun `trouble with the position says what helps`() {
+        assertEquals(PermissionCopy.NAV_LOCATION, navigationFailureMessage(MissingLocationPermissionException()))
+        assertEquals(MessageCopy.LOCATION_OFF, navigationFailureMessage(LocationServicesDisabledException()))
+        assertEquals(NavigationMessageCopy.NO_POSITION, navigationFailureMessage(LocationUnavailableException("no provider answered")))
+    }
+
+    @Test
+    fun `what a program error says itself is never shown`() {
+        listOf(
+            IllegalStateException("There is no trip to stop"),
+            IOException("disk I/O error"),
+            NullPointerException(),
+        ).forEach { failure ->
+            assertEquals(NavigationMessageCopy.NOT_STARTED, navigationFailureMessage(failure))
+            assertEquals(NavigationMessageCopy.NOT_STARTED, navigationFailureMessage(failure, isOffline = true))
+        }
+        assertEquals(RouteErrorCopy.CHANGED, navigationFailureMessage(ConcurrentTourUpdateException()))
+    }
+
+    @Test
+    fun `a trip that is refused says why in its own words`() {
+        val refused = TripRefusedException(NavigationMessageCopy.TRIP_OVER, IOException("private detail"))
+
+        assertEquals(NavigationMessageCopy.TRIP_OVER, navigationFailureMessage(refused))
+    }
+
+    @Test
+    fun `every reason a saved trip has no map is told in the words of the planner`() {
         assertEquals(
-            "路线服务暂时不可用，请稍后再试",
-            navigationFailureMessage(ApiException.UpstreamUnavailable()),
+            listOf(
+                RouteErrorCopy.REGION_UNKNOWN,
+                RouteErrorCopy.MIXED_MAPS,
+                RouteErrorCopy.MIXED_TRANSIT,
+                RouteErrorCopy.REGION_DATA,
+            ),
+            StoredRoutingError.entries.map(::storedRoutingErrorMessage),
         )
     }
 
@@ -113,7 +146,7 @@ class NavigationFailureMessageTest {
         )
 
         val result = navigationRuntimeAfterFailure(
-            previous = NavigationRuntimeState(plan = oldPlan, progress = oldProgress, isRunning = true),
+            previous = NavigationRuntimeState(plan = oldPlan, progress = oldProgress, instruction = "turn", isRunning = true),
             currentPlan = currentPlan,
             progress = null,
             message = "failed",
@@ -122,6 +155,7 @@ class NavigationFailureMessageTest {
         assertEquals(currentPlan, result.plan)
         assertNull(result.progress)
         assertEquals("failed", result.errorMessage)
+        assertEquals("the message says it once", "", result.instruction)
         assertEquals(false, result.isRunning)
     }
 
