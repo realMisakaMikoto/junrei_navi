@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.discovery.map
 import android.graphics.Bitmap
 import android.animation.ValueAnimator
 import android.graphics.Color
+import android.graphics.PointF
 import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
@@ -175,12 +176,26 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
         val anchor = composeRule.runOnIdle { project() }
         awaitColor(harness, view, anchor, POINT_COLOR, "stacked-dots")
         val camera = composeRule.runOnIdle { sdk.cameraPosition }
-        composeRule.onNodeWithTag(MAP_TAG).performTouchInput { click(Offset(anchor.x, anchor.y)) }
-        composeRule.waitUntil(5_000) { composeRule.runOnIdle { overlaps.isNotEmpty() } }
+        fun tapListsEveryMember() {
+            composeRule.runOnIdle { overlaps.clear() }
+            composeRule.onNodeWithTag(MAP_TAG).performTouchInput { click(Offset(anchor.x, anchor.y)) }
+            composeRule.waitUntil(5_000) { composeRule.runOnIdle { overlaps.isNotEmpty() } }
+            composeRule.runOnIdle {
+                assertEquals("One native tap must deliver every stacked member exactly once",
+                    listOf(expected.sorted()), overlaps.map { it.sorted() })
+                assertTrue("Stacked dots must not masquerade as a single point click", harness.clicks.isEmpty())
+            }
+        }
+        tapListsEveryMember()
+        // Picked, one of them has a highlight that covers all the dots and takes the tap instead.
+        composeRule.runOnIdle { harness.selected = setOf(source.id) }
+        composeRule.waitUntil(10_000) {
+            composeRule.runOnIdle {
+                sdk.queryRenderedFeatures(PointF(anchor.x, anchor.y), MapLibreDiscoveryMapAdapter.MARKER_LAYER).isNotEmpty()
+            }
+        }
+        tapListsEveryMember()
         composeRule.runOnIdle {
-            assertEquals("One native tap must deliver every stacked member exactly once",
-                listOf(expected.sorted()), overlaps.map { it.sorted() })
-            assertTrue("Stacked dots must not masquerade as a single point click", harness.clicks.isEmpty())
             assertCameraRetained(sdk, camera)
             assertTrue("Stacked dots must retain source coordinates", harness.points.all { it.coordinate == source.coordinate })
             assertSame(view, nativeViews(harness.root).single())
@@ -455,14 +470,12 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
         val paddedAnchor = composeRule.runOnIdle { project() }
         val paddedCamera = composeRule.runOnIdle { sdk.cameraPosition }
         composeRule.runOnIdle {
-            val originalCentre = PADDING.content(view.width, view.height).center
             val paddedCentre = harness.padding.content(view.width, view.height).center
             assertEquals("Measured panel padding must not refit or reset zoom", draggedCamera.zoom, paddedCamera.zoom, .001)
             assertEquals(draggedCamera.bearing, paddedCamera.bearing, .001)
             assertEquals(draggedCamera.tilt, paddedCamera.tilt, .001)
-            // Only bottom padding changes. Permit its vertical translation without losing the horizontal drag.
-            assertEquals("Panel padding must preserve the user's horizontal framing",
-                draggedAnchor.x - originalCentre.x, paddedAnchor.x - paddedCentre.x, 3f)
+            // The panel covers more of the map now; what is still in sight stays where it was.
+            assertTrue("A change of padding alone must not move the picture", near(draggedAnchor, paddedAnchor))
             assertTrue("Panel changes must not return the marker to its initial framing",
                 abs(paddedAnchor.x - paddedCentre.x) > 24f * density)
         }
