@@ -22,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -43,10 +42,9 @@ import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.StopMark
 import cn.anitabi.navigator.ui.design.TimelineRow
+import cn.anitabi.navigator.ui.design.isLargeText
+import cn.anitabi.navigator.ui.design.nameLines
 import cn.anitabi.navigator.ui.design.rememberReorderState
-
-/** From this text size on the arrows stand under a place's name, which needs the row to itself. */
-private const val LARGE_TEXT = 1.3f
 
 /** The places in the order that may be moved: a chosen start stays first and a chosen end last. */
 internal fun PlannerUiState.movablePlaces(): IntRange {
@@ -119,7 +117,8 @@ private fun LazyItemScope.ReorderStopRow(
                 MoveButton(Icons.Rounded.KeyboardArrowUp, PreviewCopy.MOVE_UP, canMoveUp) { reorder.nudge(point.id, -1) }
                 MoveButton(Icons.Rounded.KeyboardArrowDown, PreviewCopy.MOVE_DOWN, canMoveDown) { reorder.nudge(point.id, 1) }
             }
-            val arrowsBelow = !isLocked && LocalDensity.current.fontScale >= LARGE_TEXT
+            // In large text the name needs the row to itself.
+            val arrowsBelow = !isLocked && isLargeText()
             Column(Modifier.weight(1f).padding(vertical = Space.s)) {
                 StopName(placeNameOf(point.name))
                 // Their icons begin where the name does.
@@ -135,7 +134,7 @@ private fun LazyItemScope.ReorderStopRow(
 @Composable
 private fun StopName(place: PlaceName) {
     val c = LocalAppColors.current
-    Text(place.name, style = MaterialTheme.typography.bodyLarge, color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(place.name, style = MaterialTheme.typography.bodyLarge, color = c.ink, maxLines = nameLines(), overflow = TextOverflow.Ellipsis)
     place.work?.let { work ->
         Text(work, style = MaterialTheme.typography.labelMedium, color = c.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

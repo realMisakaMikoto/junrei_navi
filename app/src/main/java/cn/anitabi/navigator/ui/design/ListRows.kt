@@ -49,7 +49,9 @@ import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.TestTags
 
 private val HEADER_MIN_HEIGHT = 52.dp
-private const val HEADER_LINES = 2
+
+/** With actions beside it a title that needs more lines than this is better off without them. */
+private const val LINES_BESIDE_ACTIONS = 2
 private val NOTICE_ICON = 18.dp
 
 /** How far the wash under a finger reaches past a row's text on the bare card. */
@@ -82,7 +84,7 @@ fun SheetHeader(
                     style = MaterialTheme.typography.titleLarge,
                     color = c.ink,
                     modifier = Modifier.semantics { heading() },
-                    maxLines = HEADER_LINES,
+                    maxLines = nameLines(),
                     overflow = TextOverflow.Ellipsis,
                 )
             },
@@ -122,7 +124,7 @@ private fun HeaderLine(
         val side = buttons.measure(loose)
         val line = constraints.maxWidth - cross.width
         val beside = (line - side.width).coerceAtLeast(0)
-        val goesBelow = fontScale > 1f && name.maxIntrinsicWidth(Constraints.Infinity) > beside * HEADER_LINES
+        val goesBelow = fontScale > 1f && name.maxIntrinsicWidth(Constraints.Infinity) > beside * LINES_BESIDE_ACTIONS
         val words = name.measure(loose.copy(maxWidth = if (goesBelow) line else beside))
         val height = maxOf(HEADER_MIN_HEIGHT.roundToPx(), words.height, if (goesBelow) 0 else side.height)
         layout(constraints.maxWidth, height + if (goesBelow) side.height else 0) {
@@ -178,9 +180,15 @@ fun ListRow(
             Spacer(Modifier.width(Space.m))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = c.ink, maxLines = nameLines(), overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = c.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.inkMuted,
+                    maxLines = nameLines(),
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         if (trailing != null) {
