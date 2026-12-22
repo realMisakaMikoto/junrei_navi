@@ -1,0 +1,54 @@
+package cn.anitabi.navigator.ui.planner
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.PlannerCopy
+import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import java.time.LocalDate
+import java.time.LocalTime
+import org.junit.Rule
+import org.junit.Test
+
+/** The planner's settings card with synthetic places; nothing is requested. */
+class PlannerSettingsUiTest {
+    @get:Rule val composeRule = createComposeRule()
+
+    /** Setting the stay, the time and the preferences one after another needs no scrolling back each time. */
+    @Test
+    fun comingBackFromAnOptionShowsTheRowThatWasTapped() {
+        val places = List(3) { PilgrimagePoint("p$it", "Place $it", GeoPoint(1.0, it.toDouble())) }
+        composeRule.setContent {
+            AnitabiTheme {
+                // Low enough that the last row is below the fold.
+                Box(Modifier.height(480.dp)) {
+                    PlannerScreen(
+                        state = PlannerUiState(
+                            anime = Anime(7, "Synthetic work"),
+                            selectedPoints = places,
+                            mode = TravelMode.TRANSIT,
+                            transitDate = LocalDate.of(2026, 12, 24),
+                            transitTime = LocalTime.NOON,
+                        ),
+                        actions = PlannerActions(),
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText(PlannerCopy.PREFS).performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithText(CommonCopy.DONE).performClick()
+        composeRule.onNodeWithText(PlannerCopy.PREFS).assertIsDisplayed()
+    }
+}

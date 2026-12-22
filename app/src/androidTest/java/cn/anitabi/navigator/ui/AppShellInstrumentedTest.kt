@@ -67,6 +67,7 @@ import cn.anitabi.navigator.ui.copy.HomeCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.copy.PointCopy
+import cn.anitabi.navigator.ui.copy.SavedTripCopy
 import cn.anitabi.navigator.ui.copy.TripCopy
 import cn.anitabi.navigator.ui.copy.TripsCopy
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
@@ -369,6 +370,30 @@ class AppShellInstrumentedTest {
                     composeRule.onAllNodesWithText(trip.anime.name).fetchSemanticsNodes().isEmpty()
                 }
                 assertNull(kotlinx.coroutines.runBlocking { trips.get(trip.id) })
+            }
+        } finally {
+            kotlinx.coroutines.runBlocking { trips.delete(trip.id) }
+        }
+    }
+
+    /** What "结束" leaves behind is the first thing on the card, and one tap opens the page where it goes on. */
+    @Test
+    fun aTripStoppedOnTheWayWaitsOnTheFirstCard() {
+        val trip = syntheticTrip("synthetic-app-shell-stopped-trip").let { it.copy(anime = it.anime.copy(name = "Synthetic Stopped Trip", nameCn = null)) }
+        val trips = application.container.tourRepository
+        val reached = NavigationProgress(
+            tourId = trip.id, completedPointIds = setOf(trip.orderedPoints.first().id), state = NavigationState.PLANNED,
+        )
+        kotlinx.coroutines.runBlocking { trips.save(trip, reached) }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                awaitHome()
+                composeRule.waitUntil(timeoutMillis = 10_000) {
+                    composeRule.onAllNodesWithText(TripsCopy.UNFINISHED, substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
+                composeRule.onNodeWithText(TripsCopy.progress(1, trip.selectedPoints.size), substring = true).assertIsDisplayed()
+                composeRule.onNodeWithText(trip.anime.name).performClick()
+                composeRule.onNodeWithText(SavedTripCopy.CONTINUE).assertIsDisplayed()
             }
         } finally {
             kotlinx.coroutines.runBlocking { trips.delete(trip.id) }

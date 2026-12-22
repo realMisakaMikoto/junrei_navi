@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -72,6 +73,7 @@ internal fun settingsLayers(
     state: PlannerUiState,
     layer: PlannerLayer,
     actions: PlannerActions,
+    scroll: ScrollState,
     open: (PlannerLayer) -> Unit,
     back: () -> Unit,
 ): LayerSlots = when (layer) {
@@ -84,7 +86,7 @@ internal fun settingsLayers(
                 onClose = actions.onBack,
             )
         },
-        body = { SettingsBody(state, actions, open) },
+        body = { SettingsBody(state, actions, scroll, open) },
         footer = { GenerateAction(state, actions) },
     )
     PlannerLayer.START -> optionLayer(PlannerCopy.START, back) { StartChoices(state, actions, back) }
@@ -101,10 +103,9 @@ private fun optionLayer(title: String, back: () -> Unit, content: @Composable Co
 )
 
 @Composable
-private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, open: (PlannerLayer) -> Unit) {
+private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, scroll: ScrollState, open: (PlannerLayer) -> Unit) {
     val presentation = plannerTransitPresentation(state.mode)
     val zone = transitZone(state.transitZoneId)
-    val scroll = rememberScrollState()
     ScrollToError(state) { scroll.animateScrollTo(0) }
     Column(Modifier.fillMaxSize().verticalScroll(scroll).testTag(TestTags.PLANNER_SETTINGS)) {
         PlannerRouteError(state, actions.onUseExternalMap, actions.onOpenSettings, Modifier.padding(bottom = Space.m))
