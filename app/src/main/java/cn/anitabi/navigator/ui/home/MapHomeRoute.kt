@@ -122,6 +122,11 @@ fun MapHomeRoute(
                 if (data != null && missing.isNotEmpty()) selection.addSelections(missing.map { data.anime to it })
                 missing.size
             },
+            onRemoveAll = { id ->
+                val chosen = chosenPointIds(id, selected.selectedPointIds)
+                if (chosen.isNotEmpty()) selection.removeSelections(chosen)
+                chosen.size
+            },
             onFitSubject = { id -> snapshot?.subjects?.find { it.id == id }?.let { viewModel.fitAll(it.pointIds.toSet()) } },
             onGroupByEpisode = viewModel::setGroupByEpisode,
             onRetryDetails = viewModel::retrySubjectDetails,

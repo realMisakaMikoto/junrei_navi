@@ -86,6 +86,27 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun `all places of one work are taken out at once and the other works stay`() = runTest(dispatcher) {
+        val drafts = drafts()
+        val search = search(drafts)
+        search.selectDiscoveryPoints(first, listOf(near, far))
+        search.selectDiscoveryPoints(second, listOf(far))
+        advanceUntilIdle()
+
+        search.removeSelections(setOf("1::p", "1::q"))
+        advanceUntilIdle()
+
+        assertEquals(setOf("2::q"), search.state.value.selectedPointIds)
+        assertEquals(listOf(second), drafts.state.value.draft?.selectedAnimes)
+
+        search.removeSelections(setOf("2::q"))
+        advanceUntilIdle()
+
+        assertTrue(search.state.value.selectedPointIds.isEmpty())
+        assertNull(drafts.state.value.draft)
+    }
+
+    @Test
     fun `times are read on the clock of the places and stay as typed`() = runTest(dispatcher) {
         val drafts = drafts()
         var region: TerritoryRegion? = null

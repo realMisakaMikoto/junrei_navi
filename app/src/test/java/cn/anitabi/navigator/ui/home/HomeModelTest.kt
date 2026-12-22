@@ -186,6 +186,13 @@ class HomeModelTest {
         assertEquals(listOf("b"), unselectedPoints(points, 7, setOf("7::a", "8::b")).map { it.id })
     }
 
+    @Test fun takingAWorkOutFindsAllItsSpotsAndNoneOfAnotherWork() {
+        // Work 17 only ends like work 7, and "gone" is no longer in the public data.
+        val selected = setOf("7::a", "17::a", "7::gone", "8::7::b")
+        assertEquals(setOf("7::a", "7::gone"), chosenPointIds(7, selected))
+        assertTrue(chosenPointIds(9, selected).isEmpty())
+    }
+
     @Test fun dataStatusSaysOneThingAtATime() {
         assertEquals(HomeDataStatus.LOADING, homeDataStatus(DiscoveryState()))
         assertEquals(HomeDataStatus.LOADING, homeDataStatus(DiscoveryState(initialized = true, refreshing = true)))

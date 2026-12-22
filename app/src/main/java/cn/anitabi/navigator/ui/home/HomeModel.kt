@@ -153,6 +153,12 @@ internal fun hasEpisodes(points: List<DiscoveryPoint>): Boolean = points.any { !
 internal fun unselectedPoints(points: List<PilgrimagePoint>, subjectId: Long, selected: Set<String>): List<PilgrimagePoint> =
     points.filter { "$subjectId::${it.id}" !in selected }
 
+/** What of one work is in the trip, also places the public data has dropped since they were chosen. */
+internal fun chosenPointIds(subjectId: Long, selected: Set<String>): Set<String> {
+    val prefix = "$subjectId::"
+    return selected.filterTo(linkedSetOf()) { it.startsWith(prefix) }
+}
+
 /** What the home card says about the spot data, in one line at most. */
 internal enum class HomeDataStatus { LOADING, FAILED, OFFLINE, PARTIAL, READY }
 

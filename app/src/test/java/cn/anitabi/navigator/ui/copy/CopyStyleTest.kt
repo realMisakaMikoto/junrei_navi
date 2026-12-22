@@ -34,6 +34,7 @@ class CopyStyleTest {
         "bangumi" to SearchCopy.searchBangumi("海街"),
         "empty" to SearchCopy.empty("海街"),
         "addedAll" to WorkCopy.addedAll(9),
+        "removedAll" to WorkCopy.removedAll(9),
         "series" to ScopeCopy.series(4),
         "scopePill" to ScopeCopy.pill(3),
         "source" to PointCopy.source("anitabi"),

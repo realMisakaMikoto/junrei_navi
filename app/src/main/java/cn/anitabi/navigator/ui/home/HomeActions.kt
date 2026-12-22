@@ -57,6 +57,7 @@ class HomeActions(
     val onToggleRemotePoint: (Anime, PilgrimagePoint) -> Unit = { _, _ -> },
     val onAddAll: (Long) -> Int = { 0 },
     val onAddAllRemote: (Long) -> Int = { 0 },
+    val onRemoveAll: (Long) -> Int = { 0 },
     val onFitSubject: (Long) -> Unit = {},
     val onGroupByEpisode: (Boolean) -> Unit = {},
     val onRetryDetails: (Long) -> Unit = {},

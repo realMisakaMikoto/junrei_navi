@@ -78,12 +78,21 @@ private fun WorkActions(ctx: LayerContext, subjectId: Long, remaining: Int) {
             onClick = { ctx.actions.onSetPinned(listOf(subjectId), !pinned) },
             modifier = Modifier.weight(1f).testTag(TestTags.WORK_PIN),
         )
-        InkButton(
-            WorkCopy.ADD_ALL,
-            onClick = { ctx.actions.onAddAll(subjectId).takeIf { it > 0 }?.let { ctx.toast(WorkCopy.addedAll(it)) } },
-            enabled = remaining > 0,
-            modifier = Modifier.weight(1f).testTag(TestTags.WORK_ADD_ALL),
-        )
+        AllPlacesButton(ctx, subjectId, remaining, ctx.actions.onAddAll, Modifier.weight(1f))
+    }
+}
+
+/**
+ * Adds every place of a work that is not in the trip yet, and takes them all out again once none
+ * is missing: the button that filled the trip is also the way back.
+ */
+@Composable
+private fun AllPlacesButton(ctx: LayerContext, subjectId: Long, remaining: Int, onAdd: (Long) -> Int, modifier: Modifier = Modifier) {
+    val tagged = modifier.testTag(TestTags.WORK_ADD_ALL)
+    if (remaining > 0) {
+        InkButton(WorkCopy.ADD_ALL, { onAdd(subjectId).takeIf { it > 0 }?.let { ctx.toast(WorkCopy.addedAll(it)) } }, tagged)
+    } else {
+        OutlineButton(WorkCopy.REMOVE_ALL, { ctx.actions.onRemoveAll(subjectId).takeIf { it > 0 }?.let { ctx.toast(WorkCopy.removedAll(it)) } }, tagged)
     }
 }
 
@@ -170,14 +179,7 @@ internal fun remoteWorkLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
         },
         body = { RemoteWorkBody(ctx, subjectId) },
         footer = if (points.isEmpty()) null else {
-            {
-                InkButton(
-                    WorkCopy.ADD_ALL,
-                    onClick = { ctx.actions.onAddAllRemote(subjectId).takeIf { it > 0 }?.let { ctx.toast(WorkCopy.addedAll(it)) } },
-                    enabled = remaining > 0,
-                    modifier = Modifier.fillMaxWidth().testTag(TestTags.WORK_ADD_ALL),
-                )
-            }
+            { AllPlacesButton(ctx, subjectId, remaining, ctx.actions.onAddAllRemote, Modifier.fillMaxWidth()) }
         },
     )
 }

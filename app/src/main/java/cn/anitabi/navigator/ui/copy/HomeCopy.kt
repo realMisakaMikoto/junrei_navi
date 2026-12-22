@@ -37,6 +37,7 @@ object SearchCopy {
 object WorkCopy {
     const val ALL_POINTS = "全部地点"
     const val ADD_ALL = "全部加入"
+    const val REMOVE_ALL = "全部移出"
     const val BY_GROUP = "按分组"
     const val BY_EPISODE = "按话数"
     const val LIST_ONLY = "这部作品的地点只在列表里显示"
@@ -44,6 +45,7 @@ object WorkCopy {
     const val UNGROUPED = "其他"
     const val COULD_NOT_LOAD = "地点没加载出来"
     fun addedAll(n: Int) = "已加入 $n 个地点"
+    fun removedAll(n: Int) = "已移出 $n 个地点"
 }
 
 /** Which works the map shows: the ones kept on it and a work's series. */

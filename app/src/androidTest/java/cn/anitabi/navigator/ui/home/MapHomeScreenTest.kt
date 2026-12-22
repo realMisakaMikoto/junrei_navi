@@ -119,6 +119,17 @@ class MapHomeScreenTest {
         composeRule.runOnIdle { assertEquals(1, harness.addAllRequests) }
     }
 
+    @Test fun aWorkThatIsAllInTheTripIsTakenOutAgainByTheSameButton() {
+        val all = points.filter { it.subjectId == 101L }.map { it.id }.toSet()
+        val harness = Harness(selected = all + id(102, 0))
+        show(harness)
+        harness.open(DiscoveryPanel.Subject(101))
+        composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).assert(hasText(WorkCopy.REMOVE_ALL)).assertIsEnabled().performClick()
+        composeRule.runOnIdle { assertEquals("the other work stays", setOf(id(102, 0)), harness.selectedIds) }
+        composeRule.onNodeWithText(WorkCopy.removedAll(all.size)).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).assert(hasText(WorkCopy.ADD_ALL)).assertIsEnabled()
+    }
+
     @Test fun planNeedsSpotsOnOneMap() {
         val harness = Harness(selected = setOf(id(101, 0)))
         show(harness)
@@ -595,6 +606,7 @@ class MapHomeScreenTest {
                     onOpenTrips = { open(DiscoveryPanel.Trips) },
                     onGroupByEpisode = { state = state.copy(groupByEpisode = it) },
                     onAddAll = { addAllRequests++; 3 },
+                    onRemoveAll = { id -> chosenPointIds(id, selectedIds).also { selectedIds = selectedIds - it }.size },
                     onPlan = { planRequests++ },
                     onImagesEnabled = { imagesEnabled = it },
                     onLocate = { locateRequests++ },
