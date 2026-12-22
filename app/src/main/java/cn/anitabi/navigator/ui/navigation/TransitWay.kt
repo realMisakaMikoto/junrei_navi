@@ -6,6 +6,8 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.ui.copy.GuidanceCopy
+import cn.anitabi.navigator.ui.copy.NavigationCopy
 
 /** The user is at the end of the leg under way in these states, and the next one is ahead. */
 private val LEG_BEHIND_STATES = setOf(NavigationState.DWELLING, NavigationState.NEXT_STOP)
@@ -27,6 +29,19 @@ internal fun TourPlan.legsToNextPlace(from: Int): List<TourLeg> {
 internal fun List<TourLeg>.sameWalk(): List<TourLeg> {
     val first = firstOrNull() ?: return emptyList()
     return if (first.isRide()) take(1) else takeWhile { !it.isRide() && it.mode == first.mode }
+}
+
+/**
+ * Where the walk or the taxi at the start of [part] leads: the station of the next ride, the place,
+ * or at the end of a round trip its start. [part] is the way to the next place from there on.
+ */
+internal fun goalOf(plan: TourPlan, part: List<TourLeg>): String {
+    val place = placeName(plan, part.last().destinationPointId) ?: GuidanceCopy.START
+    val next = part.getOrNull(part.sameWalk().size) ?: return place
+    if (part.first().mode == TravelMode.WALK && next.mode == TravelMode.DRIVE) return GuidanceCopy.PICK_UP
+    // A taxi stops near the station or the place, and the last steps are on foot.
+    val ride = part.firstOrNull(TourLeg::isRide) ?: return place
+    return ride.transit?.departureStop ?: NavigationCopy.DEPARTURE_STOP
 }
 
 /**

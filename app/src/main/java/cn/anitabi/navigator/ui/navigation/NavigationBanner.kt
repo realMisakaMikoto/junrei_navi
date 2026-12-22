@@ -108,7 +108,7 @@ private fun transitBanner(plan: TourPlan, state: NavigationRuntimeState): Naviga
     val departure = ride?.departureTime?.let { GuidanceCopy.departs(formatTransitTime(it, ride.departureTimeZone)) }
     return NavigationBanner(
         sign = BannerSign.Ride(leg.vehicle()),
-        figure = listOfNotNull(ride?.rideName() ?: leg.vehicle().word, departure).joinToString(" · "),
+        figure = listOfNotNull(leg.rideName(), departure).joinToString(" · "),
         text = GuidanceCopy.ride(ride?.towards(), ride?.rideLength(), ride?.arrivalStop ?: NavigationCopy.ARRIVAL_STOP),
         note = BannerNote(NavigationCopy.CANCELLED, isWarning = true).takeIf { ride?.cancelled == true },
     )
@@ -116,23 +116,12 @@ private fun transitBanner(plan: TourPlan, state: NavigationRuntimeState): Naviga
 
 /** On foot or by taxi to where the next thing begins. [part] is the way to the next place, from here on. */
 private fun walkBanner(plan: TourPlan, state: NavigationRuntimeState, part: List<TourLeg>): NavigationBanner {
-    val way = part.sameWalk()
-    val goal = goalOf(plan, way, part)
+    val goal = goalOf(plan, part)
     val meters = navigationGlance(plan, state)?.distanceMeters?.takeUnless { state.isLocationStale }
     val figure = meters?.let(CommonCopy::distance)
-    return if (way.first().mode == TravelMode.DRIVE) {
+    return if (part.first().mode == TravelMode.DRIVE) {
         NavigationBanner(BannerSign.Taxi, figure, GuidanceCopy.taxiTo(goal))
     } else {
         NavigationBanner(BannerSign.Walk, figure, GuidanceCopy.walkTo(goal))
     }
-}
-
-/** The station of the next ride, the place, or at the end of a round trip its start. A taxi is met on the way. */
-private fun goalOf(plan: TourPlan, way: List<TourLeg>, part: List<TourLeg>): String {
-    val place = placeName(plan, part.last().destinationPointId) ?: GuidanceCopy.START
-    val next = part.getOrNull(way.size) ?: return place
-    if (way.first().mode == TravelMode.WALK && next.mode == TravelMode.DRIVE) return GuidanceCopy.PICK_UP
-    // A taxi stops near the station or the place, and the last steps are on foot.
-    val ride = part.firstOrNull(TourLeg::isRide) ?: return place
-    return ride.transit?.departureStop ?: NavigationCopy.DEPARTURE_STOP
 }

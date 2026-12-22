@@ -127,8 +127,7 @@ object TransitCopy {
     fun count(n: Int) = "$n 个"
     fun towards(direction: String) = "开往 $direction"
     fun rides(n: Int) = "$n 段"
-    fun by(lines: String) = "乘坐 $lines"
-    fun moreLines(n: Int) = "等 $n 条线路"
+    fun moreRides(n: Int) = "另有 $n 段"
     fun goTo(destination: String) = "前往 $destination"
     fun about(duration: String, distance: String) = "约 $duration · $distance"
 

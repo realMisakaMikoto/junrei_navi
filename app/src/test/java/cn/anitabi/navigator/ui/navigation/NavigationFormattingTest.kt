@@ -154,7 +154,8 @@ class NavigationFormattingTest {
     @Test
     fun aWalkToAStationIsHeadedByThePlaceBehindTheRide() {
         // The walk and the ride end at no chosen place; the walk after them does.
-        val plan = plan(legs = listOf(leg(start, a, null), leg(start, a, null), leg(start, a, a.id), leg(a, b, b.id)), mode = TravelMode.TRANSIT)
+        val legs = listOf(leg(start, a, null), leg(start, a, null), leg(start, a, a.id), leg(a, b, b.id))
+        val plan = plan(legs = legs, mode = TravelMode.TRANSIT)
         val walking = running(plan, NavigationState.NAVIGATING).copy(remainingDistanceMeters = 850.0)
         assertEquals("Stop A", navigationHeadline(plan, walking))
         // Walks and rides are no places, so nobody is told how many there are.

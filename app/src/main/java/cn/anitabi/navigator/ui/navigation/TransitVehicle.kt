@@ -75,6 +75,9 @@ internal fun TransitVehicle.picture(): ImageVector = when (this) {
 /** What a ride is called on a sign: its line, and without one the kind of vehicle. */
 internal fun TransitLegDetails.rideName(): String = line?.takeIf(String::isNotBlank) ?: transitVehicle(vehicleMode).word
 
+/** Now and then a service only says that there is a ride, and nothing else about it. */
+internal fun TourLeg.rideName(): String = transit?.rideName() ?: vehicle().word
+
 /**
  * The word for the picture that stands beside [name], for a screen reader. Null where the name
  * already says it, and where nobody knows what kind of vehicle it is.
