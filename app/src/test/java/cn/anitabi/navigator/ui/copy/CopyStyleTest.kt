@@ -42,6 +42,7 @@ class CopyStyleTest {
         "pill" to TripCopy.pill(3),
         "tripsMeta" to TripsCopy.meta(7, PlannerCopy.WALK),
         "tripsProgress" to TripsCopy.progress(3, 7),
+        "tripsReplace" to SavedTripCopy.replaceBody(4),
         "stay" to PlannerCopy.stay(15),
         "navLeg" to NavigationCopy.leg(2, 5),
         "navRemainingRoute" to NavigationCopy.remainingRoute(CommonCopy.distance(850.0)),

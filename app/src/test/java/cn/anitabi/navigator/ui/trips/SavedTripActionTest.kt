@@ -6,10 +6,13 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.PlannerDraft
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.data.repository.PlannerDraftState
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,5 +55,18 @@ class SavedTripActionTest {
         assertTrue(canReplanTrip(stored(NavigationState.COMPLETED, setOf("a", "b", "c"))))
         assertFalse(canReplanTrip(stored(NavigationState.DWELLING, setOf("a"))))
         assertFalse(canReplanTrip(stored(NavigationState.NAVIGATING, emptySet())))
+    }
+
+    @Test
+    fun onlyPlacesThatNoSavedTripHasAreAtStake() {
+        val draft = PlannerDraft(
+            draftId = "d", selectedAnimes = listOf(plan.anime), displayAnime = plan.anime, selectedPoints = stops,
+            transitDate = "2026-12-22", transitTime = "09:00", transitZoneId = "UTC",
+        )
+        assertEquals(0, PlannerDraftState(initialized = true).placesNotYetInATrip())
+        assertEquals(3, PlannerDraftState(initialized = true, draft = draft).placesNotYetInATrip())
+        // A route was made from them, or they came from a saved trip: nothing is lost.
+        assertEquals(0, PlannerDraftState(initialized = true, draft = draft.copy(generatedTourId = "t")).placesNotYetInATrip())
+        assertEquals(0, PlannerDraftState(initialized = true, draft = draft.copy(sourceTourId = "t")).placesNotYetInATrip())
     }
 }

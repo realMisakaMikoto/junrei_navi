@@ -24,8 +24,6 @@ import cn.anitabi.navigator.ui.search.SearchViewModel
 import cn.anitabi.navigator.ui.trips.SavedTripsViewModel
 import kotlinx.coroutines.awaitCancellation
 
-/** Same page the settings screen links for AMap; opened only on the user's tap. */
-
 /** Connects the home screen to the shared view models. */
 @Composable
 fun MapHomeRoute(
@@ -143,6 +141,7 @@ fun MapHomeRoute(
             onRetryMap = viewModel::retryMap,
             onRefresh = viewModel::refresh,
             onMessageShown = viewModel::clearMessage,
+            onSelectionMessageShown = selection::clearMessage,
             onCameraChanged = viewModel::cameraChanged,
             onManualMove = {
                 viewModel.manualMove()

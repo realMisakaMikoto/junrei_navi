@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
             container.bangumiApi,
             container.pilgrimageRepository,
             container.plannerDraftRepository,
+            container.territoryClassifier::classify,
         )
     }
     private val plannerViewModel by viewModels<PlannerViewModel> {

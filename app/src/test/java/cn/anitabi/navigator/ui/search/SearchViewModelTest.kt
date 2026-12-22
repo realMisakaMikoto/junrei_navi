@@ -1,0 +1,253 @@
+package cn.anitabi.navigator.ui.search
+
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.TerritoryRegion
+import cn.anitabi.navigator.data.local.PilgrimageCacheDao
+import cn.anitabi.navigator.data.local.PilgrimageCacheEntity
+import cn.anitabi.navigator.data.network.ApiHttpClient
+import cn.anitabi.navigator.data.network.UserAgentInterceptor
+import cn.anitabi.navigator.data.network.anitabi.AnitabiApi
+import cn.anitabi.navigator.data.network.bangumi.BangumiApi
+import cn.anitabi.navigator.data.repository.PilgrimageRepository
+import cn.anitabi.navigator.data.repository.PlannerDraftEnvelope
+import cn.anitabi.navigator.data.repository.PlannerDraftProblem
+import cn.anitabi.navigator.data.repository.PlannerDraftRead
+import cn.anitabi.navigator.data.repository.PlannerDraftRepository
+import cn.anitabi.navigator.data.repository.PlannerDraftStorage
+import java.io.IOException
+import java.time.ZoneId
+import java.util.TimeZone
+import java.util.concurrent.AbstractExecutorService
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import okhttp3.Dispatcher
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SearchViewModelTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val scopes = mutableListOf<CoroutineScope>()
+    private val phoneZone = TimeZone.getDefault()
+    private val first = Anime(1, "Synthetic A")
+    private val second = Anime(2, "Synthetic B")
+    private val near = PilgrimagePoint("p", "Near", GeoPoint(10.0, 20.0))
+    private val far = PilgrimagePoint("q", "Far", GeoPoint(11.0, 21.0))
+    private val storage = MemoryDraftStorage()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"))
+    }
+
+    @After
+    fun tearDown() {
+        scopes.forEach(CoroutineScope::cancel)
+        TimeZone.setDefault(phoneZone)
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `a work whose places were all taken out again leaves no trace in the trip`() = runTest(dispatcher) {
+        val drafts = drafts()
+        val search = search(drafts)
+        search.selectDiscoveryPoints(first, listOf(near))
+        search.selectDiscoveryPoints(second, listOf(far))
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 2L), drafts.state.value.draft?.selectedAnimes?.map { it.subjectId })
+
+        search.togglePoint("2::q")
+        advanceUntilIdle()
+
+        val draft = requireNotNull(drafts.state.value.draft)
+        assertEquals(listOf(first), draft.selectedAnimes)
+        assertEquals(first, draft.displayAnime)
+        // One work needs no name in front of its places.
+        assertEquals("Near", draft.selectedPoints.single().name)
+    }
+
+    @Test
+    fun `times are read on the clock of the places and stay as typed`() = runTest(dispatcher) {
+        val drafts = drafts()
+        var region: TerritoryRegion? = null
+        val search = search(drafts) { region }
+        search.selectDiscoveryPoints(first, listOf(near))
+        advanceUntilIdle()
+        val id = requireNotNull(drafts.state.value.draft).draftId
+        assertEquals("Asia/Shanghai", drafts.state.value.draft?.transitZoneId)
+        drafts.update(id) { it.copy(transitDate = "2026-12-23", transitTime = "09:00") }
+
+        region = TerritoryRegion.JAPAN
+        search.selectDiscoveryPoints(first, listOf(far))
+        advanceUntilIdle()
+
+        val draft = requireNotNull(drafts.state.value.draft)
+        assertEquals("Asia/Tokyo", draft.transitZoneId)
+        assertEquals("2026-12-23", draft.transitDate)
+        assertEquals("09:00", draft.transitTime)
+    }
+
+    @Test
+    fun `without regions a draft keeps the zone it has`() = runTest(dispatcher) {
+        val drafts = drafts()
+        val search = search(drafts)
+        search.selectDiscoveryPoints(first, listOf(near))
+        val id = requireNotNull(drafts.state.value.draft).draftId
+        drafts.update(id) { it.copy(transitZoneId = "Europe/Paris") }
+
+        search.selectDiscoveryPoints(first, listOf(far))
+
+        assertEquals("Europe/Paris", drafts.state.value.draft?.transitZoneId)
+    }
+
+    @Test
+    fun `places that can not be stored are still planned and the user is told once`() = runTest(dispatcher) {
+        val drafts = drafts()
+        val search = search(drafts)
+        advanceUntilIdle()
+        storage.failWrites = true
+        search.selectDiscoveryPoints(first, listOf(near, far))
+
+        val id = search.preparePlanner()
+        advanceUntilIdle()
+
+        assertEquals(drafts.state.value.draft?.draftId, id)
+        assertEquals(PlannerDraftProblem.WRITE_FAILED, drafts.state.value.problem)
+        assertNotNull(search.state.value.errorMessage)
+        search.clearMessage()
+        advanceUntilIdle()
+        assertNull(search.state.value.errorMessage)
+        assertEquals(setOf("1::p", "1::q"), search.state.value.selectedPointIds)
+    }
+
+    @Test
+    fun `clearing the trip forgets the works as well as the places`() = runTest(dispatcher) {
+        val drafts = drafts()
+        val search = search(drafts)
+        search.selectDiscoveryPoints(first, listOf(near))
+        search.clearSelection()
+        advanceUntilIdle()
+
+        assertTrue(search.state.value.selectedAnimeData.isEmpty())
+        assertNull(search.state.value.draftId)
+        search.selectDiscoveryPoints(second, listOf(far))
+        advanceUntilIdle()
+        assertEquals(listOf(second), drafts.state.value.draft?.selectedAnimes)
+    }
+
+    @Test
+    fun `planning needs a chosen place`() = runTest(dispatcher) {
+        val search = search(drafts())
+        advanceUntilIdle()
+        assertNull(search.preparePlanner())
+    }
+
+    @Test
+    fun `a work the place service does not know has no places and did not fail`() = runTest(dispatcher) {
+        val search = search(drafts()) { null }
+        search.openRemoteWork(first)
+        advanceUntilIdle()
+
+        val work = search.state.value.remoteWorks.getValue(1)
+        assertFalse(work.failed)
+        assertEquals(0, work.data?.points?.size)
+    }
+
+    @Test
+    fun `a work that could not be asked for failed`() = runTest(dispatcher) {
+        val search = search(drafts(), status = 503)
+        search.openRemoteWork(first)
+        advanceUntilIdle()
+
+        val work = search.state.value.remoteWorks.getValue(1)
+        assertTrue(work.failed)
+        assertNull(work.data)
+    }
+
+    @Test
+    fun `a failed Bangumi search says nothing about the chosen places`() = runTest(dispatcher) {
+        val search = search(drafts(), status = 503)
+        search.updateQuery("anything")
+        search.search()
+        advanceUntilIdle()
+
+        assertTrue(search.state.value.searchFailed)
+        assertFalse(search.state.value.isLoading)
+        assertNull(search.state.value.errorMessage)
+        search.updateQuery("something else")
+        assertFalse(search.state.value.searchFailed)
+    }
+
+    private fun drafts(): PlannerDraftRepository {
+        val scope = CoroutineScope(SupervisorJob() + dispatcher).also(scopes::add)
+        return PlannerDraftRepository(storage, scope)
+    }
+
+    private fun search(
+        drafts: PlannerDraftRepository,
+        status: Int = 404,
+        classify: ((GeoPoint) -> TerritoryRegion?)? = null,
+    ): SearchViewModel {
+        val answer = Interceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(status).message("Synthetic").body("{}".toResponseBody()).build()
+        }
+        val http = ApiHttpClient(
+            UserAgentInterceptor("TEST_ONLY", "1", "mailto:test@example.invalid"),
+            clientBuilder = OkHttpClient.Builder().dispatcher(Dispatcher(InPlaceExecutor())).addInterceptor(answer),
+        )
+        val places = PilgrimageRepository(AnitabiApi(http), NoCache, ApiHttpClient.defaultJson)
+        return SearchViewModel(BangumiApi(http), places, drafts, classify)
+    }
+}
+
+private class MemoryDraftStorage : PlannerDraftStorage {
+    var failWrites = false
+    private var kept: PlannerDraftEnvelope? = null
+
+    override suspend fun read(): PlannerDraftRead =
+        kept?.let { PlannerDraftRead.Loaded(it) } ?: PlannerDraftRead.Unavailable(PlannerDraftProblem.MISSING)
+
+    override suspend fun write(envelope: PlannerDraftEnvelope) {
+        if (failWrites) throw IOException("Synthetic full storage")
+        kept = envelope
+    }
+}
+
+private object NoCache : PilgrimageCacheDao {
+    override suspend fun get(subjectId: Long): PilgrimageCacheEntity? = null
+    override suspend fun upsert(entity: PilgrimageCacheEntity) = error("Nothing to keep")
+}
+
+/** Runs each call where it is made, so a test never waits for another thread. */
+private class InPlaceExecutor : AbstractExecutorService() {
+    override fun execute(command: Runnable) = command.run()
+    override fun shutdown() = Unit
+    override fun shutdownNow(): List<Runnable> = emptyList()
+    override fun isShutdown() = false
+    override fun isTerminated() = false
+    override fun awaitTermination(timeout: Long, unit: TimeUnit) = true
+}

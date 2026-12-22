@@ -75,6 +75,7 @@ class HomeActions(
     val onRetryMap: () -> Unit = {},
     val onRefresh: () -> Unit = {},
     val onMessageShown: () -> Unit = {},
+    val onSelectionMessageShown: () -> Unit = {},
     val onVisibleIds: (Set<String>) -> Unit = {},
     val onCameraChanged: (DiscoveryCameraPosition) -> Unit = {},
     val onManualMove: () -> Unit = {},

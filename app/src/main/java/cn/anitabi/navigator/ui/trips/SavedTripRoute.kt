@@ -31,13 +31,16 @@ import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.shownMode
+import cn.anitabi.navigator.data.repository.PlannerDraftState
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SavedTripCopy
 import cn.anitabi.navigator.ui.copy.TripsCopy
+import cn.anitabi.navigator.ui.design.DialogAction
 import cn.anitabi.navigator.ui.design.InkButton
+import cn.anitabi.navigator.ui.design.InkDialog
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.OutlineButton
@@ -62,6 +65,8 @@ private const val SAVED_KIND = "saved"
  * One saved trip: its stops on the map and one card with the order and progress. An
  * unfinished trip continues where it stopped; a finished or unstarted one is planned again
  * in the same order. Routes are never stored, so the map shows numbered stops only.
+ * Planning it anew takes the place of the places chosen at home, so while [placesAtStake] of
+ * those are in no trip yet the user is asked first.
  * [map] draws the route map; tests pass an empty box so no map is created.
  */
 @Composable
@@ -69,6 +74,7 @@ internal fun SavedTripRoute(
     repository: TourRepository,
     tourId: String,
     runningTourId: String? = null,
+    placesAtStake: Int = 0,
     onBack: () -> Unit,
     onResume: (SavedTour) -> Unit,
     onReplan: (SavedTour) -> Unit,
@@ -92,7 +98,11 @@ internal fun SavedTripRoute(
     }
     BackHandler(onBack = onBack)
     var detent by rememberSaveable { mutableStateOf(PanelDetent.HALF) }
+    var asking by remember(tourId) { mutableStateOf(false) }
     val tour = saved
+    if (asking && tour != null) {
+        ReplaceChosenPlaces(placesAtStake, onConfirm = { asking = false; onReplan(tour) }, onDismiss = { asking = false })
+    }
     val content = remember(tour) { tour?.let { routeMapContent(it.plan, it.storedTour.completedPointIds) } }
     val c = LocalAppColors.current
 
@@ -136,7 +146,9 @@ internal fun SavedTripRoute(
                     }
                 }
             },
-            footer = tour?.let { { SavedTripAction(it, runningTourId, onResume, onReplan) } },
+            footer = tour?.let {
+                { SavedTripAction(it, runningTourId, onResume, onReplan = { if (placesAtStake > 0) asking = true else onReplan(it) }) }
+            },
         )
     }
 }
@@ -156,11 +168,26 @@ private fun SavedTripBody(tour: SavedTour, runningTourId: String?) {
 }
 
 @Composable
+private fun ReplaceChosenPlaces(count: Int, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    InkDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(SavedTripCopy.REPLACE_TITLE) },
+        text = { Text(SavedTripCopy.replaceBody(count)) },
+        confirmButton = { DialogAction(SavedTripCopy.REPLACE, onConfirm, warning = true) },
+        dismissButton = { DialogAction(CommonCopy.CANCEL, onDismiss) },
+    )
+}
+
+/** Places chosen at home that no saved trip has: gone for good once another trip's take their place. */
+internal fun PlannerDraftState.placesNotYetInATrip(): Int =
+    draft?.takeIf { it.generatedTourId == null && it.sourceTourId == null }?.selectedPoints?.size ?: 0
+
+@Composable
 private fun SavedTripAction(
     tour: SavedTour,
     runningTourId: String?,
     onResume: (SavedTour) -> Unit,
-    onReplan: (SavedTour) -> Unit,
+    onReplan: () -> Unit,
 ) {
     val canContinue = canContinueTrip(tour.storedTour)
     val canReplan = canReplanTrip(tour.storedTour)
@@ -168,7 +195,7 @@ private fun SavedTripAction(
     val replanEnabled = runningTourId == null && tour.plan.selectedPoints.size >= 2 && tour.routingError == null
     when {
         canContinue && canReplan -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            OutlineButton(SavedTripCopy.REPLAN, onClick = { onReplan(tour) }, modifier = Modifier.weight(1f), enabled = replanEnabled)
+            OutlineButton(SavedTripCopy.REPLAN, onClick = onReplan, modifier = Modifier.weight(1f), enabled = replanEnabled)
             InkButton(SavedTripCopy.CONTINUE, onClick = { onResume(tour) }, enabled = continueEnabled, modifier = Modifier.weight(1f))
         }
         canContinue -> InkButton(
@@ -179,7 +206,7 @@ private fun SavedTripAction(
         )
         else -> InkButton(
             SavedTripCopy.REPLAN,
-            onClick = { onReplan(tour) },
+            onClick = onReplan,
             enabled = replanEnabled,
             modifier = Modifier.fillMaxWidth(),
         )

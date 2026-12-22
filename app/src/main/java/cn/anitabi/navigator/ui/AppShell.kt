@@ -21,6 +21,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -45,6 +46,7 @@ import cn.anitabi.navigator.ui.sheet.LocalSheetMotion
 import cn.anitabi.navigator.ui.sheet.SheetMotion
 import cn.anitabi.navigator.ui.trips.SavedTripRoute
 import cn.anitabi.navigator.ui.trips.SavedTripsViewModel
+import cn.anitabi.navigator.ui.trips.placesNotYetInATrip
 import cn.anitabi.navigator.update.launchInstaller
 import kotlinx.coroutines.launch
 
@@ -68,6 +70,17 @@ internal object AppRoutes {
 private fun NavBackStackEntry.isPage(): Boolean = destination.route in PAGES
 
 private val PAGES = setOf(AppRoutes.SETTINGS, AppRoutes.ROUTE_SERVICE)
+
+/** Opens [route] once, however quickly it is asked for again. */
+private fun NavHostController.open(route: String) = navigate(route) { launchSingleTop = true }
+
+/**
+ * Leaves the screen [route] and nothing below it. A page on its way out still takes taps, and a
+ * plain `popBackStack()` answered the second one by closing the home screen too.
+ */
+private fun NavHostController.leave(route: String) {
+    popBackStack(route, inclusive = true)
+}
 
 @Composable
 fun AppShell(
@@ -127,14 +140,12 @@ fun AppShell(
 
     val openPlanner: () -> Unit = {
         scope.launch {
-            searchViewModel.preparePlanner()?.let { id ->
-                controller.navigate(AppRoutes.planner(id)) { launchSingleTop = true }
-            }
+            searchViewModel.preparePlanner()?.let { id -> controller.open(AppRoutes.planner(id)) }
         }
     }
     val openNavigation: () -> Unit = {
         searchViewModel.openNavigation()
-        controller.navigate(AppRoutes.NAVIGATION) { launchSingleTop = true }
+        controller.open(AppRoutes.NAVIGATION)
     }
     val activeId = navigation.plan?.id
     val recoverable = activeId != null && navigation.errorMessage != null && navigation.progress?.state?.let {
@@ -144,7 +155,7 @@ fun AppShell(
         if (activeId != null && (navigation.isRunning || recoverable) && activeId != selection.hiddenNavigationTourId &&
             route != AppRoutes.NAVIGATION
         ) {
-            controller.navigate(AppRoutes.NAVIGATION) { launchSingleTop = true }
+            controller.open(AppRoutes.NAVIGATION)
         }
     }
     val closeNavigation: (String?) -> Unit = { id ->
@@ -173,22 +184,19 @@ fun AppShell(
                 classify = container.territoryClassifier::classify,
                 onImagesEnabled = onImagesEnabledChange,
                 onPlan = openPlanner,
-                onSavedTrip = { id -> controller.navigate(AppRoutes.trip(id)) },
+                onSavedTrip = { id -> controller.open(AppRoutes.trip(id)) },
                 onResumeNavigation = openNavigation,
-                onSettings = { controller.navigate(AppRoutes.SETTINGS) },
+                onSettings = { controller.open(AppRoutes.SETTINGS) },
             )
         }
         composable(AppRoutes.PLANNER) { entry ->
             val draftId = entry.arguments?.getString("draftId").orEmpty()
             LaunchedEffect(draftId) { plannerViewModel.restoreDraft(draftId) }
             val close: () -> Unit = {
-                scope.launch {
-                    plannerViewModel.cancelPlanning()
-                    val plannerState = plannerViewModel.state.value
-                    if (plannerState.draftRecoveryError != null || plannerState.draftId == null || plannerViewModel.flushDraft() != null) {
-                        controller.popBackStack()
-                    }
-                }
+                plannerViewModel.cancelPlanning()
+                controller.leave(AppRoutes.PLANNER)
+                // The settings are kept in memory. Should storing them fail, the home screen says so.
+                scope.launch { container.plannerDraftRepository.flush() }
             }
             BackHandler(onBack = close)
             PlannerRoute(plannerViewModel, close, onStartNavigation = { plan ->
@@ -210,14 +218,16 @@ fun AppShell(
             )
         }
         composable(AppRoutes.TRIP) { entry ->
+            val draft by container.plannerDraftRepository.state.collectAsStateWithLifecycle()
             SavedTripRoute(
                 repository = container.tourRepository, tourId = entry.arguments?.getString("id").orEmpty(),
                 runningTourId = navigation.plan?.id.takeIf { navigation.isRunning },
-                onBack = { controller.popBackStack() },
+                placesAtStake = draft.placesNotYetInATrip(),
+                onBack = { controller.leave(AppRoutes.TRIP) },
                 onResume = { saved -> navigationViewModel.resume(saved.plan); openNavigation() },
                 onReplan = { saved ->
                     scope.launch {
-                        plannerViewModel.prepareSavedDraft(saved)?.let { id -> controller.navigate(AppRoutes.planner(id)) }
+                        plannerViewModel.prepareSavedDraft(saved)?.let { id -> controller.open(AppRoutes.planner(id)) }
                     }
                 },
             )
@@ -231,7 +241,7 @@ fun AppShell(
                     amap.answer(agreed)
                     amapAgreed = agreed
                 },
-                onBack = { controller.popBackStack() }, telemetryConsentController = container.telemetryConsentController,
+                onBack = { controller.leave(AppRoutes.SETTINGS) }, telemetryConsentController = container.telemetryConsentController,
                 appearance = appearance, onAppearanceChange = onAppearanceChange,
                 imageMarkersEnabled = imagesEnabled, onImageMarkersEnabledChange = onImagesEnabledChange,
                 placesUpdating = discovery.data.refreshing,
@@ -242,10 +252,12 @@ fun AppShell(
                 },
                 // Read again whenever this page comes back from the one where it is changed.
                 routeSource = container.keyDesk.source(),
-                onRouteService = { controller.navigate(AppRoutes.ROUTE_SERVICE) { launchSingleTop = true } },
+                onRouteService = { controller.open(AppRoutes.ROUTE_SERVICE) },
             )
         }
-        composable(AppRoutes.ROUTE_SERVICE) { RouteServiceScreen(container.keyDesk, onBack = { controller.popBackStack() }) }
+        composable(AppRoutes.ROUTE_SERVICE) {
+            RouteServiceScreen(container.keyDesk, onBack = { controller.leave(AppRoutes.ROUTE_SERVICE) })
+        }
     }
     }
 }

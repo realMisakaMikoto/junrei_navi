@@ -49,6 +49,7 @@ import cn.anitabi.navigator.ui.design.SwitchRow
 import cn.anitabi.navigator.ui.design.ToastHost
 import cn.anitabi.navigator.ui.design.TripPill
 import cn.anitabi.navigator.ui.design.rememberLast
+import cn.anitabi.navigator.ui.design.toastMillis
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.home.layers.LayerContext
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
@@ -58,8 +59,6 @@ import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
-
-private const val TOAST_MILLIS = 2_500L
 
 /** Room kept around a floating control for its shadow. */
 private val FLOAT_INSET = Space.m
@@ -87,11 +86,15 @@ fun MapHomeScreen(
     }
     val subjects = remember(d.data.snapshot?.subjects) { d.data.snapshot?.subjects.orEmpty().associateBy { it.id } }
     var toast by remember { mutableStateOf<String?>(null) }
-    val shownToast = toast ?: d.message
+    val shownToast = toast ?: d.message ?: ui.selection.errorMessage
     LaunchedEffect(shownToast) {
         if (shownToast == null) return@LaunchedEffect
-        delay(TOAST_MILLIS)
-        if (toast != null) toast = null else actions.onMessageShown()
+        delay(toastMillis(shownToast))
+        when {
+            toast != null -> toast = null
+            d.message != null -> actions.onMessageShown()
+            else -> actions.onSelectionMessageShown()
+        }
     }
     var bearing by remember { mutableFloatStateOf(0f) }
     val holder = rememberSaveableStateHolder()

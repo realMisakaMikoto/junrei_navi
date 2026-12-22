@@ -1,21 +1,11 @@
 package cn.anitabi.navigator.ui.copy
 
-/** Messages the home card and search show when loading goes wrong. One sentence each. */
+/** Why the map cannot show where the user is. One sentence each. */
 object MessageCopy {
     const val NO_LOCATION = "暂时拿不到位置，地下和室内可以在系统设置里打开网络定位"
     const val EARLIER_LOCATION = "现在拿不到新位置，地图上是几分钟前的位置"
     const val LOCATION_OFF = "系统定位已关闭，请在系统设置里打开"
     const val NEED_LOCATION_PERMISSION = "需要定位权限才能显示你的位置"
-    const val ENTER_NAME = "请输入作品名"
-    const val TWO_STOPS = "至少选 2 个地点才能规划路线"
-    const val NO_PLACES = "这部作品还没有巡礼地点"
-    const val RATE_LIMITED = "访问太频繁，请稍后再试"
-    const val FORBIDDEN = "当前网络被拒绝访问，请换个网络再试"
-    const val OFFLINE = "没有网络，只能看打开过的作品"
-    const val SERVER = "地点服务暂时不可用，请稍后再试"
-    const val BAD_DATA = "地点服务返回的内容读不出来，请稍后再试"
-    const val HTTP = "地点没能加载，请稍后再试"
-    const val FAILED = "加载失败，请稍后再试"
 }
 
 /** Why a route could not be planned, and what still works or what to try next. */

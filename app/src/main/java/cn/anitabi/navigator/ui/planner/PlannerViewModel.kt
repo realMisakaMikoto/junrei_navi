@@ -160,9 +160,15 @@ class PlannerViewModel(
         }
     }
 
+    /**
+     * Fills the planner with a saved trip and returns the draft that holds it. A draft that could
+     * not be stored is still in memory and still planned; the home screen says it was not kept.
+     */
     suspend fun prepareSavedDraft(saved: SavedTour): String? {
         configureSaved(saved)
-        return flushDraft()
+        val id = state.value.draftId ?: return null
+        draftRepository?.flush(id)
+        return id
     }
 
     suspend fun flushDraft(): String? {

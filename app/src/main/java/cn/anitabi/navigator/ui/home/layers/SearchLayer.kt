@@ -172,7 +172,7 @@ private fun SearchBody(ctx: LayerContext) {
         val asked = bangumiAsked == query
         when {
             asked && selection.isLoading -> item(key = "bangumi-status") { Notice(CommonCopy.LOADING, rowMotion()) }
-            asked && selection.errorMessage != null -> item(key = "bangumi-status") { Notice(SearchCopy.BANGUMI_FAILED, rowMotion(), warning = true) }
+            asked && selection.searchFailed -> item(key = "bangumi-status") { Notice(SearchCopy.BANGUMI_FAILED, rowMotion(), warning = true) }
             asked && selection.bangumiQuery == query -> {
                 if (selection.searchResults.isEmpty()) item(key = "bangumi-status") { Notice(SearchCopy.empty(query), rowMotion()) }
                 else {

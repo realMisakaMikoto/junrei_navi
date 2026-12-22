@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -389,18 +390,32 @@ fun ToastHost(text: String?, modifier: Modifier = Modifier, inset: Dp = Space.m)
     }
 }
 
-/** Short status capsule shown at the top of the map. */
+/** Status shown at the top of the map: a capsule for a few words, a small card for a whole sentence. */
 @Composable
 fun ToastCapsule(text: String, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
-    Box(modifier.paperShadow(Shapes.pill, 10.dp).clip(Shapes.pill).background(c.ink).semantics { liveRegion = LiveRegionMode.Polite }) {
+    Box(
+        modifier
+            .widthIn(max = TOAST_MAX_WIDTH)
+            .paperShadow(Shapes.card, 10.dp)
+            .clip(Shapes.card)
+            .background(c.ink)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
         Text(
             text,
             style = MaterialTheme.typography.bodyMedium,
             color = c.onInk,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
         )
     }
 }
+
+private val TOAST_MAX_WIDTH = 440.dp
+private const val TOAST_SHORT_MILLIS = 2_500L
+private const val TOAST_LONG_MILLIS = 6_000L
+private const val TOAST_MILLIS_PER_CHARACTER = 180L
+
+/** How long [text] stays: a few words go quickly, a whole sentence is there long enough to be read. */
+internal fun toastMillis(text: String): Long =
+    (text.length * TOAST_MILLIS_PER_CHARACTER).coerceIn(TOAST_SHORT_MILLIS, TOAST_LONG_MILLIS)

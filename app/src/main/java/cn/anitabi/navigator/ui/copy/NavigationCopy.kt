@@ -86,4 +86,8 @@ object SavedTripCopy {
     const val NEEDS_NETWORK = "联网后会重新规划路线"
     const val ANOTHER_RUNNING = "另一个行程正在导航，先结束它再继续"
     const val CANNOT_RESTORE = "这个行程现在无法恢复，请更新应用后再试"
+    const val REPLACE_TITLE = "换掉现在选的地点？"
+    const val REPLACE = "换掉"
+
+    fun replaceBody(n: Int) = "行程里的 $n 个地点还没生成过路线，会换成这个行程的地点"
 }

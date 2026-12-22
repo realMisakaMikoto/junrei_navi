@@ -34,6 +34,7 @@ import cn.anitabi.navigator.data.repository.FilePlannerDraftStorage
 import cn.anitabi.navigator.data.repository.PlannerDraftStorage
 import cn.anitabi.navigator.data.repository.PlannerDraftRead
 import cn.anitabi.navigator.data.repository.PlannerDraftEnvelope
+import cn.anitabi.navigator.data.repository.PlannerDraftProblem
 import kotlinx.coroutines.CompletableDeferred
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.ui.search.SearchViewModel
@@ -227,6 +228,28 @@ class PlannerDraftRecoveryRegressionTest {
         assertFalse(restored.state.value.isLoading)
         assertTrue(restored.state.value.canGenerate)
         assertEquals(1, dao.entities.size)
+    }
+
+    @Test
+    fun `saved tour is opened in the planner even when its draft can not be stored`() = runTest(dispatcher) {
+        saveOldTour()
+        val saved = requireNotNull(TourRepository(dao, json).getMostRecent())
+        val broken = object : PlannerDraftStorage {
+            override suspend fun read(): PlannerDraftRead = PlannerDraftRead.Unavailable(PlannerDraftProblem.MISSING)
+            override suspend fun write(envelope: PlannerDraftEnvelope) = error("Synthetic full storage")
+        }
+        val scope = CoroutineScope(SupervisorJob() + dispatcher).also(scopes::add)
+        val shared = PlannerDraftRepository(broken, scope)
+        val planner = plannerOwner(shared)
+
+        val id = requireNotNull(planner.prepareSavedDraft(saved))
+        planner.restoreDraft(id)
+        advanceUntilIdle()
+
+        assertEquals(PlannerDraftProblem.WRITE_FAILED, shared.state.value.problem)
+        assertEquals(saved.storedTour.id, planner.state.value.restoredTourId)
+        assertNull(planner.state.value.errorMessage)
+        assertTrue(planner.state.value.canGenerate)
     }
 
     @Test
