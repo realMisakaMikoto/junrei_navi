@@ -5,6 +5,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -19,11 +20,13 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -68,9 +71,11 @@ import cn.anitabi.navigator.ui.copy.TripCopy
 import cn.anitabi.navigator.ui.copy.TripsCopy
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.search.SearchViewModel
+import cn.anitabi.navigator.ui.trips.syntheticTrip
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -333,6 +338,40 @@ class AppShellInstrumentedTest {
             NavigationRuntime.set(originalRuntime)
             if (originalActiveTourId == null) ActiveNavigationStore.clear(application)
             else ActiveNavigationStore.set(application, originalActiveTourId)
+        }
+    }
+
+    /** A second tap on × lands while the page is still sliding away: it must not take home with it. */
+    @Test
+    fun aSecondTapOnBackLeavesHomeAndADeletedTripIsGone() {
+        val trip = syntheticTrip("synthetic-app-shell-saved-trip").let { it.copy(anime = it.anime.copy(name = "Synthetic Saved Trip", nameCn = null)) }
+        val trips = application.container.tourRepository
+        kotlinx.coroutines.runBlocking { trips.save(trip) }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                awaitHome()
+                openMenu(HomeCopy.MENU_TRIPS)
+                clickResult(trip.anime.name)
+                composeRule.onNodeWithTag(TestTags.TRIP_DELETE).assertIsDisplayed()
+                val close = requireNotNull(
+                    composeRule.onNodeWithTag(TestTags.SHEET_CLOSE).fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+                )
+                composeRule.runOnUiThread { close(); close() }
+                awaitShell()
+                assertLayer(TripsCopy.TITLE)
+
+                clickResult(trip.anime.name)
+                composeRule.onNodeWithTag(TestTags.TRIP_DELETE).performClick()
+                composeRule.onNode(hasText(CommonCopy.DELETE) and hasAnyAncestor(isDialog())).performClick()
+                awaitShell()
+                assertLayer(TripsCopy.TITLE)
+                composeRule.waitUntil(timeoutMillis = 10_000) {
+                    composeRule.onAllNodesWithText(trip.anime.name).fetchSemanticsNodes().isEmpty()
+                }
+                assertNull(kotlinx.coroutines.runBlocking { trips.get(trip.id) })
+            }
+        } finally {
+            kotlinx.coroutines.runBlocking { trips.delete(trip.id) }
         }
     }
 

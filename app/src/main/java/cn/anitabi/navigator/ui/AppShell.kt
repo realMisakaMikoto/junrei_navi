@@ -44,7 +44,7 @@ import cn.anitabi.navigator.ui.settings.ignoresBatteryOptimizations
 import cn.anitabi.navigator.ui.search.SearchViewModel
 import cn.anitabi.navigator.ui.sheet.LocalSheetMotion
 import cn.anitabi.navigator.ui.sheet.SheetMotion
-import cn.anitabi.navigator.ui.trips.SavedTripRoute
+import cn.anitabi.navigator.ui.trips.SavedTripPage
 import cn.anitabi.navigator.ui.trips.SavedTripsViewModel
 import cn.anitabi.navigator.ui.trips.placesNotYetInATrip
 import cn.anitabi.navigator.update.launchInstaller
@@ -128,8 +128,6 @@ fun AppShell(
         discoveryViewModel.setForeground(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer); discoveryViewModel.setForeground(false) }
     }
-    // Saved progress changes while navigating; keep the trips list in step with it.
-    LaunchedEffect(navigation.plan?.id, navigation.progress?.state) { savedTrips.refresh() }
     // A downloaded update goes to the system installer when the app is opened or the download finishes,
     // never during a trip: installing ends the app. Ending a trip does not bring it up by itself.
     LaunchedEffect(update, foregroundEntries) {
@@ -174,10 +172,12 @@ fun AppShell(
         popExitTransition = { if (initialState.isPage()) Motion.pageExit(density, forward = false) else Motion.screenFadeOut },
     ) {
         composable(AppRoutes.HOME) {
+            val draft by container.plannerDraftRepository.state.collectAsStateWithLifecycle()
             MapHomeRoute(
                 viewModel = discoveryViewModel,
                 selection = searchViewModel,
                 savedTrips = savedTrips,
+                placesInNoTrip = draft.placesNotYetInATrip(),
                 ongoing = ongoingTrip(navigation),
                 imagesEnabled = imagesEnabled,
                 darkTheme = darkTheme,
@@ -218,13 +218,11 @@ fun AppShell(
             )
         }
         composable(AppRoutes.TRIP) { entry ->
-            val draft by container.plannerDraftRepository.state.collectAsStateWithLifecycle()
-            SavedTripRoute(
-                repository = container.tourRepository, tourId = entry.arguments?.getString("id").orEmpty(),
+            SavedTripPage(
+                container = container, tourId = entry.arguments?.getString("id").orEmpty(),
                 runningTourId = navigation.plan?.id.takeIf { navigation.isRunning },
-                placesAtStake = draft.placesNotYetInATrip(),
                 onBack = { controller.leave(AppRoutes.TRIP) },
-                onResume = { saved -> navigationViewModel.resume(saved.plan); openNavigation() },
+                onResume = { plan -> navigationViewModel.resume(plan); openNavigation() },
                 onReplan = { saved ->
                     scope.launch { plannerViewModel.prepareReplan(saved)?.let { id -> controller.open(AppRoutes.planner(id)) } }
                 },

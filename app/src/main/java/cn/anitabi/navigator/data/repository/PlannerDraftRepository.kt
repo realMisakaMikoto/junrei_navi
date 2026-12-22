@@ -218,6 +218,23 @@ class PlannerDraftRepository(
         true
     }
 
+    /**
+     * A saved trip was deleted. The places it was planned from are in no trip again; a draft that
+     * was only a copy of the trip goes with it.
+     */
+    suspend fun forgetTour(tourId: String) {
+        loaded.await()
+        synchronized(lock) {
+            val draft = state.value.draft ?: return
+            when (tourId) {
+                draft.sourceTourId -> publish(null)
+                draft.generatedTourId -> publish(draft.copy(generatedTourId = null))
+                else -> return
+            }
+        }
+        flush()
+    }
+
     /** Completion affects only this draft; the formal journey and navigation progress stay intact. */
     suspend fun completeGeneratedTour(tourId: String, navigationState: NavigationState): Boolean {
         if (navigationState != NavigationState.COMPLETED && navigationState != NavigationState.ENDED) return false

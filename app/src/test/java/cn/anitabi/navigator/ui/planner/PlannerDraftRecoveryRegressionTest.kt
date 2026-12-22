@@ -776,6 +776,7 @@ private class DraftRecoveryTourDao : TourPlanDao {
     override suspend fun getMostRecent(): TourPlanEntity? = entities.values.lastOrNull()
     override suspend fun getIdsMostRecentFirst(): List<String> = entities.keys.toList().asReversed()
     override suspend fun upsert(entity: TourPlanEntity) { entities[entity.id] = entity }
+    override suspend fun delete(id: String) { entities.remove(id) }
     override suspend fun finishLegacyMigration(id: String, storedTourJson: String, updatedAtEpochMillis: Long) = Unit
     override suspend fun recordMigrationError(id: String, message: String) = Unit
     override suspend fun getMostRecentMigrationError(): String? = null
