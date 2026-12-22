@@ -45,7 +45,8 @@ class TransitPresentationInstrumentedTest {
         val harness = Harness(plan(MapProvider.GOOGLE))
         show(harness, AppAppearance.DARK, fontScale = 1.5f)
 
-        composeRule.onNodeWithText(NEXT_INSTRUCTION).performScrollTo().assertIsDisplayed()
+        // The banner over the map says what to do on a ride; the card does not repeat it.
+        composeRule.onNodeWithText(NEXT_INSTRUCTION).assertDoesNotExist()
         composeRule.onNodeWithText(CURRENT_LEG).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag(PANEL).captureFrontendReview("transit-current-timeline")
         listOf("Synthetic departure", "Synthetic transfer", "Synthetic arrival").forEach { stop ->
@@ -150,7 +151,7 @@ class TransitPresentationInstrumentedTest {
         const val REFRESH_FAILURE = "Synthetic refresh failed; previous segment retained"
         const val CURRENT_LEG = "Synthetic line"
         const val REFRESH = NavigationCopy.REFRESH_TRANSIT
-        const val REROUTING = NavigationCopy.REROUTING
+        const val REROUTING = NavigationCopy.REPLANNING
         const val ARRIVED = NavigationCopy.ARRIVED
         const val END_NAVIGATION = NavigationCopy.END_NOW
     }
