@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.navigation.NavigationControlAvailability
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.design.DialogAction
@@ -60,7 +61,7 @@ internal fun rememberExternalTripStarter(onDenied: (String) -> Unit): (() -> Uni
                 isOverlayExplained = false
                 runCatching { overlaySettings.launch(overlaySettingsIntent(context)) }.onFailure { finish() }
             },
-            onSkip = ::finish,
+            onSkip = if (NavigationControlAvailability.hasExternalTripControl(context)) ::finish else null,
             onDismiss = {
                 pending = null
                 isOverlayExplained = false
@@ -77,13 +78,16 @@ internal fun rememberExternalTripStarter(onDenied: (String) -> Unit): (() -> Uni
     }
 }
 
+/** [onSkip] starts without the floating window; it is missing where notifications are refused too. */
 @Composable
-private fun OverlayPermissionDialog(onOpenSettings: () -> Unit, onSkip: () -> Unit, onDismiss: () -> Unit) = InkDialog(
+private fun OverlayPermissionDialog(onOpenSettings: () -> Unit, onSkip: (() -> Unit)?, onDismiss: () -> Unit) = InkDialog(
     onDismissRequest = onDismiss,
     title = { Text(ExternalMapCopy.OVERLAY_TITLE) },
     text = { Text(ExternalMapCopy.OVERLAY_BODY) },
     confirmButton = { DialogAction(SettingsCopy.OPEN_SYSTEM_SETTINGS, onOpenSettings, primary = true) },
-    dismissButton = { DialogAction(ExternalMapCopy.OVERLAY_SKIP, onSkip) },
+    dismissButton = {
+        if (onSkip != null) DialogAction(ExternalMapCopy.OVERLAY_SKIP, onSkip) else DialogAction(CommonCopy.CANCEL, onDismiss)
+    },
 )
 
 @SuppressLint("InlinedApi")

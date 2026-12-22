@@ -66,12 +66,11 @@ internal data class OverlayText(
     val title: String,
     val summary: String,
     val status: String,
-    val legCounter: String,
+    /** On the ball: which leg this is, or what waits for the user. */
+    val ball: String,
     val description: String,
-    /** The label of the main button, also while staying at a stop, when it cannot be pressed. */
+    /** The label of the main button. */
     val step: String,
-    val isStepEnabled: Boolean,
-    val canLeaveEarly: Boolean,
 )
 
 internal fun overlayText(plan: TourPlan, progress: NavigationProgress, targetDistanceMeters: Double?): OverlayText {
@@ -80,7 +79,6 @@ internal fun overlayText(plan: TourPlan, progress: NavigationProgress, targetDis
     val legNumber = (progress.legIndex + 1).coerceIn(1, legCount)
     val target = externalTripTarget(plan, progress)
     val distance = targetDistanceMeters?.let(CommonCopy::distance) ?: ExternalMapCopy.WAITING_LOCATION
-    val isStaying = progress.state == NavigationState.DWELLING
     val status = when (progress.state) {
         NavigationState.ARRIVING -> ExternalMapCopy.STATUS_ARRIVING
         NavigationState.DWELLING -> ExternalMapCopy.STAYING
@@ -92,10 +90,12 @@ internal fun overlayText(plan: TourPlan, progress: NavigationProgress, targetDis
         title = ExternalMapCopy.overlayTarget(target),
         summary = summary,
         status = status,
-        legCounter = "$legNumber/$legCount",
+        ball = when (progress.state) {
+            NavigationState.ARRIVING -> ExternalMapCopy.BALL_ARRIVED
+            NavigationState.NEXT_STOP -> ExternalMapCopy.BALL_LEAVE
+            else -> "$legNumber/$legCount"
+        },
         description = listOf(ExternalMapCopy.overlayTarget(target), summary, status).joinToString("，"),
-        step = if (isStaying) ExternalMapCopy.STAYING else externalTripStepLabel(progress) ?: ExternalMapCopy.OPEN_LEG,
-        isStepEnabled = !isStaying,
-        canLeaveEarly = isStaying,
+        step = externalTripStepLabel(progress) ?: ExternalMapCopy.OPEN_LEG,
     )
 }
