@@ -25,7 +25,6 @@ import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 /** What the buttons and handles of the floating window do. */
 internal interface NavigationOverlayActions {
     fun onStep()
-    fun onLeaveEarly()
     fun onPause()
     fun onOpenApp()
     fun onEnd()
@@ -91,12 +90,7 @@ internal class NavigationOverlayViews(
         panel.addView(scroller, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
         val step = button(ExternalMapCopy.OPEN_LEG, isMain = true, actions::onStep)
-        val leaveEarly = button(ExternalMapCopy.LEAVE_EARLY, isMain = true, actions::onLeaveEarly)
-        val steps = row().apply {
-            addView(step, share())
-            addView(leaveEarly, share())
-        }
-        panel.addView(steps, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        panel.addView(step, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             leftMargin = dp(8)
             rightMargin = dp(8)
         })
@@ -109,8 +103,6 @@ internal class NavigationOverlayViews(
                 status.text = text.status
                 root.contentDescription = text.description
                 step.text = text.step
-                step.isEnabled = text.isStepEnabled
-                leaveEarly.visibility = if (text.canLeaveEarly) View.VISIBLE else View.GONE
             }
         }
     }
@@ -198,7 +190,7 @@ internal class NavigationOverlayViews(
         }
     }
 
-    /** A flat pill: ink for the main step, muted paper for the rest and for what cannot be pressed now. */
+    /** A flat pill: ink for the main step, muted paper for the rest. */
     private fun button(label: String, isMain: Boolean, onClick: () -> Unit): Button = Button(context).apply {
         text = label
         textSize = 14f
@@ -209,13 +201,10 @@ internal class NavigationOverlayViews(
         minHeight = dp(48)
         minimumHeight = dp(48)
         stateListAnimator = null
-        background = pillOverlayBackground(
-            overlayStateColors(if (isMain) palette.primary else palette.secondarySurface, palette.secondarySurface),
-            palette.pressed,
-            screen.density,
-        )
+        val color = if (isMain) palette.primary else palette.secondarySurface
+        background = pillOverlayBackground(color, palette.pressed, screen.density)
         setPadding(0, 0, 0, 0)
-        setTextColor(overlayStateColors(if (isMain) palette.onPrimary else palette.text, palette.supportingText))
+        setTextColor(if (isMain) palette.onPrimary else palette.text)
         setOnClickListener { onClick() }
     }
 

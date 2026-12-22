@@ -13,9 +13,7 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExternalTripTextTest {
@@ -43,8 +41,6 @@ class ExternalTripTextTest {
         assertEquals("路线由 Google 地图规划", text.status)
         assertEquals("1/3", text.ball)
         assertEquals(ExternalMapCopy.OPEN_LEG, text.step)
-        assertTrue(text.isStepEnabled)
-        assertFalse(text.canLeaveEarly)
     }
 
     @Test
@@ -52,9 +48,8 @@ class ExternalTripTextTest {
         val text = overlayText(plan(), progress(NavigationState.DWELLING), targetDistanceMeters = null)
 
         assertEquals("第 1/3 段 · 等待定位", text.summary)
-        assertEquals(ExternalMapCopy.STAYING, text.step)
-        assertFalse(text.isStepEnabled)
-        assertTrue(text.canLeaveEarly)
+        assertEquals(ExternalMapCopy.STAYING, text.status)
+        assertEquals(ExternalMapCopy.LEAVE_EARLY, text.step)
     }
 
     @Test
