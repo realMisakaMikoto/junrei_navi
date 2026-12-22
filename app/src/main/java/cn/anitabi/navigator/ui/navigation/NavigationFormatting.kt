@@ -1,12 +1,10 @@
 package cn.anitabi.navigator.ui.navigation
 
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.placeNameOf
-import cn.anitabi.navigator.core.model.routeProvider
 import cn.anitabi.navigator.core.navigation.legEndsByTimetable
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -76,29 +74,6 @@ internal fun navigationTargetName(plan: TourPlan, state: NavigationRuntimeState)
 internal fun placeName(plan: TourPlan, id: String?): String? =
     id?.let { plan.selectedPoints.firstOrNull { point -> point.id == it }?.name }?.let { placeNameOf(it).name }
 
-/** What comes after the place the user is at. */
-internal data class NextStop(
-    /** Null when the trip leads back to where it began. */
-    val name: String?,
-    val mode: TravelMode,
-    /** Known for a road only: a ride is planned again by the timetable of the moment the user leaves. */
-    val meters: Double?,
-    val seconds: Double?,
-)
-
-internal fun nextStop(plan: TourPlan, state: NavigationRuntimeState): NextStop? {
-    val ahead = plan.legs.drop((state.progress?.legIndex ?: 0) + 1).ifEmpty { return null }
-    val stop = ahead.indexOfFirst { it.destinationPointId != null }
-    val legs = if (stop < 0) ahead else ahead.take(stop + 1)
-    val isRoad = plan.mode != TravelMode.TRANSIT
-    return NextStop(
-        name = placeName(plan, legs.last().destinationPointId),
-        mode = plan.mode,
-        meters = legs.sumOf(TourLeg::distanceMeters).takeIf { isRoad && it > 0.0 },
-        seconds = legs.sumOf(TourLeg::durationSeconds).takeIf { isRoad && it > 0.0 },
-    )
-}
-
 /** The place the user is at; null while the trip has not reached one. */
 internal fun stayingAt(plan: TourPlan, state: NavigationRuntimeState): String? =
     placeName(plan, navigationTargetId(plan, state) ?: state.progress?.completedPointIds?.lastOrNull())
@@ -110,36 +85,36 @@ internal fun navigationHeadline(plan: TourPlan, state: NavigationRuntimeState): 
         progressState == NavigationState.COMPLETED -> NavigationCopy.FINISHED
         progressState == NavigationState.ENDED -> NavigationCopy.ENDED
         plan.legs.isEmpty() && !state.isRunning -> NavigationCopy.RECOVER_TITLE
-        else -> navigationTargetName(plan, state) ?: if (hasTransitJourney(plan)) {
-            NavigationCopy.leg(legNumber(plan, state), plan.legs.size)
-        } else {
-            NavigationCopy.BACK_TO_START
-        }
+        // A walk to a station ends at no chosen place; the one behind the rides is where the user wants to go.
+        else -> navigationTargetName(plan, state) ?: headedForName(plan, state) ?: NavigationCopy.BACK_TO_START
     }
 }
 
-/** The large figures of the card: how far the leg under way still goes, and how long that takes. */
+/** How far what is under way still goes, and how long that takes. */
 internal data class NavigationGlance(val distanceMeters: Double, val secondsLeft: Double?)
 
 /**
- * How far the end of the leg under way is, and how long it still takes. The distance is what the
- * route has left without the legs after this one. The time is the leg's planned time, cut down
- * by the share of the way that is already behind; a ride gets none, since its timetable says
- * when it arrives. Null when there is nothing to tell: a map app guides, the
- * user is not on the way, or no distance is known yet.
+ * How far the end of the leg under way is, and how long it still takes; a walk that is cut into
+ * several legs counts as one. The distance is what the route has left without the legs after it.
+ * The time is the leg's planned time, cut down by the share of the way that is already behind; a
+ * ride gets none, since its timetable says when it arrives. Null when there is nothing to tell:
+ * a map app guides, the user is not on the way, or no distance is known yet.
  */
 internal fun navigationGlance(plan: TourPlan, state: NavigationRuntimeState): NavigationGlance? {
     val progress = state.progress ?: return null
     if (plan.externalMap != null || progress.state !in ON_THE_WAY_STATES) return null
-    val leg = activeLeg(plan, state) ?: return null
-    val later = plan.legs.drop(activeLegIndex(plan, state) + 1).sumOf(TourLeg::distanceMeters)
-    val distance = state.remainingDistanceMeters - later
+    val index = activeLegIndex(plan, state)
+    val way = plan.legsToNextPlace(index).sameWalk()
+    val leg = way.firstOrNull() ?: return null
+    val distance = state.remainingDistanceMeters - plan.legs.drop(index + way.size).sumOf(TourLeg::distanceMeters)
     if (state.remainingDistanceMeters <= 0.0 || distance <= 0.0) return null
+    val further = way.drop(1)
     // Without a position the whole leg is still to go.
     val whole = state.routePosition?.lengthMeters?.takeIf { it > 0.0 && progress.state != NavigationState.NEXT_STOP }
-    val share = if (whole != null) (distance / whole).coerceIn(0.0, 1.0) else 1.0
-    val seconds = (leg.durationSeconds * share).takeIf { leg.transit == null && leg.durationSeconds > 0.0 }
-    return NavigationGlance(distance, seconds)
+    val ofThisLeg = distance - further.sumOf(TourLeg::distanceMeters)
+    val share = if (whole != null) (ofThisLeg / whole).coerceIn(0.0, 1.0) else 1.0
+    val seconds = leg.durationSeconds * share + further.sumOf(TourLeg::durationSeconds)
+    return NavigationGlance(distance, seconds.takeIf { leg.transit == null && it > 0.0 })
 }
 
 /** From here on "到达" stands in the small card too: the place can be in sight before the app knows. */
@@ -159,17 +134,18 @@ internal fun arrivalClock(secondsLeft: Double, now: LocalTime): String =
         .format(DateTimeFormatter.ofPattern("HH:mm"))
 
 /**
- * One quiet line under the title: state, leg and what the whole route still has. On the last leg
- * the large figure already says how far it is, so the line leaves it out while that figure shows.
- * Where the title names the leg, because no chosen place ends it, the line does not say it again.
- * Null when there is nothing to say.
+ * One quiet line under the title: state, leg and what the whole route still has. On the way to
+ * the last place the large figure already says how far it is, so the line leaves it out while
+ * that figure shows. The legs of a transit trip are not counted: they are walks and rides, and
+ * their number says nothing about the places. Null when there is nothing to say.
  */
 internal fun navigationStatusLine(plan: TourPlan, state: NavigationRuntimeState): String? {
     val progressState = state.progress?.state
     if (progressState in TERMINAL_STATES || plan.legs.isEmpty()) return null
     val distance = if (plan.externalMap == null) {
-        val onLastLeg = activeLegIndex(plan, state) >= plan.legs.lastIndex
-        val figureSaysIt = onLastLeg && navigationGlance(plan, state) != null
+        val index = activeLegIndex(plan, state)
+        val isLastPart = index + plan.legsToNextPlace(index).size > plan.legs.lastIndex
+        val figureSaysIt = isLastPart && navigationGlance(plan, state) != null
         state.remainingDistanceMeters
             .takeIf { it > 0.0 && !figureSaysIt }
             ?.let { NavigationCopy.remainingRoute(CommonCopy.distance(it)) }
@@ -177,7 +153,7 @@ internal fun navigationStatusLine(plan: TourPlan, state: NavigationRuntimeState)
         // Only the map app knows how long the way is.
         state.currentTargetDistanceMeters?.let(CommonCopy::straightDistance) ?: ExternalMapCopy.WAITING_LOCATION
     }
-    val leg = NavigationCopy.leg(legNumber(plan, state), plan.legs.size).takeUnless { it == navigationHeadline(plan, state) }
+    val leg = NavigationCopy.leg(legNumber(plan, state), plan.legs.size).takeUnless { hasTransitJourney(plan) }
     return listOfNotNull(stateLabel(progressState), leg, distance).joinToString(" · ").ifEmpty { null }
 }
 
@@ -217,13 +193,6 @@ internal fun canEditFutureStops(plan: TourPlan, state: NavigationRuntimeState): 
     return plan.legs.indices
         .drop(progress.legIndex.coerceAtLeast(0))
         .any { plan.legs[it].destinationPointId != null }
-}
-
-/** Who planned the route; Transitous also asks for its open-data credit. */
-internal fun navigationSource(plan: TourPlan): String = plan.externalMap?.let(ExternalMapCopy::plannedBy) ?: when (plan.routeProvider) {
-    MapProvider.GOOGLE -> NavigationCopy.SOURCE_GOOGLE
-    MapProvider.AMAP -> NavigationCopy.SOURCE_AMAP
-    MapProvider.TRANSITOUS -> NavigationCopy.SOURCE_TRANSITOUS
 }
 
 internal fun isTerminal(state: NavigationState?): Boolean = state in TERMINAL_STATES

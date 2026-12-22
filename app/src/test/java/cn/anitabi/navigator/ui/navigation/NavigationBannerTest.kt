@@ -111,10 +111,10 @@ class NavigationBannerTest {
         val plan = transitPlan(ride)
 
         val banner = banner(plan, located(plan, legIndex = 1))
-        assertEquals(BannerSign.Ride, banner.sign)
+        assertEquals(BannerSign.Ride(TransitVehicle.SUBWAY), banner.sign)
         assertEquals("2 号线 · 10:27 发车", banner.figure)
         assertEquals("坐 4 站，在 北站 下车", banner.text)
-        assertEquals("2 号线 · 10:27 发车，坐 4 站，在 北站 下车", banner.description)
+        assertEquals("the word for the picture is read aloud", "地铁 2 号线 · 10:27 发车，坐 4 站，在 北站 下车", banner.description)
         assertNull(banner.note)
 
         val cancelled = transitPlan(ride.copy(cancelled = true))

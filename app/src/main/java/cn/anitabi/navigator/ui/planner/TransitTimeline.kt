@@ -13,9 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
-import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,8 +32,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.RouteStep
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.TransitCopy
@@ -51,6 +50,12 @@ import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.TimelineRow
 import cn.anitabi.navigator.ui.design.bleed
 import cn.anitabi.navigator.ui.design.timelineScale
+import cn.anitabi.navigator.ui.navigation.picture
+import cn.anitabi.navigator.ui.navigation.placeName
+import cn.anitabi.navigator.ui.navigation.rideLength
+import cn.anitabi.navigator.ui.navigation.rideName
+import cn.anitabi.navigator.ui.navigation.vehicle
+import cn.anitabi.navigator.ui.navigation.wordBeside
 import cn.anitabi.navigator.ui.theme.NumericTextStyle
 
 /** With text this large the numbers of the summary sit two to a row. */
@@ -72,9 +77,7 @@ internal fun TransitJourneySummary(plan: TourPlan, modifier: Modifier = Modifier
     val departure = plan.departureTime ?: firstTransit?.departureTime
     val arrival = plan.arrivalTime ?: lastTransit?.arrivalTime
     val walkingDistance = plan.legs.filter { it.mode == TravelMode.WALK }.sumOf(TourLeg::distanceMeters)
-    val lineLabels = transitLegs.mapNotNull { transit ->
-        transit.line?.takeIf(String::isNotBlank) ?: transitVehicleLabel(transit.vehicleMode)
-    }.distinct()
+    val lineLabels = transitLegs.map(TransitLegDetails::rideName).distinct()
     val largeText = LocalDensity.current.fontScale >= SUMMARY_LARGE_TEXT
     Column(modifier.fillMaxWidth().clip(Shapes.card).background(c.surfaceMuted).padding(Space.l)) {
         Text(TransitCopy.TITLE, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
@@ -105,7 +108,7 @@ internal fun TransitJourneySummary(plan: TourPlan, modifier: Modifier = Modifier
         )
         if (lineLabels.isNotEmpty()) {
             Text(
-                TransitCopy.via(lineLabels.take(SUMMARY_LINES_SHOWN).joinToString(" · ")) +
+                TransitCopy.by(lineLabels.take(SUMMARY_LINES_SHOWN).joinToString(" · ")) +
                     if (lineLabels.size > SUMMARY_LINES_SHOWN) " " + TransitCopy.moreLines(lineLabels.size) else "",
                 color = c.ink,
                 style = MaterialTheme.typography.bodyMedium,
@@ -136,6 +139,20 @@ internal fun groupTransitJourneySections(legs: List<TourLeg>): List<TransitJourn
     return result
 }
 
+/** A walk that comes in several legs, one for every turn, is one row like any other walk. */
+internal fun List<TourLeg>.withJoinedWalks(): List<TourLeg> = fold(emptyList()) { rows, leg ->
+    val before = rows.lastOrNull()
+    if (before?.mode != TravelMode.WALK || leg.mode != TravelMode.WALK) return@fold rows + leg
+    rows.dropLast(1) + before.copy(
+        to = leg.to,
+        geometry = before.geometry + leg.geometry,
+        steps = before.steps + leg.steps,
+        distanceMeters = before.distanceMeters + leg.distanceMeters,
+        durationSeconds = before.durationSeconds + leg.durationSeconds,
+        destinationPointId = leg.destinationPointId,
+    )
+}
+
 /**
  * The trip stop by stop on one line: each place to reach with its number, and under it the walks
  * and rides that lead there.
@@ -150,13 +167,9 @@ internal fun TransitJourneyTimeline(
     val c = LocalAppColors.current
     Column(modifier.fillMaxWidth()) {
         sections.forEachIndexed { index, section ->
-            val destination = section.destinationPointId?.let { pointId ->
-                plan.selectedPoints.firstOrNull { it.id == pointId }?.name
-            } ?: if (index == sections.lastIndex && plan.endPolicy == EndPolicy.RETURN_TO_START) {
-                TransitCopy.BACK_TO_START
-            } else {
-                TransitCopy.NEXT_STOP
-            }
+            val isWayBack = index == sections.lastIndex && plan.endPolicy == EndPolicy.RETURN_TO_START
+            val destination = placeName(plan, section.destinationPointId)
+                ?: if (isWayBack) TransitCopy.BACK_TO_START else TransitCopy.NEXT_STOP
             TimelineRow(
                 number = firstNumber + plan.placeOf(section),
                 mark = StopMark.NEXT,
@@ -180,11 +193,9 @@ internal fun TransitJourneyTimeline(
                     )
                 }
             }
-            section.legs.forEachIndexed { legIndex, leg ->
-                TransitTimelineLegRow(
-                    leg = leg,
-                    showConnector = !(index == sections.lastIndex && legIndex == section.legs.lastIndex),
-                )
+            val rows = section.legs.withJoinedWalks()
+            rows.forEachIndexed { row, leg ->
+                TransitTimelineLegRow(leg, showConnector = !(index == sections.lastIndex && row == rows.lastIndex))
             }
         }
     }
@@ -199,13 +210,15 @@ private fun TourPlan.placeOf(section: TransitJourneySection): Int =
 internal fun TransitTimelineLegRow(leg: TourLeg, showConnector: Boolean) {
     val c = LocalAppColors.current
     val transit = leg.transit
+    val vehicle = leg.vehicle()
+    val name = transit?.rideName() ?: vehicle.word
     val walking = leg.mode == TravelMode.WALK
-    val walkingInstruction = leg.steps.firstOrNull()?.instruction?.takeIf(String::isNotBlank)
+    val directions = if (walking) leg.steps.map(RouteStep::instruction).filter(String::isNotBlank) else emptyList()
     val stopLabel = transit?.let {
         listOfNotNull(it.departureStop, it.arrivalStop).joinToString(" → ").takeIf(String::isNotBlank)
     }
     val hasExtraDetails = if (walking) {
-        walkingInstruction.orEmpty().length > LEG_LONG_TEXT
+        directions.size > 1 || directions.any { it.length > LEG_LONG_TEXT }
     } else {
         transit != null && (
             transit.departurePlatform != null ||
@@ -230,22 +243,16 @@ internal fun TransitTimelineLegRow(leg: TourLeg, showConnector: Boolean) {
         Box(Modifier.width(railWidth), contentAlignment = Alignment.TopCenter) {
             Box(Modifier.size(LEG_ICON).background(c.surfaceMuted, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(
-                    if (walking) Icons.AutoMirrored.Rounded.DirectionsWalk else Icons.Rounded.DirectionsBus,
-                    contentDescription = null,
+                    vehicle.picture(),
+                    contentDescription = vehicle.wordBeside(name),
                     tint = if (walking) c.inkMuted else c.ink,
                     modifier = Modifier.size(18.dp),
                 )
             }
         }
         Column(Modifier.weight(1f).padding(start = Space.m, top = Space.xxs, bottom = Space.l)) {
-            Text(
-                if (walking) TransitCopy.WALK_LINK else transit?.let { it.line ?: transitVehicleLabel(it.vehicleMode) }
-                    ?: if (leg.mode == TravelMode.DRIVE) TransitCopy.TAXI else TransitCopy.TRANSIT,
-                color = c.ink,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-            )
-            LegDetails(leg, expanded, walkingInstruction, stopLabel)
+            Text(name, color = c.ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            LegDetails(leg, expanded, directions, stopLabel)
             if (hasExtraDetails) {
                 TextAction(
                     if (expanded) TransitCopy.HIDE_DETAILS else TransitCopy.SHOW_DETAILS,
@@ -259,19 +266,20 @@ internal fun TransitTimelineLegRow(leg: TourLeg, showConnector: Boolean) {
 
 /** What is known about a leg under its name: times, direction and stops of a ride, length of a walk. */
 @Composable
-private fun LegDetails(leg: TourLeg, expanded: Boolean, walkingInstruction: String?, stopLabel: String?) {
+private fun LegDetails(leg: TourLeg, expanded: Boolean, directions: List<String>, stopLabel: String?) {
     val transit = leg.transit
     val lines = if (expanded) Int.MAX_VALUE else 2
     when {
         leg.mode == TravelMode.WALK -> {
             LegLine(TransitCopy.about(CommonCopy.travelTime(leg.durationSeconds), CommonCopy.distance(leg.distanceMeters)))
-            walkingInstruction?.let { LegLine(it, maxLines = lines) }
+            // The turns of a longer walk are only worth their room when they are asked for.
+            if (expanded || directions.size == 1) directions.forEach { LegLine(it, maxLines = lines) }
         }
         transit != null -> {
             LegLine(formatRideTime(transit, leg.durationSeconds))
             transit.direction?.takeIf(String::isNotBlank)?.let { LegLine(TransitCopy.towards(it)) }
             stopLabel?.let { LegLine(it, maxLines = lines) }
-            transit.stopCount?.let { LegLine(TransitCopy.viaStops(it)) }
+            transit.rideLength()?.let { LegLine(it) }
             if (expanded) {
                 transit.departurePlatform?.let { LegLine(TransitCopy.boardPlatform(it)) }
                 transit.arrivalPlatform?.let { LegLine(TransitCopy.alightPlatform(it)) }
@@ -300,18 +308,6 @@ private fun RideStatus(cancelled: Boolean, realtime: Boolean) {
     when {
         cancelled -> Text(TransitCopy.CANCELLED, color = c.warning, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         realtime -> Text(TransitCopy.REALTIME, color = c.ink, style = MaterialTheme.typography.labelMedium)
-    }
-}
-
-internal fun transitVehicleLabel(vehicleMode: String): String {
-    val normalized = vehicleMode.uppercase()
-    return when {
-        "SUBWAY" in normalized || "METRO" in normalized -> TransitCopy.SUBWAY
-        "TRAM" in normalized || "LIGHT_RAIL" in normalized -> TransitCopy.TRAM
-        "RAIL" in normalized || "TRAIN" in normalized -> TransitCopy.RAIL
-        "BUS" in normalized -> TransitCopy.BUS
-        "FERRY" in normalized -> TransitCopy.FERRY
-        else -> TransitCopy.TRANSIT
     }
 }
 

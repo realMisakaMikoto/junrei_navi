@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.DirectionsBoat
-import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.ForkLeft
 import androidx.compose.material.icons.rounded.ForkRight
@@ -56,6 +54,12 @@ import cn.anitabi.navigator.ui.design.paperShadow
 private val SIGN_SIZE = 56.dp
 private val THEN_SIGN_SIZE = 24.dp
 private const val QUIET_ALPHA = 0.72f
+
+/**
+ * Two lines hold nearly every turn at the usual text size. Large text, and a turn that names two
+ * roads, take more; an instruction that is cut off is none.
+ */
+private const val MAX_WORD_LINES = 5
 
 /** Ink by day, so it stands out from any map; by night a pale plate would blind, so it is dark paper. */
 private data class BannerColors(val plate: Color, val ink: Color, val quiet: Color)
@@ -111,12 +115,24 @@ private fun BannerWords(banner: NavigationBanner, colors: BannerColors) {
     banner.figure?.let { figure ->
         if (banner.sign is BannerSign.Ride) {
             // A line can be named by a number, which is no distance to be drawn large.
-            Text(figure, style = MaterialTheme.typography.titleLarge, color = colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                figure,
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.ink,
+                maxLines = MAX_WORD_LINES,
+                overflow = TextOverflow.Ellipsis,
+            )
         } else {
             Figure(figure, color = colors.ink, unitColor = colors.quiet)
         }
     }
-    Text(banner.text, style = MaterialTheme.typography.titleMedium, color = colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(
+        banner.text,
+        style = MaterialTheme.typography.titleMedium,
+        color = colors.ink,
+        maxLines = MAX_WORD_LINES,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
@@ -133,8 +149,9 @@ private fun ThenRow(turn: TurnKind, colors: BannerColors) {
 
 private fun BannerSign.picture(): ImageVector = when (this) {
     is BannerSign.Turn -> turnPicture(kind)
-    BannerSign.Walk -> Icons.AutoMirrored.Rounded.DirectionsWalk
-    BannerSign.Ride -> Icons.Rounded.DirectionsBus
+    BannerSign.Walk -> TransitVehicle.WALK.picture()
+    BannerSign.Taxi -> TransitVehicle.TAXI.picture()
+    is BannerSign.Ride -> vehicle.picture()
     BannerSign.Wait -> Icons.Rounded.Route
 }
 

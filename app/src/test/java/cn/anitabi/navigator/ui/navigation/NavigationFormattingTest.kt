@@ -68,7 +68,6 @@ class NavigationFormattingTest {
             "第 1 段 · 共 ${plan.legs.size} 段 · 直线 850 米",
             navigationStatusLine(plan, state.copy(currentTargetDistanceMeters = 850.0)),
         )
-        assertEquals("路线由 Google 地图规划", navigationSource(plan))
         assertEquals(
             NavigationCopy.BACK_TO_START,
             navigationHeadline(plan, running(plan, NavigationState.NAVIGATING, legIndex = plan.legs.lastIndex)),
@@ -153,13 +152,35 @@ class NavigationFormattingTest {
     }
 
     @Test
-    fun statusLineDoesNotRepeatTheLegTheTitleAlreadyNames() {
-        // A walk to a station leads to no chosen place, so the title can only name the leg.
-        val plan = plan(mode = TravelMode.TRANSIT).let { plan -> plan.copy(legs = plan.legs.map { it.copy(destinationPointId = null) }) }
-        val state = running(plan, NavigationState.NAVIGATING).copy(remainingDistanceMeters = 850.0)
-        assertEquals("第 1 段 · 共 2 段", navigationHeadline(plan, state))
-        assertEquals("全程还有 850 米", navigationStatusLine(plan, state))
-        assertNull(navigationStatusLine(plan, state.copy(remainingDistanceMeters = 0.0)))
+    fun aWalkToAStationIsHeadedByThePlaceBehindTheRide() {
+        // The walk and the ride end at no chosen place; the walk after them does.
+        val plan = plan(legs = listOf(leg(start, a, null), leg(start, a, null), leg(start, a, a.id), leg(a, b, b.id)), mode = TravelMode.TRANSIT)
+        val walking = running(plan, NavigationState.NAVIGATING).copy(remainingDistanceMeters = 850.0)
+        assertEquals("Stop A", navigationHeadline(plan, walking))
+        // Walks and rides are no places, so nobody is told how many there are.
+        assertEquals("全程还有 850 米", navigationStatusLine(plan, walking))
+        assertNull(navigationStatusLine(plan, walking.copy(remainingDistanceMeters = 0.0)))
+
+        // On the way to the last place the large figure says what is left.
+        val lastWalk = running(plan, NavigationState.NAVIGATING, legIndex = 3).copy(remainingDistanceMeters = 850.0)
+        assertEquals("Stop B", navigationHeadline(plan, lastWalk))
+        assertNull(navigationStatusLine(plan, lastWalk))
+    }
+
+    @Test
+    fun aRoundTripByTransitIsHeadedByItsStartFromTheFirstWalkOnTheWayBack() {
+        val plan = plan(legs = listOf(leg(start, a, a.id), leg(a, start, null), leg(a, start, null)), mode = TravelMode.TRANSIT)
+        assertEquals("Stop A", navigationHeadline(plan, running(plan, NavigationState.NAVIGATING)))
+        assertEquals(NavigationCopy.BACK_TO_START, navigationHeadline(plan, running(plan, NavigationState.NAVIGATING, legIndex = 1)))
+    }
+
+    @Test
+    fun aTripThatWaitsForItsRouteIsHeadedByTheFirstPlaceNotReachedYet() {
+        val plan = plan(legs = emptyList())
+        val waiting = running(plan, NavigationState.NAVIGATING)
+        val afterTwo = waiting.copy(progress = waiting.progress?.copy(completedPointIds = setOf("start", "a")))
+        assertEquals("Stop B", navigationHeadline(plan, afterTwo))
+        assertEquals("b", headedForId(plan, afterTwo))
     }
 
     @Test
@@ -170,26 +191,6 @@ class NavigationFormattingTest {
         assertFalse(canEditFutureStops(plan, running(plan, NavigationState.ENDED)))
         val returnLeg = plan(legs = listOf(leg(start, a, a.id), leg(a, start, null)))
         assertFalse(canEditFutureStops(returnLeg, running(returnLeg, NavigationState.NAVIGATING, legIndex = 1)))
-    }
-
-    @Test
-    fun sourceNamesTheRouteService() {
-        assertEquals(NavigationCopy.SOURCE_GOOGLE, navigationSource(plan()))
-        assertEquals(NavigationCopy.SOURCE_AMAP, navigationSource(plan(provider = MapProvider.AMAP)))
-        assertEquals(
-            NavigationCopy.SOURCE_TRANSITOUS,
-            navigationSource(plan(mode = TravelMode.TRANSIT, provider = MapProvider.TRANSITOUS)),
-        )
-    }
-
-    @Test
-    fun theWalkLeftOfATransitTripNamesWhoPlannedTheWalk() {
-        val walk = leg(a, b, b.id).copy(provider = MapProvider.GOOGLE)
-        val rest = plan(mode = TravelMode.TRANSIT, provider = MapProvider.TRANSITOUS).copy(legs = listOf(walk))
-        assertEquals(NavigationCopy.SOURCE_GOOGLE, navigationSource(rest))
-        // With a ride in it the trip is Transitous's, short walks included.
-        val ride = walk.copy(mode = TravelMode.TRANSIT, provider = MapProvider.TRANSITOUS)
-        assertEquals(NavigationCopy.SOURCE_TRANSITOUS, navigationSource(rest.copy(legs = listOf(walk, ride))))
     }
 
     @Test

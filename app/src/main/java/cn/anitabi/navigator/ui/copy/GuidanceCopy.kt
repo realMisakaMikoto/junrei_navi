@@ -12,13 +12,19 @@ object GuidanceCopy {
     const val HEADING_UP = "改为朝前进方向"
     const val START = "起点"
 
+    /** Where a taxi waits that follows a walk; no service names the spot. */
+    const val PICK_UP = "上车点"
+
     /** A turn the route service named in no known way: its words tell it, the sign only says that one comes. */
     const val UNKNOWN_TURN = "注意路口"
 
     fun arriveAt(place: String) = "到达 $place"
     fun walkTo(place: String) = "步行到 $place"
+    fun taxiTo(place: String) = "打车到 $place"
     fun headTo(place: String) = "前往 $place"
-    fun alightAt(stop: String, stops: Int?) = if (stops == null) "在 $stop 下车" else "坐 $stops 站，在 $stop 下车"
+
+    /** [length] is how many stops the ride takes, in the words every list of stops uses. */
+    fun alightAt(stop: String, length: String?) = listOfNotNull(length, "在 $stop 下车").joinToString("，")
     fun departs(time: String) = "$time 发车"
     fun then(turn: TurnKind) = "然后${turn(turn)}"
 
