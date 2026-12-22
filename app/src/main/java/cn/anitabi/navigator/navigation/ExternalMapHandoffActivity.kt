@@ -70,11 +70,11 @@ class ExternalMapHandoffActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        openHandoffPages.update { it + 1 }
+        appPagesOnScreen.update { it + 1 }
     }
 
     override fun onStop() {
-        openHandoffPages.update { it - 1 }
+        appPagesOnScreen.update { it - 1 }
         super.onStop()
     }
 

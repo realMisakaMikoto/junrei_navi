@@ -21,7 +21,7 @@ object ExternalMapCopy {
     const val RESUME = "继续"
     const val END = "结束"
     const val END_TRIP = "结束行程"
-    const val APP = "应用"
+    const val APP = "回应用"
     const val BACK_TO_APP = "返回巡礼手帳"
     const val OVERLAY_SETTINGS = "悬浮窗设置"
     const val NOTIFICATION_SETTINGS = "通知设置"

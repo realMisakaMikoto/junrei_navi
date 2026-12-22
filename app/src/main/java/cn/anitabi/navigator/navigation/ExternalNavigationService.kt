@@ -74,7 +74,7 @@ class ExternalNavigationService : Service() {
             pause = { startService(intent(this, ACTION_PAUSE, trip?.plan?.id)) },
             openApp = { startActivity(appIntent()) },
         )
-        serviceScope.launch { openHandoffPages.collect { overlay.isHidden = it > 0 } }
+        serviceScope.launch { appPagesOnScreen.collect { overlay.isHidden = it > 0 } }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
