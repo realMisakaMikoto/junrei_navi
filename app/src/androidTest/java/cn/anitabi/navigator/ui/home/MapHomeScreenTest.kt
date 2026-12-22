@@ -63,8 +63,10 @@ import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
+import cn.anitabi.navigator.ui.copy.PermissionCopy
 import cn.anitabi.navigator.ui.copy.PointCopy
 import cn.anitabi.navigator.ui.copy.ScopeCopy
+import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.copy.TripCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.design.Size
@@ -394,6 +396,28 @@ class MapHomeScreenTest {
             composeRule.onNodeWithText(text).assertIsDisplayed()
             composeRule.onNodeWithText(HomeCopy.NEARBY_ON).assertDoesNotExist()
             assertEquals(text, top, title.assertIsDisplayed().getUnclippedBoundsInRoot().top.value, 1f)
+        }
+    }
+
+    @Test fun theWayToTheSystemSettingsStaysOpenAndSaysWhenItLeadsNowhere() {
+        var opened = 0
+        var dismissed = 0
+        composeRule.setContent {
+            AnitabiTheme(appearance = AppAppearance.LIGHT) {
+                LocateHelpDialog(
+                    LocateHelp.PERMISSION, isSolved = { false }, onSolved = {}, onOpenSettings = { opened++ > 0 }, onDismiss = { dismissed++ },
+                )
+            }
+        }
+        composeRule.onNodeWithText(HomeCopy.LOCATION_REFUSED_HELP).assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.OPEN_SYSTEM_SETTINGS).performClick()
+        composeRule.onNodeWithText(SettingsCopy.OPEN_FAILED).assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.OPEN_SYSTEM_SETTINGS).performClick()
+        composeRule.onNodeWithText(HomeCopy.LOCATION_REFUSED_HELP).assertIsDisplayed()
+        composeRule.onNodeWithText(PermissionCopy.NOT_NOW).performClick()
+        composeRule.runOnIdle {
+            assertEquals(2, opened)
+            assertEquals(1, dismissed)
         }
     }
 
