@@ -85,10 +85,12 @@ object Space {
     val xxl = 24.dp
 }
 
-/** Fixed component sizes; touch targets never go below [touch]. */
+/**
+ * Component sizes. What holds words takes its height as the least one and grows with the text;
+ * what can be tapped is never smaller than [touch], even where less of it is drawn.
+ */
 object Size {
     val touch = 48.dp
-    val iconButton = 44.dp
     val icon = 22.dp
     val searchCapsule = 48.dp
     val rowMin = 56.dp
@@ -102,7 +104,11 @@ object Size {
 }
 
 object Shapes {
-    val pill = RoundedCornerShape(percent = 50)
+    /**
+     * A capsule up to the height of a button. What large text makes taller becomes a rounded block,
+     * as rounder corners would cut into its first and last line.
+     */
+    val pill = RoundedCornerShape(Size.button / 2)
     val sheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val card = RoundedCornerShape(20.dp)
     val row = RoundedCornerShape(16.dp)

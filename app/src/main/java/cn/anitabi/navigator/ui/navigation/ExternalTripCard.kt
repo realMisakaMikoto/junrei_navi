@@ -27,6 +27,7 @@ import cn.anitabi.navigator.navigation.externalTripStep
 import cn.anitabi.navigator.navigation.externalTripStepLabel
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.ui.design.ButtonRow
 import cn.anitabi.navigator.ui.design.InkButton
 import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.Space
@@ -55,17 +56,12 @@ internal fun ExternalTripFooter(
         if (!isWaiting) {
             StepRow(app, progress, state.plan?.let { externalTripStepLabel(it, progress) }, actions.onStep)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+        ButtonRow {
             OutlineButton(
                 if (isWaiting) ExternalMapCopy.RESUME else ExternalMapCopy.PAUSE,
                 onClick = if (isWaiting) actions.onResume else actions.onPause,
-                modifier = Modifier.weight(1f),
             )
-            OutlineButton(
-                NavigationCopy.END_TRIP,
-                onClick = { actions.onStep(HandoffMode.END) },
-                modifier = Modifier.weight(1f),
-            )
+            OutlineButton(NavigationCopy.END_TRIP, onClick = { actions.onStep(HandoffMode.END) })
         }
     }
 }
@@ -73,19 +69,14 @@ internal fun ExternalTripFooter(
 @Composable
 private fun StepRow(app: ExternalMapApp, progress: NavigationProgress, label: String?, onStep: (HandoffMode) -> Unit) {
     val isOnTheWay = progress.state in setOf(NavigationState.NAVIGATING, NavigationState.ARRIVING)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+    ButtonRow {
         if (isOnTheWay) {
             // Both stay within reach: the arrival is only a guess until the user confirms it.
-            InkButton(ExternalMapCopy.openIn(app), onClick = { onStep(HandoffMode.OPEN) }, modifier = Modifier.weight(1f))
-            OutlineButton(
-                NavigationCopy.ARRIVED,
-                onClick = { onStep(HandoffMode.ARRIVE) },
-                icon = Icons.Rounded.Flag,
-                modifier = Modifier.weight(1f),
-            )
+            InkButton(ExternalMapCopy.openIn(app), onClick = { onStep(HandoffMode.OPEN) })
+            OutlineButton(NavigationCopy.ARRIVED, onClick = { onStep(HandoffMode.ARRIVE) }, icon = Icons.Rounded.Flag)
         } else {
             val step = externalTripStep(progress)
-            if (step != null && label != null) InkButton(label, onClick = { onStep(step) }, modifier = Modifier.weight(1f))
+            if (step != null && label != null) InkButton(label, onClick = { onStep(step) })
         }
     }
 }

@@ -154,7 +154,8 @@ class StopOrderInstrumentedTest {
         showPreview(3)
         // As the places of several works arrive here: the work is written in front of the place.
         composeRule.runOnIdle {
-            state = state.copy(draftOrder = state.draftOrder.mapIndexed { index, point -> point.copy(name = "《${WORKS[index]}》· ${point.name}") })
+            val prefixed = state.draftOrder.mapIndexed { index, point -> point.copy(name = "《${WORKS[index]}》· ${point.name}") }
+            state = state.copy(draftOrder = prefixed)
         }
         composeRule.onAllNodesWithText("《", substring = true, useUnmergedTree = true).assertCountEquals(0)
         WORKS.forEachIndexed { index, work -> row(index + 1).assertIsDisplayed().assert(hasText(work)) }

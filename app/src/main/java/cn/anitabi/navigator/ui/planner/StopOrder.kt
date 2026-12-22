@@ -123,7 +123,7 @@ private fun LazyItemScope.ReorderStopRow(
             Column(Modifier.weight(1f).padding(vertical = Space.s)) {
                 StopName(placeNameOf(point.name))
                 // Their icons begin where the name does.
-                if (arrowsBelow) Row(Modifier.offset(x = (Size.icon - Size.iconButton) / 2), content = arrows)
+                if (arrowsBelow) Row(Modifier.offset(x = (Size.icon - Size.touch) / 2), content = arrows)
             }
             if (!isLocked && !arrowsBelow) arrows()
             // The row itself tells a screen reader that its place is fixed.
@@ -148,7 +148,7 @@ private fun MoveButton(icon: ImageVector, label: String, enabled: Boolean, onCli
         IconAction(icon, label, onClick, tint = c.inkMuted)
     } else {
         // Nothing to press and nothing to read aloud: TalkBack offers only the moves that exist.
-        Box(Modifier.size(Size.iconButton), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(Size.touch), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, tint = c.surfaceStrong, modifier = Modifier.size(Size.icon))
         }
     }

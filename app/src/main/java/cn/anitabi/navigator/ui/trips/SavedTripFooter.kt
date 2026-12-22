@@ -1,8 +1,6 @@
 package cn.anitabi.navigator.ui.trips
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,13 +22,13 @@ import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.copy.SavedTripCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.design.ButtonRow
 import cn.anitabi.navigator.ui.design.DialogAction
 import cn.anitabi.navigator.ui.design.InkButton
 import cn.anitabi.navigator.ui.design.InkDialog
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.NoticeAction
 import cn.anitabi.navigator.ui.design.OutlineButton
-import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -64,9 +62,9 @@ private fun SavedTripButtons(tour: SavedTour, runningTourId: String?, onResume: 
     val goEnabled = !anotherTripRunning(tour, runningTourId) && tour.routingError == null
     val planEnabled = runningTourId == null && tour.routingError == null
     when {
-        canGo && canReplanTrip(tour.storedTour) -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            OutlineButton(SavedTripCopy.REPLAN, onClick = onPlan, modifier = Modifier.weight(1f), enabled = planEnabled)
-            InkButton(goLabel, onClick = { onResume(tour) }, enabled = goEnabled, modifier = Modifier.weight(1f))
+        canGo && canReplanTrip(tour.storedTour) -> ButtonRow {
+            OutlineButton(SavedTripCopy.REPLAN, onClick = onPlan, enabled = planEnabled)
+            InkButton(goLabel, onClick = { onResume(tour) }, enabled = goEnabled)
         }
         canGo -> InkButton(goLabel, onClick = { onResume(tour) }, enabled = goEnabled, modifier = Modifier.fillMaxWidth())
         else -> InkButton(

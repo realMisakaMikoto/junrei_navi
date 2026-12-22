@@ -13,7 +13,7 @@ import cn.anitabi.navigator.ui.theme.NumericTextStyle
 internal fun SummaryValue(value: String, label: String, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
     Column(modifier) {
-        Text(value, color = c.ink, style = MaterialTheme.typography.titleMedium.merge(NumericTextStyle), maxLines = 2)
+        Text(value, color = c.ink, style = MaterialTheme.typography.titleMedium.merge(NumericTextStyle))
         Text(label, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
     }
 }

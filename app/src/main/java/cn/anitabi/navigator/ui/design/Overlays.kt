@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -41,13 +43,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
 private val DIALOG_MIN_WIDTH = 280.dp
 private val DIALOG_MAX_WIDTH = 520.dp
+private val DIALOG_TEXT_LIMIT = 4_000.dp
 private const val DIALOG_START_SCALE = 0.94f
 private val MENU_MIN_WIDTH = 200.dp
 
@@ -97,11 +99,7 @@ fun InkDialog(
                     }
                     if (text != null) {
                         if (title != null) Spacer(Modifier.height(Space.s))
-                        CompositionLocalProvider(LocalContentColor provides c.inkMuted) {
-                            ProvideTextStyle(MaterialTheme.typography.bodyLarge) {
-                                Box(Modifier.weight(1f, fill = false)) { text() }
-                            }
-                        }
+                        DialogText(text)
                     }
                     Spacer(Modifier.height(Space.xl))
                     // Two long answers in large text go on two lines instead of squeezing each other.
@@ -116,6 +114,19 @@ fun InkDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * What a dialog says. Text too long for the screen scrolls between the title and the answers.
+ * Content that scrolls by itself would not bear endless room, so there is a limit far above it.
+ */
+@Composable
+private fun ColumnScope.DialogText(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalContentColor provides LocalAppColors.current.inkMuted) {
+        ProvideTextStyle(MaterialTheme.typography.bodyLarge) {
+            Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).heightIn(max = DIALOG_TEXT_LIMIT)) { content() }
         }
     }
 }
@@ -148,10 +159,10 @@ fun DialogAction(
             .clip(Shapes.pill)
             .background(paint.fill)
             .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = if (primary) Space.xl else Space.m),
+            .padding(horizontal = if (primary) Space.xl else Space.m, vertical = Space.xs),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = paint.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        ControlLabel(text, paint.ink)
     }
 }
 
@@ -185,13 +196,13 @@ fun InkMenuItem(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = Size.touch)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = Space.l),
+            .padding(horizontal = Space.l, vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, tint = c.inkMuted, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(Space.m))
         }
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = c.ink)
     }
 }

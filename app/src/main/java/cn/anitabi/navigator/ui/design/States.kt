@@ -3,9 +3,10 @@ package cn.anitabi.navigator.ui.design
 import android.annotation.SuppressLint
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,8 +19,11 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.VisibilityThreshold
 import cn.anitabi.navigator.ui.theme.DisplayNumeralStyle
+
+private val NOTE_MIN_WIDTH = 160.dp
 
 /** A note with the one thing that can be done about it, as "没加载出来" with "重试". */
 @Composable
@@ -30,8 +34,9 @@ fun NoticeAction(
     modifier: Modifier = Modifier,
     warning: Boolean = false,
 ) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Notice(text, Modifier.weight(1f), warning = warning)
+    // Where the action would leave the note only a narrow column, it stands below instead.
+    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, itemVerticalAlignment = Alignment.CenterVertically) {
+        Notice(text, Modifier.weight(1f).widthIn(min = NOTE_MIN_WIDTH), warning = warning)
         TextAction(action, onAction)
     }
 }
