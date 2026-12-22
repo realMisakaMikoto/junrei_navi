@@ -1,6 +1,5 @@
 package cn.anitabi.navigator.ui.navigation
 
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,7 +19,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,10 +97,6 @@ internal fun navigationSlots(
     },
     footer = if (hasFooter(plan, state)) ({ NavigationFooter(plan, state, actions) }) else null,
 )
-
-/** Every part of the trip opens at the top of its card. While one lasts, and when the phone is turned, the list stays put. */
-@Composable
-private fun rememberPartScroll(part: CardPart): ScrollState = rememberSaveable(part, saver = ScrollState.Saver) { ScrollState(0) }
 
 /**
  * A group label sits lower in its row than the row's middle, because it keeps more room above
