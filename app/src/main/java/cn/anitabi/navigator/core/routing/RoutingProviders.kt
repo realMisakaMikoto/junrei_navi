@@ -470,7 +470,7 @@ private fun List<BackendRouteStep>.toTransitLegs(
 
 /** The line and the end it runs to; AMap has no field for the latter and writes it into the name. */
 private fun BackendTransitDetails.lineOf(provider: MapProvider): LineName {
-    val name = lineShortName?.takeIf(String::isNotBlank) ?: lineName?.takeIf(String::isNotBlank)
+    val name = lineOnSigns(lineShortName, lineName)
     val named = if (name != null && provider == MapProvider.AMAP) amapLineName(name) else LineName(name, null)
     return named.copy(direction = headsign?.takeIf(String::isNotBlank) ?: named.direction)
 }
