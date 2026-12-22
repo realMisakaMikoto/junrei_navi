@@ -127,11 +127,11 @@ private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, open: (
                 SettingRow(PlannerCopy.STAY, { open(PlannerLayer.STAY) }, value = PlannerCopy.stay(state.dwellMinutesInput.toIntOrNull() ?: 0))
             }
             if (presentation.showTransitSchedule) {
-                val today = LocalDate.now(zone)
+                val now = LocalDateTime.now(zone)
                 SettingRow(
                     PlannerCopy.TIME,
                     { open(PlannerLayer.TIME) },
-                    value = transitScheduleLabel(state.transitTimeMode, state.transitDate, state.transitTime, today),
+                    value = transitScheduleLabel(state.transitTimeMode, state.transitDate, state.transitTime, now),
                 )
             }
             when {

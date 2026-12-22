@@ -20,7 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import cn.anitabi.navigator.core.model.TravelMode
-import cn.anitabi.navigator.data.repository.SavedTour
+import cn.anitabi.navigator.data.repository.TripRecord
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
@@ -34,14 +34,18 @@ import cn.anitabi.navigator.ui.design.InkDialog
 import cn.anitabi.navigator.ui.design.ListRow
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
+import cn.anitabi.navigator.ui.design.NoticeAction
 import cn.anitabi.navigator.ui.design.RowGroup
-import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.tripCheck
 import cn.anitabi.navigator.ui.home.tripGroups
+import cn.anitabi.navigator.ui.trips.title
+import cn.anitabi.navigator.ui.trips.tripSummary
+import java.time.LocalDate
+import java.time.ZoneId
 
 internal fun tripLayer(ctx: LayerContext): LayerSlots {
     val groups = tripGroups(ctx.ui.selection)
@@ -61,7 +65,10 @@ internal fun tripLayer(ctx: LayerContext): LayerSlots {
                     items(group.points, key = { it.id }) { point ->
                         ListRow(
                             title = point.name,
-                            onClick = { if (point.id in d.pointsById) ctx.actions.onPoint(point.id, false) },
+                            // A work found on Bangumi has no places on the map; its own card shows them.
+                            onClick = {
+                                if (point.id in d.pointsById) ctx.actions.onPoint(point.id, false) else ctx.actions.onBangumiWork(group.anime)
+                            },
                             leading = { Thumb(point.imageUrl) },
                             trailing = {
                                 IconAction(Icons.Rounded.Close, CommonCopy.REMOVE, { ctx.actions.onRemoveSelected(point.id) }, tint = LocalAppColors.current.inkMuted)
@@ -110,7 +117,9 @@ private fun TripsBody(ctx: LayerContext) {
     val d = ctx.discovery
     val actions = ctx.actions
     val saved = ctx.ui.saved
-    val draftCount = remember(ctx.ui.selection) { tripGroups(ctx.ui.selection).sumOf { it.points.size } }
+    val draftCount = ctx.ui.placesInNoTrip
+    val hasNothing = saved.trips.isEmpty() && saved.unreadable == 0 && draftCount == 0 && ctx.ui.ongoing == null
+    val today = remember(saved) { LocalDate.now() }
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
         ctx.ui.ongoing?.let { trip -> item(key = "ongoing") { OngoingRow(trip, actions.onResumeNavigation, rowMotion()) } }
@@ -124,14 +133,16 @@ private fun TripsBody(ctx: LayerContext) {
                 )
             }
         }
-        if (saved.trips.isNotEmpty()) item(key = "saved-title") { SectionTitle(TripsCopy.TITLE, rowMotion()) }
-        items(saved.trips, key = { "saved:" + it.storedTour.id }) { trip ->
-            SavedTripRow(trip, rowMotion()) { actions.onSavedTrip(trip.storedTour.id) }
+        items(saved.trips, key = { "saved:" + it.tour.storedTour.id }) { record ->
+            SavedTripRow(record, today, rowMotion()) { actions.onSavedTrip(record.tour.storedTour.id) }
         }
+        if (saved.unreadable > 0) item(key = "unreadable") { Notice(TripsCopy.unreadable(saved.unreadable), rowMotion()) }
         when {
             saved.loading && saved.trips.isEmpty() -> item(key = "status") { Notice(CommonCopy.LOADING, rowMotion()) }
-            saved.failed -> item(key = "status") { Notice(TripsCopy.FAILED, rowMotion(), warning = true) }
-            saved.loaded && saved.trips.isEmpty() && draftCount == 0 && ctx.ui.ongoing == null -> item(key = "status") {
+            saved.failed -> item(key = "status") {
+                NoticeAction(TripsCopy.FAILED, CommonCopy.RETRY, actions.onRetrySavedTrips, rowMotion(), warning = true)
+            }
+            saved.loaded && hasNothing -> item(key = "status") {
                 EmptyNote(TripsCopy.EMPTY, rowMotion(), TripCopy.FIND, actions.onOpenSearch)
             }
         }
@@ -139,18 +150,12 @@ private fun TripsBody(ctx: LayerContext) {
 }
 
 @Composable
-private fun SavedTripRow(trip: SavedTour, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val stored = trip.storedTour
-    val total = stored.selectedPoints.size
-    val done = stored.completedPointIds.count { id -> stored.selectedPoints.any { it.id == id } }
+private fun SavedTripRow(record: TripRecord, today: LocalDate, modifier: Modifier = Modifier, onClick: () -> Unit) {
     ListRow(
-        title = stored.displayAnime.nameCn ?: stored.displayAnime.name,
-        subtitle = listOfNotNull(
-            TripsCopy.meta(total, modeLabel(stored.mode)),
-            done.takeIf { it > 0 }?.let { TripsCopy.progress(it, total) },
-        ).joinToString(" · "),
+        title = record.tour.title,
+        subtitle = tripSummary(record, today, ZoneId.systemDefault()),
         onClick = onClick,
-        leading = { Thumb(stored.displayAnime.imageUrl) },
+        leading = { Thumb(record.tour.storedTour.displayAnime.imageUrl) },
         trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LocalAppColors.current.inkFaint) },
         modifier = modifier,
     )

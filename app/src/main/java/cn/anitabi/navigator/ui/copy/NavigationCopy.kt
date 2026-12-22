@@ -89,9 +89,12 @@ object SavedTripCopy {
     const val TIME_PASSED = "原来选的时间已经过了，改成现在出发"
     const val FAILED = "这个行程打不开，请返回后重试"
     const val GONE = "这个行程已经不在了"
-    const val NEEDS_NETWORK = "联网后会重新规划路线"
+    const val NEEDS_NETWORK = "继续时会重新规划路线，要联网"
     const val ANOTHER_RUNNING = "另一个行程正在导航，先结束它再继续"
     const val CANNOT_RESTORE = "这个行程现在无法恢复，请更新应用后再试"
+    const val DELETE_TITLE = "删除这个行程？"
+    const val DELETE_BODY = "删掉就找不回来了"
+    const val DELETE_FAILED = "没删掉，请再试一次"
     const val REPLACE_TITLE = "换掉现在选的地点？"
     const val REPLACE = "换掉"
 
