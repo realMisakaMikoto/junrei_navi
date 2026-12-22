@@ -20,6 +20,7 @@ data class AppColors(
     val surfaceStrong: Color,
     val ink: Color,
     val inkMuted: Color,
+    /** For signs, and for controls that cannot be used. Words that tell something are never this faint. */
     val inkFaint: Color,
     val hairline: Color,
     val onInk: Color,
@@ -57,6 +58,21 @@ val DarkAppColors = AppColors(
 )
 
 val LocalAppColors = staticCompositionLocalOf { LightAppColors }
+
+/** What a filled control is painted with, and the words on it. */
+@Immutable
+internal data class FillAndInk(val fill: Color, val ink: Color)
+
+/**
+ * The ink capsule of a card or a dialog. One that cannot be pressed often says what is going on,
+ * as "正在生成路线" does, so its words stay as easy to read as others.
+ */
+internal fun AppColors.capsule(enabled: Boolean): FillAndInk =
+    if (enabled) FillAndInk(ink, onInk) else FillAndInk(surfaceStrong, inkMuted)
+
+/** A chip that is chosen or not. What is chosen can be read even while it cannot be changed. */
+internal fun AppColors.chip(selected: Boolean, enabled: Boolean): FillAndInk =
+    if (selected) FillAndInk(if (enabled) ink else inkMuted, onInk) else FillAndInk(surfaceMuted, if (enabled) ink else inkFaint)
 
 /** Spacing scale in dp; every layout distance should come from here. */
 object Space {

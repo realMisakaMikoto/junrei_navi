@@ -135,16 +135,10 @@ fun DialogAction(
 ) {
     val c = LocalAppColors.current
     val interaction = remember { MutableInteractionSource() }
-    val ink = when {
-        !enabled -> c.inkFaint
-        primary -> c.onInk
-        warning -> c.warning
-        else -> c.ink
-    }
-    val container = when {
-        !primary -> c.surface
-        enabled -> c.ink
-        else -> c.surfaceStrong
+    val paint = when {
+        primary -> c.capsule(enabled)
+        !enabled -> FillAndInk(c.surface, c.inkFaint)
+        else -> FillAndInk(c.surface, if (warning) c.warning else c.ink)
     }
     Box(
         modifier
@@ -152,12 +146,12 @@ fun DialogAction(
             .heightIn(min = Size.touch)
             .padding(vertical = 2.dp)
             .clip(Shapes.pill)
-            .background(container)
+            .background(paint.fill)
             .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = if (primary) Space.xl else Space.m),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = paint.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -154,33 +154,17 @@ private fun ChipLabel(text: String, count: Int?) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (count != null) {
         Spacer(Modifier.width(Space.xs))
-        Text(count.toString(), style = MaterialTheme.typography.bodyMedium, color = c.inkFaint)
+        Text(count.toString(), style = MaterialTheme.typography.bodyMedium, color = c.inkMuted)
     }
 }
 
 /** A capsule that is chosen or not, as one kind of vehicle among several; the chosen ones are ink. */
 @Composable
 fun ToggleChip(text: String, selected: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    val c = LocalAppColors.current
+    val paint = LocalAppColors.current.chip(selected, enabled)
     val interaction = remember { MutableInteractionSource() }
-    val fill by animateColorAsState(
-        when {
-            !selected -> c.surfaceMuted
-            enabled -> c.ink
-            else -> c.inkFaint
-        },
-        Motion.fade(),
-        label = "chip fill",
-    )
-    val ink by animateColorAsState(
-        when {
-            selected -> c.onInk
-            enabled -> c.ink
-            else -> c.inkFaint
-        },
-        Motion.fade(),
-        label = "chip ink",
-    )
+    val fill by animateColorAsState(paint.fill, Motion.fade(), label = "chip fill")
+    val ink by animateColorAsState(paint.ink, Motion.fade(), label = "chip ink")
     Row(
         modifier
             .minimumInteractiveComponentSize()

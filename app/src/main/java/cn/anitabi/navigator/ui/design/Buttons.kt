@@ -55,15 +55,15 @@ fun InkButton(
     enabled: Boolean = true,
     icon: ImageVector? = null,
 ) {
-    val c = LocalAppColors.current
+    val paint = LocalAppColors.current.capsule(enabled)
     CapsuleButton(
         text = text,
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
         icon = icon,
-        container = if (enabled) c.ink else c.surfaceStrong,
-        content = if (enabled) c.onInk else c.inkFaint,
+        container = paint.fill,
+        content = paint.ink,
         border = null,
     )
 }
@@ -211,7 +211,8 @@ fun AddToggle(selected: Boolean, color: Color, label: String, onToggle: () -> Un
         Icon(
             Icons.Rounded.Check,
             contentDescription = null,
-            tint = Color.White,
+            // A work's color is chosen to stand out from the paper, so paper stands out on it too.
+            tint = c.surface,
             modifier = Modifier.size(BUTTON_ICON).graphicsLayer {
                 alpha = added
                 scaleX = 0.6f + 0.4f * added

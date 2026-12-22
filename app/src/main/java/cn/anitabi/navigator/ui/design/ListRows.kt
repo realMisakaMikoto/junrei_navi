@@ -270,13 +270,14 @@ fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Uni
         Switch(
             checked = checked,
             onCheckedChange = null,
+            // On is solid ink; off is an outline on paper, as shades of paper alone could hardly be told apart.
             colors = SwitchDefaults.colors(
                 checkedTrackColor = c.ink,
                 checkedThumbColor = c.onInk,
                 checkedBorderColor = c.ink,
-                uncheckedTrackColor = c.surfaceStrong,
-                uncheckedThumbColor = c.surface,
-                uncheckedBorderColor = c.surfaceStrong,
+                uncheckedTrackColor = c.surface,
+                uncheckedThumbColor = c.inkFaint,
+                uncheckedBorderColor = c.inkFaint,
             ),
         )
     }
