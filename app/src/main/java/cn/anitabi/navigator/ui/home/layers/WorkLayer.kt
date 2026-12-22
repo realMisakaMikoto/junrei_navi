@@ -1,14 +1,10 @@
 package cn.anitabi.navigator.ui.home.layers
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,10 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -27,8 +20,6 @@ import cn.anitabi.navigator.ui.copy.ScopeCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.design.EmptyNote
 import cn.anitabi.navigator.ui.design.InkButton
-import cn.anitabi.navigator.ui.design.LocalAppColors
-import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.NoticeAction
 import cn.anitabi.navigator.ui.design.OutlineButton
@@ -104,8 +95,9 @@ private fun WorkBody(ctx: LayerContext, subjectId: Long, points: List<DiscoveryP
     val episodes = remember(points) { hasEpisodes(points) }
     val byEpisode = d.groupByEpisode && episodes
     val groups = remember(points, byEpisode) { subjectGroups(points, byEpisode, WorkCopy.UNGROUPED, CommonCopy::episode) }
-    var collapsed by rememberSaveable(subjectId) { mutableStateOf(listOf<String>()) }
+    var folded by rememberSaveable(subjectId) { mutableStateOf(listOf<String>()) }
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
+    val arePinned = hasRoomForPinnedHeadings(listState)
     val detailsMissing = points.any { !it.detailsLoaded }
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
         if (subject == null) {
@@ -121,41 +113,24 @@ private fun WorkBody(ctx: LayerContext, subjectId: Long, points: List<DiscoveryP
             if (subjectId in d.data.loadingSubjectIds) Notice(CommonCopy.LOADING, rowMotion())
             else NoticeAction(WorkCopy.COULD_NOT_LOAD, CommonCopy.RETRY, { actions.onRetryDetails(subjectId) }, rowMotion())
         }
-        groups.forEach { (name, entries) ->
-            val key = "$byEpisode:$name"
-            val isCollapsed = key in collapsed
-            // A single group needs no heading to fold.
-            if (groups.size > 1) item(key = "group:$key") {
-                GroupHeading(
-                    text = "$name · ${entries.size}",
-                    onClick = { collapsed = if (isCollapsed) collapsed - key else collapsed + key },
-                    onClickLabel = if (isCollapsed) CommonCopy.EXPAND else CommonCopy.COLLAPSE,
-                    trailing = { FoldArrow(isCollapsed) },
-                    modifier = rowMotion().semantics { stateDescription = if (isCollapsed) CommonCopy.FOLDED else CommonCopy.UNFOLDED },
-                )
-            }
-            if (!isCollapsed) items(entries, key = { it.id }) { point ->
-                SpotRow(
-                    id = point.id,
-                    title = point.displayName,
-                    subtitle = spotTiming(point),
-                    imageUrl = point.imageUrl,
-                    selected = point.id in ctx.selectedIds,
-                    color = color,
-                    onOpen = { actions.onPoint(point.id, false) },
-                    onToggle = { actions.onTogglePoint(point) },
-                    modifier = rowMotion(),
-                )
-            }
+        val fold = { group: String, heading: Any ->
+            folded = if (group in folded) folded - group else folded + group
+            listState.holdAtTop(heading)
+        }
+        placeGroups(groups, prefix = "$byEpisode", folded, arePinned, fold) { point ->
+            SpotRow(
+                id = point.id,
+                title = point.displayName,
+                subtitle = spotTiming(point),
+                imageUrl = point.imageUrl,
+                selected = point.id in ctx.selectedIds,
+                color = color,
+                onOpen = { actions.onPoint(point.id, false) },
+                onToggle = { actions.onTogglePoint(point) },
+                modifier = rowMotion(),
+            )
         }
     }
-}
-
-/** The arrow of a group that folds: it turns half a circle instead of being swapped for another. */
-@Composable
-private fun FoldArrow(folded: Boolean) {
-    val turn by animateFloatAsState(if (folded) 0f else 180f, Motion.control(), label = "fold")
-    Icon(Icons.Rounded.ExpandMore, contentDescription = null, tint = LocalAppColors.current.inkFaint, modifier = Modifier.rotate(turn))
 }
 
 /** "第 3 话 · 08:12" when the data has it. */

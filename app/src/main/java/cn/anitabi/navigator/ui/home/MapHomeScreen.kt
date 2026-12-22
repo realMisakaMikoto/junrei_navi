@@ -54,6 +54,7 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.home.layers.LayerContext
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.layerSlots
+import cn.anitabi.navigator.ui.home.layers.withTripRow
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
@@ -98,7 +99,7 @@ fun MapHomeScreen(
     }
     var bearing by remember { mutableFloatStateOf(0f) }
     val holder = rememberSaveableStateHolder()
-    val slots = savedLayer(holder, panel.key, layerSlots(LayerContext(ui, actions, subjects, toast = { toast = it }), panel))
+    val layer = layerSlots(LayerContext(ui, actions, subjects, toast = { toast = it }), panel)
     BoxWithConstraints(
         modifier.fillMaxSize().testTag(TestTags.HOME).drawWithContent {
             drawContent()
@@ -107,6 +108,8 @@ fun MapHomeScreen(
         },
     ) {
         val wide = isSidePanel(maxWidth, maxHeight)
+        val inTrip = if (showsTripRow(d.panel, wide)) ui.selection.selectedPointIds.size else 0
+        val slots = savedLayer(holder, panel.key, layer.withTripRow(inTrip, actions.onOpenTrip))
         SheetScaffold(
             detent = d.panel.presentation.detent,
             onDetentChange = actions.onDetent,

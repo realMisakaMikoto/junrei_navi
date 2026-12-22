@@ -17,6 +17,7 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyEntry
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanelState
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
+import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.discovery.PanelPresentation
 import cn.anitabi.navigator.ui.discovery.map.boundsAround
 import cn.anitabi.navigator.ui.search.SearchUiState
@@ -51,6 +52,14 @@ internal fun DiscoveryPanel.layerKind(): String = when (this) {
  */
 internal fun DiscoveryPanelState.withListPosition(key: String, reported: PanelPresentation): PanelPresentation =
     reported.copy(detent = presentations[key]?.detent ?: reported.detent)
+
+/**
+ * Whether the card itself says how many places are in the trip. A pill on the map does that, until
+ * a card opened to its full height covers it. The cards about trips have the number anyway.
+ */
+internal fun showsTripRow(panel: DiscoveryPanelState, wide: Boolean): Boolean =
+    !wide && panel.presentation.detent == PanelDetent.EXPANDED &&
+        panel.current != DiscoveryPanel.Trip && panel.current != DiscoveryPanel.Trips
 
 internal data class AreaWork(val subject: DiscoverySubject, val count: Int)
 

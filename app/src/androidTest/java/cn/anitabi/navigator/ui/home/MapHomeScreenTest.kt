@@ -69,6 +69,7 @@ import cn.anitabi.navigator.ui.copy.SheetCopy
 import cn.anitabi.navigator.ui.copy.TripCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.design.Size
+import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyEntry
 import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyKey
 import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyResult
@@ -580,6 +581,61 @@ class MapHomeScreenTest {
         composeRule.runOnIdle { assertTrue(harness.state.groupByEpisode) }
         composeRule.onNodeWithText(CommonCopy.episode(1) + " · 8").assertIsDisplayed()
         composeRule.onNodeWithText(TripCopy.pill(1)).assertIsDisplayed()
+    }
+
+    @Test fun theGroupInViewIsNamedAtTheTopOfALongListAndFoldsThere() {
+        val harness = HomeHarness()
+        show(harness)
+        harness.open(DiscoveryPanel.Subject(101))
+        composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
+        val list = composeRule.onNodeWithTag(TestTags.SHEET_LIST)
+        list.performScrollToNode(hasTestTag(TestTags.pointRow(id(101, 7))))
+        composeRule.onNodeWithTag(TestTags.pointRow(id(101, 0))).assertDoesNotExist()
+        val group = composeRule.onNodeWithText("Synthetic Group A · 8")
+        val assertAtTop = {
+            val top = group.assertIsDisplayed().getUnclippedBoundsInRoot().top - list.getUnclippedBoundsInRoot().top
+            assertEquals(Space.s.value, top.value, 1f)
+        }
+        assertAtTop()
+
+        // Folded, it stays where it is and the next group follows it.
+        group.performClick()
+        assertAtTop()
+        composeRule.onNodeWithTag(TestTags.pointRow(id(101, 7))).assertDoesNotExist()
+        composeRule.onNodeWithText("Synthetic Group B · 8").assertIsDisplayed()
+        group.performClick()
+        assertAtTop()
+        composeRule.onNodeWithTag(TestTags.pointRow(id(101, 0))).assertIsDisplayed()
+    }
+
+    @Test fun aCardThatCoversThePillSaysItselfHowManyPlacesAreInTheTrip() {
+        val harness = HomeHarness()
+        show(harness)
+        harness.open(DiscoveryPanel.Subject(101))
+        val handle = composeRule.onNodeWithTag(TestTags.SHEET_HANDLE)
+        val row = composeRule.onNodeWithTag(TestTags.TRIP_ROW)
+        handle.performClick()
+        row.assertDoesNotExist()
+        composeRule.onNode(hasParent(hasTestTag(TestTags.pointRow(id(101, 0)))) and hasContentDescription(PointCopy.ADD)).performClick()
+        row.assertIsDisplayed().assert(hasText(TripCopy.TITLE) and hasText(CommonCopy.points(1)))
+        composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertDoesNotExist()
+
+        handle.performClick()
+        row.assertDoesNotExist()
+        composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertIsDisplayed()
+        handle.performClick()
+        row.performClick()
+        composeRule.runOnIdle { assertEquals(DiscoveryPanel.Trip, harness.state.panel.current) }
+    }
+
+    @Test fun aLowCardLeavesItsRoomToTheList() {
+        val harness = HomeHarness(selected = setOf(id(101, 0)))
+        show(harness, height = 440.dp, bars = Insets.NONE)
+        harness.open(DiscoveryPanel.Subject(101))
+        composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
+        composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.pointRow(id(101, 0))).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.TRIP_ROW).assertDoesNotExist()
     }
 
     @Test fun aWorkKeptOnTheMapStaysInThePillUntilEverythingIsShown() {

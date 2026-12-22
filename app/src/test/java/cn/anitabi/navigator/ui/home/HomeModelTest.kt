@@ -55,6 +55,20 @@ class HomeModelTest {
         assertEquals(reported, swiped.withListPosition("subject:2", reported))
     }
 
+    @Test fun aCardSaysHowManyPlacesAreInTheTripWhileItCoversThePillThatDoes() {
+        fun card(panel: DiscoveryPanel, detent: PanelDetent) =
+            DiscoveryPanelState().open(panel).let { it.remember(it.presentation.copy(detent = detent)) }
+        val work = DiscoveryPanel.Subject(1)
+        assertTrue(showsTripRow(card(work, PanelDetent.EXPANDED), wide = false))
+        assertFalse(showsTripRow(card(work, PanelDetent.HALF), wide = false))
+        assertFalse(showsTripRow(card(work, PanelDetent.COLLAPSED), wide = false))
+        assertFalse("a panel stands beside the map", showsTripRow(card(work, PanelDetent.EXPANDED), wide = true))
+        assertTrue("search opens at its full height", showsTripRow(DiscoveryPanelState().open(DiscoveryPanel.Search), wide = false))
+        listOf(DiscoveryPanel.Trip, DiscoveryPanel.Trips).forEach {
+            assertFalse(it.key, showsTripRow(card(it, PanelDetent.EXPANDED), wide = false))
+        }
+    }
+
     @Test fun areaWorksCountsVisibleSpotsPerWorkMostFirst() {
         val points = listOf(point(1, "a"), point(1, "b"), point(2, "c"), point(2, "d"), point(2, "e"), point(3, "f"))
         val byId = points.associateBy { it.id }

@@ -54,6 +54,12 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryImage
 import cn.anitabi.navigator.ui.discovery.PanelPresentation
 import kotlinx.coroutines.flow.distinctUntilChanged
 
+/**
+ * The least of its height a list keeps for its rows before something else stays there for good: a
+ * heading at its top or a row below it.
+ */
+internal val LIST_ROOM = Size.rowMin * 4
+
 /** Work color for a known work, readable on the current surface. */
 @Composable
 internal fun workColor(color: String?, id: Long): Color = WorkColors.resolve(color, id, LocalAppColors.current.isDark)
