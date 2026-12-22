@@ -16,7 +16,7 @@ private val GOAL_ONLY_WORDS = listOf("步行至", "步行到", "步行前往")
  */
 internal fun cardInstruction(plan: TourPlan, state: NavigationRuntimeState): String? {
     val words = state.instruction.takeIf { it.isNotBlank() && it != navigationHeadline(plan, state) } ?: return null
-    val isGuided = state.isRunning && !isTerminal(state.progress?.state)
+    val isGuided = isGuided(state)
     return when (navigationKind(plan, state)) {
         NavigationKind.AT_STOP -> null
         NavigationKind.EXTERNAL, NavigationKind.RECOVER -> words

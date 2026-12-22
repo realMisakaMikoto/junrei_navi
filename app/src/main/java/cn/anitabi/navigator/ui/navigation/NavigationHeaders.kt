@@ -46,7 +46,7 @@ internal fun NavigationHeader(plan: TourPlan, state: NavigationRuntimeState, act
     Column(Modifier.fillMaxWidth().padding(bottom = Space.xs).testTag(TestTags.NAVIGATION_HEADER)) {
         when (navigationKind(plan, state)) {
             NavigationKind.AT_STOP -> StopHeader(plan, state, clock)
-            NavigationKind.ROAD, NavigationKind.TRANSIT -> if (state.isRunning && !isTerminal(state.progress?.state)) {
+            NavigationKind.ROAD, NavigationKind.TRANSIT -> if (isGuided(state)) {
                 GuidedHeader(plan, state, actions, clock)
             } else {
                 PlainHeader(plan, state, actions.onBack.takeUnless { isTerminal(state.progress?.state) })
@@ -100,13 +100,10 @@ private fun GuidedHeader(plan: TourPlan, state: NavigationRuntimeState, actions:
 }
 
 /** True when the header shows the status line, for want of figures; the body then leaves it out. */
-internal fun headerSaysStatus(plan: TourPlan, state: NavigationRuntimeState): Boolean {
-    val isGuided = state.isRunning && !isTerminal(state.progress?.state)
-    return when (navigationKind(plan, state)) {
-        NavigationKind.AT_STOP -> true
-        NavigationKind.ROAD, NavigationKind.TRANSIT -> isGuided && navigationGlance(plan, state) == null
-        NavigationKind.EXTERNAL, NavigationKind.RECOVER -> false
-    }
+internal fun headerSaysStatus(plan: TourPlan, state: NavigationRuntimeState): Boolean = when (navigationKind(plan, state)) {
+    NavigationKind.AT_STOP -> true
+    NavigationKind.ROAD, NavigationKind.TRANSIT -> isGuided(state) && navigationGlance(plan, state) == null
+    NavigationKind.EXTERNAL, NavigationKind.RECOVER -> false
 }
 
 /** The time to the next place is what a traveller asks first; where nobody can tell it, the distance leads. */

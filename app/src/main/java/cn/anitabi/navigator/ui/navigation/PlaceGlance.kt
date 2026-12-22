@@ -38,16 +38,20 @@ internal fun placeGlance(plan: TourPlan, state: NavigationRuntimeState, now: Ins
 
 /**
  * True where the times of the ride on the card are by another clock than the phone's and nothing
- * above them says so: the header names it together with the arrival, as long as it knows one.
+ * above them says so. While the app leads, the header names it together with the arrival, as long
+ * as it knows one; the header of a trip that waits has no times.
  */
-internal fun rideNamesItsClock(plan: TourPlan, state: NavigationRuntimeState, clock: PlaceClock, now: Instant): Boolean =
-    clock.isElsewhere(now) && placeGlance(plan, state, now)?.arrival(clock, now) == null
+internal fun rideNamesItsClock(plan: TourPlan, state: NavigationRuntimeState, clock: PlaceClock, now: Instant): Boolean {
+    val headerSaysArrival = isGuided(state) && placeGlance(plan, state, now)?.arrival(clock, now) != null
+    return clock.isElsewhere(now) && !headerSaysArrival
+}
 
 private fun TourLeg.hasTimetable(): Boolean = transit?.departureTime != null || transit?.arrivalTime != null
 
 /**
  * From [now] to the end of these legs: the arrival of their last ride, and the walk after it. Null
- * when the next ride has left without the user or does not run, because then another one counts.
+ * when the next ride has left without the user or does not run, because then another one counts. A
+ * ride that is late still has that walk after it.
  */
 private fun List<TourLeg>.secondsByTimetable(now: Instant): Double? {
     val ahead = if (first().transit != null) drop(1) else this
@@ -55,6 +59,6 @@ private fun List<TourLeg>.secondsByTimetable(now: Instant): Double? {
     if (departure != null && departure < now.toEpochMilli() || any { it.transit?.cancelled == true }) return null
     val last = indexOfLast { it.transit != null }
     val arrival = this[last].transit?.arrivalTime?.let(::timetableMillisOrNull) ?: return null
-    val seconds = (arrival - now.toEpochMilli()) / MILLIS_PER_SECOND + drop(last + 1).sumOf(TourLeg::durationSeconds)
-    return seconds.takeIf { it > 0.0 }
+    val riding = ((arrival - now.toEpochMilli()) / MILLIS_PER_SECOND).coerceAtLeast(0.0)
+    return (riding + drop(last + 1).sumOf(TourLeg::durationSeconds)).takeIf { it > 0.0 }
 }

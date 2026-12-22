@@ -197,5 +197,8 @@ internal fun canEditFutureStops(plan: TourPlan, state: NavigationRuntimeState): 
 
 internal fun isTerminal(state: NavigationState?): Boolean = state in TERMINAL_STATES
 
+/** The app leads the way now: the trip runs and is not over. */
+internal fun isGuided(state: NavigationRuntimeState): Boolean = state.isRunning && !isTerminal(state.progress?.state)
+
 /** 1-based leg number; a tour that is dwelling before its first leg reads as leg 1. */
 private fun legNumber(plan: TourPlan, state: NavigationRuntimeState): Int = (activeLegIndex(plan, state) + 1).coerceAtLeast(1)

@@ -173,7 +173,7 @@ private fun NavigationBody(
     val c = LocalAppColors.current
     val progress = state.progress
     val kind = navigationKind(plan, state)
-    val isGuided = state.isRunning && !isTerminal(progress?.state)
+    val isGuided = isGuided(state)
     if (!headerSaysStatus(plan, state)) {
         navigationStatusLine(plan, state)?.let { line ->
             Text(line, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
