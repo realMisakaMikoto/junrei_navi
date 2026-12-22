@@ -355,6 +355,27 @@ class RoutingProvidersTest {
     }
 
     @Test
+    fun `the end of a mainland line is told apart from its name, and other names stay as they are`() = runBlocking {
+        fun ride(provider: String) =
+            """{"distanceMeters":1000,"durationSeconds":600,"legs":[{"distanceMeters":1000,"durationSeconds":600,"steps":[{"travelMode":"TRANSIT","distanceMeters":1000,"durationSeconds":600,"encodedPolyline":"_p~iF~ps|U_ulLnnqC","transit":{"lineName":"2号线(东站--西站)","vehicleType":"SUBWAY"}}]}],"provider":"$provider","coordinateSystem":"WGS84","regionDataVersion":"TEST_ONLY-v1"}"""
+        server.enqueue(MockResponse().setBody(ride("AMAP")))
+        server.enqueue(MockResponse().setBody(ride("GOOGLE")))
+
+        val (mainland, elsewhere) = listOf(RoutingProviderContext.AMAP, RoutingProviderContext.GOOGLE).map { context ->
+            BackendTransitJourneyProvider(api).journey(
+                from = GeoPoint(38.5, -120.2),
+                to = GeoPoint(40.7, -120.95),
+                query = TransitJourneyQuery(departureTime = "2026-08-10T09:00:00+08:00"),
+                context = context,
+            ).legs.single()
+        }
+
+        assertEquals("2号线" to "西站", mainland.transit?.let { it.line to it.direction })
+        assertEquals("2号线 · 开往 西站", mainland.steps.single().instruction)
+        assertEquals("2号线(东站--西站)" to null, elsewhere.transit?.let { it.line to it.direction })
+    }
+
+    @Test
     fun `AMap transit keeps the stop endpoints and draws the backend's WGS84 shape`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(
