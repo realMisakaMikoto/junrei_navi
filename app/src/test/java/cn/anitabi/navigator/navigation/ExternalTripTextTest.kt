@@ -11,6 +11,7 @@ import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -28,8 +29,10 @@ class ExternalTripTextTest {
         assertNull(steps[NavigationState.COMPLETED])
         assertNull(steps[NavigationState.ENDED])
         assertNull(externalTripStep(progress(NavigationState.NAVIGATING).copy(isPaused = true)))
-        assertEquals(ExternalMapCopy.LEAVE_EARLY, externalTripStepLabel(progress(NavigationState.DWELLING)))
-        assertEquals(ExternalMapCopy.NEXT_LEG, externalTripStepLabel(progress(NavigationState.NEXT_STOP)))
+        assertEquals(ExternalMapCopy.LEAVE_EARLY, externalTripStepLabel(plan(), progress(NavigationState.DWELLING)))
+        assertEquals(ExternalMapCopy.NEXT_LEG, externalTripStepLabel(plan(), progress(NavigationState.NEXT_STOP)))
+        val last = progress(NavigationState.DWELLING).copy(legIndex = plan().legs.lastIndex)
+        assertEquals(CommonCopy.DONE, externalTripStepLabel(plan(), last))
     }
 
     @Test

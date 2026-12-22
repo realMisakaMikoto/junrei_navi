@@ -31,10 +31,14 @@ internal fun externalTripStep(progress: NavigationProgress): HandoffMode? = when
     else -> HandoffMode.OPEN
 }
 
-internal fun externalTripStepLabel(progress: NavigationProgress): String? = when (externalTripStep(progress)) {
+internal fun externalTripStepLabel(plan: TourPlan, progress: NavigationProgress): String? = when (externalTripStep(progress)) {
     HandoffMode.OPEN -> ExternalMapCopy.OPEN_LEG
     HandoffMode.ARRIVE -> ExternalMapCopy.CONFIRM_ARRIVAL
-    HandoffMode.NEXT -> if (progress.state == NavigationState.DWELLING) ExternalMapCopy.LEAVE_EARLY else ExternalMapCopy.NEXT_LEG
+    HandoffMode.NEXT -> when {
+        progress.legIndex >= plan.legs.lastIndex -> CommonCopy.DONE
+        progress.state == NavigationState.DWELLING -> ExternalMapCopy.LEAVE_EARLY
+        else -> ExternalMapCopy.NEXT_LEG
+    }
     HandoffMode.END, null -> null
 }
 
@@ -96,6 +100,6 @@ internal fun overlayText(plan: TourPlan, progress: NavigationProgress, targetDis
             else -> "$legNumber/$legCount"
         },
         description = listOf(ExternalMapCopy.overlayTarget(target), summary, status).joinToString("，"),
-        step = externalTripStepLabel(progress) ?: ExternalMapCopy.OPEN_LEG,
+        step = externalTripStepLabel(plan, progress) ?: ExternalMapCopy.OPEN_LEG,
     )
 }
