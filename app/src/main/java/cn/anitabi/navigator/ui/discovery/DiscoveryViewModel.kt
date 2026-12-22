@@ -28,8 +28,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -39,8 +37,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
@@ -123,7 +119,6 @@ data class DiscoveryUiState(
 
 private const val NANOS_PER_MILLI = 1_000_000L
 
-@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class DiscoveryViewModel(
     private val repository: DiscoveryRepository,
     private val preferences: DiscoveryCameraStore,
@@ -147,10 +142,10 @@ class DiscoveryViewModel(
         recentSubjectIds = preferences.recentSubjects(),
     ))
     val state = mutableState.asStateFlow()
-    private val query = MutableStateFlow("")
-    private val searchIndex = MutableStateFlow<Pair<DiscoverySearchIndex?, Boolean>>(null to false)
-    private val mutableSearch = MutableStateFlow(DiscoverySearchResults())
-    val searchResults = mutableSearch.asStateFlow()
+    private val search = DiscoverySearch(viewModelScope, state.map { it.data.snapshot }, trace, preparationDispatcher) {
+        state.value.camera?.center
+    }
+    val searchResults = search.results
     private var preparedData: PreparedDiscoveryData? = null
     private var preparingSnapshot: DiscoverySnapshot? = null
     private var preparation: Deferred<PreparedDiscoveryData>? = null
@@ -200,7 +195,6 @@ class DiscoveryViewModel(
                         next.invalidatedViewport(DiscoveryViewportInvalidation.DATA, filtersChanged = shownChanged) else next
                 }
                 followSeries()
-                searchIndex.value = prepared?.searchIndex to (snapshot?.detailsCurrent == true)
             }
         }
         viewModelScope.launch {
@@ -215,14 +209,6 @@ class DiscoveryViewModel(
                     if (current.nearbyKey == key) current.copy(nearbyResult = result) else current
                 }
             }
-        }
-        viewModelScope.launch {
-            combine(query.debounce(250), searchIndex) { text, index -> text to index }
-                .collectLatest { (text, search) ->
-                    mutableSearch.value = withContext(Dispatchers.Default) {
-                        search.first?.search(text, search.second) { coroutineContext.ensureActive() } ?: DiscoverySearchResults()
-                    }
-                }
         }
     }
 
@@ -268,7 +254,7 @@ class DiscoveryViewModel(
     }
     fun refresh() = repository.refresh(force = true)
     fun retrySubjectDetails(subjectId: Long) { viewModelScope.launch { repository.ensureSubjectDetails(subjectId) } }
-    fun updateQuery(text: String) { query.value = text }
+    fun updateQuery(text: String) = search.updateQuery(text)
 
     fun initializeLocation(hasPermission: Boolean) {
         if (!hasPermission) {
@@ -614,7 +600,11 @@ class DiscoveryViewModel(
         if (coordinates.isNotEmpty()) moveCamera(DiscoveryCameraCommand.FitCoordinates(++sequence, coordinates))
     }
     fun openShown() = open(DiscoveryPanel.Shown)
-    fun openSearch() = open(DiscoveryPanel.Search)
+    /** A new search: its list starts at the top, wherever the last one was left. */
+    fun openSearch() {
+        search.prepare()
+        changePanel { it.copy(presentations = it.presentations - DiscoveryPanel.Search.key).open(DiscoveryPanel.Search) }
+    }
     fun openTrip() = open(DiscoveryPanel.Trip)
     fun openTrips() = open(DiscoveryPanel.Trips)
     /** Card layer for a Bangumi work whose spots are not on the map. */
@@ -681,7 +671,6 @@ internal data class PreparedDiscoveryData(
     val snapshot: DiscoverySnapshot,
     val mapPoints: List<DiscoveryMapPoint>,
     val pointsById: Map<String, DiscoveryPoint>,
-    val searchIndex: DiscoverySearchIndex,
     val membershipRevision: Long,
     val nearbyRevision: Long,
 ) {
@@ -725,12 +714,7 @@ internal fun prepareDiscoveryData(
             previous.pointsById[id]?.coordinate != point.coordinate || previous.pointsById[id]?.subjectId != point.subjectId
         }
     val nearbyRevision = (previous?.nearbyRevision ?: 0) + if (nearbyChanged) 1 else 0
-    return PreparedDiscoveryData(
-        snapshot, mapPoints, pointsById,
-        trace.measure(DiscoveryLoadPhase.SEARCH_INDEX_BUILD, snapshot.points.size.toLong()) {
-            DiscoverySearchIndex(snapshot, checkCancellation)
-        }, revision, nearbyRevision,
-    )
+    return PreparedDiscoveryData(snapshot, mapPoints, pointsById, revision, nearbyRevision)
 }
 
 private fun restorePanels(saved: SavedStateHandle): DiscoveryPanelState {

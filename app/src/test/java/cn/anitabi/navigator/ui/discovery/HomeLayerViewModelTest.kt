@@ -37,8 +37,8 @@ class HomeLayerViewModelTest {
 
     @Before fun setUp() = Dispatchers.setMain(main)
     @After fun tearDown() {
-        // The search index runs on Dispatchers.Default and resumes on Main. Wait for the cleared view
-        // models to finish before removing Main, or that resume fails in whichever test runs next.
+        // Work on another dispatcher resumes on Main. Wait for the cleared view models to finish
+        // before removing Main, or that resume fails in whichever test runs next.
         runTest(main) {
             stores.forEach(ViewModelStore::clear)
             jobs.joinAll()
@@ -90,6 +90,19 @@ class HomeLayerViewModelTest {
         vm.openHome()
         assertEquals(DiscoveryPanel.Overview, vm.state.value.panel.current)
         assertFalse(vm.state.value.panel.canGoBack)
+    }
+
+    @Test fun aNewSearchStartsAtTheTopButAResultComesBackToItsPlaceInTheList() = runTest(main) {
+        val vm = viewModel()
+        vm.openSearch()
+        val left = PanelPresentation(PanelDetent.EXPANDED, firstVisibleItem = 12, scrollOffset = 30)
+        vm.rememberPanel(left)
+        vm.openSubject(7)
+        vm.backPanel()
+        assertEquals(left, vm.state.value.panel.presentation)
+        vm.backPanel()
+        vm.openSearch()
+        assertEquals(PanelPresentation(PanelDetent.EXPANDED), vm.state.value.panel.presentation)
     }
 
     @Test fun stageChangesStayWithTheirLayer() = runTest(main) {
