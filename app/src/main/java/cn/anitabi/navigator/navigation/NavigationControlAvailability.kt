@@ -13,6 +13,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 
 internal object NavigationControlAvailability {
     fun ensureChannel(context: Context) {
@@ -20,10 +21,10 @@ internal object NavigationControlAvailability {
         manager.createNotificationChannel(
             NotificationChannel(
                 NavigationService.CHANNEL_ID,
-                "连续导航",
+                NavigationMessageCopy.CHANNEL,
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "在锁屏和后台继续提供巡礼导航"
+                description = NavigationMessageCopy.CHANNEL_USE
             },
         )
     }

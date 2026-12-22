@@ -14,15 +14,12 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.continueAfterVisitedStops
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.model.withVisitedStopsFirst
-import cn.anitabi.navigator.core.region.JapanRegionDataException
-import cn.anitabi.navigator.core.region.TerritoryRegionDataException
 import cn.anitabi.navigator.core.routing.TourPlanner
 import cn.anitabi.navigator.data.network.isPhoneOffline
 import cn.anitabi.navigator.data.repository.SavedTour
-import cn.anitabi.navigator.data.repository.StoredRoutingError
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
-import cn.anitabi.navigator.ui.copy.RouteErrorCopy
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -59,7 +56,6 @@ class NavigationViewModel(
                             recovered = NavigationRuntimeState(
                                 plan = saved.plan,
                                 progress = saved.progress,
-                                instruction = "地区地图提供方尚未安全解析",
                                 isRunning = false,
                                 errorMessage = storedRoutingErrorMessage(routingError),
                             ),
@@ -100,14 +96,7 @@ class NavigationViewModel(
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                val message = if (
-                    exception is JapanRegionDataException || exception is TerritoryRegionDataException
-                ) {
-                    RouteErrorCopy.REGION_DATA
-                } else {
-                    exception.message ?: "无法恢复导航行程，请稍后重试"
-                }
-                NavigationRuntime.update { it.copy(isRunning = false, errorMessage = message) }
+                NavigationRuntime.update { it.copy(isRunning = false, errorMessage = navigationFailureMessage(exception)) }
             }
         }
     }
@@ -125,9 +114,7 @@ class NavigationViewModel(
         try {
             ContextCompat.startForegroundService(getApplication(), intent)
         } catch (_: RuntimeException) {
-            NavigationRuntime.update {
-                it.copy(isRunning = false, errorMessage = "无法启动定位导航，请保持应用在前台并重试")
-            }
+            NavigationRuntime.update { it.copy(isRunning = false, errorMessage = NavigationMessageCopy.REOPEN_APP) }
         }
     }
 
@@ -292,13 +279,6 @@ internal fun navigationBootRestoreAction(saved: SavedTour?): NavigationBootResto
         return NavigationBootRestoreAction.CLEAR_STALE_POINTER
     }
     return NavigationBootRestoreAction.SHOW_RESTORE_ENTRY
-}
-
-internal fun storedRoutingErrorMessage(error: StoredRoutingError): String = when (error) {
-    StoredRoutingError.REGION_UNRESOLVED -> "无法安全判定地图地区，未启动导航"
-    StoredRoutingError.MIXED_MAP_PROVIDERS -> "一次行程的起点和所有目的地必须使用同一地图提供方"
-    StoredRoutingError.MIXED_TRANSIT_REGIONS -> "公交行程不能跨越不同的地区提供方"
-    StoredRoutingError.REGION_DATA_OUTDATED -> RouteErrorCopy.REGION_DATA
 }
 
 internal fun navigationRuntimeAfterColdRecovery(

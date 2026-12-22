@@ -25,6 +25,7 @@ import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.locationFixQuality
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -203,11 +204,11 @@ class ExternalNavigationService : Service() {
     }
 
     private suspend fun load(tourId: String?): Trip {
-        val saved = tourId?.let { repository.get(it) } ?: throw ExternalTripException(ExternalMapCopy.NO_TRIP)
-        saved.routingError?.let { throw ExternalTripException(storedRoutingErrorMessage(it)) }
-        if (saved.plan.externalMap == null) throw ExternalTripException(ExternalMapCopy.NO_TRIP)
+        val saved = tourId?.let { repository.get(it) } ?: throw TripRefusedException(ExternalMapCopy.NO_TRIP)
+        saved.routingError?.let { throw TripRefusedException(storedRoutingErrorMessage(it)) }
+        if (saved.plan.externalMap == null) throw TripRefusedException(ExternalMapCopy.NO_TRIP)
         val progress = saved.progress ?: NavigationProgress(tourId = saved.plan.id)
-        if (progress.isOver) throw ExternalTripException(ExternalMapCopy.ENDED)
+        if (progress.isOver) throw TripRefusedException(ExternalMapCopy.ENDED)
         repository.noteRuntimeProgress(progress)
         return Trip(saved.plan, ExternalMapEngine(saved.plan), ExternalTripState(progress))
     }
@@ -238,10 +239,10 @@ class ExternalNavigationService : Service() {
             return
         }
         if (trip?.plan?.id != request.tourId || trip?.progress?.isPaused == true) begin(request.tourId, resume = false)
-        val current = trip ?: throw ExternalTripException(ExternalMapCopy.NO_TRIP)
-        if (current.progress.isPaused) throw ExternalTripException(ExternalMapCopy.IS_PAUSED)
+        val current = trip ?: throw TripRefusedException(ExternalMapCopy.NO_TRIP)
+        if (current.progress.isPaused) throw TripRefusedException(ExternalMapCopy.IS_PAUSED)
         if (request.legIndex != null && request.legIndex != current.progress.legIndex) {
-            throw ExternalTripException(ExternalMapCopy.CHANGED)
+            throw TripRefusedException(ExternalMapCopy.CHANGED)
         }
         val next = when (request.mode) {
             HandoffMode.NEXT -> current.engine.startNextLeg(current.state)
@@ -255,7 +256,7 @@ class ExternalNavigationService : Service() {
             HandoffMode.OPEN, HandoffMode.END -> current.state
         }
         val isPossible = if (request.mode == HandoffMode.OPEN) next.progress.state in GUIDED_STATES else next != current.state
-        if (!isPossible) throw ExternalTripException(ExternalMapCopy.NOT_NOW)
+        if (!isPossible) throw TripRefusedException(ExternalMapCopy.NOT_NOW)
         commit(next)
         if (request.mode == HandoffMode.ARRIVE || next.progress.isOver) {
             reply.done(isTripOver = next.progress.isOver)
@@ -296,10 +297,10 @@ class ExternalNavigationService : Service() {
             // The trip was edited in the app; go on with what it is now.
             repository.noteRuntimeProgress(current.progress)
             trip = load(current.plan.id)
-            throw ExternalTripException(ExternalMapCopy.CHANGED)
+            throw TripRefusedException(ExternalMapCopy.CHANGED)
         } catch (exception: Exception) {
             repository.noteRuntimeProgress(current.progress)
-            throw exception
+            throw TripRefusedException(NavigationMessageCopy.STEP_NOT_SAVED, exception)
         }
     }
 
@@ -353,12 +354,12 @@ class ExternalNavigationService : Service() {
 
     private fun requireTripCanRun() {
         if (!AndroidLocationProvider.hasFineLocationPermission(this)) {
-            throw ExternalTripException(ExternalMapCopy.NEED_PRECISE_LOCATION)
+            throw TripRefusedException(ExternalMapCopy.NEED_PRECISE_LOCATION)
         }
         if (!NavigationControlAvailability.hasExternalTripControl(this)) {
-            throw ExternalTripException(ExternalMapCopy.NEED_CONTROL)
+            throw TripRefusedException(ExternalMapCopy.NEED_CONTROL)
         }
-        if (!promote()) throw ExternalTripException(ExternalMapCopy.REOPEN_APP)
+        if (!promote()) throw TripRefusedException(ExternalMapCopy.REOPEN_APP)
     }
 
     /** Without the window or the notification the user could not stop this from the map app. */
@@ -460,6 +461,3 @@ class ExternalNavigationService : Service() {
 /** Brings the app to the front as it was left. */
 internal fun openAppIntent(context: Context): Intent = Intent(context, MainActivity::class.java)
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-
-/** Something the user should read as it is. */
-internal class ExternalTripException(message: String) : Exception(message)

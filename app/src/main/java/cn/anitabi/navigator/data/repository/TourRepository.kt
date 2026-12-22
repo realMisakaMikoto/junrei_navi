@@ -18,6 +18,7 @@ import cn.anitabi.navigator.core.region.JourneyProviderResolutionException
 import cn.anitabi.navigator.core.region.resolveJourneyProvider
 import cn.anitabi.navigator.data.local.TourPlanDao
 import cn.anitabi.navigator.data.local.TourPlanEntity
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.NonCancellable
@@ -540,7 +541,7 @@ class TourRepository(
         map { classifyRegion(it.coordinate) }.all { it == JapanRegion.JAPAN }
 
     companion object {
-        const val RECOVERY_ERROR_MESSAGE = "无法恢复 v0.2.0 行程；原记录已保留，请勿清除应用数据"
+        const val RECOVERY_ERROR_MESSAGE = NavigationMessageCopy.OLD_TRIP_UNREADABLE
     }
 }
 
@@ -580,7 +581,7 @@ private data class RuntimeProgressStamp(
     val version: Long,
 )
 
-class ConcurrentTourUpdateException : IllegalStateException("行程状态已变化，请重试")
+class ConcurrentTourUpdateException : IllegalStateException("The saved trip has changed meanwhile")
 
 internal data class ProgressCommitResult(
     val plan: TourPlan,

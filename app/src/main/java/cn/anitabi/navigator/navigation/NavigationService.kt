@@ -22,10 +22,11 @@ import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.core.navigation.afterRouteRefresh
 import cn.anitabi.navigator.core.navigation.stageOf
 import cn.anitabi.navigator.core.routing.isExternalMapFailure
-import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.data.network.isPhoneOffline
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.ui.copy.NavigationCopy
-import cn.anitabi.navigator.ui.copy.keyFailureMessage
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
+import cn.anitabi.navigator.ui.copy.PermissionCopy
 import java.time.OffsetDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -127,24 +128,16 @@ class NavigationService : Service() {
         if (!preservePendingReload) supersedePendingReload()
         val activeTourId = tourId ?: ActiveNavigationStore.get(this)
         if (activeTourId == null) {
-            failAndStop("没有可恢复的巡礼路线")
+            failAndStop(NavigationMessageCopy.NO_TRIP)
             return
         }
         if (!AndroidLocationProvider.hasLocationPermission(this)) {
-            stopAfterForegroundPromotionFailure(
-                message = "Location permission is required to resume navigation",
-                startId = startId,
-            )
+            stopAfterForegroundPromotionFailure(PermissionCopy.NAV_LOCATION, startId)
             return
         }
         val promoted = tryLocationForegroundPromotion(
-            promote = { startForeground(NOTIFICATION_ID, notification("正在恢复巡礼路线…")) },
-            onFailure = {
-                stopAfterForegroundPromotionFailure(
-                    message = "Unable to start location navigation; open the app and retry",
-                    startId = startId,
-                )
-            },
+            promote = { startForeground(NOTIFICATION_ID, notification(NavigationMessageCopy.PREPARING)) },
+            onFailure = { stopAfterForegroundPromotionFailure(NavigationMessageCopy.REOPEN_APP, startId) },
         )
         if (!promoted) return
         val generation = ++navigationGeneration
@@ -182,11 +175,11 @@ class NavigationService : Service() {
             NavigationRuntime.update { it.copy(errorMessage = null) }
             locationUpdates.stop()
             val saved = tourId?.let { container.tourRepository.get(it) }
-                ?: error("没有可恢复的巡礼路线")
-            saved.routingError?.let { routingError -> error(storedRoutingErrorMessage(routingError)) }
+                ?: throw TripRefusedException(NavigationMessageCopy.NO_TRIP)
+            saved.routingError?.let { throw TripRefusedException(storedRoutingErrorMessage(it)) }
             if (generation != navigationGeneration) return
             if (saved.progress?.state in setOf(NavigationState.COMPLETED, NavigationState.ENDED)) {
-                error("这条巡礼路线已经结束")
+                throw TripRefusedException(NavigationMessageCopy.TRIP_OVER)
             }
             ActiveNavigationStore.set(this, saved.plan.id)
             var loadedPlan = saved.plan
@@ -205,8 +198,7 @@ class NavigationService : Service() {
                     NavigationRuntimeState(
                         plan = loadedPlan,
                         progress = initialProgress,
-                        instruction = ROUTE_REFRESH_REQUIRED_MESSAGE,
-                        errorMessage = ROUTE_REFRESH_REQUIRED_MESSAGE,
+                        errorMessage = NavigationMessageCopy.ROUTE_NOT_READY,
                     ),
                 )
                 val currentLocation = container.locationProvider.currentLocation()
@@ -225,7 +217,7 @@ class NavigationService : Service() {
                 NavigationRuntime.update { it.copy(errorMessage = null) }
             }
             if (initialProgress.state in setOf(NavigationState.COMPLETED, NavigationState.ENDED)) {
-                error("这条巡礼路线已经结束")
+                throw TripRefusedException(NavigationMessageCopy.TRIP_OVER)
             }
             container.tourRepository.noteRuntimeProgress(initialProgress)
             val loadedEngine = NavigationEngine(loadedPlan, initialProgress)
@@ -247,12 +239,7 @@ class NavigationService : Service() {
             throw exception
         } catch (exception: Exception) {
             failAndStop(
-                if (routeRefreshRequired) {
-                    // Trying again does not help when a key is missing, refused or used up.
-                    ownSourceFailureMessage(exception) ?: ROUTE_REFRESH_REQUIRED_MESSAGE
-                } else {
-                    navigationFailureMessage(exception)
-                },
+                navigationFailureMessage(exception, isPhoneOffline(this)),
                 saveAsUnresolved = routeRefreshRequired,
                 expectedGeneration = generation,
                 offersExternalMap = routeRefreshRequired && isExternalMapFailure(exception),
@@ -389,10 +376,10 @@ class NavigationService : Service() {
             it.copy(
                 plan = currentPlan,
                 progress = expectedProgress,
-                instruction = PROGRESS_SAVE_FAILED_MESSAGE,
+                instruction = "",
                 isRunning = false,
                 isRerouting = false,
-                errorMessage = PROGRESS_SAVE_FAILED_MESSAGE,
+                errorMessage = NavigationMessageCopy.PROGRESS_NOT_SAVED,
             )
         }
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
@@ -458,7 +445,7 @@ class NavigationService : Service() {
         } catch (exception: Exception) {
             if (expectedGeneration == navigationGeneration) {
                 NavigationRuntime.update {
-                    it.copy(isRerouting = false, errorMessage = "路线重算失败，已继续使用原路线")
+                    it.copy(isRerouting = false, errorMessage = NavigationMessageCopy.REROUTE_FAILED)
                 }
             }
         } finally {
@@ -548,7 +535,7 @@ class NavigationService : Service() {
         NavigationRuntime.update {
             it.copy(
                 progress = expectedProgress ?: it.progress,
-                instruction = "正在保存暂停状态…",
+                instruction = NavigationMessageCopy.STOPPING,
                 isRunning = false,
                 isRerouting = false,
             )
@@ -562,7 +549,7 @@ class NavigationService : Service() {
             if (generation != navigationGeneration) return@launch
             try {
                 val persisted = activeTourId?.let { persistStoppedNavigation(it) }
-                    ?: error("没有可暂停的巡礼路线")
+                    ?: error("There is no trip to stop")
                 if (generation != navigationGeneration) return@launch
                 ActiveNavigationStore.clear(this@NavigationService, persisted.plan.id)
                 container.tourRepository.clearRuntimeProgress(persisted.plan.id, persisted.progress)
@@ -572,7 +559,7 @@ class NavigationService : Service() {
                     NavigationRuntimeState(
                         plan = persisted.plan,
                         progress = persisted.progress,
-                        instruction = "导航已暂停，可从路线预览再次开始",
+                        instruction = NavigationMessageCopy.STOPPED,
                         isRunning = false,
                     ).withPositionOf(NavigationRuntime.state.value),
                 )
@@ -586,10 +573,10 @@ class NavigationService : Service() {
                         it.copy(
                             plan = latest?.plan ?: currentPlan ?: it.plan,
                             progress = latest?.progress ?: expectedProgress ?: it.progress,
-                            instruction = STOP_SAVE_FAILED_MESSAGE,
+                            instruction = "",
                             isRunning = false,
                             isRerouting = false,
-                            errorMessage = STOP_SAVE_FAILED_MESSAGE,
+                            errorMessage = NavigationMessageCopy.STOP_NOT_SAVED,
                         )
                     }
                 }
@@ -808,116 +795,7 @@ class NavigationService : Service() {
         const val RESULT_RELOADED = 5
         const val RESULT_RELOAD_SUPERSEDED = 6
         const val RESULT_ERROR = -1
-        private const val ROUTE_REFRESH_REQUIRED_MESSAGE =
-            "路线暂时无法刷新，请联网后重试；行程顺序和导航进度已保留"
-        private const val PROGRESS_SAVE_FAILED_MESSAGE =
-            "导航进度保存失败，已停止导航；恢复入口仍保留，请重试"
-        private const val STOP_SAVE_FAILED_MESSAGE =
-            "无法保存暂停状态，导航已停止；恢复入口仍保留，请重试"
         internal const val CHANNEL_ID = "continuous_navigation"
         private const val NOTIFICATION_ID = 1001
     }
-}
-
-internal fun shouldFinalizePersistedTerminalNavigation(
-    persistedPlan: TourPlan,
-    persistedProgress: NavigationProgress,
-    expectedGeneration: Long,
-    currentGeneration: Long,
-    stopping: Boolean,
-    currentPlan: TourPlan?,
-    currentProgress: NavigationProgress?,
-): Boolean =
-    persistedProgress.state in setOf(NavigationState.COMPLETED, NavigationState.ENDED) &&
-        expectedGeneration == currentGeneration &&
-        !stopping &&
-        currentPlan == persistedPlan &&
-        currentProgress == persistedProgress
-
-internal fun tryLocationForegroundPromotion(
-    promote: () -> Unit,
-    onFailure: (RuntimeException) -> Unit,
-): Boolean = try {
-    promote()
-    true
-} catch (exception: RuntimeException) {
-    onFailure(exception)
-    false
-}
-
-internal fun resumableProgressAfterFailure(progress: NavigationProgress?): NavigationProgress? =
-    progress?.takeUnless { it.state in setOf(NavigationState.COMPLETED, NavigationState.ENDED) }?.copy(
-        state = NavigationState.PLANNED,
-        dwellingUntilEpochMillis = null,
-        offRouteSinceEpochMillis = null,
-    )
-
-internal fun resumableProgressForTourAfterFailure(
-    tourId: String,
-    engineProgress: NavigationProgress?,
-    runtimeProgress: NavigationProgress?,
-): NavigationProgress? = resumableProgressAfterFailure(
-    engineProgress?.takeIf { it.tourId == tourId }
-        ?: runtimeProgress?.takeIf { it.tourId == tourId },
-)
-
-internal fun navigationRuntimeAfterFailure(
-    previous: NavigationRuntimeState,
-    currentPlan: TourPlan?,
-    progress: NavigationProgress?,
-    message: String,
-): NavigationRuntimeState = previous.copy(
-    plan = currentPlan ?: previous.plan,
-    progress = if (currentPlan != null) progress else previous.progress,
-    instruction = "导航未开始，请返回路线预览后重试",
-    isRunning = false,
-    isRerouting = false,
-    errorMessage = message,
-)
-
-internal fun navigationRuntimeAfterForegroundPromotionFailure(
-    previous: NavigationRuntimeState,
-    message: String,
-): NavigationRuntimeState = previous.copy(
-    instruction = "导航已暂停，请打开应用重试",
-    isRunning = false,
-    isRerouting = false,
-    errorMessage = message,
-)
-
-internal suspend fun completeNavigationCleanup(
-    expectedGeneration: Long,
-    currentGeneration: () -> Long,
-    persistRollback: suspend () -> Unit,
-    stopService: () -> Unit,
-) {
-    try {
-        persistRollback()
-    } finally {
-        if (expectedGeneration == currentGeneration()) stopService()
-    }
-}
-
-/** What the user can change about their own keys or server; null when the official server is the one that failed. */
-private fun ownSourceFailureMessage(throwable: Throwable): String? =
-    if (throwable is ApiException.QuotaExhausted && throwable.provider == null) null else keyFailureMessage(throwable)
-
-internal fun navigationFailureMessage(throwable: Throwable): String = when (throwable) {
-    is ApiException.KeyMissing, is ApiException.KeyRejected, is ApiException.OwnServer, is ApiException.QuotaExhausted ->
-        ownSourceFailureMessage(throwable)
-            ?: "大家共用的路线查询次数用完了，暂时无法开始；最晚下个月初恢复，不会产生费用"
-    is ApiException.RateLimited -> "请求过于频繁，请稍后再试"
-    is ApiException.Unauthenticated -> "匿名连接失败，请检查网络后重试"
-    is ApiException.InvalidArgument -> "路线请求参数无效，请返回重新生成路线"
-    is ApiException.NoRoute, is ApiException.NotFound -> "未找到可用路线，请返回重新生成"
-    is ApiException.UpstreamUnavailable -> "路线服务暂时不可用，请稍后再试"
-    is ApiException.BackendUnavailable, is ApiException.Server ->
-        "路线服务暂时不可用；行程和导航进度仍保留在本机"
-    is ApiException.Network -> "无法连接路线服务，请检查网络后重试"
-    is ApiException.InvalidResponse -> "路线服务返回了无法识别的数据"
-    is ApiException.InvalidCredentials, is ApiException.Forbidden, is ApiException.Http ->
-        "路线请求失败，请稍后再试"
-    is MissingLocationPermissionException -> "需要定位权限才能开始导航"
-    is LocationUnavailableException -> "暂时无法取得当前位置，请检查系统定位开关"
-    else -> throwable.message ?: "无法开始连续导航"
 }

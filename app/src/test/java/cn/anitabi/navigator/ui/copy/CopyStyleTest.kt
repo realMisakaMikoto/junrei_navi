@@ -18,7 +18,7 @@ class CopyStyleTest {
         CommonCopy, HomeCopy, SearchCopy, WorkCopy, ScopeCopy, PointCopy, TripCopy, TripsCopy,
         PlannerCopy, PreviewCopy, RouteMapCopy, NavigationCopy, GuidanceCopy, FutureStopsCopy, SavedTripCopy, SettingsCopy, UpdateCopy, WelcomeCopy, PermissionCopy,
         KeyCopy, MessageCopy, RouteErrorCopy, DraftCopy, ImageCopy, MapCopy, TransitCopy, ExternalMapCopy,
-        NavigationMessageCopy,
+        NavigationMessageCopy, RouteTextCopy,
     )
 
     private fun constants(): Map<String, String> = objects.flatMap { obj ->
@@ -102,7 +102,12 @@ class CopyStyleTest {
         "externalStaying" to ExternalMapCopy.staying("海港站"),
         "externalTarget" to ExternalMapCopy.overlayTarget("海港站"),
         "externalSummary" to ExternalMapCopy.overlaySummary(1, 3, CommonCopy.distance(850.0)),
-    ) + routeService()
+    ) + routeService() + navigationMessages()
+
+    private fun navigationMessages(): Map<String, String> = mapOf(
+        "routeTake" to RouteTextCopy.take("山手线"),
+        "routeTowards" to RouteTextCopy.towards("山手线", "海港站"),
+    )
 
     private fun routeService(): Map<String, String> = mapOf(
         "keyFilled" to KeyCopy.filled("ab12"),
