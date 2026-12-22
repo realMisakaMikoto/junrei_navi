@@ -62,7 +62,7 @@ internal fun pointLayer(ctx: LayerContext, pointId: String): LayerSlots {
     return LayerSlots(
         header = {
             SheetHeader(
-                title = point?.displayName ?: PointCopy.UNNAMED,
+                title = point?.displayName ?: ctx.missingTitle,
                 closeLabel = CommonCopy.CLOSE,
                 onClose = ctx.actions.onBack,
             )
@@ -89,7 +89,7 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?) {
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
         if (point == null) {
-            item(key = "missing") { Notice(WorkCopy.COULD_NOT_LOAD, warning = true) }
+            missingRow(ctx)
             return@LazyColumn
         }
         val subject = ctx.subjects[point.subjectId]

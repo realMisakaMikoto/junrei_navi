@@ -405,7 +405,11 @@ class MapHomeScreenTest {
         composeRule.setContent {
             AnitabiTheme(appearance = AppAppearance.LIGHT) {
                 LocateHelpDialog(
-                    LocateHelp.PERMISSION, isSolved = { false }, onSolved = {}, onOpenSettings = { opened++ > 0 }, onDismiss = { dismissed++ },
+                    LocateHelp.PERMISSION,
+                    isSolved = { false },
+                    onSolved = {},
+                    onOpenSettings = { opened++ > 0 },
+                    onDismiss = { dismissed++ },
                 )
             }
         }
@@ -437,6 +441,27 @@ class MapHomeScreenTest {
         composeRule.onNodeWithText(HomeCopy.OFFLINE).assertIsDisplayed()
         composeRule.onNodeWithText(CommonCopy.RETRY).performClick()
         composeRule.runOnIdle { assertEquals(2, harness.refreshRequests) }
+    }
+
+    @Test fun aRestoredCardWaitsForItsWorkBeforeItSaysThatItFailed() {
+        val loaded = fixture()
+        val harness = Harness(initial = loaded.copy(data = DiscoveryState(), pointsById = emptyMap()))
+        show(harness)
+        // After a restart the card is open again before the places have been read.
+        harness.open(DiscoveryPanel.Subject(101))
+        composeRule.onNodeWithText(CommonCopy.LOADING).assertIsDisplayed()
+        composeRule.onNodeWithText(WorkCopy.COULD_NOT_LOAD).assertDoesNotExist()
+
+        composeRule.runOnIdle { harness.state = harness.state.copy(data = DiscoveryState(initialized = true)) }
+        composeRule.onNodeWithText(WorkCopy.COULD_NOT_LOAD).assertIsDisplayed()
+        composeRule.onNodeWithText(CommonCopy.RETRY).performClick()
+
+        composeRule.runOnIdle {
+            assertEquals(1, harness.refreshRequests)
+            harness.state = harness.state.copy(data = loaded.data, pointsById = loaded.pointsById)
+        }
+        composeRule.onNodeWithText(SUBJECT_101).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).assertIsEnabled()
     }
 
     @Test fun spotWithoutDetailsCanStillBeAddedAndLinksOpenOnlyOnTap() {

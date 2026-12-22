@@ -80,7 +80,9 @@ fun MapHomeRoute(
             selection.toggleDiscoveryPoint(subject.anime, point.toPilgrimagePoint().copy(id = point.rawId))
         }
     }
-    val actions = remember(viewModel, selection, savedTrips, snapshot, selected, locate, onPlan, onSavedTrip, onResumeNavigation, onSettings, onImagesEnabled) {
+    val actions = remember(
+        viewModel, selection, savedTrips, snapshot, selected, locate, onPlan, onSavedTrip, onResumeNavigation, onSettings, onImagesEnabled,
+    ) {
         HomeActions(
             onDetent = viewModel::setDetent,
             onPanelPresentation = { key, reported ->

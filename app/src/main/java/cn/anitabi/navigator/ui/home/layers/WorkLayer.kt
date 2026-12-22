@@ -51,7 +51,7 @@ internal fun workLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
     return LayerSlots(
         header = {
             SheetHeader(
-                title = subject?.name ?: WorkCopy.COULD_NOT_LOAD,
+                title = subject?.name ?: ctx.missingTitle,
                 subtitle = subject?.let { listOfNotNull(it.city, CommonCopy.points(points.size)).joinToString(" · ") },
                 closeLabel = CommonCopy.CLOSE,
                 onClose = ctx.actions.onBack,
@@ -110,7 +110,7 @@ private fun WorkBody(ctx: LayerContext, subjectId: Long, points: List<DiscoveryP
     val detailsMissing = points.any { !it.detailsLoaded }
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
         if (subject == null) {
-            item(key = "missing") { Notice(WorkCopy.COULD_NOT_LOAD, warning = true) }
+            missingRow(ctx)
             return@LazyColumn
         }
         if (points.isEmpty()) item(key = "empty") { EmptyNote(WorkCopy.NO_POINTS, rowMotion()) }
