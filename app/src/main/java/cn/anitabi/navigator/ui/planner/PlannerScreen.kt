@@ -82,8 +82,8 @@ internal fun PlannerScreen(
 ) {
     var layer by rememberSaveable { mutableStateOf(PlannerLayer.SETTINGS) }
     val detents = remember { mutableStateMapOf<String, PanelDetent>() }
-    // Kept outside the layers: coming back from an option finds the row that was tapped where it was.
     val settingsScroll = rememberScrollState()
+    val settingsPlace = remember(settingsScroll) { SettingsPlace(settingsScroll) }
     val plan = state.plan
     val isReplan = plan == null && state.isSavedTrip
     val kind = when {
@@ -107,7 +107,7 @@ internal fun PlannerScreen(
         val slots = when {
             plan != null -> previewLayer(state, plan, actions)
             isReplan -> replanLayer(state, actions)
-            else -> settingsLayers(state, layer, actions, settingsScroll, open = { layer = it }, back = toSettings)
+            else -> settingsLayers(state, layer, actions, settingsPlace, open = { layer = it }, back = toSettings)
         }
         SheetScaffold(
             detent = detent,

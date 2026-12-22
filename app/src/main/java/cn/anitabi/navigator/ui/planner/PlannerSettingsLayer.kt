@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -26,6 +25,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,7 +77,7 @@ internal fun settingsLayers(
     state: PlannerUiState,
     layer: PlannerLayer,
     actions: PlannerActions,
-    scroll: ScrollState,
+    place: SettingsPlace,
     open: (PlannerLayer) -> Unit,
     back: () -> Unit,
 ): LayerSlots = when (layer) {
@@ -90,7 +90,7 @@ internal fun settingsLayers(
                 onClose = actions.onBack,
             )
         },
-        body = { SettingsBody(state, actions, scroll, open) },
+        body = { SettingsBody(state, actions, place) { option -> place.leave(); open(option) } },
         footer = { GenerateAction(state, actions) },
     )
     PlannerLayer.START -> optionLayer(PlannerCopy.START, back) { StartChoices(state, actions, back) }
@@ -113,11 +113,12 @@ private fun optionLayer(title: String, back: () -> Unit, content: @Composable Co
 private fun OptionHeader(title: String, back: () -> Unit) = SheetHeader(title, actions = { TextAction(CommonCopy.DONE, back) })
 
 @Composable
-private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, scroll: ScrollState, open: (PlannerLayer) -> Unit) {
+private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, place: SettingsPlace, open: (PlannerLayer) -> Unit) {
     val presentation = plannerTransitPresentation(state.mode)
     val zone = transitZone(state.transitZoneId)
-    ScrollToError(state) { scroll.animateScrollTo(0) }
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).testTag(TestTags.PLANNER_SETTINGS)) {
+    LaunchedEffect(place) { place.comeBack() }
+    ScrollToError(state) { place.scroll.animateScrollTo(0) }
+    Column(Modifier.fillMaxSize().verticalScroll(place.scroll).testTag(TestTags.PLANNER_SETTINGS)) {
         PlannerRouteError(state, actions.onUseExternalMap, actions.onOpenSettings, Modifier.padding(bottom = Space.m))
         Segmented(
             options = MODES.map(::modeLabel),
