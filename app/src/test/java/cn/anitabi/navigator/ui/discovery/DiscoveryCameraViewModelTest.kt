@@ -17,6 +17,7 @@ import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
@@ -26,6 +27,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -50,12 +52,18 @@ class DiscoveryCameraViewModelTest {
     private val there = DiscoveryCameraPosition(here, 16f, bearing = 30f)
 
     @Before fun setUp() = Dispatchers.setMain(main)
-    @After fun tearDown() {
-        runTest(main) {
-            stores.forEach(ViewModelStore::clear)
-            jobs.joinAll()
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    /** On the map the own position is read again and again, so the view models go before the clock runs out. */
+    private fun mapTest(body: suspend TestScope.() -> Unit) = runTest(main) {
+        try {
+            body()
+        } finally {
+            withContext(NonCancellable) {
+                stores.forEach(ViewModelStore::clear)
+                jobs.joinAll()
+            }
         }
-        Dispatchers.resetMain()
     }
 
     private class Store(var camera: DiscoveryCameraPosition?) : DiscoveryCameraStore {
@@ -105,16 +113,10 @@ class DiscoveryCameraViewModelTest {
         return vm
     }
 
-    /** Positions are read again and again until the map is left, and no test waits for that. */
-    private fun TestScope.leave(vm: DiscoveryViewModel) {
-        vm.setForeground(false)
-        runCurrent()
-    }
-
     private val DiscoveryViewModel.command: DiscoveryCameraCommand? get() = state.value.cameraCommand
     private val DiscoveryViewModel.detent: PanelDetent get() = state.value.panel.presentation.detent
 
-    @Test fun whoLeavesTheMapInFlightFindsWhereItWasGoing() = runTest(main) {
+    @Test fun whoLeavesTheMapInFlightFindsWhereItWasGoing() = mapTest {
         val ways = mapOf<String, (DiscoveryViewModel) -> Unit>(
             "another screen" to { it.mapDetached() },
             "the background" to { it.setForeground(false) },
@@ -127,19 +129,17 @@ class DiscoveryCameraViewModelTest {
             assertEquals(name, there, (vm.command as DiscoveryCameraCommand.Restore).camera)
             assertEquals(name, there, vm.state.value.camera)
             assertEquals("$name, and the app is started anew", there, store.camera)
-            leave(vm)
         }
     }
 
-    @Test fun aCloserViewStaysAsCloseForWhoeverIsBack() = runTest(main) {
+    @Test fun aCloserViewStaysAsCloseForWhoeverIsBack() = mapTest {
         val store = Store(before)
         val vm = flying(store, from = before.copy(zoom = 18f))
         vm.mapDetached()
         assertEquals(18f, store.camera!!.zoom)
-        leave(vm)
     }
 
-    @Test fun leavingAMapAtRestKeepsWhatItShows() = runTest(main) {
+    @Test fun leavingAMapAtRestKeepsWhatItShows() = mapTest {
         val store = Store(before)
         val vm = flying(store)
         vm.cameraCommandApplied(vm.command!!.sequence, there)
@@ -149,30 +149,27 @@ class DiscoveryCameraViewModelTest {
         vm.mapDetached()
         assertEquals(looked, (vm.command as DiscoveryCameraCommand.Restore).camera)
         assertEquals(looked, store.camera)
-        leave(vm)
     }
 
-    @Test fun aLostPermissionEndsTheFlightWithoutKeepingThePosition() = runTest(main) {
+    @Test fun aLostPermissionEndsTheFlightWithoutKeepingThePosition() = mapTest {
         val store = Store(before)
         val vm = flying(store)
         vm.initializeLocation(hasPermission = false)
         assertNull(vm.command)
         assertEquals(before, vm.state.value.camera)
         assertEquals(before, store.camera)
-        leave(vm)
     }
 
-    @Test fun turningNorthUpInFlightGoesThereAtOnce() = runTest(main) {
+    @Test fun turningNorthUpInFlightGoesThereAtOnce() = mapTest {
         val vm = flying(Store(before))
         vm.resetBearing()
         assertEquals(there.copy(bearing = 0f), (vm.command as DiscoveryCameraCommand.Restore).camera)
         vm.cameraCommandApplied(vm.command!!.sequence, there.copy(bearing = 0f))
         vm.resetBearing()
         assertTrue("At rest it only turns", vm.command is DiscoveryCameraCommand.ResetBearing)
-        leave(vm)
     }
 
-    @Test fun lookingAtACardDoesNotStopTheFlight() = runTest(main) {
+    @Test fun lookingAtACardDoesNotStopTheFlight() = mapTest {
         val vm = flying(Store(before))
         val flight = vm.command
         vm.openSearch()
@@ -183,10 +180,9 @@ class DiscoveryCameraViewModelTest {
         vm.backPanel()
         vm.openSubject(4)
         assertSame("Nor does a work without a place to show", flight, vm.command)
-        leave(vm)
     }
 
-    @Test fun framingBringsAFullHeightCardDownToHalf() = runTest(main) {
+    @Test fun framingBringsAFullHeightCardDownToHalf() = mapTest {
         val vm = viewModel()
         vm.setDetent(PanelDetent.EXPANDED)
         vm.openCity(DiscoveryCity("CityA", setOf("1::a", "2::a")))
@@ -205,7 +201,7 @@ class DiscoveryCameraViewModelTest {
         assertEquals("Also when the work was last left at full height", PanelDetent.HALF, vm.detent)
     }
 
-    @Test fun framingLeavesACardThatMakesRoomAlone() = runTest(main) {
+    @Test fun framingLeavesACardThatMakesRoomAlone() = mapTest {
         val vm = viewModel()
         vm.openSubject(1)
         vm.collapseCurrent()
@@ -213,7 +209,7 @@ class DiscoveryCameraViewModelTest {
         assertEquals(PanelDetent.COLLAPSED, vm.detent)
     }
 
-    @Test fun aCityIsFramedAlsoWhenItsPlacesAreNotOnTheMap() = runTest(main) {
+    @Test fun aCityIsFramedAlsoWhenItsPlacesAreNotOnTheMap() = mapTest {
         val vm = viewModel()
         vm.setPinned(listOf(1), pinned = true)
         vm.setDetent(PanelDetent.EXPANDED)
@@ -222,7 +218,7 @@ class DiscoveryCameraViewModelTest {
         assertEquals(PanelDetent.HALF, vm.detent)
     }
 
-    @Test fun theWorksAroundStayWhileTheMapMoves() = runTest(main) {
+    @Test fun theWorksAroundStayWhileTheMapMoves() = mapTest {
         val vm = viewModel()
         assertTrue(vm.viewportCalculated(vm.state.value.viewportToken, setOf("1::a", "2::a")))
         vm.manualMove()
@@ -238,7 +234,7 @@ class DiscoveryCameraViewModelTest {
         assertEquals("An empty stretch has no works", emptySet<String>(), vm.state.value.areaIds)
     }
 
-    @Test fun backAtHomeTheWorksAroundAreThoseFromBefore() = runTest(main) {
+    @Test fun backAtHomeTheWorksAroundAreThoseFromBefore() = mapTest {
         val vm = viewModel()
         vm.viewportCalculated(vm.state.value.viewportToken, setOf("1::a", "2::a"))
         vm.openSubject(1)
@@ -248,7 +244,7 @@ class DiscoveryCameraViewModelTest {
         assertEquals(setOf("1::a", "2::a"), vm.state.value.areaIds)
     }
 
-    @Test fun withoutAMapThereAreNoWorksAround() = runTest(main) {
+    @Test fun withoutAMapThereAreNoWorksAround() = mapTest {
         val vm = viewModel()
         vm.viewportCalculated(vm.state.value.viewportToken, setOf("1::a"))
         vm.mapUnavailable()
