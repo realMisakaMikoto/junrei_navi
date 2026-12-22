@@ -54,6 +54,7 @@ import cn.anitabi.navigator.ui.navigation.picture
 import cn.anitabi.navigator.ui.navigation.placeName
 import cn.anitabi.navigator.ui.navigation.rideLength
 import cn.anitabi.navigator.ui.navigation.rideName
+import cn.anitabi.navigator.ui.navigation.towards
 import cn.anitabi.navigator.ui.navigation.vehicle
 import cn.anitabi.navigator.ui.navigation.wordBeside
 import cn.anitabi.navigator.ui.theme.NumericTextStyle
@@ -277,7 +278,7 @@ private fun LegDetails(leg: TourLeg, expanded: Boolean, directions: List<String>
         }
         transit != null -> {
             LegLine(formatRideTime(transit, leg.durationSeconds))
-            transit.direction?.takeIf(String::isNotBlank)?.let { LegLine(TransitCopy.towards(it)) }
+            transit.towards()?.let { LegLine(it) }
             stopLabel?.let { LegLine(it, maxLines = lines) }
             transit.rideLength()?.let { LegLine(it) }
             if (expanded) {

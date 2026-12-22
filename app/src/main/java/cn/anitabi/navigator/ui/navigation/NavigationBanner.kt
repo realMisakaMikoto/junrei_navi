@@ -109,7 +109,7 @@ private fun transitBanner(plan: TourPlan, state: NavigationRuntimeState): Naviga
     return NavigationBanner(
         sign = BannerSign.Ride(leg.vehicle()),
         figure = listOfNotNull(ride?.rideName() ?: leg.vehicle().word, departure).joinToString(" · "),
-        text = GuidanceCopy.alightAt(ride?.arrivalStop ?: NavigationCopy.ARRIVAL_STOP, ride?.rideLength()),
+        text = GuidanceCopy.ride(ride?.towards(), ride?.rideLength(), ride?.arrivalStop ?: NavigationCopy.ARRIVAL_STOP),
         note = BannerNote(NavigationCopy.CANCELLED, isWarning = true).takeIf { ride?.cancelled == true },
     )
 }

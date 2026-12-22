@@ -87,5 +87,8 @@ internal fun TransitLegDetails.rideInWords(): String {
     return listOfNotNull(transitVehicle(vehicleMode).wordBeside(name), name).joinToString(" ")
 }
 
+/** Which way the ride goes, as its signs say it: at the stop it tells one platform from the other. */
+internal fun TransitLegDetails.towards(): String? = direction?.takeIf(String::isNotBlank)?.let(TransitCopy::towards)
+
 /** How many stops the user stays on for, the one to get off at included; null where nobody says. */
 internal fun TransitLegDetails.rideLength(): String? = stopCount?.takeIf { it > 0 }?.let(TransitCopy::rideStops)

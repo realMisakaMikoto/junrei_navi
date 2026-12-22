@@ -80,9 +80,7 @@ private fun RideTitle(details: TransitLegDetails) {
         Spacer(Modifier.width(Space.m))
         Column(Modifier.weight(1f)) {
             Text(name, color = c.ink, style = MaterialTheme.typography.titleMedium)
-            details.direction?.takeIf(String::isNotBlank)?.let { direction ->
-                Text(NavigationCopy.towards(direction), color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
-            }
+            details.towards()?.let { Text(it, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium) }
         }
     }
 }

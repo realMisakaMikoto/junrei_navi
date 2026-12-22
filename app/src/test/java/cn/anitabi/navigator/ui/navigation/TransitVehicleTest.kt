@@ -59,6 +59,13 @@ class TransitVehicleTest {
     }
 
     @Test
+    fun `the direction is said the same way everywhere, where there is one`() {
+        assertEquals("开往 池袋", TransitLegDetails("SUBWAY", direction = "池袋").towards())
+        assertNull("a circular line has none", TransitLegDetails("SUBWAY").towards())
+        assertNull(TransitLegDetails("SUBWAY", direction = " ").towards())
+    }
+
+    @Test
     fun `the stop to get off at is one of the stops a ride takes`() {
         assertEquals("坐 4 站", TransitLegDetails("BUS", stopCount = 4).rideLength())
         assertEquals("坐 1 站", TransitLegDetails("BUS", stopCount = 1).rideLength())

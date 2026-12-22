@@ -183,7 +183,9 @@ class NavigationScreenTest {
         state = riding()
         show()
 
-        composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).assertContentDescriptionContains("合成线", substring = true)
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER)
+            .assertContentDescriptionContains("合成线", substring = true)
+            .assertContentDescriptionContains("开往 合成终点", substring = true)
         composeRule.onNodeWithTag(TestTags.NAVIGATION_CONTROL_PANEL).assertIsDisplayed()
         composeRule.onNodeWithText(NavigationCopy.ARRIVED).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.NAVIGATION_ORIENTATION).assertDoesNotExist()

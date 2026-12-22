@@ -102,19 +102,21 @@ class NavigationBannerTest {
     }
 
     @Test
-    fun `a ride names its line, when it leaves and where to get off`() {
+    fun `a ride names its line, when it leaves, which way it goes and where to get off`() {
         val ride = TransitLegDetails(
-            vehicleMode = "SUBWAY", line = "2 号线", departureStop = "南站", arrivalStop = "北站", stopCount = 4,
-            departureTime = "2026-12-17T10:27:00+09:00",
+            vehicleMode = "SUBWAY", line = "2 号线", direction = "东站", departureStop = "南站", arrivalStop = "北站",
+            stopCount = 4, departureTime = "2026-12-17T10:27:00+09:00",
         )
         val plan = transitPlan(ride)
 
         val banner = banner(plan, located(plan, legIndex = 1))
         assertEquals(BannerSign.Ride(TransitVehicle.SUBWAY), banner.sign)
         assertEquals("2 号线 · 10:27 发车", banner.figure)
-        assertEquals("坐 4 站，在 北站 下车", banner.text)
-        assertEquals("the word for the picture is read aloud", "地铁 2 号线 · 10:27 发车，坐 4 站，在 北站 下车", banner.description)
+        assertEquals("which side of the platform comes first", "开往 东站，坐 4 站，在 北站 下车", banner.text)
+        assertEquals("the word for the picture is read aloud", "地铁 2 号线 · 10:27 发车，${banner.text}", banner.description)
         assertNull(banner.note)
+        val circular = transitPlan(ride.copy(direction = null, stopCount = null))
+        assertEquals("在 北站 下车", banner(circular, located(circular, legIndex = 1)).text)
 
         val cancelled = transitPlan(ride.copy(cancelled = true))
         val note = requireNotNull(banner(cancelled, located(cancelled, legIndex = 1)).note)

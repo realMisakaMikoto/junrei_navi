@@ -23,8 +23,8 @@ object GuidanceCopy {
     fun taxiTo(place: String) = "打车到 $place"
     fun headTo(place: String) = "前往 $place"
 
-    /** [length] is how many stops the ride takes, in the words every list of stops uses. */
-    fun alightAt(stop: String, length: String?) = listOfNotNull(length, "在 $stop 下车").joinToString("，")
+    /** Which way the ride goes and how many stops it takes, as far as that is known, and where to get off. */
+    fun ride(towards: String?, length: String?, stop: String) = listOfNotNull(towards, length, "在 $stop 下车").joinToString("，")
     fun departs(time: String) = "$time 发车"
     fun then(turn: TurnKind) = "然后${turn(turn)}"
 

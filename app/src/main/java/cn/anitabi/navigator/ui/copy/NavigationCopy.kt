@@ -68,7 +68,6 @@ object NavigationCopy {
 
     /** What the whole route still has, beside the large figure for the next place. */
     fun remainingRoute(distance: String) = "全程还有 $distance"
-    fun towards(direction: String) = "开往 $direction"
     fun platform(name: String) = "站台 $name"
     fun progress(done: Int, total: Int) = "已到 $done / $total 个地点"
 }
