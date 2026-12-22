@@ -22,6 +22,8 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -186,6 +188,43 @@ class BackendApiTest {
 
         assertTrue(exception is ApiException.QuotaExhausted)
         assertTrue(!exception.message.orEmpty().contains("private upstream detail"))
+    }
+
+    @Test
+    fun `a used up allowance names who was to answer unless a walk may have been asked elsewhere`() {
+        val refusal = MockResponse().setResponseCode(429).setBody("""{"error":{"code":"QUOTA_EXHAUSTED"}}""")
+        fun refused(provider: MapProvider, walk: MapProvider?): ApiException.QuotaExhausted {
+            server.enqueue(refusal)
+            return assertThrows(ApiException.QuotaExhausted::class.java) {
+                runBlocking {
+                    api.route(
+                        mode = TravelMode.TRANSIT,
+                        locations = listOf(GeoPoint(35.0, 139.0), GeoPoint(35.1, 139.1)),
+                        expectedProvider = provider,
+                        expectedCoordinateSystem = CoordinateSystem.WGS84,
+                        walkFallbackProvider = walk,
+                    )
+                }
+            }
+        }
+        assertEquals(MapProvider.AMAP, refused(MapProvider.AMAP, walk = MapProvider.AMAP).asked)
+        assertEquals(MapProvider.TRANSITOUS, refused(MapProvider.TRANSITOUS, walk = null).asked)
+        assertNull("Google may have refused the walk", refused(MapProvider.TRANSITOUS, walk = MapProvider.GOOGLE).asked)
+        assertNull("It is not the user's own allowance", refused(MapProvider.AMAP, walk = MapProvider.AMAP).provider)
+
+        server.enqueue(refusal)
+        val matrix = assertThrows(ApiException.QuotaExhausted::class.java) {
+            runBlocking {
+                api.matrix(
+                    mode = TravelMode.WALK,
+                    coordinates = listOf(GeoPoint(35.0, 139.0), GeoPoint(35.1, 139.1)),
+                    objective = RouteObjective.FASTEST,
+                    expectedProvider = MapProvider.GOOGLE,
+                    expectedCoordinateSystem = CoordinateSystem.WGS84,
+                )
+            }
+        }
+        assertEquals(MapProvider.GOOGLE, matrix.asked)
     }
 
     @Test

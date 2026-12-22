@@ -3,6 +3,7 @@ package cn.anitabi.navigator.data.network.direct
 import android.content.SharedPreferences
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.data.network.QuotaStop
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
@@ -26,9 +27,17 @@ enum class UsageCounter(val limit: Int, val provider: MapProvider) {
     ;
 
     internal fun period(now: Instant): String = when (provider) {
-        MapProvider.GOOGLE -> YearMonth.from(now.atZone(GOOGLE_BILLING_ZONE)).toString()
+        MapProvider.GOOGLE -> googleMonth(now).toString()
         else -> now.atOffset(ZoneOffset.UTC).toLocalDate().toString()
     }
+
+    /** When the period [now] is in ends and the count starts from nothing. */
+    internal fun startsOver(now: Instant): Instant = when (provider) {
+        MapProvider.GOOGLE -> googleMonth(now).plusMonths(1).atDay(1).atStartOfDay(GOOGLE_BILLING_ZONE).toInstant()
+        else -> now.atOffset(ZoneOffset.UTC).toLocalDate().plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()
+    }
+
+    private fun googleMonth(now: Instant): YearMonth = YearMonth.from(now.atZone(GOOGLE_BILLING_ZONE))
 }
 
 /** Holds one line of text for each counter. */
@@ -67,9 +76,8 @@ class ProviderUsageMeter(
         // A clock that is wrong for a while must not wipe what was counted before and after.
         val others = entries(counter).filterNot { it.startsWith("$period$SEPARATOR") }.takeLast(OTHER_PERIODS_KEPT)
         val line = (others + "$period$SEPARATOR$next").joinToString(ENTRY_SEPARATOR)
-        if (next > counter.limit || !store.write(counter, line)) {
-            throw ApiException.QuotaExhausted(counter.provider)
-        }
+        if (next > counter.limit) throw ApiException.QuotaExhausted(counter.provider, QuotaStop.OWN_COUNT)
+        if (!store.write(counter, line)) throw ApiException.QuotaExhausted(counter.provider, QuotaStop.NOT_COUNTED)
     }
 
     private fun usedIn(counter: UsageCounter, period: String): Int {

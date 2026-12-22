@@ -119,8 +119,11 @@ class CopyStyleTest {
             "keyMissing$service" to KeyCopy.missing(service),
         ) + KeyProblem.entries.map { "keyRejected$service$it" to KeyCopy.rejected(service, it) }
     } + OwnServerProblem.entries.flatMap { problem ->
-        (MapProvider.entries + null).map { "ownServer$problem$it" to KeyCopy.ownServer(problem, it) }
-    } + RouteSource.entries.flatMap { listOf("source$it" to KeyCopy.name(it), "sourceUse$it" to KeyCopy.use(it)) }
+        (MapProvider.entries + null).map { "ownServer$problem$it" to KeyCopy.ownServer(problem, it, RESETS) }
+    } + (MapProvider.entries + null).map { "quota$it" to RouteErrorCopy.quota(it, RESETS) } + mapOf(
+        "quotaGoogleMonth" to KeyCopy.googleMonthUsed(RESETS.googleMonth),
+        "quotaTransitousDay" to KeyCopy.transitousDayUsed(RESETS.day),
+    ) + RouteSource.entries.flatMap { listOf("source$it" to KeyCopy.name(it), "sourceUse$it" to KeyCopy.use(it)) }
 
     private val banned = listOf(
         "索引", "核对", "发现数据", "提供方", "数据源", "缓存", "版本", "SDK",
@@ -181,5 +184,9 @@ class CopyStyleTest {
     fun welcomeKeepsTheLabelCiLooksFor() {
         assertEquals("初次使用设置", WelcomeCopy.LABEL)
         assertEquals("路线来自 Google Routes", NavigationCopy.SOURCE_GOOGLE)
+    }
+
+    private companion object {
+        val RESETS = QuotaResets(day = "明天 09:00", month = "2027年1月1日", googleMonth = "2027年1月1日 17:00")
     }
 }

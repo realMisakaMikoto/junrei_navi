@@ -37,6 +37,7 @@ import cn.anitabi.navigator.telemetry.TelemetryConsent
 import cn.anitabi.navigator.telemetry.TelemetryConsentController
 import cn.anitabi.navigator.telemetry.TelemetryConsentStore
 import cn.anitabi.navigator.telemetry.TelemetryRuntime
+import cn.anitabi.navigator.ui.copy.KeyCopy
 import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
@@ -44,6 +45,7 @@ import cn.anitabi.navigator.ui.settings.SettingsScreen
 import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.navigation.NavigationDetailPanel
 import cn.anitabi.navigator.ui.planner.PlannerActions
+import cn.anitabi.navigator.ui.planner.PlannerProblem
 import cn.anitabi.navigator.ui.planner.PlannerScreen
 import cn.anitabi.navigator.ui.planner.PlannerUiState
 import cn.anitabi.navigator.ui.planner.RoutePreviewDetails
@@ -143,6 +145,28 @@ class UiRedesignContractTest {
         composeRule.onNodeWithText("纬度 -1.250000").assertIsDisplayed()
         composeRule.onNodeWithText("经度 2.500000").assertIsDisplayed()
         composeRule.onNodeWithTag("planner-open-google-maps-route").assertDoesNotExist()
+    }
+
+    @Test
+    fun plannerQuotaError_leadsToTheRouteService() {
+        val settled = mutableListOf<PlannerProblem>()
+        composeRule.setContent {
+            AnitabiTheme {
+                PlannerScreen(
+                    state = PlannerUiState(
+                        anime = Anime(subjectId = 8, name = "Allowance Test"),
+                        selectedPoints = pilgrimageData().points,
+                        errorMessage = "Synthetic allowance",
+                        problem = PlannerProblem.ROUTE_SERVICE,
+                    ),
+                    actions = PlannerActions(onOpenSettings = { settled += it }),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Synthetic allowance").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(KeyCopy.OPEN).performScrollTo().performClick()
+        composeRule.runOnIdle { assertEquals(listOf(PlannerProblem.ROUTE_SERVICE), settled) }
     }
 
     @Test

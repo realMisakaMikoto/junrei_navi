@@ -100,6 +100,7 @@ class BackendApi(
         serializer = BackendMatrixRequest.serializer(),
         deserializer = BackendMatrixWireResponse.serializer(),
         extraHeaders = providerHeader(expectedProvider),
+        asked = expectedProvider,
     )
 
     override suspend fun route(
@@ -150,6 +151,7 @@ class BackendApi(
             deserializer = BackendRouteWireResponse.serializer(),
             extraHeaders = providerHeader(expectedProvider) +
                 if (walkFallbackProvider == null) emptyMap() else mapOf(WALK_FALLBACK_HEADER to "1"),
+            asked = expectedProvider.takeIf { walkFallbackProvider == null || walkFallbackProvider == it },
         )
         val walkFallback = isServedWalk(response.servedMode, walkFallbackProvider)
         val metadata = resolveMetadata(
@@ -202,7 +204,7 @@ class BackendApi(
         return httpClient.execute(
             request = request,
             deserializer = BackendPolicyResponse.serializer(),
-            errorMapper = ::mapBackendError,
+            errorMapper = { status, body, retryAfter -> mapBackendError(status, body, retryAfter) },
         ).also { policy ->
             if (
                 policy.apiVersion != CONTRACT_API_VERSION ||
@@ -220,6 +222,7 @@ class BackendApi(
         serializer: SerializationStrategy<RequestBody>,
         deserializer: DeserializationStrategy<ResponseBody>,
         extraHeaders: Map<String, String> = emptyMap(),
+        asked: MapProvider? = null,
     ): ResponseBody {
         val token = tokenProvider.idToken()
         val version = regionDataVersion()?.takeIf(String::isNotBlank)
@@ -236,7 +239,7 @@ class BackendApi(
             waitForPostSlot()
             markPostStarted()
             try {
-                executeOnce(request, deserializer).also { scheduleNextPostIfNeeded() }
+                executeOnce(request, deserializer, asked).also { scheduleNextPostIfNeeded() }
             } catch (exception: ApiException.RateLimited) {
                 val retryAfterMillis = exception.retryAfterMillis ?: throw exception
                 pacedAfterRateLimit = true
@@ -244,7 +247,7 @@ class BackendApi(
                 waitForPostSlot()
                 markPostStarted()
                 try {
-                    executeOnce(request, deserializer)
+                    executeOnce(request, deserializer, asked)
                 } finally {
                     scheduleNextPostIfNeeded()
                 }
@@ -280,13 +283,15 @@ class BackendApi(
     private suspend fun <ResponseBody> executeOnce(
         request: Request,
         deserializer: DeserializationStrategy<ResponseBody>,
+        asked: MapProvider?,
     ): ResponseBody = httpClient.execute(
         request = request,
         deserializer = deserializer,
-        errorMapper = ::mapBackendError,
+        errorMapper = { status, body, retryAfter -> mapBackendError(status, body, retryAfter, asked) },
     )
 
-    private fun mapBackendError(status: Int, body: String, retryAfter: String?): ApiException {
+    /** The server does not say whose limit was reached, so [asked] is all there is to go by. */
+    private fun mapBackendError(status: Int, body: String, retryAfter: String?, asked: MapProvider? = null): ApiException {
         val code = runCatching {
             json.decodeFromString(BackendErrorEnvelope.serializer(), body).error.code
         }.getOrNull()
@@ -294,7 +299,7 @@ class BackendApi(
             "UNAUTHENTICATED" -> ApiException.Unauthenticated()
             "INVALID_ARGUMENT" -> ApiException.InvalidArgument()
             "NO_ROUTE" -> ApiException.NoRoute()
-            "QUOTA_EXHAUSTED" -> ApiException.QuotaExhausted()
+            "QUOTA_EXHAUSTED" -> ApiException.QuotaExhausted(asked = asked)
             "RATE_LIMITED" -> if (status == 429) {
                 ApiException.RateLimited(retryAfter.retryAfterMillis())
             } else {

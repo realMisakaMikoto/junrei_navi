@@ -40,6 +40,7 @@ fun PlannerRoute(
     viewModel: PlannerViewModel,
     onBack: () -> Unit,
     onStartNavigation: (TourPlan) -> Unit,
+    onOpenRouteService: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     if (state.isRestoringDraft || state.draftRecoveryError != null) {
@@ -86,7 +87,12 @@ fun PlannerRoute(
             onGenerate = generate,
             onCancel = viewModel::cancelPlanning,
             onUseExternalMap = viewModel::useExternalMap,
-            onOpenSettings = { problem -> if (!openSettingsFor(context, problem)) viewModel.systemSettingsUnavailable() },
+            onOpenSettings = { problem ->
+                when {
+                    problem == PlannerProblem.ROUTE_SERVICE -> onOpenRouteService()
+                    !openSettingsFor(context, problem) -> viewModel.systemSettingsUnavailable()
+                }
+            },
             onCloseRoute = when {
                 state.isSavedTrip -> onBack
                 state.isLoading -> viewModel::cancelPlanning

@@ -1,5 +1,7 @@
 package cn.anitabi.navigator.ui.copy
 
+import cn.anitabi.navigator.core.model.MapProvider
+
 /** Why the map cannot show where the user is. One sentence each. */
 object MessageCopy {
     const val NO_LOCATION = "暂时拿不到位置，地下和室内可以在系统设置里打开网络定位"
@@ -12,12 +14,6 @@ object MessageCopy {
 object RouteErrorCopy {
     const val SIGN_IN = "没能连上路线服务，请检查网络后重试"
     const val BAD_REQUEST = "时间或地点有问题，请检查后重试"
-
-    /**
-     * The official server's, shared by everyone who uses the app. Some services count by the day,
-     * others by the month. A user's own key or server has its own sentence in [KeyCopy].
-     */
-    const val QUOTA = "大家共用的路线查询次数用完了，最晚下个月初恢复，不会产生费用；也可以在设置的“路线服务”里改用自己的 Key"
     const val RATE_LIMITED = "查询太频繁，请稍后再试"
     const val UPSTREAM = "地图服务暂时不可用，请稍后再试"
     const val MIXED_MAPS = "起点和所有地点要在同一张地图的范围里"
@@ -45,6 +41,20 @@ object RouteErrorCopy {
     const val NO_DETAILS = "没有路线详情"
     const val START = "起点"
     const val END = "终点"
+
+    /**
+     * The official server refused, and [asked] was to plan the route. Google routes are limited for
+     * each phone by the day and for everyone by the month, AMap's for everyone by the day and by the
+     * month. A user's own key or server has its own sentence in [KeyCopy].
+     */
+    internal fun quota(asked: MapProvider?, resets: QuotaResets): String {
+        val back = when (asked) {
+            MapProvider.GOOGLE -> resets.either("这台手机每天的次数", "大家每月共用的次数")
+            MapProvider.AMAP -> resets.either("大家每天共用的次数", "每月共用的次数")
+            else -> resets.either("每天的次数", "每月的次数")
+        }
+        return "路线查询次数用完了，$back；也可以改用自己的 Key"
+    }
 
     fun segment(number: Int, count: Int) = "第 $number/$count 段在这个时间找不到公交或步行路线，请换个时间、顺序或出行方式"
     fun segmentMissing(number: Int, count: Int) = "第 $number/$count 段找不到公交或步行路线"
