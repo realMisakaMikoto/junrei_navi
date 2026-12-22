@@ -52,6 +52,24 @@ class SheetStagesTest {
         assertEquals(SheetRatios.DEFAULT, SheetRatios.of("unknown"))
     }
 
+    @Test
+    fun anUpwardStepGoesToTheCardUntilItIsFullyOpen() {
+        assertEquals(-100f, SheetStages.takenBeforeList(-100f, 920f, heights))
+        assertEquals(-50f, SheetStages.takenBeforeList(-100f, 1800f, heights))
+        assertEquals(0f, SheetStages.takenBeforeList(-100f, 1850f, heights))
+        // The end of an animation may carry the card a little past its full height.
+        assertEquals(0f, SheetStages.takenBeforeList(-100f, 1853f, heights))
+        assertEquals(0f, SheetStages.takenBeforeList(100f, 920f, heights))
+    }
+
+    @Test
+    fun aStepDownTheListCouldNotUseGoesToTheCardUntilItIsAtItsSmallest() {
+        assertEquals(100f, SheetStages.takenAfterList(100f, 1850f, heights))
+        assertEquals(20f, SheetStages.takenAfterList(100f, 220f, heights))
+        assertEquals(0f, SheetStages.takenAfterList(100f, 200f, heights))
+        assertEquals(0f, SheetStages.takenAfterList(-100f, 1850f, heights))
+    }
+
     @Test fun stepMovesOneStageAndStopsAtTheEnds() {
         assertEquals(PanelDetent.HALF, SheetStages.step(PanelDetent.COLLAPSED, 1))
         assertEquals(PanelDetent.EXPANDED, SheetStages.step(PanelDetent.HALF, 1))

@@ -13,7 +13,9 @@ import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.discovery.DiscoveryCity
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
+import cn.anitabi.navigator.ui.discovery.DiscoveryPanelState
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
+import cn.anitabi.navigator.ui.discovery.PanelPresentation
 import cn.anitabi.navigator.ui.discovery.map.boundsAround
 import cn.anitabi.navigator.ui.search.SearchUiState
 
@@ -36,6 +38,14 @@ internal fun DiscoveryPanel.layerKind(): String = when (this) {
     DiscoveryPanel.Trips -> "trips"
     DiscoveryPanel.Shown -> "shown"
 }
+
+/**
+ * What to keep of a list that reports how far it is scrolled. The list knows the card's stage only
+ * as it was last drawn, and a swipe that opens the card scrolls the list in the same moment: the
+ * stage kept so far counts, or the report would close the card again.
+ */
+internal fun DiscoveryPanelState.withListPosition(key: String, reported: PanelPresentation): PanelPresentation =
+    reported.copy(detent = presentations[key]?.detent ?: reported.detent)
 
 internal data class AreaWork(val subject: DiscoverySubject, val count: Int)
 

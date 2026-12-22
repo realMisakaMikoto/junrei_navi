@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -10,12 +11,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -32,8 +35,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -64,6 +70,9 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryViewportToken
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.discovery.rescoped
 import cn.anitabi.navigator.ui.search.SearchUiState
+import cn.anitabi.navigator.ui.sheet.SheetInsets
+import cn.anitabi.navigator.ui.sheet.SheetScaffold
+import cn.anitabi.navigator.ui.sheet.SheetStages
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -212,6 +221,100 @@ class MapHomeScreenTest {
         composeRule.runOnIdle { assertEquals(DiscoveryPanel.Subject(101), harness.state.panel.current) }
         composeRule.onNodeWithTag(TestTags.SHEET_CLOSE).performClick()
         composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed()
+    }
+
+    @Test fun aSwipeUpInTheListOpensTheCardBeforeTheListScrolls() {
+        val harness = Harness()
+        show(harness)
+        harness.open(DiscoveryPanel.Subject(101))
+        composeRule.waitForIdle()
+        val half = sheetHeight()
+        val list = composeRule.onNodeWithTag(TestTags.SHEET_LIST)
+        list.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -viewConfiguration.touchSlop - 100f))
+        }
+        composeRule.runOnIdle { assertEquals("the list waits for the card", 0, harness.state.panel.presentation.firstVisibleItem) }
+        assertEquals("the card follows the finger", half.value + 100f, sheetHeight().value, 2f)
+
+        list.performTouchInput {
+            moveBy(Offset(0f, -500f))
+            up()
+        }
+        composeRule.runOnIdle {
+            assertEquals(PanelDetent.EXPANDED, harness.state.panel.presentation.detent)
+            assertTrue("what was left of the swipe scrolls the list", harness.state.panel.presentation.firstVisibleItem > 0)
+        }
+        assertEquals(720f - SheetStages.EXPANDED_TOP_GAP_DP, sheetHeight().value, 1f)
+    }
+
+    @Test fun pullingDownAListAtItsTopLowersTheCard() {
+        val harness = Harness()
+        show(harness)
+        harness.open(DiscoveryPanel.Subject(101))
+        composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
+        val list = composeRule.onNodeWithTag(TestTags.SHEET_LIST)
+        val slowPull: TouchInjectionScope.() -> Unit = { swipeDown(startY = top + 10f, endY = top + 280f, durationMillis = 800) }
+
+        // Away from its top the list takes the whole pull.
+        list.performScrollToNode(hasTestTag(TestTags.pointRow(id(101, POINTS_PER_SUBJECT - 1))))
+        list.performTouchInput(slowPull)
+        composeRule.runOnIdle { assertEquals(PanelDetent.EXPANDED, harness.state.panel.presentation.detent) }
+
+        list.performScrollToIndex(0)
+        list.performTouchInput(slowPull)
+        composeRule.runOnIdle { assertEquals(PanelDetent.HALF, harness.state.panel.presentation.detent) }
+    }
+
+    @Test fun scrollingToARowWithoutAFingerLeavesTheCardAlone() {
+        val harness = Harness()
+        show(harness)
+        harness.open(DiscoveryPanel.Subject(101))
+        composeRule.waitForIdle()
+        val half = sheetHeight()
+        val last = hasTestTag(TestTags.pointRow(id(101, POINTS_PER_SUBJECT - 1)))
+        composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(last)
+        composeRule.onNode(last).assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(PanelDetent.HALF, harness.state.panel.presentation.detent) }
+        assertEquals(half.value, sheetHeight().value, 1f)
+    }
+
+    @Test fun aSlightDragOnTheWayToANewLayerStillTellsTheMapWhereTheCardRests() {
+        var layer by mutableStateOf("first")
+        var detent by mutableStateOf(PanelDetent.HALF)
+        var seen: SheetInsets? = null
+        composeRule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                AnitabiTheme(appearance = AppAppearance.LIGHT) {
+                    Box(Modifier.requiredSize(360.dp, 720.dp)) {
+                        SheetScaffold(
+                            detent = detent,
+                            onDetentChange = { detent = it },
+                            mediumRatio = if (layer == "first") 0.4f else 0.6f,
+                            wide = false,
+                            background = { seen = it },
+                            header = { Text(layer) },
+                            body = {},
+                            layerKey = layer,
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.runOnIdle { assertEquals("first", seen?.settledKey) }
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnUiThread { layer = "second" }
+        composeRule.mainClock.advanceTimeBy(100)
+        composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -viewConfiguration.touchSlop - 4f))
+            up()
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.runOnIdle {
+            assertEquals("second", seen?.settledKey)
+            assertEquals(0.6f * 720f, requireNotNull(seen).settledBottom.value, 1f)
+        }
     }
 
     @Test fun nearbyAsksForLocationFirst() {
@@ -374,6 +477,8 @@ class MapHomeScreenTest {
         composeRule.onNodeWithTag(TestTags.LAYERS_CHOOSE).assertDoesNotExist()
     }
 
+    private fun sheetHeight(): Dp = composeRule.onNodeWithTag(TestTags.SHEET).getUnclippedBoundsInRoot().let { it.bottom - it.top }
+
     private fun show(harness: Harness, width: Dp = 360.dp, height: Dp = 720.dp, fontScale: Float = 1f, dark: Boolean = false) {
         composeRule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, fontScale), LocalUriHandler provides harness.uriHandler) {
@@ -429,7 +534,9 @@ class MapHomeScreenTest {
                     onDetent = { detent ->
                         state = state.copy(panel = state.panel.remember(state.panel.current.key, state.panel.presentation.copy(detent = detent)))
                     },
-                    onPanelPresentation = { key, presentation -> state = state.copy(panel = state.panel.remember(key, presentation)) },
+                    onPanelPresentation = { key, reported ->
+                        state = state.copy(panel = state.panel.remember(key, state.panel.withListPosition(key, reported)))
+                    },
                     onBack = { state = state.copy(panel = state.panel.back()).rescoped() },
                     onSetPinned = { ids, pinned -> pin(if (pinned) (state.pinnedSubjectIds + ids).distinct() else state.pinnedSubjectIds - ids.toSet()) },
                     onClearPins = { pin(emptyList()) },

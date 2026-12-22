@@ -55,6 +55,17 @@ object SheetStages {
         }
         return heights.nearest(height)
     }
+
+    /**
+     * The part of a finger's step [dy] over the list that goes to the card before the list gets
+     * any: on the way up the card opens fully first. Steps are positive downward, shares as well.
+     */
+    fun takenBeforeList(dy: Float, height: Float, heights: SheetHeights): Float =
+        if (dy < 0f) (height - heights.expanded).coerceIn(dy, 0f) else 0f
+
+    /** The part of what the list left over that goes to the card: a list pulled down at its top pulls the card down. */
+    fun takenAfterList(dy: Float, height: Float, heights: SheetHeights): Float =
+        if (dy > 0f) (height - heights.compact).coerceIn(0f, dy) else 0f
 }
 
 /** Medium-stage fraction for each card layer kind, frozen from the prototype. */

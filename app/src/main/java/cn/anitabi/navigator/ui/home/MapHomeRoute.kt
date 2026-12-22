@@ -84,7 +84,9 @@ fun MapHomeRoute(
     val actions = remember(viewModel, selection, savedTrips, snapshot, selected, onPlan, onSavedTrip, onResumeNavigation, onSettings, onImagesEnabled) {
         HomeActions(
             onDetent = viewModel::setDetent,
-            onPanelPresentation = viewModel::rememberPanel,
+            onPanelPresentation = { key, reported ->
+                viewModel.rememberPanel(key, viewModel.state.value.panel.withListPosition(key, reported))
+            },
             onBack = viewModel::backPanel,
             onOpenSearch = viewModel::openSearch,
             onQuery = selection::updateQuery,

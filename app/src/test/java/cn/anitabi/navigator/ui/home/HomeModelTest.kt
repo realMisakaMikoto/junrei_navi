@@ -19,7 +19,10 @@ import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.data.repository.PilgrimageData
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
+import cn.anitabi.navigator.ui.discovery.DiscoveryPanelState
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
+import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.discovery.PanelPresentation
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPoint
 import cn.anitabi.navigator.ui.map.steadyHeading
@@ -37,6 +40,17 @@ class HomeModelTest {
 
     private fun point(subject: Long, raw: String, episode: String? = null, group: String? = null, time: Double? = null) =
         DiscoveryPoint(subject, raw, GeoPoint(1.0, 2.0), episode = episode, groupName = group, timecodeSeconds = time)
+
+    @Test fun aScrolledListDoesNotUndoTheStageASwipeJustChose() {
+        val open = DiscoveryPanelState().open(DiscoveryPanel.Subject(1))
+        // The list was last drawn in a half-open card; the swipe has opened it since.
+        val swiped = open.remember(PanelPresentation(PanelDetent.EXPANDED))
+        val reported = PanelPresentation(PanelDetent.HALF, firstVisibleItem = 4, scrollOffset = 12)
+        assertEquals(PanelPresentation(PanelDetent.EXPANDED, 4, 12), swiped.withListPosition("subject:1", reported))
+        // A layer whose stage was never changed keeps the one it reports, its own default.
+        assertEquals(reported, open.withListPosition("subject:1", reported))
+        assertEquals(reported, swiped.withListPosition("subject:2", reported))
+    }
 
     @Test fun areaWorksCountsVisibleSpotsPerWorkMostFirst() {
         val points = listOf(point(1, "a"), point(1, "b"), point(2, "c"), point(2, "d"), point(2, "e"), point(3, "f"))
