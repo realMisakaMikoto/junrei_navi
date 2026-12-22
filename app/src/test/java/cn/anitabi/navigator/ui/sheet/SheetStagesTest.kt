@@ -6,7 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SheetStagesTest {
-    private val heights = SheetStages.heights(container = 2000f, compactContent = 200f, mediumRatio = 0.46f, topGap = 150f)
+    private val heights = heights(mediumContent = 400f)
+
+    private fun heights(container: Float = 2000f, compactContent: Float = 200f, mediumContent: Float) =
+        SheetStages.heights(container, compactContent, mediumContent, mediumRatio = 0.46f, topGap = 150f)
 
     @Test
     fun stagesAreFixedFractionsOfTheWindow() {
@@ -17,11 +20,19 @@ class SheetStagesTest {
 
     @Test
     fun stagesStayOrderedInTinyWindowsAndAtLargeFontScale() {
-        val tiny = SheetStages.heights(container = 500f, compactContent = 480f, mediumRatio = 0.46f, topGap = 150f)
+        val tiny = heights(container = 500f, compactContent = 480f, mediumContent = 700f)
         assertTrue(tiny.compact <= tiny.medium)
         assertTrue(tiny.medium <= tiny.expanded)
         assertEquals(350f, tiny.expanded)
         assertEquals(350f, tiny.compact)
+    }
+
+    @Test
+    fun aHalfOpenCardIsAsTallAsWhatItHasToShow() {
+        // Large text: the header, one row and the buttons need more than the usual share of the window.
+        assertEquals(1100f, heights(mediumContent = 1100f).medium)
+        assertEquals("the fully open card stays the tallest", 1850f, heights(mediumContent = 1900f).medium)
+        assertEquals("a card that has room to spare keeps its share", 920f, heights(mediumContent = 919f).medium)
     }
 
     @Test

@@ -1,9 +1,7 @@
 package cn.anitabi.navigator.ui.home.layers
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
@@ -50,14 +48,13 @@ internal fun workLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
     val remaining = points.count { it.id !in ctx.selectedIds }
     return LayerSlots(
         header = {
-            SheetHeader(
+            ActionHeader(
                 title = subject?.name ?: ctx.missingTitle,
                 subtitle = subject?.let { listOfNotNull(it.city, CommonCopy.points(points.size)).joinToString(" · ") },
-                closeLabel = CommonCopy.CLOSE,
                 onClose = ctx.actions.onBack,
                 color = subject?.let { workColor(it.color, subjectId) },
-                actions = {
-                    if (points.isNotEmpty()) TextAction(WorkCopy.ALL_POINTS, { ctx.actions.onFitSubject(subjectId) }, Modifier.testTag(TestTags.WORK_ALL_POINTS))
+                action = if (points.isEmpty()) null else {
+                    { TextAction(WorkCopy.ALL_POINTS, { ctx.actions.onFitSubject(subjectId) }, Modifier.testTag(TestTags.WORK_ALL_POINTS)) }
                 },
             )
         },
@@ -72,13 +69,13 @@ internal fun workLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
 @Composable
 private fun WorkActions(ctx: LayerContext, subjectId: Long, remaining: Int) {
     val pinned = subjectId in ctx.discovery.scope.pinnedIds
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+    ButtonRow {
         OutlineButton(
             if (pinned) ScopeCopy.UNPIN else ScopeCopy.PIN,
             onClick = { ctx.actions.onSetPinned(listOf(subjectId), !pinned) },
-            modifier = Modifier.weight(1f).testTag(TestTags.WORK_PIN),
+            modifier = Modifier.testTag(TestTags.WORK_PIN),
         )
-        AllPlacesButton(ctx, subjectId, remaining, ctx.actions.onAddAll, Modifier.weight(1f))
+        AllPlacesButton(ctx, subjectId, remaining, ctx.actions.onAddAll)
     }
 }
 

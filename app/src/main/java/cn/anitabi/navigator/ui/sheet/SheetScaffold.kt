@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -100,6 +101,9 @@ private val SHEET_SHADOW = 24.dp
 
 /** How far the card keeps what it holds from its own edge. */
 private val SHEET_GUTTER = Space.xl
+
+/** How much of its list a half-open card shows at least, between its header and its footer: one row. */
+private val LIST_PEEK = Size.rowMin
 
 /** What the bottom card and the side panel both draw: the card's parts, the map behind it and what floats above it. */
 private class SheetParts(
@@ -205,7 +209,8 @@ private fun BoxWithConstraintsScope.BottomCard(
     val colors = LocalAppColors.current
     val bars = barsAndCutout()
     var headerPx by remember(parts.layerKey) { mutableFloatStateOf(0f) }
-    val heights = sheetHeights(headerPx, mediumRatio)
+    var footerPx by remember(parts.layerKey) { mutableFloatStateOf(0f) }
+    val heights = sheetHeights(headerPx, if (parts.layer.footer == null) 0f else footerPx, mediumRatio)
     val card = rememberCardHeight(detent, heights, parts.layerKey)
     val insets = SheetInsets(
         liveBottom = with(density) { card.px.toDp() },
@@ -238,20 +243,25 @@ private fun BoxWithConstraintsScope.BottomCard(
             CardHeader(parts, detent, onDetentChange) { headerPx = it }
             // Below the compact stage only the handle and header fit; the list and footer would be
             // squeezed. They stay as long as a finger holds the card, which may well be on the list.
-            if (card.isHeld || card.px > heights.compact + 1f) CardBody(parts, Modifier.weight(1f))
+            if (card.isHeld || card.px > heights.compact + 1f) CardBody(parts, Modifier.weight(1f)) { footerPx = it }
         }
     }
 }
 
-/** The three heights for a header of [headerPx], which has to fit even when nothing else does. */
+/**
+ * The three heights for a header of [headerPx], which has to fit even when nothing else does, and
+ * a footer of [footerPx], which holds the card's main action and has to fit once the card is half open.
+ */
 @Composable
-private fun BoxWithConstraintsScope.sheetHeights(headerPx: Float, mediumRatio: Float): SheetHeights {
+private fun BoxWithConstraintsScope.sheetHeights(headerPx: Float, footerPx: Float, mediumRatio: Float): SheetHeights {
     val density = LocalDensity.current
     val navigationBarPx = WindowInsets.navigationBars.getBottom(density).toFloat()
     val handlePx = with(density) { (Size.handleHeight + Space.s * 2 + Space.s).toPx() }
+    val compactContent = handlePx + navigationBarPx + headerPx
     return SheetStages.heights(
         container = with(density) { maxHeight.toPx() },
-        compactContent = handlePx + navigationBarPx + headerPx,
+        compactContent = compactContent,
+        mediumContent = compactContent + footerPx + with(density) { LIST_PEEK.toPx() },
         mediumRatio = mediumRatio,
         topGap = with(density) { SheetStages.EXPANDED_TOP_GAP_DP.dp.toPx() },
     )
@@ -298,15 +308,19 @@ private fun CardHeader(
 /**
  * The list and the pinned footer. The keyboard covers the bottom of the card: these two make room
  * for it, the handle and header never do, so a keyboard taller than the card can not hide them.
+ * [onFooterHeight] is told how tall the footer wants to be, also while the card is too low for it.
  */
 @Composable
-private fun CardBody(parts: SheetParts, modifier: Modifier) {
+private fun CardBody(parts: SheetParts, modifier: Modifier, onFooterHeight: (Float) -> Unit) {
     LayerSwitch(parts.layerKey, parts.memory, parts.layer, modifier.fillMaxWidth().imePadding().clipToBounds()) { shown, leaving ->
-        Column(Modifier.fillMaxSize().stayingUnder(parts.headerHeights, leaving)) {
+        Column(Modifier.fillMaxSize().stayingUnder(parts.headerHeights, leaving).navigationBarsPadding()) {
             Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = SHEET_GUTTER)) { shown.body(this) }
-            val footer = shown.footer
-            if (footer != null) SheetFooter(footer, Modifier.padding(horizontal = SHEET_GUTTER).navigationBarsPadding())
-            else Box(Modifier.navigationBarsPadding())
+            shown.footer?.let { footer ->
+                val asTallAsItWants = Modifier.wrapContentHeight(Alignment.Top, unbounded = true)
+                Box(asTallAsItWants.onSizeChanged { if (!leaving) onFooterHeight(it.height.toFloat()) }) {
+                    SheetFooter(footer, Modifier.padding(horizontal = SHEET_GUTTER))
+                }
+            }
         }
     }
 }

@@ -6,16 +6,14 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.SemanticsMatcher
@@ -40,23 +38,19 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
-import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.data.discovery.DiscoveryError
-import cn.anitabi.navigator.data.discovery.DiscoveryPoint
-import cn.anitabi.navigator.data.discovery.DiscoverySnapshot
 import cn.anitabi.navigator.data.discovery.DiscoveryState
-import cn.anitabi.navigator.data.discovery.DiscoverySubject
-import cn.anitabi.navigator.data.repository.PilgrimageData
 import cn.anitabi.navigator.data.series.SeriesGroup
 import cn.anitabi.navigator.data.series.SeriesResult
 import cn.anitabi.navigator.security.AppAppearance
@@ -74,18 +68,22 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyEntry
 import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyKey
 import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyResult
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
-import cn.anitabi.navigator.ui.discovery.DiscoverySeries
-import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
-import cn.anitabi.navigator.ui.discovery.DiscoveryViewportSnapshot
-import cn.anitabi.navigator.ui.discovery.DiscoveryViewportToken
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.discovery.rescoped
-import cn.anitabi.navigator.ui.search.SearchUiState
+import cn.anitabi.navigator.ui.home.HomeFixture.MISSING_DETAILS
+import cn.anitabi.navigator.ui.home.HomeFixture.POINTS_PER_SUBJECT
+import cn.anitabi.navigator.ui.home.HomeFixture.SOURCE_URL
+import cn.anitabi.navigator.ui.home.HomeFixture.SUBJECT_101
+import cn.anitabi.navigator.ui.home.HomeFixture.fixture
+import cn.anitabi.navigator.ui.home.HomeFixture.id
+import cn.anitabi.navigator.ui.home.HomeFixture.points
+import cn.anitabi.navigator.ui.home.layers.GroupHeading
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
 import cn.anitabi.navigator.ui.sheet.SheetStages
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -96,7 +94,7 @@ class MapHomeScreenTest {
     val composeRule = createComposeRule()
 
     @Test fun searchOpensFromTheCardAndCancelGoesBack() {
-        val harness = Harness()
+        val harness = HomeHarness()
         show(harness)
         composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed().performClick()
         composeRule.onNodeWithTag(TestTags.SEARCH_FIELD).assertIsDisplayed()
@@ -106,7 +104,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun keyboardSearchStaysLocalAndBangumiNeedsATap() {
-        val harness = Harness()
+        val harness = HomeHarness()
         show(harness)
         harness.open(DiscoveryPanel.Search)
         composeRule.onNodeWithTag(TestTags.SEARCH_FIELD).performTextInput("Synthetic")
@@ -118,7 +116,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun areaChipOpensTheWorkAndAddAllAsksOnce() {
-        val harness = Harness()
+        val harness = HomeHarness()
         show(harness)
         composeRule.onNodeWithTag(TestTags.workChip(101)).assertIsDisplayed().performClick()
         composeRule.onNodeWithText(SUBJECT_101).assertIsDisplayed()
@@ -128,7 +126,7 @@ class MapHomeScreenTest {
 
     @Test fun aWorkThatIsAllInTheTripIsTakenOutAgainByTheSameButton() {
         val all = points.filter { it.subjectId == 101L }.map { it.id }.toSet()
-        val harness = Harness(selected = all + id(102, 0))
+        val harness = HomeHarness(selected = all + id(102, 0))
         show(harness)
         harness.open(DiscoveryPanel.Subject(101))
         composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).assert(hasText(WorkCopy.REMOVE_ALL)).assertIsEnabled().performClick()
@@ -138,7 +136,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun planNeedsSpotsOnOneMap() {
-        val harness = Harness(selected = setOf(id(101, 0)))
+        val harness = HomeHarness(selected = setOf(id(101, 0)))
         show(harness)
         composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertIsDisplayed()
         composeRule.onNodeWithText(TripCopy.pill(1)).performClick()
@@ -155,14 +153,14 @@ class MapHomeScreenTest {
     }
 
     @Test fun theOneMapIsBuiltOnceWithoutAConsentStep() {
-        val harness = Harness()
+        val harness = HomeHarness()
         show(harness)
         composeRule.onNodeWithTag(TestTags.DISCOVERY_MAP).assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(1, harness.totalFakeMaps) }
     }
 
     @Test fun mapFailureOffersRetryInsteadOfAList() {
-        val harness = Harness(initial = fixture().copy(listMode = true, mapFailed = true))
+        val harness = HomeHarness(initial = fixture().copy(listMode = true, mapFailed = true))
         show(harness)
         composeRule.onNodeWithTag(TestTags.DISCOVERY_MAP).assertDoesNotExist()
         composeRule.onNodeWithTag(TestTags.MAP_RETRY).assertIsDisplayed().performClick()
@@ -171,7 +169,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun wideWindowShowsTheCardAsASidePanel() {
-        val harness = Harness()
+        val harness = HomeHarness()
         show(harness, width = 900.dp, height = 600.dp)
         val bounds = composeRule.onNodeWithTag(TestTags.SHEET).assertIsDisplayed().getUnclippedBoundsInRoot()
         assertEquals(Size.sideSheetWidth.value, (bounds.right - bounds.left).value, 1f)
@@ -180,7 +178,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun shortLandscapeKeepsSearchTripAndMapControlsReachable() {
-        val harness = Harness(selected = setOf(id(101, 0), id(101, 1)))
+        val harness = HomeHarness(selected = setOf(id(101, 0), id(101, 1)))
         show(harness, width = 640.dp, height = 360.dp)
         composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertIsDisplayed()
@@ -189,7 +187,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun aBarAtTheEndOfALandscapeWindowCoversNoControl() {
-        val harness = Harness(selected = setOf(id(101, 0)))
+        val harness = HomeHarness(selected = setOf(id(101, 0)))
         show(harness, width = 640.dp, height = 360.dp, bars = Insets.of(0, 0, SIDE_BAR, 0))
         val home = composeRule.onNodeWithTag(TestTags.HOME).getUnclippedBoundsInRoot()
         val sheet = composeRule.onNodeWithTag(TestTags.SHEET).getUnclippedBoundsInRoot()
@@ -201,7 +199,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun aBarAtTheStartOfALandscapeWindowCoversNothingOfThePanel() {
-        val harness = Harness(selected = setOf(id(101, 0)))
+        val harness = HomeHarness(selected = setOf(id(101, 0)))
         show(harness, width = 640.dp, height = 360.dp, bars = Insets.of(SIDE_BAR, 0, 0, 0))
         val home = composeRule.onNodeWithTag(TestTags.HOME).getUnclippedBoundsInRoot()
         val sheet = composeRule.onNodeWithTag(TestTags.SHEET).getUnclippedBoundsInRoot()
@@ -213,7 +211,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun locateControlSaysWhileItIsLocatingAndStaysTappable() {
-        val harness = Harness()
+        val harness = HomeHarness()
         show(harness)
         val locate = composeRule.onNodeWithTag(TestTags.MAP_LOCATE)
         locate.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
@@ -226,11 +224,50 @@ class MapHomeScreenTest {
     }
 
     @Test fun largeFontAndDarkThemeKeepTheMainActionsReachable() {
-        val harness = Harness(selected = setOf(id(101, 0), id(101, 1)))
+        val harness = HomeHarness(selected = setOf(id(101, 0), id(101, 1)))
         show(harness, fontScale = 1.3f, dark = true)
         composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertIsDisplayed().performClick()
         composeRule.onNodeWithTag(TestTags.TRIP_PLAN).assertIsDisplayed().assertIsEnabled()
+    }
+
+    @Test fun largeTextInALowWindowCutsNothingOfTheWorkCard() {
+        val harness = HomeHarness()
+        show(harness, width = 320.dp, height = 520.dp, fontScale = 2f, bars = Insets.NONE)
+        harness.open(DiscoveryPanel.Subject(101))
+        listOf(SUBJECT_101, WorkCopy.ALL_POINTS, ScopeCopy.PIN, WorkCopy.ADD_ALL).forEach(::assertNotCut)
+
+        val card = composeRule.onNodeWithTag(TestTags.SHEET).getUnclippedBoundsInRoot()
+        val list = composeRule.onNodeWithTag(TestTags.SHEET_LIST).getUnclippedBoundsInRoot()
+        val pin = composeRule.onNodeWithTag(TestTags.WORK_PIN).getUnclippedBoundsInRoot()
+        val add = composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).getUnclippedBoundsInRoot()
+        assertTrue("$pin above $add", pin.bottom < add.top)
+        assertTrue("$add in $card", add.bottom <= card.bottom)
+        assertTrue("a row of the list is left: $list", list.bottom - list.top >= Size.rowMin - 1.dp)
+        composeRule.runOnIdle { assertEquals(PanelDetent.HALF, harness.state.panel.presentation.detent) }
+    }
+
+    @Test fun largeTextKeepsNamesWholeWhereSomethingStandsBesideThem() {
+        val trip = "Synthetic trip to several places"
+        val harness = HomeHarness(ongoing = OngoingTrip(trip, 1, 3))
+        show(harness, fontScale = 2f, bars = Insets.NONE)
+        assertNotCut(trip)
+        composeRule.onNodeWithText(HomeCopy.BACK_TO_NAV).performClick()
+        composeRule.runOnIdle { assertEquals(1, harness.resumeRequests) }
+
+        harness.open(DiscoveryPanel.Point(id(101, 0)))
+        assertNotCut(SUBJECT_101)
+        assertNotCut("EP01")
+    }
+
+    @Test fun aGroupNameTakesASecondLineAndKeepsItsCount() {
+        val name = "Synthetic group with a name that is longer than its row · 128"
+        composeRule.setContent {
+            AnitabiTheme(appearance = AppAppearance.LIGHT) {
+                Box(Modifier.requiredSize(240.dp, 480.dp)) { GroupHeading(name, onClick = {}) }
+            }
+        }
+        assertNotCut(name)
     }
 
     @Test fun messageShowsWhileTheCardIsSmallAndThenGoesAway() {
@@ -240,7 +277,7 @@ class MapHomeScreenTest {
             message = message,
             panel = base.panel.remember(base.panel.current.key, base.panel.presentation.copy(detent = PanelDetent.COLLAPSED)),
         )
-        val harness = Harness(initial = small)
+        val harness = HomeHarness(initial = small)
         composeRule.mainClock.autoAdvance = false
         show(harness)
         composeRule.mainClock.advanceTimeBy(100)
@@ -252,7 +289,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun handleStepsTheCardAndBackClosesLayersInOrder() {
-        val harness = Harness()
+        val harness = HomeHarness()
         show(harness)
         composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
         composeRule.runOnIdle { assertEquals(PanelDetent.EXPANDED, harness.state.panel.presentation.detent) }
@@ -270,7 +307,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun aSwipeUpInTheListOpensTheCardBeforeTheListScrolls() {
-        val harness = Harness()
+        val harness = HomeHarness()
         show(harness)
         harness.open(DiscoveryPanel.Subject(101))
         composeRule.waitForIdle()
@@ -295,7 +332,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun pullingDownAListAtItsTopLowersTheCard() {
-        val harness = Harness()
+        val harness = HomeHarness()
         show(harness)
         harness.open(DiscoveryPanel.Subject(101))
         composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
@@ -313,7 +350,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun scrollingToARowWithoutAFingerLeavesTheCardAlone() {
-        val harness = Harness()
+        val harness = HomeHarness()
         show(harness)
         harness.open(DiscoveryPanel.Subject(101))
         composeRule.waitForIdle()
@@ -364,7 +401,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun nearbyAsksForLocationFirst() {
-        val harness = Harness()
+        val harness = HomeHarness()
         show(harness)
         composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasText(HomeCopy.NEARBY_OFF))
         composeRule.onNodeWithText(HomeCopy.NEARBY_ON).performClick()
@@ -373,7 +410,7 @@ class MapHomeScreenTest {
 
     @Test fun nearbyKeepsItsPlaceInTheListFromTheQuestionToThePlaces() {
         // The message about the network stays above, so the list is scrolled and not at its top.
-        val harness = Harness(fixture().let { it.copy(viewportSnapshot = null, data = it.data.copy(error = DiscoveryError.NETWORK)) })
+        val harness = HomeHarness(fixture().let { it.copy(viewportSnapshot = null, data = it.data.copy(error = DiscoveryError.NETWORK)) })
         show(harness)
         val title = composeRule.onNodeWithText(HomeCopy.NEARBY)
         composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToKey("nearby-title")
@@ -426,7 +463,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun failedAndPartialDataSayWhatIsMissing() {
-        val harness = Harness(initial = fixture().copy(data = DiscoveryState(initialized = true)))
+        val harness = HomeHarness(initial = fixture().copy(data = DiscoveryState(initialized = true)))
         show(harness)
         composeRule.onNodeWithText(WorkCopy.COULD_NOT_LOAD).assertIsDisplayed()
         composeRule.onNodeWithText(CommonCopy.RETRY).performClick()
@@ -445,7 +482,7 @@ class MapHomeScreenTest {
 
     @Test fun aRestoredCardWaitsForItsWorkBeforeItSaysThatItFailed() {
         val loaded = fixture()
-        val harness = Harness(initial = loaded.copy(data = DiscoveryState(), pointsById = emptyMap()))
+        val harness = HomeHarness(initial = loaded.copy(data = DiscoveryState(), pointsById = emptyMap()))
         show(harness)
         // After a restart the card is open again before the places have been read.
         harness.open(DiscoveryPanel.Subject(101))
@@ -465,7 +502,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun spotWithoutDetailsCanStillBeAddedAndLinksOpenOnlyOnTap() {
-        val harness = Harness()
+        val harness = HomeHarness()
         show(harness)
         harness.open(DiscoveryPanel.Point(MISSING_DETAILS))
         composeRule.onNodeWithText(WorkCopy.COULD_NOT_LOAD).assertIsDisplayed()
@@ -486,7 +523,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun imagesOffKeepsEverySpotAndItsRow() {
-        val harness = Harness(imagesEnabled = false)
+        val harness = HomeHarness(imagesEnabled = false)
         show(harness)
         harness.open(DiscoveryPanel.Subject(102))
         val last = id(102, POINTS_PER_SUBJECT - 1)
@@ -496,7 +533,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun groupsFoldAndEpisodeModeKeepsTheTrip() {
-        val harness = Harness(selected = setOf(id(101, 0)))
+        val harness = HomeHarness(selected = setOf(id(101, 0)))
         show(harness)
         harness.open(DiscoveryPanel.Subject(101))
         composeRule.onNodeWithTag(TestTags.pointRow(id(101, 0))).assertExists()
@@ -509,7 +546,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun aWorkKeptOnTheMapStaysInThePillUntilEverythingIsShown() {
-        val harness = Harness()
+        val harness = HomeHarness()
         show(harness)
         harness.open(DiscoveryPanel.Subject(101))
         composeRule.onNodeWithTag(TestTags.WORK_PIN).assert(hasText(ScopeCopy.PIN)).performClick()
@@ -531,7 +568,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun bothPillsStandAboveTheCardAtTheSameTime() {
-        val harness = Harness(initial = fixture().copy(pinnedSubjectIds = listOf(101)).rescoped(), selected = setOf(id(101, 0)))
+        val harness = HomeHarness(initial = fixture().copy(pinnedSubjectIds = listOf(101)).rescoped(), selected = setOf(id(101, 0)))
         show(harness)
         val scope = composeRule.onNodeWithTag(TestTags.SCOPE_PILL).assertIsDisplayed().getUnclippedBoundsInRoot()
         val trip = composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -541,7 +578,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun theCardsHeightIsNotAddedTwiceWhileATripPillLeaves() {
-        val harness = Harness(initial = fixture().copy(pinnedSubjectIds = listOf(101)).rescoped(), selected = setOf(id(101, 0)))
+        val harness = HomeHarness(initial = fixture().copy(pinnedSubjectIds = listOf(101)).rescoped(), selected = setOf(id(101, 0)))
         show(harness)
         val before = composeRule.onNodeWithTag(TestTags.SCOPE_PILL).getUnclippedBoundsInRoot().top
         composeRule.mainClock.autoAdvance = false
@@ -555,7 +592,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun anOpenWorkStaysAfterThePinsAreLetGo() {
-        val harness = Harness(initial = fixture().copy(pinnedSubjectIds = listOf(102)).rescoped())
+        val harness = HomeHarness(initial = fixture().copy(pinnedSubjectIds = listOf(102)).rescoped())
         show(harness)
         harness.open(DiscoveryPanel.Subject(101))
         harness.open(DiscoveryPanel.Shown)
@@ -565,7 +602,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun theWorkCardListsItsSeriesAndPinsAllOfIt() {
-        val harness = Harness()
+        val harness = HomeHarness()
         show(harness)
         harness.open(DiscoveryPanel.Subject(101), series = SeriesResult.Found(SeriesGroup(listOf(101, 102))))
         composeRule.onNodeWithText(ScopeCopy.series(1)).assertIsDisplayed()
@@ -578,7 +615,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun aRelatedWorkIsPinnedByItsChip() {
-        val harness = Harness()
+        val harness = HomeHarness()
         show(harness)
         harness.open(DiscoveryPanel.Subject(101), series = SeriesResult.Found(SeriesGroup(listOf(101), related = listOf(102))))
         composeRule.onNodeWithText(ScopeCopy.RELATED).assertIsDisplayed()
@@ -589,7 +626,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun aSeriesThatCouldNotBeLookedUpOffersARetry() {
-        val harness = Harness()
+        val harness = HomeHarness()
         show(harness)
         harness.open(DiscoveryPanel.Subject(101), series = SeriesResult.Failed)
         composeRule.onNodeWithText(ScopeCopy.SERIES_FAILED).assertIsDisplayed()
@@ -598,7 +635,7 @@ class MapHomeScreenTest {
     }
 
     @Test fun theLayersMenuSwitchesSeriesAndLeadsToTheChoiceOfWorks() {
-        val harness = Harness()
+        val harness = HomeHarness()
         show(harness)
         composeRule.onNodeWithTag(TestTags.MAP_LAYERS).performClick()
         composeRule.onNodeWithTag(TestTags.LAYERS_AUTO_SERIES).assertIsOn().performClick()
@@ -608,11 +645,20 @@ class MapHomeScreenTest {
         composeRule.onNodeWithTag(TestTags.LAYERS_CHOOSE).assertDoesNotExist()
     }
 
+    /** The words are on screen from the first to the last. */
+    private fun assertNotCut(text: String) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertFalse("$text is cut at its end", layout.didOverflowHeight || (0 until layout.lineCount).any(layout::isLineEllipsized))
+    }
+
     private fun sheetHeight(): Dp = composeRule.onNodeWithTag(TestTags.SHEET).getUnclippedBoundsInRoot().let { it.bottom - it.top }
 
     /** [bars] are the system bars the window is told it has; without them it has those of the device. */
     private fun show(
-        harness: Harness,
+        harness: HomeHarness,
         width: Dp = 360.dp,
         height: Dp = 720.dp,
         fontScale: Float = 1f,
@@ -633,145 +679,8 @@ class MapHomeScreenTest {
         }
     }
 
-    private class Harness(
-        initial: DiscoveryUiState = fixture(),
-        selected: Set<String> = emptySet(),
-        imagesEnabled: Boolean = true,
-    ) {
-        var state by mutableStateOf(initial)
-        var selectedIds by mutableStateOf(selected)
-        var query by mutableStateOf("")
-        var imagesEnabled by mutableStateOf(imagesEnabled)
-        var addAllRequests = 0
-        var planRequests = 0
-        var retryRequests = 0
-        var refreshRequests = 0
-        var locateRequests = 0
-        var bangumiRequests = 0
-        var messagesShown = 0
-        var seriesRetries = 0
-        var totalFakeMaps = 0
-        val openedUris = mutableListOf<String>()
-        var opensUris = true
-        val uriHandler = object : UriHandler {
-            override fun openUri(uri: String) {
-                require(opensUris) { "No app takes the address" }
-                openedUris += uri
-            }
-        }
-
-        fun open(panel: DiscoveryPanel, series: SeriesResult? = null) {
-            val found = (panel as? DiscoveryPanel.Subject)?.takeIf { series != null }?.let { DiscoverySeries(it.subjectId, series) }
-            state = state.copy(panel = state.panel.open(panel), series = found).rescoped()
-        }
-        private fun pin(ids: List<Long>) { state = state.copy(pinnedSubjectIds = ids).rescoped() }
-        private fun toggle(id: String) { selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id }
-
-        @Composable
-        fun Content(dark: Boolean) {
-            MapHomeScreen(
-                ui = HomeUi(
-                    discovery = state,
-                    selection = selectionOf(selectedIds).copy(query = query),
-                    imagesEnabled = imagesEnabled,
-                    darkTheme = dark,
-                    // Synthetic split: low longitudes in Japan, high ones in mainland China.
-                    classify = { if (it.longitude < 12) TerritoryRegion.JAPAN else TerritoryRegion.MAINLAND_CHINA },
-                ),
-                actions = HomeActions(
-                    onDetent = { detent ->
-                        state = state.copy(panel = state.panel.remember(state.panel.current.key, state.panel.presentation.copy(detent = detent)))
-                    },
-                    onPanelPresentation = { key, reported ->
-                        state = state.copy(panel = state.panel.remember(key, state.panel.withListPosition(key, reported)))
-                    },
-                    onBack = { state = state.copy(panel = state.panel.back()).rescoped() },
-                    onSetPinned = { ids, pinned -> pin(if (pinned) (state.pinnedSubjectIds + ids).distinct() else state.pinnedSubjectIds - ids.toSet()) },
-                    onClearPins = { pin(emptyList()) },
-                    onOpenShown = { open(DiscoveryPanel.Shown) },
-                    onAutoSeries = { state = state.copy(autoSeries = it) },
-                    onRetrySeries = { seriesRetries++ },
-                    onOpenSearch = { open(DiscoveryPanel.Search) },
-                    onQuery = { query = it },
-                    onSearchBangumi = { bangumiRequests++ },
-                    onSubject = { open(DiscoveryPanel.Subject(it)) },
-                    onPoint = { id, _ -> open(DiscoveryPanel.Point(id)) },
-                    onTogglePoint = { toggle(it.id) },
-                    onRemoveSelected = { toggle(it) },
-                    onOpenTrip = { open(DiscoveryPanel.Trip) },
-                    onOpenTrips = { open(DiscoveryPanel.Trips) },
-                    onGroupByEpisode = { state = state.copy(groupByEpisode = it) },
-                    onAddAll = { addAllRequests++; 3 },
-                    onRemoveAll = { id -> chosenPointIds(id, selectedIds).also { selectedIds = selectedIds - it }.size },
-                    onPlan = { planRequests++ },
-                    onImagesEnabled = { imagesEnabled = it },
-                    onLocate = { locateRequests++ },
-                    onRefresh = { refreshRequests++ },
-                    onMessageShown = { messagesShown++; state = state.copy(message = null) },
-                    onRetryMap = { retryRequests++; state = state.copy(listMode = false, mapFailed = false) },
-                ),
-                mapContent = { modifier ->
-                    DisposableEffect(Unit) {
-                        totalFakeMaps++
-                        onDispose { }
-                    }
-                    Box(modifier.background(Color.LightGray))
-                },
-            )
-        }
-    }
-
     private companion object {
-        const val POINTS_PER_SUBJECT = 16
-
         /** As wide as the bar with three buttons, which stands at a side in landscape. */
         const val SIDE_BAR = 48
-        const val SUBJECT_101 = "Synthetic Subject 101"
-        const val SOURCE_URL = "https://example.com/synthetic-source"
-        const val MISSING_DETAILS = "102::point-missing"
-
-        fun id(subject: Long, index: Int) = "$subject::point-$index"
-
-        // No downloaded names, coordinates, images, or provider responses are used.
-        val points = listOf(101L, 102L).flatMap { subject ->
-            (0 until POINTS_PER_SUBJECT).map { index ->
-                DiscoveryPoint(
-                    subject, "point-$index", GeoPoint(0.0, index.toDouble()),
-                    name = "Synthetic Point $subject-$index", detailsVersion = "fixture",
-                    groupName = if (index < 8) "Synthetic Group A" else "Synthetic Group B",
-                    episode = if (index < 8) "1" else "2",
-                    source = "Synthetic source", sourceUrl = SOURCE_URL,
-                )
-            }
-        } + DiscoveryPoint(102L, "point-missing", GeoPoint(0.0, 3.5))
-        val subjects = listOf(101L, 102L).map { id ->
-            DiscoverySubject(Anime(id, "Synthetic Subject $id"), city = "Test City", pointIds = points.filter { it.subjectId == id }.map { it.id })
-        }
-
-        fun fixture(): DiscoveryUiState {
-            val snapshot = DiscoverySnapshot("fixture", 1, 2, subjects, points, loadedPages = setOf(0), endVersionVerified = true)
-            return DiscoveryUiState(
-                data = DiscoveryState(snapshot = snapshot, initialized = true),
-                pointsById = points.associateBy { it.id },
-                viewportSnapshot = DiscoveryViewportSnapshot(DiscoveryViewportToken(), points.map { it.id }.toSet()),
-                recentSubjectIds = listOf(102),
-            )
-        }
-
-        /** The shared selection as SearchViewModel holds it: per-work data plus scoped point ids. */
-        fun selectionOf(scopedIds: Set<String>): SearchUiState {
-            if (scopedIds.isEmpty()) return SearchUiState()
-            val bySubject = subjects.filter { subject -> scopedIds.any { it.startsWith("${subject.id}::") } }
-            return SearchUiState(
-                selectedAnimeData = bySubject.associate { subject ->
-                    subject.id to PilgrimageData(
-                        subject.anime,
-                        points.filter { it.subjectId == subject.id }.map { it.toPilgrimagePoint().copy(id = it.rawId) },
-                        subject.pointIds.size,
-                    )
-                },
-                selectedPointIds = scopedIds,
-            )
-        }
     }
 }

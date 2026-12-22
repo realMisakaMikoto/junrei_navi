@@ -34,7 +34,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.data.images.AnitabiImageVariant
 import cn.anitabi.navigator.ui.TestTags
@@ -109,7 +108,10 @@ internal fun WorkRow(title: String, subtitle: String?, imageUrl: String?, onClic
     )
 }
 
-/** Group heading inside a work or trip list, optionally collapsible. */
+/**
+ * Group heading inside a work or trip list, optionally collapsible. The count of the group stands
+ * at the end of [text], so a long name goes on in the next line instead of being cut.
+ */
 @Composable
 internal fun GroupHeading(
     text: String,
@@ -135,7 +137,7 @@ internal fun GroupHeading(
             WorkDot(color)
             Spacer(Modifier.width(Space.s))
         }
-        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = c.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, Modifier.weight(1f).padding(vertical = Space.xxs), style = MaterialTheme.typography.titleSmall, color = c.inkMuted)
         trailing()
     }
 }

@@ -35,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -107,7 +106,7 @@ internal fun SearchCapsule(hint: String, onClick: () -> Unit, modifier: Modifier
     ) {
         Icon(Icons.Rounded.Search, contentDescription = null, tint = c.inkMuted, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(Space.s))
-        Text(hint, style = MaterialTheme.typography.bodyLarge, color = c.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(hint, Modifier.padding(vertical = Space.xs), style = MaterialTheme.typography.bodyLarge, color = c.inkMuted)
     }
 }
 
@@ -174,15 +173,21 @@ private fun HomeBody(ctx: LayerContext) {
     }
 }
 
-/** The trip under way, on its own block so it is the first thing seen. */
+/**
+ * The trip under way, on its own block so it is the first thing seen. In large text the way back
+ * goes below the trip's name, which would otherwise be left with a few characters a line.
+ */
 @Composable
 internal fun OngoingRow(trip: OngoingTrip, onResume: () -> Unit, modifier: Modifier = Modifier) {
+    val isBelow = isLargeText()
     RowGroup(modifier.padding(top = Space.xs, bottom = Space.xs)) {
         ListRow(
             title = trip.title,
             onClick = onResume,
             subtitle = listOf(HomeCopy.ONGOING, TripsCopy.progress(trip.done, trip.total)).joinToString(" · "),
-            trailing = { TextAction(HomeCopy.BACK_TO_NAV, onResume) },
+            trailing = if (isBelow) null else ({ TextAction(HomeCopy.BACK_TO_NAV, onResume) }),
         )
+        // The action keeps room around its own words, and with that they start where the name does.
+        if (isBelow) TextAction(HomeCopy.BACK_TO_NAV, onResume, Modifier.padding(start = Space.xxs, bottom = Space.xxs))
     }
 }

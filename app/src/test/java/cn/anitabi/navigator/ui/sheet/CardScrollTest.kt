@@ -12,7 +12,8 @@ import org.junit.Test
 
 /** A finger on the list of the bottom card, with a list that only knows how far it is scrolled. */
 class CardScrollTest {
-    private val heights = SheetStages.heights(container = 2000f, compactContent = 200f, mediumRatio = 0.46f, topGap = 150f)
+    private val heights =
+        SheetStages.heights(container = 2000f, compactContent = 200f, mediumContent = 400f, mediumRatio = 0.46f, topGap = 150f)
 
     @Test
     fun aSwipeUpOpensAHalfOpenCardBeforeTheListScrolls() = card(heights.medium) {

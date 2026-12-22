@@ -18,8 +18,8 @@ data class SheetHeights(val compact: Float, val medium: Float, val expanded: Flo
 
 /**
  * Pure stage math for the bottom card, kept free of Compose so it is unit tested.
- * Stage heights are fixed fractions of the window (never derived from the map),
- * which keeps "viewport -> card height -> map padding" from feeding back into itself.
+ * Stage heights come from the window and from the card's own header and footer, never from the
+ * map, which keeps "viewport -> card height -> map padding" from feeding back into itself.
  */
 object SheetStages {
     /** The neighbouring stage in [direction] (+1 taller, -1 shorter), or [from] at either end. */
@@ -32,10 +32,14 @@ object SheetStages {
     /** Fling speed (px/s) above which the card moves one stage in the fling direction. */
     const val FLING_VELOCITY_PX = 1_200f
 
-    fun heights(container: Float, compactContent: Float, mediumRatio: Float, topGap: Float): SheetHeights {
+    /**
+     * [compactContent] is what the smallest card shows and [mediumContent] the least a half-open
+     * one has to: in large text or in a low window that can be more than its [mediumRatio] gives.
+     */
+    fun heights(container: Float, compactContent: Float, mediumContent: Float, mediumRatio: Float, topGap: Float): SheetHeights {
         val expanded = (container - topGap).coerceAtLeast(0f)
         val compact = compactContent.coerceIn(0f, expanded)
-        val medium = (container * mediumRatio).coerceIn(compact, expanded)
+        val medium = (container * mediumRatio).coerceAtLeast(mediumContent).coerceIn(compact, expanded)
         return SheetHeights(compact = compact, medium = medium, expanded = expanded)
     }
 
