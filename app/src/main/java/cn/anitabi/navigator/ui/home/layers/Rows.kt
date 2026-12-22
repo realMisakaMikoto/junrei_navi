@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
@@ -111,6 +112,7 @@ internal fun WorkRow(title: String, subtitle: String?, imageUrl: String?, onClic
 /**
  * Group heading inside a work or trip list, optionally collapsible. The count of the group stands
  * at the end of [text], so a long name goes on in the next line instead of being cut.
+ * [onClickLabel] tells a screen reader what a tap does.
  */
 @Composable
 internal fun GroupHeading(
@@ -118,6 +120,7 @@ internal fun GroupHeading(
     modifier: Modifier = Modifier,
     color: Color? = null,
     onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
     trailing: @Composable () -> Unit = {},
 ) {
     val c = LocalAppColors.current
@@ -128,9 +131,10 @@ internal fun GroupHeading(
             .heightIn(min = Size.touch)
             .bleed(ROW_BLEED)
             .clip(Shapes.row)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick) else Modifier)
             .padding(horizontal = ROW_BLEED)
-            .semantics { heading() },
+            // Merged, so that the heading a screen reader jumps to is the one with the words.
+            .semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (color != null) {
@@ -154,7 +158,12 @@ internal fun Screenshot(url: String?, description: String?, modifier: Modifier =
             .padding(top = Space.xs)
             .then(if (opens) Modifier.pressScale(interaction, pressedScale = 0.985f) else Modifier)
             .clip(Shapes.screenshot)
-            .then(if (opens) Modifier.clickable(interaction, LocalIndication.current, onClick = requireNotNull(onClick)) else Modifier)
+            .then(
+                if (opens) Modifier.clickable(
+                    interaction, LocalIndication.current,
+                    onClickLabel = PointCopy.VIEW_IMAGE, role = Role.Button, onClick = requireNotNull(onClick),
+                ) else Modifier,
+            )
             .aspectRatio(16f / 9f),
         description = description,
         contentScale = ContentScale.Crop,

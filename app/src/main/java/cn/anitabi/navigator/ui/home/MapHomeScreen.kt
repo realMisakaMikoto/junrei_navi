@@ -173,7 +173,7 @@ private fun BoxScope.HomeOverlay(
             InkMenu(expanded = layers, onDismissRequest = { layers = false }) { LayersMenu(ui, actions, close = { layers = false }) }
         }
     }
-    val rotated = bearing.mod(360f).let { it > 1f && it < 359f }
+    val rotated = !d.listMode && bearing.mod(360f).let { it > 1f && it < 359f }
     AnimatedVisibility(
         visible = rotated,
         modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = insets.end),
@@ -204,11 +204,14 @@ private fun CountPill(count: Int, visible: Boolean, pill: @Composable (Int) -> U
 
 @Composable
 private fun LayersMenu(ui: HomeUi, actions: HomeActions, close: () -> Unit) {
+    // The card that chooses the works may be the open one. Asked once, when the menu opens: a tap
+    // on the entry opens that card, and the entry stays where it is while the menu fades away.
+    val leadsToChoice = remember { ui.discovery.panel.current != DiscoveryPanel.Shown }
     Column(Modifier.width(280.dp).padding(vertical = Space.xs)) {
         Column(Modifier.padding(horizontal = Space.l)) {
             SwitchRow(HomeCopy.SHOW_SCREENSHOTS, ui.imagesEnabled, actions.onImagesEnabled)
             SwitchRow(ScopeCopy.AUTO_SERIES, ui.discovery.autoSeries, actions.onAutoSeries, Modifier.testTag(TestTags.LAYERS_AUTO_SERIES))
         }
-        InkMenuItem(ScopeCopy.CHOOSE, { close(); actions.onOpenShown() }, Modifier.testTag(TestTags.LAYERS_CHOOSE))
+        if (leadsToChoice) InkMenuItem(ScopeCopy.CHOOSE, { close(); actions.onOpenShown() }, Modifier.testTag(TestTags.LAYERS_CHOOSE))
     }
 }

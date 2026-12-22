@@ -49,7 +49,9 @@ internal fun ActionHeader(
         if (isBelow) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = LocalAppColors.current.inkMuted)
+                    if (subtitle != null) {
+                        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = LocalAppColors.current.inkMuted)
+                    }
                 }
                 action()
             }

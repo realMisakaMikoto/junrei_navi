@@ -53,7 +53,8 @@ internal fun workLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
                 subtitle = subject?.let { listOfNotNull(it.city, CommonCopy.points(points.size)).joinToString(" · ") },
                 onClose = ctx.actions.onBack,
                 color = subject?.let { workColor(it.color, subjectId) },
-                action = if (points.isEmpty()) null else {
+                // Without a map on screen there is nothing the places could be framed on.
+                action = if (points.isEmpty() || ctx.discovery.listMode) null else {
                     { TextAction(WorkCopy.ALL_POINTS, { ctx.actions.onFitSubject(subjectId) }, Modifier.testTag(TestTags.WORK_ALL_POINTS)) }
                 },
             )
@@ -86,10 +87,11 @@ private fun WorkActions(ctx: LayerContext, subjectId: Long, remaining: Int) {
 @Composable
 private fun AllPlacesButton(ctx: LayerContext, subjectId: Long, remaining: Int, onAdd: (Long) -> Int, modifier: Modifier = Modifier) {
     val tagged = modifier.testTag(TestTags.WORK_ADD_ALL)
+    val tell = { count: Int, words: (Int) -> String -> if (count > 0) ctx.toast(words(count)) }
     if (remaining > 0) {
-        InkButton(WorkCopy.ADD_ALL, { onAdd(subjectId).takeIf { it > 0 }?.let { ctx.toast(WorkCopy.addedAll(it)) } }, tagged)
+        InkButton(WorkCopy.ADD_ALL, { tell(onAdd(subjectId), WorkCopy::addedAll) }, tagged)
     } else {
-        OutlineButton(WorkCopy.REMOVE_ALL, { ctx.actions.onRemoveAll(subjectId).takeIf { it > 0 }?.let { ctx.toast(WorkCopy.removedAll(it)) } }, tagged)
+        OutlineButton(WorkCopy.REMOVE_ALL, { tell(ctx.actions.onRemoveAll(subjectId), WorkCopy::removedAll) }, tagged)
     }
 }
 
@@ -127,6 +129,7 @@ private fun WorkBody(ctx: LayerContext, subjectId: Long, points: List<DiscoveryP
                 GroupHeading(
                     text = "$name · ${entries.size}",
                     onClick = { collapsed = if (isCollapsed) collapsed - key else collapsed + key },
+                    onClickLabel = if (isCollapsed) CommonCopy.EXPAND else CommonCopy.COLLAPSE,
                     trailing = { FoldArrow(isCollapsed) },
                     modifier = rowMotion().semantics { stateDescription = if (isCollapsed) CommonCopy.FOLDED else CommonCopy.UNFOLDED },
                 )

@@ -79,6 +79,7 @@ object PointCopy {
     const val OPEN_LINK = "打开链接"
     const val LINK_FAILED = "没能打开链接"
     const val NO_IMAGE = "没有截图"
+    const val VIEW_IMAGE = "看大图"
     const val STRAIGHT = "直线距离"
     fun source(name: String) = "来源：$name"
     fun overlap(n: Int) = "这里有 $n 个地点"

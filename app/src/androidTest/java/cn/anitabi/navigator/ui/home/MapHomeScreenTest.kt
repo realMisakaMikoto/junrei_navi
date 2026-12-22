@@ -15,11 +15,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -28,8 +30,10 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasParent
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -61,6 +65,7 @@ import cn.anitabi.navigator.ui.copy.PermissionCopy
 import cn.anitabi.navigator.ui.copy.PointCopy
 import cn.anitabi.navigator.ui.copy.ScopeCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.copy.SheetCopy
 import cn.anitabi.navigator.ui.copy.TripCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.design.Size
@@ -166,6 +171,23 @@ class MapHomeScreenTest {
         composeRule.onNodeWithTag(TestTags.MAP_RETRY).assertIsDisplayed().performClick()
         composeRule.runOnIdle { assertEquals(1, harness.retryRequests) }
         composeRule.onNodeWithTag(TestTags.DISCOVERY_MAP).assertIsDisplayed()
+    }
+
+    @Test fun whatOnlyMovesTheMapIsNotOfferedWhileThereIsNoMap() {
+        val harness = HomeHarness(initial = fixture().copy(listMode = true, mapFailed = true))
+        show(harness)
+        val list = composeRule.onNodeWithTag(TestTags.SHEET_LIST)
+        list.performScrollToNode(hasTestTag(TestTags.HOME_TRIPS))
+        composeRule.onNodeWithText(HomeCopy.CITIES).assertDoesNotExist()
+        harness.open(DiscoveryPanel.Subject(101))
+        composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.WORK_ALL_POINTS).assertDoesNotExist()
+
+        composeRule.onNodeWithTag(TestTags.MAP_RETRY).performClick()
+        composeRule.onNodeWithTag(TestTags.WORK_ALL_POINTS).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.SHEET_CLOSE).performClick()
+        list.performScrollToNode(hasText(HomeCopy.CITIES))
+        composeRule.onNodeWithText(HomeCopy.CITIES).assertIsDisplayed()
     }
 
     @Test fun wideWindowShowsTheCardAsASidePanel() {
@@ -304,6 +326,19 @@ class MapHomeScreenTest {
         composeRule.runOnIdle { assertEquals(DiscoveryPanel.Subject(101), harness.state.panel.current) }
         composeRule.onNodeWithTag(TestTags.SHEET_CLOSE).performClick()
         composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed()
+    }
+
+    @Test fun theHandleSaysWhatItIsAndHowFarTheCardIsOpen() {
+        val harness = HomeHarness()
+        show(harness)
+        val handle = composeRule.onNodeWithTag(TestTags.SHEET_HANDLE)
+        handle.assertContentDescriptionEquals(SheetCopy.CARD)
+            .assert(hasStateDescription(SheetCopy.HALF_OPEN) and hasClickLabel(CommonCopy.EXPAND))
+        handle.performClick()
+        handle.assert(hasStateDescription(CommonCopy.UNFOLDED) and hasClickLabel(CommonCopy.COLLAPSE))
+        val panel = harness.state.panel
+        harness.state = harness.state.copy(panel = panel.remember(panel.presentation.copy(detent = PanelDetent.COLLAPSED)))
+        handle.assert(hasStateDescription(CommonCopy.FOLDED) and hasClickLabel(CommonCopy.EXPAND))
     }
 
     @Test fun aSwipeUpInTheListOpensTheCardBeforeTheListScrolls() {
@@ -537,7 +572,9 @@ class MapHomeScreenTest {
         show(harness)
         harness.open(DiscoveryPanel.Subject(101))
         composeRule.onNodeWithTag(TestTags.pointRow(id(101, 0))).assertExists()
-        composeRule.onNodeWithText("Synthetic Group A · 8").performClick()
+        val group = composeRule.onNodeWithText("Synthetic Group A · 8")
+        group.assert(isHeading() and hasStateDescription(CommonCopy.UNFOLDED) and hasClickLabel(CommonCopy.COLLAPSE)).performClick()
+        group.assert(hasStateDescription(CommonCopy.FOLDED) and hasClickLabel(CommonCopy.EXPAND))
         composeRule.onNodeWithTag(TestTags.pointRow(id(101, 0))).assertDoesNotExist()
         composeRule.onNodeWithText(WorkCopy.BY_EPISODE).performClick()
         composeRule.runOnIdle { assertTrue(harness.state.groupByEpisode) }
@@ -643,6 +680,11 @@ class MapHomeScreenTest {
         composeRule.onNodeWithTag(TestTags.LAYERS_CHOOSE).performClick()
         composeRule.onNodeWithText(ScopeCopy.TITLE).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.LAYERS_CHOOSE).assertDoesNotExist()
+
+        // The card it leads to is open now.
+        composeRule.onNodeWithTag(TestTags.MAP_LAYERS).performClick()
+        composeRule.onNodeWithTag(TestTags.LAYERS_AUTO_SERIES).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.LAYERS_CHOOSE).assertDoesNotExist()
     }
 
     /** The words are on screen from the first to the last. */
@@ -652,6 +694,10 @@ class MapHomeScreenTest {
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
         assertFalse("$text is cut at its end", layout.didOverflowHeight || (0 until layout.lineCount).any(layout::isLineEllipsized))
+    }
+
+    private fun hasClickLabel(label: String) = SemanticsMatcher("a tap is announced as $label") {
+        it.config.getOrNull(SemanticsActions.OnClick)?.label == label
     }
 
     private fun sheetHeight(): Dp = composeRule.onNodeWithTag(TestTags.SHEET).getUnclippedBoundsInRoot().let { it.bottom - it.top }

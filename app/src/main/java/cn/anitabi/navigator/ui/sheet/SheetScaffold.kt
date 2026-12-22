@@ -52,12 +52,16 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.SheetCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.Size
@@ -325,7 +329,10 @@ private fun CardBody(parts: SheetParts, modifier: Modifier, onFooterHeight: (Flo
     }
 }
 
-/** Tapping the handle steps the card; TalkBack gets explicit expand and collapse actions. */
+/**
+ * Tapping the handle steps the card. TalkBack says what it is and how far the card is open, and
+ * gets explicit expand and collapse actions.
+ */
 @Composable
 private fun ColumnScope.SheetHandle(detent: PanelDetent, onDetentChange: (PanelDetent) -> Unit) {
     val up = SheetStages.step(detent, 1)
@@ -337,8 +344,15 @@ private fun ColumnScope.SheetHandle(detent: PanelDetent, onDetentChange: (PanelD
                 interactionSource = null,
                 indication = null,
                 onClickLabel = if (detent == PanelDetent.EXPANDED) CommonCopy.COLLAPSE else CommonCopy.EXPAND,
+                role = Role.Button,
             ) { onDetentChange(if (detent == PanelDetent.EXPANDED) PanelDetent.HALF else up) }
             .semantics {
+                contentDescription = SheetCopy.CARD
+                stateDescription = when (detent) {
+                    PanelDetent.COLLAPSED -> CommonCopy.FOLDED
+                    PanelDetent.HALF -> SheetCopy.HALF_OPEN
+                    PanelDetent.EXPANDED -> CommonCopy.UNFOLDED
+                }
                 customActions = listOfNotNull(
                     CustomAccessibilityAction(CommonCopy.EXPAND) { onDetentChange(up); true }.takeIf { up != detent },
                     CustomAccessibilityAction(CommonCopy.COLLAPSE) { onDetentChange(down); true }.takeIf { down != detent },

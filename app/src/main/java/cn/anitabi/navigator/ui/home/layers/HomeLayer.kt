@@ -155,7 +155,8 @@ private fun HomeBody(ctx: LayerContext) {
                 }
             }
         }
-        if (cities.isNotEmpty()) {
+        // A city is a place to take the map to, so there is none to offer while the map is not there.
+        if (cities.isNotEmpty() && !d.listMode) {
             item(key = "cities-title") { SectionTitle(HomeCopy.CITIES, rowMotion()) }
             item(key = "cities") {
                 ChipRow(rowMotion()) { cities.forEach { city -> PlainChip(city.name, { actions.onCity(city.toDiscoveryCity()) }, count = city.workCount) } }
