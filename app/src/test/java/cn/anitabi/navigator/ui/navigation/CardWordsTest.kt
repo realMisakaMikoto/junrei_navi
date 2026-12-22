@@ -1,0 +1,96 @@
+package cn.anitabi.navigator.ui.navigation
+
+import cn.anitabi.navigator.core.model.ExternalMapApp
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
+import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.ui.copy.NavigationCopy
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** The banner is where the user looks first: the card says only what the banner leaves out. */
+class CardWordsTest {
+    private val fixtures = NavigationFixtures
+    private val timed = TransitLegDetails(
+        vehicleMode = "SUBWAY", line = "丸之内线", departureStop = "南站", arrivalStop = "北站",
+        departureTime = "2026-12-22T14:56:00+09:00", arrivalTime = "2026-12-22T15:10:00+09:00",
+    )
+    private val road = fixtures.plan()
+    private val trip = tripWith(timed)
+
+    @Test
+    fun `the words of a turn and of a ride stand in the banner alone`() {
+        assertNull(words(road, "左转，进入某某路"))
+        assertNull(words(trip, "丸之内线 · 开往 池袋", legIndex = 1))
+        assertNull("the ride that comes to its station", words(trip, "即将到达本段终点，请准备下车或换乘", 1, NavigationState.ARRIVING))
+    }
+
+    @Test
+    fun `on the walk to a station the card adds which way to go`() {
+        assertEquals("向北走，在便利店左转", words(trip, "向北走，在便利店左转"))
+        assertNull("the banner names the station", words(trip, "步行至南站"))
+        assertNull(words(trip, "步行前往下一站"))
+        assertNull(words(trip, "步行到 Stop A", legIndex = 2))
+    }
+
+    @Test
+    fun `without a banner the card has the words`() {
+        val paused = "导航已暂停"
+        assertEquals(paused, cardInstruction(road, moving(road, paused).copy(isRunning = false)))
+        assertEquals(paused, cardInstruction(trip, moving(trip, paused, legIndex = 1).copy(isRunning = false)))
+        val external = road.forExternalMap(ExternalMapApp.GOOGLE_MAPS)
+        assertEquals("在地图应用里跟着走", words(external, "在地图应用里跟着走"))
+        assertNull("the title says where the user is", words(road, "已到达，开始停留", state = NavigationState.DWELLING))
+    }
+
+    @Test
+    fun `nothing stands on the card twice`() {
+        val waiting = road.copy(legs = emptyList())
+        val failed = moving(waiting, "路线没有刷新").copy(isRunning = false, errorMessage = "路线没有刷新")
+        assertNull("the problem has a place of its own", cardInstruction(waiting, failed))
+        assertEquals("路线没有刷新", cardInstruction(waiting, failed.copy(errorMessage = null)))
+        assertNull(cardInstruction(waiting, failed.copy(instruction = NavigationCopy.RECOVER_TITLE)))
+    }
+
+    @Test
+    fun `a missing position is told by the banner, and by the card only when the banner has worse news`() {
+        val stale = moving(trip, "", legIndex = 1).copy(isLocationStale = true)
+        assertEquals(NavigationCopy.TIMETABLE_WITHOUT_LOCATION, navigationBanner(trip, stale)?.note?.text)
+        assertEquals(emptyList<String>(), cardNotices(trip, stale))
+
+        val cancelled = tripWith(timed.copy(cancelled = true))
+        val both = moving(cancelled, "", legIndex = 1).copy(isLocationStale = true)
+        assertEquals(NavigationCopy.CANCELLED, navigationBanner(cancelled, both)?.note?.text)
+        assertEquals(listOf(NavigationCopy.TIMETABLE_WITHOUT_LOCATION), cardNotices(cancelled, both))
+    }
+
+    @Test
+    fun `a new plan is told once, and no way was lost on a transit trip`() {
+        val planning = moving(road, "").copy(isRerouting = true)
+        assertEquals(NavigationCopy.REROUTING, navigationBanner(road, planning)?.text)
+        assertEquals(emptyList<String>(), cardNotices(road, planning))
+
+        assertEquals(listOf(NavigationCopy.REPLANNING), cardNotices(trip, moving(trip, "", legIndex = 1).copy(isRerouting = true)))
+        val first = road.copy(legs = emptyList())
+        assertEquals("the first route is no new one", emptyList<String>(), cardNotices(first, moving(first, "").copy(isRerouting = true)))
+    }
+
+    private fun words(plan: TourPlan, instruction: String, legIndex: Int = 0, state: NavigationState = NavigationState.NAVIGATING) =
+        cardInstruction(plan, moving(plan, instruction, legIndex, state))
+
+    private fun moving(
+        plan: TourPlan,
+        instruction: String,
+        legIndex: Int = 0,
+        state: NavigationState = NavigationState.NAVIGATING,
+    ): NavigationRuntimeState =
+        fixtures.running(plan, state, legIndex).copy(instruction = instruction, currentLocation = GeoPoint(1.0, 1.0))
+
+    /** A walk to the station, the ride, and a walk to the place. */
+    private fun tripWith(ride: TransitLegDetails): TourPlan =
+        with(fixtures) { transitPlan(walk(), ride(ride), walk(to = a)) }
+}

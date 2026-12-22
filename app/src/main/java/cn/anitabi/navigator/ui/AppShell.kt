@@ -216,6 +216,7 @@ fun AppShell(
                 ),
                 showBackgroundTip = backgroundTip && !ignoresBatteryOptimizations(context),
                 onBackgroundTipDone = { container.appSettingsStore.markBackgroundTipSeen(); backgroundTip = false },
+                classify = container.territoryClassifier::classify,
             )
         }
         composable(AppRoutes.TRIP) { entry ->

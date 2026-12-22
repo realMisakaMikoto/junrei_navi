@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.navigation
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.model.ExternalMapApp
@@ -64,11 +65,20 @@ class NavigationStopTest {
 
     @Test
     fun `a ride to the next place has no figures, because it is planned again on leaving`() {
-        val transit = plan.copy(
-            mode = TravelMode.TRANSIT,
-            legs = plan.legs.take(1) + plan.legs[1].copy(destinationPointId = null) + plan.legs[1],
-        )
-        assertEquals(NextStop("Stop B", TravelMode.TRANSIT, null, null), nextStop(transit, atFirst))
+        val bus = TransitLegDetails(vehicleMode = "BUS")
+        val transit = with(fixtures) { transitPlan(walk(to = a), walk(280.0, 230.0), ride(bus), walk(to = b)) }
+        val next = requireNotNull(nextStop(transit, atFirst))
+
+        assertEquals(TravelMode.TRANSIT, next.mode)
+        assertNull(next.meters)
+        assertNull(next.seconds)
+        assertEquals(NextRide(bus, secondsBefore = 230.0), next.ride)
+    }
+
+    @Test
+    fun `a part of a transit trip without a ride in it is a walk like any other`() {
+        val transit = with(fixtures) { transitPlan(walk(to = a), walk(280.0, 230.0), walk(120.0, 100.0, to = b)) }
+        assertEquals(NextStop("Stop B", TravelMode.WALK, 400.0, 330.0), nextStop(transit, atFirst))
     }
 
     @Test

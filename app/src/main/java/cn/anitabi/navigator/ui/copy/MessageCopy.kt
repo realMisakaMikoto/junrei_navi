@@ -90,7 +90,7 @@ object MapCopy {
     const val KEPT = "地点、行程和导航进度都还在，请稍后重试"
 }
 
-/** The transit timeline in the route preview. */
+/** Rides and the walks between them, in the route preview and while navigating. */
 object TransitCopy {
     const val TITLE = "公交路线"
     const val WHOLE_TRIP = "步行和换乘"
@@ -99,7 +99,6 @@ object TransitCopy {
     const val NEXT_STOP = "下一个地点"
     const val BACK_TO_START = "回到起点"
     const val WALK = "步行"
-    const val WALK_LINK = "步行接驳"
     const val REALTIME = "实时"
     const val TRANSIT = "公共交通"
     const val TAXI = "打车"
@@ -107,10 +106,19 @@ object TransitCopy {
     const val SHOW_DETAILS = "查看详情"
     const val HIDE_DETAILS = "收起详情"
     const val SUBWAY = "地铁"
+    const val LIGHT_RAIL = "轻轨"
     const val TRAM = "有轨电车"
-    const val RAIL = "铁路"
+    const val MONORAIL = "单轨电车"
+
+    /** Commuter trains and express trains alike, in Japan as on the mainland. */
+    const val TRAIN = "列车"
+    const val COACH = "长途巴士"
     const val BUS = "公交"
     const val FERRY = "轮渡"
+    const val CABLE_CAR = "缆车"
+
+    /** Heads the stops a ride only passes. */
+    const val PASSING = "途经"
 
     /** Google asks apps to say that its walking and cycling routes are still in beta. */
     const val BETA_NOTICE = "Google 地图的步行和骑行路线仍是测试版，请以现场道路和交通规则为准"
@@ -119,12 +127,13 @@ object TransitCopy {
     fun count(n: Int) = "$n 个"
     fun towards(direction: String) = "开往 $direction"
     fun rides(n: Int) = "$n 段"
-    fun via(lines: String) = "途经 $lines"
-    fun moreLines(n: Int) = "等 $n 条线路"
+    fun moreRides(n: Int) = "另有 $n 段"
     fun goTo(destination: String) = "前往 $destination"
     fun about(duration: String, distance: String) = "约 $duration · $distance"
-    fun viaStops(n: Int) = "途经 $n 站"
+
+    /** The stop to get off at is one of them, as the route services count. */
+    fun rideStops(n: Int) = "坐 $n 站"
     fun boardPlatform(platform: String) = "上车站台 $platform"
     fun alightPlatform(platform: String) = "下车站台 $platform"
-    fun passing(stops: String) = "经过 $stops"
+    fun passing(stops: String) = "$PASSING $stops"
 }

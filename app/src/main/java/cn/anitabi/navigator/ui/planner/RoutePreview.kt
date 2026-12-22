@@ -13,8 +13,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -30,7 +28,6 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.isWalkedTransit
 import cn.anitabi.navigator.core.model.routeProvider
 import cn.anitabi.navigator.core.model.shownMode
-import cn.anitabi.navigator.core.routing.routeAttribution
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
@@ -40,7 +37,6 @@ import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.design.Figure
 import cn.anitabi.navigator.ui.design.IconAction
 import cn.anitabi.navigator.ui.design.InkButton
-import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.SheetHeader
@@ -49,6 +45,7 @@ import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.modeLabel
 import cn.anitabi.navigator.ui.map.firstStopNumber
+import cn.anitabi.navigator.ui.navigation.RouteCredits
 import cn.anitabi.navigator.ui.navigation.TripStopList
 import java.time.Duration
 import java.time.OffsetDateTime
@@ -129,7 +126,6 @@ internal fun RoutePreviewDetails(
     onOpenSettings: (PlannerProblem) -> Unit = {},
     onCancel: () -> Unit = {},
 ) {
-    val c = LocalAppColors.current
     val externalMap = plan.externalMap
     val showTransitJourney = externalMap == null && plannerTransitPresentation(plan.shownMode).showTransitJourneyDetails
     val canReorder = !state.isSavedTrip && state.draftOrder.size > 1
@@ -182,21 +178,7 @@ internal fun RoutePreviewDetails(
             }
             item(key = "preview:source") {
                 // Route attribution stays visible under the stop list.
-                Column(rowMotion().padding(top = Space.l)) {
-                    Text(
-                        externalMap?.let(ExternalMapCopy::name) ?: when (plan.routeProvider) {
-                            MapProvider.AMAP -> PreviewCopy.AMAP
-                            MapProvider.GOOGLE -> PreviewCopy.GOOGLE_MAPS
-                            MapProvider.TRANSITOUS -> PreviewCopy.TRANSITOUS
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.inkMuted,
-                    )
-                    val attribution = if (plan.isWalkedTransit) plan.routeProvider.routeAttribution() else plan.attribution
-                    attribution.forEach { line ->
-                        Text(line, style = MaterialTheme.typography.bodySmall, color = c.inkMuted)
-                    }
-                }
+                RouteCredits(plan, rowMotion().padding(top = Space.l))
             }
         }
         PreviewAction(state, onApplyOrder, onStartNavigation, onCancel, Modifier.padding(top = Space.s, bottom = Space.l))

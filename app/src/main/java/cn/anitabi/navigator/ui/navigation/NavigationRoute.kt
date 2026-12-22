@@ -30,7 +30,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.navigation.NavigationViewModel
@@ -58,6 +60,7 @@ fun NavigationRoute(
     settings: GuidanceSettings = GuidanceSettings(),
     showBackgroundTip: Boolean = false,
     onBackgroundTipDone: () -> Unit = {},
+    classify: (GeoPoint) -> TerritoryRegion? = { null },
 ) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -95,7 +98,7 @@ fun NavigationRoute(
     )
     val isOnTheRoad = navigationKind(plan, state) == NavigationKind.ROAD && state.isRunning
     if (isOnTheRoad) KeepScreenOn()
-    NavigationScreen(plan, state, actions, settings = settings) { kind, padding, map ->
+    NavigationScreen(plan, state, actions, settings = settings, classify = classify) { kind, padding, map ->
         NavigationBackground(plan, state, kind, padding, map, settings.isHeadingUp)
     }
 
@@ -122,8 +125,9 @@ private fun KeepScreenOn() {
 }
 
 /**
- * Map with one card on top and what to do next above it. [background] draws behind them with
- * the room they take as padding; tests pass a plain box so no map is created.
+ * Map with one card on top and what to do next above it. [classify] tells in which region a place
+ * lies, so that the times are those of the places. [background] draws behind both with the room
+ * they take as padding; tests pass a plain box so no map is created.
  */
 @Composable
 internal fun NavigationScreen(
@@ -132,6 +136,7 @@ internal fun NavigationScreen(
     actions: NavigationActions,
     modifier: Modifier = Modifier,
     settings: GuidanceSettings = GuidanceSettings(),
+    classify: (GeoPoint) -> TerritoryRegion? = { null },
     background: @Composable BoxScope.(NavigationKind, PaddingValues, GuidanceMapState) -> Unit = { _, _, _ -> },
 ) {
     val kind = navigationKind(plan, state)
@@ -140,9 +145,12 @@ internal fun NavigationScreen(
     val detentKey = kind to state.isRunning
     val map = remember(plan.id, kind, state.isRunning) { GuidanceMapState(initialView(kind, state.isRunning)) }
     var bannerHeight by remember { mutableStateOf(0.dp) }
+    val zone = remember(plan, headedForId(plan, state), activeLegIndex(plan, state), classify) { placeZone(plan, state, classify) }
+    val clock = remember(zone) { PlaceClock(zone) }
+    val shown = remember(plan, zone) { plan.withRideZones(zone) }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = isSidePanel(maxWidth, maxHeight)
-        val slots = navigationSlots(plan, state, actions, showTransit = hasTransitJourney(plan))
+        val slots = navigationSlots(shown, state, actions, showTransit = hasTransitJourney(plan), clock)
         SheetScaffold(
             detent = detents[detentKey] ?: defaultDetent(kind, state.isRunning),
             onDetentChange = { detents[detentKey] = it },
@@ -152,7 +160,7 @@ internal fun NavigationScreen(
             background = { insets ->
                 background(kind, PaddingValues(start = insets.start, top = bannerHeight, bottom = insets.settledBottom), map)
             },
-            overlay = { insets -> NavigationOverlay(plan, state, kind, map, settings, insets, wide) { bannerHeight = it } },
+            overlay = { insets -> NavigationOverlay(shown, state, kind, map, settings, insets, wide) { bannerHeight = it } },
             header = slots.header,
             body = slots.body,
             footer = slots.footer,
