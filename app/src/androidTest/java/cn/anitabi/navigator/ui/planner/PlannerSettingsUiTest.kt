@@ -18,6 +18,7 @@ import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import java.time.LocalDate
 import java.time.LocalTime
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
@@ -47,8 +48,13 @@ class PlannerSettingsUiTest {
             }
         }
 
-        composeRule.onNodeWithText(PlannerCopy.PREFS).performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithText(PlannerCopy.PREFS).performScrollTo().assertIsDisplayed()
+        val before = topOfPreferences()
+        composeRule.onNodeWithText(PlannerCopy.PREFS).performClick()
         composeRule.onNodeWithText(CommonCopy.DONE).performClick()
         composeRule.onNodeWithText(PlannerCopy.PREFS).assertIsDisplayed()
+        assertEquals(before, topOfPreferences(), 1f)
     }
+
+    private fun topOfPreferences(): Float = composeRule.onNodeWithText(PlannerCopy.PREFS).fetchSemanticsNode().positionInRoot.y
 }
