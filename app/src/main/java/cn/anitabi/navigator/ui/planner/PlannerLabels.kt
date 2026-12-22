@@ -5,21 +5,25 @@ import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
 
+/** The chosen time in words. [now] is the clock where the places are; a time it has passed says so. */
 internal fun transitScheduleLabel(
     mode: TransitTimeMode,
     date: LocalDate,
     time: LocalTime,
-    today: LocalDate,
+    now: LocalDateTime,
 ): String {
     if (mode == TransitTimeMode.NOW) return "现在出发"
     val timeLabel = time.format(DateTimeFormatter.ofPattern("HH:mm"))
     val action = if (mode == TransitTimeMode.ARRIVE_BY) "前到达" else "出发"
-    return "${CommonCopy.day(date, today)} $timeLabel $action"
+    val label = "${CommonCopy.day(date, now.toLocalDate())} $timeLabel $action"
+    return if (LocalDateTime.of(date, time) < now.truncatedTo(ChronoUnit.MINUTES)) PlannerCopy.passed(label) else label
 }
 
 internal fun transitPreferenceLabel(preference: TransitRoutingPreference): String = when (preference) {

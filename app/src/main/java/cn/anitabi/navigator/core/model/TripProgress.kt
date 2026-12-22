@@ -13,6 +13,16 @@ fun TourPlan.reachedCount(progress: NavigationProgress?): Int {
 fun StoredTourV2.reachedCount(): Int = selectedPoints.count { it.id in completedPointIds }
 
 /**
+ * Every place of the trip in the order it is visited in. A route planned again on the way holds only
+ * the places that were left, so the ones [reached] before it come first, as they were reached.
+ */
+fun TourPlan.placesInOrder(reached: Set<String>): List<PilgrimagePoint> {
+    val onRoute = orderedPoints.mapTo(HashSet(), PilgrimagePoint::id)
+    val places = selectedPoints.associateBy(PilgrimagePoint::id)
+    return reached.filterNot(onRoute::contains).mapNotNull(places::get) + orderedPoints
+}
+
+/**
  * Planned, and no place reached but the one it begins at: the start counts as reached as soon as
  * guidance begins, wherever the user was then.
  */

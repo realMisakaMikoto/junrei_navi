@@ -10,6 +10,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.AppContainer
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.navigation.ActiveNavigationStore
 import cn.anitabi.navigator.ui.copy.SettingsCopy
@@ -28,6 +29,7 @@ internal fun SavedTripPage(
     tourId: String,
     runningTourId: String?,
     onBack: () -> Unit,
+    onStart: (TourPlan) -> Unit,
     onResume: (TourPlan) -> Unit,
     onReplan: (SavedTour) -> Unit,
     onAgain: (SavedTour) -> Unit,
@@ -37,8 +39,8 @@ internal fun SavedTripPage(
     var refusal by remember { mutableStateOf<Refusal?>(null) }
     var asked by remember { mutableStateOf<TourPlan?>(null) }
     val onDenied: (String) -> Unit = { reason -> refusal = asked?.let { Refusal(it, reason) } }
-    val resumeHere = rememberGuidanceStarter(onStart = onResume, onDenied = onDenied)
-    val resumeInMapApp = rememberExternalTripStarter(onDenied = onDenied)
+    val goHere = rememberGuidanceStarter(onStart = onResume, onDenied = onDenied)
+    val goInMapApp = rememberExternalTripStarter(onDenied = onDenied)
     LifecycleResumeEffect(refusal) {
         // The user may come back from the system settings with what the message asked for.
         if (refusal?.let { isSolved(context, PlannerProblem.NAVIGATION, it.plan) } == true) refusal = null
@@ -52,7 +54,11 @@ internal fun SavedTripPage(
             onResume = { trip ->
                 asked = trip.plan
                 refusal = null
-                if (trip.plan.externalMap == null) resumeHere(trip.plan) else resumeInMapApp { onResume(trip.plan) }
+                when {
+                    trip.plan.externalMap == null -> goHere(trip.plan)
+                    trip.storedTour.isUnstarted -> goInMapApp { onStart(trip.plan) }
+                    else -> goInMapApp { onResume(trip.plan) }
+                }
             },
             onReplan = onReplan,
             onAgain = onAgain,

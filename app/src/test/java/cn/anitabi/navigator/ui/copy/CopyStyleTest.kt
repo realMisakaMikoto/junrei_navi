@@ -45,6 +45,7 @@ class CopyStyleTest {
         "tripsReplace" to SavedTripCopy.replaceBody(4),
         "stay" to PlannerCopy.stay(15),
         "noStay" to PlannerCopy.stay(0),
+        "passed" to PlannerCopy.passed("今天 09:00 出发"),
         "navLeg" to NavigationCopy.leg(2, 5),
         "navRemainingRoute" to NavigationCopy.remainingRoute(CommonCopy.distance(850.0)),
         "navTowards" to NavigationCopy.towards("海港站"),

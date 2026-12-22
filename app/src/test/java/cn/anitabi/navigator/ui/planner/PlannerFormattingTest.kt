@@ -81,22 +81,35 @@ class PlannerFormattingTest {
     @Test
     fun `transit schedule labels follow Google Maps time semantics`() {
         val today = LocalDate.of(2026, 7, 31)
+        val now = today.atTime(12, 36, 40)
 
         assertEquals(
             "现在出发",
-            transitScheduleLabel(TransitTimeMode.NOW, today, LocalTime.of(12, 36), today),
+            transitScheduleLabel(TransitTimeMode.NOW, today, LocalTime.of(12, 36), now),
         )
         assertEquals(
             "今天 12:36 出发",
-            transitScheduleLabel(TransitTimeMode.DEPART_AT, today, LocalTime.of(12, 36), today),
+            transitScheduleLabel(TransitTimeMode.DEPART_AT, today, LocalTime.of(12, 36), now),
         )
         assertEquals(
             "明天 09:00 前到达",
-            transitScheduleLabel(TransitTimeMode.ARRIVE_BY, today.plusDays(1), LocalTime.of(9, 0), today),
+            transitScheduleLabel(TransitTimeMode.ARRIVE_BY, today.plusDays(1), LocalTime.of(9, 0), now),
         )
         assertEquals(
             "8月2日 09:00 前到达",
-            transitScheduleLabel(TransitTimeMode.ARRIVE_BY, today.plusDays(2), LocalTime.of(9, 0), today),
+            transitScheduleLabel(TransitTimeMode.ARRIVE_BY, today.plusDays(2), LocalTime.of(9, 0), now),
+        )
+    }
+
+    @Test
+    fun `a chosen time that has passed says so`() {
+        val today = LocalDate.of(2026, 7, 31)
+        val now = today.atTime(12, 36)
+
+        assertEquals("今天 12:35 出发 · 已过", transitScheduleLabel(TransitTimeMode.DEPART_AT, today, LocalTime.of(12, 35), now))
+        assertEquals(
+            "昨天 18:00 前到达 · 已过",
+            transitScheduleLabel(TransitTimeMode.ARRIVE_BY, today.minusDays(1), LocalTime.of(18, 0), now),
         )
     }
 

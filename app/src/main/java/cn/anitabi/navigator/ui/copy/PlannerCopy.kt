@@ -25,6 +25,9 @@ object PlannerCopy {
 
     /** Shown where the places keep another clock than the phone. */
     const val LOCAL_TIME = "这里的时间是地点当地的时间"
+
+    /** A chosen time that lies behind. Trips can still be looked up for it. */
+    fun passed(schedule: String) = "$schedule · 已过"
     const val NEXT = "下一步"
     const val CONFIRM = "确定"
     const val PREFS = "路线偏好"
