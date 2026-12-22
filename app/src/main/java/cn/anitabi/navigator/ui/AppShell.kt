@@ -37,8 +37,10 @@ import cn.anitabi.navigator.ui.home.MapHomeRoute
 import cn.anitabi.navigator.ui.home.ongoingTrip
 import cn.anitabi.navigator.ui.navigation.GuidanceSettings
 import cn.anitabi.navigator.ui.navigation.NavigationRoute
+import cn.anitabi.navigator.ui.planner.PlannerProblem
 import cn.anitabi.navigator.ui.planner.PlannerRoute
 import cn.anitabi.navigator.ui.planner.PlannerViewModel
+import cn.anitabi.navigator.ui.settings.ReportingKeyDesk
 import cn.anitabi.navigator.ui.settings.RouteServiceScreen
 import cn.anitabi.navigator.ui.settings.SettingsScreen
 import cn.anitabi.navigator.ui.settings.ignoresBatteryOptimizations
@@ -203,7 +205,7 @@ fun AppShell(
                 scope.launch { container.plannerDraftRepository.flush() }
             }
             BackHandler(onBack = close)
-            PlannerRoute(plannerViewModel, close, onStartNavigation = startNavigation)
+            PlannerRoute(plannerViewModel, close, startNavigation, onOpenRouteService = { controller.open(AppRoutes.ROUTE_SERVICE) })
         }
         composable(AppRoutes.NAVIGATION) {
             NavigationRoute(
@@ -246,7 +248,7 @@ fun AppShell(
                 onBack = { controller.leave(AppRoutes.SETTINGS) }, telemetryConsentController = container.telemetryConsentController,
                 appearance = appearance, onAppearanceChange = onAppearanceChange,
                 imageMarkersEnabled = imagesEnabled, onImageMarkersEnabledChange = onImagesEnabledChange,
-                placesUpdating = discovery.data.refreshing,
+                places = discovery.data,
                 onUpdatePlaces = { discoveryViewModel.refresh() },
                 update = update,
                 onUpdate = {
@@ -258,7 +260,9 @@ fun AppShell(
             )
         }
         composable(AppRoutes.ROUTE_SERVICE) {
-            RouteServiceScreen(container.keyDesk, onBack = { controller.leave(AppRoutes.ROUTE_SERVICE) })
+            // The planner may still be showing what was wrong with the service before.
+            val desk = remember { ReportingKeyDesk(container.keyDesk) { plannerViewModel.problemSolved(PlannerProblem.ROUTE_SERVICE) } }
+            RouteServiceScreen(desk, onBack = { controller.leave(AppRoutes.ROUTE_SERVICE) })
         }
     }
     }

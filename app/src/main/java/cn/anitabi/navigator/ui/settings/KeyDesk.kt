@@ -52,3 +52,25 @@ class StoredKeyDesk(
     override suspend fun checkServer(): Set<MapProvider> = ownServer.check()
     override suspend fun used(counter: UsageCounter): Int = withContext(Dispatchers.IO) { usage.used(counter) }
 }
+
+/** The same [desk], and [onChange] hears of every change that may let a refused route through now. */
+internal class ReportingKeyDesk(private val desk: KeyDesk, private val onChange: () -> Unit) : KeyDesk by desk {
+    override fun choose(source: RouteSource) {
+        if (source == desk.source()) return
+        desk.choose(source)
+        onChange()
+    }
+
+    override suspend fun save(service: KeyService, key: ApiKey): Boolean =
+        desk.save(service, key).also { isStored -> if (isStored) changed(service) }
+
+    override suspend fun remove(service: KeyService) {
+        desk.remove(service)
+        changed(service)
+    }
+
+    /** The key of the map has no say in the routes. */
+    private fun changed(service: KeyService) {
+        if (service != KeyService.MAPBOX) onChange()
+    }
+}

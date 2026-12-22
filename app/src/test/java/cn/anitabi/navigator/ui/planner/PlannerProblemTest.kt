@@ -6,10 +6,12 @@ import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.data.network.QuotaStop
 import cn.anitabi.navigator.navigation.LocationServicesDisabledException
 import cn.anitabi.navigator.navigation.LocationUnavailableException
 import cn.anitabi.navigator.navigation.MissingLocationPermissionException
 import cn.anitabi.navigator.ui.copy.DraftCopy
+import cn.anitabi.navigator.ui.copy.KeyCopy
 import cn.anitabi.navigator.ui.copy.MessageCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
@@ -145,6 +147,27 @@ class PlannerProblemTest {
         viewModel.systemSettingsUnavailable()
         assertEquals(SettingsCopy.OPEN_FAILED, fixture.state.errorMessage)
         assertEquals(PlannerProblem.START_LOCATION, fixture.state.problem)
+    }
+
+    @Test
+    fun `a change on the route service page clears only what that page can settle`() = runTest(dispatcher) {
+        viewModel.configure(ANIME, places)
+        fixture.routes.failure = ApiException.QuotaExhausted(MapProvider.GOOGLE)
+        viewModel.generate()
+        advanceUntilIdle()
+        assertEquals(PlannerProblem.ROUTE_SERVICE, fixture.state.problem)
+
+        viewModel.problemSolved(PlannerProblem.ROUTE_SERVICE)
+        assertNull(fixture.state.errorMessage)
+        assertTrue(fixture.state.canGenerate)
+
+        // A full storage stops every route service alike, so this one has to stay.
+        fixture.routes.failure = ApiException.QuotaExhausted(MapProvider.GOOGLE, QuotaStop.NOT_COUNTED)
+        viewModel.generate()
+        advanceUntilIdle()
+        viewModel.problemSolved(PlannerProblem.ROUTE_SERVICE)
+        assertEquals(PlannerProblem.ROUTE, fixture.state.problem)
+        assertEquals(KeyCopy.NOT_COUNTED, fixture.state.errorMessage)
     }
 
     @Test

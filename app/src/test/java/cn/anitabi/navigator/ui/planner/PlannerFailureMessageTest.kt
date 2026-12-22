@@ -6,6 +6,7 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.KeyProblem
 import cn.anitabi.navigator.data.network.OwnServerProblem
+import cn.anitabi.navigator.data.network.QuotaStop
 import cn.anitabi.navigator.security.KeyService
 import cn.anitabi.navigator.core.routing.TransitSegmentUnavailableException
 import java.io.IOException
@@ -16,19 +17,34 @@ import org.junit.Test
 
 class PlannerFailureMessageTest {
     @Test
-    fun `a used up allowance says whose it is, when it comes back and what else there is`() {
-        assertEquals(
-            "大家共用的路线查询次数用完了，最晚下个月初恢复，不会产生费用；也可以在设置的“路线服务”里改用自己的 Key",
-            plannerFailureMessage(ApiException.QuotaExhausted()),
+    fun `a used up allowance is told as one, with the date it is back`() {
+        for (failure in listOf(ApiException.QuotaExhausted(), ApiException.QuotaExhausted(asked = MapProvider.AMAP))) {
+            val message = plannerFailureMessage(failure)
+            assertTrue(message, message.startsWith("路线查询次数用完了") && "恢复" in message)
+        }
+    }
+
+    @Test
+    fun `an allowance nobody can count gets no date but the way to make room`() {
+        for (provider in listOf(MapProvider.GOOGLE, MapProvider.TRANSITOUS)) {
+            val failure = ApiException.QuotaExhausted(provider, QuotaStop.NOT_COUNTED)
+            assertEquals("没能记下查询次数，所以没有查询，请清理存储空间后再试", plannerFailureMessage(failure))
+            assertEquals("Another key would not help", PlannerProblem.ROUTE, plannerProblem(failure))
+        }
+    }
+
+    @Test
+    fun `what the route service page can settle leads there`() {
+        val settled = listOf(
+            ApiException.KeyMissing(KeyService.GOOGLE),
+            ApiException.KeyRejected(KeyService.AMAP, KeyProblem.INVALID),
+            ApiException.OwnServer(OwnServerProblem.UNREACHABLE, MapProvider.GOOGLE),
+            ApiException.QuotaExhausted(asked = MapProvider.GOOGLE),
+            ApiException.QuotaExhausted(MapProvider.TRANSITOUS, QuotaStop.OWN_COUNT),
         )
-        assertEquals(
-            mapOf(
-                MapProvider.GOOGLE to "Google 路线到了用量上限，每月上限下个月初恢复，你在控制台设的每日上限第二天恢复",
-                MapProvider.AMAP to "高德 Key 的免费次数用完了，恢复时间请看高德控制台",
-                MapProvider.TRANSITOUS to "这台手机今天查日本公交的次数用完了，请明天再试",
-            ),
-            MapProvider.entries.associateWith { plannerFailureMessage(ApiException.QuotaExhausted(it)) },
-        )
+        assertEquals(setOf(PlannerProblem.ROUTE_SERVICE), settled.map(::plannerProblem).toSet())
+        val others = listOf(ApiException.NoRoute(), ApiException.Network(IOException("reset")), ApiException.BackendUnavailable())
+        assertEquals(setOf(PlannerProblem.ROUTE), others.map(::plannerProblem).toSet())
     }
 
     @Test

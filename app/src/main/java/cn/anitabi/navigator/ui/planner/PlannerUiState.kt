@@ -20,6 +20,9 @@ enum class PlannerProblem {
     /** No route came back. */
     ROUTE,
 
+    /** The same, and the page where the route service is chosen can do something about it. */
+    ROUTE_SERVICE,
+
     /** The trip begins where the user is, and the app may not know where that is. */
     START_LOCATION,
 

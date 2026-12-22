@@ -9,6 +9,7 @@ import cn.anitabi.navigator.core.routing.NoRouteException
 import cn.anitabi.navigator.core.routing.TransitRideUnavailableException
 import cn.anitabi.navigator.core.routing.TransitSegmentUnavailableException
 import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.data.network.QuotaStop
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.navigation.LocationServicesDisabledException
 import cn.anitabi.navigator.navigation.LocationUnavailableException
@@ -70,6 +71,8 @@ internal fun plannerProblem(throwable: Throwable): PlannerProblem = when (throwa
     is MissingLocationPermissionException -> PlannerProblem.START_LOCATION
     is LocationUnavailableException -> PlannerProblem.NO_POSITION
     is PlannerStorageException -> PlannerProblem.SAVE
+    is ApiException.KeyMissing, is ApiException.KeyRejected, is ApiException.OwnServer -> PlannerProblem.ROUTE_SERVICE
+    is ApiException.QuotaExhausted if throwable.stop != QuotaStop.NOT_COUNTED -> PlannerProblem.ROUTE_SERVICE
     else -> PlannerProblem.ROUTE
 }
 

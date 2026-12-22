@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.KeyCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
@@ -49,8 +50,8 @@ import cn.anitabi.navigator.ui.theme.NumericTextStyle
 import java.util.Locale
 
 /**
- * What went wrong and what helps against it: the details of the stretch to blame, the settings
- * page or a map app. Nothing when there is no error.
+ * What went wrong and what helps against it: the details of the stretch to blame, the page of the
+ * system or of this app where it can be settled, or a map app. Nothing when there is no error.
  */
 @Composable
 internal fun PlannerRouteError(
@@ -69,7 +70,8 @@ internal fun PlannerRouteError(
         modifier = modifier,
         title = problem.title(),
         onUseExternalMap = onUseExternalMap.takeIf { state.externalMapPlan != null },
-        onOpenSettings = { onOpenSettings(problem) }.takeIf { problem.isSettledInSettings },
+        settingsLabel = problem.settingsLabel(),
+        onOpenSettings = { onOpenSettings(problem) },
     )
     val segment = state.unavailableRouteSegment
     if (showDetails && segment != null) {
@@ -84,14 +86,18 @@ internal fun ScrollToError(state: PlannerUiState, scrollToTop: suspend () -> Uni
 }
 
 private fun PlannerProblem.title(): String = when (this) {
-    PlannerProblem.ROUTE -> PlannerCopy.FAILED
+    PlannerProblem.ROUTE, PlannerProblem.ROUTE_SERVICE -> PlannerCopy.FAILED
     PlannerProblem.START_LOCATION, PlannerProblem.LOCATION_OFF, PlannerProblem.NO_POSITION -> PlannerCopy.NO_START
     PlannerProblem.NAVIGATION -> PlannerCopy.NAVIGATION_FAILED
     PlannerProblem.SAVE -> PlannerCopy.NOT_KEPT
 }
 
-private val PlannerProblem.isSettledInSettings: Boolean
-    get() = this == PlannerProblem.START_LOCATION || this == PlannerProblem.LOCATION_OFF || this == PlannerProblem.NAVIGATION
+/** The way to the settings that help; null when there are none. */
+private fun PlannerProblem.settingsLabel(): String? = when (this) {
+    PlannerProblem.START_LOCATION, PlannerProblem.LOCATION_OFF, PlannerProblem.NAVIGATION -> SettingsCopy.OPEN_SYSTEM_SETTINGS
+    PlannerProblem.ROUTE_SERVICE -> KeyCopy.OPEN
+    PlannerProblem.ROUTE, PlannerProblem.NO_POSITION, PlannerProblem.SAVE -> null
+}
 
 /** One failure on a block of muted paper with a warning mark. */
 @Composable
@@ -102,7 +108,8 @@ internal fun PlannerErrorCard(
     modifier: Modifier = Modifier,
     title: String = PlannerCopy.FAILED,
     onUseExternalMap: (() -> Unit)? = null,
-    onOpenSettings: (() -> Unit)? = null,
+    settingsLabel: String? = null,
+    onOpenSettings: () -> Unit = {},
 ) {
     val c = LocalAppColors.current
     Column(
@@ -132,9 +139,7 @@ internal fun PlannerErrorCard(
         }
         Column(Modifier.padding(end = Space.m)) {
             Text(message, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
-            onOpenSettings?.let {
-                OutlineButton(SettingsCopy.OPEN_SYSTEM_SETTINGS, it, Modifier.fillMaxWidth().padding(top = Space.m))
-            }
+            settingsLabel?.let { OutlineButton(it, onOpenSettings, Modifier.fillMaxWidth().padding(top = Space.m)) }
             onUseExternalMap?.let { ExternalMapAction(it) }
         }
     }

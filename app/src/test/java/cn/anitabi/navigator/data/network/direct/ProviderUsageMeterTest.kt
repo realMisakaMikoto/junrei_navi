@@ -2,8 +2,10 @@ package cn.anitabi.navigator.data.network.direct
 
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.data.network.QuotaStop
 import java.time.Instant
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -24,7 +26,7 @@ class ProviderUsageMeterTest {
     fun `a request that would pass the limit is refused and not counted`() {
         meter.reserve(UsageCounter.GOOGLE_MATRIX, 8_950)
         val failure = assertThrows(ApiException.QuotaExhausted::class.java) { meter.reserve(UsageCounter.GOOGLE_MATRIX, 100) }
-        assertEquals(MapProvider.GOOGLE, failure.provider)
+        assertEquals(MapProvider.GOOGLE to QuotaStop.OWN_COUNT, failure.provider to failure.stop)
         assertEquals(8_950, meter.used(UsageCounter.GOOGLE_MATRIX))
         meter.reserve(UsageCounter.GOOGLE_MATRIX, 50)
         assertThrows(ApiException.QuotaExhausted::class.java) { meter.reserve(UsageCounter.GOOGLE_MATRIX) }
@@ -44,6 +46,21 @@ class ProviderUsageMeterTest {
         assertThrows(ApiException.QuotaExhausted::class.java) { meter.reserve(UsageCounter.TRANSITOUS) }
         now = Instant.parse("2027-01-02T00:00:00Z")
         meter.reserve(UsageCounter.TRANSITOUS)
+    }
+
+    @Test
+    fun `the count starts over at the moment it says`() {
+        for (counter in UsageCounter.entries) {
+            for (time in listOf("2026-12-15T01:00:00Z", "2027-01-01T07:59:59Z", "2027-02-28T23:59:59Z", "2027-07-31T12:00:00Z")) {
+                val moment = Instant.parse(time)
+                val next = counter.startsOver(moment)
+                assertEquals(counter.period(moment), counter.period(next.minusMillis(1)))
+                assertNotEquals(counter.period(moment), counter.period(next))
+            }
+        }
+        assertEquals(Instant.parse("2027-01-01T08:00:00Z"), UsageCounter.GOOGLE_ROUTES.startsOver(now))
+        assertEquals(Instant.parse("2027-08-01T07:00:00Z"), UsageCounter.GOOGLE_MATRIX.startsOver(Instant.parse("2027-07-31T12:00:00Z")))
+        assertEquals(Instant.parse("2026-12-16T00:00:00Z"), UsageCounter.TRANSITOUS.startsOver(now))
     }
 
     @Test
@@ -68,6 +85,19 @@ class ProviderUsageMeterTest {
             assertThrows(broken, ApiException.QuotaExhausted::class.java) { meter.reserve(UsageCounter.GOOGLE_ROUTES) }
         }
         store.canWrite = false
-        assertThrows(ApiException.QuotaExhausted::class.java) { meter.reserve(UsageCounter.TRANSITOUS) }
+        val failure = assertThrows(ApiException.QuotaExhausted::class.java) { meter.reserve(UsageCounter.TRANSITOUS) }
+        assertEquals("There is no count, so none is used up", QuotaStop.NOT_COUNTED, failure.stop)
+
+        store.canWrite = true
+        meter.reserve(UsageCounter.TRANSITOUS)
+        assertEquals(1, meter.used(UsageCounter.TRANSITOUS))
+    }
+
+    @Test
+    fun `a used up count is told as one even when it could not be written either`() {
+        meter.reserve(UsageCounter.TRANSITOUS, 200)
+        store.canWrite = false
+        val failure = assertThrows(ApiException.QuotaExhausted::class.java) { meter.reserve(UsageCounter.TRANSITOUS) }
+        assertEquals(QuotaStop.OWN_COUNT, failure.stop)
     }
 }

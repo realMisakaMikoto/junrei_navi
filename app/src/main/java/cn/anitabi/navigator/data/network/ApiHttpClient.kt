@@ -211,6 +211,18 @@ enum class OwnServerProblem {
     QUOTA,
 }
 
+/** Who put an end to the requests once an allowance was used up. */
+enum class QuotaStop {
+    /** The service, or the official server, turned the request down. */
+    REFUSED,
+
+    /** This phone counts what it asks with the user's key, and stops by itself. */
+    OWN_COUNT,
+
+    /** This phone could not write its count down. What it does not count might cost the user money. */
+    NOT_COUNTED,
+}
+
 sealed class ApiException(message: String, cause: Throwable? = null) : Exception(message, cause) {
     class NotFound : ApiException("Resource not found")
     class RateLimited(val retryAfterMillis: Long? = null) : ApiException("API rate limit reached")
@@ -223,8 +235,17 @@ sealed class ApiException(message: String, cause: Throwable? = null) : Exception
     class Unauthenticated(cause: Throwable? = null) : ApiException("Authentication failed", cause)
     class InvalidArgument : ApiException("The request is invalid")
     class NoRoute : ApiException("No route is available")
-    /** The free amount of [provider] is used up, by the provider's own count or by this app's. */
-    class QuotaExhausted(val provider: MapProvider? = null) : ApiException("The routing quota is exhausted")
+
+    /**
+     * Nothing more is asked for the time being. [provider] is set when it answers to the user's own
+     * key; without one it was the official server's allowance. [asked] is who was to answer either
+     * way, and null when it may have been one of several.
+     */
+    class QuotaExhausted(
+        val provider: MapProvider? = null,
+        val stop: QuotaStop = QuotaStop.REFUSED,
+        val asked: MapProvider? = provider,
+    ) : ApiException(if (stop == QuotaStop.NOT_COUNTED) "The usage could not be counted" else "The routing quota is exhausted")
 
     /** The user has not given a key for a service that answers only to one. */
     class KeyMissing(val service: KeyService) : ApiException("No key is set for $service")

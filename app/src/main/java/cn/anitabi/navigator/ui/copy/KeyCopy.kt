@@ -5,12 +5,20 @@ import cn.anitabi.navigator.core.routing.RouteSource
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.KeyProblem
 import cn.anitabi.navigator.data.network.OwnServerProblem
+import cn.anitabi.navigator.data.network.QuotaStop
 import cn.anitabi.navigator.security.KeyFormatProblem
 import cn.anitabi.navigator.security.KeyService
+import java.time.ZonedDateTime
 
 /** The page that picks who is asked for routes, and everything the app says when a key, a server or an allowance stops one. */
 object KeyCopy {
     const val TITLE = "路线服务"
+
+    /** Leads here from a route that could not be planned. */
+    const val OPEN = "去设置路线服务"
+
+    /** The label above the three ways to have routes looked up. */
+    const val CHOICE = "查询方式"
     const val INTRO = "选了哪一种就只用哪一种，查不到时不会换成别的"
     const val OFFICIAL = "官方服务器"
     const val OFFICIAL_USE = "不用填写，查询次数由大家共用"
@@ -59,9 +67,10 @@ object KeyCopy {
     const val DELETE_MAP_BODY = "删除后改用应用自带的地图"
     const val KEEP = "保留"
 
-    const val QUOTA_GOOGLE = "Google 路线到了用量上限，每月上限下个月初恢复，你在控制台设的每日上限第二天恢复"
+    /** Google itself refused. Its day ends at midnight in California, in the afternoon of East Asia. */
+    const val QUOTA_GOOGLE = "你在 Google 控制台设的每日上限用完了，最晚第二天下午恢复"
     const val QUOTA_AMAP = "高德 Key 的免费次数用完了，恢复时间请看高德控制台"
-    const val QUOTA_TRANSITOUS = "这台手机今天查日本公交的次数用完了，请明天再试"
+    const val NOT_COUNTED = "没能记下查询次数，所以没有查询，请清理存储空间后再试"
 
     fun name(service: KeyService): String = when (service) {
         KeyService.GOOGLE -> "Google"
@@ -103,6 +112,10 @@ object KeyCopy {
 
     fun filled(tail: String) = "已填写，末尾 $tail"
     fun used(count: Int, limit: Int) = "$count/$limit 次"
+
+    /** This phone stops by itself; [back] is a day and a time, as 明天 09:00. */
+    fun googleMonthUsed(back: String) = "这台手机本月查 Google 的次数到了应用的上限，$back 恢复"
+    fun transitousDayUsed(back: String) = "这台手机今天查日本公交的次数用完了，$back 恢复"
     fun deleteTitle(service: KeyService) = if (service == KeyService.OWN_SERVER) "删除连接码吗" else "删除${inSentence(service)} Key 吗"
     fun deleteBody(service: KeyService) = if (service == KeyService.MAPBOX) DELETE_MAP_BODY else DELETE_BODY
     fun unreachable(service: KeyService) = "连不上${inSentence(service)}，请检查网络后再试"
@@ -147,12 +160,12 @@ object KeyCopy {
     }
 
     /** [provider] is null when the server was only being tested. */
-    fun ownServer(problem: OwnServerProblem, provider: MapProvider?): String = when (problem) {
+    internal fun ownServer(problem: OwnServerProblem, provider: MapProvider?, resets: QuotaResets): String = when (problem) {
         OwnServerProblem.UNREACHABLE -> "连不上你的服务器，请检查网络和服务器是否在运行"
         OwnServerProblem.NOT_WORKING -> "你的服务器没有正常回答，请检查地址，或把服务器更新后再试"
         OwnServerProblem.PROVIDER_OFF -> "你的服务器没有开通${named(provider).trimEnd()}，请在服务器上填好 Key"
         OwnServerProblem.UPSTREAM -> "你的服务器没能从${named(provider)}拿到路线，请稍后再试，或检查服务器上的 Key"
-        OwnServerProblem.QUOTA -> "你的服务器到了它设置的查询上限，请稍后再试"
+        OwnServerProblem.QUOTA -> "你的服务器到了它设置的查询上限，${resets.either("最早", "最晚")}"
     }
 
     private fun named(provider: MapProvider?): String = when (provider) {
@@ -163,17 +176,22 @@ object KeyCopy {
 }
 
 /** What to say when a key, the user's own server or an allowance stopped a request; null when it was something else. */
-internal fun keyFailureMessage(throwable: Throwable): String? = when (throwable) {
+internal fun keyFailureMessage(throwable: Throwable, now: ZonedDateTime = ZonedDateTime.now()): String? = when (throwable) {
     is ApiException.KeyMissing -> KeyCopy.missing(throwable.service)
     is ApiException.KeyRejected -> KeyCopy.rejected(throwable.service, throwable.problem)
-    is ApiException.OwnServer -> KeyCopy.ownServer(throwable.problem, throwable.provider)
-    is ApiException.QuotaExhausted -> when (throwable.provider) {
-        MapProvider.GOOGLE -> KeyCopy.QUOTA_GOOGLE
-        MapProvider.AMAP -> KeyCopy.QUOTA_AMAP
-        MapProvider.TRANSITOUS -> KeyCopy.QUOTA_TRANSITOUS
-        null -> RouteErrorCopy.QUOTA
-    }
+    is ApiException.OwnServer -> KeyCopy.ownServer(throwable.problem, throwable.provider, quotaResets(now))
+    is ApiException.QuotaExhausted -> quotaMessage(throwable, quotaResets(now))
     else -> null
+}
+
+/** Whose allowance it is and when it is back, as far as the one that stopped the request says so. */
+private fun quotaMessage(failure: ApiException.QuotaExhausted, resets: QuotaResets): String = when {
+    failure.stop == QuotaStop.NOT_COUNTED -> KeyCopy.NOT_COUNTED
+    failure.provider == null -> RouteErrorCopy.quota(failure.asked, resets)
+    failure.provider == MapProvider.TRANSITOUS -> KeyCopy.transitousDayUsed(resets.day)
+    failure.stop == QuotaStop.OWN_COUNT -> KeyCopy.googleMonthUsed(resets.googleMonth)
+    failure.provider == MapProvider.GOOGLE -> KeyCopy.QUOTA_GOOGLE
+    else -> KeyCopy.QUOTA_AMAP
 }
 
 /** What the test of a key says when it did not pass. */

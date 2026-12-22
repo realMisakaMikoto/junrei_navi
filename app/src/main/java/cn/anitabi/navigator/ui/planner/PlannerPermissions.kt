@@ -109,5 +109,5 @@ internal fun isSolved(context: Context, problem: PlannerProblem, plan: TourPlan?
             hasControl = NavigationControlAvailability.hasExternalTripControl(context),
         ) == null
     }
-    PlannerProblem.ROUTE, PlannerProblem.NO_POSITION, PlannerProblem.SAVE -> false
+    PlannerProblem.ROUTE, PlannerProblem.ROUTE_SERVICE, PlannerProblem.NO_POSITION, PlannerProblem.SAVE -> false
 }
