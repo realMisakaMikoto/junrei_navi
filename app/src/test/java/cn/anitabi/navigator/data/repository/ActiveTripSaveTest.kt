@@ -154,6 +154,24 @@ class ActiveTripSaveTest {
         assertEquals(NavigationState.PLANNED, requireNotNull(afterRestart.get(plan.id)).progress?.state)
     }
 
+    @Test
+    fun `a trip stopped while its route is looked up again still needs that route`() = runBlocking {
+        repository.save(plan, onTheWay)
+        val afterRestart = TourRepository(dao, ApiHttpClient.defaultJson, now = { 456L })
+        val reopened = requireNotNull(afterRestart.get(plan.id))
+        val progress = requireNotNull(reopened.progress)
+        assertTrue(reopened.routeNeedsRefresh)
+
+        val stopped = progress.copy(state = NavigationState.PLANNED)
+        assertTrue(afterRestart.saveActiveEditIfCurrent(reopened.plan, progress, reopened.plan, stopped))
+
+        val waiting = requireNotNull(afterRestart.get(plan.id))
+        assertEquals(stopped, waiting.progress)
+        assertTrue("without a leg ahead the trip would be over at the next position", waiting.routeNeedsRefresh)
+        val again = stopped.copy(state = NavigationState.NAVIGATING)
+        assertTrue("and it can be changed later on", afterRestart.saveActiveEditIfCurrent(waiting.plan, stopped, waiting.plan, again))
+    }
+
     /** A walk to the station, a ride and a walk to the first place; then on to the second. */
     private fun transitPlan(): TourPlan {
         val places = listOf("first" to 1.0, "second" to 2.0).map { (id, latitude) -> PilgrimagePoint(id, id, GeoPoint(latitude, 1.0)) }

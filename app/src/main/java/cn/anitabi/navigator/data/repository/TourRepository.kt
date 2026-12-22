@@ -11,6 +11,7 @@ import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.acceptsLegProvider
 import cn.anitabi.navigator.core.model.isUnstarted
+import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.stageOf
 import cn.anitabi.navigator.core.navigation.wayAhead
 import cn.anitabi.navigator.core.region.JapanRegion
@@ -315,7 +316,17 @@ class TourRepository(
         }
     }
 
+    /**
+     * Keeps the route while the app runs. A trip that was begun, is not over and has no leg ahead
+     * has no route yet, as when it is stopped while that is looked up; kept as if it had one, it
+     * would end at the next position.
+     */
     private fun publishResolved(plan: TourPlan, progress: NavigationProgress?) {
+        if (plan.legs.isEmpty() && progress?.isOver == false) {
+            resolvedRoutes.remove(plan.id)
+            resolvedProgress.remove(plan.id)
+            return
+        }
         if (progress == null) {
             resolvedProgress.remove(plan.id)
         } else {
