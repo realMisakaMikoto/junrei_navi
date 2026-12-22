@@ -47,9 +47,6 @@ import cn.anitabi.navigator.ui.TestTags
 private val HEADER_MIN_HEIGHT = 52.dp
 private val NOTICE_ICON = 18.dp
 
-/** In the largest text size a value may have room for three characters on a line, and still has to say all of it. */
-private const val VALUE_MAX_LINES = 5
-
 /** How far the wash under a finger reaches past a row's text on the bare card. */
 internal val ROW_BLEED = Space.s
 
@@ -212,21 +209,10 @@ fun ValueRow(label: String, modifier: Modifier = Modifier, value: String? = null
         modifier.fillMaxWidth().heightIn(min = Size.rowMin).padding(horizontal = LocalRowInset.current),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = c.ink,
-            modifier = (if (value == null) Modifier.weight(1f) else Modifier).padding(vertical = Space.s),
-        )
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = c.ink, modifier = Modifier.weight(1f).padding(vertical = Space.s))
         if (value != null) {
-            // The label is short; a long value, as a server's name, wraps instead of pushing it out.
-            Text(
-                value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.inkMuted,
-                textAlign = TextAlign.End,
-                modifier = Modifier.weight(1f).padding(start = Space.m, top = Space.s, bottom = Space.s),
-            )
+            Spacer(Modifier.width(Space.s))
+            Text(value, style = MaterialTheme.typography.bodyMedium, color = c.inkMuted)
         }
     }
 }
@@ -257,7 +243,7 @@ fun SettingRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.inkMuted,
                 textAlign = TextAlign.End,
-                maxLines = VALUE_MAX_LINES,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(start = Space.m, top = Space.s, bottom = Space.s),
             )
