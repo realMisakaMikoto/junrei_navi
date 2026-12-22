@@ -46,7 +46,7 @@ class PilgrimageDataAssemblerTest {
         val merged = mergePilgrimageData(listOf(first, second))!!
 
         assertEquals(0, merged.anime.subjectId)
-        assertEquals("2 部作品联合巡礼", merged.anime.nameCn)
+        assertEquals("《甲》等 2 部作品", merged.anime.nameCn)
         assertEquals(listOf("1::same", "2::same"), merged.points.map(PilgrimagePoint::id))
         assertEquals(listOf("《甲》· 车站", "《乙》· 公园"), merged.points.map(PilgrimagePoint::name))
         assertEquals(2, merged.expectedPointCount)

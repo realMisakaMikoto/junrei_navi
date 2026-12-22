@@ -15,6 +15,7 @@ import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.backend.BackendRouteLeg
 import cn.anitabi.navigator.data.network.backend.BackendRouteResponse
 import cn.anitabi.navigator.data.network.backend.BackendRouteStep
+import cn.anitabi.navigator.data.network.backend.BackendTransitDetails
 import cn.anitabi.navigator.data.network.backend.RoutesApi
 import java.time.OffsetDateTime
 import kotlin.math.roundToLong
@@ -428,12 +429,13 @@ private fun List<BackendRouteStep>.toTransitLegs(
             ?: journeyEnd
         cursor = to
         val transit = step.transit
-        val line = transit?.lineShortName?.takeIf(String::isNotBlank)
-            ?: transit?.lineName?.takeIf(String::isNotBlank)
+        val named = transit?.lineOf(provider)
+        val line = named?.line
+        val direction = named?.direction
         val instruction = step.instruction?.takeIf(String::isNotBlank) ?: when {
             step.travelMode == "DRIVE" -> "打车前往下一站"
             transit == null -> "步行前往下一站"
-            line != null && !transit.headsign.isNullOrBlank() -> "$line · 开往 ${transit.headsign}"
+            line != null && direction != null -> "$line · 开往 $direction"
             line != null -> "乘坐 $line"
             else -> "乘坐公共交通"
         }
@@ -452,7 +454,7 @@ private fun List<BackendRouteStep>.toTransitLegs(
                 TransitLegDetails(
                     vehicleMode = it.vehicleType ?: step.travelMode,
                     line = line,
-                    direction = it.headsign,
+                    direction = direction,
                     departureStop = it.departureStop,
                     arrivalStop = it.arrivalStop,
                     stopCount = it.stopCount,
@@ -464,6 +466,13 @@ private fun List<BackendRouteStep>.toTransitLegs(
             },
         )
     }
+}
+
+/** The line and the end it runs to; AMap has no field for the latter and writes it into the name. */
+private fun BackendTransitDetails.lineOf(provider: MapProvider): LineName {
+    val name = lineShortName?.takeIf(String::isNotBlank) ?: lineName?.takeIf(String::isNotBlank)
+    val named = if (name != null && provider == MapProvider.AMAP) amapLineName(name) else LineName(name, null)
+    return named.copy(direction = headsign?.takeIf(String::isNotBlank) ?: named.direction)
 }
 
 private fun String.toTravelMode(): TravelMode = when (this) {

@@ -619,7 +619,11 @@ class DiscoveryViewModel(
     fun openTrips() = open(DiscoveryPanel.Trips)
     /** Card layer for a Bangumi work whose spots are not on the map. */
     fun openRemoteWorkLayer(subjectId: Long) = open(DiscoveryPanel.RemoteWork(subjectId))
-    fun openHome() = open(DiscoveryPanel.Overview)
+    /** The first card from its top, at the stage it opens with: a trip under way or left behind is said there. */
+    fun openHome() {
+        rememberPanel(DiscoveryPanel.Overview.key, PanelPresentation(defaultDetent(DiscoveryPanel.Overview)))
+        open(DiscoveryPanel.Overview)
+    }
     /** Card stage for the current layer, reported by a drag or a button. */
     fun setDetent(detent: PanelDetent) {
         val panel = state.value.panel

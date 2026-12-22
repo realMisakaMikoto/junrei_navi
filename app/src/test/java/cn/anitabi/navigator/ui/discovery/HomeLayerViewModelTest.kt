@@ -92,6 +92,18 @@ class HomeLayerViewModelTest {
         assertFalse(vm.state.value.panel.canGoBack)
     }
 
+    @Test fun homeOpensFromItsTopHoweverItWasLeft() = runTest(main) {
+        val vm = viewModel()
+        vm.rememberPanel(PanelPresentation(PanelDetent.COLLAPSED, firstVisibleItem = 4, scrollOffset = 30))
+        vm.openTrip()
+        vm.openHome()
+        assertEquals(PanelPresentation(PanelDetent.HALF), vm.state.value.panel.presentation)
+
+        vm.collapseCurrent()
+        vm.openHome()
+        assertEquals(PanelDetent.HALF, vm.state.value.panel.presentation.detent)
+    }
+
     @Test fun stageChangesStayWithTheirLayer() = runTest(main) {
         val vm = viewModel()
         vm.openTrips()
