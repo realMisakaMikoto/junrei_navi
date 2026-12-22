@@ -90,7 +90,6 @@ object WelcomeCopy {
     const val BODY = "在地图上找到动画里的地方，排好路线再出发"
     const val ALLOW = "允许定位并开始"
     const val SKIP = "先不用定位"
-    const val SAVE_FAILED = "没能保存设置，请清理存储空间后重试"
 }
 
 object PermissionCopy {

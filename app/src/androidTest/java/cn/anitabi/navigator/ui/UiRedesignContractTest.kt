@@ -243,7 +243,7 @@ class UiRedesignContractTest {
         var allowed = 0
         var skipped = 0
         composeRule.setContent {
-            AnitabiTheme { WelcomeScreen(saveFailed = false, onAllow = { allowed++ }, onSkip = { skipped++ }) }
+            AnitabiTheme { WelcomeScreen(onAllow = { allowed++ }, onSkip = { skipped++ }) }
         }
 
         composeRule.onNodeWithText(WelcomeCopy.LABEL).assertIsDisplayed()
@@ -255,6 +255,22 @@ class UiRedesignContractTest {
             assertEquals(1, allowed)
             assertEquals(1, skipped)
         }
+    }
+
+    @Test
+    fun welcomeScreen_showsEverythingAtOnceInAPhoneOnItsSide() {
+        composeRule.setContentIn(780.dp, 360.dp) { WelcomeScreen(onAllow = {}, onSkip = {}) }
+
+        listOf(WelcomeCopy.LABEL, WelcomeCopy.TITLE, WelcomeCopy.BODY, WelcomeCopy.ALLOW, WelcomeCopy.SKIP)
+            .forEach { composeRule.onNodeWithText(it).assertIsDisplayed().assertIsWhole() }
+    }
+
+    @Test
+    fun welcomeScreen_scrollsToBothWaysInWithTheLargestText() {
+        composeRule.setContentIn(320.dp, 480.dp, fontScale = 2f) { WelcomeScreen(onAllow = {}, onSkip = {}) }
+
+        listOf(WelcomeCopy.TITLE, WelcomeCopy.BODY, WelcomeCopy.ALLOW, WelcomeCopy.SKIP)
+            .forEach { composeRule.onNodeWithText(it).performScrollTo().assertIsDisplayed().assertIsWhole() }
     }
 
     @Test
