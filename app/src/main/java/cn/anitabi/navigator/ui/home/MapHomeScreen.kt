@@ -54,6 +54,7 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.home.layers.LayerContext
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.layerSlots
+import cn.anitabi.navigator.ui.home.layers.withTripRow
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
@@ -98,7 +99,7 @@ fun MapHomeScreen(
     }
     var bearing by remember { mutableFloatStateOf(0f) }
     val holder = rememberSaveableStateHolder()
-    val slots = savedLayer(holder, panel.key, layerSlots(LayerContext(ui, actions, subjects, toast = { toast = it }), panel))
+    val layer = layerSlots(LayerContext(ui, actions, subjects, toast = { toast = it }), panel)
     BoxWithConstraints(
         modifier.fillMaxSize().testTag(TestTags.HOME).drawWithContent {
             drawContent()
@@ -107,6 +108,8 @@ fun MapHomeScreen(
         },
     ) {
         val wide = isSidePanel(maxWidth, maxHeight)
+        val inTrip = if (showsTripRow(d.panel, wide)) ui.selection.selectedPointIds.size else 0
+        val slots = savedLayer(holder, panel.key, layer.withTripRow(inTrip, actions.onOpenTrip))
         SheetScaffold(
             detent = d.panel.presentation.detent,
             onDetentChange = actions.onDetent,
@@ -148,7 +151,7 @@ private fun BoxScope.HomeOverlay(
     // Floating controls sit just above the card and hide while it covers the map. Each keeps
     // [FLOAT_INSET] clear around itself inside the part that fades, so its shadow fades with it.
     val afloat = wide || !insets.expanded
-    val bottom = if (wide) Space.l else insets.liveBottom + Space.m
+    val bottom = insets.liveBottom + if (wide) Space.l else Space.m
     val pinned = d.scope.pinnedIds.size
     // The pills share the room between their shadows, and the trip's takes the place next to the card.
     Column(
@@ -164,7 +167,7 @@ private fun BoxScope.HomeOverlay(
         }
     }
     AnimatedVisibility(afloat, Modifier.align(Alignment.BottomEnd), enter = Motion.popIn, exit = Motion.popOut) {
-        Box(Modifier.padding(start = FLOAT_INSET, top = FLOAT_INSET, end = FLOAT_INSET, bottom = bottom)) {
+        Box(Modifier.padding(start = FLOAT_INSET, top = FLOAT_INSET, end = insets.end + FLOAT_INSET, bottom = bottom)) {
             var layers by remember { mutableStateOf(false) }
             MapControls(
                 HomeCopy.LOCATE, HomeCopy.LAYERS, actions.onLocate, { layers = true },
@@ -173,10 +176,10 @@ private fun BoxScope.HomeOverlay(
             InkMenu(expanded = layers, onDismissRequest = { layers = false }) { LayersMenu(ui, actions, close = { layers = false }) }
         }
     }
-    val rotated = bearing.mod(360f).let { it > 1f && it < 359f }
+    val rotated = !d.listMode && bearing.mod(360f).let { it > 1f && it < 359f }
     AnimatedVisibility(
         visible = rotated,
-        modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding(),
+        modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = insets.end),
         enter = Motion.popIn,
         exit = Motion.popOut,
     ) {
@@ -190,7 +193,7 @@ private fun BoxScope.HomeOverlay(
     }
     ToastHost(
         toast,
-        Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(start = insets.start),
+        Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(start = insets.start, end = insets.end),
         inset = Space.s,
     )
 }
@@ -204,11 +207,14 @@ private fun CountPill(count: Int, visible: Boolean, pill: @Composable (Int) -> U
 
 @Composable
 private fun LayersMenu(ui: HomeUi, actions: HomeActions, close: () -> Unit) {
+    // The card that chooses the works may be the open one. Asked once, when the menu opens: a tap
+    // on the entry opens that card, and the entry stays where it is while the menu fades away.
+    val leadsToChoice = remember { ui.discovery.panel.current != DiscoveryPanel.Shown }
     Column(Modifier.width(280.dp).padding(vertical = Space.xs)) {
         Column(Modifier.padding(horizontal = Space.l)) {
             SwitchRow(HomeCopy.SHOW_SCREENSHOTS, ui.imagesEnabled, actions.onImagesEnabled)
             SwitchRow(ScopeCopy.AUTO_SERIES, ui.discovery.autoSeries, actions.onAutoSeries, Modifier.testTag(TestTags.LAYERS_AUTO_SERIES))
         }
-        InkMenuItem(ScopeCopy.CHOOSE, { close(); actions.onOpenShown() }, Modifier.testTag(TestTags.LAYERS_CHOOSE))
+        if (leadsToChoice) InkMenuItem(ScopeCopy.CHOOSE, { close(); actions.onOpenShown() }, Modifier.testTag(TestTags.LAYERS_CHOOSE))
     }
 }

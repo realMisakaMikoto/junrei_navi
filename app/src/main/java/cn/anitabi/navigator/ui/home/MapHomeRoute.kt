@@ -1,12 +1,12 @@
 package cn.anitabi.navigator.ui.home
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -46,9 +46,8 @@ fun MapHomeRoute(
     val selected by selection.state.collectAsStateWithLifecycle()
     val saved by savedTrips.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        viewModel.locate()
-    }
+    var locateHelp by rememberSaveable { mutableStateOf<LocateHelp?>(null) }
+    val locate = rememberLocateAction(onHelp = { locateHelp = it }, onLocate = { viewModel.locate() })
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner, state.listMode) {
         if (state.listMode) {
@@ -84,10 +83,14 @@ fun MapHomeRoute(
             selection.toggleDiscoveryPoint(subject.anime, point.toPilgrimagePoint().copy(id = point.rawId))
         }
     }
-    val actions = remember(viewModel, selection, savedTrips, snapshot, selected, onPlan, onSavedTrip, onResumeNavigation, onSettings, onImagesEnabled) {
+    val actions = remember(
+        viewModel, selection, savedTrips, snapshot, selected, locate, onPlan, onSavedTrip, onResumeNavigation, onSettings, onImagesEnabled,
+    ) {
         HomeActions(
             onDetent = viewModel::setDetent,
-            onPanelPresentation = viewModel::rememberPanel,
+            onPanelPresentation = { key, reported ->
+                viewModel.rememberPanel(key, viewModel.state.value.panel.withListPosition(key, reported))
+            },
             onBack = viewModel::backPanel,
             onOpenSearch = viewModel::openSearch,
             onQuery = selection::updateQuery,
@@ -123,6 +126,11 @@ fun MapHomeRoute(
                 if (data != null && missing.isNotEmpty()) selection.addSelections(missing.map { data.anime to it })
                 missing.size
             },
+            onRemoveAll = { id ->
+                val chosen = chosenPointIds(id, selected.selectedPointIds)
+                if (chosen.isNotEmpty()) selection.removeSelections(chosen)
+                chosen.size
+            },
             onFitSubject = { id -> snapshot?.subjects?.find { it.id == id }?.let { viewModel.fitAll(it.pointIds.toSet()) } },
             onGroupByEpisode = viewModel::setGroupByEpisode,
             onRetryDetails = viewModel::retrySubjectDetails,
@@ -135,10 +143,7 @@ fun MapHomeRoute(
             onRetrySavedTrips = savedTrips::refresh,
             onResumeNavigation = onResumeNavigation,
             onSettings = onSettings,
-            onLocate = {
-                if (AndroidLocationProvider.hasLocationPermission(context)) viewModel.locate()
-                else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-            },
+            onLocate = locate,
             onResetBearing = viewModel::resetBearing,
             onImagesEnabled = onImagesEnabled,
             onRetryMap = viewModel::retryMap,
@@ -173,4 +178,14 @@ fun MapHomeRoute(
         actions = actions,
     )
     AmapLocationConsentPrompt()
+    locateHelp?.let { help ->
+        LocateHelpPrompt(
+            help,
+            onSolved = {
+                locateHelp = null
+                locate()
+            },
+            onDismiss = { locateHelp = null },
+        )
+    }
 }

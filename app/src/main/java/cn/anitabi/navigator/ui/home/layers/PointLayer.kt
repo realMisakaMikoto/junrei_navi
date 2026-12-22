@@ -1,6 +1,8 @@
 package cn.anitabi.navigator.ui.home.layers
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,7 +32,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.ui.TestTags
@@ -62,7 +63,7 @@ internal fun pointLayer(ctx: LayerContext, pointId: String): LayerSlots {
     return LayerSlots(
         header = {
             SheetHeader(
-                title = point?.displayName ?: PointCopy.UNNAMED,
+                title = point?.displayName ?: ctx.missingTitle,
                 closeLabel = CommonCopy.CLOSE,
                 onClose = ctx.actions.onBack,
             )
@@ -89,7 +90,7 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?) {
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
         if (point == null) {
-            item(key = "missing") { Notice(WorkCopy.COULD_NOT_LOAD, warning = true) }
+            missingRow(ctx)
             return@LazyColumn
         }
         val subject = ctx.subjects[point.subjectId]
@@ -125,7 +126,14 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?) {
             item(key = "source") { Notice(PointCopy.source(source), rowMotion()) }
         }
         point.sourceUrl?.let { url ->
-            item(key = "link") { TextAction(PointCopy.OPEN_LINK, { runCatching { uriHandler.openUri(url) } }, rowMotion().bleed(SCENE_LINK_BLEED)) }
+            item(key = "link") {
+                TextAction(
+                    PointCopy.OPEN_LINK,
+                    // A phone without a browser, or an address no app takes.
+                    { if (runCatching { uriHandler.openUri(url) }.isFailure) ctx.toast(PointCopy.LINK_FAILED) },
+                    rowMotion().bleed(SCENE_LINK_BLEED),
+                )
+            }
         }
     }
     if (viewer && point?.imageUrl != null) DiscoveryImageViewer(point.imageUrl, onClose = { viewer = false })
@@ -136,7 +144,7 @@ private val SCENE_LINK_BLEED = Space.m
 
 /**
  * Which work the place is from and where in it: the work's dot and name, then "EP03 08:12" in
- * even digits. The whole row opens the work.
+ * even digits, on the next line when the name needs the first one. The whole row opens the work.
  */
 @Composable
 private fun SceneRow(work: String, color: Color, scene: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -154,10 +162,13 @@ private fun SceneRow(work: String, color: Color, scene: String?, onClick: () -> 
     ) {
         WorkDot(color)
         Spacer(Modifier.width(Space.s))
-        Text(work, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (scene != null) {
-            Spacer(Modifier.width(Space.s))
-            Text(scene, style = MaterialTheme.typography.bodyMedium.merge(NumericTextStyle), color = c.inkMuted, maxLines = 1)
+        FlowRow(
+            Modifier.weight(1f).padding(vertical = Space.xxs),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(work, Modifier.padding(end = Space.s), style = MaterialTheme.typography.bodyLarge, color = c.ink)
+            if (scene != null) Text(scene, style = MaterialTheme.typography.bodyMedium.merge(NumericTextStyle), color = c.inkMuted)
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = c.inkFaint)
     }
