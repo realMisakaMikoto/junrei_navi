@@ -631,7 +631,8 @@ class DiscoveryViewModel(
     /** Lists the places at one spot of the map, where they cannot be told apart. */
     fun openOverlap(ids: List<String>) {
         mutableState.update { it.copy(overlapIds = ids) }
-        changePanel { it.openFromMap(DiscoveryPanel.Overlap) }
+        // Every spot has the same card, which was last left at the list of some other spot.
+        changePanel { it.forget(DiscoveryPanel.Overlap).openFromMap(DiscoveryPanel.Overlap) }
     }
     fun openCity(city: DiscoveryCity) {
         open(DiscoveryPanel.Overview)

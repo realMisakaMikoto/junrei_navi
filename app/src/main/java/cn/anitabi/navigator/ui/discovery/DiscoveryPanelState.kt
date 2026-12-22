@@ -51,12 +51,16 @@ data class DiscoveryPanelState(
     val presentation: PanelPresentation get() = presentations[current.key] ?: PanelPresentation(detent = defaultDetent(current))
     val canGoBack: Boolean get() = stack.size > 1
 
+    /**
+     * Opens [panel]. A card that was tucked away under the map comes up again: whoever opens it wants
+     * to see more than its title. Going [back] finds every card as it was left.
+     */
     fun open(panel: DiscoveryPanel): DiscoveryPanelState = when {
         panel == current -> this
         panel == DiscoveryPanel.Overview -> withStack(listOf(panel))
         panel in stack -> withStack(stack.take(stack.indexOf(panel) + 1))
         else -> withStack(stack + panel)
-    }
+    }.broughtUp()
 
     /**
      * Opens what was tapped on the map. It takes the place of the card the last tap opened, so that
@@ -65,13 +69,19 @@ data class DiscoveryPanelState(
     fun openFromMap(panel: DiscoveryPanel): DiscoveryPanelState {
         if (panel in stack) return open(panel)
         val below = if (current.key in fromMap) stack.dropLast(1) else stack
-        return withStack(below + panel, fromMap + panel.key)
+        return withStack(below + panel, fromMap + panel.key).broughtUp()
     }
 
     fun back(): DiscoveryPanelState = if (canGoBack) withStack(stack.dropLast(1)) else this
 
     private fun withStack(next: List<DiscoveryPanel>, marked: Set<String> = fromMap): DiscoveryPanelState =
         copy(stack = next, fromMap = marked.filterTo(HashSet()) { key -> next.any { it.key == key } })
+
+    private fun broughtUp(): DiscoveryPanelState =
+        if (presentation.detent == PanelDetent.COLLAPSED) remember(presentation.copy(detent = defaultDetent(current))) else this
+
+    /** [panel] opens at its own stage and at its top again, as if for the first time. */
+    fun forget(panel: DiscoveryPanel): DiscoveryPanelState = copy(presentations = presentations - panel.key)
 
     /** A card at full height comes down to half, where the map shows enough to look at; any other stays. */
     fun makingRoomForMap(): DiscoveryPanelState =
