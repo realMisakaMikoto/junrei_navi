@@ -2,9 +2,15 @@ package cn.anitabi.navigator.ui.settings
 
 import android.content.ClipboardManager
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -97,6 +103,47 @@ class LocationCheckScreenTest {
     }
 
     @Test
+    fun withoutThePermissionThePageOffersToAskForIt() {
+        composeRule.setContent {
+            AnitabiTheme {
+                LocationCheckScreen(
+                    onBack = {},
+                    check = { report(networkAnswers = false, isAllowed = false) },
+                    access = { LocationAccess(isAllowed = false, isPrecise = false, isSwitchedOn = true) },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_NO_PERMISSION).assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_ALLOW).assertIsDisplayed().assertHasClickAction()
+    }
+
+    @Test
+    fun theCheckStartsByItselfOnceThePhoneHasLocationSwitchedOn() {
+        var isSwitchedOn by mutableStateOf(false)
+        val window = FakeWindow()
+        composeRule.setContent {
+            AnitabiTheme {
+                CompositionLocalProvider(LocalWindowInfo provides window) {
+                    LocationCheckScreen(
+                        onBack = {},
+                        check = { report(networkAnswers = isSwitchedOn, isSwitchedOn = isSwitchedOn) },
+                        access = { LocationAccess(isAllowed = true, isPrecise = true, isSwitchedOn = isSwitchedOn) },
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_OFF).assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.OPEN_SYSTEM_SETTINGS).assertIsDisplayed()
+
+        composeRule.runOnIdle { window.isWindowFocused = false }
+        composeRule.runOnIdle { isSwitchedOn = true }
+        composeRule.runOnIdle { window.isWindowFocused = true }
+
+        composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_NETWORK_WORKS).assertIsDisplayed()
+    }
+
+    @Test
     fun backButtonLeavesThePage() {
         var left = 0
         composeRule.setContent {
@@ -127,10 +174,10 @@ class LocationCheckScreenTest {
         composeRule.onNodeWithTag(TestTags.SETTINGS).assertIsDisplayed()
     }
 
-    private fun report(networkAnswers: Boolean) = LocationCheckReport(
+    private fun report(networkAnswers: Boolean, isAllowed: Boolean = true, isSwitchedOn: Boolean = true) = LocationCheckReport(
         device = LocationCheckDevice(apiLevel = 34, manufacturer = "Acme", model = "Test Phone"),
-        locationEnabled = true,
-        permission = LocationPermissionState(approximate = true, precise = true),
+        locationEnabled = isSwitchedOn,
+        permission = LocationPermissionState(approximate = isAllowed, precise = isAllowed),
         sources = LocationSourceKind.entries.map { kind ->
             val answer = when {
                 kind == LocationSourceKind.PASSIVE -> LocationCheckAnswer.NotAsked(LocationCheckSkip.CACHE_ONLY)
@@ -141,6 +188,11 @@ class LocationCheckScreenTest {
             LocationSourceCheck(kind, exists = true, enabled = true, cache = null, answer = answer)
         },
     )
+
+    /** The quick settings over the page and the system settings both take this away and give it back. */
+    private class FakeWindow : WindowInfo {
+        override var isWindowFocused by mutableStateOf(true)
+    }
 
     private class RecordingClipboard : Clipboard {
         var entry: ClipEntry? = null
