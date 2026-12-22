@@ -30,6 +30,8 @@ object ExternalMapCopy {
     const val STAYING = "停留中"
     const val STATUS_ARRIVING = "快到了，到达后请确认"
     const val STATUS_NEXT = "停留结束，等你开始下一段"
+    const val BALL_ARRIVED = "到了"
+    const val BALL_LEAVE = "出发"
     const val OVERLAY_MOVE = "拖动移动，轻点换个角落"
     const val OVERLAY_RESIZE = "拖动调整大小，轻点切换大小"
     const val OVERLAY_COLLAPSE = "收成贴边的小球"

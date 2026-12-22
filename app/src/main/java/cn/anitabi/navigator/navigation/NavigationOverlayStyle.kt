@@ -89,10 +89,20 @@ internal fun roundedOverlayBackground(
     if (strokeWidth > 0) setStroke(strokeWidth, strokeColor)
 }
 
-/** A ball, or one that is cut off flat on the side where it sticks to the edge of the screen. */
-internal fun ballOverlayBackground(color: Int, radius: Int, dockedSide: NavigationOverlaySide?): GradientDrawable =
+/**
+ * A ball, or one that is cut off flat on the side where it sticks to the edge of the screen. Like the
+ * map markers it has a ring, so that it stands out on a dark map as well.
+ */
+internal fun ballOverlayBackground(
+    color: Int,
+    radius: Int,
+    dockedSide: NavigationOverlaySide?,
+    ringWidth: Int,
+    ringColor: Int,
+): GradientDrawable =
     GradientDrawable().apply {
         setColor(color)
+        setStroke(ringWidth, ringColor)
         val left = if (dockedSide == NavigationOverlaySide.LEFT) 0f else radius.toFloat()
         val right = if (dockedSide == NavigationOverlaySide.RIGHT) 0f else radius.toFloat()
         // Two numbers for each corner, clockwise from the top left.

@@ -72,7 +72,7 @@ class ExternalNavigationService : Service() {
                 startActivity(ExternalMapHandoffActivity.intent(this, mode, plan.id, progress.legIndex))
             },
             pause = { startService(intent(this, ACTION_PAUSE, trip?.plan?.id)) },
-            openApp = { startActivity(appIntent()) },
+            openApp = { startActivity(openAppIntent(this)) },
         )
         serviceScope.launch { appPagesOnScreen.collect { overlay.isHidden = it > 0 } }
     }
@@ -394,7 +394,7 @@ class ExternalNavigationService : Service() {
             .setSmallIcon(R.drawable.ic_navigation_notification)
             .setContentTitle(ExternalMapCopy.NOTIFICATION_TITLE)
             .setContentText(text)
-            .setContentIntent(userVisibleActivityPendingIntent(this, REQUEST_APP, appIntent()))
+            .setContentIntent(userVisibleActivityPendingIntent(this, REQUEST_APP, openAppIntent(this)))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(navigationNotificationCategory())
@@ -428,9 +428,6 @@ class ExternalNavigationService : Service() {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun appIntent(): Intent = Intent(this, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-
     private fun notificationManager() = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     companion object {
@@ -459,6 +456,10 @@ class ExternalNavigationService : Service() {
             Intent(context, ExternalNavigationService::class.java).setAction(action).putExtra(EXTRA_TOUR_ID, tourId)
     }
 }
+
+/** Brings the app to the front as it was left. */
+internal fun openAppIntent(context: Context): Intent = Intent(context, MainActivity::class.java)
+    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
 /** Something the user should read as it is. */
 internal class ExternalTripException(message: String) : Exception(message)

@@ -37,7 +37,7 @@ internal interface NavigationOverlayActions {
     fun dragToResize(handle: View)
 }
 
-/** One form of the floating window: a panel with every control, or a ball with the leg number. */
+/** One form of the floating window: a panel with every control, or a ball with a word on it. */
 internal interface NavigationOverlayContent {
     fun show(text: OverlayText)
 
@@ -70,7 +70,7 @@ internal class NavigationOverlayViews(
 
     private fun buildPanel(root: FrameLayout): NavigationOverlayContent {
         root.background = roundedOverlayBackground(palette.surface, dp(20), dp(1).coerceAtLeast(1), palette.outline)
-        val panel = column()
+        val panel = column().apply { setPadding(0, 0, 0, dp(4)) }
         root.addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         val title = label(size = 16f, color = palette.text, lines = 1, strong = true)
@@ -160,7 +160,9 @@ internal class NavigationOverlayViews(
 
     private fun buildBubble(root: FrameLayout): NavigationOverlayContent {
         val radius = dp(NavigationOverlayScreen.BUBBLE_SIZE_DP) / 2
-        root.background = ballOverlayBackground(palette.primary, radius, dockedSide = null)
+        fun background(side: NavigationOverlaySide?) =
+            ballOverlayBackground(palette.primary, radius, side, dp(2), palette.surface)
+        root.background = background(side = null)
         root.isClickable = true
         root.setOnClickListener { actions.onExpand() }
         actions.dragToMove(root)
@@ -186,12 +188,12 @@ internal class NavigationOverlayViews(
         )
         return object : NavigationOverlayContent {
             override fun show(text: OverlayText) {
-                counter.text = text.legCounter
+                counter.text = text.ball
                 root.contentDescription = "${text.description}，${ExternalMapCopy.OVERLAY_EXPAND}"
             }
 
             override fun dock(side: NavigationOverlaySide?) {
-                root.background = ballOverlayBackground(palette.primary, radius, side)
+                root.background = background(side)
             }
         }
     }
