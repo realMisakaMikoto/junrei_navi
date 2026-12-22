@@ -40,8 +40,9 @@ import cn.anitabi.navigator.ui.sheet.SheetInsets
 
 /**
  * The discovery map behind the card. Map padding follows the settled card
- * height only, and camera commands wait until the card of the current layer
- * has settled, so a moving card never moves the camera.
+ * height only, and a new camera move waits until the card of the current layer
+ * has settled, so a moving card never moves the camera. A move that is already
+ * under way goes on while the card changes.
  */
 @Composable
 internal fun HomeMap(
@@ -87,7 +88,7 @@ internal fun HomeMap(
                     imagesEnabled = ui.imagesEnabled,
                     darkTheme = ui.darkTheme,
                     padding = padding,
-                    cameraCommand = d.cameraCommand.takeIf { insets.settledKey == d.panel.current.key },
+                    cameraCommand = d.cameraCommand,
                     onVisibleIdsChanged = actions.onVisibleIds,
                     onPointClick = { id -> actions.onPoint(id, true) },
                     onOverlapClick = actions.onOverlap,
@@ -95,7 +96,10 @@ internal fun HomeMap(
                     onManualMove = actions.onManualMove,
                     onUnavailable = actions.onMapUnavailable,
                     modifier = mapModifier,
-                    onCameraCommandApplied = actions.onCameraCommandApplied,
+                    onCameraCommandApplied = { sequence, camera ->
+                        onBearing(camera.bearing)
+                        actions.onCameraCommandApplied(sequence, camera)
+                    },
                     viewportToken = d.viewportToken,
                     onViewportInvalidated = actions.onViewportInvalidated,
                     onViewportCalculated = actions.onViewportCalculated,
@@ -106,6 +110,8 @@ internal fun HomeMap(
                     userAccuracyMeters = d.locationAccuracyMeters.takeIf { ownLocation != null && !d.isLocationStale },
                     outlineColorArgb = d.outlineColorArgb(c.ink.toArgb()),
                     onSubjectClick = actions.onSubject,
+                    startCamera = d.camera,
+                    isCardSettled = insets.settledKey == d.panel.current.key,
                 )
             }
             d.mapFailed -> MapMessage(insets) {

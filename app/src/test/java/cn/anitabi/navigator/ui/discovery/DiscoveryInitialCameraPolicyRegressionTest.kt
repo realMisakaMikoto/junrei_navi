@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.discovery
 
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -14,7 +15,13 @@ import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraCommand
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
-import cn.anitabi.navigator.ui.discovery.map.shouldUseInitialDiscoveryOverview
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPadding
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapScene
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapSession
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapState
+import cn.anitabi.navigator.ui.discovery.map.FakeDiscoveryMap
+import cn.anitabi.navigator.ui.discovery.map.INITIAL_OVERVIEW
+import cn.anitabi.navigator.ui.discovery.map.layOut
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -27,19 +34,29 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.JsonElement
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** Production overview policy and real VM acknowledgement; no SDK scheduling or native overwrite is proved here. */
+/** The first view of a map with the real VM behind it; no SDK scheduling or native overwrite is proved here. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class DiscoveryInitialCameraPolicyRegressionTest {
     private val dispatcher = StandardTestDispatcher()
     private val owners = mutableListOf<ViewModelStore>()
     private val ownerJobs = mutableListOf<Job>()
     private val saved = DiscoveryCameraPosition(GeoPoint(0.0, 0.0), 15f)
+    private val map = FakeDiscoveryMap()
+    private val session = DiscoveryMapSession(map)
+    private val state = DiscoveryMapState().apply { width = 1000; height = 2000 }
+
+    /** Gives the map room as the map screen does, with what the VM says at this moment. */
+    private fun layOut(ui: DiscoveryUiState, cardHeight: Int = 900) = session.layOut(
+        state,
+        DiscoveryMapScene("v", emptyList(), emptySet(), null, false, false, DiscoveryMapPadding(bottom = cardHeight), null,
+            Density(1f), startCamera = ui.camera),
+        ui.cameraCommand,
+    )
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() {
@@ -54,27 +71,32 @@ class DiscoveryInitialCameraPolicyRegressionTest {
         val vm = model(saved)
         val command = vm.state.value.cameraCommand as DiscoveryCameraCommand.Restore
         assertEquals(saved, command.camera)
-        val consumedSequence = command.sequence
-        vm.cameraCommandApplied(consumedSequence, command.camera)
+        vm.cameraCommandApplied(command.sequence, command.camera)
         assertNull("The real acknowledgement clears the pending command", vm.state.value.cameraCommand)
-        assertFalse("An acknowledged explicit camera must win even if first configuration follows its receipt",
-            shouldUseInitialDiscoveryOverview(false, vm.state.value.cameraCommand, consumedSequence))
+        layOut(vm.state.value)
+        assertEquals("An acknowledged explicit camera must win even if first configuration follows its receipt",
+            listOf(saved), map.restored)
     }
 
     @Test fun firstMapWithoutSavedCameraUsesOverview() = runTest(dispatcher) {
         val vm = model(null)
         assertNull(vm.state.value.cameraCommand)
-        assertTrue(shouldUseInitialDiscoveryOverview(false, vm.state.value.cameraCommand, null))
+        layOut(vm.state.value)
+        assertEquals(listOf(INITIAL_OVERVIEW), map.restored)
     }
 
     @Test fun pendingInitialRestoreBlocksOverview() = runTest(dispatcher) {
         val vm = model(saved)
         assertTrue(vm.state.value.cameraCommand is DiscoveryCameraCommand.Restore)
-        assertFalse(shouldUseInitialDiscoveryOverview(false, vm.state.value.cameraCommand, null))
+        layOut(vm.state.value)
+        assertEquals(listOf(saved), map.restored)
     }
 
     @Test fun alreadyInitializedMapDoesNotUseOverview() {
-        assertFalse(shouldUseInitialDiscoveryOverview(true, null, null))
+        session.isPlaced = true
+        layOut(DiscoveryUiState())
+        assertEquals(emptyList<DiscoveryCameraPosition>(), map.restored)
+        assertEquals("It still learns how much room it has", 1, map.layouts.size)
     }
 
     private fun TestScope.model(camera: DiscoveryCameraPosition?): DiscoveryViewModel {

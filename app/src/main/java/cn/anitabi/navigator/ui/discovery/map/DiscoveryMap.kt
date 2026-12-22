@@ -67,15 +67,19 @@ fun DiscoveryMap(
     outlineColorArgb: Int? = null,
     motion: DiscoveryMotion = DiscoveryMotion.System,
     onSubjectClick: (Long) -> Unit = {},
+    /** The view to open on when no command brings one, as for a map that has to be made again. */
+    startCamera: DiscoveryCameraPosition? = null,
+    /** Whether [padding] is that of a card at rest. A new camera move waits for one that is moving. */
+    isCardSettled: Boolean = true,
 ) {
     val fontDensity = LocalDensity.current
     val events = rememberUpdatedState(DiscoveryMapEvents(onVisibleIdsChanged, onPointClick, onOverlapClick, onSubjectClick,
         onCameraChanged, onManualMove, onUnavailable, onCameraCommandApplied, onViewportInvalidated, onViewportCalculated))
     val currentCommand = rememberUpdatedState(cameraCommand)
     val state = remember { DiscoveryMapState() }
-    val session = remember(state.adapter) { state.adapter?.let(::DiscoveryMapSession) }
+    val session = remember(state.adapter) { state.adapter?.let { DiscoveryMapSession(it) } }
     val scene = DiscoveryMapScene(dataVersion, points, selectedIds, focusedPointId, imagesEnabled, darkTheme,
-        padding, viewportToken, fontDensity, outlineColorArgb)
+        padding, viewportToken, fontDensity, outlineColorArgb, startCamera, isCardSettled)
 
     DiscoveryUserLocationEffects(session, scene, userLocation, userHeading, userLocationApproximate, userAccuracyMeters)
     DisposableEffect(padding, state.width, state.height, fontDensity, imagesEnabled) {
@@ -83,10 +87,10 @@ fun DiscoveryMap(
         events.value.onViewportInvalidated(DiscoveryViewportInvalidation.LAYOUT)
         onDispose { }
     }
-    DiscoveryMapView(state, darkTheme, modifier, events)
+    DiscoveryMapView(state, session, darkTheme, modifier, events)
     DiscoveryMapListeners(state, session, scene.density, currentCommand, events)
     DiscoveryIndexEffect(state, session, scene, events)
-    DiscoveryConfigureEffect(state, session, scene, currentCommand, events)
+    DiscoveryLayoutEffect(state, session, scene, currentCommand, events)
     DiscoveryCommandEffect(state, session, scene, cameraCommand, motion, events)
     DiscoveryDotsEffect(state, session, scene, events)
     DiscoveryOutlineEffect(state, session, scene)
@@ -97,6 +101,7 @@ fun DiscoveryMap(
 @Composable
 private fun DiscoveryMapView(
     state: DiscoveryMapState,
+    session: DiscoveryMapSession?,
     darkTheme: Boolean,
     modifier: Modifier,
     events: State<DiscoveryMapEvents>,
@@ -112,6 +117,7 @@ private fun DiscoveryMapView(
             state.width = w
             state.height = h
         },
+        isPlaced = session?.isPlaced == true,
     )
 }
 
@@ -168,23 +174,25 @@ private fun DiscoveryMapListeners(
                 state.cameraMoving = false
                 active.mapSettled = true
                 state.cameraRevision++
-                events.value.onCameraChanged(map.camera())
+                if (active.restsForGood(state, currentCommand.value)) events.value.onCameraChanged(map.camera())
             },
             onMove = {
-                state.cameraMoving = true
                 state.generation.invalidate()
-                events.value.onViewportInvalidated(DiscoveryViewportInvalidation.CAMERA)
+                // Once per move, not per frame: whoever listens draws itself anew each time.
+                if (!state.cameraMoving) events.value.onViewportInvalidated(DiscoveryViewportInvalidation.CAMERA)
+                state.cameraMoving = true
             },
             onGesture = {
                 state.generation.invalidate()
                 active.flights.cancel()
                 active.cameraRequestGeneration++
                 active.pendingCommand = null
+                active.isPlaced = true
                 // A pending initial/focus command may not run after a user's gesture.
                 state.consumedCommand = currentCommand.value?.sequence
                 events.value.onManualMove()
             },
-            onMarker = { id -> active.openMarker(id, events.value) },
+            onMarker = { id -> active.openMarker(id, state.displayPoints, currentDensity.value, events.value) },
             onMapTap = { screen -> active.openTap(screen, state.displayPoints, currentDensity.value, events.value) },
         )
         onDispose {
