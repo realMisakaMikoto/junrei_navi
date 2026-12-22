@@ -76,10 +76,15 @@ internal fun resolveDiscoveryTap(
     if (reachable.isEmpty()) return DiscoveryTapResult.None
     val chosen = reachable.filter { distance(it) <= dotRadiusPx }.maxByOrNull { it.rank }
         ?: reachable.minWith(compareBy<DiscoveryTapCandidate>({ distance(it) }, { -it.rank }))
-    val together = reachable.filter {
-        it.displayCoordinate == chosen.displayCoordinate ||
-            hypot(it.screen.x - chosen.screen.x, it.screen.y - chosen.screen.y) <= overlapPx
+    return placesAt(chosen, reachable, overlapPx)
+}
+
+/** What opening [chosen] means: the place itself, or a list when others among [near] lie on its spot. */
+internal fun placesAt(chosen: DiscoveryTapCandidate, near: List<DiscoveryTapCandidate>, overlapPx: Float): DiscoveryTapResult {
+    val others = near.filter {
+        it.id != chosen.id && (it.displayCoordinate == chosen.displayCoordinate ||
+            hypot(it.screen.x - chosen.screen.x, it.screen.y - chosen.screen.y) <= overlapPx)
     }
-    return if (together.size > 1) DiscoveryTapResult.Overlap(together.sortedByDescending { it.rank }.map { it.id })
-    else DiscoveryTapResult.Point(chosen.id)
+    if (others.isEmpty()) return DiscoveryTapResult.Point(chosen.id)
+    return DiscoveryTapResult.Overlap((others + chosen).sortedByDescending { it.rank }.map { it.id })
 }

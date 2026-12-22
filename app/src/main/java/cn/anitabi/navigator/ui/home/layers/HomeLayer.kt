@@ -115,7 +115,7 @@ internal fun SearchCapsule(hint: String, onClick: () -> Unit, modifier: Modifier
 private fun HomeBody(ctx: LayerContext) {
     val d = ctx.discovery
     val actions = ctx.actions
-    val area = remember(d.visibleIds, d.pointsById, ctx.subjects) { areaWorks(d.visibleIds, d.pointsById, ctx.subjects) }
+    val area = remember(d.areaIds, d.pointsById, ctx.subjects) { areaWorks(d.areaIds, d.pointsById, ctx.subjects) }
     val recent = remember(d.recentSubjectIds, ctx.subjects) { recentWorks(d.recentSubjectIds, ctx.subjects) }
     val cities = remember(d.data.snapshot?.subjects) { homeCities(d.data.snapshot?.subjects.orEmpty()) }
     val nearbyLoading = d.nearbyKey != null && d.shownNearby == null

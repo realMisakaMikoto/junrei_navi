@@ -44,6 +44,8 @@ sealed class DiscoveryPanel(val key: String) {
 data class DiscoveryPanelState(
     val stack: List<DiscoveryPanel> = listOf(DiscoveryPanel.Overview),
     val presentations: Map<String, PanelPresentation> = emptyMap(),
+    /** Keys of the cards in [stack] that a tap on the map opened. */
+    val fromMap: Set<String> = emptySet(),
 ) {
     val current: DiscoveryPanel get() = stack.last()
     val presentation: PanelPresentation get() = presentations[current.key] ?: PanelPresentation(detent = defaultDetent(current))
@@ -51,12 +53,29 @@ data class DiscoveryPanelState(
 
     fun open(panel: DiscoveryPanel): DiscoveryPanelState = when {
         panel == current -> this
-        panel == DiscoveryPanel.Overview -> copy(stack = listOf(panel))
-        panel in stack -> copy(stack = stack.take(stack.indexOf(panel) + 1))
-        else -> copy(stack = stack + panel)
+        panel == DiscoveryPanel.Overview -> withStack(listOf(panel))
+        panel in stack -> withStack(stack.take(stack.indexOf(panel) + 1))
+        else -> withStack(stack + panel)
     }
 
-    fun back(): DiscoveryPanelState = if (canGoBack) copy(stack = stack.dropLast(1)) else this
+    /**
+     * Opens what was tapped on the map. It takes the place of the card the last tap opened, so that
+     * someone who goes from dot to dot is still one step away from where they began.
+     */
+    fun openFromMap(panel: DiscoveryPanel): DiscoveryPanelState {
+        if (panel in stack) return open(panel)
+        val below = if (current.key in fromMap) stack.dropLast(1) else stack
+        return withStack(below + panel, fromMap + panel.key)
+    }
+
+    fun back(): DiscoveryPanelState = if (canGoBack) withStack(stack.dropLast(1)) else this
+
+    private fun withStack(next: List<DiscoveryPanel>, marked: Set<String> = fromMap): DiscoveryPanelState =
+        copy(stack = next, fromMap = marked.filterTo(HashSet()) { key -> next.any { it.key == key } })
+
+    /** A card at full height comes down to half, where the map shows enough to look at; any other stays. */
+    fun makingRoomForMap(): DiscoveryPanelState =
+        if (presentation.detent == PanelDetent.EXPANDED) remember(presentation.copy(detent = PanelDetent.HALF)) else this
 
     fun remember(presentation: PanelPresentation): DiscoveryPanelState = remember(current.key, presentation)
 
