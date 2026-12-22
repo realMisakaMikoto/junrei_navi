@@ -6,7 +6,9 @@ import cn.anitabi.navigator.update.UpdateFailure
 import cn.anitabi.navigator.update.UpdateState
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UpdateValueTest {
@@ -19,6 +21,16 @@ class UpdateValueTest {
         assertEquals("已是最新", updateValue(UpdateState.UpToDate))
         assertEquals("正在下载 42%", updateValue(UpdateState.Downloading(next, 42)))
         assertEquals("0.4.3 可以安装", updateValue(UpdateState.Ready(next, File("anitabi-v0.4.3.apk"))))
+    }
+
+    @Test
+    fun aTapAsksAgainUnlessSomethingIsUnderWayOrReady() {
+        val asks = listOf(
+            UpdateState.Idle, UpdateState.UpToDate, UpdateState.Available(next, 1), UpdateState.Failed(UpdateFailure.CHECK_FAILED),
+        )
+        val waits = listOf(UpdateState.Checking, UpdateState.Downloading(next, 42), UpdateState.Ready(next, File("anitabi-v0.4.3.apk")))
+        asks.forEach { assertTrue("$it", startsCheck(it)) }
+        waits.forEach { assertFalse("$it", startsCheck(it)) }
     }
 
     @Test

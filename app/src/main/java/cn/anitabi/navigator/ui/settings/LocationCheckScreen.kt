@@ -5,19 +5,11 @@ import android.app.Activity
 import android.content.ClipData
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,7 +21,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -43,14 +34,11 @@ import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.navigation.LocationCheckConclusion
 import cn.anitabi.navigator.navigation.LocationCheckReport
-import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.design.InkButton
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.OutlineButton
-import cn.anitabi.navigator.ui.design.PageBar
-import cn.anitabi.navigator.ui.design.PageTitle
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.planner.rememberLocationRequest
@@ -86,31 +74,18 @@ internal fun LocationCheckScreen(
     // The quick settings with the location switch take the focus of the window but never stop the page.
     LaunchedEffect(isWindowFocused) { if (isWindowFocused) progress = progress.comeBack(currentAccess()) }
 
-    val c = LocalAppColors.current
-    Column(Modifier.fillMaxSize().background(c.surface)) {
-        PageBar(CommonCopy.BACK, onBack)
-        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
-            Column(
-                Modifier
-                    .widthIn(max = CONTENT_MAX_WIDTH)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(start = Space.l, end = Space.l, bottom = Space.xxl),
-            ) {
-                PageTitle(SettingsCopy.LOCATION_CHECK)
-                Text(
-                    if (progress.isRunning) SettingsCopy.LOCATION_CHECK_RUNNING else progress.sentence(),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = c.ink,
-                    modifier = Modifier.padding(vertical = Space.l).semantics { liveRegion = LiveRegionMode.Polite },
-                )
-                if (!progress.isRunning) {
-                    LocationCheckHelpButton(progress, onProgress = { progress = it })
-                    LocationCheckResult(progress.details, onAgain = { progress = progress.again() })
-                }
-                Notice(SettingsCopy.LOCATION_CHECK_PRIVACY)
-            }
+    SettingsPage(SettingsCopy.LOCATION_CHECK, onBack) {
+        Text(
+            if (progress.isRunning) SettingsCopy.LOCATION_CHECK_RUNNING else progress.sentence(),
+            style = MaterialTheme.typography.bodyLarge,
+            color = LocalAppColors.current.ink,
+            modifier = Modifier.padding(vertical = Space.l).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        if (!progress.isRunning) {
+            LocationCheckHelpButton(progress, onProgress = { progress = it })
+            LocationCheckResult(progress.details, onAgain = { progress = progress.again() })
         }
+        Notice(SettingsCopy.LOCATION_CHECK_PRIVACY)
     }
 }
 

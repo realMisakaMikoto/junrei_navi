@@ -1,18 +1,8 @@
 package cn.anitabi.navigator.ui.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,11 +14,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -41,20 +29,15 @@ import cn.anitabi.navigator.security.KeyService
 import cn.anitabi.navigator.security.PastedKey
 import cn.anitabi.navigator.security.parsePastedKey
 import cn.anitabi.navigator.ui.TestTags
-import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.KeyCopy
 import cn.anitabi.navigator.ui.copy.keyTestMessage
 import cn.anitabi.navigator.ui.design.ChoiceRow
 import cn.anitabi.navigator.ui.design.DialogAction
 import cn.anitabi.navigator.ui.design.InkDialog
-import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
-import cn.anitabi.navigator.ui.design.PageBar
-import cn.anitabi.navigator.ui.design.PageTitle
 import cn.anitabi.navigator.ui.design.RowGroup
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.SettingRow
-import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.ValueRow
 import cn.anitabi.navigator.ui.map.collectKeys
 import kotlinx.coroutines.CancellationException
@@ -78,37 +61,27 @@ fun RouteServiceScreen(desk: KeyDesk, onBack: () -> Unit) {
     var source by remember(desk) { mutableStateOf(desk.source()) }
     BackHandler(onBack = onBack)
 
-    Column(Modifier.fillMaxSize().background(LocalAppColors.current.surface).testTag(TestTags.ROUTE_SERVICE)) {
-        PageBar(CommonCopy.BACK, onBack)
-        Box(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag(TestTags.ROUTE_SERVICE_CONTENT),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            Column(
-                Modifier
-                    .widthIn(max = CONTENT_MAX_WIDTH)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(start = Space.l, end = Space.l, bottom = Space.xxl),
-            ) {
-                PageTitle(KeyCopy.TITLE)
-                SectionTitle(KeyCopy.CHOICE)
-                SourceChoice(source) { picked ->
-                    desk.choose(picked)
-                    source = picked
-                }
-                Notice(KeyCopy.INTRO)
-                // Each choice keeps its own notes and dialogs, which mean nothing under another one.
-                key(source) {
-                    when (source) {
-                        RouteSource.OFFICIAL -> Unit
-                        RouteSource.OWN_KEYS -> OwnKeys(desk, keys)
-                        RouteSource.OWN_SERVER -> KeyBlock(KeyService.OWN_SERVER, desk, keys)
-                    }
-                }
-                KeyBlock(KeyService.MAPBOX, desk, keys)
+    SettingsPage(
+        KeyCopy.TITLE,
+        onBack,
+        Modifier.testTag(TestTags.ROUTE_SERVICE),
+        listModifier = Modifier.testTag(TestTags.ROUTE_SERVICE_CONTENT),
+    ) {
+        SectionTitle(KeyCopy.CHOICE)
+        SourceChoice(source) { picked ->
+            desk.choose(picked)
+            source = picked
+        }
+        Notice(KeyCopy.INTRO)
+        // Each choice keeps its own notes and dialogs, which mean nothing under another one.
+        key(source) {
+            when (source) {
+                RouteSource.OFFICIAL -> Unit
+                RouteSource.OWN_KEYS -> OwnKeys(desk, keys)
+                RouteSource.OWN_SERVER -> KeyBlock(KeyService.OWN_SERVER, desk, keys)
             }
         }
+        KeyBlock(KeyService.MAPBOX, desk, keys)
     }
 }
 
@@ -158,7 +131,6 @@ private fun KeyBlock(
     val key = keys?.get(service)
     val isServer = service == KeyService.OWN_SERVER
     val clipboard = LocalClipboard.current
-    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf<KeyNote?>(null) }
     var test by remember { mutableStateOf<Job?>(null) }
@@ -187,10 +159,7 @@ private fun KeyBlock(
             }, value = KeyCopy.TESTING.takeIf { test != null }, modifier = Modifier.testTag(TestTags.keyTest(service.name)))
             SettingRow(KeyCopy.DELETE, onClick = { deleting = true }, modifier = Modifier.testTag(TestTags.keyDelete(service.name)))
         }
-        SettingRow(
-            if (isServer) KeyCopy.HOW_TO_SERVER else KeyCopy.HOW_TO,
-            onClick = { runCatching { uriHandler.openUri(if (isServer) HOW_TO_SERVER_URL else HOW_TO_URL) } },
-        )
+        if (isServer) LinkRow(KeyCopy.HOW_TO_SERVER, HOW_TO_SERVER_URL) else LinkRow(KeyCopy.HOW_TO, HOW_TO_URL)
     }
     note?.let { Notice(it.text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, warning = it.warning) }
     Notice(KeyCopy.use(service))

@@ -1,0 +1,66 @@
+package cn.anitabi.navigator.ui.settings
+
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.PageBar
+import cn.anitabi.navigator.ui.design.PageTitle
+import cn.anitabi.navigator.ui.design.Space
+
+private val CONTENT_MAX_WIDTH = 640.dp
+
+/**
+ * One full page of the settings: the way back, the page's name as the first thing that scrolls, then
+ * what belongs to it. On a phone on its side all of it, the way back as well, keeps clear of the
+ * cutout and of a navigation bar at the edge.
+ */
+@Composable
+internal fun SettingsPage(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    listModifier: Modifier = Modifier,
+    scroll: ScrollState = rememberScrollState(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(LocalAppColors.current.surface)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+    ) {
+        PageBar(CommonCopy.BACK, onBack)
+        Box(listModifier.fillMaxSize().verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier
+                    .widthIn(max = CONTENT_MAX_WIDTH)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = Space.l, end = Space.l, bottom = Space.xxl),
+            ) {
+                PageTitle(title)
+                content()
+            }
+        }
+    }
+}

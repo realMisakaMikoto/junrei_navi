@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -36,10 +37,18 @@ internal fun ComposeContentTestRule.setContentIn(
 
 /** Fails when the end of a text is missing. */
 internal fun SemanticsNodeInteraction.assertIsWhole(): SemanticsNodeInteraction = apply {
+    val layout = textLayout()
+    assertTrue("Cut: ${layout.layoutInput.text}", (0 until layout.lineCount).none(layout::isLineEllipsized))
+}
+
+/** How the text of this node was laid out. */
+internal fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
     val layouts = mutableListOf<TextLayoutResult>()
     performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-    assertTrue("There is no text to look at", layouts.isNotEmpty())
-    layouts.forEach { layout ->
-        assertTrue("Cut: ${layout.layoutInput.text}", (0 until layout.lineCount).none(layout::isLineEllipsized))
-    }
+    return checkNotNull(layouts.singleOrNull()) { "There is no text to look at" }
+}
+
+/** A phone on which nothing can show a web page. */
+internal object NoWebApp : UriHandler {
+    override fun openUri(uri: String) = throw IllegalArgumentException("Nothing opens $uri")
 }
