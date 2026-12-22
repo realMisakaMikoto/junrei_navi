@@ -25,6 +25,8 @@ data class HomeUi(
     val search: DiscoverySearchResults = DiscoverySearchResults(),
     val selection: SearchUiState = SearchUiState(),
     val saved: SavedTripsState = SavedTripsState(),
+    /** Chosen places that no saved trip has yet, offered as the plan to finish. */
+    val placesInNoTrip: Int = 0,
     val ongoing: OngoingTrip? = null,
     val imagesEnabled: Boolean = true,
     val darkTheme: Boolean = false,

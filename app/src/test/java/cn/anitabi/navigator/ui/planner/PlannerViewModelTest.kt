@@ -249,6 +249,7 @@ private class RecordingTourPlanDao : TourPlanDao {
     override suspend fun upsert(entity: TourPlanEntity) {
         entities[entity.id] = entity
     }
+    override suspend fun delete(id: String) { entities.remove(id) }
     override suspend fun finishLegacyMigration(id: String, storedTourJson: String, updatedAtEpochMillis: Long) = Unit
     override suspend fun recordMigrationError(id: String, message: String) = Unit
     override suspend fun getMostRecentMigrationError(): String? = null

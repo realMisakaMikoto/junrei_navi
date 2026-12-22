@@ -25,6 +25,7 @@ import cn.anitabi.navigator.ui.onboarding.OnboardingRoute
 import cn.anitabi.navigator.ui.search.SearchViewModel
 import cn.anitabi.navigator.ui.planner.PlannerViewModel
 import cn.anitabi.navigator.navigation.NavigationViewModel
+import cn.anitabi.navigator.navigation.appPagesOnScreen
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.luminance
@@ -34,6 +35,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import cn.anitabi.navigator.ui.discovery.DiscoveryLocationSource
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewModel
 import cn.anitabi.navigator.ui.AppShell
+import kotlinx.coroutines.flow.update
 
 class MainActivity : ComponentActivity() {
     private var windowDiagnostics: java.io.Closeable? = null
@@ -128,6 +130,16 @@ class MainActivity : ComponentActivity() {
                 }
             } }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        appPagesOnScreen.update { it + 1 }
+    }
+
+    override fun onStop() {
+        appPagesOnScreen.update { it - 1 }
+        super.onStop()
     }
 
     override fun onDestroy() {

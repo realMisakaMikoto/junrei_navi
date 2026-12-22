@@ -65,10 +65,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- In a task of its own, so that closing it leaves the user in the map app they came from. -->
         <activity
             android:name=".navigation.ExternalMapHandoffActivity"
             android:excludeFromRecents="true"
-            android:exported="false" />
+            android:exported="false"
+            android:taskAffinity="" />
         <service
             android:name=".navigation.NavigationService"
             android:exported="false"

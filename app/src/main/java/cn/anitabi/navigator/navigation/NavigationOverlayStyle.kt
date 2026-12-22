@@ -1,14 +1,30 @@
 package cn.anitabi.navigator.navigation
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.RippleDrawable
 import android.view.View
+import androidx.compose.ui.graphics.toArgb
 import cn.anitabi.navigator.security.AppAppearance
+import cn.anitabi.navigator.ui.design.AppColors
+import cn.anitabi.navigator.ui.design.DarkAppColors
+import cn.anitabi.navigator.ui.design.LightAppColors
+import kotlin.math.roundToInt
 
+/** The pill drawn inside a button of 48 dp. */
+private const val PILL_HEIGHT_DP = 40
+private const val PILL_SIDE_INSET_DP = 2
+private const val PILL_END_INSET_DP = 4
+private const val PRESSED_ALPHA = 0.32f
+
+/** The paper and ink of the app's own cards, for the views of the floating window. */
 internal data class OverlayPalette(
     val surface: Int,
     val text: Int,
@@ -16,9 +32,8 @@ internal data class OverlayPalette(
     val primary: Int,
     val onPrimary: Int,
     val secondarySurface: Int,
+    val pressed: Int,
     val outline: Int,
-    val error: Int,
-    val errorSurface: Int,
 )
 
 /** The floating window sits on other apps, so it follows this app's own light or dark choice. */
@@ -32,29 +47,30 @@ internal fun overlayPalette(context: Context, appearance: AppAppearance): Overla
     return if (dark) darkOverlayPalette else lightOverlayPalette
 }
 
-private val darkOverlayPalette = OverlayPalette(
-    surface = Color.rgb(32, 34, 38),
-    text = Color.rgb(226, 227, 229),
-    supportingText = Color.rgb(195, 199, 204),
-    primary = Color.rgb(255, 180, 166),
-    onPrimary = Color.rgb(87, 28, 18),
-    secondarySurface = Color.rgb(48, 50, 54),
-    outline = Color.rgb(68, 71, 76),
-    error = Color.rgb(255, 180, 171),
-    errorSurface = Color.rgb(78, 35, 32),
+private val lightOverlayPalette = LightAppColors.toOverlayPalette()
+private val darkOverlayPalette = DarkAppColors.toOverlayPalette()
+
+private fun AppColors.toOverlayPalette() = OverlayPalette(
+    surface = surface.toArgb(),
+    text = ink.toArgb(),
+    supportingText = inkMuted.toArgb(),
+    primary = ink.toArgb(),
+    onPrimary = onInk.toArgb(),
+    secondarySurface = surfaceMuted.toArgb(),
+    pressed = inkFaint.copy(alpha = PRESSED_ALPHA).toArgb(),
+    outline = hairline.toArgb(),
 )
 
-private val lightOverlayPalette = OverlayPalette(
-    surface = Color.WHITE,
-    text = Color.rgb(32, 33, 36),
-    supportingText = Color.rgb(83, 88, 95),
-    primary = Color.rgb(201, 62, 79),
-    onPrimary = Color.WHITE,
-    secondarySurface = Color.rgb(239, 241, 243),
-    outline = Color.rgb(221, 225, 229),
-    error = Color.rgb(154, 32, 48),
-    errorSurface = Color.rgb(255, 235, 237),
-)
+/** A pill that is a little smaller than the area to touch, like the chips in the app. */
+internal fun pillOverlayBackground(color: Int, pressed: Int, density: Float): Drawable {
+    val pill = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = PILL_HEIGHT_DP / 2f * density
+    }
+    val sides = (PILL_SIDE_INSET_DP * density).roundToInt()
+    val ends = (PILL_END_INSET_DP * density).roundToInt()
+    return InsetDrawable(RippleDrawable(ColorStateList.valueOf(pressed), pill, null), sides, ends, sides, ends)
+}
 
 internal fun roundedOverlayBackground(
     color: Int,
@@ -68,10 +84,20 @@ internal fun roundedOverlayBackground(
     if (strokeWidth > 0) setStroke(strokeWidth, strokeColor)
 }
 
-/** A ball, or one that is cut off flat on the side where it sticks to the edge of the screen. */
-internal fun ballOverlayBackground(color: Int, radius: Int, dockedSide: NavigationOverlaySide?): GradientDrawable =
+/**
+ * A ball, or one that is cut off flat on the side where it sticks to the edge of the screen. Like the
+ * map markers it has a ring, so that it stands out on a dark map as well.
+ */
+internal fun ballOverlayBackground(
+    color: Int,
+    radius: Int,
+    dockedSide: NavigationOverlaySide?,
+    ringWidth: Int,
+    ringColor: Int,
+): GradientDrawable =
     GradientDrawable().apply {
         setColor(color)
+        setStroke(ringWidth, ringColor)
         val left = if (dockedSide == NavigationOverlaySide.LEFT) 0f else radius.toFloat()
         val right = if (dockedSide == NavigationOverlaySide.RIGHT) 0f else radius.toFloat()
         // Two numbers for each corner, clockwise from the top left.

@@ -1,0 +1,182 @@
+package cn.anitabi.navigator.ui.trips
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.data.repository.SavedTour
+import cn.anitabi.navigator.data.repository.TripRecord
+import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.SavedTripCopy
+import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.copy.TripsCopy
+import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
+import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
+import cn.anitabi.navigator.ui.home.HomeActions
+import cn.anitabi.navigator.ui.home.HomeUi
+import cn.anitabi.navigator.ui.home.MapHomeScreen
+import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+
+/** 我的行程 and the page of one trip, with synthetic trips and no map. */
+class SavedTripsUiTest {
+    @get:Rule val composeRule = createComposeRule()
+
+    private var deleted = 0
+    private var backs = 0
+    private var again: SavedTour? = null
+    private var replanned: SavedTour? = null
+    private var settingsOpened = 0
+
+    @Test
+    fun aTripIsDeletedOnlyAfterTheQuestionIsAnswered() {
+        val answer = CompletableDeferred<Boolean>()
+        show(syntheticTripRecord(), onDelete = { deleted++; answer.await() })
+
+        composeRule.onNodeWithTag(TestTags.TRIP_DELETE).performClick()
+        composeRule.onNodeWithText(SavedTripCopy.DELETE_TITLE).assertIsDisplayed()
+        composeRule.onNodeWithText(CommonCopy.CANCEL).performClick()
+        composeRule.runOnIdle { assertEquals(0, deleted) }
+
+        composeRule.onNodeWithTag(TestTags.TRIP_DELETE).performClick()
+        confirm(CommonCopy.DELETE)
+        composeRule.runOnIdle { assertEquals(1, deleted); assertEquals("The page stays until the trip is gone", 0, backs) }
+        answer.complete(true)
+        composeRule.waitUntil(5_000) { backs > 0 }
+        composeRule.runOnIdle { assertEquals(1, backs) }
+    }
+
+    @Test
+    fun aTripThatCouldNotBeDeletedStaysOnScreenWithTheReason() {
+        show(syntheticTripRecord(), onDelete = { error("Synthetic storage failure") })
+
+        composeRule.onNodeWithTag(TestTags.TRIP_DELETE).performClick()
+        confirm(CommonCopy.DELETE)
+        composeRule.onNodeWithText(SavedTripCopy.DELETE_FAILED).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.TRIP_DELETE).assertIsEnabled()
+        composeRule.runOnIdle { assertEquals(0, backs) }
+    }
+
+    @Test
+    fun theTripUnderWayOffersNoDeletion() {
+        show(syntheticTripRecord(NavigationState.DWELLING), runningTourId = TRIP)
+
+        composeRule.onNodeWithText(SavedTripCopy.CONTINUE).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.TRIP_DELETE).assertDoesNotExist()
+    }
+
+    @Test
+    fun placesChosenAtHomeAreNotReplacedWithoutAsking() {
+        show(syntheticTripRecord(), placesAtStake = 3)
+
+        composeRule.onNodeWithText(SavedTripCopy.REPLAN).performClick()
+        composeRule.onNodeWithText(SavedTripCopy.replaceBody(3)).assertIsDisplayed()
+        composeRule.onNodeWithText(CommonCopy.CANCEL).performClick()
+        composeRule.runOnIdle { assertEquals(null, replanned) }
+
+        composeRule.onNodeWithText(SavedTripCopy.REPLAN).performClick()
+        confirm(SavedTripCopy.REPLACE)
+        composeRule.runOnIdle { assertEquals(TRIP, replanned?.storedTour?.id) }
+    }
+
+    @Test
+    fun aFinishedTripIsWalkedAgainAndNotPlannedOver() {
+        show(syntheticTripRecord(NavigationState.COMPLETED))
+
+        composeRule.onNodeWithText(TripsCopy.FINISHED, substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText(SavedTripCopy.REPLAN).assertDoesNotExist()
+        composeRule.onNodeWithText(SavedTripCopy.AGAIN).performClick()
+        composeRule.runOnIdle { assertEquals(TRIP, again?.storedTour?.id); assertEquals(null, replanned) }
+    }
+
+    @Test
+    fun aRefusedPermissionIsExplainedNextToTheButton() {
+        show(syntheticTripRecord(NavigationState.DWELLING), refusal = "Synthetic refusal")
+
+        composeRule.onNodeWithText("Synthetic refusal").assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.OPEN_SYSTEM_SETTINGS).performClick()
+        composeRule.runOnIdle { assertEquals(1, settingsOpened) }
+        composeRule.onNodeWithText(SavedTripCopy.CONTINUE).assertIsEnabled()
+    }
+
+    @Test
+    fun theListSaysWhatItCouldNotShowAndTriesAgainOnRequest() {
+        var retries = 0
+        var saved by mutableStateOf(
+            SavedTripsState(trips = listOf(TripRecord(syntheticTripRecord(), 0L)), unreadable = 2, loaded = true),
+        )
+        composeRule.setContent {
+            AnitabiTheme {
+                MapHomeScreen(
+                    ui = HomeUi(
+                        discovery = DiscoveryUiState().let { it.copy(panel = it.panel.open(DiscoveryPanel.Trips)) },
+                        saved = saved,
+                    ),
+                    actions = HomeActions(onRetrySavedTrips = { retries++ }),
+                    mapContent = { Box(it) },
+                )
+            }
+        }
+        composeRule.onNodeWithText(TripsCopy.READY, substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText(TripsCopy.unreadable(2)).assertIsDisplayed()
+
+        composeRule.runOnIdle { saved = SavedTripsState(failed = true, loaded = true) }
+        composeRule.onNodeWithText(TripsCopy.FAILED).assertIsDisplayed()
+        composeRule.onNodeWithText(CommonCopy.RETRY).performClick()
+        composeRule.runOnIdle { assertEquals(1, retries) }
+    }
+
+    private fun show(
+        trip: SavedTour,
+        runningTourId: String? = null,
+        placesAtStake: Int = 0,
+        refusal: String? = null,
+        onDelete: suspend (SavedTour) -> Boolean = { error("Unexpected deletion") },
+    ) {
+        val repository = memoryTourRepository()
+        runBlocking { repository.save(trip.plan, trip.progress) }
+        composeRule.setContent {
+            AnitabiTheme {
+                SavedTripRoute(
+                    repository, trip.storedTour.id,
+                    SavedTripActions(
+                        onBack = { backs++ }, onReplan = { replanned = it }, onAgain = { again = it },
+                        onDelete = onDelete, onOpenSettings = { settingsOpened++ },
+                    ),
+                    runningTourId = runningTourId, placesAtStake = placesAtStake, refusal = refusal,
+                    map = { _, _ -> },
+                )
+            }
+        }
+    }
+
+    private fun confirm(action: String) = composeRule.onNode(hasText(action) and hasAnyAncestor(isDialog())).performClick()
+
+    private fun syntheticTripRecord(state: NavigationState = NavigationState.PLANNED): SavedTour = runBlocking {
+        val plan = syntheticTrip(TRIP)
+        val reached = if (state == NavigationState.PLANNED) emptySet() else setOf(plan.orderedPoints.first().id)
+        val repository = memoryTourRepository()
+        repository.save(plan, NavigationProgress(TRIP, completedPointIds = reached, state = state))
+        requireNotNull(repository.get(TRIP))
+    }
+
+    private companion object {
+        const val TRIP = "synthetic-trip"
+    }
+}

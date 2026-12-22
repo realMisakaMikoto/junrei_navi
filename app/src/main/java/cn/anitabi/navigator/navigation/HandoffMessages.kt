@@ -7,8 +7,11 @@ import android.os.ResultReceiver
 import cn.anitabi.navigator.core.model.ExternalMapApp
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** How many handoff pages are on screen. The floating window makes room for them, or it would cover their questions. */
-internal val openHandoffPages = MutableStateFlow(0)
+/**
+ * How many of this app's own pages are on screen. The floating window belongs over map apps: here it
+ * would cover the map, the same buttons on the card, and the questions of the handoff page.
+ */
+internal val appPagesOnScreen = MutableStateFlow(0)
 
 /** What the handoff page asks of [ExternalNavigationService]. A null leg means whichever is current. */
 internal data class HandoffRequest(
@@ -43,7 +46,9 @@ internal sealed interface HandoffResult {
     data class Open(val app: ExternalMapApp, val url: String) : HandoffResult
     data class Failed(val message: String) : HandoffResult
     data object AskAboutEarlyArrival : HandoffResult
-    data object Done : HandoffResult
+
+    /** [isTripOver] after the last stop: the window and the notification are gone by then. */
+    data class Done(val isTripOver: Boolean) : HandoffResult
 }
 
 /** Sends the answer to whoever started the service, if they asked for one. */
@@ -56,7 +61,7 @@ internal class HandoffReply(private val receiver: ResultReceiver) {
         },
     )
 
-    fun done() = receiver.send(RESULT_DONE, Bundle.EMPTY)
+    fun done(isTripOver: Boolean) = receiver.send(if (isTripOver) RESULT_TRIP_OVER else RESULT_DONE, Bundle.EMPTY)
 
     fun askAboutEarlyArrival() = receiver.send(RESULT_ASK_ABOUT_EARLY_ARRIVAL, Bundle.EMPTY)
 
@@ -72,6 +77,7 @@ internal class HandoffReply(private val receiver: ResultReceiver) {
         private const val RESULT_OPEN = 1
         private const val RESULT_DONE = 2
         private const val RESULT_ASK_ABOUT_EARLY_ARRIVAL = 3
+        private const val RESULT_TRIP_OVER = 4
         private const val EXTRA_APP = "app"
         private const val EXTRA_URL = "url"
 
@@ -83,7 +89,8 @@ internal class HandoffReply(private val receiver: ResultReceiver) {
         }?.let(::HandoffReply)
 
         fun read(code: Int, data: Bundle?, unknownMessage: String): HandoffResult = when (code) {
-            RESULT_DONE -> HandoffResult.Done
+            RESULT_DONE -> HandoffResult.Done(isTripOver = false)
+            RESULT_TRIP_OVER -> HandoffResult.Done(isTripOver = true)
             RESULT_ASK_ABOUT_EARLY_ARRIVAL -> HandoffResult.AskAboutEarlyArrival
             RESULT_OPEN -> {
                 val app = data?.getString(EXTRA_APP)?.let(ExternalMapApp::valueOf)

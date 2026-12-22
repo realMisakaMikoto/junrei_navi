@@ -30,6 +30,7 @@ fun MapHomeRoute(
     viewModel: DiscoveryViewModel,
     selection: SearchViewModel,
     savedTrips: SavedTripsViewModel,
+    placesInNoTrip: Int,
     ongoing: OngoingTrip?,
     imagesEnabled: Boolean,
     darkTheme: Boolean,
@@ -66,13 +67,15 @@ fun MapHomeRoute(
     val panel = state.panel.current
     LaunchedEffect(panel) {
         when (panel) {
-            DiscoveryPanel.Trips -> savedTrips.refresh()
+            DiscoveryPanel.Trips -> if (savedTrips.state.value.failed) savedTrips.refresh()
             // A list-only work is not kept across process death; its card has nothing to show.
             is DiscoveryPanel.RemoteWork -> if (panel.subjectId !in selection.state.value.remoteWorks) viewModel.backPanel()
             else -> Unit
         }
     }
-    LaunchedEffect(Unit) { if (!savedTrips.state.value.loaded) savedTrips.refresh() }
+    LaunchedEffect(savedTrips, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { savedTrips.follow() }
+    }
 
     val snapshot = state.data.snapshot
     val togglePoint: (DiscoveryPoint) -> Unit = { point ->
@@ -166,6 +169,7 @@ fun MapHomeRoute(
             search = search,
             selection = selected,
             saved = saved,
+            placesInNoTrip = placesInNoTrip,
             ongoing = ongoing,
             imagesEnabled = imagesEnabled,
             darkTheme = darkTheme,

@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.home
 
+import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationState
@@ -112,7 +113,10 @@ internal fun pushRecent(ids: List<Long>, id: Long, limit: Int = RECENT_SUBJECT_L
 internal const val RECENT_SUBJECT_LIMIT = 8
 
 /** One work's selected spots inside the trip card. */
-internal data class TripGroup(val subjectId: Long, val title: String, val points: List<TripPoint>)
+internal data class TripGroup(val anime: Anime, val points: List<TripPoint>) {
+    val subjectId: Long get() = anime.subjectId
+    val title: String get() = anime.nameCn ?: anime.name
+}
 
 /** [id] is the scoped selection id, the same string as the map's point id. */
 internal data class TripPoint(val id: String, val name: String, val imageUrl: String?, val coordinate: GeoPoint)
@@ -125,7 +129,7 @@ internal fun tripGroups(selection: SearchUiState): List<TripGroup> =
             val id = prefix + point.id
             if (id in selection.selectedPointIds) TripPoint(id, point.name, point.imageUrl, point.coordinate) else null
         }
-        if (points.isEmpty()) null else TripGroup(data.anime.subjectId, data.anime.nameCn ?: data.anime.name, points)
+        if (points.isEmpty()) null else TripGroup(data.anime, points)
     }
 
 internal data class TripCheck(val count: Int, val mixedRegions: Boolean) {
