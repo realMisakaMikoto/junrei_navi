@@ -101,6 +101,9 @@ object TripsCopy {
     const val READY = "待出发"
     const val FINISHED = "走完了"
     const val ENDED = "已结束"
+
+    /** On the first card, before how far it got: stopped on the way and waiting to go on. */
+    const val UNFINISHED = "没走完"
     fun progress(done: Int, total: Int) = "已到 $done / $total"
     fun unreadable(n: Int) = "还有 $n 个行程读不出来，记录都留着"
 }
