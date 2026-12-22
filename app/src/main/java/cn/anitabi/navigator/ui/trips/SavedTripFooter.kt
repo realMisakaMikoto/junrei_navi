@@ -21,6 +21,7 @@ import cn.anitabi.navigator.data.repository.PlannerDraftState
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.copy.SavedTripCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.design.DialogAction
@@ -31,6 +32,8 @@ import cn.anitabi.navigator.ui.design.NoticeAction
 import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
+import java.time.Instant
+import java.time.OffsetDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -56,21 +59,16 @@ internal fun SavedTripFooter(
 
 @Composable
 private fun SavedTripButtons(tour: SavedTour, runningTourId: String?, onResume: (SavedTour) -> Unit, onPlan: () -> Unit) {
-    val canContinue = canContinueTrip(tour.storedTour)
-    val canReplan = canReplanTrip(tour.storedTour)
-    val continueEnabled = !anotherTripRunning(tour, runningTourId) && tour.routingError == null
+    val canGo = canContinueTrip(tour.storedTour) || canStartTrip(tour, Instant.now())
+    val goLabel = if (tour.storedTour.isUnstarted) PreviewCopy.START else SavedTripCopy.CONTINUE
+    val goEnabled = !anotherTripRunning(tour, runningTourId) && tour.routingError == null
     val planEnabled = runningTourId == null && tour.routingError == null
     when {
-        canContinue && canReplan -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+        canGo && canReplanTrip(tour.storedTour) -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             OutlineButton(SavedTripCopy.REPLAN, onClick = onPlan, modifier = Modifier.weight(1f), enabled = planEnabled)
-            InkButton(SavedTripCopy.CONTINUE, onClick = { onResume(tour) }, enabled = continueEnabled, modifier = Modifier.weight(1f))
+            InkButton(goLabel, onClick = { onResume(tour) }, enabled = goEnabled, modifier = Modifier.weight(1f))
         }
-        canContinue -> InkButton(
-            SavedTripCopy.CONTINUE,
-            onClick = { onResume(tour) },
-            enabled = continueEnabled,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        canGo -> InkButton(goLabel, onClick = { onResume(tour) }, enabled = goEnabled, modifier = Modifier.fillMaxWidth())
         else -> InkButton(
             if (isTripOver(tour.storedTour)) SavedTripCopy.AGAIN else SavedTripCopy.REPLAN,
             onClick = onPlan,
@@ -129,6 +127,16 @@ internal fun PlannerDraftState.placesNotYetInATrip(): Int =
  * but keeps the places already reached (the start does not count).
  */
 internal fun canContinueTrip(tour: StoredTourV2): Boolean = !tour.isUnstarted && !isTripOver(tour)
+
+/**
+ * A trip never started begins at once while its route is still in memory. Once its first ride has
+ * left, another route is needed.
+ */
+internal fun canStartTrip(tour: SavedTour, now: Instant): Boolean {
+    if (!tour.storedTour.isUnstarted || tour.routeNeedsRefresh) return false
+    val departure = tour.plan.departureTime?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
+    return departure == null || departure > now
+}
 
 /** Anything not under way can be planned anew; a stopped trip too, since going on may not work. */
 internal fun canReplanTrip(tour: StoredTourV2): Boolean = tour.navigationState == NavigationState.PLANNED || isTripOver(tour)

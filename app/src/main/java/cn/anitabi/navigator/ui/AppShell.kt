@@ -28,6 +28,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import cn.anitabi.navigator.AppContainer
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.navigation.NavigationViewModel
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.design.Motion
@@ -161,6 +162,8 @@ fun AppShell(
         controller.navigate(AppRoutes.HOME) { popUpTo(AppRoutes.HOME) { inclusive = false }; launchSingleTop = true }
     }
 
+    val startNavigation: (TourPlan) -> Unit = { plan -> navigationViewModel.start(plan); openNavigation() }
+
     val density = LocalDensity.current
     val sheetMotion = remember { SheetMotion() }
     CompositionLocalProvider(LocalSheetMotion provides sheetMotion) {
@@ -199,10 +202,7 @@ fun AppShell(
                 scope.launch { container.plannerDraftRepository.flush() }
             }
             BackHandler(onBack = close)
-            PlannerRoute(plannerViewModel, close, onStartNavigation = { plan ->
-                navigationViewModel.start(plan)
-                openNavigation()
-            })
+            PlannerRoute(plannerViewModel, close, onStartNavigation = startNavigation)
         }
         composable(AppRoutes.NAVIGATION) {
             NavigationRoute(
@@ -222,6 +222,7 @@ fun AppShell(
                 container = container, tourId = entry.arguments?.getString("id").orEmpty(),
                 runningTourId = navigation.plan?.id.takeIf { navigation.isRunning },
                 onBack = { controller.leave(AppRoutes.TRIP) },
+                onStart = startNavigation,
                 onResume = { plan -> navigationViewModel.resume(plan); openNavigation() },
                 onReplan = { saved ->
                     scope.launch { plannerViewModel.prepareReplan(saved)?.let { id -> controller.open(AppRoutes.planner(id)) } }

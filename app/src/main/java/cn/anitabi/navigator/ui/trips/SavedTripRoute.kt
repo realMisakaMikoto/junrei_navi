@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import cn.anitabi.navigator.core.model.placesInOrder
 import cn.anitabi.navigator.core.model.shownMode
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
@@ -40,7 +41,6 @@ import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.home.layers.modeLabel
 import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.map.RouteMapContent
-import cn.anitabi.navigator.ui.map.firstStopNumber
 import cn.anitabi.navigator.ui.map.routeMapContent
 import cn.anitabi.navigator.ui.navigation.TripStopList
 import cn.anitabi.navigator.ui.sheet.SheetRatios
@@ -50,7 +50,10 @@ import kotlinx.coroutines.CancellationException
 
 private const val SAVED_KIND = "saved"
 
-/** What the page of a saved trip can do. [onDelete] answers whether the trip is gone. */
+/**
+ * What the page of a saved trip can do. [onResume] goes on with the trip, or begins one that was
+ * never started; [onDelete] answers whether the trip is gone.
+ */
 internal class SavedTripActions(
     val onBack: () -> Unit,
     val onResume: (SavedTour) -> Unit = {},
@@ -64,7 +67,7 @@ internal class SavedTripActions(
  * One saved trip: its stops on the map and one card with the order and progress. An
  * unfinished trip continues where it stopped, one not started is planned again in the same
  * order, and the places of one that is over can be walked again as a new trip. Routes are never
- * stored, so the map shows numbered stops only.
+ * stored: only while the app still has one in memory is it drawn, and can the trip begin at once.
  * Planning takes the place of the places chosen at home, so while [placesAtStake] of those are
  * in no trip yet the user is asked first. [refusal] says why going on did not start.
  * [map] draws the route map; tests pass an empty box so no map is created.
@@ -164,9 +167,8 @@ private fun SavedTripBody(tour: SavedTour) {
     if (tour.routeNeedsRefresh && canContinueTrip(tour.storedTour)) Notice(SavedTripCopy.NEEDS_NETWORK)
     SectionTitle(NavigationCopy.STOPS)
     TripStopList(
-        points = tour.plan.orderedPoints,
+        points = tour.plan.placesInOrder(tour.storedTour.completedPointIds),
         completedIds = tour.storedTour.completedPointIds,
         modifier = Modifier.padding(bottom = Space.m),
-        firstNumber = firstStopNumber(tour.plan, tour.storedTour.completedPointIds),
     )
 }
