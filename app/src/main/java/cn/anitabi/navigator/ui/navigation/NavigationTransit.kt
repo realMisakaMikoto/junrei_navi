@@ -91,19 +91,23 @@ private fun RideTitle(details: TransitLegDetails) {
 @Composable
 private fun StopsOnTheWay(details: TransitLegDetails) {
     val c = LocalAppColors.current
-    val names = details.intermediateStops.filter(String::isNotBlank)
-    val heading = listOfNotNull(details.rideLength(), TransitCopy.PASSING.takeIf { names.isNotEmpty() }).joinToString(" · ")
-    if (heading.isEmpty()) return
+    val heading = details.stopsHeading() ?: return
     Text(
         heading,
         color = c.inkMuted,
         style = MaterialTheme.typography.bodyMedium,
         modifier = Modifier.padding(start = MARK_WIDTH + Space.m),
     )
-    names.forEach { name ->
+    details.passedStops().forEach { name ->
         StopLine(PASSED_DOT, c.inkFaint) { Text(name, color = c.ink, style = MaterialTheme.typography.bodyLarge) }
     }
 }
+
+private fun TransitLegDetails.passedStops(): List<String> = intermediateStops.filter(String::isNotBlank)
+
+/** What stands above the names of the stops on the way, so that none of them has to say it again. */
+internal fun TransitLegDetails.stopsHeading(): String? =
+    listOfNotNull(rideLength(), TransitCopy.PASSING.takeIf { passedStops().isNotEmpty() }).joinToString(" · ").ifEmpty { null }
 
 /** The banner says that the ride under way does not run; of one that is still ahead only the card can. */
 @Composable
