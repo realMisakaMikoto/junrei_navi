@@ -17,6 +17,11 @@ data class DiscoverySearchResults(
     val query: String = "",
 ) {
     val isEmpty: Boolean get() = subjects.isEmpty() && points.isEmpty() && cities.isEmpty()
+
+    /** The places that share their name with another one of the same work, as several shots of one spot do. */
+    val namesakes: Set<String> = points.groupBy { it.subjectId to it.displayName }.values
+        .filter { it.size > 1 }
+        .flatMapTo(hashSetOf()) { same -> same.map { it.id } }
 }
 
 /**

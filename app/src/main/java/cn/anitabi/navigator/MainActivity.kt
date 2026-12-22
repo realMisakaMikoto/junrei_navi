@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
             container.pilgrimageRepository,
             container.plannerDraftRepository,
             container.territoryClassifier::classify,
+            isOffline = { isPhoneOffline(applicationContext) },
         )
     }
     private val plannerViewModel by viewModels<PlannerViewModel> {

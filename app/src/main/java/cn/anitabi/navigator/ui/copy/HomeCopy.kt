@@ -26,13 +26,29 @@ object HomeCopy {
 
 object SearchCopy {
     const val CLEAR = "清空"
-    const val WORKS = "作品"
-    const val POINTS = "地点"
-    const val CITIES = "城市"
+    const val OFFLINE = "没有网络，结果可能不全"
+    const val INCOMPLETE = "有些地点没加载出来，结果可能不全"
     const val BANGUMI_RESULTS = "Bangumi 结果"
+    const val BANGUMI_FAILED = "Bangumi 暂时连不上"
+    const val BANGUMI_OFFLINE = "没有网络，连不上 Bangumi"
+    fun works(n: Int) = "作品 · $n"
+    fun cities(n: Int) = "城市 · $n"
+    fun points(n: Int) = "地点 · $n"
+    fun allWorks(n: Int) = "显示全部 $n 部作品"
+    fun allCities(n: Int) = "显示全部 $n 个城市"
+    fun allPoints(n: Int) = "显示全部 $n 个地点"
     fun searchBangumi(query: String) = "在 Bangumi 搜索“$query”"
     fun empty(query: String) = "没找到“$query”"
-    const val BANGUMI_FAILED = "Bangumi 暂时连不上"
+    fun bangumiWorks(n: Int) = "$BANGUMI_RESULTS · $n"
+    fun bangumiEmpty(query: String) = "Bangumi 上没找到“$query”"
+
+    /** What TalkBack says when the results are there, as "找到 2 部作品，12 个地点". */
+    fun found(works: Int, cities: Int, points: Int): String = "找到 " + listOfNotNull(
+        "$works 部作品".takeIf { works > 0 },
+        "$cities 个城市".takeIf { cities > 0 },
+        "$points 个地点".takeIf { points > 0 },
+    ).joinToString("，")
+    fun bangumiFound(works: Int) = "Bangumi 找到 $works 部作品"
 }
 
 object WorkCopy {
