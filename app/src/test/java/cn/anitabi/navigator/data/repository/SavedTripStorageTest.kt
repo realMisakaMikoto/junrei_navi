@@ -1,0 +1,136 @@
+package cn.anitabi.navigator.data.repository
+
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.data.local.TourPlanEntity
+import cn.anitabi.navigator.data.network.ApiHttpClient
+import cn.anitabi.navigator.ui.planner.MemoryTourDao
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** What 我的行程 keeps: which trips a new plan replaces, what a deletion takes away, and broken records. */
+class SavedTripStorageTest {
+    private val dao = MemoryTourDao()
+    private var time = 1_000L
+    private val repository = TourRepository(dao, ApiHttpClient.defaultJson, now = { time })
+    private val places = listOf("a", "b", "c").map(::place)
+
+    @Test
+    fun `planning the same places again replaces the trip that was never started`() = runBlocking {
+        repository.saveGenerated(trip("first"))
+        time = 2_000L
+        val kept = repository.saveGenerated(trip("second", mode = TravelMode.BIKE, points = places.reversed()))
+
+        assertEquals("first", kept.id)
+        val only = repository.getSavedTrips().records.single()
+        assertEquals("first", only.tour.storedTour.id)
+        assertEquals(TravelMode.BIKE, only.tour.storedTour.mode)
+        assertEquals(2_000L, only.savedAtEpochMillis)
+        assertEquals("The new route is the one in memory", kept, only.tour.plan)
+    }
+
+    @Test
+    fun `beginning at a chosen place alone does not make a trip a started one`() = runBlocking {
+        repository.save(trip("first", start = places.first().coordinate), NavigationProgress("first", completedPointIds = setOf("a")))
+
+        assertEquals("first", repository.saveGenerated(trip("second")).id)
+    }
+
+    @Test
+    fun `trips on which a place was reached, under way or over are kept`() = runBlocking {
+        val reached = NavigationProgress("reached", completedPointIds = setOf("b"))
+        repository.save(trip("reached"), reached)
+        repository.save(trip("moving"), NavigationProgress("moving", state = NavigationState.NAVIGATING))
+        repository.save(trip("walked"), NavigationProgress("walked", completedPointIds = setOf("a", "b", "c"), state = NavigationState.COMPLETED))
+        repository.save(trip("ended"), NavigationProgress("ended", state = NavigationState.ENDED))
+
+        assertEquals("new", repository.saveGenerated(trip("new")).id)
+        assertEquals(setOf("reached", "moving", "walked", "ended", "new"), ids())
+        assertEquals(reached, repository.get("reached")?.progress)
+    }
+
+    @Test
+    fun `other places or another work make another trip`() = runBlocking {
+        repository.saveGenerated(trip("first"))
+
+        assertEquals("fewer", repository.saveGenerated(trip("fewer", points = places.dropLast(1))).id)
+        assertEquals("other", repository.saveGenerated(trip("other").copy(anime = Anime(9, "TEST_ONLY_9"))).id)
+        assertEquals(setOf("first", "fewer", "other"), ids())
+    }
+
+    @Test
+    fun `the trip that guidance holds is neither replaced nor deleted`() = runBlocking {
+        repository.saveGenerated(trip("first"))
+        repository.noteRuntimeProgress(NavigationProgress("first"))
+
+        assertFalse(repository.delete("first"))
+        assertEquals("second", repository.saveGenerated(trip("second")).id)
+        assertEquals(setOf("first", "second"), ids())
+
+        repository.clearRuntimeProgress("first")
+        assertTrue(repository.delete("first"))
+        assertEquals(setOf("second"), ids())
+    }
+
+    @Test
+    fun `a deleted trip leaves nothing behind and is announced`() = runBlocking {
+        repository.save(trip("first"), NavigationProgress("first", completedPointIds = setOf("a")))
+        val before = repository.persistedChanges.value
+
+        assertTrue(repository.delete("first"))
+
+        assertNull(repository.get("first"))
+        assertTrue(repository.persistedChanges.value > before)
+        repository.saveUnresolved(trip("first"))
+        assertTrue("No route or progress of the old trip comes back with its id", requireNotNull(repository.get("first")).routeNeedsRefresh)
+        assertEquals(emptySet<String>(), repository.get("first")?.progress?.completedPointIds)
+    }
+
+    @Test
+    fun `a record that cannot be read is counted and kept, and hides no other trip`() = runBlocking {
+        repository.save(trip("old"), NavigationProgress("old", state = NavigationState.NAVIGATING))
+        dao.entities["broken"] = broken("broken", "{\"schemaVersion\":2,")
+        dao.entities["newer"] = broken("newer", """{"schemaVersion":3,"id":"newer"}""")
+
+        val saved = repository.getSavedTrips()
+
+        assertEquals(listOf("old"), saved.records.map { it.tour.storedTour.id })
+        assertEquals(2, saved.unreadable)
+        assertEquals("old", repository.getMostRecentInStates(setOf(NavigationState.NAVIGATING))?.storedTour?.id)
+        assertEquals("new", repository.saveGenerated(trip("new")).id)
+        assertNotNull(dao.entities["broken"])
+        assertNotNull(dao.entities["newer"])
+    }
+
+    private suspend fun ids(): Set<String> = repository.getSavedTrips().records.mapTo(hashSetOf()) { it.tour.storedTour.id }
+
+    private fun place(id: String) = PilgrimagePoint(id, "TEST_ONLY_$id", GeoPoint(35.0 + id.first().code / 1_000.0, 139.0))
+
+    private fun trip(
+        id: String,
+        mode: TravelMode = TravelMode.WALK,
+        points: List<PilgrimagePoint> = places,
+        start: GeoPoint = GeoPoint(35.0, 139.0),
+    ) = TourPlan(
+        id = id, anime = Anime(7, "TEST_ONLY"), selectedPoints = points, orderedPoints = points, legs = emptyList(),
+        mode = mode, objective = RouteObjective.SHORTEST, endPolicy = EndPolicy.OPEN,
+        estimatedDurationSeconds = 60.0, attribution = emptyList(), initialStart = start,
+    )
+
+    private fun broken(id: String, json: String) = TourPlanEntity(
+        id = id, storedTourJson = json, legacyPlanJson = null, legacyProgressJson = null,
+        migrationError = null, routeNeedsRefresh = true, updatedAtEpochMillis = 5_000L,
+    )
+}

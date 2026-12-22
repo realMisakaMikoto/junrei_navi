@@ -30,19 +30,12 @@ import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import cn.anitabi.navigator.SyntheticDiscoveryFixture
-import cn.anitabi.navigator.TEST_REGION_DATA_VERSION
 import cn.anitabi.navigator.TestAnitabiApplication
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
-import cn.anitabi.navigator.core.model.RouteObjective
-import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TravelMode
-import cn.anitabi.navigator.data.local.TourPlanDao
-import cn.anitabi.navigator.data.local.TourPlanEntity
 import cn.anitabi.navigator.data.repository.SavedTour
-import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.navigation.ActiveNavigationStore
 import cn.anitabi.navigator.navigation.NavigationRuntime
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
@@ -60,7 +53,11 @@ import cn.anitabi.navigator.ui.trips.SavedTripRoute
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.FutureStopsCopy
 import cn.anitabi.navigator.ui.copy.SavedTripCopy
+import cn.anitabi.navigator.ui.trips.MemoryTourDao
+import cn.anitabi.navigator.ui.trips.SavedTripActions
 import cn.anitabi.navigator.ui.trips.SavedTripsViewModel
+import cn.anitabi.navigator.ui.trips.memoryTourRepository
+import cn.anitabi.navigator.ui.trips.syntheticTrip
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
@@ -73,7 +70,6 @@ import coil3.request.SuccessResult
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -97,7 +93,7 @@ class FrontendRemainingFlowsTest {
         val expected = requireNotNull(repository.get(plan.id))
         var recordId by mutableStateOf<String?>(null)
         var resumed: SavedTour? = null
-        val savedTrips = SavedTripsViewModel(repository::getSavedTours)
+        val savedTrips = SavedTripsViewModel(repository::getSavedTrips)
         val owner = ViewModelStore().apply { put("saved-trips", savedTrips) }
         // The home card on its "my trips" layer; a plain box stands in for the map.
         val tripsLayer = DiscoveryUiState().let { it.copy(panel = it.panel.open(DiscoveryPanel.Trips)) }
@@ -109,8 +105,11 @@ class FrontendRemainingFlowsTest {
                     actions = HomeActions(onSavedTrip = { recordId = it }),
                     mapContent = { Box(it) },
                 ) else SavedTripRoute(
-                    repository, requireNotNull(recordId), onBack = { recordId = null },
-                    onResume = { resumed = it }, onReplan = { error("Unexpected replan") },
+                    repository, requireNotNull(recordId),
+                    SavedTripActions(
+                        onBack = { recordId = null }, onResume = { resumed = it },
+                        onReplan = { error("Unexpected replan") },
+                    ),
                     map = { _, _ -> },
                 )
             }
@@ -149,8 +148,14 @@ class FrontendRemainingFlowsTest {
         var backCount = 0
         composeRule.setContent {
             AnitabiTheme {
-                SavedTripRoute(repository, recordId, onBack = { backCount++ },
-                    onResume = { error("Unexpected resume") }, onReplan = { replanned = it }, map = { _, _ -> })
+                SavedTripRoute(
+                    repository, recordId,
+                    SavedTripActions(
+                        onBack = { backCount++ }, onResume = { error("Unexpected resume") },
+                        onReplan = { replanned = it },
+                    ),
+                    map = { _, _ -> },
+                )
             }
         }
         composeRule.onNodeWithText(REPLAN).assertIsEnabled().performClick()
@@ -174,8 +179,11 @@ class FrontendRemainingFlowsTest {
         var replanned: SavedTour? = null
         composeRule.setContent {
             AnitabiTheme {
-                SavedTripRoute(repository, plan.id, onBack = {},
-                    onResume = { resumed = it }, onReplan = { replanned = it }, map = { _, _ -> })
+                SavedTripRoute(
+                    repository, plan.id,
+                    SavedTripActions(onBack = {}, onResume = { resumed = it }, onReplan = { replanned = it }),
+                    map = { _, _ -> },
+                )
             }
         }
         composeRule.onNodeWithText(REPLAN).assertIsDisplayed().assertIsEnabled()
@@ -298,37 +306,9 @@ class FrontendRemainingFlowsTest {
         }
     }
 
-    private fun fixturePlan(): TourPlan {
-        val snapshot = SyntheticDiscoveryFixture.snapshot()
-        val points = snapshot.points.map { it.toPilgrimagePoint() }
-        return TourPlan(
-            id = "synthetic-remaining-flows", anime = snapshot.subjects.single().anime,
-            selectedPoints = points, orderedPoints = points.reversed(), legs = emptyList(),
-            mode = TravelMode.WALK, objective = RouteObjective.SHORTEST, endPolicy = EndPolicy.OPEN,
-            estimatedDurationSeconds = 0.0, attribution = emptyList(), initialStart = points.first().coordinate,
-            regionDataVersion = TEST_REGION_DATA_VERSION,
-        )
-    }
+    private fun fixturePlan(): TourPlan = syntheticTrip("synthetic-remaining-flows")
 
-    private fun repository(dao: MemoryTourDao = MemoryTourDao()) = TourRepository(
-        dao = dao, json = Json, classifyTerritory = { TerritoryRegion.OTHER },
-        regionDataVersion = { TEST_REGION_DATA_VERSION },
-    )
-
-    private class MemoryTourDao : TourPlanDao {
-        private val entities = linkedMapOf<String, TourPlanEntity>()
-        var failReads = false
-        override suspend fun get(id: String): TourPlanEntity? {
-            check(!failReads) { "Synthetic read failure" }
-            return entities[id]
-        }
-        override suspend fun getMostRecent() = entities.values.lastOrNull()
-        override suspend fun getIdsMostRecentFirst() = entities.keys.toList().asReversed()
-        override suspend fun upsert(entity: TourPlanEntity) { entities[entity.id] = entity }
-        override suspend fun finishLegacyMigration(id: String, storedTourJson: String, updatedAtEpochMillis: Long) = Unit
-        override suspend fun recordMigrationError(id: String, message: String) = Unit
-        override suspend fun getMostRecentMigrationError(): String? = null
-    }
+    private fun repository(dao: MemoryTourDao = MemoryTourDao()) = memoryTourRepository(dao)
 
     private companion object {
         const val CONTINUE = SavedTripCopy.CONTINUE

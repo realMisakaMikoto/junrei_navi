@@ -405,10 +405,10 @@ class PlannerViewModel(
                 planner.planRoad(request)
             }
             if (!isCurrent()) return@launchPlanning
-            store { repository.save(plan) }
+            val kept = store { repository.saveGenerated(plan) }
             if (!isCurrent()) return@launchPlanning
-            linkSavedGeneration(current, draftRevision, plan.id)
-            if (isCurrent()) mutableState.update { it.withPlan(plan) }
+            linkSavedGeneration(current, draftRevision, kept.id)
+            if (isCurrent()) mutableState.update { it.withPlan(kept) }
         }
     }
 
@@ -440,9 +440,12 @@ class PlannerViewModel(
             )
         }
         val id = state.value.draftId ?: return
+        val drafts = draftRepository ?: return
         restoreGeneration += 1
-        draftRepository?.update(id) { it.following(saved.storedTour) }
-        appliedDraftRevision = draftRepository?.state?.value?.revision ?: -1
+        drafts.update(id) { it.following(saved.storedTour) }
+        // The places on the home screen are those of this trip now, and are done with once it is walked.
+        if (!progress.isOver) drafts.linkGeneratedTour(id, drafts.state.value.revision, saved.storedTour.id)
+        appliedDraftRevision = drafts.state.value.revision
     }
 
     /** Takes the offered trip for a map app: it is saved and previewed like any other plan. */
@@ -454,9 +457,9 @@ class PlannerViewModel(
             val saved = restoredTour
             if (saved == null) {
                 val draftRevision = matchingDraftRevision(current)
-                store { repository.save(plan) }
-                linkSavedGeneration(current, draftRevision, plan.id)
-                if (isCurrent()) mutableState.update { it.withPlan(plan) }
+                val kept = store { repository.saveGenerated(plan) }
+                linkSavedGeneration(current, draftRevision, kept.id)
+                if (isCurrent()) mutableState.update { it.withPlan(kept) }
             } else {
                 store { repository.save(plan, plan.continueAfterVisitedStops(saved.currentProgress())) }
                 val kept = requireNotNull(repository.get(plan.id))
@@ -549,9 +552,9 @@ class PlannerViewModel(
     }
 
     /** Tells a full or broken storage from a route that could not be found. */
-    private suspend fun store(write: suspend () -> Unit) {
+    private suspend fun <T> store(write: suspend () -> T): T {
         try {
-            write()
+            return write()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {

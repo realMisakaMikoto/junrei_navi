@@ -218,6 +218,8 @@ private class RegionGateTourPlanDao : TourPlanDao {
         entities[entity.id] = entity
     }
 
+    override suspend fun delete(id: String) { entities.remove(id) }
+
     override suspend fun finishLegacyMigration(
         id: String,
         storedTourJson: String,

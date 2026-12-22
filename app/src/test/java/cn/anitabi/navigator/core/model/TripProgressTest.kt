@@ -24,4 +24,12 @@ class TripProgressTest {
         assertEquals(1, plan.reachedCount(progress))
         assertEquals(1, StoredTourV2.from(plan, progress).reachedCount())
     }
+
+    @Test fun `places reached before a new route stay in the list, in the order they were reached`() {
+        val (a, b, c) = places
+        assertEquals(places, plan.placesInOrder(emptySet()))
+        assertEquals("Reached on the present route", places, plan.placesInOrder(setOf("a")))
+        val replanned = plan.copy(orderedPoints = listOf(b))
+        assertEquals(listOf(c, a, b), replanned.placesInOrder(linkedSetOf("c", "removed", "a")))
+    }
 }
