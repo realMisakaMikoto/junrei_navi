@@ -2,8 +2,11 @@ package cn.anitabi.navigator.ui.navigation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +56,7 @@ import cn.anitabi.navigator.core.region.localZone
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.assertIsWhole
 import cn.anitabi.navigator.ui.captureFrontendReview
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
@@ -370,6 +374,33 @@ class NavigationScreenTest {
         assertTrue("the turn must not lie on the card", banner.left >= card.right)
     }
 
+    @Test
+    fun onItsSideLargeTextLeavesEveryButtonWithinReach() = reachEveryButtonIn(DpSize(720.dp, 340.dp))
+
+    @Test
+    fun inHalfAScreenLargeTextLeavesEveryButtonWithinReach() = reachEveryButtonIn(DpSize(360.dp, 370.dp))
+
+    private fun reachEveryButtonIn(window: DpSize) {
+        state = atStop(legIndex = 0)
+        show(fontScale = 2f, size = window)
+        listOf(NavigationCopy.GO_ON, NavigationCopy.END_NOW, "合成站二").forEach { text ->
+            composeRule.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+        }
+        composeRule.onNodeWithText(NavigationCopy.GO_ON).performScrollTo().performClick()
+        composeRule.runOnIdle { assertEquals(listOf("leave"), done) }
+    }
+
+    @Test
+    fun largeTextKeepsTheNamesInTheListWhole() {
+        val work = "很长的合成作品名字第二季"
+        val name = "合成神社前的长长的石头台阶与旧灯笼"
+        val far = second.copy(name = "《$work》· $name")
+        state = atStop(legIndex = 0).copy(plan = plan().copy(selectedPoints = listOf(first, far), orderedPoints = listOf(first, far)))
+        show(fontScale = 2f, size = DpSize(360.dp, 760.dp))
+        listOf(name, work).forEach { composeRule.onNodeWithText(it, useUnmergedTree = true).performScrollTo().assertIsWhole() }
+    }
+
+    /** [size] stands for a whole window of another phone, without its bars and wholly on the screen of the test device. */
     private fun show(
         appearance: AppAppearance = AppAppearance.LIGHT,
         fontScale: Float? = null,
@@ -382,12 +413,13 @@ class NavigationScreenTest {
             var isVoiceOn by remember { mutableStateOf(true) }
             var isHeadingUp by remember { mutableStateOf(true) }
             val density = LocalDensity.current
+            val window = if (size == null) Modifier.fillMaxSize() else Modifier.requiredSize(size).consumeWindowInsets(WindowInsets.safeDrawing)
             AnitabiTheme(appearance = appearance) {
                 CompositionLocalProvider(
-                    LocalDensity provides Density(density.density, fontScale ?: density.fontScale),
+                    LocalDensity provides Density(if (size == null) density.density else 1f, fontScale ?: density.fontScale),
                     LocalUriHandler provides (uriHandler ?: LocalUriHandler.current),
                 ) {
-                    Box(if (size == null) Modifier.fillMaxSize() else Modifier.requiredSize(size)) {
+                    Box(window) {
                         NavigationScreen(
                             requireNotNull(state.plan),
                             state,

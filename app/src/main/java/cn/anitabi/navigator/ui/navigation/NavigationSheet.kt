@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +40,7 @@ import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
+import cn.anitabi.navigator.ui.design.ButtonRow
 import cn.anitabi.navigator.ui.design.InkButton
 import cn.anitabi.navigator.ui.design.InkProgress
 import cn.anitabi.navigator.ui.design.LocalAppColors
@@ -48,6 +50,7 @@ import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
+import cn.anitabi.navigator.ui.design.isLargeText
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.planner.ExternalMapAction
 
@@ -81,7 +84,8 @@ internal class NavigationActions(
 /**
  * Card slots for the navigation screen. The header tells what counts right now and stays visible
  * at every card height; the body holds progress, the transit leg and the stop list; the footer
- * keeps the main step within reach wherever the card is open by itself.
+ * keeps the main step within reach wherever the card is open by itself. In an [isLow] window the
+ * buttons come right after the header and scroll with the rest, as the header does beside the map.
  */
 internal fun navigationSlots(
     plan: TourPlan,
@@ -90,18 +94,30 @@ internal fun navigationSlots(
     showTransit: Boolean,
     clock: PlaceClock = PlaceClock(),
     place: CardPlace = CardPlace.BELOW_MAP,
-): LayerSlots = LayerSlots(
-    header = { NavigationHeader(plan, state, actions, clock, place) },
-    body = {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberPartScroll(cardPart(plan, state)))
-                .testTag(TestTags.NAVIGATION_CONTROL_PANEL),
-        ) { NavigationBody(plan, state, actions, showTransit, clock, place) }
-    },
-    footer = if (hasFooter(plan, state)) ({ NavigationFooter(plan, state, actions) }) else null,
-)
+    isLow: Boolean = false,
+): LayerSlots {
+    val hasButtons = hasFooter(plan, state)
+    // Below the map the header is all there is of a closed card, so it stays where it is.
+    val scrollsHeader = isLow && place == CardPlace.BESIDE_MAP
+    return LayerSlots(
+        header = { if (!scrollsHeader) NavigationHeader(plan, state, actions, clock, place) },
+        body = {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberPartScroll(cardPart(plan, state)))
+                    .testTag(TestTags.NAVIGATION_CONTROL_PANEL),
+            ) {
+                if (scrollsHeader) NavigationHeader(plan, state, actions, clock, place)
+                if (isLow && hasButtons) {
+                    Column(Modifier.padding(top = Space.xs, bottom = Space.m)) { NavigationFooter(plan, state, actions) }
+                }
+                NavigationBody(plan, state, actions, showTransit, clock, place)
+            }
+        },
+        footer = if (hasButtons && !isLow) ({ NavigationFooter(plan, state, actions) }) else null,
+    )
+}
 
 /**
  * A group label sits lower in its row than the row's middle, because it keeps more room above
@@ -267,7 +283,7 @@ internal fun BackgroundTip(state: NavigationRuntimeState, actions: NavigationAct
     if (!state.isRunning || isTerminal(state.progress?.state)) return
     Column(Modifier.fillMaxWidth().padding(top = Space.s)) {
         Notice(PermissionCopy.BACKGROUND_TIP)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextAction(PermissionCopy.NOT_NOW, actions.onDismissBackgroundTip)
             TextAction(SettingsCopy.OPEN_SYSTEM_SETTINGS, onOpen)
         }
@@ -305,20 +321,28 @@ private fun NavigationFooter(plan: TourPlan, state: NavigationRuntimeState, acti
 /** On to the next place in one step; after the last one the same step finishes the trip. */
 @Composable
 private fun StopFooter(plan: TourPlan, state: NavigationRuntimeState, actions: NavigationActions) {
-    val hasRoute = plan.legs.isNotEmpty()
-    if (hasRoute && nextStop(plan, state) == null) {
-        InkButton(NavigationCopy.FINISH, onClick = actions.onLeaveStop, icon = Icons.Rounded.Check, modifier = Modifier.fillMaxWidth())
-        return
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-        OutlineButton(NavigationCopy.END_NOW, onClick = actions.onStop, modifier = Modifier.weight(1f))
-        if (hasRoute) {
-            InkButton(
-                NavigationCopy.GO_ON,
-                onClick = actions.onLeaveStop,
-                icon = Icons.AutoMirrored.Rounded.ArrowForward,
-                modifier = Modifier.weight(GO_ON_WEIGHT),
-            )
+    val fill = Modifier.fillMaxWidth()
+    when {
+        // A trip that still waits for its route can not lead on.
+        plan.legs.isEmpty() -> EndButton(actions, fill)
+        nextStop(plan, state) == null ->
+            InkButton(NavigationCopy.FINISH, onClick = actions.onLeaveStop, icon = Icons.Rounded.Check, modifier = fill)
+        // In large text the wider button would leave the other one no room for its two characters.
+        isLargeText() -> ButtonRow {
+            EndButton(actions)
+            GoOnButton(actions)
+        }
+        else -> Row(fill, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            EndButton(actions, Modifier.weight(1f))
+            GoOnButton(actions, Modifier.weight(GO_ON_WEIGHT))
         }
     }
 }
+
+@Composable
+private fun EndButton(actions: NavigationActions, modifier: Modifier = Modifier) =
+    OutlineButton(NavigationCopy.END_NOW, onClick = actions.onStop, modifier = modifier)
+
+@Composable
+private fun GoOnButton(actions: NavigationActions, modifier: Modifier = Modifier) =
+    InkButton(NavigationCopy.GO_ON, onClick = actions.onLeaveStop, icon = Icons.AutoMirrored.Rounded.ArrowForward, modifier = modifier)

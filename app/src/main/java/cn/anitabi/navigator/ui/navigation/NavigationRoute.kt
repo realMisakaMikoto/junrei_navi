@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -164,7 +165,8 @@ internal fun NavigationScreen(
     val shown = remember(plan, zone) { plan.withRideZones(zone) }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = isSidePanel(maxWidth, maxHeight)
-        val slots = navigationSlots(shown, state, actions, showTransit = hasTransitJourney(plan), clock, cardPlace(wide))
+        val isLow = isTooLowForFooter(maxHeight, LocalDensity.current.fontScale)
+        val slots = navigationSlots(shown, state, actions, showTransit = hasTransitJourney(plan), clock, cardPlace(wide), isLow)
         SheetScaffold(
             detent = detents[detentKey] ?: defaultDetent(kind, state.isInHand),
             onDetentChange = { detents[detentKey] = it },

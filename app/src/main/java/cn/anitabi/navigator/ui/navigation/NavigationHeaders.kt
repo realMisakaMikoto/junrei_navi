@@ -35,6 +35,7 @@ import cn.anitabi.navigator.ui.design.InkButton
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.Space
+import cn.anitabi.navigator.ui.design.nameLines
 import java.time.Instant
 
 /** A place can have a long name, and with large text little of it fits a line. */
@@ -196,7 +197,7 @@ private fun PlainHeader(plan: TourPlan, state: NavigationRuntimeState, onBack: (
                 plan.anime.nameCn ?: plan.anime.name,
                 color = c.inkMuted,
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
+                maxLines = nameLines(),
                 overflow = TextOverflow.Ellipsis,
             )
             Text(

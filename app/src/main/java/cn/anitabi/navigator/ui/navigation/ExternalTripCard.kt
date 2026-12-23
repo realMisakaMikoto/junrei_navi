@@ -3,7 +3,7 @@ package cn.anitabi.navigator.ui.navigation
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Flag
@@ -88,7 +88,7 @@ internal fun ExternalTripSettings() {
     var missing by remember { mutableStateOf(missingControls(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { missing = missingControls(context) }
     if (!missing.overlay && !missing.notifications) return
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         if (missing.notifications) {
             TextAction(
                 ExternalMapCopy.NOTIFICATION_SETTINGS,
