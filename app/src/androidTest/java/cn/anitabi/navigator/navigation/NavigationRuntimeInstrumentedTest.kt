@@ -172,6 +172,7 @@ class NavigationRuntimeInstrumentedTest {
                 dwellingUntilEpochMillis = System.currentTimeMillis() + 600_000L,
             ),
         )
+        ActiveNavigationStore.set(application, plan.id)
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
             awaitCondition("the trip was not shown as finished") {
