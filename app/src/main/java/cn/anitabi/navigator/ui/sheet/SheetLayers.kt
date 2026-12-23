@@ -97,8 +97,9 @@ internal fun Modifier.stayingUnder(heights: HeaderHeights, leaving: Boolean): Mo
 
 /**
  * Draws one part of the card and, while [layerKey] changes, the same part of the layer that is
- * leaving; [part] is told which of the two it draws. The part takes the new layer's size at
- * once, so the card's height is never measured from something half way between two layers.
+ * leaving; [part] is told which of the two it draws. The switch jumps to the new layer's size
+ * instead of growing into it, but only in the frame after the change. Whoever needs the size that
+ * belongs to one layer measures inside [part].
  */
 @Composable
 internal fun LayerSwitch(

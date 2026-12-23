@@ -328,13 +328,12 @@ private fun CardHeader(
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = SHEET_GUTTER)) {
         SheetHandle(detent, heights, onDetentChange)
-        Column(
-            Modifier.wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged {
-                onHeight(it.height.toFloat())
-                parts.headerHeights.measured(it.height.toFloat())
-            },
-        ) {
-            LayerSwitch(parts.layerKey, parts.memory, parts.layer) { shown, _ -> Column { shown.header(this) } }
+        val asTallAsItWants = Modifier.wrapContentHeight(Alignment.Top, unbounded = true)
+        Column(asTallAsItWants.onSizeChanged { parts.headerHeights.measured(it.height.toFloat()) }) {
+            LayerSwitch(parts.layerKey, parts.memory, parts.layer) { shown, leaving ->
+                // Not measured around the switch: for one frame that is still as tall as the layer before.
+                Column(Modifier.onSizeChanged { if (!leaving) onHeight(it.height.toFloat()) }) { shown.header(this) }
+            }
         }
         Box(Modifier.height(Space.s))
     }
