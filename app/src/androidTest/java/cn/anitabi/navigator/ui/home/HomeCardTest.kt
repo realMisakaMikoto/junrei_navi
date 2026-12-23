@@ -46,6 +46,7 @@ import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.HomeCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
+import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.PanelDetent
@@ -54,6 +55,7 @@ import cn.anitabi.navigator.ui.home.HomeFixture.fixture
 import cn.anitabi.navigator.ui.home.HomeFixture.id
 import cn.anitabi.navigator.ui.home.HomeFixture.subjects
 import cn.anitabi.navigator.ui.search.RemoteWork
+import cn.anitabi.navigator.ui.sheet.SheetStages
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
@@ -195,6 +197,21 @@ class HomeCardTest {
         composeRule.onNodeWithText(WorkCopy.LIST_ONLY).assertIsDisplayed()
     }
 
+    @Test
+    fun aHalfOpenCardShowsARowOfItsListInALowWindowToo() {
+        val harness = HomeHarness()
+        show(harness, height = LOW_WINDOW)
+        harness.open(DiscoveryPanel.Subject(101))
+        val list = composeRule.onNodeWithTag(TestTags.SHEET_LIST).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("a row of $list", list.bottom - list.top >= Size.rowMin - 1.dp)
+        val home = composeRule.onNodeWithTag(TestTags.HOME).getUnclippedBoundsInRoot()
+        val card = composeRule.onNodeWithTag(TestTags.SHEET).getUnclippedBoundsInRoot()
+        val add = composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("$add in $card", add.bottom <= card.bottom)
+        assertTrue("some map above $card in $home", card.top - home.top >= SheetStages.LEAST_TOP_GAP_DP.dp - 1.dp)
+        composeRule.runOnIdle { assertEquals(PanelDetent.HALF, harness.state.panel.presentation.detent) }
+    }
+
     private fun keyboardComesUp() {
         assumeTrue("Before Android 11 the window can not be told of a keyboard", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
         insets = windowInsets(keyboard = KEYBOARD)
@@ -221,6 +238,9 @@ class HomeCardTest {
         /** As high as the status bar around a camera hole. */
         const val STATUS_BAR = 40
         const val KEYBOARD = 300
+
+        /** As low as the smaller part of a split screen. */
+        const val LOW_WINDOW = 280
 
         /** A column of the capsule that is past its round corner and before its first letter. */
         const val BESIDE_THE_WORDS = 14

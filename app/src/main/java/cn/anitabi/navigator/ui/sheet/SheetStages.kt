@@ -29,15 +29,27 @@ object SheetStages {
     /** Space left above an expanded card so a strip of map stays visible. */
     const val EXPANDED_TOP_GAP_DP = 56f
 
+    /** How much of that space stays at least where the card needs the room, as in the smaller part of a split screen. */
+    const val LEAST_TOP_GAP_DP = 24f
+
     /** Fling speed (px/s) above which the card moves one stage in the fling direction. */
     const val FLING_VELOCITY_PX = 1_200f
 
     /**
      * [compactContent] is what the smallest card shows and [mediumContent] the least a half-open
      * one has to: in large text or in a low window that can be more than its [mediumRatio] gives.
+     * Where it is even more than [topGap] leaves, the strip of map above the card gives way down to [leastGap].
      */
-    fun heights(container: Float, compactContent: Float, mediumContent: Float, mediumRatio: Float, topGap: Float): SheetHeights {
-        val expanded = (container - topGap).coerceAtLeast(0f)
+    fun heights(
+        container: Float,
+        compactContent: Float,
+        mediumContent: Float,
+        mediumRatio: Float,
+        topGap: Float,
+        leastGap: Float = topGap,
+    ): SheetHeights {
+        val gap = (container - mediumContent).coerceIn(leastGap, topGap)
+        val expanded = (container - gap).coerceAtLeast(0f)
         val compact = compactContent.coerceIn(0f, expanded)
         val medium = (container * mediumRatio).coerceAtLeast(mediumContent).coerceIn(compact, expanded)
         return SheetHeights(compact = compact, medium = medium, expanded = expanded)

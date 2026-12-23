@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
@@ -271,12 +272,16 @@ private fun BoxWithConstraintsScope.sheetHeights(headerPx: Float, footerPx: Floa
     val navigationBarPx = WindowInsets.navigationBars.getBottom(density).toFloat()
     val handlePx = with(density) { (Size.handleHeight + Space.s * 2 + Space.s).toPx() }
     val compactContent = handlePx + navigationBarPx + headerPx
+    val topGap = with(density) { SheetStages.EXPANDED_TOP_GAP_DP.dp.toPx() }
+    val statusBarPx = WindowInsets.statusBars.getTop(density).toFloat()
     return SheetStages.heights(
         container = with(density) { maxHeight.toPx() },
         compactContent = compactContent,
         mediumContent = compactContent + footerPx + with(density) { LIST_PEEK.toPx() },
         mediumRatio = mediumRatio,
-        topGap = with(density) { SheetStages.EXPANDED_TOP_GAP_DP.dp.toPx() },
+        topGap = topGap,
+        // The card may come close to the clock, and never under it.
+        leastGap = maxOf(statusBarPx, with(density) { SheetStages.LEAST_TOP_GAP_DP.dp.toPx() }).coerceAtMost(topGap),
     )
 }
 

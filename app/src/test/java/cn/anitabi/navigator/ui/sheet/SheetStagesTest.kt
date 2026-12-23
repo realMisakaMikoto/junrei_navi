@@ -36,6 +36,16 @@ class SheetStagesTest {
     }
 
     @Test
+    fun inALowWindowTheListComesBeforeTheStripOfMap() {
+        val low = { mediumContent: Float ->
+            SheetStages.heights(container = 800f, compactContent = 200f, mediumContent, mediumRatio = 0.46f, topGap = 150f, leastGap = 60f)
+        }
+        assertEquals("both have room", SheetHeights(200f, 600f, 650f), low(600f))
+        assertEquals("the header, one row and the buttons need a part of the strip", SheetHeights(200f, 700f, 700f), low(700f))
+        assertEquals("some map stays whatever they need", SheetHeights(200f, 740f, 740f), low(790f))
+    }
+
+    @Test
     fun slowDragSnapsToTheNearestStage() {
         assertEquals(PanelDetent.HALF, SheetStages.settle(800f, 0f, heights))
         assertEquals(PanelDetent.COLLAPSED, SheetStages.settle(400f, 100f, heights))
