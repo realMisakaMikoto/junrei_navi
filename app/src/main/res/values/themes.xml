@@ -8,8 +8,10 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
-    <!-- It is only there for a moment in front of a map app, so nothing is shown before it is ready. -->
+    <!-- It lies over the map app for a moment. Only its questions are to be seen; the map stays in sight behind them. -->
     <style name="Theme.AnitabiNavigator.Handoff">
-        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
     </style>
 </resources>
