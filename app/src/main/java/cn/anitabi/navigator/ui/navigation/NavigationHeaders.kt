@@ -42,7 +42,13 @@ private const val MAX_NAME_LINES = 3
 
 /** The part of the card that shows at every height: what there is to know without opening it. */
 @Composable
-internal fun NavigationHeader(plan: TourPlan, state: NavigationRuntimeState, actions: NavigationActions, clock: PlaceClock) {
+internal fun NavigationHeader(
+    plan: TourPlan,
+    state: NavigationRuntimeState,
+    actions: NavigationActions,
+    clock: PlaceClock,
+    place: CardPlace,
+) {
     Column(Modifier.fillMaxWidth().padding(bottom = Space.xs).testTag(TestTags.NAVIGATION_HEADER)) {
         when (navigationKind(plan, state)) {
             NavigationKind.AT_STOP -> StopHeader(plan, state, clock)
@@ -53,7 +59,10 @@ internal fun NavigationHeader(plan: TourPlan, state: NavigationRuntimeState, act
             }
             NavigationKind.EXTERNAL, NavigationKind.RECOVER -> PlainHeader(plan, state, actions.onBack)
         }
-        if (navigationKind(plan, state) == NavigationKind.ROAD) BackgroundTip(state, actions)
+        if (showsHeaderOnly(plan, state, place)) {
+            BackgroundTip(state, actions)
+            RouteCredits(plan, Modifier.padding(top = Space.xs))
+        }
     }
 }
 

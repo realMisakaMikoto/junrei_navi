@@ -150,7 +150,7 @@ internal fun NavigationScreen(
     val shown = remember(plan, zone) { plan.withRideZones(zone) }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = isSidePanel(maxWidth, maxHeight)
-        val slots = navigationSlots(shown, state, actions, showTransit = hasTransitJourney(plan), clock)
+        val slots = navigationSlots(shown, state, actions, showTransit = hasTransitJourney(plan), clock, cardPlace(wide))
         SheetScaffold(
             detent = detents[detentKey] ?: defaultDetent(kind, state.isRunning),
             onDetentChange = { detents[detentKey] = it },

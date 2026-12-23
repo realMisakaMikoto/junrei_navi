@@ -196,9 +196,9 @@ class CopyStyleTest {
     }
 
     @Test
-    fun welcomeKeepsTheLabelCiLooksFor() {
+    fun theLabelsCiLooksForStayAsTheyAre() {
         assertEquals("初次使用设置", WelcomeCopy.LABEL)
-        assertTrue("Google Routes" in NavigationCopy.SOURCE_GOOGLE)
+        assertTrue("Google Maps" in NavigationCopy.SOURCE_GOOGLE)
     }
 
     private companion object {

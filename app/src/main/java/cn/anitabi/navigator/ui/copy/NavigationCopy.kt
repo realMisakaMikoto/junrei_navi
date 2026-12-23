@@ -27,8 +27,8 @@ object NavigationCopy {
     const val EDIT_FUTURE = "编辑后续地点"
     const val STOPS = "地点"
 
-    /** Google asks for its name as "Google Maps", untranslated; the brackets name the service. */
-    const val SOURCE_GOOGLE = "路线来自 Google Maps（Google Routes）"
+    /** Google wants its name written just like this wherever its routes are shown: whole and untranslated. */
+    const val SOURCE_GOOGLE = "路线来自 Google Maps"
     const val SOURCE_AMAP = "路线来自高德地图"
     const val SOURCE_TRANSITOUS = TRANSITOUS_ATTRIBUTION
     const val RECOVER_TITLE = "上次的导航还没结束"
