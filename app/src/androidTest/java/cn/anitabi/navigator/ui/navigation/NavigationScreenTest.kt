@@ -241,6 +241,21 @@ class NavigationScreenTest {
     }
 
     @Test
+    fun aTripTakenUpAtAPlaceShowsThePlaceWhileItGetsReady() {
+        state = atStop(legIndex = 0).copy(isRunning = false, isPreparing = true, instruction = NavigationMessageCopy.PREPARING)
+        show()
+
+        composeRule.onNodeWithText("已到 合成站一").assertIsDisplayed()
+        composeRule.onNodeWithText(NavigationMessageCopy.PREPARING).assertIsDisplayed()
+        composeRule.onNodeWithText(NavigationCopy.RESUME).assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithText(NavigationCopy.GO_ON).assertDoesNotExist()
+
+        composeRule.runOnIdle { state = atStop(legIndex = 0) }
+        composeRule.onNodeWithText(NavigationMessageCopy.PREPARING).assertDoesNotExist()
+        composeRule.onNodeWithText(NavigationCopy.GO_ON).assertIsDisplayed()
+    }
+
+    @Test
     fun atTheLastPlaceTheSameTapFinishesTheTrip() {
         state = atStop(legIndex = 1)
         show()

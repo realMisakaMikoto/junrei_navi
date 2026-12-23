@@ -42,7 +42,8 @@ internal enum class NavigationKind(val key: String, val defaultDetent: PanelDete
 internal fun navigationKind(plan: TourPlan, state: NavigationRuntimeState): NavigationKind = when {
     plan.externalMap != null -> NavigationKind.EXTERNAL
     plan.legs.isEmpty() && !state.isRunning -> NavigationKind.RECOVER
-    state.isRunning && state.progress?.state == NavigationState.DWELLING -> NavigationKind.AT_STOP
+    // A trip taken up again during a stay begins with that place, not with a road it is not on.
+    state.isInHand && state.progress?.state == NavigationState.DWELLING -> NavigationKind.AT_STOP
     plan.mode == TravelMode.TRANSIT -> NavigationKind.TRANSIT
     else -> NavigationKind.ROAD
 }

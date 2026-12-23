@@ -7,7 +7,10 @@ import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.model.ExternalMapApp
+import cn.anitabi.navigator.navigation.navigationRuntimeAfterFailure
+import cn.anitabi.navigator.navigation.navigationRuntimeWhilePreparing
 import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.map.GuidanceView
 import org.junit.Assert.assertEquals
@@ -36,6 +39,21 @@ class NavigationStopTest {
         assertEquals(NavigationKind.AT_STOP, navigationKind(transit, atFirst))
         val external = plan.forExternalMap(ExternalMapApp.GOOGLE_MAPS)
         assertEquals("a map app's trip has its own card", NavigationKind.EXTERNAL, navigationKind(external, atFirst))
+    }
+
+    @Test
+    fun `a trip taken up again at a place shows that place at once, and that it gets ready`() {
+        val failed = navigationRuntimeAfterFailure(atFirst, plan, atFirst.progress, "TEST_ONLY problem")
+        assertEquals("the card of a trip that waits", NavigationKind.ROAD, navigationKind(plan, failed))
+
+        val preparing = navigationRuntimeWhilePreparing(failed, plan)
+        assertEquals(NavigationKind.AT_STOP, navigationKind(plan, preparing))
+        assertEquals("the map does not move when the trip goes on", guidance(atFirst), guidance(preparing))
+        assertEquals(NavigationMessageCopy.PREPARING, cardInstruction(plan, preparing))
+        assertNull("the title says where the user is", cardInstruction(plan, atFirst.copy(instruction = "已到 Stop A")))
+
+        val withoutRoute = plan.copy(legs = emptyList())
+        assertEquals("there is nothing for a map yet", NavigationKind.RECOVER, navigationKind(withoutRoute, preparing))
     }
 
     @Test
