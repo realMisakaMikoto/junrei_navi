@@ -107,7 +107,7 @@ private fun SearchBody(ctx: LayerContext) {
             contentPadding = PaddingValues(bottom = Space.l),
         ) {
             items(page.rows, key = { it.key }, contentType = { it::class }) { row ->
-                SearchRowItem(row, ctx, askBangumi, onShowAll = { shownInFull = shownInFull + it.of(page.query) })
+                SearchRowItem(row, ctx, askBangumi, onShowAll = { shownInFull = shownInFull + it.keyFor(page.query) })
             }
         }
         // It lies over the list, which would hide it from a screen reader otherwise.
@@ -117,7 +117,7 @@ private fun SearchBody(ctx: LayerContext) {
 
 /** The page for what is typed; it is made anew only when something on it has changed. */
 @Composable
-private fun rememberSearchPage(ctx: LayerContext, shownInFull: List<String>): SearchPage {
+internal fun rememberSearchPage(ctx: LayerContext, shownInFull: List<String>): SearchPage {
     val d = ctx.discovery
     val found = ctx.ui.search
     val bangumi = ctx.ui.selection.bangumi
@@ -125,12 +125,13 @@ private fun rememberSearchPage(ctx: LayerContext, shownInFull: List<String>): Se
     val overdue = isOverdue(isWaiting = typed.isNotEmpty() && found.query.isEmpty())
     return remember(typed, d.data, d.listMode, d.recentSubjectIds, ctx.subjects, found, bangumi, shownInFull, overdue) {
         if (typed.isEmpty()) return@remember searchStartPage(d, ctx.subjects)
-        val unfolded = SearchGroup.entries.filterTo(HashSet()) { it.of(found.query) in shownInFull }
+        val unfolded = SearchGroup.entries.filterTo(HashSet()) { it.keyFor(found.query) in shownInFull }
         searchResultPage(typed, d, found, bangumi, ctx.subjects, unfolded, overdue)
     }
 }
 
-private fun SearchGroup.of(query: String): String = "$name:$query"
+/** Names a group of the results for [query], and not that of any other text. */
+internal fun SearchGroup.keyFor(query: String): String = "$name:$query"
 
 /** Whether someone has been waiting for so long that it is time to say that an answer is coming. */
 @Composable
@@ -146,7 +147,7 @@ private fun isOverdue(isWaiting: Boolean): Boolean {
 
 /** Results for another text are read from the first one on; those of the same text stay where they were left. */
 @Composable
-private fun StartAtTheTop(query: String, list: LazyListState) {
+internal fun StartAtTheTop(query: String, list: LazyListState) {
     var shown by remember { mutableStateOf(query) }
     SideEffect {
         if (shown == query) return@SideEffect

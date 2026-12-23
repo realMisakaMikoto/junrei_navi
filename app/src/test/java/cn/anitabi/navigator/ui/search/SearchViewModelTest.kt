@@ -54,6 +54,8 @@ class SearchViewModelTest {
     private val far = PilgrimagePoint("q", "Far", GeoPoint(11.0, 21.0))
     private val storage = MemoryDraftStorage()
 
+    private val network = InPlaceExecutor()
+
     /** The paths that were asked for, in order. */
     private val asked = mutableListOf<String>()
 
@@ -255,11 +257,17 @@ class SearchViewModelTest {
     fun `a question that is still being asked is not asked twice`() = runTest(dispatcher) {
         val search = search(drafts(), status = 200, body = NO_WORKS)
         search.updateQuery("anything")
-        search.search()
+        network.isSlow = true
         search.search()
         advanceUntilIdle()
-        assertEquals(1, asked.size)
+        search.search()
+        advanceUntilIdle()
+        assertEquals("the first one is still on its way", 1, network.underway.size)
 
+        network.answer()
+        advanceUntilIdle()
+        assertEquals(BangumiStatus.ANSWERED, search.state.value.bangumi?.status)
+        assertEquals(1, asked.size)
         search.search()
         advanceUntilIdle()
         assertEquals("but it may be asked again later", 2, asked.size)
@@ -282,10 +290,13 @@ class SearchViewModelTest {
         search.startSearch()
         val first = search.state.value.searchOpening
         search.updateQuery("anything")
+        network.isSlow = true
         search.search()
+        advanceUntilIdle()
 
         // Bangumi has not answered yet, and nobody waits for it any more.
         search.startSearch()
+        network.answer()
         advanceUntilIdle()
         val state = search.state.value
         assertEquals("", state.query)
@@ -314,7 +325,7 @@ class SearchViewModelTest {
         }
         val http = ApiHttpClient(
             UserAgentInterceptor("TEST_ONLY", "1", "mailto:test@example.invalid"),
-            clientBuilder = OkHttpClient.Builder().dispatcher(Dispatcher(InPlaceExecutor())).addInterceptor(answer),
+            clientBuilder = OkHttpClient.Builder().dispatcher(Dispatcher(network)).addInterceptor(answer),
         )
         val places = PilgrimageRepository(AnitabiApi(http), NoCache, ApiHttpClient.defaultJson)
         return SearchViewModel(BangumiApi(http), places, drafts, classify, isOffline)
@@ -334,7 +345,19 @@ private object NoCache : PilgrimageCacheDao {
 
 /** Runs each call where it is made, so a test never waits for another thread. */
 private class InPlaceExecutor : AbstractExecutorService() {
-    override fun execute(command: Runnable) = command.run()
+    /** While it is, every request stays [underway] until [answer]. */
+    var isSlow = false
+    val underway = mutableListOf<Runnable>()
+
+    fun answer() {
+        isSlow = false
+        underway.toList().also { underway.clear() }.forEach(Runnable::run)
+    }
+
+    override fun execute(command: Runnable) {
+        if (isSlow) underway += command else command.run()
+    }
+
     override fun shutdown() = Unit
     override fun shutdownNow(): List<Runnable> = emptyList()
     override fun isShutdown() = false
