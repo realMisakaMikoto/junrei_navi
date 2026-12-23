@@ -24,12 +24,12 @@ internal fun placeOfHeldRow(from: Int, top: Float, height: Int, others: List<Row
 /**
  * How fast a list runs under a row held at one of its edges, in pixels a second; negative is
  * towards its start. The deeper the row reaches into the [zone] along an edge, the faster. Only
- * the way the finger has [travelled] counts, so a row that is lifted at an edge stays put.
+ * the way it has [travelled] in the hand counts: one that lay at the edge before stays put.
  */
 internal fun edgeSpeed(top: Float, height: Int, windowHeight: Float, travelled: Float, zone: Float, fastest: Float): Float {
     val reach = when {
-        travelled < 0f -> (top - zone).coerceAtMost(0f)
-        travelled > 0f -> (top + height - (windowHeight - zone)).coerceAtLeast(0f)
+        travelled < 0f -> (top - zone).coerceIn(travelled, 0f)
+        travelled > 0f -> (top + height - (windowHeight - zone)).coerceIn(0f, travelled)
         else -> 0f
     }
     return (reach / zone).coerceIn(-1f, 1f) * fastest
