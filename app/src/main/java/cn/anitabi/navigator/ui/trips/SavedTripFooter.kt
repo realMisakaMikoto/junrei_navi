@@ -52,8 +52,10 @@ internal fun SavedTripFooter(
     actions: SavedTripActions,
 ) {
     val plan = { if (isTripOver(tour.storedTour)) actions.onAgain(tour) else actions.onReplan(tour) }
-    var isAsking by remember(tour) { mutableStateOf(false) }
-    if (isAsking) ReplaceChosenPlaces(placesAtStake, onConfirm = { isAsking = false; plan() }, onDismiss = { isAsking = false })
+    var isAsking by rememberSaveable(tour.storedTour.id) { mutableStateOf(false) }
+    if (isAsking && placesAtStake > 0) {
+        ReplaceChosenPlaces(placesAtStake, onConfirm = { isAsking = false; plan() }, onDismiss = { isAsking = false })
+    }
     Column(Modifier.fillMaxWidth()) {
         if (anotherTripRunning(tour, runningTourId)) Notice(SavedTripCopy.ANOTHER_RUNNING, warning = true)
         if (tour.routingError != null) Notice(SavedTripCopy.CANNOT_RESTORE, warning = true)

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -38,6 +39,7 @@ import org.junit.Test
 class SavedTripsUiTest {
     @get:Rule val composeRule = createComposeRule()
 
+    private val restoration = StateRestorationTester(composeRule)
     private val repository = memoryTourRepository()
     private var deleted = 0
     private var backs = 0
@@ -108,6 +110,16 @@ class SavedTripsUiTest {
     }
 
     @Test
+    fun theQuestionAboutPlacesChosenAtHomeStaysWhenThePhoneIsTurned() {
+        show(syntheticTripRecord(), placesAtStake = 3)
+        composeRule.onNodeWithText(SavedTripCopy.REPLAN).performClick()
+
+        restoration.emulateSavedInstanceStateRestore()
+        confirm(SavedTripCopy.REPLACE)
+        composeRule.runOnIdle { assertEquals(TRIP, replanned?.storedTour?.id) }
+    }
+
+    @Test
     fun aFinishedTripIsWalkedAgainAndNotPlannedOver() {
         show(syntheticTripRecord(NavigationState.COMPLETED))
 
@@ -171,7 +183,7 @@ class SavedTripsUiTest {
         onDelete: suspend (SavedTour) -> Boolean = { error("Unexpected deletion") },
     ) {
         runBlocking { repository.save(trip.plan, trip.progress) }
-        composeRule.setContent {
+        restoration.setContent {
             AnitabiTheme {
                 SavedTripRoute(
                     repository, trip.storedTour.id,
