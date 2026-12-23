@@ -122,14 +122,15 @@ class NavigationRuntimeInstrumentedTest {
             awaitCondition("the restore entry stayed up after the trip resumed") { !isRestoreEntryShown() }
 
             sendServiceAction(NavigationService.ACTION_MANUAL_ARRIVAL)
+            // On the way there it soon says something else: offline no new times can be had for the next ride.
+            awaitCondition("the notification did not go on to the next place") {
+                shownPlaceLine() == placeLine("Runtime Stop B", reached = 2)
+            }
             awaitCondition("navigation did not advance to the second leg") {
                 NavigationRuntime.state.value.progress?.let { progress ->
                     progress.legIndex == 1 && progress.state == NavigationState.NAVIGATING &&
                         FIRST_STOP_ID in progress.completedPointIds
                 } == true
-            }
-            awaitCondition("the notification did not go on to the next place") {
-                shownPlaceLine() == placeLine("Runtime Stop B", reached = 2)
             }
 
             sendServiceAction(NavigationService.ACTION_MANUAL_ARRIVAL)
