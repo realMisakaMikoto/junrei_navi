@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -103,6 +104,20 @@ class TransitPresentationInstrumentedTest {
         val times = "${CommonCopy.day(today.plusDays(3), today)} 00:12 → 00:50"
         composeRule.onNodeWithText(times).assertIsDisplayed()
         inPreview("$times · ", substring = true).assertIsDisplayed()
+    }
+
+    /** Turning the phone and scrolling the timeline out of sight both take it apart. */
+    @Test
+    fun theOpenedDetailsOfARideStayOpen() {
+        val page = StateRestorationTester(composeRule)
+        page.setContent { AnitabiTheme { Preview(plan(MapProvider.GOOGLE)) } }
+        inPreview(TransitCopy.SHOW_DETAILS).performClick()
+        inPreview(TransitCopy.boardPlatform("A")).assertIsDisplayed()
+
+        page.emulateSavedInstanceStateRestore()
+        inPreview(TransitCopy.boardPlatform("A")).assertIsDisplayed()
+        inPreview(TransitCopy.HIDE_DETAILS).performClick()
+        composeRule.onNodeWithText(TransitCopy.boardPlatform("A")).assertDoesNotExist()
     }
 
     /** What two lines cut off was the stop to get off at, and nothing opened the row. */

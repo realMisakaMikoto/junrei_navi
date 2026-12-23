@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -183,7 +184,8 @@ internal fun TransitJourneyTimeline(
 @Composable
 private fun TransitTimelineLegRow(row: JourneyRow, rideTime: String?, showConnector: Boolean) {
     val c = LocalAppColors.current
-    var expanded by remember(row) { mutableStateOf(false) }
+    // The timeline is one item of a list, and that forgets what has been scrolled out of sight.
+    var expanded by rememberSaveable(row) { mutableStateOf(false) }
     val line = c.hairline
     // The same rail as the numbered stops above and below, which widens with large text.
     val railWidth = TIMELINE_RAIL * timelineScale()
