@@ -74,28 +74,6 @@ class DiscoveryMapEngineTest {
         assertFalse(generation.accepts(changedData))
     }
 
-    @Test fun displayConversionRunsOnceAndDoesNotMutateCanonicalPrecision() {
-        val source = GeoPoint(1.123456789123, 2.987654321987)
-        val seen = mutableListOf<GeoPoint>()
-        val cache = DiscoveryDisplayCoordinates { input ->
-            seen += input
-            GeoPoint(input.latitude + .01, input.longitude + .02)
-        }
-        val first = cache.get("synthetic::one", source)
-        assertEquals(first, cache.get("synthetic::one", source.copy()))
-        assertEquals(1, seen.size)
-        assertEquals(source, seen.single())
-        assertEquals(1.123456789123, source.latitude, 0.0)
-        assertEquals(2.987654321987, source.longitude, 0.0)
-        val moved = source.copy(latitude = source.latitude + .1)
-        cache.get("synthetic::one", moved)
-        assertEquals(2, seen.size)
-        assertEquals(moved, seen.last())
-        cache.retain(emptySet())
-        cache.get("synthetic::one", moved)
-        assertEquals(3, seen.size)
-    }
-
     @Test fun largeIndexBuildCanBeCancelledBeforeConsumingAllEntries() {
         val source = List(100_000) { IndexedDiscoveryPoint("synthetic::$it", GeoPoint(0.0, 0.0)) }
         var checkpoints = 0

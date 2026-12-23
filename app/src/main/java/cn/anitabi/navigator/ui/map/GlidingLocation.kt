@@ -5,7 +5,6 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,29 +26,20 @@ private const val MAX_GLIDE_METERS = 300.0
 private const val MIN_GLIDE_METERS = 0.3
 
 /**
- * The user's dot on its way to the newest position.
+ * Where to draw the user's dot now. It changes on every frame, so read it from an effect.
  *
- * @param shown where to draw the dot now; read it from an effect, since it changes on every frame
- * @param goal the position the dot is gliding to, for a camera that keeps pace with it
- */
-@Stable
-internal class LocationGlide(val shown: State<GeoPoint?>, val goal: State<GeoPoint?>)
-
-/**
- * Glides the user's dot to every new [target] at an even pace instead of jumping. One glide runs
+ * The dot glides to every new [target] at an even pace instead of jumping. One glide runs
  * at a time: positions that come during it wait for it to end, and of several only the newest
  * counts, so two sources reporting a moment apart never make the dot rush and then stand. With
  * system animations switched off the dot is at the target at once.
  */
 @Composable
-internal fun rememberLocationGlide(target: GeoPoint?): LocationGlide {
+internal fun rememberLocationGlide(target: GeoPoint?): State<GeoPoint?> {
     val latest = rememberUpdatedState(target)
     val shown = remember { mutableStateOf(target) }
-    val goal = remember { mutableStateOf(target) }
     LaunchedEffect(Unit) {
         snapshotFlow { latest.value }.collect { next ->
             val from = shown.value
-            goal.value = next
             if (next == null || from == null || !glidesBetween(from, next)) {
                 shown.value = next
                 return@collect
@@ -59,7 +49,7 @@ internal fun rememberLocationGlide(target: GeoPoint?): LocationGlide {
             }
         }
     }
-    return remember(shown, goal) { LocationGlide(shown, goal) }
+    return shown
 }
 
 internal fun glidesBetween(from: GeoPoint, to: GeoPoint): Boolean =

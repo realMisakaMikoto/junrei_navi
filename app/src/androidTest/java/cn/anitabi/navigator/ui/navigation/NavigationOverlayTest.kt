@@ -56,6 +56,9 @@ class NavigationOverlayTest {
     private var insets by mutableStateOf(SheetInsets(liveBottom = 0.dp, settledBottom = 0.dp, start = 0.dp, expanded = false))
     private val buttons = listOf(TestTags.NAVIGATION_ORIENTATION, TestTags.NAVIGATION_VOICE, TestTags.NAVIGATION_OVERVIEW)
 
+    /** The heights the map was told to keep clear for the banner. */
+    private val told = mutableListOf<Dp>()
+
     @Test
     fun onItsSideNothingLiesUnderTheBarsOfThePhone() {
         // The card stands at the start, three buttons at the end and a thin bar at the bottom.
@@ -122,6 +125,41 @@ class NavigationOverlayTest {
     }
 
     @Test
+    fun theBannerLeavesWhileTheCardIsFullyOpenAndTheMapBehindItDoesNotMove() {
+        val half = SheetInsets(liveBottom = 300.dp, settledBottom = 300.dp, start = 0.dp, expanded = false)
+        val full = SheetInsets(liveBottom = 700.dp, settledBottom = 700.dp, start = 0.dp, expanded = true)
+        show(411.dp, 760.dp, half, wide = false)
+        val low = bounds(TestTags.NAVIGATION_BANNER)
+        composeRule.runOnIdle { told.clear() }
+
+        insets = full
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).assertDoesNotExist()
+        state = onTheWay(LONG_TURN)
+        composeRule.runOnIdle { assertEquals(emptyList<Dp>(), told) }
+
+        insets = half
+        assertTrue("It says what is to be done now", bounds(TestTags.NAVIGATION_BANNER).bottom > low.bottom)
+        composeRule.runOnIdle { assertTrue("$told", told.isNotEmpty() && told.none { it == 0.dp }) }
+    }
+
+    @Test
+    fun aBannerThatEndsBehindTheCardGivesItsRoomBackOnceTheCardComesDown() {
+        val half = SheetInsets(liveBottom = 300.dp, settledBottom = 300.dp, start = 0.dp, expanded = false)
+        show(411.dp, 760.dp, half.copy(expanded = true), wide = false)
+        state = onTheWay().copy(progress = NavigationProgress("synthetic-overlay", state = NavigationState.DWELLING))
+        composeRule.runOnIdle { assertEquals(emptyList<Dp>(), told) }
+        insets = half
+        composeRule.runOnIdle { assertEquals(listOf(0.dp), told) }
+    }
+
+    @Test
+    fun besideTheSidePanelTheBannerStays() {
+        val insets = SheetInsets(liveBottom = 24.dp, settledBottom = 24.dp, start = 380.dp, expanded = true)
+        show(width = 780.dp, height = 360.dp, insets, wide = true)
+        bounds(TestTags.NAVIGATION_BANNER)
+    }
+
+    @Test
     fun turningThePhoneDoesNotTakeTheMapBackToTheUser() {
         val page = StateRestorationTester(composeRule)
         // Read whenever the page is made, and a phone that is turned makes it anew.
@@ -173,7 +211,9 @@ class NavigationOverlayTest {
         this.insets = insets
         composeRule.setContentIn(width, height, fontScale) {
             Box(Modifier.fillMaxSize().testTag(WINDOW)) {
-                NavigationOverlay(plan(), state, NavigationKind.ROAD, map, GuidanceSettings(), this@NavigationOverlayTest.insets, wide) {}
+                NavigationOverlay(plan(), state, NavigationKind.ROAD, map, GuidanceSettings(), this@NavigationOverlayTest.insets, wide) {
+                    told += it
+                }
             }
         }
     }

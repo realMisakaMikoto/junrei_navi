@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -35,12 +38,13 @@ internal class SheetLayer(
  * layer too, and anything keyed by the layer would be composed twice. Such a layer is not drawn
  * while it leaves; see [layerFor].
  */
-internal class LayerMemory {
+internal class LayerMemory(private val holder: SaveableStateHolder) {
     private var key: Any? = null
     private var depth = 0
     private var layer: SheetLayer? = null
     private var leavingKey: Any? = null
     private var leaving: SheetLayer? = null
+    private var kept = emptyMap<Any, KeptLayer>()
 
     /** Whether the last change went deeper into the card or came back out of it. */
     var forward = true
@@ -64,6 +68,26 @@ internal class LayerMemory {
         val isItsOwn = old.header !== current.header && old.body !== current.body
         return old.takeIf { isItsOwn }
     }
+
+    /** What the parts of the layer [key] remember, the same wherever they are drawn. */
+    fun kept(key: Any): KeptLayer = kept[key] ?: KeptLayer(key, holder).also { kept = kept + (key to it) }
+
+    /**
+     * A part of the layer [key] is no longer drawn. The layer the card shows has only been folded
+     * away or goes on beside the map. Any other has left, and begins anew should it come back.
+     */
+    fun drawnNoMore(key: Any) {
+        if (key == this.key) return
+        kept[key]?.forget()
+        kept = kept - key
+    }
+}
+
+/** The one memory of a card, for both places it can be drawn at. */
+@Composable
+internal fun rememberLayerMemory(): LayerMemory {
+    val holder = rememberSaveableStateHolder()
+    return remember(holder) { LayerMemory(holder) }
 }
 
 /**
@@ -97,8 +121,9 @@ internal fun Modifier.stayingUnder(heights: HeaderHeights, leaving: Boolean): Mo
 
 /**
  * Draws one part of the card and, while [layerKey] changes, the same part of the layer that is
- * leaving; [part] is told which of the two it draws. The part takes the new layer's size at
- * once, so the card's height is never measured from something half way between two layers.
+ * leaving; [part] is told which of the two it draws. The switch jumps to the new layer's size
+ * instead of growing into it, but only in the frame after the change. Whoever needs the size that
+ * belongs to one layer measures inside [part].
  */
 @Composable
 internal fun LayerSwitch(
@@ -121,6 +146,6 @@ internal fun LayerSwitch(
         },
         label = "sheet layer",
     ) { key ->
-        memory.layerFor(key, latest)?.let { part(it, key != latestKey) }
+        KeptPart(memory, key, latest) { part(it, key != latestKey) }
     }
 }

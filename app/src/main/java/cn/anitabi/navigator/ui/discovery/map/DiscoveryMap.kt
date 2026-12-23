@@ -130,7 +130,7 @@ private fun DiscoveryUserLocationEffects(
     approximate: Boolean,
     accuracyMeters: Double?,
 ) {
-    val gliding = rememberLocationGlide(userLocation).shown
+    val gliding = rememberLocationGlide(userLocation)
     val heading = rememberUpdatedState(userHeading)
     val haloMeters = rememberAccuracyHaloMeters(accuracyMeters)
     // Both effects read their state here, not in composition: it changes on every frame.

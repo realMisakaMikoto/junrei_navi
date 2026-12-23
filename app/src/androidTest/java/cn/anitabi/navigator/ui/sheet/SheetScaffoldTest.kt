@@ -1,25 +1,41 @@
 package cn.anitabi.navigator.ui.sheet
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import org.junit.Assert.assertEquals
@@ -27,15 +43,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** The card on its own, with a header and nothing else in it. */
+/** The card on its own, with a header, a word that counts how often it was tapped, and a list. */
 class SheetScaffoldTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    private var layer by mutableStateOf("home")
     private var header by mutableStateOf(160.dp)
+    private var footer by mutableStateOf<Dp?>(null)
+    private var detent by mutableStateOf(PanelDetent.COLLAPSED)
 
-    /** Every height the map was told the card rests at, from the first frame on. */
-    private val told = mutableListOf<Dp>()
+    /** All the map was told about the card, from the first frame on. */
+    private val told = mutableListOf<SheetInsets>()
 
     @Test fun aNewSmallCardIsAsTallAsItsHeaderAtOnceAndTellsTheMapNoOtherHeight() {
         composeRule.mainClock.autoAdvance = false
@@ -46,7 +65,21 @@ class SheetScaffoldTest {
 
         composeRule.mainClock.advanceTimeBy(3_000)
         assertEquals("it does not grow afterwards", height(TestTags.SHEET).value, first.value, 1f)
-        assertEquals(listOf(0f, first.value), told.map(Dp::value).distinct().map { Math.round(it).toFloat() })
+        assertEquals(listOf(0f, first.value), told.map { it.settledBottom.value }.distinct().map { Math.round(it).toFloat() })
+    }
+
+    @Test fun aNewHalfOpenCardHasRoomForItsFooterAtOnceAndTellsTheMapNoOtherHeight() {
+        composeRule.mainClock.autoAdvance = false
+        detent = PanelDetent.HALF
+        footer = TALL_FOOTER
+        show()
+        composeRule.mainClock.advanceTimeBy(A_FEW_FRAMES)
+        val first = height(TestTags.SHEET)
+        assertTrue("$first has to be more than half of the page", first > PAGE.height / 2)
+
+        composeRule.mainClock.advanceTimeBy(3_000)
+        assertEquals("it does not grow afterwards", height(TestTags.SHEET).value, first.value, 1f)
+        assertEquals(listOf(0f, first.value), told.map { it.settledBottom.value }.distinct().map { Math.round(it).toFloat() })
     }
 
     @Test fun aHeaderThatGrowsIsMeasuredInFullWhileTheCardIsStillLower() {
@@ -64,29 +97,121 @@ class SheetScaffoldTest {
         assertEquals((before + GROWTH).value, height(TestTags.SHEET).value, 1f)
     }
 
+    @Test fun aLayerWhoseHeaderIsAsTallAsTheLastOneIsToldToTheMapAsWell() {
+        show()
+        composeRule.waitForIdle()
+        val before = told.last()
+        composeRule.runOnUiThread { layer = "work" }
+        composeRule.waitForIdle()
+        assertEquals(before.copy(settledKey = "work"), told.last())
+    }
+
+    @Test fun aLayerIsNeverToldToTheMapWithTheHeightOfTheOneBefore() {
+        show()
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread {
+            layer = "work"
+            header -= SHRINKAGE
+        }
+        composeRule.waitForIdle()
+        val heights = told.filter { it.settledKey == "work" }.map { it.settledBottom.value }.distinct()
+        assertEquals("$heights", 1, heights.size)
+        assertEquals(height(TestTags.SHEET).value, heights.single(), 1f)
+    }
+
+    @Test fun whatTheCardRemembersStaysWhenTheWindowGrowsAndShrinksAgain() {
+        var wide by mutableStateOf(false)
+        useHalfOpenCard { composeRule.setContent { Page(wide) } }
+        listOf(true, false).forEach {
+            composeRule.runOnUiThread { wide = it }
+            assertItIsAsItWasLeft()
+        }
+    }
+
+    @Test fun whatTheCardRemembersStaysWhenThePhoneIsTurned() {
+        // Not a state: only the page that is built anew is to know of it, as after a real turn.
+        var wide = false
+        val page = StateRestorationTester(composeRule)
+        useHalfOpenCard { page.setContent { Page(wide) } }
+        listOf(true, false).forEach {
+            wide = it
+            page.emulateSavedInstanceStateRestore()
+            assertItIsAsItWasLeft()
+        }
+    }
+
+    @Test fun whatTheCardRemembersStaysWhenItIsFoldedAndOpenedAgain() {
+        useHalfOpenCard { show() }
+        composeRule.runOnUiThread { detent = PanelDetent.COLLAPSED }
+        composeRule.onNodeWithTag(COUNTER).assertDoesNotExist()
+        composeRule.runOnUiThread { detent = PanelDetent.HALF }
+        assertItIsAsItWasLeft()
+    }
+
+    /** A half-open card with room for its list, on the page that [setContent] shows: taps the word twice and scrolls down. */
+    private fun useHalfOpenCard(setContent: () -> Unit) {
+        header = LOW_HEADER
+        detent = PanelDetent.HALF
+        setContent()
+        repeat(2) { composeRule.onNodeWithTag(COUNTER).performClick() }
+        composeRule.onNodeWithTag(LIST).performScrollToIndex(FAR_ROW)
+    }
+
+    private fun assertItIsAsItWasLeft() {
+        composeRule.onNodeWithTag(COUNTER).assertTextEquals("home 2")
+        composeRule.onNodeWithText("row $FAR_ROW").assertIsDisplayed()
+    }
+
     private fun height(tag: String): Dp = composeRule.onNodeWithTag(tag).getUnclippedBoundsInRoot().let { it.bottom - it.top }
 
-    private fun show() = composeRule.setContent {
+    private fun show() = composeRule.setContent { Page(wide = false) }
+
+    @Composable
+    private fun Page(wide: Boolean) {
         CompositionLocalProvider(LocalDensity provides Density(1f)) {
             AnitabiTheme(appearance = AppAppearance.LIGHT) {
-                Box(Modifier.requiredSize(360.dp, 720.dp)) {
+                Box(Modifier.requiredSize(PAGE)) {
                     SheetScaffold(
-                        detent = PanelDetent.COLLAPSED,
-                        onDetentChange = {},
+                        detent = detent,
+                        onDetentChange = { detent = it },
                         mediumRatio = 0.5f,
-                        wide = false,
-                        background = { insets -> SideEffect { told += insets.settledBottom } },
-                        header = { Box(Modifier.fillMaxWidth().height(header).testTag(HEADER)) },
-                        body = {},
+                        wide = wide,
+                        layerKey = layer,
+                        background = { insets -> SideEffect { told += insets } },
+                        header = headerOf(header),
+                        body = bodyOf(layer),
+                        footer = footer?.let(::footerOf),
                     )
                 }
             }
         }
     }
 
+    // Made outside composition, as the parts of every layer are: only so is the one that leaves still drawn.
+    private fun headerOf(height: Dp): @Composable ColumnScope.() -> Unit =
+        { Box(Modifier.fillMaxWidth().height(height).testTag(HEADER)) }
+
+    private fun footerOf(height: Dp): @Composable ColumnScope.() -> Unit = { Box(Modifier.height(height)) }
+
+    private fun bodyOf(layer: String): @Composable ColumnScope.() -> Unit = {
+        var taps by rememberSaveable { mutableIntStateOf(0) }
+        Text("$layer $taps", Modifier.size(Size.touch).clickable { taps++ }.testTag(COUNTER))
+        LazyColumn(Modifier.testTag(LIST)) { items(ROWS) { Text("row $it", Modifier.height(Size.touch)) } }
+    }
+
     private companion object {
         const val HEADER = "header"
+        const val COUNTER = "counter"
+        const val LIST = "list"
+        const val ROWS = 60
+        const val FAR_ROW = 30
+        val PAGE = DpSize(360.dp, 720.dp)
         val GROWTH = 80.dp
+        val SHRINKAGE = 70.dp
+        val LOW_HEADER = 40.dp
+
+        /** With it the header and one row of the list take more than the half of the page a half-open card has. */
+        val TALL_FOOTER = 160.dp
 
         /** Enough to measure a header and to draw the card for it, and too short for a movement to end. */
         const val A_FEW_FRAMES = 100L

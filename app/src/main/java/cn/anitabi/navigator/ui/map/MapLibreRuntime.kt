@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.util.Log
 import cn.anitabi.navigator.BuildConfig
 import cn.anitabi.navigator.security.ApiKey
+import okhttp3.Dispatcher
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -51,9 +52,7 @@ internal object MapLibreRuntime {
             // It would write down the address of every request it drops, and so where the user looked.
             HttpRequestUtil.setLogEnabled(false)
             HttpRequestUtil.setOkHttpClient(
-                OkHttpClient.Builder().addInterceptor(LocalTileServer.interceptor)
-                    .addInterceptor(MapboxTokenInterceptor { mapboxToken })
-                    .addInterceptor(keepRequestingTiles(context)).build(),
+                mapHttpClient(LocalTileServer.interceptor, MapboxTokenInterceptor { mapboxToken }, keepRequestingTiles(context)),
             )
             ready = true
         }
@@ -85,6 +84,20 @@ internal object MapLibreRuntime {
         }
         return style.replace(TOKEN_QUERY, if (token == null) "?${MapboxTokenInterceptor.NO_TOKEN}" else "")
     }
+}
+
+/** What MapLibre's own client allows. */
+private const val REQUESTS_PER_HOST = 20
+
+/**
+ * The client for everything a map asks for. What is not made in the app comes from one host, of which
+ * OkHttp by itself asks five things at a time: the tiles and letters of one view would wait for each
+ * other in several rounds, each as long as the way to Mapbox and back.
+ */
+internal fun mapHttpClient(vararg interceptors: Interceptor): OkHttpClient {
+    val builder = OkHttpClient.Builder().dispatcher(Dispatcher().apply { maxRequestsPerHost = REQUESTS_PER_HOST })
+    interceptors.forEach(builder::addInterceptor)
+    return builder.build()
 }
 
 /**

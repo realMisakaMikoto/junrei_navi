@@ -209,7 +209,7 @@ internal fun RouteMap(
     if (guidance == null) {
         RouteCameraEffects(session, room, aim)
     } else {
-        val location = rememberLocationGlide(guidance.location).shown
+        val location = rememberLocationGlide(guidance.location)
         val heading = rememberUserHeading(guidance)
         GuidedUser(live.style, content, guidance, location, heading)
         RouteCameraEffects(session, room, aim, location, heading)
