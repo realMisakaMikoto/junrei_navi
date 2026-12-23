@@ -35,14 +35,16 @@ internal fun rememberExternalTripStarter(tripId: String?, onStart: () -> Unit, o
     // It belongs to this trip: the next one is not to begin with a question that was left open.
     var isOverlayExplained by rememberSaveable(tripId) { mutableStateOf(false) }
 
-    fun finish() {
+    val finish: () -> Unit = {
         isOverlayExplained = false
-        if (tripId == null) return
         val problem = externalTripProblem(context)
-        if (problem == null) onStart() else onDenied(problem)
+        when {
+            tripId == null -> Unit
+            problem == null -> onStart()
+            else -> onDenied(problem)
+        }
     }
-
-    fun askForOverlay() {
+    val askForOverlay: () -> Unit = {
         if (AndroidLocationProvider.hasFineLocationPermission(context) && !NavigationControlAvailability.canShowOverlay(context)) {
             isOverlayExplained = true
         } else {
@@ -51,14 +53,14 @@ internal fun rememberExternalTripStarter(tripId: String?, onStart: () -> Unit, o
     }
 
     val overlaySettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { finish() }
-    val askForPermissions = rememberPermissionQuestion(::askForOverlay)
+    val askForPermissions = rememberPermissionQuestion(askForOverlay)
     if (isOverlayExplained && tripId != null) {
         OverlayPermissionDialog(
             onOpenSettings = {
                 isOverlayExplained = false
                 runCatching { overlaySettings.launch(overlaySettingsIntent(context)) }.onFailure { finish() }
             },
-            onSkip = if (NavigationControlAvailability.hasExternalTripControl(context)) ::finish else null,
+            onSkip = if (NavigationControlAvailability.hasExternalTripControl(context)) finish else null,
             onDismiss = { isOverlayExplained = false },
         )
     }

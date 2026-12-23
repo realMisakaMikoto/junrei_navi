@@ -115,6 +115,46 @@ class PermissionQuestionTest {
         assertHappened()
     }
 
+    /** The planner is on screen long before it has a route, and only then is anything asked for. */
+    @Test
+    fun aTripThatCameAfterThePageIsGuidedOnceTheQuestionIsAnswered() {
+        lateinit var start: () -> Unit
+        val page = Page(tripId = null)
+        show {
+            val trip = page.tripId
+            start = rememberGuidanceStarter(trip, onStart = { happened += "started $trip" }, onDenied = { happened += "$trip: $it" })
+        }
+
+        composeRule.runOnIdle { page.tripId = "t" }
+        composeRule.runOnIdle { start() }
+        answer(emptySet())
+        assertHappened("t: ${PermissionCopy.NAV_LOCATION}")
+
+        composeRule.runOnIdle { page.tripId = "another one" }
+        composeRule.runOnIdle { start() }
+        answer(LOCATION)
+        assertHappened("t: ${PermissionCopy.NAV_LOCATION}", "started another one")
+    }
+
+    @Test
+    fun aTripThatCameAfterThePageGoesToTheMapAppOnceTheQuestionsAreAnswered() {
+        assumeFalse("This device lets the app show windows already", NavigationControlAvailability.canShowOverlay(appContext))
+        lateinit var start: () -> Unit
+        val page = Page(tripId = null)
+        show {
+            val trip = page.tripId
+            start = rememberExternalTripStarter(trip, onStart = { happened += "started $trip" }, onDenied = { happened += "$trip: $it" })
+        }
+
+        composeRule.runOnIdle { page.tripId = "t" }
+        composeRule.runOnIdle { start() }
+        answer(LOCATION + NOTIFICATIONS)
+        composeRule.onNodeWithText(ExternalMapCopy.OVERLAY_TITLE).assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.OPEN_SYSTEM_SETTINGS).performClick()
+        composeRule.runOnIdle { android.answer(Intent()) }
+        assertHappened(if (hasControl) "started t" else "t: ${ExternalMapCopy.NEED_CONTROL}")
+    }
+
     @Test
     fun theFloatingWindowIsStillAskedForAfterATurnAndTheTripStarts() {
         assumeFalse("This device lets the app show windows already", NavigationControlAvailability.canShowOverlay(appContext))

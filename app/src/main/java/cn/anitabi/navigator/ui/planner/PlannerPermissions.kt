@@ -50,6 +50,9 @@ private fun asksForNotifications(activity: Activity?): Boolean =
  * Lets Android put its question about permissions, and calls [onAnswered] once the user has answered.
  * The question stays open when the phone is turned, but the page is made anew and gets the answer
  * without knowing any longer what it was for. So everything that is asked for has a question of its own.
+ *
+ * [onAnswered] has to be a lambda. References to a local function are equal whatever it has captured,
+ * and Compose would keep the first one, which knows of no trip where the page was there before it.
  */
 @Composable
 internal fun rememberPermissionQuestion(onAnswered: () -> Unit): (List<String>) -> Unit {
@@ -76,12 +79,14 @@ internal fun rememberLocationRequest(onAnswer: (isAllowed: Boolean) -> Unit): ()
 internal fun rememberGuidanceStarter(tripId: String?, onStart: () -> Unit, onDenied: (String) -> Unit): () -> Unit {
     val context = LocalContext.current
     val activity = LocalActivity.current
-    fun startOrExplain() = when {
-        tripId == null -> Unit
-        AndroidLocationProvider.hasLocationPermission(context) -> onStart()
-        else -> onDenied(PermissionCopy.NAV_LOCATION)
+    val startOrExplain: () -> Unit = {
+        when {
+            tripId == null -> Unit
+            AndroidLocationProvider.hasLocationPermission(context) -> onStart()
+            else -> onDenied(PermissionCopy.NAV_LOCATION)
+        }
     }
-    val ask = rememberPermissionQuestion(::startOrExplain)
+    val ask = rememberPermissionQuestion(startOrExplain)
     return {
         val missing = navigationRuntimePermissions(
             hasLocation = AndroidLocationProvider.hasLocationPermission(context),

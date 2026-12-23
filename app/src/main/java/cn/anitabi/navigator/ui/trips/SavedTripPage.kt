@@ -87,7 +87,7 @@ internal fun rememberSavedTripStart(
             goWith(trip)
         } else {
             // The page was made anew while Android asked. Nothing was tapped on this one, and it may not have read the trip yet.
-            scope.launch { repository.tripThatCanGo(tourId, Instant.now())?.let(::goWith) }
+            scope.launch { repository.tripThatCanGo(tourId, Instant.now())?.let { goWith(it) } }
         }
     }
     val goHere = rememberGuidanceStarter(tourId, go, onDenied = { reason -> refusal = reason; isForMapApp = false })
