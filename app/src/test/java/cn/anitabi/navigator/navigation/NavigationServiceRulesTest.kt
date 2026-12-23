@@ -1,0 +1,152 @@
+package cn.anitabi.navigator.navigation
+
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.data.network.ApiHttpClient
+import cn.anitabi.navigator.data.repository.ProgressCommitResult
+import cn.anitabi.navigator.data.repository.SavedTour
+import cn.anitabi.navigator.data.repository.TourRepository
+import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
+import cn.anitabi.navigator.ui.planner.MemoryTourDao
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Which trip the service means when it is told to stop, which one it does not guide at all, and what it leaves on screen. */
+class NavigationServiceRulesTest {
+    private val trip = testTrip(TravelMode.WALK, walkLeg(to = "a"), walkLeg(to = "b"))
+    private val otherTrip = trip.copy(id = "other")
+    private val lastStay = NavigationProgress("trip", legIndex = 1, completedPointIds = setOf("a", "b"), state = NavigationState.DWELLING)
+
+    @Test
+    fun `the trip a service has is the one that is ended`() {
+        assertEquals("trip", tripToStop(heldTourId = "trip", shown = trip, rememberedTourId = "trip"))
+        assertEquals("trip", tripToStop(heldTourId = "trip", shown = otherTrip.forExternalMap(), rememberedTourId = "other"))
+        assertEquals("trip", tripToStop(heldTourId = "trip", shown = null, rememberedTourId = null))
+    }
+
+    @Test
+    fun `a trip that failed before a service had it is ended as well`() {
+        // As after a cold start whose places have no map: nothing is remembered then.
+        assertEquals("trip", tripToStop(heldTourId = null, shown = trip, rememberedTourId = null))
+        assertEquals("trip", tripToStop(heldTourId = null, shown = trip, rememberedTourId = "other"))
+        assertEquals("other", tripToStop(heldTourId = null, shown = null, rememberedTourId = "other"))
+    }
+
+    @Test
+    fun `nothing is ended without a trip, nor a trip that a map app guides`() {
+        assertNull(tripToStop(heldTourId = null, shown = null, rememberedTourId = null))
+        assertNull(tripToStop(heldTourId = null, shown = trip.forExternalMap(), rememberedTourId = "trip"))
+    }
+
+    @Test
+    fun `a service that goes takes only its own trip off the road`() {
+        val running = NavigationRuntimeState(plan = trip, isRunning = true, isRerouting = true, isPreparing = true, errorMessage = "why")
+
+        assertEquals(NavigationRuntimeState(plan = trip, errorMessage = "why"), navigationRuntimeAfterServiceEnded(running, "trip"))
+        assertSame("Another service has taken up this one", running, navigationRuntimeAfterServiceEnded(running, "other"))
+        assertSame(running, navigationRuntimeAfterServiceEnded(running, null))
+
+        val nothingShown = NavigationRuntimeState(isPreparing = true)
+        assertEquals(NavigationRuntimeState(), navigationRuntimeAfterServiceEnded(nothingShown, "trip"))
+    }
+
+    @Test
+    fun `a trip that another one takes over from is not begun again when the app is next opened`() = runBlocking {
+        val dao = MemoryTourDao()
+        val repository = TourRepository(dao, ApiHttpClient.defaultJson)
+        repository.save(trip, NavigationProgress("trip", completedPointIds = setOf("a"), state = NavigationState.NAVIGATING))
+        repository.save(otherTrip)
+
+        putAwayOtherTrips(repository, "other")
+        repository.save(otherTrip, NavigationProgress("other", completedPointIds = setOf("a", "b"), state = NavigationState.COMPLETED))
+
+        val nextStart = TourRepository(dao, ApiHttpClient.defaultJson)
+        assertNull(loadNavigationRecoveryCandidate(storedActiveTourId = null, nextStart))
+        assertEquals(NavigationState.PLANNED, nextStart.get("trip")?.progress?.state)
+    }
+
+    @Test
+    fun `a trip closed during its last stay is shown as finished when the app is opened again`() = runBlocking {
+        val dao = MemoryTourDao()
+        TourRepository(dao, ApiHttpClient.defaultJson).save(trip, lastStay)
+        val nextStart = TourRepository(dao, ApiHttpClient.defaultJson)
+        val saved = requireNotNull(loadNavigationRecoveryCandidate("trip", nextStart))
+        val preparing = navigationRuntimeWhilePreparing(NavigationRuntimeState(), saved.plan, saved.progress)
+
+        assertTrue(saved.hasNothingLeft)
+        assertEquals("nothing to call the user back for", NavigationBootRestoreAction.IGNORE, navigationBootRestoreAction(saved))
+        val shown = navigationRuntimeAfterStop(preparing, "trip", nextStart.stopTrip("trip"))
+        val over = lastStay.copy(state = NavigationState.COMPLETED)
+        assertEquals(NavigationRuntimeState(plan = saved.plan, progress = over, instruction = NavigationCopy.FINISHED), shown)
+        assertNull(loadNavigationRecoveryCandidate(storedActiveTourId = null, nextStart))
+    }
+
+    @Test
+    fun `a trip goes on as long as it leads anywhere or its last stay can be told from its route`() = runBlocking {
+        val roundTrip = testTrip(TravelMode.WALK, walkLeg(to = "a"), walkLeg(to = "b"), walkLeg())
+        val onTheWay = lastStay.copy(legIndex = 0, completedPointIds = setOf("a"))
+
+        assertFalse(savedTrip(trip, onTheWay, isRestarted = true).hasNothingLeft)
+        assertFalse(savedTrip(roundTrip, lastStay, isRestarted = true).hasNothingLeft)
+        assertFalse(savedTrip(trip, lastStay, isRestarted = false).hasNothingLeft)
+        assertFalse(savedTrip(trip.forExternalMap(), lastStay, isRestarted = true).hasNothingLeft)
+        assertTrue(savedTrip(trip, lastStay.copy(state = NavigationState.ENDED), isRestarted = false).hasNothingLeft)
+    }
+
+    @Test
+    fun `a full storage does not keep the next trip from beginning`() = runBlocking {
+        val dao = MemoryTourDao()
+        val repository = TourRepository(dao, ApiHttpClient.defaultJson)
+        repository.save(trip, NavigationProgress("trip", state = NavigationState.NAVIGATING))
+        dao.failWrites = true
+
+        putAwayOtherTrips(repository, "other")
+
+        assertEquals(NavigationState.NAVIGATING, repository.get("trip")?.progress?.state)
+    }
+
+    @Test
+    fun `an ended trip says that it waits, and one with nothing left that everything is reached`() {
+        val here = GeoPoint(35.1, 139.1)
+        val stopping = NavigationRuntimeState(
+            plan = trip, currentLocation = here, instruction = NavigationMessageCopy.STOPPING, remainingDistanceMeters = 90.0,
+        )
+        fun wordsAfter(state: NavigationState): String {
+            val progress = NavigationProgress("trip", completedPointIds = setOf("a"), state = state)
+            val shown = navigationRuntimeAfterStop(stopping, "trip", ProgressCommitResult(trip, progress))
+            val words = shown.instruction
+            assertEquals(NavigationRuntimeState(plan = trip, progress = progress, currentLocation = here, instruction = words), shown)
+            return words
+        }
+
+        assertEquals(NavigationMessageCopy.STOPPED, wordsAfter(NavigationState.PLANNED))
+        assertEquals(NavigationCopy.FINISHED, wordsAfter(NavigationState.COMPLETED))
+        assertEquals(NavigationCopy.ENDED, wordsAfter(NavigationState.ENDED))
+    }
+
+    @Test
+    fun `a trip deleted meanwhile leaves nothing on screen, and another trip stays`() {
+        val shown = NavigationRuntimeState(plan = trip, instruction = NavigationMessageCopy.STOPPING)
+
+        assertEquals(NavigationRuntimeState(), navigationRuntimeAfterStop(shown, "trip", stopped = null))
+        assertSame(shown, navigationRuntimeAfterStop(shown, "other", ProgressCommitResult(otherTrip, NavigationProgress("other"))))
+    }
+
+    /** The trip as it is read again. A restart takes its route away, which is never stored. */
+    private suspend fun savedTrip(trip: TourPlan, progress: NavigationProgress, isRestarted: Boolean): SavedTour {
+        val dao = MemoryTourDao()
+        val repository = TourRepository(dao, ApiHttpClient.defaultJson)
+        repository.save(trip, progress)
+        return requireNotNull((if (isRestarted) TourRepository(dao, ApiHttpClient.defaultJson) else repository).get(trip.id))
+    }
+}

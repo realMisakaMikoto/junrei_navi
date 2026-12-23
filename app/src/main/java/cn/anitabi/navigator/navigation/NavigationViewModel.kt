@@ -13,6 +13,8 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.continueAfterVisitedStops
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.model.withVisitedStopsFirst
+import cn.anitabi.navigator.core.navigation.UNDER_WAY_STATES
+import cn.anitabi.navigator.core.navigation.hasWayLeft
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.routing.TourPlanner
 import cn.anitabi.navigator.data.network.isPhoneOffline
@@ -41,7 +43,7 @@ class NavigationViewModel(
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                NavigationRuntime.update { it.copy(isRunning = false, errorMessage = navigationFailureMessage(exception)) }
+                NavigationRuntime.update { navigationRuntimeAfterFailedRecovery(it, navigationFailureMessage(exception)) }
             }
         }
     }
@@ -261,14 +263,14 @@ internal suspend fun loadNavigationRecoveryCandidate(
 ): SavedTour? {
     if (storedActiveTourId != null) {
         repository.get(storedActiveTourId)?.let { stored ->
-            if (stored.progress?.state in RECOVERABLE_LEGACY_STATES) return stored
+            if (stored.progress?.state in UNDER_WAY_STATES) return stored
             return repository.getMostRecentInStatesNewerThan(
-                states = RECOVERABLE_LEGACY_STATES,
+                states = UNDER_WAY_STATES,
                 tourId = storedActiveTourId,
             ) ?: stored
         }
     }
-    return repository.getMostRecentInStates(RECOVERABLE_LEGACY_STATES)
+    return repository.getMostRecentInStates(UNDER_WAY_STATES)
 }
 
 internal enum class NavigationBootRestoreAction {
@@ -281,11 +283,16 @@ internal enum class NavigationBootRestoreAction {
 internal fun navigationBootRestoreAction(saved: SavedTour?): NavigationBootRestoreAction {
     val candidate = saved ?: return NavigationBootRestoreAction.CLEAR_STALE_POINTER
     if (candidate.routingError != null) return NavigationBootRestoreAction.IGNORE
-    if (candidate.progress?.state !in RECOVERABLE_LEGACY_STATES) {
-        return NavigationBootRestoreAction.CLEAR_STALE_POINTER
-    }
+    val progress = candidate.progress?.takeIf { it.state in UNDER_WAY_STATES }
+        ?: return NavigationBootRestoreAction.CLEAR_STALE_POINTER
+    // With every place reached there is nothing to call the user back for. The app says so when it is opened.
+    if (!candidate.plan.hasWayLeft(progress.completedPointIds)) return NavigationBootRestoreAction.IGNORE
     return NavigationBootRestoreAction.SHOW_RESTORE_ENTRY
 }
+
+/** [message] says why no trip could be looked for. One that a service has in hand by now is not concerned. */
+internal fun navigationRuntimeAfterFailedRecovery(current: NavigationRuntimeState, message: String): NavigationRuntimeState =
+    if (current.isInHand) current else current.copy(errorMessage = message)
 
 internal fun navigationRuntimeAfterColdRecovery(
     current: NavigationRuntimeState,
@@ -303,10 +310,3 @@ internal fun navigationRuntimeAfterColdRecovery(
         recovered
     }
 }
-
-private val RECOVERABLE_LEGACY_STATES = setOf(
-    NavigationState.NAVIGATING,
-    NavigationState.ARRIVING,
-    NavigationState.DWELLING,
-    NavigationState.NEXT_STOP,
-)

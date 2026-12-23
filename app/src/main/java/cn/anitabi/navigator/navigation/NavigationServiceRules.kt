@@ -4,8 +4,15 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.hasWayLeft
 import cn.anitabi.navigator.core.navigation.isOver
+import cn.anitabi.navigator.data.repository.ProgressCommitResult
+import cn.anitabi.navigator.data.repository.SavedTour
+import cn.anitabi.navigator.data.repository.TourRepository
+import cn.anitabi.navigator.data.repository.progressWithStart
+import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
+import kotlinx.coroutines.CancellationException
 
 /** Whether a trip that is over and saved may be put away: it is still the one that runs, and nothing newer has begun. */
 internal fun shouldFinalizePersistedTerminalNavigation(
@@ -17,7 +24,7 @@ internal fun shouldFinalizePersistedTerminalNavigation(
     currentPlan: TourPlan?,
     currentProgress: NavigationProgress?,
 ): Boolean =
-    persistedProgress.state in setOf(NavigationState.COMPLETED, NavigationState.ENDED) &&
+    persistedProgress.isOver &&
         expectedGeneration == currentGeneration &&
         !stopping &&
         currentPlan == persistedPlan &&
@@ -49,23 +56,6 @@ internal fun isStillWithoutNewRoute(plan: TourPlan, failedAt: NavigationProgress
 /** The leg the user is on, or the next one once they have finished it. */
 private val NavigationProgress.partOfTheWay: Int
     get() = if (state == NavigationState.ARRIVING || state == NavigationState.NEXT_STOP) legIndex + 1 else legIndex
-
-/** How a trip is kept when it stops on the way: not under way, with the places reached. Null once it is over. */
-internal fun resumableProgressAfterFailure(progress: NavigationProgress?): NavigationProgress? =
-    progress?.takeUnless { it.state in setOf(NavigationState.COMPLETED, NavigationState.ENDED) }?.copy(
-        state = NavigationState.PLANNED,
-        dwellingUntilEpochMillis = null,
-        offRouteSinceEpochMillis = null,
-    )
-
-internal fun resumableProgressForTourAfterFailure(
-    tourId: String,
-    engineProgress: NavigationProgress?,
-    runtimeProgress: NavigationProgress?,
-): NavigationProgress? = resumableProgressAfterFailure(
-    engineProgress?.takeIf { it.tourId == tourId }
-        ?: runtimeProgress?.takeIf { it.tourId == tourId },
-)
 
 /** [message] says why navigation is not under way, so no instruction stands beside it. */
 internal fun navigationRuntimeAfterFailure(
@@ -129,7 +119,72 @@ internal fun navigationRuntimeAfterRefusedStart(
     needsLocationPermission = needsLocationPermission,
 ).withPositionOf(previous)
 
-private fun NavigationRuntimeState.progressOf(plan: TourPlan): NavigationProgress? = progress?.takeIf { it.tourId == plan.id }
+/**
+ * The trip that "结束" means: the one the service holds, or else the one on screen, which can have
+ * failed before a service had it. Null when there is none, and when a map app guides the one shown.
+ */
+internal fun tripToStop(heldTourId: String?, shown: TourPlan?, rememberedTourId: String?): String? = when {
+    heldTourId != null -> heldTourId
+    shown != null -> shown.id.takeIf { shown.externalMap == null }
+    else -> rememberedTourId
+}
+
+/**
+ * Whether the trip is shown as over instead of being guided: it is, or every place is reached and
+ * its route is gone, as when the app was closed during the last stay. There is no way to look for.
+ */
+internal val SavedTour.hasNothingLeft: Boolean
+    get() {
+        val progress = progressWithStart
+        return progress.isOver || routeNeedsRefresh && !plan.hasWayLeft(progress.completedPointIds)
+    }
+
+/**
+ * Comes before a service takes up the trip with [tourId]. Only one trip is under way at a time: any
+ * other is stored as if the user had ended it, so that it waits among the saved ones and does not
+ * begin again by itself when the app is next opened. That it cannot be written does not keep the
+ * new trip from beginning; a full storage is told as soon as that one has something to save.
+ */
+internal suspend fun putAwayOtherTrips(repository: TourRepository, tourId: String) {
+    try {
+        repository.stopOtherTrips(startedId = tourId)
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (_: Exception) {
+        // The next trip that begins puts them away.
+    }
+}
+
+/** What is shown once the service that had the trip with [tourId] is gone. */
+internal fun navigationRuntimeAfterServiceEnded(previous: NavigationRuntimeState, tourId: String?): NavigationRuntimeState =
+    previous.ofTrip(tourId) { copy(isRunning = false, isRerouting = false, isPreparing = false) }
+
+/** What is shown of the trip with [tourId] once it is stored as [stopped]; nothing when it was gone already. */
+internal fun navigationRuntimeAfterStop(
+    previous: NavigationRuntimeState,
+    tourId: String,
+    stopped: ProgressCommitResult?,
+): NavigationRuntimeState = previous.ofTrip(tourId) {
+    NavigationRuntimeState(
+        plan = stopped?.plan,
+        progress = stopped?.progress,
+        instruction = when (stopped?.progress?.state) {
+            null -> ""
+            NavigationState.COMPLETED -> NavigationCopy.FINISHED
+            NavigationState.ENDED -> NavigationCopy.ENDED
+            else -> NavigationMessageCopy.STOPPED
+        },
+    ).withPositionOf(previous)
+}
+
+/** [change] made to what is shown of the trip with [tourId]. Another trip on screen is in other hands by now. */
+internal inline fun NavigationRuntimeState.ofTrip(
+    tourId: String?,
+    change: NavigationRuntimeState.() -> NavigationRuntimeState,
+): NavigationRuntimeState = if (plan != null && plan.id != tourId) this else change()
+
+/** How far [plan] is, as far as it is what is shown. */
+internal fun NavigationRuntimeState.progressOf(plan: TourPlan): NavigationProgress? = progress?.takeIf { it.tourId == plan.id }
 
 internal suspend fun completeNavigationCleanup(
     expectedGeneration: Long,

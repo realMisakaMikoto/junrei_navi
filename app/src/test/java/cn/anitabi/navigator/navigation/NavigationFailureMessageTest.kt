@@ -78,9 +78,9 @@ class NavigationFailureMessageTest {
 
     @Test
     fun `a trip that is refused says why in its own words`() {
-        val refused = TripRefusedException(NavigationMessageCopy.TRIP_OVER, IOException("private detail"))
+        val refused = TripRefusedException(NavigationMessageCopy.NO_TRIP, IOException("private detail"))
 
-        assertEquals(NavigationMessageCopy.TRIP_OVER, navigationFailureMessage(refused))
+        assertEquals(NavigationMessageCopy.NO_TRIP, navigationFailureMessage(refused))
     }
 
     @Test
@@ -97,29 +97,6 @@ class NavigationFailureMessageTest {
     }
 
     @Test
-    fun `failed navigation becomes resumable instead of remaining in progress`() {
-        val progress = NavigationProgress(
-            tourId = "tour",
-            legIndex = 3,
-            state = NavigationState.NAVIGATING,
-            offRouteSinceEpochMillis = 123L,
-        )
-
-        val resumable = requireNotNull(resumableProgressAfterFailure(progress))
-
-        assertEquals(NavigationState.PLANNED, resumable.state)
-        assertEquals(3, resumable.legIndex)
-        assertNull(resumable.offRouteSinceEpochMillis)
-    }
-
-    @Test
-    fun `completed navigation is never reopened after a later failure`() {
-        val progress = NavigationProgress(tourId = "tour", state = NavigationState.COMPLETED)
-
-        assertNull(resumableProgressAfterFailure(progress))
-    }
-
-    @Test
     fun `failure recovery never copies progress from another tour`() {
         val oldProgress = NavigationProgress(
             tourId = "old-tour",
@@ -127,14 +104,10 @@ class NavigationFailureMessageTest {
             completedPointIds = setOf("old-stop"),
             state = NavigationState.NAVIGATING,
         )
+        val shown = NavigationRuntimeState(plan = emptyPlan("old-tour"), progress = oldProgress)
 
-        assertNull(
-            resumableProgressForTourAfterFailure(
-                tourId = "new-tour",
-                engineProgress = oldProgress,
-                runtimeProgress = oldProgress,
-            ),
-        )
+        assertNull(shown.progressOf(emptyPlan("new-tour")))
+        assertEquals(oldProgress, shown.progressOf(emptyPlan("old-tour")))
     }
 
     @Test

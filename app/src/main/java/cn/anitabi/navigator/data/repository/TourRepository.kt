@@ -13,8 +13,10 @@ import cn.anitabi.navigator.core.model.acceptsLegProvider
 import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.core.model.placeIdsOf
 import cn.anitabi.navigator.core.model.withAllWorks
+import cn.anitabi.navigator.core.navigation.UNDER_WAY_STATES
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.stageOf
+import cn.anitabi.navigator.core.navigation.stoppedAt
 import cn.anitabi.navigator.core.navigation.wayAhead
 import cn.anitabi.navigator.core.region.JapanRegion
 import cn.anitabi.navigator.core.region.JourneyProviderResolutionException
@@ -24,6 +26,7 @@ import cn.anitabi.navigator.data.local.TourPlanEntity
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -124,6 +127,41 @@ class TourRepository(
     private suspend fun unstartedTrip(id: String): StoredTourV2? =
         dao.get(id)?.takeUnless { runtimeProgress.get()?.tourId == id }
             ?.let { entity -> readable { entity.toStoredTour() } }?.takeIf { it.isUnstarted }
+
+    /**
+     * Stores the trip as stopped, by what is stored of it: how it was planned or changed on the way
+     * does not matter, and only a full storage can keep it from ending. Null when the trip is gone.
+     */
+    internal suspend fun stopTrip(id: String): ProgressCommitResult? = writeAtomically {
+        dao.get(id)?.toSavedTour()?.let { storeStopped(it, savedAtEpochMillis = now()) }
+    }
+
+    /**
+     * Stores every trip that is still under way as stopped, except the one with [startedId], which
+     * begins now. They keep the day they were last on the way, and with it their place in the list.
+     */
+    internal suspend fun stopOtherTrips(startedId: String): Unit = withContext(Dispatchers.Default) {
+        writeAtomically {
+            for (id in dao.getIdsMostRecentFirst()) {
+                if (id == startedId) continue
+                val entity = dao.get(id) ?: continue
+                val stored = readable { entity.toStoredTour() } ?: continue
+                if (stored.navigationState in UNDER_WAY_STATES) storeStopped(entity.toSavedTour(stored), entity.updatedAtEpochMillis)
+            }
+        }
+    }
+
+    private suspend fun storeStopped(trip: SavedTour, savedAtEpochMillis: Long): ProgressCommitResult {
+        val reached = trip.progressWithStart
+        val stopped = trip.plan.stoppedAt(reached)
+        if (stopped != reached) {
+            persist(trip.plan, stopped, savedAtEpochMillis)
+            // The route stays while the app runs, so going on needs no new one.
+            publishResolved(trip.plan, stopped)
+        }
+        clearRuntimeProgress(trip.plan.id)
+        return ProgressCommitResult(trip.plan, stopped)
+    }
 
     /** Deletes a trip for good. Refused, and answered with false, while it is under way. */
     suspend fun delete(id: String): Boolean = writeAtomically {
@@ -343,7 +381,7 @@ class TourRepository(
         resolvedRoutes[plan.id] = plan
     }
 
-    private suspend fun persist(plan: TourPlan, progress: NavigationProgress?) {
+    private suspend fun persist(plan: TourPlan, progress: NavigationProgress?, savedAtEpochMillis: Long = now()) {
         val stored = StoredTourV2.from(plan, progress)
         val entity = TourPlanEntity(
             id = plan.id,
@@ -352,7 +390,7 @@ class TourRepository(
             legacyProgressJson = null,
             migrationError = null,
             routeNeedsRefresh = true,
-            updatedAtEpochMillis = now(),
+            updatedAtEpochMillis = savedAtEpochMillis,
         )
         try {
             dao.upsert(entity)
@@ -578,45 +616,6 @@ private fun StoredTourV2.storedRoutingHint(): StoredRoutingResolution = StoredRo
     regionDataVersion = regionDataVersion,
 )
 
-enum class StoredRoutingError {
-    REGION_UNRESOLVED,
-    MIXED_MAP_PROVIDERS,
-    MIXED_TRANSIT_REGIONS,
-    REGION_DATA_OUTDATED;
-
-    companion object {
-        fun fromCode(code: String): StoredRoutingError =
-            entries.firstOrNull { it.name == code } ?: REGION_UNRESOLVED
-    }
-}
-
 private class StoredRoutingResolutionException(
     val error: StoredRoutingError,
 ) : IllegalStateException(error.name)
-
-private data class RuntimeProgressStamp(
-    val tourId: String,
-    val progress: NavigationProgress,
-    val version: Long,
-)
-
-class ConcurrentTourUpdateException : IllegalStateException("The saved trip has changed meanwhile")
-
-internal data class ProgressCommitResult(
-    val plan: TourPlan,
-    val progress: NavigationProgress,
-)
-
-/** A saved trip and when it was last saved. */
-data class TripRecord(val tour: SavedTour, val savedAtEpochMillis: Long)
-
-/** The trips that can be read, and how many more are stored that cannot. */
-data class SavedTrips(val records: List<TripRecord> = emptyList(), val unreadable: Int = 0)
-
-data class SavedTour(
-    val storedTour: StoredTourV2,
-    val plan: TourPlan,
-    val progress: NavigationProgress?,
-    val routeNeedsRefresh: Boolean,
-    val routingError: StoredRoutingError? = null,
-)

@@ -14,7 +14,6 @@ object NavigationMessageCopy {
     const val STOPPED = "导航已停止，可以在“${TripsCopy.TITLE}”里继续"
 
     const val NO_TRIP = "没有可以继续的行程"
-    const val TRIP_OVER = "这个行程已经结束了"
     const val NOT_STARTED = "导航没能开始，请稍后再试"
     const val REOPEN_APP = "导航没能开始，请回到应用里再试一次"
     const val NO_POSITION = "暂时定不到位，到窗边或室外再试一次"
