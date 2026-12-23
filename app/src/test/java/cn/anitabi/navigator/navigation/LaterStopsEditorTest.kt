@@ -25,6 +25,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -245,6 +246,32 @@ class LaterStopsEditorTest {
         saveWhile { editor.close() }
         assertEquals(ActiveTourEditUiState(), editor.state.value)
         assertEquals("what was asked for is kept", listOf("first", "fourth", "second", "third"), keptOrder())
+    }
+
+    @Test
+    fun `a list that is being saved is not ended by one that was closed before`() = runTest {
+        val next = walkTo(placesNorthOf(2.0, "one", "two", "three", "four")).copy(id = "next")
+        val answer = CompletableDeferred<Unit>()
+        lateinit var savingNext: Job
+        begin()
+        editor.move(index = 2, delta = -2)
+        saveWhile {
+            editor.close()
+            begin(next, progress = onTheWay.copy(tourId = next.id))
+            editor.move(index = 2, delta = -2)
+            routes.gate = answer
+            savingNext = launch { editor.save() }
+            runCurrent()
+        }
+        assertEquals("next", editor.state.value.tourId)
+        assertTrue("its own way is still looked up", editor.state.value.isSaving)
+
+        routes.failure = ApiException.Network(IOException("TEST_ONLY offline"))
+        isOffline = true
+        answer.complete(Unit)
+        savingNext.join()
+        assertEquals(RouteErrorCopy.OFFLINE, editor.state.value.errorMessage)
+        assertFalse(editor.state.value.isSaving)
     }
 
     @Test
