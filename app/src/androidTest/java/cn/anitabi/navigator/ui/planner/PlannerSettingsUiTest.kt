@@ -2,6 +2,9 @@ package cn.anitabi.navigator.ui.planner
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -59,6 +62,35 @@ class PlannerSettingsUiTest {
         composeRule.onNodeWithText(CommonCopy.DONE).performClick()
         composeRule.onNodeWithText(PlannerCopy.PREFS).assertIsDisplayed()
         assertEquals(before, topOfPreferences(), 1f)
+    }
+
+    /** The guidance goes on by itself after the stay in every mode, so it can be seen and changed in every mode. */
+    @Test
+    fun theStayCanBeChosenHoweverTheUserTravels() {
+        var mode by mutableStateOf(TravelMode.WALK)
+        var chosen: String? = null
+        composeRule.setContent {
+            AnitabiTheme {
+                PlannerScreen(
+                    state = PlannerUiState(
+                        anime = Anime(7, "Synthetic work"),
+                        selectedPoints = List(2) { PilgrimagePoint("p$it", "Place $it", GeoPoint(1.0, it.toDouble())) },
+                        mode = mode,
+                        dwellMinutesInput = "30",
+                    ),
+                    actions = PlannerActions(onDwellChange = { chosen = it }),
+                )
+            }
+        }
+
+        TravelMode.entries.forEach {
+            mode = it
+            composeRule.onNodeWithText(PlannerCopy.stay(30)).performScrollTo().assertIsDisplayed()
+        }
+        mode = TravelMode.WALK
+        composeRule.onNodeWithText(PlannerCopy.STAY).performScrollTo().performClick()
+        composeRule.onNodeWithText(PlannerCopy.stay(45)).performClick()
+        assertEquals("45", chosen)
     }
 
     /** The time and the vehicles were chosen while the places were in Japan. */

@@ -24,6 +24,7 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.shownRows
+import cn.anitabi.navigator.ui.home.workLine
 
 /** Chooses the works that stay on the map. */
 internal fun shownLayer(ctx: LayerContext) = LayerSlots(
@@ -68,7 +69,7 @@ private fun LazyListScope.workGroup(ctx: LayerContext, title: String, works: Lis
         val pinned = work.id in ctx.discovery.scope.pinnedIds
         ListRow(
             title = work.name,
-            subtitle = listOfNotNull(work.city, CommonCopy.points(work.pointIds.size)).joinToString(" · "),
+            subtitle = workLine(work),
             onClick = { ctx.actions.onSubject(work.id) },
             leading = { Thumb(work.anime.imageUrl) },
             trailing = {
