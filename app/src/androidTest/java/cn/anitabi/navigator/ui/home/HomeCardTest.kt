@@ -27,6 +27,7 @@ import androidx.compose.ui.test.hasAnyChild
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -34,6 +35,7 @@ import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.copy.HomeCopy
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.PanelDetent
@@ -117,6 +119,15 @@ class HomeCardTest {
         composeRule.runOnIdle { hidden = 0 }
         composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
         composeRule.runOnIdle { assertEquals(1, hidden) }
+    }
+
+    @Test
+    fun aPausedTripIsNotCalledUnderWay() {
+        val trip = OngoingTrip("trip", "Synthetic trip", done = 1, total = 3, isPaused = true)
+        show(HomeHarness(ongoing = trip))
+        composeRule.onNodeWithText(ongoingStatus(trip)).assertIsDisplayed()
+        composeRule.onNodeWithText(HomeCopy.ONGOING, substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText(HomeCopy.BACK_TO_NAV).assertIsDisplayed()
     }
 
     private fun keyboardComesUp() {

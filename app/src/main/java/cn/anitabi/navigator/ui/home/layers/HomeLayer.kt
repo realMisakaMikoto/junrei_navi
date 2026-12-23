@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
-import cn.anitabi.navigator.ui.copy.TripsCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.design.ChipRow
 import cn.anitabi.navigator.ui.design.IconAction
@@ -68,6 +67,7 @@ import cn.anitabi.navigator.ui.home.areaWorks
 import cn.anitabi.navigator.ui.home.citiesToVisit
 import cn.anitabi.navigator.ui.home.homeDataStatus
 import cn.anitabi.navigator.ui.home.homeNearby
+import cn.anitabi.navigator.ui.home.ongoingStatus
 import cn.anitabi.navigator.ui.home.recentWorks
 import cn.anitabi.navigator.ui.home.workLine
 import cn.anitabi.navigator.ui.trips.NextTripRow
@@ -187,7 +187,7 @@ private fun LazyListScope.dataStatus(status: HomeDataStatus, onRefresh: () -> Un
 }
 
 /**
- * The trip under way, on its own block so it is the first thing seen. In large text the way back
+ * The trip in hand, on its own block so it is the first thing seen. In large text the way back
  * goes below the trip's name, which would otherwise be left with a few characters a line.
  */
 @Composable
@@ -197,7 +197,7 @@ internal fun OngoingRow(trip: OngoingTrip, onResume: () -> Unit, modifier: Modif
         ListRow(
             title = trip.title,
             onClick = onResume,
-            subtitle = listOf(HomeCopy.ONGOING, TripsCopy.progress(trip.done, trip.total)).joinToString(" · "),
+            subtitle = ongoingStatus(trip),
             trailing = if (isBelow) null else ({ TextAction(HomeCopy.BACK_TO_NAV, onResume) }),
         )
         // The action keeps room around its own words, and with that they start where the name does.

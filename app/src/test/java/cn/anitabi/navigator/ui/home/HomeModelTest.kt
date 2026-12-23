@@ -330,15 +330,22 @@ class HomeModelTest {
         assertEquals(null, ongoingTrip(stopped))
         // A trip that could not be saved or restored still leads back to its message.
         assertEquals("W7", ongoingTrip(stopped.copy(errorMessage = "x"))?.title)
-        // One that is about to go on is under way again.
-        assertEquals("W7", ongoingTrip(stopped.copy(isPreparing = true))?.title)
+        // One that is about to go on is under way again, and its page can not start it a second time.
+        assertEquals(OngoingTrip("t", "W7", done = 1, total = 2), ongoingTrip(stopped.copy(isPreparing = true)))
         // A new route is being asked for: guidance goes on.
-        assertEquals("W7", ongoingTrip(stopped.copy(isRerouting = true))?.title)
+        assertEquals(OngoingTrip("t", "W7", done = 1, total = 2), ongoingTrip(stopped.copy(isRerouting = true)))
         // A trip in a map app is ended the same way. A paused one waits on its own card.
         val inMapApp = stopped.copy(plan = plan.copy(externalMap = ExternalMapApp.AMAP))
         assertEquals(null, ongoingTrip(inMapApp))
         val paused = NavigationProgress("t", completedPointIds = setOf("a"), state = NavigationState.NAVIGATING, isPaused = true)
-        assertEquals(OngoingTrip("t", "W7", done = 1, total = 2), ongoingTrip(inMapApp.copy(progress = paused)))
+        assertEquals(OngoingTrip("t", "W7", done = 1, total = 2, isPaused = true), ongoingTrip(inMapApp.copy(progress = paused)))
+    }
+
+    @Test fun theRowSaysWhatTheTripInHandIsAt() {
+        val trip = OngoingTrip("t", "W7", done = 2, total = 6)
+        assertEquals("正在巡礼 · 已到 2 / 6", ongoingStatus(trip))
+        assertEquals("已暂停 · 已到 2 / 6", ongoingStatus(trip.copy(isPaused = true)))
+        assertEquals("没走完 · 已到 2 / 6", ongoingStatus(trip.copy(isUnderWay = false)))
     }
 
     @Test fun theTripUnderWayIsListedOnce() {
@@ -347,6 +354,7 @@ class HomeModelTest {
 
         assertEquals(trips, tripsBelow(null, trips))
         assertEquals(listOf(trips[1]), tripsBelow(ongoing, trips))
+        assertEquals(listOf(trips[1]), tripsBelow(ongoing.copy(isPaused = true), trips))
         // One that could not go on has only a message there; its own page is the place to delete it.
         assertEquals(trips, tripsBelow(ongoing.copy(isUnderWay = false), trips))
     }

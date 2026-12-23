@@ -14,6 +14,8 @@ import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.data.repository.TripRecord
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.ui.copy.HomeCopy
+import cn.anitabi.navigator.ui.copy.TripsCopy
 import cn.anitabi.navigator.ui.discovery.DiscoveryCity
 import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyEntry
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
@@ -236,13 +238,25 @@ fun ongoingTrip(navigation: NavigationRuntimeState): OngoingTrip? {
     val plan = navigation.plan ?: return null
     if (navigation.progress?.state == NavigationState.COMPLETED || navigation.progress?.state == NavigationState.ENDED) return null
     if (isStoppedByUser(navigation)) return null
+    val isPaused = navigation.progress?.isPaused == true
     return OngoingTrip(
         tourId = plan.id,
         title = plan.anime.nameCn ?: plan.anime.name,
         done = plan.reachedCount(navigation.progress),
         total = plan.selectedPoints.size,
-        isUnderWay = navigation.isRunning || navigation.progress?.isPaused == true,
+        isUnderWay = navigation.isInHand || navigation.isRerouting || isPaused,
+        isPaused = isPaused,
     )
+}
+
+/** What [trip] is at and how far it got, for the line under its name. */
+internal fun ongoingStatus(trip: OngoingTrip): String {
+    val state = when {
+        trip.isPaused -> HomeCopy.PAUSED
+        trip.isUnderWay -> HomeCopy.ONGOING
+        else -> TripsCopy.UNFINISHED
+    }
+    return "$state · ${TripsCopy.progress(trip.done, trip.total)}"
 }
 
 /** The saved [trips] without the one under way, which has its own row above: a second one looks like another trip. */
