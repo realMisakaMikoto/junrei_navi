@@ -29,6 +29,9 @@ object SettingsCopy {
     const val LICENSES = "开源许可"
     const val PRIVACY_POLICY = "隐私政策"
     const val OPEN_FAILED = "没能打开系统设置"
+
+    /** Under a change the phone could not keep, beside the old state. */
+    const val NOT_KEPT = DraftCopy.SAVE_FAILED
     const val AMAP_LOCATION = "在中国大陆用高德定位"
     const val AMAP_LOCATION_TITLE = "用高德定位吗"
     const val AMAP_LOCATION_BODY = "在中国大陆，高德能让定位更快更准，你的位置和附近的 Wi-Fi、基站信息会发给高德"

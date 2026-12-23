@@ -30,6 +30,7 @@ import cn.anitabi.navigator.security.PastedKey
 import cn.anitabi.navigator.security.parsePastedKey
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.KeyCopy
+import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.copy.keyTestMessage
 import cn.anitabi.navigator.ui.design.ChoiceRow
 import cn.anitabi.navigator.ui.design.DialogAction
@@ -59,6 +60,7 @@ private data class KeyNote(val text: String, val warning: Boolean = false)
 fun RouteServiceScreen(desk: KeyDesk, onBack: () -> Unit) {
     val keys by desk.keys.collectKeys()
     var source by remember(desk) { mutableStateOf(desk.source()) }
+    var isKept by rememberSaveable { mutableStateOf(true) }
     BackHandler(onBack = onBack)
 
     SettingsPage(
@@ -69,9 +71,10 @@ fun RouteServiceScreen(desk: KeyDesk, onBack: () -> Unit) {
     ) {
         SectionTitle(KeyCopy.CHOICE)
         SourceChoice(source) { picked ->
-            desk.choose(picked)
-            source = picked
+            isKept = desk.choose(picked)
+            source = desk.source()
         }
+        if (!isKept) NotKeptNotice()
         Notice(KeyCopy.INTRO)
         // Each choice keeps its own notes and dialogs, which mean nothing under another one.
         key(source) {
@@ -168,7 +171,7 @@ private fun KeyBlock(
         deleting = false
         stopTest()
         note = null
-        scope.launch { desk.remove(service) }
+        scope.launch { if (!desk.remove(service)) note = KeyNote(SettingsCopy.NOT_KEPT, warning = true) }
     })
 }
 

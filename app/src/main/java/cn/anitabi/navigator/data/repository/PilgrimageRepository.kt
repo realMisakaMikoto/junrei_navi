@@ -4,6 +4,7 @@ import cn.anitabi.navigator.data.local.PilgrimageCacheDao
 import cn.anitabi.navigator.data.local.PilgrimageCacheEntity
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.anitabi.AnitabiApi
+import cn.anitabi.navigator.data.network.anitabi.AnitabiPointDto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -18,17 +19,24 @@ class PilgrimageRepository(
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     /**
-     * Places are added and taken away, so a copy is used for a day. After that it only stands in
-     * when the service does not answer, or not before the user would rather see the old one.
+     * Places are added and taken away, so a copy is used for a day, and one that lacks some of them
+     * not even for that long. After that it only stands in when the service does not answer, or not
+     * before the user would rather see the old one. One without places never does: the work may have
+     * got some since.
      */
     suspend fun load(subjectId: Long): PilgrimageData {
-        val copy = keptCopy(subjectId) ?: return request(subjectId).also { keep(subjectId, it) }
-        if (now() - copy.keptAtMillis in 0 until COPY_LIFE_MILLIS) return copy.data
-        return newer(subjectId)?.also { keep(subjectId, it) } ?: copy.data
+        val copy = keptCopy(subjectId)
+        if (copy != null && isUpToDate(copy)) return copy.data
+        val older = copy?.data?.takeIf { it.points.isNotEmpty() }
+            ?: return request(subjectId, older = null).also { keep(subjectId, it) }
+        return newer(subjectId, older)?.also { keep(subjectId, it) } ?: older
     }
 
-    private suspend fun newer(subjectId: Long): PilgrimageData? = try {
-        withTimeoutOrNull(PATIENCE_MILLIS) { request(subjectId) }
+    private fun isUpToDate(copy: KeptCopy): Boolean =
+        PilgrimageWarning.PARTIAL_DATA !in copy.data.warnings && now() - copy.keptAtMillis in 0 until COPY_LIFE_MILLIS
+
+    private suspend fun newer(subjectId: Long, older: PilgrimageData): PilgrimageData? = try {
+        withTimeoutOrNull(PATIENCE_MILLIS) { request(subjectId, older) }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (noPlaces: ApiException.NotFound) {
@@ -38,17 +46,27 @@ class PilgrimageRepository(
         null
     }
 
-    private suspend fun request(subjectId: Long): PilgrimageData = coroutineScope {
+    private suspend fun request(subjectId: Long, older: PilgrimageData?): PilgrimageData = coroutineScope {
         val lite = async { api.getLite(subjectId) }
-        val details = async { api.getPointDetails(subjectId) }
-        assemblePilgrimageData(lite.await(), details.await())
+        val rows = async { listedPlaces(subjectId) }
+        pilgrimageDataFrom(lite.await(), rows.await(), older)
     }
 
-    /** A copy that cannot be read, as after a change of its form, counts as none. */
+    /** A known work without a list has an empty one. Whether that can be true shows in the number it announces. */
+    private suspend fun listedPlaces(subjectId: Long): List<AnitabiPointDto> = try {
+        api.getPointDetails(subjectId)
+    } catch (_: ApiException.NotFound) {
+        emptyList()
+    }
+
+    /**
+     * A copy that cannot be read, as after a change of its form, counts as none. So does an empty one
+     * of an answer whose places could not be shown, which earlier versions kept.
+     */
     private suspend fun keptCopy(subjectId: Long): KeptCopy? = try {
         cacheDao.get(subjectId)?.let {
             KeptCopy(json.decodeFromString(PilgrimageData.serializer(), it.payloadJson), it.updatedAtEpochMillis)
-        }
+        }?.takeUnless { it.data.points.isEmpty() && it.data.warnings.isNotEmpty() }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {

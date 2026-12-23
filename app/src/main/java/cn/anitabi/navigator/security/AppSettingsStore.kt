@@ -57,10 +57,11 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationCo
         it.name == preferences.getString(PREFERENCE_ROUTE_SOURCE, null)
     } ?: RouteSource.OFFICIAL
 
-    /** Written before it returns: a choice against the official server must not be lost with the process. */
-    fun setRouteSource(source: RouteSource) {
-        preferences.edit(commit = true) { putString(PREFERENCE_ROUTE_SOURCE, source.name) }
-    }
+    /**
+     * Written before it returns: a choice against the official server must not be lost with the process.
+     * False when the phone could not write it; the choice is the old one then.
+     */
+    fun setRouteSource(source: RouteSource): Boolean = preferences.writeNow(PREFERENCE_ROUTE_SOURCE, source.name)
 
     /** The one-time tip about letting navigation keep running in the background. */
     fun hasSeenBackgroundTip(): Boolean = preferences.getBoolean(PREFERENCE_BACKGROUND_TIP_SEEN, false)
@@ -73,22 +74,19 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationCo
     override fun amapLocationConsent(): Boolean? =
         if (preferences.contains(PREFERENCE_AMAP_LOCATION_CONSENT)) preferences.getBoolean(PREFERENCE_AMAP_LOCATION_CONSENT, false) else null
 
-    override fun setAmapLocationConsent(agreed: Boolean) {
-        preferences.edit(commit = true) { putBoolean(PREFERENCE_AMAP_LOCATION_CONSENT, agreed) }
-    }
+    override fun setAmapLocationConsent(agreed: Boolean): Boolean =
+        preferences.writeNow(PREFERENCE_AMAP_LOCATION_CONSENT, agreed)
 
     override fun telemetryConsent(): TelemetryConsent = TelemetryConsent(
         analyticsEnabled = preferences.getBoolean(PREFERENCE_ANALYTICS_CONSENT, false),
         crashlyticsEnabled = preferences.getBoolean(PREFERENCE_CRASHLYTICS_CONSENT, false),
     )
 
-    override fun setAnalyticsConsent(enabled: Boolean) {
-        preferences.edit(commit = true) { putBoolean(PREFERENCE_ANALYTICS_CONSENT, enabled) }
-    }
+    override fun setAnalyticsConsent(enabled: Boolean): Boolean =
+        preferences.writeNow(PREFERENCE_ANALYTICS_CONSENT, enabled)
 
-    override fun setCrashlyticsConsent(enabled: Boolean) {
-        preferences.edit(commit = true) { putBoolean(PREFERENCE_CRASHLYTICS_CONSENT, enabled) }
-    }
+    override fun setCrashlyticsConsent(enabled: Boolean): Boolean =
+        preferences.writeNow(PREFERENCE_CRASHLYTICS_CONSENT, enabled)
 
     private fun migrateLegacyRoutingSettings(context: Context) {
         val legacy = context.getSharedPreferences(LEGACY_PREFERENCES_NAME, Context.MODE_PRIVATE)

@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.data.repository
 
+import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.data.local.PilgrimageCacheDao
 import cn.anitabi.navigator.data.local.PilgrimageCacheEntity
 import cn.anitabi.navigator.data.network.ApiException
@@ -109,6 +110,126 @@ class PilgrimageRepositoryTest {
         }
     }
 
+    /** Rows without a position are what the service gave for every work that was looked at in September 2026. */
+    @Test
+    fun `places that cannot be shown are a failure and not a work without places`() = runTest {
+        service.places = listOf("a", "b")
+        service.unplaced = setOf("a", "b")
+        assertCannotBeShown("listed without a position")
+
+        service.places = emptyList()
+        service.announced = 2
+        assertCannotBeShown("announced and not listed")
+
+        service.listStatus = 404
+        assertCannotBeShown("announced without a list")
+        assertTrue("There is nothing to keep", copies.held.isEmpty())
+    }
+
+    @Test
+    fun `a work that really has no places yet is told so and asked for once a day`() = runTest {
+        assertEquals(emptyList<String>(), namesOfPlaces())
+        assertEquals(emptyList<String>(), namesOfPlaces())
+        assertEquals(2, service.requests)
+
+        clock += DAY
+        service.listStatus = 404
+        assertEquals("The work is known, and nothing is announced", emptyList<String>(), namesOfPlaces())
+        assertEquals(4, service.requests)
+    }
+
+    /** Saying that there are none would be wrong by now, and would leave nothing to try again with. */
+    @Test
+    fun `an old copy without places does not stand in for an answer`() = runTest {
+        namesOfPlaces()
+        clock += DAY
+
+        service.places = listOf("first")
+        service.unplaced = setOf("first")
+        assertCannotBeShown("the work has got a place, and nobody knows where")
+
+        service.status = 503
+        assertTrue(runCatching { namesOfPlaces() }.exceptionOrNull() is ApiException.Server)
+
+        service.status = 200
+        service.unplaced = emptySet()
+        assertEquals(listOf("first"), namesOfPlaces())
+    }
+
+    @Test
+    fun `a place that lost its position in the answer keeps the one it had`() = runTest {
+        service.places = listOf("a", "b", "c")
+        namesOfPlaces()
+        clock += DAY
+
+        // The list is whole: "c" was taken away, "b" is still there, and nobody knows where "d" is.
+        service.places = listOf("a", "b", "d")
+        service.unplaced = setOf("b", "d")
+        assertEquals(listOf("a", "b"), namesOfPlaces())
+
+        service.unplaced = setOf("a", "b", "d")
+        assertEquals("The copy knows them both", listOf("a", "b"), namesOfPlaces())
+    }
+
+    @Test
+    fun `a list that is shorter than announced takes no place away`() = runTest {
+        service.places = listOf("a", "b", "c")
+        namesOfPlaces()
+        clock += DAY
+
+        service.places = listOf("d", "a")
+        service.announced = 4
+        assertEquals(listOf("d", "a", "b", "c"), namesOfPlaces())
+
+        service.places = emptyList()
+        assertEquals(listOf("d", "a", "b", "c"), namesOfPlaces())
+
+        // Without the number there is no telling whether the list is whole.
+        service.announcesNumber = false
+        service.places = listOf("a")
+        assertEquals(setOf("a", "b", "c", "d"), namesOfPlaces().toSet())
+
+        service.announcesNumber = true
+        service.announced = null
+        assertEquals("A whole list does", listOf("a"), namesOfPlaces())
+    }
+
+    @Test
+    fun `what a partial answer gave is asked for again at the next opening`() = runTest {
+        service.places = listOf("a", "b")
+        service.unplaced = setOf("b")
+        assertEquals(listOf("a"), namesOfPlaces())
+
+        service.failure = IOException("Synthetic failure")
+        assertEquals("It still stands in for the service", listOf("a"), namesOfPlaces())
+
+        service.failure = null
+        service.unplaced = emptySet()
+        assertEquals(listOf("a", "b"), namesOfPlaces())
+        val asked = service.requests
+        assertEquals(listOf("a", "b"), namesOfPlaces())
+        assertEquals("The whole answer serves for a day", asked, service.requests)
+    }
+
+    @Test
+    fun `an empty copy of an answer that could not be shown counts as none`() = runTest {
+        for (warning in PilgrimageWarning.entries) {
+            val empty = PilgrimageData(Anime(WORK, "Synthetic work"), emptyList(), expectedPointCount = 0, setOf(warning))
+            copies.held[WORK] = PilgrimageCacheEntity(
+                WORK, ApiHttpClient.defaultJson.encodeToString(PilgrimageData.serializer(), empty), START,
+            )
+            service.places = listOf("new")
+            assertEquals(listOf("new"), namesOfPlaces())
+
+            copies.held[WORK] = copies.held.getValue(WORK).copy(
+                payloadJson = ApiHttpClient.defaultJson.encodeToString(PilgrimageData.serializer(), empty),
+            )
+            service.status = 503
+            assertTrue("$warning", runCatching { namesOfPlaces() }.exceptionOrNull() is ApiException.Server)
+            service.status = 200
+        }
+    }
+
     @Test
     fun `a clock set back does not keep a copy for longer`() = runTest {
         service.places = listOf("old")
@@ -138,6 +259,11 @@ class PilgrimageRepositoryTest {
 
     private suspend fun namesOfPlaces(): List<String> = repository.load(WORK).points.map { it.name }
 
+    private suspend fun assertCannotBeShown(what: String) {
+        val failure = runCatching { namesOfPlaces() }.exceptionOrNull()
+        assertTrue("$what: $failure", failure is ApiException.InvalidResponse)
+    }
+
     private class MemoryCopies : PilgrimageCacheDao {
         val held = mutableMapOf<Long, PilgrimageCacheEntity>()
         var canWrite = true
@@ -152,7 +278,17 @@ class PilgrimageRepositoryTest {
     /** Answers in place, so a test never waits for another thread; or not at all. */
     private class PlaceService {
         var places = emptyList<String>()
+
+        /** Those of [places] that are listed without a position. */
+        var unplaced = emptySet<String>()
+
+        /** How many places the work is said to have, or null for as many as are listed. */
+        var announced: Int? = null
+        var announcesNumber = true
         var status = 200
+
+        /** The status of the list alone. */
+        var listStatus: Int? = null
         var failure: IOException? = null
         var answers = true
         var requests = 0
@@ -179,14 +315,20 @@ class PilgrimageRepositoryTest {
         private fun answer(chain: Interceptor.Chain): Response {
             requests++
             failure?.let { throw it }
-            val path = chain.request().url.encodedPath
-            val body = if (path.endsWith("/lite")) {
-                """{"id":$WORK,"title":"Synthetic work","pointsLength":${places.size}}"""
-            } else {
-                places.joinToString(",", "[", "]") { """{"id":"$it","name":"$it","geo":[35.0,135.0]}""" }
-            }
+            val isWork = chain.request().url.encodedPath.endsWith("/lite")
+            val body = if (isWork) work() else places.joinToString(",", "[", "]", transform = ::row)
             return Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
-                .code(status).message("Synthetic").body(body.toResponseBody()).build()
+                .code(listStatus.takeUnless { isWork } ?: status).message("Synthetic").body(body.toResponseBody()).build()
+        }
+
+        private fun work(): String {
+            val number = if (announcesNumber) ""","pointsLength":${announced ?: places.size}""" else ""
+            return """{"id":$WORK,"title":"Synthetic work"$number}"""
+        }
+
+        private fun row(name: String): String {
+            val position = if (name in unplaced) "" else ""","geo":[35.0,135.0]"""
+            return """{"id":"$name","name":"$name"$position}"""
         }
     }
 

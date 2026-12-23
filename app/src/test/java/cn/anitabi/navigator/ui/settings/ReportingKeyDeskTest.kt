@@ -46,6 +46,18 @@ class ReportingKeyDeskTest {
     }
 
     @Test
+    fun `a choice and a deletion the phone could not keep are no change`() = runBlocking {
+        stored.canStore = false
+
+        assertFalse(desk.choose(RouteSource.OWN_KEYS))
+        assertFalse(desk.remove(KeyService.GOOGLE))
+
+        assertEquals(RouteSource.OFFICIAL, desk.source())
+        assertEquals("What was wrong with the service still is", 0, changes)
+        assertTrue("The one that is in use needs no writing", desk.choose(RouteSource.OFFICIAL))
+    }
+
+    @Test
     fun `the key of the map changes nothing for the routes`() = runBlocking {
         assertTrue(desk.save(KeyService.MAPBOX, ApiKey("test-only-map-key")))
         desk.remove(KeyService.MAPBOX)
@@ -62,12 +74,13 @@ class ReportingKeyDeskTest {
         }
 
         override fun source() = source
-        override fun choose(source: RouteSource) {
-            this.source = source
+        override fun choose(source: RouteSource): Boolean {
+            if (canStore) this.source = source
+            return canStore
         }
 
         override suspend fun save(service: KeyService, key: ApiKey) = canStore
-        override suspend fun remove(service: KeyService) = Unit
+        override suspend fun remove(service: KeyService) = canStore
         override suspend fun check(service: KeyService) = Unit
         override suspend fun checkServer(): Set<MapProvider> = emptySet()
         override suspend fun used(counter: UsageCounter) = 0

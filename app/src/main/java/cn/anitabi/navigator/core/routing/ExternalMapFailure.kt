@@ -12,6 +12,7 @@ internal fun isExternalMapFailure(throwable: Throwable): Boolean = when (throwab
     is ApiException.UpstreamUnavailable,
     is ApiException.BackendUnavailable,
     is ApiException.Server,
+    is ApiException.Http,
     is ApiException.Network,
     is ApiException.Unauthenticated,
     is ApiException.InvalidResponse,

@@ -212,6 +212,28 @@ class BackendApiV3Test {
     }
 
     @Test
+    fun `a gateway that answers in place of the server means that the server is down`() {
+        val statuses = listOf(500, 502, 503, 504)
+        for (status in statuses) {
+            server.enqueue(MockResponse().setResponseCode(status).setBody("<html>private deployment detail</html>"))
+
+            val exception = assertThrows("HTTP $status", ApiException.BackendUnavailable::class.java) {
+                runBlocking {
+                    api.route(
+                        mode = TravelMode.WALK,
+                        locations = points(),
+                        expectedProvider = MapProvider.GOOGLE,
+                        expectedCoordinateSystem = CoordinateSystem.WGS84,
+                    )
+                }
+            }
+
+            assertFalse(exception.stackTraceToString().contains("private deployment detail"))
+        }
+        assertEquals(statuses.size, server.requestCount)
+    }
+
+    @Test
     fun `v3 documented no route and upstream failures retain their distinct meanings`() {
         val cases = listOf(
             Triple(404, "NO_ROUTE", ApiException.NoRoute::class.java),

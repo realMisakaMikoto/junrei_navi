@@ -28,6 +28,7 @@ class UpdateDownloaderTest {
     private lateinit var directory: File
     private lateinit var downloader: UpdateDownloader
     private val bytes = Random(7).nextBytes(300 * 1024)
+    private val half = bytes.size / 2
     private val version = AppVersion(0, 4, 2)
 
     private fun release(sha256: String = hex(bytes)) =
@@ -37,6 +38,10 @@ class UpdateDownloaderTest {
     private fun body(data: ByteArray) = Buffer().write(data)
     private fun target() = File(directory, "anitabi-v0.4.2.apk")
     private fun partial() = File(directory, "anitabi-v0.4.2.apk.part")
+
+    private fun secondHalf() = MockResponse().setResponseCode(206)
+        .setHeader("Content-Range", "bytes $half-${bytes.size - 1}/${bytes.size}")
+        .setBody(body(bytes.copyOfRange(half, bytes.size)))
 
     private fun failureOf(block: suspend () -> Unit): UpdateFailure {
         try {
@@ -117,16 +122,53 @@ class UpdateDownloaderTest {
     @Test
     fun theNextAttemptContinuesWhereTheLastStopped() = runBlocking {
         directory.mkdirs()
-        val half = bytes.size / 2
         partial().writeBytes(bytes.copyOfRange(0, half))
-        server.enqueue(
-            MockResponse().setResponseCode(206)
-                .setHeader("Content-Range", "bytes $half-${bytes.size - 1}/${bytes.size}")
-                .setBody(body(bytes.copyOfRange(half, bytes.size))),
-        )
+        server.enqueue(secondHalf())
         val apk = downloader.fetch(release()) {}
         assertArrayEquals(bytes, apk.readBytes())
         assertEquals("bytes=$half-", server.takeRequest(1, TimeUnit.SECONDS)!!.getHeader("Range"))
+    }
+
+    @Test
+    fun aContinuedDownloadThatBreaksOffAgainKeepsWhatArrived() {
+        directory.mkdirs()
+        partial().writeBytes(bytes.copyOfRange(0, half))
+        server.enqueue(secondHalf().setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+        assertEquals(UpdateFailure.DOWNLOAD_FAILED, failureOf { downloader.fetch(release()) {} })
+        assertEquals("A lost connection is no reason to start over", 1, server.requestCount)
+        assertArrayEquals(bytes.copyOfRange(0, half), partial().readBytes().copyOfRange(0, half))
+    }
+
+    /** The first half is from an APK that was replaced under the same version, or was damaged since. */
+    private fun halfOfSomethingElse() {
+        directory.mkdirs()
+        partial().writeBytes(ByteArray(half) { 1 })
+        server.enqueue(secondHalf())
+    }
+
+    @Test
+    fun aContinuedDownloadThatDoesNotFitTogetherStartsOver() = runBlocking {
+        halfOfSomethingElse()
+        server.enqueue(MockResponse().setBody(body(bytes)))
+        val progress = mutableListOf<Long>()
+        assertArrayEquals(bytes, downloader.fetch(release()) { progress += it }.readBytes())
+        assertEquals(listOf("bytes=$half-", null), List(2) { server.takeRequest(1, TimeUnit.SECONDS)!!.getHeader("Range") })
+        assertEquals(listOf(bytes.size.toLong(), bytes.size.toLong()), progress.filter { it == bytes.size.toLong() })
+        assertEquals(listOf(target().name), directory.list()!!.toList())
+    }
+
+    @Test
+    fun onlyADownloadInOneGoSpeaksAgainstTheRelease() {
+        halfOfSomethingElse()
+        server.enqueue(MockResponse().setBody(body(ByteArray(bytes.size) { 2 })))
+        assertEquals(UpdateFailure.BROKEN_DOWNLOAD, failureOf { downloader.fetch(release()) {} })
+        assertEquals(2, server.requestCount)
+        assertTrue(directory.listFiles().isNullOrEmpty())
+
+        halfOfSomethingElse()
+        server.enqueue(MockResponse().setBody(body(bytes)).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+        assertEquals(UpdateFailure.DOWNLOAD_FAILED, failureOf { downloader.fetch(release()) {} })
+        assertEquals(4, server.requestCount)
     }
 
     @Test

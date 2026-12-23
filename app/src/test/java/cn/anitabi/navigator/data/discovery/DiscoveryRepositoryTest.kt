@@ -327,6 +327,49 @@ class DiscoveryRepositoryTest {
         assertEquals(2_000, testScheduler.currentTime - before)
     }
 
+    @Test fun aWorkThatCouldNotBeAskedForIsNoErrorOnceEverythingHasArrived() = runTest {
+        val source = FakeSource().apply {
+            firstPageGate = CompletableDeferred()
+            subjectFailure = ApiException.Server(503)
+        }
+        val repository = DiscoveryRepository(source, MemoryDiscoveryCache(), this, requestIntervalMillis = 0)
+        val update = repository.refresh()!!
+        source.firstPageStarted.await()
+        // The user opens a work of the second page while the first one is on its way.
+        val opened = async { repository.ensureSubjectDetails(3) }
+        runCurrent()
+        source.firstPageGate!!.complete(Unit)
+        opened.await()
+        update.join()
+        assertEquals(1, source.subjectCalls)
+        assertTrue(repository.state.value.detailsCurrent)
+        assertNull(repository.state.value.error)
+    }
+
+    @Test fun aWorkThatCouldNotBeAskedForIsAnErrorWhileItsDetailsAreMissing() = runTest {
+        val source = FakeSource().apply {
+            failPage = 1
+            subjectFailure = ApiException.Server(503)
+        }
+        val repository = DiscoveryRepository(source, MemoryDiscoveryCache(), this, requestIntervalMillis = 0)
+        repository.refresh()!!.join()
+        repository.ensureSubjectDetails(3)
+        assertFalse(repository.state.value.detailsCurrent)
+        assertEquals(DiscoveryError.SERVICE, repository.state.value.error)
+    }
+
+    /** Every write keeps all there is, so only the last one says whether the places are kept. */
+    @Test fun onlyTheLastWriteOfARoundDecidesWhetherThePlacesAreKept() = runTest {
+        for ((failures, error) in listOf(1 to null, Int.MAX_VALUE to DiscoveryError.CACHE)) {
+            val cache = FullStorage(failures)
+            val repository = DiscoveryRepository(FakeSource(), cache, this, requestIntervalMillis = 0)
+            repository.refresh()!!.join()
+            assertTrue(repository.state.value.detailsCurrent)
+            assertEquals(error, repository.state.value.error)
+            assertEquals(error == null, cache.read() != null)
+        }
+    }
+
     @Test fun abandonedFailedSubjectRequestCanBeRetried() = runTest {
         val source = FakeSource().apply {
             subjectGate = CompletableDeferred()
@@ -374,6 +417,16 @@ class DiscoveryRepositoryTest {
         while (!isWorkQuiescent()) withContext(Dispatchers.Default) { delay(2) }
     }
 
+    /** Has no room for the first [failures] writes. */
+    private class FullStorage(private var failures: Int) : DiscoveryCache {
+        private var kept: DiscoverySnapshot? = null
+        override fun read(): DiscoverySnapshot? = kept
+        override fun write(snapshot: DiscoverySnapshot) {
+            if (failures-- > 0) throw IOException("Synthetic full storage")
+            kept = snapshot
+        }
+    }
+
     private class FakeSource : DiscoverySource {
         val requests = mutableListOf<String>()
         val tokens = mutableListOf<String>()
@@ -388,6 +441,7 @@ class DiscoveryRepositoryTest {
         var indexFailure: Exception? = null
         var subjectCalls = 0
         var failSubject = false
+        var subjectFailure: Exception? = null
         var subjectGate: CompletableDeferred<Unit>? = null
         var indexGate: CompletableDeferred<Unit>? = null
         var indexStarted = CompletableDeferred<Unit>()
@@ -431,6 +485,7 @@ class DiscoveryRepositoryTest {
             subjectGate?.await()
             failWhenOffline()
             if (failSubject) throw IOException("Synthetic network failure")
+            subjectFailure?.let { throw it }
             return Json.parseToJsonElement("""[{"id":"shared","name":"Synthetic API","geo":[55,66]}]""")
         }
 

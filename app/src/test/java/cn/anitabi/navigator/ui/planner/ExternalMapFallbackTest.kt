@@ -222,6 +222,8 @@ class ExternalMapFallbackTest {
         val helpful = listOf(
             ApiException.QuotaExhausted(), ApiException.RateLimited(), ApiException.UpstreamUnavailable(),
             ApiException.BackendUnavailable(), ApiException.NoRoute(), ApiException.Network(IOException("TEST_ONLY")),
+            // Something between the phone and the server answered, such as a firewall.
+            ApiException.Http(status = 403),
             NoRouteException("TEST_ONLY"), TransitRideUnavailableException(),
             ApiException.KeyMissing(KeyService.AMAP), ApiException.KeyRejected(KeyService.GOOGLE, KeyProblem.INVALID),
         )

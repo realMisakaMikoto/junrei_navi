@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.telemetry
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class TelemetryConsentControllerTest {
@@ -59,17 +60,34 @@ class TelemetryConsentControllerTest {
         )
     }
 
-    private class FakeStore : TelemetryConsentStore {
-        var consent = TelemetryConsent()
+    @Test
+    fun `a switch the phone could not keep changes nothing`() {
+        val before = TelemetryConsent(analyticsEnabled = true, crashlyticsEnabled = false)
+        val store = FakeStore(before, hasRoom = false)
+        val runtime = FakeRuntime()
+        val controller = TelemetryConsentController(store, runtime)
 
+        assertFalse(controller.setAnalyticsConsent(false))
+        assertFalse(controller.setCrashlyticsConsent(true))
+
+        assertEquals(before, controller.currentConsent())
+        assertEquals("What goes on is what the switches show", emptyList<String>(), runtime.calls)
+    }
+
+    private class FakeStore(
+        var consent: TelemetryConsent = TelemetryConsent(),
+        private val hasRoom: Boolean = true,
+    ) : TelemetryConsentStore {
         override fun telemetryConsent(): TelemetryConsent = consent
 
-        override fun setAnalyticsConsent(enabled: Boolean) {
-            consent = consent.copy(analyticsEnabled = enabled)
+        override fun setAnalyticsConsent(enabled: Boolean): Boolean {
+            if (hasRoom) consent = consent.copy(analyticsEnabled = enabled)
+            return hasRoom
         }
 
-        override fun setCrashlyticsConsent(enabled: Boolean) {
-            consent = consent.copy(crashlyticsEnabled = enabled)
+        override fun setCrashlyticsConsent(enabled: Boolean): Boolean {
+            if (hasRoom) consent = consent.copy(crashlyticsEnabled = enabled)
+            return hasRoom
         }
     }
 

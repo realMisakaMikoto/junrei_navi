@@ -78,6 +78,21 @@ class RouteServiceScreenTest {
     }
 
     @Test
+    fun aChoiceThePhoneCouldNotKeepLeavesTheOldOne() {
+        desk.hasRoom = false
+        show()
+        tap(TestTags.routeSource("OWN_SERVER"))
+        composeRule.onNodeWithText(SettingsCopy.NOT_KEPT).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.routeSource("OWN_KEYS")).assertIsSelected()
+        composeRule.onNodeWithTag(TestTags.keyPaste(AMAP)).assertExists()
+
+        desk.hasRoom = true
+        tap(TestTags.routeSource("OWN_SERVER"))
+        composeRule.onNodeWithTag(TestTags.routeSource("OWN_SERVER")).assertIsSelected()
+        composeRule.onNodeWithText(SettingsCopy.NOT_KEPT).assertDoesNotExist()
+    }
+
+    @Test
     fun theChoiceStandsUnderItsOwnLabelAsEveryGroupOfSettingsDoes() {
         show()
         val title = composeRule.onNodeWithText(KeyCopy.TITLE).fetchSemanticsNode().boundsInRoot
@@ -187,8 +202,20 @@ class RouteServiceScreenTest {
         assertEquals(emptyMap<KeyService, ApiKey>(), desk.keys.keys.value)
     }
 
+    @Test
+    fun aKeyThePhoneCouldNotDeleteIsStillShown() {
+        desk.state.value = mapOf(KeyService.GOOGLE to ApiKey(KEY))
+        desk.hasRoom = false
+        show()
+        tap(TestTags.keyDelete(GOOGLE))
+        composeRule.onNodeWithTag(TestTags.KEY_DELETE_CONFIRM).performClick()
+        composeRule.onNodeWithText(SettingsCopy.NOT_KEPT).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(KeyCopy.filled("0001")).performScrollTo().assertIsDisplayed()
+    }
+
     private class MemoryKeyDesk : KeyDesk {
         val state = MutableStateFlow<Map<KeyService, ApiKey>>(emptyMap())
+        var hasRoom = true
         var offers = emptySet<MapProvider>()
         private var source = RouteSource.OWN_KEYS
         var failure: ApiException? = null
@@ -200,8 +227,9 @@ class RouteServiceScreenTest {
 
         override fun source(): RouteSource = source
 
-        override fun choose(source: RouteSource) {
-            this.source = source
+        override fun choose(source: RouteSource): Boolean {
+            if (hasRoom) this.source = source
+            return hasRoom
         }
 
         override suspend fun checkServer(): Set<MapProvider> {
@@ -214,7 +242,10 @@ class RouteServiceScreenTest {
             return true
         }
 
-        override suspend fun remove(service: KeyService) = state.update { it - service }
+        override suspend fun remove(service: KeyService): Boolean {
+            if (hasRoom) state.update { it - service }
+            return hasRoom
+        }
 
         override suspend fun check(service: KeyService) {
             checks++
