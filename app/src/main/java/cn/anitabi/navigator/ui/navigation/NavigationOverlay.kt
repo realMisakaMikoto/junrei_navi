@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -159,13 +160,17 @@ internal fun BoxScope.NavigationOverlay(
     if (kind == NavigationKind.RECOVER) return
 
     val isAfloat = wide || !insets.expanded
-    val aboveCard = insets.liveBottom + (if (wide) Space.l else Space.m) - FLOAT_INSET
+    // They ride on the card, but are laid out for where it last stood below them. On its way through a
+    // low window they would otherwise change places.
+    val rest = rememberLast(insets.settledBottom.takeIf { isAfloat && it == insets.liveBottom }) ?: insets.liveBottom
+    val aboveCard = rest + (if (wide) Space.l else Space.m) - FLOAT_INSET
     Row(
         Modifier
             .align(Alignment.BottomStart)
             .fillMaxWidth()
             .below(tallestBanner)
-            .padding(start = insets.start, end = insets.end, bottom = aboveCard),
+            .padding(start = insets.start, end = insets.end, bottom = aboveCard)
+            .offset { IntOffset(x = 0, y = (rest - insets.liveBottom).roundToPx()) },
         verticalAlignment = Alignment.Bottom,
     ) {
         // The buttons are measured first, and the words of the pill take what they leave.

@@ -53,6 +53,7 @@ class NavigationOverlayTest {
 
     private val map = GuidanceMapState(GuidanceView.FOLLOW)
     private var state by mutableStateOf(onTheWay())
+    private var insets by mutableStateOf(SheetInsets(liveBottom = 0.dp, settledBottom = 0.dp, start = 0.dp, expanded = false))
     private val buttons = listOf(TestTags.NAVIGATION_ORIENTATION, TestTags.NAVIGATION_VOICE, TestTags.NAVIGATION_OVERVIEW)
 
     @Test
@@ -111,6 +112,16 @@ class NavigationOverlayTest {
     }
 
     @Test
+    fun theButtonsRideOnAMovingCardWithoutChangingPlaces() {
+        // Under this banner there is room for all of them above the card at rest, but not further up.
+        show(411.dp, 480.dp, SheetInsets(liveBottom = 150.dp, settledBottom = 150.dp, start = 0.dp, expanded = false), wide = false)
+        val atRest = buttons.map(::bounds)
+        insets = insets.copy(liveBottom = 210.dp)
+        composeRule.waitForIdle()
+        assertEquals(atRest.map { DpRect(it.left, it.top - 60.dp, it.right, it.bottom - 60.dp) }, buttons.map(::bounds))
+    }
+
+    @Test
     fun turningThePhoneDoesNotTakeTheMapBackToTheUser() {
         val page = StateRestorationTester(composeRule)
         // Read whenever the page is made, and a phone that is turned makes it anew.
@@ -158,12 +169,14 @@ class NavigationOverlayTest {
         }
     }
 
-    private fun show(width: Dp, height: Dp, insets: SheetInsets, wide: Boolean, fontScale: Float = 1f) =
+    private fun show(width: Dp, height: Dp, insets: SheetInsets, wide: Boolean, fontScale: Float = 1f) {
+        this.insets = insets
         composeRule.setContentIn(width, height, fontScale) {
             Box(Modifier.fillMaxSize().testTag(WINDOW)) {
-                NavigationOverlay(plan(), state, NavigationKind.ROAD, map, GuidanceSettings(), insets, wide) {}
+                NavigationOverlay(plan(), state, NavigationKind.ROAD, map, GuidanceSettings(), this@NavigationOverlayTest.insets, wide) {}
             }
         }
+    }
 
     private companion object {
         const val WINDOW = "window"

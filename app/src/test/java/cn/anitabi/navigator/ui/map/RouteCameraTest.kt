@@ -33,6 +33,9 @@ class RouteCameraTest {
     private val camera = FakeRouteCamera()
     private var session = RouteMapSession(camera)
 
+    /** Where another map was left. */
+    private val left = CameraPosition.Builder().target(LatLng(1.2, 1.3)).zoom(15.5).build()
+
     private var aim by mutableStateOf<RouteAim>(whole)
     private var cardHeight by mutableStateOf(0)
     private val location = mutableStateOf<GeoPoint?>(here)
@@ -179,12 +182,13 @@ class RouteCameraTest {
 
     @Test
     fun aMapInPlaceOfAnotherGoesOnWhereTheUserHadMovedThat() {
-        session = RouteMapSession(camera, left = CameraPosition.Builder().target(LatLng(1.2, 1.3)).zoom(15.5).build())
+        session = RouteMapSession(camera, left)
         aim = RouteAim.Leave(whole)
         cameraTest { frame ->
             cardHeight = 800
             frame()
-            assertEquals("The card decides where the middle is", listOf("back at zoom 15.5 above 0", "back at zoom 15.5 above 800"), camera.moves)
+            val moves = listOf("back at zoom 15.5 above 0", "back at zoom 15.5 above 800")
+            assertEquals("The card decides where the middle is", moves, camera.moves)
             assertTrue(session.isPlaced)
             cardHeight = 500
             frame()
@@ -197,7 +201,7 @@ class RouteCameraTest {
 
     @Test
     fun aMapInPlaceOfAnotherThatShowedTheRouteShowsItToo() {
-        session = RouteMapSession(camera, left = CameraPosition.Builder().target(LatLng(1.2, 1.3)).zoom(15.5).build())
+        session = RouteMapSession(camera, left)
         cameraTest { frame ->
             cardHeight = 800
             frame()
