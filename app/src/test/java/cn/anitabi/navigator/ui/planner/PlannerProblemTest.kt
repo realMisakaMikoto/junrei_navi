@@ -7,6 +7,7 @@ import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.QuotaStop
+import cn.anitabi.navigator.data.repository.PlannerDraftProblem
 import cn.anitabi.navigator.navigation.LocationServicesDisabledException
 import cn.anitabi.navigator.navigation.LocationUnavailableException
 import cn.anitabi.navigator.navigation.MissingLocationPermissionException
@@ -87,6 +88,24 @@ class PlannerProblemTest {
         assertEquals(PlannerProblem.SAVE, fixture.state.problem)
         assertEquals(RouteErrorCopy.NOT_SAVED, fixture.state.errorMessage)
         assertNull("A route that is not kept is not shown", fixture.state.plan)
+    }
+
+    @Test
+    fun `a route that was found and stored is shown although the chosen places could not be written`() = runTest(dispatcher) {
+        viewModel.configure(ANIME, places)
+        fixture.draftStorage.failWrites = true
+        viewModel.generate()
+        advanceUntilIdle()
+
+        val plan = requireNotNull(fixture.state.plan)
+        assertNull(fixture.state.errorMessage)
+        assertEquals(plan, fixture.repository.getSavedTours().single().plan)
+        assertEquals("The home screen tells it", PlannerDraftProblem.WRITE_FAILED, fixture.drafts.state.value.problem)
+        assertEquals("Walking the trip still clears the choice", plan.id, fixture.drafts.state.value.draft?.generatedTourId)
+
+        viewModel.restoreDraft(requireNotNull(fixture.state.draftId))
+        advanceUntilIdle()
+        assertEquals("Opened again it is still there", plan, fixture.state.plan)
     }
 
     @Test

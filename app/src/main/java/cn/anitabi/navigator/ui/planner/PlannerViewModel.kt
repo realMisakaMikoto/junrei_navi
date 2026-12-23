@@ -234,12 +234,16 @@ class PlannerViewModel(
         return stored.revision.takeIf { inputs.toDraft(draft).withValidEndpointOrder() == draft }
     }
 
+    /**
+     * Lets the draft name the trip made from it. The trip is stored by now, so a draft that can not
+     * be written does not take the route away: the link is in memory, and the home screen tells it.
+     */
     private suspend fun linkSavedGeneration(inputs: PlannerUiState, revision: Long?, tourId: String) {
         val drafts = draftRepository ?: return
         val id = inputs.draftId ?: return
         if (revision == null || !drafts.linkGeneratedTour(id, revision, tourId)) return
-        if (!drafts.flush(id)) throw PlannerStorageException(IllegalStateException("The draft could not be linked to its trip"))
         appliedDraftRevision = drafts.state.value.revision
+        drafts.flush(id)
     }
 
     // endregion
