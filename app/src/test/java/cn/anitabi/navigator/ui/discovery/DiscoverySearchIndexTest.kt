@@ -144,6 +144,13 @@ class DiscoverySearchIndexTest {
     }
 
     @Test
+    fun aCityIsOnlyFoundWhenThereIsAPlaceToShowInIt() {
+        val index = DiscoverySearchIndex(works(work(1, "A", city = " 青沢市 ", places = 1), work(2, "B", city = "青浜市", places = 0)))
+
+        assertEquals(listOf("青沢市"), index.search("青").cities.map { it.name })
+    }
+
+    @Test
     fun amongEqualPlacesTheNearestToTheMiddleOfTheMapComesFirst() {
         val index = DiscoverySearchIndex(places("North Bridge" to 40.0, "Bridge B" to 10.0, "Bridge C" to 30.0, "Bridge D" to 21.0))
 

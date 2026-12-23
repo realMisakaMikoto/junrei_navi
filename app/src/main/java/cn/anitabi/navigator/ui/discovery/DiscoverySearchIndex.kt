@@ -6,6 +6,7 @@ import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.data.discovery.DiscoverySnapshot
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.data.repository.PilgrimageData
+import cn.anitabi.navigator.ui.home.homeCities
 
 data class DiscoveryCity(val name: String, val pointIds: Set<String>)
 data class DiscoverySearchResults(
@@ -42,13 +43,8 @@ class DiscoverySearchIndex(
     private val points: List<Named<DiscoveryPoint>> = named(snapshot.points, previous?.points, checkCancellation) {
         if (it.detailsLoaded) searchNames(it.nameCn, it.name) else searchNames()
     }
-    private val cities = snapshot.subjects.filter { !it.city.isNullOrBlank() }
-        .groupBy { foldSearchText(it.city!!).text }
-        .map { (_, works) ->
-            // The same city may be written in two ways; it is one row under the more common name.
-            val name = works.groupingBy { it.city!! }.eachCount().maxBy { it.value }.key
-            Named(DiscoveryCity(name, works.flatMapTo(linkedSetOf()) { it.pointIds }), searchNames(name))
-        }
+    private val cities = homeCities(snapshot.subjects, limit = Int.MAX_VALUE) { foldSearchText(it).text }
+        .map { Named(it.toDiscoveryCity(), searchNames(it.name)) }
     private val complete = snapshot.detailsCurrent
 
     /**
