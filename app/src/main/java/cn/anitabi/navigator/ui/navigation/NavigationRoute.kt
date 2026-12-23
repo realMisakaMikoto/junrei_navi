@@ -66,7 +66,6 @@ fun NavigationRoute(
     onBackgroundTipDone: () -> Unit = {},
     classify: (GeoPoint) -> TerritoryRegion? = { null },
 ) {
-    val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val editState by viewModel.editState.collectAsStateWithLifecycle()
     val plan = state.plan
@@ -83,14 +82,45 @@ fun NavigationRoute(
     }
     // Ended in the window over the map app or in the question on top of this page, not by a button here.
     LaunchedEffect(plan.id) { endedExternalTrips.collect { ended -> if (ended == plan.id) leave(ended) } }
+    val actions = navigationActions(viewModel, plan, state, availablePoints, { leave(plan.id) }, showBackgroundTip, onBackgroundTipDone)
+    val isOnTheRoad = navigationKind(plan, state) == NavigationKind.ROAD && state.isRunning
+    if (isOnTheRoad) KeepScreenOn()
+    NavigationScreen(plan, state, actions, settings = settings, classify = classify) { kind, padding, map ->
+        NavigationBackground(plan, state, kind, padding, map, settings.isHeadingUp)
+    }
+
+    if (editState.isOpen && editState.tourId == plan.id) {
+        FutureStopsEditor(
+            state = editState,
+            onDismiss = viewModel::closeFutureEditor,
+            onAdd = viewModel::addFuturePoint,
+            onRemove = viewModel::removeFuturePoint,
+            onMove = viewModel::moveFuturePoint,
+            onSave = viewModel::saveFuturePoints,
+        )
+    }
+}
+
+/** What the card can ask [viewModel] for. Ending the trip leaves the page as well. */
+@Composable
+private fun navigationActions(
+    viewModel: NavigationViewModel,
+    plan: TourPlan,
+    state: NavigationRuntimeState,
+    availablePoints: List<PilgrimagePoint>,
+    leave: () -> Unit,
+    showBackgroundTip: Boolean,
+    onBackgroundTipDone: () -> Unit,
+): NavigationActions {
+    val context = LocalContext.current
     val switchToMapApp = rememberExternalTripStarter(plan.id, onStart = viewModel::useExternalMap, onDenied = viewModel::permissionDenied)
     val goOnInMapApp = rememberExternalTripStarter(plan.id, onStart = { viewModel.resume(plan) }, onDenied = viewModel::permissionDenied)
     val canEditLaterStops = remember(plan, state.progress, availablePoints) { canEditLaterStops(state, availablePoints) }
-    val actions = NavigationActions(
-        onBack = { leave(plan.id) },
+    return NavigationActions(
+        onBack = leave,
         onStop = {
             viewModel.stop()
-            leave(plan.id)
+            leave()
         },
         onResume = rememberGoOn(viewModel, plan, needsPermission = state.needsLocationPermission),
         onArrived = viewModel::markArrived,
@@ -110,22 +140,6 @@ fun NavigationRoute(
         }.takeIf { showBackgroundTip },
         onDismissBackgroundTip = onBackgroundTipDone,
     )
-    val isOnTheRoad = navigationKind(plan, state) == NavigationKind.ROAD && state.isRunning
-    if (isOnTheRoad) KeepScreenOn()
-    NavigationScreen(plan, state, actions, settings = settings, classify = classify) { kind, padding, map ->
-        NavigationBackground(plan, state, kind, padding, map, settings.isHeadingUp)
-    }
-
-    if (editState.isOpen && editState.tourId == plan.id) {
-        FutureStopsEditor(
-            state = editState,
-            onDismiss = viewModel::closeFutureEditor,
-            onAdd = viewModel::addFuturePoint,
-            onRemove = viewModel::removeFuturePoint,
-            onMove = viewModel::moveFuturePoint,
-            onSave = viewModel::saveFuturePoints,
-        )
-    }
 }
 
 /** Nobody can tap a dark screen awake at every corner. Only while turns are told: a ride or a stay can take an hour. */

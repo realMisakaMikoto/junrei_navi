@@ -214,7 +214,6 @@ private fun NavigationBody(
     place: CardPlace,
     isBannerCovered: Boolean = false,
 ) {
-    val progress = state.progress
     val kind = navigationKind(plan, state)
     val isGuided = isGuided(state)
     val isInHeader = showsHeaderOnly(plan, state, place)
@@ -224,7 +223,7 @@ private fun NavigationBody(
         OutlineButton(
             NavigationCopy.I_ARRIVED,
             onClick = actions.onArrived,
-            enabled = progress?.state == NavigationState.NAVIGATING,
+            enabled = state.progress?.state == NavigationState.NAVIGATING,
             icon = Icons.Rounded.Flag,
             modifier = Modifier.fillMaxWidth().padding(top = Space.m),
         )
@@ -232,27 +231,7 @@ private fun NavigationBody(
     if (plan.externalMap != null && !state.isTripOver) ExternalTripSettings()
     // At a place the user has seen it on the way there.
     if (!isInHeader && kind != NavigationKind.AT_STOP) BackgroundTip(state, actions)
-    if (showTransit) {
-        cardRide(plan, state)?.let { ride ->
-            val now = rememberNow()
-            TransitJourneyDetails(
-                ride,
-                now,
-                Modifier.padding(top = Space.l).clip(Shapes.card).background(LocalAppColors.current.surfaceMuted)
-                    .padding(horizontal = Space.l),
-                saysLocalTime = rideNamesItsClock(plan, state, clock, now),
-            )
-        }
-        // Only guidance can look up new times, and at a place the new route would end the stay.
-        if (isGuided && TransitRefreshPolicy.canBeAskedFor(plan, progress?.state)) {
-            OutlineButton(
-                NavigationCopy.REFRESH_TRANSIT,
-                onClick = actions.onRefreshTransit,
-                enabled = !state.isRerouting,
-                modifier = Modifier.fillMaxWidth().padding(top = Space.s),
-            )
-        }
-    }
+    if (showTransit) RideOfTrip(plan, state, clock, actions.onRefreshTransit)
     PlacesOfTrip(plan, state, actions.onEditFuture)
     if (!isInHeader) RouteCredits(plan, Modifier.padding(top = Space.l, bottom = Space.m))
     val leave = actions.onBack
@@ -292,6 +271,30 @@ private fun CardNews(plan: TourPlan, state: NavigationRuntimeState, covered: Nav
 @Composable
 private fun WhatToDo(words: String, modifier: Modifier) =
     Text(words, modifier.padding(top = Space.xs), color = LocalAppColors.current.ink, style = MaterialTheme.typography.bodyLarge)
+
+/** The ride ahead or under way with its timetable, and the way to new times. */
+@Composable
+private fun RideOfTrip(plan: TourPlan, state: NavigationRuntimeState, clock: PlaceClock, onRefresh: () -> Unit) {
+    cardRide(plan, state)?.let { ride ->
+        val now = rememberNow()
+        TransitJourneyDetails(
+            ride,
+            now,
+            Modifier.padding(top = Space.l).clip(Shapes.card).background(LocalAppColors.current.surfaceMuted)
+                .padding(horizontal = Space.l),
+            saysLocalTime = rideNamesItsClock(plan, state, clock, now),
+        )
+    }
+    // Only guidance can look up new times, and at a place the new route would end the stay.
+    if (isGuided(state) && TransitRefreshPolicy.canBeAskedFor(plan, state.progress?.state)) {
+        OutlineButton(
+            NavigationCopy.REFRESH_TRANSIT,
+            onClick = onRefresh,
+            enabled = !state.isRerouting,
+            modifier = Modifier.fillMaxWidth().padding(top = Space.s),
+        )
+    }
+}
 
 /** Every place of the trip in its order, also those reached before the way was planned again. */
 @Composable
