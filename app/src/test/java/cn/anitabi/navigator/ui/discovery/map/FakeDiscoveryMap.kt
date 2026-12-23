@@ -42,7 +42,6 @@ internal class FakeDiscoveryMap(
     override val minZoom = 1f
     override val centresOnContent = true
     override fun displayCoordinate(id: String, source: GeoPoint) = source
-    override fun sourceCoordinate(display: GeoPoint) = display
     override fun trimCoordinates(ids: Set<String>) = Unit
     override fun project(displayCoordinate: GeoPoint) = projector()(displayCoordinate)
     override fun projector(): (GeoPoint) -> ScreenPoint {

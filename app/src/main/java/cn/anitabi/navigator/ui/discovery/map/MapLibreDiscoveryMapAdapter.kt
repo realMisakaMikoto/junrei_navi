@@ -138,7 +138,6 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
     }
 
     override fun displayCoordinate(id: String, source: GeoPoint): GeoPoint = source
-    override fun sourceCoordinate(display: GeoPoint): GeoPoint = display
     override fun trimCoordinates(ids: Set<String>) = Unit
 
     override fun project(displayCoordinate: GeoPoint): ScreenPoint =
