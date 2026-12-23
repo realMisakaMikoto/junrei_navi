@@ -241,7 +241,8 @@ fun ChoiceRow(
             .heightIn(min = Size.rowMin)
             .rowBounds(inset)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = rowPadding(inset)),
+            // A picture is as high as its row, so without room of its own it would touch the one of the next row.
+            .padding(horizontal = rowPadding(inset), vertical = if (leading == null) 0.dp else Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
