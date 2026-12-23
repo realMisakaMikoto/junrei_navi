@@ -111,7 +111,7 @@ class DiscoveryMapTapViewModelTest {
     @Test fun aPlaceTuckedAwayComesUpWhenItIsTappedAgain() = runTest(main) {
         val vm = viewModel()
         vm.openPoint("1::a", fromMap = true)
-        vm.collapseCurrent()
+        vm.setDetent(PanelDetent.COLLAPSED)
         vm.openPoint("1::a", fromMap = true)
         assertEquals(PanelDetent.HALF, vm.presentation.detent)
         assertEquals(2, vm.stack.size)

@@ -65,6 +65,13 @@ internal fun showsTripRow(panel: DiscoveryPanelState, wide: Boolean): Boolean =
     !wide && panel.presentation.detent == PanelDetent.EXPANDED &&
         panel.current != DiscoveryPanel.Trip && panel.current != DiscoveryPanel.Trips
 
+/**
+ * Whether the card is tucked away when the map is dragged, as in other map apps. One that stands
+ * beside the map is not in the way, and would be found folded once the phone is turned back.
+ */
+internal fun makesWayForDrag(panel: DiscoveryPanelState, wide: Boolean): Boolean =
+    !wide && panel.presentation.detent == PanelDetent.HALF
+
 internal data class AreaWork(val subject: DiscoverySubject, val count: Int)
 
 /** Works with points in the current view, most points first. */

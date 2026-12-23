@@ -244,7 +244,7 @@ class DiscoveryCameraViewModelTest {
     @Test fun framingLeavesACardThatMakesRoomAlone() = mapTest {
         val vm = viewModel()
         vm.openSubject(1)
-        vm.collapseCurrent()
+        vm.setDetent(PanelDetent.COLLAPSED)
         vm.fitAll(setOf("1::a", "1::b"))
         assertEquals(PanelDetent.COLLAPSED, vm.detent)
     }

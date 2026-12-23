@@ -18,7 +18,6 @@ import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewModel
-import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.discovery.subjectSelection
 import cn.anitabi.navigator.ui.search.SearchViewModel
 import cn.anitabi.navigator.ui.trips.SavedTripsViewModel
@@ -151,11 +150,7 @@ fun MapHomeRoute(
             onMessageShown = viewModel::clearMessage,
             onSelectionMessageShown = selection::clearMessage,
             onCameraChanged = viewModel::cameraChanged,
-            onManualMove = {
-                viewModel.manualMove()
-                // Dragging the map tucks the card away, as other map apps do.
-                if (viewModel.state.value.panel.presentation.detent == PanelDetent.HALF) viewModel.collapseCurrent()
-            },
+            onManualMove = viewModel::manualMove,
             onMapUnavailable = viewModel::mapUnavailable,
             onMapDetached = viewModel::mapDetached,
             onCameraCommandApplied = viewModel::cameraCommandApplied,

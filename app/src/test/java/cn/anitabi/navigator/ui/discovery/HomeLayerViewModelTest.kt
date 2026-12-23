@@ -99,7 +99,7 @@ class HomeLayerViewModelTest {
         vm.openHome()
         assertEquals(PanelPresentation(PanelDetent.HALF), vm.state.value.panel.presentation)
 
-        vm.collapseCurrent()
+        vm.setDetent(PanelDetent.COLLAPSED)
         vm.openHome()
         assertEquals(PanelDetent.HALF, vm.state.value.panel.presentation.detent)
     }
@@ -141,7 +141,7 @@ class HomeLayerViewModelTest {
         vm.openTrips()
         vm.setDetent(PanelDetent.EXPANDED)
         assertEquals(PanelDetent.EXPANDED, vm.state.value.panel.presentation.detent)
-        vm.collapseCurrent()
+        vm.setDetent(PanelDetent.COLLAPSED)
         assertEquals(PanelDetent.COLLAPSED, vm.state.value.panel.presentation.detent)
         vm.backPanel()
         assertEquals(PanelDetent.HALF, vm.state.value.panel.presentation.detent)
@@ -152,7 +152,7 @@ class HomeLayerViewModelTest {
         val token = vm.state.value.viewportToken
         vm.setDetent(vm.state.value.panel.presentation.detent)
         assertEquals(token, vm.state.value.viewportToken)
-        vm.collapseCurrent()
+        vm.setDetent(PanelDetent.COLLAPSED)
         assertTrue(vm.state.value.viewportToken != token)
     }
 

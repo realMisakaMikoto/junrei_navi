@@ -634,8 +634,6 @@ class DiscoveryViewModel(
         val panel = state.value.panel
         if (panel.presentation.detent != detent) rememberPanel(panel.current.key, panel.presentation.copy(detent = detent))
     }
-    /** A map drag tucks the card away so the map gets the room. */
-    fun collapseCurrent() = setDetent(PanelDetent.COLLAPSED)
     /** Tries the map view again after [mapUnavailable]. */
     fun retryMap() { mutableState.update {
         it.copy(mapFailed = false, listMode = false, message = null).invalidatedViewport(DiscoveryViewportInvalidation.MAP_LIFECYCLE)

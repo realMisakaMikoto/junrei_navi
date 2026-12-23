@@ -51,6 +51,7 @@ import cn.anitabi.navigator.ui.design.TripPill
 import cn.anitabi.navigator.ui.design.rememberLast
 import cn.anitabi.navigator.ui.design.toastMillis
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
+import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.home.layers.LayerContext
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.layerSlots
@@ -111,6 +112,10 @@ fun MapHomeScreen(
         OpenForTyping(isTyping = panel == DiscoveryPanel.Search && !wide && isKeyboardUp(), actions.onDetent)
         val inTrip = if (showsTripRow(d.panel, wide)) ui.selection.selectedPointIds.size else 0
         val slots = savedLayer(holder, panel.key, layer.withTripRow(inTrip, actions.onOpenTrip))
+        val onDrag = {
+            actions.onManualMove()
+            if (makesWayForDrag(d.panel, wide)) actions.onDetent(PanelDetent.COLLAPSED)
+        }
         SheetScaffold(
             detent = d.panel.presentation.detent,
             onDetentChange = actions.onDetent,
@@ -118,7 +123,7 @@ fun MapHomeScreen(
             wide = wide,
             layerKey = panel.key,
             layerDepth = d.panel.stack.size,
-            background = { insets -> HomeMap(ui, actions, insets, { bearing = it }, mapContent) },
+            background = { insets -> HomeMap(ui, actions, insets, { bearing = it }, onDrag, mapContent) },
             header = slots.header,
             body = slots.body,
             footer = slots.footer,

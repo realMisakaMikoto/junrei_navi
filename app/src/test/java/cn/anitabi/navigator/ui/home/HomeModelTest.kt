@@ -72,6 +72,16 @@ class HomeModelTest {
         }
     }
 
+    @Test fun onlyACardThatCoversTheMapIsTuckedAwayWhenTheMapIsDragged() {
+        val card = { detent: PanelDetent -> DiscoveryPanelState().remember(PanelPresentation(detent)) }
+        assertTrue(makesWayForDrag(card(PanelDetent.HALF), wide = false))
+        // On its side the phone shows map and card beside each other. Turned back it has the card as it was before.
+        PanelDetent.entries.forEach { assertFalse(it.name, makesWayForDrag(card(it), wide = true)) }
+        // What is left of the map above a fully open card is no map to look at, and a small card has made way.
+        assertFalse(makesWayForDrag(card(PanelDetent.EXPANDED), wide = false))
+        assertFalse(makesWayForDrag(card(PanelDetent.COLLAPSED), wide = false))
+    }
+
     @Test fun areaWorksCountsVisibleSpotsPerWorkMostFirst() {
         val points = listOf(point(1, "a"), point(1, "b"), point(2, "c"), point(2, "d"), point(2, "e"), point(3, "f"))
         val byId = points.associateBy { it.id }
