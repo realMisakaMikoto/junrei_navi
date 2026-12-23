@@ -1,10 +1,11 @@
 package cn.anitabi.navigator.ui.navigation
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -29,10 +30,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
@@ -105,8 +109,9 @@ private val BANNER_MAX_WIDTH = 440.dp
 
 /**
  * Everything that floats on the map: what to do next at the top, the ways to look at the map at
- * the end side, and the way back to the user next to the card. [onBannerHeight] tells how much
- * of the map's top the banner covers.
+ * the end side, and the way back to the user next to the card. None of them lies on another, not
+ * even in a low window or with large text. [onBannerHeight] tells how much of the map's top the
+ * banner covers.
  */
 @Composable
 internal fun BoxScope.NavigationOverlay(
@@ -120,36 +125,41 @@ internal fun BoxScope.NavigationOverlay(
     onBannerHeight: (Dp) -> Unit,
 ) {
     val banner = navigationBanner(plan, state, rememberNewProblem(state.errorMessage))
-    FloatingBanner(banner, insets, Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter), onBannerHeight)
+    // The tallest one so far, so that in a low window the buttons do not change places at every turn.
+    var tallestBanner by remember { mutableStateOf(0.dp) }
+    FloatingBanner(banner, insets, Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter)) { height ->
+        tallestBanner = maxOf(tallestBanner, height)
+        onBannerHeight(height)
+    }
     if (kind == NavigationKind.RECOVER) return
 
     val isAfloat = wide || !insets.expanded
-    val bottom = insets.liveBottom + if (wide) Space.l else Space.m
-    AnimatedVisibility(
-        isAfloat && map.isAway && state.currentLocation != null,
-        Modifier.align(Alignment.BottomStart).padding(start = insets.start, bottom = bottom - FLOAT_INSET),
-        enter = Motion.popIn,
-        exit = Motion.popOut,
+    val aboveCard = insets.liveBottom + (if (wide) Space.l else Space.m) - FLOAT_INSET
+    Row(
+        Modifier
+            .align(Alignment.BottomStart)
+            .fillMaxWidth()
+            .below(tallestBanner)
+            .padding(start = insets.start, end = insets.end, bottom = aboveCard),
+        verticalAlignment = Alignment.Bottom,
     ) {
-        MapPill(
-            GuidanceCopy.RECENTER,
-            Icons.Rounded.MyLocation,
-            { map.view = GuidanceView.FOLLOW },
-            Modifier
-                .padding(start = PILL_START, top = FLOAT_INSET, end = FLOAT_INSET, bottom = FLOAT_INSET)
-                .testTag(TestTags.NAVIGATION_RECENTER),
-        )
-    }
-    AnimatedVisibility(isAfloat, Modifier.align(Alignment.BottomEnd), enter = Motion.popIn, exit = Motion.popOut) {
+        // The buttons are measured first, and the words of the pill take what they leave.
+        Box(Modifier.weight(1f)) {
+            RecenterPill(isAfloat && map.isAway && state.currentLocation != null) { map.view = GuidanceView.FOLLOW }
+        }
         GuidanceControls(
+            isAfloat,
             map,
             settings,
             canTurn = state.isRunning && kind == NavigationKind.ROAD,
             hasVoice = state.isRunning,
-            Modifier.padding(start = FLOAT_INSET, top = FLOAT_INSET, end = insets.end + FLOAT_INSET, bottom = bottom),
         )
     }
 }
+
+/** Keeps clear of a [banner] of this height, which has the status bar in it, or of that bar alone. */
+private fun Modifier.below(banner: Dp): Modifier =
+    if (banner > FLOAT_INSET) padding(top = banner - FLOAT_INSET) else statusBarsPadding()
 
 @Composable
 private fun FloatingBanner(banner: NavigationBanner?, insets: SheetInsets, modifier: Modifier, onHeight: (Dp) -> Unit) {
@@ -172,34 +182,85 @@ private fun FloatingBanner(banner: NavigationBanner?, insets: SheetInsets, modif
 }
 
 @Composable
+private fun RecenterPill(isShown: Boolean, onClick: () -> Unit) {
+    AnimatedVisibility(isShown, enter = Motion.popIn, exit = Motion.popOut) {
+        MapPill(
+            GuidanceCopy.RECENTER,
+            Icons.Rounded.MyLocation,
+            onClick,
+            Modifier
+                .padding(start = PILL_START, top = FLOAT_INSET, end = FLOAT_INSET, bottom = FLOAT_INSET)
+                .testTag(TestTags.NAVIGATION_RECENTER),
+        )
+    }
+}
+
+@Composable
 private fun GuidanceControls(
+    isShown: Boolean,
     map: GuidanceMapState,
     settings: GuidanceSettings,
     canTurn: Boolean,
     hasVoice: Boolean,
-    modifier: Modifier,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s)) {
-        if (canTurn) {
-            ControlButton(
-                // The needle points to north on screen.
-                Icons.Rounded.Navigation,
-                if (settings.isHeadingUp) GuidanceCopy.NORTH_UP else GuidanceCopy.HEADING_UP,
-                TestTags.NAVIGATION_ORIENTATION,
-                turn = -map.bearing,
-            ) {
-                settings.onHeadingUpChange(!settings.isHeadingUp)
-                map.view = GuidanceView.FOLLOW
+    AnimatedVisibility(isShown, enter = Motion.popIn, exit = Motion.popOut) {
+        CornerButtons(Modifier.padding(FLOAT_INSET)) {
+            if (canTurn) {
+                ControlButton(
+                    // The needle points to north on screen.
+                    Icons.Rounded.Navigation,
+                    if (settings.isHeadingUp) GuidanceCopy.NORTH_UP else GuidanceCopy.HEADING_UP,
+                    TestTags.NAVIGATION_ORIENTATION,
+                    turn = -map.bearing,
+                ) {
+                    settings.onHeadingUpChange(!settings.isHeadingUp)
+                    map.view = GuidanceView.FOLLOW
+                }
+            }
+            if (hasVoice) {
+                ControlButton(
+                    if (settings.isVoiceOn) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                    if (settings.isVoiceOn) GuidanceCopy.VOICE_OFF else GuidanceCopy.VOICE_ON,
+                    TestTags.NAVIGATION_VOICE,
+                ) { settings.onVoiceChange(!settings.isVoiceOn) }
+            }
+            ControlButton(Icons.Rounded.ZoomOutMap, GuidanceCopy.OVERVIEW, TestTags.NAVIGATION_OVERVIEW, onClick = map::showOverview)
+        }
+    }
+}
+
+/**
+ * Buttons one above the other in the corner at the end. Where the height does not do for all of
+ * them, as in a split screen, the upper ones stand beside the lower ones, see [cornerSteps].
+ */
+@Composable
+private fun CornerButtons(modifier: Modifier, buttons: @Composable () -> Unit) {
+    Layout(buttons, modifier) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(Constraints()) }
+        val side = Size.touch.roundToPx()
+        val step = side + Space.s.roundToPx()
+        val steps = cornerSteps(placeables.size, constraints.maxHeight, side, step)
+        val width = side + step * (steps.maxOfOrNull { it.x } ?: 0)
+        // With less room than one button takes it covers what lies above it rather than the card.
+        val height = (side + step * (steps.maxOfOrNull { it.y } ?: 0)).coerceAtMost(constraints.maxHeight)
+        layout(width, height) {
+            placeables.forEachIndexed { index, button ->
+                button.placeRelative(width - side - step * steps[index].x, height - side - step * steps[index].y)
             }
         }
-        if (hasVoice) {
-            ControlButton(
-                if (settings.isVoiceOn) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
-                if (settings.isVoiceOn) GuidanceCopy.VOICE_OFF else GuidanceCopy.VOICE_ON,
-                TestTags.NAVIGATION_VOICE,
-            ) { settings.onVoiceChange(!settings.isVoiceOn) }
-        }
-        ControlButton(Icons.Rounded.ZoomOutMap, GuidanceCopy.OVERVIEW, TestTags.NAVIGATION_OVERVIEW, onClick = map::showOverview)
+    }
+}
+
+/**
+ * How many buttons away from the corner each of [count] stands, sideways and up: the last one in the
+ * corner itself and the others above it while [room] lasts, then in the next column from below. A
+ * button is [side] high, and the next one begins a [step] further on.
+ */
+internal fun cornerSteps(count: Int, room: Int, side: Int, step: Int): List<IntOffset> {
+    val rows = ((room - side) / step + 1).coerceAtLeast(1)
+    return List(count) { index ->
+        val before = count - 1 - index
+        IntOffset(before / rows, before % rows)
     }
 }
 

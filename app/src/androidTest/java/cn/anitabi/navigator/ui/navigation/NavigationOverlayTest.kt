@@ -2,6 +2,9 @@ package cn.anitabi.navigator.ui.navigation
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
@@ -39,6 +42,7 @@ class NavigationOverlayTest {
     @get:Rule val composeRule = createComposeRule()
 
     private val map = GuidanceMapState(GuidanceView.FOLLOW)
+    private var state by mutableStateOf(onTheWay())
     private val buttons = listOf(TestTags.NAVIGATION_ORIENTATION, TestTags.NAVIGATION_VOICE, TestTags.NAVIGATION_OVERVIEW)
 
     @Test
@@ -68,6 +72,35 @@ class NavigationOverlayTest {
     }
 
     @Test
+    fun inTheUpperHalfOfTheScreenNothingLiesOnAnotherThing() {
+        map.view = GuidanceView.FREE
+        show(411.dp, 400.dp, SheetInsets(liveBottom = 150.dp, settledBottom = 150.dp, start = 0.dp, expanded = false), wide = false)
+        assertNothingOverlaps()
+    }
+
+    @Test
+    fun onItsSideWithLargeTextNothingLiesOnAnotherThing() {
+        map.view = GuidanceView.FREE
+        state = onTheWay(LONG_TURN)
+        val insets = SheetInsets(liveBottom = 24.dp, settledBottom = 24.dp, start = 380.dp, expanded = false)
+        show(760.dp, 360.dp, insets, wide = true, fontScale = 1.3f)
+        assertNothingOverlaps()
+    }
+
+    @Test
+    fun theButtonsDoNotChangePlacesAtEveryTurn() {
+        // High enough for all of them under a short banner, but not under a tall one.
+        state = onTheWay(LONG_TURN)
+        show(411.dp, 440.dp, SheetInsets(liveBottom = 150.dp, settledBottom = 150.dp, start = 0.dp, expanded = false), wide = false)
+        val under = buttons.map(::bounds)
+        val tall = bounds(TestTags.NAVIGATION_BANNER)
+        state = onTheWay(then = null)
+        composeRule.waitForIdle()
+        assertTrue("The banner has to be lower now", bounds(TestTags.NAVIGATION_BANNER).bottom < tall.bottom)
+        assertEquals(under, buttons.map(::bounds))
+    }
+
+    @Test
     fun everyTapOnTheWholeWayAsksForIt() {
         show(400.dp, 760.dp, SheetInsets(liveBottom = 300.dp, settledBottom = 300.dp, start = 0.dp, expanded = false), wide = false)
         repeat(2) { composeRule.onNodeWithTag(TestTags.NAVIGATION_OVERVIEW).performClick() }
@@ -79,25 +112,40 @@ class NavigationOverlayTest {
 
     private fun bounds(tag: String): DpRect = composeRule.onNodeWithTag(tag).assertIsDisplayed().getUnclippedBoundsInRoot()
 
-    private fun show(width: Dp, height: Dp, insets: SheetInsets, wide: Boolean) = composeRule.setContentIn(width, height) {
-        Box(Modifier.fillMaxSize().testTag(WINDOW)) {
-            NavigationOverlay(plan(), onTheWay(), NavigationKind.ROAD, map, GuidanceSettings(), insets, wide) {}
+    private fun assertNothingOverlaps() {
+        // The banner's words lie inside its plate, which reaches this much further down.
+        val plate = bounds(TestTags.NAVIGATION_BANNER).let { DpRect(it.left - 16.dp, it.top - 12.dp, it.right + 16.dp, it.bottom + 12.dp) }
+        val shown = listOf(TestTags.NAVIGATION_BANNER to plate) + (buttons + TestTags.NAVIGATION_RECENTER).map { it to bounds(it) }
+        shown.forEachIndexed { index, (tag, one) ->
+            shown.drop(index + 1).forEach { (otherTag, other) ->
+                val apart = one.right <= other.left || other.right <= one.left || one.bottom <= other.top || other.bottom <= one.top
+                assertTrue("$tag at $one lies on $otherTag at $other", apart)
+            }
         }
     }
 
+    private fun show(width: Dp, height: Dp, insets: SheetInsets, wide: Boolean, fontScale: Float = 1f) =
+        composeRule.setContentIn(width, height, fontScale) {
+            Box(Modifier.fillMaxSize().testTag(WINDOW)) {
+                NavigationOverlay(plan(), state, NavigationKind.ROAD, map, GuidanceSettings(), insets, wide) {}
+            }
+        }
+
     private companion object {
         const val WINDOW = "window"
+        const val TURN = "左转，进入合成路"
+        const val LONG_TURN = "在合成一丁目路口左转，进入合成大道北段，再走到合成站前"
         val start = GeoPoint(35.0, 139.0)
         val place = PilgrimagePoint("a", "《合成作品》· 合成站一", GeoPoint(35.006, 139.0))
 
-        fun onTheWay() = NavigationRuntimeState(
+        fun onTheWay(turn: String = TURN, then: TurnKind? = TurnKind.RIGHT) = NavigationRuntimeState(
             plan = plan(),
             progress = NavigationProgress("synthetic-overlay", state = NavigationState.NAVIGATING),
             currentLocation = start,
             remainingDistanceMeters = 650.0,
-            instruction = "左转，进入合成路",
+            instruction = turn,
             isRunning = true,
-            guidance = Guidance(TurnKind.LEFT, "左转，进入合成路", 120.0, then = TurnKind.RIGHT, isInstructionAhead = true),
+            guidance = Guidance(TurnKind.LEFT, turn, 120.0, then = then, isInstructionAhead = true),
         )
 
         fun plan() = TourPlan(
