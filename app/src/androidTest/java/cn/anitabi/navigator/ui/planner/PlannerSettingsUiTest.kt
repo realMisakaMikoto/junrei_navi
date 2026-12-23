@@ -2,15 +2,20 @@ package cn.anitabi.navigator.ui.planner
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -24,8 +29,10 @@ import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
+import cn.anitabi.navigator.ui.copy.SheetCopy
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import java.time.LocalDate
 import java.time.LocalTime
@@ -169,6 +176,33 @@ class PlannerSettingsUiTest {
             choose("Place 299")
         }
         composeRule.runOnIdle { assertEquals(listOf("p299", "p299"), changes) }
+    }
+
+    /** Turning the phone makes the page anew. */
+    @Test
+    fun theCardIsAsFarOpenAsItWasOnceThePhoneIsTurned() {
+        val page = StateRestorationTester(composeRule)
+        page.setContent {
+            AnitabiTheme {
+                Box(Modifier.requiredSize(360.dp, 640.dp)) {
+                    PlannerScreen(
+                        state = PlannerUiState(
+                            anime = Anime(7, "Synthetic work"),
+                            selectedPoints = List(2) { PilgrimagePoint("p$it", "Place $it", GeoPoint(1.0, it.toDouble())) },
+                        ),
+                        actions = PlannerActions(),
+                    )
+                }
+            }
+        }
+        val handle = composeRule.onNodeWithTag(TestTags.SHEET_HANDLE)
+        handle.assert(hasStateDescription(SheetCopy.HALF_OPEN)).performClick()
+
+        page.emulateSavedInstanceStateRestore()
+        handle.assert(hasStateDescription(CommonCopy.UNFOLDED))
+        // Every page of the card has its own place.
+        composeRule.onNodeWithText(PlannerCopy.STAY).performClick()
+        handle.assert(hasStateDescription(SheetCopy.HALF_OPEN))
     }
 
     private fun choose(place: String) {

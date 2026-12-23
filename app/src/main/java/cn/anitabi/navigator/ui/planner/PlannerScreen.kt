@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -81,7 +80,7 @@ internal fun PlannerScreen(
 ) {
     var layer by rememberSaveable { mutableStateOf(PlannerLayer.SETTINGS) }
     var askedTime by rememberSaveable { mutableStateOf<TransitTimeMode?>(null) }
-    val detents = remember { mutableStateMapOf<String, PanelDetent>() }
+    var detents by rememberSaveable { mutableStateOf(emptyMap<String, PanelDetent>()) }
     val settingsScroll = rememberScrollState()
     val settingsPlace = remember(settingsScroll) { SettingsPlace(settingsScroll) }
     val plan = state.plan
@@ -100,7 +99,7 @@ internal fun PlannerScreen(
         }
         SheetScaffold(
             detent = detents[page.key] ?: PanelDetent.HALF,
-            onDetentChange = { detents[page.key] = it },
+            onDetentChange = { detents = detents + (page.key to it) },
             mediumRatio = SheetRatios.of(page.kind),
             wide = isSidePanel(maxWidth, maxHeight),
             layerKey = page.key,
