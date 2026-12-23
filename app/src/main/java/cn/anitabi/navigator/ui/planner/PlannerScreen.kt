@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,6 +89,8 @@ internal fun PlannerScreen(
     val shown = state.withinTransitLimits()
     val toSettings = { layer = PlannerLayer.SETTINGS }
 
+    // An option may have been opened while the route was looked up. Closing the route leads past it.
+    LaunchedEffect(plan != null) { if (plan != null) toSettings() }
     BackHandler(enabled = plan != null, onBack = actions.onCloseRoute)
     BackHandler(enabled = page.isOption, onBack = toSettings)
 
@@ -112,16 +115,11 @@ internal fun PlannerScreen(
     }
     // After the app was ended the settings are read again, and until then this is no trip by public transport.
     val mode = askedTime.takeIf { state.mode == TravelMode.TRANSIT } ?: return
-    TimeQuestion(
-        shown,
-        mode,
-        onAnswer = { day, time ->
-            askedTime = null
-            actions.onTransitScheduleChange(mode, day, time)
-            toSettings()
-        },
-        onDismiss = { askedTime = null },
-    )
+    TimeQuestion(shown, mode, onDismiss = { askedTime = null }) { day, time ->
+        askedTime = null
+        actions.onTransitScheduleChange(mode, day, time)
+        toSettings()
+    }
 }
 
 /** What the card shows, how far it opens for it, and how deep that lies: a deeper page comes in from below. */

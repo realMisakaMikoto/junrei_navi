@@ -49,8 +49,8 @@ private val DIAL_HEIGHT = 372.dp
 internal fun TimeQuestion(
     state: PlannerUiState,
     mode: TransitTimeMode,
-    onAnswer: (LocalDate, LocalTime) -> Unit,
     onDismiss: () -> Unit,
+    onAnswer: (LocalDate, LocalTime) -> Unit,
 ) {
     val zone = transitZone(state.transitZoneId)
     var day by rememberSaveable { mutableStateOf<LocalDate?>(null) }

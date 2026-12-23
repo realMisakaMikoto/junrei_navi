@@ -6,9 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -122,7 +121,7 @@ private fun openSettingsFor(context: Context, problem: PlannerProblem): Boolean 
 /** A plain page shown while the planner restores its settings, and when it cannot: [problem] says why. */
 @Composable
 private fun PlannerRestorePage(problem: String?, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize().background(LocalAppColors.current.surface).statusBarsPadding().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(LocalAppColors.current.surface).safeDrawingPadding()) {
         SheetHeader(DraftCopy.RESTORING_TITLE, Modifier.padding(horizontal = Space.l), closeLabel = CommonCopy.CLOSE, onClose = onBack)
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.l, vertical = Space.m),

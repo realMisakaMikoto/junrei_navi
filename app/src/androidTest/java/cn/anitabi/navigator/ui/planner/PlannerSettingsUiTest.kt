@@ -22,9 +22,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TransitTravelMode
@@ -204,6 +207,36 @@ class PlannerSettingsUiTest {
         composeRule.onNodeWithText(PlannerCopy.STAY).performClick()
         handle.assert(hasStateDescription(SheetCopy.HALF_OPEN))
     }
+
+    /** Looking a route up takes a while, and the options can be read meanwhile. */
+    @Test
+    fun closingARouteShowsTheSettingsWhateverPageWasOpenWhenItCame() {
+        val places = List(2) { PilgrimagePoint("p$it", "Place $it", GeoPoint(1.0, it.toDouble())) }
+        val settings = PlannerUiState(anime = Anime(7, "Synthetic work"), selectedPoints = places)
+        var state by mutableStateOf(settings.copy(isLoading = true))
+        composeRule.setContent {
+            AnitabiTheme { PlannerScreen(state, PlannerActions(onCloseRoute = { state = settings })) }
+        }
+        composeRule.onNodeWithText(PlannerCopy.STAY).performScrollTo().performClick()
+        composeRule.onNodeWithText(PlannerCopy.STAY_QUESTION).assertIsDisplayed()
+
+        state = settings.copy(plan = routeThrough(places), draftOrder = places)
+        composeRule.onNodeWithTag(TestTags.SHEET_CLOSE).performClick()
+        composeRule.onNodeWithText(PlannerCopy.GENERATE).assertIsDisplayed()
+    }
+
+    private fun routeThrough(places: List<PilgrimagePoint>) = TourPlan(
+        id = "route",
+        anime = Anime(7, "Synthetic work"),
+        selectedPoints = places,
+        orderedPoints = places,
+        legs = emptyList(),
+        mode = TravelMode.WALK,
+        objective = RouteObjective.FASTEST,
+        endPolicy = EndPolicy.OPEN,
+        estimatedDurationSeconds = 2_520.0,
+        attribution = emptyList(),
+    )
 
     private fun choose(place: String) {
         composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(place))
