@@ -10,6 +10,7 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.core.routing.NoRouteException
 import cn.anitabi.navigator.core.routing.ProviderAwareRoadRoutingProvider
 import cn.anitabi.navigator.core.routing.ProviderAwareTransitJourneyProvider
@@ -215,6 +216,29 @@ class ExternalMapFallbackTest {
         assertEquals(listOf("point-3", "point-1", "point-2"), saved.plan.orderedPoints.map { it.id })
         assertEquals(visited.copy(legIndex = 2), saved.progress)
         assertEquals("point-2", saved.plan.legs[2].destinationPointId)
+    }
+
+    @Test
+    fun `a trip stopped before its first place is led to its start by the map app`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        routes.failure = null
+        viewModel.generate()
+        advanceUntilIdle()
+        val plan = requireNotNull(viewModel.state.value.plan)
+        // Guidance in this app counts the start from the first moment, wherever the user is.
+        repository.save(plan, NavigationProgress(plan.id, completedPointIds = setOf("point-3"), state = NavigationState.PLANNED))
+
+        viewModel.configureSaved(requireNotNull(repository.get(plan.id)))
+        routes.failure = ApiException.UpstreamUnavailable()
+        viewModel.generate()
+        advanceUntilIdle()
+        viewModel.useExternalMap()
+        advanceUntilIdle()
+
+        val saved = requireNotNull(repository.get(plan.id))
+        assertEquals("point-3", saved.plan.legs[requireNotNull(saved.progress).legIndex].destinationPointId)
+        assertEquals(emptySet<String>(), saved.storedTour.completedPointIds)
+        assertTrue(saved.storedTour.isUnstarted)
     }
 
     @Test

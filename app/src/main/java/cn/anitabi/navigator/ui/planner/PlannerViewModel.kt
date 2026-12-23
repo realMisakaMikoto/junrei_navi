@@ -422,7 +422,7 @@ class PlannerViewModel(
         if (current.isLoading || current.isRestoringDraft) return
         launchPlanning({ plan }) { isCurrent ->
             val saved = restoredTour ?: return@launchPlanning keepNewTrip(plan, current, matchingDraftRevision(current), isCurrent)
-            val progress = plan.continueAfterVisitedStops(saved.currentProgress())
+            val progress = plan.continueAfterVisitedStops(saved.progressForMapApp())
             if (!storing { repository.saveReplannedIfCurrent(saved, plan, progress) }) throw ConcurrentTourUpdateException()
             val kept = requireNotNull(repository.get(plan.id))
             if (isCurrent()) showSavedRoute(ReplannedTrip(kept, plan, notices = emptyList()))

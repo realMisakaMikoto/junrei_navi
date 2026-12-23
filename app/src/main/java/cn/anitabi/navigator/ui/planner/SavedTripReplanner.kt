@@ -159,7 +159,13 @@ private fun SavedTour.withoutRoute(): TourPlan =
 
 /** The trip for a map app when no route service helps; null when it is over and there is nowhere left to go. */
 internal fun SavedTour.forMapApp(): TourPlan? =
-    currentProgress().takeUnless { it.isOver }?.let { withoutRoute().withVisitedStopsFirst(it).forExternalMap() }
+    progressForMapApp().takeUnless { it.isOver }?.let { withoutRoute().withVisitedStopsFirst(it).forExternalMap() }
+
+/** As far as the user really got: a start that was only counted is still to be reached with a map app. */
+internal fun SavedTour.progressForMapApp(): NavigationProgress {
+    val progress = currentProgress()
+    return if (progress.placesReached(storedTour).isEmpty()) progress.copy(completedPointIds = emptySet()) else progress
+}
 
 /**
  * Places the user really got to. With guidance in this app the start counts as reached as soon as a
