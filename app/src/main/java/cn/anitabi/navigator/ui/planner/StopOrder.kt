@@ -32,6 +32,7 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.PlaceName
 import cn.anitabi.navigator.core.model.placeNameOf
 import cn.anitabi.navigator.ui.copy.OrderCopy
+import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.design.IconAction
 import cn.anitabi.navigator.ui.design.LocalAppColors
@@ -41,10 +42,12 @@ import cn.anitabi.navigator.ui.design.ReorderableRow
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.StopMark
+import cn.anitabi.navigator.ui.design.TimelineEnd
 import cn.anitabi.navigator.ui.design.TimelineRow
 import cn.anitabi.navigator.ui.design.isLargeText
 import cn.anitabi.navigator.ui.design.nameLines
 import cn.anitabi.navigator.ui.design.rememberReorderState
+import cn.anitabi.navigator.ui.design.rowMotion
 
 /** The places in the order that may be moved: a chosen start stays first and a chosen end last. */
 internal fun PlannerUiState.movablePlaces(): IntRange {
@@ -60,19 +63,43 @@ internal fun rememberStopOrder(state: PlannerUiState, list: LazyListState, onMov
     return rememberReorderState(list, ids, state.movablePlaces(), onMove)
 }
 
-/** The places of a new trip in the order they are visited in, to be put in another one by hand. */
+/**
+ * The places of a new trip in the order they are visited in, to be put in another one by hand. A
+ * trip that begins where the user is, or leads back to its start, says so before and after them.
+ */
 internal fun LazyListScope.stopOrder(state: PlannerUiState, reorder: ReorderState) {
     val movable = state.movablePlaces()
+    val goesBack = state.endPolicy == EndPolicy.RETURN_TO_START
+    if (state.startsHere) item(key = "order:start") { TimelineEnd(PlannerCopy.START_CURRENT, isStart = true, rowMotion()) }
     itemsIndexed(state.draftOrder, key = { _, point -> point.id }) { index, point ->
-        ReorderStopRow(
-            point = point,
-            index = index,
-            count = state.draftOrder.size,
-            isLocked = index !in movable,
-            canMoveUp = !state.isLoading && index in movable && index - 1 in movable,
-            canMoveDown = !state.isLoading && index in movable && index + 1 in movable,
-            reorder = reorder,
-        )
+        val isFirst = index == 0 && !state.startsHere
+        val isLast = index == state.draftOrder.lastIndex && !goesBack
+        if (state.draftOrder.size == 1) {
+            OnlyStop(point, isFirst, isLast)
+        } else {
+            ReorderStopRow(
+                point = point,
+                index = index,
+                count = state.draftOrder.size,
+                isFirst = isFirst,
+                isLast = isLast,
+                isLocked = index !in movable,
+                canMoveUp = !state.isLoading && index in movable && index - 1 in movable,
+                canMoveDown = !state.isLoading && index in movable && index + 1 in movable,
+                reorder = reorder,
+            )
+        }
+    }
+    if (goesBack) item(key = "order:back") { TimelineEnd(PlannerCopy.END_BACK, isStart = false, rowMotion()) }
+}
+
+/** The one stop of a trip. There is no other to change places with, so it has nothing to move it by. */
+@Composable
+private fun LazyItemScope.OnlyStop(point: PilgrimagePoint, isFirst: Boolean, isLast: Boolean) {
+    TimelineRow(number = 1, StopMark.AHEAD, isFirst, isLast, rowMotion(), Size.rowMin) {
+        Column(Modifier.weight(1f).padding(vertical = Space.s).semantics(mergeDescendants = true) {}) {
+            StopName(placeNameOf(point.name))
+        }
     }
 }
 
@@ -86,6 +113,8 @@ private fun LazyItemScope.ReorderStopRow(
     point: PilgrimagePoint,
     index: Int,
     count: Int,
+    isFirst: Boolean,
+    isLast: Boolean,
     isLocked: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
@@ -108,8 +137,8 @@ private fun LazyItemScope.ReorderStopRow(
             number = index + 1,
             mark = StopMark.AHEAD,
             // Nothing joins a stop in the air to the ones it passes.
-            first = inTheAir || index == 0,
-            last = inTheAir || index == count - 1,
+            first = inTheAir || isFirst,
+            last = inTheAir || isLast,
             minHeight = Size.rowMin,
         ) {
             val arrows: @Composable RowScope.() -> Unit = {

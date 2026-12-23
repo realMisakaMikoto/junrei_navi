@@ -129,6 +129,37 @@ class StopOrderInstrumentedTest {
     }
 
     @Test
+    fun whereTheWayBeginsAndEndsIsToldAroundThePlacesAndStaysThere() {
+        showPreview(3, endPolicy = EndPolicy.RETURN_TO_START, useCurrentLocation = true)
+        assertOneBelowAnother(PlannerCopy.START_CURRENT, name(1), name(2), name(3), PlannerCopy.END_BACK)
+        row(1).assert(says(OrderCopy.position(1, 3)))
+
+        row(1).performTouchInput {
+            down(handle())
+            pull(-2_000f)
+            up()
+        }
+        assertEquals(listOf(1, 2, 3), order())
+        row(1).performTouchInput {
+            down(handle())
+            pull(2_000f)
+            up()
+        }
+        assertEquals(listOf(2, 3, 1), order())
+        assertOneBelowAnother(PlannerCopy.START_CURRENT, name(2), name(3), name(1), PlannerCopy.END_BACK)
+    }
+
+    @Test
+    fun aSinglePlaceIsReachedFromHereAndHasNothingToMoveItBy() {
+        showPreview(1, startPointId = id(1))
+        assertOneBelowAnother(PlannerCopy.START_CURRENT, name(1))
+        composeRule.onNodeWithText(PlannerCopy.END_BACK).assertDoesNotExist()
+        composeRule.onNodeWithText(PreviewCopy.ORDER).assertDoesNotExist()
+        listOf(PreviewCopy.MOVE_UP, PreviewCopy.MOVE_DOWN).forEach { composeRule.onNode(hasContentDescription(it)).assertDoesNotExist() }
+        row(1).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+    }
+
+    @Test
     fun theArrowsAndAScreenReaderMoveAPlaceByOne() {
         showPreview(4)
         composeRule.onNode(hasContentDescription(PreviewCopy.MOVE_DOWN) and hasAnyAncestor(hasText(name(2)))).performClick()
@@ -162,8 +193,13 @@ class StopOrderInstrumentedTest {
         WORKS.forEachIndexed { index, work -> row(index + 1).assertIsDisplayed().assert(hasText(work)) }
     }
 
-    private fun showPreview(count: Int, startPointId: String? = null, endPolicy: EndPolicy = EndPolicy.OPEN) {
-        state = previewState(count).copy(startPointId = startPointId, endPolicy = endPolicy)
+    private fun showPreview(
+        count: Int,
+        startPointId: String? = null,
+        endPolicy: EndPolicy = EndPolicy.OPEN,
+        useCurrentLocation: Boolean = false,
+    ) {
+        state = previewState(count).copy(startPointId = startPointId, endPolicy = endPolicy, useCurrentLocation = useCurrentLocation)
         composeRule.setContent {
             AnitabiTheme {
                 RoutePreviewDetails(
@@ -211,6 +247,11 @@ class StopOrderInstrumentedTest {
     private fun order(): List<Int> = composeRule.runOnIdle { state.draftOrder.map { it.id.drop(1).toInt() } }
 
     private fun says(description: String) = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, description)
+
+    private fun assertOneBelowAnother(vararg texts: String) {
+        val tops = texts.map { composeRule.onNodeWithText(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top }
+        assertEquals(texts.toList().toString(), tops.sorted(), tops)
+    }
 
     private fun TouchInjectionScope.handle() = Offset(right - 20.dp.toPx(), centerY)
 

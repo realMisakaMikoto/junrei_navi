@@ -164,8 +164,11 @@ internal fun RoutePreviewDetails(
                 }
             }
             item(key = "preview:order") { SectionTitle(if (canReorder) PreviewCopy.ORDER else NavigationCopy.STOPS, rowMotion()) }
-            if (!canReorder) item(key = "preview:stops") { TripStopList(state.draftOrder, state.completedPointIds, rowMotion()) }
-            if (canReorder) stopOrder(state, order)
+            if (state.isSavedTrip) {
+                item(key = "preview:stops") { TripStopList(state.draftOrder, state.completedPointIds, rowMotion()) }
+            } else {
+                stopOrder(state, order)
+            }
             item(key = "preview:source") {
                 // Route attribution stays visible under the stop list.
                 RouteCredits(plan, rowMotion().padding(top = Space.l))
