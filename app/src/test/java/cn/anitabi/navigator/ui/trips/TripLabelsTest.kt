@@ -58,9 +58,8 @@ class TripLabelsTest {
     private fun stored(state: NavigationState, vararg reached: String) =
         StoredTourV2.from(plan, NavigationProgress("t", completedPointIds = reached.toSet(), state = state))
 
-    private fun summary(savedAt: LocalDateTime): String = tripSummary(
-        TripRecord(SavedTour(StoredTourV2.from(plan, null), plan, null, routeNeedsRefresh = true), savedAt.atZone(zone).toInstant().toEpochMilli()),
-        today,
-        zone,
-    )
+    private fun summary(savedAt: LocalDateTime): String {
+        val trip = SavedTour(StoredTourV2.from(plan, null), plan, null, routeNeedsRefresh = true)
+        return tripSummary(TripRecord(trip, savedAt.atZone(zone).toInstant().toEpochMilli()), today, zone)
+    }
 }

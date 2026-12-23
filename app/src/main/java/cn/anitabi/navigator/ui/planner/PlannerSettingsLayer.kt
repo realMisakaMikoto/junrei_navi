@@ -157,7 +157,13 @@ private fun GenerateAction(state: PlannerUiState, actions: PlannerActions) {
     if (state.isLoading) {
         PlanningInProgress(loadingRouteLabel(state), actions.onCancel)
     } else {
-        InkButton(PlannerCopy.GENERATE, actions.onGenerate, Modifier.fillMaxWidth(), enabled = state.canGenerate, icon = Icons.Rounded.Route)
+        InkButton(
+            PlannerCopy.GENERATE,
+            actions.onGenerate,
+            Modifier.fillMaxWidth(),
+            enabled = state.canGenerate,
+            icon = Icons.Rounded.Route,
+        )
     }
 }
 

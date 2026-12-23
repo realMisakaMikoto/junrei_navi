@@ -135,7 +135,8 @@ class SavedTripActionTest {
             draftId = "d", selectedAnimes = listOf(plan.anime), displayAnime = plan.anime, selectedPoints = stops,
             transitDate = "2026-12-22", transitTime = "09:00", transitZoneId = "UTC",
         )
-        fun lost(places: List<PilgrimagePoint>) = PlannerDraftState(initialized = true, draft = draft.copy(selectedPoints = places)).placesLostTo(trip)
+        fun lost(places: List<PilgrimagePoint>) =
+            PlannerDraftState(initialized = true, draft = draft.copy(selectedPoints = places)).placesLostTo(trip)
         // Its settings were changed after planning, but the places are the trip's own.
         assertEquals(0, lost(stops))
         assertEquals(0, lost(stops.take(2)))
