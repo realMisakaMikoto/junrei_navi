@@ -182,7 +182,7 @@ private fun LazyListScope.areaSection(works: List<AreaWork>, onSubject: (Long) -
 }
 
 /** The one row about the places as a whole, while there is something to say about them. */
-private fun LazyListScope.dataStatus(status: HomeDataStatus, onRefresh: () -> Unit) {
+internal fun LazyListScope.dataStatus(status: HomeDataStatus, onRefresh: () -> Unit) {
     if (status == HomeDataStatus.READY) return
     item(key = "status") {
         when (status) {

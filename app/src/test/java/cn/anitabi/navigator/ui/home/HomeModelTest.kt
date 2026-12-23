@@ -82,6 +82,17 @@ class HomeModelTest {
         assertFalse(makesWayForDrag(card(PanelDetent.COLLAPSED), wide = false))
     }
 
+    @Test fun backLowersTheFirstCardOnlyWhereItCoversTheMap() {
+        val first = { detent: PanelDetent -> DiscoveryPanelState().remember(PanelPresentation(detent)) }
+        assertTrue(isLoweredByBack(first(PanelDetent.EXPANDED), wide = false))
+        // The map is in sight already, so Back leaves the app.
+        assertFalse(isLoweredByBack(first(PanelDetent.HALF), wide = false))
+        assertFalse(isLoweredByBack(first(PanelDetent.COLLAPSED), wide = false))
+        assertFalse("a panel stands beside the map", isLoweredByBack(first(PanelDetent.EXPANDED), wide = true))
+        // Search opens at its full height, and Back closes it like every card that lies on another one.
+        assertFalse(isLoweredByBack(first(PanelDetent.EXPANDED).open(DiscoveryPanel.Search), wide = false))
+    }
+
     @Test fun areaWorksCountsVisibleSpotsPerWorkMostFirst() {
         val points = listOf(point(1, "a"), point(1, "b"), point(2, "c"), point(2, "d"), point(2, "e"), point(3, "f"))
         val byId = points.associateBy { it.id }
@@ -171,12 +182,28 @@ class HomeModelTest {
             ),
             selectedPointIds = setOf("1::a", "2::c"),
         )
-        val groups = tripGroups(selection)
+        val groups = tripGroups(selection, onMap = emptyMap())
         assertEquals(listOf(1L, 2L), groups.map { it.subjectId })
         assertEquals("Work one", groups[0].title)
         assertEquals("Two", groups[1].title)
         assertEquals(listOf("1::a"), groups[0].points.map { it.id })
         assertEquals("S-a", groups[0].points.single().name)
+    }
+
+    @Test fun theShotsOfOnePlaceAreToldApartInTheTrip() {
+        val chosen = listOf("a", "b", "c", "d", "gone").map { PilgrimagePoint(it, "Pier", GeoPoint(1.0, 2.0)) }
+        val selection = SearchUiState(
+            selectedAnimeData = mapOf(1L to PilgrimageData(Anime(1, "One"), chosen, chosen.size)),
+            selectedPointIds = chosen.mapTo(linkedSetOf()) { "1::${it.id}" },
+        )
+        val onMap = listOf(
+            point(1, "a", episode = "3", time = 492.0), point(1, "b", episode = "4"), point(1, "c", group = "Opening"),
+            // Nobody takes this one for another, so the part of the work it is from is not named.
+            point(1, "d", group = "Opening").copy(name = "Bench"),
+        ).associateBy { it.id }
+        val rows = tripGroups(selection, onMap).single().points
+        // Nothing more is known of a place that has left the public data, and of those of a work from Bangumi.
+        assertEquals(listOf("第 3 话 · 08:12", "第 4 话", "Opening", null, null), rows.map { it.shot })
     }
 
     @Test fun tripCheckNeedsSpotsOnOneMap() {

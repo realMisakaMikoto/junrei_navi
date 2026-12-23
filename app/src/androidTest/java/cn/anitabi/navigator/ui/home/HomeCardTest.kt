@@ -41,13 +41,20 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
+import androidx.test.espresso.Espresso
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.data.discovery.DiscoveryError
+import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.data.repository.PilgrimageData
+import cn.anitabi.navigator.data.series.SeriesGroup
+import cn.anitabi.navigator.data.series.SeriesResult
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
+import cn.anitabi.navigator.ui.copy.ScopeCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
@@ -137,6 +144,17 @@ class HomeCardTest {
     }
 
     @Test
+    fun backUncoversTheMapBeforeItLeavesTheApp() {
+        val harness = HomeHarness()
+        show(harness)
+        composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
+        composeRule.runOnIdle { assertEquals(PanelDetent.EXPANDED, harness.state.panel.presentation.detent) }
+        Espresso.pressBack()
+        composeRule.onNodeWithTag(TestTags.HOME).assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(PanelDetent.HALF, harness.state.panel.presentation.detent) }
+    }
+
+    @Test
     fun aTapOnTheHandlePutsTheKeyboardAway() {
         val harness = HomeHarness()
         show(harness)
@@ -170,6 +188,26 @@ class HomeCardTest {
         button.performTouchInput { doubleClick() }
         composeRule.runOnIdle { assertEquals(emptySet<String>(), harness.selectedIds) }
         button.assert(hasText(WorkCopy.ADD_ALL))
+    }
+
+    @Test
+    fun aDoubleTapKeepsAPlaceInTheTripAndAWorkOnTheMap() {
+        val harness = HomeHarness()
+        show(harness)
+        harness.open(DiscoveryPanel.Subject(101), series = SeriesResult.Found(SeriesGroup(listOf(101, 102))))
+        composeRule.onNodeWithTag(TestTags.WORK_PIN).performTouchInput { doubleClick() }
+        composeRule.runOnIdle { assertEquals(listOf(101L), harness.state.pinnedSubjectIds) }
+        composeRule.onNodeWithTag(TestTags.SERIES_PIN_ALL).performTouchInput { doubleClick() }
+        composeRule.runOnIdle { assertEquals(listOf(101L, 102L), harness.state.pinnedSubjectIds) }
+
+        harness.open(DiscoveryPanel.Point(id(101, 0)))
+        val add = composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT)
+        add.performTouchInput { doubleClick() }
+        composeRule.runOnIdle { assertEquals(setOf(id(101, 0)), harness.selectedIds) }
+        // Whoever has read the new words and taps means them.
+        composeRule.mainClock.advanceTimeBy(1_000)
+        add.performClick()
+        composeRule.runOnIdle { assertEquals(emptySet<String>(), harness.selectedIds) }
     }
 
     @Test
@@ -223,6 +261,31 @@ class HomeCardTest {
         answer(listOf(place))
         composeRule.onNodeWithText(place.name).assertIsDisplayed()
         composeRule.onNodeWithText(WorkCopy.LIST_ONLY).assertIsDisplayed()
+    }
+
+    @Test
+    fun theTripSaysWhichSceneEachPlaceIs() {
+        val (first, last) = listOf(id(101, 0), id(101, POINTS_PER_SUBJECT - 1))
+        val harness = HomeHarness(selected = setOf(first, last))
+        show(harness)
+        harness.open(DiscoveryPanel.Trip)
+        composeRule.onNodeWithTag(TestTags.pointRow(first)).assert(hasText(CommonCopy.episode(1)))
+        composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasTestTag(TestTags.pointRow(last)))
+        composeRule.onNodeWithTag(TestTags.pointRow(last)).assert(hasText(CommonCopy.episode(2)))
+    }
+
+    @Test
+    fun withoutThePlacesACardSaysThatInsteadOfThatThereAreNone() {
+        val failed = DiscoveryUiState(data = DiscoveryState(initialized = true, error = DiscoveryError.NETWORK))
+        val harness = HomeHarness(failed)
+        show(harness)
+        listOf({ harness.open(DiscoveryPanel.Shown) }, { harness.openSpot(listOf(id(101, 0), id(101, 1))) }).forEach { open ->
+            composeRule.runOnIdle { harness.refreshRequests = 0; open() }
+            composeRule.onNodeWithText(WorkCopy.COULD_NOT_LOAD).assertIsDisplayed()
+            composeRule.onNodeWithText(ScopeCopy.EMPTY).assertDoesNotExist()
+            composeRule.onNodeWithText(CommonCopy.RETRY).assertIsDisplayed().performClick()
+            composeRule.runOnIdle { assertEquals(1, harness.refreshRequests) }
+        }
     }
 
     @Test

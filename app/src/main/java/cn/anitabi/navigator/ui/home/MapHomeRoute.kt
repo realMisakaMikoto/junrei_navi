@@ -118,7 +118,8 @@ fun MapHomeRoute(
             onOverlap = viewModel::openOverlap,
             onCity = viewModel::openCity,
             onTogglePoint = togglePoint,
-            onRemoveSelected = selection::togglePoint,
+            // Tapped twice before the list is drawn again, the cross still takes the place out.
+            onRemoveSelected = { selection.removeSelections(setOf(it)) },
             onToggleRemotePoint = selection::toggleDiscoveryPoint,
             onAddAll = { id ->
                 val data = snapshot?.subjectSelection(id)

@@ -52,26 +52,15 @@ fun MapHomeScreen(
     val d = ui.discovery
     val panel = d.panel.current
     BackHandler(d.panel.canGoBack, actions.onBack)
-    val trace = LocalDiscoveryTrace.current
-    val shellDrawn = remember { AtomicBoolean(false) }
-    DisposableEffect(Unit) {
-        trace.mark(DiscoveryLoadPhase.DISCOVERY_ENTER)
-        onDispose { }
-    }
     val subjects = remember(d.data.snapshot?.subjects) { d.data.snapshot?.subjects.orEmpty().associateBy { it.id } }
     val toast = remember { mutableStateOf<String?>(null) }
     val message = shownMessage(ui, actions, toast)
     var bearing by remember { mutableFloatStateOf(0f) }
     val holder = rememberSaveableStateHolder()
-    BoxWithConstraints(
-        modifier.fillMaxSize().testTag(TestTags.HOME).drawWithContent {
-            drawContent()
-            // Application shell draw commands only; native basemap rendering is a separate event.
-            if (shellDrawn.compareAndSet(false, true)) trace.mark(DiscoveryLoadPhase.SHELL_DRAWN)
-        },
-    ) {
+    BoxWithConstraints(modifier.fillMaxSize().testTag(TestTags.HOME).tracingTheStart()) {
         val height = maxHeight
         val wide = isSidePanel(maxWidth, height)
+        BackHandler(isLoweredByBack(d.panel, wide)) { actions.onDetent(PanelDetent.HALF) }
         OpenForTyping(isTyping = panel == DiscoveryPanel.Search && !wide && isKeyboardUp(), actions.onDetent)
         val isLow = isTooLowForButtons(height, wide, LocalDensity.current.fontScale)
         val layer = layerSlots(LayerContext(ui, actions, subjects, isLow, toast = { toast.value = it }), panel)
@@ -96,6 +85,22 @@ fun MapHomeScreen(
                 ToastHost(message, free, inset = Space.s)
             },
         )
+    }
+}
+
+/** Tells the trace when the screen is there and when it is first drawn. */
+@Composable
+private fun Modifier.tracingTheStart(): Modifier {
+    val trace = LocalDiscoveryTrace.current
+    val isDrawn = remember { AtomicBoolean(false) }
+    DisposableEffect(Unit) {
+        trace.mark(DiscoveryLoadPhase.DISCOVERY_ENTER)
+        onDispose { }
+    }
+    return drawWithContent {
+        drawContent()
+        // Application shell draw commands only; native basemap rendering is a separate event.
+        if (isDrawn.compareAndSet(false, true)) trace.mark(DiscoveryLoadPhase.SHELL_DRAWN)
     }
 }
 

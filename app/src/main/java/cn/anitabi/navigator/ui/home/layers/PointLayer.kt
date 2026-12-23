@@ -77,7 +77,8 @@ internal fun pointLayer(ctx: LayerContext, pointId: String): LayerSlots {
         buttons = point?.let {
             {
                 val modifier = Modifier.fillMaxWidth().testTag(TestTags.DISCOVERY_POINT_SELECT)
-                val toggle = { ctx.actions.onTogglePoint(point) }
+                val isMeant = hasSettledOn(selected)
+                val toggle = { if (isMeant) ctx.actions.onTogglePoint(point) }
                 if (selected) OutlineButton(PointCopy.ADDED, toggle, modifier, icon = Icons.Rounded.Check)
                 else InkButton(PointCopy.ADD, toggle, modifier, icon = Icons.Rounded.Add)
             }
@@ -188,14 +189,19 @@ private fun SceneRow(work: String, color: Color, scene: String?, onClick: () -> 
 internal fun rememberSpotListState(d: DiscoveryUiState, onPresentation: (String, PanelPresentation) -> Unit): LazyListState =
     key(d.overlapIds) { rememberLayerListState(d.panel.current.key, d.panel.presentation, onPresentation) }
 
+/** The card is there again after a restart, and then nobody knows its places yet. */
+internal fun spotTitle(ctx: LayerContext, knownPlaces: Int): String =
+    if (knownPlaces == 0) ctx.missingTitle else PointCopy.overlap(knownPlaces)
+
 internal fun overlapLayer(ctx: LayerContext): LayerSlots {
     val points = ctx.discovery.overlapIds.mapNotNull(ctx.discovery.pointsById::get)
     val namesakes = namesakesAmong(points)
     return LayerSlots(
-        header = { SheetHeader(PointCopy.overlap(points.size), closeLabel = CommonCopy.CLOSE, onClose = ctx.actions.onBack) },
+        header = { SheetHeader(spotTitle(ctx, points.size), closeLabel = CommonCopy.CLOSE, onClose = ctx.actions.onBack) },
         body = {
             val listState = rememberSpotListState(ctx.discovery, ctx.actions.onPanelPresentation)
             LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
+                if (points.isEmpty()) missingRow(ctx)
                 items(points, key = { it.id }) { point ->
                     val subject = ctx.subjects[point.subjectId]
                     SpotRow(

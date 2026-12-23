@@ -33,8 +33,9 @@ internal fun LazyListScope.seriesSections(ctx: LayerContext, subjectId: Long) {
             GroupHeading(ScopeCopy.series(others.size), rowMotion(), trailing = {
                 val ids = members.map { it.id }
                 val all = pinned.containsAll(ids)
+                val isMeant = hasSettledOn(all)
                 TextAction(
-                    if (all) ScopeCopy.UNPIN else ScopeCopy.PIN_ALL, { actions.onSetPinned(ids, !all) },
+                    if (all) ScopeCopy.UNPIN else ScopeCopy.PIN_ALL, { if (isMeant) actions.onSetPinned(ids, !all) },
                     Modifier.testTag(TestTags.SERIES_PIN_ALL),
                 )
             })

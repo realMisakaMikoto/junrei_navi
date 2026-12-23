@@ -33,6 +33,7 @@ import cn.anitabi.navigator.ui.home.hasEpisodes
 import cn.anitabi.navigator.ui.home.spotTiming
 import cn.anitabi.navigator.ui.home.subjectGroups
 import cn.anitabi.navigator.ui.home.unselectedPoints
+import cn.anitabi.navigator.ui.home.workLine
 
 internal fun workLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
     val subject = ctx.subjects[subjectId]
@@ -42,7 +43,7 @@ internal fun workLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
         header = {
             ActionHeader(
                 title = subject?.name ?: ctx.missingTitle,
-                subtitle = subject?.let { listOfNotNull(it.city, CommonCopy.points(points.size)).joinToString(" · ") },
+                subtitle = subject?.let(::workLine),
                 onClose = ctx.actions.onBack,
                 color = subject?.let { workColor(it.color, subjectId) },
                 // Without a map on screen there is nothing the places could be framed on.
@@ -62,10 +63,11 @@ internal fun workLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
 @Composable
 private fun WorkActions(ctx: LayerContext, subjectId: Long, remaining: Int) {
     val pinned = subjectId in ctx.discovery.scope.pinnedIds
+    val isPinMeant = hasSettledOn(pinned)
     ButtonRow {
         OutlineButton(
             if (pinned) ScopeCopy.UNPIN else ScopeCopy.PIN,
-            onClick = { ctx.actions.onSetPinned(listOf(subjectId), !pinned) },
+            onClick = { if (isPinMeant) ctx.actions.onSetPinned(listOf(subjectId), !pinned) },
             modifier = Modifier.testTag(TestTags.WORK_PIN),
         )
         AllPlacesButton(ctx, subjectId, remaining, ctx.actions.onAddAll)

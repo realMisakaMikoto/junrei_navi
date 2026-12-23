@@ -3,13 +3,13 @@ package cn.anitabi.navigator.ui.home
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
-import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.core.model.mapProvider
 import cn.anitabi.navigator.core.model.reachedCount
+import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.data.discovery.DiscoveryError
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.data.discovery.DiscoveryState
@@ -27,6 +27,7 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.discovery.PanelPresentation
 import cn.anitabi.navigator.ui.discovery.map.boundsAround
+import cn.anitabi.navigator.ui.discovery.namesakesAmong
 import cn.anitabi.navigator.ui.search.SearchUiState
 
 /** Pure decisions behind the home card; no Compose, so they are tested on the JVM. */
@@ -74,6 +75,13 @@ internal fun showsTripRow(panel: DiscoveryPanelState, wide: Boolean): Boolean =
  */
 internal fun makesWayForDrag(panel: DiscoveryPanelState, wide: Boolean): Boolean =
     !wide && panel.presentation.detent == PanelDetent.HALF
+
+/**
+ * Whether Back lowers the card instead of leaving the app. The first card has nothing to go back
+ * to, but at its full height it covers the map, and that is what people want to see again.
+ */
+internal fun isLoweredByBack(panel: DiscoveryPanelState, wide: Boolean): Boolean =
+    !wide && !panel.canGoBack && panel.presentation.detent == PanelDetent.EXPANDED
 
 internal data class AreaWork(val subject: DiscoverySubject, val count: Int)
 
@@ -151,19 +159,31 @@ internal data class TripGroup(val anime: Anime, val points: List<TripPoint>) {
     val title: String get() = anime.nameCn ?: anime.name
 }
 
-/** [id] is the scoped selection id, the same string as the map's point id. */
-internal data class TripPoint(val id: String, val name: String, val imageUrl: String?, val coordinate: GeoPoint)
+/**
+ * [id] is the scoped selection id, the same string as the map's point id. [shot] tells the shots of
+ * one place apart, which all have its name; it is known of the places on the map only.
+ */
+internal data class TripPoint(
+    val id: String,
+    val name: String,
+    val imageUrl: String?,
+    val coordinate: GeoPoint,
+    val shot: String? = null,
+)
 
 /** Selected spots grouped by work, in the order the works were added. */
-internal fun tripGroups(selection: SearchUiState): List<TripGroup> =
-    selection.selectedAnimeData.values.mapNotNull { data ->
+internal fun tripGroups(selection: SearchUiState, onMap: Map<String, DiscoveryPoint>): List<TripGroup> {
+    val namesakes = namesakesAmong(selection.selectedPointIds.mapNotNull(onMap::get))
+    return selection.selectedAnimeData.values.mapNotNull { data ->
         val prefix = "${data.anime.subjectId}::"
         val points = data.points.mapNotNull { point ->
             val id = prefix + point.id
-            if (id in selection.selectedPointIds) TripPoint(id, point.name, point.imageUrl, point.coordinate) else null
+            if (id !in selection.selectedPointIds) null
+            else TripPoint(id, point.name, point.imageUrl, point.coordinate, onMap[id]?.let { shotLine(it, namesakes) })
         }
         if (points.isEmpty()) null else TripGroup(data.anime, points)
     }
+}
 
 internal data class TripCheck(val count: Int, val mixedRegions: Boolean) {
     val canPlan: Boolean get() = count >= 1 && !mixedRegions
@@ -247,7 +267,7 @@ internal fun homeNearby(discovery: DiscoveryUiState): HomeNearby? {
  */
 fun ongoingTrip(navigation: NavigationRuntimeState): OngoingTrip? {
     val plan = navigation.plan ?: return null
-    if (navigation.progress?.state == NavigationState.COMPLETED || navigation.progress?.state == NavigationState.ENDED) return null
+    if (navigation.progress?.isOver == true) return null
     if (isStoppedByUser(navigation)) return null
     val isPaused = navigation.progress?.isPaused == true
     val isUnderWay = navigation.isInHand || navigation.isRerouting || isPaused

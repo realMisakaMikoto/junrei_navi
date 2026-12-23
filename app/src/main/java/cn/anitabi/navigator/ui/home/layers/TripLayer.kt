@@ -50,7 +50,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 internal fun tripLayer(ctx: LayerContext): LayerSlots {
-    val groups = tripGroups(ctx.ui.selection)
+    val groups = tripGroups(ctx.ui.selection, ctx.discovery.pointsById)
     val check = tripCheck(groups.flatMap { it.points }, ctx.ui.classify)
     return ctx.slotsWithButtons(
         header = { TripHeader(ctx, check.count) },
@@ -74,6 +74,7 @@ internal fun tripLayer(ctx: LayerContext): LayerSlots {
                     items(group.points, key = { it.id }) { point ->
                         ListRow(
                             title = point.name,
+                            subtitle = point.shot,
                             onClick = { openChosen(ctx, group.anime, point.id) },
                             leading = { Thumb(point.imageUrl) },
                             trailing = {
