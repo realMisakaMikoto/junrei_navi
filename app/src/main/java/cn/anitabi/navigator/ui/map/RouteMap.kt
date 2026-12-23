@@ -51,6 +51,7 @@ import cn.anitabi.navigator.ui.design.MapPill
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.map.discoveryUserLocationColor
+import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.gestures.MoveGestureDetector
 import org.maplibre.android.gestures.StandardScaleGestureDetector
 import org.maplibre.android.maps.MapLibreMap
@@ -159,6 +160,7 @@ private class LiveRouteMap {
  * padding, so fitted routes, the followed user and the attribution all stay in the part of the
  * map that is free. The map fits its content again when the content or the settled padding
  * changes, until the user moves it to look closer; a button then brings the whole of it back.
+ * What they have moved it to is not lost when the phone is turned, although that makes a new map.
  *
  * [guidance] adds the user and turns the map into one that guides: it follows the user until
  * they move it themselves, which [onMovedByUser] reports, and the caller has the buttons.
@@ -177,14 +179,14 @@ internal fun RouteMap(
         UndrawableMessage(padding, modifier)
         return
     }
-    val live = remember { LiveRouteMap() }
-    val session = remember(live.map) { live.map?.let { RouteMapSession(MapLibreRouteCamera(it)) } }
-    val room = routeRoom(live.viewport, padding)
-    val margins = (guidance?.overviewMargins ?: PaddingValues(FRAME_MARGIN)).toPx(LocalDensity.current, LocalLayoutDirection.current)
-    val ahead = guidance?.overviewLegs ?: IntRange.EMPTY
-    val overview = remember(content, ahead, margins) { content.overview(ahead, margins) }
-    val look = rememberFreeLook(session, overview)
+    val overview = rememberOverview(content, guidance)
+    val look = rememberFreeLook(overview)
+    val aim = guidance?.aim(overview) ?: look.aim
     val onMoved = if (guidance == null) look::moved else onMovedByUser
+    val live = remember { LiveRouteMap() }
+    val last = rememberLastCamera(isMoved = aim is RouteAim.Leave)
+    val session = remember(live.map) { live.map?.let { RouteMapSession(MapLibreRouteCamera(it), left = last.position) } }
+    val room = routeRoom(live.viewport, padding)
 
     Box(modifier) {
         MapLibreMapView(
@@ -197,18 +199,29 @@ internal fun RouteMap(
             isPlaced = session?.isPlaced == true,
             messagePadding = padding,
         )
-        if (guidance == null) ShowAllPill(look, hasRoute = content.legs.isNotEmpty(), room, padding)
+        if (guidance == null && session?.isPlaced == true) ShowAllPill(look, hasRoute = content.legs.isNotEmpty(), room, padding)
     }
     DrawnRoute(live.style, content, guidance?.legIndex)
-    MapMoves(live.map, onMoved, onBearing)
+    MapMoves(live.map, onMoved) { camera ->
+        onBearing(camera.bearing.toFloat())
+        if (session?.isPlaced == true) last.position = camera
+    }
     if (guidance == null) {
-        RouteCameraEffects(session, room, look.aim)
+        RouteCameraEffects(session, room, aim)
     } else {
         val location = rememberLocationGlide(guidance.location).shown
         val heading = rememberUserHeading(guidance)
         GuidedUser(live.style, content, guidance, location, heading)
-        RouteCameraEffects(session, room, guidance.aim(overview), location, heading)
+        RouteCameraEffects(session, room, aim, location, heading)
     }
+}
+
+/** The frame around the way that is left, or around the whole route where nobody is guided. */
+@Composable
+private fun rememberOverview(content: RouteMapContent, guidance: MapGuidance?): RouteAim.Frame {
+    val margins = (guidance?.overviewMargins ?: PaddingValues(FRAME_MARGIN)).toPx(LocalDensity.current, LocalLayoutDirection.current)
+    val ahead = guidance?.overviewLegs ?: IntRange.EMPTY
+    return remember(content, ahead, margins) { content.overview(ahead, margins) }
 }
 
 /** The map's own credit stands at the start of the edge above the card. */
@@ -300,11 +313,11 @@ private fun Modifier.onSecondFinger(action: () -> Unit): Modifier {
     }
 }
 
-/** Tells when a finger moves the map, and how the map is turned. */
+/** Tells when a finger moves the map, and where the map looks whenever that changes. */
 @Composable
-private fun MapMoves(map: MapLibreMap?, onMovedByUser: () -> Unit, onBearing: (Float) -> Unit) {
+private fun MapMoves(map: MapLibreMap?, onMovedByUser: () -> Unit, onCamera: (CameraPosition) -> Unit) {
     val moved by rememberUpdatedState(onMovedByUser)
-    val turned by rememberUpdatedState(onBearing)
+    val looksAt by rememberUpdatedState(onCamera)
     DisposableEffect(map) {
         if (map == null) return@DisposableEffect onDispose {}
         // A double tap moves the camera and nothing else tells of it. A camera that follows is always
@@ -322,16 +335,16 @@ private fun MapMoves(map: MapLibreMap?, onMovedByUser: () -> Unit, onBearing: (F
             override fun onScale(detector: StandardScaleGestureDetector) = Unit
             override fun onScaleEnd(detector: StandardScaleGestureDetector) = Unit
         }
-        val turns = MapLibreMap.OnCameraMoveListener { turned(map.cameraPosition.bearing.toFloat()) }
+        val moves = MapLibreMap.OnCameraMoveListener { looksAt(map.cameraPosition) }
         map.addOnCameraMoveStartedListener(starts)
         map.addOnMoveListener(drags)
         map.addOnScaleListener(pinches)
-        map.addOnCameraMoveListener(turns)
+        map.addOnCameraMoveListener(moves)
         onDispose {
             map.removeOnCameraMoveStartedListener(starts)
             map.removeOnMoveListener(drags)
             map.removeOnScaleListener(pinches)
-            map.removeOnCameraMoveListener(turns)
+            map.removeOnCameraMoveListener(moves)
         }
     }
 }

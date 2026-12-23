@@ -25,6 +25,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,8 +67,8 @@ class GuidanceSettings(
 
 /** What the map under guidance looks at, and how it is turned. */
 @Stable
-internal class GuidanceMapState(private val initial: GuidanceView) {
-    var view by mutableStateOf(initial)
+internal class GuidanceMapState(private val initial: GuidanceView, view: GuidanceView = initial) {
+    var view by mutableStateOf(view)
     var bearing by mutableFloatStateOf(0f)
 
     /** How often [showOverview] was asked for. */
@@ -81,6 +84,28 @@ internal class GuidanceMapState(private val initial: GuidanceView) {
         overviewRequest++
     }
 }
+
+/**
+ * How the map is looked at in one part of the trip. It begins as suits that part, and what the user
+ * has made of it stays until the next one, also when the phone is turned.
+ */
+@Composable
+internal fun rememberGuidanceMap(planId: String, kind: NavigationKind, isInHand: Boolean): GuidanceMapState {
+    val part = "$planId ${kind.key} $isInHand"
+    val initial = initialView(kind, isInHand)
+    return rememberSaveable(part, saver = guidanceMapSaver(part, initial)) { GuidanceMapState(initial) }
+}
+
+/**
+ * Saves the view together with the [part] of the trip and brings it back for that part alone: the trip
+ * goes on while the screen is away, and the next part may have begun in the meantime.
+ */
+internal fun guidanceMapSaver(part: String, initial: GuidanceView): Saver<GuidanceMapState, Any> = listSaver(
+    save = { listOf(part, it.view.name) },
+    restore = { (savedPart, savedView) ->
+        GuidanceView.entries.firstOrNull { it.name == savedView && savedPart == part }?.let { GuidanceMapState(initial, it) }
+    },
+)
 
 /** Kept clear around floating things inside the part that moves, so their shadow moves with them. */
 private val FLOAT_INSET = Space.m

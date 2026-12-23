@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.navigation
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.GeoPoint
@@ -13,6 +14,7 @@ import cn.anitabi.navigator.ui.map.MapGuidance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -33,6 +35,19 @@ class NavigationMapGuidanceTest {
         map.showOverview()
         assertEquals(GuidanceView.OVERVIEW, map.view)
         assertNotEquals("The map has to notice it", first, guidance(map))
+    }
+
+    @Test
+    fun `turning the phone leaves the map where the user has moved it, until the next part of the trip`() {
+        val onTheRoad = guidanceMapSaver("road", GuidanceView.FOLLOW)
+        val moved = GuidanceMapState(GuidanceView.FOLLOW).apply { view = GuidanceView.FREE }
+        val saved = requireNotNull(with(onTheRoad) { SaverScope { true }.save(moved) })
+        val again = requireNotNull(onTheRoad.restore(saved))
+        assertEquals(GuidanceView.FREE, again.view)
+        assertTrue("The way back to the user is offered as before", again.isAway)
+
+        assertNull("the trip has gone on in the meantime", guidanceMapSaver("place", GuidanceView.OVERVIEW).restore(saved))
+        assertNull("saved by another version of the app", onTheRoad.restore(arrayListOf("road", "SIDEWAYS")))
     }
 
     @Test

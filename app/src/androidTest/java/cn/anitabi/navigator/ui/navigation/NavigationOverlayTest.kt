@@ -1,19 +1,28 @@
 package cn.anitabi.navigator.ui.navigation
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
@@ -32,6 +41,7 @@ import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.setContentIn
 import cn.anitabi.navigator.ui.sheet.SheetInsets
+import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -98,6 +108,30 @@ class NavigationOverlayTest {
         composeRule.waitForIdle()
         assertTrue("The banner has to be lower now", bounds(TestTags.NAVIGATION_BANNER).bottom < tall.bottom)
         assertEquals(under, buttons.map(::bounds))
+    }
+
+    @Test
+    fun turningThePhoneDoesNotTakeTheMapBackToTheUser() {
+        val page = StateRestorationTester(composeRule)
+        // Read whenever the page is made, and a phone that is turned makes it anew.
+        var isOnItsSide = false
+        lateinit var shown: GuidanceMapState
+        page.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                AnitabiTheme {
+                    val window = if (isOnItsSide) DpSize(800.dp, 360.dp) else DpSize(411.dp, 800.dp)
+                    Box(Modifier.requiredSize(window).consumeWindowInsets(WindowInsets.safeDrawing)) {
+                        NavigationScreen(plan(), state, NavigationActions()) { _, _, map -> shown = map }
+                    }
+                }
+            }
+        }
+        composeRule.runOnIdle { shown.view = GuidanceView.FREE }
+        isOnItsSide = true
+        page.emulateSavedInstanceStateRestore()
+        composeRule.runOnIdle { assertEquals(GuidanceView.FREE, shown.view) }
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).performClick()
+        composeRule.runOnIdle { assertEquals(GuidanceView.FOLLOW, shown.view) }
     }
 
     @Test

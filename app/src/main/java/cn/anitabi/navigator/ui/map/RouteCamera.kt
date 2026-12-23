@@ -15,6 +15,7 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPadding
 import kotlin.coroutines.cancellation.CancellationException
+import org.maplibre.android.camera.CameraPosition
 
 private const val LOG_TAG = "RouteCamera"
 
@@ -71,7 +72,10 @@ internal sealed interface RouteAim {
     @Immutable
     data class Follow(val framing: FollowFraming) : RouteAim
 
-    /** Whatever the user has moved the map to. A map that has shown nothing so far still opens on [opening]. */
+    /**
+     * Whatever the user has moved the map to. A map that takes the place of another goes on where that
+     * was left, and one that has shown nothing so far still opens on [opening].
+     */
     @Immutable
     data class Leave(val opening: Frame) : RouteAim
 }
@@ -95,28 +99,6 @@ internal fun MapGuidance.aim(overview: RouteAim.Frame): RouteAim = when {
     else -> overview.copy(request = overviewRequest)
 }
 
-/** What a map without guidance looks at: the [whole] route, until the user moves the map to look closer. */
-@Stable
-internal class FreeLook(private val whole: RouteAim.Frame) {
-    var isMoved by mutableStateOf(false)
-        private set
-
-    val aim: RouteAim get() = if (isMoved) RouteAim.Leave(whole) else whole
-
-    fun moved() {
-        isMoved = true
-    }
-
-    fun showAll() {
-        isMoved = false
-    }
-}
-
-/** What the user has moved the map to stays while the card moves; a new route, or a new map, is shown whole. */
-@Composable
-internal fun rememberFreeLook(session: RouteMapSession?, whole: RouteAim.Frame): FreeLook =
-    remember(session, whole) { FreeLook(whole) }
-
 /** What a route map's camera can do. Tests put another one in its place, because a map needs a device. */
 internal interface RouteCamera {
     /** Called for every new [room], also while the camera itself is left alone. */
@@ -125,13 +107,16 @@ internal interface RouteCamera {
     /** Shows all of [places] in what [clear] leaves of the map. */
     fun frame(places: List<GeoPoint>, clear: MapInsetsPx, isAnimated: Boolean)
 
+    /** Shows at once what another map has shown, in the middle of what [clear] leaves of this one. */
+    fun goTo(position: CameraPosition, clear: MapInsetsPx)
+
     /** Keeps the user in view until it is cancelled; [isJump] goes to them at once instead of moving there. */
     suspend fun follow(framing: FollowFraming, room: RouteRoom, location: State<GeoPoint?>, heading: State<Float?>, isJump: Boolean)
 }
 
-/** One map for as long as it exists. */
+/** One map for as long as it exists. [left] is where the one before it was left, if there was one. */
 @Stable
-internal class RouteMapSession(val camera: RouteCamera) {
+internal class RouteMapSession(val camera: RouteCamera, val left: CameraPosition? = null) {
     /** Whether the map is where it is meant to open. It is hidden until then, and its camera jumps. */
     var isPlaced by mutableStateOf(false)
 }
@@ -156,7 +141,7 @@ internal fun RouteCameraEffects(
             when (aim) {
                 is RouteAim.Follow -> session.camera.follow(aim.framing, room, location, heading, isJump = !session.isPlaced)
                 is RouteAim.Frame -> session.show(aim, room, location.value)
-                is RouteAim.Leave -> if (!session.isPlaced) session.show(aim.opening, room, location.value)
+                is RouteAim.Leave -> if (!session.isPlaced) session.open(aim.opening, room, location.value)
             }
         } catch (exception: CancellationException) {
             throw exception
@@ -171,6 +156,9 @@ internal fun RouteCameraEffects(
         session.isPlaced = true
     }
 }
+
+private fun RouteMapSession.open(opening: RouteAim.Frame, room: RouteRoom, user: GeoPoint?) =
+    if (left == null) show(opening, room, user) else camera.goTo(left, room.frameInsets)
 
 private fun RouteMapSession.show(frame: RouteAim.Frame, room: RouteRoom, user: GeoPoint?) {
     val insets = room.frameInsets
