@@ -71,4 +71,15 @@ class RowOrderTest {
         assertEquals(0f, speed(top = 335f, travelled = -5f), 0f)
         assertEquals(0f, speed(top = 5f, travelled = 5f), 0f)
     }
+
+    /** The lowest row in sight is nearly always cut by the edge, so it reaches deep into it before anyone has moved it. */
+    @Test
+    fun onlyWhatTheFingerAddsMakesTheListRunUnderARowThatLayAtTheEdge() {
+        fun speed(top: Float, travelled: Float) =
+            edgeSpeed(top, height = 60, windowHeight = 400f, travelled = travelled, zone = 20f, fastest = 700f)
+        assertEquals(35f, speed(top = 371f, travelled = 1f), 0.5f)
+        assertEquals(-35f, speed(top = -31f, travelled = -1f), 0.5f)
+        assertEquals(350f, speed(top = 380f, travelled = 10f), 0.5f)
+        assertEquals(-700f, speed(top = -60f, travelled = -30f), 0.5f)
+    }
 }

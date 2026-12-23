@@ -105,8 +105,8 @@ private fun LazyItemScope.OnlyStop(point: PilgrimagePoint, isFirst: Boolean, isL
 
 /**
  * One stop on the line of the order: its number, its name and the ways to move it. The handle or
- * a long press lifts it under the finger, the arrows move it by one place, and a screen reader
- * has the same moves as actions of the row. A fixed start or end is locked.
+ * a long press lifts it under the finger, each tap on an arrow moves it by one place, and a screen
+ * reader has the same moves as actions of the row. A fixed start or end is locked.
  */
 @Composable
 private fun LazyItemScope.ReorderStopRow(
@@ -143,8 +143,8 @@ private fun LazyItemScope.ReorderStopRow(
         ) {
             val arrows: @Composable RowScope.() -> Unit = {
                 // Both arrows keep their place on every row; the one with nowhere to go is only a faint mark.
-                MoveButton(Icons.Rounded.KeyboardArrowUp, PreviewCopy.MOVE_UP, canMoveUp) { reorder.nudge(point.id, -1) }
-                MoveButton(Icons.Rounded.KeyboardArrowDown, PreviewCopy.MOVE_DOWN, canMoveDown) { reorder.nudge(point.id, 1) }
+                MoveButton(Icons.Rounded.KeyboardArrowUp, PreviewCopy.MOVE_UP, canMoveUp) { reorder.tapArrow(point.id, -1) }
+                MoveButton(Icons.Rounded.KeyboardArrowDown, PreviewCopy.MOVE_DOWN, canMoveDown) { reorder.tapArrow(point.id, 1) }
             }
             // In large text the name needs the row to itself.
             val arrowsBelow = !isLocked && isLargeText()

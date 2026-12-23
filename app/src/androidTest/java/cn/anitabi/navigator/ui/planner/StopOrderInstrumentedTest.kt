@@ -13,6 +13,7 @@ import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollTo
@@ -109,6 +111,29 @@ class StopOrderInstrumentedTest {
         row(2).assertIsDisplayed().assert(says(OrderCopy.position(24, 24)))
     }
 
+    /** The lowest row in sight is mostly cut by the edge of the list, and no finger keeps quite still. */
+    @Test
+    fun theLowestPlaceInSightWaitsUnderARestingFingerAndIsPushedOnByOne() {
+        showPreview(24)
+        val lowest = lowestInSight()
+        val step = row(lowest).fetchSemanticsNode().size.height.toFloat()
+        row(lowest).performTouchInput {
+            down(handle())
+            repeat(6) {
+                moveBy(Offset(0f, if (it % 2 == 0) 3f else -3f))
+                advanceEventTime(500)
+            }
+        }
+        assertEquals((1..24).toList(), order())
+
+        row(lowest).performTouchInput {
+            pull(step)
+            up()
+        }
+        assertEquals((1..24).toMutableList().apply { add(lowest, removeAt(lowest - 1)) }, order())
+        row(lowest).assertIsDisplayed()
+    }
+
     @Test
     fun aChosenStartAndEndStayWhereTheyAre() {
         showPreview(5, startPointId = id(1), endPolicy = EndPolicy.FIXED)
@@ -167,6 +192,26 @@ class StopOrderInstrumentedTest {
         row(4).performCustomAccessibilityActionWithLabel(PreviewCopy.MOVE_UP)
         assertEquals(listOf(1, 3, 4, 2), order())
         row(4).assert(says(OrderCopy.position(3, 4)))
+    }
+
+    /** Here the list runs on under the place, which stays under the finger. */
+    @Test
+    fun tapsOnOneSpotMoveThePlaceOnInAListThatRunsOn() {
+        showPreview(24)
+        val before = row(3).fetchSemanticsNode().boundsInRoot.top
+        tapThreeTimes(PreviewCopy.MOVE_DOWN, 3)
+        assertEquals(listOf(1, 2, 4, 5, 6, 3, 7), order().take(7))
+        assertEquals("It has not left the finger", before, row(3).fetchSemanticsNode().boundsInRoot.top, 2f)
+    }
+
+    /** Here nothing can run on, so the place leaves the finger, and the places it passes come to lie there. */
+    @Test
+    fun tapsOnOneSpotMoveTheSamePlaceOnInAListThatFits() {
+        showPreview(5)
+        tapThreeTimes(PreviewCopy.MOVE_DOWN, 2)
+        assertEquals(listOf(1, 3, 4, 5, 2), order())
+        tapThreeTimes(PreviewCopy.MOVE_UP, 2)
+        assertEquals(listOf(1, 2, 3, 4, 5), order())
     }
 
     @Test
@@ -243,6 +288,21 @@ class StopOrderInstrumentedTest {
     private fun name(number: Int) = "第${number}处"
 
     private fun row(number: Int) = composeRule.onNodeWithText(name(number))
+
+    /** The last place whose handle still lies inside the list. */
+    private fun lowestInSight(): Int = (24 downTo 1).first { number ->
+        composeRule.onAllNodesWithText(name(number)).fetchSemanticsNodes().any { it.boundsInRoot.height > it.size.height * 0.6f }
+    }
+
+    /** Taps where the arrow of [number] lies now, whatever has come to lie there by the next tap. */
+    private fun tapThreeTimes(arrow: String, number: Int) {
+        val spot = composeRule.onNode(hasContentDescription(arrow) and hasAnyAncestor(hasText(name(number))))
+            .fetchSemanticsNode().boundsInRoot.center
+        repeat(3) {
+            composeRule.onRoot().performTouchInput { click(spot) }
+            composeRule.waitForIdle()
+        }
+    }
 
     private fun order(): List<Int> = composeRule.runOnIdle { state.draftOrder.map { it.id.drop(1).toInt() } }
 

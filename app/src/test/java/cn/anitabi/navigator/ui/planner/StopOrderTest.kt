@@ -59,7 +59,7 @@ class StopOrderTest {
     }
 
     private fun PlannerUiState.rows(): List<Any?> =
-        Rows().also { it.stopOrder(this, ReorderState(ListWindow(LazyListState()), edgeZone = 0f, fastestScroll = 0f)) }.keys
+        Rows().also { it.stopOrder(this, ReorderState(ListWindow(LazyListState()), 0f, 0f, 0f)) }.keys
 
     /** A list that only notes which rows it is given. */
     private class Rows : LazyListScope {

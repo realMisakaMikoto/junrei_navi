@@ -39,6 +39,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -63,9 +64,10 @@ internal val REORDER_HANDLE_WIDTH = Size.touch - ROW_BLEED
 internal fun rememberReorderState(list: LazyListState, order: List<Any>, allowed: IntRange, onMove: (Int, Int) -> Unit): ReorderState {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
-    val state = remember(list, density, haptics) {
+    val touchSlop = LocalViewConfiguration.current.touchSlop
+    val state = remember(list, density, haptics, touchSlop) {
         with(density) {
-            ReorderState(ListWindow(list), EDGE_ZONE.toPx(), FASTEST_SCROLL.toPx()) {
+            ReorderState(ListWindow(list), EDGE_ZONE.toPx(), FASTEST_SCROLL.toPx(), touchSlop) {
                 haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
             }
         }
