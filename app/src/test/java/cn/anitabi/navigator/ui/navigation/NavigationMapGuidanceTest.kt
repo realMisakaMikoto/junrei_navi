@@ -67,8 +67,19 @@ class NavigationMapGuidanceTest {
         assertEquals("Without a position there is nobody to come back to", edge, nowhere.calculateBottomPadding())
     }
 
-    private fun margins(kind: NavigationKind, state: NavigationRuntimeState): PaddingValues =
-        mapGuidance(plan, state, kind, GuidanceView.OVERVIEW, isHeadingUp = true).overviewMargins
+    @Test
+    fun `a trip that gets ready is shown as it will be on the way`() {
+        val onTheLastLeg = onTheWay.copy(progress = onTheWay.progress?.copy(legIndex = 1))
+        val gettingReady = onTheLastLeg.copy(isRunning = false, isPreparing = true)
+        val shown = wholeWay(NavigationKind.ROAD, onTheLastLeg)
+        assertEquals("The map would move once more when it begins", shown, wholeWay(NavigationKind.ROAD, gettingReady))
+        assertEquals("What is behind the user is not in the way that is left", 1..1, shown.overviewLegs)
+    }
+
+    private fun margins(kind: NavigationKind, state: NavigationRuntimeState): PaddingValues = wholeWay(kind, state).overviewMargins
+
+    private fun wholeWay(kind: NavigationKind, state: NavigationRuntimeState): MapGuidance =
+        mapGuidance(plan, state, kind, GuidanceView.OVERVIEW, isHeadingUp = true)
 
     private fun guidance(map: GuidanceMapState): MapGuidance =
         mapGuidance(plan, onTheWay, NavigationKind.ROAD, map.view, isHeadingUp = true, map.overviewRequest)
