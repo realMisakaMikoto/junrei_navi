@@ -3,7 +3,6 @@ package cn.anitabi.navigator.ui.map
 import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +34,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -174,7 +174,7 @@ internal fun RouteMap(
     onBearing: (Float) -> Unit = {},
 ) {
     if (content == null) {
-        RouteMapUnavailable(modifier)
+        UndrawableMessage(padding, modifier)
         return
     }
     val live = remember { LiveRouteMap() }
@@ -195,6 +195,7 @@ internal fun RouteMap(
             onUnavailable = live::stop,
             onViewportSizeChanged = { width, height -> live.viewport = IntSize(width, height) },
             isPlaced = session?.isPlaced == true,
+            messagePadding = padding,
         )
         if (guidance == null) ShowAllPill(look, hasRoute = content.legs.isNotEmpty(), room, padding)
     }
@@ -335,15 +336,13 @@ private fun MapMoves(map: MapLibreMap?, onMovedByUser: () -> Unit, onBearing: (F
     }
 }
 
+/** Trying again would not help: it is the route that does not fit the map. */
 @Composable
-private fun RouteMapUnavailable(modifier: Modifier) {
-    val c = LocalAppColors.current
-    Box(modifier.background(c.surfaceMuted), contentAlignment = Alignment.Center) {
-        Text(
-            RouteMapCopy.UNAVAILABLE,
-            style = MaterialTheme.typography.bodyLarge,
-            color = c.inkMuted,
-            modifier = Modifier.padding(Space.xl),
-        )
-    }
+private fun UndrawableMessage(padding: PaddingValues, modifier: Modifier) = MapMessage(padding, modifier) {
+    Text(
+        RouteMapCopy.UNAVAILABLE,
+        style = MaterialTheme.typography.bodyLarge,
+        color = LocalAppColors.current.inkMuted,
+        textAlign = TextAlign.Center,
+    )
 }
