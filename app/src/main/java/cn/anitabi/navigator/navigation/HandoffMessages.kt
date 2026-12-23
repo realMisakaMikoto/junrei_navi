@@ -9,8 +9,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * How many of this app's own pages are on screen. The floating window belongs over map apps: here it
- * would cover the map, the same buttons on the card, and the questions of the handoff page.
+ * How many of this app's own pages are on screen with something to see. The floating window belongs over
+ * map apps: here it would cover the map, the same buttons on the card, and the questions of the handoff page.
  */
 internal val appPagesOnScreen = MutableStateFlow(0)
 

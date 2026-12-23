@@ -44,7 +44,7 @@ object ExternalMapCopy {
     const val NEED_PRECISE_LOCATION = "判断是否到达需要精确定位权限"
     const val NEED_CONTROL = "请先允许悬浮窗或通知，不然没法在地图应用里继续行程"
 
-    const val WORKING = "正在打开"
+    const val WORKING = "请稍等"
     const val EARLY_TITLE = "还没检测到你到了"
     const val EARLY_BODY = "定位还没有连续 15 秒在目标 80 米以内，仍然确认到达吗"
     const val END_TITLE = "结束这次巡礼"
