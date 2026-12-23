@@ -120,6 +120,9 @@ enum class DiscoveryError {
     INVALID_DATA,
     CACHE,
     VERSION_CHANGED,
+
+    /** Everything answered in the end, but not every page of places came. */
+    INCOMPLETE,
 }
 
 data class DiscoveryState(

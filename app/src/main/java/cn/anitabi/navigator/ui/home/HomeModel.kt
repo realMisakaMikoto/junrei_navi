@@ -202,14 +202,16 @@ internal fun chosenPointIds(subjectId: Long, selected: Set<String>): Set<String>
 
 /**
  * What the home card says about the spot data, in one line at most. [OFFLINE] is an update that got
- * no answer, which may be the network's fault; [STALE] one that got an answer but no new places.
+ * no answer, which may be the network's fault; [STALE] one that got an answer but no new places;
+ * [INCOMPLETE] one that ended without the names of some places.
  */
-internal enum class HomeDataStatus { LOADING, FAILED, OFFLINE, PARTIAL, STALE, READY }
+internal enum class HomeDataStatus { LOADING, FAILED, OFFLINE, PARTIAL, INCOMPLETE, STALE, READY }
 
 internal fun homeDataStatus(data: DiscoveryState): HomeDataStatus = when {
     !data.indexAvailable -> if (!data.initialized || data.refreshing) HomeDataStatus.LOADING else HomeDataStatus.FAILED
     data.error == DiscoveryError.NETWORK -> HomeDataStatus.OFFLINE
     !data.detailsCurrent && (data.refreshing || data.loadingSubjectIds.isNotEmpty()) -> HomeDataStatus.PARTIAL
+    data.error == DiscoveryError.INCOMPLETE -> HomeDataStatus.INCOMPLETE
     // The places are up to date also when the phone could not keep them for the next start.
     data.error != null && data.error != DiscoveryError.CACHE -> HomeDataStatus.STALE
     else -> HomeDataStatus.READY

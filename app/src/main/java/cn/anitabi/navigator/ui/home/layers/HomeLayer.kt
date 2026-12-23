@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
+import cn.anitabi.navigator.ui.copy.SearchCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.design.ChipRow
 import cn.anitabi.navigator.ui.design.IconAction
@@ -189,6 +190,7 @@ private fun LazyListScope.dataStatus(status: HomeDataStatus, onRefresh: () -> Un
             HomeDataStatus.FAILED -> NoticeAction(WorkCopy.COULD_NOT_LOAD, CommonCopy.RETRY, onRefresh, rowMotion(), warning = true)
             HomeDataStatus.OFFLINE -> NoticeAction(HomeCopy.OFFLINE, CommonCopy.RETRY, onRefresh, rowMotion())
             HomeDataStatus.PARTIAL -> Notice(HomeCopy.PARTIAL, rowMotion())
+            HomeDataStatus.INCOMPLETE -> NoticeAction(SearchCopy.INCOMPLETE, CommonCopy.RETRY, onRefresh, rowMotion())
             HomeDataStatus.STALE -> NoticeAction(HomeCopy.STALE, CommonCopy.RETRY, onRefresh, rowMotion())
             HomeDataStatus.READY -> Unit
         }

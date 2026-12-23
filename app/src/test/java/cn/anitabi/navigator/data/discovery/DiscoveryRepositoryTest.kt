@@ -231,12 +231,18 @@ class DiscoveryRepositoryTest {
         assertNull(repository.state.value.error)
     }
 
-    @Test fun aPageThatDidNotComeIsNoNetworkErrorOnceTheNextOneDoes() = runTest {
+    @Test fun aPageThatDidNotComeIsMissedButNoNetworkErrorOnceTheNextOneDoes() = runTest {
         val source = FakeSource().apply { failPage = 0 }
         val repository = DiscoveryRepository(source, MemoryDiscoveryCache(), this, requestIntervalMillis = 0)
         repository.refresh()!!.join()
-        assertNull(repository.state.value.error)
+        assertEquals(DiscoveryError.INCOMPLETE, repository.state.value.error)
         assertFalse(repository.state.value.detailsCurrent)
+
+        source.failPage = null
+        repository.onNetworkAvailable()
+        repository.awaitQuiet()
+        assertNull(repository.state.value.error)
+        assertTrue(repository.state.value.detailsCurrent)
     }
 
     @Test fun anErrorOfTheOtherSideIsNotCalledANetworkError() = runTest {

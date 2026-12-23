@@ -38,6 +38,7 @@ internal fun PlacesRow(places: DiscoveryState, onUpdate: () -> Unit) {
 internal fun placesValue(places: DiscoveryState, nowMillis: Long, zone: ZoneId): String? = when {
     places.error == DiscoveryError.NETWORK -> SettingsCopy.PLACES_NO_NETWORK
     places.error == DiscoveryError.CACHE -> SettingsCopy.PLACES_NOT_KEPT
+    places.error == DiscoveryError.INCOMPLETE -> SettingsCopy.PLACES_UNFINISHED
     places.error != null -> SettingsCopy.PLACES_FAILED
     places.snapshot == null -> null
     // A page is missing although nothing is wrong now, as after a network that came back too late for it.

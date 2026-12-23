@@ -253,6 +253,7 @@ class HomeModelTest {
                 DiscoveryError.NETWORK -> HomeDataStatus.OFFLINE
                 // The new places are there, they only could not be kept.
                 DiscoveryError.CACHE -> HomeDataStatus.READY
+                DiscoveryError.INCOMPLETE -> HomeDataStatus.INCOMPLETE
                 else -> HomeDataStatus.STALE
             }
             assertEquals(error.name, expected, homeDataStatus(DiscoveryState(places, initialized = true, error = error)))
