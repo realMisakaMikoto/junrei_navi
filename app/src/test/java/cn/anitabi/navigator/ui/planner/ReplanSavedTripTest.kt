@@ -10,6 +10,9 @@ import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.NavigationEngine
+import cn.anitabi.navigator.data.network.ApiHttpClient
+import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.DraftCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import cn.anitabi.navigator.ui.copy.SavedTripCopy
@@ -143,6 +146,27 @@ class ReplanSavedTripTest {
 
         assertEquals(listOf("a", "c", "d").map(::coordinateOf), fixture.routes.roads.single())
         assertEquals(listOf(SavedTripCopy.LAST_PLACE_START), fixture.state.notices)
+    }
+
+    @Test
+    fun `a trip stopped on its first way is guided from the beginning of the new one`() = runTest(dispatcher) {
+        // Neither changes what is stored of the trip: one begins at a place, one where the user was but is not known to be.
+        val fromPlace = trip().copy(initialStart = coordinateOf("b")) to setOf("b")
+        val fromHere = trip() to emptySet<String>()
+        for ((trip, reached) in listOf(fromPlace, fromHere)) {
+            val stopped = NavigationProgress(TRIP, legIndex = 1, stepIndex = 2, completedPointIds = reached, state = NavigationState.PLANNED)
+            fixture.repository.save(trip.copy(mode = TravelMode.TRANSIT), stopped)
+            viewModel.configureSaved(fixture.stored(TRIP))
+            viewModel.generate()
+            advanceUntilIdle()
+
+            val kept = fixture.stored(TRIP)
+            assertEquals(fixture.state.plan, kept.plan)
+            assertEquals(stopped.copy(legIndex = 0, stepIndex = 0), kept.progress)
+            val guided = NavigationEngine(kept.plan, requireNotNull(kept.progress)).start().progress
+            assertEquals(kept.plan.legs.indexOfFirst { it.destinationPointId !in reached }, guided.legIndex)
+            assertEquals("After a restart too", 0, TourRepository(fixture.dao, ApiHttpClient.defaultJson).get(TRIP)?.progress?.legIndex)
+        }
     }
 
     @Test

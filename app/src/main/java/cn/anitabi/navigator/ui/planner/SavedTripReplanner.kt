@@ -58,13 +58,16 @@ internal class SavedTripReplanner(
         )
     }
 
-    /** Writes only when what the user owns changed; a route by itself stays in memory. */
+    /**
+     * Writes only when what is stored changed: the trip itself, or the leg it stands at, which was
+     * counted on the old route. A route by itself stays in memory.
+     */
     private suspend fun keep(saved: SavedTour, plan: TourPlan, progress: NavigationProgress): Boolean {
+        val next = if (progress.isOver) progress else progress.onNewRoute(plan)
         val before = saved.storedTour.toUnresolvedPlan(saved.plan.mapProvider, saved.plan.regionDataVersion)
-        if (StoredTourV2.from(before, null) == StoredTourV2.from(plan, null)) {
+        if (next == progress && StoredTourV2.from(before, null) == StoredTourV2.from(plan, null)) {
             return repository.publishRefreshedRouteIfCurrent(expected = saved, refreshedPlan = plan)
         }
-        val next = if (progress.isOver) progress else progress.onNewRoute(plan)
         return repository.saveReplannedIfCurrent(expected = saved, replanned = plan, progress = next)
     }
 
