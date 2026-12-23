@@ -90,9 +90,9 @@ internal object MapLibreRuntime {
 private const val REQUESTS_PER_HOST = 20
 
 /**
- * The client for everything a map asks for. All of it comes from one host, of which OkHttp by itself
- * asks five things at a time: the tiles and letters of one view would wait for each other in several
- * rounds, each as long as the way to Mapbox and back.
+ * The client for everything a map asks for. What is not made in the app comes from one host, of which
+ * OkHttp by itself asks five things at a time: the tiles and letters of one view would wait for each
+ * other in several rounds, each as long as the way to Mapbox and back.
  */
 internal fun mapHttpClient(vararg interceptors: Interceptor): OkHttpClient {
     val builder = OkHttpClient.Builder().dispatcher(Dispatcher().apply { maxRequestsPerHost = REQUESTS_PER_HOST })
