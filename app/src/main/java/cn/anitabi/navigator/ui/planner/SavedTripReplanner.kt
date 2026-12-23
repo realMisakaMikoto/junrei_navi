@@ -14,7 +14,6 @@ import cn.anitabi.navigator.core.navigation.afterRouteRefresh
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.core.routing.TourPlanner
-import cn.anitabi.navigator.core.routing.formatTransitDepartureTime
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
@@ -22,7 +21,6 @@ import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.ui.copy.DraftCopy
 import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.copy.SavedTripCopy
-import java.time.Clock
 import java.time.OffsetDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -41,7 +39,7 @@ internal class SavedTripReplanner(
     private val planner: TourPlanner,
     private val repository: TourRepository,
     private val locationProvider: CurrentLocationProvider,
-    private val clock: Clock,
+    private val clock: PlanningClock,
 ) {
     suspend fun replan(saved: SavedTour): ReplannedTrip {
         val progress = saved.currentProgress()
@@ -96,7 +94,7 @@ internal class SavedTripReplanner(
                 plan = trip,
                 currentLocation = here ?: lastPlace,
                 completedPointIds = progress.completedPointIds,
-                currentTime = now(),
+                currentTime = clock.nowAt(trip.selectedPoints),
                 keepOrder = true,
             ),
             notice = SavedTripCopy.LAST_PLACE_START.takeIf { here == null },
@@ -109,16 +107,14 @@ internal class SavedTripReplanner(
      */
     private fun withTimeAhead(trip: TourPlan, isRideGone: Boolean): Planned {
         if (trip.mode != TravelMode.TRANSIT) return Planned(trip)
-        if (trip.transitTimeMode == TransitTimeMode.NOW) return Planned(trip.copy(departureTime = now()))
+        if (trip.transitTimeMode == TransitTimeMode.NOW) return Planned(clock.leavingNow(trip))
         val isAhead = trip.transitAnchorTime?.let { OffsetDateTime.parse(it).toInstant() < clock.instant() } == false
-        if (isAhead && !isRideGone) return Planned(trip)
+        if (isAhead && !isRideGone) return Planned(clock.withChosenTimeThere(trip))
         return Planned(
-            plan = trip.copy(transitTimeMode = TransitTimeMode.NOW, transitAnchorTime = null, departureTime = now()),
+            plan = clock.leavingNow(trip.copy(transitTimeMode = TransitTimeMode.NOW, transitAnchorTime = null)),
             notice = if (isAhead) PreviewCopy.LEAVES_NOW else SavedTripCopy.TIME_PASSED,
         )
     }
-
-    private fun now(): String = formatTransitDepartureTime(currentTransitPlanningTime(clock).toOffsetDateTime())
 
     /**
      * Where the user is, or null when that is not known or no good place to set out from: too far

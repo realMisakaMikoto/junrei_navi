@@ -146,6 +146,21 @@ internal fun PlannerUiState.withoutRouteError(): PlannerUiState = copy(
 internal fun PlannerUiState.withInputs(change: PlannerUiState.() -> PlannerUiState): PlannerUiState =
     if (isLoading) this else change().copy(plan = null, notices = emptyList()).withoutRouteError()
 
+/**
+ * A place put elsewhere by hand. Back in the order the route goes in, everything is as it was when
+ * that route was made: nothing is left to be asked for, and the order is whose it was.
+ */
+internal fun PlannerUiState.withPlaceMoved(fromIndex: Int, toIndex: Int): PlannerUiState {
+    if (isLoading || !canMove(fromIndex, toIndex)) return this
+    val order = draftOrder.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }.toList()
+    val isAsPlanned = plan != null && plan.orderedPoints.map(PilgrimagePoint::id) == order.map(PilgrimagePoint::id)
+    return copy(
+        draftOrder = order,
+        orderChanged = !isAsPlanned,
+        manualOrderRequested = !isAsPlanned || plan.isOrderByHand,
+    ).withoutRouteError()
+}
+
 /** A route that has just been planned and stored. */
 internal fun PlannerUiState.withPlan(plan: TourPlan, notices: List<String> = emptyList()): PlannerUiState =
     notLoading().withoutRouteError().copy(

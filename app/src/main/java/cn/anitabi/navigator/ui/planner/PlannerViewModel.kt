@@ -17,9 +17,7 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.continueAfterVisitedStops
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.navigation.isOver
-import cn.anitabi.navigator.core.region.localZoneOf
 import cn.anitabi.navigator.core.routing.TourPlanner
-import cn.anitabi.navigator.core.routing.formatTransitDepartureTime
 import cn.anitabi.navigator.core.routing.isExternalMapFailure
 import cn.anitabi.navigator.core.routing.planForExternalMap
 import cn.anitabi.navigator.data.images.samePlanningPoints
@@ -36,7 +34,6 @@ import cn.anitabi.navigator.ui.copy.SettingsCopy
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -57,7 +54,8 @@ class PlannerViewModel(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(PlannerUiState())
     val state: StateFlow<PlannerUiState> = mutableState.asStateFlow()
-    private val replanner = SavedTripReplanner(planner, repository, locationProvider, clock)
+    private val planningClock = PlanningClock(clock, classify)
+    private val replanner = SavedTripReplanner(planner, repository, locationProvider, planningClock)
     private var planningJob: Job? = null
     private var planningGeneration = 0L
     private var restoredTour: SavedTour? = null
@@ -130,7 +128,7 @@ class PlannerViewModel(
 
     fun configure(anime: Anime, points: List<PilgrimagePoint>) {
         require(points.isNotEmpty())
-        val zone = zoneOf(points)
+        val zone = planningClock.zoneOf(points)
         val now = ZonedDateTime.now(clock.withZone(zone)).withSecond(0).withNano(0)
         startOver(
             PlannerUiState(
@@ -149,7 +147,7 @@ class PlannerViewModel(
     /** Fills the planner with a saved trip whose places and settings stay as they are. Asks no service. */
     fun configureSaved(saved: SavedTour) {
         val progress = saved.currentProgress()
-        val filled = saved.toUiState(zoneOf(saved.storedTour.selectedPoints), clock).copy(
+        val filled = saved.toUiState(planningClock.zoneOf(saved.storedTour.selectedPoints), clock).copy(
             restoredTourId = saved.storedTour.id,
             restoredNavigationState = progress.state,
             completedPointIds = progress.completedPointIds,
@@ -176,7 +174,7 @@ class PlannerViewModel(
 
     /** The places, order and settings of a finished trip for a new one; the old one stays a record. */
     suspend fun prepareAgain(saved: SavedTour): String? {
-        val filled = saved.toUiStateAgain(zoneOf(saved.storedTour.selectedPoints), clock)
+        val filled = saved.toUiStateAgain(planningClock.zoneOf(saved.storedTour.selectedPoints), clock)
         startOver(filled, saved.storedTour.selectedAnimes)
         return keepDraft()
     }
@@ -207,10 +205,6 @@ class PlannerViewModel(
         mutableState.value = next.copy(draftId = draftId)
     }
 
-    /** The clock the places keep, so that a chosen time is the time there. */
-    private fun zoneOf(points: List<PilgrimagePoint>): ZoneId =
-        localZoneOf(points.map(PilgrimagePoint::coordinate), classify) ?: clock.zone
-
     // endregion
     // region The draft
 
@@ -231,7 +225,10 @@ class PlannerViewModel(
         val stored: PlannerDraftState = draftRepository?.awaitLoaded() ?: return null
         val draft = stored.draft ?: return null
         if (draft.draftId != inputs.draftId || draft.displayAnime != inputs.anime || !draft.selectedPoints.samePlanningPoints(inputs.selectedPoints)) return null
-        return stored.revision.takeIf { inputs.toDraft(draft).withValidEndpointOrder() == draft }
+        val asked = inputs.toDraft(draft).withValidEndpointOrder()
+        // Where the app finds the order, it does not matter which one the places are listed in.
+        val order = if (inputs.manualOrderRequested) asked.manualOrderPointIds else draft.manualOrderPointIds
+        return stored.revision.takeIf { asked.copy(manualOrderPointIds = order) == draft }
     }
 
     /**
@@ -244,6 +241,13 @@ class PlannerViewModel(
         if (revision == null || !drafts.linkGeneratedTour(id, revision, tourId)) return
         appliedDraftRevision = drafts.state.value.revision
         drafts.flush(id)
+    }
+
+    /** The places on the home screen are those of the trip on screen, and are done with once it is walked. */
+    private fun linkDraftTo(tourId: String) {
+        val id = state.value.draftId ?: return
+        val drafts = draftRepository ?: return
+        if (drafts.linkGeneratedTour(id, drafts.state.value.revision, tourId)) appliedDraftRevision = drafts.state.value.revision
     }
 
     // endregion
@@ -413,9 +417,8 @@ class PlannerViewModel(
         val drafts = draftRepository ?: return
         restoreGeneration += 1
         drafts.update(id) { it.following(saved.storedTour) }
-        // The places on the home screen are those of this trip now, and are done with once it is walked.
-        if (!progress.isOver) drafts.linkGeneratedTour(id, drafts.state.value.revision, saved.storedTour.id)
         appliedDraftRevision = drafts.state.value.revision
+        if (!progress.isOver) linkDraftTo(saved.storedTour.id)
     }
 
     /** Takes the offered trip for a map app: it is saved and previewed like any other plan. */
@@ -440,22 +443,21 @@ class PlannerViewModel(
     }
 
     fun moveDraft(fromIndex: Int, toIndex: Int) {
-        if (state.value.isRestoringDraft) return
-        mutableState.update { current ->
-            if (current.isLoading || current.isSavedTrip || !current.canMove(fromIndex, toIndex)) return@update current
-            val order = current.draftOrder.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
-            current.copy(draftOrder = order.toList(), orderChanged = true, manualOrderRequested = true).withoutRouteError()
-        }
+        if (state.value.isRestoringDraft || state.value.isSavedTrip) return
+        mutableState.update { it.withPlaceMoved(fromIndex, toIndex) }
         persistDraftInputs()
+        state.value.takeUnless { it.orderChanged }?.plan?.let { linkDraftTo(it.id) }
     }
 
+    /** Plans the route anew in the order made by hand. A trip from here begins where the user is by now. */
     fun applyManualOrder() {
         val current = state.value
         if (current.isLoading || current.isSavedTrip) return
-        val plan = current.plan?.copy(isOrderByHand = true) ?: return
-        launchPlanning({ plan.copy(orderedPoints = current.draftOrder).forExternalMap() }) { isCurrent ->
+        var plan = current.plan?.copy(orderedPoints = current.draftOrder, isOrderByHand = true) ?: return
+        launchPlanning({ plan.forExternalMap() }) { isCurrent ->
             val draftRevision = matchingDraftRevision(current)
-            keepNewTrip(planner.rebuild(plan.leavingNow(clock), current.draftOrder), current, draftRevision, isCurrent)
+            if (current.startsHere) plan = plan.copy(initialStart = locationProvider.currentLocation())
+            keepNewTrip(planner.rebuild(planningClock.leavingNow(plan), plan.orderedPoints), current, draftRevision, isCurrent)
         }
     }
 
@@ -540,8 +542,3 @@ class PlannerViewModel(
         ) as T
     }
 }
-
-/** A route that leaves now is planned for the moment it is asked for, not for when it first was. */
-private fun TourPlan.leavingNow(clock: Clock): TourPlan =
-    if (mode != TravelMode.TRANSIT || transitTimeMode != TransitTimeMode.NOW) this
-    else copy(departureTime = formatTransitDepartureTime(currentTransitPlanningTime(clock).toOffsetDateTime()))

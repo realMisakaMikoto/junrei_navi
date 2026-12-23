@@ -20,6 +20,10 @@ internal fun worksOf(shown: Anime, places: List<PilgrimagePoint>): List<Anime> {
 private fun workNamedBy(places: List<PilgrimagePoint>): String =
     places.firstNotNullOfOrNull { placeNameOf(it.name).work?.takeIf(String::isNotBlank) } ?: TripCopy.OTHER_WORK
 
+/** The [places] of a trip, each with the number of its work. The oldest trips leave it out: they have just the work [shown]. */
+internal fun placeIdsOf(shown: Anime, places: List<PilgrimagePoint>): Set<String> =
+    places.mapTo(hashSetOf()) { if (WORK_SEPARATOR in it.id) it.id else "${shown.subjectId}$WORK_SEPARATOR${it.id}" }
+
 /** Records from before v0.5.1 name only the work the trip was planned with. */
 internal fun StoredTourV2.withAllWorks(): StoredTourV2 = copy(selectedAnimes = worksOf(displayAnime, selectedPoints))
 
