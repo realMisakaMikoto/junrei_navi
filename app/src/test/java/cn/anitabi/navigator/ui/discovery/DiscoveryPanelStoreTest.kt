@@ -17,6 +17,14 @@ class DiscoveryPanelStoreTest {
         assertEquals(listOf("1::a", "1::b"), saved.restoredOverlapIds())
     }
 
+    @Test fun theHomeCardOnTopOfTheSearchComesBackThere() {
+        val panel = DiscoveryPanelState().open(DiscoveryPanel.Search).openHomeOnTop()
+        val saved = SavedStateHandle()
+        saved.savePanels(DiscoveryUiState(panel = panel))
+        assertEquals(panel.stack, saved.restoredPanels().stack)
+        assertEquals(DiscoveryPanel.Search, saved.restoredPanels().back().current)
+    }
+
     @Test fun withNothingKeptTheHomeCardIsOpen() {
         assertEquals(DiscoveryPanelState(), SavedStateHandle().restoredPanels())
         assertEquals(emptyList<String>(), SavedStateHandle().restoredOverlapIds())

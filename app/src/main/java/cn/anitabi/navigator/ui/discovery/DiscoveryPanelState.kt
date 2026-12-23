@@ -53,14 +53,19 @@ data class DiscoveryPanelState(
 
     /**
      * Opens [panel]. A card that was tucked away under the map comes up again: whoever opens it wants
-     * to see more than its title. Going [back] finds every card as it was left.
+     * to see more than its title. Going [back] finds every card as it was left. The home card is where
+     * everything starts, so opening it leaves all the others behind.
      */
     fun open(panel: DiscoveryPanel): DiscoveryPanelState = when {
-        panel == current -> this
         panel == DiscoveryPanel.Overview -> withStack(listOf(panel))
+        panel == current -> this
         panel in stack -> withStack(stack.take(stack.indexOf(panel) + 1))
         else -> withStack(stack + panel)
     }.broughtUp()
+
+    /** Opens the home card on top of the card that led to it, so that going [back] finds that card again. */
+    fun openHomeOnTop(): DiscoveryPanelState =
+        (if (current == DiscoveryPanel.Overview) this else withStack(stack + DiscoveryPanel.Overview)).broughtUp()
 
     /**
      * Opens what was tapped on the map. It takes the place of the card the last tap opened, so that

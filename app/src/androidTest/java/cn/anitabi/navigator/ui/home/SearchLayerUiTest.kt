@@ -38,6 +38,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
@@ -49,6 +50,7 @@ import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
 import cn.anitabi.navigator.ui.copy.SearchCopy
+import cn.anitabi.navigator.ui.discovery.DiscoveryCity
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoverySearchResults
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
@@ -111,6 +113,27 @@ class SearchLayerUiTest {
         composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed().performClick()
         field().assertIsFocused()
         composeRule.onNodeWithText(HomeCopy.SEARCH_HINT, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun aCityLeadsToTheMapAndBackLeadsToTheSearchAgain() {
+        val home = SearchHome()
+        show(home)
+        home.openSearch()
+        type("Synthetic")
+        home.showResults(cities = listOf(DiscoveryCity(TOWN, piers.map { it.id }.toSet())), places = piers)
+        composeRule.onNodeWithText(TOWN).performClick()
+        composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.SEARCH_FIELD).assertDoesNotExist()
+
+        Espresso.pressBack()
+        field().assertTextContains("Synthetic")
+        field().assertIsNotFocused()
+        composeRule.onNodeWithText(TOWN).assertIsDisplayed()
+
+        Espresso.pressBack()
+        composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed()
+        composeRule.runOnIdle { assertFalse(home.discovery.panel.canGoBack) }
     }
 
     @Test
@@ -296,8 +319,12 @@ class SearchLayerUiTest {
             open(DiscoveryPanel.Search)
         }
 
-        fun showResults(works: List<DiscoverySubject> = snapshot.subjects, places: List<DiscoveryPoint> = snapshot.points) {
-            results = DiscoverySearchResults(works, places, complete = true, query = selection.query)
+        fun showResults(
+            works: List<DiscoverySubject> = snapshot.subjects,
+            places: List<DiscoveryPoint> = snapshot.points,
+            cities: List<DiscoveryCity> = emptyList(),
+        ) {
+            results = DiscoverySearchResults(works, places, cities, complete = true, query = selection.query)
         }
 
         fun bangumiSays(status: BangumiStatus, works: List<Anime> = emptyList()) {
@@ -326,6 +353,7 @@ class SearchLayerUiTest {
                     bangumiSays(BangumiStatus.ASKING)
                 },
                 onPoint = { id, _ -> open(DiscoveryPanel.Point(id)) },
+                onCity = { discovery = discovery.copy(panel = discovery.panel.openHomeOnTop()) },
             ),
             mapContent = { modifier -> Box(modifier.background(Color.LightGray)) },
         )
@@ -335,6 +363,7 @@ class SearchLayerUiTest {
         const val WORK = "Synthetic Work"
         const val PLACE = "Synthetic Place"
         const val PIER = "Synthetic Pier"
+        const val TOWN = "Synthetic Town"
 
         /** One place with many shots: every row has the same name and work. */
         val piers = (1..12).map {

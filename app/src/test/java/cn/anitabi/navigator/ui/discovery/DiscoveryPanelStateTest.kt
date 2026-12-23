@@ -24,6 +24,21 @@ class DiscoveryPanelStateTest {
         assertEquals(state, state.open(DiscoveryPanel.Subject(42)))
     }
 
+    @Test fun theHomeCardLiesOnTopOfTheCardThatLedToIt() {
+        val left = PanelPresentation(PanelDetent.EXPANDED, 12, 30)
+        val search = DiscoveryPanelState().open(DiscoveryPanel.Search).remember(left)
+        val home = search.openHomeOnTop()
+        assertEquals(listOf(DiscoveryPanel.Overview, DiscoveryPanel.Search, DiscoveryPanel.Overview), home.stack)
+        assertEquals(PanelDetent.HALF, home.presentation.detent)
+        assertEquals("The search is found as it was left", search, home.back())
+        assertEquals("Another city", home, home.openHomeOnTop())
+        assertEquals("There is nothing to go back to from the first card", DiscoveryPanelState(), DiscoveryPanelState().openHomeOnTop())
+
+        assertEquals(home.stack + DiscoveryPanel.Subject(1), home.open(DiscoveryPanel.Subject(1)).stack)
+        assertEquals("One search at a time", search.stack, home.open(DiscoveryPanel.Search).stack)
+        assertEquals("Going home leaves everything", listOf(DiscoveryPanel.Overview), home.open(DiscoveryPanel.Overview).stack)
+    }
+
     @Test fun restoredKeysRetainCompositePointIdentity() {
         val point = DiscoveryPanel.Point("42::a:b")
         assertEquals(point, DiscoveryPanel.fromKey(point.key))
@@ -77,6 +92,8 @@ class DiscoveryPanelStateTest {
         assertEquals(PanelDetent.HALF, open.open(work).presentation.detent)
         assertEquals(PanelDetent.HALF, open.openFromMap(place).openFromMap(work).presentation.detent)
         assertEquals(PanelDetent.HALF, open.open(DiscoveryPanel.Overview).presentation.detent)
+        assertEquals(PanelDetent.HALF, open.openHomeOnTop().presentation.detent)
+        assertEquals(PanelDetent.HALF, DiscoveryPanelState().remember(tucked).openHomeOnTop().presentation.detent)
         assertEquals("Going back finds it as it was left", tucked, open.back().presentation)
         assertEquals(tucked, open.openFromMap(place).back().presentation)
         val search = DiscoveryPanelState().open(DiscoveryPanel.Search).remember(tucked)
