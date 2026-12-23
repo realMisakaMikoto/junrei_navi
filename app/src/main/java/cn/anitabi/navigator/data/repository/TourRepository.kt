@@ -11,6 +11,7 @@ import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.acceptsLegProvider
 import cn.anitabi.navigator.core.model.isUnstarted
+import cn.anitabi.navigator.core.model.placeIdsOf
 import cn.anitabi.navigator.core.model.withAllWorks
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.stageOf
@@ -114,11 +115,9 @@ class TourRepository(
     suspend fun isUnstarted(id: String): Boolean = readConsistently { unstartedTrip(id) != null }
 
     private suspend fun unstartedTripOfSamePlaces(plan: TourPlan): String? {
-        val places = plan.selectedPoints.mapTo(hashSetOf(), PilgrimagePoint::id)
+        val places = placeIdsOf(plan.anime, plan.selectedPoints)
         return (listOf(plan.id) + dao.getIdsMostRecentFirst()).firstOrNull { id ->
-            val stored = unstartedTrip(id)
-            stored != null && stored.displayAnime.subjectId == plan.anime.subjectId &&
-                stored.selectedPoints.mapTo(hashSetOf(), PilgrimagePoint::id) == places
+            unstartedTrip(id)?.let { placeIdsOf(it.displayAnime, it.selectedPoints) } == places
         }
     }
 

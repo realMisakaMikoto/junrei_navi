@@ -28,6 +28,10 @@ internal fun PlannerDraft.withPlaces(works: List<Anime>, shown: Anime, places: L
     ).withValidEndpointOrder()
 }
 
+/** Whether [places] are just those of this draft, whatever it calls them and their works. */
+internal fun PlannerDraft.hasPlaces(places: List<PilgrimagePoint>): Boolean =
+    selectedPoints.associate { withWork(it.id) to it.coordinate } == places.associate { it.id to it.coordinate }
+
 /** Trips and drafts of one work from before v0.3 name their places without it. */
 private fun PlannerDraft.withWork(pointId: String): String =
     if ("::" in pointId) pointId else scopedPilgrimagePointId(selectedAnimes.first().subjectId, pointId)

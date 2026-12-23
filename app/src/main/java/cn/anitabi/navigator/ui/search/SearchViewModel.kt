@@ -205,8 +205,11 @@ class SearchViewModel(
             previous.sourceTourId != null -> previous.asNewTrip()
             else -> previous
         }
+        // A trip walked before may name its places otherwise. With nothing changed here its route is still the route.
+        val isUnchanged = initial === previous && initial.hasPlaces(places)
+        val chosenAnew = if (isUnchanged) initial else initial.withPlaces(works, combined.anime, places)
         // The date and time stay as typed: they are read on the clock of the places.
-        val draft = initial.withPlaces(works, combined.anime, places).copy(transitZoneId = zone?.id ?: initial.transitZoneId)
+        val draft = chosenAnew.copy(transitZoneId = zone?.id ?: initial.transitZoneId)
         if (draft != previous) drafts.replace(draft)
         mutableState.update { it.copy(draftId = draft.draftId) }
         return draft.draftId
