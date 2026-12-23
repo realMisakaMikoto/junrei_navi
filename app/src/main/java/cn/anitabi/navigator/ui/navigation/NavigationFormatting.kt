@@ -160,12 +160,23 @@ internal fun navigationStatusLine(plan: TourPlan, state: NavigationRuntimeState)
             .takeIf { it > 0.0 && !figureSaysIt }
             ?.let { NavigationCopy.remainingRoute(CommonCopy.distance(it)) }
     } else {
-        // Only the map app knows how long the way is.
-        state.currentTargetDistanceMeters?.let(CommonCopy::straightDistance) ?: ExternalMapCopy.WAITING_LOCATION
+        straightDistanceAhead(state)
     }
     val leg = NavigationCopy.leg(legNumber(plan, state), plan.legs.size).takeUnless { hasTransitJourney(plan) }
     return listOfNotNull(stateLabel(progressState), leg, distance).joinToString(" · ").ifEmpty { null }
 }
+
+/**
+ * How far the next place of a trip in a map app is. Only that app knows how long the way is, so it
+ * is a straight line. Nobody looks for the position while the trip is paused, and what was measured
+ * before is old then; at a place none is waited for.
+ */
+private fun straightDistanceAhead(state: NavigationRuntimeState): String? =
+    if (!state.isRunning || state.progress?.state in LEG_BEHIND_STATES) {
+        null
+    } else {
+        state.currentTargetDistanceMeters?.let(CommonCopy::straightDistance) ?: ExternalMapCopy.WAITING_LOCATION
+    }
 
 /**
  * What the card says while no usable position comes in; null when there is nothing to say. A

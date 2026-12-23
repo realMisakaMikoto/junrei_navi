@@ -77,6 +77,18 @@ class NavigationFormattingTest {
     }
 
     @Test
+    fun aTripInAMapAppThatWaitsLooksForNoPosition() {
+        val plan = plan().forExternalMap(ExternalMapApp.GOOGLE_MAPS)
+        val onTheWay = running(plan, NavigationState.NAVIGATING)
+        val paused = onTheWay.copy(isRunning = false, progress = onTheWay.progress?.copy(isPaused = true))
+        val leg = "第 1 段 · 共 ${plan.legs.size} 段"
+
+        assertEquals(leg, navigationStatusLine(plan, paused))
+        assertEquals("What was measured before is old", leg, navigationStatusLine(plan, paused.copy(currentTargetDistanceMeters = 850.0)))
+        assertEquals("Nothing waits for a position at a place", "停留中 · $leg", navigationStatusLine(plan, running(plan, NavigationState.DWELLING)))
+    }
+
+    @Test
     fun headlineIsTheNextStopUnlessTheTourIsOver() {
         val plan = plan()
         assertEquals("Stop A", navigationHeadline(plan, running(plan, NavigationState.NAVIGATING)))
