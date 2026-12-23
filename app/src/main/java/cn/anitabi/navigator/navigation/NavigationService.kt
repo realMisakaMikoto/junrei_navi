@@ -207,7 +207,6 @@ class NavigationService : Service() {
     }
 
     private suspend fun loadAndStart(tourId: String, generation: Long) {
-        var routeRefreshRequired = false
         try {
             if (generation != navigationGeneration) return
             locationUpdates.stop()
@@ -219,20 +218,17 @@ class NavigationService : Service() {
             if (generation != navigationGeneration) return
             ActiveNavigationStore.set(this, saved.plan.id)
             plan = saved.plan
-            routeRefreshRequired = saved.routeNeedsRefresh
             val ready = container.tourRepository.readyToGuide(saved, ::planRemaining)
             if (generation != navigationGeneration) return
             if (ready == null) return showWithoutGuidance(tourId, generation)
-            routeRefreshRequired = false
             beginGuidance(ready, generation)
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
             failAndStop(
                 navigationFailureMessage(exception, isPhoneOffline(this)),
-                saveAsUnresolved = routeRefreshRequired,
                 expectedGeneration = generation,
-                offersExternalMap = routeRefreshRequired && isExternalMapFailure(exception),
+                offersExternalMap = isExternalMapFailure(exception),
                 needsLocationPermission = exception is MissingLocationPermissionException,
             )
         }
@@ -644,7 +640,6 @@ class NavigationService : Service() {
 
     private fun failAndStop(
         message: String,
-        saveAsUnresolved: Boolean = false,
         expectedGeneration: Long = navigationGeneration,
         offersExternalMap: Boolean = false,
         needsLocationPermission: Boolean = false,
@@ -652,8 +647,7 @@ class NavigationService : Service() {
         if (stopping || expectedGeneration != navigationGeneration) return
         stopping = true
         val currentPlan = plan
-        val expectedProgress = currentPlan?.let { engine?.progress ?: NavigationRuntime.state.value.progressOf(it) }
-        val progress = expectedProgress?.let { currentPlan.stoppedAt(it) }
+        val progress = currentPlan?.let { NavigationRuntime.state.value.progressOf(it) }?.let(currentPlan::stoppedAt)
         pendingReload?.failed()
         pendingReload = null
         locationUpdates.stop()
@@ -676,32 +670,25 @@ class NavigationService : Service() {
             completeNavigationCleanup(
                 expectedGeneration = expectedGeneration,
                 currentGeneration = { navigationGeneration },
-                persistRollback = {
-                    if (currentPlan != null && expectedProgress != null && progress != null) {
-                        runCatching {
-                            if (saveAsUnresolved) {
-                                container.tourRepository.saveUnresolvedProgressOnLatestPlan(
-                                    currentPlan,
-                                    expectedProgress,
-                                    progress,
-                                )
-                            } else {
-                                container.tourRepository.saveProgressOnLatestPlan(
-                                    currentPlan,
-                                    expectedProgress,
-                                    progress,
-                                )
-                            }
-                        }.onSuccess {
-                            if (expectedGeneration == navigationGeneration) {
-                                ActiveNavigationStore.clear(this@NavigationService, currentPlan.id)
-                            }
-                        }
-                    }
-                },
+                persistRollback = { currentPlan?.let { storeAsStopped(it.id, expectedGeneration) } },
                 stopService = ::leaveForeground,
             )
         }
+    }
+
+    /** Stores a trip that could not go on. Where even that fails, the app tries to go on with it when it is next opened. */
+    private suspend fun storeAsStopped(tourId: String, generation: Long) {
+        val stopped = try {
+            container.tourRepository.stopTrip(tourId)
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (_: Exception) {
+            return
+        }
+        if (generation != navigationGeneration) return
+        ActiveNavigationStore.clear(this, tourId)
+        // Deleted meanwhile, it is not offered on any screen again.
+        if (stopped == null) NavigationRuntime.update { navigationRuntimeAfterStop(it, tourId, stopped = null) }
     }
 
     private fun leaveForeground() {

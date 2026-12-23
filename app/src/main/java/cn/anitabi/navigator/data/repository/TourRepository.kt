@@ -253,15 +253,7 @@ class TourRepository(
         expectedProgress: NavigationProgress,
         updatedProgress: NavigationProgress,
     ): ProgressCommitResult = writeAtomically {
-        commitProgressOnLatestPlan(basePlan, expectedProgress, updatedProgress, keepResolved = true)
-    }
-
-    suspend fun saveUnresolvedProgressOnLatestPlan(
-        basePlan: TourPlan,
-        expectedProgress: NavigationProgress,
-        updatedProgress: NavigationProgress,
-    ): TourPlan = writeAtomically {
-        commitProgressOnLatestPlan(basePlan, expectedProgress, updatedProgress, keepResolved = false).plan
+        commitProgressOnLatestPlan(basePlan, expectedProgress, updatedProgress)
     }
 
     fun noteRuntimeProgress(progress: NavigationProgress) {
@@ -289,71 +281,32 @@ class TourRepository(
         basePlan: TourPlan,
         expectedProgress: NavigationProgress,
         updatedProgress: NavigationProgress,
-        keepResolved: Boolean,
     ): ProgressCommitResult {
         require(expectedProgress.tourId == basePlan.id && updatedProgress.tourId == basePlan.id)
         val stored = dao.get(basePlan.id)?.toStoredTour() ?: throw ConcurrentTourUpdateException()
         val latestProgress = resolvedProgress[basePlan.id]
-        val latestPlan = resolvedRoutes[basePlan.id]
-        if (
-            stored.matches(basePlan, updatedProgress) &&
-            latestPlan?.let { it != basePlan } != true &&
-            latestProgress?.let {
-                !it.matchesAfterStartNormalization(updatedProgress, stored.startPointId)
-            } != true
-        ) {
-            if (keepResolved) {
-                publishResolved(basePlan, updatedProgress)
-            } else {
-                resolvedRoutes.remove(basePlan.id)
-                resolvedProgress.remove(basePlan.id)
+        val changedPlan = resolvedRoutes[basePlan.id]?.takeIf { it != basePlan }
+        fun isSaved(plan: TourPlan, progress: NavigationProgress) = stored.matches(plan, progress) &&
+            latestProgress?.matchesAfterStartNormalization(progress, stored.startPointId) != false
+
+        if (changedPlan == null) {
+            if (!isSaved(basePlan, updatedProgress)) {
+                if (!isSaved(basePlan, expectedProgress)) throw ConcurrentTourUpdateException()
+                persist(basePlan, updatedProgress)
             }
+            publishResolved(basePlan, updatedProgress)
             return ProgressCommitResult(basePlan, updatedProgress)
         }
-        val runtimeStamp = runtimeProgress.get()
-        val priorityProgress = runtimeStamp
-            ?.takeIf { it.tourId == basePlan.id && it.progress != expectedProgress }
-            ?.progress
-        if (
-            latestPlan != null && latestPlan != basePlan &&
-            latestProgress?.matchesAfterStartNormalization(expectedProgress, stored.startPointId) == true &&
-            stored.matches(latestPlan, expectedProgress) &&
-            priorityProgress != null
-        ) {
-            // On the same way to the same place the change stays; anything else takes it back.
-            val isUnderWay = basePlan.stageOf(priorityProgress) == latestPlan.stageOf(latestProgress) &&
-                basePlan.wayAhead(priorityProgress) == latestPlan.wayAhead(priorityProgress)
-            val committedPlan = if (isUnderWay) latestPlan else basePlan
-            persist(committedPlan, priorityProgress)
-            if (keepResolved) {
-                publishResolved(committedPlan, priorityProgress)
-            } else {
-                resolvedRoutes.remove(basePlan.id)
-                resolvedProgress.remove(basePlan.id)
-            }
-            return ProgressCommitResult(committedPlan, priorityProgress)
-        }
-        if (!stored.matches(basePlan, expectedProgress)) {
-            throw ConcurrentTourUpdateException()
-        }
-        if (
-            latestProgress != null &&
-            !latestProgress.matchesAfterStartNormalization(expectedProgress, stored.startPointId)
-        ) {
-            throw ConcurrentTourUpdateException()
-        }
-        if (latestPlan != null && latestPlan != basePlan) {
-            throw ConcurrentTourUpdateException()
-        }
-        val committedPlan = latestPlan ?: basePlan
-        persist(committedPlan, updatedProgress)
-        if (keepResolved) {
-            publishResolved(committedPlan, updatedProgress)
-        } else {
-            resolvedRoutes.remove(committedPlan.id)
-            resolvedProgress.remove(committedPlan.id)
-        }
-        return ProgressCommitResult(committedPlan, updatedProgress)
+        // Somebody changed the way while the user went on: how far they are now is what has to be kept.
+        val reached = runtimeProgress.get()?.takeIf { it.tourId == basePlan.id && it.progress != expectedProgress }?.progress
+        if (reached == null || latestProgress == null || !isSaved(changedPlan, expectedProgress)) throw ConcurrentTourUpdateException()
+        // On the same way to the same place the change stays; anything else takes it back.
+        val isUnderWay = basePlan.stageOf(reached) == changedPlan.stageOf(latestProgress) &&
+            basePlan.wayAhead(reached) == changedPlan.wayAhead(reached)
+        val committedPlan = if (isUnderWay) changedPlan else basePlan
+        persist(committedPlan, reached)
+        publishResolved(committedPlan, reached)
+        return ProgressCommitResult(committedPlan, reached)
     }
 
     private suspend fun <T> writeAtomically(block: suspend () -> T): T = writeMutex.withLock {

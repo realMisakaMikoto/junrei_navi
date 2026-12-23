@@ -13,6 +13,7 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.navigation.UNDER_WAY_STATES
 import cn.anitabi.navigator.data.network.ApiHttpClient
+import cn.anitabi.navigator.navigation.readyToGuide
 import cn.anitabi.navigator.ui.planner.MemoryTourDao
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -106,6 +107,30 @@ class StoppedTripTest {
         repository.save(replanned, progress)
 
         assertEquals(progress.copy(state = NavigationState.PLANNED), repositoryAfterRestart().stopTrip("trip")?.progress)
+    }
+
+    @Test
+    fun `after a restart a trip planned again on the way or closed during a stay can be ended and gone on with`() = runBlocking {
+        val replanned = trip().copy(orderedPoints = places.drop(1), legs = trip().legs.drop(1))
+        val afterReroute = NavigationProgress("trip", completedPointIds = setOf("a"), state = NavigationState.NAVIGATING)
+        val duringAStay = lastStay.copy(legIndex = 0, completedPointIds = setOf("a"))
+        listOf(replanned to afterReroute, trip() to duringAStay).forEach { (plan, progress) ->
+            repository.save(plan, progress)
+            val nextStart = repositoryAfterRestart()
+
+            assertEquals(NavigationState.PLANNED, nextStart.stopTrip("trip")?.progress?.state)
+
+            val waiting = requireNotNull(nextStart.get("trip"))
+            assertEquals(setOf("a"), waiting.progress?.completedPointIds)
+            val rest = waiting.plan.copy(orderedPoints = places.drop(1), legs = trip().legs.drop(1))
+            val goingOn = requireNotNull(nextStart.readyToGuide(waiting) { _, _ -> rest })
+            nextStart.noteRuntimeProgress(goingOn.progress)
+            val underWay = goingOn.progress.copy(state = NavigationState.NAVIGATING)
+            assertEquals(ProgressCommitResult(rest, underWay), nextStart.saveProgressResultOnLatestPlan(rest, goingOn.progress, underWay))
+            nextStart.noteRuntimeProgress(underWay)
+            nextStart.stopTrip("trip")
+            assertTrue("Ended again, nothing holds it any more", nextStart.delete("trip"))
+        }
     }
 
     @Test
