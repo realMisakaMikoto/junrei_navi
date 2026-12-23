@@ -240,6 +240,13 @@ class PlannerViewModel(
         drafts.flush(id)
     }
 
+    /** The places on the home screen are those of the trip on screen, and are done with once it is walked. */
+    private fun linkDraftTo(tourId: String) {
+        val id = state.value.draftId ?: return
+        val drafts = draftRepository ?: return
+        if (drafts.linkGeneratedTour(id, drafts.state.value.revision, tourId)) appliedDraftRevision = drafts.state.value.revision
+    }
+
     // endregion
     // region Settings
 
@@ -407,9 +414,8 @@ class PlannerViewModel(
         val drafts = draftRepository ?: return
         restoreGeneration += 1
         drafts.update(id) { it.following(saved.storedTour) }
-        // The places on the home screen are those of this trip now, and are done with once it is walked.
-        if (!progress.isOver) drafts.linkGeneratedTour(id, drafts.state.value.revision, saved.storedTour.id)
         appliedDraftRevision = drafts.state.value.revision
+        if (!progress.isOver) linkDraftTo(saved.storedTour.id)
     }
 
     /** Takes the offered trip for a map app: it is saved and previewed like any other plan. */
@@ -434,13 +440,10 @@ class PlannerViewModel(
     }
 
     fun moveDraft(fromIndex: Int, toIndex: Int) {
-        if (state.value.isRestoringDraft) return
-        mutableState.update { current ->
-            if (current.isLoading || current.isSavedTrip || !current.canMove(fromIndex, toIndex)) return@update current
-            val order = current.draftOrder.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
-            current.copy(draftOrder = order.toList(), orderChanged = true, manualOrderRequested = true).withoutRouteError()
-        }
+        if (state.value.isRestoringDraft || state.value.isSavedTrip) return
+        mutableState.update { it.withPlaceMoved(fromIndex, toIndex) }
         persistDraftInputs()
+        state.value.takeUnless { it.orderChanged }?.plan?.let { linkDraftTo(it.id) }
     }
 
     /** Plans the route anew in the order made by hand. A trip from here begins where the user is by now. */

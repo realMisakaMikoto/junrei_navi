@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.planner
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.network.ApiException
@@ -24,6 +25,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -137,6 +139,53 @@ class NewOrderTest {
         assertEquals(listOf("a", "c", "b"), fixture.state.plan?.orderedPoints?.map(PilgrimagePoint::id))
         assertEquals(places.first().coordinate, fixture.state.plan?.initialStart)
         assertEquals(0, fixture.positionRequests)
+    }
+
+    @Test
+    fun `a place put back where it was leaves nothing to be made anew`() = runTest(dispatcher) {
+        viewModel.configure(ANIME, places)
+        viewModel.generate()
+        advanceUntilIdle()
+        val plan = requireNotNull(fixture.state.plan)
+        val asked = fixture.routes.requests
+        for (moves in listOf(listOf(1 to 1), listOf(1 to 2, 2 to 1))) {
+            moves.forEach { (from, to) -> viewModel.moveDraft(from, to) }
+
+            assertFalse("$moves", fixture.state.orderChanged)
+            assertEquals(plan, fixture.state.plan)
+            assertFalse("The order is still the one the app worked out", fixture.state.manualOrderRequested)
+            assertEquals(false, fixture.drafts.state.value.draft?.manualOrderRequested)
+            assertEquals("The places are still those of this trip", plan.id, fixture.drafts.state.value.draft?.generatedTourId)
+        }
+
+        fixture.completedTours += plan.id
+        assertTrue(fixture.drafts.completeGeneratedTour(plan.id, NavigationState.COMPLETED))
+        assertNull("Once it is walked they are done with", fixture.drafts.state.value.draft)
+        assertEquals(asked, fixture.routes.requests)
+    }
+
+    @Test
+    fun `an order of the user's own stays that when a place comes back to where it was`() = runTest(dispatcher) {
+        viewModel.configure(ANIME, places)
+        viewModel.generate()
+        advanceUntilIdle()
+        viewModel.moveDraft(1, 2)
+        assertTrue(fixture.state.orderChanged)
+        assertNull("The trip that is stored goes another way", fixture.drafts.state.value.draft?.generatedTourId)
+        viewModel.applyManualOrder()
+        advanceUntilIdle()
+        val own = requireNotNull(fixture.state.plan)
+
+        viewModel.moveDraft(2, 1)
+        assertTrue("It is the order of the first route, and not of this one", fixture.state.orderChanged)
+        viewModel.moveDraft(1, 2)
+
+        assertFalse(fixture.state.orderChanged)
+        assertTrue(fixture.state.manualOrderRequested)
+        val draft = requireNotNull(fixture.drafts.state.value.draft)
+        assertEquals(own.orderedPoints.map(PilgrimagePoint::id), draft.manualOrderPointIds)
+        assertTrue(draft.manualOrderRequested)
+        assertEquals(own.id, draft.generatedTourId)
     }
 
     private fun TestScope.planFromHome(mode: TravelMode, endPolicy: EndPolicy = EndPolicy.OPEN) {
