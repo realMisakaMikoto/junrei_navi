@@ -5,7 +5,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
-import cn.anitabi.navigator.MainActivity
 import cn.anitabi.navigator.R
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 
@@ -39,13 +38,11 @@ internal class NoticeBoard(private val post: (NavigationNotice) -> Unit) {
  * set, so a phone that hides private things on its lock screen hides the places of the trip as well.
  */
 internal fun navigationNotification(context: Context, notice: NavigationNotice): Notification {
-    val openApp = Intent(context, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     val builder = NotificationCompat.Builder(context, NavigationService.CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_navigation_notification)
         .setContentTitle(notice.title)
         .setContentText(notice.text)
-        .setContentIntent(userVisibleActivityPendingIntent(context, REQUEST_APP, openApp))
+        .setContentIntent(userVisibleActivityPendingIntent(context, REQUEST_APP, openAppIntent(context)))
         .setOngoing(true)
         .setOnlyAlertOnce(true)
         // What it says holds until it changes, and "20 分钟前" beside it would make it look old.

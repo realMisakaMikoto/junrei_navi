@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import cn.anitabi.navigator.AnitabiApplication
-import cn.anitabi.navigator.MainActivity
 import cn.anitabi.navigator.R
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
@@ -55,21 +54,13 @@ class NavigationRestoreReceiver : BroadcastReceiver() {
             NavigationBootRestoreAction.IGNORE -> return
             NavigationBootRestoreAction.SHOW_RESTORE_ENTRY -> Unit
         }
-        val activeTour = checkNotNull(saved)
         if (NavigationRuntime.state.value.isInHand || ActiveNavigationStore.get(context) != storedTourId) return
         if (!NavigationControlAvailability.notificationsVisible(context)) return
-        val openIntent = userVisibleActivityPendingIntent(
-            context,
-            RESTORE_REQUEST_CODE,
-            Intent(context, MainActivity::class.java)
-                .putExtra(EXTRA_RESTORE_TOUR_ID, activeTour.plan.id)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        )
         val notification = NotificationCompat.Builder(context, NavigationService.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_navigation_notification)
             .setContentTitle(NavigationCopy.RECOVER_TITLE)
             .setContentText(NavigationMessageCopy.RESTORE)
-            .setContentIntent(openIntent)
+            .setContentIntent(userVisibleActivityPendingIntent(context, RESTORE_REQUEST_CODE, openAppIntent(context)))
             .setAutoCancel(true)
             .setCategory(navigationNotificationCategory())
             .build()
@@ -77,7 +68,6 @@ class NavigationRestoreReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val EXTRA_RESTORE_TOUR_ID = "restore_tour_id"
         private const val RESTORE_REQUEST_CODE = 2002
         internal const val RESTORE_NOTIFICATION_ID = 2002
 
