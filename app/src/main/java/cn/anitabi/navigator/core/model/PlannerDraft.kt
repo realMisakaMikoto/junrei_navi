@@ -40,6 +40,17 @@ data class PlannerDraft(
         return copy(manualOrderPointIds = listOfNotNull(start) + middle + listOfNotNull(end))
     }
 
+    /**
+     * The id of a place with the number of its work. Trips from before v0.2 name their places without
+     * it: those belong to the only work, or to the one the trip was planned with when a later stop
+     * brought another. Null when nothing tells.
+     */
+    fun scopedPointId(id: String): String? {
+        if (WORK_SEPARATOR in id) return id
+        val work = selectedAnimes.singleOrNull() ?: selectedAnimes.find { it.subjectId == displayAnime.subjectId }
+        return work?.let { "${it.subjectId}$WORK_SEPARATOR$id" }
+    }
+
     fun validate() {
         require(draftId.matches(Regex("[A-Za-z0-9_-]{1,80}")))
         require(generatedTourId == null || generatedTourId.isNotBlank())
@@ -48,10 +59,7 @@ data class PlannerDraft(
         val ids = selectedPoints.mapTo(hashSetOf(), PilgrimagePoint::id)
         require(ids.size == selectedPoints.size && ids.none(String::isBlank))
         val subjects = selectedAnimes.mapTo(hashSetOf(), Anime::subjectId)
-        require(ids.all { id ->
-            if ("::" in id) id.substringBefore("::").toLongOrNull() in subjects
-            else selectedAnimes.size == 1
-        })
+        require(ids.all { id -> scopedPointId(id)?.substringBefore(WORK_SEPARATOR)?.toLongOrNull() in subjects })
         require(manualOrderPointIds.size == ids.size && manualOrderPointIds.toSet() == ids)
         require(startPointId == null || startPointId in ids)
         require(fixedEndPointId == null || fixedEndPointId in ids)

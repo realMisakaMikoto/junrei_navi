@@ -98,6 +98,9 @@ object TripCopy {
     const val CLEAR_TITLE = "清空行程？"
     const val EMPTY = "还没有地点，在地图或作品里点加号加入"
     const val FIND = "去找地点"
+
+    /** Heads the places of a work that none of them names. */
+    const val OTHER_WORK = "其他作品"
     fun clearBody(n: Int) = "$n 个地点会从行程里移除"
     fun pill(n: Int) = "行程 · $n"
 }

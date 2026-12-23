@@ -37,8 +37,7 @@ internal fun observePlannerDraftImages(
         val subjects = linkedMapOf<Long, MutableSet<String>>()
         val images = buildMap {
             missing.forEach { point ->
-                val scopedId = if ("::" in point.id) point.id else
-                    draft.selectedAnimes.singleOrNull()?.let { "${it.subjectId}::${point.id}" } ?: return@forEach
+                val scopedId = draft.scopedPointId(point.id) ?: return@forEach
                 val source = byId[scopedId] ?: return@forEach
                 val image = AnitabiImageReference.normalize(source.imageUrl)
                 if (image != null) put(point.id, image)

@@ -11,6 +11,7 @@ import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.acceptsLegProvider
 import cn.anitabi.navigator.core.model.isUnstarted
+import cn.anitabi.navigator.core.model.withAllWorks
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.stageOf
 import cn.anitabi.navigator.core.navigation.wayAhead
@@ -458,7 +459,7 @@ class TourRepository(
     }
 
     private suspend fun TourPlanEntity.toStoredTour(): StoredTourV2? =
-        storedTourJson?.let { json.decodeFromString(StoredTourV2.serializer(), it) }
+        storedTourJson?.let { json.decodeFromString(StoredTourV2.serializer(), it).withAllWorks() }
             ?: migrateLegacyTour()
 
     private fun StoredTourV2.matches(

@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.search
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.PlannerDraft
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.data.local.PilgrimageCacheDao
 import cn.anitabi.navigator.data.local.PilgrimageCacheEntity
@@ -105,6 +106,24 @@ class SearchViewModelTest {
 
         assertTrue(search.state.value.selectedPointIds.isEmpty())
         assertNull(drafts.state.value.draft)
+    }
+
+    @Test
+    fun `the places of an old trip are all chosen, also those that do not say their work`() = runTest(dispatcher) {
+        val drafts = drafts()
+        val search = search(drafts)
+        val later = far.copy(id = "2::q", name = "《Synthetic B》· Far")
+        drafts.replace(
+            PlannerDraft(
+                draftId = "TEST_ONLY", selectedAnimes = listOf(first, second), displayAnime = first,
+                selectedPoints = listOf(near, later),
+                transitDate = "2026-12-23", transitTime = "09:00", transitZoneId = "Asia/Tokyo",
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(setOf("1::p", "2::q"), search.state.value.selectedPointIds)
+        assertEquals(mapOf(1L to listOf(near), 2L to listOf(far)), search.state.value.selectedAnimeData.mapValues { it.value.points })
     }
 
     @Test

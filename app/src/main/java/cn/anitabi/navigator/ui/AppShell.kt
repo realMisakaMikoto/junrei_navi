@@ -29,6 +29,7 @@ import androidx.navigation.compose.rememberNavController
 import cn.anitabi.navigator.AppContainer
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.laterStopsOf
 import cn.anitabi.navigator.navigation.NavigationViewModel
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.design.Motion
@@ -50,6 +51,7 @@ import cn.anitabi.navigator.ui.sheet.SheetMotion
 import cn.anitabi.navigator.ui.trips.SavedTripPage
 import cn.anitabi.navigator.ui.trips.SavedTripsViewModel
 import cn.anitabi.navigator.ui.trips.placesNotYetInATrip
+import cn.anitabi.navigator.ui.trips.rememberPlanOpening
 import cn.anitabi.navigator.update.launchInstaller
 import kotlinx.coroutines.launch
 
@@ -208,8 +210,11 @@ fun AppShell(
             PlannerRoute(plannerViewModel, close, startNavigation, onOpenRouteService = { controller.open(AppRoutes.ROUTE_SERVICE) })
         }
         composable(AppRoutes.NAVIGATION) {
+            val addable = remember(selection, navigation.plan) {
+                selection.combinedPilgrimageData?.let { laterStopsOf(it.anime, it.points, navigation.plan) }.orEmpty()
+            }
             NavigationRoute(
-                navigationViewModel, selection.combinedPilgrimageData?.points.orEmpty(), closeNavigation,
+                navigationViewModel, addable, closeNavigation,
                 settings = GuidanceSettings(
                     isVoiceOn = voiceGuidance,
                     isHeadingUp = mapHeadingUp,
@@ -222,18 +227,16 @@ fun AppShell(
             )
         }
         composable(AppRoutes.TRIP) { entry ->
+            val planning = rememberPlanOpening { draftId -> controller.open(AppRoutes.planner(draftId)) }
             SavedTripPage(
                 container = container, tourId = entry.arguments?.getString("id").orEmpty(),
                 runningTourId = navigation.plan?.id.takeIf { navigation.isRunning },
                 onBack = { controller.leave(AppRoutes.TRIP) },
                 onStart = startNavigation,
                 onResume = { plan -> navigationViewModel.resume(plan); openNavigation() },
-                onReplan = { saved ->
-                    scope.launch { plannerViewModel.prepareReplan(saved)?.let { id -> controller.open(AppRoutes.planner(id)) } }
-                },
-                onAgain = { saved ->
-                    scope.launch { plannerViewModel.prepareAgain(saved)?.let { id -> controller.open(AppRoutes.planner(id)) } }
-                },
+                onReplan = { saved -> planning.start { plannerViewModel.prepareReplan(saved) } },
+                onAgain = { saved -> planning.start { plannerViewModel.prepareAgain(saved) } },
+                planFailure = planning.failure,
             )
         }
         composable(AppRoutes.SETTINGS) {

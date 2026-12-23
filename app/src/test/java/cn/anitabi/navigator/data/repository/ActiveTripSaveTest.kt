@@ -7,6 +7,7 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
@@ -170,6 +171,25 @@ class ActiveTripSaveTest {
         assertTrue("without a leg ahead the trip would be over at the next position", waiting.routeNeedsRefresh)
         val again = stopped.copy(state = NavigationState.NAVIGATING)
         assertTrue("and it can be changed later on", afterRestart.saveActiveEditIfCurrent(waiting.plan, stopped, waiting.plan, again))
+    }
+
+    @Test
+    fun `a trip under way goes on although an older version stored it without the work of a later stop`() = runBlocking {
+        val later = PilgrimagePoint("2::later", "《TEST_ONLY_B》· later", GeoPoint(3.0, 1.0))
+        val places = plan.selectedPoints + later
+        repository.save(plan.copy(selectedPoints = places, orderedPoints = places), onTheWay)
+        val written = requireNotNull(dao.get(plan.id))
+        val record = ApiHttpClient.defaultJson.decodeFromString(StoredTourV2.serializer(), requireNotNull(written.storedTourJson))
+        val before = record.copy(selectedAnimes = listOf(plan.anime))
+        dao.upsert(written.copy(storedTourJson = ApiHttpClient.defaultJson.encodeToString(StoredTourV2.serializer(), before)))
+        val afterUpdate = TourRepository(dao, ApiHttpClient.defaultJson, now = { 456L })
+        val reopened = requireNotNull(afterUpdate.get(plan.id))
+        val progress = requireNotNull(reopened.progress)
+        val reached = progress.copy(completedPointIds = setOf("first"))
+
+        afterUpdate.saveUnresolvedProgressOnLatestPlan(reopened.plan, progress, reached)
+        assertEquals(setOf("first"), requireNotNull(afterUpdate.get(plan.id)).progress?.completedPointIds)
+        assertTrue(afterUpdate.saveActiveEditIfCurrent(reopened.plan, reached, plan, reached))
     }
 
     /** A walk to the station, a ride and a walk to the first place; then on to the second. */

@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.planner
 
+import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.PlannerDraft
 import cn.anitabi.navigator.core.model.StoredTourV2
@@ -14,6 +15,7 @@ import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.UUID
 
 /** The settings on screen, written over the draft they came from. */
 internal fun PlannerUiState.toDraft(previous: PlannerDraft): PlannerDraft = previous.copy(
@@ -33,6 +35,51 @@ internal fun PlannerUiState.toDraft(previous: PlannerDraft): PlannerDraft = prev
     transitRoutingPreference = transitRoutingPreference,
     transitTravelModes = transitTravelModes,
 )
+
+/** A new draft of the settings on screen. [works] are those of its places, [saved] is the trip it is a copy of. */
+internal fun PlannerUiState.newDraft(works: List<Anime>, saved: SavedTour?): PlannerDraft = toDraft(
+    PlannerDraft(
+        draftId = UUID.randomUUID().toString(),
+        selectedAnimes = works,
+        displayAnime = requireNotNull(anime),
+        selectedPoints = selectedPoints,
+        transitDate = transitDate.toString(),
+        transitTime = transitTime.toString(),
+        transitZoneId = transitZoneId,
+        sourceTourId = restoredTourId,
+        savedStart = saved?.storedTour?.start,
+    ),
+)
+
+/** A stored draft as the planner shows it; [saved] is the trip it is a copy of. */
+internal fun PlannerDraft.toUiState(saved: SavedTour?): PlannerUiState {
+    val pointsById = selectedPoints.associateBy(PilgrimagePoint::id)
+    val progress = saved?.currentProgress()
+    return PlannerUiState(
+        draftId = draftId,
+        anime = displayAnime,
+        selectedPoints = selectedPoints,
+        mode = mode,
+        objective = objective,
+        endPolicy = endPolicy,
+        startPointId = startPointId,
+        useCurrentLocation = useCurrentLocation,
+        fixedEndPointId = fixedEndPointId,
+        dwellMinutesInput = dwellMinutesInput,
+        transitTimeMode = transitTimeMode,
+        transitDate = LocalDate.parse(transitDate),
+        transitTime = LocalTime.parse(transitTime),
+        transitZoneId = transitZoneId,
+        transitRoutingPreference = transitRoutingPreference,
+        transitTravelModes = transitTravelModes,
+        draftOrder = manualOrderPointIds.map(pointsById::getValue),
+        manualOrderRequested = manualOrderRequested,
+        restoredTourId = sourceTourId,
+        restoredNavigationState = progress?.state,
+        completedPointIds = progress?.completedPointIds.orEmpty(),
+        errorMessage = saved?.replanObstacle(),
+    )
+}
 
 /** A saved trip as the planner shows it, with its times on the clock of [zone]. */
 internal fun SavedTour.toUiState(zone: ZoneId, clock: Clock): PlannerUiState {
@@ -103,7 +150,7 @@ internal fun PlannerDraft.matchesSavedInputs(saved: SavedTour): Boolean {
     // Road plans retain the model's legacy DEPART_AT default without having a transit anchor.
     val scheduleMatches = mode != TravelMode.TRANSIT || transitTimeMode == TransitTimeMode.NOW ||
         anchor != null && anchor.toLocalDate() == LocalDate.parse(transitDate) && anchor.toLocalTime() == LocalTime.parse(transitTime)
-    return sourceTourId == stored.id && selectedAnimes == stored.selectedAnimes &&
+    return sourceTourId == stored.id && selectedAnimes.map(Anime::subjectId) == stored.selectedAnimes.map(Anime::subjectId) &&
         selectedPoints.samePlanningPoints(stored.selectedPoints) && manualOrderPointIds == stored.wholeOrder() &&
         savedStart == stored.start && startPointId == stored.startPointId && mode == stored.mode &&
         objective == stored.objective && endPolicy == stored.endPolicy && fixedEndPointId == stored.fixedEndPointId &&

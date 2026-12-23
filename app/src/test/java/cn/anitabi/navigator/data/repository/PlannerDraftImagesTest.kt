@@ -111,6 +111,23 @@ class PlannerDraftImagesTest {
         } finally { scope.coroutineContext[Job]!!.cancelAndJoin() }
     }
 
+    @Test fun aPlaceThatDoesNotSayItsWorkGetsItsImageNextToOneThatDoes() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val drafts = PlannerDraftRepository(ImageDraftStorage(), scope)
+        val cache = ImageMetadataCache(snapshot("/images/points/synthetic/image.jpg?v=2", 1))
+        val discovery = DiscoveryRepository(ImageMetadataSource(), cache, scope, now = { testScheduler.currentTime })
+        val old = point.copy(id = "point")
+        val later = point.copy(id = "102::later", imageUrl = image)
+        try {
+            drafts.awaitLoaded()
+            drafts.replace(draft(selected = old).copy(selectedAnimes = listOf(anime, Anime(102, "TEST_ONLY_LATER")),
+                selectedPoints = listOf(old, later), manualOrderPointIds = listOf(old.id, later.id)))
+            observePlannerDraftImages(drafts, discovery, scope)
+            discovery.initialize()
+            drafts.state.first { it.draft?.selectedPoints == listOf(old.copy(imageUrl = image), later) }
+        } finally { scope.coroutineContext[Job]!!.cancelAndJoin() }
+    }
+
     @Test fun currentNoImageAndAnUnknownPointNeverInventOrFetchReferences() = runTest {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         val drafts = PlannerDraftRepository(ImageDraftStorage(), scope)

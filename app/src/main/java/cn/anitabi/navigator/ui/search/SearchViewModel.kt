@@ -288,20 +288,12 @@ private fun PlannerDraft.toSearchSelection(): RestoredSearchSelection {
     val data = selectedAnimes.associate { anime ->
         val prefix = "${anime.subjectId}::"
         val points = selectedPoints.mapNotNull { point ->
-            val rawId = when {
-                point.id.startsWith(prefix) -> point.id.removePrefix(prefix)
-                selectedAnimes.size == 1 && "::" !in point.id -> point.id
-                else -> return@mapNotNull null
-            }
-            point.copy(id = rawId, name = point.name.removePrefix("《${anime.nameCn ?: anime.name}》· "))
+            val scopedId = scopedPointId(point.id)?.takeIf { it.startsWith(prefix) } ?: return@mapNotNull null
+            point.copy(id = scopedId.removePrefix(prefix), name = point.name.removePrefix("《${anime.nameCn ?: anime.name}》· "))
         }
         anime.subjectId to PilgrimageData(anime, points, points.size)
     }
-    // Only a draft of one work may name its places without the work, as drafts before v0.3 did.
-    val soleWork = selectedAnimes.singleOrNull()?.subjectId
-    return RestoredSearchSelection(data, selectedPoints.mapNotNullTo(linkedSetOf()) { point ->
-        if ("::" in point.id) point.id else soleWork?.let { "$it::${point.id}" }
-    })
+    return RestoredSearchSelection(data, selectedPoints.mapNotNullTo(linkedSetOf()) { scopedPointId(it.id) })
 }
 
 internal fun restoreSearchSelection(

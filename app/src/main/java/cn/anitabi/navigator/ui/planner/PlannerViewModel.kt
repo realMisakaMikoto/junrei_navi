@@ -7,7 +7,6 @@ import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
-import cn.anitabi.navigator.core.model.PlannerDraft
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourPlan
@@ -39,7 +38,6 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -119,35 +117,6 @@ class PlannerViewModel(
         mutableState.value = draft.toUiState(saved).withTransitProvider()
     }
 
-    private fun PlannerDraft.toUiState(saved: SavedTour?): PlannerUiState {
-        val pointsById = selectedPoints.associateBy(PilgrimagePoint::id)
-        val progress = saved?.currentProgress()
-        return PlannerUiState(
-            draftId = draftId,
-            anime = displayAnime,
-            selectedPoints = selectedPoints,
-            mode = mode,
-            objective = objective,
-            endPolicy = endPolicy,
-            startPointId = startPointId,
-            useCurrentLocation = useCurrentLocation,
-            fixedEndPointId = fixedEndPointId,
-            dwellMinutesInput = dwellMinutesInput,
-            transitTimeMode = transitTimeMode,
-            transitDate = LocalDate.parse(transitDate),
-            transitTime = LocalTime.parse(transitTime),
-            transitZoneId = transitZoneId,
-            transitRoutingPreference = transitRoutingPreference,
-            transitTravelModes = transitTravelModes,
-            draftOrder = manualOrderPointIds.map(pointsById::getValue),
-            manualOrderRequested = manualOrderRequested,
-            restoredTourId = sourceTourId,
-            restoredNavigationState = progress?.state,
-            completedPointIds = progress?.completedPointIds.orEmpty(),
-            errorMessage = saved?.replanObstacle(),
-        )
-    }
-
     private fun showDraftProblem(problem: PlannerDraftProblem) {
         restoredTour = null
         val message = when (problem) {
@@ -173,7 +142,7 @@ class PlannerViewModel(
                 transitTime = now.toLocalTime(),
                 transitZoneId = zone.id,
             ),
-            selectedAnimes = listOf(anime),
+            works = listOf(anime),
         )
     }
 
@@ -225,13 +194,16 @@ class PlannerViewModel(
         return null
     }
 
-    private fun startOver(filled: PlannerUiState, selectedAnimes: List<Anime>, saved: SavedTour? = null) {
+    /** The draft comes first: a trip that gives none leaves the planner with what it had. */
+    private fun startOver(filled: PlannerUiState, works: List<Anime>, saved: SavedTour? = null) {
+        val next = filled.withTransitProvider()
+        val draftId = draftRepository?.replace(next.newDraft(works, saved))
         restoreGeneration += 1
         restoringDraftId = null
         cancelPlanning()
         restoredTour = saved
-        mutableState.value = filled.withTransitProvider()
-        persistNewDraft(selectedAnimes)
+        appliedDraftRevision = draftRepository?.state?.value?.revision ?: -1
+        mutableState.value = next.copy(draftId = draftId)
     }
 
     /** The clock the places keep, so that a chosen time is the time there. */
@@ -240,28 +212,6 @@ class PlannerViewModel(
 
     // endregion
     // region The draft
-
-    private fun persistNewDraft(selectedAnimes: List<Anime>) {
-        val drafts = draftRepository ?: return
-        val current = state.value
-        val anime = current.anime ?: return
-        val draft = current.toDraft(
-            PlannerDraft(
-                draftId = UUID.randomUUID().toString(),
-                selectedAnimes = selectedAnimes,
-                displayAnime = anime,
-                selectedPoints = current.selectedPoints,
-                transitDate = current.transitDate.toString(),
-                transitTime = current.transitTime.toString(),
-                transitZoneId = current.transitZoneId,
-                sourceTourId = current.restoredTourId,
-                savedStart = restoredTour?.storedTour?.start,
-            ),
-        )
-        drafts.replace(draft)
-        appliedDraftRevision = drafts.state.value.revision
-        mutableState.update { it.copy(draftId = draft.draftId) }
-    }
 
     private fun persistDraftInputs() {
         restoreGeneration += 1

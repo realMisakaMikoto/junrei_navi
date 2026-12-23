@@ -22,7 +22,7 @@ import cn.anitabi.navigator.ui.settings.openAppSettings
 
 private data class Refusal(val plan: TourPlan, val reason: String)
 
-/** The page of one saved trip, with what it needs from the rest of the app. */
+/** The page of one saved trip, with what it needs from the rest of the app. [planFailure] says why it could not be planned. */
 @Composable
 internal fun SavedTripPage(
     container: AppContainer,
@@ -33,6 +33,7 @@ internal fun SavedTripPage(
     onResume: (TourPlan) -> Unit,
     onReplan: (SavedTour) -> Unit,
     onAgain: (SavedTour) -> Unit,
+    planFailure: String?,
 ) {
     val context = LocalContext.current
     val draft by container.plannerDraftRepository.state.collectAsStateWithLifecycle()
@@ -74,5 +75,6 @@ internal fun SavedTripPage(
         runningTourId = runningTourId,
         placesAtStake = draft::placesLostTo,
         refusal = refusal?.reason,
+        planFailure = planFailure,
     )
 }

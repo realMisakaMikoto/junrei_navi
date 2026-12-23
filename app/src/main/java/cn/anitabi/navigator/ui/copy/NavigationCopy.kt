@@ -101,6 +101,7 @@ object SavedTripCopy {
     const val NEEDS_NETWORK = "继续时会重新规划路线，要联网"
     const val ANOTHER_RUNNING = "另一个行程正在导航，先结束它再继续"
     const val CANNOT_RESTORE = "这个行程现在无法恢复，请更新应用后再试"
+    const val CANNOT_PLAN = "没能重新规划这个行程，请在首页重新选地点"
     const val DELETE_TITLE = "删除这个行程？"
     const val DELETE_BODY = "删掉就找不回来了"
     const val DELETE_FAILED = "没删掉，请再试一次"
