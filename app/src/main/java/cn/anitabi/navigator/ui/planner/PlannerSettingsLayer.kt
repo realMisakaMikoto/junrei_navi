@@ -1,6 +1,5 @@
 package cn.anitabi.navigator.ui.planner
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -18,20 +17,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SelectableDates
-import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.MapProvider
@@ -46,15 +34,12 @@ import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.design.ChoiceRow
-import cn.anitabi.navigator.ui.design.DialogAction
 import cn.anitabi.navigator.ui.design.InkButton
-import cn.anitabi.navigator.ui.design.InkDialog
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.RowGroup
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.Segmented
 import cn.anitabi.navigator.ui.design.SettingRow
-import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
@@ -64,22 +49,24 @@ import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.Thumb
 import cn.anitabi.navigator.ui.home.layers.modeLabel
 import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 
 private val MODES = listOf(TravelMode.WALK, TravelMode.BIKE, TravelMode.DRIVE, TravelMode.TRANSIT)
 private val STAY_OPTIONS = listOf(0, 15, 30, 45, 60)
 
-/** The settings card and its option layers. Choosing an option returns to the settings card. */
+/**
+ * The settings card and its option layers. Choosing an option returns to the settings card, except
+ * that [askTime] has to ask for the day and the time first.
+ */
 internal fun settingsLayers(
     state: PlannerUiState,
     layer: PlannerLayer,
     actions: PlannerActions,
     place: SettingsPlace,
     open: (PlannerLayer) -> Unit,
+    askTime: (TransitTimeMode) -> Unit,
     back: () -> Unit,
 ): LayerSlots = when (layer) {
     PlannerLayer.SETTINGS -> LayerSlots(
@@ -101,7 +88,7 @@ internal fun settingsLayers(
         body = { OrderChoices(state, actions, back) },
     )
     PlannerLayer.STAY -> optionLayer(PlannerCopy.STAY_QUESTION, back) { StayChoices(state, actions, back) }
-    PlannerLayer.TIME -> optionLayer(PlannerCopy.TIME, back) { TimeChoices(state, actions, back) }
+    PlannerLayer.TIME -> optionLayer(PlannerCopy.TIME, back) { TimeChoices(state, actions, askTime, back) }
     PlannerLayer.PREFS -> optionLayer(PlannerCopy.PREFS, back) { PreferenceChoices(state, actions, back) }
 }
 
@@ -242,86 +229,28 @@ private fun StayChoices(state: PlannerUiState, actions: PlannerActions, back: ()
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeChoices(state: PlannerUiState, actions: PlannerActions, back: () -> Unit) {
-    val context = LocalContext.current
+private fun TimeChoices(state: PlannerUiState, actions: PlannerActions, askTime: (TransitTimeMode) -> Unit, back: () -> Unit) {
     val zone = transitZone(state.transitZoneId)
     val enabled = !state.isLoading
     val amapTransit = state.transitProvider == MapProvider.AMAP
-    var pendingMode by remember { mutableStateOf<TransitTimeMode?>(null) }
-    var pendingDate by remember { mutableStateOf(state.transitDate) }
-    var showTime by remember { mutableStateOf(false) }
 
-    fun pick(mode: TransitTimeMode) {
+    fun leaveNow() {
         val now = LocalDateTime.now(zone).withSecond(0).withNano(0)
-        if (mode == TransitTimeMode.NOW) {
-            actions.onTransitScheduleChange(TransitTimeMode.NOW, now.toLocalDate(), now.toLocalTime())
-            back()
-        } else {
-            pendingDate = if (state.transitTimeMode == TransitTimeMode.NOW) now.toLocalDate() else state.transitDate
-            pendingMode = mode
-        }
+        actions.onTransitScheduleChange(TransitTimeMode.NOW, now.toLocalDate(), now.toLocalTime())
+        back()
     }
 
     if (isElsewhere(zone)) Notice(PlannerCopy.LOCAL_TIME)
-    ChoiceRow(PlannerCopy.NOW, state.transitTimeMode == TransitTimeMode.NOW, { pick(TransitTimeMode.NOW) }, enabled = enabled)
-    ChoiceRow(PlannerCopy.DEPART_AT, state.transitTimeMode == TransitTimeMode.DEPART_AT, { pick(TransitTimeMode.DEPART_AT) }, enabled = enabled)
+    ChoiceRow(PlannerCopy.NOW, state.transitTimeMode == TransitTimeMode.NOW, ::leaveNow, enabled = enabled)
+    ChoiceRow(PlannerCopy.DEPART_AT, state.transitTimeMode == TransitTimeMode.DEPART_AT, { askTime(TransitTimeMode.DEPART_AT) }, enabled = enabled)
     ChoiceRow(
         PlannerCopy.ARRIVE_BY,
         state.transitTimeMode == TransitTimeMode.ARRIVE_BY,
-        { pick(TransitTimeMode.ARRIVE_BY) },
+        { askTime(TransitTimeMode.ARRIVE_BY) },
         subtitle = if (amapTransit) PlannerCopy.ARRIVE_BY_UNAVAILABLE else null,
         enabled = enabled && !amapTransit,
     )
-
-    val mode = pendingMode ?: return
-    if (!showTime) {
-        val today = LocalDate.now(zone)
-        val dates = remember(today) { transitSelectableDates(today) }
-        val dateState = rememberDatePickerState(
-            initialSelectedDateMillis = pendingDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-            selectableDates = dates,
-        )
-        DatePickerDialog(
-            onDismissRequest = { pendingMode = null },
-            confirmButton = {
-                DialogAction(
-                    PlannerCopy.NEXT,
-                    onClick = {
-                        pendingDate = Instant.ofEpochMilli(requireNotNull(dateState.selectedDateMillis)).atZone(ZoneOffset.UTC).toLocalDate()
-                        showTime = true
-                    },
-                    enabled = dateState.selectedDateMillis != null,
-                    primary = true,
-                )
-            },
-            dismissButton = { DialogAction(CommonCopy.CANCEL, { pendingMode = null }) },
-            shape = Shapes.dialog,
-        ) { DayCalendar(dateState) }
-    } else {
-        val initial = if (state.transitTimeMode == TransitTimeMode.NOW) LocalTime.now(zone) else state.transitTime
-        val timeState = rememberTimePickerState(initial.hour, initial.minute, DateFormat.is24HourFormat(context))
-        val close = { showTime = false; pendingMode = null }
-        InkDialog(
-            onDismissRequest = close,
-            title = { Text(if (mode == TransitTimeMode.ARRIVE_BY) PlannerCopy.ARRIVE_BY else PlannerCopy.DEPART_AT) },
-            text = { ClockFace(timeState) },
-            confirmButton = {
-                DialogAction(
-                    PlannerCopy.CONFIRM,
-                    onClick = {
-                        actions.onTransitScheduleChange(mode, pendingDate, LocalTime.of(timeState.hour, timeState.minute))
-                        close()
-                        back()
-                    },
-                    primary = true,
-                )
-            },
-            dismissButton = { DialogAction(CommonCopy.CANCEL, close) },
-            textScrollsItself = true,
-        )
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -386,20 +315,8 @@ internal fun objectiveLabel(objective: RouteObjective): String = when (objective
     RouteObjective.SHORTEST -> PlannerCopy.SHORTEST
 }
 
-private fun transitZone(id: String): ZoneId = runCatching { ZoneId.of(id) }.getOrDefault(ZoneOffset.UTC)
+internal fun transitZone(id: String): ZoneId = runCatching { ZoneId.of(id) }.getOrDefault(ZoneOffset.UTC)
 
 /** Whether clocks in [zone] show another time than the phone does. */
 private fun isElsewhere(zone: ZoneId): Boolean =
     Instant.now().let { now -> zone.rules.getOffset(now) != ZoneId.systemDefault().rules.getOffset(now) }
-
-@OptIn(ExperimentalMaterial3Api::class)
-private fun transitSelectableDates(today: LocalDate): SelectableDates {
-    val first = today.minusDays(TRANSIT_PAST_DAYS)
-    val last = today.plusDays(TRANSIT_FUTURE_DAYS)
-    val firstMillis = first.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-    val lastMillis = last.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-    return object : SelectableDates {
-        override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis in firstMillis..lastMillis
-        override fun isSelectableYear(year: Int): Boolean = year in first.year..last.year
-    }
-}
