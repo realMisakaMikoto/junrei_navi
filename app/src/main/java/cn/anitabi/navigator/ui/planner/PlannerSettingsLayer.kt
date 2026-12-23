@@ -135,9 +135,8 @@ private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, place: 
             if (state.manualOrderRequested && state.selectedPoints.size > 1) {
                 SettingRow(PlannerCopy.ORDER, { open(PlannerLayer.ORDER) }, value = PlannerCopy.ORDER_MINE)
             }
-            if (state.mode == TravelMode.TRANSIT) {
-                SettingRow(PlannerCopy.STAY, { open(PlannerLayer.STAY) }, value = PlannerCopy.stay(state.dwellMinutesInput.toIntOrNull() ?: 0))
-            }
+            // However the user travels, the guidance goes on by itself once this time is over.
+            SettingRow(PlannerCopy.STAY, { open(PlannerLayer.STAY) }, value = PlannerCopy.stay(state.dwellMinutesInput.toIntOrNull() ?: 0))
             if (presentation.showTransitSchedule) {
                 val now = LocalDateTime.now(zone)
                 SettingRow(
