@@ -70,6 +70,8 @@ data class PlannerUiState(
     val restoredNavigationState: NavigationState? = null,
     /** Places the saved trip has already been to. */
     val completedPointIds: Set<String> = emptySet(),
+    /** Planning the saved trip again begins where the user is now, if that can be found out. */
+    val replansFromHere: Boolean = false,
     val draftOrder: List<PilgrimagePoint> = emptyList(),
     val orderChanged: Boolean = false,
     val manualOrderRequested: Boolean = false,
@@ -100,10 +102,6 @@ data class PlannerUiState(
     /** The chosen place the trip begins at; null when it begins where the user is. */
     val startPoint: PilgrimagePoint?
         get() = if (startsHere) null else selectedPoints.firstOrNull { it.id == startPointId } ?: selectedPoints.firstOrNull()
-
-    /** Planning this saved trip again begins where the user is now, if that can be found out. */
-    val replansFromHere: Boolean
-        get() = isSavedTrip && (startPointId == null || completedPointIds.any { it != startPointId })
 
     fun transitSegmentCount(): Int =
         selectedPoints.size -

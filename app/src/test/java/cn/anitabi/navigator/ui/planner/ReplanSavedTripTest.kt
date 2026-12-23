@@ -11,6 +11,8 @@ import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.core.navigation.NavigationEngine
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.ApiHttpClient
@@ -151,6 +153,24 @@ class ReplanSavedTripTest {
 
         assertEquals(listOf("a", "c", "d").map(::coordinateOf), fixture.routes.roads.single())
         assertEquals(listOf(SavedTripCopy.LAST_PLACE_START), fixture.state.notices)
+    }
+
+    @Test
+    fun `the place a trip begins at is behind the user once a map app led there`() = runTest(dispatcher) {
+        fixture.position = { here }
+        val byMapApp = trip().copy(initialStart = coordinateOf("b")).forExternalMap()
+        val stopped = NavigationProgress(TRIP, legIndex = 1, completedPointIds = setOf("b"), state = NavigationState.PLANNED)
+        viewModel.configureSaved(fixture.store(byMapApp, stopped))
+        assertTrue(fixture.state.replansFromHere)
+
+        viewModel.generate()
+        advanceUntilIdle()
+
+        assertEquals(listOf(here) + listOf("a", "c", "d").map(::coordinateOf), fixture.routes.roads.single())
+        val kept = fixture.stored(TRIP).storedTour
+        assertNull(kept.externalMap)
+        assertEquals(setOf("b"), kept.completedPointIds)
+        assertFalse("A place was reached, so another plan of these places must not take its place", kept.isUnstarted)
     }
 
     @Test

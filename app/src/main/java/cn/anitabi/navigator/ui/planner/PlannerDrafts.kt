@@ -54,8 +54,7 @@ internal fun PlannerUiState.newDraft(works: List<Anime>, saved: SavedTour?): Pla
 /** A stored draft as the planner shows it; [saved] is the trip it is a copy of. */
 internal fun PlannerDraft.toUiState(saved: SavedTour?): PlannerUiState {
     val pointsById = selectedPoints.associateBy(PilgrimagePoint::id)
-    val progress = saved?.currentProgress()
-    return PlannerUiState(
+    val shown = PlannerUiState(
         draftId = draftId,
         anime = displayAnime,
         selectedPoints = selectedPoints,
@@ -75,9 +74,18 @@ internal fun PlannerDraft.toUiState(saved: SavedTour?): PlannerUiState {
         draftOrder = manualOrderPointIds.map(pointsById::getValue),
         manualOrderRequested = manualOrderRequested,
         restoredTourId = sourceTourId,
-        restoredNavigationState = progress?.state,
-        completedPointIds = progress?.completedPointIds.orEmpty(),
         errorMessage = saved?.replanObstacle(),
+    )
+    return if (saved == null) shown else shown.withProgressOf(saved)
+}
+
+/** How far the saved trip has come, and with that where its next route begins. */
+internal fun PlannerUiState.withProgressOf(saved: SavedTour): PlannerUiState {
+    val progress = saved.currentProgress()
+    return copy(
+        restoredNavigationState = progress.state,
+        completedPointIds = progress.completedPointIds,
+        replansFromHere = saved.storedTour.startPointId == null || progress.placesReached(saved.storedTour).isNotEmpty(),
     )
 }
 
