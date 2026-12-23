@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
@@ -45,6 +46,7 @@ class SheetScaffoldTest {
 
     private var layer by mutableStateOf("home")
     private var header by mutableStateOf(160.dp)
+    private var footer by mutableStateOf<Dp?>(null)
     private var detent by mutableStateOf(PanelDetent.COLLAPSED)
 
     /** All the map was told about the card, from the first frame on. */
@@ -56,6 +58,20 @@ class SheetScaffoldTest {
         composeRule.mainClock.advanceTimeBy(A_FEW_FRAMES)
         val first = height(TestTags.SHEET)
         assertEquals(header.value, height(HEADER).value, 1f)
+
+        composeRule.mainClock.advanceTimeBy(3_000)
+        assertEquals("it does not grow afterwards", height(TestTags.SHEET).value, first.value, 1f)
+        assertEquals(listOf(0f, first.value), told.map { it.settledBottom.value }.distinct().map { Math.round(it).toFloat() })
+    }
+
+    @Test fun aNewHalfOpenCardHasRoomForItsFooterAtOnceAndTellsTheMapNoOtherHeight() {
+        composeRule.mainClock.autoAdvance = false
+        detent = PanelDetent.HALF
+        footer = TALL_FOOTER
+        show()
+        composeRule.mainClock.advanceTimeBy(A_FEW_FRAMES)
+        val first = height(TestTags.SHEET)
+        assertTrue("$first has to be more than half of the page", first > PAGE.height / 2)
 
         composeRule.mainClock.advanceTimeBy(3_000)
         assertEquals("it does not grow afterwards", height(TestTags.SHEET).value, first.value, 1f)
@@ -144,7 +160,7 @@ class SheetScaffoldTest {
     private fun Page(wide: Boolean) {
         CompositionLocalProvider(LocalDensity provides Density(1f)) {
             AnitabiTheme(appearance = AppAppearance.LIGHT) {
-                Box(Modifier.requiredSize(360.dp, 720.dp)) {
+                Box(Modifier.requiredSize(PAGE)) {
                     SheetScaffold(
                         detent = detent,
                         onDetentChange = { detent = it },
@@ -154,6 +170,7 @@ class SheetScaffoldTest {
                         background = { insets -> SideEffect { told += insets } },
                         header = headerOf(header),
                         body = bodyOf(layer),
+                        footer = footer?.let(::footerOf),
                     )
                 }
             }
@@ -164,6 +181,8 @@ class SheetScaffoldTest {
     private fun headerOf(height: Dp): @Composable ColumnScope.() -> Unit =
         { Box(Modifier.fillMaxWidth().height(height).testTag(HEADER)) }
 
+    private fun footerOf(height: Dp): @Composable ColumnScope.() -> Unit = { Box(Modifier.height(height)) }
+
     private fun bodyOf(layer: String): @Composable ColumnScope.() -> Unit = {
         var taps by rememberSaveable { mutableIntStateOf(0) }
         Text("$layer $taps", Modifier.size(Size.touch).clickable { taps++ }.testTag(COUNTER))
@@ -172,8 +191,12 @@ class SheetScaffoldTest {
     private companion object {
         const val HEADER = "header"
         const val COUNTER = "counter"
+        val PAGE = DpSize(360.dp, 720.dp)
         val GROWTH = 80.dp
         val SHRINKAGE = 70.dp
+
+        /** With it the header and one row of the list take more than the half of the page a half-open card has. */
+        val TALL_FOOTER = 160.dp
 
         /** Enough to measure a header and to draw the card for it, and too short for a movement to end. */
         const val A_FEW_FRAMES = 100L

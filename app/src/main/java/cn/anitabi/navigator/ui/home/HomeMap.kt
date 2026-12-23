@@ -125,9 +125,8 @@ internal fun homeMapPadding(insets: SheetInsets, statusBarPx: Int, density: Dens
 }
 
 /**
- * Whether the card stands still, and does so for the layer [key]. A new screen's card first takes a
- * height for a header nobody has measured yet, and moves on from there a frame later: what it says
- * about its rest is only true once it is where it says it is.
+ * Whether the card stands still, and does so for the layer [key]. While it goes from one stage to
+ * another it still says where it stood before, so it also has to be where it says it is.
  */
 internal fun SheetInsets.isAtRestFor(key: String): Boolean = settledKey == key && liveBottom == settledBottom
 

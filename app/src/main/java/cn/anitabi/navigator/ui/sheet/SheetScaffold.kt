@@ -38,7 +38,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -225,11 +224,13 @@ private fun BoxWithConstraintsScope.BottomCard(
     val direction = LocalLayoutDirection.current
     val colors = LocalAppColors.current
     val bars = barsAndCutout()
-    // Null for the one frame in which the header of a new layer is measured for the first time.
+    val isOpen = detent != PanelDetent.COLLAPSED
+    // Null for the one frame in which the parts of a new layer are measured for the first time.
     var headerPx by remember(parts.layerKey) { mutableStateOf<Float?>(null) }
-    var footerPx by remember(parts.layerKey) { mutableFloatStateOf(0f) }
-    val heights = sheetHeights(parts.layer, headerPx ?: 0f, footerPx, mediumRatio)
-    val card = rememberCardHeight(detent, heights.takeIf { headerPx != null }, parts.layerKey)
+    var footerPx by remember(parts.layerKey) { mutableStateOf<Float?>(null) }
+    val isMeasured = headerPx != null && (footerPx != null || parts.layer.footer == null || !isOpen)
+    val heights = sheetHeights(parts.layer, headerPx ?: 0f, footerPx ?: 0f, mediumRatio)
+    val card = rememberCardHeight(detent, heights.takeIf { isMeasured }, parts.layerKey)
     val insets = SheetInsets(
         liveBottom = with(density) { card.px.toDp() },
         settledBottom = with(density) { card.rest.height.toDp() },
@@ -259,9 +260,9 @@ private fun BoxWithConstraintsScope.BottomCard(
         val ownSides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
         Column(Modifier.fillMaxSize().cardGestures(card, heights, release).windowInsetsPadding(ownSides)) {
             CardHeader(parts, detent, heights, onDetentChange) { headerPx = it }
-            // Below the compact stage only the handle and header fit; the list and footer would be
-            // squeezed. They stay as long as a finger holds the card, which may well be on the list.
-            if (card.isHeld || card.px > heights.compact + 1f) CardBody(parts, Modifier.weight(1f)) { footerPx = it }
+            // The smallest card has no room for the list and the footer. They stay as long as a finger holds
+            // the card, which may well be on the list, and come before it opens, so that they are measured.
+            if (isOpen || card.isHeld || card.px > heights.compact + 1f) CardBody(parts, Modifier.weight(1f)) { footerPx = it }
         }
     }
     Box(Modifier.fillMaxSize()) { parts.message(this, insets) }
