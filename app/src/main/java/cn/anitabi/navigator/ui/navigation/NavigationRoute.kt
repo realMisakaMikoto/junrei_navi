@@ -54,6 +54,7 @@ import cn.anitabi.navigator.ui.sheet.SheetInsets
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
 import cn.anitabi.navigator.ui.sheet.isSidePanel
+import kotlinx.coroutines.delay
 
 @Composable
 fun NavigationRoute(
@@ -77,7 +78,7 @@ fun NavigationRoute(
     BackHandler { leave(plan?.id) }
 
     if (plan == null) {
-        MissingNavigationState(state.errorMessage ?: NavigationCopy.NONE, onBack = { leave(null) })
+        MissingNavigationState(state.errorMessage, onBack = { leave(null) })
         return
     }
     // Ended in the window over the map app or in the question on top of this page, not by a button here.
@@ -219,9 +220,22 @@ private fun NavigationBackground(
     }
 }
 
+/** How long the page waits for the trip that was under way when the app was closed. */
+private const val TRIP_LOOKUP_MILLIS = 1_000L
+
+/**
+ * The page without a trip, and in [error] why there is none. Android may close the app behind this
+ * page and open it here again. Its trip is looked for then, and until that is done nobody should read
+ * that there is none.
+ */
 @Composable
-private fun MissingNavigationState(message: String, onBack: () -> Unit) {
+internal fun MissingNavigationState(error: String?, onBack: () -> Unit) {
     val c = LocalAppColors.current
+    var hasLooked by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(TRIP_LOOKUP_MILLIS)
+        hasLooked = true
+    }
     Column(
         Modifier
             .fillMaxSize()
@@ -232,6 +246,7 @@ private fun MissingNavigationState(message: String, onBack: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val message = error ?: NavigationCopy.NONE.takeIf { hasLooked } ?: return@Column
         Text(
             message,
             color = c.ink,

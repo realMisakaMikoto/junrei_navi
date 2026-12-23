@@ -192,6 +192,22 @@ class NavigationScreenTest {
     }
 
     @Test
+    fun aPageThatStillLooksForItsTripDoesNotSayThatThereIsNone() {
+        var error by mutableStateOf<String?>(null)
+        composeRule.setContent { AnitabiTheme { MissingNavigationState(error) { done += "back" } } }
+        composeRule.onNodeWithText(NavigationCopy.NONE).assertDoesNotExist()
+        composeRule.onNodeWithText(CommonCopy.BACK).assertDoesNotExist()
+
+        composeRule.mainClock.advanceTimeBy(2 * A_MOMENT_MILLIS)
+        composeRule.onNodeWithText(NavigationCopy.NONE).assertIsDisplayed()
+        composeRule.runOnIdle { error = PROBLEM }
+        composeRule.onNodeWithText(NavigationCopy.NONE).assertDoesNotExist()
+        composeRule.onNodeWithText(PROBLEM).assertIsDisplayed()
+        composeRule.onNodeWithText(CommonCopy.BACK).performClick()
+        composeRule.runOnIdle { assertEquals(listOf("back"), done) }
+    }
+
+    @Test
     fun aTripThatWaitsForItsRouteSaysSoAndCanStillBeEnded() {
         state = waiting().copy(isPreparing = true, instruction = NavigationMessageCopy.LOCATING)
         show()
