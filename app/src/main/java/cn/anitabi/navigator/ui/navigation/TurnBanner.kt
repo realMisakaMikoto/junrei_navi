@@ -49,6 +49,7 @@ import cn.anitabi.navigator.ui.design.Figure
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.Space
+import cn.anitabi.navigator.ui.design.isLargeText
 import cn.anitabi.navigator.ui.design.paperShadow
 
 private val SIGN_SIZE = 56.dp
@@ -93,11 +94,17 @@ internal fun TurnBanner(banner: NavigationBanner, modifier: Modifier = Modifier)
                 if (banner.note != null || banner.sign == BannerSign.Wait) liveRegion = LiveRegionMode.Polite
             },
     ) {
+        // Beside the sign large text has room for a few characters a line, so the words go on below it.
+        val hasWordsBelow = isLargeText() && banner.figure != null
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(banner.sign.picture(), contentDescription = null, tint = colors.ink, modifier = Modifier.size(SIGN_SIZE))
             Spacer(Modifier.width(Space.l))
-            Column(Modifier.weight(1f)) { BannerWords(banner, colors) }
+            Column(Modifier.weight(1f)) {
+                BannerFigure(banner, colors)
+                if (!hasWordsBelow) BannerWords(banner, colors)
+            }
         }
+        if (hasWordsBelow) BannerWords(banner, colors)
         banner.then?.let { turn -> ThenRow(turn, colors) }
         banner.note?.let { note ->
             Text(
@@ -111,21 +118,24 @@ internal fun TurnBanner(banner: NavigationBanner, modifier: Modifier = Modifier)
 }
 
 @Composable
-private fun BannerWords(banner: NavigationBanner, colors: BannerColors) {
-    banner.figure?.let { figure ->
-        if (banner.sign is BannerSign.Ride) {
-            // A line can be named by a number, which is no distance to be drawn large.
-            Text(
-                figure,
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.ink,
-                maxLines = MAX_WORD_LINES,
-                overflow = TextOverflow.Ellipsis,
-            )
-        } else {
-            Figure(figure, color = colors.ink, unitColor = colors.quiet)
-        }
+private fun BannerFigure(banner: NavigationBanner, colors: BannerColors) {
+    val figure = banner.figure ?: return
+    if (banner.sign is BannerSign.Ride) {
+        // A line can be named by a number, which is no distance to be drawn large.
+        Text(
+            figure,
+            style = MaterialTheme.typography.titleLarge,
+            color = colors.ink,
+            maxLines = MAX_WORD_LINES,
+            overflow = TextOverflow.Ellipsis,
+        )
+    } else {
+        Figure(figure, color = colors.ink, unitColor = colors.quiet)
     }
+}
+
+@Composable
+private fun BannerWords(banner: NavigationBanner, colors: BannerColors) {
     Text(
         banner.text,
         style = MaterialTheme.typography.titleMedium,

@@ -35,6 +35,17 @@ class PlaceGlanceTest {
     }
 
     @Test
+    fun `an arrival past midnight says the day at the places`() {
+        val walk = fixtures.plan(legs = listOf(fixtures.walk(650.0, 540.0, to = fixtures.a)))
+        val glance = glance(walk, onTheWay(walk, meters = 650.0))
+
+        val lateInTokyo = Instant.parse("2026-12-22T14:55:00Z")
+        assertEquals("明天 00:04", glance.arrival(atHome, lateInTokyo))
+        assertEquals("in China it is still today", "当地时间 明天 00:04", glance.arrival(phoneInChina, lateInTokyo))
+        assertEquals("the new day has begun there", "当地时间 00:14", glance.arrival(phoneInChina, lateInTokyo.plusSeconds(600)))
+    }
+
+    @Test
     fun `a transit trip counts the wait, the ride and the walk after it`() {
         val plan = tripWith(timed)
         val onFoot = glance(plan, onTheWay(plan, meters = 8_600.0))

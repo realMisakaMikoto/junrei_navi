@@ -20,6 +20,7 @@ import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.StopMark
 import cn.anitabi.navigator.ui.design.TimelineRow
+import cn.anitabi.navigator.ui.design.nameLines
 
 /**
  * The stops of a trip on one line, in visiting order. Reached stops are greyed and say so in
@@ -34,6 +35,7 @@ internal fun TripStopList(
     currentId: String? = null,
 ) {
     val c = LocalAppColors.current
+    val lines = nameLines()
     Column(modifier.fillMaxWidth()) {
         points.forEachIndexed { index, point ->
             val place = placeNameOf(point.name)
@@ -60,11 +62,17 @@ internal fun TripStopList(
                         color = if (completed) c.inkMuted else c.ink,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = if (current) FontWeight.Medium else FontWeight.Normal,
-                        maxLines = 2,
+                        maxLines = lines,
                         overflow = TextOverflow.Ellipsis,
                     )
                     place.work?.let { work ->
-                        Text(work, color = c.inkMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            work,
+                            color = c.inkMuted,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = lines,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 if (completed) {

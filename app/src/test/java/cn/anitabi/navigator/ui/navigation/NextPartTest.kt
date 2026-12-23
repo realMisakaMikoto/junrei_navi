@@ -58,6 +58,12 @@ class NextPartTest {
     }
 
     @Test
+    fun `a ride that does not run today any more says on which day it leaves`() {
+        val firstOfTomorrow = fixtures.ride(subway.copy(departureTime = "2026-12-23T05:12:00+09:00"))
+        assertEquals("地铁 丸之内线 · 从 新宿站 上车 · 明天 05:12 发车", way(firstOfTomorrow, fixtures.walk(to = fixtures.b)))
+    }
+
+    @Test
     fun `a phone on the time of home is told whose time the departure is`() {
         val phoneInChina = PlaceClock(tokyo) { ZoneId.of("Asia/Shanghai") }
         assertEquals(

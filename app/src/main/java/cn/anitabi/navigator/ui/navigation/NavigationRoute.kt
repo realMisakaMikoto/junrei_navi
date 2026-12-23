@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -70,22 +71,27 @@ fun NavigationRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val editState by viewModel.editState.collectAsStateWithLifecycle()
     val plan = state.plan
-    BackHandler { onBack(plan?.id) }
+    // The list of later places is part of this page: left open, it would lie on the page when it is next seen.
+    val leave: (String?) -> Unit = { tourId ->
+        viewModel.closeFutureEditor()
+        onBack(tourId)
+    }
+    BackHandler { leave(plan?.id) }
 
     if (plan == null) {
-        MissingNavigationState(state.errorMessage ?: NavigationCopy.NONE, onBack = { onBack(null) })
+        MissingNavigationState(state.errorMessage ?: NavigationCopy.NONE, onBack = { leave(null) })
         return
     }
     // Ended in the window over the map app or in the question on top of this page, not by a button here.
-    LaunchedEffect(plan.id) { endedExternalTrips.collect { ended -> if (ended == plan.id) onBack(ended) } }
+    LaunchedEffect(plan.id) { endedExternalTrips.collect { ended -> if (ended == plan.id) leave(ended) } }
     val switchToMapApp = rememberExternalTripStarter(plan.id, onStart = viewModel::useExternalMap, onDenied = viewModel::permissionDenied)
     val goOnInMapApp = rememberExternalTripStarter(plan.id, onStart = { viewModel.resume(plan) }, onDenied = viewModel::permissionDenied)
     val canEditLaterStops = remember(plan, state.progress, availablePoints) { canEditLaterStops(state, availablePoints) }
     val actions = NavigationActions(
-        onBack = { onBack(plan.id) },
+        onBack = { leave(plan.id) },
         onStop = {
             viewModel.stop()
-            onBack(plan.id)
+            leave(plan.id)
         },
         onResume = rememberGoOn(viewModel, plan, needsPermission = state.needsLocationPermission),
         onArrived = viewModel::markArrived,
@@ -111,7 +117,7 @@ fun NavigationRoute(
         NavigationBackground(plan, state, kind, padding, map, settings.isHeadingUp)
     }
 
-    if (editState.isOpen) {
+    if (editState.isOpen && editState.tourId == plan.id) {
         FutureStopsEditor(
             state = editState,
             onDismiss = viewModel::closeFutureEditor,
@@ -160,7 +166,8 @@ internal fun NavigationScreen(
     val shown = remember(plan, zone) { plan.withRideZones(zone) }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = isSidePanel(maxWidth, maxHeight)
-        val slots = navigationSlots(shown, state, actions, showTransit = hasTransitJourney(plan), clock, cardPlace(wide))
+        val isLow = isTooLowForFooter(maxHeight, LocalDensity.current.fontScale)
+        val slots = navigationSlots(shown, state, actions, showTransit = hasTransitJourney(plan), clock, cardPlace(wide), isLow)
         SheetScaffold(
             detent = detents[detentKey] ?: defaultDetent(kind, state.isInHand),
             onDetentChange = { detents[detentKey] = it },

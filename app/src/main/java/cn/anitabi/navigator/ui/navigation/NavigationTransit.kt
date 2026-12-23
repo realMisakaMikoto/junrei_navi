@@ -30,7 +30,8 @@ import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.TransitCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Space
-import cn.anitabi.navigator.ui.planner.formatTransitTime
+import cn.anitabi.navigator.ui.planner.times
+import java.time.Instant
 
 /** As wide as the picture of the vehicle, so the names of the stops stand in line with the name of the ride. */
 private val MARK_WIDTH = 24.dp
@@ -43,8 +44,9 @@ private val PASSED_DOT = 7.dp
  * has said so.
  */
 @Composable
-internal fun TransitJourneyDetails(ride: CardRide, modifier: Modifier = Modifier, saysLocalTime: Boolean = false) {
+internal fun TransitJourneyDetails(ride: CardRide, now: Instant, modifier: Modifier = Modifier, saysLocalTime: Boolean = false) {
     val details = ride.details
+    val times = details.times(now)
     val c = LocalAppColors.current
     Column(modifier.fillMaxWidth().padding(vertical = Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
         if (!ride.isUnderWay) Text(NavigationCopy.NEXT_RIDE, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
@@ -52,18 +54,13 @@ internal fun TransitJourneyDetails(ride: CardRide, modifier: Modifier = Modifier
         TransitStop(
             label = NavigationCopy.BOARD,
             name = details.departureStop ?: NavigationCopy.DEPARTURE_STOP,
-            details = transitStopDetails(details.departureTime, details.departureTimeZone, details.departurePlatform, saysLocalTime),
+            details = transitStopDetails(times.departure, details.departurePlatform, saysLocalTime),
         )
         StopsOnTheWay(details)
         TransitStop(
             label = NavigationCopy.ALIGHT,
             name = details.arrivalStop ?: NavigationCopy.ARRIVAL_STOP,
-            details = transitStopDetails(
-                details.arrivalTime,
-                details.arrivalTimeZone,
-                details.arrivalPlatform,
-                saysLocalTime && details.departureTime == null,
-            ),
+            details = transitStopDetails(times.arrival, details.arrivalPlatform, saysLocalTime && times.departure == null),
         )
         RideNews(ride)
     }
@@ -125,17 +122,11 @@ private fun RideNews(ride: CardRide) {
     }
 }
 
-/**
- * The local time at the stop and its platform, as far as the timetable gives them. [isNamed] adds
- * whose time it is.
- */
-internal fun transitStopDetails(time: String?, timeZone: String?, platform: String?, isNamed: Boolean = false): List<String> {
-    val shown = time?.let { formatTransitTime(it, timeZone) }
-    return listOfNotNull(
-        if (isNamed) shown?.let(NavigationCopy::localTime) else shown,
-        platform?.let(NavigationCopy::platform),
-    )
-}
+/** The [time] at the stop and its platform, as far as the timetable gives them. [isNamed] adds whose time it is. */
+internal fun transitStopDetails(time: String?, platform: String?, isNamed: Boolean = false): List<String> = listOfNotNull(
+    if (isNamed) time?.let(NavigationCopy::localTime) else time,
+    platform?.let(NavigationCopy::platform),
+)
 
 @Composable
 private fun TransitStop(label: String, name: String, details: List<String>) {

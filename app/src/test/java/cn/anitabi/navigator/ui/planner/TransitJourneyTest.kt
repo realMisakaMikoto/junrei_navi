@@ -7,6 +7,7 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** The plan of a transit trip as it is listed before the trip begins: walks and rides, place by place. */
@@ -80,6 +81,30 @@ class TransitJourneyTest {
     }
 
     @Test
+    fun `long names of stops and a long direction are there without opening the row`() {
+        val far = TransitLegDetails("BUS", departureStop = "合成国际空港南航站楼前".repeat(3), arrivalStop = "合成新站前地下街入口".repeat(3))
+        val trip = fixtures.transitPlan(walk(100.0, 80.0, "沿合成大街向北走到第二个路口再右转".repeat(4)), fixtures.ride(far))
+        assertEquals(listOf(false, false), rows(trip).map(JourneyRow::hasMore))
+    }
+
+    @Test
+    fun `a length nobody knows is left out`() {
+        val walk = fixtures.walk(300.0, 240.0)
+        val ride = fixtures.ride(subway.transit, 4_000.0, 840.0)
+        assertEquals("600 米", fixtures.transitPlan(walk, ride, walk).walkInWords())
+        assertNull("from station to station nobody walks", fixtures.transitPlan(ride).walkInWords())
+
+        assertEquals("22 分 · 4.6 公里", length(walk, ride, walk))
+        val somewhere = ride.copy(distanceMeters = 0.0)
+        assertEquals("AMap leaves the length of a ride out now and then", "14 分", length(somewhere))
+        assertEquals("the walks alone are not the way", "22 分", length(walk, somewhere, walk))
+        assertEquals("the place is where the last one was", "1 分", length(fixtures.walk(0.0, 0.0)))
+
+        assertEquals("约 4 分 · 300 米", walk.lengthInWords())
+        assertEquals("约 2 分", walk.copy(distanceMeters = 0.0, durationSeconds = 90.0).lengthInWords())
+    }
+
+    @Test
     fun `a ride nobody describes is still a ride`() {
         val trip = fixtures.transitPlan(fixtures.walk(), fixtures.ride(null), fixtures.walk(to = fixtures.a))
         assertEquals(listOf("步行到 出发站", "公共交通", "步行到 Stop A"), rows(trip).map(JourneyRow::title))
@@ -99,6 +124,9 @@ class TransitJourneyTest {
     }
 
     private fun rows(trip: TourPlan): List<JourneyRow> = groupTransitJourneySections(trip.legs).single().rows(trip)
+
+    private fun length(vararg legs: TourLeg): String =
+        groupTransitJourneySections(fixtures.transitPlan(*legs).legs).single().lengthInWords()
 
     private fun seconds(trip: TourPlan): Double = groupTransitJourneySections(trip.legs).single().travelSeconds()
 

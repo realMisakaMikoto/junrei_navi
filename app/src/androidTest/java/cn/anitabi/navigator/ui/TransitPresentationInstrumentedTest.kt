@@ -1,20 +1,26 @@
 package cn.anitabi.navigator.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.SyntheticDiscoveryFixture
@@ -29,9 +35,16 @@ import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.security.AppAppearance
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.ui.copy.TransitCopy
 import cn.anitabi.navigator.ui.navigation.NavigationDetailPanel
+import cn.anitabi.navigator.ui.planner.PlannerActions
+import cn.anitabi.navigator.ui.planner.PlannerUiState
+import cn.anitabi.navigator.ui.planner.previewLayer
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import java.time.LocalDate
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -77,6 +90,55 @@ class TransitPresentationInstrumentedTest {
     @Test
     fun amapIsNamedAsTheSourceOfItsTimeline() =
         verifyTimelineSource(MapProvider.AMAP, NavigationCopy.SOURCE_AMAP, AppAppearance.DARK)
+
+    /** A service that names no zone gives its times in UTC, where the ride leaves on the day before. */
+    @Test
+    fun aRideOfAnotherDaySaysItsDayByTheClockOfThePlaces() {
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        val today = LocalDate.now(tokyo)
+        fun atNight(minute: Int) = today.plusDays(3).atTime(0, minute).atZone(tokyo).toInstant().toString()
+        val plan = plan(MapProvider.GOOGLE).withRide { it.copy(departureTime = atNight(12), arrivalTime = atNight(50)) }
+        composeRule.setContent { AnitabiTheme { Preview(plan, tokyo.id) } }
+
+        val times = "${CommonCopy.day(today.plusDays(3), today)} 00:12 → 00:50"
+        composeRule.onNodeWithText(times).assertIsDisplayed()
+        inPreview("$times · ", substring = true).assertIsDisplayed()
+    }
+
+    /** What two lines cut off was the stop to get off at, and nothing opened the row. */
+    @Test
+    fun largeTextKeepsTheStopsOfARideAndTheNameOfAPlaceWhole() {
+        val board = "合成国际空港南航站楼前"
+        val alight = "合成新站前地下街入口（东口）"
+        val plan = plan(MapProvider.AMAP).withRide {
+            it.copy(departureStop = board, arrivalStop = alight, departurePlatform = null, intermediateStops = emptyList())
+        }
+        val place = plan.orderedPoints.single().copy(name = "合成神社前的长长的石头台阶与旧灯笼和鸟居")
+        composeRule.setContentIn(360.dp, 640.dp, fontScale = 2f) {
+            Preview(plan.copy(selectedPoints = plan.selectedPoints.dropLast(1) + place, orderedPoints = listOf(place)))
+        }
+
+        inPreview("$board → $alight").assertIsWhole()
+        inPreview(TransitCopy.goTo(place.name)).assertIsWhole()
+        composeRule.onNodeWithText(TransitCopy.SHOW_DETAILS).assertDoesNotExist()
+    }
+
+    @Composable
+    private fun Preview(plan: TourPlan, zoneId: String = "UTC") {
+        val state = PlannerUiState(
+            selectedPoints = plan.selectedPoints, draftOrder = plan.orderedPoints, mode = plan.mode, plan = plan, transitZoneId = zoneId,
+        )
+        Column { previewLayer(state, plan, PlannerActions()).body(this) }
+    }
+
+    /** The preview is a lazy list, which has only what is in sight. */
+    private fun inPreview(text: String, substring: Boolean = false): SemanticsNodeInteraction {
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text, substring))
+        return composeRule.onNodeWithText(text, substring).performScrollTo()
+    }
+
+    private fun TourPlan.withRide(change: (TransitLegDetails) -> TransitLegDetails): TourPlan =
+        copy(legs = legs.map { leg -> leg.copy(transit = leg.transit?.let(change)) })
 
     private fun verifyTimelineSource(provider: MapProvider, source: String, appearance: AppAppearance) {
         val harness = Harness(plan(provider))

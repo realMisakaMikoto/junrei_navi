@@ -18,7 +18,7 @@ import cn.anitabi.navigator.ui.navigation.NavigationFixtures.leg
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.plan
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.running
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.start
-import java.time.LocalTime
+import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -28,10 +28,10 @@ import org.junit.Test
 class NavigationFormattingTest {
     @Test
     fun aRideShowsTheLocalTimeAtTheStopAndItsPlatform() {
-        assertEquals(listOf("10:41", "站台 3"), transitStopDetails("2026-12-17T01:41:00Z", "Asia/Tokyo", "3"))
-        assertEquals(listOf("10:41"), transitStopDetails("2026-12-17T10:41:00+09:00", null, null))
-        assertEquals(listOf("站台 3"), transitStopDetails(null, "Asia/Tokyo", "3"))
-        assertEquals(emptyList<String>(), transitStopDetails(null, null, null))
+        assertEquals(listOf("10:41", "站台 3"), transitStopDetails("10:41", "3"))
+        assertEquals(listOf("当地时间 明天 10:41"), transitStopDetails("明天 10:41", null, isNamed = true))
+        assertEquals(listOf("站台 3"), transitStopDetails(null, "3", isNamed = true))
+        assertEquals(emptyList<String>(), transitStopDetails(null, null))
     }
 
     @Test
@@ -129,9 +129,10 @@ class NavigationFormattingTest {
 
     @Test
     fun theArrivalIsAClockTimeToTheNearestMinute() {
-        assertEquals("10:00", arrivalClock(600.0, LocalTime.of(9, 50, 20)))
-        assertEquals("10:01", arrivalClock(600.0, LocalTime.of(9, 50, 40)))
-        assertEquals("past midnight", "00:00", arrivalClock(40.0, LocalTime.of(23, 59, 30)))
+        fun at(time: String) = ZonedDateTime.parse("2026-12-17T$time+09:00")
+        assertEquals("10:00", arrivalClock(600.0, at("09:50:20")))
+        assertEquals("10:01", arrivalClock(600.0, at("09:50:40")))
+        assertEquals("past midnight", "明天 00:00", arrivalClock(40.0, at("23:59:30")))
     }
 
     @Test

@@ -5,6 +5,7 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.timetableMillisOrNull
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.TransitCopy
 import cn.anitabi.navigator.ui.navigation.goalOf
@@ -59,8 +60,25 @@ internal fun TransitJourneySection.travelSeconds(): Double {
 
 private const val MILLIS_PER_SECOND = 1_000.0
 
-/** Text of a row that is cut to two lines until its details are opened. */
-private const val LONG_TEXT = 64
+/**
+ * How long this part takes, and how far it goes where each of its rides has a length: without one
+ * the walks alone would pass for the whole way.
+ */
+internal fun TransitJourneySection.lengthInWords(): String {
+    val isKnown = legs.none { it.mode != TravelMode.WALK && it.distanceMeters <= 0.0 }
+    val distance = legs.sumOf(TourLeg::distanceMeters).takeIf { isKnown }?.let(::distanceOrNull)
+    return listOfNotNull(CommonCopy.travelTime(travelSeconds()), distance).joinToString(" · ")
+}
+
+/** How long a walk or a taxi takes, and how far it goes. */
+internal fun TourLeg.lengthInWords(): String = TransitCopy.about(CommonCopy.travelTime(durationSeconds), distanceOrNull(distanceMeters))
+
+/** How far the user walks on the whole trip; null where there is no walk. */
+internal fun TourPlan.walkInWords(): String? =
+    distanceOrNull(legs.filter { it.mode == TravelMode.WALK }.sumOf(TourLeg::distanceMeters))
+
+/** Null without a length: there is no way, or nobody knows how long it is, and in words the least is 10 米. */
+private fun distanceOrNull(meters: Double): String? = meters.takeIf { it > 0.0 }?.let(CommonCopy::distance)
 
 /** One walk or ride as the plan lists it. */
 internal data class JourneyRow(
@@ -76,7 +94,7 @@ internal data class JourneyRow(
 
     /** True where the row has more to say than it shows at first. */
     val hasMore: Boolean
-        get() = directions.size > 1 || (directions + listOfNotNull(stops)).any { it.length > LONG_TEXT } ||
+        get() = directions.size > 1 ||
             leg.transit?.run { departurePlatform != null || arrivalPlatform != null || intermediateStops.isNotEmpty() } == true
 }
 

@@ -13,6 +13,7 @@ import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.routing.TransitRideUnavailableException
 import cn.anitabi.navigator.core.routing.formatTransitDepartureTime
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -32,6 +33,7 @@ class PlannerFormattingTest {
 
     @Test
     fun `a ride without a timetable shows only how long it takes`() {
+        val now = Instant.parse("2026-07-29T23:00:00Z")
         val timed = TransitLegDetails(
             vehicleMode = "TRAIN",
             departureTime = "2026-07-30T00:01:00Z",
@@ -39,10 +41,10 @@ class PlannerFormattingTest {
             departureTimeZone = "Asia/Tokyo",
             arrivalTimeZone = "Asia/Tokyo",
         )
-        assertEquals("09:01 → 09:31 · 30 分", formatRideTime(timed, 1_800.0))
-        assertEquals("09:01 出发 · 30 分", formatRideTime(timed.copy(arrivalTime = null), 1_800.0))
-        assertEquals("09:31 到达 · 30 分", formatRideTime(timed.copy(departureTime = null), 1_800.0))
-        assertEquals("1 小时 30 分", formatRideTime(TransitLegDetails(vehicleMode = "SUBWAY"), 5_400.0))
+        assertEquals("09:01 → 09:31 · 30 分", formatRideTime(timed, 1_800.0, now))
+        assertEquals("09:01 出发 · 30 分", formatRideTime(timed.copy(arrivalTime = null), 1_800.0, now))
+        assertEquals("09:31 到达 · 30 分", formatRideTime(timed.copy(departureTime = null), 1_800.0, now))
+        assertEquals("1 小时 30 分", formatRideTime(TransitLegDetails(vehicleMode = "SUBWAY"), 5_400.0, now))
     }
 
     @Test

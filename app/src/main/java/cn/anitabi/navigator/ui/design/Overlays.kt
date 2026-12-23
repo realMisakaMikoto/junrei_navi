@@ -75,6 +75,7 @@ fun InkDialog(
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
     properties: DialogProperties = DialogProperties(),
+    textScrollsItself: Boolean = false,
 ) {
     val c = LocalAppColors.current
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
@@ -99,7 +100,7 @@ fun InkDialog(
                     }
                     if (text != null) {
                         if (title != null) Spacer(Modifier.height(Space.s))
-                        DialogText(text)
+                        DialogText(textScrollsItself, text)
                     }
                     Spacer(Modifier.height(Space.xl))
                     // Two long answers in large text go on two lines instead of squeezing each other.
@@ -120,13 +121,15 @@ fun InkDialog(
 
 /**
  * What a dialog says. Text too long for the screen scrolls between the title and the answers.
- * Content that scrolls by itself would not bear endless room, so there is a limit far above it.
+ * Content that scrolls by itself would not bear endless room, so there is a limit far above it;
+ * a long list says that it [scrollsItself] and gets the room there is.
  */
 @Composable
-private fun ColumnScope.DialogText(content: @Composable () -> Unit) {
+private fun ColumnScope.DialogText(scrollsItself: Boolean, content: @Composable () -> Unit) {
+    val room = Modifier.weight(1f, fill = false)
     CompositionLocalProvider(LocalContentColor provides LocalAppColors.current.inkMuted) {
         ProvideTextStyle(MaterialTheme.typography.bodyLarge) {
-            Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).heightIn(max = DIALOG_TEXT_LIMIT)) { content() }
+            Box(if (scrollsItself) room else room.verticalScroll(rememberScrollState()).heightIn(max = DIALOG_TEXT_LIMIT)) { content() }
         }
     }
 }

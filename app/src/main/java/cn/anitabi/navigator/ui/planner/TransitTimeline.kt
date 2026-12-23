@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
-import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.TransitCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Shapes
@@ -48,9 +47,11 @@ import cn.anitabi.navigator.ui.design.TIMELINE_RAIL
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.TimelineRow
 import cn.anitabi.navigator.ui.design.bleed
+import cn.anitabi.navigator.ui.design.nameLines
 import cn.anitabi.navigator.ui.design.timelineScale
 import cn.anitabi.navigator.ui.navigation.isRide
 import cn.anitabi.navigator.ui.navigation.picture
+import cn.anitabi.navigator.ui.navigation.rememberNow
 import cn.anitabi.navigator.ui.navigation.rideLength
 import cn.anitabi.navigator.ui.navigation.rideName
 import cn.anitabi.navigator.ui.navigation.towards
@@ -71,19 +72,11 @@ private val VEHICLE_ICON = 18.dp
 internal fun TransitJourneySummary(plan: TourPlan, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
     val rides = plan.legs.filter(TourLeg::isRide)
-    val firstTransit = rides.firstNotNullOfOrNull(TourLeg::transit)
-    val lastTransit = rides.mapNotNull(TourLeg::transit).lastOrNull()
-    val departure = plan.departureTime ?: firstTransit?.departureTime
-    val arrival = plan.arrivalTime ?: lastTransit?.arrivalTime
-    val walkingDistance = plan.legs.filter { it.mode == TravelMode.WALK }.sumOf(TourLeg::distanceMeters)
     val largeText = LocalDensity.current.fontScale >= SUMMARY_LARGE_TEXT
     Column(modifier.fillMaxWidth().clip(Shapes.card).background(c.surfaceMuted).padding(Space.l)) {
         Text(TransitCopy.TITLE, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
         Text(
-            formatTimeSpan(
-                departure = departure?.let { formatTransitTime(it, firstTransit?.departureTimeZone) },
-                arrival = arrival?.let { formatTransitTime(it, lastTransit?.arrivalTimeZone) },
-            ) ?: TransitCopy.WHOLE_TRIP,
+            plan.times(rememberNow()).line() ?: TransitCopy.WHOLE_TRIP,
             color = c.ink,
             style = MaterialTheme.typography.titleLarge.merge(NumericTextStyle),
         )
@@ -96,7 +89,7 @@ internal fun TransitJourneySummary(plan: TourPlan, modifier: Modifier = Modifier
         ) {
             SummaryValue(TransitCopy.count(plan.orderedPoints.size), TransitCopy.STOPS, Modifier.weight(1f))
             SummaryValue(TransitCopy.rides(rides.size), TransitCopy.RIDES, Modifier.weight(1f))
-            SummaryValue(CommonCopy.distance(walkingDistance), TransitCopy.WALK, Modifier.weight(1f))
+            plan.walkInWords()?.let { SummaryValue(it, TransitCopy.WALK, Modifier.weight(1f)) }
         }
         Text(
             "${transitPreferenceLabel(plan.transitRoutingPreference)} · " + transitTravelModesLabel(plan.transitTravelModes),
@@ -153,6 +146,7 @@ internal fun TransitJourneyTimeline(
     firstNumber: Int = 1,
 ) {
     val c = LocalAppColors.current
+    val now = rememberNow()
     Column(modifier.fillMaxWidth()) {
         sections.forEachIndexed { index, section ->
             val rows = remember(plan, section) { section.rows(plan) }
@@ -168,27 +162,30 @@ internal fun TransitJourneyTimeline(
                         color = c.ink,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 2,
+                        maxLines = nameLines(),
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        "${CommonCopy.travelTime(section.travelSeconds())} · " +
-                            CommonCopy.distance(section.legs.sumOf(TourLeg::distanceMeters)),
+                        section.lengthInWords(),
                         color = c.inkMuted,
                         style = MaterialTheme.typography.bodyMedium.merge(NumericTextStyle),
                     )
                 }
             }
             rows.forEachIndexed { number, row ->
-                TransitTimelineLegRow(row, showConnector = !(index == sections.lastIndex && number == rows.lastIndex))
+                TransitTimelineLegRow(
+                    row,
+                    rideTime = row.leg.transit?.let { formatRideTime(it, row.leg.durationSeconds, now) },
+                    showConnector = !(index == sections.lastIndex && number == rows.lastIndex),
+                )
             }
         }
     }
 }
 
-/** One walk or ride on the line. [showConnector] is false for the last one, where the line ends. */
+/** One walk or ride on the line; [rideTime] for a ride. [showConnector] is false for the last one, where the line ends. */
 @Composable
-private fun TransitTimelineLegRow(row: JourneyRow, showConnector: Boolean) {
+private fun TransitTimelineLegRow(row: JourneyRow, rideTime: String?, showConnector: Boolean) {
     val c = LocalAppColors.current
     var expanded by remember(row) { mutableStateOf(false) }
     val line = c.hairline
@@ -210,7 +207,7 @@ private fun TransitTimelineLegRow(row: JourneyRow, showConnector: Boolean) {
         }
         Column(Modifier.weight(1f).padding(start = Space.m, top = Space.xxs, bottom = Space.l)) {
             Text(row.title, color = c.ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            LegDetails(row, expanded)
+            LegDetails(row, rideTime, expanded)
             if (row.hasMore) {
                 TextAction(
                     if (expanded) TransitCopy.HIDE_DETAILS else TransitCopy.SHOW_DETAILS,
@@ -224,14 +221,13 @@ private fun TransitTimelineLegRow(row: JourneyRow, showConnector: Boolean) {
 
 /** What is known about a leg under its name: times, direction and stops of a ride, length of a walk. */
 @Composable
-private fun LegDetails(row: JourneyRow, expanded: Boolean) {
+private fun LegDetails(row: JourneyRow, rideTime: String?, expanded: Boolean) {
     val transit = row.leg.transit
-    val lines = if (expanded) Int.MAX_VALUE else 2
     when {
         transit != null -> {
-            LegLine(formatRideTime(transit, row.leg.durationSeconds))
+            rideTime?.let { LegLine(it) }
             transit.towards()?.let { LegLine(it) }
-            row.stops?.let { LegLine(it, maxLines = lines) }
+            row.stops?.let { LegLine(it) }
             transit.rideLength()?.let { LegLine(it) }
             if (expanded) {
                 transit.departurePlatform?.let { LegLine(TransitCopy.boardPlatform(it)) }
@@ -241,22 +237,17 @@ private fun LegDetails(row: JourneyRow, expanded: Boolean) {
             RideStatus(cancelled = transit.cancelled, realtime = transit.realtime)
         }
         else -> {
-            LegLine(TransitCopy.about(CommonCopy.travelTime(row.leg.durationSeconds), CommonCopy.distance(row.leg.distanceMeters)))
+            LegLine(row.leg.lengthInWords())
             // The turns of a longer walk are only worth their room when they are asked for.
-            if (expanded || row.directions.size == 1) row.directions.forEach { LegLine(it, maxLines = lines) }
+            if (expanded || row.directions.size == 1) row.directions.forEach { LegLine(it) }
         }
     }
 }
 
+/** Never cut: at the end of the line with the stops stands the one to get off at. */
 @Composable
-private fun LegLine(text: String, maxLines: Int = Int.MAX_VALUE) {
-    Text(
-        text,
-        color = LocalAppColors.current.inkMuted,
-        style = MaterialTheme.typography.bodyMedium,
-        maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
-    )
+private fun LegLine(text: String) {
+    Text(text, color = LocalAppColors.current.inkMuted, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable

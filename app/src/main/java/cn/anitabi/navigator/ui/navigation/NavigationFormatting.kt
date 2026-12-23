@@ -11,9 +11,9 @@ import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.discovery.PanelDetent
-import java.time.LocalTime
+import cn.anitabi.navigator.ui.planner.withDay
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 import kotlin.math.ceil
 import kotlin.math.roundToLong
 
@@ -127,11 +127,11 @@ internal fun isNearStop(plan: TourPlan, state: NavigationRuntimeState): Boolean 
 /** Whole minutes left, never none: the last steps take a moment too. */
 internal fun minutesLeft(seconds: Double): Int = ceil(seconds / SECONDS_PER_MINUTE).toInt().coerceAtLeast(1)
 
-/** The time on the clock [secondsLeft] from [now], to the nearest minute. */
-internal fun arrivalClock(secondsLeft: Double, now: LocalTime): String =
-    now.plusSeconds(secondsLeft.roundToLong() + SECONDS_PER_MINUTE / 2)
-        .truncatedTo(ChronoUnit.MINUTES)
-        .format(DateTimeFormatter.ofPattern("HH:mm"))
+/** The time on the clock [secondsLeft] from [now], to the nearest minute, with its day where that is not today. */
+internal fun arrivalClock(secondsLeft: Double, now: ZonedDateTime): String {
+    val arrival = now.plusSeconds(secondsLeft.roundToLong() + SECONDS_PER_MINUTE / 2)
+    return arrival.format(DateTimeFormatter.ofPattern("HH:mm")).withDay(arrival, now.toInstant())
+}
 
 /**
  * One quiet line under the title: state, leg and what the whole route still has. On the way to
