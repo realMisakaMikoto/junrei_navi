@@ -184,18 +184,20 @@ private const val LEAST_MARGIN_PART = 1f / 8
 
 /**
  * The room to keep around a route in the part of the map that is free: [wanted], or less where that
- * part is small, as in a split screen, so that half of it is left for the route. Null when nothing
- * worth fitting a route into is left.
+ * part is small, as in a split screen, so that half of it is left for the route. A map that is only
+ * low keeps clear of what floats at its sides all the same. Null when nothing worth fitting a route
+ * into is left.
  */
 internal fun fitMargins(viewport: IntSize, insets: MapInsetsPx, wanted: MapInsetsPx): MapInsetsPx? {
     val width = viewport.width - insets.left - insets.right
     val height = viewport.height - insets.top - insets.bottom
-    val part = minOf(1f, width / 2f / (wanted.left + wanted.right), height / 2f / (wanted.top + wanted.bottom))
-    if (part < LEAST_MARGIN_PART) return null
+    val across = minOf(1f, width / 2f / (wanted.left + wanted.right))
+    val down = minOf(1f, height / 2f / (wanted.top + wanted.bottom))
+    if (minOf(across, down) < LEAST_MARGIN_PART) return null
     return MapInsetsPx(
-        left = (wanted.left * part).toInt(),
-        top = (wanted.top * part).toInt(),
-        right = (wanted.right * part).toInt(),
-        bottom = (wanted.bottom * part).toInt(),
+        left = (wanted.left * across).toInt(),
+        top = (wanted.top * down).toInt(),
+        right = (wanted.right * across).toInt(),
+        bottom = (wanted.bottom * down).toInt(),
     )
 }

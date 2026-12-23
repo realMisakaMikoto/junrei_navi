@@ -9,8 +9,9 @@ import org.junit.Test
 class FitMarginTest {
     private val wanted = 126
 
+    /** What is left of the margin above and below, on a map that is wide enough. */
     private fun fitMargin(viewport: IntSize, insets: MapInsetsPx): Int? =
-        fitMargins(viewport, insets, MapInsetsPx(wanted, wanted, wanted, wanted))?.also { assertEquals(it.left, it.bottom) }?.top
+        fitMargins(viewport, insets, MapInsetsPx(wanted, wanted, wanted, wanted))?.also { assertEquals(it.top, it.bottom) }?.top
 
     @Test
     fun aWholeScreenGivesTheRouteItsFullMargin() {
@@ -31,10 +32,11 @@ class FitMarginTest {
     }
 
     @Test
-    fun aSmallMapTakesTheSamePartOfEveryMargin() {
+    fun aMapThatIsOnlyLowStillKeepsClearOfTheButtonsAtItsSide() {
         val wanted = MapInsetsPx(left = 100, top = 100, right = 200, bottom = 300)
         assertEquals(wanted, fitMargins(IntSize(1080, 1920), insets(top = 63, bottom = 957), wanted))
-        assertEquals(MapInsetsPx(50, 50, 100, 150), fitMargins(IntSize(1080, 1920), insets(top = 60, bottom = 1_460), wanted))
+        assertEquals(MapInsetsPx(100, 50, 200, 150), fitMargins(IntSize(1080, 1920), insets(top = 60, bottom = 1_460), wanted))
+        assertEquals("A narrow one", MapInsetsPx(50, 100, 100, 300), fitMargins(IntSize(300, 1920), insets(), wanted))
     }
 
     private fun insets(top: Int = 0, bottom: Int = 0) = MapInsetsPx(left = 0, top = top, right = 0, bottom = bottom)
