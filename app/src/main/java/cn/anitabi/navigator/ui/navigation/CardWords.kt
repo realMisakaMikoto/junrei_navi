@@ -2,9 +2,8 @@ package cn.anitabi.navigator.ui.navigation
 
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
-import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.navigation.reroutingWords
 
 /** How the words of a walk begin that only name where it leads. */
 private val GOAL_ONLY_WORDS = listOf("步行至", "步行到", "步行前往")
@@ -35,12 +34,8 @@ private fun isWalkDirection(plan: TourPlan, state: NavigationRuntimeState): Bool
 
 /** What is going on with the route and the position, as far as the banner does not say it. */
 internal fun cardNotices(plan: TourPlan, state: NavigationRuntimeState): List<String> {
-    val planning = when {
-        // Before the first route there is none to plan again: the state's own words say what it waits for.
-        !state.isRerouting || plan.legs.isEmpty() -> null
-        plan.mode == TravelMode.TRANSIT -> NavigationCopy.REPLANNING
-        else -> NavigationCopy.REROUTING
-    }
+    // Before the first route there is none to plan again: the state's own words say what it waits for.
+    val planning = reroutingWords(plan, state.progress).takeIf { state.isRerouting && plan.legs.isNotEmpty() }
     val banner = navigationBanner(plan, state)
     return listOfNotNull(planning, staleLocationNotice(plan, state)).filterNot { it == banner?.text || it == banner?.note?.text }
 }

@@ -46,6 +46,12 @@ object NavigationMessageCopy {
 
     fun taxiTo(place: String) = "打车到 $place"
 
+    /** The trip begins at [place], but the user set out somewhere else: the way goes there first. */
+    fun planningWayTo(place: String) = "正在规划去 $place 的路线"
+
+    /** The same when no route there was found. The place is not ticked off either. */
+    fun noWayTo(place: String) = "还没到 $place，去那里的路线没能规划出来，先按原来的路线走"
+
     /** A sentence for the voice, which takes a breath at the comma. */
     fun inDistance(distance: String, what: String) = "${distance}后，$what"
 

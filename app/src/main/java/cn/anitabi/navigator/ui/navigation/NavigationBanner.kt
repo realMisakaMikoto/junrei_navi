@@ -7,6 +7,7 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.navigation.Guidance
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.navigation.reroutingWords
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
@@ -74,7 +75,7 @@ internal fun navigationBanner(
         // Until the first route has come, the state's own words say what the trip waits for.
         plan.legs.isEmpty() -> NavigationBanner(BannerSign.Wait, null, state.instruction.ifBlank { CommonCopy.LOADING })
         plan.mode == TravelMode.TRANSIT -> transitBanner(plan, state, now)
-        state.isRerouting -> return NavigationBanner(BannerSign.Wait, null, NavigationCopy.REROUTING)
+        state.isRerouting -> return NavigationBanner(BannerSign.Wait, null, reroutingWords(plan, state.progress))
         else -> roadBanner(plan, state)
     }
     val waiting = NavigationCopy.WAITING_FOR_LOCATION.takeIf { state.currentLocation == null }

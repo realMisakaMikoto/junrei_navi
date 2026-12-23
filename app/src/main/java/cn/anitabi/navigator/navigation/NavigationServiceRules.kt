@@ -7,6 +7,8 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
 import cn.anitabi.navigator.core.navigation.hasWayLeft
 import cn.anitabi.navigator.core.navigation.isOver
+import cn.anitabi.navigator.core.navigation.startAhead
+import cn.anitabi.navigator.core.navigation.startLeftOut
 import cn.anitabi.navigator.data.repository.ProgressCommitResult
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
@@ -46,10 +48,11 @@ internal fun tryLocationForegroundPromotion(
 /**
  * Whether the user is still without the route that could not be planned again at [failedAt], and has
  * to hear that the old one stays. On a road that ends when they are back on it. A ride has no such
- * moment: there the next part of the way ends it.
+ * moment: there the next part of the way ends it. The way to a start left out is missed until then.
  */
 internal fun isStillWithoutNewRoute(plan: TourPlan, failedAt: NavigationProgress, now: NavigationProgress): Boolean = when {
     now.isOver || now.completedPointIds != failedAt.completedPointIds -> false
+    plan.startLeftOut(now) != null -> true
     plan.mode == TravelMode.TRANSIT -> now.partOfTheWay == failedAt.partOfTheWay
     else -> now.offRouteSinceEpochMillis != null
 }
@@ -57,6 +60,26 @@ internal fun isStillWithoutNewRoute(plan: TourPlan, failedAt: NavigationProgress
 /** The leg the user is on, or the next one once they have finished it. */
 private val NavigationProgress.partOfTheWay: Int
     get() = if (state == NavigationState.ARRIVING || state == NavigationState.NEXT_STOP) legIndex + 1 else legIndex
+
+/** What the app says while it plans the way again: to the start first, for a user who set out somewhere else. */
+internal fun reroutingWords(plan: TourPlan, progress: NavigationProgress?): String =
+    progress?.let { plan.placeName(plan.startLeftOut(it)?.id) }?.let(NavigationMessageCopy::planningWayTo)
+        ?: if (plan.mode == TravelMode.TRANSIT) NavigationCopy.REPLANNING else NavigationCopy.REROUTING
+
+/** What it says when that failed at [failedAt] and the old route stays. */
+internal fun rerouteFailedWords(plan: TourPlan, failedAt: NavigationProgress): String =
+    plan.placeName(plan.startLeftOut(failedAt)?.id)?.let(NavigationMessageCopy::noWayTo) ?: NavigationMessageCopy.REROUTE_FAILED
+
+/** Whether the places left keep their order when the way is planned again. The one a trip begins at stays its first. */
+internal fun keepsOrder(plan: TourPlan, progress: NavigationProgress): Boolean =
+    plan.isOrderByHand || plan.startAhead(progress) != null
+
+/**
+ * Whether the voice may say [sentence]. While another road is looked for the turns of the old one
+ * no longer hold, as the banner shows; what has happened does.
+ */
+internal fun isWorthSaying(plan: TourPlan, sentence: NavigationSentence, isRerouting: Boolean): Boolean =
+    sentence.isNews || !isRerouting || plan.mode == TravelMode.TRANSIT
 
 /** [message] says why navigation is not under way, so no instruction stands beside it. */
 internal fun navigationRuntimeAfterFailure(

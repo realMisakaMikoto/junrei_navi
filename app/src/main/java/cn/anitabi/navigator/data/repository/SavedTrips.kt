@@ -1,8 +1,12 @@
 package cn.anitabi.navigator.data.repository
 
 import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.startPlace
+import cn.anitabi.navigator.core.model.tickedOffStartId
 
 data class SavedTour(
     val storedTour: StoredTourV2,
@@ -14,19 +18,30 @@ data class SavedTour(
 
 /**
  * How far the trip is when it goes on. With guidance in this app the place it begins at counts as
- * reached from the first moment, which older records and a trip not begun yet do not say. It is that
- * one place: another one at the very same spot is still ahead. A map app leads to the start as to
- * any other place.
+ * reached from the first moment, which older records and a trip not begun yet do not say; a position
+ * can take that back, see [unseenStart]. It is that one place: another one at the very same spot is
+ * still ahead.
  */
 internal val SavedTour.progressWithStart: NavigationProgress
     get() {
         val known = progress ?: NavigationProgress(tourId = plan.id)
-        val startId = storedTour.startPointId
-        if (startId == null || plan.externalMap != null) return known
+        val startId = storedTour.tickedOffStartId ?: return known
+        // Its way is still to be planned, from where the user is, so that can lead to the start first.
+        if (routeNeedsRefresh && hasNotBegun) return known.copy(isStartAStop = true)
         // Planned again on the way, a trip names the next place at that spot instead.
         val isCounted = storedTour.selectedPoints.any { it.coordinate == storedTour.start && it.id in known.completedPointIds }
         return if (isCounted) known else known.copy(completedPointIds = setOf(startId) + known.completedPointIds)
     }
+
+/**
+ * The place a trip begins at that nobody has set out on yet. The route runs from there, but only the
+ * first good position tells whether the user is there too.
+ */
+internal val SavedTour.unseenStart: PilgrimagePoint?
+    get() = plan.startPlace?.takeIf { hasNotBegun && !routeNeedsRefresh && it.id == storedTour.tickedOffStartId }
+
+private val SavedTour.hasNotBegun: Boolean
+    get() = progress?.let { it.state == NavigationState.PLANNED && it.completedPointIds.isEmpty() } ?: true
 
 /** A saved trip and when it was last saved. */
 data class TripRecord(val tour: SavedTour, val savedAtEpochMillis: Long)

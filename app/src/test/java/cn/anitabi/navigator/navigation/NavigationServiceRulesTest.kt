@@ -3,6 +3,7 @@ package cn.anitabi.navigator.navigation
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
@@ -41,6 +42,28 @@ class NavigationServiceRulesTest {
         val arrived = navigationRuntimeWhileGuiding(onTheWay, trip, trip.updateAt(1, NavigationState.COMPLETED))
         assertFalse(arrived.isRunning)
         assertNull("a problem of the route does not outlast the trip", arrived.errorMessage)
+    }
+
+    @Test
+    fun `the places left keep an order made by hand, and their first as long as the user has to go there`() {
+        val start = PilgrimagePoint("start", "start", requireNotNull(trip.initialStart))
+        val fromAPlace = trip.copy(selectedPoints = listOf(start) + trip.selectedPoints, orderedPoints = listOf(start) + trip.orderedPoints)
+        val begun = NavigationProgress("trip", state = NavigationState.NAVIGATING, completedPointIds = setOf("start"))
+
+        assertFalse(keepsOrder(fromAPlace, begun))
+        assertTrue(keepsOrder(fromAPlace.copy(isOrderByHand = true), begun))
+        val ledThere = begun.copy(completedPointIds = emptySet(), isStartAStop = true)
+        assertTrue(keepsOrder(fromAPlace, ledThere))
+        assertFalse(keepsOrder(fromAPlace, ledThere.copy(completedPointIds = setOf("start"))))
+    }
+
+    @Test
+    fun `while another road is looked for the turns of the old one are not said`() {
+        val turn = NavigationSentence(shown = "左转", spoken = "左转")
+        assertFalse(isWorthSaying(trip, turn, isRerouting = true))
+        assertTrue(isWorthSaying(trip, turn, isRerouting = false))
+        assertTrue("an arrival has happened", isWorthSaying(trip, turn.copy(isNews = true), isRerouting = true))
+        assertTrue("a ride goes on until there is another", isWorthSaying(trip.copy(mode = TravelMode.TRANSIT), turn, isRerouting = true))
     }
 
     @Test

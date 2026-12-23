@@ -176,4 +176,9 @@ data class NavigationProgress(
     val lastRerouteEpochMillis: Long? = null,
     val isPaused: Boolean = false,
     val pausedAtEpochMillis: Long? = null,
+    /**
+     * The user set out somewhere else than at the place the trip begins at. The way leads there as
+     * to any other place, and it counts as reached once they get there.
+     */
+    val isStartAStop: Boolean = false,
 )

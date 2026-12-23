@@ -80,7 +80,8 @@ private fun titleOf(plan: TourPlan, state: NavigationRuntimeState, sentence: Nav
     val leg = way.firstOrNull()
     return when {
         leg == null || sentence.isNews || state.progress?.state !in ON_THE_WAY_STATES -> sentence.shown
-        plan.mode != TravelMode.TRANSIT -> if (state.isRerouting) NavigationCopy.REROUTING else turnAhead(plan, state, way, sentence)
+        plan.mode != TravelMode.TRANSIT ->
+            if (state.isRerouting) reroutingWords(plan, state.progress) else turnAhead(plan, state, way, sentence)
         leg.isRide -> rideAhead(leg, clock, now)
         else -> walkAhead(plan, state, way, clock, now)
     }
