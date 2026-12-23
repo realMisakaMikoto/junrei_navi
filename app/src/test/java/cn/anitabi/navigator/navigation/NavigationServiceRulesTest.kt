@@ -28,6 +28,22 @@ class NavigationServiceRulesTest {
     private val lastStay = NavigationProgress("trip", legIndex = 1, completedPointIds = setOf("a", "b"), state = NavigationState.DWELLING)
 
     @Test
+    fun `while guidance runs the position stays until a better one comes, and a trip that is over does not run`() {
+        val here = trip.legs.first().from
+        val before = NavigationRuntimeState(currentLocation = here, currentLocationAccuracyMeters = 8.0, errorMessage = "old")
+
+        val onTheWay = navigationRuntimeWhileGuiding(before, trip, trip.updateAt(0, NavigationState.NAVIGATING), problem = "new")
+        assertEquals(here, onTheWay.currentLocation)
+        assertEquals("前往 a", onTheWay.instruction)
+        assertEquals("new", onTheWay.errorMessage)
+        assertTrue(onTheWay.isRunning)
+
+        val arrived = navigationRuntimeWhileGuiding(onTheWay, trip, trip.updateAt(1, NavigationState.COMPLETED))
+        assertFalse(arrived.isRunning)
+        assertNull("a problem of the route does not outlast the trip", arrived.errorMessage)
+    }
+
+    @Test
     fun `the trip a service has is the one that is ended`() {
         assertEquals("trip", tripToStop(heldTourId = "trip", shown = trip, rememberedTourId = "trip"))
         assertEquals("trip", tripToStop(heldTourId = "trip", shown = otherTrip.forExternalMap(), rememberedTourId = "other"))
