@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui.planner
 
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
@@ -11,8 +12,10 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.NavigationEngine
+import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.ApiHttpClient
 import cn.anitabi.navigator.data.repository.TourRepository
+import cn.anitabi.navigator.navigation.LocationUnavailableException
 import cn.anitabi.navigator.ui.copy.DraftCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import cn.anitabi.navigator.ui.copy.SavedTripCopy
@@ -23,6 +26,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -225,6 +229,76 @@ class ReplanSavedTripTest {
     }
 
     @Test
+    fun `a new route that the phone cannot keep is told as that`() = runTest(dispatcher) {
+        fixture.position = { here }
+        val before = fixture.store(trip())
+        viewModel.configureSaved(before)
+        fixture.dao.failWrites = true
+        viewModel.generate()
+        advanceUntilIdle()
+
+        assertEquals(RouteErrorCopy.NOT_SAVED, fixture.state.errorMessage)
+        assertEquals(PlannerProblem.SAVE, fixture.state.problem)
+        assertNull(fixture.state.plan)
+        assertEquals(before.storedTour, fixture.stored(TRIP).storedTour)
+    }
+
+    @Test
+    fun `a trip whose new route was stopped just as it was stored is planned again as it is now`() = runTest(dispatcher) {
+        fixture.position = { here }
+        val id = requireNotNull(viewModel.prepareReplan(fixture.store(trip())))
+        stopJustAsItIsStored()
+        assertNull(fixture.state.plan)
+        assertNull("Stopping is no failure", fixture.state.errorMessage)
+        assertEquals(here, fixture.stored(TRIP).storedTour.start)
+
+        fixture.position = { throw LocationUnavailableException("TEST_ONLY") }
+        viewModel.generate()
+        advanceUntilIdle()
+
+        assertNull(fixture.state.errorMessage)
+        assertEquals("The start that was stored last", here, fixture.state.plan?.initialStart)
+        assertEquals(listOf(SavedTripCopy.OLD_START), fixture.state.notices)
+        val reopened = fixture.reopenedPlanner()
+        reopened.restoreDraft(id)
+        advanceUntilIdle()
+        assertNull("The draft says the same as the trip", reopened.state.value.draftRecoveryError)
+    }
+
+    @Test
+    fun `a trip whose new route was stopped just as it was stored can still go to a map app`() = runTest(dispatcher) {
+        fixture.position = { here }
+        viewModel.configureSaved(fixture.store(trip()))
+        stopJustAsItIsStored()
+        fixture.routes.failure = ApiException.QuotaExhausted()
+        viewModel.generate()
+        advanceUntilIdle()
+        assertEquals(here, fixture.state.externalMapPlan?.initialStart)
+
+        viewModel.useExternalMap()
+        advanceUntilIdle()
+
+        assertNull(fixture.state.errorMessage)
+        assertEquals(ExternalMapApp.GOOGLE_MAPS, fixture.state.plan?.externalMap)
+        assertEquals(fixture.state.plan, fixture.stored(TRIP).plan)
+    }
+
+    @Test
+    fun `no route is asked for a trip that is gone or under way by now`() = runTest(dispatcher) {
+        viewModel.configureSaved(fixture.store(trip()))
+        fixture.repository.saveUnresolved(trip(), NavigationProgress(TRIP, state = NavigationState.NAVIGATING))
+        viewModel.generate()
+        advanceUntilIdle()
+        assertEquals(RouteErrorCopy.CHANGED, fixture.state.errorMessage)
+
+        fixture.repository.delete(TRIP)
+        viewModel.generate()
+        advanceUntilIdle()
+        assertEquals(RouteErrorCopy.CHANGED, fixture.state.errorMessage)
+        assertEquals(0, fixture.routes.requests)
+    }
+
+    @Test
     fun `the new route outlives a restart of the app`() = runTest(dispatcher) {
         fixture.position = { here }
         val id = requireNotNull(viewModel.prepareReplan(fixture.store(trip())))
@@ -314,6 +388,16 @@ class ReplanSavedTripTest {
         assertEquals(TransitTimeMode.NOW, fixture.state.transitTimeMode)
         assertEquals("d", fixture.state.fixedEndPointId)
         assertEquals(EndPolicy.OPEN, fixture.state.endPolicy)
+    }
+
+    /** The write is done by then and stays; only its answer comes too late. */
+    private fun TestScope.stopJustAsItIsStored() {
+        fixture.dao.onWritten = viewModel::cancelPlanning
+        viewModel.generate()
+        advanceUntilIdle()
+        fixture.dao.onWritten = {}
+        assertEquals(1, fixture.dao.writes)
+        assertFalse(fixture.state.isLoading)
     }
 
     private fun coordinateOf(id: String): GeoPoint = places.single { it.id == id }.coordinate

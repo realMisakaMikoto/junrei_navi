@@ -16,7 +16,6 @@ import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.continueAfterVisitedStops
 import cn.anitabi.navigator.core.model.forExternalMap
-import cn.anitabi.navigator.core.model.withVisitedStopsFirst
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.region.localZoneOf
 import cn.anitabi.navigator.core.routing.TourPlanner
@@ -366,37 +365,45 @@ class PlannerViewModel(
     /** Stores a trip planned from [inputs], lets their draft name it, and shows it. */
     private suspend fun keepNewTrip(plan: TourPlan, inputs: PlannerUiState, draftRevision: Long?, isCurrent: () -> Boolean) {
         if (!isCurrent()) return
-        val kept = store { repository.saveGenerated(plan) }
+        val kept = storing { repository.saveGenerated(plan) }
         if (!isCurrent()) return
         linkSavedGeneration(inputs, draftRevision, kept.id)
         if (isCurrent()) mutableState.update { it.withPlan(kept) }
     }
 
-    private fun replan(saved: SavedTour) {
-        val obstacle = saved.replanObstacle()
+    private fun replan(held: SavedTour) {
+        val obstacle = held.replanObstacle()
         if (obstacle != null) {
             mutableState.update { it.copy(isReplanRequested = false).withError(obstacle) }
             return
         }
-        val progress = saved.currentProgress()
-        val offer = { saved.withoutRoute().takeUnless { progress.isOver }?.withVisitedStopsFirst(progress)?.forExternalMap() }
-        launchPlanning(offer) { isCurrent ->
+        launchPlanning({ restoredTour?.forMapApp() }) { isCurrent ->
+            // The trip held here may be old: a new route that is stopped just as it is stored stays stored.
+            val saved = repository.get(held.storedTour.id)?.takeIf { it.replanObstacle() == null } ?: throw ConcurrentTourUpdateException()
+            if (!isCurrent()) return@launchPlanning
+            if (saved != held) follow(saved)
             val replanned = replanner.replan(saved)
             if (isCurrent()) showSavedRoute(replanned)
         }
     }
 
-    /** Shows the new route of a saved trip and lets the draft say the same as the record. */
+    /** Shows the new route of a saved trip. The card lists every place, also those the route leaves behind. */
     private fun showSavedRoute(replanned: ReplannedTrip) {
-        val saved = replanned.saved
+        follow(replanned.saved)
+        mutableState.update { it.withPlan(replanned.plan, replanned.notices).copy(draftOrder = it.draftOrder) }
+    }
+
+    /** Lets the planner and its draft say the same as the record of the trip. */
+    private fun follow(saved: SavedTour) {
+        val trip = saved.storedTour.toUnresolvedPlan()
         val progress = saved.currentProgress()
         restoredTour = saved
         mutableState.update {
-            it.withPlan(replanned.plan, replanned.notices).copy(
-                draftOrder = saved.storedTour.toUnresolvedPlan().orderedPoints,
+            it.copy(
+                draftOrder = trip.orderedPoints,
                 completedPointIds = progress.completedPointIds,
                 restoredNavigationState = progress.state,
-                transitTimeMode = replanned.plan.transitTimeMode,
+                transitTimeMode = trip.transitTimeMode,
             )
         }
         val id = state.value.draftId ?: return
@@ -416,7 +423,7 @@ class PlannerViewModel(
         launchPlanning({ plan }) { isCurrent ->
             val saved = restoredTour ?: return@launchPlanning keepNewTrip(plan, current, matchingDraftRevision(current), isCurrent)
             val progress = plan.continueAfterVisitedStops(saved.currentProgress())
-            if (!store { repository.saveReplannedIfCurrent(saved, plan, progress) }) throw ConcurrentTourUpdateException()
+            if (!storing { repository.saveReplannedIfCurrent(saved, plan, progress) }) throw ConcurrentTourUpdateException()
             val kept = requireNotNull(repository.get(plan.id))
             if (isCurrent()) showSavedRoute(ReplannedTrip(kept, plan, notices = emptyList()))
         }
@@ -510,17 +517,6 @@ class PlannerViewModel(
                 unavailableRouteSegment = unavailableRouteSegmentDetails(failure, it),
                 externalMapPlan = offer,
             )
-        }
-    }
-
-    /** Tells a full or broken storage from a route that could not be found. */
-    private suspend fun <T> store(write: suspend () -> T): T {
-        try {
-            return write()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            throw PlannerStorageException(failure)
         }
     }
 

@@ -8,6 +8,8 @@ import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.core.model.withVisitedStopsFirst
 import cn.anitabi.navigator.core.navigation.afterRouteRefresh
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.routing.TourOptimizer
@@ -65,10 +67,11 @@ internal class SavedTripReplanner(
     private suspend fun keep(saved: SavedTour, plan: TourPlan, progress: NavigationProgress): Boolean {
         val next = if (progress.isOver) progress else progress.onNewRoute(plan)
         val before = saved.storedTour.toUnresolvedPlan(saved.plan.mapProvider, saved.plan.regionDataVersion)
-        if (next == progress && StoredTourV2.from(before, null) == StoredTourV2.from(plan, null)) {
-            return repository.publishRefreshedRouteIfCurrent(expected = saved, refreshedPlan = plan)
+        val isStoredAlready = next == progress && StoredTourV2.from(before, null) == StoredTourV2.from(plan, null)
+        return storing {
+            if (isStoredAlready) repository.publishRefreshedRouteIfCurrent(expected = saved, refreshedPlan = plan)
+            else repository.saveReplannedIfCurrent(expected = saved, replanned = plan, progress = next)
         }
-        return repository.saveReplannedIfCurrent(expected = saved, replanned = plan, progress = next)
     }
 
     private suspend fun wholeTrip(trip: TourPlan, stored: StoredTourV2): Planned {
@@ -150,8 +153,12 @@ internal fun SavedTour.replanObstacle(): String? = when {
 internal fun SavedTour.currentProgress(): NavigationProgress = progress ?: storedTour.toNavigationProgress()
 
 /** The trip as it is stored, for this app to plan: a trip a map app guided is tried here again first. */
-internal fun SavedTour.withoutRoute(): TourPlan =
+private fun SavedTour.withoutRoute(): TourPlan =
     storedTour.toUnresolvedPlan(plan.mapProvider, plan.regionDataVersion).copy(externalMap = null, legs = emptyList())
+
+/** The trip for a map app when no route service helps; null when it is over and there is nowhere left to go. */
+internal fun SavedTour.forMapApp(): TourPlan? =
+    currentProgress().takeUnless { it.isOver }?.let { withoutRoute().withVisitedStopsFirst(it).forExternalMap() }
 
 /** Places the user really got to. The start counts as reached as soon as a trip begins, wherever they were. */
 private fun NavigationProgress.placesReached(stored: StoredTourV2): Set<String> {
