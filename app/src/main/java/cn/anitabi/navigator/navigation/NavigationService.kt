@@ -112,6 +112,8 @@ class NavigationService : Service() {
     }
 
     override fun onDestroy() {
+        // What is just being saved is saved to its end, and then finds no service left to go on with.
+        ++navigationGeneration
         pendingReload?.failed()
         pendingReload = null
         locationUpdates.stop()

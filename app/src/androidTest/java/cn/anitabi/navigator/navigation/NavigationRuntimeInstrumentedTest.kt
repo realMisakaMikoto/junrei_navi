@@ -325,7 +325,8 @@ class NavigationRuntimeInstrumentedTest {
             ?.takeIf { it.flags and Notification.FLAG_ONGOING_EVENT != 0 }
     }
 
-    private fun shownPlaceLine(): String? = activeNavigationNotification()?.extras?.getString(Notification.EXTRA_TEXT)
+    private fun shownPlaceLine(): String? =
+        activeNavigationNotification()?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
 
     /** What the notification says of the way to [next] with [reached] of the three places behind. */
     private fun placeLine(next: String, reached: Int) = "${NavigationCopy.nextStop(next)} · ${NavigationCopy.progress(reached, 3)}"
