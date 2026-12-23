@@ -9,22 +9,25 @@ import org.junit.Test
 class FitMarginTest {
     private val wanted = 126
 
+    private fun fitMargin(viewport: IntSize, insets: MapInsetsPx): Int? =
+        fitMargins(viewport, insets, MapInsetsPx(wanted, wanted, wanted, wanted))?.also { assertEquals(it.left, it.bottom) }?.top
+
     @Test
     fun aWholeScreenGivesTheRouteItsFullMargin() {
-        assertEquals(wanted, fitMargin(IntSize(1080, 1920), insets(top = 63, bottom = 1114), wanted))
+        assertEquals(wanted, fitMargin(IntSize(1080, 1920), insets(top = 63, bottom = 1114)))
     }
 
     @Test
     fun aSplitScreenShrinksTheMarginInsteadOfShowingTheWorld() {
         // 335 px of map are left above the card: half of them stay for the route.
-        assertEquals(83, fitMargin(IntSize(1080, 960), insets(top = 63, bottom = 562), wanted))
+        assertEquals(83, fitMargin(IntSize(1080, 960), insets(top = 63, bottom = 562)))
     }
 
     @Test
     fun aCardOverTheWholeMapLeavesTheCameraAlone() {
-        assertNull(fitMargin(IntSize(1080, 960), insets(top = 63, bottom = 880), wanted))
-        assertNull(fitMargin(IntSize(1080, 960), insets(top = 63, bottom = 960), wanted))
-        assertNull(fitMargin(IntSize.Zero, insets(), wanted))
+        assertNull(fitMargin(IntSize(1080, 960), insets(top = 63, bottom = 880)))
+        assertNull(fitMargin(IntSize(1080, 960), insets(top = 63, bottom = 960)))
+        assertNull(fitMargin(IntSize.Zero, insets()))
     }
 
     private fun insets(top: Int = 0, bottom: Int = 0) = MapInsetsPx(left = 0, top = top, right = 0, bottom = bottom)

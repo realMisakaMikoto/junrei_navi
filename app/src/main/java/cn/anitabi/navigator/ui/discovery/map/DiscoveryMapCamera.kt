@@ -6,15 +6,13 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportInvalidation
+import cn.anitabi.navigator.ui.map.MAP_WAIT_MILLIS
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 private const val FOCUS_MIN_ZOOM = 15f
 private const val FOCUS_EDGE_DP = 28f
-
-/** A card that never comes to rest, or places that never load, keep the map waiting no longer than this. */
-private const val MAP_WAIT_MILLIS = 1_000L
 
 /** Tells the map how much room the card and the window leave it. */
 @Composable

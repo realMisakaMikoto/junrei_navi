@@ -1,22 +1,16 @@
 package cn.anitabi.navigator.ui.discovery.map
 
-import androidx.compose.runtime.AbstractApplier
-import androidx.compose.runtime.BroadcastFrameClock
-import androidx.compose.runtime.Composition
-import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.unit.Density
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.ui.effectsTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -47,41 +41,18 @@ class DiscoveryMapEffectsTest {
     /** The room the last card at rest took, and whether the one that is open now has come to rest. */
     private class Card(val padding: DiscoveryMapPadding, val isSettled: Boolean)
 
-    /** These effects draw nothing, so there is nothing to keep of what they draw. */
-    private object NoTree : AbstractApplier<Unit>(Unit) {
-        override fun insertTopDown(index: Int, instance: Unit) = Unit
-        override fun insertBottomUp(index: Int, instance: Unit) = Unit
-        override fun remove(index: Int, count: Int) = Unit
-        override fun move(from: Int, to: Int, count: Int) = Unit
-        override fun onClear() = Unit
-    }
-
     /** Runs the effects of a map as the app does; `frame` draws what has changed since the last one. */
-    private fun mapTest(body: TestScope.(frame: () -> Unit) -> Unit) = runTest {
-        val clock = BroadcastFrameClock()
-        val recomposer = Recomposer(coroutineContext + clock)
-        val running = launch(clock) { recomposer.runRecomposeAndApplyChanges() }
-        val composition = Composition(NoTree, recomposer)
-        composition.setContent {
+    private fun mapTest(body: TestScope.(frame: () -> Unit) -> Unit) = effectsTest(
+        content = {
             val scene = DiscoveryMapScene("v1", emptyList(), emptySet(), null, false, false, card.padding, null, Density(1f),
                 startCamera = saved, isCardSettled = card.isSettled)
             val newest = rememberUpdatedState(command)
             val listeners = rememberUpdatedState(events)
             DiscoveryLayoutEffect(state, session, scene, newest, listeners)
             DiscoveryCommandEffect(state, session, scene, command, { true }, listeners)
-        }
-        val frame = {
-            Snapshot.sendApplyNotifications()
-            runCurrent()
-            clock.sendFrame(testScheduler.currentTime)
-            runCurrent()
-        }
-        frame()
-        body(frame)
-        composition.dispose()
-        recomposer.cancel()
-        running.join()
-    }
+        },
+        body = body,
+    )
 
     /** The same, with a map that is already in use. */
     private fun shownMapTest(body: TestScope.(frame: () -> Unit) -> Unit) = mapTest { frame ->
