@@ -20,6 +20,17 @@ object TransitRefreshPolicy {
         NavigationState.NEXT_STOP,
     )
 
+    /** The new route begins on the way: asked for at a place it would end the stay there. */
+    private val ON_THE_WAY_STATES = setOf(
+        NavigationState.NAVIGATING,
+        NavigationState.ARRIVING,
+        NavigationState.NEXT_STOP,
+    )
+
+    /** Whether the user can ask for new times just now. */
+    fun canBeAskedFor(plan: TourPlan, state: NavigationState?): Boolean =
+        plan.mode == TravelMode.TRANSIT && state in ON_THE_WAY_STATES
+
     fun shouldRefresh(
         plan: TourPlan,
         progress: NavigationProgress,

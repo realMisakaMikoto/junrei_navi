@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.reachedCount
+import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.NavigationCopy
@@ -191,12 +192,15 @@ private fun NavigationBody(
                 saysLocalTime = rideNamesItsClock(plan, state, clock, rememberNow()),
             )
         }
-        OutlineButton(
-            NavigationCopy.REFRESH_TRANSIT,
-            onClick = actions.onRefreshTransit,
-            enabled = !state.isRerouting,
-            modifier = Modifier.fillMaxWidth().padding(top = Space.s),
-        )
+        // Only guidance can look up new times, and at a place the new route would end the stay.
+        if (isGuided && TransitRefreshPolicy.canBeAskedFor(plan, progress?.state)) {
+            OutlineButton(
+                NavigationCopy.REFRESH_TRANSIT,
+                onClick = actions.onRefreshTransit,
+                enabled = !state.isRerouting,
+                modifier = Modifier.fillMaxWidth().padding(top = Space.s),
+            )
+        }
     }
     PlacesOfTrip(plan, state, actions.onEditFuture)
     RouteCredits(plan, Modifier.padding(top = Space.m, bottom = Space.s))

@@ -498,7 +498,7 @@ class NavigationService : Service() {
         val generation = navigationGeneration
         val currentPlan = plan ?: return
         val progress = engine?.progress ?: return
-        if (currentPlan.mode != TravelMode.TRANSIT || reroute?.isActive == true) return
+        if (!TransitRefreshPolicy.canBeAskedFor(currentPlan, progress.state) || reroute?.isActive == true) return
         val location = transitRefreshOrigin(currentPlan, progress) ?: return
         reroute = serviceScope.launch { rerouteFrom(location, progress, generation) }
     }

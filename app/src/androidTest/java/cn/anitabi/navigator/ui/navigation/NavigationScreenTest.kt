@@ -285,6 +285,8 @@ class NavigationScreenTest {
         show()
         composeRule.onNodeWithText("下一站 合成站二").assertIsDisplayed()
         composeRule.onNodeWithText("步行 4 分 · 地铁 合成线 · 从 合成南站 上车").assertIsDisplayed()
+        // New times would come with a route that leaves this place.
+        composeRule.onNodeWithText(NavigationCopy.REFRESH_TRANSIT).assertDoesNotExist()
         composeRule.onRoot().captureFrontendReview("navigation-stop-before-ride-light")
     }
 

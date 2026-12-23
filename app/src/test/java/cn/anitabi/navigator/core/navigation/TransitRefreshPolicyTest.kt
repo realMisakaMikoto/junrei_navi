@@ -31,6 +31,16 @@ class TransitRefreshPolicyTest {
     }
 
     @Test
+    fun `new times can be asked for on the way but not at a place, where they would end the stay`() {
+        val plan = transitPlan(cancelled = false)
+        val allowed = NavigationState.entries.filter { TransitRefreshPolicy.canBeAskedFor(plan, it) }
+
+        assertEquals(listOf(NavigationState.NAVIGATING, NavigationState.ARRIVING, NavigationState.NEXT_STOP), allowed)
+        assertFalse("a trip without progress has not begun", TransitRefreshPolicy.canBeAskedFor(plan, null))
+        assertFalse(TransitRefreshPolicy.canBeAskedFor(plan.copy(mode = TravelMode.WALK), NavigationState.NAVIGATING))
+    }
+
+    @Test
     fun `internal transfer and road legs do not refresh at next stop state`() {
         val transit = transitPlan(cancelled = false)
         val progress = NavigationProgress(tourId = transit.id, state = NavigationState.NEXT_STOP)
