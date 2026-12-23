@@ -8,7 +8,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ResultReceiver
-import androidx.core.content.ContextCompat
 import cn.anitabi.navigator.core.model.TourPlan
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -68,11 +67,7 @@ internal class ServiceGuidance(private val context: Context) : RunningGuidance {
                 .setAction(if (isExternal) ExternalNavigationService.ACTION_RELOAD else NavigationService.ACTION_RELOAD_TOUR)
                 .putExtra(NavigationService.EXTRA_TOUR_ID, plan.id)
                 .putExtra(NavigationService.EXTRA_RESULT_RECEIVER, receiver)
-            try {
-                ContextCompat.startForegroundService(context, intent)
-            } catch (_: RuntimeException) {
-                answer(TourReloadResult.FAILED)
-            }
+            if (context.startLocationService(intent) != null) answer(TourReloadResult.FAILED)
         }
     } ?: TourReloadResult.TIMED_OUT
 

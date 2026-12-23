@@ -254,5 +254,6 @@ internal fun tripsBelow(ongoing: OngoingTrip?, trips: List<TripRecord>): List<Tr
 private fun isStoppedByUser(navigation: NavigationRuntimeState): Boolean =
     navigation.progress?.isPaused == false &&
         !navigation.isRunning &&
+        !navigation.isPreparing &&
         !navigation.isRerouting &&
         navigation.errorMessage == null

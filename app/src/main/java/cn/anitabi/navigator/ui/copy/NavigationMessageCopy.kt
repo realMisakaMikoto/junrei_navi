@@ -6,6 +6,10 @@ package cn.anitabi.navigator.ui.copy
  */
 object NavigationMessageCopy {
     const val PREPARING = "正在准备导航"
+
+    /** A trip that goes on after the app was closed first needs a position and then a route from there. */
+    const val LOCATING = "正在定位，随后规划剩下的路线"
+    const val PLANNING = "正在规划剩下的路线"
     const val STOPPING = "正在结束导航"
     const val STOPPED = "导航已停止，可以在“${TripsCopy.TITLE}”里继续"
 
@@ -14,10 +18,9 @@ object NavigationMessageCopy {
     const val NOT_STARTED = "导航没能开始，请稍后再试"
     const val REOPEN_APP = "导航没能开始，请回到应用里再试一次"
     const val NO_POSITION = "暂时定不到位，到窗边或室外再试一次"
-    const val ROUTE_NOT_READY = "剩下的路线要重新规划，行程和进度都还在"
     const val REROUTE_FAILED = "没能重新规划，先按原来的路线走"
 
-    const val PROGRESS_NOT_SAVED = "进度没能存下来，导航已停止，请清理存储空间后再继续"
+    const val PROGRESS_NOT_SAVED = "进度没能存下来，导航已停止，请清理存储空间后再试"
     const val STOP_NOT_SAVED = "停下的位置没能存下来，导航已停止，请清理存储空间后再试"
 
     /** One step of a trip in a map app: the arrival or the start of the next leg. */
@@ -25,7 +28,7 @@ object NavigationMessageCopy {
 
     const val EDIT_REFUSED = "行程刚有变化，改动没有保存，请再试一次"
     const val EDIT_CLOSED = "后面的地点现在不能改了，改动没有保存"
-    const val EDIT_SAVED_STOPPED = "改动已经保存，但导航停了，可以从这里继续"
+    const val EDIT_SAVED_STOPPED = "改动已经保存，但导航停了，点“${CommonCopy.RETRY}”继续"
 
     /** A trip saved by one of the first releases. */
     const val OLD_TRIP_UNREADABLE = "这个旧行程打不开，原来的记录还在，请不要清除应用数据"

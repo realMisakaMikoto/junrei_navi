@@ -83,6 +83,7 @@ fun NavigationRoute(
             viewModel.stop()
             onBack(plan.id)
         },
+        onResume = rememberGoOn(viewModel, plan, needsPermission = state.needsLocationPermission),
         onArrived = viewModel::markArrived,
         onLeaveStop = viewModel::leaveStop,
         onRefreshTransit = viewModel::refreshTransit,
@@ -144,10 +145,11 @@ internal fun NavigationScreen(
     background: @Composable BoxScope.(NavigationKind, PaddingValues, GuidanceMapState) -> Unit = { _, _, _ -> },
 ) {
     val kind = navigationKind(plan, state)
-    // What the user chose for the card while on the way is not meant for the news after it.
+    // What the user chose for the card while on the way is not meant for the news after it. A trip
+    // that is about to start lies as it will on the way, so that the card does not jump.
     val detents = remember(plan.id) { mutableStateMapOf<Pair<NavigationKind, Boolean>, PanelDetent>() }
-    val detentKey = kind to state.isRunning
-    val map = remember(plan.id, kind, state.isRunning) { GuidanceMapState(initialView(kind, state.isRunning)) }
+    val detentKey = kind to state.isInHand
+    val map = remember(plan.id, kind, state.isInHand) { GuidanceMapState(initialView(kind, state.isInHand)) }
     var bannerHeight by remember { mutableStateOf(0.dp) }
     val zone = remember(plan, headedForId(plan, state), activeLegIndex(plan, state), classify) { placeZone(plan, state, classify) }
     val clock = remember(zone) { PlaceClock(zone) }
@@ -156,7 +158,7 @@ internal fun NavigationScreen(
         val wide = isSidePanel(maxWidth, maxHeight)
         val slots = navigationSlots(shown, state, actions, showTransit = hasTransitJourney(plan), clock)
         SheetScaffold(
-            detent = detents[detentKey] ?: defaultDetent(kind, state.isRunning),
+            detent = detents[detentKey] ?: defaultDetent(kind, state.isInHand),
             onDetentChange = { detents[detentKey] = it },
             mediumRatio = SheetRatios.of(kind.key),
             wide = wide,

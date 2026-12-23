@@ -2,7 +2,6 @@ package cn.anitabi.navigator.navigation
 
 import android.app.Application
 import android.content.Intent
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -14,12 +13,14 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.continueAfterVisitedStops
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.model.withVisitedStopsFirst
+import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.routing.TourPlanner
 import cn.anitabi.navigator.data.network.isPhoneOffline
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
+import cn.anitabi.navigator.ui.copy.PermissionCopy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -36,63 +37,7 @@ class NavigationViewModel(
     init {
         viewModelScope.launch {
             try {
-                val context = getApplication<Application>()
-                val storedActiveTourId = ActiveNavigationStore.get(context)
-                NavigationRuntime.state.value.takeIf { it.isRunning }?.let { running ->
-                    running.plan?.id?.let { ActiveNavigationStore.set(context, it) }
-                    return@launch
-                }
-                val saved = loadNavigationRecoveryCandidate(storedActiveTourId, repository)
-                if (saved == null) {
-                    if (storedActiveTourId != null) {
-                        ActiveNavigationStore.replaceIfCurrent(context, storedActiveTourId, null)
-                    }
-                    return@launch
-                }
-                saved.routingError?.let { routingError ->
-                    NavigationRuntime.update { current ->
-                        navigationRuntimeAfterColdRecovery(
-                            current = current,
-                            recovered = NavigationRuntimeState(
-                                plan = saved.plan,
-                                progress = saved.progress,
-                                isRunning = false,
-                                errorMessage = storedRoutingErrorMessage(routingError),
-                            ),
-                        )
-                    }
-                    return@launch
-                }
-                val progress = saved.progress ?: run {
-                    ActiveNavigationStore.clear(context, saved.plan.id)
-                    return@launch
-                }
-                if (progress.state in setOf(NavigationState.COMPLETED, NavigationState.ENDED)) {
-                    ActiveNavigationStore.clear(context, saved.plan.id)
-                    return@launch
-                }
-                if (!ActiveNavigationStore.replaceIfCurrent(context, storedActiveTourId, saved.plan.id)) {
-                    return@launch
-                }
-                if (NavigationRuntime.state.value.isRunning) return@launch
-                if (saved.plan.externalMap != null && progress.isPaused) {
-                    NavigationRuntime.update { navigationRuntimeAfterColdRecovery(it, waitingState(saved.plan, progress)) }
-                    return@launch
-                }
-                if (progress.state !in setOf(
-                        NavigationState.PLANNED,
-                        NavigationState.COMPLETED,
-                        NavigationState.ENDED,
-                    ) &&
-                    !NavigationRuntime.state.value.isRunning &&
-                    AndroidLocationProvider.hasLocationPermission(getApplication())
-                ) {
-                    if (saved.plan.externalMap == null) {
-                        start(saved.plan)
-                    } else {
-                        launchExternalTrip(saved.plan, ExternalNavigationService.ACTION_START)
-                    }
-                }
+                recoverTrip()
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
@@ -101,26 +46,83 @@ class NavigationViewModel(
         }
     }
 
-    /** Starts a new trip. One for a map app goes straight to its first leg there. */
-    fun start(plan: TourPlan) {
-        stopOtherService(plan)
-        if (plan.externalMap != null) {
-            openHandoff(HandoffMode.OPEN, plan.id, legIndex = null)
+    /** Goes on with the trip that was under way when the app was closed, or says why it can not. */
+    private suspend fun recoverTrip() {
+        val context = getApplication<Application>()
+        val storedActiveTourId = ActiveNavigationStore.get(context)
+        NavigationRuntime.state.value.takeIf { it.isInHand }?.let { current ->
+            current.plan?.id?.let { ActiveNavigationStore.set(context, it) }
             return
         }
-        val intent = Intent(getApplication(), NavigationService::class.java)
-            .setAction(NavigationService.ACTION_START)
-            .putExtra(NavigationService.EXTRA_TOUR_ID, plan.id)
-        try {
-            ContextCompat.startForegroundService(getApplication(), intent)
-        } catch (_: RuntimeException) {
-            NavigationRuntime.update { it.copy(isRunning = false, errorMessage = NavigationMessageCopy.REOPEN_APP) }
+        val saved = loadNavigationRecoveryCandidate(storedActiveTourId, repository)
+        if (saved == null) {
+            if (storedActiveTourId != null) {
+                ActiveNavigationStore.replaceIfCurrent(context, storedActiveTourId, null)
+            }
+            return
+        }
+        saved.routingError?.let { routingError ->
+            NavigationRuntime.update { current ->
+                navigationRuntimeAfterColdRecovery(
+                    current = current,
+                    recovered = NavigationRuntimeState(
+                        plan = saved.plan,
+                        progress = saved.progress,
+                        errorMessage = storedRoutingErrorMessage(routingError),
+                    ),
+                )
+            }
+            return
+        }
+        val progress = saved.progress?.takeUnless { it.isOver } ?: run {
+            ActiveNavigationStore.clear(context, saved.plan.id)
+            return
+        }
+        if (!ActiveNavigationStore.replaceIfCurrent(context, storedActiveTourId, saved.plan.id)) return
+        if (NavigationRuntime.state.value.isInHand) return
+        when {
+            saved.plan.externalMap != null && progress.isPaused ->
+                NavigationRuntime.update { navigationRuntimeAfterColdRecovery(it, waitingState(saved.plan, progress)) }
+            progress.state == NavigationState.PLANNED -> Unit
+            saved.plan.externalMap != null -> launchExternalTrip(saved.plan, ExternalNavigationService.ACTION_START, progress)
+            else -> guideHere(saved.plan, progress)
+        }
+    }
+
+    /** Starts a new trip. One for a map app goes straight to its first leg there. */
+    fun start(plan: TourPlan) {
+        if (plan.externalMap == null) {
+            guideHere(plan)
+        } else {
+            stopOtherService(plan)
+            openHandoff(HandoffMode.OPEN, plan.id, legIndex = null)
         }
     }
 
     /** Goes on with a trip already under way. One for a map app waits here until a leg is opened. */
     fun resume(plan: TourPlan) {
-        if (plan.externalMap == null) start(plan) else launchExternalTrip(plan, ExternalNavigationService.ACTION_RESUME)
+        if (plan.externalMap == null) guideHere(plan) else launchExternalTrip(plan, ExternalNavigationService.ACTION_RESUME)
+    }
+
+    /** Has the app itself lead the way. [progress] is how far the trip is, where the caller knows it. */
+    private fun guideHere(plan: TourPlan, progress: NavigationProgress? = null) {
+        val current = state.value
+        // Asked for twice, the rest of the route would be planned twice.
+        if (current.isPreparing && current.plan == plan) return
+        val app = getApplication<Application>()
+        val intent = Intent(app, NavigationService::class.java)
+            .setAction(NavigationService.ACTION_START)
+            .putExtra(NavigationService.EXTRA_TOUR_ID, plan.id)
+        val refusal = app.startLocationService(intent) { stopOtherService(plan) }
+        NavigationRuntime.update { previous ->
+            when (refusal) {
+                null -> navigationRuntimeWhilePreparing(previous, plan, progress)
+                StartRefusal.NO_LOCATION_PERMISSION -> navigationRuntimeAfterRefusedStart(
+                    previous, plan, PermissionCopy.NAV_LOCATION, progress, needsLocationPermission = true,
+                )
+                StartRefusal.NOT_NOW -> navigationRuntimeAfterRefusedStart(previous, plan, NavigationMessageCopy.REOPEN_APP, progress)
+            }
+        }
     }
 
     /** Goes on in a map app with the stops that are left, after their route could not be planned here. */
@@ -154,27 +156,31 @@ class NavigationViewModel(
         app.startService(ExternalNavigationService.intent(app, ExternalNavigationService.ACTION_PAUSE, state.value.plan?.id))
     }
 
+    /** The user was asked for what the trip needs and did not allow it. [message] says what is missing. */
     fun permissionDenied(message: String) {
-        NavigationRuntime.update { it.copy(errorMessage = message) }
+        NavigationRuntime.update { it.copy(errorMessage = message, needsLocationPermission = isLocationMissingFor(it.plan)) }
     }
 
-    private fun launchExternalTrip(plan: TourPlan, action: String) {
+    /** What [permissionDenied] told is no longer missing. The trip still waits for the user to go on with it. */
+    fun permissionGranted() {
+        NavigationRuntime.update { if (it.needsLocationPermission) it.copy(errorMessage = null, needsLocationPermission = false) else it }
+    }
+
+    /** A trip in a map app notices arrivals by an exact position only. */
+    private fun isLocationMissingFor(plan: TourPlan?): Boolean = if (plan?.externalMap == null) {
+        !AndroidLocationProvider.hasLocationPermission(getApplication())
+    } else {
+        !AndroidLocationProvider.hasFineLocationPermission(getApplication())
+    }
+
+    private fun launchExternalTrip(plan: TourPlan, action: String, progress: NavigationProgress? = null) {
         val app = getApplication<Application>()
-        stopOtherService(plan)
-        // Without this permission the service may not come to the foreground, which Android answers with a crash.
-        val isStarted = AndroidLocationProvider.hasLocationPermission(app) && try {
-            ContextCompat.startForegroundService(app, ExternalNavigationService.intent(app, action, plan.id))
-            true
-        } catch (_: RuntimeException) {
-            false
-        }
-        if (!isStarted) {
-            val message = if (AndroidLocationProvider.hasFineLocationPermission(app)) {
-                ExternalMapCopy.REOPEN_APP
-            } else {
-                ExternalMapCopy.NEED_PRECISE_LOCATION
-            }
-            NavigationRuntime.update { it.copy(plan = plan, isRunning = false, errorMessage = message) }
+        val intent = ExternalNavigationService.intent(app, action, plan.id)
+        if (app.startLocationService(intent) { stopOtherService(plan) } == null) return
+        val isLocationMissing = isLocationMissingFor(plan)
+        val message = if (isLocationMissing) ExternalMapCopy.NEED_PRECISE_LOCATION else ExternalMapCopy.REOPEN_APP
+        NavigationRuntime.update {
+            navigationRuntimeAfterRefusedStart(it, plan, message, progress, needsLocationPermission = isLocationMissing)
         }
     }
 
@@ -285,7 +291,7 @@ internal fun navigationRuntimeAfterColdRecovery(
     current: NavigationRuntimeState,
     recovered: NavigationRuntimeState,
 ): NavigationRuntimeState {
-    if (current.isRunning) return current
+    if (current.isInHand) return current
     val recoveredTourId = recovered.plan?.id ?: recovered.progress?.tourId ?: return recovered
     val currentHasSameTour = current.plan?.id == recoveredTourId || current.progress?.tourId == recoveredTourId
     return if (

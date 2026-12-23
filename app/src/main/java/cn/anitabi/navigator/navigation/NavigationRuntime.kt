@@ -35,7 +35,14 @@ data class NavigationRuntimeState(
     val guidance: Guidance? = null,
     /** Where on the leg under way the user is; null before the first exact position. */
     val routePosition: RoutePosition? = null,
+    /** The app looks for the position or plans the way: nothing moves yet, and nothing is wrong. */
+    val isPreparing: Boolean = false,
+    /** The trip can not go on before the user allows the app to know the position. [errorMessage] says so. */
+    val needsLocationPermission: Boolean = false,
 ) {
+    /** A service has the trip in hand: it leads the way, or gets ready to. */
+    val isInHand: Boolean get() = isRunning || isPreparing
+
     /** The map draws such a position as a rough one: it is old, or it only tells the station. */
     val isLocationApproximate: Boolean
         get() = isLocationStale || (currentLocationAccuracyMeters ?: 0.0) > PRECISE_FIX_ACCURACY_METERS

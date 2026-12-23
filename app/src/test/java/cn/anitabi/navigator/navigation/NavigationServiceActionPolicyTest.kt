@@ -14,6 +14,7 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.repository.SavedTour
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,16 +33,62 @@ class NavigationServiceActionPolicyTest {
             instruction = "old",
             isRunning = true,
             isRerouting = true,
+            isPreparing = true,
         )
 
-        val failed = navigationRuntimeAfterForegroundPromotionFailure(previous, "blocked")
+        val failed = navigationRuntimeAfterForegroundPromotionFailure(previous, "blocked", needsLocationPermission = true)
 
         assertFalse(failed.isRunning)
         assertFalse(failed.isRerouting)
+        assertFalse(failed.isPreparing)
+        assertTrue(failed.needsLocationPermission)
         assertEquals("blocked", failed.errorMessage)
         assertEquals("the message says it once", "", failed.instruction)
         assertSame(plan, failed.plan)
         assertSame(progress, failed.progress)
+    }
+
+    @Test
+    fun `a trip without the location permission is shown as it was with the reason beside it`() {
+        val plan = plan()
+        val saved = NavigationProgress(tourId = plan.id, state = NavigationState.DWELLING, completedPointIds = setOf("point"))
+
+        val afterRestart = navigationRuntimeAfterRefusedStart(
+            NavigationRuntimeState(), plan, "allow it", saved, needsLocationPermission = true,
+        )
+        assertSame(plan, afterRestart.plan)
+        assertSame(saved, afterRestart.progress)
+        assertEquals("allow it", afterRestart.errorMessage)
+        assertTrue(afterRestart.needsLocationPermission)
+        assertFalse(afterRestart.isInHand)
+
+        val again = navigationRuntimeAfterRefusedStart(afterRestart, plan, "open the app")
+        assertSame("a caller that does not know how far the trip is does not lose it", saved, again.progress)
+        assertFalse(again.needsLocationPermission)
+        val other = navigationRuntimeAfterRefusedStart(afterRestart, plan.copy(id = "other"), "open the app")
+        assertNull("another trip has reached none of these places", other.progress)
+    }
+
+    @Test
+    fun `a trip that is being started is in hand and shows nothing of what went wrong before`() {
+        val plan = plan()
+        val saved = NavigationProgress(tourId = plan.id, state = NavigationState.NAVIGATING, completedPointIds = setOf("point"))
+        val here = GeoPoint(35.1, 139.1)
+        val failed = NavigationRuntimeState(
+            plan = plan, progress = saved, currentLocation = here, errorMessage = "no position", needsLocationPermission = true,
+            offersExternalMap = true,
+        )
+
+        val preparing = navigationRuntimeWhilePreparing(failed, plan)
+
+        assertTrue(preparing.isPreparing)
+        assertTrue(preparing.isInHand)
+        assertFalse("guidance has not begun", preparing.isRunning)
+        assertNull(preparing.errorMessage)
+        assertFalse(preparing.needsLocationPermission)
+        assertFalse(preparing.offersExternalMap)
+        assertSame(saved, preparing.progress)
+        assertEquals("the map keeps the user", here, preparing.currentLocation)
     }
 
     @Test

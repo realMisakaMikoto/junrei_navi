@@ -56,7 +56,7 @@ class NavigationRestoreReceiver : BroadcastReceiver() {
             NavigationBootRestoreAction.SHOW_RESTORE_ENTRY -> Unit
         }
         val activeTour = checkNotNull(saved)
-        if (NavigationRuntime.state.value.isRunning || ActiveNavigationStore.get(context) != storedTourId) return
+        if (NavigationRuntime.state.value.isInHand || ActiveNavigationStore.get(context) != storedTourId) return
         if (!NavigationControlAvailability.notificationsVisible(context)) return
         val openIntent = userVisibleActivityPendingIntent(
             context,
