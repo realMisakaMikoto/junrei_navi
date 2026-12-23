@@ -8,7 +8,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.AppContainer
 import cn.anitabi.navigator.core.model.TourPlan
@@ -17,6 +16,7 @@ import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.navigation.ActiveNavigationStore
 import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.planner.LookAgain
 import cn.anitabi.navigator.ui.planner.mayStartTrip
 import cn.anitabi.navigator.ui.planner.rememberExternalTripStarter
 import cn.anitabi.navigator.ui.planner.rememberGuidanceStarter
@@ -88,11 +88,7 @@ internal fun rememberSavedTripStart(
     }
     val goHere = rememberGuidanceStarter(tourId, go, onDenied = { reason -> refusal = reason; isForMapApp = false })
     val goInMapApp = rememberExternalTripStarter(tourId, go, onDenied = { reason -> refusal = reason; isForMapApp = true })
-    LifecycleResumeEffect(refusal) {
-        // The user may come back from the system settings with what the message asked for.
-        if (refusal != null && mayStartTrip(context, isForMapApp)) refusal = null
-        onPauseOrDispose { }
-    }
+    LookAgain(refusal) { if (refusal != null && mayStartTrip(context, isForMapApp)) refusal = null }
     return SavedTripStart(
         refusal = refusal,
         start = { trip ->

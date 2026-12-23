@@ -17,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -66,10 +65,7 @@ fun PlannerRoute(
         // The newest state: an answer that came while the page was made anew has begun the route already.
         if (viewModel.state.value.isReplanRequested) generate()
     }
-    LifecycleResumeEffect(state.problem, plan) {
-        if (isSolved(context, state.problem, plan)) viewModel.problemSolved(state.problem)
-        onPauseOrDispose { }
-    }
+    LookAgain(state.problem, plan) { if (isSolved(context, state.problem, plan)) viewModel.problemSolved(state.problem) }
     val content = rememberPlannerMap(state)
     PlannerScreen(
         state = state,

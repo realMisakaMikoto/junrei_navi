@@ -10,9 +10,13 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.ui.copy.PermissionCopy
@@ -84,6 +88,19 @@ internal fun rememberGuidanceStarter(tripId: String?, onStart: () -> Unit, onDen
             asksForNotifications = asksForNotifications(activity),
         )
         if (missing.isEmpty()) startOrExplain() else ask(missing)
+    }
+}
+
+/**
+ * Looks whether what the page tells [about] still holds, each time the user may have changed it: when
+ * the page is resumed, and when its window gets the focus back. The quick settings only take the focus.
+ */
+@Composable
+internal fun LookAgain(vararg about: Any?, look: () -> Unit) {
+    val latestLook by rememberUpdatedState(look)
+    LifecycleResumeEffect(*about, LocalWindowInfo.current.isWindowFocused) {
+        latestLook()
+        onPauseOrDispose { }
     }
 }
 
