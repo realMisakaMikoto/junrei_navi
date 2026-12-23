@@ -17,9 +17,7 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.continueAfterVisitedStops
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.navigation.isOver
-import cn.anitabi.navigator.core.region.localZoneOf
 import cn.anitabi.navigator.core.routing.TourPlanner
-import cn.anitabi.navigator.core.routing.formatTransitDepartureTime
 import cn.anitabi.navigator.core.routing.isExternalMapFailure
 import cn.anitabi.navigator.core.routing.planForExternalMap
 import cn.anitabi.navigator.data.images.samePlanningPoints
@@ -36,7 +34,6 @@ import cn.anitabi.navigator.ui.copy.SettingsCopy
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -57,7 +54,8 @@ class PlannerViewModel(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(PlannerUiState())
     val state: StateFlow<PlannerUiState> = mutableState.asStateFlow()
-    private val replanner = SavedTripReplanner(planner, repository, locationProvider, clock)
+    private val planningClock = PlanningClock(clock, classify)
+    private val replanner = SavedTripReplanner(planner, repository, locationProvider, planningClock)
     private var planningJob: Job? = null
     private var planningGeneration = 0L
     private var restoredTour: SavedTour? = null
@@ -130,7 +128,7 @@ class PlannerViewModel(
 
     fun configure(anime: Anime, points: List<PilgrimagePoint>) {
         require(points.isNotEmpty())
-        val zone = zoneOf(points)
+        val zone = planningClock.zoneOf(points)
         val now = ZonedDateTime.now(clock.withZone(zone)).withSecond(0).withNano(0)
         startOver(
             PlannerUiState(
@@ -149,7 +147,7 @@ class PlannerViewModel(
     /** Fills the planner with a saved trip whose places and settings stay as they are. Asks no service. */
     fun configureSaved(saved: SavedTour) {
         val progress = saved.currentProgress()
-        val filled = saved.toUiState(zoneOf(saved.storedTour.selectedPoints), clock).copy(
+        val filled = saved.toUiState(planningClock.zoneOf(saved.storedTour.selectedPoints), clock).copy(
             restoredTourId = saved.storedTour.id,
             restoredNavigationState = progress.state,
             completedPointIds = progress.completedPointIds,
@@ -176,7 +174,7 @@ class PlannerViewModel(
 
     /** The places, order and settings of a finished trip for a new one; the old one stays a record. */
     suspend fun prepareAgain(saved: SavedTour): String? {
-        val filled = saved.toUiStateAgain(zoneOf(saved.storedTour.selectedPoints), clock)
+        val filled = saved.toUiStateAgain(planningClock.zoneOf(saved.storedTour.selectedPoints), clock)
         startOver(filled, saved.storedTour.selectedAnimes)
         return keepDraft()
     }
@@ -206,10 +204,6 @@ class PlannerViewModel(
         appliedDraftRevision = draftRepository?.state?.value?.revision ?: -1
         mutableState.value = next.copy(draftId = draftId)
     }
-
-    /** The clock the places keep, so that a chosen time is the time there. */
-    private fun zoneOf(points: List<PilgrimagePoint>): ZoneId =
-        localZoneOf(points.map(PilgrimagePoint::coordinate), classify) ?: clock.zone
 
     // endregion
     // region The draft
@@ -455,7 +449,7 @@ class PlannerViewModel(
         val plan = current.plan?.copy(isOrderByHand = true) ?: return
         launchPlanning({ plan.copy(orderedPoints = current.draftOrder).forExternalMap() }) { isCurrent ->
             val draftRevision = matchingDraftRevision(current)
-            keepNewTrip(planner.rebuild(plan.leavingNow(clock), current.draftOrder), current, draftRevision, isCurrent)
+            keepNewTrip(planner.rebuild(planningClock.leavingNow(plan), current.draftOrder), current, draftRevision, isCurrent)
         }
     }
 
@@ -540,8 +534,3 @@ class PlannerViewModel(
         ) as T
     }
 }
-
-/** A route that leaves now is planned for the moment it is asked for, not for when it first was. */
-private fun TourPlan.leavingNow(clock: Clock): TourPlan =
-    if (mode != TravelMode.TRANSIT || transitTimeMode != TransitTimeMode.NOW) this
-    else copy(departureTime = formatTransitDepartureTime(currentTransitPlanningTime(clock).toOffsetDateTime()))
