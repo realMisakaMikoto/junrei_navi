@@ -26,11 +26,13 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyChild
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -43,6 +45,7 @@ import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.home.HomeFixture.POINTS_PER_SUBJECT
 import cn.anitabi.navigator.ui.home.HomeFixture.fixture
 import cn.anitabi.navigator.ui.home.HomeFixture.id
 import cn.anitabi.navigator.ui.home.HomeFixture.subjects
@@ -151,6 +154,19 @@ class HomeCardTest {
         button.performTouchInput { doubleClick() }
         composeRule.runOnIdle { assertEquals(emptySet<String>(), harness.selectedIds) }
         button.assert(hasText(WorkCopy.ADD_ALL))
+    }
+
+    @Test
+    fun theListOfAnotherSpotStartsAtItsTop() {
+        val (first, second) = listOf(101L, 102L).map { work -> List(POINTS_PER_SUBJECT) { id(work, it) } }
+        val harness = HomeHarness()
+        // Beside the map, where the next spot can be tapped while the list of this one is scrolled.
+        show(harness, width = 900, height = 420)
+        harness.openSpot(first)
+        composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasTestTag(TestTags.pointRow(first.last())))
+        composeRule.onNodeWithTag(TestTags.pointRow(first.last())).assertIsDisplayed()
+        harness.openSpot(second)
+        composeRule.onNodeWithTag(TestTags.pointRow(second.first())).assertIsDisplayed()
     }
 
     private fun keyboardComesUp() {

@@ -63,6 +63,12 @@ internal class HomeHarness(
         val found = (panel as? DiscoveryPanel.Subject)?.takeIf { series != null }?.let { DiscoverySeries(it.subjectId, series) }
         state = state.copy(panel = state.panel.open(panel), series = found).rescoped()
     }
+
+    /** What the view model makes of a tap on a spot where several places lie. */
+    fun openSpot(ids: List<String>) {
+        val panel = state.panel.forget(DiscoveryPanel.Overlap).openFromMap(DiscoveryPanel.Overlap)
+        state = state.copy(overlapIds = ids, panel = panel).rescoped()
+    }
     private fun pin(ids: List<Long>) { state = state.copy(pinnedSubjectIds = ids).rescoped() }
     private fun toggle(id: String) { selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id }
     private fun missingIds(subjectId: Long) = subjects.first { it.id == subjectId }.pointIds.filter { it !in selectedIds }

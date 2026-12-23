@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -22,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -54,6 +56,8 @@ import cn.anitabi.navigator.ui.design.WorkDot
 import cn.anitabi.navigator.ui.design.bleed
 import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.discovery.DiscoveryImageViewer
+import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
+import cn.anitabi.navigator.ui.discovery.PanelPresentation
 import cn.anitabi.navigator.ui.discovery.namesakesAmong
 import cn.anitabi.navigator.ui.home.placeLine
 import cn.anitabi.navigator.ui.home.sceneBadge
@@ -176,14 +180,18 @@ private fun SceneRow(work: String, color: Color, scene: String?, onClick: () -> 
     }
 }
 
+/** All spots share one card. The list of another one starts at its own top, wherever the last one was left. */
+@Composable
+internal fun rememberSpotListState(d: DiscoveryUiState, onPresentation: (String, PanelPresentation) -> Unit): LazyListState =
+    key(d.overlapIds) { rememberLayerListState(d.panel.current.key, d.panel.presentation, onPresentation) }
+
 internal fun overlapLayer(ctx: LayerContext): LayerSlots {
     val points = ctx.discovery.overlapIds.mapNotNull(ctx.discovery.pointsById::get)
     val namesakes = namesakesAmong(points)
     return LayerSlots(
         header = { SheetHeader(PointCopy.overlap(points.size), closeLabel = CommonCopy.CLOSE, onClose = ctx.actions.onBack) },
         body = {
-            val d = ctx.discovery
-            val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, ctx.actions.onPanelPresentation)
+            val listState = rememberSpotListState(ctx.discovery, ctx.actions.onPanelPresentation)
             LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
                 items(points, key = { it.id }) { point ->
                     val subject = ctx.subjects[point.subjectId]
