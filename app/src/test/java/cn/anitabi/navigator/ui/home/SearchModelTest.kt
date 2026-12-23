@@ -43,8 +43,8 @@ class SearchModelTest {
     }
 
     @Test fun aCityWrittenInTwoWaysIsOneChip() {
-        val works = listOf(subject(1, "A", city = "広島市"), subject(2, "B", city = "广岛市"), subject(3, "C", city = "広島市"))
-        assertEquals(listOf("広島市" to 3), citiesToVisit(works).map { it.name to it.workCount })
+        val works = listOf(subject(1, "A", city = "青沢市"), subject(2, "B", city = "青泽市"), subject(3, "C", city = "青沢市"))
+        assertEquals(listOf("青沢市" to 3), citiesToVisit(works).map { it.name to it.workCount })
     }
 
     @Test fun withoutAMapNoCityLeadsAnywhere() {
