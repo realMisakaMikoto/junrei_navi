@@ -27,6 +27,7 @@ import cn.anitabi.navigator.data.repository.PlannerDraftRepository
 import cn.anitabi.navigator.data.repository.PlannerDraftState
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
+import cn.anitabi.navigator.data.repository.samePlanningInputs
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.ui.copy.DraftCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
@@ -225,10 +226,7 @@ class PlannerViewModel(
         val stored: PlannerDraftState = draftRepository?.awaitLoaded() ?: return null
         val draft = stored.draft ?: return null
         if (draft.draftId != inputs.draftId || draft.displayAnime != inputs.anime || !draft.selectedPoints.samePlanningPoints(inputs.selectedPoints)) return null
-        val asked = inputs.toDraft(draft).withValidEndpointOrder()
-        // Where the app finds the order, it does not matter which one the places are listed in.
-        val order = if (inputs.manualOrderRequested) asked.manualOrderPointIds else draft.manualOrderPointIds
-        return stored.revision.takeIf { asked.copy(manualOrderPointIds = order) == draft }
+        return stored.revision.takeIf { inputs.toDraft(draft).withValidEndpointOrder().samePlanningInputs(draft) }
     }
 
     /**
