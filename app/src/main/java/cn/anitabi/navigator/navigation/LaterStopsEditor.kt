@@ -134,31 +134,36 @@ internal class LaterStopsEditor(
         mutableState.update { it.copy(isSaving = true, errorMessage = null) }
         try {
             commit(plan, progress, draft.futurePoints)
-            endSaving { ActiveTourEditUiState() }
+            endSaving(draft) { ActiveTourEditUiState() }
         } catch (exception: CancellationException) {
             throw exception
         } catch (_: ActiveTourEditException) {
             val upToDate = onWhatIsAheadNow(draft)
-            endSaving { upToDate }
+            endSaving(draft) { upToDate ?: it.copy(isSaving = false, errorMessage = NavigationMessageCopy.EDIT_CLOSED) }
         } catch (exception: Exception) {
-            endSaving { it.copy(isSaving = false, errorMessage = plannerFailureMessage(exception, isOffline())) }
+            endSaving(draft) { it.copy(isSaving = false, errorMessage = plannerFailureMessage(exception, isOffline())) }
         }
     }
 
-    /** Keeps what the user did to the places that are still ahead, so that saving again is all there is to do. */
-    private suspend fun onWhatIsAheadNow(draft: ActiveTourEditUiState): ActiveTourEditUiState {
+    /**
+     * Keeps what the user did to the places that are still ahead, so that saving again is all there
+     * is to do. Null when the trip is over.
+     */
+    private suspend fun onWhatIsAheadNow(draft: ActiveTourEditUiState): ActiveTourEditUiState? {
         val runtime = NavigationRuntime.state.value
-        val ahead = laterStops(runtime, draft.availablePoints)?.takeIf { it.tourId == draft.tourId }
-            ?: return draft.copy(errorMessage = NavigationMessageCopy.EDIT_CLOSED)
+        val ahead = laterStops(runtime, draft.availablePoints)?.takeIf { it.tourId == draft.tourId } ?: return null
         return withContext(measuring) { ahead.nearestFirst(runtime) }.copy(
             futurePoints = draft.futurePoints.filterNot { it.id in ahead.lockedPointIds },
             errorMessage = NavigationMessageCopy.EDIT_REFUSED,
         )
     }
 
-    /** A list that was closed in the meantime stays closed, and one opened since then stays as it is. */
-    private fun endSaving(result: (ActiveTourEditUiState) -> ActiveTourEditUiState) =
-        mutableState.update { if (it.isSaving) result(it) else it }
+    /**
+     * Only for the list that was [sent]: it may have been closed in the meantime, and another one be
+     * open by now or even being saved.
+     */
+    private fun endSaving(sent: ActiveTourEditUiState, result: (ActiveTourEditUiState) -> ActiveTourEditUiState) =
+        mutableState.update { if (it.isSaving && it.futurePoints === sent.futurePoints) result(it) else it }
 
     private suspend fun commit(plan: TourPlan, askedAt: NavigationProgress, later: List<PilgrimagePoint>) {
         val edited = editActiveTourFuture(plan, askedAt, later, planner).plan
