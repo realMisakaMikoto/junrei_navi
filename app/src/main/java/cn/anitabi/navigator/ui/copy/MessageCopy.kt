@@ -139,7 +139,7 @@ object TransitCopy {
     fun rides(n: Int) = "$n 段"
     fun moreRides(n: Int) = "另有 $n 段"
     fun goTo(destination: String) = "前往 $destination"
-    fun about(duration: String, distance: String) = "约 $duration · $distance"
+    fun about(duration: String, distance: String?) = listOfNotNull("约 $duration", distance).joinToString(" · ")
 
     /** The stop to get off at is one of them, as the route services count. */
     fun rideStops(n: Int) = "坐 $n 站"
