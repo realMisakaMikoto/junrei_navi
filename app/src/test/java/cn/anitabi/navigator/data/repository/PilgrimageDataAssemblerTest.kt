@@ -38,6 +38,20 @@ class PilgrimageDataAssemblerTest {
         assertTrue(PilgrimageWarning.PARTIAL_DATA in result.warnings)
     }
 
+    /** The lists of the app tell their rows apart by the id and can not show one twice. */
+    @Test
+    fun `a place that is listed twice is there once and nothing counts as missing`() {
+        fun row(id: String, name: String) = AnitabiPointDto(id = id, name = name, geo = listOf(35.0, 139.0))
+
+        val result = assemblePilgrimageData(
+            lite = AnitabiLiteDto(id = 1, pointsLength = 3),
+            detailDtos = listOf(row("a", "Station"), row("b", "Park"), row("a", "Station again")),
+        )
+
+        assertEquals(listOf("a" to "Station", "b" to "Park"), result.points.map { it.id to it.name })
+        assertEquals(emptySet<PilgrimageWarning>(), result.warnings)
+    }
+
     @Test
     fun `multiple anime merge all points with collision safe ids and visible titles`() {
         val first = pilgrimageData(subjectId = 1, title = "甲", pointId = "same", pointName = "车站")
