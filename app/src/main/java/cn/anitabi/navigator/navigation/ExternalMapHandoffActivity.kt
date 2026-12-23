@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.security.AppSettingsStore
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
@@ -37,14 +36,10 @@ import cn.anitabi.navigator.ui.design.InkDialog
 import cn.anitabi.navigator.ui.design.InkProgress
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import cn.anitabi.navigator.ui.theme.SystemBars
 import kotlin.coroutines.resume
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The short stop between this app and a map app. The floating window, the notification and the
@@ -53,21 +48,23 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class ExternalMapHandoffActivity : ComponentActivity() {
     private val viewModel: HandoffViewModel by viewModels()
+    private val conversation get() = viewModel.conversation
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        viewModel.begin(HandoffRequest.from(intent))
+        conversation.begin(HandoffRequest.from(intent))
         val appearance = AppSettingsStore(this).appearance()
         setContent {
             AnitabiTheme(appearance = appearance) {
-                val state by viewModel.state.collectAsStateWithLifecycle()
+                SystemBars(LocalAppColors.current.isDark)
+                val state by conversation.state.collectAsStateWithLifecycle()
                 LaunchedEffect(state) { follow(state) }
                 HandoffPage(
                     state = state,
-                    onConfirm = viewModel::confirm,
-                    onRetry = viewModel::retry,
-                    onOpenApp = ::finishInApp,
+                    onConfirm = conversation::confirm,
+                    onRetry = conversation::retry,
+                    onOpenApp = { finishInApp(finishedTourId = null) },
                     onClose = ::finish,
                 )
             }
@@ -88,88 +85,40 @@ class ExternalMapHandoffActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        viewModel.begin(HandoffRequest.from(intent), isNew = true)
+        conversation.begin(HandoffRequest.from(intent), isNew = true)
     }
 
     private fun follow(state: HandoffUiState) {
         when (state) {
             is HandoffUiState.Open -> {
-                if (openInExternalMap(this, state.app, state.url)) finish() else viewModel.fail(ExternalMapCopy.failed(state.app))
+                if (openInExternalMap(this, state.app, state.url)) finish() else conversation.fail(ExternalMapCopy.failed(state.app))
             }
-            is HandoffUiState.Done -> if (state.isTripOver) finishInApp() else finish()
+            is HandoffUiState.Done -> if (state.isTripOver) finishInApp(conversation.tourId) else finish()
             else -> Unit
         }
     }
 
-    private fun finishInApp() {
-        startActivity(openAppIntent(this))
+    private fun finishInApp(finishedTourId: String?) {
+        startActivity(openAppIntent(this, finishedTourId))
         finish()
     }
 
     companion object {
+        /**
+         * The user does not leave the map app for this page, which closes again at once. A map app
+         * that takes it for leaving would shrink its guidance to a small picture.
+         */
         internal fun intent(context: Context, mode: HandoffMode, tourId: String, legIndex: Int? = null): Intent =
             HandoffRequest(mode, tourId, legIndex).writeTo(Intent(context, ExternalMapHandoffActivity::class.java))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NO_USER_ACTION,
+                )
     }
-}
-
-internal sealed interface HandoffUiState {
-    data object Working : HandoffUiState
-    data object AskAboutEarlyArrival : HandoffUiState
-    data object AskAboutEnding : HandoffUiState
-    data class Failed(val message: String) : HandoffUiState
-    data class Open(val app: ExternalMapApp, val url: String) : HandoffUiState
-    /** After the last stop nothing is left in the map app, so this app shows how the trip ended. */
-    data class Done(val isTripOver: Boolean) : HandoffUiState
 }
 
 /** Outlives a rotation, so a step that is already on its way is not asked for twice. */
 internal class HandoffViewModel(application: Application) : AndroidViewModel(application) {
-    private val mutableState = MutableStateFlow<HandoffUiState>(HandoffUiState.Working)
-    val state: StateFlow<HandoffUiState> = mutableState.asStateFlow()
-    private var request: HandoffRequest? = null
-
-    fun begin(newRequest: HandoffRequest, isNew: Boolean = false) {
-        if (request != null && !isNew) return
-        request = newRequest
-        if (newRequest.mode == HandoffMode.END) {
-            mutableState.value = HandoffUiState.AskAboutEnding
-        } else {
-            send(newRequest)
-        }
-    }
-
-    /** The user said yes to whichever question is on screen. */
-    fun confirm() {
-        val confirmed = request?.copy(isEarlyArrivalConfirmed = true) ?: return
-        request = confirmed
-        send(confirmed)
-    }
-
-    fun retry() {
-        request?.let(::send)
-    }
-
-    fun fail(message: String) {
-        mutableState.value = HandoffUiState.Failed(message)
-    }
-
-    private fun send(sent: HandoffRequest) {
-        mutableState.value = HandoffUiState.Working
-        viewModelScope.launch {
-            val result = withTimeoutOrNull(ANSWER_TIMEOUT_MILLIS) { ask(sent) }
-            if (request != sent) return@launch
-            // The step is done and saved by now; trying again only means opening the map again.
-            if (result is HandoffResult.Open) request = HandoffRequest(HandoffMode.OPEN, sent.tourId, legIndex = null)
-            mutableState.value = when (result) {
-                is HandoffResult.Done -> HandoffUiState.Done(result.isTripOver)
-                HandoffResult.AskAboutEarlyArrival -> HandoffUiState.AskAboutEarlyArrival
-                is HandoffResult.Open -> HandoffUiState.Open(result.app, result.url)
-                is HandoffResult.Failed -> HandoffUiState.Failed(result.message)
-                null -> HandoffUiState.Failed(ExternalMapCopy.NO_ANSWER)
-            }
-        }
-    }
+    val conversation = HandoffConversation(viewModelScope, ::ask)
 
     private suspend fun ask(sent: HandoffRequest): HandoffResult = suspendCancellableCoroutine { continuation ->
         val receiver = object : ResultReceiver(Handler(Looper.getMainLooper())) {
@@ -190,9 +139,6 @@ internal class HandoffViewModel(application: Application) : AndroidViewModel(app
         }
     }
 
-    private companion object {
-        const val ANSWER_TIMEOUT_MILLIS = 10_000L
-    }
 }
 
 @Composable

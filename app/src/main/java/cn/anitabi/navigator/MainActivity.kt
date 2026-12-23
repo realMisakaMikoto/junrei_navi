@@ -1,10 +1,9 @@
 package cn.anitabi.navigator
 
-import android.graphics.Color
+import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -12,7 +11,6 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,7 +24,9 @@ import cn.anitabi.navigator.ui.search.SearchViewModel
 import cn.anitabi.navigator.ui.planner.PlannerViewModel
 import cn.anitabi.navigator.navigation.NavigationViewModel
 import cn.anitabi.navigator.navigation.appPagesOnScreen
+import cn.anitabi.navigator.navigation.finishedTourId
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import cn.anitabi.navigator.ui.theme.SystemBars
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.luminance
 import androidx.lifecycle.createSavedStateHandle
@@ -77,8 +77,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** A trip in a map app that has just been finished, until the app has shown its end. */
+    private var finishedTourId by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) finishedTourId = intent.finishedTourId
         val diagnostics = (application as AnitabiApplication).discoveryDiagnostics
         windowDiagnostics = diagnostics.observeWindow(window)
         enableEdgeToEdge()
@@ -90,14 +94,7 @@ class MainActivity : ComponentActivity() {
                 LocalApiKeys provides container.apiKeyStore,
             ) { AnitabiTheme(appearance = appearance) {
                 val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                // The bars follow the app's own light or dark choice, which can differ from the
-                // phone's. On Android 8 and 9 this also picks the navigation bar scrim.
-                LaunchedEffect(dark) {
-                    enableEdgeToEdge(
-                        statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
-                        navigationBarStyle = SystemBarStyle.auto(LIGHT_BAR_SCRIM, DARK_BAR_SCRIM) { dark },
-                    )
-                }
+                SystemBars(dark)
                 var onboardingComplete by remember {
                     mutableStateOf(container.appSettingsStore.hasCompletedOnboarding())
                 }
@@ -119,6 +116,8 @@ class MainActivity : ComponentActivity() {
                             imagesEnabled = imagesEnabled,
                             onImagesEnabledChange = { imagesEnabled = it; container.appSettingsStore.setImageMarkersEnabled(it) },
                             darkTheme = dark,
+                            finishedTourId = finishedTourId,
+                            onFinishShown = { finishedTourId = null },
                         )
                     } else {
                         OnboardingRoute(
@@ -130,6 +129,12 @@ class MainActivity : ComponentActivity() {
                 }
             } }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        finishedTourId = intent.finishedTourId
     }
 
     override fun onStart() {
@@ -148,7 +153,3 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 }
-
-/** Same scrims androidx.activity uses by default; only the light or dark choice changes. */
-private val LIGHT_BAR_SCRIM = Color.argb(0xe6, 0xff, 0xff, 0xff)
-private val DARK_BAR_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)

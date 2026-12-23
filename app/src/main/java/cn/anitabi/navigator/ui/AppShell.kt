@@ -97,6 +97,8 @@ fun AppShell(
     imagesEnabled: Boolean,
     onImagesEnabledChange: (Boolean) -> Unit,
     darkTheme: Boolean,
+    finishedTourId: String? = null,
+    onFinishShown: () -> Unit = {},
 ) {
     val controller = rememberNavController()
     val scope = rememberCoroutineScope()
@@ -158,6 +160,11 @@ fun AppShell(
         ) {
             controller.open(AppRoutes.NAVIGATION)
         }
+    }
+    LaunchedEffect(finishedTourId) {
+        if (finishedTourId == null) return@LaunchedEffect
+        if (finishedTourId == activeId) openNavigation()
+        onFinishShown()
     }
     val closeNavigation: (String?) -> Unit = { id ->
         searchViewModel.closeNavigation(id)

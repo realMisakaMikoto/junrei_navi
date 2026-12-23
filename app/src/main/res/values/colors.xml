@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#9DDBF1</color>
+
+    <!-- Behind the app until it has drawn its first picture: "surface" of ui/design/Tokens.kt. -->
+    <color name="window_background">#FFFFFF</color>
 </resources>
