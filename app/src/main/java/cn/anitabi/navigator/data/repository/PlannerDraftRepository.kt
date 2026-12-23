@@ -294,8 +294,10 @@ class PlannerDraftRepository(
     private fun publish(draft: PlannerDraft?, imageOnly: Boolean = false) {
         edited = true
         pendingCompletionTourId = null
-        mutableState.value = mutableState.value.copy(draft = draft, revision = state.value.revision + 1, problem = null)
-        if (!imageOnly) ownershipRevision = mutableState.value.revision
+        val revision = state.value.revision + 1
+        // First: whoever hears of the draft on this thread asks at once whether its inputs are the same.
+        if (!imageOnly) ownershipRevision = revision
+        mutableState.value = mutableState.value.copy(draft = draft, revision = revision, problem = null)
         wakeWriter.trySend(Unit)
     }
 

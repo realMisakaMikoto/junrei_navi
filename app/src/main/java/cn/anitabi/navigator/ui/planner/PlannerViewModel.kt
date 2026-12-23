@@ -64,6 +64,12 @@ class PlannerViewModel(
     private var restoringDraftId: String? = null
     private var appliedDraftRevision = -1L
 
+    init {
+        draftRepository?.let { drafts ->
+            viewModelScope.launch { drafts.state.collect { state.value.draftId?.let { id -> keepsShowing(drafts, id) } } }
+        }
+    }
+
     // region Opening the planner
 
     fun restoreDraft(draftId: String) {
@@ -87,7 +93,7 @@ class PlannerViewModel(
         }
     }
 
-    /** The draft is on screen already and at most its pictures are new, so whatever runs may go on. */
+    /** The draft is on screen already and at most its names and pictures are new, so whatever runs may go on. */
     private fun keepsShowing(drafts: PlannerDraftRepository, draftId: String): Boolean {
         if (state.value.draftId != draftId || state.value.draftRecoveryError != null) return false
         val current = drafts.stateForUnchangedInputs(draftId, appliedDraftRevision) ?: return false
@@ -372,7 +378,7 @@ class PlannerViewModel(
     /** Stores a trip planned from [inputs], lets their draft name it, and shows it. */
     private suspend fun keepNewTrip(plan: TourPlan, inputs: PlannerUiState, draftRevision: Long?, isCurrent: () -> Boolean) {
         if (!isCurrent()) return
-        val kept = storing { repository.saveGenerated(plan) }
+        val kept = storing { repository.saveGenerated(plan.withLooksOf(state.value.selectedPoints)) }
         if (!isCurrent()) return
         linkSavedGeneration(inputs, draftRevision, kept.id)
         if (isCurrent()) mutableState.update { it.withPlan(kept) }
@@ -389,7 +395,7 @@ class PlannerViewModel(
             val saved = repository.get(held.storedTour.id)?.takeIf { it.replanObstacle() == null } ?: throw ConcurrentTourUpdateException()
             if (!isCurrent()) return@launchPlanning
             if (saved != held) follow(saved)
-            val replanned = replanner.replan(saved)
+            val replanned = replanner.replan(saved, looks = { state.value.selectedPoints })
             if (isCurrent()) showSavedRoute(replanned)
         }
     }
@@ -422,10 +428,11 @@ class PlannerViewModel(
         if (current.isLoading || current.isRestoringDraft) return
         launchPlanning({ plan }) { isCurrent ->
             val saved = restoredTour ?: return@launchPlanning keepNewTrip(plan, current, matchingDraftRevision(current), isCurrent)
-            val progress = plan.continueAfterVisitedStops(saved.progressForMapApp())
-            if (!storing { repository.saveReplannedIfCurrent(saved, plan, progress) }) throw ConcurrentTourUpdateException()
-            val kept = requireNotNull(repository.get(plan.id))
-            if (isCurrent()) showSavedRoute(ReplannedTrip(kept, plan, notices = emptyList()))
+            val named = plan.withLooksOf(state.value.selectedPoints)
+            val progress = named.continueAfterVisitedStops(saved.progressForMapApp())
+            if (!storing { repository.saveReplannedIfCurrent(saved, named, progress) }) throw ConcurrentTourUpdateException()
+            val kept = requireNotNull(repository.get(named.id))
+            if (isCurrent()) showSavedRoute(ReplannedTrip(kept, named, notices = emptyList()))
         }
     }
 

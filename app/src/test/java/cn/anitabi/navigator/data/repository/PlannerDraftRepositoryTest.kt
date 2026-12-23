@@ -9,10 +9,12 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -250,6 +252,22 @@ class PlannerDraftRepositoryTest {
         repo.replace(linked.copy(selectedPoints = linked.selectedPoints.map { it.copy(coordinate = GeoPoint(3.0, 4.0)) }))
         assertNull(repo.state.value.draft?.generatedTourId)
         assertFalse(repo.completeGeneratedTour("TEST_ONLY_NEW_TOUR", NavigationState.COMPLETED))
+    }
+
+    @Test fun `whoever listens on the same thread never takes an edit for new pictures`() = runTest(dispatcher) {
+        val repo = repository(fileStorage())
+        repo.replace(draft())
+        repo.flush()
+        val known = repo.state.value.revision
+        val heard = mutableListOf<PlannerDraftState?>()
+        val listener = launch(Dispatchers.Unconfined) {
+            repo.state.drop(1).collect { heard += repo.stateForUnchangedInputs("draft", known) }
+        }
+
+        repo.update("draft") { it.copy(dwellMinutesInput = "41") }
+
+        listener.cancel()
+        assertEquals(listOf<PlannerDraftState?>(null), heard)
     }
 
     @Test fun `image only replacement retains durable formal generation association`() = runTest(dispatcher) {

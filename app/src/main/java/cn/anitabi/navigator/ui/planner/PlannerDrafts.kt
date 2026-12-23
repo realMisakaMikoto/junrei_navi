@@ -158,6 +158,13 @@ internal fun PlannerDraft.following(stored: StoredTourV2): PlannerDraft = copy(
 internal fun TourPlan.chosenTimeMode(): TransitTimeMode =
     if (mode == TravelMode.TRANSIT) transitTimeMode else TransitTimeMode.NOW
 
+/** The same trip with the names and pictures its [places] have by now: they may come later than the places. */
+internal fun TourPlan.withLooksOf(places: List<PilgrimagePoint>): TourPlan {
+    val byId = places.associateBy(PilgrimagePoint::id)
+    fun shown(place: PilgrimagePoint) = byId[place.id] ?: place
+    return copy(selectedPoints = selectedPoints.map(::shown), orderedPoints = orderedPoints.map(::shown))
+}
+
 /** Whether this draft still says the same as the trip it was opened from. */
 internal fun PlannerDraft.matchesSavedInputs(saved: SavedTour): Boolean {
     val stored = saved.storedTour

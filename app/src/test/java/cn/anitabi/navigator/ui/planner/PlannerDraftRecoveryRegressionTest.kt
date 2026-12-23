@@ -325,7 +325,7 @@ class PlannerDraftRecoveryRegressionTest {
 
     @Test
     @OptIn(kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi::class)
-    fun `same draft retry restores images published after the owned snapshot`() = runTest(dispatcher) {
+    fun `images published after the owned snapshot are shown, and the same draft can be restored again`() = runTest(dispatcher) {
         saveOldTour()
         val repository = TourRepository(dao, json)
         val initial = requireNotNull(repository.getMostRecent())
@@ -385,7 +385,7 @@ class PlannerDraftRecoveryRegressionTest {
         assertTrue(restored.state.value.canGenerate)
         assertNull(restored.state.value.draftRecoveryError)
         assertFalse(restored.state.value.isRestoringDraft)
-        assertEquals(before.selectedPoints, restored.state.value.selectedPoints)
+        assertEquals(expectedPoints, restored.state.value.selectedPoints)
         assertEquals(before.copy(selectedPoints = expectedPoints), shared.state.value.draft)
         assertTrue(shared.state.value.revision > beforeState.revision)
         assertTrue(shared.flush(id))
@@ -657,7 +657,7 @@ class PlannerDraftRecoveryRegressionTest {
         val plan = requireNotNull(owner.state.value.plan)
         assertEquals(plan.id, shared.state.value.draft?.generatedTourId)
         assertEquals(supplemented, shared.state.value.draft?.selectedPoints)
-        assertEquals(points, plan.selectedPoints)
+        assertEquals(supplemented, plan.selectedPoints)
         assertEquals(1, dao.entities.size)
     }
 

@@ -41,7 +41,8 @@ internal class SavedTripReplanner(
     private val locationProvider: CurrentLocationProvider,
     private val clock: PlanningClock,
 ) {
-    suspend fun replan(saved: SavedTour): ReplannedTrip {
+    /** [looks] are the places of the trip with the names and pictures known once the route has come. */
+    suspend fun replan(saved: SavedTour, looks: () -> List<PilgrimagePoint>): ReplannedTrip {
         val progress = saved.currentProgress()
         val timed = withTimeAhead(saved.withoutRoute(), isRideGone = saved.plan.missedRide(clock.instant()) != null)
         val routed = when {
@@ -51,10 +52,11 @@ internal class SavedTripReplanner(
         }
         // The answer may arrive after the user has moved on; nothing of it is kept then.
         currentCoroutineContext().ensureActive()
-        if (!keep(saved, routed.plan, progress)) throw ConcurrentTourUpdateException()
+        val plan = routed.plan.withLooksOf(looks())
+        if (!keep(saved, plan, progress)) throw ConcurrentTourUpdateException()
         return ReplannedTrip(
             saved = requireNotNull(repository.get(saved.storedTour.id)),
-            plan = routed.plan,
+            plan = plan,
             notices = listOfNotNull(timed.notice, routed.notice),
         )
     }

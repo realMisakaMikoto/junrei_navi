@@ -9,7 +9,9 @@ import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -18,6 +20,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -123,6 +126,28 @@ class GeneratedTripTest {
         fixture.drafts.completeGeneratedTour("open", NavigationState.COMPLETED)
         advanceUntilIdle()
         assertEquals("open", fixture.drafts.state.value.draft?.sourceTourId)
+    }
+
+    @Test
+    fun `names loaded while the planner is open reach its list and the trip`() = runTest(dispatcher) {
+        viewModel.configure(Anime(1, "TEST_ONLY"), places.map { it.copy(name = CommonCopy.NAME_NOT_LOADED) })
+        advanceUntilIdle()
+        val draftId = requireNotNull(fixture.state.draftId)
+        fixture.drafts.supplementPointNames(draftId, mapOf("a" to "Shrine"))
+        advanceUntilIdle()
+        assertEquals("Shrine", fixture.state.selectedPoints.first().name)
+
+        val answer = CompletableDeferred<Unit>().also { fixture.routes.gate = it }
+        viewModel.generate()
+        runCurrent()
+        fixture.drafts.supplementPointNames(draftId, mapOf("b" to "Bridge", "c" to "Harbour"))
+        answer.complete(Unit)
+        advanceUntilIdle()
+
+        val plan = requireNotNull(fixture.state.plan)
+        assertEquals(listOf("Shrine", "Bridge", "Harbour"), plan.orderedPoints.map { it.name })
+        assertEquals(plan, fixture.stored(plan.id).plan)
+        assertEquals(plan.selectedPoints, fixture.stored(plan.id).storedTour.selectedPoints)
     }
 
     private fun trip(id: String) = TourPlan(

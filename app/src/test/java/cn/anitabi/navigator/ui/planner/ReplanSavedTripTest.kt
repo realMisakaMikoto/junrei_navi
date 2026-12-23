@@ -7,6 +7,7 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitTimeMode
@@ -18,6 +19,7 @@ import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.ApiHttpClient
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.navigation.LocationUnavailableException
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.DraftCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import cn.anitabi.navigator.ui.copy.SavedTripCopy
@@ -227,6 +229,25 @@ class ReplanSavedTripTest {
         assertEquals("2026-12-23T09:00:00+08:00", fixture.routes.journeys.first().departureTime)
         assertEquals(emptyList<String>(), fixture.state.notices)
         assertEquals(TransitTimeMode.DEPART_AT, fixture.stored(TRIP).storedTour.transitTimeMode)
+    }
+
+    @Test
+    fun `a trip kept before the names of its places were loaded gets them when it is planned again`() = runTest(dispatcher) {
+        fixture.position = { here }
+        val named = trip()
+        fun nameless(place: PilgrimagePoint) = place.copy(name = CommonCopy.NAME_NOT_LOADED)
+        val saved = fixture.store(
+            named.copy(selectedPoints = places.map(::nameless), orderedPoints = named.orderedPoints.map(::nameless)),
+        )
+        val draftId = requireNotNull(viewModel.prepareReplan(saved))
+        fixture.drafts.supplementPointNames(draftId, places.associate { it.id to it.name })
+        viewModel.generate()
+        advanceUntilIdle()
+
+        assertNull(fixture.state.errorMessage)
+        assertEquals(named.orderedPoints, fixture.state.draftOrder)
+        assertEquals(named.orderedPoints, fixture.state.plan?.orderedPoints)
+        assertEquals(places, fixture.stored(TRIP).storedTour.selectedPoints)
     }
 
     @Test
