@@ -202,8 +202,12 @@ class SearchViewModel(
         val works = chosen.map(PilgrimageData::anime)
         val places = combined.points.filter { it.id in current.selectedPointIds }
         val zone = classify?.let { region -> localZoneOf(places.map { it.coordinate }, region) ?: ZoneId.systemDefault() }
-        val previous = drafts.state.value.draft?.takeIf { it.sourceTourId == null }
-        val initial = previous ?: newDraft(works, combined.anime, places, zone ?: ZoneId.systemDefault())
+        val previous = drafts.state.value.draft
+        val initial = when {
+            previous == null -> newDraft(works, combined.anime, places, zone ?: ZoneId.systemDefault())
+            previous.sourceTourId != null -> previous.asNewTrip()
+            else -> previous
+        }
         // The date and time stay as typed: they are read on the clock of the places.
         val draft = initial.withPlaces(works, combined.anime, places).copy(transitZoneId = zone?.id ?: initial.transitZoneId)
         if (draft != previous) drafts.replace(draft)
