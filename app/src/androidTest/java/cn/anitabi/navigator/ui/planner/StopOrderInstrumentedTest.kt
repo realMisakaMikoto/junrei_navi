@@ -52,8 +52,9 @@ class StopOrderInstrumentedTest {
     @Test
     fun aPlaceFollowsTheFingerThreePlacesDownByItsHandle() {
         showPreview(6)
-        val before = row(2).fetchSemanticsNode()
-        val step = before.size.height.toFloat()
+        // Read now: the node always answers with where the row is at that moment.
+        val before = row(2).fetchSemanticsNode().boundsInRoot
+        val step = before.height
 
         row(2).performTouchInput {
             down(handle())
@@ -61,7 +62,7 @@ class StopOrderInstrumentedTest {
         }
         // It is under the finger while the others have already made room for it.
         val carried = composeRule.onNodeWithText(name(2), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.y
-        assertEquals(before.boundsInRoot.center.y + step * 1.4f, carried, step * 0.1f)
+        assertEquals(before.center.y + step * 1.4f, carried, step * 0.1f)
         assertEquals(listOf(1, 3, 2, 4, 5, 6), order())
 
         row(2).performTouchInput {
@@ -69,7 +70,7 @@ class StopOrderInstrumentedTest {
             up()
         }
         assertEquals(listOf(1, 3, 4, 5, 2, 6), order())
-        assertEquals(before.boundsInRoot.top + step * 3, row(2).fetchSemanticsNode().boundsInRoot.top, 2f)
+        assertEquals(before.top + step * 3, row(2).fetchSemanticsNode().boundsInRoot.top, 2f)
         row(2).assert(says(OrderCopy.position(5, 6)))
     }
 
