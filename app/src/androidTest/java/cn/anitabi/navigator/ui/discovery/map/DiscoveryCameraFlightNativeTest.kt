@@ -39,6 +39,20 @@ class DiscoveryCameraFlightNativeTest {
 
     @Test fun gestureMidFlightNeverReportsArrival() = interrupted(Flight.JAPAN)
 
+    @Test fun aFlightEndsWhereItWasGoingWhenTheCardChangesOnTheWay() {
+        assumeTrue("Needs system animations to change the card in mid-flight", ValueAnimator.areAnimatorsEnabled())
+        val harness = settledHarness(Flight.JAPAN)
+        val native = nativeMap(harness)
+        composeRule.runOnIdle { harness.command = locate(harness) }
+        composeRule.waitUntil(5_000) { composeRule.runOnIdle { native.camera().zoom < START_ZOOM - 1f } }
+        composeRule.runOnIdle { harness.padding = HIGHER_CARD }
+        composeRule.waitUntil(15_000) { 2L in harness.applied }
+        composeRule.runOnIdle {
+            assertEquals("The stop on the way is no arrival", listOf(1L, 2L), harness.applied)
+            assertLanded(harness, native, HIGHER_CARD)
+        }
+    }
+
     private fun farLocate(flight: Flight) {
         val harness = settledHarness(flight)
         val native = nativeMap(harness)
@@ -46,16 +60,18 @@ class DiscoveryCameraFlightNativeTest {
             composeRule.runOnIdle { harness.command = locate(harness) }
             composeRule.waitUntil(15_000) { 2L in harness.applied }
         }
-        composeRule.runOnIdle {
-            val camera = native.camera()
-            assertEquals(16f, camera.zoom, .01f)
-            val landed = native.project(native.display(harness.target))
-            val content = PADDING.content(native.view.width, native.view.height).center
-            assertTrue("Flight must land in the content centre", abs(landed.x - content.x) <= 2f && abs(landed.y - content.y) <= 2f)
-        }
+        composeRule.runOnIdle { assertLanded(harness, native, PADDING) }
         if (ValueAnimator.areAnimatorsEnabled()) {
             assertTrue("A far flight first shows both ends", zooms.min() < START_ZOOM - 1f)
         }
+    }
+
+    /** Called on Main, once the flight has been applied. */
+    private fun assertLanded(harness: Harness, native: NativeMap, padding: DiscoveryMapPadding) {
+        assertEquals(16f, native.camera().zoom, .01f)
+        val landed = native.project(native.display(harness.target))
+        val content = padding.content(native.view.width, native.view.height).center
+        assertTrue("Flight must land in the content centre", abs(landed.x - content.x) <= 2f && abs(landed.y - content.y) <= 2f)
     }
 
     private fun interrupted(flight: Flight) {
@@ -118,7 +134,7 @@ class DiscoveryCameraFlightNativeTest {
                 DiscoveryMap(
                     dataVersion = "synthetic-flight-${harness.flight}", points = harness.points,
                     selectedIds = emptySet(), focusedPointId = null,
-                    imagesEnabled = false, darkTheme = false, padding = PADDING, cameraCommand = harness.command,
+                    imagesEnabled = false, darkTheme = false, padding = harness.padding, cameraCommand = harness.command,
                     onVisibleIdsChanged = {}, onPointClick = {}, onOverlapClick = {},
                     onCameraChanged = { harness.idles++ },
                     onManualMove = { harness.manualMoves++; harness.command = null },
@@ -152,6 +168,7 @@ class DiscoveryCameraFlightNativeTest {
         var command by mutableStateOf<DiscoveryCameraCommand?>(
             DiscoveryCameraCommand.Restore(1L, DiscoveryCameraPosition(start, START_ZOOM)),
         )
+        var padding by mutableStateOf(PADDING)
         @Volatile var map: MapLibreMap? = null
         @Volatile var applied = emptyList<Long>()
         @Volatile var idles = 0
@@ -163,5 +180,6 @@ class DiscoveryCameraFlightNativeTest {
         const val START_ZOOM = 15f
         const val FLIGHT_SETTLE_MILLIS = 3_000L
         val PADDING = DiscoveryMapPadding(left = 0, top = 48, right = 0, bottom = 600)
+        val HIGHER_CARD = DiscoveryMapPadding(left = 0, top = 48, right = 0, bottom = 900)
     }
 }

@@ -1,8 +1,6 @@
 package cn.anitabi.navigator.ui.trips
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.data.repository.PlannerDraftState
@@ -24,13 +23,13 @@ import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.copy.SavedTripCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.design.ButtonRow
 import cn.anitabi.navigator.ui.design.DialogAction
 import cn.anitabi.navigator.ui.design.InkButton
 import cn.anitabi.navigator.ui.design.InkDialog
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.NoticeAction
 import cn.anitabi.navigator.ui.design.OutlineButton
-import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -64,9 +63,9 @@ private fun SavedTripButtons(tour: SavedTour, runningTourId: String?, onResume: 
     val goEnabled = !anotherTripRunning(tour, runningTourId) && tour.routingError == null
     val planEnabled = runningTourId == null && tour.routingError == null
     when {
-        canGo && canReplanTrip(tour.storedTour) -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            OutlineButton(SavedTripCopy.REPLAN, onClick = onPlan, modifier = Modifier.weight(1f), enabled = planEnabled)
-            InkButton(goLabel, onClick = { onResume(tour) }, enabled = goEnabled, modifier = Modifier.weight(1f))
+        canGo && canReplanTrip(tour.storedTour) -> ButtonRow {
+            OutlineButton(SavedTripCopy.REPLAN, onClick = onPlan, enabled = planEnabled)
+            InkButton(goLabel, onClick = { onResume(tour) }, enabled = goEnabled)
         }
         canGo -> InkButton(goLabel, onClick = { onResume(tour) }, enabled = goEnabled, modifier = Modifier.fillMaxWidth())
         else -> InkButton(
@@ -121,6 +120,12 @@ internal fun DeleteTripAction(onDelete: suspend () -> Boolean, onDeleted: () -> 
 /** Places chosen at home that no saved trip has: gone for good once another trip's take their place. */
 internal fun PlannerDraftState.placesNotYetInATrip(): Int =
     draft?.takeIf { it.generatedTourId == null && it.sourceTourId == null }?.selectedPoints?.size ?: 0
+
+/** How many chosen places planning [trip] anew would take away. None while the trip has them all itself. */
+internal fun PlannerDraftState.placesLostTo(trip: SavedTour): Int {
+    val inTrip = trip.storedTour.selectedPoints.mapTo(HashSet(), PilgrimagePoint::id)
+    return if (draft?.selectedPoints.orEmpty().all { it.id in inTrip }) 0 else placesNotYetInATrip()
+}
 
 /**
  * A trip under way goes on where it was. So does one stopped with "结束": it is saved as planned

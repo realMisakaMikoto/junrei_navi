@@ -159,7 +159,7 @@ class SavedTripsUiTest {
                         onBack = { backs++ }, onReplan = { replanned = it }, onAgain = { again = it },
                         onDelete = onDelete, onOpenSettings = { settingsOpened++ },
                     ),
-                    runningTourId = runningTourId, placesAtStake = placesAtStake, refusal = refusal,
+                    runningTourId = runningTourId, placesAtStake = { placesAtStake }, refusal = refusal,
                     map = { _, _ -> },
                 )
             }

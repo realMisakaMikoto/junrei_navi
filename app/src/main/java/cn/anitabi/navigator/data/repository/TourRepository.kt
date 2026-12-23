@@ -11,11 +11,15 @@ import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.acceptsLegProvider
 import cn.anitabi.navigator.core.model.isUnstarted
+import cn.anitabi.navigator.core.navigation.isOver
+import cn.anitabi.navigator.core.navigation.stageOf
+import cn.anitabi.navigator.core.navigation.wayAhead
 import cn.anitabi.navigator.core.region.JapanRegion
 import cn.anitabi.navigator.core.region.JourneyProviderResolutionException
 import cn.anitabi.navigator.core.region.resolveJourneyProvider
 import cn.anitabi.navigator.data.local.TourPlanDao
 import cn.anitabi.navigator.data.local.TourPlanEntity
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.NonCancellable
@@ -132,6 +136,11 @@ class TourRepository(
         return current == expected && runtimeProgress.get() == stamp
     }
 
+    /**
+     * Changes a trip under way. Looking up the new way takes seconds in which the user walks on, so
+     * this asks for the stage [expectedProgress] is at, not for the very same step: only a place
+     * reached or another one headed for since then refuses the change.
+     */
     suspend fun saveActiveEditIfCurrent(
         expectedPlan: TourPlan,
         expectedProgress: NavigationProgress,
@@ -140,27 +149,32 @@ class TourRepository(
     ): Boolean = writeAtomically {
         require(expectedPlan.id == updatedPlan.id && expectedProgress.tourId == updatedPlan.id)
         require(updatedProgress.tourId == updatedPlan.id)
+        val expectedStage = expectedPlan.stageOf(expectedProgress)
         val progressStampBefore = runtimeProgress.get()
         if (
             progressStampBefore?.tourId == updatedPlan.id &&
-            progressStampBefore.progress != expectedProgress &&
+            expectedPlan.stageOf(progressStampBefore.progress) != expectedStage &&
             progressStampBefore.progress != updatedProgress
         ) {
             return@writeAtomically false
         }
         val stored = dao.get(updatedPlan.id)?.toStoredTour() ?: return@writeAtomically false
+        val storedProgress = stored.toNavigationProgress().withStartAsIn(expectedProgress, stored.startPointId)
         if (
-            !stored.matches(expectedPlan, expectedProgress) ||
+            !stored.matches(expectedPlan, storedProgress) ||
+            expectedPlan.stageOf(storedProgress) != expectedStage ||
             resolvedRoutes[updatedPlan.id]?.let { it != expectedPlan } == true ||
             resolvedProgress[updatedPlan.id]?.let {
-                !it.matchesAfterStartNormalization(expectedProgress, stored.startPointId)
+                expectedPlan.stageOf(it.withStartAsIn(expectedProgress, stored.startPointId)) != expectedStage
             } == true
         ) {
             return@writeAtomically false
         }
         persist(updatedPlan, updatedProgress)
         val progressStampAfter = runtimeProgress.get()
-        if (progressStampAfter != progressStampBefore) {
+        val isStillThere = progressStampAfter == progressStampBefore ||
+            progressStampAfter?.tourId == updatedPlan.id && expectedPlan.stageOf(progressStampAfter.progress) == expectedStage
+        if (!isStillThere) {
             val latestProgress = progressStampAfter
                 ?.takeIf { it.tourId == updatedPlan.id }
                 ?.progress
@@ -255,14 +269,18 @@ class TourRepository(
             stored.matches(latestPlan, expectedProgress) &&
             priorityProgress != null
         ) {
-            persist(basePlan, priorityProgress)
+            // On the same way to the same place the change stays; anything else takes it back.
+            val isUnderWay = basePlan.stageOf(priorityProgress) == latestPlan.stageOf(latestProgress) &&
+                basePlan.wayAhead(priorityProgress) == latestPlan.wayAhead(priorityProgress)
+            val committedPlan = if (isUnderWay) latestPlan else basePlan
+            persist(committedPlan, priorityProgress)
             if (keepResolved) {
-                publishResolved(basePlan, priorityProgress)
+                publishResolved(committedPlan, priorityProgress)
             } else {
                 resolvedRoutes.remove(basePlan.id)
                 resolvedProgress.remove(basePlan.id)
             }
-            return ProgressCommitResult(basePlan, priorityProgress)
+            return ProgressCommitResult(committedPlan, priorityProgress)
         }
         if (!stored.matches(basePlan, expectedProgress)) {
             throw ConcurrentTourUpdateException()
@@ -298,7 +316,17 @@ class TourRepository(
         }
     }
 
+    /**
+     * Keeps the route while the app runs. A trip that was begun, is not over and has no leg ahead
+     * has no route yet, as when it is stopped while that is looked up; kept as if it had one, it
+     * would end at the next position.
+     */
     private fun publishResolved(plan: TourPlan, progress: NavigationProgress?) {
+        if (plan.legs.isEmpty() && progress?.isOver == false) {
+            resolvedRoutes.remove(plan.id)
+            resolvedProgress.remove(plan.id)
+            return
+        }
         if (progress == null) {
             resolvedProgress.remove(plan.id)
         } else {
@@ -437,7 +465,8 @@ class TourRepository(
         expectedPlan: TourPlan,
         expectedProgress: NavigationProgress,
     ): Boolean {
-        val routing = runCatching { resolveStoredRouting(this) }.getOrElse { return false }
+        // A trip whose region cannot be told is read with what its record says, so it is compared that way.
+        val routing = runCatching { resolveStoredRouting(this) }.getOrElse { storedRoutingHint() }
         if (routing.provider != expectedPlan.mapProvider) return false
         val expected = StoredTourV2.from(expectedPlan, expectedProgress)
         val restoredPlan = toUnresolvedPlan(
@@ -454,7 +483,8 @@ class TourRepository(
             transitTimeMode = restoredPlan.transitTimeMode,
             transitAnchorTime = restoredPlan.transitAnchorTime,
             completedPointIds = normalizedCompletedPointIds,
-            activePointId = activePointId ?: expected.activePointId,
+            // Without its legs a plan cannot name the place that was ahead, as the record still does.
+            activePointId = activePointId.takeIf { expectedPlan.legs.isNotEmpty() } ?: expected.activePointId,
             activeLegIndex = restoredProgress.legIndex,
             mapProvider = routing.provider,
             regionDataVersion = routing.regionDataVersion,
@@ -465,13 +495,15 @@ class TourRepository(
     private fun NavigationProgress.matchesAfterStartNormalization(
         expected: NavigationProgress,
         deterministicStartPointId: String?,
-    ): Boolean {
-        val normalized = deterministicStartPointId
-            ?.takeIf { it in expected.completedPointIds }
-            ?.let { copy(completedPointIds = completedPointIds + it) }
-            ?: this
-        return normalized == expected
-    }
+    ): Boolean = withStartAsIn(expected, deterministicStartPointId) == expected
+
+    /** The place a trip starts at counts as reached from the first moment, which older records do not say. */
+    private fun NavigationProgress.withStartAsIn(expected: NavigationProgress, startPointId: String?): NavigationProgress =
+        if (startPointId != null && startPointId in expected.completedPointIds) {
+            copy(completedPointIds = completedPointIds + startPointId)
+        } else {
+            this
+        }
 
     private suspend fun TourPlanEntity.migrateLegacyTour(): StoredTourV2? {
         val legacyPlan = legacyPlanJson ?: return null
@@ -520,7 +552,7 @@ class TourRepository(
         map { classifyRegion(it.coordinate) }.all { it == JapanRegion.JAPAN }
 
     companion object {
-        const val RECOVERY_ERROR_MESSAGE = "无法恢复 v0.2.0 行程；原记录已保留，请勿清除应用数据"
+        const val RECOVERY_ERROR_MESSAGE = NavigationMessageCopy.OLD_TRIP_UNREADABLE
     }
 }
 
@@ -560,7 +592,7 @@ private data class RuntimeProgressStamp(
     val version: Long,
 )
 
-class ConcurrentTourUpdateException : IllegalStateException("行程状态已变化，请重试")
+class ConcurrentTourUpdateException : IllegalStateException("The saved trip has changed meanwhile")
 
 internal data class ProgressCommitResult(
     val plan: TourPlan,

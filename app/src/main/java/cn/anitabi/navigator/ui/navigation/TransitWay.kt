@@ -1,0 +1,96 @@
+package cn.anitabi.navigator.ui.navigation
+
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.TourLeg
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.ui.copy.GuidanceCopy
+import cn.anitabi.navigator.ui.copy.NavigationCopy
+
+/** The user is at the end of the leg under way in these states, and the next one is ahead. */
+private val LEG_BEHIND_STATES = setOf(NavigationState.DWELLING, NavigationState.NEXT_STOP)
+
+/** Somebody else drives, by a timetable or not; all that is known of the ride may be that it is one. */
+internal fun TourLeg.isRide(): Boolean = transit != null || mode == TravelMode.TRANSIT
+
+/** The legs from [from] on that lead to the next chosen place, however many walks and rides that takes. */
+internal fun TourPlan.legsToNextPlace(from: Int): List<TourLeg> {
+    val ahead = legs.drop(from.coerceAtLeast(0))
+    val arrival = ahead.indexOfFirst { it.destinationPointId != null }
+    return if (arrival < 0) ahead else ahead.take(arrival + 1)
+}
+
+/**
+ * The first of these legs, with those after it that only go on with the same walk. Google cuts a
+ * walk to a station into a leg for every turn; for the user it stays one walk.
+ */
+internal fun List<TourLeg>.sameWalk(): List<TourLeg> {
+    val first = firstOrNull() ?: return emptyList()
+    return if (first.isRide()) take(1) else takeWhile { !it.isRide() && it.mode == first.mode }
+}
+
+/**
+ * Where the walk or the taxi at the start of [part] leads: the station of the next ride, the place,
+ * or at the end of a round trip its start. [part] is the way to the next place from there on.
+ */
+internal fun goalOf(plan: TourPlan, part: List<TourLeg>): String {
+    val place = placeName(plan, part.last().destinationPointId) ?: GuidanceCopy.START
+    val next = part.getOrNull(part.sameWalk().size) ?: return place
+    if (part.first().mode == TravelMode.WALK && next.mode == TravelMode.DRIVE) return GuidanceCopy.PICK_UP
+    // A taxi stops near the station or the place, and the last steps are on foot.
+    val ride = part.firstOrNull(TourLeg::isRide) ?: return place
+    return ride.transit?.departureStop ?: NavigationCopy.DEPARTURE_STOP
+}
+
+/**
+ * The place the user is on the way to, with walks to stations and rides in between; at a place it
+ * is the one after it. Null on the way back to the start. A trip that still waits for its route
+ * goes on to the first place that is not reached yet.
+ */
+internal fun headedForId(plan: TourPlan, state: NavigationRuntimeState): String? {
+    if (plan.legs.isEmpty()) {
+        return plan.orderedPoints.firstOrNull { it.id !in state.progress?.completedPointIds.orEmpty() }?.id
+    }
+    return (legsAhead(plan, state).lastOrNull() ?: plan.legs.last()).destinationPointId
+}
+
+/** The way to the next place from the leg under way on; at a place from the leg after it. */
+private fun legsAhead(plan: TourPlan, state: NavigationRuntimeState): List<TourLeg> {
+    val index = state.progress?.legIndex ?: 0
+    return plan.legsToNextPlace(if (state.progress?.state in LEG_BEHIND_STATES) index + 1 else index)
+}
+
+internal fun headedForName(plan: TourPlan, state: NavigationRuntimeState): String? = placeName(plan, headedForId(plan, state))
+
+/** The ride the card has the timetable of. */
+internal data class CardRide(
+    val details: TransitLegDetails,
+    /** False while the user still walks to its station, and on a trip that was stopped. */
+    val isUnderWay: Boolean,
+)
+
+/**
+ * The ride under way, or the one the walk under way leads to. Null on the last walk to a place,
+ * where the banner says all there is, and at a place, whose card says what comes next.
+ */
+internal fun cardRide(plan: TourPlan, state: NavigationRuntimeState): CardRide? {
+    if (navigationKind(plan, state) != NavigationKind.TRANSIT || isTerminal(state.progress?.state)) return null
+    val ahead = legsAhead(plan, state)
+    val ride = ahead.firstNotNullOfOrNull(TourLeg::transit) ?: return null
+    return CardRide(ride, isUnderWay = state.isRunning && ahead.first().transit != null)
+}
+
+/** What the open card is about. Its list starts at the top again when this changes, and only then. */
+internal data class CardPart(val placeId: String?, val ride: String?, val isRiding: Boolean)
+
+/** The same ride planned again at another time is the same part: only its times are new. */
+internal fun cardPart(plan: TourPlan, state: NavigationRuntimeState): CardPart {
+    val ride = cardRide(plan, state)
+    return CardPart(
+        placeId = headedForId(plan, state),
+        ride = ride?.details?.let { listOf(it.vehicleMode, it.line, it.departureStop, it.arrivalStop).joinToString("|") },
+        isRiding = ride?.isUnderWay == true,
+    )
+}

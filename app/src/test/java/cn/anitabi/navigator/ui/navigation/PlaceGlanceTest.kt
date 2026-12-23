@@ -1,0 +1,107 @@
+package cn.anitabi.navigator.ui.navigation
+
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import java.time.Instant
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The large figures on the card: how far the next place is, and when the user gets there. */
+class PlaceGlanceTest {
+    private val fixtures = NavigationFixtures
+    private val tokyo = ZoneId.of("Asia/Tokyo")
+    private val atHome = PlaceClock(tokyo) { tokyo }
+    private val phoneInChina = PlaceClock(tokyo) { ZoneId.of("Asia/Shanghai") }
+    private val now = Instant.parse("2026-12-22T05:40:00Z")
+    private val timed = TransitLegDetails(
+        vehicleMode = "SUBWAY", line = "丸之内线",
+        departureTime = "2026-12-22T14:56:00+09:00", arrivalTime = "2026-12-22T15:10:00+09:00",
+    )
+
+    @Test
+    fun `the arrival is by the clock of the places`() {
+        val walk = fixtures.plan(legs = listOf(fixtures.walk(650.0, 540.0, to = fixtures.a), fixtures.walk(280.0, 230.0, to = fixtures.b)))
+        val glance = glance(walk, onTheWay(walk, meters = 930.0))
+
+        assertEquals(PlaceGlance(650.0, 540.0), glance)
+        assertEquals("14:49", glance.arrival(atHome, now))
+        assertEquals("当地时间 14:49", glance.arrival(phoneInChina, now))
+    }
+
+    @Test
+    fun `a transit trip counts the wait, the ride and the walk after it`() {
+        val plan = tripWith(timed)
+        val onFoot = glance(plan, onTheWay(plan, meters = 8_600.0))
+
+        assertEquals("all the way to the place", 8_600.0, onFoot.distanceMeters, 0.1)
+        assertEquals("15:14", onFoot.arrival(atHome, now))
+        assertEquals(34 * 60.0, requireNotNull(onFoot.secondsLeft), 0.1)
+
+        val riding = onTheWay(plan, meters = 4_300.0, legIndex = 1)
+        assertEquals("15:14", glance(plan, riding, at = "2026-12-22T06:00:00Z").arrival(atHome, Instant.parse("2026-12-22T06:00:00Z")))
+        assertEquals("the walk after it goes by its own length", 240.0, glance(plan, onTheWay(plan, 300.0, legIndex = 2)).secondsLeft)
+    }
+
+    @Test
+    fun `a ride that left without the user or does not run has no arrival`() {
+        val plan = tripWith(timed)
+        val missed = glance(plan, onTheWay(plan, meters = 8_600.0), at = "2026-12-22T05:56:01Z")
+        assertNull(missed.secondsLeft)
+        assertNull(missed.arrival(atHome, now))
+        assertEquals(8_600.0, missed.distanceMeters, 0.1)
+
+        val cancelled = tripWith(timed.copy(cancelled = true))
+        assertNull(glance(cancelled, onTheWay(cancelled, meters = 8_600.0)).secondsLeft)
+    }
+
+    @Test
+    fun `a train that is late still has the walk after it`() {
+        val plan = tripWith(timed)
+        val late = onTheWay(plan, meters = 1_300.0, legIndex = 1)
+        assertEquals(240.0, glance(plan, late, at = "2026-12-22T06:13:00Z").secondsLeft)
+
+        val endsAtThePlace = fixtures.transitPlan(fixtures.ride(timed, 8_000.0).copy(destinationPointId = fixtures.a.id))
+        assertNull(glance(endsAtThePlace, onTheWay(endsAtThePlace, 900.0), at = "2026-12-22T06:13:00Z").secondsLeft)
+    }
+
+    @Test
+    fun `without a timetable the time is only the length of the way`() {
+        val plan = tripWith(TransitLegDetails(vehicleMode = "SUBWAY", line = "地铁2号线"))
+        val onFoot = glance(plan, onTheWay(plan, meters = 8_600.0))
+
+        assertEquals(PlaceGlance(8_600.0, 290.0 + 840.0 + 240.0, isExact = false), onFoot)
+        assertNull("nobody knows how long the wait is", onFoot.arrival(atHome, now))
+        assertNull(glance(plan, onTheWay(plan, meters = 4_300.0, legIndex = 1)).secondsLeft)
+        val unnamed = tripWith(null)
+        assertNull("a ride nobody describes", glance(unnamed, onTheWay(unnamed, meters = 4_300.0, legIndex = 1)).secondsLeft)
+    }
+
+    @Test
+    fun `the times of a ride are named only where the header does not do it`() {
+        val plan = tripWith(timed)
+        val onFoot = onTheWay(plan, meters = 8_600.0)
+        fun isNamed(state: NavigationRuntimeState, clock: PlaceClock = phoneInChina, at: Instant = now) =
+            rideNamesItsClock(plan, state, clock, at)
+
+        assertFalse("the arrival above says it", isNamed(onFoot))
+        assertTrue("no arrival above once the ride has left", isNamed(onFoot, at = Instant.parse("2026-12-22T05:57:00Z")))
+        assertTrue("a trip that waits has no arrival above", isNamed(onFoot.copy(isRunning = false)))
+        assertFalse("the phone shows the same time", isNamed(onFoot.copy(isRunning = false), clock = atHome))
+    }
+
+    private fun tripWith(ride: TransitLegDetails?): TourPlan = fixtures.transitPlan(
+        fixtures.walk(300.0, 290.0), fixtures.ride(ride, 8_000.0, 840.0), fixtures.walk(300.0, 240.0, to = fixtures.a),
+    )
+
+    private fun onTheWay(plan: TourPlan, meters: Double, legIndex: Int = 0): NavigationRuntimeState =
+        fixtures.running(plan, NavigationState.NAVIGATING, legIndex).copy(remainingDistanceMeters = meters)
+
+    private fun glance(plan: TourPlan, state: NavigationRuntimeState, at: String = now.toString()): PlaceGlance =
+        requireNotNull(placeGlance(plan, state, Instant.parse(at)))
+}

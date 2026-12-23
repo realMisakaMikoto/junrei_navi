@@ -18,8 +18,8 @@ data class SheetHeights(val compact: Float, val medium: Float, val expanded: Flo
 
 /**
  * Pure stage math for the bottom card, kept free of Compose so it is unit tested.
- * Stage heights are fixed fractions of the window (never derived from the map),
- * which keeps "viewport -> card height -> map padding" from feeding back into itself.
+ * Stage heights come from the window and from the card's own header and footer, never from the
+ * map, which keeps "viewport -> card height -> map padding" from feeding back into itself.
  */
 object SheetStages {
     /** The neighbouring stage in [direction] (+1 taller, -1 shorter), or [from] at either end. */
@@ -32,10 +32,14 @@ object SheetStages {
     /** Fling speed (px/s) above which the card moves one stage in the fling direction. */
     const val FLING_VELOCITY_PX = 1_200f
 
-    fun heights(container: Float, compactContent: Float, mediumRatio: Float, topGap: Float): SheetHeights {
+    /**
+     * [compactContent] is what the smallest card shows and [mediumContent] the least a half-open
+     * one has to: in large text or in a low window that can be more than its [mediumRatio] gives.
+     */
+    fun heights(container: Float, compactContent: Float, mediumContent: Float, mediumRatio: Float, topGap: Float): SheetHeights {
         val expanded = (container - topGap).coerceAtLeast(0f)
         val compact = compactContent.coerceIn(0f, expanded)
-        val medium = (container * mediumRatio).coerceIn(compact, expanded)
+        val medium = (container * mediumRatio).coerceAtLeast(mediumContent).coerceIn(compact, expanded)
         return SheetHeights(compact = compact, medium = medium, expanded = expanded)
     }
 
@@ -55,6 +59,17 @@ object SheetStages {
         }
         return heights.nearest(height)
     }
+
+    /**
+     * The part of a finger's step [dy] over the list that goes to the card before the list gets
+     * any: on the way up the card opens fully first. Steps are positive downward, shares as well.
+     */
+    fun takenBeforeList(dy: Float, height: Float, heights: SheetHeights): Float =
+        if (dy < 0f) (height - heights.expanded).coerceIn(dy, 0f) else 0f
+
+    /** The part of what the list left over that goes to the card: a list pulled down at its top pulls the card down. */
+    fun takenAfterList(dy: Float, height: Float, heights: SheetHeights): Float =
+        if (dy > 0f) (height - heights.compact).coerceIn(0f, dy) else 0f
 }
 
 /** Medium-stage fraction for each card layer kind, frozen from the prototype. */

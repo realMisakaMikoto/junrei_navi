@@ -84,4 +84,19 @@ class SavedTripActionTest {
         assertEquals(0, PlannerDraftState(initialized = true, draft = draft.copy(generatedTourId = "t")).placesNotYetInATrip())
         assertEquals(0, PlannerDraftState(initialized = true, draft = draft.copy(sourceTourId = "t")).placesNotYetInATrip())
     }
+
+    @Test
+    fun planningATripAgainLosesOnlyPlacesItDoesNotHave() {
+        val trip = SavedTour(stored(NavigationState.PLANNED, emptySet()), plan, progress = null, routeNeedsRefresh = false)
+        val draft = PlannerDraft(
+            draftId = "d", selectedAnimes = listOf(plan.anime), displayAnime = plan.anime, selectedPoints = stops,
+            transitDate = "2026-12-22", transitTime = "09:00", transitZoneId = "UTC",
+        )
+        fun lost(places: List<PilgrimagePoint>) = PlannerDraftState(initialized = true, draft = draft.copy(selectedPoints = places)).placesLostTo(trip)
+        // Its settings were changed after planning, but the places are the trip's own.
+        assertEquals(0, lost(stops))
+        assertEquals(0, lost(stops.take(2)))
+        assertEquals(4, lost(stops + PilgrimagePoint("d", "S-d", GeoPoint(1.0, 100.0))))
+        assertEquals(0, PlannerDraftState(initialized = true).placesLostTo(trip))
+    }
 }

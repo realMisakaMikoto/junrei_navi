@@ -18,8 +18,14 @@ import cn.anitabi.navigator.data.discovery.DiscoverySnapshot
 import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.data.repository.PilgrimageData
+import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyEntry
+import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyKey
+import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyResult
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
+import cn.anitabi.navigator.ui.discovery.DiscoveryPanelState
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
+import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.discovery.PanelPresentation
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPoint
 import cn.anitabi.navigator.ui.map.steadyHeading
@@ -37,6 +43,31 @@ class HomeModelTest {
 
     private fun point(subject: Long, raw: String, episode: String? = null, group: String? = null, time: Double? = null) =
         DiscoveryPoint(subject, raw, GeoPoint(1.0, 2.0), episode = episode, groupName = group, timecodeSeconds = time)
+
+    @Test fun aScrolledListDoesNotUndoTheStageASwipeJustChose() {
+        val open = DiscoveryPanelState().open(DiscoveryPanel.Subject(1))
+        // The list was last drawn in a half-open card; the swipe has opened it since.
+        val swiped = open.remember(PanelPresentation(PanelDetent.EXPANDED))
+        val reported = PanelPresentation(PanelDetent.HALF, firstVisibleItem = 4, scrollOffset = 12)
+        assertEquals(PanelPresentation(PanelDetent.EXPANDED, 4, 12), swiped.withListPosition("subject:1", reported))
+        // A layer whose stage was never changed keeps the one it reports, its own default.
+        assertEquals(reported, open.withListPosition("subject:1", reported))
+        assertEquals(reported, swiped.withListPosition("subject:2", reported))
+    }
+
+    @Test fun aCardSaysHowManyPlacesAreInTheTripWhileItCoversThePillThatDoes() {
+        fun card(panel: DiscoveryPanel, detent: PanelDetent) =
+            DiscoveryPanelState().open(panel).let { it.remember(it.presentation.copy(detent = detent)) }
+        val work = DiscoveryPanel.Subject(1)
+        assertTrue(showsTripRow(card(work, PanelDetent.EXPANDED), wide = false))
+        assertFalse(showsTripRow(card(work, PanelDetent.HALF), wide = false))
+        assertFalse(showsTripRow(card(work, PanelDetent.COLLAPSED), wide = false))
+        assertFalse("a panel stands beside the map", showsTripRow(card(work, PanelDetent.EXPANDED), wide = true))
+        assertTrue("search opens at its full height", showsTripRow(DiscoveryPanelState().open(DiscoveryPanel.Search), wide = false))
+        listOf(DiscoveryPanel.Trip, DiscoveryPanel.Trips).forEach {
+            assertFalse(it.key, showsTripRow(card(it, PanelDetent.EXPANDED), wide = false))
+        }
+    }
 
     @Test fun areaWorksCountsVisibleSpotsPerWorkMostFirst() {
         val points = listOf(point(1, "a"), point(1, "b"), point(2, "c"), point(2, "d"), point(2, "e"), point(3, "f"))
@@ -88,6 +119,19 @@ class HomeModelTest {
         assertEquals(listOf("CityA" to 2, "CityB" to 1), cities.map { it.name to it.workCount })
         assertEquals(setOf("1::a", "2::b"), cities.first().pointIds)
         assertEquals(setOf("1::a", "2::b"), cities.first().toDiscoveryCity().pointIds)
+    }
+
+    @Test fun aCityWrittenInTwoWaysIsOneCityUnderItsUsualName() {
+        val works = listOf(
+            subject(1, "City-A", listOf("1::a")),
+            subject(2, "CityA", listOf("2::b")),
+            subject(3, "CityB", listOf("3::c")),
+            subject(4, "CityA ", listOf("4::d")),
+        )
+        val cities = homeCities(works, fold = { it.replace("-", "") })
+        assertEquals(listOf("CityA" to 3, "CityB" to 1), cities.map { it.name to it.workCount })
+        assertEquals(setOf("1::a", "2::b", "4::d"), cities.first().pointIds)
+        assertEquals("nothing is taken for the same", listOf("CityA", "City-A", "CityB"), homeCities(works).map { it.name })
     }
 
     @Test fun recentWorksKeepOrderAndDropUnknown() {
@@ -172,6 +216,13 @@ class HomeModelTest {
         assertEquals(listOf("b"), unselectedPoints(points, 7, setOf("7::a", "8::b")).map { it.id })
     }
 
+    @Test fun takingAWorkOutFindsAllItsSpotsAndNoneOfAnotherWork() {
+        // Work 17 only ends like work 7, and "gone" is no longer in the public data.
+        val selected = setOf("7::a", "17::a", "7::gone", "8::7::b")
+        assertEquals(setOf("7::a", "7::gone"), chosenPointIds(7, selected))
+        assertTrue(chosenPointIds(9, selected).isEmpty())
+    }
+
     @Test fun dataStatusSaysOneThingAtATime() {
         assertEquals(HomeDataStatus.LOADING, homeDataStatus(DiscoveryState()))
         assertEquals(HomeDataStatus.LOADING, homeDataStatus(DiscoveryState(initialized = true, refreshing = true)))
@@ -180,6 +231,55 @@ class HomeModelTest {
         assertEquals(HomeDataStatus.OFFLINE, homeDataStatus(DiscoveryState(partial, initialized = true, error = DiscoveryError.NETWORK)))
         assertEquals(HomeDataStatus.PARTIAL, homeDataStatus(DiscoveryState(partial, initialized = true, refreshing = true)))
         assertEquals(HomeDataStatus.READY, homeDataStatus(DiscoveryState(partial, initialized = true)))
+    }
+
+    @Test fun aFailedUpdateSaysWhetherThereWasAnAnswer() {
+        val places = DiscoverySnapshot("v1", 1, 10, listOf(subject(1, points = listOf("1::a"))), listOf(point(1, "a")))
+        DiscoveryError.entries.forEach { error ->
+            val expected = when (error) {
+                DiscoveryError.NETWORK -> HomeDataStatus.OFFLINE
+                // The new places are there, they only could not be kept.
+                DiscoveryError.CACHE -> HomeDataStatus.READY
+                else -> HomeDataStatus.STALE
+            }
+            assertEquals(error.name, expected, homeDataStatus(DiscoveryState(places, initialized = true, error = error)))
+        }
+        val goingOn = DiscoveryState(places, initialized = true, refreshing = true, error = DiscoveryError.INVALID_DATA)
+        assertEquals("one page failed, the others are still coming", HomeDataStatus.PARTIAL, homeDataStatus(goingOn))
+    }
+
+    @Test fun nearbySaysWhatIsMissingUntilThereArePlaces() {
+        val here = GeoPoint(1.0, 2.0)
+        val places = DiscoverySnapshot("v1", 1, 10, listOf(subject(1, points = listOf("1::a"))), listOf(point(1, "a")))
+        val loaded = DiscoveryUiState(data = DiscoveryState(places, initialized = true))
+        assertEquals(HomeNearby.Off, homeNearby(loaded))
+        assertEquals("asked for", HomeNearby.Looking, homeNearby(loaded.copy(locating = true)))
+        val found = loaded.copy(location = here)
+        assertEquals("the list is not switched on yet", HomeNearby.Looking, homeNearby(found))
+        assertEquals("nothing is measured yet", HomeNearby.Looking, homeNearby(found.copy(nearby = true)))
+        // Without places there is a result as well, and it says nothing about what is near.
+        val nothing = found.copy(nearby = true, nearbyResult = DiscoveryNearbyResult(DiscoveryNearbyKey(0, here, emptySet()), emptyList()))
+        assertEquals(HomeNearby.Looking, homeNearby(nothing.copy(data = DiscoveryState())))
+        assertEquals(null, homeNearby(nothing.copy(data = DiscoveryState(initialized = true))))
+        assertEquals(HomeNearby.None, homeNearby(nothing))
+    }
+
+    @Test fun nearbyListsTheNearestAndNothingFarAway() {
+        val here = GeoPoint(1.0, 2.0)
+        val places = DiscoverySnapshot("v1", 1, 10, listOf(subject(1, points = listOf("1::a"))), listOf(point(1, "a")))
+        fun around(vararg meters: Double) = DiscoveryUiState(
+            data = DiscoveryState(places, initialized = true),
+            location = here,
+            nearby = true,
+            nearbyResult = DiscoveryNearbyResult(
+                DiscoveryNearbyKey(0, here, emptySet()),
+                meters.map { DiscoveryNearbyEntry("1::$it", it) },
+            ),
+        )
+        fun distances(nearby: HomeNearby?) = (nearby as HomeNearby.Found).entries.map { it.distanceMeters }
+        assertEquals(listOf(10.0, 20.0, 30.0), distances(homeNearby(around(10.0, 20.0, 30.0, 40.0))))
+        assertEquals(listOf(10.0, HOME_NEARBY_METERS), distances(homeNearby(around(10.0, HOME_NEARBY_METERS, HOME_NEARBY_METERS + 1))))
+        assertEquals(HomeNearby.None, homeNearby(around(2_000_000.0)))
     }
 
     @Test fun everyLayerHasItsOwnCardRatio() {

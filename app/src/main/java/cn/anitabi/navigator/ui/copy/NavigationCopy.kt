@@ -1,5 +1,7 @@
 package cn.anitabi.navigator.ui.copy
 
+import cn.anitabi.navigator.core.routing.TRANSITOUS_ATTRIBUTION
+
 /** Navigation card, transit legs and saved trips. */
 object NavigationCopy {
     const val ARRIVED = "到达"
@@ -17,13 +19,18 @@ object NavigationCopy {
     const val END_TRIP = "结束行程"
     const val REFRESH_TRANSIT = "刷新公交"
     const val REROUTING = "偏离了路线，正在重新规划"
+
+    /** A transit trip is planned again for its timetable, not because the user lost the way. */
+    const val REPLANNING = "正在按现在的时间重新规划"
     const val TIMETABLE_WITHOUT_LOCATION = "地下信号弱，按时刻表继续"
     const val WAITING_FOR_LOCATION = "正在等待定位"
     const val EDIT_FUTURE = "编辑后续地点"
     const val STOPS = "地点"
-    const val SOURCE_GOOGLE = "路线来自 Google Routes"
+
+    /** Google asks for its name as "Google Maps", untranslated; the brackets name the service. */
+    const val SOURCE_GOOGLE = "路线来自 Google Maps（Google Routes）"
     const val SOURCE_AMAP = "路线来自高德地图"
-    const val SOURCE_TRANSITOUS = "公交来自 Transitous 及其开放数据来源"
+    const val SOURCE_TRANSITOUS = TRANSITOUS_ATTRIBUTION
     const val RECOVER_TITLE = "上次的导航还没结束"
     const val FINISHED = "全部地点都到了"
     const val ENDED = "这次巡礼已结束"
@@ -35,30 +42,32 @@ object NavigationCopy {
     const val STATE_ARRIVING = "快到了"
     const val STATE_DWELLING = "停留中"
     const val STATE_NEXT_STOP = "准备去下一站"
-    const val WALK = "步行"
-    const val TRANSIT = "公交"
-    const val TAXI = "打车"
+
+    /** Heads the ride a walk leads to. */
+    const val NEXT_RIDE = "接下来"
     const val BOARD = "上车"
     const val ALIGHT = "下车"
-    const val VIA = "途经"
     const val DEPARTURE_STOP = "出发站"
     const val ARRIVAL_STOP = "到达站"
     const val CANCELLED = "这班车取消了，正在重新规划"
     const val REALTIME = "实时班次"
-    const val WALK_TO_NEXT = "步行到下一段"
-    const val TAXI_TO_NEXT = "打车到下一段"
     const val LAST_STOP = "这是最后一站"
 
     fun leg(index: Int, total: Int) = "第 $index 段 · 共 $total 段"
     fun arrivedAt(name: String) = "已到 $name"
     fun nextStop(name: String) = "下一站 $name"
     fun arrival(clock: String) = "$clock 到达"
+
+    /** A time by the clock of the places, on a phone that shows another one. */
+    fun localTime(clock: String) = "当地时间 $clock"
+
+    /** How long the way is where no timetable says how long the wait for its rides takes. */
+    fun about(duration: String) = "约 $duration"
+    fun boardAt(stop: String) = "从 $stop 上车"
     fun done(done: Int, total: Int) = "$done / $total"
 
-    /** What the whole route still has, beside the large figure for the leg under way. */
+    /** What the whole route still has, beside the large figure for the next place. */
     fun remainingRoute(distance: String) = "全程还有 $distance"
-    fun towards(direction: String) = "开往 $direction"
-    fun stopCount(n: Int) = "$n 站"
     fun platform(name: String) = "站台 $name"
     fun progress(done: Int, total: Int) = "已到 $done / $total 个地点"
 }

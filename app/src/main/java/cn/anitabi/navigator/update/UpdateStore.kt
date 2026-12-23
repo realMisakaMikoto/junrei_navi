@@ -14,9 +14,16 @@ internal interface UpdateStore {
     fun rejected(): Rejection?
 
     fun reject(rejection: Rejection)
+
+    /** When the installer was last shown, and for what. A restart in between must not show it again at once. */
+    fun lastPrompt(): InstallPrompt?
+
+    fun savePrompt(prompt: InstallPrompt)
 }
 
 internal data class Rejection(val sha256: String, val failure: UpdateFailure)
+
+internal data class InstallPrompt(val version: AppVersion, val atMillis: Long)
 
 internal class PreferencesUpdateStore(context: Context) : UpdateStore {
     private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
@@ -50,6 +57,15 @@ internal class PreferencesUpdateStore(context: Context) : UpdateStore {
         preferences.edit { putString(KEY_REJECTED, rejection.sha256).putString(KEY_REJECTED_FAILURE, rejection.failure.name) }
     }
 
+    override fun lastPrompt(): InstallPrompt? {
+        val version = preferences.getString(KEY_PROMPTED_VERSION, null)?.let(AppVersion::parse) ?: return null
+        return InstallPrompt(version, preferences.getLong(KEY_PROMPTED_AT, 0L))
+    }
+
+    override fun savePrompt(prompt: InstallPrompt) {
+        preferences.edit { putString(KEY_PROMPTED_VERSION, prompt.version.toString()).putLong(KEY_PROMPTED_AT, prompt.atMillis) }
+    }
+
     private companion object {
         const val PREFERENCES_NAME = "app_update"
         const val KEY_VERSION = "latest_version"
@@ -58,6 +74,8 @@ internal class PreferencesUpdateStore(context: Context) : UpdateStore {
         const val KEY_ETAG = "latest_etag"
         const val KEY_REJECTED = "rejected_sha256"
         const val KEY_REJECTED_FAILURE = "rejected_failure"
+        const val KEY_PROMPTED_VERSION = "prompted_version"
+        const val KEY_PROMPTED_AT = "prompted_at"
         val SHA256_HEX = Regex("[0-9a-f]{64}")
     }
 }

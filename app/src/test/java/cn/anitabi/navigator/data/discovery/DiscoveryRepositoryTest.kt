@@ -1,11 +1,14 @@
 package cn.anitabi.navigator.data.discovery
 
+import cn.anitabi.navigator.data.network.ApiException
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.advanceTimeBy
@@ -205,6 +208,125 @@ class DiscoveryRepositoryTest {
         assertFalse(repository.state.value.refreshing)
     }
 
+    @Test fun aSkippedRefreshClearsTheErrorOfAnEarlierOne() = runTest {
+        val source = FakeSource()
+        val repository = DiscoveryRepository(source, MemoryDiscoveryCache(), this, requestIntervalMillis = 0)
+        repository.refresh()!!.join()
+        source.invalidIndex = true
+        repository.refresh(force = true)!!.join()
+        assertEquals(DiscoveryError.INVALID_DATA, repository.state.value.error)
+        repository.refresh()!!.join()
+        assertNull(repository.state.value.error)
+        assertEquals(5, source.requests.size)
+    }
+
+    @Test fun anAnswerClearsTheNetworkError() = runTest {
+        val source = FakeSource().apply { offline = true }
+        val cache = MemoryDiscoveryCache(DiscoveryParser.index(indexFixture()))
+        val repository = DiscoveryRepository(source, cache, this, requestIntervalMillis = 0)
+        repository.refresh()!!.join()
+        assertEquals(DiscoveryError.NETWORK, repository.state.value.error)
+        source.offline = false
+        repository.ensureSubjectDetails(1)
+        assertNull(repository.state.value.error)
+    }
+
+    @Test fun aPageThatDidNotComeIsNoNetworkErrorOnceTheNextOneDoes() = runTest {
+        val source = FakeSource().apply { failPage = 0 }
+        val repository = DiscoveryRepository(source, MemoryDiscoveryCache(), this, requestIntervalMillis = 0)
+        repository.refresh()!!.join()
+        assertNull(repository.state.value.error)
+        assertFalse(repository.state.value.detailsCurrent)
+    }
+
+    @Test fun anErrorOfTheOtherSideIsNotCalledANetworkError() = runTest {
+        val source = FakeSource().apply { indexFailure = ApiException.Server(503) }
+        val repository = DiscoveryRepository(source, MemoryDiscoveryCache(), this, requestIntervalMillis = 0)
+        repository.refresh()!!.join()
+        assertEquals(DiscoveryError.SERVICE, repository.state.value.error)
+    }
+
+    @Test fun aNewNetworkBringsTheMissedUpdateWithoutAskingTwice() = runTest {
+        val source = FakeSource().apply { offline = true }
+        val repository = DiscoveryRepository(source, MemoryDiscoveryCache(), this, requestIntervalMillis = 0)
+        repository.refresh()!!.join()
+        assertEquals(DiscoveryError.NETWORK, repository.state.value.error)
+        source.offline = false
+        repository.onNetworkAvailable()
+        repository.awaitQuiet()
+        assertNull(repository.state.value.error)
+        assertTrue(repository.state.value.detailsCurrent)
+        val answered = source.requests.size
+        // With nothing to make up for, a change of network asks for nothing.
+        repository.onNetworkAvailable()
+        repository.awaitQuiet()
+        assertEquals(answered, source.requests.size)
+        assertTrue(repository.isWorkQuiescent())
+    }
+
+    @Test fun aNetworkThatComesDuringARoundIsUsedForAnother() = runTest {
+        val source = FakeSource().apply { indexGate = CompletableDeferred() }
+        val repository = DiscoveryRepository(source, MemoryDiscoveryCache(), this, requestIntervalMillis = 0)
+        repository.refresh()
+        source.indexStarted.await()
+        // The request still hangs on the old network when the new one is there, and fails after that.
+        repository.onNetworkAvailable()
+        source.offline = true
+        source.indexGate!!.complete(Unit)
+        source.indexGate = null
+        source.onFailure = { source.offline = false }
+        repository.awaitQuiet()
+        assertNull(repository.state.value.error)
+        assertTrue(repository.state.value.detailsCurrent)
+    }
+
+    @Test fun anUpdateTheUserAskedForIsStillOwedWhenTheNetworkReturns() = runTest {
+        val source = FakeSource()
+        val repository = DiscoveryRepository(source, MemoryDiscoveryCache(), this, requestIntervalMillis = 0)
+        repository.refresh()!!.join()
+        source.offline = true
+        repository.refresh(force = true)!!.join()
+        assertEquals(DiscoveryError.NETWORK, repository.state.value.error)
+        source.offline = false
+        source.modified = 200
+        val oldVersion = repository.state.value.snapshot!!.version
+        repository.onNetworkAvailable()
+        repository.awaitQuiet()
+        assertNotEquals(oldVersion, repository.state.value.snapshot!!.version)
+        assertTrue(repository.state.value.detailsCurrent)
+    }
+
+    @Test fun aNewNetworkWaitsForTheAppToBeOpen() = runTest {
+        val source = FakeSource().apply { offline = true }
+        val repository = DiscoveryRepository(source, MemoryDiscoveryCache(), this, requestIntervalMillis = 0)
+        repository.refresh()!!.join()
+        repository.setForeground(false)
+        val asked = source.requests.size
+        source.offline = false
+        repository.onNetworkAvailable()
+        repository.awaitQuiet()
+        assertEquals(asked, source.requests.size)
+        repository.setForeground(true)
+        repository.awaitQuiet()
+        assertTrue(repository.state.value.detailsCurrent)
+    }
+
+    @Test fun aClockThatWasSetBackDoesNotStopTheRequests() = runTest {
+        val source = FakeSource()
+        var setBackBy = 0L
+        val repository = DiscoveryRepository(
+            source, MemoryDiscoveryCache(), this,
+            now = { testScheduler.currentTime + DiscoveryRepository.UPDATE_INTERVAL_MILLIS - setBackBy },
+        )
+        repository.refresh()!!.join()
+        setBackBy = 6L * 60 * 60 * 1_000
+        val before = testScheduler.currentTime
+        repository.refresh(force = true)!!.join()
+        assertTrue(repository.state.value.detailsCurrent)
+        // Two requests with a second in front of each.
+        assertEquals(2_000, testScheduler.currentTime - before)
+    }
+
     @Test fun abandonedFailedSubjectRequestCanBeRetried() = runTest {
         val source = FakeSource().apply {
             subjectGate = CompletableDeferred()
@@ -247,6 +369,11 @@ class DiscoveryRepositoryTest {
         assertTrue(repository.state.value.loadingSubjectIds.isEmpty())
     }
 
+    /** The cache is written on real threads, so advancing the virtual clock alone does not end the work. */
+    private suspend fun DiscoveryRepository.awaitQuiet() {
+        while (!isWorkQuiescent()) withContext(Dispatchers.Default) { delay(2) }
+    }
+
     private class FakeSource : DiscoverySource {
         val requests = mutableListOf<String>()
         val tokens = mutableListOf<String>()
@@ -254,6 +381,11 @@ class DiscoveryRepositoryTest {
         var modified = 100L
         var changeOnEnd = false
         var invalidIndex = false
+
+        /** Every request fails while this is set. */
+        var offline = false
+        var onFailure: () -> Unit = {}
+        var indexFailure: Exception? = null
         var subjectCalls = 0
         var failSubject = false
         var subjectGate: CompletableDeferred<Unit>? = null
@@ -269,6 +401,8 @@ class DiscoveryRepositoryTest {
             tokens.add(cacheToken)
             indexStarted.complete(Unit)
             indexGate?.await()
+            failWhenOffline()
+            indexFailure?.let { throw it }
             return if (invalidIndex) Json.parseToJsonElement("{}") else indexFixture(
                 modified = if (changeOnEnd && requests.size > 1) modified + 1 else modified,
             )
@@ -286,6 +420,7 @@ class DiscoveryRepositoryTest {
                     throw cancelled
                 }
             }
+            failWhenOffline()
             if (page == failPage) throw IOException("Synthetic network failure")
             if (page == 1) secondPage?.let { return it }
             return pageFixture(if (page == 0) listOf(1, 2) else listOf(3))
@@ -294,8 +429,15 @@ class DiscoveryRepositoryTest {
         override suspend fun subject(subjectId: Long): JsonElement {
             subjectCalls++
             subjectGate?.await()
+            failWhenOffline()
             if (failSubject) throw IOException("Synthetic network failure")
             return Json.parseToJsonElement("""[{"id":"shared","name":"Synthetic API","geo":[55,66]}]""")
+        }
+
+        private fun failWhenOffline() {
+            if (!offline) return
+            onFailure()
+            throw ApiException.Network(IOException("Synthetic network failure"))
         }
     }
 }

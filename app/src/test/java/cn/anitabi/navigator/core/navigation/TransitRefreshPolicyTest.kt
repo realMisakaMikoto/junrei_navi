@@ -220,17 +220,82 @@ class TransitRefreshPolicyTest {
     }
 
     @Test
-    fun `a route planned again while a leg is under way applies only while guidance stays put`() {
+    fun `a route planned again while a leg is under way applies while the user is on that leg`() {
         val askedAt = NavigationProgress(tourId = "tour", legIndex = 1, state = NavigationState.NAVIGATING)
 
         assertTrue(TransitRefreshPolicy.stillApplies(askedAt = askedAt, current = askedAt))
+        assertTrue(
+            "walking past a turn meanwhile leads to the same place",
+            TransitRefreshPolicy.stillApplies(askedAt = askedAt, current = askedAt.copy(stepIndex = 1)),
+        )
         listOf(
-            askedAt.copy(stepIndex = 1),
             askedAt.copy(state = NavigationState.ARRIVING),
             askedAt.copy(legIndex = 2),
+            askedAt.copy(completedPointIds = setOf("stop")),
         ).forEach { current ->
             assertFalse("$current", TransitRefreshPolicy.stillApplies(askedAt = askedAt, current = current))
         }
+    }
+
+    @Test
+    fun `a route planned after leaving a road is dropped once the user is back on it`() {
+        val offRoute = NavigationProgress(
+            tourId = "tour",
+            state = NavigationState.NAVIGATING,
+            offRouteSinceEpochMillis = NOW,
+            lastRerouteEpochMillis = NOW + 15_000L,
+        )
+
+        assertFalse(TransitRefreshPolicy.stillApplies(askedAt = offRoute, current = offRoute.copy(offRouteSinceEpochMillis = null)))
+        // The road was only touched for a moment.
+        assertTrue(TransitRefreshPolicy.stillApplies(askedAt = offRoute, current = offRoute.copy(offRouteSinceEpochMillis = NOW + 16_000L)))
+    }
+
+    @Test
+    fun `while a new route is asked for the old timetable does not move the trip past where it starts`() {
+        val departure = java.time.OffsetDateTime.parse("2026-07-29T09:10:00+09:00").toInstant().toEpochMilli()
+        val plan = twoLegTransitPlan(nextDeparture = "2026-07-29T09:10:00+09:00").let { plan ->
+            val late = plan.legs[1].run { copy(transit = transit?.copy(arrivalTime = "2026-07-29T09:12:30+09:00")) }
+            plan.copy(legs = listOf(plan.legs[0], late, late))
+        }
+        val missed = departure + TransitRefreshPolicy.MISSED_CONNECTION_GRACE_MILLIS + 1
+        fun engineAt() = NavigationEngine(plan, NavigationProgress(tourId = plan.id, state = NavigationState.ARRIVING))
+
+        val waiting = engineAt()
+        val askedAt = waiting.onTick(missed).progress
+        (1L..60L).forEach { second -> waiting.onTick(missed + second * 1_000L, holdsTimetable = true) }
+        assertEquals(NavigationState.NAVIGATING, waiting.progress.state)
+        assertTrue(TransitRefreshPolicy.stillApplies(askedAt = askedAt, current = waiting.progress))
+        // Without a new route the timetable is all there is, so it counts again.
+        assertEquals(NavigationState.ARRIVING, waiting.onTick(missed + 61_000L).progress.state)
+
+        val movedOn = engineAt()
+        movedOn.onTick(missed)
+        (1L..60L).forEach { second -> movedOn.onTick(missed + second * 1_000L) }
+        assertFalse("the missed ride is taken as ridden", TransitRefreshPolicy.stillApplies(askedAt = askedAt, current = movedOn.progress))
+    }
+
+    @Test
+    fun `positions still move the trip on while a new route is asked for`() {
+        val plan = twoStopTransitPlan()
+        val engine = NavigationEngine(plan, NavigationProgress(tourId = plan.id, state = NavigationState.NAVIGATING))
+        engine.onLocation(plan.legs[0].to, NOW, accuracyMeters = 5.0)
+        assertEquals(NavigationState.ARRIVING, engine.progress.state)
+        assertEquals(NavigationState.DWELLING, engine.onTick(NOW + 1_000L, holdsTimetable = true).progress.state)
+    }
+
+    @Test
+    fun `after a stay that was reopened the way on is planned again, from where that plan starts`() {
+        val plan = twoStopTransitPlan().let { it.copy(legs = it.legs.drop(1)) }
+        val left = NavigationProgress(tourId = plan.id, legIndex = -1, state = NavigationState.NEXT_STOP, completedPointIds = setOf("stop"))
+
+        assertTrue(TransitRefreshPolicy.shouldRefresh(plan, left, targetPointId = null, nowEpochMillis = NOW))
+        assertEquals(plan.legs[0].from, TransitRefreshPolicy.origin(plan, left, lastUsableFix = null, nowEpochMillis = NOW))
+        assertEquals(SEEN, TransitRefreshPolicy.origin(plan, left, TimedLocation(SEEN, NOW), NOW + 1_000L))
+        assertNull(
+            "a trip past its last leg has no such start",
+            TransitRefreshPolicy.origin(plan, left.copy(legIndex = 5), lastUsableFix = null, nowEpochMillis = NOW),
+        )
     }
 
     /** A ride to the place "stop", then a ride on to the place "next", with no time spent at either. */

@@ -3,14 +3,20 @@ package cn.anitabi.navigator.ui.settings
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.location.LocationManager
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.location.LocationManagerCompat
 import androidx.core.net.toUri
 
 /** True when the system already lets the app keep running in the background. */
 internal fun ignoresBatteryOptimizations(context: Context): Boolean =
     (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
         ?.isIgnoringBatteryOptimizations(context.packageName) == true
+
+/** Whether the phone's own location switch is on, whatever the app is allowed. */
+internal fun isLocationSwitchedOn(context: Context): Boolean =
+    context.getSystemService(LocationManager::class.java)?.let(LocationManagerCompat::isLocationEnabled) == true
 
 /**
  * Opens the system page where background running is allowed, or the app's own settings page

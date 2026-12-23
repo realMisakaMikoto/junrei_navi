@@ -8,6 +8,8 @@ import androidx.core.app.NotificationCompat
 import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.MainActivity
 import cn.anitabi.navigator.R
+import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,8 +67,8 @@ class NavigationRestoreReceiver : BroadcastReceiver() {
         )
         val notification = NotificationCompat.Builder(context, NavigationService.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_navigation_notification)
-            .setContentTitle("巡礼手帳 · 行程可恢复")
-            .setContentText(RESTORE_NOTIFICATION_TEXT)
+            .setContentTitle(NavigationCopy.RECOVER_TITLE)
+            .setContentText(NavigationMessageCopy.RESTORE)
             .setContentIntent(openIntent)
             .setAutoCancel(true)
             .setCategory(navigationNotificationCategory())
@@ -78,7 +80,6 @@ class NavigationRestoreReceiver : BroadcastReceiver() {
         const val EXTRA_RESTORE_TOUR_ID = "restore_tour_id"
         private const val RESTORE_REQUEST_CODE = 2002
         internal const val RESTORE_NOTIFICATION_ID = 2002
-        internal const val RESTORE_NOTIFICATION_TEXT = "点按返回应用恢复导航"
 
         /** Removes the way back once the trip is under way again. */
         internal fun cancelRestoreEntry(context: Context) =

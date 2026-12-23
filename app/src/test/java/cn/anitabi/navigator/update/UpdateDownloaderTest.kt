@@ -130,6 +130,27 @@ class UpdateDownloaderTest {
     }
 
     @Test
+    fun aDownloadThatOnlyLackedItsCheckIsTakenWithoutTheNetwork() = runBlocking {
+        directory.mkdirs()
+        partial().writeBytes(bytes)
+        target().writeBytes(ByteArray(10))
+        assertEquals(target(), downloader.fetch(release()) { fail("No download expected") })
+        assertArrayEquals(bytes, target().readBytes())
+        assertFalse(partial().exists())
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun aFullLengthDownloadWithOtherBytesStartsOver() = runBlocking {
+        directory.mkdirs()
+        partial().writeBytes(bytes.copyOf().also { it[10] = (it[10] + 1).toByte() })
+        assertNull(downloader.complete(release()))
+        server.enqueue(MockResponse().setBody(body(bytes)))
+        assertArrayEquals(bytes, downloader.fetch(release()) {}.readBytes())
+        assertNull(server.takeRequest(1, TimeUnit.SECONDS)!!.getHeader("Range"))
+    }
+
+    @Test
     fun aServerThatIgnoresTheRangeStartsOver() = runBlocking {
         directory.mkdirs()
         partial().writeBytes(bytes.copyOfRange(0, 1000))

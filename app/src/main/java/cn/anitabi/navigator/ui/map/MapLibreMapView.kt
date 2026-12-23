@@ -65,6 +65,8 @@ internal fun MapLibreMapView(
     modifier: Modifier = Modifier,
     onUnavailable: () -> Unit = {},
     onViewportSizeChanged: (width: Int, height: Int) -> Unit = { _, _ -> },
+    /** Whether the map has been moved to where it is meant to open; it stays hidden until then. */
+    isPlaced: Boolean = true,
 ) {
     val context = LocalContext.current
     val trace = LocalDiscoveryTrace.current
@@ -98,10 +100,10 @@ internal fun MapLibreMapView(
     }
     requireNotNull(mapView)
     var map by remember(mapView) { mutableStateOf<MapLibreMap?>(null) }
-    // An empty map is a white sheet. It stays hidden behind map-coloured paper until its style
-    // has loaded, then fades in, so a screen change never flashes.
+    // An empty map is a white sheet, and a map without a place to be shows the whole world. Both stay
+    // hidden behind map-coloured paper; the map then fades in, so a screen change never flashes.
     var styleShown by remember(mapView) { mutableStateOf(false) }
-    val mapAlpha by animateFloatAsState(if (styleShown) 1f else 0f, Motion.screen(), label = "map")
+    val mapAlpha by animateFloatAsState(if (styleShown && isPlaced) 1f else 0f, Motion.screen(), label = "map")
 
     Box(
         modifier

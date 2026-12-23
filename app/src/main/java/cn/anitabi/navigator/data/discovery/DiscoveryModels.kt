@@ -101,7 +101,16 @@ data class DiscoverySnapshot(
     }
 }
 
-enum class DiscoveryError { NETWORK, INVALID_DATA, CACHE, VERSION_CHANGED }
+enum class DiscoveryError {
+    /** No answer at all. */
+    NETWORK,
+
+    /** The other side answered, but with an error: the network is there. */
+    SERVICE,
+    INVALID_DATA,
+    CACHE,
+    VERSION_CHANGED,
+}
 
 data class DiscoveryState(
     val snapshot: DiscoverySnapshot? = null,

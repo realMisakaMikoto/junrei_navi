@@ -15,13 +15,34 @@ data class DiscoveryMapPoint(
     val subjectTitle: String? = null,
 )
 
+/** What the card and the system bars cover on each side of the map. */
 data class DiscoveryMapPadding(val left: Int = 0, val top: Int = 0, val right: Int = 0, val bottom: Int = 0) {
-    fun content(width: Int, height: Int): ScreenRect = ScreenRect(
+    /**
+     * The part of the map that is looked at: places are centred, framed and listed for it. Usually
+     * that is what the card leaves free. The strip above a card at full height is too low to show
+     * anything in, so there it is the room the card leaves at half, where it comes down to next.
+     */
+    fun content(width: Int, height: Int): ScreenRect {
+        val free = free(width, height)
+        if (free.bottom - free.top >= height * LEAST_FREE_PART) return free
+        return copy(bottom = minOf(bottom, (height * HALF_CARD_PART).toInt())).free(width, height)
+    }
+
+    /** The part of the map that nothing covers. */
+    fun free(width: Int, height: Int): ScreenRect = ScreenRect(
         left.coerceIn(0, (width - 1).coerceAtLeast(0)).toFloat(),
         top.coerceIn(0, (height - 1).coerceAtLeast(0)).toFloat(),
         (width - right).coerceIn((left + 1).coerceAtMost(width), width).toFloat(),
         (height - bottom).coerceIn((top + 1).coerceAtMost(height), height).toFloat(),
     )
+
+    private companion object {
+        /** A card at half leaves about two fifths of the view, one at full height less than a tenth. */
+        const val LEAST_FREE_PART = .2f
+
+        /** How much of the view a card at half covers, about: the layers differ by a few percent. */
+        const val HALF_CARD_PART = .52f
+    }
 }
 
 /** View-only WGS-84 position at Google-scale zoom; never a pilgrimage coordinate. */
@@ -52,29 +73,24 @@ sealed interface DiscoveryCameraCommand {
     ) : DiscoveryCameraCommand
 }
 
-/** The layout a camera command last ran against; only a change here restarts it. */
-internal data class DiscoveryCommandGeometry(
-    val sequence: Long,
-    val padding: DiscoveryMapPadding,
-    val width: Int,
-    val height: Int,
-    val density: Float,
-)
+/** The room a map has: its own size, and what covers it. */
+internal data class DiscoveryMapLayout(val padding: DiscoveryMapPadding, val width: Int, val height: Int)
+
+/** The authored country overview a map opens on when nobody has looked at anything yet: not a place, a user or a route. */
+internal val INITIAL_OVERVIEW = DiscoveryCameraPosition(GeoPoint(37.0, 138.0), 4.5f)
+
+/** What a new map shows first: the view waiting to be brought back, else the last one, else the country. */
+internal fun openingCamera(command: DiscoveryCameraCommand?, last: DiscoveryCameraPosition?): DiscoveryCameraPosition =
+    (command as? DiscoveryCameraCommand.Restore)?.camera ?: last ?: INITIAL_OVERVIEW
 
 /** The street zoom a locate used before fixes carried their accuracy. */
 private const val DEFAULT_LOCATE_ZOOM = 15f
 
 /** A locate the user asked for never zooms out of a closer view, as in Google Maps. */
-internal fun DiscoveryCameraCommand.Locate.targetZoom(currentZoom: Float, maxZoom: Float): Float {
+internal fun DiscoveryCameraCommand.Locate.targetZoom(currentZoom: Float, maxZoom: Float = Float.MAX_VALUE): Float {
     val requested = zoom ?: DEFAULT_LOCATE_ZOOM
     return (if (animate) maxOf(requested, currentZoom) else requested).coerceAtMost(maxZoom)
 }
-
-internal fun shouldUseInitialDiscoveryOverview(
-    initializedCamera: Boolean,
-    currentCommand: DiscoveryCameraCommand?,
-    consumedCommand: Long?,
-): Boolean = !initializedCamera && currentCommand == null && consumedCommand == null
 
 data class ScreenPoint(val x: Float, val y: Float)
 

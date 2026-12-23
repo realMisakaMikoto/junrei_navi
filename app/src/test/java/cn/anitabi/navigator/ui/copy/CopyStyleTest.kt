@@ -16,8 +16,9 @@ import java.lang.reflect.Modifier
 class CopyStyleTest {
     private val objects: List<Any> = listOf(
         CommonCopy, HomeCopy, SearchCopy, WorkCopy, ScopeCopy, PointCopy, TripCopy, TripsCopy,
-        PlannerCopy, PreviewCopy, RouteMapCopy, NavigationCopy, GuidanceCopy, FutureStopsCopy, SavedTripCopy, SettingsCopy, UpdateCopy, WelcomeCopy, PermissionCopy,
+        PlannerCopy, PreviewCopy, OrderCopy, RouteMapCopy, NavigationCopy, GuidanceCopy, FutureStopsCopy, SavedTripCopy, SettingsCopy, UpdateCopy, WelcomeCopy, PermissionCopy,
         KeyCopy, MessageCopy, RouteErrorCopy, DraftCopy, ImageCopy, MapCopy, TransitCopy, ExternalMapCopy,
+        NavigationMessageCopy, RouteTextCopy, SheetCopy,
     )
 
     private fun constants(): Map<String, String> = objects.flatMap { obj ->
@@ -34,6 +35,7 @@ class CopyStyleTest {
         "bangumi" to SearchCopy.searchBangumi("海街"),
         "empty" to SearchCopy.empty("海街"),
         "addedAll" to WorkCopy.addedAll(9),
+        "removedAll" to WorkCopy.removedAll(9),
         "series" to ScopeCopy.series(4),
         "scopePill" to ScopeCopy.pill(3),
         "source" to PointCopy.source("anitabi"),
@@ -45,22 +47,25 @@ class CopyStyleTest {
         "tripsReplace" to SavedTripCopy.replaceBody(4),
         "stay" to PlannerCopy.stay(15),
         "noStay" to PlannerCopy.stay(0),
+        "orderPosition" to OrderCopy.position(3, 7),
         "passed" to PlannerCopy.passed("今天 09:00 出发"),
         "navLeg" to NavigationCopy.leg(2, 5),
         "navRemainingRoute" to NavigationCopy.remainingRoute(CommonCopy.distance(850.0)),
-        "navTowards" to NavigationCopy.towards("海港站"),
-        "navStops" to NavigationCopy.stopCount(4),
         "navPlatform" to NavigationCopy.platform("A"),
         "navProgress" to NavigationCopy.progress(1, 3),
         "navArrivedAt" to NavigationCopy.arrivedAt("海港站"),
         "navNextStop" to NavigationCopy.nextStop("海港站"),
         "navArrival" to NavigationCopy.arrival("12:27"),
+        "navLocalTime" to NavigationCopy.localTime("12:27"),
+        "navAbout" to NavigationCopy.about(CommonCopy.duration(35)),
+        "navBoardAt" to NavigationCopy.boardAt("海港站"),
         "navDone" to NavigationCopy.done(1, 3),
         "guideArrive" to GuidanceCopy.arriveAt("海港站"),
         "guideWalk" to GuidanceCopy.walkTo("海港站"),
         "guideHead" to GuidanceCopy.headTo("海港站"),
-        "guideAlight" to GuidanceCopy.alightAt("海港站", 4),
-        "guideAlightOnly" to GuidanceCopy.alightAt("海港站", null),
+        "guideTaxi" to GuidanceCopy.taxiTo("海港站"),
+        "guideRide" to GuidanceCopy.ride(TransitCopy.towards("灯塔"), TransitCopy.rideStops(4), "海港站"),
+        "guideRideOnly" to GuidanceCopy.ride(null, null, "海港站"),
         "guideDeparts" to GuidanceCopy.departs("10:27"),
         "segment" to RouteErrorCopy.segment(2, 5),
         "segmentMissing" to RouteErrorCopy.segmentMissing(2, 5),
@@ -69,15 +74,15 @@ class CopyStyleTest {
         "transitLeaves" to TransitCopy.leaves("10:27"),
         "transitCount" to TransitCopy.count(4),
         "transitRides" to TransitCopy.rides(2),
-        "transitVia" to TransitCopy.via("山手线"),
-        "transitMore" to TransitCopy.moreLines(7),
+        "transitMore" to TransitCopy.moreRides(7),
         "transitGoTo" to TransitCopy.goTo("海港站"),
         "transitAbout" to TransitCopy.about(CommonCopy.duration(8), CommonCopy.distance(600.0)),
         "transitTowards" to TransitCopy.towards("海港站"),
-        "transitViaStops" to TransitCopy.viaStops(4),
+        "transitRideStops" to TransitCopy.rideStops(4),
         "transitBoard" to TransitCopy.boardPlatform("A"),
         "transitAlight" to TransitCopy.alightPlatform("B"),
         "transitPassing" to TransitCopy.passing("一站 → 二站"),
+        "placesCurrent" to SettingsCopy.placesCurrent("今天 14:05"),
         "updateAvailable" to UpdateCopy.available("0.4.2", 53),
         "updateDownloading" to UpdateCopy.downloading(42),
         "updateReady" to UpdateCopy.ready("0.4.2"),
@@ -101,7 +106,18 @@ class CopyStyleTest {
         "externalStaying" to ExternalMapCopy.staying("海港站"),
         "externalTarget" to ExternalMapCopy.overlayTarget("海港站"),
         "externalSummary" to ExternalMapCopy.overlaySummary(1, 3, CommonCopy.distance(850.0)),
-    ) + routeService()
+    ) + routeService() + navigationMessages()
+
+    private fun navigationMessages(): Map<String, String> = mapOf(
+        "routeTake" to RouteTextCopy.take("山手线"),
+        "routeTowards" to RouteTextCopy.towards("山手线", "海港站"),
+        "messageTaxi" to NavigationMessageCopy.taxiTo("海港站"),
+        "messageDistance" to NavigationMessageCopy.inDistance(CommonCopy.distance(120.0), GuidanceCopy.turn(TurnKind.LEFT)),
+        "messageRide" to NavigationMessageCopy.ride("山手线", "海港站", "神社前"),
+        "messageRideUnknown" to NavigationMessageCopy.ride(null, null, null),
+        "messageGetOff" to NavigationMessageCopy.getOffAt("海港站"),
+        "messageGetOffSomewhere" to NavigationMessageCopy.getOffAt(null),
+    )
 
     private fun routeService(): Map<String, String> = mapOf(
         "keyFilled" to KeyCopy.filled("ab12"),
@@ -118,8 +134,11 @@ class CopyStyleTest {
             "keyMissing$service" to KeyCopy.missing(service),
         ) + KeyProblem.entries.map { "keyRejected$service$it" to KeyCopy.rejected(service, it) }
     } + OwnServerProblem.entries.flatMap { problem ->
-        (MapProvider.entries + null).map { "ownServer$problem$it" to KeyCopy.ownServer(problem, it) }
-    } + RouteSource.entries.flatMap { listOf("source$it" to KeyCopy.name(it), "sourceUse$it" to KeyCopy.use(it)) }
+        (MapProvider.entries + null).map { "ownServer$problem$it" to KeyCopy.ownServer(problem, it, RESETS) }
+    } + (MapProvider.entries + null).map { "quota$it" to RouteErrorCopy.quota(it, RESETS) } + mapOf(
+        "quotaGoogleMonth" to KeyCopy.googleMonthUsed(RESETS.googleMonth),
+        "quotaTransitousDay" to KeyCopy.transitousDayUsed(RESETS.day),
+    ) + RouteSource.entries.flatMap { listOf("source$it" to KeyCopy.name(it), "sourceUse$it" to KeyCopy.use(it)) }
 
     private val banned = listOf(
         "索引", "核对", "发现数据", "提供方", "数据源", "缓存", "版本", "SDK",
@@ -179,6 +198,10 @@ class CopyStyleTest {
     @Test
     fun welcomeKeepsTheLabelCiLooksFor() {
         assertEquals("初次使用设置", WelcomeCopy.LABEL)
-        assertEquals("路线来自 Google Routes", NavigationCopy.SOURCE_GOOGLE)
+        assertTrue("Google Routes" in NavigationCopy.SOURCE_GOOGLE)
+    }
+
+    private companion object {
+        val RESETS = QuotaResets(day = "明天 09:00", month = "2027年1月1日", googleMonth = "2027年1月1日 17:00")
     }
 }

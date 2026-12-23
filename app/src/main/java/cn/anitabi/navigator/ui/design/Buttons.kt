@@ -39,12 +39,21 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /** How far a small round control gives way under a finger; more than a wide button, to be seen. */
 private const val SMALL_PRESSED_SCALE = 0.9f
 private val BUTTON_ICON = 20.dp
+private val TOGGLE_CIRCLE = 44.dp
+
+/** The words on a control. In large text they go on in a second line of about the same length; none are cut off. */
+@Composable
+internal fun ControlLabel(text: String, color: Color, style: TextStyle = MaterialTheme.typography.labelLarge) {
+    Text(text, color = color, textAlign = TextAlign.Center, style = style.copy(lineBreak = LineBreak.Heading))
+}
 
 /** Primary action: solid ink capsule. One per card at most. */
 @Composable
@@ -55,15 +64,15 @@ fun InkButton(
     enabled: Boolean = true,
     icon: ImageVector? = null,
 ) {
-    val c = LocalAppColors.current
+    val paint = LocalAppColors.current.capsule(enabled)
     CapsuleButton(
         text = text,
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
         icon = icon,
-        container = if (enabled) c.ink else c.surfaceStrong,
-        content = if (enabled) c.onInk else c.inkFaint,
+        container = paint.fill,
+        content = paint.ink,
         border = null,
     )
 }
@@ -120,7 +129,7 @@ private fun CapsuleButton(
             Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(BUTTON_ICON))
             Spacer(Modifier.width(Space.s))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        ControlLabel(text, ink)
     }
 }
 
@@ -140,12 +149,12 @@ fun TextAction(
         modifier = modifier
             .pressScale(interaction)
             .clip(Shapes.pill)
-            .heightIn(min = Size.iconButton)
+            .heightIn(min = Size.touch)
             .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = Space.m),
+            .padding(horizontal = Space.m, vertical = Space.xxs),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = ink)
+        ControlLabel(text, ink)
     }
 }
 
@@ -156,7 +165,7 @@ fun IconAction(icon: ImageVector, contentDescription: String, onClick: () -> Uni
     val ink by animateColorAsState(tint ?: c.ink, Motion.fade(), label = "icon ink")
     Box(
         modifier = modifier
-            .size(Size.iconButton)
+            .size(Size.touch)
             .pressScale(interaction, SMALL_PRESSED_SCALE)
             .clip(CircleShape)
             .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick)
@@ -181,7 +190,7 @@ fun AddToggle(selected: Boolean, color: Color, label: String, onToggle: () -> Un
     val edge by animateColorAsState(if (selected) color else c.hairline, Motion.fade(), label = "toggle edge")
     Box(
         modifier
-            .size(Size.iconButton)
+            .size(TOGGLE_CIRCLE)
             .pressScale(interaction, SMALL_PRESSED_SCALE)
             .clip(CircleShape)
             .background(fill)
@@ -211,7 +220,8 @@ fun AddToggle(selected: Boolean, color: Color, label: String, onToggle: () -> Un
         Icon(
             Icons.Rounded.Check,
             contentDescription = null,
-            tint = Color.White,
+            // A work's color is chosen to stand out from the paper, so paper stands out on it too.
+            tint = c.surface,
             modifier = Modifier.size(BUTTON_ICON).graphicsLayer {
                 alpha = added
                 scaleX = 0.6f + 0.4f * added

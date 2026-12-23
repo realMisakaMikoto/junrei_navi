@@ -8,13 +8,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -22,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
@@ -30,7 +26,6 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.isWalkedTransit
 import cn.anitabi.navigator.core.model.routeProvider
 import cn.anitabi.navigator.core.model.shownMode
-import cn.anitabi.navigator.core.routing.routeAttribution
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
@@ -40,7 +35,6 @@ import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.design.Figure
 import cn.anitabi.navigator.ui.design.IconAction
 import cn.anitabi.navigator.ui.design.InkButton
-import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.SheetHeader
@@ -49,6 +43,7 @@ import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.modeLabel
 import cn.anitabi.navigator.ui.map.firstStopNumber
+import cn.anitabi.navigator.ui.navigation.RouteCredits
 import cn.anitabi.navigator.ui.navigation.TripStopList
 import java.time.Duration
 import java.time.OffsetDateTime
@@ -129,13 +124,11 @@ internal fun RoutePreviewDetails(
     onOpenSettings: (PlannerProblem) -> Unit = {},
     onCancel: () -> Unit = {},
 ) {
-    val c = LocalAppColors.current
     val externalMap = plan.externalMap
     val showTransitJourney = externalMap == null && plannerTransitPresentation(plan.shownMode).showTransitJourneyDetails
     val canReorder = !state.isSavedTrip && state.draftOrder.size > 1
-    val startLocked = state.draftOrder.firstOrNull()?.id == state.startPointId
-    val endLocked = state.endPolicy == EndPolicy.FIXED
     val list = rememberLazyListState()
+    val order = rememberStopOrder(state, list, onMove)
     ScrollToError(state) { list.animateScrollToItem(0) }
     Column(modifier.testTag(TestTags.ROUTE_PREVIEW_DETAILS)) {
         // The rows touch, so the line that joins the stops runs through; each part brings its own air.
@@ -166,37 +159,10 @@ internal fun RoutePreviewDetails(
             }
             item(key = "preview:order") { SectionTitle(if (canReorder) PreviewCopy.ORDER else NavigationCopy.STOPS, rowMotion()) }
             if (!canReorder) item(key = "preview:stops") { TripStopList(state.draftOrder, state.completedPointIds, rowMotion()) }
-            if (canReorder) itemsIndexed(state.draftOrder, key = { _, point -> point.id }) { index, point ->
-                val locked = (startLocked && index == 0) || (endLocked && index == state.draftOrder.lastIndex)
-                ReorderStopRow(
-                    point = point,
-                    index = index,
-                    last = index == state.draftOrder.lastIndex,
-                    locked = locked,
-                    canMoveUp = !locked && index > 0 && !(startLocked && index == 1),
-                    canMoveDown = !locked && index < state.draftOrder.lastIndex &&
-                        !(endLocked && index == state.draftOrder.lastIndex - 1),
-                    onMove = onMove,
-                    modifier = rowMotion(),
-                )
-            }
+            if (canReorder) stopOrder(state, order)
             item(key = "preview:source") {
                 // Route attribution stays visible under the stop list.
-                Column(rowMotion().padding(top = Space.l)) {
-                    Text(
-                        externalMap?.let(ExternalMapCopy::name) ?: when (plan.routeProvider) {
-                            MapProvider.AMAP -> PreviewCopy.AMAP
-                            MapProvider.GOOGLE -> PreviewCopy.GOOGLE_MAPS
-                            MapProvider.TRANSITOUS -> PreviewCopy.TRANSITOUS
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.inkMuted,
-                    )
-                    val attribution = if (plan.isWalkedTransit) plan.routeProvider.routeAttribution() else plan.attribution
-                    attribution.forEach { line ->
-                        Text(line, style = MaterialTheme.typography.bodySmall, color = c.inkMuted)
-                    }
-                }
+                RouteCredits(plan, rowMotion().padding(top = Space.l))
             }
         }
         PreviewAction(state, onApplyOrder, onStartNavigation, onCancel, Modifier.padding(top = Space.s, bottom = Space.l))

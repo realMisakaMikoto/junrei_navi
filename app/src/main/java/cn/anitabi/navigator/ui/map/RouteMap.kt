@@ -293,11 +293,12 @@ private fun RouteScene.placeAttribution() =
     map.uiSettings.setAttributionMargins(insets.left + ATTRIBUTION_MARGIN, 0, 0, insets.bottom + ATTRIBUTION_MARGIN)
 
 /** Padding first, then the camera, so every camera update is computed against the padded region. */
-private fun fitCoordinates(scene: RouteScene, coordinates: List<GeoPoint>, margin: Int) {
+private fun fitCoordinates(scene: RouteScene, coordinates: List<GeoPoint>, wantedMargin: Int) {
     val (map, _, _, insets, viewport) = scene
     val padding = doubleArrayOf(insets.left.toDouble(), insets.top.toDouble(), insets.right.toDouble(), insets.bottom.toDouble())
     scene.placeAttribution()
-    if (paddedArea(viewport, insets, margin) == null) {
+    val margin = fitMargin(viewport, insets, wantedMargin)
+    if (margin == null) {
         map.moveCamera(CameraUpdateFactory.paddingTo(padding))
         return
     }
@@ -309,7 +310,7 @@ private fun fitCoordinates(scene: RouteScene, coordinates: List<GeoPoint>, margi
             insets.left + margin, insets.top + margin, insets.right + margin, insets.bottom + margin,
         ), 0.0, 0.0) ?: return
         // The fitted target is the centre of the padded area, so the card padding keeps it there.
-        fitted.target to fitted.zoom
+        fitted.target to fitted.zoom.coerceAtMost(MAX_ROUTE_ZOOM)
     }
     val camera = CameraPosition.Builder().target(target).zoom(zoom).bearing(0.0).tilt(0.0).padding(padding).build()
     val update = CameraUpdateFactory.newCameraPosition(camera)
@@ -318,14 +319,22 @@ private fun fitCoordinates(scene: RouteScene, coordinates: List<GeoPoint>, margi
 
 /** MapLibre zoom levels: one less than the Google scale the rest of the app was tuned on. */
 private const val SINGLE_ZOOM = 14.0
+
+/** Two places across the street from each other still leave the streets around them on the map. */
+private const val MAX_ROUTE_ZOOM = 17.0
 private const val CAMERA_MILLIS = 450
 private const val ATTRIBUTION_MARGIN = 8
 
-/** The part of the map the card leaves free, or null when it is too small to fit a route into. */
-private fun paddedArea(viewport: IntSize, insets: MapInsetsPx, margin: Int): IntSize? {
+/**
+ * The room to keep around a route in the part of the map the card leaves free: [wanted], or less
+ * where that part is low, as in a split screen, so that half of it is left for the route. Null when
+ * the card leaves nothing worth fitting a route into.
+ */
+internal fun fitMargin(viewport: IntSize, insets: MapInsetsPx, wanted: Int): Int? {
     val width = viewport.width - insets.left - insets.right
     val height = viewport.height - insets.top - insets.bottom
-    return if (width > margin * 3 && height > margin * 3) IntSize(width, height) else null
+    val margin = minOf(wanted, minOf(width, height) / 4)
+    return margin.takeIf { it >= wanted / 8 && it > 0 }
 }
 
 private fun RouteMapContent.cameraCoordinates(): List<GeoPoint> =

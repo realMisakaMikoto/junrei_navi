@@ -10,8 +10,10 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.routing.TourOptimizer
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.GuidanceCopy
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 class NavigationEngine(
     private val plan: TourPlan,
@@ -45,6 +47,9 @@ class NavigationEngine(
     /** The step whose turn was told last, which can be the one before the step under way. */
     private var toldStep: LegStep? = null
 
+    /** The turn that was announced a second time from close by. */
+    private var nearTurn: LegStep? = null
+
     /** Since when the user has been going on after a turn that no position came near. Memory only. */
     private var missedTurnSinceEpochMillis: Long? = null
 
@@ -57,16 +62,29 @@ class NavigationEngine(
     private var arrivedByTimetable = false
 
     /**
+     * Where a stay takes place that was under way when the app was closed. The rest of the trip was
+     * planned again since then, so no leg leads to that place any more: it is the place reached
+     * last. The one the trip began at was ticked off without a stay.
+     */
+    private val reopenedStay: GeoPoint? by lazy {
+        val placesById = plan.selectedPoints.associateBy { it.id }
+        initialProgress.completedPointIds.mapNotNull { placesById[it]?.coordinate }.lastOrNull { it != plan.initialStart }
+            ?: plan.legs.firstOrNull()?.from
+    }
+
+    /**
      * A trip stopped during a stay is saved on the leg to the place it had reached. It goes on
-     * with the next leg, so the place is not headed for, nor stayed at, a second time.
+     * with the next leg, so the place is not headed for, nor stayed at, a second time. One that was
+     * reopened during that stay has no leg under way at all, and goes on with the first.
      */
     fun start(): NavigationUpdate {
         require(progress.state == NavigationState.PLANNED) { "Only a planned tour can be started" }
-        var legIndex = progress.legIndex
+        var legIndex = progress.legIndex.coerceAtLeast(0)
         while (plan.legs.getOrNull(legIndex)?.destinationPointId?.let { it in progress.completedPointIds } == true) legIndex++
         progress = when {
             legIndex == progress.legIndex -> progress.copy(state = NavigationState.NAVIGATING)
-            legIndex > plan.legs.lastIndex -> progress.copy(state = NavigationState.COMPLETED, legIndex = plan.legs.lastIndex)
+            legIndex > plan.legs.lastIndex ->
+                progress.copy(state = NavigationState.COMPLETED, legIndex = plan.legs.lastIndex.coerceAtLeast(0))
             else -> progress.copy(state = NavigationState.NAVIGATING, legIndex = legIndex, stepIndex = 0)
         }
         return snapshot()
@@ -121,14 +139,19 @@ class NavigationEngine(
         return requestReroute
     }
 
-    fun onTick(nowEpochMillis: Long): NavigationUpdate {
+    /**
+     * [holdsTimetable] says that a new route is being asked for because the timetable of this one
+     * no longer holds. Until it is here, that timetable must not move the trip on: the new route
+     * starts where the trip was when it was asked for, and would lead back.
+     */
+    fun onTick(nowEpochMillis: Long, holdsTimetable: Boolean = false): NavigationUpdate {
         freshness.onTime(nowEpochMillis)
         val leg = currentLeg()
         progress = when (progress.state) {
             NavigationState.NAVIGATING -> {
                 val scheduledArrival = leg?.transit?.arrivalTime?.let(::timetableMillisOrNull)
                 val hasArrived = scheduledArrival != null && nowEpochMillis >= scheduledArrival
-                if (hasArrived || isNextRideLeaving(nowEpochMillis)) {
+                if (!holdsTimetable && (hasArrived || isNextRideLeaving(nowEpochMillis))) {
                     arrivedByTimetable = true
                     progress.copy(state = NavigationState.ARRIVING)
                 } else {
@@ -202,7 +225,7 @@ class NavigationEngine(
      * standing at the next one is what tells it. Nobody leaves a place before being seen there.
      */
     private fun leaveWhenWalkingAway(location: GeoPoint, nowEpochMillis: Long) {
-        val place = currentLeg()?.to ?: return
+        val place = currentLeg()?.to ?: reopenedStay ?: return
         val radius = plan.mode.leaveRadiusMeters()
         val stayed = stayedAt ?: location.takeIf { TourOptimizer.haversineMeters(it, place) <= radius } ?: return
         stayedAt = stayed
@@ -340,8 +363,7 @@ class NavigationEngine(
         val remaining = legLeft + plan.legs.drop(progress.legIndex + 1).sumOf(TourLeg::distanceMeters)
         val guidance = leg?.let { guidanceFor(it, onRoute) }
         val told = toldStep?.takeIf { it.legIndex == progress.legIndex }?.stepIndex ?: progress.stepIndex
-        // Near the place itself there is no turn left, and the one already made must not be told again.
-        val nearManeuver = guidance?.takeIf(Guidance::isInstructionAhead)?.distanceMeters?.let { it <= plan.mode.preannounceMeters() } == true
+        val nearMark = if (isNearTurn(guidance, told)) ":near" else ""
         return NavigationUpdate(
             progress = progress,
             currentLocation = shown?.coordinate,
@@ -350,21 +372,25 @@ class NavigationEngine(
             target = leg?.to,
             targetPointId = leg?.destinationPointId,
             remainingDistanceMeters = remaining,
-            instruction = guidance?.spoken()
-                ?: leg?.steps?.getOrNull(progress.stepIndex)?.instruction
-                ?: leg?.transit?.let { transit ->
-                    buildString {
-                        append(transit.line ?: transit.vehicleMode)
-                        transit.direction?.let { append(" · 开往 $it") }
-                    }
-                }
-                ?: "继续前往下一站",
+            instruction = guidance?.spoken() ?: leg?.steps?.getOrNull(progress.stepIndex)?.instruction.orEmpty(),
             requestReroute = requestReroute,
-            announcementKey = "${progress.state}:${progress.legIndex}:$told" +
-                if (nearManeuver) ":near" else "",
+            announcementKey = "${progress.state}:${progress.legIndex}:$told$nearMark",
             guidance = guidance,
             routePosition = onRoute,
         )
+    }
+
+    /**
+     * Whether the turn that [guidance] tells with the step at [stepIndex] was close by at any time.
+     * Someone waiting at the lights wavers around that distance, and hears of the turn once all the
+     * same. Near the place itself there is no turn left, and the one made last is not told again.
+     */
+    private fun isNearTurn(guidance: Guidance?, stepIndex: Int): Boolean {
+        guidance ?: return false
+        val turn = LegStep(progress.legIndex, stepIndex)
+        val metersToTurn = guidance.distanceMeters.takeIf { guidance.isInstructionAhead }
+        if (metersToTurn != null && metersToTurn <= plan.mode.preannounceMeters()) nearTurn = turn
+        return nearTurn == turn
     }
 
     /** How far the end of [leg] still is along the route; beside the route never less than straight there. */
@@ -401,6 +427,7 @@ class NavigationEngine(
             },
             // Google's last step is about a turn already being made, so no distance belongs to it.
             isInstructionAhead = namesItsEnd || next != null,
+            wayMeters = told.distanceMeters.takeIf { namesItsEnd },
         )
     }
 
@@ -471,6 +498,7 @@ data class NavigationUpdate(
     val target: GeoPoint?,
     val targetPointId: String?,
     val remainingDistanceMeters: Double,
+    /** What the route says for now, with how far it is; blank where it has no words, as on a ride. */
     val instruction: String,
     val requestReroute: Boolean,
     /** Changes whenever the instruction is worth speaking again: a new step, or nearing its turn. */
@@ -496,30 +524,35 @@ data class Guidance(
     val then: TurnKind? = null,
     /** False when [instruction] is about a turn the user is already making. */
     val isInstructionAhead: Boolean = true,
+    /** How long the way is that [instruction] tells up to the turn, as AMap's words do; null when it tells the turn alone. */
+    val wayMeters: Double? = null,
 ) {
-    /** One sentence for the voice and the notification. */
-    internal fun spoken(): String = distanceMeters
-        ?.takeIf { isInstructionAhead && it >= MIN_ANNOUNCED_DISTANCE_METERS }
-        ?.let { "${formatGuidanceDistance(it)}后，$instruction" }
-        ?: instruction
+    /** What to do at the turn itself; null when there are only words for the whole way to it. [arrival] tells that the place is reached. */
+    internal fun atTurn(arrival: String): String? = when {
+        turn == TurnKind.ARRIVE -> arrival
+        wayMeters == null && instruction.isNotBlank() -> instruction
+        else -> turn?.let(GuidanceCopy::turn)
+    }
+
+    /**
+     * One sentence for the voice. Words for a whole way hold its length and are right at its
+     * beginning; further on only the turn is still ahead.
+     */
+    internal fun spoken(arrival: String = GuidanceCopy.turn(TurnKind.ARRIVE)): String {
+        val meters = distanceMeters?.takeIf { isInstructionAhead } ?: return instruction
+        val isWholeWayAhead = wayMeters != null && meters >= wayMeters * WHOLE_WAY_SHARE
+        val what = atTurn(arrival).takeUnless { isWholeWayAhead } ?: return instruction
+        return if (meters < MIN_ANNOUNCED_DISTANCE_METERS) what else NavigationMessageCopy.inDistance(CommonCopy.distance(meters), what)
+    }
 
     private companion object {
         const val MIN_ANNOUNCED_DISTANCE_METERS = 20.0
+        const val WHOLE_WAY_SHARE = 0.8
     }
 }
 
 /** A position and when it was known, on the clock the engine is driven by. */
 data class TimedLocation(val coordinate: GeoPoint, val atEpochMillis: Long)
-
-/** "350 米" or "1.2 公里", rounded the way a voice prompt reads it. */
-internal fun formatGuidanceDistance(meters: Double): String {
-    val roundedMeters = (meters / 10.0).roundToInt() * 10
-    return if (roundedMeters < 1_000) {
-        "${roundedMeters.coerceAtLeast(10)} 米"
-    } else {
-        "${(meters / 100.0).roundToInt() / 10.0} 公里"
-    }
-}
 
 /** How far ahead of a turn it is announced a second time. */
 private fun TravelMode.preannounceMeters(): Double = when (this) {

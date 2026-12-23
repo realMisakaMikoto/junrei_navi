@@ -6,11 +6,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -19,6 +23,8 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
@@ -31,12 +37,15 @@ import cn.anitabi.navigator.core.model.RouteStep
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.data.discovery.DiscoveryError
+import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.data.repository.PilgrimageData
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.telemetry.TelemetryConsent
 import cn.anitabi.navigator.telemetry.TelemetryConsentController
 import cn.anitabi.navigator.telemetry.TelemetryConsentStore
 import cn.anitabi.navigator.telemetry.TelemetryRuntime
+import cn.anitabi.navigator.ui.copy.KeyCopy
 import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
@@ -44,6 +53,7 @@ import cn.anitabi.navigator.ui.settings.SettingsScreen
 import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.navigation.NavigationDetailPanel
 import cn.anitabi.navigator.ui.planner.PlannerActions
+import cn.anitabi.navigator.ui.planner.PlannerProblem
 import cn.anitabi.navigator.ui.planner.PlannerScreen
 import cn.anitabi.navigator.ui.planner.PlannerUiState
 import cn.anitabi.navigator.ui.planner.RoutePreviewDetails
@@ -51,6 +61,8 @@ import cn.anitabi.navigator.ui.planner.UnavailableRouteEndpoint
 import cn.anitabi.navigator.ui.planner.UnavailableRouteSegment
 import cn.anitabi.navigator.ui.search.SearchUiState
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import cn.anitabi.navigator.update.UpdateFailure
+import cn.anitabi.navigator.update.UpdateState
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.math.abs
@@ -59,11 +71,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.UpdateCopy
 import cn.anitabi.navigator.ui.copy.WelcomeCopy
 import cn.anitabi.navigator.ui.onboarding.WelcomeScreen
 
@@ -146,6 +160,28 @@ class UiRedesignContractTest {
     }
 
     @Test
+    fun plannerQuotaError_leadsToTheRouteService() {
+        val settled = mutableListOf<PlannerProblem>()
+        composeRule.setContent {
+            AnitabiTheme {
+                PlannerScreen(
+                    state = PlannerUiState(
+                        anime = Anime(subjectId = 8, name = "Allowance Test"),
+                        selectedPoints = pilgrimageData().points,
+                        errorMessage = "Synthetic allowance",
+                        problem = PlannerProblem.ROUTE_SERVICE,
+                    ),
+                    actions = PlannerActions(onOpenSettings = { settled += it }),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Synthetic allowance").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(KeyCopy.OPEN).performScrollTo().performClick()
+        composeRule.runOnIdle { assertEquals(listOf(PlannerProblem.ROUTE_SERVICE), settled) }
+    }
+
+    @Test
     fun routePreviewDetails_keepsSummaryOrderAndPrimaryAction() {
         val plan = tourPlan()
         var started = false
@@ -215,11 +251,90 @@ class UiRedesignContractTest {
     }
 
     @Test
+    fun settingsScreen_saysOnTheSpotWhenNoAppCanShowAWebPage() {
+        val controller = TelemetryConsentController(FakeTelemetryConsentStore(), FakeTelemetryRuntime())
+        composeRule.setContent {
+            AnitabiTheme {
+                CompositionLocalProvider(LocalUriHandler provides NoWebApp) {
+                    SettingsScreen(onBack = {}, telemetryConsentController = controller)
+                }
+            }
+        }
+
+        composeRule.onNodeWithText(SettingsCopy.LICENSES).performScrollTo().performClick()
+        composeRule.onNode(hasText(SettingsCopy.LICENSES) and hasText(SettingsCopy.NO_WEB_APP)).assertIsDisplayed()
+
+        composeRule.onNodeWithText(SettingsCopy.SOURCES).performScrollTo().performClick()
+        composeRule.onNodeWithText(SettingsCopy.SOURCE_BANGUMI).performClick()
+        composeRule.onNode(hasText(SettingsCopy.SOURCE_BANGUMI) and hasText(SettingsCopy.NO_WEB_APP)).assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsScreen_showsThatItAsksAgainWhenTheAnswerIsTheSame() {
+        val controller = TelemetryConsentController(FakeTelemetryConsentStore(), FakeTelemetryRuntime())
+        var taps = 0
+        composeRule.setContent {
+            AnitabiTheme {
+                SettingsScreen(
+                    onBack = {},
+                    telemetryConsentController = controller,
+                    update = UpdateState.Failed(UpdateFailure.CHECK_FAILED),
+                    onUpdate = { taps++ },
+                )
+            }
+        }
+        composeRule.onNodeWithText(UpdateCopy.CHECK_FAILED).performScrollTo().assertIsDisplayed()
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithTag(TestTags.APP_UPDATE).performClick()
+        composeRule.mainClock.advanceTimeBy(100)
+        composeRule.onNodeWithText(UpdateCopy.CHECKING).assertIsDisplayed()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithText(UpdateCopy.CHECK_FAILED).assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(1, taps) }
+    }
+
+    @Test
+    fun settingsScreen_keepsWhatItsRowsSayWholeInTheLargestText() {
+        val controller = TelemetryConsentController(FakeTelemetryConsentStore(), FakeTelemetryRuntime())
+        composeRule.setContentIn(360.dp, 640.dp, fontScale = 2f) {
+            SettingsScreen(
+                onBack = {},
+                telemetryConsentController = controller,
+                places = DiscoveryState(error = DiscoveryError.CACHE),
+                onUpdatePlaces = {},
+                update = UpdateState.Failed(UpdateFailure.NOT_INSTALLABLE),
+                onUpdate = {},
+            )
+        }
+
+        listOf(SettingsCopy.PLACES_NOT_KEPT, UpdateCopy.NOT_INSTALLABLE)
+            .forEach { composeRule.onNodeWithText(it, useUnmergedTree = true).performScrollTo().assertIsWhole() }
+    }
+
+    @Test
+    fun settingsScreen_keepsTheWayBackClearOfABarAtTheSide() {
+        val controller = TelemetryConsentController(FakeTelemetryConsentStore(), FakeTelemetryRuntime())
+        val barWidth = 120
+        val insets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(barWidth, 0, 0, 0))
+            .build()
+        composeRule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets)) {
+                AnitabiTheme { SettingsScreen(onBack = {}, telemetryConsentController = controller) }
+            }
+        }
+
+        val arrow = composeRule.onNodeWithContentDescription(CommonCopy.BACK).assertIsDisplayed().fetchSemanticsNode()
+        assertTrue(arrow.boundsInRoot.left >= barWidth)
+    }
+
+    @Test
     fun welcomeScreen_isOneScreenWithOptionalLocation() {
         var allowed = 0
         var skipped = 0
         composeRule.setContent {
-            AnitabiTheme { WelcomeScreen(saveFailed = false, onAllow = { allowed++ }, onSkip = { skipped++ }) }
+            AnitabiTheme { WelcomeScreen(onAllow = { allowed++ }, onSkip = { skipped++ }) }
         }
 
         composeRule.onNodeWithText(WelcomeCopy.LABEL).assertIsDisplayed()
@@ -231,6 +346,22 @@ class UiRedesignContractTest {
             assertEquals(1, allowed)
             assertEquals(1, skipped)
         }
+    }
+
+    @Test
+    fun welcomeScreen_showsEverythingAtOnceInAPhoneOnItsSide() {
+        composeRule.setContentIn(780.dp, 360.dp) { WelcomeScreen(onAllow = {}, onSkip = {}) }
+
+        listOf(WelcomeCopy.LABEL, WelcomeCopy.TITLE, WelcomeCopy.BODY, WelcomeCopy.ALLOW, WelcomeCopy.SKIP)
+            .forEach { composeRule.onNodeWithText(it).assertIsDisplayed().assertIsWhole() }
+    }
+
+    @Test
+    fun welcomeScreen_scrollsToBothWaysInWithTheLargestText() {
+        composeRule.setContentIn(320.dp, 480.dp, fontScale = 2f) { WelcomeScreen(onAllow = {}, onSkip = {}) }
+
+        listOf(WelcomeCopy.TITLE, WelcomeCopy.BODY, WelcomeCopy.ALLOW, WelcomeCopy.SKIP)
+            .forEach { composeRule.onNodeWithText(it).performScrollTo().assertIsDisplayed().assertIsWhole() }
     }
 
     @Test

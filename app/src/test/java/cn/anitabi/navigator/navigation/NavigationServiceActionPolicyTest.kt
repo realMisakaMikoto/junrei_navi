@@ -39,7 +39,7 @@ class NavigationServiceActionPolicyTest {
         assertFalse(failed.isRunning)
         assertFalse(failed.isRerouting)
         assertEquals("blocked", failed.errorMessage)
-        assertEquals("导航已暂停，请打开应用重试", failed.instruction)
+        assertEquals("the message says it once", "", failed.instruction)
         assertSame(plan, failed.plan)
         assertSame(progress, failed.progress)
     }

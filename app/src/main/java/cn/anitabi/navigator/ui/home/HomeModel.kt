@@ -9,12 +9,18 @@ import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.mapProvider
 import cn.anitabi.navigator.core.model.reachedCount
+import cn.anitabi.navigator.data.discovery.DiscoveryError
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
+import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.discovery.DiscoveryCity
+import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyEntry
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
+import cn.anitabi.navigator.ui.discovery.DiscoveryPanelState
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
+import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.discovery.PanelPresentation
 import cn.anitabi.navigator.ui.discovery.map.boundsAround
 import cn.anitabi.navigator.ui.search.SearchUiState
 
@@ -22,6 +28,9 @@ import cn.anitabi.navigator.ui.search.SearchUiState
 
 internal const val HOME_AREA_CHIP_LIMIT = 12
 internal const val HOME_NEARBY_LIMIT = 3
+
+/** About an hour by train. The nearest places of all may be a flight away, and that is not nearby. */
+internal const val HOME_NEARBY_METERS = 50_000.0
 internal const val HOME_RECENT_LIMIT = 5
 internal const val HOME_CITY_LIMIT = 6
 
@@ -37,6 +46,22 @@ internal fun DiscoveryPanel.layerKind(): String = when (this) {
     DiscoveryPanel.Trips -> "trips"
     DiscoveryPanel.Shown -> "shown"
 }
+
+/**
+ * What to keep of a list that reports how far it is scrolled. The list knows the card's stage only
+ * as it was last drawn, and a swipe that opens the card scrolls the list in the same moment: the
+ * stage kept so far counts, or the report would close the card again.
+ */
+internal fun DiscoveryPanelState.withListPosition(key: String, reported: PanelPresentation): PanelPresentation =
+    reported.copy(detent = presentations[key]?.detent ?: reported.detent)
+
+/**
+ * Whether the card itself says how many places are in the trip. A pill on the map does that, until
+ * a card opened to its full height covers it. The cards about trips have the number anyway.
+ */
+internal fun showsTripRow(panel: DiscoveryPanelState, wide: Boolean): Boolean =
+    !wide && panel.presentation.detent == PanelDetent.EXPANDED &&
+        panel.current != DiscoveryPanel.Trip && panel.current != DiscoveryPanel.Trips
 
 internal data class AreaWork(val subject: DiscoverySubject, val count: Int)
 
@@ -80,11 +105,21 @@ internal data class HomeCity(val name: String, val workCount: Int, val pointIds:
     fun toDiscoveryCity() = DiscoveryCity(name, pointIds)
 }
 
-/** Cities named by the works themselves, most works first. */
-internal fun homeCities(subjects: List<DiscoverySubject>, limit: Int = HOME_CITY_LIMIT): List<HomeCity> =
+/**
+ * Cities named by the works themselves, most works first. Names that are equal once they are
+ * [fold]ed are one city written in several ways, shown under the name that most works give it.
+ */
+internal fun homeCities(
+    subjects: List<DiscoverySubject>,
+    limit: Int = HOME_CITY_LIMIT,
+    fold: (String) -> String = { it },
+): List<HomeCity> =
     subjects.filter { !it.city.isNullOrBlank() && it.pointIds.isNotEmpty() }
-        .groupBy { it.city!!.trim() }
-        .map { (name, works) -> HomeCity(name, works.size, works.flatMapTo(linkedSetOf()) { it.pointIds }) }
+        .groupBy { fold(it.city!!.trim()) }
+        .map { (_, works) ->
+            val name = works.groupingBy { it.city!!.trim() }.eachCount().maxBy { it.value }.key
+            HomeCity(name, works.size, works.flatMapTo(linkedSetOf()) { it.pointIds })
+        }
         .sortedWith(compareByDescending<HomeCity> { it.workCount }.thenBy { it.name })
         .take(limit)
 
@@ -147,14 +182,49 @@ internal fun hasEpisodes(points: List<DiscoveryPoint>): Boolean = points.any { !
 internal fun unselectedPoints(points: List<PilgrimagePoint>, subjectId: Long, selected: Set<String>): List<PilgrimagePoint> =
     points.filter { "$subjectId::${it.id}" !in selected }
 
-/** What the home card says about the spot data, in one line at most. */
-internal enum class HomeDataStatus { LOADING, FAILED, OFFLINE, PARTIAL, READY }
+/** What of one work is in the trip, also places the public data has dropped since they were chosen. */
+internal fun chosenPointIds(subjectId: Long, selected: Set<String>): Set<String> {
+    val prefix = "$subjectId::"
+    return selected.filterTo(linkedSetOf()) { it.startsWith(prefix) }
+}
 
-internal fun homeDataStatus(data: cn.anitabi.navigator.data.discovery.DiscoveryState): HomeDataStatus = when {
+/**
+ * What the home card says about the spot data, in one line at most. [OFFLINE] is an update that got
+ * no answer, which may be the network's fault; [STALE] one that got an answer but no new places.
+ */
+internal enum class HomeDataStatus { LOADING, FAILED, OFFLINE, PARTIAL, STALE, READY }
+
+internal fun homeDataStatus(data: DiscoveryState): HomeDataStatus = when {
     !data.indexAvailable -> if (!data.initialized || data.refreshing) HomeDataStatus.LOADING else HomeDataStatus.FAILED
-    data.error == cn.anitabi.navigator.data.discovery.DiscoveryError.NETWORK -> HomeDataStatus.OFFLINE
+    data.error == DiscoveryError.NETWORK -> HomeDataStatus.OFFLINE
     !data.detailsCurrent && (data.refreshing || data.loadingSubjectIds.isNotEmpty()) -> HomeDataStatus.PARTIAL
+    // The places are up to date also when the phone could not keep them for the next start.
+    data.error != null && data.error != DiscoveryError.CACHE -> HomeDataStatus.STALE
     else -> HomeDataStatus.READY
+}
+
+/** What the home card can tell about the places around the user. */
+internal sealed interface HomeNearby {
+    /** There is no position, and nobody is asking for one right now. */
+    data object Off : HomeNearby
+
+    /** The position, the places or the distances between them are still on their way. */
+    data object Looking : HomeNearby
+
+    data object None : HomeNearby
+
+    data class Found(val entries: List<DiscoveryNearbyEntry>) : HomeNearby
+}
+
+/** Null when there are no places to look among; the card then says that they could not be loaded. */
+internal fun homeNearby(discovery: DiscoveryUiState): HomeNearby? {
+    if (discovery.location == null) return if (discovery.locating) HomeNearby.Looking else HomeNearby.Off
+    if (homeDataStatus(discovery.data) == HomeDataStatus.FAILED) return null
+    val measured = discovery.shownNearby
+    if (measured == null || !discovery.data.indexAvailable) return HomeNearby.Looking
+    // The nearest come first.
+    val near = measured.entries.asSequence().takeWhile { it.distanceMeters <= HOME_NEARBY_METERS }.take(HOME_NEARBY_LIMIT).toList()
+    return if (near.isEmpty()) HomeNearby.None else HomeNearby.Found(near)
 }
 
 /**

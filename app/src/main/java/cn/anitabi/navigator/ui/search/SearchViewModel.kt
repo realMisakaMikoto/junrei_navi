@@ -161,6 +161,11 @@ class SearchViewModel(
         persistSelection()
     }
 
+    fun removeSelections(pointIds: Set<String>) {
+        mutableState.update { it.copy(selectedPointIds = it.selectedPointIds - pointIds, errorMessage = null) }
+        persistSelection()
+    }
+
     fun toggleDiscoveryPoint(anime: Anime, point: PilgrimagePoint) {
         val scopedId = "${anime.subjectId}::${point.id}"
         if (scopedId in state.value.selectedPointIds) togglePoint(scopedId)

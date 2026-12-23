@@ -32,7 +32,6 @@ import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.navigation.LocationUnavailableException
 import cn.anitabi.navigator.navigation.MissingLocationPermissionException
 import cn.anitabi.navigator.security.KeyService
-import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -75,7 +74,8 @@ class ExternalMapFallbackTest {
         advanceUntilIdle()
 
         val state = viewModel.state.value
-        assertEquals(RouteErrorCopy.QUOTA, state.errorMessage)
+        assertEquals(PlannerProblem.ROUTE_SERVICE, state.problem)
+        assertTrue(state.errorMessage, state.errorMessage.orEmpty().startsWith("路线查询次数用完了"))
         assertNull(state.plan)
         assertTrue(dao.entities.isEmpty())
         val offered = requireNotNull(state.externalMapPlan)
@@ -117,7 +117,7 @@ class ExternalMapFallbackTest {
         viewModel.generate()
         advanceUntilIdle()
 
-        assertEquals(RouteErrorCopy.QUOTA, viewModel.state.value.errorMessage)
+        assertEquals(PlannerProblem.ROUTE_SERVICE, viewModel.state.value.problem)
         val offered = requireNotNull(viewModel.state.value.externalMapPlan)
         assertEquals(ExternalMapApp.GOOGLE_MAPS, offered.externalMap)
         assertEquals(TravelMode.TRANSIT, offered.mode)
@@ -142,6 +142,7 @@ class ExternalMapFallbackTest {
         assertEquals(ExternalMapApp.AMAP, plan.externalMap)
         assertEquals(listOf("point-3", "point-1", "point-2"), plan.orderedPoints.map { it.id })
         assertEquals(plan.orderedPoints.map { it.id }, plan.legs.map { it.destinationPointId })
+        assertTrue(plan.isOrderByHand)
     }
 
     @Test

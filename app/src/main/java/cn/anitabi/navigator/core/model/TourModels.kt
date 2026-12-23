@@ -160,6 +160,8 @@ data class TourPlan(
     val regionDataVersion: String? = null,
     /** Set when a map app guides this trip leg by leg; null when the app plans and guides it. */
     val externalMap: ExternalMapApp? = null,
+    /** The user put the places in this order, so nothing sorts those that are left once more. */
+    val isOrderByHand: Boolean = false,
 )
 
 @Serializable

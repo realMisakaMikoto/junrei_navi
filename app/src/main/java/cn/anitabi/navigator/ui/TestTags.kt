@@ -16,6 +16,7 @@ object TestTags {
     const val MAP_LOCATE = "map-locate"
     const val MAP_LAYERS = "map-layers"
     const val TRIP_PILL = "trip-pill"
+    const val TRIP_ROW = "trip-row"
     const val TRIP_PLAN = "trip-plan"
     const val TRIP_CLEAR = "trip-clear"
     const val TRIP_DELETE = "trip-delete"

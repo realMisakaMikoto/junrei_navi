@@ -72,7 +72,7 @@ internal fun SavedTripPage(
             },
         ),
         runningTourId = runningTourId,
-        placesAtStake = draft.placesNotYetInATrip(),
+        placesAtStake = draft::placesLostTo,
         refusal = refusal?.reason,
     )
 }

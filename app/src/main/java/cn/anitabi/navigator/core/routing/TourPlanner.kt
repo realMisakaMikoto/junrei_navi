@@ -108,6 +108,7 @@ class TourPlanner(
             mapProvider = routingContext.provider,
             coordinateSystem = routingContext.responseCoordinateSystem,
             regionDataVersion = regionDataVersion(),
+            isOrderByHand = request.manualOrderPointIds != null,
         )
     }
 
@@ -196,19 +197,20 @@ class TourPlanner(
             mapProvider = routingContext.provider,
             coordinateSystem = routingContext.responseCoordinateSystem,
             regionDataVersion = regionDataVersion(),
+            isOrderByHand = request.manualOrderPointIds != null,
         )
     }
 
     /**
      * The way on from [currentLocation] through the places not visited yet. They are put in the
-     * order that suits the new position, unless [keepOrder] says that order is the user's own.
+     * order that suits the new position, unless the order is to be kept, as one made by hand is.
      */
     suspend fun replanRemaining(
         plan: TourPlan,
         currentLocation: GeoPoint,
         completedPointIds: Set<String>,
         currentTime: String,
-        keepOrder: Boolean = false,
+        keepOrder: Boolean = plan.isOrderByHand,
     ): TourPlan {
         val remaining = plan.orderedPoints.filterNot { it.id in completedPointIds }
         val originalStart = plan.initialStart ?: plan.legs.firstOrNull()?.from ?: currentLocation

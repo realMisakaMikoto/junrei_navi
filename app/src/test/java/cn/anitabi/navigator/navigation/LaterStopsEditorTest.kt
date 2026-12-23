@@ -1,0 +1,267 @@
+package cn.anitabi.navigator.navigation
+
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TerritoryRegion
+import cn.anitabi.navigator.core.model.TourLeg
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.routing.TourPlanner
+import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.data.network.ApiHttpClient
+import cn.anitabi.navigator.data.repository.TourRepository
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
+import cn.anitabi.navigator.ui.copy.RouteErrorCopy
+import cn.anitabi.navigator.ui.planner.MemoryTourDao
+import cn.anitabi.navigator.ui.planner.RecordedRoutes
+import cn.anitabi.navigator.ui.planner.placesNorthOf
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Changing the later places of a trip while the user goes on with it. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class LaterStopsEditorTest {
+    private val routes = RecordedRoutes()
+    private val dao = MemoryTourDao()
+    private val repository = TourRepository(dao, ApiHttpClient.defaultJson)
+    private val planner = TourPlanner(
+        roadProvider = routes,
+        transitProvider = routes,
+        classifyTerritory = { TerritoryRegion.OTHER },
+        regionDataVersion = { "TEST_ONLY-region-v1" },
+    )
+    private val guidance = FakeGuidance()
+    private var isOffline = false
+    private val editor = LaterStopsEditor(repository, planner, guidance) { isOffline }
+
+    private val places = placesNorthOf(1.0, "first", "second", "third", "fourth")
+    private val plan = walkTo(places)
+    private val onTheWay = NavigationProgress(plan.id, state = NavigationState.NAVIGATING)
+
+    @After
+    fun forgetTheTrip() = NavigationRuntime.set(NavigationRuntimeState())
+
+    @Test
+    fun `a turn made while the new way is looked up does not refuse the change`() = runTest {
+        val turned = onTheWay.copy(stepIndex = 3)
+        begin()
+        editor.move(index = 2, delta = -2)
+
+        saveWhile { goOn(turned) }
+
+        assertFalse(editor.state.value.isOpen)
+        assertEquals(listOf("first", "fourth", "second", "third"), keptOrder())
+        val running = NavigationRuntime.state.value
+        assertEquals("guidance has the new way", keptOrder(), running.plan?.orderedPoints?.map { it.id })
+        assertEquals("and stays where the user is", turned, running.progress)
+        assertTrue(running.isRunning)
+    }
+
+    @Test
+    fun `a place reached meanwhile refuses the change, and saving again is all there is to do`() = runTest {
+        val headingForSecond = onTheWay.copy(legIndex = 1, completedPointIds = setOf("first"))
+        begin()
+        editor.move(index = 2, delta = -2)
+
+        saveWhile { goOn(headingForSecond) }
+
+        val refused = editor.state.value
+        assertEquals(NavigationMessageCopy.EDIT_REFUSED, refused.errorMessage)
+        assertFalse(refused.isSaving)
+        assertEquals("the place ahead is locked now", listOf("fourth", "third"), refused.futurePoints.map { it.id })
+        assertEquals(setOf("first", "second"), refused.lockedPointIds)
+        assertEquals(places.map { it.id }, keptOrder())
+
+        editor.save()
+
+        assertFalse(editor.state.value.isOpen)
+        assertEquals(listOf("first", "second", "fourth", "third"), keptOrder())
+        assertEquals(headingForSecond, NavigationRuntime.state.value.progress)
+    }
+
+    @Test
+    fun `a list opened before a place was reached is brought up to date instead of failing for good`() = runTest {
+        begin()
+        editor.remove("fourth")
+        goOn(onTheWay.copy(legIndex = 1, completedPointIds = setOf("first")))
+
+        editor.save()
+
+        assertEquals(NavigationMessageCopy.EDIT_REFUSED, editor.state.value.errorMessage)
+        assertEquals(listOf("third"), editor.state.value.futurePoints.map { it.id })
+        editor.save()
+        assertEquals(listOf("first", "second", "third"), keptOrder())
+    }
+
+    @Test
+    fun `a trip that ended or was stopped meanwhile can not be changed any more`() = runTest {
+        for (state in listOf(NavigationState.ENDED, NavigationState.PLANNED)) {
+            begin()
+            editor.remove("fourth")
+            NavigationRuntime.update { it.copy(progress = onTheWay.copy(state = state), isRunning = false) }
+
+            editor.save()
+
+            assertEquals(NavigationMessageCopy.EDIT_CLOSED, editor.state.value.errorMessage)
+            assertTrue(editor.state.value.isOpen)
+            assertEquals(places.map { it.id }, keptOrder())
+            assertEquals("nothing was looked up", 0, routes.requests)
+        }
+    }
+
+    @Test
+    fun `guidance that does not take the change over is stopped, and the trip says how to go on`() = runTest {
+        guidance.answer = { TourReloadResult.FAILED }
+        begin()
+        editor.remove("third")
+
+        saveWhile { goOn(onTheWay.copy(stepIndex = 1)) }
+
+        assertFalse(editor.state.value.isOpen)
+        assertEquals(listOf(plan.id), guidance.stopped)
+        assertEquals(listOf("first", "second", "fourth"), keptOrder())
+        val stopped = NavigationRuntime.state.value
+        assertEquals(NavigationMessageCopy.EDIT_SAVED_STOPPED, stopped.errorMessage)
+        assertEquals("said once", "", stopped.instruction)
+        assertEquals(keptOrder(), stopped.plan?.orderedPoints?.map { it.id })
+        assertFalse(stopped.isRunning)
+    }
+
+    @Test
+    fun `another command that has the trip now goes on with what was saved`() = runTest {
+        for (result in listOf(TourReloadResult.SUPERSEDED, TourReloadResult.TIMED_OUT)) {
+            guidance.answer = { result }
+            begin()
+            editor.remove("third")
+
+            editor.save()
+
+            assertEquals(ActiveTourEditUiState(), editor.state.value)
+            assertEquals(emptyList<String>(), guidance.stopped)
+            assertEquals(listOf("first", "second", "fourth"), keptOrder())
+        }
+    }
+
+    @Test
+    fun `a failure is told in plain words and keeps the list`() = runTest {
+        begin()
+        editor.move(index = 2, delta = -2)
+        val changed = editor.state.value.futurePoints
+        isOffline = true
+        routes.failure = ApiException.Network(IOException("TEST_ONLY offline"))
+        editor.save()
+        assertEquals(RouteErrorCopy.OFFLINE, editor.state.value.errorMessage)
+
+        routes.failure = null
+        dao.failWrites = true
+        editor.save()
+        assertEquals(RouteErrorCopy.NOT_SAVED, editor.state.value.errorMessage)
+        assertEquals(changed, editor.state.value.futurePoints)
+        assertFalse(editor.state.value.isSaving)
+    }
+
+    @Test
+    fun `a fixed end stays last whatever is added or moved`() = runTest {
+        val added = PilgrimagePoint("added", "Added", GeoPoint(1.05, 139.0))
+        begin(plan.copy(endPolicy = EndPolicy.FIXED), available = listOf(added))
+        val order = { editor.state.value.futurePoints.map { it.id } }
+
+        editor.add("added")
+        assertEquals(listOf("second", "third", "added", "fourth"), order())
+        editor.move(index = 2, delta = 1)
+        editor.move(index = 3, delta = -1)
+        editor.remove("fourth")
+        assertEquals(listOf("second", "third", "added", "fourth"), order())
+        editor.move(index = 0, delta = 2)
+        editor.remove("third")
+        assertEquals(listOf("added", "second", "fourth"), order())
+        assertEquals("a place taken out can come back", listOf("third"), editor.state.value.addablePoints.map { it.id })
+    }
+
+    private suspend fun begin(started: TourPlan = plan, available: List<PilgrimagePoint> = emptyList()) {
+        repository.save(started, onTheWay)
+        repository.noteRuntimeProgress(onTheWay)
+        NavigationRuntime.set(NavigationRuntimeState(plan = started, progress = onTheWay, isRunning = true))
+        editor.open(available)
+    }
+
+    /** What the running guidance does with a step forward. */
+    private suspend fun goOn(progress: NavigationProgress) {
+        val before = requireNotNull(NavigationRuntime.state.value.progress)
+        repository.noteRuntimeProgress(progress)
+        NavigationRuntime.update { it.copy(progress = progress) }
+        repository.saveProgressOnLatestPlan(requireNotNull(NavigationRuntime.state.value.plan), before, progress)
+    }
+
+    private suspend fun TestScope.saveWhile(somethingHappens: suspend () -> Unit) {
+        val gate = CompletableDeferred<Unit>().also { routes.gate = it }
+        val saving = launch { editor.save() }
+        runCurrent()
+        assertTrue("the way is being looked up", editor.state.value.isSaving)
+        somethingHappens()
+        gate.complete(Unit)
+        saving.join()
+    }
+
+    private suspend fun keptOrder(): List<String> = requireNotNull(repository.get(plan.id)).plan.orderedPoints.map { it.id }
+
+    private fun walkTo(stops: List<PilgrimagePoint>): TourPlan {
+        val start = GeoPoint(1.0, 139.0)
+        return TourPlan(
+            id = "tour",
+            anime = Anime(1, "TEST_ONLY"),
+            selectedPoints = stops,
+            orderedPoints = stops,
+            legs = (listOf(start) + stops.map { it.coordinate }).zipWithNext().mapIndexed { index, (from, to) ->
+                TourLeg(
+                    from = from,
+                    to = to,
+                    mode = TravelMode.WALK,
+                    geometry = listOf(from, to),
+                    steps = emptyList(),
+                    distanceMeters = 100.0,
+                    durationSeconds = 60.0,
+                    source = "TEST_ONLY",
+                    destinationPointId = stops[index].id,
+                )
+            },
+            mode = TravelMode.WALK,
+            objective = RouteObjective.FASTEST,
+            endPolicy = EndPolicy.OPEN,
+            estimatedDurationSeconds = 240.0,
+            attribution = emptyList(),
+            initialStart = start,
+        )
+    }
+
+    /** Loads what is saved, as the service does. */
+    private inner class FakeGuidance : RunningGuidance {
+        val stopped = mutableListOf<String>()
+        var answer: suspend (TourPlan) -> TourReloadResult = { changed ->
+            val saved = requireNotNull(repository.get(changed.id))
+            NavigationRuntime.update { it.copy(plan = saved.plan, progress = saved.progress, isRunning = true) }
+            TourReloadResult.RELOADED
+        }
+
+        override suspend fun reload(plan: TourPlan): TourReloadResult = answer(plan)
+        override fun activeTourId(): String = plan.id
+        override fun stop(plan: TourPlan) {
+            stopped += plan.id
+        }
+    }
+}

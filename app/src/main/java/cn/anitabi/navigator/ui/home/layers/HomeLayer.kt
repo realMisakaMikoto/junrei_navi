@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -35,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -60,14 +60,17 @@ import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.WorkChip
 import cn.anitabi.navigator.ui.design.pressScale
 import cn.anitabi.navigator.ui.design.rowMotion
-import cn.anitabi.navigator.ui.home.HOME_NEARBY_LIMIT
 import cn.anitabi.navigator.ui.home.HomeActions
 import cn.anitabi.navigator.ui.home.HomeDataStatus
 import cn.anitabi.navigator.ui.home.OngoingTrip
 import cn.anitabi.navigator.ui.home.areaWorks
 import cn.anitabi.navigator.ui.home.homeCities
 import cn.anitabi.navigator.ui.home.homeDataStatus
+import cn.anitabi.navigator.ui.home.homeNearby
 import cn.anitabi.navigator.ui.home.recentWorks
+import cn.anitabi.navigator.ui.trips.NextTripRow
+import cn.anitabi.navigator.ui.trips.nextTrip
+import java.time.Instant
 
 internal fun homeLayer(ctx: LayerContext) = LayerSlots(
     header = { HomeHeader(ctx.actions) },
@@ -107,7 +110,7 @@ internal fun SearchCapsule(hint: String, onClick: () -> Unit, modifier: Modifier
     ) {
         Icon(Icons.Rounded.Search, contentDescription = null, tint = c.inkMuted, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(Space.s))
-        Text(hint, style = MaterialTheme.typography.bodyLarge, color = c.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(hint, Modifier.padding(vertical = Space.xs), style = MaterialTheme.typography.bodyLarge, color = c.inkMuted)
     }
 }
 
@@ -115,26 +118,18 @@ internal fun SearchCapsule(hint: String, onClick: () -> Unit, modifier: Modifier
 private fun HomeBody(ctx: LayerContext) {
     val d = ctx.discovery
     val actions = ctx.actions
-    val area = remember(d.visibleIds, d.pointsById, ctx.subjects) { areaWorks(d.visibleIds, d.pointsById, ctx.subjects) }
+    val area = remember(d.areaIds, d.pointsById, ctx.subjects) { areaWorks(d.areaIds, d.pointsById, ctx.subjects) }
     val recent = remember(d.recentSubjectIds, ctx.subjects) { recentWorks(d.recentSubjectIds, ctx.subjects) }
     val cities = remember(d.data.snapshot?.subjects) { homeCities(d.data.snapshot?.subjects.orEmpty()) }
-    val nearbyLoading = d.nearbyKey != null && d.shownNearby == null
-    val nearby = d.shownNearby?.entries.orEmpty().take(HOME_NEARBY_LIMIT).mapNotNull { entry ->
-        d.pointsById[entry.pointId]?.let { it to entry.distanceMeters }
-    }
-    val status = homeDataStatus(d.data)
+    val nearby = homeNearby(d)
+    val next = remember(ctx.ui.saved.trips) { nextTrip(ctx.ui.saved.trips, Instant.now()) }
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
         ctx.ui.ongoing?.let { trip -> item(key = "ongoing") { OngoingRow(trip, actions.onResumeNavigation, rowMotion()) } }
-        when (status) {
-            HomeDataStatus.LOADING -> item(key = "status") { Notice(CommonCopy.LOADING, rowMotion()) }
-            HomeDataStatus.FAILED -> item(key = "status") {
-                NoticeAction(WorkCopy.COULD_NOT_LOAD, CommonCopy.RETRY, actions.onRefresh, rowMotion(), warning = true)
-            }
-            HomeDataStatus.OFFLINE -> item(key = "status") { Notice(HomeCopy.OFFLINE, rowMotion()) }
-            HomeDataStatus.PARTIAL -> item(key = "status") { Notice(HomeCopy.PARTIAL, rowMotion()) }
-            HomeDataStatus.READY -> Unit
+        if (ctx.ui.ongoing == null && next != null) item(key = "next") {
+            NextTripRow(next, { actions.onSavedTrip(next.tour.storedTour.id) }, rowMotion())
         }
+        dataStatus(homeDataStatus(d.data), actions.onRefresh)
         if (area.isNotEmpty()) {
             item(key = "area-title") { SectionTitle(HomeCopy.AREA, rowMotion()) }
             item(key = "area") {
@@ -148,27 +143,7 @@ private fun HomeBody(ctx: LayerContext) {
                 }
             }
         }
-        if (d.location == null) {
-            item(key = "nearby-title") { SectionTitle(HomeCopy.NEARBY, rowMotion()) }
-            item(key = "nearby-off") { NoticeAction(HomeCopy.NEARBY_OFF, HomeCopy.NEARBY_ON, actions.onLocate, rowMotion()) }
-        } else if (nearbyLoading || nearby.isNotEmpty()) {
-            item(key = "nearby-title") { SectionTitle(HomeCopy.NEARBY, rowMotion()) }
-            if (nearbyLoading) item(key = "nearby-loading") { Notice(CommonCopy.LOADING, rowMotion()) }
-            else items(nearby, key = { "nearby:" + it.first.id }) { (point, meters) ->
-                val subject = ctx.subjects[point.subjectId]
-                SpotRow(
-                    id = point.id,
-                    title = point.displayName,
-                    subtitle = listOfNotNull(CommonCopy.straightDistance(meters), subject?.name).joinToString(" · "),
-                    imageUrl = point.imageUrl,
-                    selected = point.id in ctx.selectedIds,
-                    color = workColor(subject?.color, point.subjectId),
-                    onOpen = { actions.onPoint(point.id, false) },
-                    onToggle = { actions.onTogglePoint(point) },
-                    modifier = rowMotion(),
-                )
-            }
-        }
+        if (nearby != null) nearbySection(ctx, nearby)
         if (recent.isNotEmpty()) {
             item(key = "recent-title") { SectionTitle(HomeCopy.RECENT, rowMotion()) }
             items(recent, key = { "recent:" + it.id }) { subject ->
@@ -177,7 +152,8 @@ private fun HomeBody(ctx: LayerContext) {
                 }
             }
         }
-        if (cities.isNotEmpty()) {
+        // A city is a place to take the map to, so there is none to offer while the map is not there.
+        if (cities.isNotEmpty() && !d.listMode) {
             item(key = "cities-title") { SectionTitle(HomeCopy.CITIES, rowMotion()) }
             item(key = "cities") {
                 ChipRow(rowMotion()) { cities.forEach { city -> PlainChip(city.name, { actions.onCity(city.toDiscoveryCity()) }, count = city.workCount) } }
@@ -195,15 +171,36 @@ private fun HomeBody(ctx: LayerContext) {
     }
 }
 
-/** The trip under way, on its own block so it is the first thing seen. */
+/** The one row about the places as a whole, while there is something to say about them. */
+private fun LazyListScope.dataStatus(status: HomeDataStatus, onRefresh: () -> Unit) {
+    if (status == HomeDataStatus.READY) return
+    item(key = "status") {
+        when (status) {
+            HomeDataStatus.LOADING -> Notice(CommonCopy.LOADING, rowMotion())
+            HomeDataStatus.FAILED -> NoticeAction(WorkCopy.COULD_NOT_LOAD, CommonCopy.RETRY, onRefresh, rowMotion(), warning = true)
+            HomeDataStatus.OFFLINE -> NoticeAction(HomeCopy.OFFLINE, CommonCopy.RETRY, onRefresh, rowMotion())
+            HomeDataStatus.PARTIAL -> Notice(HomeCopy.PARTIAL, rowMotion())
+            HomeDataStatus.STALE -> NoticeAction(HomeCopy.STALE, CommonCopy.RETRY, onRefresh, rowMotion())
+            HomeDataStatus.READY -> Unit
+        }
+    }
+}
+
+/**
+ * The trip under way, on its own block so it is the first thing seen. In large text the way back
+ * goes below the trip's name, which would otherwise be left with a few characters a line.
+ */
 @Composable
 internal fun OngoingRow(trip: OngoingTrip, onResume: () -> Unit, modifier: Modifier = Modifier) {
+    val isBelow = isLargeText()
     RowGroup(modifier.padding(top = Space.xs, bottom = Space.xs)) {
         ListRow(
             title = trip.title,
             onClick = onResume,
             subtitle = listOf(HomeCopy.ONGOING, TripsCopy.progress(trip.done, trip.total)).joinToString(" · "),
-            trailing = { TextAction(HomeCopy.BACK_TO_NAV, onResume) },
+            trailing = if (isBelow) null else ({ TextAction(HomeCopy.BACK_TO_NAV, onResume) }),
         )
+        // The action keeps room around its own words, and with that they start where the name does.
+        if (isBelow) TextAction(HomeCopy.BACK_TO_NAV, onResume, Modifier.padding(start = Space.xxs, bottom = Space.xxs))
     }
 }

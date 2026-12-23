@@ -6,14 +6,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.routing.RouteSource
 import cn.anitabi.navigator.data.network.ApiException
@@ -22,12 +25,18 @@ import cn.anitabi.navigator.data.network.direct.UsageCounter
 import cn.anitabi.navigator.security.ApiKey
 import cn.anitabi.navigator.security.ApiKeys
 import cn.anitabi.navigator.security.KeyService
+import cn.anitabi.navigator.ui.NoWebApp
 import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.assertIsWhole
 import cn.anitabi.navigator.ui.copy.KeyCopy
+import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.setContentIn
+import cn.anitabi.navigator.ui.textLayout
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -41,7 +50,9 @@ class RouteServiceScreenTest {
 
     private fun show() = composeRule.setContent {
         AnitabiTheme {
-            CompositionLocalProvider(LocalClipboard provides clipboard) { RouteServiceScreen(desk, onBack = {}) }
+            CompositionLocalProvider(LocalClipboard provides clipboard, LocalUriHandler provides NoWebApp) {
+                RouteServiceScreen(desk, onBack = {})
+            }
         }
     }
 
@@ -64,6 +75,35 @@ class RouteServiceScreenTest {
         assertEquals(RouteSource.OWN_SERVER, desk.source())
         listOf(SERVER, MAPBOX).forEach { composeRule.onNodeWithTag(TestTags.keyPaste(it)).assertExists() }
         listOf(AMAP, GOOGLE).forEach { composeRule.onNodeWithTag(TestTags.keyPaste(it)).assertDoesNotExist() }
+    }
+
+    @Test
+    fun theChoiceStandsUnderItsOwnLabelAsEveryGroupOfSettingsDoes() {
+        show()
+        val title = composeRule.onNodeWithText(KeyCopy.TITLE).fetchSemanticsNode().boundsInRoot
+        val label = composeRule.onNodeWithText(KeyCopy.CHOICE).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val first = composeRule.onNodeWithTag(TestTags.routeSource("OFFICIAL")).fetchSemanticsNode().boundsInRoot
+        assertTrue(title.bottom < label.top)
+        assertTrue(label.bottom < first.top)
+    }
+
+    @Test
+    fun theHelpPageSaysOnTheSpotWhenNoAppCanShowIt() {
+        desk.choose(RouteSource.OWN_SERVER)
+        show()
+        composeRule.onNodeWithText(KeyCopy.HOW_TO_SERVER).performScrollTo().performClick()
+        composeRule.onNode(hasText(KeyCopy.HOW_TO_SERVER) and hasText(SettingsCopy.NO_WEB_APP)).assertIsDisplayed()
+    }
+
+    @Test
+    fun aLongServerNameWrapsAndLeavesItsLabelOnOneLine() {
+        val host = "routes-for-the-whole-pilgrimage-club.example.org"
+        desk.choose(RouteSource.OWN_SERVER)
+        desk.state.value = mapOf(KeyService.OWN_SERVER to ApiKey("https://$host#${"TEST_ONLY_".repeat(4)}"))
+        composeRule.setContentIn(360.dp, 720.dp) { RouteServiceScreen(desk, onBack = {}) }
+
+        composeRule.onNodeWithText(host).performScrollTo().assertIsWhole()
+        assertEquals(1, composeRule.onNodeWithText(KeyCopy.SERVER).textLayout().lineCount)
     }
 
     @Test

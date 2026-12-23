@@ -35,6 +35,7 @@ fun TourPlanner.planForExternalMap(request: RoadPlanRequest): TourPlan = TourPla
     state = NavigationState.PLANNED,
     mapProvider = routeProvider(request.mode, request.start, request.selectedPoints),
     regionDataVersion = regionDataVersion(),
+    isOrderByHand = request.manualOrderPointIds != null,
 ).forExternalMap()
 
 /** As for a road journey. The map app only plans for now, so the chosen time is kept but not used. */
@@ -65,6 +66,7 @@ fun TourPlanner.planForExternalMap(request: TransitPlanRequest): TourPlan = Tour
     state = NavigationState.PLANNED,
     mapProvider = routeProvider(TravelMode.TRANSIT, request.start, request.selectedPoints),
     regionDataVersion = regionDataVersion(),
+    isOrderByHand = request.manualOrderPointIds != null,
 ).forExternalMap()
 
 private fun List<PilgrimagePoint>.startPoint(id: String?): List<PilgrimagePoint> = filter { it.id == id }

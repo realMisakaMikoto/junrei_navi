@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -22,6 +25,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +44,7 @@ import cn.anitabi.navigator.core.model.placeNameOf
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
+import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.design.ChoiceRow
 import cn.anitabi.navigator.ui.design.DialogAction
 import cn.anitabi.navigator.ui.design.InkButton
@@ -72,6 +77,7 @@ internal fun settingsLayers(
     state: PlannerUiState,
     layer: PlannerLayer,
     actions: PlannerActions,
+    place: SettingsPlace,
     open: (PlannerLayer) -> Unit,
     back: () -> Unit,
 ): LayerSlots = when (layer) {
@@ -84,29 +90,35 @@ internal fun settingsLayers(
                 onClose = actions.onBack,
             )
         },
-        body = { SettingsBody(state, actions, open) },
+        body = { SettingsBody(state, actions, place) { option -> place.leave(); open(option) } },
         footer = { GenerateAction(state, actions) },
     )
     PlannerLayer.START -> optionLayer(PlannerCopy.START, back) { StartChoices(state, actions, back) }
     PlannerLayer.END -> optionLayer(PlannerCopy.END, back) { EndChoices(state, actions, back) }
-    PlannerLayer.ORDER -> optionLayer(PlannerCopy.ORDER, back) { OrderChoices(state, actions, back) }
+    PlannerLayer.ORDER -> LayerSlots(
+        header = { OptionHeader(PlannerCopy.ORDER, back) },
+        body = { OrderChoices(state, actions, back) },
+    )
     PlannerLayer.STAY -> optionLayer(PlannerCopy.STAY_QUESTION, back) { StayChoices(state, actions, back) }
     PlannerLayer.TIME -> optionLayer(PlannerCopy.TIME, back) { TimeChoices(state, actions, back) }
     PlannerLayer.PREFS -> optionLayer(PlannerCopy.PREFS, back) { PreferenceChoices(state, actions, back) }
 }
 
 private fun optionLayer(title: String, back: () -> Unit, content: @Composable ColumnScope.() -> Unit) = LayerSlots(
-    header = { SheetHeader(title, actions = { TextAction(CommonCopy.DONE, back) }) },
+    header = { OptionHeader(title, back) },
     body = { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), content = content) },
 )
 
 @Composable
-private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, open: (PlannerLayer) -> Unit) {
+private fun OptionHeader(title: String, back: () -> Unit) = SheetHeader(title, actions = { TextAction(CommonCopy.DONE, back) })
+
+@Composable
+private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, place: SettingsPlace, open: (PlannerLayer) -> Unit) {
     val presentation = plannerTransitPresentation(state.mode)
     val zone = transitZone(state.transitZoneId)
-    val scroll = rememberScrollState()
-    ScrollToError(state) { scroll.animateScrollTo(0) }
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).testTag(TestTags.PLANNER_SETTINGS)) {
+    LaunchedEffect(place) { place.comeBack() }
+    ScrollToError(state) { place.scroll.animateScrollTo(0) }
+    Column(Modifier.fillMaxSize().verticalScroll(place.scroll).testTag(TestTags.PLANNER_SETTINGS)) {
         PlannerRouteError(state, actions.onUseExternalMap, actions.onOpenSettings, Modifier.padding(bottom = Space.m))
         Segmented(
             options = MODES.map(::modeLabel),
@@ -179,10 +191,22 @@ private fun PlaceChoice(point: PilgrimagePoint, selected: Boolean, enabled: Bool
     ChoiceRow(place.name, selected, onClick, subtitle = place.work, enabled = enabled, leading = { Thumb(point.imageUrl) })
 }
 
+/** Who puts the places in order. The user's own order is shown right here, where it can also be changed. */
 @Composable
 private fun OrderChoices(state: PlannerUiState, actions: PlannerActions, back: () -> Unit) {
-    ChoiceRow(PlannerCopy.ORDER_MINE, state.manualOrderRequested, back, enabled = !state.isLoading)
-    ChoiceRow(PlannerCopy.ORDER_AUTO, !state.manualOrderRequested, { actions.onAutomaticOrder(); back() }, enabled = !state.isLoading)
+    val list = rememberLazyListState()
+    val order = rememberStopOrder(state, list, actions.onMove)
+    val enabled = !state.isLoading
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = Space.m)) {
+        item(key = "order:mine") { ChoiceRow(PlannerCopy.ORDER_MINE, state.manualOrderRequested, back, enabled = enabled) }
+        item(key = "order:auto") {
+            ChoiceRow(PlannerCopy.ORDER_AUTO, !state.manualOrderRequested, { actions.onAutomaticOrder(); back() }, enabled = enabled)
+        }
+        if (state.manualOrderRequested && state.draftOrder.size > 1) {
+            item(key = "order:title") { SectionTitle(PreviewCopy.ORDER) }
+            stopOrder(state, order)
+        }
+    }
 }
 
 @Composable

@@ -1,5 +1,7 @@
 package cn.anitabi.navigator.ui.copy
 
+import cn.anitabi.navigator.core.model.MapProvider
+
 /** Why the map cannot show where the user is. One sentence each. */
 object MessageCopy {
     const val NO_LOCATION = "暂时拿不到位置，地下和室内可以在系统设置里打开网络定位"
@@ -12,12 +14,6 @@ object MessageCopy {
 object RouteErrorCopy {
     const val SIGN_IN = "没能连上路线服务，请检查网络后重试"
     const val BAD_REQUEST = "时间或地点有问题，请检查后重试"
-
-    /**
-     * The official server's, shared by everyone who uses the app. Some services count by the day,
-     * others by the month. A user's own key or server has its own sentence in [KeyCopy].
-     */
-    const val QUOTA = "大家共用的路线查询次数用完了，最晚下个月初恢复，不会产生费用；也可以在设置的“路线服务”里改用自己的 Key"
     const val RATE_LIMITED = "查询太频繁，请稍后再试"
     const val UPSTREAM = "地图服务暂时不可用，请稍后再试"
     const val MIXED_MAPS = "起点和所有地点要在同一张地图的范围里"
@@ -45,6 +41,20 @@ object RouteErrorCopy {
     const val NO_DETAILS = "没有路线详情"
     const val START = "起点"
     const val END = "终点"
+
+    /**
+     * The official server refused, and [asked] was to plan the route. Google routes are limited for
+     * each phone by the day and for everyone by the month, AMap's for everyone by the day and by the
+     * month. A user's own key or server has its own sentence in [KeyCopy].
+     */
+    internal fun quota(asked: MapProvider?, resets: QuotaResets): String {
+        val back = when (asked) {
+            MapProvider.GOOGLE -> resets.either("这台手机每天的次数", "大家每月共用的次数")
+            MapProvider.AMAP -> resets.either("大家每天共用的次数", "每月共用的次数")
+            else -> resets.either("每天的次数", "每月的次数")
+        }
+        return "路线查询次数用完了，$back；也可以改用自己的 Key"
+    }
 
     fun segment(number: Int, count: Int) = "第 $number/$count 段在这个时间找不到公交或步行路线，请换个时间、顺序或出行方式"
     fun segmentMissing(number: Int, count: Int) = "第 $number/$count 段找不到公交或步行路线"
@@ -90,7 +100,7 @@ object MapCopy {
     const val KEPT = "地点、行程和导航进度都还在，请稍后重试"
 }
 
-/** The transit timeline in the route preview. */
+/** Rides and the walks between them, in the route preview and while navigating. */
 object TransitCopy {
     const val TITLE = "公交路线"
     const val WHOLE_TRIP = "步行和换乘"
@@ -99,7 +109,6 @@ object TransitCopy {
     const val NEXT_STOP = "下一个地点"
     const val BACK_TO_START = "回到起点"
     const val WALK = "步行"
-    const val WALK_LINK = "步行接驳"
     const val REALTIME = "实时"
     const val TRANSIT = "公共交通"
     const val TAXI = "打车"
@@ -107,10 +116,19 @@ object TransitCopy {
     const val SHOW_DETAILS = "查看详情"
     const val HIDE_DETAILS = "收起详情"
     const val SUBWAY = "地铁"
+    const val LIGHT_RAIL = "轻轨"
     const val TRAM = "有轨电车"
-    const val RAIL = "铁路"
+    const val MONORAIL = "单轨电车"
+
+    /** Commuter trains and express trains alike, in Japan as on the mainland. */
+    const val TRAIN = "列车"
+    const val COACH = "长途巴士"
     const val BUS = "公交"
     const val FERRY = "轮渡"
+    const val CABLE_CAR = "缆车"
+
+    /** Heads the stops a ride only passes. */
+    const val PASSING = "途经"
 
     /** Google asks apps to say that its walking and cycling routes are still in beta. */
     const val BETA_NOTICE = "Google 地图的步行和骑行路线仍是测试版，请以现场道路和交通规则为准"
@@ -119,12 +137,13 @@ object TransitCopy {
     fun count(n: Int) = "$n 个"
     fun towards(direction: String) = "开往 $direction"
     fun rides(n: Int) = "$n 段"
-    fun via(lines: String) = "途经 $lines"
-    fun moreLines(n: Int) = "等 $n 条线路"
+    fun moreRides(n: Int) = "另有 $n 段"
     fun goTo(destination: String) = "前往 $destination"
     fun about(duration: String, distance: String) = "约 $duration · $distance"
-    fun viaStops(n: Int) = "途经 $n 站"
+
+    /** The stop to get off at is one of them, as the route services count. */
+    fun rideStops(n: Int) = "坐 $n 站"
     fun boardPlatform(platform: String) = "上车站台 $platform"
     fun alightPlatform(platform: String) = "下车站台 $platform"
-    fun passing(stops: String) = "经过 $stops"
+    fun passing(stops: String) = "$PASSING $stops"
 }
