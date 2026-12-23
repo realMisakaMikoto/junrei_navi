@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.placesInOrder
 import cn.anitabi.navigator.core.model.reachedCount
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.TestTags
@@ -47,7 +48,6 @@ import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
-import cn.anitabi.navigator.ui.map.firstStopNumber
 import cn.anitabi.navigator.ui.planner.ExternalMapAction
 
 private val COMPACT_PANEL_HEIGHT = 360.dp
@@ -240,10 +240,13 @@ private fun CardNews(plan: TourPlan, state: NavigationRuntimeState) {
     }
 }
 
-/** The places in their order. Those still ahead can be changed while the trip is under way. */
+/**
+ * Every place of the trip in its order, also those reached before the way was planned again. The
+ * ones still ahead can be changed while the trip is under way.
+ */
 @Composable
 private fun PlacesOfTrip(plan: TourPlan, state: NavigationRuntimeState, onEditFuture: () -> Unit) {
-    val progress = state.progress
+    val reached = state.progress?.completedPointIds.orEmpty()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         SectionTitle(NavigationCopy.STOPS, Modifier.weight(1f))
         if (canEditFutureStops(plan, state)) {
@@ -251,10 +254,9 @@ private fun PlacesOfTrip(plan: TourPlan, state: NavigationRuntimeState, onEditFu
         }
     }
     TripStopList(
-        points = plan.orderedPoints,
-        completedIds = progress?.completedPointIds.orEmpty(),
-        currentId = headedForId(plan, state).takeUnless { isTerminal(progress?.state) },
-        firstNumber = firstStopNumber(plan, progress?.completedPointIds.orEmpty()),
+        points = plan.placesInOrder(reached),
+        completedIds = reached,
+        currentId = headedForId(plan, state).takeUnless { isTerminal(state.progress?.state) },
     )
 }
 

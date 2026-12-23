@@ -150,6 +150,19 @@ class NavigationScreenTest {
     }
 
     @Test
+    fun placesReachedBeforeTheWayWasPlannedAgainKeepTheirRowAndNumber() {
+        val atTheEnd = atStop(legIndex = 1)
+        val plannedAgain = plan().let { it.copy(orderedPoints = listOf(second), legs = it.legs.drop(1)) }
+        state = atTheEnd.copy(plan = plannedAgain, progress = atTheEnd.progress?.copy(legIndex = 0))
+        show()
+
+        composeRule.onNodeWithText("合成站一").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1").assertIsDisplayed()
+        composeRule.onNodeWithText("2").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText(NavigationCopy.STOP_DONE).assertCountEquals(2)
+    }
+
+    @Test
     fun aMovedMapOffersTheWayBackToTheUser() {
         show()
         composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).assertDoesNotExist()
