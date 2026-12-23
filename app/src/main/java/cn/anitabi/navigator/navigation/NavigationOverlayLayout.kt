@@ -45,7 +45,28 @@ internal data class NavigationOverlaySizing(
     /** At the edge the ball loses a part of its width, as if it were half way out of the screen. */
     val dockedBubbleWidth: Int,
     val initialTopOffset: Int,
-)
+) {
+    /**
+     * The panel's words grow with the font, its buttons are high enough already. So in the largest text
+     * it needs a good half more height and a third more width. The ball does not grow.
+     */
+    fun forFontScale(fontScale: Float): NavigationOverlaySizing {
+        val extra = (fontScale - 1f).coerceIn(0f, 1f)
+        fun wider(size: Int) = (size * (1f + extra * EXTRA_WIDTH)).roundToInt()
+        fun higher(size: Int) = (size * (1f + extra * EXTRA_HEIGHT)).roundToInt()
+        return copy(
+            defaultPanelWidth = wider(defaultPanelWidth),
+            defaultPanelHeight = higher(defaultPanelHeight),
+            minimumPanelWidth = wider(minimumPanelWidth),
+            minimumPanelHeight = higher(minimumPanelHeight),
+        )
+    }
+
+    private companion object {
+        const val EXTRA_WIDTH = 0.35f
+        const val EXTRA_HEIGHT = 0.6f
+    }
+}
 
 internal data class NavigationOverlayPosition(
     val horizontalFraction: Float,

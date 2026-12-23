@@ -21,7 +21,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import cn.anitabi.navigator.R
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
-import kotlin.math.min
 
 /** What the buttons and handles of the floating window do. */
 internal interface NavigationOverlayActions {
@@ -73,8 +72,8 @@ internal class NavigationOverlayViews(
         val panel = column().apply { setPadding(0, 0, 0, dp(4)) }
         root.addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
-        val title = label(size = 16f, color = palette.text, lines = 1, strong = true)
-        panel.addView(header(title), LinearLayout.LayoutParams(MATCH_PARENT, dp(48)))
+        val title = label(size = 16f, color = palette.text, lines = 2, strong = true).apply { minimumHeight = dp(48) }
+        panel.addView(header(title), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         val summary = label(size = 14f, color = palette.supportingText, lines = 2)
         val status = label(size = 14f, color = palette.supportingText, lines = 3)
@@ -113,8 +112,8 @@ internal class NavigationOverlayViews(
             isClickable = true
             contentDescription = ExternalMapCopy.OVERLAY_MOVE
             setOnClickListener { actions.onChangeCorner() }
-            addView(OverlayDragGripView(context, palette.supportingText), LinearLayout.LayoutParams(dp(24), MATCH_PARENT))
-            addView(title, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+            addView(OverlayDragGripView(context, palette.supportingText), LinearLayout.LayoutParams(dp(24), dp(48)))
+            addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
         actions.dragToMove(dragRegion)
         val collapse = ImageButton(context).apply {
@@ -126,7 +125,7 @@ internal class NavigationOverlayViews(
         }
         return row().apply {
             setPadding(dp(8), 0, 0, 0)
-            addView(dragRegion, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+            addView(dragRegion, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(collapse, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
     }
@@ -149,11 +148,8 @@ internal class NavigationOverlayViews(
         }
     }
 
-    /** The window does not grow with the font, and beyond this size these three would cut their words. */
-    private fun smallButton(label: String, onClick: () -> Unit): Button = button(label, isMain = false, onClick).apply {
-        maxLines = 1
-        setTextSize(TypedValue.COMPLEX_UNIT_PX, min(textSize, dp(21).toFloat()))
-    }
+    private fun smallButton(label: String, onClick: () -> Unit): Button =
+        button(label, isMain = false, onClick).apply { maxLines = 1 }
 
     private fun buildBubble(root: FrameLayout): NavigationOverlayContent {
         val radius = dp(NavigationOverlayScreen.BUBBLE_SIZE_DP) / 2
