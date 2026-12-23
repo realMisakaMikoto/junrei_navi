@@ -4,11 +4,9 @@ import android.content.Context
 import android.util.Log
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,11 +18,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -40,7 +38,6 @@ import cn.anitabi.navigator.ui.copy.MapCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.OutlineButton
-import cn.anitabi.navigator.ui.design.Space
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -67,6 +64,8 @@ internal fun MapLibreMapView(
     onViewportSizeChanged: (width: Int, height: Int) -> Unit = { _, _ -> },
     /** Whether the map has been moved to where it is meant to open; it stays hidden until then. */
     isPlaced: Boolean = true,
+    /** What covers the map; the message in place of a map that failed keeps clear of it. */
+    messagePadding: PaddingValues = PaddingValues(),
 ) {
     val context = LocalContext.current
     val trace = LocalDiscoveryTrace.current
@@ -95,7 +94,7 @@ internal fun MapLibreMapView(
         }
     }
     if (unavailable) {
-        MapUnavailablePanel(modifier) { attempt += 1 }
+        MapFailedMessage(messagePadding, modifier) { attempt += 1 }
         return
     }
     requireNotNull(mapView)
@@ -113,6 +112,8 @@ internal fun MapLibreMapView(
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = mapAlpha })
     }
 
+    // A map without a style has no tiles to give back.
+    if (styleShown) ReleaseMapMemory(mapView)
     DisposableEffect(lifecycle, mapView) {
         var started = false
         var resumed = false
@@ -192,15 +193,11 @@ private fun createMapView(context: Context): MapView {
 }
 
 @Composable
-private fun MapUnavailablePanel(modifier: Modifier, onRetry: () -> Unit) {
+private fun MapFailedMessage(padding: PaddingValues, modifier: Modifier, onRetry: () -> Unit) {
     val c = LocalAppColors.current
-    Column(
-        modifier = modifier.background(c.surfaceMuted).fillMaxSize().padding(Space.xxl),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(MapCopy.MAP_DOWN, style = MaterialTheme.typography.titleMedium, color = c.ink)
-        Text(MapCopy.KEPT, style = MaterialTheme.typography.bodyMedium, color = c.inkMuted, modifier = Modifier.padding(top = Space.s))
-        OutlineButton(CommonCopy.RETRY, onRetry, Modifier.padding(top = Space.l))
+    MapMessage(padding, modifier) {
+        Text(MapCopy.MAP_DOWN, style = MaterialTheme.typography.titleMedium, color = c.ink, textAlign = TextAlign.Center)
+        Text(MapCopy.KEPT, style = MaterialTheme.typography.bodyMedium, color = c.inkMuted, textAlign = TextAlign.Center)
+        OutlineButton(CommonCopy.RETRY, onRetry)
     }
 }

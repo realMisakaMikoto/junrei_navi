@@ -162,7 +162,7 @@ internal fun NavigationScreen(
             wide = wide,
             layerKey = kind.key,
             background = { insets ->
-                background(kind, PaddingValues(start = insets.start, top = bannerHeight, bottom = insets.settledBottom), map)
+                background(kind, PaddingValues(insets.start, top = bannerHeight, end = insets.end, bottom = insets.settledBottom), map)
             },
             overlay = { insets -> NavigationOverlay(shown, state, kind, map, settings, insets, wide) { bannerHeight = it } },
             header = slots.header,
@@ -195,7 +195,7 @@ private fun NavigationBackground(
                 content = content,
                 modifier = Modifier.fillMaxSize(),
                 padding = padding,
-                guidance = mapGuidance(plan, state, kind, map.view, isHeadingUp),
+                guidance = mapGuidance(plan, state, kind, map.view, isHeadingUp, map.overviewRequest),
                 onMovedByUser = { map.view = GuidanceView.FREE },
                 onBearing = { map.bearing = it },
             )

@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -20,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,6 +45,7 @@ import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.rememberLast
+import cn.anitabi.navigator.ui.map.FRAME_MARGIN
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 import kotlinx.coroutines.delay
@@ -61,8 +64,18 @@ internal class GuidanceMapState(private val initial: GuidanceView) {
     var view by mutableStateOf(initial)
     var bearing by mutableFloatStateOf(0f)
 
+    /** How often [showOverview] was asked for. */
+    var overviewRequest by mutableIntStateOf(0)
+        private set
+
     /** The map is neither on the user nor where the screen had put it. */
     val isAway: Boolean get() = view != GuidanceView.FOLLOW && view != initial
+
+    /** Shows the whole way, also when the map is on it already: the user may have walked out of it since. */
+    fun showOverview() {
+        view = GuidanceView.OVERVIEW
+        overviewRequest++
+    }
 }
 
 /** Kept clear around floating things inside the part that moves, so their shadow moves with them. */
@@ -70,6 +83,24 @@ private val FLOAT_INSET = Space.m
 
 /** The map's own credit stands at the start of the edge above the card. */
 private val PILL_START = 44.dp
+
+/** Half a marker and a little air: what a place needs to be seen beside something that floats. */
+private val MARKER_ROOM = 20.dp
+
+/**
+ * What an overview of the way keeps clear. The buttons take the end side, and where the user
+ * [canComeBack] from it, the pill that does it lies along the edge above the card.
+ */
+internal fun overviewMargins(canComeBack: Boolean): PaddingValues {
+    val floating = FLOAT_INSET + Size.touch + MARKER_ROOM
+    return PaddingValues(
+        start = FRAME_MARGIN,
+        top = FRAME_MARGIN,
+        end = floating,
+        bottom = if (canComeBack) floating else FRAME_MARGIN,
+    )
+}
+
 private val BANNER_MAX_WIDTH = 440.dp
 
 /**
@@ -89,11 +120,11 @@ internal fun BoxScope.NavigationOverlay(
     onBannerHeight: (Dp) -> Unit,
 ) {
     val banner = navigationBanner(plan, state, rememberNewProblem(state.errorMessage))
-    FloatingBanner(banner, insets.start, Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter), onBannerHeight)
+    FloatingBanner(banner, insets, Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter), onBannerHeight)
     if (kind == NavigationKind.RECOVER) return
 
     val isAfloat = wide || !insets.expanded
-    val bottom = if (wide) Space.l else insets.liveBottom + Space.m
+    val bottom = insets.liveBottom + if (wide) Space.l else Space.m
     AnimatedVisibility(
         isAfloat && map.isAway && state.currentLocation != null,
         Modifier.align(Alignment.BottomStart).padding(start = insets.start, bottom = bottom - FLOAT_INSET),
@@ -115,13 +146,13 @@ internal fun BoxScope.NavigationOverlay(
             settings,
             canTurn = state.isRunning && kind == NavigationKind.ROAD,
             hasVoice = state.isRunning,
-            Modifier.padding(start = FLOAT_INSET, top = FLOAT_INSET, end = FLOAT_INSET, bottom = bottom),
+            Modifier.padding(start = FLOAT_INSET, top = FLOAT_INSET, end = insets.end + FLOAT_INSET, bottom = bottom),
         )
     }
 }
 
 @Composable
-private fun FloatingBanner(banner: NavigationBanner?, start: Dp, modifier: Modifier, onHeight: (Dp) -> Unit) {
+private fun FloatingBanner(banner: NavigationBanner?, insets: SheetInsets, modifier: Modifier, onHeight: (Dp) -> Unit) {
     val density = LocalDensity.current
     LaunchedEffect(banner == null) { if (banner == null) onHeight(0.dp) }
     // It leaves still saying what it said last.
@@ -132,7 +163,7 @@ private fun FloatingBanner(banner: NavigationBanner?, start: Dp, modifier: Modif
             shown,
             Modifier
                 .onSizeChanged { if (banner != null) onHeight(with(density) { it.height.toDp() }) }
-                .padding(start = start)
+                .padding(start = insets.start, end = insets.end)
                 .statusBarsPadding()
                 .padding(start = FLOAT_INSET, top = Space.s, end = FLOAT_INSET, bottom = FLOAT_INSET)
                 .widthIn(max = BANNER_MAX_WIDTH),
@@ -168,9 +199,7 @@ private fun GuidanceControls(
                 TestTags.NAVIGATION_VOICE,
             ) { settings.onVoiceChange(!settings.isVoiceOn) }
         }
-        ControlButton(Icons.Rounded.ZoomOutMap, GuidanceCopy.OVERVIEW, TestTags.NAVIGATION_OVERVIEW) {
-            map.view = GuidanceView.OVERVIEW
-        }
+        ControlButton(Icons.Rounded.ZoomOutMap, GuidanceCopy.OVERVIEW, TestTags.NAVIGATION_OVERVIEW, onClick = map::showOverview)
     }
 }
 

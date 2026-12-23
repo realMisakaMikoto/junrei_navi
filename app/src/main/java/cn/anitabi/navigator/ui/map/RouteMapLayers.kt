@@ -47,7 +47,7 @@ private const val STOP_IMAGE_PREFIX = "route-stop:"
 private const val PROPERTY_WALK = "walk"
 private const val PROPERTY_PART = "part"
 private const val PROPERTY_IMAGE = "image"
-private const val PROPERTY_ORDER = "order"
+private const val PROPERTY_LEVEL = "level"
 private const val PROPERTY_HEADING = "heading"
 
 /** The user's dot is looked at from arm's length while moving, so it is larger than on the discovery map. */
@@ -108,15 +108,23 @@ internal fun drawRoute(style: Style, content: RouteMapContent, colors: RouteColo
         }
         lineFeature(leg.drawnPoints(), content.isDotted(leg), part)
     }
+    val levels = content.stopLevels()
     val stops = content.stops.mapIndexed { index, stop ->
         Feature.fromGeometry(stop.coordinate.point()).apply {
             addStringProperty(PROPERTY_IMAGE, "$STOP_IMAGE_PREFIX$index")
-            addNumberProperty(PROPERTY_ORDER, index)
+            addNumberProperty(PROPERTY_LEVEL, levels[index])
         }
     }
     style.setFeatures(LINE_SOURCE, lines)
     style.setFeatures(STOP_SOURCE, stops)
 }
+
+/**
+ * How high each stop lies where several overlap: the next one on top, the later ones under it in the
+ * order they come, and the ones already reached at the bottom.
+ */
+internal fun RouteMapContent.stopLevels(): List<Int> =
+    stops.mapIndexed { index, stop -> if (stop.id in reachedIds) index - stops.size else stops.size - index }
 
 /** The leg the user is on: what is behind them is faint, what is ahead is the strongest line on the map. */
 internal fun drawLegUnderWay(style: Style, content: RouteMapContent, legIndex: Int, position: RoutePosition?) {
@@ -201,7 +209,8 @@ private fun ensureRouteLayers(style: Style) {
             PropertyFactory.iconImage(get(PROPERTY_IMAGE)),
             PropertyFactory.iconAllowOverlap(true),
             PropertyFactory.iconIgnorePlacement(true),
-            PropertyFactory.symbolSortKey(get(PROPERTY_ORDER)),
+            // Icons with a higher key are drawn over the others.
+            PropertyFactory.symbolSortKey(get(PROPERTY_LEVEL)),
         ),
     )
     // The arrow turns with the map; the dot stays round when the map is tilted.

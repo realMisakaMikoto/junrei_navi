@@ -4,6 +4,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +21,8 @@ import cn.anitabi.navigator.core.navigation.RoutePosition
 import cn.anitabi.navigator.core.routing.TourOptimizer
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -79,6 +82,10 @@ internal data class MapGuidance(
     val view: GuidanceView = GuidanceView.FOLLOW,
     /** The legs [GuidanceView.OVERVIEW] shows; without any it shows the whole route. */
     val overviewLegs: IntRange = IntRange.EMPTY,
+    /** What the overview keeps clear on each side, more where something floats on the map. */
+    val overviewMargins: PaddingValues = PaddingValues(FRAME_MARGIN),
+    /** How often the user has asked for the overview: once more brings it back although the map is on it. */
+    val overviewRequest: Int = 0,
 )
 
 private const val HEADING_MILLIS = 250
@@ -120,19 +127,23 @@ private const val RETURN_MILLIS = 600
 private const val MAX_RETURN_METERS = 20_000.0
 private const val MIN_RETURN_ZOOM = 8.0
 
-/** Keeps the camera on the user until it is cancelled. It moves only when the user or the phone does. */
+/**
+ * Keeps the camera on the user until it is cancelled. It moves only when the user or the phone does.
+ * It takes a moment to come to a user who is near, unless [isJump] says that nobody would see it.
+ */
 internal suspend fun followUser(
     map: MapLibreMap,
     framing: FollowFraming,
-    insets: MapInsetsPx,
-    viewport: IntSize,
+    room: RouteRoom,
     location: State<GeoPoint?>,
     heading: State<Float?>,
+    isJump: Boolean,
 ) = coroutineScope {
-    val first = location.value ?: return@coroutineScope
+    // The dot glides to its first position an instant after that position is known.
+    val first = snapshotFlow { location.value }.filterNotNull().first()
     val start = map.cameraPosition
-    val padding = followPadding(framing, insets, viewport)
-    val part = mutableFloatStateOf(if (start.isNear(first)) 0f else 1f)
+    val padding = followPadding(framing, room.insets, room.viewport)
+    val part = mutableFloatStateOf(if (!isJump && start.isNear(first)) 0f else 1f)
     if (part.floatValue < 1f) {
         launch { animate(0f, 1f, animationSpec = tween(RETURN_MILLIS, easing = FastOutSlowInEasing)) { value, _ -> part.floatValue = value } }
     }

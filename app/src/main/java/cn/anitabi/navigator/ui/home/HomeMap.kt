@@ -1,15 +1,10 @@
 package cn.anitabi.navigator.ui.home
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,23 +13,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.OutlineButton
-import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportInvalidation
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMap
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPadding
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.subjectColor
+import cn.anitabi.navigator.ui.map.MapMessage
 import cn.anitabi.navigator.ui.map.rememberPhoneHeading
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 
@@ -65,11 +60,7 @@ internal fun HomeMap(
 
     val heading by rememberPhoneHeading(ownLocation, enabled = !ownLocationApproximate && mapAvailable)
 
-    val padding = DiscoveryMapPadding(
-        left = with(density) { insets.start.roundToPx() },
-        top = WindowInsets.statusBars.getTop(density),
-        bottom = with(density) { insets.settledBottom.roundToPx() },
-    )
+    val padding = homeMapPadding(insets, WindowInsets.statusBars.getTop(density), density)
     val invalidate by rememberUpdatedState(actions.onViewportInvalidated)
     LaunchedEffect(padding) { invalidate(DiscoveryViewportInvalidation.LAYOUT) }
 
@@ -114,12 +105,22 @@ internal fun HomeMap(
                     isCardSettled = insets.settledKey == d.panel.current.key,
                 )
             }
-            d.mapFailed -> MapMessage(insets) {
-                Text(HomeCopy.MAP_FAILED, style = MaterialTheme.typography.bodyLarge, color = c.ink)
+            d.mapFailed -> MapMessage(insets.mapPadding) {
+                Text(HomeCopy.MAP_FAILED, style = MaterialTheme.typography.bodyLarge, color = c.ink, textAlign = TextAlign.Center)
                 OutlineButton(CommonCopy.RETRY, actions.onRetryMap, Modifier.testTag(TestTags.MAP_RETRY))
             }
         }
     }
+}
+
+/** What the card and the bars around it cover of the map, which runs under all of them. */
+internal fun homeMapPadding(insets: SheetInsets, statusBarPx: Int, density: Density): DiscoveryMapPadding = with(density) {
+    DiscoveryMapPadding(
+        left = insets.start.roundToPx(),
+        top = statusBarPx,
+        right = insets.end.roundToPx(),
+        bottom = insets.settledBottom.roundToPx(),
+    )
 }
 
 /** The open work's own colour, [ink] when only pinned works are shown, none when every work is. */
@@ -131,18 +132,3 @@ private fun DiscoveryUiState.outlineColorArgb(ink: Int): Int? {
 
 /** Whether the live map may be shown: in map mode, with places or an established location. */
 private fun DiscoveryUiState.mapAvailable(): Boolean = !listMode && (data.indexAvailable || locationEstablished)
-
-/** Centers a short message in the part of the map the card does not cover. */
-@Composable
-private fun MapMessage(insets: SheetInsets, content: @Composable () -> Unit) {
-    Box(
-        Modifier.fillMaxSize().statusBarsPadding().padding(start = insets.start, bottom = insets.settledBottom),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            Modifier.widthIn(max = 360.dp).padding(horizontal = Space.xl),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Space.m),
-        ) { content() }
-    }
-}
