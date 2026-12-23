@@ -88,5 +88,28 @@ class PlannerSettingsUiTest {
         composeRule.onNodeWithText(PlannerCopy.NOW).assertIsSelected()
     }
 
+    @Test
+    fun aPlaceIsChosenAsTheEndInOneStep() {
+        val changes = mutableListOf<String>()
+        composeRule.setContent {
+            AnitabiTheme {
+                PlannerScreen(
+                    state = PlannerUiState(
+                        anime = Anime(7, "Synthetic work"),
+                        selectedPoints = List(3) { PilgrimagePoint("p$it", "Place $it", GeoPoint(1.0, it.toDouble())) },
+                        startPointId = "p0",
+                    ),
+                    actions = PlannerActions(onEndPolicyChange = { changes += it.name }, onFixedEndChange = { changes += it }),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(PlannerCopy.END).performClick()
+        composeRule.onNodeWithText("Place 1").performScrollTo().performClick()
+
+        composeRule.runOnIdle { assertEquals(listOf("p1"), changes) }
+        composeRule.onNodeWithText(PlannerCopy.GENERATE).assertIsDisplayed()
+    }
+
     private fun topOfPreferences(): Float = composeRule.onNodeWithText(PlannerCopy.PREFS).fetchSemanticsNode().positionInRoot.y
 }

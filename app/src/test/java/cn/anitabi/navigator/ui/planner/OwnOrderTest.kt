@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.ui.planner
 
 import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TravelMode
@@ -10,6 +11,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -21,7 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** The planner tells guidance when the order is the user's own, so that nothing sorts it again on the way. */
+/** The user's own order: guidance is told about it, so that nothing sorts it again, and no other setting changes it. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class OwnOrderTest {
     private val dispatcher = StandardTestDispatcher()
@@ -58,5 +60,37 @@ class OwnOrderTest {
         val stored = fixture.stored(own.id)
         assertTrue(stored.storedTour.isOrderByHand)
         assertEquals(own.orderedPoints.map(PilgrimagePoint::id), stored.storedTour.manualOrderPointIds)
+    }
+
+    @Test
+    fun `choosing the place that is last already as the end leaves the order as it is`() = runTest(dispatcher) {
+        orderByHand()
+
+        viewModel.setFixedEndPoint("c")
+
+        assertEquals(EndPolicy.FIXED, fixture.state.endPolicy)
+        assertEquals("c", fixture.state.fixedEndPointId)
+        assertEquals(listOf("a", "d", "b", "c"), fixture.state.draftOrder.map(PilgrimagePoint::id))
+        assertEquals(listOf("a", "d", "b", "c"), fixture.drafts.state.value.draft?.manualOrderPointIds)
+    }
+
+    @Test
+    fun `beginning where the trip used to end leaves the rest of the order as it is`() = runTest(dispatcher) {
+        orderByHand()
+        viewModel.setFixedEndPoint("c")
+
+        viewModel.setStartPoint("c")
+
+        assertEquals("The last place that is left is the end", "b", fixture.state.fixedEndPointId)
+        assertEquals(listOf("c", "a", "d", "b"), fixture.state.draftOrder.map(PilgrimagePoint::id))
+    }
+
+    /** The places lie a, b, c, d; the user goes to d before b and c. */
+    private fun TestScope.orderByHand() {
+        viewModel.configure(Anime(1, "TEST_ONLY"), placesNorthOf(35.0, "a", "b", "c", "d"))
+        viewModel.generate()
+        advanceUntilIdle()
+        viewModel.moveDraft(3, 1)
+        assertEquals(listOf("a", "d", "b", "c"), fixture.state.draftOrder.map(PilgrimagePoint::id))
     }
 }

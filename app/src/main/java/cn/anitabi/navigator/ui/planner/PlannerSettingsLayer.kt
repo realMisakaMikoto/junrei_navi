@@ -226,11 +226,7 @@ private fun EndChoices(state: PlannerUiState, actions: PlannerActions, back: () 
             point,
             selected = state.endPolicy == EndPolicy.FIXED && state.fixedEndPointId == point.id,
             enabled = enabled,
-            onClick = {
-                actions.onEndPolicyChange(EndPolicy.FIXED)
-                actions.onFixedEndChange(point.id)
-                back()
-            },
+            onClick = { actions.onFixedEndChange(point.id); back() },
         )
     }
 }

@@ -47,6 +47,7 @@ internal class PlannerActions(
     val onBack: () -> Unit = {},
     val onModeChange: (TravelMode) -> Unit = {},
     val onObjectiveChange: (RouteObjective) -> Unit = {},
+    /** Ends anywhere or where the trip begins; [onFixedEndChange] names a place to end at. */
     val onEndPolicyChange: (EndPolicy) -> Unit = {},
     val onStartChange: (String) -> Unit = {},
     val onUseCurrentLocation: () -> Unit = {},
