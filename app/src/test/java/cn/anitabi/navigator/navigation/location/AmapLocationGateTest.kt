@@ -155,6 +155,22 @@ class AmapLocationGateTest {
         }
     }
 
+    @Test fun aSwitchThatWasKeptReplacesAnAnswerThatWasNot() = runTest {
+        val store = Store(hasRoom = false)
+        val fixture = Fixture(this, store, TerritoryRegion.MAINLAND_CHINA)
+        fixture.tracker.acquire("map")
+        fixture.locate()
+        advanceTimeBy(2_001)
+        fixture.controller.answer(true)
+        assertTrue(fixture.amap.running)
+
+        store.hasRoom = true
+        assertTrue(fixture.controller.change(false))
+        advanceTimeBy(120_000)
+        assertFalse(fixture.amap.running)
+        assertEquals(false, fixture.controller.consent())
+    }
+
     @Test fun amapStopsWhenNothingWatchesThePosition() = runTest {
         val fixture = Fixture(this, Store(answer = true), TerritoryRegion.MAINLAND_CHINA)
         fixture.tracker.acquire("map")
