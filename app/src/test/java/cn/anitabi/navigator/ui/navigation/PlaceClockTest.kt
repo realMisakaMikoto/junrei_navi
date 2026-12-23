@@ -4,6 +4,8 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TransitLegDetails
+import cn.anitabi.navigator.ui.planner.RideTimes
+import cn.anitabi.navigator.ui.planner.times
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -26,7 +28,7 @@ class PlaceClockTest {
     @Test
     fun `a phone on the time of home shows the time of the places and says so`() {
         val clock = PlaceClock(tokyo) { shanghai }
-        assertEquals(LocalTime.of(14, 40), clock.timeAt(moment))
+        assertEquals(LocalTime.of(14, 40), clock.timeAt(moment).toLocalTime())
         assertTrue(clock.isElsewhere(moment))
         assertEquals("当地时间 14:40", clock.named("14:40", moment))
     }
@@ -38,7 +40,7 @@ class PlaceClockTest {
         assertEquals("14:40", seoul.named("14:40", moment))
 
         val nobodyKnows = PlaceClock(null) { shanghai }
-        assertEquals("the phone's clock is the best guess", LocalTime.of(13, 40), nobodyKnows.timeAt(moment))
+        assertEquals("the phone's clock is the best guess", LocalTime.of(13, 40), nobodyKnows.timeAt(moment).toLocalTime())
         assertFalse(nobodyKnows.isElsewhere(moment))
     }
 
@@ -73,10 +75,13 @@ class PlaceClockTest {
         val trip = fixtures.transitPlan(fixtures.walk(), fixtures.ride(inUtc), fixtures.walk(to = fixtures.a))
         val ride = requireNotNull(trip.withRideZones(tokyo).legs[1].transit)
 
-        assertEquals(listOf("14:56"), transitStopDetails(ride.departureTime, ride.departureTimeZone, null))
-        assertEquals(listOf("15:10"), transitStopDetails(ride.arrivalTime, ride.arrivalTimeZone, null))
+        assertEquals(RideTimes("14:56", "15:10"), ride.times(moment))
         assertSame("nobody knows the zone", trip, trip.withRideZones(null))
         val abroad = trip.withRideZones(ZoneId.of("Asia/Seoul"))
         assertSame("a ride keeps the zone it came with", abroad, abroad.withRideZones(tokyo))
+
+        val byItsOffset = inUtc.copy(departureTime = "2026-12-22T14:56:00+09:00", arrivalTime = "2026-12-22T15:10:00+09:00")
+        val timed = fixtures.transitPlan(fixtures.walk(), fixtures.ride(byItsOffset), fixtures.walk(to = fixtures.a))
+        assertSame("the offset says the hour of the place already", timed, timed.withRideZones(shanghai))
     }
 }

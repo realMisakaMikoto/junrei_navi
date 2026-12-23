@@ -10,7 +10,7 @@ import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.home.layers.modeLabel
-import cn.anitabi.navigator.ui.planner.formatTransitTime
+import cn.anitabi.navigator.ui.planner.times
 import java.time.Instant
 
 /** What comes after the place the user is at. */
@@ -87,8 +87,8 @@ internal fun wayToNext(plan: TourPlan, next: NextStop, clock: PlaceClock, now: I
  * planned again when the user leaves the place, so a departure they can not make says nothing.
  */
 private fun departureInReach(ride: NextRide, now: Instant): String? {
-    val time = ride.details.departureTime?.takeUnless { ride.details.cancelled } ?: return null
-    val departure = timetableMillisOrNull(time)?.let(Instant::ofEpochMilli) ?: return null
+    val details = ride.details.takeUnless { it.cancelled } ?: return null
+    val departure = details.departureTime?.let(::timetableMillisOrNull)?.let(Instant::ofEpochMilli) ?: return null
     if (now.plusSeconds(ride.secondsBefore.toLong()) > departure) return null
-    return formatTransitTime(time, ride.details.departureTimeZone)
+    return details.times(now).departure
 }

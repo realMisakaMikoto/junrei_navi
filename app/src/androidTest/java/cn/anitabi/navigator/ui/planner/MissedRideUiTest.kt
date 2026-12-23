@@ -20,9 +20,9 @@ import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -36,10 +36,11 @@ class MissedRideUiTest {
 
     @Test
     fun aRouteWhoseFirstRideHasLeftIsGeneratedAgainAndSaysWhy() {
-        val gone = OffsetDateTime.now(TOKYO).minusMinutes(20)
-        show(planWith(gone.toString()))
+        val gone = planWith(OffsetDateTime.now(TOKYO).minusMinutes(20).toString())
+        show(gone)
 
-        composeRule.onNodeWithText(PreviewCopy.rideGone(gone.format(CLOCK))).assertIsDisplayed()
+        val departure = requireNotNull(gone.times(Instant.now()).departure)
+        composeRule.onNodeWithText(PreviewCopy.rideGone(departure)).assertIsDisplayed()
         composeRule.onNodeWithText(PreviewCopy.START).assertDoesNotExist()
         composeRule.onNodeWithText(PreviewCopy.GENERATE_AGAIN).performClick()
         assertEquals(listOf("again"), taps)
@@ -104,6 +105,5 @@ class MissedRideUiTest {
 
     private companion object {
         val TOKYO: ZoneId = ZoneId.of("Asia/Tokyo")
-        val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     }
 }

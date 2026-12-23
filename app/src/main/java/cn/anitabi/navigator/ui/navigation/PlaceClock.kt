@@ -11,10 +11,10 @@ import cn.anitabi.navigator.core.region.localZone
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import java.time.Instant
-import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
 
 /**
@@ -24,7 +24,7 @@ import kotlinx.coroutines.delay
  * it changes on the way when the user crosses into another one.
  */
 internal class PlaceClock(private val zone: ZoneId? = null, private val phoneZone: () -> ZoneId = ZoneId::systemDefault) {
-    fun timeAt(moment: Instant): LocalTime = moment.atZone(zone ?: phoneZone()).toLocalTime()
+    fun timeAt(moment: Instant): ZonedDateTime = moment.atZone(zone ?: phoneZone())
 
     /** True while the phone shows another time than the places do. */
     fun isElsewhere(moment: Instant): Boolean =
@@ -70,7 +70,10 @@ internal fun TourPlan.withRideZones(zone: ZoneId?): TourPlan {
 }
 
 private fun TransitLegDetails.lacksZone(): Boolean =
-    departureTime != null && departureTimeZone == null || arrivalTime != null && arrivalTimeZone == null
+    isInUtc(departureTime, departureTimeZone) || isInUtc(arrivalTime, arrivalTimeZone)
+
+/** A time with the offset of its place shows the right hour as it is. */
+private fun isInUtc(time: String?, zone: String?): Boolean = time != null && zone == null && offsetOrNull(time) == null
 
 /** How often times on the card are worked out again while nothing else changes; they show minutes. */
 private const val CLOCK_TICK_MILLIS = 10_000L

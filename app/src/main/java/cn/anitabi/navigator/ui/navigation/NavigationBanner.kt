@@ -10,7 +10,8 @@ import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
-import cn.anitabi.navigator.ui.planner.formatTransitTime
+import cn.anitabi.navigator.ui.planner.times
+import java.time.Instant
 
 /** The picture at the start of the banner. */
 internal sealed interface BannerSign {
@@ -60,14 +61,19 @@ private val BANNER_STATES = setOf(NavigationState.NAVIGATING, NavigationState.AR
 /**
  * The banner for a trip the app guides itself, or null when there is nothing to do next: at a
  * place, when the trip is over or waits, and when a map app guides. [problem] is what went wrong
- * a moment ago; the card keeps it for longer.
+ * a moment ago; the card keeps it for longer. A ride that does not leave today says its day.
  */
-internal fun navigationBanner(plan: TourPlan, state: NavigationRuntimeState, problem: String? = null): NavigationBanner? {
+internal fun navigationBanner(
+    plan: TourPlan,
+    state: NavigationRuntimeState,
+    problem: String? = null,
+    now: Instant = Instant.now(),
+): NavigationBanner? {
     if (!state.isRunning || plan.externalMap != null || state.progress?.state !in BANNER_STATES) return null
     val banner = when {
         // Until the first route has come, the state's own words say what the trip waits for.
         plan.legs.isEmpty() -> NavigationBanner(BannerSign.Wait, null, state.instruction.ifBlank { CommonCopy.LOADING })
-        plan.mode == TravelMode.TRANSIT -> transitBanner(plan, state)
+        plan.mode == TravelMode.TRANSIT -> transitBanner(plan, state, now)
         state.isRerouting -> return NavigationBanner(BannerSign.Wait, null, NavigationCopy.REROUTING)
         else -> roadBanner(plan, state)
     }
@@ -99,13 +105,13 @@ private fun roadBanner(plan: TourPlan, state: NavigationRuntimeState): Navigatio
 
 private fun Guidance.words(): String = instruction.ifBlank { turn?.let(GuidanceCopy::turn) ?: GuidanceCopy.UNKNOWN_TURN }
 
-private fun transitBanner(plan: TourPlan, state: NavigationRuntimeState): NavigationBanner {
+private fun transitBanner(plan: TourPlan, state: NavigationRuntimeState, now: Instant): NavigationBanner {
     val part = plan.legsToNextPlace(activeLegIndex(plan, state))
     val leg = part.firstOrNull() ?: return NavigationBanner(BannerSign.Wait, null, CommonCopy.LOADING)
     if (!leg.isRide()) return walkBanner(plan, state, part)
     // Now and then a service only says that there is a ride. It is still not a walk.
     val ride = leg.transit
-    val departure = ride?.departureTime?.let { GuidanceCopy.departs(formatTransitTime(it, ride.departureTimeZone)) }
+    val departure = ride?.times(now)?.departure?.let(GuidanceCopy::departs)
     return NavigationBanner(
         sign = BannerSign.Ride(leg.vehicle()),
         figure = listOfNotNull(leg.rideName(), departure).joinToString(" · "),

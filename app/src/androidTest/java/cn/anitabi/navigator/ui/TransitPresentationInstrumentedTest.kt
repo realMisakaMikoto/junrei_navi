@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -29,9 +30,15 @@ import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.security.AppAppearance
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.navigation.NavigationDetailPanel
+import cn.anitabi.navigator.ui.planner.PlannerActions
+import cn.anitabi.navigator.ui.planner.PlannerUiState
+import cn.anitabi.navigator.ui.planner.previewLayer
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import java.time.LocalDate
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -77,6 +84,27 @@ class TransitPresentationInstrumentedTest {
     @Test
     fun amapIsNamedAsTheSourceOfItsTimeline() =
         verifyTimelineSource(MapProvider.AMAP, NavigationCopy.SOURCE_AMAP, AppAppearance.DARK)
+
+    /** A service that names no zone gives its times in UTC, where the ride leaves on the day before. */
+    @Test
+    fun aRideOfAnotherDaySaysItsDayByTheClockOfThePlaces() {
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        val today = LocalDate.now(tokyo)
+        fun atNight(minute: Int) = today.plusDays(3).atTime(0, minute).atZone(tokyo).toInstant().toString()
+        val plan = plan(MapProvider.GOOGLE).let { plan ->
+            val ride = plan.legs.last()
+            val timed = requireNotNull(ride.transit).copy(departureTime = atNight(12), arrivalTime = atNight(50))
+            plan.copy(legs = plan.legs.dropLast(1) + ride.copy(transit = timed))
+        }
+        val state = PlannerUiState(
+            selectedPoints = plan.selectedPoints, draftOrder = plan.orderedPoints, mode = plan.mode, plan = plan, transitZoneId = tokyo.id,
+        )
+        composeRule.setContent { AnitabiTheme { Column { previewLayer(state, plan, PlannerActions()).body(this) } } }
+
+        val times = "${CommonCopy.day(today.plusDays(3), today)} 00:12 → 00:50"
+        composeRule.onNodeWithText(times).assertIsDisplayed()
+        composeRule.onNodeWithText("$times · ", substring = true).performScrollTo().assertIsDisplayed()
+    }
 
     private fun verifyTimelineSource(provider: MapProvider, source: String, appearance: AppAppearance) {
         val harness = Harness(plan(provider))

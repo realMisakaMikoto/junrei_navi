@@ -49,18 +49,22 @@ import cn.anitabi.navigator.ui.map.firstStopNumber
 import cn.anitabi.navigator.ui.navigation.RouteCredits
 import cn.anitabi.navigator.ui.navigation.TripStopList
 import cn.anitabi.navigator.ui.navigation.rememberNow
+import cn.anitabi.navigator.ui.navigation.withRideZones
 import java.time.Duration
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import kotlin.math.roundToInt
 
 /** The route preview card: total time and distance on top, then the legs and the stop order. */
 internal fun previewLayer(state: PlannerUiState, plan: TourPlan, actions: PlannerActions): LayerSlots = LayerSlots(
     header = { PreviewHeader(plan, actions.onCloseRoute) },
     body = {
-        val sections = remember(plan.legs) { groupTransitJourneySections(plan.legs) }
+        // A ride that comes without a zone would show its times in UTC.
+        val timed = remember(plan, state.transitZoneId) { plan.withRideZones(ZoneId.of(state.transitZoneId)) }
+        val sections = remember(timed.legs) { groupTransitJourneySections(timed.legs) }
         RoutePreviewDetails(
             state = state,
-            plan = plan,
+            plan = timed,
             transitSections = sections,
             onMove = actions.onMove,
             onApplyOrder = actions.onApplyOrder,
@@ -204,13 +208,12 @@ private fun PreviewAction(
         else -> null
     }
     // Read anew as soon as the user is back: rides leave while the phone is locked, too.
-    val missed = plan.missedRide(rememberNow(LocalWindowInfo.current.isWindowFocused))
-        .takeUnless { overLabel != null || state.orderChanged }
+    val now = rememberNow(LocalWindowInfo.current.isWindowFocused)
+    val missed = plan.missedRide(now).takeUnless { overLabel != null || state.orderChanged }
     val wide = Modifier.fillMaxWidth()
     Column(modifier) {
-        missed?.departureTime?.let { departure ->
-            val clock = formatTransitTime(departure, missed.departureTimeZone)
-            Notice(PreviewCopy.rideGone(clock), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, warning = true)
+        missed?.times(now)?.departure?.let { departure ->
+            Notice(PreviewCopy.rideGone(departure), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, warning = true)
         }
         when {
             overLabel != null -> InkButton(overLabel, onClick = {}, modifier = wide, enabled = false)

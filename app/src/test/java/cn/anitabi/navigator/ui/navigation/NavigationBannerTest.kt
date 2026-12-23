@@ -10,6 +10,7 @@ import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.navigation.Guidance
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.NavigationCopy
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -115,6 +116,8 @@ class NavigationBannerTest {
         assertEquals("which side of the platform comes first", "开往 东站，坐 4 站，在 北站 下车", banner.text)
         assertEquals("the word for the picture is read aloud", "地铁 2 号线 · 10:27 发车，${banner.text}", banner.description)
         assertNull(banner.note)
+        val theEveningBefore = banner(plan, located(plan, legIndex = 1), at = "2026-12-16T21:00:00+09:00")
+        assertEquals("2 号线 · 明天 10:27 发车", theEveningBefore.figure)
         val circular = transitPlan(ride.copy(direction = null, stopCount = null))
         assertEquals("在 北站 下车", banner(circular, located(circular, legIndex = 1)).text)
 
@@ -181,7 +184,8 @@ class NavigationBannerTest {
         assertFalse(banner.text == NavigationCopy.REROUTING)
     }
 
-    private fun banner(plan: TourPlan, state: NavigationRuntimeState) = requireNotNull(navigationBanner(plan, state))
+    private fun banner(plan: TourPlan, state: NavigationRuntimeState, at: String = "2026-12-17T10:20:00+09:00") =
+        requireNotNull(navigationBanner(plan, state, now = Instant.parse(at)))
 
     private fun guidance(turn: TurnKind?, words: String, meters: Double?, then: TurnKind? = null) =
         Guidance(turn = turn, instruction = words, distanceMeters = meters, then = then, isInstructionAhead = true)

@@ -207,11 +207,13 @@ private fun NavigationBody(
     if (!isInHeader && kind != NavigationKind.AT_STOP) BackgroundTip(state, actions)
     if (showTransit) {
         cardRide(plan, state)?.let { ride ->
+            val now = rememberNow()
             TransitJourneyDetails(
                 ride,
+                now,
                 Modifier.padding(top = Space.l).clip(Shapes.card).background(LocalAppColors.current.surfaceMuted)
                     .padding(horizontal = Space.l),
-                saysLocalTime = rideNamesItsClock(plan, state, clock, rememberNow()),
+                saysLocalTime = rideNamesItsClock(plan, state, clock, now),
             )
         }
         // Only guidance can look up new times, and at a place the new route would end the stay.
