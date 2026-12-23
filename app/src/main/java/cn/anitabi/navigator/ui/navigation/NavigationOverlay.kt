@@ -120,11 +120,11 @@ internal fun BoxScope.NavigationOverlay(
     onBannerHeight: (Dp) -> Unit,
 ) {
     val banner = navigationBanner(plan, state, rememberNewProblem(state.errorMessage))
-    FloatingBanner(banner, insets.start, Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter), onBannerHeight)
+    FloatingBanner(banner, insets, Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter), onBannerHeight)
     if (kind == NavigationKind.RECOVER) return
 
     val isAfloat = wide || !insets.expanded
-    val bottom = if (wide) Space.l else insets.liveBottom + Space.m
+    val bottom = insets.liveBottom + if (wide) Space.l else Space.m
     AnimatedVisibility(
         isAfloat && map.isAway && state.currentLocation != null,
         Modifier.align(Alignment.BottomStart).padding(start = insets.start, bottom = bottom - FLOAT_INSET),
@@ -146,13 +146,13 @@ internal fun BoxScope.NavigationOverlay(
             settings,
             canTurn = state.isRunning && kind == NavigationKind.ROAD,
             hasVoice = state.isRunning,
-            Modifier.padding(start = FLOAT_INSET, top = FLOAT_INSET, end = FLOAT_INSET, bottom = bottom),
+            Modifier.padding(start = FLOAT_INSET, top = FLOAT_INSET, end = insets.end + FLOAT_INSET, bottom = bottom),
         )
     }
 }
 
 @Composable
-private fun FloatingBanner(banner: NavigationBanner?, start: Dp, modifier: Modifier, onHeight: (Dp) -> Unit) {
+private fun FloatingBanner(banner: NavigationBanner?, insets: SheetInsets, modifier: Modifier, onHeight: (Dp) -> Unit) {
     val density = LocalDensity.current
     LaunchedEffect(banner == null) { if (banner == null) onHeight(0.dp) }
     // It leaves still saying what it said last.
@@ -163,7 +163,7 @@ private fun FloatingBanner(banner: NavigationBanner?, start: Dp, modifier: Modif
             shown,
             Modifier
                 .onSizeChanged { if (banner != null) onHeight(with(density) { it.height.toDp() }) }
-                .padding(start = start)
+                .padding(start = insets.start, end = insets.end)
                 .statusBarsPadding()
                 .padding(start = FLOAT_INSET, top = Space.s, end = FLOAT_INSET, bottom = FLOAT_INSET)
                 .widthIn(max = BANNER_MAX_WIDTH),

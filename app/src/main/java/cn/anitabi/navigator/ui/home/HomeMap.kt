@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
@@ -59,11 +60,7 @@ internal fun HomeMap(
 
     val heading by rememberPhoneHeading(ownLocation, enabled = !ownLocationApproximate && mapAvailable)
 
-    val padding = DiscoveryMapPadding(
-        left = with(density) { insets.start.roundToPx() },
-        top = WindowInsets.statusBars.getTop(density),
-        bottom = with(density) { insets.settledBottom.roundToPx() },
-    )
+    val padding = homeMapPadding(insets, WindowInsets.statusBars.getTop(density), density)
     val invalidate by rememberUpdatedState(actions.onViewportInvalidated)
     LaunchedEffect(padding) { invalidate(DiscoveryViewportInvalidation.LAYOUT) }
 
@@ -114,6 +111,16 @@ internal fun HomeMap(
             }
         }
     }
+}
+
+/** What the card and the bars around it cover of the map, which runs under all of them. */
+internal fun homeMapPadding(insets: SheetInsets, statusBarPx: Int, density: Density): DiscoveryMapPadding = with(density) {
+    DiscoveryMapPadding(
+        left = insets.start.roundToPx(),
+        top = statusBarPx,
+        right = insets.end.roundToPx(),
+        bottom = insets.settledBottom.roundToPx(),
+    )
 }
 
 /** The open work's own colour, [ink] when only pinned works are shown, none when every work is. */
