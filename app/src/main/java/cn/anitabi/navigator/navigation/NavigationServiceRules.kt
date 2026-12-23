@@ -21,7 +21,7 @@ internal fun shouldFinalizePersistedTerminalNavigation(
     currentPlan: TourPlan?,
     currentProgress: NavigationProgress?,
 ): Boolean =
-    persistedProgress.state in setOf(NavigationState.COMPLETED, NavigationState.ENDED) &&
+    persistedProgress.isOver &&
         expectedGeneration == currentGeneration &&
         !stopping &&
         currentPlan == persistedPlan &&

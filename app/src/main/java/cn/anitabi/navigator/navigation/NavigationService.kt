@@ -20,11 +20,13 @@ import cn.anitabi.navigator.core.navigation.NavigationEngine
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
 import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.core.navigation.afterRouteRefresh
+import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.stageOf
 import cn.anitabi.navigator.core.navigation.stoppedAt
 import cn.anitabi.navigator.core.routing.isExternalMapFailure
 import cn.anitabi.navigator.data.network.isPhoneOffline
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
+import cn.anitabi.navigator.data.repository.progressWithStart
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
@@ -194,20 +196,13 @@ class NavigationService : Service() {
                 ?: throw TripRefusedException(NavigationMessageCopy.NO_TRIP)
             saved.routingError?.let { throw TripRefusedException(storedRoutingErrorMessage(it)) }
             if (generation != navigationGeneration) return
-            if (saved.progress?.state in setOf(NavigationState.COMPLETED, NavigationState.ENDED)) {
+            if (saved.progress?.isOver == true) {
                 throw TripRefusedException(NavigationMessageCopy.TRIP_OVER)
             }
             ActiveNavigationStore.set(this, saved.plan.id)
             var loadedPlan = saved.plan
             plan = loadedPlan
-            val destinations = loadedPlan.legs.mapNotNull { it.destinationPointId }.toSet()
-            val startPointIds = loadedPlan.orderedPoints
-                .filter { it.id !in destinations && it.coordinate == loadedPlan.initialStart }
-                .map { it.id }
-                .toSet() + listOfNotNull(saved.storedTour.startPointId)
-            var initialProgress = (saved.progress ?: NavigationProgress(tourId = loadedPlan.id)).let {
-                it.copy(completedPointIds = it.completedPointIds + startPointIds)
-            }
+            var initialProgress = saved.progressWithStart
             if (saved.routeNeedsRefresh) {
                 routeRefreshRequired = true
                 loadedPlan = planRemaining(loadedPlan, initialProgress)
@@ -217,7 +212,7 @@ class NavigationService : Service() {
                 if (generation != navigationGeneration) return
                 routeRefreshRequired = false
             }
-            if (initialProgress.state in setOf(NavigationState.COMPLETED, NavigationState.ENDED)) {
+            if (initialProgress.isOver) {
                 throw TripRefusedException(NavigationMessageCopy.TRIP_OVER)
             }
             container.tourRepository.noteRuntimeProgress(initialProgress)
@@ -284,7 +279,7 @@ class NavigationService : Service() {
                 progress = update.progress,
                 instruction = sentence.shown,
                 remainingDistanceMeters = update.remainingDistanceMeters,
-                isRunning = update.progress.state !in setOf(NavigationState.COMPLETED, NavigationState.ENDED),
+                isRunning = !update.progress.isOver,
                 isRerouting = reroute?.isActive == true,
                 errorMessage = NavigationMessageCopy.REROUTE_FAILED.takeIf { failedReroute != null },
                 guidance = update.guidance,
@@ -455,7 +450,7 @@ class NavigationService : Service() {
             if (updatedPlan.mode == TravelMode.TRANSIT) voice.takeNewTimetable() else voice.startOver()
             if (expectedGeneration != navigationGeneration) return
             processUpdate(engine?.onTick(System.currentTimeMillis()), expectedGeneration)
-            if (updatedProgress.state in setOf(NavigationState.COMPLETED, NavigationState.ENDED)) {
+            if (updatedProgress.isOver) {
                 persistedTerminal = updatedPlan to updatedProgress
             }
         } catch (exception: CancellationException) {

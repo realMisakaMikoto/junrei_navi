@@ -12,6 +12,22 @@ data class SavedTour(
     val routingError: StoredRoutingError? = null,
 )
 
+/**
+ * How far the trip is when it goes on. With guidance in this app the place it begins at counts as
+ * reached from the first moment, which older records and a trip not begun yet do not say. It is that
+ * one place: another one at the very same spot is still ahead. A map app leads to the start as to
+ * any other place.
+ */
+internal val SavedTour.progressWithStart: NavigationProgress
+    get() {
+        val known = progress ?: NavigationProgress(tourId = plan.id)
+        val startId = storedTour.startPointId
+        if (startId == null || plan.externalMap != null) return known
+        // Planned again on the way, a trip names the next place at that spot instead.
+        val isCounted = storedTour.selectedPoints.any { it.coordinate == storedTour.start && it.id in known.completedPointIds }
+        return if (isCounted) known else known.copy(completedPointIds = setOf(startId) + known.completedPointIds)
+    }
+
 /** A saved trip and when it was last saved. */
 data class TripRecord(val tour: SavedTour, val savedAtEpochMillis: Long)
 

@@ -153,8 +153,9 @@ class TourRepository(
     }
 
     private suspend fun storeStopped(trip: SavedTour, savedAtEpochMillis: Long): ProgressCommitResult {
-        val stopped = trip.plan.stoppedAt(trip.progress ?: NavigationProgress(tourId = trip.plan.id))
-        if (stopped != trip.progress) {
+        val reached = trip.progressWithStart
+        val stopped = trip.plan.stoppedAt(reached)
+        if (stopped != reached) {
             persist(trip.plan, stopped, savedAtEpochMillis)
             // The route stays while the app runs, so going on needs no new one.
             publishResolved(trip.plan, stopped)

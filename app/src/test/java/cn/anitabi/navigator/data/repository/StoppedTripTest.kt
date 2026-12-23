@@ -109,13 +109,24 @@ class StoppedTripTest {
     }
 
     @Test
-    fun `ending a trip that is over, waits or is gone writes nothing`() = runBlocking {
+    fun `an older record that does not say that the start was reached is over at the last place as well`() = runBlocking {
+        val fromFirst = trip().copy(initialStart = places.first().coordinate)
+        repository.save(fromFirst, lastStay.copy(completedPointIds = setOf("b")))
+
+        val over = NavigationProgress("trip", legIndex = 1, completedPointIds = setOf("a", "b"), state = NavigationState.COMPLETED)
+        assertEquals(over, repositoryAfterRestart().stopTrip("trip")?.progress)
+    }
+
+    @Test
+    fun `ending a trip that is over, waits, has not begun or is gone writes nothing`() = runBlocking {
         repository.save(trip(), lastStay.copy(state = NavigationState.COMPLETED, dwellingUntilEpochMillis = null))
         repository.save(trip("waiting"), NavigationProgress("waiting", completedPointIds = setOf("a")))
+        repository.save(trip("not begun").copy(initialStart = places.first().coordinate))
         dao.writes = 0
 
         assertEquals(NavigationState.COMPLETED, repository.stopTrip("trip")?.progress?.state)
         assertEquals(NavigationState.PLANNED, repository.stopTrip("waiting")?.progress?.state)
+        assertEquals(NavigationState.PLANNED, repository.stopTrip("not begun")?.progress?.state)
         assertNull(repository.stopTrip("gone"))
         assertEquals(0, dao.writes)
     }
