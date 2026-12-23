@@ -66,7 +66,7 @@ import cn.anitabi.navigator.ui.theme.NumericTextStyle
 internal fun pointLayer(ctx: LayerContext, pointId: String): LayerSlots {
     val point = ctx.discovery.pointsById[pointId]
     val selected = pointId in ctx.selectedIds
-    return LayerSlots(
+    return ctx.slotsWithButtons(
         header = {
             SheetHeader(
                 title = point?.displayName ?: ctx.missingTitle,
@@ -74,8 +74,7 @@ internal fun pointLayer(ctx: LayerContext, pointId: String): LayerSlots {
                 onClose = ctx.actions.onBack,
             )
         },
-        body = { PointBody(ctx, point) },
-        footer = point?.let {
+        buttons = point?.let {
             {
                 val modifier = Modifier.fillMaxWidth().testTag(TestTags.DISCOVERY_POINT_SELECT)
                 val toggle = { ctx.actions.onTogglePoint(point) }
@@ -83,15 +82,15 @@ internal fun pointLayer(ctx: LayerContext, pointId: String): LayerSlots {
                 else InkButton(PointCopy.ADD, toggle, modifier, icon = Icons.Rounded.Add)
             }
         },
+        body = { buttons -> PointBody(ctx, point, buttons) },
     )
 }
 
 @Composable
-private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?) {
+private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?, buttons: LayerButtons?) {
     val d = ctx.discovery
     val actions = ctx.actions
     val c = LocalAppColors.current
-    val uriHandler = LocalUriHandler.current
     var viewer by rememberSaveable(point?.id) { mutableStateOf(false) }
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
@@ -101,6 +100,7 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?) {
         }
         val subject = ctx.subjects[point.subjectId]
         val scene = sceneBadge(point)
+        buttonsRow(buttons)
         item(key = "screenshot") {
             if (point.imageUrl != null) Screenshot(point.imageUrl, point.displayName, rowMotion(), onClick = { viewer = true })
             else Notice(PointCopy.NO_IMAGE, rowMotion())
@@ -131,22 +131,25 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?) {
         point.source?.takeIf(String::isNotBlank)?.let { source ->
             item(key = "source") { Notice(PointCopy.source(source), rowMotion()) }
         }
-        point.sourceUrl?.let { url ->
-            item(key = "link") {
-                TextAction(
-                    PointCopy.OPEN_LINK,
-                    // A phone without a browser, or an address no app takes.
-                    { if (runCatching { uriHandler.openUri(url) }.isFailure) ctx.toast(PointCopy.LINK_FAILED) },
-                    rowMotion().bleed(SCENE_LINK_BLEED),
-                )
-            }
-        }
+        point.sourceUrl?.let { url -> item(key = "link") { SceneLink(url, ctx.toast, rowMotion()) } }
     }
     if (viewer && point?.imageUrl != null) DiscoveryImageViewer(point.imageUrl, onClose = { viewer = false })
 }
 
 /** How far the text link reaches left, so its words start on the card's edge line like the text above it. */
 private val SCENE_LINK_BLEED = Space.m
+
+/** The way to the page the scene is from. */
+@Composable
+private fun SceneLink(url: String, toast: (String) -> Unit, modifier: Modifier) {
+    val uriHandler = LocalUriHandler.current
+    TextAction(
+        PointCopy.OPEN_LINK,
+        // A phone without a browser, or an address no app takes.
+        { if (runCatching { uriHandler.openUri(url) }.isFailure) toast(PointCopy.LINK_FAILED) },
+        modifier.bleed(SCENE_LINK_BLEED),
+    )
+}
 
 /**
  * Which work the place is from and where in it: the work's dot and name, then "EP03 08:12" in

@@ -52,13 +52,20 @@ import java.time.ZoneId
 internal fun tripLayer(ctx: LayerContext): LayerSlots {
     val groups = tripGroups(ctx.ui.selection)
     val check = tripCheck(groups.flatMap { it.points }, ctx.ui.classify)
-    return LayerSlots(
+    return ctx.slotsWithButtons(
         header = { TripHeader(ctx, check.count) },
-        body = {
+        buttons = {
+            // What the button will do, or why it does nothing, stays next to it however far the list is scrolled.
+            if (check.count == 1) Notice(TripCopy.ONE_PLACE)
+            if (check.mixedRegions) Notice(TripCopy.MIXED_REGIONS, warning = true)
+            InkButton(TripCopy.PLAN, ctx.actions.onPlan, Modifier.fillMaxWidth().testTag(TestTags.TRIP_PLAN), enabled = check.canPlan)
+        },
+        body = { buttons ->
             val d = ctx.discovery
             val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, ctx.actions.onPanelPresentation)
             LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
                 if (check.count == 0) item(key = "empty") { EmptyNote(TripCopy.EMPTY, rowMotion(), TripCopy.FIND, ctx.actions.onOpenSearch) }
+                buttonsRow(buttons)
                 groups.forEach { group ->
                     val subject = ctx.subjects[group.subjectId]
                     item(key = "group:${group.subjectId}") {
@@ -77,12 +84,6 @@ internal fun tripLayer(ctx: LayerContext): LayerSlots {
                     }
                 }
             }
-        },
-        footer = {
-            // What the button will do, or why it does nothing, stays next to it however far the list is scrolled.
-            if (check.count == 1) Notice(TripCopy.ONE_PLACE)
-            if (check.mixedRegions) Notice(TripCopy.MIXED_REGIONS, warning = true)
-            InkButton(TripCopy.PLAN, ctx.actions.onPlan, Modifier.fillMaxWidth().testTag(TestTags.TRIP_PLAN), enabled = check.canPlan)
         },
     )
 }

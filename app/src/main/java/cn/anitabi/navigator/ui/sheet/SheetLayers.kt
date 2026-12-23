@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import cn.anitabi.navigator.ui.design.Motion
 
 /** The three parts of the card for one layer. */
@@ -19,6 +20,8 @@ internal class SheetLayer(
     val header: @Composable ColumnScope.() -> Unit,
     val body: @Composable ColumnScope.() -> Unit,
     val footer: (@Composable ColumnScope.() -> Unit)?,
+    /** How much of the body a half-open card shows at least. */
+    val leastBody: Dp,
 )
 
 /**

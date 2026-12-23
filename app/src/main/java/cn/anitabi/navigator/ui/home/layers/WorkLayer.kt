@@ -38,7 +38,7 @@ internal fun workLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
     val subject = ctx.subjects[subjectId]
     val points = subject?.pointIds?.mapNotNull(ctx.discovery.pointsById::get).orEmpty()
     val remaining = points.count { it.id !in ctx.selectedIds }
-    return LayerSlots(
+    return ctx.slotsWithButtons(
         header = {
             ActionHeader(
                 title = subject?.name ?: ctx.missingTitle,
@@ -51,10 +51,10 @@ internal fun workLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
                 },
             )
         },
-        body = { WorkBody(ctx, subjectId, points) },
-        footer = if (points.isEmpty()) null else {
+        buttons = if (points.isEmpty()) null else {
             { WorkActions(ctx, subjectId, remaining) }
         },
+        body = { buttons -> WorkBody(ctx, subjectId, points, buttons) },
     )
 }
 
@@ -90,7 +90,7 @@ private fun AllPlacesButton(ctx: LayerContext, subjectId: Long, remaining: Int, 
 }
 
 @Composable
-private fun WorkBody(ctx: LayerContext, subjectId: Long, points: List<DiscoveryPoint>) {
+private fun WorkBody(ctx: LayerContext, subjectId: Long, points: List<DiscoveryPoint>, buttons: LayerButtons?) {
     val d = ctx.discovery
     val actions = ctx.actions
     val subject = ctx.subjects[subjectId]
@@ -107,6 +107,7 @@ private fun WorkBody(ctx: LayerContext, subjectId: Long, points: List<DiscoveryP
             missingRow(ctx)
             return@LazyColumn
         }
+        buttonsRow(buttons)
         if (points.isEmpty()) item(key = "empty") { EmptyNote(WorkCopy.NO_POINTS, rowMotion()) }
         seriesSections(ctx, subjectId)
         if (episodes) item(key = "mode") {
@@ -140,7 +141,7 @@ internal fun remoteWorkLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
     val work = ctx.ui.selection.remoteWorks[subjectId]
     val points = work?.data?.points.orEmpty()
     val remaining = unselectedPoints(points, subjectId, ctx.selectedIds).size
-    return LayerSlots(
+    return ctx.slotsWithButtons(
         header = {
             SheetHeader(
                 title = work?.anime?.let { it.nameCn ?: it.name } ?: WorkCopy.COULD_NOT_LOAD,
@@ -149,15 +150,15 @@ internal fun remoteWorkLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
                 onClose = ctx.actions.onBack,
             )
         },
-        body = { RemoteWorkBody(ctx, subjectId) },
-        footer = if (points.isEmpty()) null else {
+        buttons = if (points.isEmpty()) null else {
             { AllPlacesButton(ctx, subjectId, remaining, ctx.actions.onAddAllRemote, Modifier.fillMaxWidth()) }
         },
+        body = { buttons -> RemoteWorkBody(ctx, subjectId, buttons) },
     )
 }
 
 @Composable
-private fun RemoteWorkBody(ctx: LayerContext, subjectId: Long) {
+private fun RemoteWorkBody(ctx: LayerContext, subjectId: Long, buttons: LayerButtons?) {
     val d = ctx.discovery
     val actions = ctx.actions
     val work = ctx.ui.selection.remoteWorks[subjectId]
@@ -165,6 +166,7 @@ private fun RemoteWorkBody(ctx: LayerContext, subjectId: Long) {
     val color = workColor(null, subjectId)
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
+        buttonsRow(buttons)
         // Most works found on Bangumi have no places, and nothing is in the list of those.
         if (points.isNotEmpty()) item(key = "list-only") { Notice(WorkCopy.LIST_ONLY, rowMotion()) }
         when {

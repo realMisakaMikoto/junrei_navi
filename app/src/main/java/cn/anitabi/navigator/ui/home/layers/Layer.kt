@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.Dp
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
@@ -16,12 +17,15 @@ import cn.anitabi.navigator.ui.home.HomeActions
 import cn.anitabi.navigator.ui.home.HomeDataStatus
 import cn.anitabi.navigator.ui.home.HomeUi
 import cn.anitabi.navigator.ui.home.homeDataStatus
+import cn.anitabi.navigator.ui.sheet.LIST_PEEK
 
 /** The three parts of one card layer, placed by the sheet scaffold. */
 internal class LayerSlots(
     val header: @Composable ColumnScope.() -> Unit,
     val body: @Composable ColumnScope.() -> Unit,
     val footer: (@Composable ColumnScope.() -> Unit)? = null,
+    /** How much of the body a half-open card shows at least. */
+    val leastBody: Dp = LIST_PEEK,
 )
 
 /** What every layer reads. Built once per screen composition. */
@@ -29,6 +33,8 @@ internal class LayerContext(
     val ui: HomeUi,
     val actions: HomeActions,
     val subjects: Map<Long, DiscoverySubject>,
+    /** There is no room for buttons below the list, see [isTooLowForButtons]. */
+    val isLow: Boolean = false,
     val toast: (String) -> Unit,
 ) {
     val discovery get() = ui.discovery

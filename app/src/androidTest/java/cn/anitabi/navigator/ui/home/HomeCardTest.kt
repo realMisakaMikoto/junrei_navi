@@ -75,6 +75,9 @@ class HomeCardTest {
     /** What the window is told about the bars and the keyboard. */
     private var insets by mutableStateOf(windowInsets())
 
+    /** How high the window is, which a split screen can change at any time. */
+    private var windowHeight by mutableStateOf(WINDOW)
+
     /** How often the keyboard was asked to go away. */
     private var hidden = 0
     private val keyboard = object : SoftwareKeyboardController {
@@ -201,18 +204,37 @@ class HomeCardTest {
     }
 
     @Test
-    fun aHalfOpenCardShowsARowOfItsListInALowWindowToo() {
+    fun aHalfOpenCardShowsItsButtonsAndSomeOfItsListInALowWindowToo() {
+        val harness = HomeHarness()
+        insets = windowInsets(navigationBar = NAVIGATION_BAR)
+        show(harness, height = LOW_WINDOW)
+        harness.open(DiscoveryPanel.Subject(101))
+        val home = composeRule.onNodeWithTag(TestTags.HOME).getUnclippedBoundsInRoot()
+        val card = composeRule.onNodeWithTag(TestTags.SHEET).getUnclippedBoundsInRoot()
+        val list = composeRule.onNodeWithTag(TestTags.SHEET_LIST).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val add = composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("$list above the bar of $home", list.bottom <= home.bottom - NAVIGATION_BAR.dp + 1.dp)
+        assertTrue("$add at the top of $list", add.top - list.top < 1.dp && list.bottom - add.bottom >= Size.rowMin / 2)
+        assertTrue("some map above $card in $home", card.top - home.top >= SheetStages.LEAST_TOP_GAP_DP.dp - 1.dp)
+        composeRule.runOnIdle { assertEquals(PanelDetent.HALF, harness.state.panel.presentation.detent) }
+    }
+
+    @Test
+    fun onlyInALowWindowTheButtonsLeaveWithTheList() {
         val harness = HomeHarness()
         show(harness, height = LOW_WINDOW)
         harness.open(DiscoveryPanel.Subject(101))
-        val list = composeRule.onNodeWithTag(TestTags.SHEET_LIST).assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertTrue("a row of $list", list.bottom - list.top >= Size.rowMin - 1.dp)
-        val home = composeRule.onNodeWithTag(TestTags.HOME).getUnclippedBoundsInRoot()
-        val card = composeRule.onNodeWithTag(TestTags.SHEET).getUnclippedBoundsInRoot()
-        val add = composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertTrue("$add in $card", add.bottom <= card.bottom)
-        assertTrue("some map above $card in $home", card.top - home.top >= SheetStages.LEAST_TOP_GAP_DP.dp - 1.dp)
-        composeRule.runOnIdle { assertEquals(PanelDetent.HALF, harness.state.panel.presentation.detent) }
+        val last = TestTags.pointRow(id(101, POINTS_PER_SUBJECT - 1))
+        val add = composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasTestTag(last))
+        composeRule.onNodeWithTag(last).assertIsDisplayed()
+        add.assertDoesNotExist()
+
+        // The window gets its room back, and the buttons are at hand again wherever the list is.
+        windowHeight = WINDOW
+        composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasTestTag(last))
+        composeRule.onNodeWithTag(last).assertIsDisplayed()
+        add.assertIsDisplayed()
     }
 
     @Test
@@ -266,12 +288,15 @@ class HomeCardTest {
 
     /** The phone's own keyboard stays away: the tests say themselves when there is one. */
     @OptIn(ExperimentalComposeUiApi::class)
-    private fun show(harness: HomeHarness, width: Int = 360, height: Int = 720) = composeRule.setContent {
-        DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets)) {
-            InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) {
-                CompositionLocalProvider(LocalDensity provides Density(1f), LocalSoftwareKeyboardController provides keyboard) {
-                    AnitabiTheme(appearance = AppAppearance.LIGHT) {
-                        Box(Modifier.requiredSize(width.dp, height.dp)) { harness.Content(dark = false) }
+    private fun show(harness: HomeHarness, width: Int = 360, height: Int = WINDOW) {
+        windowHeight = height
+        composeRule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets)) {
+                InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) {
+                    CompositionLocalProvider(LocalDensity provides Density(1f), LocalSoftwareKeyboardController provides keyboard) {
+                        AnitabiTheme(appearance = AppAppearance.LIGHT) {
+                            Box(Modifier.requiredSize(width.dp, windowHeight.dp)) { harness.Content(dark = false) }
+                        }
                     }
                 }
             }
@@ -288,6 +313,8 @@ class HomeCardTest {
 
         /** The bar with three buttons. */
         const val NAVIGATION_BAR = 48
+
+        const val WINDOW = 720
 
         /** As low as the smaller part of a split screen. */
         const val LOW_WINDOW = 280

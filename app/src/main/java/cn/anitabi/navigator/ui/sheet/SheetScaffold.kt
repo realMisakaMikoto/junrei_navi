@@ -108,7 +108,7 @@ private val SHEET_SHADOW = 24.dp
 private val SHEET_GUTTER = Space.xl
 
 /** How much of its list a half-open card shows at least, between its header and its footer: one row. */
-private val LIST_PEEK = Size.rowMin
+internal val LIST_PEEK = Size.rowMin
 
 /** What the bottom card and the side panel both draw: the card's parts, the map behind it and what lies over the two. */
 private class SheetParts(
@@ -132,6 +132,8 @@ private class SheetParts(
  * When [layerKey] changes the old layer fades out as the new one fades in a few steps away:
  * from below when [layerDepth] grew, from above when the card came back out of a layer.
  *
+ * A half-open card shows at least [leastBody] of its [body], also where [mediumRatio] gives it less.
+ *
  * What stands in [overlay] floats on the map, and the card may cover it. A [message] lies on top
  * of the card, because a fully open one leaves less room above it than a line of text takes.
  */
@@ -148,10 +150,11 @@ fun SheetScaffold(
     layerKey: Any = Unit,
     layerDepth: Int = 0,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
+    leastBody: Dp = LIST_PEEK,
     overlay: @Composable BoxScope.(SheetInsets) -> Unit = {},
     message: @Composable BoxScope.(SheetInsets) -> Unit = {},
 ) {
-    val layer = SheetLayer(header, body, footer)
+    val layer = SheetLayer(header, body, footer, leastBody)
     val memory = remember { LayerMemory() }
     memory.show(layerKey, layerDepth, layer)
     val headerHeights = remember { HeaderHeights() }
@@ -223,7 +226,7 @@ private fun BoxWithConstraintsScope.BottomCard(
     val bars = barsAndCutout()
     var headerPx by remember(parts.layerKey) { mutableFloatStateOf(0f) }
     var footerPx by remember(parts.layerKey) { mutableFloatStateOf(0f) }
-    val heights = sheetHeights(headerPx, if (parts.layer.footer == null) 0f else footerPx, mediumRatio)
+    val heights = sheetHeights(parts.layer, headerPx, footerPx, mediumRatio)
     val card = rememberCardHeight(detent, heights, parts.layerKey)
     val insets = SheetInsets(
         liveBottom = with(density) { card.px.toDp() },
@@ -263,21 +266,23 @@ private fun BoxWithConstraintsScope.BottomCard(
 }
 
 /**
- * The three heights for a header of [headerPx], which has to fit even when nothing else does, and
- * a footer of [footerPx], which holds the card's main action and has to fit once the card is half open.
+ * The three heights for a [layer] whose header is [headerPx] high, which has to fit even when nothing
+ * else does, and whose footer takes [footerPx]: it holds the card's main action and has to fit once
+ * the card is half open.
  */
 @Composable
-private fun BoxWithConstraintsScope.sheetHeights(headerPx: Float, footerPx: Float, mediumRatio: Float): SheetHeights {
+private fun BoxWithConstraintsScope.sheetHeights(layer: SheetLayer, headerPx: Float, footerPx: Float, mediumRatio: Float): SheetHeights {
     val density = LocalDensity.current
     val navigationBarPx = WindowInsets.navigationBars.getBottom(density).toFloat()
     val handlePx = with(density) { (Size.handleHeight + Space.s * 2 + Space.s).toPx() }
     val compactContent = handlePx + navigationBarPx + headerPx
     val topGap = with(density) { SheetStages.EXPANDED_TOP_GAP_DP.dp.toPx() }
     val statusBarPx = WindowInsets.statusBars.getTop(density).toFloat()
+    val belowHeader = with(density) { layer.leastBody.toPx() } + if (layer.footer == null) 0f else footerPx
     return SheetStages.heights(
         container = with(density) { maxHeight.toPx() },
         compactContent = compactContent,
-        mediumContent = compactContent + footerPx + with(density) { LIST_PEEK.toPx() },
+        mediumContent = compactContent + belowHeader,
         mediumRatio = mediumRatio,
         topGap = topGap,
         // The card may come close to the clock, and never under it.
