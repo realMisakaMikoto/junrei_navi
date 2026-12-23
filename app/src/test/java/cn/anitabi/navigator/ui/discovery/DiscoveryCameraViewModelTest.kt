@@ -82,7 +82,11 @@ class DiscoveryCameraViewModelTest {
         loadedPages = (0..3).toSet(), endVersionVerified = true,
     )
 
-    private suspend fun TestScope.viewModel(store: Store = Store(null)): DiscoveryViewModel {
+    /** [saved] is what Android kept of an app it has ended; a new one is a start from nothing. */
+    private suspend fun TestScope.viewModel(
+        store: Store = Store(null),
+        saved: SavedStateHandle = SavedStateHandle(),
+    ): DiscoveryViewModel {
         val repository = DiscoveryRepository(object : DiscoverySource {
             override suspend fun index(cacheToken: String): JsonElement = awaitCancellation()
             override suspend fun page(page: Int, cacheToken: String): JsonElement = awaitCancellation()
@@ -93,7 +97,7 @@ class DiscoveryCameraViewModelTest {
         }, backgroundScope, now = { 0 }, requestIntervalMillis = 0)
         val vm = DiscoveryViewModel(repository, store, object : CurrentLocationProvider {
             override suspend fun currentLocation(): GeoPoint = here
-        }, SavedStateHandle(), preparationDispatcher = main, nearbyDispatcher = main)
+        }, saved, preparationDispatcher = main, nearbyDispatcher = main)
         stores += ViewModelStore().apply { put("camera-${stores.size}", vm) }
         jobs += requireNotNull(vm.viewModelScope.coroutineContext[Job])
         repository.initialize()
@@ -129,6 +133,42 @@ class DiscoveryCameraViewModelTest {
             assertEquals(name, there, (vm.command as DiscoveryCameraCommand.Restore).camera)
             assertEquals(name, there, vm.state.value.camera)
             assertEquals("$name, and the app is started anew", there, store.camera)
+        }
+    }
+
+    /** The app was ended in the background after [used] and is opened again from the recent apps. */
+    private suspend fun TestScope.restoredAfter(used: (DiscoveryViewModel) -> Unit): DiscoveryViewModel {
+        val saved = SavedStateHandle()
+        used(viewModel(saved = saved))
+        val vm = viewModel(Store(before), saved)
+        vm.setMapLocationActive(true)
+        vm.initializeLocation(hasPermission = true)
+        runCurrent()
+        assertEquals(here, vm.state.value.location)
+        return vm
+    }
+
+    @Test fun anAppEndedInTheBackgroundComesBackToTheMapTheUserLeft() = mapTest {
+        val ways = mapOf<String, (DiscoveryViewModel) -> Unit>(
+            "a work far away" to { it.openSubject(2) },
+            "a place on the map" to { it.openPoint("2::a", fromMap = true) },
+            "a map moved by hand" to { it.manualMove() },
+            "a map moved after the own position was found" to { it.locate(); it.manualMove() },
+        )
+        for ((name, used) in ways) {
+            val vm = restoredAfter(used)
+            assertEquals(name, before, (vm.command as? DiscoveryCameraCommand.Restore)?.camera)
+        }
+    }
+
+    @Test fun aMapNobodyMovedStillOpensAtTheOwnPosition() = mapTest {
+        val ways = mapOf<String, (DiscoveryViewModel) -> Unit>(
+            "nothing was done" to { },
+            "only a card was opened" to { it.openTrips() },
+            "the own position was the last thing asked for" to { it.openSubject(2); it.locate() },
+        )
+        for ((name, used) in ways) {
+            assertEquals(name, here, (restoredAfter(used).command as? DiscoveryCameraCommand.Locate)?.coordinate)
         }
     }
 

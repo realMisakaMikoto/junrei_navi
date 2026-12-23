@@ -19,8 +19,6 @@ import cn.anitabi.navigator.data.discovery.measure
 import cn.anitabi.navigator.data.series.SeriesLookup
 import cn.anitabi.navigator.data.series.SeriesResult
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
-import cn.anitabi.navigator.navigation.LocationServicesDisabledException
-import cn.anitabi.navigator.navigation.MissingLocationPermissionException
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraCommand
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPoint
@@ -157,13 +155,14 @@ class DiscoveryViewModel(
     private var preparingSnapshot: DiscoverySnapshot? = null
     private var preparation: Deferred<PreparedDiscoveryData>? = null
     private var sequence = 0L
-    private var userMovedCamera = false
     private var initialLocationAttempted = false
     private var cameraIntent = 0L
     private var foreground = true
     private var mapLocationActive = false
     private var locationTrackingEnabled = false
     private var locationGeneration = 0L
+    /** The own position is still to be shown; null once there is an answer. */
+    private var locateRequest: LocateRequest? = null
     private var locateJob: Job? = null
     private var locationTrackingJob: Job? = null
     private var seriesJob: Job? = null
@@ -256,7 +255,7 @@ class DiscoveryViewModel(
         if (!foreground) {
             invalidateViewport(DiscoveryViewportInvalidation.MAP_LIFECYCLE)
             stopLocationWork()
-        } else startLocationTracking()
+        } else resumeLocationWork()
         repository.setForeground(foreground)
     }
     fun refresh() = repository.refresh(force = true)
@@ -267,6 +266,7 @@ class DiscoveryViewModel(
         if (!hasPermission) {
             initialLocationAttempted = true
             locationTrackingEnabled = false
+            locateRequest = null
             // First, so that the map does not go the rest of the way to a point it may not show.
             mutableState.update { it.withoutOwnPoint().withoutLocate() }
             stopLocationWork()
@@ -284,15 +284,16 @@ class DiscoveryViewModel(
         locateJob?.cancel()
         locationTrackingJob?.cancel()
         locationTrackingJob = null
-        val generation = ++locationGeneration
-        if (!initial) userMovedCamera = true
-        val requestedIntent = ++cameraIntent
+        // Whoever asks for the own position is done with where they had taken the map.
+        if (!initial) savedState.userMovedMap = false
+        val request = LocateRequest(initial, ++locationGeneration, ++cameraIntent)
+        locateRequest = request
         mutableState.update { it.copy(locating = true, message = null).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA) }
         locateJob = viewModelScope.launch {
             try {
-                runLocate(initial, generation, requestedIntent)
+                runLocate(request)
             } finally {
-                if (generation == locationGeneration) {
+                if (request.generation == locationGeneration) {
                     locateJob = null
                     startLocationTracking(delayFirst = true)
                 }
@@ -304,9 +305,9 @@ class DiscoveryViewModel(
      * A cached fix moves the map at once; the fresh read then refines it or is the only read.
      * When that only read finds no signal, the last fix the system still holds is shown instead.
      */
-    private suspend fun runLocate(initial: Boolean, generation: Long, requestedIntent: Long) {
+    private suspend fun runLocate(request: LocateRequest) {
         val quick = readLocation(RECENT_LOCATION_TIMEOUT_MILLIS, missingIsFailure = false) { locationSource.recentFix() }
-        if (!applyLocate(LocatePhase.QUICK, quick, initial, generation, requestedIntent)) return
+        if (!applyLocate(LocatePhase.QUICK, quick, request)) return
         val phase = if (quick.fix != null) LocatePhase.REFINE else LocatePhase.FRESH
         val fresh = readLocation(LOCATE_TIMEOUT_MILLIS, missingIsFailure = true) { locationSource.freshFix() }
         val earlier = if (fresh.callsForEarlierFix(phase)) {
@@ -314,36 +315,33 @@ class DiscoveryViewModel(
         } else {
             null
         }
-        if (earlier?.fix != null) {
-            applyLocate(LocatePhase.EARLIER, earlier, initial, generation, requestedIntent)
-        } else {
-            applyLocate(phase, fresh, initial, generation, requestedIntent)
-        }
+        if (earlier?.fix != null) applyLocate(LocatePhase.EARLIER, earlier, request) else applyLocate(phase, fresh, request)
     }
 
     /** Publishes one read; returns whether the fresh read should follow this quick one. */
-    private suspend fun applyLocate(
-        phase: LocatePhase,
-        read: DiscoveryLocationRead,
-        initial: Boolean,
-        generation: Long,
-        requestedIntent: Long,
-    ): Boolean {
+    private suspend fun applyLocate(phase: LocatePhase, read: DiscoveryLocationRead, request: LocateRequest): Boolean {
         currentCoroutineContext().ensureActive()
-        if (generation != locationGeneration || !foreground) return false
+        if (request.generation != locationGeneration || !foreground) return false
         if (read.permissionDenied) locationTrackingEnabled = false
         val now = elapsedMillis()
         mutableState.update { current ->
-            val mayMove = requestedIntent == cameraIntent && (!initial || !userMovedCamera)
-            current.located(phase, read, initial, mayMove, now) { ++sequence }
+            val mayMove = request.intent == cameraIntent && (!request.initial || !savedState.userMovedMap)
+            current.located(phase, read, request.initial, mayMove, now) { ++sequence }
         }
+        if (!state.value.locating) locateRequest = null
         return phase == LocatePhase.QUICK && read.failure == null
     }
 
     /** The host supplies map-mode visibility and lifecycle, including loading/empty maps. */
     fun setMapLocationActive(active: Boolean) {
         mapLocationActive = active
-        if (active) startLocationTracking() else stopLocationWork()
+        if (active) resumeLocationWork() else stopLocationWork()
+    }
+
+    /** Whoever turned the phone, or left, before the own position was found is still taken there. */
+    private fun resumeLocationWork() {
+        val waiting = locateRequest?.takeIf { mapLocationActive && it.intent == cameraIntent }
+        if (waiting != null) locate(waiting.initial) else startLocationTracking()
     }
 
     private fun stopLocationWork() {
@@ -405,14 +403,8 @@ class DiscoveryViewModel(
                 DiscoveryLocateFailure.UNAVAILABLE
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: MissingLocationPermissionException) {
-                DiscoveryLocateFailure.PERMISSION
-            } catch (_: SecurityException) {
-                DiscoveryLocateFailure.PERMISSION
-            } catch (_: LocationServicesDisabledException) {
-                DiscoveryLocateFailure.SERVICES_OFF
-            } catch (_: Exception) {
-                DiscoveryLocateFailure.UNAVAILABLE
+            } catch (error: Exception) {
+                locateFailureOf(error)
             }
             val read = DiscoveryLocationRead(null, failure)
             if (!applyTracked(read, generation) || read.permissionDenied) return
@@ -439,14 +431,8 @@ class DiscoveryViewModel(
         DiscoveryLocationRead(fix, DiscoveryLocateFailure.UNAVAILABLE.takeIf { fix == null && missingIsFailure })
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: MissingLocationPermissionException) {
-        DiscoveryLocationRead(null, DiscoveryLocateFailure.PERMISSION)
-    } catch (_: SecurityException) {
-        DiscoveryLocationRead(null, DiscoveryLocateFailure.PERMISSION)
-    } catch (_: LocationServicesDisabledException) {
-        DiscoveryLocationRead(null, DiscoveryLocateFailure.SERVICES_OFF)
-    } catch (_: Exception) {
-        DiscoveryLocationRead(null, DiscoveryLocateFailure.UNAVAILABLE)
+    } catch (error: Exception) {
+        DiscoveryLocationRead(null, locateFailureOf(error))
     }
 
     /** Keeps [subjectIds] on the map until they are let go of again, also after a restart. */
@@ -592,7 +578,7 @@ class DiscoveryViewModel(
         moveCamera(command)
     }
     private fun moveCamera(command: DiscoveryCameraCommand?) {
-        userMovedCamera = true
+        savedState.userMovedMap = true
         cameraIntent++
         mutableState.update { it.copy(cameraCommand = command).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA) }
     }

@@ -2,11 +2,25 @@ package cn.anitabi.navigator.ui.discovery
 
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.routing.TourOptimizer
+import cn.anitabi.navigator.navigation.LocationServicesDisabledException
+import cn.anitabi.navigator.navigation.MissingLocationPermissionException
 import cn.anitabi.navigator.ui.copy.MessageCopy
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraCommand
 
 /** Why a read produced no position; each one tells the user something different to fix. */
 internal enum class DiscoveryLocateFailure { PERMISSION, SERVICES_OFF, UNAVAILABLE }
+
+internal fun locateFailureOf(error: Exception): DiscoveryLocateFailure = when (error) {
+    is MissingLocationPermissionException, is SecurityException -> DiscoveryLocateFailure.PERMISSION
+    is LocationServicesDisabledException -> DiscoveryLocateFailure.SERVICES_OFF
+    else -> DiscoveryLocateFailure.UNAVAILABLE
+}
+
+/**
+ * The wish to see the own position: [initial] is that of the app at its start, any other is the
+ * user's. The map moves for it only while [intent] is still the last thing anybody wanted of it.
+ */
+internal class LocateRequest(val initial: Boolean, val generation: Long, val intent: Long)
 
 /** One read of the device position: a fix, or the reason there is none. */
 internal data class DiscoveryLocationRead(
