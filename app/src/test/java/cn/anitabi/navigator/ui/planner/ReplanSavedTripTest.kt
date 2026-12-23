@@ -339,6 +339,19 @@ class ReplanSavedTripTest {
     }
 
     @Test
+    fun `a draft of a trip by road from before this version still opens that trip`() = runTest(dispatcher) {
+        val id = requireNotNull(viewModel.prepareReplan(fixture.store(trip())))
+        fixture.drafts.update(id) { it.copy(transitTimeMode = TransitTimeMode.DEPART_AT) }
+
+        val reopened = fixture.reopenedPlanner()
+        reopened.restoreDraft(id)
+        advanceUntilIdle()
+
+        assertNull(reopened.state.value.draftRecoveryError)
+        assertEquals(TRIP, reopened.state.value.restoredTourId)
+    }
+
+    @Test
     fun `asking for a trip again is remembered until the planner is on screen`() = runTest(dispatcher) {
         val id = viewModel.prepareReplan(fixture.store(trip()))
         advanceUntilIdle()

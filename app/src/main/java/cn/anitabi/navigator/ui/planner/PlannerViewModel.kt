@@ -405,7 +405,7 @@ class PlannerViewModel(
         val trip = saved.storedTour.toUnresolvedPlan()
         restoredTour = saved
         mutableState.update {
-            it.copy(draftOrder = trip.orderedPoints, transitTimeMode = trip.transitTimeMode).withProgressOf(saved)
+            it.copy(draftOrder = trip.orderedPoints, transitTimeMode = trip.chosenTimeMode()).withProgressOf(saved)
         }
         val id = state.value.draftId ?: return
         val drafts = draftRepository ?: return
