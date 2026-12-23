@@ -16,8 +16,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationState
@@ -45,6 +48,7 @@ import cn.anitabi.navigator.ui.home.layers.modeLabel
 import cn.anitabi.navigator.ui.map.firstStopNumber
 import cn.anitabi.navigator.ui.navigation.RouteCredits
 import cn.anitabi.navigator.ui.navigation.TripStopList
+import cn.anitabi.navigator.ui.navigation.rememberNow
 import java.time.Duration
 import java.time.OffsetDateTime
 import kotlin.math.roundToInt
@@ -63,6 +67,7 @@ internal fun previewLayer(state: PlannerUiState, plan: TourPlan, actions: Planne
             onStartNavigation = actions.onStartNavigation,
             onUseExternalMap = actions.onUseExternalMap,
             onOpenSettings = actions.onOpenSettings,
+            onGenerateAgain = actions.onGenerateAgain,
             onCancel = actions.onCancel,
             modifier = Modifier.fillMaxSize(),
         )
@@ -122,6 +127,7 @@ internal fun RoutePreviewDetails(
     modifier: Modifier = Modifier,
     onUseExternalMap: () -> Unit = {},
     onOpenSettings: (PlannerProblem) -> Unit = {},
+    onGenerateAgain: () -> Unit = {},
     onCancel: () -> Unit = {},
 ) {
     val externalMap = plan.externalMap
@@ -165,15 +171,25 @@ internal fun RoutePreviewDetails(
                 RouteCredits(plan, rowMotion().padding(top = Space.l))
             }
         }
-        PreviewAction(state, onApplyOrder, onStartNavigation, onCancel, Modifier.padding(top = Space.s, bottom = Space.l))
+        PreviewAction(
+            state,
+            plan,
+            onApplyOrder = onApplyOrder,
+            onGenerateAgain = onGenerateAgain,
+            onStartNavigation = onStartNavigation,
+            onCancel = onCancel,
+            modifier = Modifier.padding(top = Space.s, bottom = Space.l),
+        )
     }
 }
 
-/** Starts the trip, or plans it again once the places are in another order. */
+/** Starts the trip, or plans it again once the places are in another order or its first ride has left. */
 @Composable
 private fun PreviewAction(
     state: PlannerUiState,
+    plan: TourPlan,
     onApplyOrder: () -> Unit,
+    onGenerateAgain: () -> Unit,
     onStartNavigation: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier,
@@ -187,11 +203,20 @@ private fun PreviewAction(
         NavigationState.ENDED -> PreviewCopy.ENDED
         else -> null
     }
-    InkButton(
-        text = overLabel ?: if (state.orderChanged) PreviewCopy.REGENERATE else PreviewCopy.START,
-        onClick = if (state.orderChanged) onApplyOrder else onStartNavigation,
-        enabled = overLabel == null,
-        icon = if (state.orderChanged) Icons.Rounded.Route else null,
-        modifier = modifier.fillMaxWidth(),
-    )
+    // Read anew as soon as the user is back: rides leave while the phone is locked, too.
+    val missed = plan.missedRide(rememberNow(LocalWindowInfo.current.isWindowFocused))
+        .takeUnless { overLabel != null || state.orderChanged }
+    val wide = Modifier.fillMaxWidth()
+    Column(modifier) {
+        missed?.departureTime?.let { departure ->
+            val clock = formatTransitTime(departure, missed.departureTimeZone)
+            Notice(PreviewCopy.rideGone(clock), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, warning = true)
+        }
+        when {
+            overLabel != null -> InkButton(overLabel, onClick = {}, modifier = wide, enabled = false)
+            state.orderChanged -> InkButton(PreviewCopy.REGENERATE, onApplyOrder, wide, icon = Icons.Rounded.Route)
+            missed != null -> InkButton(PreviewCopy.GENERATE_AGAIN, onGenerateAgain, wide, icon = Icons.Rounded.Route)
+            else -> InkButton(PreviewCopy.START, onStartNavigation, wide)
+        }
+    }
 }

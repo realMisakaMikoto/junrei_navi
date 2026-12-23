@@ -58,6 +58,8 @@ internal class PlannerActions(
     val onTransitTravelModeToggle: (TransitTravelMode) -> Unit = {},
     val onDwellChange: (String) -> Unit = {},
     val onGenerate: () -> Unit = {},
+    /** Plans the route on screen once more, after its first ride has left. */
+    val onGenerateAgain: () -> Unit = {},
     val onCancel: () -> Unit = {},
     val onUseExternalMap: () -> Unit = {},
     val onOpenSettings: (PlannerProblem) -> Unit = {},

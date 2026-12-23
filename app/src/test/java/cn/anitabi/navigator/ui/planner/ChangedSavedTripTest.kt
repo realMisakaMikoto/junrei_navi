@@ -83,7 +83,8 @@ class ChangedSavedTripTest {
 
         assertNotEquals(saved.trip.plan.id, fixture.state.plan?.id)
         assertEquals(4, fixture.state.plan?.orderedPoints?.size)
-        assertEquals("The saved trip keeps its places", saved.trip.storedTour.selectedPoints, fixture.stored(saved.trip.plan.id).storedTour.selectedPoints)
+        val kept = fixture.stored(saved.trip.plan.id).storedTour
+        assertEquals("The saved trip keeps its places", saved.trip.storedTour.selectedPoints, kept.selectedPoints)
     }
 
     @Test

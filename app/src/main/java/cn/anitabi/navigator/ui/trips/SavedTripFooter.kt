@@ -11,6 +11,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
@@ -31,8 +32,9 @@ import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.NoticeAction
 import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.TextAction
+import cn.anitabi.navigator.ui.navigation.rememberNow
+import cn.anitabi.navigator.ui.planner.missedRide
 import java.time.Instant
-import java.time.OffsetDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -58,7 +60,8 @@ internal fun SavedTripFooter(
 
 @Composable
 private fun SavedTripButtons(tour: SavedTour, runningTourId: String?, onResume: (SavedTour) -> Unit, onPlan: () -> Unit) {
-    val canGo = canContinueTrip(tour.storedTour) || canStartTrip(tour, Instant.now())
+    val now = rememberNow(LocalWindowInfo.current.isWindowFocused)
+    val canGo = canContinueTrip(tour.storedTour) || canStartTrip(tour, now)
     val goLabel = if (tour.storedTour.isUnstarted) PreviewCopy.START else SavedTripCopy.CONTINUE
     val goEnabled = !anotherTripRunning(tour, runningTourId) && tour.routingError == null
     val planEnabled = runningTourId == null && tour.routingError == null
@@ -137,11 +140,8 @@ internal fun canContinueTrip(tour: StoredTourV2): Boolean = !tour.isUnstarted &&
  * A trip never started begins at once while its route is still in memory. Once its first ride has
  * left, another route is needed.
  */
-internal fun canStartTrip(tour: SavedTour, now: Instant): Boolean {
-    if (!tour.storedTour.isUnstarted || tour.routeNeedsRefresh) return false
-    val departure = tour.plan.departureTime?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
-    return departure == null || departure > now
-}
+internal fun canStartTrip(tour: SavedTour, now: Instant): Boolean =
+    tour.storedTour.isUnstarted && !tour.routeNeedsRefresh && tour.plan.missedRide(now) == null
 
 /** Anything not under way can be planned anew; a stopped trip too, since going on may not work. */
 internal fun canReplanTrip(tour: StoredTourV2): Boolean = tour.navigationState == NavigationState.PLANNED || isTripOver(tour)

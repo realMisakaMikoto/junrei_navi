@@ -9,7 +9,9 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.PlannerDraft
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.StoredTourV2
+import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.repository.PlannerDraftState
 import cn.anitabi.navigator.data.repository.SavedTour
@@ -52,15 +54,34 @@ class SavedTripActionTest {
     @Test
     fun aTripNeverStartedBeginsAtOnceWhileItsRouteIsKnown() {
         val now = Instant.parse("2026-12-22T01:00:00Z")
-        fun saved(state: NavigationState = NavigationState.PLANNED, isRouteLost: Boolean = false, departure: String? = null) = SavedTour(
-            stored(state, emptySet()), plan.copy(departureTime = departure), progress = null, routeNeedsRefresh = isRouteLost,
-        )
         assertTrue(canStartTrip(saved(), now))
-        assertTrue(canStartTrip(saved(departure = "2026-12-22T10:05:00+09:00"), now))
-        assertFalse("Its first ride has left", canStartTrip(saved(departure = "2026-12-22T09:55:00+09:00"), now))
+        assertTrue(canStartTrip(saved(byTrain("2026-12-22T10:05:00+09:00")), now))
+        assertFalse("Its first ride has left", canStartTrip(saved(byTrain("2026-12-22T09:55:00+09:00")), now))
         assertFalse(canStartTrip(saved(isRouteLost = true), now))
-        assertFalse(canStartTrip(saved(NavigationState.COMPLETED), now))
+        assertFalse(canStartTrip(saved(state = NavigationState.COMPLETED), now))
     }
+
+    @Test
+    fun aTripWhoseRidesHaveNoTimesCanAlwaysBegin() {
+        // AMap names none, and gives the moment it was asked for as the departure of the whole trip.
+        val asked = byTrain(departure = null).copy(departureTime = "2026-12-22T09:00:00+08:00")
+        assertTrue(canStartTrip(saved(asked), Instant.parse("2026-12-22T03:30:00Z")))
+    }
+
+    private fun saved(trip: TourPlan = plan, state: NavigationState = NavigationState.PLANNED, isRouteLost: Boolean = false) =
+        SavedTour(stored(state, emptySet()), trip, progress = null, routeNeedsRefresh = isRouteLost)
+
+    private fun byTrain(departure: String?) = plan.copy(
+        mode = TravelMode.TRANSIT,
+        legs = listOf(
+            TourLeg(
+                from = stops[0].coordinate, to = stops[1].coordinate, mode = TravelMode.TRANSIT,
+                geometry = emptyList(), steps = emptyList(), distanceMeters = 900.0, durationSeconds = 300.0,
+                source = "TEST_ONLY", destinationPointId = "b",
+                transit = TransitLegDetails("TRAIN", departureTime = departure, departureTimeZone = "Asia/Tokyo"),
+            ),
+        ),
+    )
 
     @Test
     fun aStoppedTripCanStillBePlannedAgain() {
