@@ -32,6 +32,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
@@ -51,6 +52,8 @@ import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
+import cn.anitabi.navigator.ui.discovery.DiscoveryViewportSnapshot
+import cn.anitabi.navigator.ui.discovery.DiscoveryViewportToken
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.discovery.rescoped
 import cn.anitabi.navigator.ui.home.HomeFixture.POINTS_PER_SUBJECT
@@ -180,6 +183,25 @@ class HomeCardTest {
         composeRule.onNodeWithTag(TestTags.pointRow(first.last())).assertIsDisplayed()
         harness.openSpot(second)
         composeRule.onNodeWithTag(TestTags.pointRow(second.first())).assertIsDisplayed()
+    }
+
+    @Test
+    fun theWorksOfAnotherAreaAreShownFromTheFirstOne() {
+        val harness = HomeHarness()
+        // The map shows most places of the one work and a single place of the other.
+        fun move(most: Long, other: Long) = composeRule.runOnIdle {
+            val inView = List(POINTS_PER_SUBJECT) { id(most, it) } + id(other, 0)
+            harness.state = harness.state.copy(viewportSnapshot = DiscoveryViewportSnapshot(DiscoveryViewportToken(), inView.toSet()))
+        }
+        show(harness)
+        move(most = 102, other = 101)
+        val list = composeRule.onNodeWithTag(TestTags.SHEET_LIST).getUnclippedBoundsInRoot()
+        val left = { work: Long -> composeRule.onNodeWithTag(TestTags.workChip(work)).getUnclippedBoundsInRoot().left }
+        composeRule.onNodeWithTag(TestTags.workChip(101)).performScrollTo()
+        assertTrue("the row is moved: ${left(102)}", left(102) < list.left)
+
+        move(most = 101, other = 102)
+        assertEquals(list.left.value, left(101).value, 1f)
     }
 
     @Test

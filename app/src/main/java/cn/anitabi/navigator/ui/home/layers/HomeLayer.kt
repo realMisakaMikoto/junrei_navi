@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,6 +61,7 @@ import cn.anitabi.navigator.ui.design.WorkChip
 import cn.anitabi.navigator.ui.design.pressScale
 import cn.anitabi.navigator.ui.design.isLargeText
 import cn.anitabi.navigator.ui.design.rowMotion
+import cn.anitabi.navigator.ui.home.AreaWork
 import cn.anitabi.navigator.ui.home.HomeActions
 import cn.anitabi.navigator.ui.home.HomeDataStatus
 import cn.anitabi.navigator.ui.home.OngoingTrip
@@ -132,19 +134,7 @@ private fun HomeBody(ctx: LayerContext) {
             NextTripRow(next, { actions.onSavedTrip(next.tour.storedTour.id) }, rowMotion())
         }
         dataStatus(homeDataStatus(d.data), actions.onRefresh)
-        if (area.isNotEmpty()) {
-            item(key = "area-title") { SectionTitle(HomeCopy.AREA, rowMotion()) }
-            item(key = "area") {
-                ChipRow(rowMotion()) {
-                    area.forEach { work ->
-                        WorkChip(
-                            work.subject.name, workColor(work.subject.color, work.subject.id), { actions.onSubject(work.subject.id) },
-                            Modifier.testTag(TestTags.workChip(work.subject.id)), count = work.count,
-                        )
-                    }
-                }
-            }
-        }
+        areaSection(area, actions.onSubject)
         if (nearby != null) nearbySection(ctx, nearby)
         if (recent.isNotEmpty()) {
             item(key = "recent-title") { SectionTitle(HomeCopy.RECENT, rowMotion()) }
@@ -167,6 +157,25 @@ private fun HomeBody(ctx: LayerContext) {
                 trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = LocalAppColors.current.inkFaint) },
                 modifier = rowMotion().padding(top = Space.m).testTag(TestTags.HOME_TRIPS),
             )
+        }
+    }
+}
+
+/** The works in view, those with the most places first. */
+private fun LazyListScope.areaSection(works: List<AreaWork>, onSubject: (Long) -> Unit) {
+    if (works.isEmpty()) return
+    item(key = "area-title") { SectionTitle(HomeCopy.AREA, rowMotion()) }
+    item(key = "area") {
+        // With another work in front it is another area, and a row left at its end would hide that work.
+        key(works.first().subject.id) {
+            ChipRow(rowMotion()) {
+                works.forEach { work ->
+                    WorkChip(
+                        work.subject.name, workColor(work.subject.color, work.subject.id), { onSubject(work.subject.id) },
+                        Modifier.testTag(TestTags.workChip(work.subject.id)), count = work.count,
+                    )
+                }
+            }
         }
     }
 }
