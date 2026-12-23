@@ -1,0 +1,151 @@
+package cn.anitabi.navigator.data.repository
+
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TourLeg
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.data.network.ApiHttpClient
+import cn.anitabi.navigator.ui.planner.MemoryTourDao
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** What is stored of a trip when it is ended. */
+class StoppedTripTest {
+    private val dao = MemoryTourDao()
+    private var time = 1_000L
+    private val repository = repositoryAfterRestart()
+    private val places = listOf("a", "b").map(::place)
+    private val onTheWay = NavigationProgress(
+        "trip", legIndex = 1, stepIndex = 2, completedPointIds = setOf("a"), state = NavigationState.NAVIGATING,
+        offRouteSinceEpochMillis = 5L,
+    )
+    private val lastStay = NavigationProgress(
+        "trip", legIndex = 1, completedPointIds = setOf("a", "b"), state = NavigationState.DWELLING, dwellingUntilEpochMillis = 900L,
+    )
+
+    @Test
+    fun `a trip ended on the way waits with what was reached, and its route is still there`() = runBlocking {
+        val trip = trip()
+        repository.save(trip, onTheWay)
+        repository.noteRuntimeProgress(onTheWay)
+        time = 2_000L
+
+        val stopped = requireNotNull(repository.stopTrip("trip"))
+
+        val waiting = onTheWay.copy(state = NavigationState.PLANNED, offRouteSinceEpochMillis = null)
+        assertEquals(ProgressCommitResult(trip, waiting), stopped)
+        val saved = repository.getSavedTrips().records.single()
+        assertEquals(waiting, saved.tour.progress)
+        assertEquals(trip, saved.tour.plan)
+        assertEquals(2_000L, saved.savedAtEpochMillis)
+        assertEquals(waiting, repositoryAfterRestart().get("trip")?.progress?.copy(stepIndex = 2))
+        assertTrue("Nothing holds it any more", repository.delete("trip"))
+    }
+
+    @Test
+    fun `a trip ended at its last place is over`() = runBlocking {
+        repository.save(trip(), lastStay)
+        assertEquals(NavigationState.COMPLETED, repository.stopTrip("trip")?.progress?.state)
+        assertEquals(NavigationState.COMPLETED, repositoryAfterRestart().get("trip")?.progress?.state)
+
+        // After a restart only the places are known, not the way to them.
+        repository.save(trip(), lastStay)
+        val afterRestart = repositoryAfterRestart()
+        assertEquals(NavigationState.COMPLETED, afterRestart.stopTrip("trip")?.progress?.state)
+        assertNull(afterRestart.get("trip")?.progress?.dwellingUntilEpochMillis)
+    }
+
+    @Test
+    fun `a round trip ended at its last place still leads back`() = runBlocking {
+        repository.save(trip(endPolicy = EndPolicy.RETURN_TO_START), lastStay)
+
+        assertEquals(NavigationState.PLANNED, repository.stopTrip("trip")?.progress?.state)
+    }
+
+    @Test
+    fun `a trip in a map app is ended as well, also while it is paused`() = runBlocking {
+        val paused = NavigationProgress(
+            "trip", completedPointIds = setOf("a"), state = NavigationState.DWELLING, isPaused = true, pausedAtEpochMillis = 7L,
+        )
+        repository.save(trip().forExternalMap(), paused)
+
+        assertEquals(NavigationProgress("trip", legIndex = 1, completedPointIds = setOf("a")), repository.stopTrip("trip")?.progress)
+        assertEquals(NavigationState.PLANNED, repository.get("trip")?.storedTour?.navigationState)
+    }
+
+    @Test
+    fun `a trip whose places have no map any more can be ended`() = runBlocking {
+        repository.save(trip(), onTheWay)
+        val withoutMap = TourRepository(dao, ApiHttpClient.defaultJson, now = { time }, classifyTerritory = { null })
+        assertEquals(StoredRoutingError.REGION_UNRESOLVED, withoutMap.get("trip")?.routingError)
+
+        assertEquals(NavigationState.PLANNED, withoutMap.stopTrip("trip")?.progress?.state)
+        assertNull("The next start of the app does not find it again", withoutMap.getMostRecentInStates(setOf(NavigationState.NAVIGATING)))
+    }
+
+    @Test
+    fun `a trip planned again on the way can be ended although it began at one of its places`() = runBlocking {
+        val first = place("first")
+        val replanned = trip().copy(
+            selectedPoints = listOf(first) + places, initialStart = first.coordinate,
+            orderedPoints = places.drop(1), legs = trip().legs.drop(1),
+        )
+        val progress = NavigationProgress("trip", completedPointIds = setOf("first", "a"), state = NavigationState.NAVIGATING)
+        repository.save(replanned, progress)
+
+        assertEquals(progress.copy(state = NavigationState.PLANNED), repositoryAfterRestart().stopTrip("trip")?.progress)
+    }
+
+    @Test
+    fun `ending a trip that is over, waits or is gone writes nothing`() = runBlocking {
+        repository.save(trip(), lastStay.copy(state = NavigationState.COMPLETED, dwellingUntilEpochMillis = null))
+        repository.save(trip("waiting"), NavigationProgress("waiting", completedPointIds = setOf("a")))
+        dao.writes = 0
+
+        assertEquals(NavigationState.COMPLETED, repository.stopTrip("trip")?.progress?.state)
+        assertEquals(NavigationState.PLANNED, repository.stopTrip("waiting")?.progress?.state)
+        assertNull(repository.stopTrip("gone"))
+        assertEquals(0, dao.writes)
+    }
+
+    @Test
+    fun `a trip that cannot be written stays under way`() {
+        runBlocking { repository.save(trip(), onTheWay) }
+        dao.failWrites = true
+
+        assertThrows(IllegalStateException::class.java) { runBlocking { repository.stopTrip("trip") } }
+        assertEquals(NavigationState.NAVIGATING, runBlocking { repository.get("trip") }?.storedTour?.navigationState)
+    }
+
+    private fun repositoryAfterRestart() = TourRepository(dao, ApiHttpClient.defaultJson, now = { time })
+
+    private fun place(id: String) = PilgrimagePoint(id, "TEST_ONLY_$id", GeoPoint(35.0 + id.length + id.first().code / 1_000.0, 139.0))
+
+    private fun trip(id: String = "trip", endPolicy: EndPolicy = EndPolicy.OPEN): TourPlan {
+        val start = GeoPoint(35.0, 139.0)
+        val (first, last) = places
+        val there = listOf(leg(start, first.coordinate, first.id), leg(first.coordinate, last.coordinate, last.id))
+        return TourPlan(
+            id = id, anime = Anime(7, "TEST_ONLY"), selectedPoints = places, orderedPoints = places,
+            legs = if (endPolicy == EndPolicy.RETURN_TO_START) there + leg(last.coordinate, start, null) else there,
+            mode = TravelMode.WALK, objective = RouteObjective.SHORTEST, endPolicy = endPolicy,
+            estimatedDurationSeconds = 60.0, attribution = emptyList(), initialStart = start,
+        )
+    }
+
+    private fun leg(from: GeoPoint, to: GeoPoint, placeId: String?) = TourLeg(
+        from = from, to = to, mode = TravelMode.WALK, geometry = listOf(from, to), steps = emptyList(),
+        distanceMeters = 100.0, durationSeconds = 60.0, source = "TEST_ONLY", destinationPointId = placeId,
+    )
+}

@@ -14,7 +14,6 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
-import cn.anitabi.navigator.navigation.resumableProgressAfterFailure
 import java.time.Instant
 import java.time.OffsetDateTime
 import org.junit.Assert.assertFalse
@@ -77,7 +76,7 @@ class NavigationEngineTest {
             completedPointIds = setOf("reached before"),
             dwellingUntilEpochMillis = 900_000L,
         ).afterRouteRefresh(hasRemainingLegs = true)
-        val stopped = requireNotNull(resumableProgressAfterFailure(reopened))
+        val stopped = plan.stoppedAt(reopened)
         assertEquals(-1, stopped.legIndex)
         assertEquals(NavigationState.PLANNED, stopped.state)
         val engine = NavigationEngine(plan, stopped)

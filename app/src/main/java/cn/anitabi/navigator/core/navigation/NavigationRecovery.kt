@@ -9,6 +9,20 @@ import cn.anitabi.navigator.core.model.TourPlan
 fun TourPlan.hasWayLeft(completedPointIds: Set<String>): Boolean =
     endPolicy == EndPolicy.RETURN_TO_START || orderedPoints.any { it.id !in completedPointIds }
 
+/**
+ * How the trip is kept when it stops at [progress], whoever stops it: planned as before with the
+ * places reached, so that it can go on later. A trip that leads nowhere any more is over.
+ */
+fun TourPlan.stoppedAt(progress: NavigationProgress): NavigationProgress = when {
+    progress.isOver -> progress
+    externalMap != null -> ExternalMapEngine(this).end(ExternalTripState(progress)).progress
+    else -> progress.copy(
+        state = if (hasWayLeft(progress.completedPointIds)) NavigationState.PLANNED else NavigationState.COMPLETED,
+        dwellingUntilEpochMillis = null,
+        offRouteSinceEpochMillis = null,
+    )
+}
+
 fun NavigationProgress.afterRouteRefresh(hasRemainingLegs: Boolean): NavigationProgress = copy(
     legIndex = when (state) {
         NavigationState.DWELLING, NavigationState.NEXT_STOP -> -1

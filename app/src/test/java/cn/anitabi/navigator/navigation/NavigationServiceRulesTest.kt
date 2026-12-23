@@ -1,7 +1,13 @@
 package cn.anitabi.navigator.navigation
 
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.data.repository.ProgressCommitResult
+import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -43,5 +49,32 @@ class NavigationServiceRulesTest {
 
         val nothingShown = NavigationRuntimeState(isPreparing = true)
         assertEquals(NavigationRuntimeState(), navigationRuntimeAfterServiceEnded(nothingShown, "trip"))
+    }
+
+    @Test
+    fun `an ended trip says that it waits, and one with nothing left that everything is reached`() {
+        val here = GeoPoint(35.1, 139.1)
+        val stopping = NavigationRuntimeState(
+            plan = trip, currentLocation = here, instruction = NavigationMessageCopy.STOPPING, remainingDistanceMeters = 90.0,
+        )
+        fun wordsAfter(state: NavigationState): String {
+            val progress = NavigationProgress("trip", completedPointIds = setOf("a"), state = state)
+            val shown = navigationRuntimeAfterStop(stopping, "trip", ProgressCommitResult(trip, progress))
+            val words = shown.instruction
+            assertEquals(NavigationRuntimeState(plan = trip, progress = progress, currentLocation = here, instruction = words), shown)
+            return words
+        }
+
+        assertEquals(NavigationMessageCopy.STOPPED, wordsAfter(NavigationState.PLANNED))
+        assertEquals(NavigationCopy.FINISHED, wordsAfter(NavigationState.COMPLETED))
+        assertEquals(NavigationCopy.ENDED, wordsAfter(NavigationState.ENDED))
+    }
+
+    @Test
+    fun `a trip deleted meanwhile leaves nothing on screen, and another trip stays`() {
+        val shown = NavigationRuntimeState(plan = trip, instruction = NavigationMessageCopy.STOPPING)
+
+        assertEquals(NavigationRuntimeState(), navigationRuntimeAfterStop(shown, "trip", stopped = null))
+        assertSame(shown, navigationRuntimeAfterStop(shown, "other", ProgressCommitResult(otherTrip, NavigationProgress("other"))))
     }
 }
