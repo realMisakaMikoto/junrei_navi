@@ -55,12 +55,12 @@ fun TourPlan.externalMapLegs(start: GeoPoint, stops: List<PilgrimagePoint>, retu
 }
 
 /** A trip already under way, in the order it was really visited: what is done comes first. */
-fun TourPlan.withVisitedStopsFirst(progress: NavigationProgress): TourPlan =
-    copy(
-        // A route planned again on the way leaves out what was visited before; it belongs to the trip all the same.
-        orderedPoints = (orderedPoints + selectedPoints).distinctBy(PilgrimagePoint::id)
-            .sortedBy { it.id !in progress.completedPointIds },
-    )
+fun TourPlan.withVisitedStopsFirst(progress: NavigationProgress): TourPlan {
+    val places = selectedPoints.associateBy(PilgrimagePoint::id)
+    val visited = progress.completedPointIds.mapNotNull(places::get)
+    // A route planned again on the way leaves out what was visited before; it belongs to the trip all the same.
+    return copy(orderedPoints = (visited + orderedPoints + selectedPoints).distinctBy(PilgrimagePoint::id))
+}
 
 /** [progress] on this plan's own legs, continuing after the last stop already visited. */
 fun TourPlan.continueAfterVisitedStops(progress: NavigationProgress): NavigationProgress {
