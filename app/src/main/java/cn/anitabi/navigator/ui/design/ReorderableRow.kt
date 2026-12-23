@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -81,6 +82,8 @@ internal fun rememberReorderState(list: LazyListState, order: List<Any>, allowed
         }
     }
     LaunchedEffect(state) { state.run() }
+    // Whoever scrolls looks for another row, which may come to rest where the last tap was.
+    LaunchedEffect(state) { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) state.forgetTap() } }
     return state
 }
 
