@@ -64,13 +64,10 @@ class RouteCameraTest {
         }
     }
 
-    private fun cameraTest(body: TestScope.(frame: () -> Unit) -> Unit) = effectsTest(
-        content = {
-            val room = RouteRoom(IntSize(1000, 2000), MapInsetsPx(left = 0, top = 60, right = 0, bottom = cardHeight))
-            RouteCameraEffects(session, room, isCardAtRest = cardHeight > 0, aim, location, heading)
-        },
-        body = body,
-    )
+    private fun room() = RouteRoom(IntSize(1000, 2000), MapInsetsPx(left = 0, top = 60, right = 0, bottom = cardHeight), cardHeight > 0)
+
+    private fun cameraTest(body: TestScope.(frame: () -> Unit) -> Unit) =
+        effectsTest(content = { RouteCameraEffects(session, room(), aim, location, heading) }, body = body)
 
     /** The same with a map that is in use: the card stands still and the map is shown. */
     private fun shownMapTest(body: TestScope.(frame: () -> Unit) -> Unit) = cameraTest { frame ->
@@ -175,6 +172,48 @@ class RouteCameraTest {
         aim = whole.copy(withUser = true, margins = MapInsetsPx(90, 90, 90, 90))
         frame()
         assertEquals(listOf(a, b), camera.places)
+    }
+
+    @Test
+    fun aMapWithoutGuidanceKeepsWhatTheUserLooksAtUntilThereIsAnotherRoute() {
+        var route by mutableStateOf(whole)
+        lateinit var look: FreeLook
+        effectsTest(content = {
+            look = rememberFreeLook(session, route)
+            RouteCameraEffects(session, room(), look.aim)
+        }) { frame ->
+            cardHeight = 800
+            frame()
+            camera.moves.clear()
+
+            look.moved()
+            frame()
+            cardHeight = 500
+            frame()
+            route = whole.copy()
+            frame()
+            assertEquals("Neither the card nor the same route once more takes it away", emptyList<String>(), camera.moves)
+            assertTrue(look.isMoved)
+
+            look.showAll()
+            frame()
+            assertEquals(listOf("glide above 600"), camera.moves)
+
+            look.moved()
+            route = whole.copy(places = listOf(b, here))
+            frame()
+            assertFalse(look.isMoved)
+            assertEquals(listOf("glide above 600", "glide above 600"), camera.moves)
+            assertEquals(listOf(b, here), camera.places)
+        }
+    }
+
+    @Test
+    fun aCardAtFullHeightLeavesNoRoomForAButton() {
+        fun isOpen(card: Int) = RouteRoom(IntSize(1000, 2000), MapInsetsPx(0, 60, 0, card)).isOpen
+        assertTrue(isOpen(300))
+        assertTrue(isOpen(1_000))
+        assertFalse(isOpen(1_850))
     }
 
     @Test

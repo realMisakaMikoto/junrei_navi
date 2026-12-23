@@ -26,10 +26,16 @@ internal data class MapInsetsPx(val left: Int, val top: Int, val right: Int, val
         MapInsetsPx(left + other.left, top + other.top, right + other.right, bottom + other.bottom)
 }
 
-/** How large a route map is, and what the card, the banner and the system bars cover of it. */
+/**
+ * How large a route map is, and what the card, the banner and the system bars cover of it. Before
+ * [isCardAtRest] nobody knows yet how high the card will stand.
+ */
 @Immutable
-internal data class RouteRoom(val viewport: IntSize, val insets: MapInsetsPx) {
+internal data class RouteRoom(val viewport: IntSize, val insets: MapInsetsPx, val isCardAtRest: Boolean = true) {
     val hasSize: Boolean get() = viewport.width > 0 && viewport.height > 0
+
+    /** Whether more than the strip above a card at full height is free. */
+    val isOpen: Boolean get() = frameInsets == insets
 
     /**
      * What covers the map as far as a frame cares. The strip above a card at full height is too low
@@ -90,6 +96,28 @@ internal fun MapGuidance.aim(overview: RouteAim.Frame): RouteAim = when {
     else -> overview.copy(request = overviewRequest)
 }
 
+/** What a map without guidance looks at: the [whole] route, until the user moves the map to look closer. */
+@Stable
+internal class FreeLook(private val whole: RouteAim.Frame) {
+    var isMoved by mutableStateOf(false)
+        private set
+
+    val aim: RouteAim get() = if (isMoved) RouteAim.Leave(whole) else whole
+
+    fun moved() {
+        isMoved = true
+    }
+
+    fun showAll() {
+        isMoved = false
+    }
+}
+
+/** What the user has moved the map to stays while the card moves; a new route, or a new map, is shown whole. */
+@Composable
+internal fun rememberFreeLook(session: RouteMapSession?, whole: RouteAim.Frame): FreeLook =
+    remember(session, whole) { FreeLook(whole) }
+
 /** What a route map's camera can do. Tests put another one in its place, because a map needs a device. */
 internal interface RouteCamera {
     /** Called for every new [room], also while the camera itself is left alone. */
@@ -118,7 +146,6 @@ internal class RouteMapSession(val camera: RouteCamera) {
 internal fun RouteCameraEffects(
     session: RouteMapSession?,
     room: RouteRoom,
-    isCardAtRest: Boolean,
     aim: RouteAim,
     location: State<GeoPoint?> = remember { mutableStateOf(null) },
     heading: State<Float?> = remember { mutableStateOf(null) },
@@ -139,9 +166,9 @@ internal fun RouteCameraEffects(
         }
     }
     // The second effect on purpose: by the time it runs the camera has been placed for this room.
-    LaunchedEffect(session, room.hasSize, isCardAtRest) {
+    LaunchedEffect(session, room.hasSize, room.isCardAtRest) {
         if (session == null || !room.hasSize) return@LaunchedEffect
-        if (!isCardAtRest) delay(MAP_WAIT_MILLIS)
+        if (!room.isCardAtRest) delay(MAP_WAIT_MILLIS)
         session.isPlaced = true
     }
 }

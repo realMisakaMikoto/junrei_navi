@@ -1,12 +1,19 @@
 package cn.anitabi.navigator.ui.map
 
 import android.util.Log
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,8 +44,11 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.RouteMapCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.MapPill
+import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.map.discoveryUserLocationColor
 import org.maplibre.android.gestures.MoveGestureDetector
@@ -106,8 +116,18 @@ private fun PaddingValues.toPx(density: Density, direction: LayoutDirection) = w
 /** More than any system bar or cutout takes. Only a card does, and it is no part of the padding before it stands still. */
 private val LEAST_CARD = 64.dp
 
-private fun PaddingValues.hasCard(direction: LayoutDirection): Boolean =
-    maxOf(calculateLeftPadding(direction), calculateRightPadding(direction), calculateBottomPadding()) >= LEAST_CARD
+/** The room for a route map of size [viewport]. It runs under the status bar, but a route has to stay below that. */
+@Composable
+private fun routeRoom(viewport: IntSize, padding: PaddingValues): RouteRoom {
+    val density = LocalDensity.current
+    val insets = padding.toPx(density, LocalLayoutDirection.current)
+    val leastCard = with(density) { LEAST_CARD.roundToPx() }
+    return RouteRoom(
+        viewport,
+        insets.copy(top = maxOf(insets.top, WindowInsets.statusBars.getTop(density))),
+        isCardAtRest = maxOf(insets.left, insets.right, insets.bottom) >= leastCard,
+    )
+}
 
 /** Room kept around the places of a frame, so that no marker is cut off by an edge. */
 private val FRAME_MARGINS = PaddingValues(48.dp)
@@ -138,10 +158,11 @@ private class LiveRouteMap {
  * [padding] is the area covered by the card and by what floats at the top. It becomes the camera
  * padding, so fitted routes, the followed user and the attribution all stay in the part of the
  * map that is free. The map fits its content again when the content or the settled padding
- * changes.
+ * changes, until the user moves it to look closer; a button then brings the whole of it back.
  *
  * [guidance] adds the user and turns the map into one that guides: it follows the user until
- * they move it themselves, which [onMovedByUser] reports. [onBearing] tells how it is turned.
+ * they move it themselves, which [onMovedByUser] reports, and the caller has the buttons.
+ * [onBearing] tells how the map is turned.
  */
 @Composable
 internal fun RouteMap(
@@ -158,34 +179,58 @@ internal fun RouteMap(
     }
     val live = remember { LiveRouteMap() }
     val session = remember(live.map) { live.map?.let { RouteMapSession(MapLibreRouteCamera(it)) } }
-    MapLibreMapView(
-        darkTheme = LocalAppColors.current.isDark,
-        modifier = modifier.onSecondFinger(onMovedByUser),
-        onMapReady = live::start,
-        onStyleLoaded = { _, loaded -> live.style = loaded },
-        onUnavailable = live::stop,
-        onViewportSizeChanged = { width, height -> live.viewport = IntSize(width, height) },
-        isPlaced = session?.isPlaced == true,
-    )
-    DrawnRoute(live.style, content, guidance?.legIndex)
-
-    val density = LocalDensity.current
-    val direction = LocalLayoutDirection.current
-    // The map runs under the status bar; keep the fitted route below it.
-    val statusTop = WindowInsets.statusBars.getTop(density)
-    val room = RouteRoom(live.viewport, padding.toPx(density, direction).let { it.copy(top = maxOf(it.top, statusTop)) })
-    val isCardAtRest = padding.hasCard(direction)
-    val margins = FRAME_MARGINS.toPx(density, direction)
+    val room = routeRoom(live.viewport, padding)
+    val margins = FRAME_MARGINS.toPx(LocalDensity.current, LocalLayoutDirection.current)
     val ahead = guidance?.overviewLegs ?: IntRange.EMPTY
     val overview = remember(content, ahead, margins) { content.overview(ahead, margins) }
+    val look = rememberFreeLook(session, overview)
+    val onMoved = if (guidance == null) look::moved else onMovedByUser
+
+    Box(modifier) {
+        MapLibreMapView(
+            darkTheme = LocalAppColors.current.isDark,
+            modifier = Modifier.fillMaxSize().onSecondFinger(onMoved),
+            onMapReady = live::start,
+            onStyleLoaded = { _, loaded -> live.style = loaded },
+            onUnavailable = live::stop,
+            onViewportSizeChanged = { width, height -> live.viewport = IntSize(width, height) },
+            isPlaced = session?.isPlaced == true,
+        )
+        if (guidance == null) ShowAllPill(look, hasRoute = content.legs.isNotEmpty(), room, padding)
+    }
+    DrawnRoute(live.style, content, guidance?.legIndex)
+    MapMoves(live.map, onMoved, onBearing)
     if (guidance == null) {
-        RouteCameraEffects(session, room, isCardAtRest, overview)
+        RouteCameraEffects(session, room, look.aim)
     } else {
         val location = rememberLocationGlide(guidance.location).shown
         val heading = rememberUserHeading(guidance)
         GuidedUser(live.style, content, guidance, location, heading)
-        RouteCameraEffects(session, room, isCardAtRest, guidance.aim(overview), location, heading)
-        MapMoves(live.map, onMovedByUser, onBearing)
+        RouteCameraEffects(session, room, guidance.aim(overview), location, heading)
+    }
+}
+
+/** The map's own credit stands at the start of the edge above the card. */
+private val PILL_START = 44.dp
+
+/** Brings the whole route back on a map without other buttons, once the user has moved the map. */
+@Composable
+private fun BoxScope.ShowAllPill(look: FreeLook, hasRoute: Boolean, room: RouteRoom, padding: PaddingValues) {
+    val start = padding.calculateStartPadding(LocalLayoutDirection.current)
+    // The padding changes when the card has come to rest, and the pill then goes after it.
+    val bottom by animateDpAsState(padding.calculateBottomPadding(), Motion.spatial(), label = "pill")
+    AnimatedVisibility(
+        look.isMoved && room.isOpen,
+        Modifier.align(Alignment.BottomStart).padding(start = start, bottom = bottom.coerceAtLeast(0.dp)),
+        enter = Motion.popIn,
+        exit = Motion.popOut,
+    ) {
+        MapPill(
+            if (hasRoute) GuidanceCopy.OVERVIEW else RouteMapCopy.ALL_PLACES,
+            Icons.Rounded.ZoomOutMap,
+            look::showAll,
+            Modifier.padding(start = PILL_START, top = Space.m, end = Space.m, bottom = Space.m),
+        )
     }
 }
 

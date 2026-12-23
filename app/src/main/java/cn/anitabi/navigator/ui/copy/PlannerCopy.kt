@@ -72,5 +72,6 @@ object PreviewCopy {
 
 object RouteMapCopy {
     const val UNAVAILABLE = "这条路线没法显示在地图上"
+    const val ALL_PLACES = "看全部地点"
     const val CURRENT_LOCATION = "当前位置"
 }
