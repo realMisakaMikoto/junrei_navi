@@ -29,6 +29,7 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.modeLabel
 import cn.anitabi.navigator.ui.navigation.TripStopList
+import cn.anitabi.navigator.ui.navigation.savedTripEnds
 
 /**
  * A saved trip on its way to a new route. Its places and settings stay as they are, so the card
@@ -50,7 +51,7 @@ internal fun replanLayer(state: PlannerUiState, actions: PlannerActions): LayerS
             PlannerRouteError(state, actions.onUseExternalMap, actions.onOpenSettings, Modifier.padding(vertical = Space.s))
             if (state.errorMessage == null) Notice(DraftCopy.SAVED_BODY)
             SectionTitle(NavigationCopy.STOPS)
-            TripStopList(state.draftOrder, state.completedPointIds, Modifier.padding(bottom = Space.m))
+            TripStopList(state.draftOrder, state.completedPointIds, state.savedTripEnds(), Modifier.padding(bottom = Space.m))
         }
     },
     footer = {

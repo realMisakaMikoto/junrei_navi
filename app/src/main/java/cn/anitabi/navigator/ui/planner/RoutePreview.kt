@@ -49,6 +49,7 @@ import cn.anitabi.navigator.ui.map.firstStopNumber
 import cn.anitabi.navigator.ui.navigation.RouteCredits
 import cn.anitabi.navigator.ui.navigation.TripStopList
 import cn.anitabi.navigator.ui.navigation.rememberNow
+import cn.anitabi.navigator.ui.navigation.savedTripEnds
 import cn.anitabi.navigator.ui.navigation.withRideZones
 import java.time.Duration
 import java.time.OffsetDateTime
@@ -169,7 +170,7 @@ internal fun RoutePreviewDetails(
             }
             item(key = "preview:order") { SectionTitle(if (canReorder) PreviewCopy.ORDER else NavigationCopy.STOPS, rowMotion()) }
             if (state.isSavedTrip) {
-                item(key = "preview:stops") { TripStopList(state.draftOrder, state.completedPointIds, rowMotion()) }
+                item(key = "preview:stops") { TripStopList(state.draftOrder, state.completedPointIds, state.savedTripEnds(), rowMotion()) }
             } else {
                 stopOrder(state, order)
             }

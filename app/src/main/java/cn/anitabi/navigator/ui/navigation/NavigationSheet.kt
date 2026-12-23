@@ -295,6 +295,7 @@ private fun PlacesOfTrip(plan: TourPlan, state: NavigationRuntimeState, onEditFu
     TripStopList(
         points = plan.placesInOrder(reached),
         completedIds = reached,
+        ends = plan.endsOnTheWay(),
         currentId = headedForId(plan, state).takeUnless { isTerminal(state.progress?.state) },
     )
 }
