@@ -104,6 +104,8 @@ Execution update: `cb89265` passed exact-head CI `35556295376` and signed build 
 - A successful, complete cache is checked again after 24 hours; manual refresh checks immediately. Cache state appears before network updates.
 - One network request runs at a time, with a one-second interval. An already queued subject request gets the next network slot before subsequent bulk pages. Duplicate in-flight requests for the same subject share one deferred result.
 - Backgrounding cancels the update and subject work; foregrounding resumes from validated pages. There is no polling triggered by camera movement, local search, clustering or filtering.
+- An update that failed for lack of a network is done again when the phone gets one while the app is open: still one request at a time, and without polling. A manual update that was cut off stays owed. A server that answers with an error is reported as `SERVICE`, not as a missing network.
+- A work outside the index is asked for again after 24 hours. Until the answer is there, or when it fails, the stored copy stands in after five seconds at most.
 - At the end of a round, the index is fetched again using the same cache token. A generation mismatch leaves detail freshness unverified and permits another update.
 
 `FileDiscoveryCache` writes typed snapshots under the app cache directory, separately from Room schema 2 and `StoredTourV2`. A pending file is flushed and atomically moved over `current.json`; a new generation preserves the previous valid generation. Corrupted current data falls back to `previous.json` and is never promoted over that backup. Only the current and previous generations are retained, plus the transient pending write. No route response or provider content enters this cache.
