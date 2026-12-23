@@ -368,6 +368,26 @@ class ReplanSavedTripTest {
     }
 
     @Test
+    fun `a trip opens again though the app was closed just as its new route was stored`() = runTest(dispatcher) {
+        fixture.position = { here }
+        val id = requireNotNull(viewModel.prepareReplan(fixture.store(trip())))
+        stopJustAsItIsStored()
+        assertEquals(here, fixture.stored(TRIP).storedTour.start)
+        assertEquals("The draft could not follow", oldStart, fixture.drafts.state.value.draft?.savedStart)
+
+        val reopened = fixture.reopenedPlanner()
+        reopened.restoreDraft(id)
+        advanceUntilIdle()
+
+        assertNull(reopened.state.value.draftRecoveryError)
+        assertEquals(TRIP, reopened.state.value.restoredTourId)
+        assertTrue(reopened.state.value.canGenerate)
+        val draft = requireNotNull(fixture.drafts.state.value.draft)
+        assertEquals(here, draft.savedStart)
+        assertEquals("Once the trip is walked, its places are done with", TRIP, draft.generatedTourId)
+    }
+
+    @Test
     fun `a draft of a trip by road from before this version still opens that trip`() = runTest(dispatcher) {
         val id = requireNotNull(viewModel.prepareReplan(fixture.store(trip())))
         fixture.drafts.update(id) { it.copy(transitTimeMode = TransitTimeMode.DEPART_AT) }

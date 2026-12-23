@@ -140,9 +140,13 @@ internal fun SavedTour.toUiStateAgain(zone: ZoneId, clock: Clock): PlannerUiStat
 }
 
 /**
- * The draft of a saved trip after that trip changed, as when it was planned again from another
- * start. The next launch compares the two and opens the trip only while they agree.
+ * This draft as the planner opens it. One that was opened from a trip follows [saved], that trip as it is by now:
+ * the app may have been closed just as it was planned again. Null when the two no longer are the same trip.
  */
+internal fun PlannerDraft.openedFrom(saved: SavedTour?): PlannerDraft? =
+    if (saved == null) takeIf { sourceTourId == null } else following(saved.storedTour).takeIf { it.matchesSavedInputs(saved) }
+
+/** The draft of a saved trip after that trip changed, as when it was planned again from another start. */
 internal fun PlannerDraft.following(stored: StoredTourV2): PlannerDraft = copy(
     savedStart = stored.start,
     startPointId = stored.startPointId,
@@ -172,7 +176,7 @@ internal fun PlannerUiState.withLooksOf(places: List<PilgrimagePoint>): PlannerU
 }
 
 /** Whether this draft still says the same as the trip it was opened from. */
-internal fun PlannerDraft.matchesSavedInputs(saved: SavedTour): Boolean {
+private fun PlannerDraft.matchesSavedInputs(saved: SavedTour): Boolean {
     val stored = saved.storedTour
     val anchor = saved.plan.transitAnchorTime?.takeIf { mode == TravelMode.TRANSIT }?.let {
         OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.of(transitZoneId))

@@ -108,13 +108,13 @@ class PlannerViewModel(
             ?: return showDraftProblem(loaded.problem ?: PlannerDraftProblem.MISSING)
         val saved = captured.sourceTourId?.let { repository.get(it) }
         if (!isCurrent()) return
-        val owned = drafts.stateForUnchangedInputs(draftId, loaded.revision)
-        val draft = owned?.draft
-        val isTripUnchanged = draft != null && if (saved == null) draft.sourceTourId == null else draft.matchesSavedInputs(saved)
-        if (draft == null || !isTripUnchanged) return showDraftProblem(PlannerDraftProblem.MISSING)
+        val draft = drafts.stateForUnchangedInputs(draftId, loaded.revision)?.draft?.openedFrom(saved)
+            ?: return showDraftProblem(PlannerDraftProblem.MISSING)
         restoredTour = saved
-        appliedDraftRevision = owned.revision
+        if (saved != null) drafts.update(draftId) { it.following(saved.storedTour) }
+        appliedDraftRevision = drafts.state.value.revision
         mutableState.value = draft.toUiState(saved).withTransitProvider()
+        if (saved != null) linkDraftTo(saved)
     }
 
     private fun showDraftProblem(problem: PlannerDraftProblem) {
