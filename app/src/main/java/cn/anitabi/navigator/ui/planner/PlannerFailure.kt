@@ -19,9 +19,19 @@ import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import cn.anitabi.navigator.ui.copy.RouteMapCopy
 import cn.anitabi.navigator.ui.copy.keyFailureMessage
+import kotlinx.coroutines.CancellationException
 
 /** The route came back, but the phone could not keep it. */
 internal class PlannerStorageException(cause: Throwable) : Exception("The planned trip could not be stored", cause)
+
+/** Runs [write] and tells a full or broken storage from a route that could not be found. */
+internal inline fun <T> storing(write: () -> T): T = try {
+    write()
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (failure: Exception) {
+    throw PlannerStorageException(failure)
+}
 
 /**
  * One plain sentence for a failure. What an exception says itself is meant for the log, not for

@@ -128,6 +128,14 @@ class SavedTripsUiTest {
     }
 
     @Test
+    fun aTripThatCouldNotBePlannedSaysSoNextToTheButton() {
+        show(syntheticTripRecord(), planFailure = SavedTripCopy.CANNOT_PLAN)
+
+        composeRule.onNodeWithText(SavedTripCopy.CANNOT_PLAN).assertIsDisplayed()
+        composeRule.onNodeWithText(SavedTripCopy.REPLAN).assertIsEnabled()
+    }
+
+    @Test
     fun theListSaysWhatItCouldNotShowAndTriesAgainOnRequest() {
         var retries = 0
         var saved by mutableStateOf(
@@ -159,6 +167,7 @@ class SavedTripsUiTest {
         runningTourId: String? = null,
         placesAtStake: Int = 0,
         refusal: String? = null,
+        planFailure: String? = null,
         onDelete: suspend (SavedTour) -> Boolean = { error("Unexpected deletion") },
     ) {
         runBlocking { repository.save(trip.plan, trip.progress) }
@@ -171,6 +180,7 @@ class SavedTripsUiTest {
                         onDelete = onDelete, onOpenSettings = { settingsOpened++ },
                     ),
                     runningTourId = runningTourId, placesAtStake = { placesAtStake }, refusal = refusal,
+                    planFailure = planFailure,
                     map = { _, _ -> },
                 )
             }

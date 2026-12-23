@@ -122,7 +122,7 @@ data class StoredTourV2(
         fun from(plan: TourPlan, progress: NavigationProgress?): StoredTourV2 = StoredTourV2(
             id = plan.id,
             displayAnime = plan.anime,
-            selectedAnimes = inferSelectedAnimes(plan),
+            selectedAnimes = worksOf(plan.anime, plan.selectedPoints),
             selectedPoints = plan.selectedPoints,
             manualOrderPointIds = plan.orderedPoints.map(PilgrimagePoint::id),
             start = plan.initialStart ?: plan.orderedPoints.firstOrNull()?.coordinate
@@ -166,18 +166,5 @@ data class StoredTourV2(
             externalMap = plan.externalMap,
             isOrderByHand = plan.isOrderByHand,
         )
-
-        private fun inferSelectedAnimes(plan: TourPlan): List<Anime> {
-            if (plan.anime.subjectId != 0L) return listOf(plan.anime)
-            return plan.selectedPoints.mapNotNull { point ->
-                val subjectId = point.id.substringBefore("::", missingDelimiterValue = "").toLongOrNull()
-                    ?: return@mapNotNull null
-                val title = point.name.substringAfter('《', missingDelimiterValue = "")
-                    .substringBefore("》·", missingDelimiterValue = "")
-                    .takeIf(String::isNotBlank)
-                    ?: "Bangumi #$subjectId"
-                Anime(subjectId = subjectId, name = title)
-            }.distinctBy(Anime::subjectId)
-        }
     }
 }

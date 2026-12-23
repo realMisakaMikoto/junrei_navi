@@ -12,6 +12,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.StoredTourV2
@@ -43,6 +46,7 @@ internal fun SavedTripFooter(
     runningTourId: String?,
     placesAtStake: Int,
     refusal: String?,
+    planFailure: String?,
     actions: SavedTripActions,
 ) {
     val plan = { if (isTripOver(tour.storedTour)) actions.onAgain(tour) else actions.onReplan(tour) }
@@ -52,6 +56,7 @@ internal fun SavedTripFooter(
         if (anotherTripRunning(tour, runningTourId)) Notice(SavedTripCopy.ANOTHER_RUNNING, warning = true)
         if (tour.routingError != null) Notice(SavedTripCopy.CANNOT_RESTORE, warning = true)
         if (refusal != null) NoticeAction(refusal, SettingsCopy.OPEN_SYSTEM_SETTINGS, actions.onOpenSettings, warning = true)
+        if (planFailure != null) Notice(planFailure, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, warning = true)
         SavedTripButtons(tour, runningTourId, actions.onResume, onPlan = { if (placesAtStake > 0) isAsking = true else plan() })
     }
 }

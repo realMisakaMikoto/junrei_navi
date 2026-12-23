@@ -336,9 +336,12 @@ class SavedTourPlannerTest {
         val saved = fixture.store(original)
         val entityBefore = fixture.dao.entities.getValue(original.id)
         val readRelease = CompletableDeferred<Unit>()
-        fixture.dao.readRelease = readRelease
+        fixture.road.release = CompletableDeferred()
         fixture.viewModel.configureSaved(saved)
         fixture.viewModel.generate()
+        runCurrent()
+        fixture.dao.readRelease = readRelease
+        fixture.road.release?.complete(Unit)
         runCurrent()
         assertTrue(fixture.viewModel.state.value.isLoading)
         assertNull(fixture.dao.readRelease)

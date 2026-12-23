@@ -2,6 +2,7 @@ package cn.anitabi.navigator.data.repository
 
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.joinedPlaceName
 import cn.anitabi.navigator.data.network.anitabi.AnitabiLiteDto
 import cn.anitabi.navigator.data.network.anitabi.AnitabiPointDto
 import kotlinx.serialization.Serializable
@@ -38,11 +39,10 @@ fun mergePilgrimageData(selections: Collection<PilgrimageData>): PilgrimageData?
         selections.single().anime
     }
     val points = selections.flatMap { data ->
-        val title = data.anime.nameCn ?: data.anime.name
         data.points.map { point ->
             point.copy(
                 id = scopedPilgrimagePointId(data.anime.subjectId, point.id),
-                name = if (multipleAnime) "《$title》· ${point.name}" else point.name,
+                name = if (multipleAnime) joinedPlaceName(data.anime, point.name) else point.name,
             )
         }
     }

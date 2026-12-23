@@ -33,6 +33,8 @@ import java.time.ZoneId
 import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /** A planner whose services answer from memory and remember what they were asked. */
 internal class PlannerFixture(
@@ -178,13 +180,22 @@ internal class MemoryTourDao : TourPlanDao {
     var writes = 0
     var failWrites = false
 
-    override suspend fun get(id: String): TourPlanEntity? = entities[id]
+    /** Runs when a trip has just been written and whoever wrote it does not know yet. */
+    var onWritten: () -> Unit = {}
+
+    /** As with the real storage, one who no longer waits for the answer gets none. */
+    override suspend fun get(id: String): TourPlanEntity? {
+        currentCoroutineContext().ensureActive()
+        return entities[id]
+    }
+
     override suspend fun getMostRecent(): TourPlanEntity? = entities.values.maxByOrNull { it.updatedAtEpochMillis }
     override suspend fun getIdsMostRecentFirst(): List<String> = entities.keys.reversed()
     override suspend fun upsert(entity: TourPlanEntity) {
         if (failWrites) throw IllegalStateException("TEST_ONLY storage is full")
         writes += 1
         entities[entity.id] = entity
+        onWritten()
     }
     override suspend fun delete(id: String) {
         if (failWrites) throw IllegalStateException("TEST_ONLY storage is full")
