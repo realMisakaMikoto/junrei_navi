@@ -2,8 +2,10 @@ package cn.anitabi.navigator.data.auth
 
 import cn.anitabi.navigator.data.network.ApiException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 fun interface IdTokenProvider {
     suspend fun idToken(): String
@@ -30,7 +32,7 @@ class FirebaseAnonymousTokenProvider internal constructor(
     private suspend fun currentToken(): String {
         // Firebase signs a switched-off account out by itself. Signing in anew would undo the decision.
         if (isSwitchedOff) throw AccountSwitchedOffException()
-        if (!account.isSignedIn) account.signIn()
+        if (!account.isSignedIn) signIn()
         return try {
             account.token()
         } catch (switchedOff: AccountSwitchedOffException) {
@@ -38,8 +40,14 @@ class FirebaseAnonymousTokenProvider internal constructor(
             throw switchedOff
         } catch (_: AccountGoneException) {
             account.signOut()
-            account.signIn()
+            signIn()
             account.token()
         }
     }
+
+    /**
+     * Runs to its end also for a request that was given up: a sign-in under way cannot be called off,
+     * and the next request must not start a second one beside it.
+     */
+    private suspend fun signIn() = withContext(NonCancellable) { account.signIn() }
 }
