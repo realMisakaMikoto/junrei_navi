@@ -72,7 +72,10 @@ internal class NavigationOverlayViews(
         val panel = column().apply { setPadding(0, 0, 0, dp(4)) }
         root.addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
-        val title = label(size = 16f, color = palette.text, lines = 2, strong = true).apply { minimumHeight = dp(48) }
+        val title = label(size = 16f, color = palette.text, lines = 2, strong = true).apply {
+            minimumHeight = dp(48)
+            setPadding(0, dp(4), 0, dp(4))
+        }
         panel.addView(header(title), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         val summary = label(size = 14f, color = palette.supportingText, lines = 2)

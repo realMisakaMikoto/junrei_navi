@@ -119,9 +119,9 @@ internal class NavigationOverlayScreen(
 
     companion object {
         const val DEFAULT_PANEL_WIDTH_DP = 232
-        const val DEFAULT_PANEL_HEIGHT_DP = 212
+        const val DEFAULT_PANEL_HEIGHT_DP = 220
         private const val MINIMUM_PANEL_WIDTH_DP = 216
-        private const val MINIMUM_PANEL_HEIGHT_DP = 188
+        private const val MINIMUM_PANEL_HEIGHT_DP = 196
         const val BUBBLE_SIZE_DP = 48
         private const val DOCKED_BUBBLE_WIDTH_DP = 40
         private const val INITIAL_TOP_OFFSET_DP = 72
