@@ -272,13 +272,15 @@ class PlannerViewModel(
     fun setEndPolicy(policy: EndPolicy) = edit { copy(endPolicy = policy) }
 
     fun setStartPoint(pointId: String) = edit {
-        val fixedEnd = if (fixedEndPointId == pointId) selectedPoints.lastOrNull { it.id != pointId }?.id else fixedEndPointId
+        val order = draftOrder.ifEmpty { selectedPoints }
+        val fixedEnd = if (fixedEndPointId == pointId) order.lastOrNull { it.id != pointId }?.id else fixedEndPointId
         copy(startPointId = pointId, fixedEndPointId = fixedEnd, useCurrentLocation = false)
     }
 
     fun setUseCurrentLocation() = edit { copy(useCurrentLocation = true, startPointId = null) }
 
-    fun setFixedEndPoint(pointId: String) = edit { copy(fixedEndPointId = pointId) }
+    /** One edit: ending somewhere, but not yet where, would move the place that happened to be the end before. */
+    fun setFixedEndPoint(pointId: String) = edit { copy(endPolicy = EndPolicy.FIXED, fixedEndPointId = pointId) }
 
     /** Lets the app put the places in order again after the user had done so. */
     fun setAutomaticOrder() = edit { copy(manualOrderRequested = false, draftOrder = emptyList(), orderChanged = false) }

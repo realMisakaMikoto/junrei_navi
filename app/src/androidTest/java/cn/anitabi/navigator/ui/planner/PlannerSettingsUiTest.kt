@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -11,7 +12,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.TransitRoutingPreference
+import cn.anitabi.navigator.core.model.TransitTimeMode
+import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
@@ -54,6 +59,56 @@ class PlannerSettingsUiTest {
         composeRule.onNodeWithText(CommonCopy.DONE).performClick()
         composeRule.onNodeWithText(PlannerCopy.PREFS).assertIsDisplayed()
         assertEquals(before, topOfPreferences(), 1f)
+    }
+
+    /** The time and the vehicles were chosen while the places were in Japan. */
+    @Test
+    fun placesInMainlandChinaShowTheTimeAndTheVehiclesThatAreAskedFor() {
+        composeRule.setContent {
+            AnitabiTheme {
+                PlannerScreen(
+                    state = PlannerUiState(
+                        anime = Anime(7, "Synthetic work"),
+                        selectedPoints = List(2) { PilgrimagePoint("p$it", "Place $it", GeoPoint(1.0, it.toDouble())) },
+                        mode = TravelMode.TRANSIT,
+                        transitProvider = MapProvider.AMAP,
+                        transitTimeMode = TransitTimeMode.ARRIVE_BY,
+                        transitDate = LocalDate.of(2026, 12, 24),
+                        transitTime = LocalTime.NOON,
+                        transitTravelModes = setOf(TransitTravelMode.BUS),
+                    ),
+                    actions = PlannerActions(),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(PlannerCopy.NOW).assertExists()
+        composeRule.onNodeWithText(transitOptionsSummaryLabel(TransitRoutingPreference.RECOMMENDED, emptySet())).assertExists()
+        composeRule.onNodeWithText(PlannerCopy.TIME).performScrollTo().performClick()
+        composeRule.onNodeWithText(PlannerCopy.NOW).assertIsSelected()
+    }
+
+    @Test
+    fun aPlaceIsChosenAsTheEndInOneStep() {
+        val changes = mutableListOf<String>()
+        composeRule.setContent {
+            AnitabiTheme {
+                PlannerScreen(
+                    state = PlannerUiState(
+                        anime = Anime(7, "Synthetic work"),
+                        selectedPoints = List(3) { PilgrimagePoint("p$it", "Place $it", GeoPoint(1.0, it.toDouble())) },
+                        startPointId = "p0",
+                    ),
+                    actions = PlannerActions(onEndPolicyChange = { changes += it.name }, onFixedEndChange = { changes += it }),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(PlannerCopy.END).performClick()
+        composeRule.onNodeWithText("Place 1").performScrollTo().performClick()
+
+        composeRule.runOnIdle { assertEquals(listOf("p1"), changes) }
+        composeRule.onNodeWithText(PlannerCopy.GENERATE).assertIsDisplayed()
     }
 
     private fun topOfPreferences(): Float = composeRule.onNodeWithText(PlannerCopy.PREFS).fetchSemanticsNode().positionInRoot.y

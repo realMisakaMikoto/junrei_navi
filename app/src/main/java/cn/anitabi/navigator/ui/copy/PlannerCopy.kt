@@ -65,9 +65,15 @@ object PreviewCopy {
     const val AMAP = "高德地图"
     const val TRANSITOUS = "Transitous"
     const val REGENERATE = "按新顺序重新生成"
+    const val GENERATE_AGAIN = "重新生成路线"
     const val START = "开始导航"
     const val MOVE_UP = "上移"
     const val MOVE_DOWN = "下移"
+
+    /** Said of a trip with a time that was chosen, once the ride found for that time has left. */
+    const val LEAVES_NOW = "原来的车已经开走了，改成现在出发"
+
+    fun rideGone(clock: String) = "$clock 的车已经开走了"
 }
 
 object RouteMapCopy {

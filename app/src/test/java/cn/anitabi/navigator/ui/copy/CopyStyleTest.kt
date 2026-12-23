@@ -59,6 +59,7 @@ class CopyStyleTest {
         "noStay" to PlannerCopy.stay(0),
         "orderPosition" to OrderCopy.position(3, 7),
         "passed" to PlannerCopy.passed("今天 09:00 出发"),
+        "rideGone" to PreviewCopy.rideGone("09:12"),
         "navLeg" to NavigationCopy.leg(2, 5),
         "navRemainingRoute" to NavigationCopy.remainingRoute(CommonCopy.distance(850.0)),
         "navPlatform" to NavigationCopy.platform("A"),

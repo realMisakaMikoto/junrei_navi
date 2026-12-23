@@ -77,20 +77,13 @@ class TourOptimizer {
         return reversed.asReversed()
     }
 
-    fun recommendTransitOrder(
-        start: GeoPoint,
-        points: List<PilgrimagePoint>,
-    ): List<PilgrimagePoint> = approximateGlobalOrder(
-        start = start,
-        points = points,
-        endPolicy = EndPolicy.OPEN,
-    )
-
+    /** The order by straight lines. [returnTo] is where a loop ends, which on the way is no longer [start]. */
     fun approximateGlobalOrder(
         start: GeoPoint,
         points: List<PilgrimagePoint>,
         endPolicy: EndPolicy,
         fixedEndPointId: String? = null,
+        returnTo: GeoPoint = start,
         twoOptPasses: Int = DEFAULT_TWO_OPT_PASSES,
     ): List<PilgrimagePoint> {
         require(twoOptPasses >= 0) { "2-opt passes cannot be negative" }
@@ -116,12 +109,13 @@ class TourOptimizer {
         }
         fixedEnd?.let(ordered::add)
 
+        val home = returnTo.takeIf { endPolicy == EndPolicy.RETURN_TO_START }
         val lastMovableIndex = if (fixedEnd == null) ordered.lastIndex else ordered.lastIndex - 1
         repeat(twoOptPasses) {
             var improved = false
             for (fromIndex in 0 until lastMovableIndex) {
                 for (toIndex in (fromIndex + 1)..lastMovableIndex) {
-                    if (twoOptGain(start, ordered, fromIndex, toIndex, endPolicy) > IMPROVEMENT_EPSILON) {
+                    if (twoOptGain(start, ordered, fromIndex, toIndex, home) > IMPROVEMENT_EPSILON) {
                         ordered.subList(fromIndex, toIndex + 1).reverse()
                         improved = true
                     }
@@ -155,13 +149,12 @@ class TourOptimizer {
             points: List<PilgrimagePoint>,
             fromIndex: Int,
             toIndex: Int,
-            endPolicy: EndPolicy,
+            home: GeoPoint?,
         ): Double {
             val previous = points.getOrNull(fromIndex - 1)?.coordinate ?: start
             val first = points[fromIndex].coordinate
             val last = points[toIndex].coordinate
-            val next = points.getOrNull(toIndex + 1)?.coordinate
-                ?: start.takeIf { endPolicy == EndPolicy.RETURN_TO_START }
+            val next = points.getOrNull(toIndex + 1)?.coordinate ?: home
             val before = haversineMeters(previous, first) +
                 (next?.let { haversineMeters(last, it) } ?: 0.0)
             val after = haversineMeters(previous, last) +

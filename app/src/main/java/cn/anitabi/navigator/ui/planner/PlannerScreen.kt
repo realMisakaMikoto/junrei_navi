@@ -47,6 +47,7 @@ internal class PlannerActions(
     val onBack: () -> Unit = {},
     val onModeChange: (TravelMode) -> Unit = {},
     val onObjectiveChange: (RouteObjective) -> Unit = {},
+    /** Ends anywhere or where the trip begins; [onFixedEndChange] names a place to end at. */
     val onEndPolicyChange: (EndPolicy) -> Unit = {},
     val onStartChange: (String) -> Unit = {},
     val onUseCurrentLocation: () -> Unit = {},
@@ -57,6 +58,8 @@ internal class PlannerActions(
     val onTransitTravelModeToggle: (TransitTravelMode) -> Unit = {},
     val onDwellChange: (String) -> Unit = {},
     val onGenerate: () -> Unit = {},
+    /** Plans the route on screen once more, after its first ride has left. */
+    val onGenerateAgain: () -> Unit = {},
     val onCancel: () -> Unit = {},
     val onUseExternalMap: () -> Unit = {},
     val onOpenSettings: (PlannerProblem) -> Unit = {},
@@ -107,7 +110,7 @@ internal fun PlannerScreen(
         val slots = when {
             plan != null -> previewLayer(state, plan, actions)
             isReplan -> replanLayer(state, actions)
-            else -> settingsLayers(state, layer, actions, settingsPlace, open = { layer = it }, back = toSettings)
+            else -> settingsLayers(state.withinTransitLimits(), layer, actions, settingsPlace, open = { layer = it }, back = toSettings)
         }
         SheetScaffold(
             detent = detent,

@@ -104,6 +104,7 @@ internal fun SavedTour.toUiState(zone: ZoneId, clock: Clock): PlannerUiState {
         transitProvider = plan.mapProvider.takeIf { storedTour.mode == TravelMode.TRANSIT },
         dwellMinutesInput = storedTour.dwellMinutes.toString(),
         draftOrder = trip.orderedPoints,
+        manualOrderRequested = storedTour.isOrderByHand,
     )
 }
 

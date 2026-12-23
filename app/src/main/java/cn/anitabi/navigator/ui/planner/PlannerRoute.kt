@@ -85,6 +85,7 @@ fun PlannerRoute(
             onTransitTravelModeToggle = viewModel::toggleTransitTravelMode,
             onDwellChange = viewModel::setDwellMinutes,
             onGenerate = generate,
+            onGenerateAgain = { viewModel.leaveNow(); generate() },
             onCancel = viewModel::cancelPlanning,
             onUseExternalMap = viewModel::useExternalMap,
             onOpenSettings = { problem ->

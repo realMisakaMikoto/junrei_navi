@@ -82,6 +82,7 @@ class TourPlanner(
             objective = request.objective,
             endPolicy = request.endPolicy,
             fixedEndPointId = fixedEndPointId,
+            returnTo = request.start,
             routingContext = routingContext,
         )
         val orderedPoints = listOfNotNull(startPoint) + orderedStops
@@ -265,15 +266,15 @@ class TourPlanner(
         val legs: List<TourLeg>
         var transitItinerary: BuiltTransitItinerary? = null
         val orderedRemaining: List<PilgrimagePoint>
+        val fixedEndPointId = remaining.last().id.takeIf { plan.endPolicy == EndPolicy.FIXED }
         if (plan.mode == TravelMode.TRANSIT) {
-            orderedRemaining = if (keepOrder) remaining else when (plan.endPolicy) {
-                EndPolicy.FIXED -> {
-                    val fixedEnd = remaining.lastOrNull()
-                    if (fixedEnd == null) emptyList()
-                    else optimizer.recommendTransitOrder(currentLocation, remaining.dropLast(1)) + fixedEnd
-                }
-                else -> optimizer.recommendTransitOrder(currentLocation, remaining)
-            }
+            orderedRemaining = if (keepOrder) remaining else optimizer.approximateGlobalOrder(
+                start = currentLocation,
+                points = remaining,
+                endPolicy = plan.endPolicy,
+                fixedEndPointId = fixedEndPointId,
+                returnTo = originalStart,
+            )
             transitItinerary = buildTransitItinerary(
                 start = currentLocation,
                 orderedStops = orderedRemaining,
@@ -294,7 +295,8 @@ class TourPlanner(
                 mode = plan.mode,
                 objective = plan.objective,
                 endPolicy = plan.endPolicy,
-                fixedEndPointId = if (plan.endPolicy == EndPolicy.FIXED) remaining.last().id else null,
+                fixedEndPointId = fixedEndPointId,
+                returnTo = originalStart,
                 routingContext = routingContext,
             )
             val coordinates = listOf(currentLocation) + orderedRemaining.map { it.coordinate } +
@@ -647,43 +649,14 @@ class TourPlanner(
         objective: RouteObjective,
         endPolicy: EndPolicy,
         fixedEndPointId: String?,
+        returnTo: GeoPoint,
         routingContext: RoutingProviderContext,
-    ): List<PilgrimagePoint> {
-        val approximate = optimizer.approximateGlobalOrder(
-            start = start,
-            points = stops,
-            endPolicy = endPolicy,
-            fixedEndPointId = fixedEndPointId,
-        )
-        val refined = ArrayList<PilgrimagePoint>(approximate.size)
-        var anchor = start
-        approximate.chunked(TourRequestBatcher.MAX_MATRIX_LOCATIONS - 1).forEachIndexed { index, window ->
-            val isLastWindow = index == (approximate.size - 1) / (TourRequestBatcher.MAX_MATRIX_LOCATIONS - 1)
-            val endsFixed = isLastWindow && endPolicy == EndPolicy.FIXED
-            // With at most one stop free to move there is no order to choose, so none is asked about.
-            if (window.size - (if (endsFixed) 1 else 0) <= 1) {
-                refined += window
-                anchor = window.last().coordinate
-                return@forEachIndexed
-            }
-            val matrix = roadMatrixProvider(
-                mode = mode,
-                points = listOf(anchor) + window.map(PilgrimagePoint::coordinate),
-                objective = objective,
-                routingContext = routingContext,
-            )
-            val costs = when (objective) {
-                RouteObjective.FASTEST -> matrix.durations
-                RouteObjective.SHORTEST -> matrix.distances
-            }
-            val localEndPolicy = if (endsFixed) EndPolicy.FIXED else EndPolicy.OPEN
-            val localFixedEndIndex = if (localEndPolicy == EndPolicy.FIXED) window.lastIndex else null
-            val localOrder = optimizer.optimizeRoad(costs, localEndPolicy, localFixedEndIndex)
-            val orderedWindow = localOrder.map(window::get)
-            refined += orderedWindow
-            anchor = orderedWindow.last().coordinate
+    ): List<PilgrimagePoint> = optimizer.orderByRoad(start, stops, endPolicy, fixedEndPointId, returnTo) { locations ->
+        val matrix = roadMatrixProvider(mode, locations, objective, routingContext)
+        when (objective) {
+            RouteObjective.FASTEST -> matrix.durations
+            RouteObjective.SHORTEST -> matrix.distances
         }
-        return refined
     }
 
     private suspend fun roadDirections(

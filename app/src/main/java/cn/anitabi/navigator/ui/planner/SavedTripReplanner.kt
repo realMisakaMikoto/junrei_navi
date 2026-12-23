@@ -20,6 +20,7 @@ import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.ui.copy.DraftCopy
+import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.copy.SavedTripCopy
 import java.time.Clock
 import java.time.OffsetDateTime
@@ -44,7 +45,7 @@ internal class SavedTripReplanner(
 ) {
     suspend fun replan(saved: SavedTour): ReplannedTrip {
         val progress = saved.currentProgress()
-        val timed = withTimeAhead(saved.withoutRoute())
+        val timed = withTimeAhead(saved.withoutRoute(), isRideGone = saved.plan.missedRide(clock.instant()) != null)
         val routed = when {
             progress.isOver -> Planned(planner.rebuild(timed.plan, timed.plan.orderedPoints))
             progress.placesReached(saved.storedTour).isEmpty() -> wholeTrip(timed.plan, saved.storedTour)
@@ -102,14 +103,18 @@ internal class SavedTripReplanner(
         )
     }
 
-    /** A departure or arrival that has passed can only be kept by leaving now. */
-    private fun withTimeAhead(trip: TourPlan): Planned = when {
-        trip.mode != TravelMode.TRANSIT -> Planned(trip)
-        trip.transitTimeMode == TransitTimeMode.NOW -> Planned(trip.copy(departureTime = now()))
-        trip.transitAnchorTime?.let { OffsetDateTime.parse(it).toInstant() < clock.instant() } == false -> Planned(trip)
-        else -> Planned(
+    /**
+     * A departure or arrival that has passed can only be kept by leaving now. So can an arrival
+     * whose ride [isRideGone]: the same question would find that ride again.
+     */
+    private fun withTimeAhead(trip: TourPlan, isRideGone: Boolean): Planned {
+        if (trip.mode != TravelMode.TRANSIT) return Planned(trip)
+        if (trip.transitTimeMode == TransitTimeMode.NOW) return Planned(trip.copy(departureTime = now()))
+        val isAhead = trip.transitAnchorTime?.let { OffsetDateTime.parse(it).toInstant() < clock.instant() } == false
+        if (isAhead && !isRideGone) return Planned(trip)
+        return Planned(
             plan = trip.copy(transitTimeMode = TransitTimeMode.NOW, transitAnchorTime = null, departureTime = now()),
-            notice = SavedTripCopy.TIME_PASSED,
+            notice = if (isAhead) PreviewCopy.LEAVES_NOW else SavedTripCopy.TIME_PASSED,
         )
     }
 
