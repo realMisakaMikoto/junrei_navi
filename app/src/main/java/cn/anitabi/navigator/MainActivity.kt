@@ -26,6 +26,7 @@ import cn.anitabi.navigator.navigation.appPagesOnScreen
 import cn.anitabi.navigator.navigation.finishedTourId
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import cn.anitabi.navigator.ui.theme.SystemBars
+import cn.anitabi.navigator.ui.theme.shareAppearance
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.luminance
 import androidx.lifecycle.createSavedStateHandle
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity() {
         val diagnostics = (application as AnitabiApplication).discoveryDiagnostics
         windowDiagnostics = diagnostics.observeWindow(window)
         enableEdgeToEdge()
+        shareAppearance(container.appSettingsStore.appearance())
         setContent {
             var appearance by remember { mutableStateOf(container.appSettingsStore.appearance()) }
             var imagesEnabled by remember { mutableStateOf(container.appSettingsStore.imageMarkersEnabled()) }
@@ -112,7 +114,11 @@ class MainActivity : ComponentActivity() {
                             plannerViewModel = plannerViewModel,
                             navigationViewModel = navigationViewModel,
                             appearance = appearance,
-                            onAppearanceChange = { appearance = it; container.appSettingsStore.setAppearance(it) },
+                            onAppearanceChange = {
+                                appearance = it
+                                container.appSettingsStore.setAppearance(it)
+                                shareAppearance(it)
+                            },
                             imagesEnabled = imagesEnabled,
                             onImagesEnabledChange = { imagesEnabled = it; container.appSettingsStore.setImageMarkersEnabled(it) },
                             darkTheme = dark,
