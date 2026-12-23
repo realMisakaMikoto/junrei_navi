@@ -78,9 +78,9 @@ class NavigationFailureMessageTest {
 
     @Test
     fun `a trip that is refused says why in its own words`() {
-        val refused = TripRefusedException(NavigationMessageCopy.TRIP_OVER, IOException("private detail"))
+        val refused = TripRefusedException(NavigationMessageCopy.NO_TRIP, IOException("private detail"))
 
-        assertEquals(NavigationMessageCopy.TRIP_OVER, navigationFailureMessage(refused))
+        assertEquals(NavigationMessageCopy.NO_TRIP, navigationFailureMessage(refused))
     }
 
     @Test

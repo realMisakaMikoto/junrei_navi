@@ -4,9 +4,12 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.hasWayLeft
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.data.repository.ProgressCommitResult
+import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
+import cn.anitabi.navigator.data.repository.progressWithStart
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import kotlinx.coroutines.CancellationException
@@ -125,6 +128,16 @@ internal fun tripToStop(heldTourId: String?, shown: TourPlan?, rememberedTourId:
     shown != null -> shown.id.takeIf { shown.externalMap == null }
     else -> rememberedTourId
 }
+
+/**
+ * Whether the trip is shown as over instead of being guided: it is, or every place is reached and
+ * its route is gone, as when the app was closed during the last stay. There is no way to look for.
+ */
+internal val SavedTour.hasNothingLeft: Boolean
+    get() {
+        val progress = progressWithStart
+        return progress.isOver || routeNeedsRefresh && !plan.hasWayLeft(progress.completedPointIds)
+    }
 
 /**
  * Comes before a service takes up the trip with [tourId]. Only one trip is under way at a time: any

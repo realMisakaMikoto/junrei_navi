@@ -187,18 +187,16 @@ class NavigationService : Service() {
         return isPromoted && isAllowed
     }
 
-    private suspend fun loadAndStart(tourId: String?, generation: Long) {
+    private suspend fun loadAndStart(tourId: String, generation: Long) {
         var routeRefreshRequired = false
         try {
             if (generation != navigationGeneration) return
             locationUpdates.stop()
-            val saved = tourId?.let { container.tourRepository.get(it) }
+            val saved = container.tourRepository.get(tourId)
                 ?: throw TripRefusedException(NavigationMessageCopy.NO_TRIP)
             saved.routingError?.let { throw TripRefusedException(storedRoutingErrorMessage(it)) }
             if (generation != navigationGeneration) return
-            if (saved.progress?.isOver == true) {
-                throw TripRefusedException(NavigationMessageCopy.TRIP_OVER)
-            }
+            if (saved.hasNothingLeft) return showAsOver(tourId, generation)
             ActiveNavigationStore.set(this, saved.plan.id)
             var loadedPlan = saved.plan
             plan = loadedPlan
@@ -212,25 +210,9 @@ class NavigationService : Service() {
                 if (generation != navigationGeneration) return
                 routeRefreshRequired = false
             }
-            if (initialProgress.isOver) {
-                throw TripRefusedException(NavigationMessageCopy.TRIP_OVER)
-            }
-            container.tourRepository.noteRuntimeProgress(initialProgress)
-            val loadedEngine = NavigationEngine(loadedPlan, initialProgress)
-            plan = loadedPlan
-            engine = loadedEngine
-            val firstUpdate = if (initialProgress.state == NavigationState.PLANNED) {
-                loadedEngine.start()
-            } else {
-                loadedEngine.onTick(System.currentTimeMillis())
-            }
-            lastSavedProgress = initialProgress
-            processUpdate(firstUpdate, generation)
-            if (generation != navigationGeneration) return
-            locationUpdates.start()
-            startTicker(generation)
-            NavigationRestoreReceiver.cancelRestoreEntry(this)
-            completePendingReload(generation, loadedPlan.id)
+            // The new route came back without a leg, so it leads nowhere.
+            if (initialProgress.isOver) return showAsOver(tourId, generation)
+            beginGuidance(loadedPlan, initialProgress, generation)
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
@@ -242,6 +224,43 @@ class NavigationService : Service() {
                 needsLocationPermission = exception is MissingLocationPermissionException,
             )
         }
+    }
+
+    private fun beginGuidance(loadedPlan: TourPlan, progress: NavigationProgress, generation: Long) {
+        container.tourRepository.noteRuntimeProgress(progress)
+        val loadedEngine = NavigationEngine(loadedPlan, progress)
+        plan = loadedPlan
+        engine = loadedEngine
+        val firstUpdate = if (progress.state == NavigationState.PLANNED) {
+            loadedEngine.start()
+        } else {
+            loadedEngine.onTick(System.currentTimeMillis())
+        }
+        lastSavedProgress = progress
+        processUpdate(firstUpdate, generation)
+        if (generation != navigationGeneration) return
+        locationUpdates.start()
+        startTicker(generation)
+        NavigationRestoreReceiver.cancelRestoreEntry(this)
+        completePendingReload(generation, loadedPlan.id)
+    }
+
+    /** Nothing is left to lead to, so the trip is shown as the finished one it is. */
+    private suspend fun showAsOver(tourId: String, generation: Long) {
+        if (!endTrip(tourId, generation)) return
+        stopping = true
+        completePendingReload(generation, tourId)
+        leaveForeground()
+    }
+
+    /** Stores the trip as ended and shows it so. False when a newer command has come meanwhile. */
+    private suspend fun endTrip(tourId: String, generation: Long): Boolean {
+        val ended = container.tourRepository.stopTrip(tourId)
+        if (generation != navigationGeneration) return false
+        ActiveNavigationStore.clear(this, tourId)
+        NavigationRestoreReceiver.cancelRestoreEntry(this)
+        NavigationRuntime.update { navigationRuntimeAfterStop(it, tourId, ended) }
+        return true
     }
 
     private suspend fun planRemaining(plan: TourPlan, progress: NavigationProgress): TourPlan = planRemainingRoute(
@@ -560,10 +579,7 @@ class NavigationService : Service() {
             pendingSave?.join()
             if (generation != navigationGeneration) return@launch
             try {
-                val stopped = container.tourRepository.stopTrip(tourId)
-                if (generation != navigationGeneration) return@launch
-                ActiveNavigationStore.clear(this@NavigationService, tourId)
-                NavigationRuntime.update { navigationRuntimeAfterStop(it, tourId, stopped) }
+                endTrip(tourId, generation)
             } catch (exception: CancellationException) {
                 throw exception
             } catch (_: Exception) {

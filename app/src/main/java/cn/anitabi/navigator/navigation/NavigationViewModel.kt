@@ -14,6 +14,7 @@ import cn.anitabi.navigator.core.model.continueAfterVisitedStops
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.model.withVisitedStopsFirst
 import cn.anitabi.navigator.core.navigation.UNDER_WAY_STATES
+import cn.anitabi.navigator.core.navigation.hasWayLeft
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.routing.TourPlanner
 import cn.anitabi.navigator.data.network.isPhoneOffline
@@ -282,9 +283,10 @@ internal enum class NavigationBootRestoreAction {
 internal fun navigationBootRestoreAction(saved: SavedTour?): NavigationBootRestoreAction {
     val candidate = saved ?: return NavigationBootRestoreAction.CLEAR_STALE_POINTER
     if (candidate.routingError != null) return NavigationBootRestoreAction.IGNORE
-    if (candidate.progress?.state !in UNDER_WAY_STATES) {
-        return NavigationBootRestoreAction.CLEAR_STALE_POINTER
-    }
+    val progress = candidate.progress?.takeIf { it.state in UNDER_WAY_STATES }
+        ?: return NavigationBootRestoreAction.CLEAR_STALE_POINTER
+    // With every place reached there is nothing to call the user back for. The app says so when it is opened.
+    if (!candidate.plan.hasWayLeft(progress.completedPointIds)) return NavigationBootRestoreAction.IGNORE
     return NavigationBootRestoreAction.SHOW_RESTORE_ENTRY
 }
 

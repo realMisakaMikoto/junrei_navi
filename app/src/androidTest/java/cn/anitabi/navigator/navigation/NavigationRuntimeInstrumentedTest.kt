@@ -33,6 +33,7 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.repository.StoredRoutingError
+import cn.anitabi.navigator.ui.copy.NavigationCopy
 import java.io.FileInputStream
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -144,6 +145,42 @@ class NavigationRuntimeInstrumentedTest {
             assertTrue(NavigationRuntime.state.value.errorMessage == null)
         } finally {
             if (managesAirplaneMode) setAirplaneMode(false)
+            application.stopService(Intent(application, NavigationService::class.java))
+            scenario.close()
+        }
+    }
+
+    @Test
+    fun tripClosedDuringItsLastStayIsShownAsFinished() = runBlocking {
+        prepareDevice()
+        application.stopService(Intent(application, NavigationService::class.java))
+        NavigationRuntime.set(NavigationRuntimeState())
+        // Without its legs, as after a restart: the route of a trip is never stored.
+        val plan = fixturePlan(LAST_STAY_TOUR_ID).copy(legs = emptyList())
+        application.container.tourRepository.save(
+            plan,
+            NavigationProgress(
+                tourId = plan.id,
+                legIndex = 1,
+                completedPointIds = setOf(START_ID, FIRST_STOP_ID, SECOND_STOP_ID),
+                state = NavigationState.DWELLING,
+                dwellingUntilEpochMillis = System.currentTimeMillis() + 600_000L,
+            ),
+        )
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            awaitCondition("the trip was not shown as finished") {
+                NavigationRuntime.state.value.let { it.plan?.id == plan.id && it.progress?.state == NavigationState.COMPLETED }
+            }
+            NavigationRuntime.state.value.let { shown ->
+                assertEquals(NavigationCopy.FINISHED, shown.instruction)
+                assertNull(shown.errorMessage)
+                assertFalse(shown.isInHand)
+            }
+            assertEquals(NavigationState.COMPLETED, application.container.tourRepository.get(plan.id)?.progress?.state)
+            assertNull(ActiveNavigationStore.get(application))
+            awaitCondition("the notification stayed after the trip was shown as finished") { activeNavigationNotification() == null }
+        } finally {
             application.stopService(Intent(application, NavigationService::class.java))
             scenario.close()
         }
@@ -368,6 +405,7 @@ class NavigationRuntimeInstrumentedTest {
     companion object {
         private const val RECOVERY_TOUR_ID = "runtime-recovery-fixture"
         private const val SERVICE_TOUR_ID = "runtime-service-fixture"
+        private const val LAST_STAY_TOUR_ID = "runtime-last-stay-fixture"
         private const val STALE_TERMINAL_TOUR_ID = "runtime-000-stale-terminal-fixture"
         private const val AUTOMATIC_TOUR_ID = "runtime-automatic-fixture"
         private const val START_ID = "runtime-start"
