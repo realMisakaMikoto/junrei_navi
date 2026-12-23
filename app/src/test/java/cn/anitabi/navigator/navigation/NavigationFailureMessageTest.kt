@@ -23,7 +23,9 @@ import cn.anitabi.navigator.ui.copy.keyFailureMessage
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NavigationFailureMessageTest {
@@ -157,6 +159,16 @@ class NavigationFailureMessageTest {
         assertEquals("failed", result.errorMessage)
         assertEquals("the message says it once", "", result.instruction)
         assertEquals(false, result.isRunning)
+    }
+
+    @Test
+    fun `only a missing permission lets the card ask for it`() {
+        val preparing = NavigationRuntimeState(plan = emptyPlan("tour"), isPreparing = true)
+
+        val refused = navigationRuntimeAfterFailure(preparing, null, null, "allow it", needsLocationPermission = true)
+        assertTrue(refused.needsLocationPermission)
+        assertFalse("nothing is looked for any more", refused.isInHand)
+        assertFalse(navigationRuntimeAfterFailure(refused, null, null, "no route").needsLocationPermission)
     }
 
     @Test

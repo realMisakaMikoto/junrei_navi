@@ -1,7 +1,13 @@
 package cn.anitabi.navigator.core.navigation
 
+import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.TourPlan
+
+/** Whether the trip still leads anywhere: to a place that was not reached yet, or back to where it began. */
+fun TourPlan.hasWayLeft(completedPointIds: Set<String>): Boolean =
+    endPolicy == EndPolicy.RETURN_TO_START || orderedPoints.any { it.id !in completedPointIds }
 
 fun NavigationProgress.afterRouteRefresh(hasRemainingLegs: Boolean): NavigationProgress = copy(
     legIndex = when (state) {

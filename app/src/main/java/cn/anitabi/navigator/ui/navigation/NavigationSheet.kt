@@ -72,6 +72,8 @@ internal class NavigationActions(
     /** Opens the system page for background running. Null hides the one-time tip. */
     val onOpenBackgroundSettings: (() -> Unit)? = null,
     val onDismissBackgroundTip: () -> Unit = {},
+    /** Goes on with a trip that waits. */
+    val onResume: () -> Unit = {},
 )
 
 /**
@@ -230,9 +232,7 @@ private fun CardNews(plan: TourPlan, state: NavigationRuntimeState) {
     cardNotices(plan, state).forEach { notice ->
         Notice(notice, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
-    state.errorMessage?.let { message ->
-        Notice(message, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, warning = true)
-    }
+    state.errorMessage?.let { ProblemNotice(it, state.needsLocationPermission) }
 }
 
 /** The places in their order. Those still ahead can be changed while the trip is under way. */
@@ -286,30 +286,15 @@ private fun NavigationFooter(plan: TourPlan, state: NavigationRuntimeState, acti
     val fill = Modifier.fillMaxWidth()
     when {
         externalMap != null && progress != null -> ExternalTripFooter(externalMap, state, progress, actions.externalTrip)
-        kind == NavigationKind.RECOVER -> RecoverFooter(actions)
-        kind == NavigationKind.AT_STOP -> StopFooter(plan, state, actions)
         isTerminal(progress?.state) -> InkButton(NavigationCopy.BACK_HOME, onClick = actions.onStop, modifier = fill)
-        !state.isRunning -> OutlineButton(NavigationCopy.END, onClick = actions.onStop, modifier = fill)
+        !state.isRunning -> RecoverFooter(state, actions)
+        kind == NavigationKind.AT_STOP -> StopFooter(plan, state, actions)
         else -> InkButton(
             NavigationCopy.ARRIVED,
             onClick = actions.onArrived,
             enabled = progress?.state == NavigationState.NAVIGATING,
             icon = Icons.Rounded.Flag,
             modifier = fill,
-        )
-    }
-}
-
-@Composable
-private fun RecoverFooter(actions: NavigationActions) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-        OutlineButton(NavigationCopy.END, onClick = actions.onStop, modifier = Modifier.weight(1f))
-        InkButton(
-            NavigationCopy.ARRIVED,
-            onClick = actions.onArrived,
-            enabled = false,
-            icon = Icons.Rounded.Flag,
-            modifier = Modifier.weight(1f),
         )
     }
 }

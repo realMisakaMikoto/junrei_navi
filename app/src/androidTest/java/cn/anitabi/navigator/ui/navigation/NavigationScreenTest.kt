@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -48,9 +49,12 @@ import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.captureFrontendReview
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
+import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
@@ -114,6 +118,42 @@ class NavigationScreenTest {
         show(hintsAboutBackground = true)
         composeRule.onNodeWithText(NavigationCopy.GO_ON).assertIsDisplayed()
         composeRule.onNodeWithText(PermissionCopy.BACKGROUND_TIP).assertDoesNotExist()
+    }
+
+    @Test
+    fun aTripThatWaitsForItsRouteSaysSoAndCanStillBeEnded() {
+        state = waiting().copy(isPreparing = true, instruction = NavigationMessageCopy.LOCATING)
+        show()
+
+        composeRule.onNodeWithText(NavigationMessageCopy.LOCATING).assertIsDisplayed()
+        composeRule.onNodeWithText(NavigationCopy.RESUME).assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onRoot().captureFrontendReview("navigation-waiting-light")
+        composeRule.onNodeWithText(NavigationCopy.END).performClick()
+        composeRule.runOnIdle { assertEquals(listOf("stop"), done) }
+    }
+
+    @Test
+    fun aTripThatCouldNotGoOnSaysWhyOnceAndTriesAgain() {
+        state = waiting().copy(errorMessage = PROBLEM)
+        show(AppAppearance.DARK)
+
+        composeRule.onAllNodesWithText(PROBLEM).assertCountEquals(1)
+        composeRule.onNodeWithText(NavigationCopy.ARRIVED).assertDoesNotExist()
+        composeRule.onRoot().captureFrontendReview("navigation-failed-dark")
+        composeRule.onNodeWithText(CommonCopy.RETRY).performClick()
+        composeRule.runOnIdle { assertEquals(listOf("resume"), done) }
+    }
+
+    @Test
+    fun withoutThePermissionTheSettingsStandBesideTheMessage() {
+        state = waiting().copy(errorMessage = PermissionCopy.NAV_LOCATION, needsLocationPermission = true)
+        show()
+
+        composeRule.onAllNodesWithText(PermissionCopy.NAV_LOCATION).assertCountEquals(1)
+        composeRule.onNodeWithText(SettingsCopy.OPEN_SYSTEM_SETTINGS).assertIsDisplayed()
+        composeRule.onRoot().captureFrontendReview("navigation-permission-light")
+        composeRule.onNodeWithText(NavigationCopy.RESUME).performClick()
+        composeRule.runOnIdle { assertEquals(listOf("resume"), done) }
     }
 
     @Test
@@ -294,6 +334,7 @@ class NavigationScreenTest {
                                 onLeaveStop = { done += "leave" },
                                 onOpenBackgroundSettings = { done += "settings"; Unit }.takeIf { hintsAboutBackground },
                                 onDismissBackgroundTip = { done += "hint dismissed" },
+                                onResume = { done += "resume" },
                             ),
                             settings = GuidanceSettings(
                                 isVoiceOn, isHeadingUp,
@@ -330,6 +371,12 @@ class NavigationScreenTest {
             instruction = "左转，进入合成路",
             isRunning = true,
             guidance = Guidance(TurnKind.LEFT, "左转，进入合成路", 120.0, then = TurnKind.RIGHT, isInstructionAhead = true),
+        )
+
+        /** After the app was closed on the way: routes are never stored, so this trip has none. */
+        fun waiting() = NavigationRuntimeState(
+            plan = plan().copy(legs = emptyList()),
+            progress = NavigationProgress("synthetic-navigation", state = NavigationState.NAVIGATING),
         )
 
         fun atStop(legIndex: Int) = onTheWay().copy(

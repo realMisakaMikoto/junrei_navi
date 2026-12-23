@@ -246,6 +246,7 @@ fun ongoingTrip(navigation: NavigationRuntimeState): OngoingTrip? {
 private fun isStoppedByUser(navigation: NavigationRuntimeState, plan: TourPlan): Boolean =
     navigation.progress != null &&
         !navigation.isRunning &&
+        !navigation.isPreparing &&
         !navigation.isRerouting &&
         navigation.errorMessage == null &&
         plan.externalMap == null

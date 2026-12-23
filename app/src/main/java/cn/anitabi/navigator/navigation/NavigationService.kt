@@ -140,6 +140,8 @@ class NavigationService : Service() {
         val generation = ++navigationGeneration
         stopping = false
         loadingTourId = activeTourId
+        // A trip that only takes in a change goes on meanwhile.
+        NavigationRuntime.update { it.copy(isPreparing = !it.isRunning, errorMessage = null, needsLocationPermission = false) }
         val previousCleanup = cleanupJob
         val previousLoad = loadJob
         previousLoad?.cancel()
@@ -184,7 +186,6 @@ class NavigationService : Service() {
         var routeRefreshRequired = false
         try {
             if (generation != navigationGeneration) return
-            NavigationRuntime.update { it.copy(errorMessage = null) }
             locationUpdates.stop()
             val saved = tourId?.let { container.tourRepository.get(it) }
                 ?: throw TripRefusedException(NavigationMessageCopy.NO_TRIP)
@@ -206,27 +207,12 @@ class NavigationService : Service() {
             }
             if (saved.routeNeedsRefresh) {
                 routeRefreshRequired = true
-                NavigationRuntime.set(
-                    NavigationRuntimeState(
-                        plan = loadedPlan,
-                        progress = initialProgress,
-                        errorMessage = NavigationMessageCopy.ROUTE_NOT_READY,
-                    ),
-                )
-                val currentLocation = container.locationProvider.currentLocation()
-                if (generation != navigationGeneration) return
-                loadedPlan = container.tourPlanner.replanRemaining(
-                    plan = loadedPlan,
-                    currentLocation = currentLocation,
-                    completedPointIds = initialProgress.completedPointIds,
-                    currentTime = OffsetDateTime.now().toString(),
-                )
+                loadedPlan = planRemaining(loadedPlan, initialProgress)
                 if (generation != navigationGeneration) return
                 initialProgress = initialProgress.afterRouteRefresh(loadedPlan.legs.isNotEmpty())
                 container.tourRepository.save(loadedPlan, initialProgress)
                 if (generation != navigationGeneration) return
                 routeRefreshRequired = false
-                NavigationRuntime.update { it.copy(errorMessage = null) }
             }
             if (initialProgress.state in setOf(NavigationState.COMPLETED, NavigationState.ENDED)) {
                 throw TripRefusedException(NavigationMessageCopy.TRIP_OVER)
@@ -255,9 +241,21 @@ class NavigationService : Service() {
                 saveAsUnresolved = routeRefreshRequired,
                 expectedGeneration = generation,
                 offersExternalMap = routeRefreshRequired && isExternalMapFailure(exception),
+                needsLocationPermission = exception is MissingLocationPermissionException,
             )
         }
     }
+
+    private suspend fun planRemaining(plan: TourPlan, progress: NavigationProgress): TourPlan = planRemainingRoute(
+        plan = plan,
+        completedPointIds = progress.completedPointIds,
+        isOffline = { isPhoneOffline(this) },
+        locate = container.locationProvider::currentLocation,
+        replan = { here ->
+            container.tourPlanner.replanRemaining(plan, here, progress.completedPointIds, OffsetDateTime.now().toString())
+        },
+        say = { words -> NavigationRuntime.update { navigationRuntimeWhilePreparing(it, plan, progress, words) } },
+    )
 
     private fun startTicker(generation: Long) {
         ticker?.cancel()
@@ -660,6 +658,7 @@ class NavigationService : Service() {
         saveAsUnresolved: Boolean = false,
         expectedGeneration: Long = navigationGeneration,
         offersExternalMap: Boolean = false,
+        needsLocationPermission: Boolean = false,
     ) {
         if (stopping || expectedGeneration != navigationGeneration) return
         stopping = true
@@ -681,7 +680,8 @@ class NavigationService : Service() {
         val previousCleanup = cleanupJob
         val pendingSave = progressSaveJob
         NavigationRuntime.update { previous ->
-            navigationRuntimeAfterFailure(previous, currentPlan, progress, message).copy(offersExternalMap = offersExternalMap)
+            navigationRuntimeAfterFailure(previous, currentPlan, progress, message, needsLocationPermission)
+                .copy(offersExternalMap = offersExternalMap)
         }
         cleanupJob = serviceScope.launch {
             previousCleanup?.join()

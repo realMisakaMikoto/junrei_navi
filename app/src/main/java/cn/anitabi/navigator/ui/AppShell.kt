@@ -135,7 +135,7 @@ fun AppShell(
     // never during a trip: installing ends the app. Ending a trip does not bring it up by itself.
     LaunchedEffect(update, foregroundEntries) {
         if (foregroundEntries == 0 || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@LaunchedEffect
-        val navigating = navigation.isRunning || route == AppRoutes.NAVIGATION
+        val navigating = navigation.isInHand || route == AppRoutes.NAVIGATION
         updater.apkToPrompt(navigating)?.let { apk -> if (!launchInstaller(context, apk)) updater.onInstallerUnavailable() }
     }
 
@@ -149,7 +149,7 @@ fun AppShell(
         controller.open(AppRoutes.NAVIGATION)
     }
     val activeId = navigation.plan?.id
-    val recoverable = activeId != null && navigation.errorMessage != null && navigation.progress?.state?.let {
+    val recoverable = activeId != null && (navigation.errorMessage != null || navigation.isPreparing) && navigation.progress?.state?.let {
         it != NavigationState.COMPLETED && it != NavigationState.ENDED
     } == true
     LaunchedEffect(activeId, navigation.isRunning, recoverable, selection.hiddenNavigationTourId) {
@@ -224,7 +224,7 @@ fun AppShell(
         composable(AppRoutes.TRIP) { entry ->
             SavedTripPage(
                 container = container, tourId = entry.arguments?.getString("id").orEmpty(),
-                runningTourId = navigation.plan?.id.takeIf { navigation.isRunning },
+                runningTourId = navigation.plan?.id.takeIf { navigation.isInHand },
                 onBack = { controller.leave(AppRoutes.TRIP) },
                 onStart = startNavigation,
                 onResume = { plan -> navigationViewModel.resume(plan); openNavigation() },

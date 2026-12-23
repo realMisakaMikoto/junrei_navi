@@ -161,6 +161,11 @@ class NavigationViewModel(
         NavigationRuntime.update { it.copy(errorMessage = message, needsLocationPermission = isLocationMissingFor(it.plan)) }
     }
 
+    /** What [permissionDenied] told is no longer missing. The trip still waits for the user to go on with it. */
+    fun permissionGranted() {
+        NavigationRuntime.update { if (it.needsLocationPermission) it.copy(errorMessage = null, needsLocationPermission = false) else it }
+    }
+
     /** A trip in a map app notices arrivals by an exact position only. */
     private fun isLocationMissingFor(plan: TourPlan?): Boolean = if (plan?.externalMap == null) {
         !AndroidLocationProvider.hasLocationPermission(getApplication())

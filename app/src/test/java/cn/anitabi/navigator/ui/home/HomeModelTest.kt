@@ -327,6 +327,8 @@ class HomeModelTest {
         assertEquals(null, ongoingTrip(stopped))
         // A trip that could not be saved or restored still leads back to its message.
         assertEquals("W7", ongoingTrip(stopped.copy(errorMessage = "x"))?.title)
+        // One that is about to go on is under way again.
+        assertEquals("W7", ongoingTrip(stopped.copy(isPreparing = true))?.title)
         // A new route is being asked for: guidance goes on.
         assertEquals("W7", ongoingTrip(stopped.copy(isRerouting = true))?.title)
         // A trip in a map app waits on its own card between legs.

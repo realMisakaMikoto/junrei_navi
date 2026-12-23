@@ -12,6 +12,9 @@ object NavigationCopy {
     const val GO_ON = "去下一站"
     const val FINISH = "完成"
 
+    /** Goes on with a trip that waits: it was stopped, or the app was closed on the way. */
+    const val RESUME = "继续"
+
     /** Before the place is near the user has to tell the app, so the button speaks for them. */
     const val I_ARRIVED = "我已到达"
     const val BACK_HOME = "回到首页"
