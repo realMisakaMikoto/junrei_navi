@@ -64,6 +64,21 @@ class SettingWriteTest {
         assertEquals("The user was told that it stays on", true, settings.stored[SWITCH])
     }
 
+    @Test
+    fun `a consent that is taken back ends at once and is stored as soon as that works`() {
+        settings.writeConsent(SWITCH, true)
+        settings.hasRoom = false
+
+        assertFalse(settings.writeConsent(SWITCH, false))
+        assertFalse(settings.getBoolean(SWITCH, true))
+        assertFalse("A yes counts only when it was stored", settings.writeConsent(SWITCH, true))
+        assertFalse(settings.getBoolean(SWITCH, true))
+
+        settings.hasRoom = true
+        assertTrue(settings.writeNow(TEXT, "first"))
+        assertEquals(false, settings.stored[SWITCH])
+    }
+
     private companion object {
         const val SWITCH = "switch"
         const val TEXT = "text"

@@ -12,6 +12,14 @@ internal fun SharedPreferences.writeNow(key: String, value: Boolean): Boolean = 
 /** The same for a text; null takes the setting away. */
 internal fun SharedPreferences.writeNow(key: String, value: String?): Boolean = writeOrPutBack(key, value)
 
+/**
+ * A consent, stored before it returns; false when it could not be. One that is taken back ends all the
+ * same: the app goes by it until it ends, and the next write that works stores it. One that is given
+ * counts only when it was stored.
+ */
+internal fun SharedPreferences.writeConsent(key: String, isGiven: Boolean): Boolean =
+    if (isGiven) writeNow(key, true) else edit().putBoolean(key, false).commit()
+
 private fun SharedPreferences.writeOrPutBack(key: String, value: Any?): Boolean {
     val before = all[key]
     if (edit().put(key, value).commit()) return true

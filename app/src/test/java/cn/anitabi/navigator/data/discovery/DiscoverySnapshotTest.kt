@@ -34,10 +34,11 @@ class DiscoverySnapshotTest {
 
     @Test
     fun `the answer is worked out again for what was read back and is not stored`() {
+        val json = Json { encodeDefaults = true }
         val complete = snapshot(listOf(place("a"), place("b")))
-        val stored = Json.encodeToString(DiscoverySnapshot.serializer(), complete)
+        val stored = json.encodeToString(DiscoverySnapshot.serializer(), complete)
 
-        val restored = Json.decodeFromString(DiscoverySnapshot.serializer(), stored)
+        val restored = json.decodeFromString(DiscoverySnapshot.serializer(), stored)
 
         assertEquals(complete, restored)
         assertTrue(restored.detailsCurrent)
