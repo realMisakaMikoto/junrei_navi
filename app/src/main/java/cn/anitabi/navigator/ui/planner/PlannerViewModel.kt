@@ -24,6 +24,7 @@ import cn.anitabi.navigator.core.routing.formatTransitDepartureTime
 import cn.anitabi.navigator.core.routing.isExternalMapFailure
 import cn.anitabi.navigator.core.routing.planForExternalMap
 import cn.anitabi.navigator.data.images.samePlanningPoints
+import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.data.repository.PlannerDraftProblem
 import cn.anitabi.navigator.data.repository.PlannerDraftRepository
 import cn.anitabi.navigator.data.repository.PlannerDraftState
@@ -354,12 +355,17 @@ class PlannerViewModel(
                 externalMapPlan = { planner.planForExternalMap(request) }
                 planner.planRoad(request)
             }
-            if (!isCurrent()) return@launchPlanning
-            val kept = store { repository.saveGenerated(plan) }
-            if (!isCurrent()) return@launchPlanning
-            linkSavedGeneration(current, draftRevision, kept.id)
-            if (isCurrent()) mutableState.update { it.withPlan(kept) }
+            keepNewTrip(plan, current, draftRevision, isCurrent)
         }
+    }
+
+    /** Stores a trip planned from [inputs], lets their draft name it, and shows it. */
+    private suspend fun keepNewTrip(plan: TourPlan, inputs: PlannerUiState, draftRevision: Long?, isCurrent: () -> Boolean) {
+        if (!isCurrent()) return
+        val kept = store { repository.saveGenerated(plan) }
+        if (!isCurrent()) return
+        linkSavedGeneration(inputs, draftRevision, kept.id)
+        if (isCurrent()) mutableState.update { it.withPlan(kept) }
     }
 
     private fun replan(saved: SavedTour) {
@@ -404,17 +410,11 @@ class PlannerViewModel(
         val plan = current.externalMapPlan ?: return
         if (current.isLoading || current.isRestoringDraft) return
         launchPlanning({ plan }) { isCurrent ->
-            val saved = restoredTour
-            if (saved == null) {
-                val draftRevision = matchingDraftRevision(current)
-                val kept = store { repository.saveGenerated(plan) }
-                linkSavedGeneration(current, draftRevision, kept.id)
-                if (isCurrent()) mutableState.update { it.withPlan(kept) }
-            } else {
-                store { repository.save(plan, plan.continueAfterVisitedStops(saved.currentProgress())) }
-                val kept = requireNotNull(repository.get(plan.id))
-                if (isCurrent()) showSavedRoute(ReplannedTrip(kept, plan, notices = emptyList()))
-            }
+            val saved = restoredTour ?: return@launchPlanning keepNewTrip(plan, current, matchingDraftRevision(current), isCurrent)
+            val progress = plan.continueAfterVisitedStops(saved.currentProgress())
+            if (!store { repository.saveReplannedIfCurrent(saved, plan, progress) }) throw ConcurrentTourUpdateException()
+            val kept = requireNotNull(repository.get(plan.id))
+            if (isCurrent()) showSavedRoute(ReplannedTrip(kept, plan, notices = emptyList()))
         }
     }
 
@@ -441,13 +441,21 @@ class PlannerViewModel(
         val plan = current.plan?.copy(isOrderByHand = true) ?: return
         launchPlanning({ plan.copy(orderedPoints = current.draftOrder).forExternalMap() }) { isCurrent ->
             val draftRevision = matchingDraftRevision(current)
-            val updated = planner.rebuild(plan.leavingNow(clock), current.draftOrder)
-            if (!isCurrent()) return@launchPlanning
-            store { repository.save(updated) }
-            if (!isCurrent()) return@launchPlanning
-            linkSavedGeneration(current, draftRevision, updated.id)
-            if (isCurrent()) mutableState.update { it.withPlan(updated) }
+            keepNewTrip(planner.rebuild(plan.leavingNow(clock), current.draftOrder), current, draftRevision, isCurrent)
         }
+    }
+
+    /** Once its trip was started or deleted a kept preview is over: opened anew, the planner is for another trip. */
+    suspend fun dropPreviewOfStartedTrip() {
+        val shown = state.value.plan ?: return
+        val isStillAhead = try {
+            repository.isUnstarted(shown.id)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false // The settings hold whatever became of the trip.
+        }
+        if (!isStillAhead) clearPlan()
     }
 
     fun clearPlan() {

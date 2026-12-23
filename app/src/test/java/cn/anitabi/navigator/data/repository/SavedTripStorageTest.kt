@@ -62,6 +62,30 @@ class SavedTripStorageTest {
     }
 
     @Test
+    fun `a plan made from a trip that was begun since is another trip`() = runBlocking {
+        val reached = NavigationProgress("begun", completedPointIds = setOf("b"))
+        repository.save(trip("begun"), reached)
+        repository.saveGenerated(trip("other places", points = places.dropLast(1)))
+
+        val kept = repository.saveGenerated(trip("begun", points = places.reversed()))
+
+        assertFalse(kept.id in setOf("begun", "other places"))
+        assertEquals(kept, repository.get(kept.id)?.plan)
+        assertEquals(reached, repository.get("begun")?.progress)
+        assertEquals(places, repository.get("begun")?.plan?.orderedPoints)
+        assertEquals(listOf(true, false, false), listOf(kept.id, "begun", "gone").map { repository.isUnstarted(it) })
+    }
+
+    @Test
+    fun `a new order belongs to its own trip before another one of the same places`() = runBlocking {
+        repository.save(trip("own"))
+        repository.save(trip("stopped at the start"))
+
+        assertEquals("own", repository.saveGenerated(trip("own", points = places.reversed())).id)
+        assertEquals(places, repository.get("stopped at the start")?.plan?.orderedPoints)
+    }
+
+    @Test
     fun `other places or another work make another trip`() = runBlocking {
         repository.saveGenerated(trip("first"))
 

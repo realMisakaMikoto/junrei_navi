@@ -143,7 +143,9 @@ fun AppShell(
 
     val openPlanner: () -> Unit = {
         scope.launch {
-            searchViewModel.preparePlanner()?.let { id -> controller.open(AppRoutes.planner(id)) }
+            val draftId = searchViewModel.preparePlanner() ?: return@launch
+            plannerViewModel.dropPreviewOfStartedTrip()
+            controller.open(AppRoutes.planner(draftId))
         }
     }
     val openNavigation: () -> Unit = {

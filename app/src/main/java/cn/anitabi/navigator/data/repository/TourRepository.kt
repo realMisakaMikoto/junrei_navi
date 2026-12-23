@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -99,24 +100,31 @@ class TourRepository(
     /**
      * Keeps a newly planned trip. A trip of the same places that was never started is the same plan
      * with other settings, so the new one takes its place and trying things out does not fill the
-     * list. Returns the plan as it is kept.
+     * list. One that was started stays, even if [plan] was made from it. Returns the plan as it is kept.
      */
     suspend fun saveGenerated(plan: TourPlan): TourPlan = writeAtomically {
-        val kept = unstartedTripOfSamePlaces(plan)?.let { id -> plan.copy(id = id) } ?: plan
+        val id = unstartedTripOfSamePlaces(plan) ?: plan.id.takeIf { dao.get(it) == null } ?: UUID.randomUUID().toString()
+        val kept = plan.copy(id = id)
         persist(kept, null)
         publishResolved(kept, null)
         kept
     }
 
+    /** Whether the trip is stored and nobody has set out on it. */
+    suspend fun isUnstarted(id: String): Boolean = readConsistently { unstartedTrip(id) != null }
+
     private suspend fun unstartedTripOfSamePlaces(plan: TourPlan): String? {
         val places = plan.selectedPoints.mapTo(hashSetOf(), PilgrimagePoint::id)
-        return dao.getIdsMostRecentFirst().firstOrNull { id ->
-            val stored = dao.get(id)?.let { entity -> readable { entity.toStoredTour() } }
-            stored != null && stored.isUnstarted && runtimeProgress.get()?.tourId != id &&
-                stored.displayAnime.subjectId == plan.anime.subjectId &&
+        return (listOf(plan.id) + dao.getIdsMostRecentFirst()).firstOrNull { id ->
+            val stored = unstartedTrip(id)
+            stored != null && stored.displayAnime.subjectId == plan.anime.subjectId &&
                 stored.selectedPoints.mapTo(hashSetOf(), PilgrimagePoint::id) == places
         }
     }
+
+    private suspend fun unstartedTrip(id: String): StoredTourV2? =
+        dao.get(id)?.takeUnless { runtimeProgress.get()?.tourId == id }
+            ?.let { entity -> readable { entity.toStoredTour() } }?.takeIf { it.isUnstarted }
 
     /** Deletes a trip for good. Refused, and answered with false, while it is under way. */
     suspend fun delete(id: String): Boolean = writeAtomically {
