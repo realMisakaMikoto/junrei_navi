@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
 interface AmapLocationConsentStore {
     fun amapLocationConsent(): Boolean?
 
-    /** False when the phone could not keep it; the old answer stands then. */
+    /** False when the phone could not keep it. A yes does not count then; a no does, until the app ends. */
     fun setAmapLocationConsent(agreed: Boolean): Boolean
 }
 
@@ -106,12 +106,13 @@ internal class AmapLocationController(
         follow(agreed)
     }
 
-    /** The switch in the settings. False when the phone could not keep it: then nothing changes. */
+    /** The switch in the settings. False when the phone could not keep it: a yes does not count then, a no does. */
     fun change(agreed: Boolean): Boolean {
-        if (!store.setAmapLocationConsent(agreed)) return false
-        unkeptAnswer = null
+        val isKept = store.setAmapLocationConsent(agreed)
+        if (agreed && !isKept) return false
+        unkeptAnswer = agreed.takeUnless { isKept }
         follow(agreed)
-        return true
+        return isKept
     }
 
     private fun follow(agreed: Boolean) {

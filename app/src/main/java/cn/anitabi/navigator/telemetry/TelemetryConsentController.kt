@@ -9,7 +9,7 @@ data class TelemetryConsent(
     val crashlyticsEnabled: Boolean = false,
 )
 
-/** The two setters return false when the phone could not keep the answer; the old one stands then. */
+/** The two setters return false when the phone could not keep the answer. A no counts until the app ends all the same. */
 interface TelemetryConsentStore {
     fun telemetryConsent(): TelemetryConsent
 
@@ -41,9 +41,10 @@ class TelemetryConsentController(
         if (!consent.crashlyticsEnabled) runtime.deleteUnsentCrashReports()
     }
 
-    /** False when the phone could not keep it: then nothing changes, and the switch shows what goes on. */
+    /** False when the phone could not keep it. Nothing starts without a stored yes, but a no stops it at once. */
     fun setAnalyticsConsent(enabled: Boolean): Boolean {
-        if (!store.setAnalyticsConsent(enabled)) return false
+        val isKept = store.setAnalyticsConsent(enabled)
+        if (enabled && !isKept) return false
         if (enabled) {
             runtime.resetAnalyticsData()
             runtime.setAnalyticsCollectionEnabled(true)
@@ -51,12 +52,13 @@ class TelemetryConsentController(
             runtime.setAnalyticsCollectionEnabled(false)
             runtime.resetAnalyticsData()
         }
-        return true
+        return isKept
     }
 
     /** False as with [setAnalyticsConsent]. */
     fun setCrashlyticsConsent(enabled: Boolean): Boolean {
-        if (!store.setCrashlyticsConsent(enabled)) return false
+        val isKept = store.setCrashlyticsConsent(enabled)
+        if (enabled && !isKept) return false
         if (enabled) {
             runtime.deleteUnsentCrashReports()
             runtime.setCrashlyticsCollectionEnabled(true)
@@ -64,7 +66,7 @@ class TelemetryConsentController(
             runtime.setCrashlyticsCollectionEnabled(false)
             runtime.deleteUnsentCrashReports()
         }
-        return true
+        return isKept
     }
 }
 

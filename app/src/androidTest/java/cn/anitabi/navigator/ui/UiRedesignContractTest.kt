@@ -11,6 +11,7 @@ import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
@@ -249,6 +250,20 @@ class UiRedesignContractTest {
     }
 
     @Test
+    fun settingsScreen_aSwitchGoesOffEvenWhenThePhoneCouldNotKeepIt() {
+        val store = FakeTelemetryConsentStore(hasRoom = false).apply { consent = TelemetryConsent(crashlyticsEnabled = true) }
+        composeRule.setContent {
+            AnitabiTheme {
+                SettingsScreen(onBack = {}, telemetryConsentController = TelemetryConsentController(store, FakeTelemetryRuntime()))
+            }
+        }
+
+        composeRule.onNodeWithText(SettingsCopy.CRASH_REPORTS).performScrollTo().assertIsOn().performClick()
+        composeRule.onNodeWithText(SettingsCopy.NOT_KEPT).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.CRASH_REPORTS).assertIsOff()
+    }
+
+    @Test
     fun settingsScreen_creditsTheMapAndEveryRouteSource() {
         val controller = TelemetryConsentController(FakeTelemetryConsentStore(), FakeTelemetryRuntime())
         composeRule.setContent {
@@ -465,12 +480,12 @@ class UiRedesignContractTest {
         override fun telemetryConsent(): TelemetryConsent = consent
 
         override fun setAnalyticsConsent(enabled: Boolean): Boolean {
-            if (hasRoom) consent = consent.copy(analyticsEnabled = enabled)
+            if (hasRoom || !enabled) consent = consent.copy(analyticsEnabled = enabled)
             return hasRoom
         }
 
         override fun setCrashlyticsConsent(enabled: Boolean): Boolean {
-            if (hasRoom) consent = consent.copy(crashlyticsEnabled = enabled)
+            if (hasRoom || !enabled) consent = consent.copy(crashlyticsEnabled = enabled)
             return hasRoom
         }
     }

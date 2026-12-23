@@ -75,7 +75,7 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationCo
         if (preferences.contains(PREFERENCE_AMAP_LOCATION_CONSENT)) preferences.getBoolean(PREFERENCE_AMAP_LOCATION_CONSENT, false) else null
 
     override fun setAmapLocationConsent(agreed: Boolean): Boolean =
-        preferences.writeNow(PREFERENCE_AMAP_LOCATION_CONSENT, agreed)
+        preferences.writeConsent(PREFERENCE_AMAP_LOCATION_CONSENT, agreed)
 
     override fun telemetryConsent(): TelemetryConsent = TelemetryConsent(
         analyticsEnabled = preferences.getBoolean(PREFERENCE_ANALYTICS_CONSENT, false),
@@ -83,10 +83,10 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationCo
     )
 
     override fun setAnalyticsConsent(enabled: Boolean): Boolean =
-        preferences.writeNow(PREFERENCE_ANALYTICS_CONSENT, enabled)
+        preferences.writeConsent(PREFERENCE_ANALYTICS_CONSENT, enabled)
 
     override fun setCrashlyticsConsent(enabled: Boolean): Boolean =
-        preferences.writeNow(PREFERENCE_CRASHLYTICS_CONSENT, enabled)
+        preferences.writeConsent(PREFERENCE_CRASHLYTICS_CONSENT, enabled)
 
     private fun migrateLegacyRoutingSettings(context: Context) {
         val legacy = context.getSharedPreferences(LEGACY_PREFERENCES_NAME, Context.MODE_PRIVATE)
