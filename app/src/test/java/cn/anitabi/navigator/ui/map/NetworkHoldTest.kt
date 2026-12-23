@@ -2,7 +2,6 @@ package cn.anitabi.navigator.ui.map
 
 import okhttp3.Call
 import okhttp3.Callback
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.mockwebserver.MockResponse
@@ -22,8 +21,7 @@ import java.util.concurrent.TimeUnit
 class NetworkHoldTest {
     private val server = MockWebServer()
     private val hold = NetworkHold(isOnline = false)
-    private val client = OkHttpClient.Builder()
-        .addInterceptor(LocalTileServer.interceptor).addInterceptor(hold).build()
+    private val client = mapHttpClient(LocalTileServer.interceptor, hold)
 
     @Before fun start() = server.start()
 
