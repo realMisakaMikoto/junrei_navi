@@ -136,8 +136,8 @@ private val BANNER_MAX_WIDTH = 440.dp
 /**
  * Everything that floats on the map: what to do next at the top, the ways to look at the map at
  * the end side, and the way back to the user next to the card. None of them lies on another, not
- * even in a low window or with large text. [onBannerHeight] tells how much of the map's top the
- * banner covers.
+ * even in a low window or with large text, and all of them leave while a fully open card covers the
+ * map. [onBannerHeight] tells how much of the map's top the banner covers.
  */
 @Composable
 internal fun BoxScope.NavigationOverlay(
@@ -150,16 +150,16 @@ internal fun BoxScope.NavigationOverlay(
     wide: Boolean,
     onBannerHeight: (Dp) -> Unit,
 ) {
+    val isAfloat = wide || !insets.expanded
     val banner = navigationBanner(plan, state, rememberNewProblem(state.errorMessage), rememberNow())
     // The tallest one so far, so that in a low window the buttons do not change places at every turn.
     var tallestBanner by remember { mutableStateOf(0.dp) }
-    FloatingBanner(banner, insets, Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter)) { height ->
+    FloatingBanner(banner, isAfloat, insets, Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter)) { height ->
         tallestBanner = maxOf(tallestBanner, height)
         onBannerHeight(height)
     }
     if (kind == NavigationKind.RECOVER) return
 
-    val isAfloat = wide || !insets.expanded
     // They ride on the card, but are laid out for where it last stood below them. On its way through a
     // low window they would otherwise change places.
     val rest = rememberLast(insets.settledBottom.takeIf { isAfloat && it == insets.liveBottom }) ?: insets.liveBottom
@@ -191,18 +191,30 @@ internal fun BoxScope.NavigationOverlay(
 private fun Modifier.below(banner: Dp): Modifier =
     if (banner > FLOAT_INSET) padding(top = banner - FLOAT_INSET) else statusBarsPadding()
 
+/**
+ * What to do next. It is away while the card covers the map and [nothing floats on that][isAfloat].
+ * [onHeight] is told nothing in that time, not even that there is no banner any more, because the
+ * map would move for it behind the card.
+ */
 @Composable
-private fun FloatingBanner(banner: NavigationBanner?, insets: SheetInsets, modifier: Modifier, onHeight: (Dp) -> Unit) {
+private fun FloatingBanner(
+    banner: NavigationBanner?,
+    isAfloat: Boolean,
+    insets: SheetInsets,
+    modifier: Modifier,
+    onHeight: (Dp) -> Unit,
+) {
     val density = LocalDensity.current
-    LaunchedEffect(banner == null) { if (banner == null) onHeight(0.dp) }
+    val isShown = isAfloat && banner != null
+    LaunchedEffect(isAfloat, banner == null) { if (isAfloat && banner == null) onHeight(0.dp) }
     // It leaves still saying what it said last.
     val shown = rememberLast(banner)
-    AnimatedVisibility(banner != null, modifier, enter = Motion.dropIn(density), exit = Motion.dropOut(density)) {
+    AnimatedVisibility(isShown, modifier, enter = Motion.dropIn(density), exit = Motion.dropOut(density)) {
         if (shown == null) return@AnimatedVisibility
         TurnBanner(
             shown,
             Modifier
-                .onSizeChanged { if (banner != null) onHeight(with(density) { it.height.toDp() }) }
+                .onSizeChanged { if (isShown) onHeight(with(density) { it.height.toDp() }) }
                 .padding(start = insets.start, end = insets.end)
                 .statusBarsPadding()
                 .padding(start = FLOAT_INSET, top = Space.s, end = FLOAT_INSET, bottom = FLOAT_INSET)
