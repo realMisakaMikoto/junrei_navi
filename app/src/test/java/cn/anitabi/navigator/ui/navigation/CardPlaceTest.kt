@@ -19,4 +19,13 @@ class CardPlaceTest {
         assertTrue(isTooLowForFooter(411.dp, 1.5f))
         assertTrue(isTooLowForFooter(480.dp, 2f))
     }
+
+    @Test
+    fun `the two lines of buttons of a trip in a map app need more room the larger the text`() {
+        assertFalse("a phone on its side", isTooLowForFooter(360.dp, 1f, isInMapApp = true))
+        assertTrue("half a split screen", isTooLowForFooter(440.dp, 1.3f, isInMapApp = true))
+        assertFalse("one line fits there", isTooLowForFooter(440.dp, 1.3f))
+        assertTrue("a small phone with the largest text", isTooLowForFooter(640.dp, 2f, isInMapApp = true))
+        assertFalse("a tall phone with the largest text", isTooLowForFooter(780.dp, 2f, isInMapApp = true))
+    }
 }

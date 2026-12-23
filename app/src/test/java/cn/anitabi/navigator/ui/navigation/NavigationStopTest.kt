@@ -47,6 +47,18 @@ class NavigationStopTest {
     }
 
     @Test
+    fun `in a low window the card opens fully to show its buttons where no banner needs the room`() {
+        fun inLowWindow(kind: NavigationKind, isRunning: Boolean) = defaultDetent(kind, isRunning, isLow = true)
+
+        assertEquals(PanelDetent.EXPANDED, inLowWindow(NavigationKind.AT_STOP, isRunning = true))
+        listOf(true, false).forEach { assertEquals(PanelDetent.EXPANDED, inLowWindow(NavigationKind.EXTERNAL, isRunning = it)) }
+        assertEquals("a trip that waits", PanelDetent.EXPANDED, inLowWindow(NavigationKind.ROAD, isRunning = false))
+        assertEquals("a trip that waits", PanelDetent.EXPANDED, inLowWindow(NavigationKind.TRANSIT, isRunning = false))
+        assertEquals("the turn is on top", PanelDetent.COLLAPSED, inLowWindow(NavigationKind.ROAD, isRunning = true))
+        assertEquals("the ride is on top", PanelDetent.HALF, inLowWindow(NavigationKind.TRANSIT, isRunning = true))
+    }
+
+    @Test
     fun `the next place comes with the way there`() {
         assertEquals("Stop A", stayingAt(plan, atFirst))
         assertEquals(NextStop("Stop B", TravelMode.WALK, 280.0, 230.0), nextStop(plan, atFirst))

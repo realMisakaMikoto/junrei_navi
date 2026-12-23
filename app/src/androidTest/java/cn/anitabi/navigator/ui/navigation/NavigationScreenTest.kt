@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -403,8 +404,36 @@ class NavigationScreenTest {
         composeRule.runOnIdle { assertEquals(listOf("ARRIVE", "OPEN", "go on"), done) }
     }
 
+    @Test
+    fun inHalfAScreenLargeTextOnTheRoadLeavesTheTurnItsRoom() {
+        val window = DpSize(360.dp, 440.dp)
+        state = onTheWay().copy(
+            plan = plan().with(first.copy(name = LONG_NAME), second), remainingDistanceMeters = 90.0 + NEXT_LEG_METERS,
+        )
+        show(fontScale = 2f, size = window, hintsAboutBackground = true)
+
+        val header = composeRule.onNodeWithTag(TestTags.NAVIGATION_HEADER).fetchSemanticsNode().boundsInRoot
+        assertTrue("the card lies on the turn", header.height <= window.height.value / 2)
+        listOf(NavigationCopy.END_NOW, NavigationCopy.ARRIVED, PermissionCopy.NOT_NOW, NavigationCopy.SOURCE_GOOGLE).forEach { text ->
+            composeRule.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun inALowWindowTheButtonsOfAMapAppTripLeaveRoomForItsPlaces() {
+        val inMapApp = plan().with(first.copy(name = LONG_NAME), second).forExternalMap(ExternalMapApp.GOOGLE_MAPS)
+        state = onTheWay().copy(plan = inMapApp, progress = NavigationProgress(inMapApp.id, state = NavigationState.NAVIGATING))
+        show(fontScale = 2f, size = DpSize(360.dp, 600.dp))
+
+        // Nobody has to move the card to see how the trip goes on.
+        composeRule.onNodeWithText(ExternalMapCopy.openIn(ExternalMapApp.GOOGLE_MAPS)).assertAllInSight()
+        listOf(NavigationCopy.ARRIVED, NavigationCopy.END_TRIP, ExternalMapCopy.PAUSE, "合成站二").forEach { text ->
+            composeRule.onNodeWithText(text).performScrollTo().assertAllInSight()
+        }
+    }
+
     private fun reachEveryButtonIn(window: DpSize) {
-        state = atStop(legIndex = 0)
+        state = atStop(legIndex = 0).copy(plan = plan().with(first.copy(name = LONG_NAME), second))
         show(fontScale = 2f, size = window)
         listOf(NavigationCopy.GO_ON, NavigationCopy.END_NOW, "合成站二").forEach { text ->
             composeRule.onNodeWithText(text).performScrollTo().assertIsDisplayed()
@@ -416,9 +445,8 @@ class NavigationScreenTest {
     @Test
     fun largeTextKeepsTheNamesInTheListWhole() {
         val work = "很长的合成作品名字第二季"
-        val name = "合成神社前的长长的石头台阶与旧灯笼"
-        val far = second.copy(name = "《$work》· $name")
-        state = atStop(legIndex = 0).copy(plan = plan().copy(selectedPoints = listOf(first, far), orderedPoints = listOf(first, far)))
+        val name = "合成神社前的长长的石头台阶与旧灯笼旁边的第二个路口"
+        state = atStop(legIndex = 0).copy(plan = plan().with(first, second.copy(name = "《$work》· $name")))
         show(fontScale = 2f, size = DpSize(360.dp, 760.dp))
         listOf(name, work).forEach { composeRule.onNodeWithText(it, useUnmergedTree = true).performScrollTo().assertIsWhole() }
     }
@@ -473,6 +501,12 @@ class NavigationScreenTest {
         }
     }
 
+    /** No edge of the card or of the window cuts anything off it. */
+    private fun SemanticsNodeInteraction.assertAllInSight() {
+        val node = fetchSemanticsNode()
+        assertEquals("Cut off", node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+    }
+
     /** A phone on which nothing can show a web page. */
     private object NoWebApp : UriHandler {
         override fun openUri(uri: String) = throw IllegalArgumentException("Can't open $uri.")
@@ -480,6 +514,9 @@ class NavigationScreenTest {
 
     private companion object {
         const val PROBLEM = "合成的网络问题"
+
+        /** With large text it takes three lines. */
+        const val LONG_NAME = "《合成作品》· 合成神社前的长台阶旁边的路口"
         const val NEXT_LEG_METERS = 280.0
 
         /** A ride that is over by now. */
@@ -498,6 +535,9 @@ class NavigationScreenTest {
             isRunning = true,
             guidance = Guidance(TurnKind.LEFT, "左转，进入合成路", 120.0, then = TurnKind.RIGHT, isInstructionAhead = true),
         )
+
+        /** The same way to places that have other names. */
+        fun TourPlan.with(vararg places: PilgrimagePoint) = copy(selectedPoints = places.toList(), orderedPoints = places.toList())
 
         /** After the app was closed on the way: routes are never stored, so this trip has none. */
         fun waiting() = NavigationRuntimeState(
