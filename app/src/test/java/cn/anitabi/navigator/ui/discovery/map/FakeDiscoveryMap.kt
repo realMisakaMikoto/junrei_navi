@@ -15,6 +15,8 @@ internal class FakeDiscoveryMap(
 
     val layouts = mutableListOf<DiscoveryMapLayout>()
     val restored = mutableListOf<DiscoveryCameraPosition>()
+    /** The room the map had each time a view was [restored]: that is where its middle was put. */
+    val roomsRestoredIn = mutableListOf<DiscoveryMapPadding>()
     val focused = mutableListOf<GeoPoint>()
     val frames = mutableListOf<Frame>()
     val legs = mutableListOf<Leg>()
@@ -77,6 +79,7 @@ internal class FakeDiscoveryMap(
     ) = Unit
     override fun restore(position: DiscoveryCameraPosition, onSettled: () -> Unit) {
         restored += position
+        roomsRestoredIn += layouts.lastOrNull()?.padding ?: DiscoveryMapPadding()
         view = position
         onSettled()
     }

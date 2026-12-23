@@ -30,6 +30,9 @@ internal class MapLibreRouteCamera(private val map: MapLibreMap) : RouteCamera {
         if (isAnimated && ValueAnimator.areAnimatorsEnabled()) map.easeCamera(update, CAMERA_MILLIS) else map.moveCamera(update)
     }
 
+    override fun goTo(position: CameraPosition, clear: MapInsetsPx) =
+        map.moveCamera(CameraUpdateFactory.newCameraPosition(position.within(clear)))
+
     override suspend fun follow(
         framing: FollowFraming,
         room: RouteRoom,
@@ -55,7 +58,10 @@ internal fun frameCamera(
         val fitted = fit(mapBounds(places), sides) ?: return null
         fitted.target to fitted.zoom.coerceAtMost(MAX_FRAME_ZOOM)
     }
-    // The camera looks at the middle of what its padding leaves, so it takes the sides of the frame.
-    val padding = DoubleArray(sides.size) { sides[it].toDouble() }
-    return CameraPosition.Builder().target(target).zoom(zoom).bearing(0.0).tilt(0.0).padding(padding).build()
+    return CameraPosition.Builder().target(target).zoom(zoom).bearing(0.0).tilt(0.0).build().within(clear)
 }
+
+/** The camera looks at the middle of what its padding leaves of the map, so the padding is all that [clear] changes. */
+internal fun CameraPosition.within(clear: MapInsetsPx): CameraPosition = CameraPosition.Builder(this)
+    .padding(clear.left.toDouble(), clear.top.toDouble(), clear.right.toDouble(), clear.bottom.toDouble())
+    .build()

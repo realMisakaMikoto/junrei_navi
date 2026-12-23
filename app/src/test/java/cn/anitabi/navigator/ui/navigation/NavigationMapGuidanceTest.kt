@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.navigation
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.GeoPoint
@@ -13,6 +14,7 @@ import cn.anitabi.navigator.ui.map.MapGuidance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,6 +38,19 @@ class NavigationMapGuidanceTest {
     }
 
     @Test
+    fun `turning the phone leaves the map where the user has moved it, until the next part of the trip`() {
+        val onTheRoad = guidanceMapSaver("road", GuidanceView.FOLLOW)
+        val moved = GuidanceMapState(GuidanceView.FOLLOW).apply { view = GuidanceView.FREE }
+        val saved = requireNotNull(with(onTheRoad) { SaverScope { true }.save(moved) })
+        val again = requireNotNull(onTheRoad.restore(saved))
+        assertEquals(GuidanceView.FREE, again.view)
+        assertTrue("The way back to the user is offered as before", again.isAway)
+
+        assertNull("the trip has gone on in the meantime", guidanceMapSaver("place", GuidanceView.OVERVIEW).restore(saved))
+        assertNull("saved by another version of the app", onTheRoad.restore(arrayListOf("road", "SIDEWAYS")))
+    }
+
+    @Test
     fun `no place of the whole way lies under a button or the way back to the user`() {
         // A button or a pill is 48 high and 12 away from its edge; a marker is 32 wide.
         val besideThem = (12 + 48 + 32 / 2).dp
@@ -52,8 +67,19 @@ class NavigationMapGuidanceTest {
         assertEquals("Without a position there is nobody to come back to", edge, nowhere.calculateBottomPadding())
     }
 
-    private fun margins(kind: NavigationKind, state: NavigationRuntimeState): PaddingValues =
-        mapGuidance(plan, state, kind, GuidanceView.OVERVIEW, isHeadingUp = true).overviewMargins
+    @Test
+    fun `a trip that gets ready is shown as it will be on the way`() {
+        val onTheLastLeg = onTheWay.copy(progress = onTheWay.progress?.copy(legIndex = 1))
+        val gettingReady = onTheLastLeg.copy(isRunning = false, isPreparing = true)
+        val shown = wholeWay(NavigationKind.ROAD, onTheLastLeg)
+        assertEquals("The map would move once more when it begins", shown, wholeWay(NavigationKind.ROAD, gettingReady))
+        assertEquals("What is behind the user is not in the way that is left", 1..1, shown.overviewLegs)
+    }
+
+    private fun margins(kind: NavigationKind, state: NavigationRuntimeState): PaddingValues = wholeWay(kind, state).overviewMargins
+
+    private fun wholeWay(kind: NavigationKind, state: NavigationRuntimeState): MapGuidance =
+        mapGuidance(plan, state, kind, GuidanceView.OVERVIEW, isHeadingUp = true)
 
     private fun guidance(map: GuidanceMapState): MapGuidance =
         mapGuidance(plan, onTheWay, NavigationKind.ROAD, map.view, isHeadingUp = true, map.overviewRequest)

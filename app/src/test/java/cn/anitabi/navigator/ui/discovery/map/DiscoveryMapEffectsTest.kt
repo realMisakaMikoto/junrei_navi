@@ -6,6 +6,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Density
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.ui.drawFor
 import cn.anitabi.navigator.ui.effectsTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -58,51 +59,99 @@ class DiscoveryMapEffectsTest {
     private fun shownMapTest(body: TestScope.(frame: () -> Unit) -> Unit) = mapTest { frame ->
         card = Card(low, isSettled = true)
         frame()
-        assertTrue(session.isPlaced)
+        assertTrue(session.isShown)
         assertEquals(low, map.layouts.last().padding)
         session.mapSettled = true
         body(frame)
     }
 
     @Test fun aNewMapIsHiddenUntilTheCardIsAtRest() = mapTest { frame ->
-        assertFalse(session.isPlaced)
+        assertFalse(session.isShown)
         assertEquals("It is already where it will be seen", listOf(saved), map.restored)
         card = Card(low, isSettled = true)
         frame()
-        assertTrue(session.isPlaced)
+        assertTrue(session.isShown)
         assertEquals("The view is set for the room it is seen in", listOf(saved, saved), map.restored)
         assertEquals(low, map.layouts.last().padding)
     }
 
-    @Test fun aCardThatDoesNotComeToRestHidesTheMapOnlyForAMoment() = mapTest {
-        advanceTimeBy(999)
+    @Test fun aCardThatDoesNotComeToRestHidesTheMapOnlyForAMoment() = mapTest { frame ->
+        drawFor(900, frame)
+        assertFalse(session.isShown)
+        drawFor(200, frame)
+        assertTrue(session.isShown)
+    }
+
+    @Test fun aMapThatIsMadeWhileNothingIsDrawnStillWaitsForTheCard() = mapTest { frame ->
+        command = DiscoveryCameraCommand.Restore(1, saved)
+        frame()
+        // The app is in the background, or busy with the map: the card moves with the frames, and there are none.
+        advanceTimeBy(5_000)
         runCurrent()
-        assertFalse(session.isPlaced)
-        advanceTimeBy(1)
-        runCurrent()
-        assertTrue(session.isPlaced)
+        frame()
+        assertFalse("The card had no frame to move in", session.isShown)
+        card = Card(low, isSettled = true)
+        frame()
+        assertTrue(session.isShown)
+        assertEquals("The view is set for the room above the card", low, map.roomsRestoredIn.last())
+        assertEquals(listOf(1L), applied)
+    }
+
+    @Test fun aMapThatWasShownUnderAMovingCardIsPutRightWhenTheCardRests() = mapTest { frame ->
+        command = DiscoveryCameraCommand.Restore(1, saved)
+        frame()
+        drawFor(1_100, frame)
+        assertTrue(session.isShown)
+        assertEquals("So far it is set for the whole screen", nothing, map.roomsRestoredIn.last())
+        card = Card(low, isSettled = true)
+        frame()
+        assertEquals(low, map.roomsRestoredIn.last())
+        assertEquals(saved, map.view)
+        card = Card(high, isSettled = true)
+        frame()
+        assertEquals("From now on the card moves over what the map shows", low, map.roomsRestoredIn.last())
+    }
+
+    @Test fun aMapThatTheUserHasMovedUnderAMovingCardStaysWhereItIs() = mapTest { frame ->
+        drawFor(1_100, frame)
+        session.takenByHand(state, command)
+        val restored = map.restored.size
+        card = Card(low, isSettled = true)
+        frame()
+        assertEquals(low, map.layouts.last().padding)
+        assertEquals("Nobody takes it away from them", restored, map.restored.size)
+    }
+
+    @Test fun aGestureEndsWhatTheMapWasAboutToShow() = mapTest { frame ->
+        command = DiscoveryCameraCommand.Restore(1, saved)
+        frame()
+        session.takenByHand(state, command)
+        assertTrue("Whoever moves the map wants to see it", session.isShown)
+        card = Card(low, isSettled = true)
+        frame()
+        assertEquals(emptyList<Long>(), applied)
+        assertEquals("Only the first view, before the gesture", 1, map.restored.size)
     }
 
     @Test fun aNewMapIsShownWithItsFirstMoveDone() = mapTest { frame ->
         command = DiscoveryCameraCommand.Restore(1, saved.copy(zoom = 9f))
         frame()
         assertEquals("The card still moves", emptyList<Long>(), applied)
-        assertFalse(session.isPlaced)
+        assertFalse(session.isShown)
         card = Card(low, isSettled = true)
         frame()
         assertEquals(listOf(1L), applied)
         assertEquals(9f, map.view.zoom)
-        assertTrue(session.isPlaced)
+        assertTrue(session.isShown)
     }
 
     @Test fun aMapThatWaitsForItsPlacesIsNotHiddenForLong() = mapTest { frame ->
         command = DiscoveryCameraCommand.FitAll(1, setOf("1::a"))
         card = Card(low, isSettled = true)
         frame()
-        assertFalse("The places may be there in a moment", session.isPlaced)
-        advanceTimeBy(1_000)
-        runCurrent()
-        assertTrue(session.isPlaced)
+        assertFalse("The places may be there in a moment", session.isShown)
+        drawFor(1_100, frame)
+        assertTrue(session.isShown)
         assertEquals(emptyList<Long>(), applied)
         state.displayPoints = mapOf("1::a" to osaka)
         state.index = DiscoverySpatialIndex(DiscoveryIndexKey("v1"), listOf(IndexedDiscoveryPoint("1::a", osaka)))

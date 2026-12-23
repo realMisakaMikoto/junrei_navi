@@ -152,7 +152,7 @@ internal fun NavigationScreen(
     // that is about to start lies as it will on the way, so that the card does not jump.
     val detents = remember(plan.id) { mutableStateMapOf<Pair<NavigationKind, Boolean>, PanelDetent>() }
     val detentKey = kind to state.isInHand
-    val map = remember(plan.id, kind, state.isInHand) { GuidanceMapState(initialView(kind, state.isInHand)) }
+    val map = rememberGuidanceMap(plan.id, kind, state.isInHand)
     var bannerHeight by remember { mutableStateOf(0.dp) }
     val zone = remember(plan, headedForId(plan, state), activeLegIndex(plan, state), classify) { placeZone(plan, state, classify) }
     val clock = remember(zone) { PlaceClock(zone) }

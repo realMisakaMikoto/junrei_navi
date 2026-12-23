@@ -106,8 +106,10 @@ internal class DiscoveryMapSession(val map: DiscoveryMapAdapter, clock: () -> Lo
     /** The command whose move is under way; null while the map rests or follows the user's fingers. */
     var pendingCommand by mutableStateOf<Long?>(null)
     var cameraRequestGeneration = 0
-    /** The map shows a view meant for it. It stays hidden until then, so nobody sees it jump there. */
-    var isPlaced by mutableStateOf(false)
+    /** The map can be seen. It is hidden at first, so that nobody sees it jump to where it opens. */
+    var isShown by mutableStateOf(false)
+    /** Its view is set for the room it has, or the user has moved it. Before that every new room sets the first view again. */
+    var isPlaced = false
     /** The room the map was last given. */
     var layout: DiscoveryMapLayout? = null
     /** New room stopped the move of [pendingCommand] half-way; it has to go on from there. */

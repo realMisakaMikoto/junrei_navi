@@ -1,8 +1,11 @@
 package cn.anitabi.navigator.ui.map
 
 import android.view.View
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +16,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -43,6 +47,10 @@ import org.maplibre.android.maps.MapView
 class RouteMapInstrumentedTest {
     @get:Rule val composeRule = createComposeRule()
 
+    private val page = StateRestorationTester(composeRule)
+
+    /** Read whenever the page is made; a change is seen by the next page, as when the phone is turned. */
+    private var isOnItsSide = false
     private lateinit var root: View
     private var places by mutableStateOf(listOf(station, palace))
     private var card by mutableStateOf(0.dp)
@@ -77,14 +85,7 @@ class RouteMapInstrumentedTest {
         awaitInSight(map)
         composeRule.onNodeWithText(RouteMapCopy.ALL_PLACES).assertDoesNotExist()
 
-        composeRule.onNodeWithTag(MAP).performTouchInput {
-            val start = Offset(width * .8f, height * .3f)
-            down(start)
-            repeat(12) { step -> moveTo(start - Offset(width * .6f * (step + 1) / 12, 0f), 40L) }
-            // A finger that rests before it leaves does not fling the map.
-            moveTo(start - Offset(width * .6f, 0f), 300L)
-            up()
-        }
+        drag()
         composeRule.onNodeWithText(RouteMapCopy.ALL_PLACES).assertIsDisplayed()
         val left = composeRule.runOnIdle { map.cameraPosition }
         composeRule.runOnIdle { card = LOWER_CARD }
@@ -94,6 +95,40 @@ class RouteMapInstrumentedTest {
         composeRule.onNodeWithText(RouteMapCopy.ALL_PLACES).performClick()
         awaitInSight(map)
         composeRule.onNodeWithText(RouteMapCopy.ALL_PLACES).assertDoesNotExist()
+    }
+
+    @Test
+    fun aMapMovedByHandLooksTheSameAfterThePhoneIsTurned() {
+        card = CARD
+        val upright = show()
+        awaitInSight(upright)
+        drag()
+        val left = composeRule.runOnIdle { upright.cameraPosition }
+
+        isOnItsSide = true
+        page.emulateSavedInstanceStateRestore()
+        val onItsSide = awaitMap()
+        awaitCamera(onItsSide) { it.showsTheSameAs(left) }
+        composeRule.onNodeWithText(RouteMapCopy.ALL_PLACES).performClick()
+        awaitInSight(onItsSide)
+    }
+
+    @Test
+    fun underGuidanceTooTheMapStaysWhereItWasMovedToWhenThePhoneIsTurned() {
+        card = CARD
+        guidance = guiding(GuidanceView.FOLLOW)
+        val upright = show()
+        val close = followFraming(TravelMode.WALK, isHeadingUp = false).zoom
+        awaitCamera(upright) { it.zoom > close - .01 }
+        drag()
+        val left = composeRule.runOnIdle {
+            assertEquals(GuidanceView.FREE, guidance?.view)
+            upright.cameraPosition
+        }
+
+        isOnItsSide = true
+        page.emulateSavedInstanceStateRestore()
+        awaitCamera(awaitMap()) { it.showsTheSameAs(left) }
     }
 
     @Test
@@ -134,6 +169,16 @@ class RouteMapInstrumentedTest {
         composeRule.runOnIdle { assertTrue("The user walks on alone", map.cameraPosition.showsTheSameAs(left)) }
     }
 
+    /** Pulls the map to the left and lets go of it where it is. */
+    private fun drag() = composeRule.onNodeWithTag(MAP).performTouchInput {
+        val start = Offset(width * .8f, height * .3f)
+        down(start)
+        repeat(12) { step -> moveTo(start - Offset(width * .6f * (step + 1) / 12, 0f), 40L) }
+        // A finger that rests before it leaves does not fling the map.
+        moveTo(start - Offset(width * .6f, 0f), 300L)
+        up()
+    }
+
     /** A position without a direction, so that the sensors of the device have no part in it. */
     private fun guiding(view: GuidanceView) = MapGuidance(
         location = station.coordinate,
@@ -143,22 +188,28 @@ class RouteMapInstrumentedTest {
     )
 
     private fun show(): MapLibreMap {
-        composeRule.setContent {
+        page.setContent {
             val window = LocalView.current.rootView
             SideEffect { root = window }
-            AnitabiTheme {
-                RouteMap(
-                    stopsMapContent(places),
-                    Modifier.fillMaxSize().testTag(MAP),
-                    PaddingValues(bottom = card),
-                    guidance,
-                    onMovedByUser = {
-                        moves++
-                        guidance = guidance?.copy(view = GuidanceView.FREE)
-                    },
-                )
-            }
+            // As the card does, which stands below the map or beside it.
+            AnitabiTheme { if (isOnItsSide) Row { Map() } else Column { Map() } }
         }
+        return awaitMap()
+    }
+
+    @Composable
+    private fun Map() = RouteMap(
+        stopsMapContent(places),
+        Modifier.fillMaxSize().testTag(MAP),
+        PaddingValues(bottom = card),
+        guidance,
+        onMovedByUser = {
+            moves++
+            guidance = guidance?.copy(view = GuidanceView.FREE)
+        },
+    )
+
+    private fun awaitMap(): MapLibreMap {
         var ready: MapLibreMap? = null
         composeRule.runOnIdle {
             (nativeView() as MapView).getMapAsync { map ->

@@ -58,13 +58,13 @@ class DiscoveryMapCameraTest {
         assertEquals(listOf(INITIAL_OVERVIEW), map.restored)
     }
 
-    @Test fun theFirstViewIsSetAgainForEveryRoomUntilTheMapIsShown() {
+    @Test fun theFirstViewIsSetAgainForEveryRoomUntilTheMapIsPlaced() {
         session.layOut(state, scene(low, saved), null)
         session.layOut(state, scene(high, saved), null)
         assertEquals(listOf(saved, saved), map.restored)
         session.isPlaced = true
         session.layOut(state, scene(low, saved), null)
-        assertEquals("A map that is seen keeps what it shows", 2, map.restored.size)
+        assertEquals("A map in its place keeps what it shows", 2, map.restored.size)
         assertEquals(low, map.layouts.last().padding)
     }
 

@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntSize
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.ui.drawFor
 import cn.anitabi.navigator.ui.effectsTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -17,6 +18,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.geometry.LatLng
 
 /** Where a route map looks from the moment it exists, while the card moves and the user moves the map. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -28,7 +31,10 @@ class RouteCameraTest {
     private val whole = RouteAim.Frame(listOf(a, b), margins)
     private val follow = RouteAim.Follow(followFraming(TravelMode.WALK, isHeadingUp = true))
     private val camera = FakeRouteCamera()
-    private val session = RouteMapSession(camera)
+    private var session = RouteMapSession(camera)
+
+    /** Where another map was left. */
+    private val left = CameraPosition.Builder().target(LatLng(1.2, 1.3)).zoom(15.5).build()
 
     private var aim by mutableStateOf<RouteAim>(whole)
     private var cardHeight by mutableStateOf(0)
@@ -51,6 +57,10 @@ class RouteCameraTest {
             this.places = places
             this.clear = clear
             moves += "${if (isAnimated) "glide" else "jump"} above ${clear.bottom}"
+        }
+
+        override fun goTo(position: CameraPosition, clear: MapInsetsPx) {
+            moves += "back at zoom ${position.zoom} above ${clear.bottom}"
         }
 
         override suspend fun follow(
@@ -91,12 +101,26 @@ class RouteCameraTest {
     }
 
     @Test
-    fun aCardThatNeverStandsStillHidesTheMapOnlyForAMoment() = cameraTest {
-        advanceTimeBy(MAP_WAIT_MILLIS - 1)
-        runCurrent()
+    fun aCardThatNeverStandsStillHidesTheMapOnlyForAMoment() = cameraTest { frame ->
+        drawFor(900, frame)
         assertFalse(session.isPlaced)
-        advanceTimeBy(1)
+        drawFor(200, frame)
+        assertTrue(session.isPlaced)
+        cardHeight = 800
+        frame()
+        assertEquals("It makes room for the card once that stands still", listOf("jump above 100", "glide above 900"), camera.moves)
+    }
+
+    @Test
+    fun aMapIsNotShownBeforeTheCardHadFramesToMoveIn() = cameraTest { frame ->
+        // The app is in the background, or busy with the map, for longer than a card ever takes.
+        advanceTimeBy(5_000)
         runCurrent()
+        frame()
+        assertFalse(session.isPlaced)
+        cardHeight = 800
+        frame()
+        assertEquals("Nobody sees it move there", listOf("jump above 100", "jump above 900"), camera.moves)
         assertTrue(session.isPlaced)
     }
 
@@ -157,6 +181,35 @@ class RouteCameraTest {
     }
 
     @Test
+    fun aMapInPlaceOfAnotherGoesOnWhereTheUserHadMovedThat() {
+        session = RouteMapSession(camera, left)
+        aim = RouteAim.Leave(whole)
+        cameraTest { frame ->
+            cardHeight = 800
+            frame()
+            val moves = listOf("back at zoom 15.5 above 0", "back at zoom 15.5 above 800")
+            assertEquals("The card decides where the middle is", moves, camera.moves)
+            assertTrue(session.isPlaced)
+            cardHeight = 500
+            frame()
+            assertEquals("From then on it stays", 2, camera.moves.size)
+            aim = whole
+            frame()
+            assertEquals("glide above 600", camera.moves.last())
+        }
+    }
+
+    @Test
+    fun aMapInPlaceOfAnotherThatShowedTheRouteShowsItToo() {
+        session = RouteMapSession(camera, left)
+        cameraTest { frame ->
+            cardHeight = 800
+            frame()
+            assertEquals(listOf("jump above 100", "jump above 900"), camera.moves)
+        }
+    }
+
+    @Test
     fun aCardAtFullHeightDoesNotSqueezeTheRouteIntoTheStripAboveIt() = shownMapTest { frame ->
         cardHeight = 1_850
         frame()
@@ -188,7 +241,7 @@ class RouteCameraTest {
         var route by mutableStateOf(whole)
         lateinit var look: FreeLook
         effectsTest(content = {
-            look = rememberFreeLook(session, route)
+            look = rememberFreeLook(route)
             RouteCameraEffects(session, room(), look.aim)
         }) { frame ->
             cardHeight = 800

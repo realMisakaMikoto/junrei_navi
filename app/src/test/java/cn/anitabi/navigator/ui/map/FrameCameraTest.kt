@@ -44,6 +44,15 @@ class FrameCameraTest {
     }
 
     @Test
+    fun aMapOfAnotherShapeKeepsThePlaceInTheMiddleOfWhatIsFree() {
+        val upright = CameraPosition.Builder().target(LatLng(1.0, 2.0)).zoom(15.5).bearing(40.0).tilt(45.0)
+            .padding(1.0, 2.0, 3.0, 4.0).build()
+        val onItsSide = upright.within(clear)
+        assertArrayEquals(doubleArrayOf(10.0, 20.0, 30.0, 40.0), onItsSide.padding, 0.0)
+        assertEquals("Nothing else changes", upright, onItsSide.within(MapInsetsPx(1, 2, 3, 4)))
+    }
+
+    @Test
     fun aMapThatCannotTellLeavesTheCameraAlone() {
         assertNull(frameCamera(listOf(a, b), clear) { _, _ -> null })
     }

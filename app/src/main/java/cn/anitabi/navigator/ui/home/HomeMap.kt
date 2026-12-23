@@ -103,7 +103,7 @@ internal fun HomeMap(
                     outlineColorArgb = d.outlineColorArgb(c.ink.toArgb()),
                     onSubjectClick = actions.onSubject,
                     startCamera = d.camera,
-                    isCardSettled = insets.settledKey == d.panel.current.key,
+                    isCardSettled = insets.isAtRestFor(d.panel.current.key),
                 )
             }
             d.mapFailed -> MapMessage(insets.mapPadding) {
@@ -123,6 +123,13 @@ internal fun homeMapPadding(insets: SheetInsets, statusBarPx: Int, density: Dens
         bottom = insets.settledBottom.roundToPx(),
     )
 }
+
+/**
+ * Whether the card stands still, and does so for the layer [key]. A new screen's card first takes a
+ * height for a header nobody has measured yet, and moves on from there a frame later: what it says
+ * about its rest is only true once it is where it says it is.
+ */
+internal fun SheetInsets.isAtRestFor(key: String): Boolean = settledKey == key && liveBottom == settledBottom
 
 /** The open work's own colour, [ink] when only pinned works are shown, none when every work is. */
 private fun DiscoveryUiState.outlineColorArgb(ink: Int): Int? {

@@ -7,8 +7,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportInvalidation
 import cn.anitabi.navigator.ui.map.MAP_WAIT_MILLIS
+import cn.anitabi.navigator.ui.map.waitForDrawnTime
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 private const val FOCUS_MIN_ZOOM = 15f
@@ -52,21 +52,23 @@ internal fun DiscoveryCommandEffect(
         try {
             if (command == null) active.dropPendingCommand()
             if (state.width <= 0 || state.height <= 0) return@LaunchedEffect
-            if (!scene.isCardSettled) delay(MAP_WAIT_MILLIS)
+            if (!scene.isCardSettled) waitForDrawnTime(MAP_WAIT_MILLIS)
             if (command != null) {
                 active.follow(command, state, scene, motion, newest, events)
-                if (!active.isPlaced && state.consumedCommand != command.sequence) delay(MAP_WAIT_MILLIS)
+                if (!active.isShown && state.consumedCommand != command.sequence) waitForDrawnTime(MAP_WAIT_MILLIS)
             }
-            active.isPlaced = true
+            active.isShown = true
+            // Under a card that still moves the view is set for the wrong room, and once more when it rests.
+            if (scene.isCardSettled) active.isPlaced = true
         } catch (error: CancellationException) { throw error }
         catch (_: RuntimeException) { active.pendingCommand = null; events.value.onUnavailable() }
     }
 }
 
 /**
- * Gives the map its room, without moving what it shows. Only a map that shows nothing yet gets its
- * first view here, again for every new room until it is shown. The move under way, if there is one,
- * is stopped by this and has to go on from where it is.
+ * Gives the map its room, without moving what it shows. Only a map that is not placed yet gets its
+ * first view here, again for every new room. The move under way, if there is one, is stopped by
+ * this and has to go on from where it is.
  */
 internal fun DiscoveryMapSession.layOut(state: DiscoveryMapState, scene: DiscoveryMapScene, command: DiscoveryCameraCommand?) {
     val wanted = DiscoveryMapLayout(scene.padding, state.width, state.height)
@@ -119,6 +121,17 @@ private fun DiscoveryMapSession.isDue(command: DiscoveryCameraCommand, state: Di
     val needsIndex = command is DiscoveryCameraCommand.Focus || command is DiscoveryCameraCommand.FitAll
     if (needsIndex && state.index?.key != scene.indexKey) return false
     return command !is DiscoveryCameraCommand.Focus || command.pointId in state.displayPoints
+}
+
+/** The user has moved the map: it shows what they want to see, and no [command] from before may take that away. */
+internal fun DiscoveryMapSession.takenByHand(state: DiscoveryMapState, command: DiscoveryCameraCommand?) {
+    state.generation.invalidate()
+    flights.cancel()
+    cameraRequestGeneration++
+    pendingCommand = null
+    isShown = true
+    isPlaced = true
+    state.consumedCommand = command?.sequence
 }
 
 /** A cleared command stops whatever move it had started. */
