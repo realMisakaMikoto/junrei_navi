@@ -129,6 +129,44 @@ class UpdateDownloaderTest {
         assertEquals("bytes=$half-", server.takeRequest(1, TimeUnit.SECONDS)!!.getHeader("Range"))
     }
 
+    /** The first half is from an APK that was replaced under the same version, or was damaged since. */
+    private fun halfOfSomethingElse(): Int {
+        directory.mkdirs()
+        val half = bytes.size / 2
+        partial().writeBytes(ByteArray(half) { 1 })
+        server.enqueue(
+            MockResponse().setResponseCode(206)
+                .setHeader("Content-Range", "bytes $half-${bytes.size - 1}/${bytes.size}")
+                .setBody(body(bytes.copyOfRange(half, bytes.size))),
+        )
+        return half
+    }
+
+    @Test
+    fun aContinuedDownloadThatDoesNotFitTogetherStartsOver() = runBlocking {
+        val half = halfOfSomethingElse()
+        server.enqueue(MockResponse().setBody(body(bytes)))
+        val progress = mutableListOf<Long>()
+        assertArrayEquals(bytes, downloader.fetch(release()) { progress += it }.readBytes())
+        assertEquals(listOf("bytes=$half-", null), List(2) { server.takeRequest(1, TimeUnit.SECONDS)!!.getHeader("Range") })
+        assertEquals(listOf(bytes.size.toLong(), bytes.size.toLong()), progress.filter { it == bytes.size.toLong() })
+        assertEquals(listOf(target().name), directory.list()!!.toList())
+    }
+
+    @Test
+    fun onlyADownloadInOneGoSpeaksAgainstTheRelease() {
+        halfOfSomethingElse()
+        server.enqueue(MockResponse().setBody(body(ByteArray(bytes.size) { 2 })))
+        assertEquals(UpdateFailure.BROKEN_DOWNLOAD, failureOf { downloader.fetch(release()) {} })
+        assertEquals(2, server.requestCount)
+        assertTrue(directory.listFiles().isNullOrEmpty())
+
+        halfOfSomethingElse()
+        server.enqueue(MockResponse().setBody(body(bytes)).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+        assertEquals(UpdateFailure.DOWNLOAD_FAILED, failureOf { downloader.fetch(release()) {} })
+        assertEquals(4, server.requestCount)
+    }
+
     @Test
     fun aDownloadThatOnlyLackedItsCheckIsTakenWithoutTheNetwork() = runBlocking {
         directory.mkdirs()
