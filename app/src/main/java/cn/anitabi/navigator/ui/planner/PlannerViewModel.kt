@@ -97,9 +97,7 @@ class PlannerViewModel(
         if (state.value.draftId != draftId || state.value.draftRecoveryError != null) return false
         val current = drafts.stateForUnchangedInputs(draftId, appliedDraftRevision) ?: return false
         appliedDraftRevision = current.revision
-        val places = current.draft?.selectedPoints.orEmpty()
-        val byId = places.associateBy(PilgrimagePoint::id)
-        mutableState.update { it.copy(selectedPoints = places, draftOrder = it.draftOrder.map { place -> byId[place.id] ?: place }) }
+        mutableState.update { it.withLooksOf(current.draft?.selectedPoints.orEmpty()) }
         return true
     }
 
@@ -366,7 +364,7 @@ class PlannerViewModel(
         // Taken back just now it stays stored, and the route on screen is not the one it would be started with.
         if (!isCurrent() && state.value.plan?.id == kept.id) clearPlan()
         linkSavedGeneration(inputs, draftRevision, kept.id)
-        if (isCurrent()) mutableState.update { it.withPlan(kept) }
+        if (isCurrent()) mutableState.update { it.withPlan(kept).withLooksOf(it.selectedPoints) }
     }
 
     private fun replan(held: SavedTour) {
@@ -388,7 +386,9 @@ class PlannerViewModel(
     /** Shows the new route of a saved trip. The card lists every place, also those the route leaves behind. */
     private fun showSavedRoute(replanned: ReplannedTrip) {
         follow(replanned.saved)
-        mutableState.update { it.withPlan(replanned.plan, replanned.notices).copy(draftOrder = it.draftOrder) }
+        mutableState.update {
+            it.withPlan(replanned.plan, replanned.notices).copy(draftOrder = it.draftOrder).withLooksOf(it.selectedPoints)
+        }
     }
 
     /** Lets the planner and its draft say the same as the record of the trip. */

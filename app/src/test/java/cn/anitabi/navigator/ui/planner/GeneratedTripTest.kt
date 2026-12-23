@@ -162,6 +162,34 @@ class GeneratedTripTest {
         assertEquals(plan.selectedPoints, fixture.stored(plan.id).storedTour.selectedPoints)
     }
 
+    @Test
+    fun `names that come once the trip is stored are on screen with its route`() = runTest(dispatcher) {
+        fun shownNames() = listOf(fixture.state.draftOrder, fixture.state.plan?.orderedPoints).map { places -> places?.map { it.name } }
+        val nameless = places.map { it.copy(name = CommonCopy.NAME_NOT_LOADED) }
+        fixture.dao.onWritten = {
+            fixture.drafts.supplementPointNames(requireNotNull(fixture.state.draftId), mapOf("a" to "Shrine", "b" to "Bridge"))
+        }
+        val opened: List<suspend () -> Unit> = listOf(
+            { viewModel.configure(Anime(1, "TEST_ONLY"), nameless) },
+            // Planned again from where the user is by now, a saved trip is stored anew as well.
+            { viewModel.prepareReplan(fixture.store(trip("open").copy(selectedPoints = nameless, orderedPoints = nameless, initialStart = far))) },
+        )
+        fixture.position = { near }
+        for (open in opened) {
+            open()
+            viewModel.generate()
+            advanceUntilIdle()
+            assertEquals(List(2) { listOf("Shrine", "Bridge", CommonCopy.NAME_NOT_LOADED) }, shownNames())
+
+            fixture.drafts.supplementPointNames(requireNotNull(fixture.state.draftId), mapOf("c" to "Harbour"))
+            advanceUntilIdle()
+            assertEquals(List(2) { listOf("Shrine", "Bridge", "Harbour") }, shownNames())
+        }
+    }
+
+    private val near = GeoPoint(35.0, 139.0)
+    private val far = GeoPoint(35.0, 139.02)
+
     private fun trip(id: String) = TourPlan(
         id = id, anime = Anime(1, "TEST_ONLY"), selectedPoints = places, orderedPoints = places, legs = emptyList(),
         mode = TravelMode.WALK, objective = RouteObjective.SHORTEST, endPolicy = EndPolicy.OPEN,

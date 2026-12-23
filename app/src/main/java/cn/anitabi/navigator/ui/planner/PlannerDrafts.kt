@@ -165,6 +165,12 @@ internal fun TourPlan.withLooksOf(places: List<PilgrimagePoint>): TourPlan {
     return copy(selectedPoints = selectedPoints.map(::shown), orderedPoints = orderedPoints.map(::shown))
 }
 
+/** The page with its [places] as they are known by now, in the list and in the route that is there already. */
+internal fun PlannerUiState.withLooksOf(places: List<PilgrimagePoint>): PlannerUiState {
+    val byId = places.associateBy(PilgrimagePoint::id)
+    return copy(selectedPoints = places, draftOrder = draftOrder.map { byId[it.id] ?: it }, plan = plan?.withLooksOf(places))
+}
+
 /** Whether this draft still says the same as the trip it was opened from. */
 internal fun PlannerDraft.matchesSavedInputs(saved: SavedTour): Boolean {
     val stored = saved.storedTour
