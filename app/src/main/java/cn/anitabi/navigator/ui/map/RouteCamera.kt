@@ -15,7 +15,6 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPadding
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.delay
 
 private const val LOG_TAG = "RouteCamera"
 
@@ -168,7 +167,7 @@ internal fun RouteCameraEffects(
     // The second effect on purpose: by the time it runs the camera has been placed for this room.
     LaunchedEffect(session, room.hasSize, room.isCardAtRest) {
         if (session == null || !room.hasSize) return@LaunchedEffect
-        if (!room.isCardAtRest) delay(MAP_WAIT_MILLIS)
+        if (!room.isCardAtRest) waitForDrawnTime(MAP_WAIT_MILLIS)
         session.isPlaced = true
     }
 }

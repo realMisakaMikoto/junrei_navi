@@ -5,6 +5,8 @@ import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPadding
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeMapPaddingTest {
@@ -17,5 +19,13 @@ class HomeMapPaddingTest {
             DiscoveryMapPadding(left = 48, top = 60, right = 96, bottom = 600),
             homeMapPadding(insets, statusBarPx = 60, Density(2f)),
         )
+    }
+
+    @Test
+    fun `the map waits for a card that has not got to where it is going`() {
+        val rest = SheetInsets(liveBottom = 300.dp, settledBottom = 300.dp, start = 0.dp, expanded = false, settledKey = "overview")
+        assertTrue(rest.isAtRestFor("overview"))
+        assertFalse("It stands still for another layer", rest.isAtRestFor("trips"))
+        assertFalse("It is on its way again", rest.copy(liveBottom = 340.dp).isAtRestFor("overview"))
     }
 }

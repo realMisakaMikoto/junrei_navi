@@ -117,7 +117,7 @@ private fun DiscoveryMapView(
             state.width = w
             state.height = h
         },
-        isPlaced = session?.isPlaced == true,
+        isPlaced = session?.isShown == true,
     )
 }
 
@@ -183,13 +183,7 @@ private fun DiscoveryMapListeners(
                 state.cameraMoving = true
             },
             onGesture = {
-                state.generation.invalidate()
-                active.flights.cancel()
-                active.cameraRequestGeneration++
-                active.pendingCommand = null
-                active.isPlaced = true
-                // A pending initial/focus command may not run after a user's gesture.
-                state.consumedCommand = currentCommand.value?.sequence
+                active.takenByHand(state, currentCommand.value)
                 events.value.onManualMove()
             },
             onMarker = { id -> active.openMarker(id, state.displayPoints, currentDensity.value, events.value) },
