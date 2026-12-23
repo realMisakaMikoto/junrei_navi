@@ -3,6 +3,8 @@ package cn.anitabi.navigator.navigation
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 
 /** Whether a trip that is over and saved may be put away: it is still the one that runs, and nothing newer has begun. */
@@ -32,6 +34,21 @@ internal fun tryLocationForegroundPromotion(
     onFailure(exception)
     false
 }
+
+/**
+ * Whether the user is still without the route that could not be planned again at [failedAt], and has
+ * to hear that the old one stays. On a road that ends when they are back on it. A ride has no such
+ * moment: there the next part of the way ends it.
+ */
+internal fun isStillWithoutNewRoute(plan: TourPlan, failedAt: NavigationProgress, now: NavigationProgress): Boolean = when {
+    now.isOver || now.completedPointIds != failedAt.completedPointIds -> false
+    plan.mode == TravelMode.TRANSIT -> now.partOfTheWay == failedAt.partOfTheWay
+    else -> now.offRouteSinceEpochMillis != null
+}
+
+/** The leg the user is on, or the next one once they have finished it. */
+private val NavigationProgress.partOfTheWay: Int
+    get() = if (state == NavigationState.ARRIVING || state == NavigationState.NEXT_STOP) legIndex + 1 else legIndex
 
 /** How a trip is kept when it stops on the way: not under way, with the places reached. Null once it is over. */
 internal fun resumableProgressAfterFailure(progress: NavigationProgress?): NavigationProgress? =

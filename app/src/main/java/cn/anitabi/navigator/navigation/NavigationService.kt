@@ -52,6 +52,9 @@ class NavigationService : Service() {
     private var cleanupJob: Job? = null
     private var lastSavedProgress: NavigationProgress? = null
     private var lastTransitRefreshKey: String? = null
+
+    /** Where the trip was when the route could last not be planned again, until that no longer matters. */
+    private var failedReroute: NavigationProgress? = null
     private lateinit var voice: NavigationVoice
     private var stopping = false
     private var navigationGeneration = 0L
@@ -156,6 +159,7 @@ class NavigationService : Service() {
         lastSavedProgress = null
         voice.startOver()
         lastTransitRefreshKey = null
+        failedReroute = null
         val pendingSave = progressSaveJob
         loadJob = serviceScope.launch {
             previousLoad?.join()
@@ -273,6 +277,7 @@ class NavigationService : Service() {
         val currentPlan = plan ?: return
         container.tourRepository.noteRuntimeProgress(update.progress)
         val sentence = navigationSentence(currentPlan, update)
+        failedReroute = failedReroute?.takeIf { isStillWithoutNewRoute(currentPlan, it, update.progress) }
         val previous = NavigationRuntime.state.value
         NavigationRuntime.set(
             NavigationRuntimeState(
@@ -282,7 +287,7 @@ class NavigationService : Service() {
                 remainingDistanceMeters = update.remainingDistanceMeters,
                 isRunning = update.progress.state !in setOf(NavigationState.COMPLETED, NavigationState.ENDED),
                 isRerouting = reroute?.isActive == true,
-                errorMessage = previous.errorMessage,
+                errorMessage = NavigationMessageCopy.REROUTE_FAILED.takeIf { failedReroute != null },
                 guidance = update.guidance,
                 routePosition = update.routePosition,
             ).withPositionOf(previous).withPositionFrom(update),
@@ -404,6 +409,7 @@ class NavigationService : Service() {
         progressSaveJob?.join()
         if (expectedGeneration != navigationGeneration) return
         val oldPlan = plan ?: return
+        failedReroute = null
         NavigationRuntime.update { it.copy(isRerouting = true, errorMessage = null) }
         var persistedTerminal: Pair<TourPlan, NavigationProgress>? = null
         try {
@@ -456,9 +462,8 @@ class NavigationService : Service() {
             throw exception
         } catch (exception: Exception) {
             if (expectedGeneration == navigationGeneration) {
-                NavigationRuntime.update {
-                    it.copy(isRerouting = false, errorMessage = NavigationMessageCopy.REROUTE_FAILED)
-                }
+                failedReroute = engine?.progress?.takeIf { isStillWithoutNewRoute(oldPlan, it, it) }
+                NavigationRuntime.update { it.copy(errorMessage = NavigationMessageCopy.REROUTE_FAILED.takeIf { failedReroute != null }) }
             }
         } finally {
             if (expectedGeneration == navigationGeneration) {
