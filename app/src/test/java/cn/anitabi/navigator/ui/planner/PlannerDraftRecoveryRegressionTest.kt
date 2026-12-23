@@ -50,6 +50,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -200,7 +201,7 @@ class PlannerDraftRecoveryRegressionTest {
         val original = plannerOwner(ownerClock = clock.withZone(ZoneId.of("Asia/Tokyo")))
         original.configure(anime, points)
         original.setTransitSchedule(TransitTimeMode.DEPART_AT, LocalDate.of(2026, 10, 2), LocalTime.of(18, 15))
-        assertNotNull(original.flushDraft())
+        advanceUntilIdle()
         val restored = plannerOwner(ownerClock = clock.withZone(ZoneId.of("America/New_York")))
         restored.restoreDraft(requireNotNull(original.state.value.draftId))
         advanceUntilIdle()
@@ -218,7 +219,7 @@ class PlannerDraftRecoveryRegressionTest {
         assertEquals(TransitTimeMode.DEPART_AT, saved.plan.transitTimeMode)
         assertNull(saved.plan.transitAnchorTime)
         val original = plannerOwner()
-        val id = requireNotNull(original.prepareSavedDraft(saved))
+        val id = requireNotNull(original.prepareReplan(saved))
         val restored = plannerOwner()
         restored.restoreDraft(id)
         advanceUntilIdle()
@@ -242,7 +243,7 @@ class PlannerDraftRecoveryRegressionTest {
         val shared = PlannerDraftRepository(broken, scope)
         val planner = plannerOwner(shared)
 
-        val id = requireNotNull(planner.prepareSavedDraft(saved))
+        val id = requireNotNull(planner.prepareReplan(saved))
         planner.restoreDraft(id)
         advanceUntilIdle()
 
@@ -259,7 +260,7 @@ class PlannerDraftRecoveryRegressionTest {
         val saved = requireNotNull(repository.getMostRecent())
         val shared = drafts()
         val original = plannerOwner(shared)
-        val id = requireNotNull(original.prepareSavedDraft(saved))
+        val id = requireNotNull(original.prepareReplan(saved))
         val before = requireNotNull(shared.state.value.draft)
         val images = before.selectedPoints.associate { it.id to "https://image.anitabi.cn/points/test-only.png?v=2" }
         assertTrue(shared.supplementPointImages(id, images))
@@ -289,7 +290,7 @@ class PlannerDraftRecoveryRegressionTest {
         val entitiesBefore = dao.entities.toMap()
         val shared = drafts()
         val requests = mutableListOf<String>()
-        val id = requireNotNull(plannerOwner(shared, recoveryRequests = requests).prepareSavedDraft(saved))
+        val id = requireNotNull(plannerOwner(shared, recoveryRequests = requests).prepareReplan(saved))
         val before = requireNotNull(shared.state.value.draft)
         val images = before.selectedPoints.associate { it.id to "https://image.anitabi.cn/points/test-only.png?v=late" }
         val started = CompletableDeferred<Unit>()
@@ -336,7 +337,7 @@ class PlannerDraftRecoveryRegressionTest {
         val entitiesBefore = dao.entities.toMap()
         val shared = drafts()
         val requests = mutableListOf<String>()
-        val id = requireNotNull(plannerOwner(shared, recoveryRequests = requests).prepareSavedDraft(saved))
+        val id = requireNotNull(plannerOwner(shared, recoveryRequests = requests).prepareReplan(saved))
         val originalState = shared.state
         val beforeState = originalState.value
         val before = requireNotNull(beforeState.draft)
@@ -414,7 +415,7 @@ class PlannerDraftRecoveryRegressionTest {
         for (clear in listOf(false, true)) {
             val shared = drafts()
             val requests = mutableListOf<String>()
-            val id = requireNotNull(plannerOwner(shared, recoveryRequests = requests).prepareSavedDraft(saved))
+            val id = requireNotNull(plannerOwner(shared, recoveryRequests = requests).prepareReplan(saved))
             val started = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
             dao.beforeGet = { lookupId ->
@@ -458,7 +459,7 @@ class PlannerDraftRecoveryRegressionTest {
         )
         repository.saveUnresolved(plan)
         val original = plannerOwner(ownerClock = clock.withZone(ZoneId.of("Asia/Tokyo")))
-        val id = requireNotNull(original.prepareSavedDraft(requireNotNull(repository.get(plan.id))))
+        val id = requireNotNull(original.prepareReplan(requireNotNull(repository.get(plan.id))))
         val restored = plannerOwner(ownerClock = clock.withZone(ZoneId.of("America/New_York")))
         restored.restoreDraft(id)
         advanceUntilIdle()
@@ -483,7 +484,7 @@ class PlannerDraftRecoveryRegressionTest {
         )
         repository.saveUnresolved(originalPlan)
         val original = plannerOwner()
-        val id = requireNotNull(original.prepareSavedDraft(requireNotNull(repository.get(originalPlan.id))))
+        val id = requireNotNull(original.prepareReplan(requireNotNull(repository.get(originalPlan.id))))
         repository.saveUnresolved(originalPlan.copy(transitAnchorTime = "2026-09-22T12:00:00Z"))
 
         val restored = plannerOwner()
@@ -541,7 +542,7 @@ class PlannerDraftRecoveryRegressionTest {
         original.clearPlan()
         original.setObjective(RouteObjective.SHORTEST)
         assertEquals(expected, original.state.value.draftOrder)
-        val id = requireNotNull(original.flushDraft())
+        val id = storedDraftOf(original)
         val callsBeforeRecovery = matrixCalls
         val restored = plannerOwner(roadProvider = road)
         restored.restoreDraft(id)
@@ -558,7 +559,7 @@ class PlannerDraftRecoveryRegressionTest {
     fun `late permission callback cannot strand a draft restoration in loading state`() = runTest(dispatcher) {
         val original = plannerOwner()
         original.configure(anime, points)
-        val id = requireNotNull(original.flushDraft())
+        val id = storedDraftOf(original)
         val storage = FilePlannerDraftStorage(temporary.root, dispatcher)
         val release = CompletableDeferred<Unit>()
         val delayed = object : PlannerDraftStorage {
@@ -647,7 +648,7 @@ class PlannerDraftRecoveryRegressionTest {
         val shared = drafts()
         val owner = plannerOwner(shared, roadProvider = successfulRoad())
         owner.configure(anime, points)
-        val id = requireNotNull(owner.flushDraft())
+        val id = storedDraftOf(owner)
         assertTrue(shared.supplementPointImages(id, points.associate { it.id to "https://image.anitabi.cn/points/test-only.png" }))
         val supplemented = requireNotNull(shared.state.value.draft).selectedPoints
 
@@ -687,6 +688,11 @@ class PlannerDraftRecoveryRegressionTest {
         assertEquals(plan.id, shared.state.value.draft?.generatedTourId)
         assertEquals(points.map { it.copy(imageUrl = "https://image.anitabi.cn/points/test-only.png") }, shared.state.value.draft?.selectedPoints)
         assertEquals(1, dao.entities.size)
+    }
+
+    private fun TestScope.storedDraftOf(owner: PlannerViewModel): String {
+        advanceUntilIdle()
+        return requireNotNull(owner.state.value.draftId)
     }
 
     private fun successfulRoad(): RoadRoutingProvider = object : RoadRoutingProvider {

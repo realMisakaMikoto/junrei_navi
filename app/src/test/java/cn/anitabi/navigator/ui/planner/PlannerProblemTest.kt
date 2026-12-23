@@ -214,7 +214,8 @@ class PlannerProblemTest {
         val gate = CompletableDeferred<Unit>()
         fixture.routes.gate = gate
         viewModel.configure(ANIME, places)
-        val id = requireNotNull(viewModel.flushDraft())
+        advanceUntilIdle()
+        val id = requireNotNull(fixture.state.draftId)
         viewModel.generate()
         runCurrent()
 
@@ -251,7 +252,7 @@ class PlannerProblemTest {
         region = TerritoryRegion.MAINLAND_CHINA
         viewModel.configure(ANIME, places)
         viewModel.setMode(TravelMode.TRANSIT)
-        val id = requireNotNull(viewModel.flushDraft())
+        val id = requireNotNull(fixture.state.draftId)
 
         val restored = fixture.reopenedPlanner()
         restored.restoreDraft(id)

@@ -24,7 +24,6 @@ import cn.anitabi.navigator.data.images.samePlanningPoints
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.data.repository.PlannerDraftProblem
 import cn.anitabi.navigator.data.repository.PlannerDraftRepository
-import cn.anitabi.navigator.data.repository.PlannerDraftState
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.data.repository.samePlanningInputs
@@ -160,15 +159,9 @@ class PlannerViewModel(
     }
 
     /**
-     * Fills the planner with a saved trip and returns the draft that holds it. A draft that could
-     * not be stored is still in memory and still planned; the home screen says it was not kept.
+     * Fills the planner with a saved trip, to be planned as soon as it is on screen, and returns the draft that
+     * holds it. One that could not be stored is in memory all the same; the home screen says it was not kept.
      */
-    suspend fun prepareSavedDraft(saved: SavedTour): String? {
-        configureSaved(saved)
-        return keepDraft()
-    }
-
-    /** As [prepareSavedDraft], and asks for the route as soon as the planner is on screen. */
     suspend fun prepareReplan(saved: SavedTour): String? {
         draftRepository?.awaitLoaded() // Before that a draft cannot name its trip.
         configureSaved(saved)
@@ -188,13 +181,6 @@ class PlannerViewModel(
         val id = state.value.draftId ?: return null
         draftRepository?.flush(id)
         return id.takeIf { state.value.draftId == it }
-    }
-
-    suspend fun flushDraft(): String? {
-        val id = state.value.draftId ?: return null
-        if (draftRepository?.flush(id) == true) return id
-        mutableState.update { it.withError(DraftCopy.SAVE_FAILED, PlannerProblem.SAVE) }
-        return null
     }
 
     /** The draft comes first: a trip that gives none leaves the planner with what it had. */
@@ -226,7 +212,7 @@ class PlannerViewModel(
     }
 
     private suspend fun matchingDraftRevision(inputs: PlannerUiState): Long? {
-        val stored: PlannerDraftState = draftRepository?.awaitLoaded() ?: return null
+        val stored = draftRepository?.awaitLoaded() ?: return null
         val draft = stored.draft ?: return null
         if (draft.draftId != inputs.draftId || draft.displayAnime != inputs.anime || !draft.selectedPoints.samePlanningPoints(inputs.selectedPoints)) return null
         return stored.revision.takeIf { inputs.toDraft(draft).withValidEndpointOrder().samePlanningInputs(draft) }
