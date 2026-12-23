@@ -17,12 +17,12 @@ import cn.anitabi.navigator.ui.copy.ScopeCopy
 import cn.anitabi.navigator.ui.design.AddToggle
 import cn.anitabi.navigator.ui.design.EmptyNote
 import cn.anitabi.navigator.ui.design.ListRow
-import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.rowMotion
+import cn.anitabi.navigator.ui.home.homeDataStatus
 import cn.anitabi.navigator.ui.home.shownRows
 import cn.anitabi.navigator.ui.home.workLine
 
@@ -52,9 +52,9 @@ private fun ShownBody(ctx: LayerContext) {
     val rows = remember(ctx.subjects) { shownRows(d, ctx.subjects) }
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, ctx.actions.onPanelPresentation)
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
-        if (rows.isEmpty) item(key = "empty") {
-            if (ctx.isLoading) Notice(CommonCopy.LOADING, rowMotion()) else EmptyNote(ScopeCopy.EMPTY, rowMotion())
-        }
+        // Without the places no work is known, wherever the map is moved to.
+        if (!d.data.indexAvailable) dataStatus(homeDataStatus(d.data), ctx.actions.onRefresh)
+        else if (rows.isEmpty) item(key = "empty") { EmptyNote(ScopeCopy.EMPTY, rowMotion()) }
         val stillPinned = rows.pinned.any { it.id in d.scope.pinnedIds }
         workGroup(ctx, if (stillPinned) ScopeCopy.PINNED else ScopeCopy.UNPINNED, rows.pinned)
         workGroup(ctx, HomeCopy.AREA, rows.area)

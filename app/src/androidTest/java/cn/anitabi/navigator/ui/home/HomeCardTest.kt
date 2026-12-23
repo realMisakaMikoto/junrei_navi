@@ -45,11 +45,14 @@ import androidx.test.espresso.Espresso
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.data.discovery.DiscoveryError
+import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.data.repository.PilgrimageData
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
+import cn.anitabi.navigator.ui.copy.ScopeCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
@@ -247,6 +250,20 @@ class HomeCardTest {
         composeRule.onNodeWithTag(TestTags.pointRow(first)).assert(hasText(CommonCopy.episode(1)))
         composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasTestTag(TestTags.pointRow(last)))
         composeRule.onNodeWithTag(TestTags.pointRow(last)).assert(hasText(CommonCopy.episode(2)))
+    }
+
+    @Test
+    fun withoutThePlacesACardSaysThatInsteadOfThatThereAreNone() {
+        val failed = DiscoveryUiState(data = DiscoveryState(initialized = true, error = DiscoveryError.NETWORK))
+        val harness = HomeHarness(failed)
+        show(harness)
+        listOf({ harness.open(DiscoveryPanel.Shown) }, { harness.openSpot(listOf(id(101, 0), id(101, 1))) }).forEach { open ->
+            composeRule.runOnIdle { harness.refreshRequests = 0; open() }
+            composeRule.onNodeWithText(WorkCopy.COULD_NOT_LOAD).assertIsDisplayed()
+            composeRule.onNodeWithText(ScopeCopy.EMPTY).assertDoesNotExist()
+            composeRule.onNodeWithText(CommonCopy.RETRY).assertIsDisplayed().performClick()
+            composeRule.runOnIdle { assertEquals(1, harness.refreshRequests) }
+        }
     }
 
     @Test

@@ -4,10 +4,17 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import cn.anitabi.navigator.data.discovery.DiscoveryError
+import cn.anitabi.navigator.data.discovery.DiscoveryState
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.PointCopy
+import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanelState
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.effectsTest
+import cn.anitabi.navigator.ui.home.HomeActions
+import cn.anitabi.navigator.ui.home.HomeUi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -42,6 +49,15 @@ class PointLayerTest {
         frame()
         assertSame(before, list)
         assertEquals(2 to 9, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset)
+    }
+
+    @Test
+    fun aSpotIsNotSaidToHaveNoPlacesBeforeTheyAreRead() {
+        fun title(data: DiscoveryState, places: Int = 0) =
+            spotTitle(LayerContext(HomeUi(DiscoveryUiState(data = data)), HomeActions(), emptyMap()) {}, places)
+        assertEquals(CommonCopy.LOADING, title(DiscoveryState()))
+        assertEquals(WorkCopy.COULD_NOT_LOAD, title(DiscoveryState(initialized = true, error = DiscoveryError.NETWORK)))
+        assertEquals(PointCopy.overlap(2), title(DiscoveryState(initialized = true), places = 2))
     }
 
     /** What the view model makes of a tap on a spot. */
