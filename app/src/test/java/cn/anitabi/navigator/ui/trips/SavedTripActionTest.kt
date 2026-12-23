@@ -62,6 +62,15 @@ class SavedTripActionTest {
     }
 
     @Test
+    fun aTripGoesWhenItCanGoOnOrBegin() {
+        val now = Instant.parse("2026-12-22T01:00:00Z")
+        assertTrue(canGo(saved(), now))
+        assertTrue("Going on, the rest is planned on the way", canGo(saved(state = NavigationState.NAVIGATING, isRouteLost = true), now))
+        assertFalse(canGo(saved(isRouteLost = true), now))
+        assertFalse(canGo(saved(state = NavigationState.COMPLETED), now))
+    }
+
+    @Test
     fun aTripWhoseRidesHaveNoTimesCanAlwaysBegin() {
         // AMap names none, and gives the moment it was asked for as the departure of the whole trip.
         val asked = byTrain(departure = null).copy(departureTime = "2026-12-22T09:00:00+08:00")

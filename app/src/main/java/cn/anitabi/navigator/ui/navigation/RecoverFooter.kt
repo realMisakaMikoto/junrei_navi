@@ -96,11 +96,11 @@ internal fun ProblemNotice(message: String, needsPermission: Boolean) {
 @Composable
 internal fun rememberGoOn(viewModel: NavigationViewModel, plan: TourPlan, needsPermission: Boolean): () -> Unit {
     val context = LocalContext.current
-    val start = rememberGuidanceStarter(onStart = viewModel::resume, onDenied = viewModel::permissionDenied)
+    val start = rememberGuidanceStarter(plan.id, onStart = { viewModel.resume(plan) }, onDenied = viewModel::permissionDenied)
     LifecycleResumeEffect(needsPermission, plan) {
         // The user may come back from the system settings with what the message asked for.
         if (needsPermission && isSolved(context, PlannerProblem.NAVIGATION, plan)) viewModel.permissionGranted()
         onPauseOrDispose { }
     }
-    return { start(plan) }
+    return start
 }

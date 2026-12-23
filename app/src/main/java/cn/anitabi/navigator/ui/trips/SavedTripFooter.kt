@@ -65,8 +65,7 @@ internal fun SavedTripFooter(
 
 @Composable
 private fun SavedTripButtons(tour: SavedTour, runningTourId: String?, onResume: (SavedTour) -> Unit, onPlan: () -> Unit) {
-    val now = rememberNow(LocalWindowInfo.current.isWindowFocused)
-    val canGo = canContinueTrip(tour.storedTour) || canStartTrip(tour, now)
+    val canGo = canGo(tour, rememberNow(LocalWindowInfo.current.isWindowFocused))
     val goLabel = if (tour.storedTour.isUnstarted) PreviewCopy.START else SavedTripCopy.CONTINUE
     val goEnabled = !anotherTripRunning(tour, runningTourId) && tour.routingError == null
     val planEnabled = runningTourId == null && tour.routingError == null
@@ -147,6 +146,9 @@ internal fun canContinueTrip(tour: StoredTourV2): Boolean = !tour.isUnstarted &&
  */
 internal fun canStartTrip(tour: SavedTour, now: Instant): Boolean =
     tour.storedTour.isUnstarted && !tour.routeNeedsRefresh && tour.plan.missedRide(now) == null
+
+/** Whether the trip can go on or begin as it is saved, without another route. */
+internal fun canGo(tour: SavedTour, now: Instant): Boolean = canContinueTrip(tour.storedTour) || canStartTrip(tour, now)
 
 /** Anything not under way can be planned anew; a stopped trip too, since going on may not work. */
 internal fun canReplanTrip(tour: StoredTourV2): Boolean = tour.navigationState == NavigationState.PLANNED || isTripOver(tour)

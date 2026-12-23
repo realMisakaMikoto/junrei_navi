@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -12,15 +14,16 @@ import cn.anitabi.navigator.AppContainer
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.data.repository.SavedTour
+import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.navigation.ActiveNavigationStore
 import cn.anitabi.navigator.ui.copy.SettingsCopy
-import cn.anitabi.navigator.ui.planner.PlannerProblem
-import cn.anitabi.navigator.ui.planner.isSolved
+import cn.anitabi.navigator.ui.planner.mayStartTrip
 import cn.anitabi.navigator.ui.planner.rememberExternalTripStarter
 import cn.anitabi.navigator.ui.planner.rememberGuidanceStarter
 import cn.anitabi.navigator.ui.settings.openAppSettings
-
-private data class Refusal(val plan: TourPlan, val reason: String)
+import java.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /** The page of one saved trip, with what it needs from the rest of the app. [planFailure] says why it could not be planned. */
 @Composable
@@ -37,30 +40,13 @@ internal fun SavedTripPage(
 ) {
     val context = LocalContext.current
     val draft by container.plannerDraftRepository.state.collectAsStateWithLifecycle()
-    var refusal by remember { mutableStateOf<Refusal?>(null) }
-    var asked by remember { mutableStateOf<TourPlan?>(null) }
-    val onDenied: (String) -> Unit = { reason -> refusal = asked?.let { Refusal(it, reason) } }
-    val goHere = rememberGuidanceStarter(onStart = onResume, onDenied = onDenied)
-    val goInMapApp = rememberExternalTripStarter(onDenied = onDenied)
-    LifecycleResumeEffect(refusal) {
-        // The user may come back from the system settings with what the message asked for.
-        if (refusal?.let { isSolved(context, PlannerProblem.NAVIGATION, it.plan) } == true) refusal = null
-        onPauseOrDispose { }
-    }
+    val tripStart = rememberSavedTripStart(container.tourRepository, tourId, onStart, onResume)
     SavedTripRoute(
         repository = container.tourRepository,
         tourId = tourId,
         actions = SavedTripActions(
             onBack = onBack,
-            onResume = { trip ->
-                asked = trip.plan
-                refusal = null
-                when {
-                    trip.plan.externalMap == null -> goHere(trip.plan)
-                    trip.storedTour.isUnstarted -> goInMapApp { onStart(trip.plan) }
-                    else -> goInMapApp { onResume(trip.plan) }
-                }
-            },
+            onResume = tripStart.start,
             onReplan = onReplan,
             onAgain = onAgain,
             onDelete = { trip ->
@@ -68,13 +54,61 @@ internal fun SavedTripPage(
                     ActiveNavigationStore.clear(context, expectedTourId = id)
                 }
             },
-            onOpenSettings = {
-                if (!openAppSettings(context)) refusal = refusal?.copy(reason = SettingsCopy.OPEN_FAILED)
-            },
+            onOpenSettings = tripStart.openSettings,
         ),
         runningTourId = runningTourId,
         placesAtStake = draft::placesLostTo,
-        refusal = refusal?.reason,
+        refusal = tripStart.refusal,
         planFailure = planFailure,
     )
+}
+
+/** Going on with a saved trip, or beginning it. [refusal] says what the app is not allowed that it needs. */
+internal class SavedTripStart(val refusal: String?, val start: (SavedTour) -> Unit, val openSettings: () -> Unit)
+
+/** Asks for what the trip [tourId] needs and then goes on with it or begins it. [onStart] is for one that begins in a map app. */
+@Composable
+internal fun rememberSavedTripStart(
+    repository: TourRepository,
+    tourId: String,
+    onStart: (TourPlan) -> Unit,
+    onResume: (TourPlan) -> Unit,
+): SavedTripStart {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var refusal by rememberSaveable { mutableStateOf<String?>(null) }
+    var isForMapApp by rememberSaveable { mutableStateOf(false) }
+    var tapped by remember { mutableStateOf<SavedTour?>(null) }
+    val go: () -> Unit = {
+        scope.launch {
+            // Nothing was tapped on a page made anew while Android asked, and it may not have read the trip yet.
+            val trip = tapped ?: repository.tripThatCanGo(tourId, Instant.now()) ?: return@launch
+            if (trip.plan.externalMap != null && trip.storedTour.isUnstarted) onStart(trip.plan) else onResume(trip.plan)
+        }
+    }
+    val goHere = rememberGuidanceStarter(tourId, go, onDenied = { reason -> refusal = reason; isForMapApp = false })
+    val goInMapApp = rememberExternalTripStarter(tourId, go, onDenied = { reason -> refusal = reason; isForMapApp = true })
+    LifecycleResumeEffect(refusal) {
+        // The user may come back from the system settings with what the message asked for.
+        if (refusal != null && mayStartTrip(context, isForMapApp)) refusal = null
+        onPauseOrDispose { }
+    }
+    return SavedTripStart(
+        refusal = refusal,
+        start = { trip ->
+            tapped = trip
+            refusal = null
+            if (trip.plan.externalMap == null) goHere() else goInMapApp()
+        },
+        openSettings = { if (!openAppSettings(context)) refusal = SettingsCopy.OPEN_FAILED },
+    )
+}
+
+/** The trip as it is saved now, when it can still go on or begin. Where it can not, its page shows what is left to do. */
+internal suspend fun TourRepository.tripThatCanGo(tourId: String, now: Instant): SavedTour? = try {
+    get(tourId)?.takeIf { canGo(it, now) }
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    null
 }

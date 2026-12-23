@@ -104,15 +104,14 @@ private fun LocationCheckHelpButton(progress: LocationCheckProgress, onProgress:
     val help = progress.help ?: return
     val context = LocalContext.current
     val activity = LocalActivity.current
-    val requestLocation = rememberLocationRequest()
-    val current by rememberUpdatedState(progress)
+    val requestLocation = rememberLocationRequest { isAllowed ->
+        onProgress(if (isAllowed) progress.again() else progress.refuse(asksAgain = activity.asksForLocationAgain()))
+    }
     InkButton(
         if (help == LocationCheckHelp.ASK) SettingsCopy.LOCATION_CHECK_ALLOW else SettingsCopy.OPEN_SYSTEM_SETTINGS,
         onClick = {
             when (help) {
-                LocationCheckHelp.ASK -> requestLocation { isAllowed ->
-                    onProgress(if (isAllowed) current.again() else current.refuse(asksAgain = activity.asksForLocationAgain()))
-                }
+                LocationCheckHelp.ASK -> requestLocation()
                 LocationCheckHelp.APP_SETTINGS -> onProgress(progress.goToSettings(opened = openAppSettings(context)))
                 LocationCheckHelp.LOCATION_SETTINGS -> onProgress(progress.goToSettings(opened = openLocationSettings(context)))
             }
