@@ -18,10 +18,13 @@ import cn.anitabi.navigator.ui.navigation.wayAhead
 import cn.anitabi.navigator.ui.planner.PlannerStorageException
 import cn.anitabi.navigator.ui.planner.plannerFailureMessage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 
 data class ActiveTourEditUiState(
     val isOpen: Boolean = false,
@@ -33,8 +36,11 @@ data class ActiveTourEditUiState(
     val fixedEndPointId: String? = null,
     /** The number the first of [futurePoints] has on the map and on the card. */
     val firstNumber: Int = 1,
-    /** How far each of [availablePoints] lies from the way ahead, by its id; without an entry nobody knows. */
-    val metersFromRoute: Map<String, Double> = emptyMap(),
+    /**
+     * How far each of [availablePoints] lies from the way ahead, by its id; without an entry nobody
+     * knows. Null until that is worked out and they are in their order.
+     */
+    val metersFromRoute: Map<String, Double>? = null,
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
 ) {
@@ -66,13 +72,23 @@ internal class LaterStopsEditor(
     private val repository: TourRepository,
     private val planner: TourPlanner,
     private val guidance: RunningGuidance,
+    private val measuring: CoroutineDispatcher = Dispatchers.Default,
     private val isOffline: () -> Boolean = { false },
 ) {
     private val mutableState = MutableStateFlow(ActiveTourEditUiState())
     val state: StateFlow<ActiveTourEditUiState> = mutableState.asStateFlow()
 
-    fun open(availablePoints: List<PilgrimagePoint>) {
-        mutableState.value = laterStopsNearestFirst(NavigationRuntime.state.value, availablePoints) ?: return
+    /** Shows the list at once. The places to add follow as soon as they are in their order. */
+    suspend fun open(availablePoints: List<PilgrimagePoint>) {
+        val runtime = NavigationRuntime.state.value
+        val opened = laterStops(runtime, availablePoints) ?: return
+        mutableState.value = opened
+        val ordered = withContext(measuring) { opened.nearestFirst(runtime) }
+        // Only for the places it was worked out for: the list may be closed by now, or a newer one.
+        mutableState.update { current ->
+            if (current.availablePoints !== opened.availablePoints) return@update current
+            current.copy(availablePoints = ordered.availablePoints, metersFromRoute = ordered.metersFromRoute)
+        }
     }
 
     fun close() {
@@ -122,10 +138,22 @@ internal class LaterStopsEditor(
         } catch (exception: CancellationException) {
             throw exception
         } catch (_: ActiveTourEditException) {
-            endSaving { it.onWhatIsAheadNow() }
+            val upToDate = onWhatIsAheadNow(draft)
+            endSaving { upToDate }
         } catch (exception: Exception) {
             endSaving { it.copy(isSaving = false, errorMessage = plannerFailureMessage(exception, isOffline())) }
         }
+    }
+
+    /** Keeps what the user did to the places that are still ahead, so that saving again is all there is to do. */
+    private suspend fun onWhatIsAheadNow(draft: ActiveTourEditUiState): ActiveTourEditUiState {
+        val runtime = NavigationRuntime.state.value
+        val ahead = laterStops(runtime, draft.availablePoints)?.takeIf { it.tourId == draft.tourId }
+            ?: return draft.copy(errorMessage = NavigationMessageCopy.EDIT_CLOSED)
+        return withContext(measuring) { ahead.nearestFirst(runtime) }.copy(
+            futurePoints = draft.futurePoints.filterNot { it.id in ahead.lockedPointIds },
+            errorMessage = NavigationMessageCopy.EDIT_REFUSED,
+        )
     }
 
     /** A list that was closed in the meantime stays closed, and one opened since then stays as it is. */
@@ -218,29 +246,15 @@ internal fun laterStops(runtime: NavigationRuntimeState, availablePoints: List<P
 }
 
 /**
- * As [laterStops], with the places in the order of how near they lie to the way ahead. A work can
- * have a thousand of them, so this is only done when the list is opened.
+ * The places to add in the order of how near they lie to the way ahead. A work can have a thousand
+ * of them and the way ten thousand corners, which would hold up the screen for a moment.
  */
-private fun laterStopsNearestFirst(runtime: NavigationRuntimeState, availablePoints: List<PilgrimagePoint>): ActiveTourEditUiState? {
-    val later = laterStops(runtime, availablePoints) ?: return null
-    val way = wayAhead(runtime.plan ?: return null, runtime)
-    val meters = later.availablePoints
+private fun ActiveTourEditUiState.nearestFirst(runtime: NavigationRuntimeState): ActiveTourEditUiState {
+    val way = wayAhead(runtime.plan ?: return this, runtime)
+    val meters = availablePoints
         .mapNotNull { place -> way.metersTo(place.coordinate)?.let { place.id to it } }
         .toMap()
-    return later.copy(
-        availablePoints = later.availablePoints.sortedBy { meters[it.id] ?: Double.POSITIVE_INFINITY },
-        metersFromRoute = meters,
-    )
-}
-
-/** Keeps what the user did to the places that are still ahead, so that saving again is all there is to do. */
-private fun ActiveTourEditUiState.onWhatIsAheadNow(): ActiveTourEditUiState {
-    val ahead = laterStopsNearestFirst(NavigationRuntime.state.value, availablePoints)?.takeIf { it.tourId == tourId }
-        ?: return copy(isSaving = false, errorMessage = NavigationMessageCopy.EDIT_CLOSED)
-    return ahead.copy(
-        futurePoints = futurePoints.filterNot { it.id in ahead.lockedPointIds },
-        errorMessage = NavigationMessageCopy.EDIT_REFUSED,
-    )
+    return copy(availablePoints = availablePoints.sortedBy { meters[it.id] ?: Double.POSITIVE_INFINITY }, metersFromRoute = meters)
 }
 
 /** True when guidance still runs the trip as it was before [requestedPlan] was saved, at the stage it was saved for. */

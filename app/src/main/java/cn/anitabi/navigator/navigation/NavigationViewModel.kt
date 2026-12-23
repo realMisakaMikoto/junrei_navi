@@ -230,7 +230,9 @@ class NavigationViewModel(
         )
     }
 
-    fun openFutureEditor(availablePoints: List<PilgrimagePoint>) = laterStops.open(availablePoints)
+    fun openFutureEditor(availablePoints: List<PilgrimagePoint>) {
+        viewModelScope.launch { laterStops.open(availablePoints) }
+    }
 
     fun closeFutureEditor() = laterStops.close()
 
