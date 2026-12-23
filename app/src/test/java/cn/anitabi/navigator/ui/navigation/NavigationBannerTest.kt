@@ -52,6 +52,29 @@ class NavigationBannerTest {
     }
 
     @Test
+    fun `what a route service adds below the turn is kept apart from it`() {
+        val words = "左转，进入合成路\r\n前方施工\n\n  经过合成便利店（路左侧 100 米） "
+        val banner = banner(road, onTheRoad.copy(guidance = guidance(TurnKind.LEFT, words, 120.0, then = TurnKind.RIGHT)))
+
+        assertEquals("左转，进入合成路", banner.text)
+        assertEquals(listOf("前方施工", "经过合成便利店（路左侧 100 米）"), banner.more)
+        assertEquals(
+            "nothing of it is lost to a screen reader",
+            "120 米后左转，进入合成路，前方施工，经过合成便利店（路左侧 100 米），然后右转",
+            banner.description,
+        )
+        assertEquals("one line has nothing below it", emptyList<String>(), banner(road, onTheRoad).more)
+    }
+
+    @Test
+    fun `on the last way it still says on which side the place is`() {
+        val banner = banner(road, onTheRoad.copy(guidance = guidance(TurnKind.ARRIVE, "右转，进入合成路\n目的地在左侧", 60.0)))
+
+        assertEquals("到达 Stop A", banner.text)
+        assertEquals("60 米后到达 Stop A，目的地在左侧", banner.description)
+    }
+
+    @Test
     fun `after the last turn the place itself is ahead, under its own name`() {
         val named = road.copy(selectedPoints = road.selectedPoints.map { it.copy(name = "《作品》· ${it.name}") })
         val banner = banner(named, located(named).copy(guidance = guidance(TurnKind.ARRIVE, "右转", 60.0)))

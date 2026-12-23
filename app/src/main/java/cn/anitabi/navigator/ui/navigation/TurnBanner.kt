@@ -62,6 +62,9 @@ private const val QUIET_ALPHA = 0.72f
  */
 private const val MAX_WORD_LINES = 5
 
+/** What comes with the turn is worth a look, but not the room of the map that is ahead. */
+private const val MAX_MORE_LINES = 2
+
 /** Ink by day, so it stands out from any map; by night a pale plate would blind, so it is dark paper. */
 private data class BannerColors(val plate: Color, val ink: Color, val quiet: Color)
 
@@ -141,6 +144,14 @@ private fun BannerWords(banner: NavigationBanner, colors: BannerColors) {
         style = MaterialTheme.typography.titleMedium,
         color = colors.ink,
         maxLines = MAX_WORD_LINES,
+        overflow = TextOverflow.Ellipsis,
+    )
+    if (banner.more.isEmpty()) return
+    Text(
+        banner.more.joinToString(" · "),
+        style = MaterialTheme.typography.bodyMedium,
+        color = colors.quiet,
+        maxLines = MAX_MORE_LINES,
         overflow = TextOverflow.Ellipsis,
     )
 }
