@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -330,6 +331,22 @@ class ReplanSavedTripTest {
         assertFalse(fixture.state.isReplanRequested)
         advanceUntilIdle()
         assertEquals(1, fixture.routes.requests)
+    }
+
+    @Test
+    fun `a draft that another one replaced while it was written is not opened`() = runTest(dispatcher) {
+        val saved = fixture.store(trip())
+        val written = CompletableDeferred<Unit>()
+        fixture.draftStorage.gate = written
+        val first = async { viewModel.prepareReplan(saved) }
+        val second = async { viewModel.prepareReplan(saved) }
+        runCurrent()
+        written.complete(Unit)
+        advanceUntilIdle()
+
+        assertNull(first.await())
+        assertEquals(requireNotNull(fixture.state.draftId), second.await())
+        assertTrue("The route is still asked for once the page is there", fixture.state.isReplanRequested)
     }
 
     @Test

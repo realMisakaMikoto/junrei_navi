@@ -181,10 +181,11 @@ class PlannerViewModel(
         return keepDraft()
     }
 
+    /** Writes the draft. Null when another one took its place meanwhile: opened, it would be missing. */
     private suspend fun keepDraft(): String? {
         val id = state.value.draftId ?: return null
         draftRepository?.flush(id)
-        return id
+        return id.takeIf { state.value.draftId == it }
     }
 
     suspend fun flushDraft(): String? {

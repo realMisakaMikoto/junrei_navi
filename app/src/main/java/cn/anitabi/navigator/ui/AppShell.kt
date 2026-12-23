@@ -229,7 +229,10 @@ fun AppShell(
             )
         }
         composable(AppRoutes.TRIP) { entry ->
-            val planning = rememberPlanOpening { draftId -> controller.open(AppRoutes.planner(draftId)) }
+            val planning = rememberPlanOpening(
+                isOnTop = { controller.currentBackStackEntry?.id == entry.id },
+                open = { draftId -> controller.open(AppRoutes.planner(draftId)) },
+            )
             SavedTripPage(
                 container = container, tourId = entry.arguments?.getString("id").orEmpty(),
                 runningTourId = navigation.plan?.id.takeIf { navigation.isRunning },
