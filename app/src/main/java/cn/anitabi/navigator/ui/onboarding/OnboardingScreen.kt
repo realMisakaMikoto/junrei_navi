@@ -1,8 +1,5 @@
 package cn.anitabi.navigator.ui.onboarding
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -32,7 +29,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
@@ -40,7 +36,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.R
-import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.security.AppSettingsStore
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.WelcomeCopy
@@ -49,11 +44,7 @@ import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.riseIn
-
-private val LocationPermissions = arrayOf(
-    Manifest.permission.ACCESS_FINE_LOCATION,
-    Manifest.permission.ACCESS_COARSE_LOCATION,
-)
+import cn.anitabi.navigator.ui.planner.rememberLocationRequest
 
 private val MARK_SIZE = 132.dp
 
@@ -78,24 +69,15 @@ fun OnboardingRoute(
     settingsStore: AppSettingsStore,
     onComplete: () -> Unit,
 ) {
-    val context = LocalContext.current
     val finish: () -> Unit = {
         // A phone without room to keep this shows the screen once more the next time, nothing worse.
         settingsStore.markOnboardingComplete()
         onComplete()
     }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) { finish() }
-
+    val askForLocation = rememberLocationRequest { finish() }
     WelcomeScreen(
-        onAllow = {
-            if (AndroidLocationProvider.hasLocationPermission(context)) {
-                finish()
-            } else if (runCatching { permissionLauncher.launch(LocationPermissions) }.isFailure) {
-                finish()
-            }
-        },
+        // A phone that has nothing to ask with opens the app without an answer.
+        onAllow = { if (runCatching(askForLocation).isFailure) finish() },
         onSkip = finish,
     )
 }

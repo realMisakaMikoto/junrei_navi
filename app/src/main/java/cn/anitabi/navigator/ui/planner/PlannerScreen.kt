@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -26,10 +26,6 @@ import cn.anitabi.navigator.ui.sheet.SheetScaffold
 import cn.anitabi.navigator.ui.sheet.isSidePanel
 import java.time.LocalDate
 import java.time.LocalTime
-
-
-/** The preview lies above the settings and their option layers, so reaching it moves forward. */
-private const val PREVIEW_DEPTH = 2
 
 /** Card layers of the planner before a route exists. The route preview replaces them once a plan exists. */
 internal enum class PlannerLayer(val kind: String) {
@@ -84,49 +80,54 @@ internal fun PlannerScreen(
     mapContent: @Composable BoxScope.(PaddingValues) -> Unit = {},
 ) {
     var layer by rememberSaveable { mutableStateOf(PlannerLayer.SETTINGS) }
-    val detents = remember { mutableStateMapOf<String, PanelDetent>() }
+    var askedTime by rememberSaveable { mutableStateOf<TransitTimeMode?>(null) }
+    var detents by rememberSaveable { mutableStateOf(emptyMap<String, PanelDetent>()) }
     val settingsScroll = rememberScrollState()
     val settingsPlace = remember(settingsScroll) { SettingsPlace(settingsScroll) }
     val plan = state.plan
-    val isReplan = plan == null && state.isSavedTrip
-    val kind = when {
-        plan != null -> "planner:preview"
-        isReplan -> "planner:replan"
-        else -> layer.kind
-    }
-    val layerKey = when {
-        plan != null -> "preview"
-        isReplan -> "replan"
-        else -> layer.name
-    }
-    val detent = detents[layerKey] ?: PanelDetent.HALF
+    val page = cardPage(state, layer)
+    val shown = state.withinTransitLimits()
     val toSettings = { layer = PlannerLayer.SETTINGS }
 
+    // An option may have been opened while the route was looked up. Closing the route leads past it.
+    LaunchedEffect(plan != null) { if (plan != null) toSettings() }
     BackHandler(enabled = plan != null, onBack = actions.onCloseRoute)
-    BackHandler(enabled = plan == null && !isReplan && layer != PlannerLayer.SETTINGS, onBack = toSettings)
+    BackHandler(enabled = page.isOption, onBack = toSettings)
 
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val wide = isSidePanel(maxWidth, maxHeight)
         val slots = when {
             plan != null -> previewLayer(state, plan, actions)
-            isReplan -> replanLayer(state, actions)
-            else -> settingsLayers(state.withinTransitLimits(), layer, actions, settingsPlace, open = { layer = it }, back = toSettings)
+            state.isSavedTrip -> replanLayer(state, actions)
+            else -> settingsLayers(shown, layer, actions, settingsPlace, { layer = it }, askTime = { askedTime = it }, back = toSettings)
         }
         SheetScaffold(
-            detent = detent,
-            onDetentChange = { detents[layerKey] = it },
-            mediumRatio = SheetRatios.of(kind),
-            wide = wide,
-            layerKey = layerKey,
-            layerDepth = when {
-                plan != null -> PREVIEW_DEPTH
-                isReplan || layer == PlannerLayer.SETTINGS -> 0
-                else -> 1
-            },
+            detent = detents[page.key] ?: PanelDetent.HALF,
+            onDetentChange = { detents = detents + (page.key to it) },
+            mediumRatio = SheetRatios.of(page.kind),
+            wide = isSidePanel(maxWidth, maxHeight),
+            layerKey = page.key,
+            layerDepth = page.depth,
             background = { insets -> mapContent(insets.mapPadding) },
             header = slots.header,
             body = slots.body,
             footer = slots.footer,
         )
     }
+    // After the app was ended the settings are read again, and until then this is no trip by public transport.
+    val mode = askedTime.takeIf { state.mode == TravelMode.TRANSIT } ?: return
+    TimeQuestion(shown, mode, onDismiss = { askedTime = null }) { day, time ->
+        askedTime = null
+        actions.onTransitScheduleChange(mode, day, time)
+        toSettings()
+    }
+}
+
+/** What the card shows, how far it opens for it, and how deep that lies: a deeper page comes in from below. */
+private data class CardPage(val key: String, val kind: String, val depth: Int, val isOption: Boolean = false)
+
+private fun cardPage(state: PlannerUiState, layer: PlannerLayer): CardPage = when {
+    state.plan != null -> CardPage("preview", "planner:preview", depth = 2)
+    state.isSavedTrip -> CardPage("replan", "planner:replan", depth = 0)
+    layer == PlannerLayer.SETTINGS -> CardPage(layer.name, layer.kind, depth = 0)
+    else -> CardPage(layer.name, layer.kind, depth = 1, isOption = true)
 }

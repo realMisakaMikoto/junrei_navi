@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.design
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -16,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -38,6 +40,7 @@ import cn.anitabi.navigator.ui.copy.KeyCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SavedTripCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.textLayout
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -142,6 +145,32 @@ class LargeTextInstrumentedTest {
     }
 
     @Test
+    fun theNumberOfAStopIsWholeAlsoWithThreeDigits() {
+        show { Column { listOf(8, 88, 108).forEach { TimelineRow(it, StopMark.AHEAD, first = false, last = false) {} } } }
+        listOf(NORMAL, BIGGER, LARGE).forEach { size ->
+            textSize = size
+            listOf("8", "88", "108").forEach { number ->
+                assertFalse("Cut: $number at $size", composeRule.onNodeWithText(number).textLayout().didOverflowWidth)
+            }
+        }
+    }
+
+    @Test
+    fun thePicturesOfTwoChoicesDoNotTouch() {
+        show {
+            Column {
+                listOf(WORK, NOTE).forEach { name ->
+                    ChoiceRow(name, selected = false, onClick = {}, leading = { Box(Modifier.size(Size.thumb).testTag(name)) })
+                }
+            }
+        }
+        val (upper, lower) = listOf(WORK, NOTE).map { picture ->
+            composeRule.onNodeWithTag(picture, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        }
+        assertTrue("$upper $lower", lower.top - upper.bottom >= Space.s.value)
+    }
+
+    @Test
     fun aLongDialogScrollsBetweenItsTitleAndItsAnswers() {
         showDialog { Column { repeat(LINES) { Text(line(it)) } } }
 
@@ -195,6 +224,7 @@ class LargeTextInstrumentedTest {
 
     private companion object {
         const val NORMAL = 1f
+        const val BIGGER = 1.3f
         const val LARGE = 2f
         /** A phone 360 dp wide without the margins of the card. */
         const val CARD = 320f

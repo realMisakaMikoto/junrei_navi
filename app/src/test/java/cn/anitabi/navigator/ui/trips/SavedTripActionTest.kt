@@ -102,6 +102,19 @@ class SavedTripActionTest {
         assertFalse(canReplanTrip(stored(NavigationState.NAVIGATING, emptySet())))
     }
 
+    /** Older versions kept such a trip as one to go on with, though it leads nowhere any more. */
+    @Test
+    fun aTripStoppedAtItsLastPlaceIsOver() {
+        val everyPlace = setOf("a", "b", "c")
+        val stopped = stored(NavigationState.PLANNED, everyPlace)
+        assertTrue(isTripOver(stopped))
+        assertFalse(canContinueTrip(stopped))
+        assertTrue(canReplanTrip(stopped))
+
+        assertTrue("The way back is left", canContinueTrip(stopped.copy(endPolicy = EndPolicy.RETURN_TO_START)))
+        assertTrue("It is still there", canContinueTrip(stored(NavigationState.DWELLING, everyPlace)))
+    }
+
     @Test
     fun onlyPlacesThatNoSavedTripHasAreAtStake() {
         val draft = PlannerDraft(
@@ -122,7 +135,8 @@ class SavedTripActionTest {
             draftId = "d", selectedAnimes = listOf(plan.anime), displayAnime = plan.anime, selectedPoints = stops,
             transitDate = "2026-12-22", transitTime = "09:00", transitZoneId = "UTC",
         )
-        fun lost(places: List<PilgrimagePoint>) = PlannerDraftState(initialized = true, draft = draft.copy(selectedPoints = places)).placesLostTo(trip)
+        fun lost(places: List<PilgrimagePoint>) =
+            PlannerDraftState(initialized = true, draft = draft.copy(selectedPoints = places)).placesLostTo(trip)
         // Its settings were changed after planning, but the places are the trip's own.
         assertEquals(0, lost(stops))
         assertEquals(0, lost(stops.take(2)))

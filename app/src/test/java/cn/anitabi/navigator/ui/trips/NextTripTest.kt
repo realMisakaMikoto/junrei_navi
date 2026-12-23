@@ -41,6 +41,8 @@ class NextTripTest {
         val stopped = record("t", NavigationState.PLANNED, hoursAgo = 14, "a")
         assertNull(nextTrip(listOf(stopped, record("done", NavigationState.COMPLETED, hoursAgo = 2, "a", "b", "c")), now))
         assertNull(nextTrip(listOf(stopped, record("ended", NavigationState.ENDED, hoursAgo = 2, "a")), now))
+        val stoppedAtItsEnd = record("stopped at the last place", NavigationState.PLANNED, hoursAgo = 2, "a", "b", "c")
+        assertNull(nextTrip(listOf(stopped, stoppedAtItsEnd), now))
         assertNull(nextTrip(emptyList(), now))
     }
 

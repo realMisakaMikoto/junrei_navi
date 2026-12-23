@@ -1,7 +1,20 @@
 package cn.anitabi.navigator.ui.design
 
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.unit.Density
+import cn.anitabi.navigator.ui.effectsTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -421,6 +434,60 @@ class ReorderStateTest {
         }
     }
 
+    /** Two taps can be waiting when a slow phone gets to them, and nothing is laid out between the two. */
+    @Test
+    fun everyTapCountsAlsoBeforeTheLastMoveIsLaidOut() = runTest {
+        for ((key, by) in listOf("b" to 1, "e" to -1)) {
+            val rows = rows(6)
+            play(rows) {
+                val from = rows.order.indexOf(key)
+                repeat(2) { rows.state.tapArrow(key, by) }
+                watch(rows, frames = 40)
+                assertEquals("$key tapped twice", from + 2 * by, rows.order.indexOf(key))
+            }
+        }
+    }
+
+    @Test
+    fun aRowCanBeCarriedOnBeforeItsLastMoveIsLaidOut() {
+        val rows = rows(6)
+        rows.state.tapArrow("b", 1)
+        assertTrue(rows.state.lift("b"))
+        rows.state.drag("b", 100f)
+        rows.layOut()
+        rows.state.drag("b", 0f)
+        assertEquals("a c b d e f", rows.order.joinToString(" "))
+    }
+
+    /** Whoever scrolls looks for another row. The one that comes to rest where the last tap was is meant itself. */
+    @Test
+    fun onceAFingerHasScrolledAnArrowMovesItsOwnRow() {
+        val list = LazyListState()
+        val moves = mutableListOf<Pair<Int, Int>>()
+        lateinit var state: ReorderState
+        val content = @Composable {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f), LocalHapticFeedback provides Still, LocalViewConfiguration provides Still,
+            ) {
+                state = rememberReorderState(list, listOf("a", "b", "c", "d"), 0..3) { from, to -> moves += from to to }
+            }
+        }
+        effectsTest(content) { frame ->
+            val placements = listOf("a", "b", "c", "d").associateWith { RowPlacement() }
+            placements.forEach { (key, placement) -> state.add(key, placement) }
+            placements.getValue("b").placed(100f, 100)
+            state.tapArrow("b", 1)
+            frame()
+
+            assertTrue((list.interactionSource as MutableInteractionSource).tryEmit(DragInteraction.Start()))
+            frame()
+            placements.getValue("b").placed(300f, 100)
+            placements.getValue("a").placed(100f, 100)
+            state.tapArrow("a", 1)
+            assertEquals(listOf(1 to 2, 0 to 1), moves)
+        }
+    }
+
     /** Only the spot of the last tap is still meant for the row that moves, however soon another arrow is tapped. */
     @Test
     fun aTapOnAnotherArrowMovesTheRowItBelongsTo() = runTest {
@@ -485,6 +552,15 @@ class ReorderStateTest {
         assertFalse(update("a", "b", "c"))
         assertTrue(update("b", "a", "c"))
         assertFalse(update("b", "a"))
+    }
+
+    /** A phone that does not shake and tells a tap from a drag as phones do. */
+    private object Still : HapticFeedback, ViewConfiguration {
+        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
+        override val longPressTimeoutMillis = 500L
+        override val doubleTapTimeoutMillis = 300L
+        override val doubleTapMinTimeMillis = 40L
+        override val touchSlop = 8f
     }
 
     private var now = 0L

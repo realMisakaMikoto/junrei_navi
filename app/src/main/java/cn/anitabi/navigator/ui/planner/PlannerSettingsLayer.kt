@@ -1,6 +1,5 @@
 package cn.anitabi.navigator.ui.planner
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -11,27 +10,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SelectableDates
-import androidx.compose.material3.Text
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.MapProvider
@@ -46,39 +34,39 @@ import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.design.ChoiceRow
-import cn.anitabi.navigator.ui.design.DialogAction
 import cn.anitabi.navigator.ui.design.InkButton
-import cn.anitabi.navigator.ui.design.InkDialog
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.RowGroup
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.Segmented
 import cn.anitabi.navigator.ui.design.SettingRow
-import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.ToggleChip
+import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.Thumb
 import cn.anitabi.navigator.ui.home.layers.modeLabel
 import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 
 private val MODES = listOf(TravelMode.WALK, TravelMode.BIKE, TravelMode.DRIVE, TravelMode.TRANSIT)
 private val STAY_OPTIONS = listOf(0, 15, 30, 45, 60)
 
-/** The settings card and its option layers. Choosing an option returns to the settings card. */
+/**
+ * The settings card and its option layers. Choosing an option returns to the settings card, except
+ * that [askTime] has to ask for the day and the time first.
+ */
 internal fun settingsLayers(
     state: PlannerUiState,
     layer: PlannerLayer,
     actions: PlannerActions,
     place: SettingsPlace,
     open: (PlannerLayer) -> Unit,
+    askTime: (TransitTimeMode) -> Unit,
     back: () -> Unit,
 ): LayerSlots = when (layer) {
     PlannerLayer.SETTINGS -> LayerSlots(
@@ -93,20 +81,26 @@ internal fun settingsLayers(
         body = { SettingsBody(state, actions, place) { option -> place.leave(); open(option) } },
         footer = { GenerateAction(state, actions) },
     )
-    PlannerLayer.START -> optionLayer(PlannerCopy.START, back) { StartChoices(state, actions, back) }
-    PlannerLayer.END -> optionLayer(PlannerCopy.END, back) { EndChoices(state, actions, back) }
+    PlannerLayer.START -> optionList(PlannerCopy.START, back) { startChoices(state, actions, back) }
+    PlannerLayer.END -> optionList(PlannerCopy.END, back) { endChoices(state, actions, back) }
     PlannerLayer.ORDER -> LayerSlots(
         header = { OptionHeader(PlannerCopy.ORDER, back) },
         body = { OrderChoices(state, actions, back) },
     )
     PlannerLayer.STAY -> optionLayer(PlannerCopy.STAY_QUESTION, back) { StayChoices(state, actions, back) }
-    PlannerLayer.TIME -> optionLayer(PlannerCopy.TIME, back) { TimeChoices(state, actions, back) }
+    PlannerLayer.TIME -> optionLayer(PlannerCopy.TIME, back) { TimeChoices(state, actions, askTime, back) }
     PlannerLayer.PREFS -> optionLayer(PlannerCopy.PREFS, back) { PreferenceChoices(state, actions, back) }
 }
 
 private fun optionLayer(title: String, back: () -> Unit, content: @Composable ColumnScope.() -> Unit) = LayerSlots(
     header = { OptionHeader(title, back) },
     body = { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), content = content) },
+)
+
+/** Options with a row for every place. There may be hundreds, so only those in view are built and load their picture. */
+private fun optionList(title: String, back: () -> Unit, content: LazyListScope.() -> Unit) = LayerSlots(
+    header = { OptionHeader(title, back) },
+    body = { LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.m), content = content) },
 )
 
 @Composable
@@ -163,32 +157,40 @@ private fun GenerateAction(state: PlannerUiState, actions: PlannerActions) {
     if (state.isLoading) {
         PlanningInProgress(loadingRouteLabel(state), actions.onCancel)
     } else {
-        InkButton(PlannerCopy.GENERATE, actions.onGenerate, Modifier.fillMaxWidth(), enabled = state.canGenerate, icon = Icons.Rounded.Route)
-    }
-}
-
-@Composable
-private fun StartChoices(state: PlannerUiState, actions: PlannerActions, back: () -> Unit) {
-    val enabled = !state.isLoading
-    ChoiceRow(PlannerCopy.START_CURRENT, state.startsHere, { actions.onUseCurrentLocation(); back() }, enabled = enabled)
-    // A single place is where the trip goes, so it cannot begin there.
-    if (state.selectedPoints.size == 1) return
-    state.selectedPoints.forEach { point ->
-        PlaceChoice(
-            point,
-            selected = !state.startsHere && state.startPointId == point.id,
-            enabled = enabled,
-            onClick = { actions.onStartChange(point.id); back() },
+        InkButton(
+            PlannerCopy.GENERATE,
+            actions.onGenerate,
+            Modifier.fillMaxWidth(),
+            enabled = state.canGenerate,
+            icon = Icons.Rounded.Route,
         )
     }
 }
 
-/** One place to choose, with its picture and work: two places can carry the same name. */
-@Composable
-private fun PlaceChoice(point: PilgrimagePoint, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val place = placeNameOf(point.name)
-    ChoiceRow(place.name, selected, onClick, subtitle = place.work, enabled = enabled, leading = { Thumb(point.imageUrl) })
+private fun LazyListScope.startChoices(state: PlannerUiState, actions: PlannerActions, back: () -> Unit) {
+    val enabled = !state.isLoading
+    item(key = "start:here") {
+        ChoiceRow(PlannerCopy.START_CURRENT, state.startsHere, { actions.onUseCurrentLocation(); back() }, enabled = enabled)
+    }
+    // A single place is where the trip goes, so it cannot begin there.
+    if (state.selectedPoints.size == 1) return
+    placeChoices(state.selectedPoints, state.startPointId.takeIf { !state.startsHere }, enabled) { actions.onStartChange(it); back() }
 }
+
+/** The places to choose one from, each with its picture and work: two can carry the same name. */
+private fun LazyListScope.placeChoices(places: List<PilgrimagePoint>, chosenId: String?, enabled: Boolean, onChoose: (String) -> Unit) =
+    items(places, key = PilgrimagePoint::id) { point ->
+        val place = placeNameOf(point.name)
+        ChoiceRow(
+            place.name,
+            selected = point.id == chosenId,
+            onClick = { onChoose(point.id) },
+            modifier = rowMotion(),
+            subtitle = place.work,
+            enabled = enabled,
+            leading = { Thumb(point.imageUrl) },
+        )
+    }
 
 /** Who puts the places in order. The user's own order is shown right here, where it can also be changed. */
 @Composable
@@ -208,26 +210,17 @@ private fun OrderChoices(state: PlannerUiState, actions: PlannerActions, back: (
     }
 }
 
-@Composable
-private fun EndChoices(state: PlannerUiState, actions: PlannerActions, back: () -> Unit) {
+private fun LazyListScope.endChoices(state: PlannerUiState, actions: PlannerActions, back: () -> Unit) {
     val enabled = !state.isLoading
-    ChoiceRow(PlannerCopy.END_FREE, state.endPolicy == EndPolicy.OPEN, { actions.onEndPolicyChange(EndPolicy.OPEN); back() }, enabled = enabled)
-    ChoiceRow(
-        PlannerCopy.END_BACK,
-        state.endPolicy == EndPolicy.RETURN_TO_START,
-        { actions.onEndPolicyChange(EndPolicy.RETURN_TO_START); back() },
-        enabled = enabled,
-    )
-    if (state.selectedPoints.size == 1) return
-    SectionTitle(PlannerCopy.END_AT)
-    state.selectedPoints.filterNot { it.id == state.startPointId }.forEach { point ->
-        PlaceChoice(
-            point,
-            selected = state.endPolicy == EndPolicy.FIXED && state.fixedEndPointId == point.id,
-            enabled = enabled,
-            onClick = { actions.onFixedEndChange(point.id); back() },
-        )
+    val ends = listOf(PlannerCopy.END_FREE to EndPolicy.OPEN, PlannerCopy.END_BACK to EndPolicy.RETURN_TO_START)
+    items(ends, key = { (_, policy) -> "end:$policy" }) { (label, policy) ->
+        ChoiceRow(label, state.endPolicy == policy, { actions.onEndPolicyChange(policy); back() }, enabled = enabled)
     }
+    if (state.selectedPoints.size == 1) return
+    item(key = "end:title") { SectionTitle(PlannerCopy.END_AT) }
+    val places = state.selectedPoints.filterNot { it.id == state.startPointId }
+    val chosenId = state.fixedEndPointId.takeIf { state.endPolicy == EndPolicy.FIXED }
+    placeChoices(places, chosenId, enabled) { actions.onFixedEndChange(it); back() }
 }
 
 @Composable
@@ -243,85 +236,33 @@ private fun StayChoices(state: PlannerUiState, actions: PlannerActions, back: ()
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeChoices(state: PlannerUiState, actions: PlannerActions, back: () -> Unit) {
-    val context = LocalContext.current
+private fun TimeChoices(state: PlannerUiState, actions: PlannerActions, askTime: (TransitTimeMode) -> Unit, back: () -> Unit) {
     val zone = transitZone(state.transitZoneId)
     val enabled = !state.isLoading
     val amapTransit = state.transitProvider == MapProvider.AMAP
-    var pendingMode by remember { mutableStateOf<TransitTimeMode?>(null) }
-    var pendingDate by remember { mutableStateOf(state.transitDate) }
-    var showTime by remember { mutableStateOf(false) }
 
-    fun pick(mode: TransitTimeMode) {
+    fun leaveNow() {
         val now = LocalDateTime.now(zone).withSecond(0).withNano(0)
-        if (mode == TransitTimeMode.NOW) {
-            actions.onTransitScheduleChange(TransitTimeMode.NOW, now.toLocalDate(), now.toLocalTime())
-            back()
-        } else {
-            pendingDate = if (state.transitTimeMode == TransitTimeMode.NOW) now.toLocalDate() else state.transitDate
-            pendingMode = mode
-        }
+        actions.onTransitScheduleChange(TransitTimeMode.NOW, now.toLocalDate(), now.toLocalTime())
+        back()
     }
 
     if (isElsewhere(zone)) Notice(PlannerCopy.LOCAL_TIME)
-    ChoiceRow(PlannerCopy.NOW, state.transitTimeMode == TransitTimeMode.NOW, { pick(TransitTimeMode.NOW) }, enabled = enabled)
-    ChoiceRow(PlannerCopy.DEPART_AT, state.transitTimeMode == TransitTimeMode.DEPART_AT, { pick(TransitTimeMode.DEPART_AT) }, enabled = enabled)
+    ChoiceRow(PlannerCopy.NOW, state.transitTimeMode == TransitTimeMode.NOW, ::leaveNow, enabled = enabled)
+    ChoiceRow(
+        PlannerCopy.DEPART_AT,
+        state.transitTimeMode == TransitTimeMode.DEPART_AT,
+        { askTime(TransitTimeMode.DEPART_AT) },
+        enabled = enabled,
+    )
     ChoiceRow(
         PlannerCopy.ARRIVE_BY,
         state.transitTimeMode == TransitTimeMode.ARRIVE_BY,
-        { pick(TransitTimeMode.ARRIVE_BY) },
+        { askTime(TransitTimeMode.ARRIVE_BY) },
         subtitle = if (amapTransit) PlannerCopy.ARRIVE_BY_UNAVAILABLE else null,
         enabled = enabled && !amapTransit,
     )
-
-    val mode = pendingMode ?: return
-    if (!showTime) {
-        val today = LocalDate.now(zone)
-        val dates = remember(today) { transitSelectableDates(today) }
-        val dateState = rememberDatePickerState(
-            initialSelectedDateMillis = pendingDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-            selectableDates = dates,
-        )
-        DatePickerDialog(
-            onDismissRequest = { pendingMode = null },
-            confirmButton = {
-                DialogAction(
-                    PlannerCopy.NEXT,
-                    onClick = {
-                        pendingDate = Instant.ofEpochMilli(requireNotNull(dateState.selectedDateMillis)).atZone(ZoneOffset.UTC).toLocalDate()
-                        showTime = true
-                    },
-                    enabled = dateState.selectedDateMillis != null,
-                    primary = true,
-                )
-            },
-            dismissButton = { DialogAction(CommonCopy.CANCEL, { pendingMode = null }) },
-            shape = Shapes.dialog,
-        ) { DatePicker(state = dateState) }
-    } else {
-        val initial = if (state.transitTimeMode == TransitTimeMode.NOW) LocalTime.now(zone) else state.transitTime
-        val timeState = rememberTimePickerState(initial.hour, initial.minute, DateFormat.is24HourFormat(context))
-        val close = { showTime = false; pendingMode = null }
-        InkDialog(
-            onDismissRequest = close,
-            title = { Text(if (mode == TransitTimeMode.ARRIVE_BY) PlannerCopy.ARRIVE_BY else PlannerCopy.DEPART_AT) },
-            text = { TimePicker(state = timeState) },
-            confirmButton = {
-                DialogAction(
-                    PlannerCopy.CONFIRM,
-                    onClick = {
-                        actions.onTransitScheduleChange(mode, pendingDate, LocalTime.of(timeState.hour, timeState.minute))
-                        close()
-                        back()
-                    },
-                    primary = true,
-                )
-            },
-            dismissButton = { DialogAction(CommonCopy.CANCEL, close) },
-        )
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -386,20 +327,8 @@ internal fun objectiveLabel(objective: RouteObjective): String = when (objective
     RouteObjective.SHORTEST -> PlannerCopy.SHORTEST
 }
 
-private fun transitZone(id: String): ZoneId = runCatching { ZoneId.of(id) }.getOrDefault(ZoneOffset.UTC)
+internal fun transitZone(id: String): ZoneId = runCatching { ZoneId.of(id) }.getOrDefault(ZoneOffset.UTC)
 
 /** Whether clocks in [zone] show another time than the phone does. */
 private fun isElsewhere(zone: ZoneId): Boolean =
     Instant.now().let { now -> zone.rules.getOffset(now) != ZoneId.systemDefault().rules.getOffset(now) }
-
-@OptIn(ExperimentalMaterial3Api::class)
-private fun transitSelectableDates(today: LocalDate): SelectableDates {
-    val first = today.minusDays(TRANSIT_PAST_DAYS)
-    val last = today.plusDays(TRANSIT_FUTURE_DAYS)
-    val firstMillis = first.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-    val lastMillis = last.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-    return object : SelectableDates {
-        override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis in firstMillis..lastMillis
-        override fun isSelectableYear(year: Int): Boolean = year in first.year..last.year
-    }
-}

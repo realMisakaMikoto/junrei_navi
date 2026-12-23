@@ -40,6 +40,14 @@ class TripLabelsTest {
     }
 
     @Test
+    fun aTripStoppedAtItsLastPlaceIsSaidToBeDone() {
+        val stopped = stored(NavigationState.PLANNED, "a", "b", "c", "d")
+        assertEquals("走完了", tripStatus(stopped))
+        assertEquals("The way back is left", "已到 4 / 4", tripStatus(stopped.copy(endPolicy = EndPolicy.RETURN_TO_START)))
+        assertEquals("It is still there", "已到 4 / 4", tripStatus(stored(NavigationState.DWELLING, "a", "b", "c", "d")))
+    }
+
+    @Test
     fun aRowTellsTripsToTheSameWorkApart() {
         assertEquals("今天 · 步行 · 4 个地点 · 待出发", summary(today.atTime(0, 0)))
         assertEquals("昨天 · 步行 · 4 个地点 · 待出发", summary(today.minusDays(1).atTime(23, 59)))
@@ -50,9 +58,8 @@ class TripLabelsTest {
     private fun stored(state: NavigationState, vararg reached: String) =
         StoredTourV2.from(plan, NavigationProgress("t", completedPointIds = reached.toSet(), state = state))
 
-    private fun summary(savedAt: LocalDateTime): String = tripSummary(
-        TripRecord(SavedTour(StoredTourV2.from(plan, null), plan, null, routeNeedsRefresh = true), savedAt.atZone(zone).toInstant().toEpochMilli()),
-        today,
-        zone,
-    )
+    private fun summary(savedAt: LocalDateTime): String {
+        val trip = SavedTour(StoredTourV2.from(plan, null), plan, null, routeNeedsRefresh = true)
+        return tripSummary(TripRecord(trip, savedAt.atZone(zone).toInstant().toEpochMilli()), today, zone)
+    }
 }

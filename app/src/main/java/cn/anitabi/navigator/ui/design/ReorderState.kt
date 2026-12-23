@@ -139,7 +139,7 @@ internal class ReorderState(
     fun lift(key: Any): Boolean {
         if (rowInHand() != null) return false
         val placement = rows[key] ?: return false
-        val place = places[key] ?: return false
+        val place = placeOf(key) ?: return false
         // A row caught again on its way home is taken from where it is.
         held = HeldRow(key, placement, liftedAt = placement.top + offsetOf(key), place = place)
         lastTap = null
@@ -162,10 +162,13 @@ internal class ReorderState(
 
     /** Moves a row by one place with no finger on it, as its arrows and a screen reader do. */
     fun nudge(key: Any, by: Int) {
-        val place = places[key] ?: return
+        val place = placeOf(key) ?: return
         if (place !in allowed || place + by !in allowed || !lift(key)) return
         onMove(place, place + by)
-        rowInHand()?.isNudged = true
+        rowInHand()?.let { row ->
+            row.place = place + by
+            row.isNudged = true
+        }
         drop(key)
     }
 
@@ -181,6 +184,11 @@ internal class ReorderState(
         nudge(moving, by)
         // A new one even when the row can go no further: the time until the next tap begins again.
         lastTap = ArrowTap(moving, by, spot = top + row.height / 2f)
+    }
+
+    /** From here on every arrow moves its own row again. */
+    fun forgetTap() {
+        lastTap = null
     }
 
     /** How far from its place in the list a row is drawn. To be read while drawing. */
@@ -199,10 +207,13 @@ internal class ReorderState(
     suspend fun run(): Unit = coroutineScope {
         launch { snapshotFlow { speed().sign }.collectLatest { if (it != 0f) keepScrolling() } }
         launch { snapshotFlow { held?.takeIf(HeldRow::isReleased) }.collectLatest { row -> row?.let { settle(it) } } }
-        launch { snapshotFlow { lastTap }.collectLatest { if (it != null) forgetTap() } }
+        launch { snapshotFlow { lastTap }.collectLatest { if (it != null) forgetTapLater() } }
     }
 
     private fun rowInHand(): HeldRow? = held?.takeUnless(HeldRow::isReleased)
+
+    /** The place of a row. The one that was moved last has its new place before the list has shown it there. */
+    private fun placeOf(key: Any): Int? = held?.takeIf { it.key == key }?.place ?: places[key]
 
     /** A held row stays inside the window however far the finger goes, or where it was lifted. */
     private fun topOf(row: HeldRow): Float =
@@ -296,8 +307,8 @@ internal class ReorderState(
         row.placement.show()
     }
 
-    private suspend fun forgetTap() {
+    private suspend fun forgetTapLater() {
         delay(NEXT_TAP_MILLIS)
-        lastTap = null
+        forgetTap()
     }
 }
