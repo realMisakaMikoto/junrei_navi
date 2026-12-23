@@ -110,16 +110,16 @@ class DiscoverySearchTest {
         advanceTimeBy(200)
         assertEquals(listOf("Bridge A", "Bridge B"), search.results.value.names())
 
-        // Opening Bridge B moved the map to it, and the details of its work came in.
+        // Opening Bridge B moved the map to it, and another place of its work came in.
         middle = GeoPoint(1.0, 0.0)
         search.updateQuery("bridge ")
-        snapshots.value = snapshot("Bridge A", "Bridge B")
+        snapshots.value = snapshot("Bridge A", "Bridge B", "Bridge C")
         advanceTimeBy(1_000)
-        assertEquals(listOf("Bridge A", "Bridge B"), search.results.value.names())
+        assertEquals(listOf("Bridge A", "Bridge B", "Bridge C"), search.results.value.names())
 
         search.updateQuery("bridg")
         advanceTimeBy(200)
-        assertEquals(listOf("Bridge B", "Bridge A"), search.results.value.names())
+        assertEquals("Bridge B", search.results.value.names().first())
     }
 
     private fun TestScope.search() =

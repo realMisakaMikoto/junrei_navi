@@ -15,6 +15,9 @@ class SearchTextTest {
             listOf("静冈", "靜岡", "静岡"), listOf("青泽", "青澤", "青沢"), listOf("山县", "山縣", "山県"),
             listOf("北驿", "北驛", "北駅"), listOf("石桥", "石橋"), listOf("广场", "廣場", "広場"),
             listOf("国边", "國邊", "国辺"), listOf("龙滝", "龍瀧", "竜泷"),
+            listOf("青兔岛", "青兔島", "青兎島"), listOf("北窗", "北窓"), listOf("港俱乐部", "港俱樂部", "港倶楽部"),
+            listOf("真青桥", "眞青橋"), listOf("青渊", "青淵", "青渕"), listOf("港老铺", "港老鋪", "港老舖", "港老舗"),
+            listOf("北辆", "北輛", "北輌"), listOf("青睿山", "青叡山"), listOf("青台风", "青颱風", "青台風"), listOf("港团子", "港糰子", "港団子"),
         ).forEach { names -> assertEquals("$names", 1, names.map(::fold).distinct().size) }
         assertNotEquals(fold("青森"), fold("青林"))
     }
@@ -80,12 +83,14 @@ class SearchTextTest {
         assertEquals(SearchMatch.INSIDE, names.match(fold("wili")))
         assertNull(names.match(fold("light 港")))
         assertNull(searchNames(null, "★").match("a"))
+        assertEquals("in the second name", SearchMatch.WORD, searchNames("青沢", "Old Light").match("light"))
     }
 
     @Test
     fun aWordBeginsWhereTheAlphabetChanges() {
         assertEquals(SearchMatch.WORD, searchNames("JR港駅").match(fold("港")))
         assertEquals(SearchMatch.INSIDE, searchNames("北港駅").match(fold("港")))
+        assertEquals("the word begins after its linking kana", SearchMatch.WORD, searchNames("青沢 の灯台").match(fold("灯台")))
     }
 
     @Test

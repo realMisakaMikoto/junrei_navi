@@ -293,6 +293,24 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun `an answer that comes too late does not take the place of the next question`() = runTest(dispatcher) {
+        val search = search(drafts(), status = 200, body = NO_WORKS)
+        network.isSlow = true
+        listOf("one", "two").forEach { text ->
+            search.updateQuery(text)
+            search.search()
+            advanceUntilIdle()
+        }
+
+        network.underway.removeAt(0).run()
+        advanceUntilIdle()
+        assertEquals(BangumiSearch("two"), search.state.value.bangumi)
+        network.answer()
+        advanceUntilIdle()
+        assertEquals(BangumiSearch("two", BangumiStatus.ANSWERED), search.state.value.bangumi)
+    }
+
+    @Test
     fun `nothing is asked while nothing is typed`() = runTest(dispatcher) {
         val search = search(drafts(), status = 200, body = NO_WORKS)
         search.updateQuery("  ")
