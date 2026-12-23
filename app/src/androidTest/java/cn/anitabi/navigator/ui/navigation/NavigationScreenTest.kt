@@ -94,7 +94,7 @@ class NavigationScreenTest {
         show()
 
         composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).assertIsDisplayed()
-            .assertContentDescriptionContains("120 米后左转，进入合成路，然后右转")
+            .assertContentDescriptionContains(TURN_IN_WORDS)
         composeRule.onNodeWithTag(TestTags.NAVIGATION_HEADER).assertIsDisplayed()
         composeRule.onNodeWithText("下一站 合成站一").assertIsDisplayed()
         composeRule.onNodeWithText(NavigationCopy.SOURCE_GOOGLE).assertIsDisplayed()
@@ -104,6 +104,23 @@ class NavigationScreenTest {
 
         composeRule.onNodeWithText(NavigationCopy.END_NOW).performClick()
         composeRule.runOnIdle { assertEquals(listOf("stop"), done) }
+    }
+
+    @Test
+    fun aCardThatLiesOnTheTurnTellsItItself() {
+        show(size = DpSize(360.dp, 760.dp))
+        val handle = composeRule.onNodeWithTag(TestTags.SHEET_HANDLE)
+        handle.performClick()
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_CONTROL_PANEL).assertIsDisplayed()
+        composeRule.onNodeWithText(TURN_IN_WORDS).assertDoesNotExist()
+
+        handle.performClick()
+        composeRule.onNodeWithText(TURN_IN_WORDS).assertIsDisplayed()
+        composeRule.runOnIdle { state = state.copy(currentLocation = null) }
+        composeRule.onNodeWithText(NavigationCopy.WAITING_FOR_LOCATION).assertIsDisplayed()
+
+        handle.performClick()
+        composeRule.onNodeWithText(TURN_IN_WORDS).assertDoesNotExist()
     }
 
     @Test
@@ -267,8 +284,7 @@ class NavigationScreenTest {
         composeRule.mainClock.advanceTimeBy(1_000)
         composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).assertContentDescriptionContains(PROBLEM, substring = true)
         composeRule.mainClock.advanceTimeBy(9_000)
-        composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER)
-            .assertContentDescriptionContains("120 米后左转，进入合成路，然后右转")
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).assertContentDescriptionContains(TURN_IN_WORDS)
     }
 
     @Test
@@ -377,6 +393,7 @@ class NavigationScreenTest {
         val card = composeRule.onNodeWithTag(TestTags.NAVIGATION_HEADER).fetchSemanticsNode().boundsInRoot
         val banner = composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).fetchSemanticsNode().boundsInRoot
         assertTrue("the turn must not lie on the card", banner.left >= card.right)
+        composeRule.onNodeWithText(TURN_IN_WORDS).assertDoesNotExist()
     }
 
     @Test
@@ -514,6 +531,9 @@ class NavigationScreenTest {
 
     private companion object {
         const val PROBLEM = "合成的网络问题"
+
+        /** What is ahead in [onTheWay]. */
+        const val TURN_IN_WORDS = "120 米后左转，进入合成路，然后右转"
 
         /** With large text it takes three lines. */
         const val LONG_NAME = "《合成作品》· 合成神社前的长台阶旁边的路口"

@@ -167,11 +167,13 @@ internal fun NavigationScreen(
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = isSidePanel(maxWidth, maxHeight)
         val isLow = isTooLowForFooter(maxHeight, LocalDensity.current.fontScale, isInMapApp = plan.externalMap != null)
+        val detent = detents[detentKey] ?: defaultDetent(kind, state.isInHand, isLow)
         val slots = navigationSlots(
             shown, state, actions, showTransit = hasTransitJourney(plan), clock, cardPlace(wide), lowHeight = maxHeight.takeIf { isLow },
+            isBannerCovered = !wide && detent == PanelDetent.EXPANDED,
         )
         SheetScaffold(
-            detent = detents[detentKey] ?: defaultDetent(kind, state.isInHand, isLow),
+            detent = detent,
             onDetentChange = { detents[detentKey] = it },
             mediumRatio = SheetRatios.of(kind.key),
             wide = wide,

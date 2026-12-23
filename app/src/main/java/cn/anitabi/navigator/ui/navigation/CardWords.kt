@@ -29,6 +29,13 @@ internal fun cardInstruction(plan: TourPlan, state: NavigationRuntimeState): Str
     }
 }
 
+/**
+ * What the [banner] tells to do, for a card that lies on it and has to say so itself. Null for the
+ * ride under way: its timetable is on the card.
+ */
+internal fun bannerInWords(banner: NavigationBanner, plan: TourPlan, state: NavigationRuntimeState): String? =
+    banner.sentence.takeUnless { cardRide(plan, state)?.isUnderWay == true }
+
 private fun isWalkDirection(plan: TourPlan, state: NavigationRuntimeState): Boolean =
     state.progress?.state == NavigationState.NAVIGATING && !namesOnlyTheGoal(state.instruction) &&
         activeLeg(plan, state)?.vehicle() == TransitVehicle.WALK

@@ -38,14 +38,17 @@ internal data class NavigationBanner(
     val then: TurnKind? = null,
     val note: BannerNote? = null,
 ) {
-    /** Everything in one sentence for a screen reader. */
-    val description: String
+    /** What there is to do, in one sentence, as "120 米后左转，然后右转". */
+    val sentence: String
         get() {
             // The sign is only worth a word where the route service's own words leave it out.
             val turn = (sign as? BannerSign.Turn)?.kind?.let(GuidanceCopy::turn)?.takeUnless { it in text }
             val what = (listOfNotNull(turn, text) + more).joinToString("，")
-            return listOfNotNull(withFigure(what), then?.let(GuidanceCopy::then), note?.text).joinToString("，")
+            return listOfNotNull(withFigure(what), then?.let(GuidanceCopy::then)).joinToString("，")
         }
+
+    /** Everything on the banner, for a screen reader. */
+    val description: String get() = listOfNotNull(sentence, note?.text).joinToString("，")
 
     private fun withFigure(what: String): String = when {
         figure == null -> what
