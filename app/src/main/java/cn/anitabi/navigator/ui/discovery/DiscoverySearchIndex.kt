@@ -52,12 +52,7 @@ class DiscoverySearchIndex(
      * begin with it, those with a word that does, and the rest; among equals the works and cities
      * with more places, and the places nearer to [near].
      */
-    fun search(
-        query: String,
-        complete: Boolean = this.complete,
-        near: GeoPoint? = null,
-        checkCancellation: () -> Unit = {},
-    ): DiscoverySearchResults {
+    fun search(query: String, near: GeoPoint? = null, checkCancellation: () -> Unit = {}): DiscoverySearchResults {
         val wanted = foldSearchText(query).text
         if (wanted.isEmpty()) return DiscoverySearchResults(complete = complete, query = query.trim())
         return DiscoverySearchResults(

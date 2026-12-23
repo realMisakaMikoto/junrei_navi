@@ -632,7 +632,7 @@ class DiscoveryViewModel(
     /** A new search: its list starts at the top, wherever the last one was left. */
     fun openSearch() {
         search.prepare()
-        changePanel { it.copy(presentations = it.presentations - DiscoveryPanel.Search.key).open(DiscoveryPanel.Search) }
+        changePanel { it.forget(DiscoveryPanel.Search).open(DiscoveryPanel.Search) }
     }
     fun openTrip() = open(DiscoveryPanel.Trip)
     fun openTrips() = open(DiscoveryPanel.Trips)

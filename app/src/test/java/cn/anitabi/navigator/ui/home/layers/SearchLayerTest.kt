@@ -1,14 +1,9 @@
 package cn.anitabi.navigator.ui.home.layers
 
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.runtime.AbstractApplier
-import androidx.compose.runtime.BroadcastFrameClock
-import androidx.compose.runtime.Composition
-import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.data.discovery.DiscoverySnapshot
@@ -16,6 +11,7 @@ import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.discovery.DiscoverySearchResults
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
+import cn.anitabi.navigator.ui.effectsTest
 import cn.anitabi.navigator.ui.home.HomeActions
 import cn.anitabi.navigator.ui.home.HomeUi
 import cn.anitabi.navigator.ui.home.SEARCH_GROUP_LIMIT
@@ -24,11 +20,9 @@ import cn.anitabi.navigator.ui.home.SearchPage
 import cn.anitabi.navigator.ui.home.SearchRow
 import cn.anitabi.navigator.ui.search.SearchUiState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -81,6 +75,7 @@ class SearchLayerTest {
         frame()
         assertEquals(emptyList<String>(), notes())
         advanceTimeBy(1)
+        runCurrent()
         frame()
         assertEquals(listOf(CommonCopy.LOADING), notes())
         found("abc")
@@ -143,36 +138,12 @@ class SearchLayerTest {
 
     private fun places() = page.rows.count { it is SearchRow.Place }
 
-    /** Composes the page as the card does; `frame` brings it up to date with what has changed since the last one. */
-    private fun pageTest(body: TestScope.(frame: () -> Unit) -> Unit) = runTest {
-        val clock = BroadcastFrameClock()
-        val recomposer = Recomposer(coroutineContext + clock)
-        val running = launch(clock) { recomposer.runRecomposeAndApplyChanges() }
-        val composition = Composition(NoTree, recomposer)
-        composition.setContent {
+    /** The page as the card composes it. */
+    private fun pageTest(body: TestScope.(frame: () -> Unit) -> Unit) = effectsTest(
+        content = {
             page = rememberSearchPage(LayerContext(ui, HomeActions(), emptyMap()) {}, shownInFull)
             StartAtTheTop(page.query, list)
-        }
-        val frame = {
-            runCurrent()
-            Snapshot.sendApplyNotifications()
-            runCurrent()
-            clock.sendFrame(testScheduler.currentTime)
-            runCurrent()
-        }
-        frame()
-        body(frame)
-        composition.dispose()
-        recomposer.cancel()
-        running.join()
-    }
-
-    /** Only what the page remembers is of interest here, and there is nothing to keep of what it draws. */
-    private object NoTree : AbstractApplier<Unit>(Unit) {
-        override fun insertTopDown(index: Int, instance: Unit) = Unit
-        override fun insertBottomUp(index: Int, instance: Unit) = Unit
-        override fun remove(index: Int, count: Int) = Unit
-        override fun move(from: Int, to: Int, count: Int) = Unit
-        override fun onClear() = Unit
-    }
+        },
+        body = body,
+    )
 }

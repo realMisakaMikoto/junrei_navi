@@ -85,11 +85,12 @@ class DiscoverySearchIndexTest {
     }
 
     @Test
-    fun completenessCanUpdateWithoutRebuildingUnchangedSearchEntries() {
-        val index = DiscoverySearchIndex(snapshot().copy(endVersionVerified = false))
+    fun completenessFollowsTheSnapshotWhoseNamesWereTakenOver() {
+        val unverified = snapshot().copy(endVersionVerified = false)
+        val index = DiscoverySearchIndex(unverified)
 
         assertFalse(index.search("alpha").complete)
-        val current = index.search("alpha", complete = true)
+        val current = DiscoverySearchIndex(unverified.copy(endVersionVerified = true), index).search("alpha")
         assertTrue(current.complete)
         assertEquals(listOf(101L), current.subjects.map { it.id })
     }
@@ -101,7 +102,7 @@ class DiscoverySearchIndexTest {
         val result = index.search(" \n\t ")
         assertTrue(result.isEmpty)
         assertTrue(result.complete)
-        assertFalse(index.search("", complete = false).complete)
+        assertFalse(DiscoverySearchIndex(snapshot().copy(endVersionVerified = false)).search("").complete)
     }
 
     @Test(expected = CancellationException::class)
