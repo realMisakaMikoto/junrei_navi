@@ -260,12 +260,27 @@ class HomeModelTest {
         val found = loaded.copy(location = here)
         assertEquals("the list is not switched on yet", HomeNearby.Looking, homeNearby(found))
         assertEquals("nothing is measured yet", HomeNearby.Looking, homeNearby(found.copy(nearby = true)))
-        // Without places there is a result as well, and it says nothing about what is near.
-        val nothing = found.copy(nearby = true, nearbyResult = DiscoveryNearbyResult(DiscoveryNearbyKey(0, here, emptySet()), emptyList()))
-        assertEquals(HomeNearby.Looking, homeNearby(nothing.copy(data = DiscoveryState())))
-        assertEquals(null, homeNearby(nothing.copy(data = DiscoveryState(initialized = true))))
-        assertEquals(HomeNearby.None, homeNearby(nothing))
+        assertEquals(HomeNearby.None, homeNearby(found.copy(nearby = true, nearbyResult = nothingNear(here))))
     }
+
+    @Test fun nothingIsSaidAboutNearbyPlacesWhileThePhoneHasNone() {
+        val here = GeoPoint(1.0, 2.0)
+        val withoutPosition = DiscoveryUiState()
+        val locating = withoutPosition.copy(locating = true)
+        // Without places there is a result as well, and it says nothing about what is near.
+        val located = withoutPosition.copy(location = here, nearby = true, nearbyResult = nothingNear(here))
+        val data = mapOf(
+            "read from the phone" to DiscoveryState(),
+            "asked for" to DiscoveryState(initialized = true, refreshing = true),
+            "without a network" to DiscoveryState(initialized = true, error = DiscoveryError.NETWORK),
+        )
+        data.forEach { (name, state) ->
+            // Whoever switches the location on then would see the question go away and nothing come of it.
+            listOf(withoutPosition, locating, located).forEach { assertEquals(name, null, homeNearby(it.copy(data = state))) }
+        }
+    }
+
+    private fun nothingNear(here: GeoPoint) = DiscoveryNearbyResult(DiscoveryNearbyKey(0, here, emptySet()), emptyList())
 
     @Test fun nearbyListsTheNearestAndNothingFarAway() {
         val here = GeoPoint(1.0, 2.0)

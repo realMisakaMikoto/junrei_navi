@@ -210,7 +210,7 @@ internal sealed interface HomeNearby {
     /** There is no position, and nobody is asking for one right now. */
     data object Off : HomeNearby
 
-    /** The position, the places or the distances between them are still on their way. */
+    /** The position or the distances to the places are still on their way. */
     data object Looking : HomeNearby
 
     data object None : HomeNearby
@@ -218,12 +218,11 @@ internal sealed interface HomeNearby {
     data class Found(val entries: List<DiscoveryNearbyEntry>) : HomeNearby
 }
 
-/** Null when there are no places to look among; the card then says that they could not be loaded. */
+/** Null while there are no places to look among; the card then says that they are loading or did not load. */
 internal fun homeNearby(discovery: DiscoveryUiState): HomeNearby? {
+    if (!discovery.data.indexAvailable) return null
     if (discovery.location == null) return if (discovery.locating) HomeNearby.Looking else HomeNearby.Off
-    if (homeDataStatus(discovery.data) == HomeDataStatus.FAILED) return null
-    val measured = discovery.shownNearby
-    if (measured == null || !discovery.data.indexAvailable) return HomeNearby.Looking
+    val measured = discovery.shownNearby ?: return HomeNearby.Looking
     // The nearest come first.
     val near = measured.entries.asSequence().takeWhile { it.distanceMeters <= HOME_NEARBY_METERS }.take(HOME_NEARBY_LIMIT).toList()
     return if (near.isEmpty()) HomeNearby.None else HomeNearby.Found(near)
