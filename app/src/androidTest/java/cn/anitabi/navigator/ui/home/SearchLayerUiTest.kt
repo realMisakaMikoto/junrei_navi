@@ -51,6 +51,9 @@ import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
 import cn.anitabi.navigator.ui.copy.SearchCopy
 import cn.anitabi.navigator.ui.discovery.DiscoveryCity
+import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyEntry
+import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyKey
+import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyResult
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoverySearchResults
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
@@ -204,6 +207,28 @@ class SearchLayerUiTest {
 
         home.back()
         composeRule.onNodeWithText(shot(piers.size)).assertIsDisplayed()
+    }
+
+    @Test
+    fun theOtherListsOfPlacesTellThemApartAsWell() {
+        val home = SearchHome()
+        val here = GeoPoint(0.0, 0.0)
+        val two = piers.take(2).map { it.id }
+        home.discovery = home.discovery.copy(
+            location = here,
+            nearby = true,
+            nearbyResult = DiscoveryNearbyResult(DiscoveryNearbyKey(0, here, emptySet()), two.map { DiscoveryNearbyEntry(it, 120.0) }),
+            overlapIds = two,
+        )
+        show(home)
+        listOf(1, 2).forEach { episode ->
+            val row = hasText("${CommonCopy.straightDistance(120.0)} · ${shot(episode)}")
+            list().performScrollToNode(row)
+            composeRule.onNode(row).assertIsDisplayed()
+        }
+        // On the map the two share one dot, and a tap on it lists them.
+        home.open(DiscoveryPanel.Overlap)
+        listOf(1, 2).forEach { composeRule.onNodeWithText(shot(it)).assertIsDisplayed() }
     }
 
     @Test

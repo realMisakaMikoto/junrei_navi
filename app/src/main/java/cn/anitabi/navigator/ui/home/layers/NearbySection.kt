@@ -8,7 +8,9 @@ import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.NoticeAction
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.rowMotion
+import cn.anitabi.navigator.ui.discovery.namesakesAmong
 import cn.anitabi.navigator.ui.home.HomeNearby
+import cn.anitabi.navigator.ui.home.placeLine
 
 /** The one row that stands in for the places while there are none to show. */
 private const val STATUS_KEY = "nearby-status"
@@ -36,12 +38,13 @@ internal fun LazyListScope.nearbySection(ctx: LayerContext, nearby: HomeNearby) 
 
 private fun LazyListScope.nearbyRows(ctx: LayerContext, nearby: HomeNearby.Found) {
     val rows = nearby.entries.mapNotNull { entry -> ctx.discovery.pointsById[entry.pointId]?.let { it to entry.distanceMeters } }
+    val namesakes = namesakesAmong(rows.map { it.first })
     items(rows, key = { "nearby:" + it.first.id }) { (point, meters) ->
         val subject = ctx.subjects[point.subjectId]
         SpotRow(
             id = point.id,
             title = point.displayName,
-            subtitle = listOfNotNull(CommonCopy.straightDistance(meters), subject?.name).joinToString(" · "),
+            subtitle = listOfNotNull(CommonCopy.straightDistance(meters), placeLine(point, namesakes, ctx.subjects)).joinToString(" · "),
             imageUrl = point.imageUrl,
             selected = point.id in ctx.selectedIds,
             color = workColor(subject?.color, point.subjectId),

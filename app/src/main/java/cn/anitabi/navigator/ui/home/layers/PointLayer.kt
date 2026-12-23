@@ -54,7 +54,9 @@ import cn.anitabi.navigator.ui.design.WorkDot
 import cn.anitabi.navigator.ui.design.bleed
 import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.discovery.DiscoveryImageViewer
-import cn.anitabi.navigator.ui.home.episodeNumber
+import cn.anitabi.navigator.ui.discovery.namesakesAmong
+import cn.anitabi.navigator.ui.home.placeLine
+import cn.anitabi.navigator.ui.home.sceneBadge
 import cn.anitabi.navigator.ui.theme.NumericTextStyle
 
 internal fun pointLayer(ctx: LayerContext, pointId: String): LayerSlots {
@@ -94,7 +96,7 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?) {
             return@LazyColumn
         }
         val subject = ctx.subjects[point.subjectId]
-        val scene = CommonCopy.episodeBadge(episodeNumber(point.episode), point.timecodeSeconds?.toInt())
+        val scene = sceneBadge(point)
         item(key = "screenshot") {
             if (point.imageUrl != null) Screenshot(point.imageUrl, point.displayName, rowMotion(), onClick = { viewer = true })
             else Notice(PointCopy.NO_IMAGE, rowMotion())
@@ -176,6 +178,7 @@ private fun SceneRow(work: String, color: Color, scene: String?, onClick: () -> 
 
 internal fun overlapLayer(ctx: LayerContext): LayerSlots {
     val points = ctx.discovery.overlapIds.mapNotNull(ctx.discovery.pointsById::get)
+    val namesakes = namesakesAmong(points)
     return LayerSlots(
         header = { SheetHeader(PointCopy.overlap(points.size), closeLabel = CommonCopy.CLOSE, onClose = ctx.actions.onBack) },
         body = {
@@ -187,7 +190,7 @@ internal fun overlapLayer(ctx: LayerContext): LayerSlots {
                     SpotRow(
                         id = point.id,
                         title = point.displayName,
-                        subtitle = subject?.name,
+                        subtitle = placeLine(point, namesakes, ctx.subjects),
                         imageUrl = point.imageUrl,
                         selected = point.id in ctx.selectedIds,
                         color = workColor(subject?.color, point.subjectId),

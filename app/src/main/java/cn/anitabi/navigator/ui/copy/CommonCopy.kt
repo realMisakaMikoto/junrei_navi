@@ -25,7 +25,7 @@ object CommonCopy {
 
     fun points(n: Int) = "$n 个地点"
     fun trips(n: Int) = "$n 个行程"
-    fun episode(n: Int) = "第 $n 话"
+    fun episode(n: Number) = "第 $n 话"
 
     /** Badge on screenshots, for example "EP03 08:12". */
     fun episodeBadge(episode: Int?, timecodeSeconds: Int?): String? {

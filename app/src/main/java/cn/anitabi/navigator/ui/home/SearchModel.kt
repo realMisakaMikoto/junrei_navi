@@ -95,7 +95,7 @@ internal fun searchResultPage(
         status?.let(::add)
         addGroup(SearchGroup.WORKS, results.subjects, unfolded) { SearchRow.Work("work:${it.id}", it) }
         addGroup(SearchGroup.CITIES, results.cities, unfolded) { SearchRow.City(it) }
-        addGroup(SearchGroup.POINTS, results.points, unfolded) { SearchRow.Place(it, placeLine(it, results, subjects)) }
+        addGroup(SearchGroup.POINTS, results.points, unfolded) { SearchRow.Place(it, placeLine(it, results.namesakes, subjects)) }
         notFound?.let(::add)
         addAll(bangumiRows(typed, asked, subjects, saidAbove = notFound != null))
     }
@@ -104,10 +104,6 @@ internal fun searchResultPage(
 
 /** The cities to choose from. A city whose name is written in several ways is one of them, as it is among the results. */
 internal fun citiesToVisit(subjects: List<DiscoverySubject>): List<HomeCity> = homeCities(subjects) { foldSearchText(it).text }
-
-/** "Test City · 12 个地点" under a work, wherever it is listed. */
-internal fun workLine(subject: DiscoverySubject): String =
-    listOfNotNull(subject.city, CommonCopy.points(subject.pointIds.size)).joinToString(" · ")
 
 private fun missingPlaces(data: DiscoveryState): SearchRow.Note? = when (homeDataStatus(data)) {
     HomeDataStatus.LOADING -> SearchRow.Note(STATUS_KEY, CommonCopy.LOADING)
@@ -136,22 +132,6 @@ private fun <T> MutableList<SearchRow>.addGroup(group: SearchGroup, found: List<
     add(SearchRow.Title(titleKey(group), group.title(found.size)))
     (if (showsAll) found else found.take(SEARCH_GROUP_LIMIT)).mapTo(this, row)
     if (!showsAll) add(SearchRow.More(group, group.showAll(found.size)))
-}
-
-/**
- * The work a place belongs to. What tells the place from another one of that work with the same
- * name comes before it, because the end of a long line is cut.
- */
-private fun placeLine(point: DiscoveryPoint, results: DiscoverySearchResults, subjects: Map<Long, DiscoverySubject>): String? {
-    val shot = if (point.id in results.namesakes) whichShot(point) else null
-    return listOfNotNull(shot, subjects[point.subjectId]?.name).joinToString(" · ").ifEmpty { null }
-}
-
-/** "第 3 话 · 08:12" as far as it is known, or else the group the place is in. */
-private fun whichShot(point: DiscoveryPoint): String? {
-    val episode = episodeNumber(point.episode)?.let(CommonCopy::episode) ?: point.episode?.takeIf(String::isNotBlank)
-    val time = point.timecodeSeconds?.let { CommonCopy.timecode(it.toInt()) }
-    return listOfNotNull(episode, time).joinToString(" · ").ifEmpty { point.groupName?.takeIf(String::isNotBlank) }
 }
 
 /** Said once, and only when everyone who was asked has answered for the text in the field. */

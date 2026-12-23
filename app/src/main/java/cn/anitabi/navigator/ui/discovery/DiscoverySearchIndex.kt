@@ -18,11 +18,13 @@ data class DiscoverySearchResults(
 ) {
     val isEmpty: Boolean get() = subjects.isEmpty() && points.isEmpty() && cities.isEmpty()
 
-    /** The places that share their name with another one of the same work, as several shots of one spot do. */
-    val namesakes: Set<String> = points.groupBy { it.subjectId to it.displayName }.values
-        .filter { it.size > 1 }
-        .flatMapTo(hashSetOf()) { same -> same.map { it.id } }
+    val namesakes: Set<String> = namesakesAmong(points)
 }
+
+/** The places that share their name with another one of the same work, as several shots of one spot do. */
+internal fun namesakesAmong(points: List<DiscoveryPoint>): Set<String> = points.groupBy { it.subjectId to it.displayName }.values
+    .filter { it.size > 1 }
+    .flatMapTo(hashSetOf()) { same -> same.map { it.id } }
 
 /**
  * The folded names of everything that can be found, built for each published detail snapshot, never

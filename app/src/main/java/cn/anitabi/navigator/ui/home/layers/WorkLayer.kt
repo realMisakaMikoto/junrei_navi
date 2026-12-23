@@ -28,8 +28,8 @@ import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.rowMotion
-import cn.anitabi.navigator.ui.home.episodeNumber
 import cn.anitabi.navigator.ui.home.hasEpisodes
+import cn.anitabi.navigator.ui.home.spotTiming
 import cn.anitabi.navigator.ui.home.subjectGroups
 import cn.anitabi.navigator.ui.home.unselectedPoints
 
@@ -132,12 +132,6 @@ private fun WorkBody(ctx: LayerContext, subjectId: Long, points: List<DiscoveryP
         }
     }
 }
-
-/** "第 3 话 · 08:12" when the data has it. */
-internal fun spotTiming(point: DiscoveryPoint): String? = listOfNotNull(
-    episodeNumber(point.episode)?.let(CommonCopy::episode),
-    point.timecodeSeconds?.let { CommonCopy.timecode(it.toInt()) },
-).joinToString(" · ").ifBlank { null }
 
 internal fun remoteWorkLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
     val work = ctx.ui.selection.remoteWorks[subjectId]
