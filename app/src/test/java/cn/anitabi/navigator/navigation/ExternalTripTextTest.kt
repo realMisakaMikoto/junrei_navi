@@ -56,6 +56,18 @@ class ExternalTripTextTest {
     }
 
     @Test
+    fun `without a stay the next leg follows the arrival and not the end of a stay`() {
+        val next = progress(NavigationState.NEXT_STOP)
+        val withoutStay = plan().copy(dwellMinutes = 0)
+
+        assertEquals("已到 一号，可以开始下一段", externalTripInstruction(withoutStay, next))
+        assertEquals(ExternalMapCopy.STATUS_REACHED, overlayText(withoutStay, next, targetDistanceMeters = 20.0).status)
+        val withStay = plan().copy(dwellMinutes = 15)
+        assertEquals(ExternalMapCopy.LEAVE_NOW, externalTripInstruction(withStay, next))
+        assertEquals(ExternalMapCopy.STATUS_NEXT, overlayText(withStay, next, targetDistanceMeters = 20.0).status)
+    }
+
+    @Test
     fun `folded into the ball the window still says when the user is needed`() {
         val balls = NavigationState.entries.associateWith { overlayText(plan(), progress(it), targetDistanceMeters = null).ball }
 

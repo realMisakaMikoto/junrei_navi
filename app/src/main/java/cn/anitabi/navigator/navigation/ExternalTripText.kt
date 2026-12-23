@@ -52,7 +52,7 @@ internal fun externalTripInstruction(plan: TourPlan, progress: NavigationProgres
         NavigationState.NAVIGATING -> ExternalMapCopy.heading(target, app)
         NavigationState.ARRIVING -> ExternalMapCopy.arriving(target)
         NavigationState.DWELLING -> ExternalMapCopy.staying(target)
-        NavigationState.NEXT_STOP -> ExternalMapCopy.LEAVE_NOW
+        NavigationState.NEXT_STOP -> if (plan.dwellMinutes > 0) ExternalMapCopy.LEAVE_NOW else ExternalMapCopy.reached(target)
         NavigationState.COMPLETED -> ExternalMapCopy.FINISHED
         NavigationState.ENDED -> ExternalMapCopy.ENDED
     }
@@ -86,7 +86,7 @@ internal fun overlayText(plan: TourPlan, progress: NavigationProgress, targetDis
     val status = when (progress.state) {
         NavigationState.ARRIVING -> ExternalMapCopy.STATUS_ARRIVING
         NavigationState.DWELLING -> ExternalMapCopy.STAYING
-        NavigationState.NEXT_STOP -> ExternalMapCopy.STATUS_NEXT
+        NavigationState.NEXT_STOP -> if (plan.dwellMinutes > 0) ExternalMapCopy.STATUS_NEXT else ExternalMapCopy.STATUS_REACHED
         else -> ExternalMapCopy.plannedBy(app)
     }
     val summary = ExternalMapCopy.overlaySummary(legNumber, legCount, distance)

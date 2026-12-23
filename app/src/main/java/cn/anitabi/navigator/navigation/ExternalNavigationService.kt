@@ -11,7 +11,6 @@ import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import cn.anitabi.navigator.AnitabiApplication
-import cn.anitabi.navigator.MainActivity
 import cn.anitabi.navigator.R
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
@@ -245,6 +244,10 @@ class ExternalNavigationService : Service() {
     }
 
     private suspend fun handOff(request: HandoffRequest, reply: HandoffReply) {
+        if (isAlreadyOver(request.tourId)) {
+            reply.done(isTripOver = request.mode != HandoffMode.END)
+            return
+        }
         if (request.mode == HandoffMode.END) {
             end(request.tourId)
             reply.done(isTripOver = false)
@@ -276,6 +279,10 @@ class ExternalNavigationService : Service() {
             reply.open(requireNotNull(current.plan.externalMap), legUrl(current.plan, next.progress))
         }
     }
+
+    /** The last stay may run out while a question is open. What was asked for has then happened by itself. */
+    private suspend fun isAlreadyOver(tourId: String?): Boolean =
+        tourId != null && trip?.plan?.id != tourId && repository.get(tourId)?.progress?.isOver == true
 
     private fun legUrl(plan: TourPlan, progress: NavigationProgress): String {
         val leg = plan.legs[progress.legIndex]
@@ -318,6 +325,8 @@ class ExternalNavigationService : Service() {
 
     private fun finish(ended: Trip) {
         ActiveNavigationStore.clear(this, ended.plan.id)
+        // After a restart of the phone a notification still offers to go on with this trip.
+        NavigationRestoreReceiver.cancelRestoreEntry(this)
         letGo()
     }
 
@@ -338,7 +347,10 @@ class ExternalNavigationService : Service() {
             lock.withLock {
                 if (trip != null) return@withLock
                 overlay.remove()
-                if (stopSelfResult(handledStartId)) stopForeground(STOP_FOREGROUND_REMOVE)
+                if (!stopSelfResult(handledStartId)) return@withLock
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                // A service that was not allowed to the foreground showed it as an ordinary notification.
+                notificationManager().cancel(NOTIFICATION_ID)
             }
         }
     }
@@ -477,13 +489,3 @@ class ExternalNavigationService : Service() {
             Intent(context, ExternalNavigationService::class.java).setAction(action).putExtra(EXTRA_TOUR_ID, tourId)
     }
 }
-
-/** Brings the app to the front as it was left, or with the end of the trip that has just been finished. */
-internal fun openAppIntent(context: Context, finishedTourId: String? = null): Intent = Intent(context, MainActivity::class.java)
-    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    .putExtra(EXTRA_FINISHED_TOUR_ID, finishedTourId)
-
-/** The trip whose end the app is to show, if it was opened for that. */
-internal val Intent.finishedTourId: String? get() = getStringExtra(EXTRA_FINISHED_TOUR_ID)
-
-private const val EXTRA_FINISHED_TOUR_ID = "finished_tour_id"
