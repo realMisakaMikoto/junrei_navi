@@ -81,7 +81,16 @@ internal class NavigationActions(
     val onDismissBackgroundTip: () -> Unit = {},
     /** Goes on with a trip that waits. */
     val onResume: () -> Unit = {},
-)
+) {
+    /** The same without everything that ends the trip or moves it on. */
+    fun withoutSteps() = NavigationActions(
+        onBack = onBack,
+        onRefreshTransit = onRefreshTransit,
+        onEditFuture = onEditFuture,
+        onOpenBackgroundSettings = onOpenBackgroundSettings,
+        onDismissBackgroundTip = onDismissBackgroundTip,
+    )
+}
 
 /**
  * Card slots for the navigation screen. The header tells what counts right now and stays visible

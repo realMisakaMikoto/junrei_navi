@@ -62,6 +62,7 @@ import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.navigation.Guidance
 import cn.anitabi.navigator.core.region.localZone
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.ui.NoWebApp
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.assertIsWhole
@@ -238,6 +239,25 @@ class NavigationScreenTest {
         composeRule.onNodeWithText(NavigationCopy.GO_ON).assertIsDisplayed().performClick()
         composeRule.onNodeWithText(NavigationCopy.END_NOW).assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(listOf("leave"), done) }
+    }
+
+    @Test
+    fun aTapForTheButtonBeforeDoesNotEndTheTrip() {
+        state = beforeRide().let { it.copy(progress = it.progress?.copy(state = NavigationState.NAVIGATING)) }
+        show(size = DpSize(360.dp, 760.dp))
+        composeRule.onNodeWithText(NavigationCopy.ARRIVED).assertIsDisplayed()
+
+        // The app has noticed the arrival by itself, and the card of the place comes with other buttons.
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnIdle { state = beforeRide() }
+        composeRule.mainClock.advanceTimeBy(A_MOMENT_MILLIS / 5)
+        composeRule.onNodeWithText(NavigationCopy.END_NOW).performClick()
+        composeRule.mainClock.advanceTimeBy(A_MOMENT_MILLIS)
+        composeRule.runOnIdle { assertEquals(emptyList<String>(), done) }
+
+        composeRule.onNodeWithText(NavigationCopy.END_NOW).performClick()
+        composeRule.mainClock.advanceTimeBy(A_MOMENT_MILLIS)
+        composeRule.runOnIdle { assertEquals(listOf("stop"), done) }
     }
 
     @Test
@@ -465,10 +485,12 @@ class NavigationScreenTest {
         composeRule.onNodeWithText(ExternalMapCopy.CONFIRM_ARRIVAL).assertIsDisplayed().performClick()
 
         composeRule.runOnIdle { state = state.copy(progress = state.progress?.copy(state = NavigationState.NAVIGATING)) }
+        composeRule.mainClock.advanceTimeBy(A_MOMENT_MILLIS)
         assertEquals("the buttons keep their places", mapAppFirst.left, openMapApp.getUnclippedBoundsInRoot().left)
         openMapApp.performClick()
 
         composeRule.runOnIdle { state = state.copy(isRunning = false, progress = state.progress?.copy(isPaused = true)) }
+        composeRule.mainClock.advanceTimeBy(A_MOMENT_MILLIS)
         openMapApp.assertDoesNotExist()
         composeRule.onNodeWithText(ExternalMapCopy.RESUME).assertIsDisplayed().performClick()
         composeRule.runOnIdle { assertEquals(listOf("ARRIVE", "OPEN", "go on"), done) }
@@ -580,11 +602,6 @@ class NavigationScreenTest {
         assertEquals("Cut off", node.size.height.toFloat(), node.boundsInRoot.height, 1f)
     }
 
-    /** A phone on which nothing can show a web page. */
-    private object NoWebApp : UriHandler {
-        override fun openUri(uri: String) = throw IllegalArgumentException("Can't open $uri.")
-    }
-
     private companion object {
         const val PROBLEM = "合成的网络问题"
 
@@ -594,6 +611,9 @@ class NavigationScreenTest {
         /** With large text it takes three lines. */
         const val LONG_NAME = "《合成作品》· 合成神社前的长台阶旁边的路口"
         const val NEXT_LEG_METERS = 280.0
+
+        /** Longer than the card holds taps back after its buttons have changed. */
+        const val A_MOMENT_MILLIS = 1_000L
 
         /** A ride that is over by now. */
         const val LEFT_AT = "2026-12-20T09:00:00+09:00"

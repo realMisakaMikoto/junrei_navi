@@ -159,13 +159,14 @@ internal fun NavigationScreen(
     val zone = remember(plan, headedForId(plan, state), activeLegIndex(plan, state), classify) { placeZone(plan, state, classify) }
     val clock = remember(zone) { PlaceClock(zone) }
     val shown = remember(plan, zone) { plan.withRideZones(zone) }
+    val meantNow = actionsMeantNow(plan, state, actions)
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = isSidePanel(maxWidth, maxHeight)
         val isLow = isTooLowForFooter(maxHeight, LocalDensity.current.fontScale, isInMapApp = plan.externalMap != null)
         val moment = cardMoment(kind, state.isInHand, isLow)
         val detent = detents[moment] ?: defaultDetent(kind, state.isInHand, isLow)
         val slots = navigationSlots(
-            shown, state, actions, showTransit = hasTransitJourney(plan), clock, cardPlace(wide), lowHeight = maxHeight.takeIf { isLow },
+            shown, state, meantNow, showTransit = hasTransitJourney(plan), clock, cardPlace(wide), lowHeight = maxHeight.takeIf { isLow },
             isBannerCovered = !wide && detent == PanelDetent.EXPANDED,
         )
         SheetScaffold(
