@@ -182,12 +182,24 @@ class HomeModelTest {
             ),
             selectedPointIds = setOf("1::a", "2::c"),
         )
-        val groups = tripGroups(selection)
+        val groups = tripGroups(selection, onMap = emptyMap())
         assertEquals(listOf(1L, 2L), groups.map { it.subjectId })
         assertEquals("Work one", groups[0].title)
         assertEquals("Two", groups[1].title)
         assertEquals(listOf("1::a"), groups[0].points.map { it.id })
         assertEquals("S-a", groups[0].points.single().name)
+    }
+
+    @Test fun theShotsOfOnePlaceAreToldApartInTheTrip() {
+        val chosen = listOf("a", "b", "gone").map { PilgrimagePoint(it, "Pier", GeoPoint(1.0, 2.0)) }
+        val selection = SearchUiState(
+            selectedAnimeData = mapOf(1L to PilgrimageData(Anime(1, "One"), chosen, chosen.size)),
+            selectedPointIds = chosen.mapTo(linkedSetOf()) { "1::${it.id}" },
+        )
+        val onMap = listOf(point(1, "a", episode = "3", time = 492.0), point(1, "b", episode = "4")).associateBy { it.id }
+        val rows = tripGroups(selection, onMap).single().points
+        // Nothing more is known of a place that has left the public data, and of those of a work from Bangumi.
+        assertEquals(listOf("第 3 话 · 08:12", "第 4 话", null), rows.map { it.timing })
     }
 
     @Test fun tripCheckNeedsSpotsOnOneMap() {

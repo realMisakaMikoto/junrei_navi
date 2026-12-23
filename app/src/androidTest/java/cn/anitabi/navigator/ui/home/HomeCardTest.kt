@@ -48,6 +48,7 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.data.repository.PilgrimageData
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.design.Size
@@ -235,6 +236,17 @@ class HomeCardTest {
         answer(listOf(place))
         composeRule.onNodeWithText(place.name).assertIsDisplayed()
         composeRule.onNodeWithText(WorkCopy.LIST_ONLY).assertIsDisplayed()
+    }
+
+    @Test
+    fun theTripSaysWhichSceneEachPlaceIs() {
+        val (first, last) = listOf(id(101, 0), id(101, POINTS_PER_SUBJECT - 1))
+        val harness = HomeHarness(selected = setOf(first, last))
+        show(harness)
+        harness.open(DiscoveryPanel.Trip)
+        composeRule.onNodeWithTag(TestTags.pointRow(first)).assert(hasText(CommonCopy.episode(1)))
+        composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasTestTag(TestTags.pointRow(last)))
+        composeRule.onNodeWithTag(TestTags.pointRow(last)).assert(hasText(CommonCopy.episode(2)))
     }
 
     @Test

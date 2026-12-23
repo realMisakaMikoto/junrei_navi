@@ -158,16 +158,26 @@ internal data class TripGroup(val anime: Anime, val points: List<TripPoint>) {
     val title: String get() = anime.nameCn ?: anime.name
 }
 
-/** [id] is the scoped selection id, the same string as the map's point id. */
-internal data class TripPoint(val id: String, val name: String, val imageUrl: String?, val coordinate: GeoPoint)
+/**
+ * [id] is the scoped selection id, the same string as the map's point id. [timing] tells the shots of
+ * one place apart, which all have its name; it is known of the places on the map only.
+ */
+internal data class TripPoint(
+    val id: String,
+    val name: String,
+    val imageUrl: String?,
+    val coordinate: GeoPoint,
+    val timing: String? = null,
+)
 
 /** Selected spots grouped by work, in the order the works were added. */
-internal fun tripGroups(selection: SearchUiState): List<TripGroup> =
+internal fun tripGroups(selection: SearchUiState, onMap: Map<String, DiscoveryPoint>): List<TripGroup> =
     selection.selectedAnimeData.values.mapNotNull { data ->
         val prefix = "${data.anime.subjectId}::"
         val points = data.points.mapNotNull { point ->
             val id = prefix + point.id
-            if (id in selection.selectedPointIds) TripPoint(id, point.name, point.imageUrl, point.coordinate) else null
+            if (id !in selection.selectedPointIds) null
+            else TripPoint(id, point.name, point.imageUrl, point.coordinate, onMap[id]?.let(::spotTiming))
         }
         if (points.isEmpty()) null else TripGroup(data.anime, points)
     }
