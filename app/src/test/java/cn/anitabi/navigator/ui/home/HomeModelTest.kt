@@ -331,7 +331,10 @@ class HomeModelTest {
         assertEquals(null, ongoingTrip(NavigationRuntimeState()))
         assertEquals(OngoingTrip("t", "W7-cn", done = 1, total = 3),
             ongoingTrip(NavigationRuntimeState(plan = plan, progress = progress(NavigationState.NAVIGATING), isRunning = true)))
-        assertEquals(OngoingTrip("t", "W7-cn", done = 0, total = 3, isUnderWay = false), ongoingTrip(NavigationRuntimeState(plan = plan)))
+        assertEquals(
+            OngoingTrip("t", "W7-cn", done = 0, total = 3, isUnderWay = false, isUnstarted = true),
+            ongoingTrip(NavigationRuntimeState(plan = plan)),
+        )
         assertEquals(null, ongoingTrip(NavigationRuntimeState(plan = plan, progress = progress(NavigationState.COMPLETED))))
         assertEquals(null, ongoingTrip(NavigationRuntimeState(plan = plan, progress = progress(NavigationState.ENDED))))
         assertEquals("W7", ongoingTrip(NavigationRuntimeState(plan = plan.copy(anime = Anime(7, "W7"))))?.title)
@@ -371,6 +374,23 @@ class HomeModelTest {
         assertEquals("正在巡礼 · 已到 2 / 6", ongoingStatus(trip))
         assertEquals("已暂停 · 已到 2 / 6", ongoingStatus(trip.copy(isPaused = true)))
         assertEquals("没走完 · 已到 2 / 6", ongoingStatus(trip.copy(isUnderWay = false)))
+    }
+
+    @Test fun aTripThatCouldNotBeginStillWaitsToBeStarted() {
+        val stops = listOf("a", "b").mapIndexed { index, id -> PilgrimagePoint(id, "S-$id", GeoPoint(1.0, index.toDouble())) }
+        val plan = TourPlan(
+            id = "t", anime = Anime(7, "W7"), selectedPoints = stops, orderedPoints = stops,
+            legs = emptyList(), mode = TravelMode.WALK, objective = RouteObjective.SHORTEST,
+            endPolicy = EndPolicy.OPEN, estimatedDurationSeconds = 0.0, attribution = emptyList(), initialStart = stops[0].coordinate,
+        )
+        fun wordsFor(vararg reached: String): String? = ongoingTrip(
+            NavigationRuntimeState(plan = plan, progress = NavigationProgress("t", completedPointIds = setOf(*reached)), errorMessage = "x"),
+        )?.let(::ongoingStatus)
+
+        assertEquals("待出发 · 2 个地点", wordsFor())
+        // The service counts the start as reached while it gets ready, wherever the user is.
+        assertEquals("待出发 · 2 个地点", wordsFor("a"))
+        assertEquals("没走完 · 已到 2 / 2", wordsFor("a", "b"))
     }
 
     @Test fun theTripUnderWayIsListedOnce() {

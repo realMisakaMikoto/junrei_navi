@@ -26,6 +26,21 @@ object SheetStages {
     fun step(from: PanelDetent, direction: Int): PanelDetent =
         PanelDetent.entries[(from.ordinal + direction).coerceIn(0, PanelDetent.entries.lastIndex)]
 
+    /**
+     * Where a tap on the handle takes a card that stands at [from]: further open, and from its full
+     * height back down. In a low window the half-open card can take all the room there is, and the
+     * tap goes on to the next stage that looks different.
+     */
+    fun tapped(from: PanelDetent, heights: SheetHeights): PanelDetent {
+        val least = heights.expanded * LEAST_STEP
+        val here = heights.of(from)
+        val taller = PanelDetent.entries.firstOrNull { heights.of(it) > here + least }
+        return taller ?: PanelDetent.entries.lastOrNull { heights.of(it) < here - least } ?: from
+    }
+
+    /** What share of the full card two stages have to be apart for a step between them to be seen. */
+    private const val LEAST_STEP = 0.05f
+
     /** Space left above an expanded card so a strip of map stays visible. */
     const val EXPANDED_TOP_GAP_DP = 56f
 

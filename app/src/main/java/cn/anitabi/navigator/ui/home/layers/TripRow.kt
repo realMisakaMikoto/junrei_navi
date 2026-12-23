@@ -55,6 +55,7 @@ internal fun LayerSlots.withTripRow(count: Int, onOpen: () -> Unit) = LayerSlots
         }
     },
     footer = footer,
+    leastBody = leastBody,
 )
 
 @Composable

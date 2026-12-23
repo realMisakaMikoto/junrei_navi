@@ -108,7 +108,7 @@ private val SHEET_SHADOW = 24.dp
 private val SHEET_GUTTER = Space.xl
 
 /** How much of its list a half-open card shows at least, between its header and its footer: one row. */
-private val LIST_PEEK = Size.rowMin
+internal val LIST_PEEK = Size.rowMin
 
 /** What the bottom card and the side panel both draw: the card's parts, the map behind it and what lies over the two. */
 private class SheetParts(
@@ -132,6 +132,8 @@ private class SheetParts(
  * When [layerKey] changes the old layer fades out as the new one fades in a few steps away:
  * from below when [layerDepth] grew, from above when the card came back out of a layer.
  *
+ * A half-open card shows at least [leastBody] of its [body], also where [mediumRatio] gives it less.
+ *
  * What stands in [overlay] floats on the map, and the card may cover it. A [message] lies on top
  * of the card, because a fully open one leaves less room above it than a line of text takes.
  */
@@ -148,10 +150,11 @@ fun SheetScaffold(
     layerKey: Any = Unit,
     layerDepth: Int = 0,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
+    leastBody: Dp = LIST_PEEK,
     overlay: @Composable BoxScope.(SheetInsets) -> Unit = {},
     message: @Composable BoxScope.(SheetInsets) -> Unit = {},
 ) {
-    val layer = SheetLayer(header, body, footer)
+    val layer = SheetLayer(header, body, footer, leastBody)
     val memory = remember { LayerMemory() }
     memory.show(layerKey, layerDepth, layer)
     val headerHeights = remember { HeaderHeights() }
@@ -223,7 +226,7 @@ private fun BoxWithConstraintsScope.BottomCard(
     val bars = barsAndCutout()
     var headerPx by remember(parts.layerKey) { mutableFloatStateOf(0f) }
     var footerPx by remember(parts.layerKey) { mutableFloatStateOf(0f) }
-    val heights = sheetHeights(headerPx, if (parts.layer.footer == null) 0f else footerPx, mediumRatio)
+    val heights = sheetHeights(parts.layer, headerPx, footerPx, mediumRatio)
     val card = rememberCardHeight(detent, heights, parts.layerKey)
     val insets = SheetInsets(
         liveBottom = with(density) { card.px.toDp() },
@@ -253,7 +256,7 @@ private fun BoxWithConstraintsScope.BottomCard(
     ) {
         val ownSides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
         Column(Modifier.fillMaxSize().cardGestures(card, heights, release).windowInsetsPadding(ownSides)) {
-            CardHeader(parts, detent, onDetentChange) { headerPx = it }
+            CardHeader(parts, detent, heights, onDetentChange) { headerPx = it }
             // Below the compact stage only the handle and header fit; the list and footer would be
             // squeezed. They stay as long as a finger holds the card, which may well be on the list.
             if (card.isHeld || card.px > heights.compact + 1f) CardBody(parts, Modifier.weight(1f)) { footerPx = it }
@@ -263,21 +266,23 @@ private fun BoxWithConstraintsScope.BottomCard(
 }
 
 /**
- * The three heights for a header of [headerPx], which has to fit even when nothing else does, and
- * a footer of [footerPx], which holds the card's main action and has to fit once the card is half open.
+ * The three heights for a [layer] whose header is [headerPx] high, which has to fit even when nothing
+ * else does, and whose footer takes [footerPx]: it holds the card's main action and has to fit once
+ * the card is half open.
  */
 @Composable
-private fun BoxWithConstraintsScope.sheetHeights(headerPx: Float, footerPx: Float, mediumRatio: Float): SheetHeights {
+private fun BoxWithConstraintsScope.sheetHeights(layer: SheetLayer, headerPx: Float, footerPx: Float, mediumRatio: Float): SheetHeights {
     val density = LocalDensity.current
     val navigationBarPx = WindowInsets.navigationBars.getBottom(density).toFloat()
     val handlePx = with(density) { (Size.handleHeight + Space.s * 2 + Space.s).toPx() }
     val compactContent = handlePx + navigationBarPx + headerPx
     val topGap = with(density) { SheetStages.EXPANDED_TOP_GAP_DP.dp.toPx() }
     val statusBarPx = WindowInsets.statusBars.getTop(density).toFloat()
+    val belowHeader = with(density) { layer.leastBody.toPx() } + if (layer.footer == null) 0f else footerPx
     return SheetStages.heights(
         container = with(density) { maxHeight.toPx() },
         compactContent = compactContent,
-        mediumContent = compactContent + footerPx + with(density) { LIST_PEEK.toPx() },
+        mediumContent = compactContent + belowHeader,
         mediumRatio = mediumRatio,
         topGap = topGap,
         // The card may come close to the clock, and never under it.
@@ -306,11 +311,12 @@ private fun rememberCardHeight(detent: PanelDetent, heights: SheetHeights, layer
 private fun CardHeader(
     parts: SheetParts,
     detent: PanelDetent,
+    heights: SheetHeights,
     onDetentChange: (PanelDetent) -> Unit,
     onHeight: (Float) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = SHEET_GUTTER)) {
-        SheetHandle(detent, onDetentChange)
+        SheetHandle(detent, heights, onDetentChange)
         Column(
             Modifier.onSizeChanged {
                 onHeight(it.height.toFloat())
@@ -348,7 +354,8 @@ private fun CardBody(parts: SheetParts, modifier: Modifier, onFooterHeight: (Flo
  * gets explicit expand and collapse actions.
  */
 @Composable
-private fun ColumnScope.SheetHandle(detent: PanelDetent, onDetentChange: (PanelDetent) -> Unit) {
+private fun ColumnScope.SheetHandle(detent: PanelDetent, heights: SheetHeights, onDetentChange: (PanelDetent) -> Unit) {
+    val tapped = SheetStages.tapped(detent, heights)
     val up = SheetStages.step(detent, 1)
     val down = SheetStages.step(detent, -1)
     val keyboard = LocalSoftwareKeyboardController.current
@@ -363,9 +370,9 @@ private fun ColumnScope.SheetHandle(detent: PanelDetent, onDetentChange: (PanelD
             .clickable(
                 interactionSource = null,
                 indication = null,
-                onClickLabel = if (detent == PanelDetent.EXPANDED) CommonCopy.COLLAPSE else CommonCopy.EXPAND,
+                onClickLabel = if (tapped < detent) CommonCopy.COLLAPSE else CommonCopy.EXPAND,
                 role = Role.Button,
-            ) { moveTo(if (detent == PanelDetent.EXPANDED) PanelDetent.HALF else up) }
+            ) { moveTo(tapped) }
             .semantics {
                 contentDescription = SheetCopy.CARD
                 stateDescription = when (detent) {
