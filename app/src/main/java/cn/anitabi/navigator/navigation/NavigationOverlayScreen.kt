@@ -36,7 +36,7 @@ internal class NavigationOverlayScreen(
             bubbleSize = dp(BUBBLE_SIZE_DP),
             dockedBubbleWidth = dp(DOCKED_BUBBLE_WIDTH_DP),
             initialTopOffset = dp(INITIAL_TOP_OFFSET_DP),
-        )
+        ).forFontScale(context.resources.configuration.fontScale)
 
     /** The screen without system bars and cutouts, and with a small margin. */
     val viewport: NavigationOverlayViewport
