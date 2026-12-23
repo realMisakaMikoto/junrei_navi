@@ -1,0 +1,91 @@
+package cn.anitabi.navigator.ui.home
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.WindowInsets
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyChild
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
+import cn.anitabi.navigator.security.AppAppearance
+import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
+import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.home.HomeFixture.fixture
+import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/** The card of the home screen together with what comes from the phone: its bars, its keyboard and messages. */
+class HomeCardTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    /** What the window is told about the bars and the keyboard. */
+    private var insets by mutableStateOf(windowInsets())
+
+    @Test
+    fun aMessageLiesOnTopOfAFullyOpenCard() {
+        val message = "Synthetic message"
+        insets = windowInsets(statusBar = STATUS_BAR)
+        composeRule.mainClock.autoAdvance = false
+        show(HomeHarness(initial = fixture().copy(message = message).withCard(PanelDetent.EXPANDED)))
+        composeRule.mainClock.advanceTimeBy(1_000)
+
+        val capsule = composeRule.onNode(IS_READ_OUT and hasAnyChild(hasText(message))).assertIsDisplayed()
+        val card = composeRule.onNodeWithTag(TestTags.SHEET).getUnclippedBoundsInRoot()
+        val bounds = capsule.getUnclippedBoundsInRoot()
+        assertTrue("$card has to reach under $bounds", card.top < bounds.bottom - 10.dp)
+        // Beside the words the capsule is ink from its top to its bottom, and the card is white paper.
+        val pixels = capsule.captureToImage().toPixelMap()
+        val beside = (4 until pixels.height - 4).map { row -> pixels[BESIDE_THE_WORDS, row].luminance() }
+        assertTrue("$beside", beside.all { it < 0.2f })
+    }
+
+    private fun show(harness: HomeHarness, width: Int = 360, height: Int = 720) = composeRule.setContent {
+        DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets)) {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                AnitabiTheme(appearance = AppAppearance.LIGHT) {
+                    Box(Modifier.requiredSize(width.dp, height.dp)) { harness.Content(dark = false) }
+                }
+            }
+        }
+    }
+
+    private fun DiscoveryUiState.withCard(detent: PanelDetent) =
+        copy(panel = panel.remember(panel.current.key, panel.presentation.copy(detent = detent)))
+
+    private companion object {
+        /** As high as the status bar around a camera hole. */
+        const val STATUS_BAR = 40
+
+        /** A column of the capsule that is past its round corner and before its first letter. */
+        const val BESIDE_THE_WORDS = 14
+
+        val IS_READ_OUT = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+
+        fun windowInsets(statusBar: Int = 0): WindowInsetsCompat = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, statusBar, 0, 0))
+            .build()
+    }
+}

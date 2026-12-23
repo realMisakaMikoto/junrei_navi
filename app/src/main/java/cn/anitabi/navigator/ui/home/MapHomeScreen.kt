@@ -121,7 +121,11 @@ fun MapHomeScreen(
             header = slots.header,
             body = slots.body,
             footer = slots.footer,
-            overlay = { insets -> HomeOverlay(ui, actions, insets, wide, bearing, shownToast) },
+            overlay = { insets -> HomeOverlay(ui, actions, insets, wide, bearing) },
+            message = { insets ->
+                val free = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(start = insets.start, end = insets.end)
+                ToastHost(shownToast, free, inset = Space.s)
+            },
         )
     }
 }
@@ -144,7 +148,6 @@ private fun BoxScope.HomeOverlay(
     insets: SheetInsets,
     wide: Boolean,
     bearing: Float,
-    toast: String?,
 ) {
     val d = ui.discovery
     val count = ui.selection.selectedPointIds.size
@@ -191,11 +194,6 @@ private fun BoxScope.HomeOverlay(
             Icon(Icons.Rounded.Navigation, null, Modifier.size(20.dp).rotate(-bearing), tint = LocalAppColors.current.ink)
         }
     }
-    ToastHost(
-        toast,
-        Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(start = insets.start, end = insets.end),
-        inset = Space.s,
-    )
 }
 
 /** A pill for something counted, shown while there is any; it leaves still showing the last number. */
