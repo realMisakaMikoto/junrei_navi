@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -19,12 +20,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -39,7 +43,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** The card on its own, with a header and a list that counts how often it was tapped. */
+/** The card on its own, with a header, a word that counts how often it was tapped, and a list. */
 class SheetScaffoldTest {
     @get:Rule
     val composeRule = createComposeRule()
@@ -117,40 +121,46 @@ class SheetScaffoldTest {
 
     @Test fun whatTheCardRemembersStaysWhenTheWindowGrowsAndShrinksAgain() {
         var wide by mutableStateOf(false)
-        detent = PanelDetent.HALF
-        composeRule.setContent { Page(wide) }
-        tapTwice()
+        useHalfOpenCard { composeRule.setContent { Page(wide) } }
         listOf(true, false).forEach {
             composeRule.runOnUiThread { wide = it }
-            composeRule.onNodeWithTag(COUNTER).assertTextEquals("home 2")
+            assertItIsAsItWasLeft()
         }
     }
 
     @Test fun whatTheCardRemembersStaysWhenThePhoneIsTurned() {
         // Not a state: only the page that is built anew is to know of it, as after a real turn.
         var wide = false
-        detent = PanelDetent.HALF
         val page = StateRestorationTester(composeRule)
-        page.setContent { Page(wide) }
-        tapTwice()
+        useHalfOpenCard { page.setContent { Page(wide) } }
         listOf(true, false).forEach {
             wide = it
             page.emulateSavedInstanceStateRestore()
-            composeRule.onNodeWithTag(COUNTER).assertTextEquals("home 2")
+            assertItIsAsItWasLeft()
         }
     }
 
     @Test fun whatTheCardRemembersStaysWhenItIsFoldedAndOpenedAgain() {
-        detent = PanelDetent.HALF
-        show()
-        tapTwice()
+        useHalfOpenCard { show() }
         composeRule.runOnUiThread { detent = PanelDetent.COLLAPSED }
         composeRule.onNodeWithTag(COUNTER).assertDoesNotExist()
         composeRule.runOnUiThread { detent = PanelDetent.HALF }
-        composeRule.onNodeWithTag(COUNTER).assertTextEquals("home 2")
+        assertItIsAsItWasLeft()
     }
 
-    private fun tapTwice() = repeat(2) { composeRule.onNodeWithTag(COUNTER).performClick() }
+    /** A half-open card with room for its list, on the page that [setContent] shows: taps the word twice and scrolls down. */
+    private fun useHalfOpenCard(setContent: () -> Unit) {
+        header = LOW_HEADER
+        detent = PanelDetent.HALF
+        setContent()
+        repeat(2) { composeRule.onNodeWithTag(COUNTER).performClick() }
+        composeRule.onNodeWithTag(LIST).performScrollToIndex(FAR_ROW)
+    }
+
+    private fun assertItIsAsItWasLeft() {
+        composeRule.onNodeWithTag(COUNTER).assertTextEquals("home 2")
+        composeRule.onNodeWithText("row $FAR_ROW").assertIsDisplayed()
+    }
 
     private fun height(tag: String): Dp = composeRule.onNodeWithTag(tag).getUnclippedBoundsInRoot().let { it.bottom - it.top }
 
@@ -186,14 +196,19 @@ class SheetScaffoldTest {
     private fun bodyOf(layer: String): @Composable ColumnScope.() -> Unit = {
         var taps by rememberSaveable { mutableIntStateOf(0) }
         Text("$layer $taps", Modifier.size(Size.touch).clickable { taps++ }.testTag(COUNTER))
+        LazyColumn(Modifier.testTag(LIST)) { items(ROWS) { Text("row $it", Modifier.height(Size.touch)) } }
     }
 
     private companion object {
         const val HEADER = "header"
         const val COUNTER = "counter"
+        const val LIST = "list"
+        const val ROWS = 60
+        const val FAR_ROW = 30
         val PAGE = DpSize(360.dp, 720.dp)
         val GROWTH = 80.dp
         val SHRINKAGE = 70.dp
+        val LOW_HEADER = 40.dp
 
         /** With it the header and one row of the list take more than the half of the page a half-open card has. */
         val TALL_FOOTER = 160.dp
