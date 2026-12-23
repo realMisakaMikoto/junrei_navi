@@ -8,10 +8,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
@@ -137,10 +140,40 @@ class PlannerSettingsUiTest {
         }
 
         composeRule.onNodeWithText(PlannerCopy.END).performClick()
-        composeRule.onNodeWithText("Place 1").performScrollTo().performClick()
+        choose("Place 1")
 
         composeRule.runOnIdle { assertEquals(listOf("p1"), changes) }
         composeRule.onNodeWithText(PlannerCopy.GENERATE).assertIsDisplayed()
+    }
+
+    /** Every row loads a picture, and all the places of a work can be chosen at once. */
+    @Test
+    fun onlyThePlacesInViewAreBuiltAndEveryoneCanBeChosen() {
+        val changes = mutableListOf<String>()
+        composeRule.setContent {
+            AnitabiTheme {
+                PlannerScreen(
+                    state = PlannerUiState(
+                        anime = Anime(7, "Synthetic work"),
+                        selectedPoints = List(300) { PilgrimagePoint("p$it", "Place $it", GeoPoint(1.0, it / 10.0)) },
+                        startPointId = "p0",
+                    ),
+                    actions = PlannerActions(onStartChange = { changes += it }, onFixedEndChange = { changes += it }),
+                )
+            }
+        }
+
+        listOf(PlannerCopy.START, PlannerCopy.END).forEach { option ->
+            composeRule.onNodeWithText(option).performClick()
+            composeRule.onNodeWithText("Place 299").assertDoesNotExist()
+            choose("Place 299")
+        }
+        composeRule.runOnIdle { assertEquals(listOf("p299", "p299"), changes) }
+    }
+
+    private fun choose(place: String) {
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(place))
+        composeRule.onNodeWithText(place).performClick()
     }
 
     private fun topOfPreferences(): Float = composeRule.onNodeWithText(PlannerCopy.PREFS).fetchSemanticsNode().positionInRoot.y

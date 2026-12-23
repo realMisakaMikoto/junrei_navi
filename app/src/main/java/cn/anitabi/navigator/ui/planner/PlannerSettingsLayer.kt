@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -57,6 +59,7 @@ import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.ToggleChip
+import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.Thumb
 import cn.anitabi.navigator.ui.home.layers.modeLabel
@@ -91,8 +94,8 @@ internal fun settingsLayers(
         body = { SettingsBody(state, actions, place) { option -> place.leave(); open(option) } },
         footer = { GenerateAction(state, actions) },
     )
-    PlannerLayer.START -> optionLayer(PlannerCopy.START, back) { StartChoices(state, actions, back) }
-    PlannerLayer.END -> optionLayer(PlannerCopy.END, back) { EndChoices(state, actions, back) }
+    PlannerLayer.START -> optionList(PlannerCopy.START, back) { startChoices(state, actions, back) }
+    PlannerLayer.END -> optionList(PlannerCopy.END, back) { endChoices(state, actions, back) }
     PlannerLayer.ORDER -> LayerSlots(
         header = { OptionHeader(PlannerCopy.ORDER, back) },
         body = { OrderChoices(state, actions, back) },
@@ -105,6 +108,12 @@ internal fun settingsLayers(
 private fun optionLayer(title: String, back: () -> Unit, content: @Composable ColumnScope.() -> Unit) = LayerSlots(
     header = { OptionHeader(title, back) },
     body = { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), content = content) },
+)
+
+/** Options with a row for every place. There may be hundreds, so only those in view are built and load their picture. */
+private fun optionList(title: String, back: () -> Unit, content: LazyListScope.() -> Unit) = LayerSlots(
+    header = { OptionHeader(title, back) },
+    body = { LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.m), content = content) },
 )
 
 @Composable
@@ -165,28 +174,30 @@ private fun GenerateAction(state: PlannerUiState, actions: PlannerActions) {
     }
 }
 
-@Composable
-private fun StartChoices(state: PlannerUiState, actions: PlannerActions, back: () -> Unit) {
+private fun LazyListScope.startChoices(state: PlannerUiState, actions: PlannerActions, back: () -> Unit) {
     val enabled = !state.isLoading
-    ChoiceRow(PlannerCopy.START_CURRENT, state.startsHere, { actions.onUseCurrentLocation(); back() }, enabled = enabled)
+    item(key = "start:here") {
+        ChoiceRow(PlannerCopy.START_CURRENT, state.startsHere, { actions.onUseCurrentLocation(); back() }, enabled = enabled)
+    }
     // A single place is where the trip goes, so it cannot begin there.
     if (state.selectedPoints.size == 1) return
-    state.selectedPoints.forEach { point ->
-        PlaceChoice(
-            point,
-            selected = !state.startsHere && state.startPointId == point.id,
-            enabled = enabled,
-            onClick = { actions.onStartChange(point.id); back() },
-        )
-    }
+    placeChoices(state.selectedPoints, state.startPointId.takeIf { !state.startsHere }, enabled) { actions.onStartChange(it); back() }
 }
 
-/** One place to choose, with its picture and work: two places can carry the same name. */
-@Composable
-private fun PlaceChoice(point: PilgrimagePoint, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val place = placeNameOf(point.name)
-    ChoiceRow(place.name, selected, onClick, subtitle = place.work, enabled = enabled, leading = { Thumb(point.imageUrl) })
-}
+/** The places to choose one from, each with its picture and work: two can carry the same name. */
+private fun LazyListScope.placeChoices(places: List<PilgrimagePoint>, chosenId: String?, enabled: Boolean, onChoose: (String) -> Unit) =
+    items(places, key = PilgrimagePoint::id) { point ->
+        val place = placeNameOf(point.name)
+        ChoiceRow(
+            place.name,
+            selected = point.id == chosenId,
+            onClick = { onChoose(point.id) },
+            modifier = rowMotion(),
+            subtitle = place.work,
+            enabled = enabled,
+            leading = { Thumb(point.imageUrl) },
+        )
+    }
 
 /** Who puts the places in order. The user's own order is shown right here, where it can also be changed. */
 @Composable
@@ -206,26 +217,16 @@ private fun OrderChoices(state: PlannerUiState, actions: PlannerActions, back: (
     }
 }
 
-@Composable
-private fun EndChoices(state: PlannerUiState, actions: PlannerActions, back: () -> Unit) {
+private fun LazyListScope.endChoices(state: PlannerUiState, actions: PlannerActions, back: () -> Unit) {
     val enabled = !state.isLoading
-    ChoiceRow(PlannerCopy.END_FREE, state.endPolicy == EndPolicy.OPEN, { actions.onEndPolicyChange(EndPolicy.OPEN); back() }, enabled = enabled)
-    ChoiceRow(
-        PlannerCopy.END_BACK,
-        state.endPolicy == EndPolicy.RETURN_TO_START,
-        { actions.onEndPolicyChange(EndPolicy.RETURN_TO_START); back() },
-        enabled = enabled,
-    )
-    if (state.selectedPoints.size == 1) return
-    SectionTitle(PlannerCopy.END_AT)
-    state.selectedPoints.filterNot { it.id == state.startPointId }.forEach { point ->
-        PlaceChoice(
-            point,
-            selected = state.endPolicy == EndPolicy.FIXED && state.fixedEndPointId == point.id,
-            enabled = enabled,
-            onClick = { actions.onFixedEndChange(point.id); back() },
-        )
+    val ends = listOf(PlannerCopy.END_FREE to EndPolicy.OPEN, PlannerCopy.END_BACK to EndPolicy.RETURN_TO_START)
+    items(ends, key = { (_, policy) -> "end:$policy" }) { (label, policy) ->
+        ChoiceRow(label, state.endPolicy == policy, { actions.onEndPolicyChange(policy); back() }, enabled = enabled)
     }
+    if (state.selectedPoints.size == 1) return
+    item(key = "end:title") { SectionTitle(PlannerCopy.END_AT) }
+    val places = state.selectedPoints.filterNot { it.id == state.startPointId }
+    placeChoices(places, state.fixedEndPointId.takeIf { state.endPolicy == EndPolicy.FIXED }, enabled) { actions.onFixedEndChange(it); back() }
 }
 
 @Composable
