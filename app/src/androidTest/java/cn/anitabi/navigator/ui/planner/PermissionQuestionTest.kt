@@ -197,7 +197,11 @@ class PermissionQuestionTest {
         answer(LOCATION)
         composeRule.waitUntil(LOOK_UP_MILLIS) { happened.isNotEmpty() }
         assertHappened("went on with t")
-        composeRule.runOnIdle { assertEquals(null, page.refusal) }
+        composeRule.runOnIdle {
+            assertEquals(null, page.refusal)
+            page.start(trip)
+            assertEquals("With nothing left to ask it goes on at once", 2, happened.size)
+        }
     }
 
     private fun show(content: @Composable () -> Unit) = restoration.setContent {

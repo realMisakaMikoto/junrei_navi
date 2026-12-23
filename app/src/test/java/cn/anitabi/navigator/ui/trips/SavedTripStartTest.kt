@@ -59,6 +59,14 @@ class SavedTripStartTest {
         listOf("over", "gone", "broken").forEach { id -> assertNull(id, repository.tripThatCanGo(id, now)) }
     }
 
+    @Test
+    fun `a trip in a region the app can not tell does not start, as its button would not`() = runBlocking {
+        val lost = TourRepository(dao, ApiHttpClient.defaultJson, classifyTerritory = { null }, regionDataVersion = { "TEST_ONLY" })
+        lost.save(trip("under way"), NavigationProgress("under way", state = NavigationState.NAVIGATING))
+
+        assertNull(lost.tripThatCanGo("under way", now))
+    }
+
     private fun trip(id: String) = TourPlan(
         id = id, anime = Anime(7, "TEST_ONLY"), selectedPoints = places, orderedPoints = places, legs = emptyList(),
         mode = TravelMode.WALK, objective = RouteObjective.SHORTEST, endPolicy = EndPolicy.OPEN,

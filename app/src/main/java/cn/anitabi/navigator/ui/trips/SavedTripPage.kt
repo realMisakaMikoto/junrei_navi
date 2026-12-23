@@ -76,14 +76,18 @@ internal fun rememberSavedTripStart(
 ): SavedTripStart {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var refusal by rememberSaveable { mutableStateOf<String?>(null) }
-    var isForMapApp by rememberSaveable { mutableStateOf(false) }
-    var tapped by remember { mutableStateOf<SavedTour?>(null) }
+    var refusal by rememberSaveable(tourId) { mutableStateOf<String?>(null) }
+    var isForMapApp by rememberSaveable(tourId) { mutableStateOf(false) }
+    var tapped by remember(tourId) { mutableStateOf<SavedTour?>(null) }
+    fun goWith(trip: SavedTour) =
+        if (trip.plan.externalMap != null && trip.storedTour.isUnstarted) onStart(trip.plan) else onResume(trip.plan)
     val go: () -> Unit = {
-        scope.launch {
-            // Nothing was tapped on a page made anew while Android asked, and it may not have read the trip yet.
-            val trip = tapped ?: repository.tripThatCanGo(tourId, Instant.now()) ?: return@launch
-            if (trip.plan.externalMap != null && trip.storedTour.isUnstarted) onStart(trip.plan) else onResume(trip.plan)
+        val trip = tapped
+        if (trip != null) {
+            goWith(trip)
+        } else {
+            // The page was made anew while Android asked. Nothing was tapped on this one, and it may not have read the trip yet.
+            scope.launch { repository.tripThatCanGo(tourId, Instant.now())?.let(::goWith) }
         }
     }
     val goHere = rememberGuidanceStarter(tourId, go, onDenied = { reason -> refusal = reason; isForMapApp = false })
@@ -102,7 +106,7 @@ internal fun rememberSavedTripStart(
 
 /** The trip as it is saved now, when it can still go on or begin. Where it can not, its page shows what is left to do. */
 internal suspend fun TourRepository.tripThatCanGo(tourId: String, now: Instant): SavedTour? = try {
-    get(tourId)?.takeIf { canGo(it, now) }
+    get(tourId)?.takeIf { it.routingError == null && canGo(it, now) }
 } catch (cancelled: CancellationException) {
     throw cancelled
 } catch (_: Exception) {
