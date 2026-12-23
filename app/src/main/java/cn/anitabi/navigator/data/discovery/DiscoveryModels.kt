@@ -5,6 +5,7 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.data.images.AnitabiImageReference
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 internal const val DISCOVERY_IMAGE_METADATA_VERSION = AnitabiImageReference.RULE_VERSION
 
@@ -68,7 +69,14 @@ data class DiscoverySnapshot(
     val pageCount: Int get() = (subjects.size + pageSize - 1) / pageSize
     val detailsLoaded: Boolean get() = points.any(DiscoveryPoint::detailsLoaded)
     val detailsComplete: Boolean get() = points.all(DiscoveryPoint::detailsLoaded)
-    val detailsCurrent: Boolean get() = endVersionVerified &&
+
+    /**
+     * Whether every place has the details of this version. Worked out once, where the snapshot is made
+     * in the background: the home card asks on the main thread at every position and every touch of
+     * the map, and there are some fifty thousand places.
+     */
+    @Transient
+    val detailsCurrent: Boolean = endVersionVerified &&
         loadedPages.size == pageCount &&
         points.all { it.detailsVersion == version }
 
