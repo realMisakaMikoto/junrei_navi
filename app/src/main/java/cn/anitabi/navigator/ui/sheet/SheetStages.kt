@@ -45,19 +45,13 @@ object SheetStages {
 
     /**
      * Stage to settle on after a drag that ended at [height] with [velocity]
-     * (px/s, positive when the card is growing).
+     * (px/s, positive when the card is growing). A fling carries the card on to the first stage
+     * ahead of it, so a long swipe from either end stops at the half-open card on its way.
      */
-    fun settle(from: PanelDetent, height: Float, velocity: Float, heights: SheetHeights): PanelDetent {
-        if (abs(velocity) >= FLING_VELOCITY_PX) {
-            val order = PanelDetent.entries
-            val start = heights.nearest(height).let { nearest ->
-                // A fling continues from where the drag began unless the card already passed a stage.
-                if (abs(heights.of(from) - height) < abs(heights.of(nearest) - height)) from else nearest
-            }
-            val step = if (velocity > 0) 1 else -1
-            return order[(order.indexOf(start) + step).coerceIn(0, order.lastIndex)]
-        }
-        return heights.nearest(height)
+    fun settle(height: Float, velocity: Float, heights: SheetHeights): PanelDetent = when {
+        abs(velocity) < FLING_VELOCITY_PX -> heights.nearest(height)
+        velocity > 0f -> PanelDetent.entries.firstOrNull { heights.of(it) > height } ?: PanelDetent.EXPANDED
+        else -> PanelDetent.entries.lastOrNull { heights.of(it) < height } ?: PanelDetent.COLLAPSED
     }
 
     /**
