@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -212,10 +213,11 @@ private fun BoxWithConstraintsScope.BottomCard(
     val direction = LocalLayoutDirection.current
     val colors = LocalAppColors.current
     val bars = barsAndCutout()
-    var headerPx by remember(parts.layerKey) { mutableFloatStateOf(0f) }
+    // Null for the one frame in which the header of a new layer is measured for the first time.
+    var headerPx by remember(parts.layerKey) { mutableStateOf<Float?>(null) }
     var footerPx by remember(parts.layerKey) { mutableFloatStateOf(0f) }
-    val heights = sheetHeights(headerPx, if (parts.layer.footer == null) 0f else footerPx, mediumRatio)
-    val card = rememberCardHeight(detent, heights, parts.layerKey)
+    val heights = sheetHeights(headerPx ?: 0f, if (parts.layer.footer == null) 0f else footerPx, mediumRatio)
+    val card = rememberCardHeight(detent, heights.takeIf { headerPx != null }, parts.layerKey)
     val insets = SheetInsets(
         liveBottom = with(density) { card.px.toDp() },
         settledBottom = with(density) { card.rest.height.toDp() },
@@ -271,9 +273,12 @@ private fun BoxWithConstraintsScope.sheetHeights(headerPx: Float, footerPx: Floa
     )
 }
 
-/** The height of the bottom card, which follows [detent], the layer and the window whenever no finger holds it. */
+/**
+ * The height of the bottom card, which follows [detent], the layer and the window whenever no finger holds it.
+ * While its [heights] are not known it stays as it is: a guess would be taken for its place by the map behind it.
+ */
 @Composable
-private fun rememberCardHeight(detent: PanelDetent, heights: SheetHeights, layerKey: Any): CardHeight {
+internal fun rememberCardHeight(detent: PanelDetent, heights: SheetHeights?, layerKey: Any): CardHeight {
     val motion = LocalSheetMotion.current
     val scope = rememberCoroutineScope()
     // A card that follows another screen's card starts at that card's height and grows from there.
@@ -281,13 +286,19 @@ private fun rememberCardHeight(detent: PanelDetent, heights: SheetHeights, layer
     LaunchedEffect(card, motion) {
         if (motion != null) snapshotFlow { card.px }.collect { motion.lastHeightPx = it }
     }
-    LaunchedEffect(detent, heights, layerKey) { if (!card.isHeld) card.moveTo(heights.of(detent), layerKey) }
+    LaunchedEffect(detent, heights, layerKey) {
+        if (heights != null && !card.isHeld) card.moveTo(heights.of(detent), layerKey)
+    }
     // Whoever takes hold of the card is done typing, and the keyboard would cover what the card holds.
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(card.isHeld) { if (card.isHeld) keyboard?.hide() }
     return card
 }
 
+/**
+ * The part that shows at every stage. [onHeight] is told how tall the header wants to be, also while
+ * the card is too low for it: the card is made as tall as that, so it must not be cut to the card.
+ */
 @Composable
 private fun CardHeader(
     parts: SheetParts,
@@ -298,7 +309,7 @@ private fun CardHeader(
     Column(Modifier.fillMaxWidth().padding(horizontal = SHEET_GUTTER)) {
         SheetHandle(detent, onDetentChange)
         Column(
-            Modifier.onSizeChanged {
+            Modifier.wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged {
                 onHeight(it.height.toFloat())
                 parts.headerHeights.measured(it.height.toFloat())
             },
