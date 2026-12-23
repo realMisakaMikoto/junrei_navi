@@ -75,7 +75,8 @@ internal fun FutureStopsEditor(
 ) {
     val list = rememberLazyListState()
     var placesShown by rememberSaveable { mutableIntStateOf(PLACES_AT_ONCE) }
-    val places = remember(state) { state.addablePoints }
+    // They come all at once, each with its distance, instead of changing places under the finger.
+    val places = remember(state) { if (state.metersFromRoute == null) emptyList() else state.addablePoints }
     LaunchedEffect(state.isSaving, state.errorMessage) {
         if (state.isSaving || state.errorMessage != null) list.animateScrollToItem(0)
     }
@@ -192,7 +193,7 @@ private fun LazyListScope.placesToAdd(
     if (places.isEmpty()) return
     item(key = "places") { SectionTitle(FutureStopsCopy.ADDABLE, rowMotion()) }
     items(places.take(shown), key = { "place ${it.id}" }) { place ->
-        PlaceToAdd(place, offRoute(state.metersFromRoute[place.id]), enabled = !state.isSaving, { onAdd(place.id) }, rowMotion())
+        PlaceToAdd(place, offRoute(state.metersFromRoute?.get(place.id)), enabled = !state.isSaving, { onAdd(place.id) }, rowMotion())
     }
     if (places.size > shown) {
         item(key = "more") { TextAction(FutureStopsCopy.MORE, onMore, rowMotion().offset(x = -Space.m), enabled = !state.isSaving) }

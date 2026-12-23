@@ -150,7 +150,7 @@ internal fun BoxScope.NavigationOverlay(
     wide: Boolean,
     onBannerHeight: (Dp) -> Unit,
 ) {
-    val banner = navigationBanner(plan, state, rememberNewProblem(state.errorMessage))
+    val banner = navigationBanner(plan, state, rememberNewProblem(state.errorMessage), rememberNow())
     // The tallest one so far, so that in a low window the buttons do not change places at every turn.
     var tallestBanner by remember { mutableStateOf(0.dp) }
     FloatingBanner(banner, insets, Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter)) { height ->

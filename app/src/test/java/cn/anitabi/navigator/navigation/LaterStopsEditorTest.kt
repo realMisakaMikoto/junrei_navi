@@ -22,9 +22,13 @@ import cn.anitabi.navigator.ui.planner.RecordedRoutes
 import cn.anitabi.navigator.ui.planner.placesNorthOf
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -48,7 +52,8 @@ class LaterStopsEditorTest {
     )
     private val guidance = FakeGuidance()
     private var isOffline = false
-    private val editor = LaterStopsEditor(repository, planner, guidance) { isOffline }
+    private var measuring: CoroutineDispatcher = Dispatchers.Default
+    private val editor by lazy { LaterStopsEditor(repository, planner, guidance, measuring) { isOffline } }
 
     private val places = placesNorthOf(1.0, "first", "second", "third", "fourth")
     private val plan = walkTo(places)
@@ -279,13 +284,39 @@ class LaterStopsEditorTest {
         begin(available = listOf(far, near, beside))
 
         assertEquals(listOf("beside", "near", "far"), editor.state.value.addablePoints.map { it.id })
-        val meters = editor.state.value.metersFromRoute
+        val meters = requireNotNull(editor.state.value.metersFromRoute)
         assertEquals(111.0, requireNotNull(meters["beside"]), 1.0)
         assertEquals(1_112.0, requireNotNull(meters["near"]), 2.0)
 
         editor.remove("third")
         val offered = editor.state.value.addablePoints.map { it.id }
         assertEquals("a place taken out lies on the way", listOf("third", "beside", "near", "far"), offered)
+    }
+
+    @Test
+    fun `the list is there at once, and the places to add follow when they are in their order`() = runTest {
+        measuring = StandardTestDispatcher(testScheduler)
+        val far = PilgrimagePoint("far", "Far", GeoPoint(9.0, 139.0))
+        val opening = launch(UnconfinedTestDispatcher(testScheduler)) { begin(available = listOf(far)) }
+        assertEquals(listOf("second", "third", "fourth"), editor.state.value.futurePoints.map { it.id })
+        assertNull("nobody knows yet how far they lie", editor.state.value.metersFromRoute)
+
+        editor.remove("third")
+        opening.join()
+
+        assertEquals("what was done meanwhile stays", listOf("second", "fourth"), editor.state.value.futurePoints.map { it.id })
+        assertEquals(listOf("third", "far"), editor.state.value.addablePoints.map { it.id })
+        assertEquals(setOf("second", "third", "fourth", "far"), editor.state.value.metersFromRoute?.keys)
+    }
+
+    @Test
+    fun `a list closed before the places are in their order stays closed`() = runTest {
+        measuring = StandardTestDispatcher(testScheduler)
+        val opening = launch(UnconfinedTestDispatcher(testScheduler)) { begin() }
+        assertTrue(editor.state.value.isOpen)
+        editor.close()
+        opening.join()
+        assertEquals(ActiveTourEditUiState(), editor.state.value)
     }
 
     private suspend fun begin(
