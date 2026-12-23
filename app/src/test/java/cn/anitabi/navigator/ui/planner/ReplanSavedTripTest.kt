@@ -234,20 +234,28 @@ class ReplanSavedTripTest {
     @Test
     fun `a trip kept before the names of its places were loaded gets them when it is planned again`() = runTest(dispatcher) {
         fixture.position = { here }
-        val named = trip()
-        fun nameless(place: PilgrimagePoint) = place.copy(name = CommonCopy.NAME_NOT_LOADED)
-        val saved = fixture.store(
-            named.copy(selectedPoints = places.map(::nameless), orderedPoints = named.orderedPoints.map(::nameless)),
-        )
-        val draftId = requireNotNull(viewModel.prepareReplan(saved))
+        val draftId = requireNotNull(viewModel.prepareReplan(fixture.store(trip().withoutNames())))
         fixture.drafts.supplementPointNames(draftId, places.associate { it.id to it.name })
         viewModel.generate()
         advanceUntilIdle()
 
         assertNull(fixture.state.errorMessage)
-        assertEquals(named.orderedPoints, fixture.state.draftOrder)
-        assertEquals(named.orderedPoints, fixture.state.plan?.orderedPoints)
+        assertEquals(trip().orderedPoints, fixture.state.draftOrder)
+        assertEquals(trip().orderedPoints, fixture.state.plan?.orderedPoints)
         assertEquals(places, fixture.stored(TRIP).storedTour.selectedPoints)
+    }
+
+    @Test
+    fun `a trip that changed before it was planned again is listed with the names loaded by then`() = runTest(dispatcher) {
+        val draftId = requireNotNull(viewModel.prepareReplan(fixture.store(trip().withoutNames())))
+        fixture.drafts.supplementPointNames(draftId, places.associate { it.id to it.name })
+        fixture.store(trip().withoutNames(), NavigationProgress(TRIP, completedPointIds = setOf("b"), state = NavigationState.PLANNED))
+        fixture.routes.failure = ApiException.NoRoute()
+        viewModel.generate()
+        advanceUntilIdle()
+
+        assertEquals(setOf("b"), fixture.state.completedPointIds)
+        assertEquals(trip().orderedPoints, fixture.state.draftOrder)
     }
 
     @Test
@@ -502,6 +510,12 @@ class ReplanSavedTripTest {
     }
 
     private fun coordinateOf(id: String): GeoPoint = places.single { it.id == id }.coordinate
+
+    /** As a trip is kept when its places were chosen before the details of their work had come. */
+    private fun TourPlan.withoutNames(): TourPlan {
+        fun nameless(place: PilgrimagePoint) = place.copy(name = CommonCopy.NAME_NOT_LOADED)
+        return copy(selectedPoints = selectedPoints.map(::nameless), orderedPoints = orderedPoints.map(::nameless))
+    }
 
     private fun trip() = TourPlan(
         id = TRIP,
