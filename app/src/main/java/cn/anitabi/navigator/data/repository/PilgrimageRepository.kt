@@ -21,12 +21,15 @@ class PilgrimageRepository(
     /**
      * Places are added and taken away, so a copy is used for a day, and one that lacks some of them
      * not even for that long. After that it only stands in when the service does not answer, or not
-     * before the user would rather see the old one.
+     * before the user would rather see the old one. One without places never does: the work may have
+     * got some since.
      */
     suspend fun load(subjectId: Long): PilgrimageData {
-        val copy = keptCopy(subjectId) ?: return request(subjectId, older = null).also { keep(subjectId, it) }
-        if (isUpToDate(copy)) return copy.data
-        return newer(subjectId, copy.data)?.also { keep(subjectId, it) } ?: copy.data
+        val copy = keptCopy(subjectId)
+        if (copy != null && isUpToDate(copy)) return copy.data
+        val older = copy?.data?.takeIf { it.points.isNotEmpty() }
+            ?: return request(subjectId, older = null).also { keep(subjectId, it) }
+        return newer(subjectId, older)?.also { keep(subjectId, it) } ?: older
     }
 
     private fun isUpToDate(copy: KeptCopy): Boolean =

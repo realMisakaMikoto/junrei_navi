@@ -138,6 +138,24 @@ class PilgrimageRepositoryTest {
         assertEquals(4, service.requests)
     }
 
+    /** Saying that there are none would be wrong by now, and would leave nothing to try again with. */
+    @Test
+    fun `an old copy without places does not stand in for an answer`() = runTest {
+        namesOfPlaces()
+        clock += DAY
+
+        service.places = listOf("first")
+        service.unplaced = setOf("first")
+        assertCannotBeShown("the work has got a place, and nobody knows where")
+
+        service.status = 503
+        assertTrue(runCatching { namesOfPlaces() }.exceptionOrNull() is ApiException.Server)
+
+        service.status = 200
+        service.unplaced = emptySet()
+        assertEquals(listOf("first"), namesOfPlaces())
+    }
+
     @Test
     fun `a place that lost its position in the answer keeps the one it had`() = runTest {
         service.places = listOf("a", "b", "c")
