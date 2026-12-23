@@ -48,6 +48,8 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.data.discovery.DiscoveryError
 import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.data.repository.PilgrimageData
+import cn.anitabi.navigator.data.series.SeriesGroup
+import cn.anitabi.navigator.data.series.SeriesResult
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -186,6 +188,26 @@ class HomeCardTest {
         button.performTouchInput { doubleClick() }
         composeRule.runOnIdle { assertEquals(emptySet<String>(), harness.selectedIds) }
         button.assert(hasText(WorkCopy.ADD_ALL))
+    }
+
+    @Test
+    fun aDoubleTapKeepsAPlaceInTheTripAndAWorkOnTheMap() {
+        val harness = HomeHarness()
+        show(harness)
+        harness.open(DiscoveryPanel.Subject(101), series = SeriesResult.Found(SeriesGroup(listOf(101, 102))))
+        composeRule.onNodeWithTag(TestTags.WORK_PIN).performTouchInput { doubleClick() }
+        composeRule.runOnIdle { assertEquals(listOf(101L), harness.state.pinnedSubjectIds) }
+        composeRule.onNodeWithTag(TestTags.SERIES_PIN_ALL).performTouchInput { doubleClick() }
+        composeRule.runOnIdle { assertEquals(listOf(101L, 102L), harness.state.pinnedSubjectIds) }
+
+        harness.open(DiscoveryPanel.Point(id(101, 0)))
+        val add = composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT)
+        add.performTouchInput { doubleClick() }
+        composeRule.runOnIdle { assertEquals(setOf(id(101, 0)), harness.selectedIds) }
+        // Whoever has read the new words and taps means them.
+        composeRule.mainClock.advanceTimeBy(1_000)
+        add.performClick()
+        composeRule.runOnIdle { assertEquals(emptySet<String>(), harness.selectedIds) }
     }
 
     @Test

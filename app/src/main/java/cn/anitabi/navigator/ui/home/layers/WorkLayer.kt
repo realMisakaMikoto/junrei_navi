@@ -63,10 +63,11 @@ internal fun workLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
 @Composable
 private fun WorkActions(ctx: LayerContext, subjectId: Long, remaining: Int) {
     val pinned = subjectId in ctx.discovery.scope.pinnedIds
+    val isPinMeant = hasSettledOn(pinned)
     ButtonRow {
         OutlineButton(
             if (pinned) ScopeCopy.UNPIN else ScopeCopy.PIN,
-            onClick = { ctx.actions.onSetPinned(listOf(subjectId), !pinned) },
+            onClick = { if (isPinMeant) ctx.actions.onSetPinned(listOf(subjectId), !pinned) },
             modifier = Modifier.testTag(TestTags.WORK_PIN),
         )
         AllPlacesButton(ctx, subjectId, remaining, ctx.actions.onAddAll)

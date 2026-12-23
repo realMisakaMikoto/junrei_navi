@@ -77,7 +77,8 @@ internal fun pointLayer(ctx: LayerContext, pointId: String): LayerSlots {
         buttons = point?.let {
             {
                 val modifier = Modifier.fillMaxWidth().testTag(TestTags.DISCOVERY_POINT_SELECT)
-                val toggle = { ctx.actions.onTogglePoint(point) }
+                val isMeant = hasSettledOn(selected)
+                val toggle = { if (isMeant) ctx.actions.onTogglePoint(point) }
                 if (selected) OutlineButton(PointCopy.ADDED, toggle, modifier, icon = Icons.Rounded.Check)
                 else InkButton(PointCopy.ADD, toggle, modifier, icon = Icons.Rounded.Add)
             }
