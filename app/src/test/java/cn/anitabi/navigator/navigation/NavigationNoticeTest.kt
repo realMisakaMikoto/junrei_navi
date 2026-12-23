@@ -170,6 +170,17 @@ class NavigationNoticeTest {
     }
 
     @Test
+    fun `a stay that goes on after the app was closed says where it is and what is left`() {
+        // Only the rest is planned again then, and the stay belongs to none of its parts.
+        val rest = road.copy(legs = road.legs.drop(1))
+        val notice = rest.noticeAt(-1, NavigationState.DWELLING, reached = setOf("神社"))
+
+        assertEquals("已到 神社", notice.title)
+        assertEquals("下一站 海港 · 已到 1 / 2 个地点", notice.text)
+        assertEquals(NavigationCopy.GO_ON, notice.goOnLabel)
+    }
+
+    @Test
     fun `at the last place it says so, unless the way leads back to the start`() {
         val everyPlace = setOf("神社", "海港")
         val last = road.noticeAt(1, NavigationState.DWELLING, reached = everyPlace)
