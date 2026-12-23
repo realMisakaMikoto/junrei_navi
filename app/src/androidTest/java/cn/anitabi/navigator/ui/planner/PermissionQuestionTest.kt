@@ -1,18 +1,9 @@
 package cn.anitabi.navigator.ui.planner
 
-import android.Manifest
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
-import android.content.pm.PackageManager
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.activity.result.ActivityResultRegistry
-import androidx.activity.result.ActivityResultRegistryOwner
-import androidx.activity.result.contract.ActivityResultContract
-import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions.Companion.EXTRA_PERMISSIONS
-import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions.Companion.EXTRA_PERMISSION_GRANT_RESULTS
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -24,15 +15,19 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.core.app.ActivityOptionsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.navigation.NavigationControlAvailability
+import cn.anitabi.navigator.ui.Allowing
+import cn.anitabi.navigator.ui.LOCATION
+import cn.anitabi.navigator.ui.NOTIFICATIONS
+import cn.anitabi.navigator.ui.Questions
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.permissionAnswer
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import cn.anitabi.navigator.ui.trips.SavedTripStart
 import cn.anitabi.navigator.ui.trips.memoryTourRepository
@@ -236,48 +231,7 @@ class PermissionQuestionTest {
         var tripId by mutableStateOf(tripId)
     }
 
-    /** The app with just the permissions the test gives it. */
-    private class Allowing(base: Context, private val isAllowed: (String) -> Boolean) : ContextWrapper(base) {
-        override fun checkPermission(permission: String, pid: Int, uid: Int): Int =
-            if (isAllowed(permission)) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
-    }
-
-    /**
-     * Stands in for Android: one question is open at a time, and stays open until it is answered.
-     * One put meanwhile is answered with nothing at once, as `Activity.requestPermissions` does.
-     */
-    private class Questions : ActivityResultRegistryOwner {
-        private var open: Int? = null
-
-        override val activityResultRegistry = object : ActivityResultRegistry() {
-            override fun <I, O> onLaunch(
-                requestCode: Int,
-                contract: ActivityResultContract<I, O>,
-                input: I,
-                options: ActivityOptionsCompat?,
-            ) {
-                if (open == null) open = requestCode else dispatchResult(requestCode, Activity.RESULT_OK, permissionAnswer(emptyMap()))
-            }
-        }
-
-        fun answer(data: Intent) {
-            val question = checkNotNull(open) { "Nothing was asked" }
-            open = null
-            activityResultRegistry.dispatchResult(question, Activity.RESULT_OK, data)
-        }
-    }
-
     private companion object {
-        val LOCATION = setOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        val NOTIFICATIONS = setOf(Manifest.permission.POST_NOTIFICATIONS)
         const val LOOK_UP_MILLIS = 5_000L
-
-        /** The answer in the form in which the activity passes it on. */
-        fun permissionAnswer(isGranted: Map<String, Boolean>): Intent = Intent()
-            .putExtra(EXTRA_PERMISSIONS, isGranted.keys.toTypedArray())
-            .putExtra(
-                EXTRA_PERMISSION_GRANT_RESULTS,
-                isGranted.values.map { if (it) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED }.toIntArray(),
-            )
     }
 }
