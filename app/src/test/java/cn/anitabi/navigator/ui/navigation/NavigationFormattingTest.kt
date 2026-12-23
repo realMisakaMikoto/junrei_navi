@@ -85,7 +85,8 @@ class NavigationFormattingTest {
 
         assertEquals(leg, navigationStatusLine(plan, paused))
         assertEquals("What was measured before is old", leg, navigationStatusLine(plan, paused.copy(currentTargetDistanceMeters = 850.0)))
-        assertEquals("Nothing waits for a position at a place", "停留中 · $leg", navigationStatusLine(plan, running(plan, NavigationState.DWELLING)))
+        val atThePlace = running(plan, NavigationState.DWELLING)
+        assertEquals("Nothing waits for a position at a place", "停留中 · $leg", navigationStatusLine(plan, atThePlace))
     }
 
     @Test

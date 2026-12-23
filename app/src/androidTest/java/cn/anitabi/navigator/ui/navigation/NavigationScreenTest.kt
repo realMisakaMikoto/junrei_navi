@@ -62,8 +62,8 @@ import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.navigation.Guidance
 import cn.anitabi.navigator.core.region.localZone
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
-import cn.anitabi.navigator.ui.NoWebApp
 import cn.anitabi.navigator.security.AppAppearance
+import cn.anitabi.navigator.ui.NoWebApp
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.assertIsWhole
 import cn.anitabi.navigator.ui.captureFrontendReview
@@ -266,7 +266,8 @@ class NavigationScreenTest {
         // The app has noticed the arrival by itself, and the card of the place comes with other buttons.
         composeRule.mainClock.autoAdvance = false
         composeRule.runOnIdle { state = beforeRide() }
-        composeRule.mainClock.advanceTimeBy(A_MOMENT_MILLIS / 5)
+        // By now the card before has left, so there is one such button.
+        composeRule.mainClock.advanceTimeBy(A_MOMENT_MILLIS / 3)
         composeRule.onNodeWithText(NavigationCopy.END_NOW).performClick()
         composeRule.mainClock.advanceTimeBy(A_MOMENT_MILLIS)
         composeRule.runOnIdle { assertEquals(emptyList<String>(), done) }

@@ -7,17 +7,18 @@ import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.navigation.HandoffMode
-import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.effectsTest
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.a
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.b
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.running
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.walk
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class CardButtonsTest {
     private val onFoot = NavigationFixtures.transitPlan(walk(to = a), walk(to = b))
     private val road = NavigationFixtures.plan(listOf(walk(500.0, to = a), walk(500.0, to = b)))
