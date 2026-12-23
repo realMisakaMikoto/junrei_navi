@@ -21,6 +21,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import cn.anitabi.navigator.R
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
+import kotlin.math.min
 
 /** What the buttons and handles of the floating window do. */
 internal interface NavigationOverlayActions {
@@ -138,16 +139,20 @@ internal class NavigationOverlayViews(
         }
         actions.dragToResize(resize)
         return row().apply {
-            addView(button(ExternalMapCopy.PAUSE, isMain = false, actions::onPause), share())
+            addView(smallButton(ExternalMapCopy.PAUSE, actions::onPause), share())
             addView(
-                button(ExternalMapCopy.APP, isMain = false, actions::onOpenApp).apply {
-                    contentDescription = ExternalMapCopy.BACK_TO_APP
-                },
-                share(),
+                smallButton(ExternalMapCopy.APP, actions::onOpenApp).apply { contentDescription = ExternalMapCopy.BACK_TO_APP },
+                share(LONGER_LABEL),
             )
-            addView(button(ExternalMapCopy.END, isMain = false, actions::onEnd), share())
+            addView(smallButton(ExternalMapCopy.END, actions::onEnd), share())
             addView(resize, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
+    }
+
+    /** The window does not grow with the font, and beyond this size these three would cut their words. */
+    private fun smallButton(label: String, onClick: () -> Unit): Button = button(label, isMain = false, onClick).apply {
+        maxLines = 1
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, min(textSize, dp(21).toFloat()))
     }
 
     private fun buildBubble(root: FrameLayout): NavigationOverlayContent {
@@ -225,11 +230,14 @@ internal class NavigationOverlayViews(
         gravity = Gravity.CENTER_VERTICAL
     }
 
-    private fun share() = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+    private fun share(weight: Float = 1f) = LinearLayout.LayoutParams(0, WRAP_CONTENT, weight)
 
     private fun dp(value: Int) = screen.dp(value)
 
     private companion object {
         val STRONG: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+
+        /** The room for three characters where the others have two. */
+        const val LONGER_LABEL = 1.4f
     }
 }
