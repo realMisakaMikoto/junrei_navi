@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.core.model.GeoPoint
@@ -47,6 +48,7 @@ import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.settings.openBackgroundSettings
 import cn.anitabi.navigator.ui.map.routeMapContent
 import cn.anitabi.navigator.ui.planner.rememberExternalTripStarter
+import cn.anitabi.navigator.ui.sheet.SheetInsets
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
 import cn.anitabi.navigator.ui.sheet.isSidePanel
@@ -158,9 +160,7 @@ internal fun NavigationScreen(
             mediumRatio = SheetRatios.of(kind.key),
             wide = wide,
             layerKey = kind.key,
-            background = { insets ->
-                background(kind, PaddingValues(start = insets.start, top = bannerHeight, bottom = insets.settledBottom), map)
-            },
+            background = { insets -> background(kind, guidanceMapPadding(insets, bannerHeight), map) },
             overlay = { insets -> NavigationOverlay(shown, state, kind, map, settings, insets, wide) { bannerHeight = it } },
             header = slots.header,
             body = slots.body,
@@ -168,6 +168,10 @@ internal fun NavigationScreen(
         )
     }
 }
+
+/** The part of the map that something covers: the card, the banner, and on its side the bars of the phone. */
+internal fun guidanceMapPadding(insets: SheetInsets, bannerHeight: Dp): PaddingValues =
+    PaddingValues(start = insets.start, top = bannerHeight, end = insets.end, bottom = insets.settledBottom)
 
 /**
  * Every tour that has a route shows it on the route map, with the card and the banner as padding
