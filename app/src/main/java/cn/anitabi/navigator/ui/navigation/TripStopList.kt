@@ -66,7 +66,13 @@ internal fun TripStopList(
                         overflow = TextOverflow.Ellipsis,
                     )
                     place.work?.let { work ->
-                        Text(work, color = c.inkMuted, style = MaterialTheme.typography.labelMedium, maxLines = lines, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            work,
+                            color = c.inkMuted,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = lines,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 if (completed) {

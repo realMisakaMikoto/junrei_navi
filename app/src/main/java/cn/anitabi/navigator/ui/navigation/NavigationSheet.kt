@@ -299,12 +299,11 @@ private fun hasFooter(plan: TourPlan, state: NavigationRuntimeState): Boolean = 
 
 @Composable
 private fun NavigationFooter(plan: TourPlan, state: NavigationRuntimeState, actions: NavigationActions) {
-    val externalMap = plan.externalMap
     val progress = state.progress
     val kind = navigationKind(plan, state)
     val fill = Modifier.fillMaxWidth()
     when {
-        externalMap != null && progress != null -> ExternalTripFooter(externalMap, state, progress, actions.externalTrip)
+        plan.externalMap != null && progress != null -> ExternalTripFooter(plan, progress, state.isRunning, actions.externalTrip)
         isTerminal(progress?.state) -> InkButton(NavigationCopy.BACK_HOME, onClick = actions.onStop, modifier = fill)
         !state.isRunning -> RecoverFooter(state, actions)
         kind == NavigationKind.AT_STOP -> StopFooter(plan, state, actions)
