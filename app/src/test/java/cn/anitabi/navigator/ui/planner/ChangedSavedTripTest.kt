@@ -3,8 +3,12 @@ package cn.anitabi.navigator.ui.planner
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.PlannerDraft
+import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
@@ -154,6 +158,29 @@ class ChangedSavedTripTest {
 
             assertEquals(TransitTimeMode.NOW, fixture.state.transitTimeMode)
         }
+    }
+
+    @Test
+    fun `a round that ends where it began keeps both ends when it was planned again on the way`() = runTest(dispatcher) {
+        val (a, b) = placesNorthOf(35.0, "1::a", "1::b")
+        val end = a.copy(id = "1::end")
+        val round = listOf(a, b, end)
+        val trip = TourPlan(
+            id = "round", anime = work, selectedPoints = round.reversed(), orderedPoints = round, legs = emptyList(),
+            mode = TravelMode.WALK, objective = RouteObjective.FASTEST, endPolicy = EndPolicy.FIXED,
+            estimatedDurationSeconds = 0.0, attribution = emptyList(), initialStart = a.coordinate, isOrderByHand = true,
+        )
+        fixture.position = { b.coordinate }
+        val reached = NavigationProgress("round", completedPointIds = linkedSetOf(a.id, b.id), state = NavigationState.PLANNED)
+        viewModel.prepareReplan(fixture.store(trip, reached))
+        generate()
+
+        home().selectDiscoveryPoints(work, listOf(PilgrimagePoint("d", "Place d", GeoPoint(35.04, 139.0))))
+        advanceUntilIdle()
+
+        assertEquals("1::a", draft.startPointId)
+        assertEquals("1::end", draft.fixedEndPointId)
+        assertEquals(listOf("1::a", "1::b", "1::d", "1::end"), draft.manualOrderPointIds)
     }
 
     private class PlannedAgain(val draftId: String?, val trip: SavedTour)

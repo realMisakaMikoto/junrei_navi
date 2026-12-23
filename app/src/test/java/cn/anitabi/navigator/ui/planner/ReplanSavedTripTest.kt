@@ -440,6 +440,36 @@ class ReplanSavedTripTest {
         assertEquals(EndPolicy.OPEN, fixture.state.endPolicy)
     }
 
+    @Test
+    fun `walking again begins at the same place as before, also when another one is at that very spot`() = runTest(dispatcher) {
+        val spot = places.first()
+        val again = spot.copy(id = "again")
+        val (_, b, c) = places
+        val ordersAndReached = listOf(
+            listOf(spot, b, again) to linkedSetOf("a", "b"),
+            listOf(spot, again, b, c) to linkedSetOf("a", "again"),
+        )
+        for ((order, reached) in ordersAndReached) {
+            fixture.position = { fixture.stored(TRIP).storedTour.selectedPoints.single { it.id == reached.last() }.coordinate }
+            val trip = trip().copy(selectedPoints = order.reversed(), orderedPoints = order, initialStart = spot.coordinate)
+            val stopped = NavigationProgress(TRIP, legIndex = 1, completedPointIds = reached, state = NavigationState.PLANNED)
+            viewModel.configureSaved(fixture.store(trip, stopped))
+            viewModel.generate()
+            advanceUntilIdle()
+            val visited = order.mapTo(linkedSetOf()) { it.id }
+            val over = NavigationProgress(TRIP, legIndex = 1, completedPointIds = visited, state = NavigationState.COMPLETED)
+            fixture.repository.save(fixture.stored(TRIP).plan, over)
+
+            viewModel.prepareAgain(fixture.stored(TRIP))
+            viewModel.generate()
+            advanceUntilIdle()
+
+            assertNull(fixture.state.errorMessage)
+            assertEquals("a", fixture.state.startPointId)
+            assertEquals(order, fixture.state.plan?.orderedPoints)
+        }
+    }
+
     /** The write is done by then and stays; only its answer comes too late. */
     private fun TestScope.stopJustAsItIsStored() {
         fixture.dao.onWritten = viewModel::cancelPlanning

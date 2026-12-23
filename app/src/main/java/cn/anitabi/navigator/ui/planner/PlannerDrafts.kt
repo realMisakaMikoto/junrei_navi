@@ -126,8 +126,8 @@ internal fun SavedTour.toUiStateAgain(zone: ZoneId, clock: Clock): PlannerUiStat
     val places = storedTour.selectedPoints.associateBy(PilgrimagePoint::id)
     val visited = storedTour.completedPointIds.mapNotNull(places::get)
     val order = (visited + filled.draftOrder).distinctBy(PilgrimagePoint::id)
-    // A route planned again on the way no longer names the place the trip began at.
-    val startId = storedTour.startPointId ?: storedTour.selectedPoints.firstOrNull { it.coordinate == storedTour.start }?.id
+    // Planned again on the way, a trip no longer names the place it began at, or names another one at that very spot.
+    val startId = order.firstOrNull()?.takeIf { it.coordinate == storedTour.start }?.id
     val time = LocalDateTime.of(filled.transitDate, filled.transitTime).atZone(zone)
     return filled.copy(
         startPointId = startId,
