@@ -95,7 +95,7 @@ internal fun PlannerScreen(
         val slots = when {
             plan != null -> previewLayer(state, plan, actions)
             state.isSavedTrip -> replanLayer(state, actions)
-            else -> settingsLayers(shown, layer, actions, settingsPlace, open = { layer = it }, askTime = { askedTime = it }, back = toSettings)
+            else -> settingsLayers(shown, layer, actions, settingsPlace, { layer = it }, askTime = { askedTime = it }, back = toSettings)
         }
         SheetScaffold(
             detent = detents[page.key] ?: PanelDetent.HALF,

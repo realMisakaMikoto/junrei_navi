@@ -149,7 +149,9 @@ class LargeTextInstrumentedTest {
         show { Column { listOf(8, 88, 108).forEach { TimelineRow(it, StopMark.AHEAD, first = false, last = false) {} } } }
         listOf(NORMAL, BIGGER, LARGE).forEach { size ->
             textSize = size
-            listOf("8", "88", "108").forEach { assertFalse("Cut: $it at $size", composeRule.onNodeWithText(it).textLayout().didOverflowWidth) }
+            listOf("8", "88", "108").forEach { number ->
+                assertFalse("Cut: $number at $size", composeRule.onNodeWithText(number).textLayout().didOverflowWidth)
+            }
         }
     }
 
@@ -162,7 +164,9 @@ class LargeTextInstrumentedTest {
                 }
             }
         }
-        val (upper, lower) = listOf(WORK, NOTE).map { composeRule.onNodeWithTag(it, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot }
+        val (upper, lower) = listOf(WORK, NOTE).map { picture ->
+            composeRule.onNodeWithTag(picture, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        }
         assertTrue("$upper $lower", lower.top - upper.bottom >= Space.s.value)
     }
 

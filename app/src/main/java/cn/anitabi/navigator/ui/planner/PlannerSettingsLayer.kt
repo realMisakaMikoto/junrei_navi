@@ -213,7 +213,8 @@ private fun LazyListScope.endChoices(state: PlannerUiState, actions: PlannerActi
     if (state.selectedPoints.size == 1) return
     item(key = "end:title") { SectionTitle(PlannerCopy.END_AT) }
     val places = state.selectedPoints.filterNot { it.id == state.startPointId }
-    placeChoices(places, state.fixedEndPointId.takeIf { state.endPolicy == EndPolicy.FIXED }, enabled) { actions.onFixedEndChange(it); back() }
+    val chosenId = state.fixedEndPointId.takeIf { state.endPolicy == EndPolicy.FIXED }
+    placeChoices(places, chosenId, enabled) { actions.onFixedEndChange(it); back() }
 }
 
 @Composable
@@ -243,7 +244,12 @@ private fun TimeChoices(state: PlannerUiState, actions: PlannerActions, askTime:
 
     if (isElsewhere(zone)) Notice(PlannerCopy.LOCAL_TIME)
     ChoiceRow(PlannerCopy.NOW, state.transitTimeMode == TransitTimeMode.NOW, ::leaveNow, enabled = enabled)
-    ChoiceRow(PlannerCopy.DEPART_AT, state.transitTimeMode == TransitTimeMode.DEPART_AT, { askTime(TransitTimeMode.DEPART_AT) }, enabled = enabled)
+    ChoiceRow(
+        PlannerCopy.DEPART_AT,
+        state.transitTimeMode == TransitTimeMode.DEPART_AT,
+        { askTime(TransitTimeMode.DEPART_AT) },
+        enabled = enabled,
+    )
     ChoiceRow(
         PlannerCopy.ARRIVE_BY,
         state.transitTimeMode == TransitTimeMode.ARRIVE_BY,
