@@ -4,6 +4,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,6 +82,8 @@ internal data class MapGuidance(
     val view: GuidanceView = GuidanceView.FOLLOW,
     /** The legs [GuidanceView.OVERVIEW] shows; without any it shows the whole route. */
     val overviewLegs: IntRange = IntRange.EMPTY,
+    /** What the overview keeps clear on each side, more where something floats on the map. */
+    val overviewMargins: PaddingValues = PaddingValues(FRAME_MARGIN),
     /** How often the user has asked for the overview: once more brings it back although the map is on it. */
     val overviewRequest: Int = 0,
 )

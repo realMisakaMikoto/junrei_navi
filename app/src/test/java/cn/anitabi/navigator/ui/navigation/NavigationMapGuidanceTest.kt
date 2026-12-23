@@ -1,7 +1,13 @@
 package cn.anitabi.navigator.ui.navigation
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.map.MapGuidance
 import org.junit.Assert.assertEquals
@@ -28,6 +34,26 @@ class NavigationMapGuidanceTest {
         assertEquals(GuidanceView.OVERVIEW, map.view)
         assertNotEquals("The map has to notice it", first, guidance(map))
     }
+
+    @Test
+    fun `no place of the whole way lies under a button or the way back to the user`() {
+        // A button or a pill is 48 high and 12 away from its edge; a marker is 32 wide.
+        val besideThem = (12 + 48 + 32 / 2).dp
+        val onTheRoad = margins(NavigationKind.ROAD, onTheWay)
+        assertTrue("The buttons", onTheRoad.calculateEndPadding(LayoutDirection.Ltr) >= besideThem)
+        assertTrue("回到我的位置", onTheRoad.calculateBottomPadding() >= besideThem)
+
+        val edge = onTheRoad.calculateStartPadding(LayoutDirection.Ltr)
+        assertEquals(edge, onTheRoad.calculateTopPadding())
+        assertTrue(edge < besideThem)
+        val atPlace = margins(NavigationKind.AT_STOP, onTheWay)
+        assertEquals("There the map opens on the way, so nothing leads back from it", edge, atPlace.calculateBottomPadding())
+        val nowhere = margins(NavigationKind.ROAD, onTheWay.copy(currentLocation = null))
+        assertEquals("Without a position there is nobody to come back to", edge, nowhere.calculateBottomPadding())
+    }
+
+    private fun margins(kind: NavigationKind, state: NavigationRuntimeState): PaddingValues =
+        mapGuidance(plan, state, kind, GuidanceView.OVERVIEW, isHeadingUp = true).overviewMargins
 
     private fun guidance(map: GuidanceMapState): MapGuidance =
         mapGuidance(plan, onTheWay, NavigationKind.ROAD, map.view, isHeadingUp = true, map.overviewRequest)

@@ -30,5 +30,12 @@ class FitMarginTest {
         assertNull(fitMargin(IntSize.Zero, insets()))
     }
 
+    @Test
+    fun aSmallMapTakesTheSamePartOfEveryMargin() {
+        val wanted = MapInsetsPx(left = 100, top = 100, right = 200, bottom = 300)
+        assertEquals(wanted, fitMargins(IntSize(1080, 1920), insets(top = 63, bottom = 957), wanted))
+        assertEquals(MapInsetsPx(50, 50, 100, 150), fitMargins(IntSize(1080, 1920), insets(top = 60, bottom = 1_460), wanted))
+    }
+
     private fun insets(top: Int = 0, bottom: Int = 0) = MapInsetsPx(left = 0, top = top, right = 0, bottom = bottom)
 }

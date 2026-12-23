@@ -40,6 +40,7 @@ class RouteCameraTest {
         val moves = mutableListOf<String>()
         val rooms = mutableListOf<MapInsetsPx>()
         var places: List<GeoPoint> = emptyList()
+        var clear: MapInsetsPx? = null
         var isFollowing = false
 
         override fun prepare(room: RouteRoom, isFollowing: Boolean) {
@@ -48,6 +49,7 @@ class RouteCameraTest {
 
         override fun frame(places: List<GeoPoint>, clear: MapInsetsPx, isAnimated: Boolean) {
             this.places = places
+            this.clear = clear
             moves += "${if (isAnimated) "glide" else "jump"} above ${clear.bottom}"
         }
 
@@ -159,6 +161,13 @@ class RouteCameraTest {
         cardHeight = 1_850
         frame()
         assertEquals("As above a card at half", listOf("glide above 1140"), camera.moves)
+    }
+
+    @Test
+    fun aFrameKeepsClearOfTheCardAndOfWhatFloatsOnEachSide() = shownMapTest { frame ->
+        aim = whole.copy(margins = MapInsetsPx(left = 40, top = 50, right = 80, bottom = 90))
+        frame()
+        assertEquals(MapInsetsPx(left = 40, top = 60 + 50, right = 80, bottom = 800 + 90), camera.clear)
     }
 
     @Test

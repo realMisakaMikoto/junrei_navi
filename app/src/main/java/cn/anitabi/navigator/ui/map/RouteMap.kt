@@ -130,7 +130,7 @@ private fun routeRoom(viewport: IntSize, padding: PaddingValues): RouteRoom {
 }
 
 /** Room kept around the places of a frame, so that no marker is cut off by an edge. */
-private val FRAME_MARGINS = PaddingValues(48.dp)
+internal val FRAME_MARGIN = 48.dp
 
 /** The map behind a route map, as far as it exists by now. */
 @Stable
@@ -180,7 +180,7 @@ internal fun RouteMap(
     val live = remember { LiveRouteMap() }
     val session = remember(live.map) { live.map?.let { RouteMapSession(MapLibreRouteCamera(it)) } }
     val room = routeRoom(live.viewport, padding)
-    val margins = FRAME_MARGINS.toPx(LocalDensity.current, LocalLayoutDirection.current)
+    val margins = (guidance?.overviewMargins ?: PaddingValues(FRAME_MARGIN)).toPx(LocalDensity.current, LocalLayoutDirection.current)
     val ahead = guidance?.overviewLegs ?: IntRange.EMPTY
     val overview = remember(content, ahead, margins) { content.overview(ahead, margins) }
     val look = rememberFreeLook(session, overview)

@@ -42,6 +42,9 @@ internal fun mapGuidance(
         isOnFoot = plan.mode == TravelMode.WALK || plan.mode == TravelMode.TRANSIT || plan.externalMap != null,
         view = view,
         overviewLegs = overviewLegs(plan, kind, legIndex, state.isRunning),
+        overviewMargins = overviewMargins(
+            canComeBack = initialView(kind, state.isRunning) == GuidanceView.FOLLOW && state.currentLocation != null,
+        ),
         overviewRequest = overviewRequest,
     )
 }

@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -44,6 +45,7 @@ import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.rememberLast
+import cn.anitabi.navigator.ui.map.FRAME_MARGIN
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 import kotlinx.coroutines.delay
@@ -81,6 +83,24 @@ private val FLOAT_INSET = Space.m
 
 /** The map's own credit stands at the start of the edge above the card. */
 private val PILL_START = 44.dp
+
+/** Half a marker and a little air: what a place needs to be seen beside something that floats. */
+private val MARKER_ROOM = 20.dp
+
+/**
+ * What an overview of the way keeps clear. The buttons take the end side, and where the user
+ * [canComeBack] from it, the pill that does it lies along the edge above the card.
+ */
+internal fun overviewMargins(canComeBack: Boolean): PaddingValues {
+    val floating = FLOAT_INSET + Size.touch + MARKER_ROOM
+    return PaddingValues(
+        start = FRAME_MARGIN,
+        top = FRAME_MARGIN,
+        end = floating,
+        bottom = if (canComeBack) floating else FRAME_MARGIN,
+    )
+}
+
 private val BANNER_MAX_WIDTH = 440.dp
 
 /**
