@@ -8,6 +8,8 @@ import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.data.network.ApiException
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -21,6 +23,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
@@ -95,8 +98,25 @@ class GeneratedTripTest {
     }
 
     @Test
-    fun `an opened trip that was not planned again stays when an old copy of it ends`() = runTest(dispatcher) {
-        viewModel.configureSaved(fixture.store(trip("open")))
+    fun `places of an opened trip are done with once it is walked on its old route`() = runTest(dispatcher) {
+        fixture.position = { places.last().coordinate }
+        val stopped = NavigationProgress("open", completedPointIds = setOf("a", "b"), state = NavigationState.PLANNED)
+        viewModel.prepareReplan(fixture.store(trip("open"), stopped))
+        fixture.routes.failure = ApiException.Network(IOException())
+        viewModel.generate()
+        advanceUntilIdle()
+        assertNotNull(fixture.state.errorMessage)
+
+        fixture.completedTours += "open"
+        fixture.drafts.completeGeneratedTour("open", NavigationState.COMPLETED)
+        advanceUntilIdle()
+        assertNull(fixture.drafts.state.value.draft)
+    }
+
+    @Test
+    fun `places of a finished trip that is opened stay to be planned`() = runTest(dispatcher) {
+        val walked = NavigationProgress("open", completedPointIds = setOf("a", "b", "c"), state = NavigationState.COMPLETED)
+        viewModel.configureSaved(fixture.store(trip("open"), walked))
         advanceUntilIdle()
 
         fixture.completedTours += "open"

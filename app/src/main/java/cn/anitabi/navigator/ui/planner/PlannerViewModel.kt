@@ -150,6 +150,7 @@ class PlannerViewModel(
         val filled = saved.toUiState(planningClock.zoneOf(saved.storedTour.selectedPoints), clock)
             .copy(restoredTourId = saved.storedTour.id, errorMessage = saved.replanObstacle())
         startOver(filled.withProgressOf(saved), saved.storedTour.selectedAnimes, saved)
+        linkDraftTo(saved)
     }
 
     /**
@@ -163,6 +164,7 @@ class PlannerViewModel(
 
     /** As [prepareSavedDraft], and asks for the route as soon as the planner is on screen. */
     suspend fun prepareReplan(saved: SavedTour): String? {
+        draftRepository?.awaitLoaded() // Before that a draft cannot name its trip.
         configureSaved(saved)
         mutableState.update { it.copy(isReplanRequested = saved.replanObstacle() == null) }
         return keepDraft()
@@ -234,6 +236,11 @@ class PlannerViewModel(
         if (revision == null || !drafts.linkGeneratedTour(id, revision, tourId)) return
         appliedDraftRevision = drafts.state.value.revision
         drafts.flush(id)
+    }
+
+    /** The places of an opened trip are done with once it is walked, also on its old route. A finished one was walked before. */
+    private fun linkDraftTo(saved: SavedTour) {
+        if (!saved.currentProgress().isOver) linkDraftTo(saved.storedTour.id)
     }
 
     /** The places on the home screen are those of the trip on screen, and are done with once it is walked. */
@@ -405,7 +412,7 @@ class PlannerViewModel(
         restoreGeneration += 1
         drafts.update(id) { it.following(saved.storedTour) }
         appliedDraftRevision = drafts.state.value.revision
-        if (!saved.currentProgress().isOver) linkDraftTo(saved.storedTour.id)
+        linkDraftTo(saved)
     }
 
     /** Takes the offered trip for a map app: it is saved and previewed like any other plan. */
