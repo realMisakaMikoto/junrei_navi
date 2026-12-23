@@ -18,14 +18,17 @@ import cn.anitabi.navigator.data.repository.PlannerDraftRepository
 import java.util.TimeZone
 import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import okhttp3.Dispatcher
@@ -205,6 +208,21 @@ class SearchViewModelTest {
         val search = search(drafts())
         advanceUntilIdle()
         assertNull(search.preparePlanner())
+    }
+
+    @Test
+    fun `planning needs a place that is still chosen once it is stored`() = runTest(dispatcher) {
+        val search = search(drafts())
+        advanceUntilIdle()
+        val slowStorage = CompletableDeferred<Unit>().also { storage.gate = it }
+        search.selectDiscoveryPoints(first, listOf(near))
+        val draftId = async { search.preparePlanner() }
+        runCurrent()
+
+        search.clearSelection()
+        slowStorage.complete(Unit)
+
+        assertNull("The planner would open and find nothing", draftId.await())
     }
 
     @Test
