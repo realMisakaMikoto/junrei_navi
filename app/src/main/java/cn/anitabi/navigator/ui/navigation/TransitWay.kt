@@ -76,7 +76,7 @@ internal data class CardRide(
  * where the banner says all there is, and at a place, whose card says what comes next.
  */
 internal fun cardRide(plan: TourPlan, state: NavigationRuntimeState): CardRide? {
-    if (navigationKind(plan, state) != NavigationKind.TRANSIT || isTerminal(state.progress?.state)) return null
+    if (navigationKind(plan, state) != NavigationKind.TRANSIT || state.isTripOver) return null
     val ahead = legsAhead(plan, state)
     val ride = ahead.firstNotNullOfOrNull(TourLeg::transit) ?: return null
     return CardRide(ride, isUnderWay = state.isRunning && ahead.first().transit != null)

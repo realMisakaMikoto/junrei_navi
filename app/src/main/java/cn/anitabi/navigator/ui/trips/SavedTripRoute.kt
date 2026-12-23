@@ -44,6 +44,7 @@ import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.map.RouteMapContent
 import cn.anitabi.navigator.ui.map.routeMapContent
 import cn.anitabi.navigator.ui.navigation.TripStopList
+import cn.anitabi.navigator.ui.navigation.ends
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
 import cn.anitabi.navigator.ui.sheet.isSidePanel
@@ -177,6 +178,7 @@ private fun SavedTripBody(tour: SavedTour) {
     TripStopList(
         points = tour.plan.placesInOrder(tour.storedTour.completedPointIds),
         completedIds = tour.storedTour.completedPointIds,
+        ends = tour.storedTour.ends(),
         modifier = Modifier.padding(bottom = Space.m),
     )
 }

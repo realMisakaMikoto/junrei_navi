@@ -22,12 +22,20 @@ internal fun cardInstruction(plan: TourPlan, state: NavigationRuntimeState): Str
     val words = state.instruction.takeUnless { it.isBlank() || it in saidOnTheCard } ?: return null
     val hasBanner = navigationBanner(plan, state) != null
     return when (navigationKind(plan, state)) {
-        NavigationKind.AT_STOP -> null
+        // The title says where the user is. Only that the trip gets ready to go on is news there.
+        NavigationKind.AT_STOP -> words.takeIf { state.isPreparing }
         NavigationKind.EXTERNAL, NavigationKind.RECOVER -> words
         NavigationKind.ROAD -> words.takeUnless { hasBanner }
         NavigationKind.TRANSIT -> words.takeIf { !hasBanner || isWalkDirection(plan, state) }
     }
 }
+
+/**
+ * What the [banner] tells to do, for a card that lies on it and has to say so itself. Null for the
+ * ride under way: its timetable is on the card.
+ */
+internal fun bannerInWords(banner: NavigationBanner, plan: TourPlan, state: NavigationRuntimeState): String? =
+    banner.sentence.takeUnless { cardRide(plan, state)?.isUnderWay == true }
 
 private fun isWalkDirection(plan: TourPlan, state: NavigationRuntimeState): Boolean =
     state.progress?.state == NavigationState.NAVIGATING && !namesOnlyTheGoal(state.instruction) &&

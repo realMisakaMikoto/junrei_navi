@@ -18,22 +18,26 @@ import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.StopMark
+import cn.anitabi.navigator.ui.design.TimelineEnd
 import cn.anitabi.navigator.ui.design.TimelineRow
 
 /**
  * The stops of a trip on one line, in visiting order. Reached stops are greyed and say so in
  * words, the stop being headed for is the one ink circle. A name is whole here however long it is,
- * because a header may have to end it in "…". Shared by the navigation card and saved trips.
+ * because a header may have to end it in "…". The [ends] stand on the same line without a number,
+ * as nothing is visited there. Shared by the navigation card and saved trips.
  */
 @Composable
 internal fun TripStopList(
     points: List<PilgrimagePoint>,
     completedIds: Set<String>,
+    ends: TripEnds,
     modifier: Modifier = Modifier,
     currentId: String? = null,
 ) {
     val c = LocalAppColors.current
     Column(modifier.fillMaxWidth()) {
+        ends.start?.let { TimelineEnd(it, isStart = true) }
         points.forEachIndexed { index, point ->
             val place = placeNameOf(point.name)
             val completed = point.id in completedIds
@@ -45,8 +49,8 @@ internal fun TripStopList(
                     current -> StopMark.NEXT
                     else -> StopMark.AHEAD
                 },
-                first = index == 0,
-                last = index == points.lastIndex,
+                first = index == 0 && ends.start == null,
+                last = index == points.lastIndex && ends.back == null,
             ) {
                 Column(
                     Modifier
@@ -68,5 +72,6 @@ internal fun TripStopList(
                 }
             }
         }
+        ends.back?.let { TimelineEnd(it, isStart = false) }
     }
 }

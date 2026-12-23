@@ -5,7 +5,9 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
+import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.core.navigation.Guidance
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.navigation.externalTripInstruction
@@ -38,6 +40,24 @@ class CardWordsTest {
         assertNull("the banner names the station", words(trip, "步行至南站"))
         assertNull(words(trip, "步行前往下一站"))
         assertNull(words(trip, "步行到 Stop A", legIndex = 2))
+    }
+
+    @Test
+    fun `a card that lies on the banner says in its place what is ahead`() {
+        val turn = Guidance(TurnKind.LEFT, "左转，进入合成路\n前方施工", 120.0, then = TurnKind.RIGHT)
+        val onTheRoad = moving(road, "120 米后，左转").copy(guidance = turn)
+        assertEquals("120 米后左转，进入合成路，前方施工，然后右转", covered(road, onTheRoad))
+        assertEquals("the remark has a place of its own", "左转，进入合成路，前方施工，然后右转", covered(road, onTheRoad.copy(isLocationStale = true)))
+        assertEquals(NavigationCopy.REROUTING, covered(road, onTheRoad.copy(isRerouting = true)))
+        assertEquals("步行到 南站，350 米", covered(trip, moving(trip, "").copy(remainingDistanceMeters = 352.0)))
+    }
+
+    @Test
+    fun `a ride needs no words beside its timetable`() {
+        assertNull(covered(trip, moving(trip, "", legIndex = 1)))
+        val unknown = with(fixtures) { transitPlan(walk(), ride(null), walk(to = a)) }
+        assertEquals("公共交通，在 到达站 下车", covered(unknown, moving(unknown, "", legIndex = 1)))
+        assertEquals("the walk after it", "步行到 Stop A", covered(trip, moving(trip, "", legIndex = 2)))
     }
 
     @Test
@@ -107,6 +127,9 @@ class CardWordsTest {
         )
         return navigationSentence(plan, now).shown
     }
+
+    private fun covered(plan: TourPlan, state: NavigationRuntimeState): String? =
+        bannerInWords(requireNotNull(navigationBanner(plan, state)), plan, state)
 
     private fun words(plan: TourPlan, instruction: String, legIndex: Int = 0, state: NavigationState = NavigationState.NAVIGATING) =
         cardInstruction(plan, moving(plan, instruction, legIndex, state))

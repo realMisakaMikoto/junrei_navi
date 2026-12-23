@@ -86,6 +86,7 @@ internal fun PlannerUiState.withProgressOf(saved: SavedTour): PlannerUiState {
         restoredNavigationState = progress.state,
         completedPointIds = progress.completedPointIds,
         replansFromHere = saved.storedTour.startPointId == null || progress.placesReached(saved.storedTour).isNotEmpty(),
+        savedStart = saved.storedTour.start,
     )
 }
 

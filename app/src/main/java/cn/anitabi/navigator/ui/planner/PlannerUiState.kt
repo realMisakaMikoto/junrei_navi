@@ -72,6 +72,8 @@ data class PlannerUiState(
     val completedPointIds: Set<String> = emptySet(),
     /** Planning the saved trip again begins where the user is now, if that can be found out. */
     val replansFromHere: Boolean = false,
+    /** Where the saved trip sets out, which need not be one of its places. */
+    val savedStart: GeoPoint? = null,
     val draftOrder: List<PilgrimagePoint> = emptyList(),
     val orderChanged: Boolean = false,
     val manualOrderRequested: Boolean = false,

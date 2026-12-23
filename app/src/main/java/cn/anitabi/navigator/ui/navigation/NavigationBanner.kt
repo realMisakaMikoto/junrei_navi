@@ -32,18 +32,23 @@ internal data class NavigationBanner(
     /** How far away it is, or which ride and when; null while nothing exact is known. */
     val figure: String?,
     val text: String,
+    /** What the route service adds to that, as roadworks or the side of the road the place is on. */
+    val more: List<String> = emptyList(),
     /** The turn that follows right after. */
     val then: TurnKind? = null,
     val note: BannerNote? = null,
 ) {
-    /** Everything in one sentence for a screen reader. */
-    val description: String
+    /** What there is to do, in one sentence, as "120 米后左转，然后右转". */
+    val sentence: String
         get() {
             // The sign is only worth a word where the route service's own words leave it out.
             val turn = (sign as? BannerSign.Turn)?.kind?.let(GuidanceCopy::turn)?.takeUnless { it in text }
-            val what = listOfNotNull(turn, text).joinToString("，")
-            return listOfNotNull(withFigure(what), then?.let(GuidanceCopy::then), note?.text).joinToString("，")
+            val what = (listOfNotNull(turn, text) + more).joinToString("，")
+            return listOfNotNull(withFigure(what), then?.let(GuidanceCopy::then)).joinToString("，")
         }
+
+    /** Everything on the banner, for a screen reader. */
+    val description: String get() = listOfNotNull(sentence, note?.text).joinToString("，")
 
     private fun withFigure(what: String): String = when {
         figure == null -> what
@@ -94,16 +99,19 @@ private fun roadBanner(plan: TourPlan, state: NavigationRuntimeState): Navigatio
             else -> NavigationBanner(BannerSign.Turn(null), null, state.instruction.ifBlank { GuidanceCopy.headTo(place) })
         }
     }
+    val words = guidance.instruction.lines().map(String::trim).filter(String::isNotEmpty)
     return NavigationBanner(
         sign = BannerSign.Turn(guidance.turn),
         // An old position no longer says how far the turn is.
         figure = guidance.distanceMeters?.takeUnless { state.isLocationStale }?.let(CommonCopy::distance),
-        text = if (guidance.turn == TurnKind.ARRIVE) GuidanceCopy.arriveAt(place) else guidance.words(),
+        text = if (guidance.turn == TurnKind.ARRIVE) GuidanceCopy.arriveAt(place) else words.firstOrNull() ?: guidance.turnInWords(),
+        // The first line is the turn. Google writes the rest below it.
+        more = words.drop(1),
         then = guidance.then,
     )
 }
 
-private fun Guidance.words(): String = instruction.ifBlank { turn?.let(GuidanceCopy::turn) ?: GuidanceCopy.UNKNOWN_TURN }
+private fun Guidance.turnInWords(): String = turn?.let(GuidanceCopy::turn) ?: GuidanceCopy.UNKNOWN_TURN
 
 private fun transitBanner(plan: TourPlan, state: NavigationRuntimeState, now: Instant): NavigationBanner {
     val part = plan.legsToNextPlace(activeLegIndex(plan, state))

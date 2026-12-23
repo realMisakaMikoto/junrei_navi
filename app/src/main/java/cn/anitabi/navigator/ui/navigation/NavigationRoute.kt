@@ -18,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,14 +47,14 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.map.RouteMap
-import cn.anitabi.navigator.ui.settings.openBackgroundSettings
 import cn.anitabi.navigator.ui.map.routeMapContent
 import cn.anitabi.navigator.ui.planner.rememberExternalTripStarter
+import cn.anitabi.navigator.ui.settings.openBackgroundSettings
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
 import cn.anitabi.navigator.ui.sheet.isSidePanel
-
+import kotlinx.coroutines.delay
 
 @Composable
 fun NavigationRoute(
@@ -67,7 +66,6 @@ fun NavigationRoute(
     onBackgroundTipDone: () -> Unit = {},
     classify: (GeoPoint) -> TerritoryRegion? = { null },
 ) {
-    val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val editState by viewModel.editState.collectAsStateWithLifecycle()
     val plan = state.plan
@@ -79,19 +77,50 @@ fun NavigationRoute(
     BackHandler { leave(plan?.id) }
 
     if (plan == null) {
-        MissingNavigationState(state.errorMessage ?: NavigationCopy.NONE, onBack = { leave(null) })
+        MissingNavigationState(state.errorMessage, onBack = { leave(null) })
         return
     }
     // Ended in the window over the map app or in the question on top of this page, not by a button here.
     LaunchedEffect(plan.id) { endedExternalTrips.collect { ended -> if (ended == plan.id) leave(ended) } }
+    val actions = navigationActions(viewModel, plan, state, availablePoints, { leave(plan.id) }, showBackgroundTip, onBackgroundTipDone)
+    val isOnTheRoad = navigationKind(plan, state) == NavigationKind.ROAD && state.isRunning
+    if (isOnTheRoad) KeepScreenOn()
+    NavigationScreen(plan, state, actions, settings = settings, classify = classify) { kind, padding, map ->
+        NavigationBackground(plan, state, kind, padding, map, settings.isHeadingUp)
+    }
+
+    if (editState.isOpen && editState.tourId == plan.id) {
+        FutureStopsEditor(
+            state = editState,
+            onDismiss = viewModel::closeFutureEditor,
+            onAdd = viewModel::addFuturePoint,
+            onRemove = viewModel::removeFuturePoint,
+            onMove = viewModel::moveFuturePoint,
+            onSave = viewModel::saveFuturePoints,
+        )
+    }
+}
+
+/** What the card can ask [viewModel] for. Ending the trip leaves the page as well. */
+@Composable
+private fun navigationActions(
+    viewModel: NavigationViewModel,
+    plan: TourPlan,
+    state: NavigationRuntimeState,
+    availablePoints: List<PilgrimagePoint>,
+    leave: () -> Unit,
+    showBackgroundTip: Boolean,
+    onBackgroundTipDone: () -> Unit,
+): NavigationActions {
+    val context = LocalContext.current
     val switchToMapApp = rememberExternalTripStarter(plan.id, onStart = viewModel::useExternalMap, onDenied = viewModel::permissionDenied)
     val goOnInMapApp = rememberExternalTripStarter(plan.id, onStart = { viewModel.resume(plan) }, onDenied = viewModel::permissionDenied)
     val canEditLaterStops = remember(plan, state.progress, availablePoints) { canEditLaterStops(state, availablePoints) }
-    val actions = NavigationActions(
-        onBack = { leave(plan.id) },
+    return NavigationActions(
+        onBack = leave,
         onStop = {
             viewModel.stop()
-            leave(plan.id)
+            leave()
         },
         onResume = rememberGoOn(viewModel, plan, needsPermission = state.needsLocationPermission),
         onArrived = viewModel::markArrived,
@@ -111,22 +140,6 @@ fun NavigationRoute(
         }.takeIf { showBackgroundTip },
         onDismissBackgroundTip = onBackgroundTipDone,
     )
-    val isOnTheRoad = navigationKind(plan, state) == NavigationKind.ROAD && state.isRunning
-    if (isOnTheRoad) KeepScreenOn()
-    NavigationScreen(plan, state, actions, settings = settings, classify = classify) { kind, padding, map ->
-        NavigationBackground(plan, state, kind, padding, map, settings.isHeadingUp)
-    }
-
-    if (editState.isOpen && editState.tourId == plan.id) {
-        FutureStopsEditor(
-            state = editState,
-            onDismiss = viewModel::closeFutureEditor,
-            onAdd = viewModel::addFuturePoint,
-            onRemove = viewModel::removeFuturePoint,
-            onMove = viewModel::moveFuturePoint,
-            onSave = viewModel::saveFuturePoints,
-        )
-    }
 }
 
 /** Nobody can tap a dark screen awake at every corner. Only while turns are told: a ride or a stay can take an hour. */
@@ -155,24 +168,25 @@ internal fun NavigationScreen(
     background: @Composable BoxScope.(NavigationKind, PaddingValues, GuidanceMapState) -> Unit = { _, _, _ -> },
 ) {
     val kind = navigationKind(plan, state)
-    // What the user chose for the card while on the way is not meant for the news after it. A trip
-    // that is about to start lies as it will on the way, so that the card does not jump.
-    val detents = remember(plan.id) { mutableStateMapOf<Pair<NavigationKind, Boolean>, PanelDetent>() }
-    val detentKey = kind to state.isInHand
+    val detents = rememberCardDetents(plan.id)
     val map = rememberGuidanceMap(plan.id, kind, state.isInHand)
     var bannerHeight by remember { mutableStateOf(0.dp) }
     val zone = remember(plan, headedForId(plan, state), activeLegIndex(plan, state), classify) { placeZone(plan, state, classify) }
     val clock = remember(zone) { PlaceClock(zone) }
     val shown = remember(plan, zone) { plan.withRideZones(zone) }
+    val meantNow = actionsMeantNow(plan, state, actions)
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = isSidePanel(maxWidth, maxHeight)
         val isLow = isTooLowForFooter(maxHeight, LocalDensity.current.fontScale, isInMapApp = plan.externalMap != null)
+        val moment = cardMoment(kind, state.isInHand, isLow)
+        val detent = detents[moment] ?: defaultDetent(kind, state.isInHand, isLow)
         val slots = navigationSlots(
-            shown, state, actions, showTransit = hasTransitJourney(plan), clock, cardPlace(wide), lowHeight = maxHeight.takeIf { isLow },
+            shown, state, meantNow, showTransit = hasTransitJourney(plan), clock, cardPlace(wide), lowHeight = maxHeight.takeIf { isLow },
+            isBannerCovered = !wide && detent == PanelDetent.EXPANDED,
         )
         SheetScaffold(
-            detent = detents[detentKey] ?: defaultDetent(kind, state.isInHand, isLow),
-            onDetentChange = { detents[detentKey] = it },
+            detent = detent,
+            onDetentChange = { detents[moment] = it },
             mediumRatio = SheetRatios.of(kind.key),
             wide = wide,
             layerKey = kind.key,
@@ -220,9 +234,22 @@ private fun NavigationBackground(
     }
 }
 
+/** How long the page waits for the trip that was under way when the app was closed. */
+private const val TRIP_LOOKUP_MILLIS = 1_000L
+
+/**
+ * The page without a trip, and in [error] why there is none. Android may close the app behind this
+ * page and open it here again. Its trip is looked for then, and until that is done nobody should read
+ * that there is none.
+ */
 @Composable
-private fun MissingNavigationState(message: String, onBack: () -> Unit) {
+internal fun MissingNavigationState(error: String?, onBack: () -> Unit) {
     val c = LocalAppColors.current
+    var hasLooked by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(TRIP_LOOKUP_MILLIS)
+        hasLooked = true
+    }
     Column(
         Modifier
             .fillMaxSize()
@@ -233,6 +260,7 @@ private fun MissingNavigationState(message: String, onBack: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val message = error ?: NavigationCopy.NONE.takeIf { hasLooked } ?: return@Column
         Text(
             message,
             color = c.ink,

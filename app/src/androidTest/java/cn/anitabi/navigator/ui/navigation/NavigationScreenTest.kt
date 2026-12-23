@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,7 +19,9 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -27,6 +30,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -59,6 +63,7 @@ import cn.anitabi.navigator.core.navigation.Guidance
 import cn.anitabi.navigator.core.region.localZone
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.security.AppAppearance
+import cn.anitabi.navigator.ui.NoWebApp
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.assertIsWhole
 import cn.anitabi.navigator.ui.captureFrontendReview
@@ -69,6 +74,7 @@ import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.copy.SheetCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
@@ -87,6 +93,9 @@ class NavigationScreenTest {
 
     private val done = mutableListOf<String>()
     private var state by mutableStateOf(onTheWay())
+
+    /** The size of the window, where it is not that of the test device. */
+    private var window by mutableStateOf<DpSize?>(null)
     private lateinit var map: GuidanceMapState
 
     @Test
@@ -94,7 +103,7 @@ class NavigationScreenTest {
         show()
 
         composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).assertIsDisplayed()
-            .assertContentDescriptionContains("120 米后左转，进入合成路，然后右转")
+            .assertContentDescriptionContains(TURN_IN_WORDS)
         composeRule.onNodeWithTag(TestTags.NAVIGATION_HEADER).assertIsDisplayed()
         composeRule.onNodeWithText("下一站 合成站一").assertIsDisplayed()
         composeRule.onNodeWithText(NavigationCopy.SOURCE_GOOGLE).assertIsDisplayed()
@@ -105,6 +114,53 @@ class NavigationScreenTest {
         composeRule.onNodeWithText(NavigationCopy.END_NOW).performClick()
         composeRule.runOnIdle { assertEquals(listOf("stop"), done) }
     }
+
+    @Test
+    fun aCardThatLiesOnTheTurnTellsItItself() {
+        show(size = DpSize(360.dp, 760.dp))
+        val handle = composeRule.onNodeWithTag(TestTags.SHEET_HANDLE)
+        handle.performClick()
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_CONTROL_PANEL).assertIsDisplayed()
+        composeRule.onNodeWithText(TURN_IN_WORDS).assertDoesNotExist()
+
+        handle.performClick()
+        composeRule.onNodeWithText(TURN_IN_WORDS).assertIsDisplayed()
+        composeRule.runOnIdle { state = state.copy(currentLocation = null) }
+        composeRule.onNodeWithText(NavigationCopy.WAITING_FOR_LOCATION).assertIsDisplayed()
+
+        handle.performClick()
+        composeRule.onNodeWithText(TURN_IN_WORDS).assertDoesNotExist()
+    }
+
+    @Test
+    fun turningThePhoneLeavesTheCardAsFarOpenAsItWas() {
+        val page = StateRestorationTester(composeRule)
+        show(size = DpSize(360.dp, 760.dp), page = page)
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_CONTROL_PANEL).assertDoesNotExist()
+        composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
+        assertCardIs(SheetCopy.HALF_OPEN)
+
+        page.emulateSavedInstanceStateRestore()
+        assertCardIs(SheetCopy.HALF_OPEN)
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_CONTROL_PANEL).assertIsDisplayed()
+    }
+
+    @Test
+    fun aHeightForTheWholeScreenIsNotMeantForHalfOfIt() {
+        state = atStop(legIndex = 0)
+        show(size = DpSize(360.dp, 760.dp))
+        repeat(2) { composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick() }
+        assertCardIs(SheetCopy.HALF_OPEN)
+
+        // There the buttons stand among the rest of the card, so it opens fully to show them.
+        composeRule.runOnIdle { window = DpSize(360.dp, 350.dp) }
+        assertCardIs(CommonCopy.UNFOLDED)
+        composeRule.runOnIdle { window = DpSize(360.dp, 760.dp) }
+        assertCardIs(SheetCopy.HALF_OPEN)
+    }
+
+    private fun assertCardIs(height: String) = composeRule.onNodeWithTag(TestTags.SHEET_HANDLE)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, height))
 
     @Test
     fun nearThePlaceTheSmallCardOffersToArrive() {
@@ -133,6 +189,22 @@ class NavigationScreenTest {
         show(hintsAboutBackground = true)
         composeRule.onNodeWithText(NavigationCopy.GO_ON).assertIsDisplayed()
         composeRule.onNodeWithText(PermissionCopy.BACKGROUND_TIP).assertDoesNotExist()
+    }
+
+    @Test
+    fun aPageThatStillLooksForItsTripDoesNotSayThatThereIsNone() {
+        var error by mutableStateOf<String?>(null)
+        composeRule.setContent { AnitabiTheme { MissingNavigationState(error) { done += "back" } } }
+        composeRule.onNodeWithText(NavigationCopy.NONE).assertDoesNotExist()
+        composeRule.onNodeWithText(CommonCopy.BACK).assertDoesNotExist()
+
+        composeRule.mainClock.advanceTimeBy(2 * A_MOMENT_MILLIS)
+        composeRule.onNodeWithText(NavigationCopy.NONE).assertIsDisplayed()
+        composeRule.runOnIdle { error = PROBLEM }
+        composeRule.onNodeWithText(NavigationCopy.NONE).assertDoesNotExist()
+        composeRule.onNodeWithText(PROBLEM).assertIsDisplayed()
+        composeRule.onNodeWithText(CommonCopy.BACK).performClick()
+        composeRule.runOnIdle { assertEquals(listOf("back"), done) }
     }
 
     @Test
@@ -183,6 +255,41 @@ class NavigationScreenTest {
         composeRule.onNodeWithText(NavigationCopy.GO_ON).assertIsDisplayed().performClick()
         composeRule.onNodeWithText(NavigationCopy.END_NOW).assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(listOf("leave"), done) }
+    }
+
+    @Test
+    fun aTapForTheButtonBeforeDoesNotEndTheTrip() {
+        state = beforeRide().let { it.copy(progress = it.progress?.copy(state = NavigationState.NAVIGATING)) }
+        show(size = DpSize(360.dp, 760.dp))
+        composeRule.onNodeWithText(NavigationCopy.ARRIVED).assertIsDisplayed()
+
+        // The app has noticed the arrival by itself, and the card of the place comes with other buttons.
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnIdle { state = beforeRide() }
+        // By now the card before has left, so there is one such button.
+        composeRule.mainClock.advanceTimeBy(A_MOMENT_MILLIS / 3)
+        composeRule.onNodeWithText(NavigationCopy.END_NOW).performClick()
+        composeRule.mainClock.advanceTimeBy(A_MOMENT_MILLIS)
+        composeRule.runOnIdle { assertEquals(emptyList<String>(), done) }
+
+        composeRule.onNodeWithText(NavigationCopy.END_NOW).performClick()
+        composeRule.mainClock.advanceTimeBy(A_MOMENT_MILLIS)
+        composeRule.runOnIdle { assertEquals(listOf("stop"), done) }
+    }
+
+    @Test
+    fun aTripTakenUpAtAPlaceShowsThePlaceWhileItGetsReady() {
+        state = atStop(legIndex = 0).copy(isRunning = false, isPreparing = true, instruction = NavigationMessageCopy.PREPARING)
+        show()
+
+        composeRule.onNodeWithText("已到 合成站一").assertIsDisplayed()
+        composeRule.onNodeWithText(NavigationMessageCopy.PREPARING).assertIsDisplayed()
+        composeRule.onNodeWithText(NavigationCopy.RESUME).assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithText(NavigationCopy.GO_ON).assertDoesNotExist()
+
+        composeRule.runOnIdle { state = atStop(legIndex = 0) }
+        composeRule.onNodeWithText(NavigationMessageCopy.PREPARING).assertDoesNotExist()
+        composeRule.onNodeWithText(NavigationCopy.GO_ON).assertIsDisplayed()
     }
 
     @Test
@@ -267,8 +374,7 @@ class NavigationScreenTest {
         composeRule.mainClock.advanceTimeBy(1_000)
         composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).assertContentDescriptionContains(PROBLEM, substring = true)
         composeRule.mainClock.advanceTimeBy(9_000)
-        composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER)
-            .assertContentDescriptionContains("120 米后左转，进入合成路，然后右转")
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).assertContentDescriptionContains(TURN_IN_WORDS)
     }
 
     @Test
@@ -377,6 +483,7 @@ class NavigationScreenTest {
         val card = composeRule.onNodeWithTag(TestTags.NAVIGATION_HEADER).fetchSemanticsNode().boundsInRoot
         val banner = composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).fetchSemanticsNode().boundsInRoot
         assertTrue("the turn must not lie on the card", banner.left >= card.right)
+        composeRule.onNodeWithText(TURN_IN_WORDS).assertDoesNotExist()
     }
 
     @Test
@@ -399,6 +506,7 @@ class NavigationScreenTest {
         openMapApp.performClick()
 
         composeRule.runOnIdle { state = state.copy(isRunning = false, progress = state.progress?.copy(isPaused = true)) }
+        composeRule.mainClock.advanceTimeBy(A_MOMENT_MILLIS)
         openMapApp.assertDoesNotExist()
         composeRule.onNodeWithText(ExternalMapCopy.RESUME).assertIsDisplayed().performClick()
         composeRule.runOnIdle { assertEquals(listOf("ARRIVE", "OPEN", "go on"), done) }
@@ -459,19 +567,21 @@ class NavigationScreenTest {
         hintsAboutBackground: Boolean = false,
         regionOfThePlaces: TerritoryRegion? = null,
         uriHandler: UriHandler? = null,
+        page: StateRestorationTester? = null,
     ) {
-        composeRule.setContent {
+        window = size
+        val content: @Composable () -> Unit = {
             var isVoiceOn by remember { mutableStateOf(true) }
             var isHeadingUp by remember { mutableStateOf(true) }
             val density = LocalDensity.current
             val bars = WindowInsets.safeDrawing
-            val window = if (size == null) Modifier.fillMaxSize() else Modifier.requiredSize(size).consumeWindowInsets(bars)
+            val room = window?.let { Modifier.requiredSize(it).consumeWindowInsets(bars) } ?: Modifier.fillMaxSize()
             AnitabiTheme(appearance = appearance) {
                 CompositionLocalProvider(
-                    LocalDensity provides Density(if (size == null) density.density else 1f, fontScale ?: density.fontScale),
+                    LocalDensity provides Density(if (window == null) density.density else 1f, fontScale ?: density.fontScale),
                     LocalUriHandler provides (uriHandler ?: LocalUriHandler.current),
                 ) {
-                    Box(window) {
+                    Box(room) {
                         NavigationScreen(
                             requireNotNull(state.plan),
                             state,
@@ -499,6 +609,7 @@ class NavigationScreenTest {
                 }
             }
         }
+        if (page == null) composeRule.setContent(content) else page.setContent(content)
     }
 
     /** No edge of the card or of the window cuts anything off it. */
@@ -507,17 +618,18 @@ class NavigationScreenTest {
         assertEquals("Cut off", node.size.height.toFloat(), node.boundsInRoot.height, 1f)
     }
 
-    /** A phone on which nothing can show a web page. */
-    private object NoWebApp : UriHandler {
-        override fun openUri(uri: String) = throw IllegalArgumentException("Can't open $uri.")
-    }
-
     private companion object {
         const val PROBLEM = "合成的网络问题"
+
+        /** What is ahead in [onTheWay]. */
+        const val TURN_IN_WORDS = "120 米后左转，进入合成路，然后右转"
 
         /** With large text it takes three lines. */
         const val LONG_NAME = "《合成作品》· 合成神社前的长台阶旁边的路口"
         const val NEXT_LEG_METERS = 280.0
+
+        /** Longer than the card holds taps back after its buttons have changed. */
+        const val A_MOMENT_MILLIS = 1_000L
 
         /** A ride that is over by now. */
         const val LEFT_AT = "2026-12-20T09:00:00+09:00"

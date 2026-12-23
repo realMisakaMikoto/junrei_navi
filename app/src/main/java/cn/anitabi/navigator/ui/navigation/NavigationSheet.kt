@@ -81,14 +81,24 @@ internal class NavigationActions(
     val onDismissBackgroundTip: () -> Unit = {},
     /** Goes on with a trip that waits. */
     val onResume: () -> Unit = {},
-)
+) {
+    /** The same without everything that ends the trip or moves it on. */
+    fun withoutSteps() = NavigationActions(
+        onBack = onBack,
+        onRefreshTransit = onRefreshTransit,
+        onEditFuture = onEditFuture,
+        onOpenBackgroundSettings = onOpenBackgroundSettings,
+        onDismissBackgroundTip = onDismissBackgroundTip,
+    )
+}
 
 /**
  * Card slots for the navigation screen. The header tells what counts right now and stays visible
  * at every card height; the body holds progress, the transit leg and the stop list; the footer
  * keeps the main step within reach wherever the card is open by itself. A window that is too low
  * for all that gives its height as [lowHeight]: there the buttons come right after the header and
- * scroll with the rest, as the header does beside the map.
+ * scroll with the rest, as the header does beside the map. Where the card lies on the banner
+ * ([isBannerCovered]), it has what the banner says.
  */
 internal fun navigationSlots(
     plan: TourPlan,
@@ -98,6 +108,7 @@ internal fun navigationSlots(
     clock: PlaceClock = PlaceClock(),
     place: CardPlace = CardPlace.BELOW_MAP,
     lowHeight: Dp? = null,
+    isBannerCovered: Boolean = false,
 ): LayerSlots {
     val hasButtons = hasFooter(plan, state)
     val part = cardPart(plan, state)
@@ -127,7 +138,7 @@ internal fun navigationSlots(
                     val top = if (scrollsHeader) Space.xs else 0.dp
                     Column(Modifier.padding(top = top, bottom = Space.m)) { NavigationFooter(plan, state, actions) }
                 }
-                NavigationBody(plan, state, actions, showTransit, clock, place)
+                NavigationBody(plan, state, actions, showTransit, clock, place, isBannerCovered)
             }
         },
         footer = if (hasButtons && lowHeight == null) ({ NavigationFooter(plan, state, actions) }) else null,
@@ -201,69 +212,49 @@ private fun NavigationBody(
     showTransit: Boolean,
     clock: PlaceClock,
     place: CardPlace,
+    isBannerCovered: Boolean = false,
 ) {
-    val progress = state.progress
     val kind = navigationKind(plan, state)
     val isGuided = isGuided(state)
     val isInHeader = showsHeaderOnly(plan, state, place)
-    CardNews(plan, state)
+    CardNews(plan, state, if (isBannerCovered) navigationBanner(plan, state) else null)
     if (state.offersExternalMap) ExternalMapAction(actions.onUseExternalMap)
     if (kind == NavigationKind.ROAD && isGuided && !isNearStop(plan, state)) {
         OutlineButton(
             NavigationCopy.I_ARRIVED,
             onClick = actions.onArrived,
-            enabled = progress?.state == NavigationState.NAVIGATING,
+            enabled = state.progress?.state == NavigationState.NAVIGATING,
             icon = Icons.Rounded.Flag,
             modifier = Modifier.fillMaxWidth().padding(top = Space.m),
         )
     }
-    if (plan.externalMap != null && !isTerminal(progress?.state)) ExternalTripSettings()
+    if (plan.externalMap != null && !state.isTripOver) ExternalTripSettings()
     // At a place the user has seen it on the way there.
     if (!isInHeader && kind != NavigationKind.AT_STOP) BackgroundTip(state, actions)
-    if (showTransit) {
-        cardRide(plan, state)?.let { ride ->
-            val now = rememberNow()
-            TransitJourneyDetails(
-                ride,
-                now,
-                Modifier.padding(top = Space.l).clip(Shapes.card).background(LocalAppColors.current.surfaceMuted)
-                    .padding(horizontal = Space.l),
-                saysLocalTime = rideNamesItsClock(plan, state, clock, now),
-            )
-        }
-        // Only guidance can look up new times, and at a place the new route would end the stay.
-        if (isGuided && TransitRefreshPolicy.canBeAskedFor(plan, progress?.state)) {
-            OutlineButton(
-                NavigationCopy.REFRESH_TRANSIT,
-                onClick = actions.onRefreshTransit,
-                enabled = !state.isRerouting,
-                modifier = Modifier.fillMaxWidth().padding(top = Space.s),
-            )
-        }
-    }
+    if (showTransit) RideOfTrip(plan, state, clock, actions.onRefreshTransit)
     PlacesOfTrip(plan, state, actions.onEditFuture)
     if (!isInHeader) RouteCredits(plan, Modifier.padding(top = Space.l, bottom = Space.m))
     val leave = actions.onBack
     if (leave != null && isGuided && plan.externalMap == null) TextAction(NavigationCopy.KEEP_RUNNING, leave)
 }
 
-/** What is going on, as far as neither the header nor the banner says it, and how much of the trip is done. */
+/**
+ * What is going on, as far as neither the header nor the banner says it, and how much of the trip is
+ * done. Nobody sees a [covered] banner, so what it says comes first here.
+ */
 @Composable
-private fun CardNews(plan: TourPlan, state: NavigationRuntimeState) {
-    val c = LocalAppColors.current
+private fun CardNews(plan: TourPlan, state: NavigationRuntimeState, covered: NavigationBanner?) {
+    val polite = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    if (covered != null) {
+        // A distance changes every second, so only what the trip waits for is announced, as on the banner.
+        bannerInWords(covered, plan, state)?.let { WhatToDo(it, if (covered.sign == BannerSign.Wait) polite else Modifier) }
+    }
     if (!headerSaysStatus(plan, state)) {
         navigationStatusLine(plan, state)?.let { line ->
-            Text(line, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
+            Text(line, color = LocalAppColors.current.inkMuted, style = MaterialTheme.typography.bodyMedium)
         }
     }
-    cardInstruction(plan, state)?.let { words ->
-        Text(
-            words,
-            color = c.ink,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(top = Space.xs).semantics { liveRegion = LiveRegionMode.Polite },
-        )
-    }
+    cardInstruction(plan, state)?.let { WhatToDo(it, polite) }
     val total = plan.selectedPoints.size
     if (total > 0) {
         val completed = plan.reachedCount(state.progress)
@@ -272,10 +263,37 @@ private fun CardNews(plan: TourPlan, state: NavigationRuntimeState) {
             fraction = completed.toFloat() / total,
         )
     }
-    cardNotices(plan, state).forEach { notice ->
-        Notice(notice, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-    }
+    covered?.note?.let { Notice(it.text, polite, warning = it.isWarning) }
+    cardNotices(plan, state).forEach { Notice(it, polite) }
     state.errorMessage?.let { ProblemNotice(it, state.needsLocationPermission) }
+}
+
+@Composable
+private fun WhatToDo(words: String, modifier: Modifier) =
+    Text(words, modifier.padding(top = Space.xs), color = LocalAppColors.current.ink, style = MaterialTheme.typography.bodyLarge)
+
+/** The ride ahead or under way with its timetable, and the way to new times. */
+@Composable
+private fun RideOfTrip(plan: TourPlan, state: NavigationRuntimeState, clock: PlaceClock, onRefresh: () -> Unit) {
+    cardRide(plan, state)?.let { ride ->
+        val now = rememberNow()
+        TransitJourneyDetails(
+            ride,
+            now,
+            Modifier.padding(top = Space.l).clip(Shapes.card).background(LocalAppColors.current.surfaceMuted)
+                .padding(horizontal = Space.l),
+            saysLocalTime = rideNamesItsClock(plan, state, clock, now),
+        )
+    }
+    // Only guidance can look up new times, and at a place the new route would end the stay.
+    if (isGuided(state) && TransitRefreshPolicy.canBeAskedFor(plan, state.progress?.state)) {
+        OutlineButton(
+            NavigationCopy.REFRESH_TRANSIT,
+            onClick = onRefresh,
+            enabled = !state.isRerouting,
+            modifier = Modifier.fillMaxWidth().padding(top = Space.s),
+        )
+    }
 }
 
 /** Every place of the trip in its order, also those reached before the way was planned again. */
@@ -289,7 +307,8 @@ private fun PlacesOfTrip(plan: TourPlan, state: NavigationRuntimeState, onEditFu
     TripStopList(
         points = plan.placesInOrder(reached),
         completedIds = reached,
-        currentId = headedForId(plan, state).takeUnless { isTerminal(state.progress?.state) },
+        ends = plan.endsOnTheWay(),
+        currentId = headedForId(plan, state).takeUnless { state.isTripOver },
     )
 }
 
@@ -297,7 +316,7 @@ private fun PlacesOfTrip(plan: TourPlan, state: NavigationRuntimeState, onEditFu
 @Composable
 internal fun BackgroundTip(state: NavigationRuntimeState, actions: NavigationActions) {
     val onOpen = actions.onOpenBackgroundSettings ?: return
-    if (!state.isRunning || isTerminal(state.progress?.state)) return
+    if (!isGuided(state)) return
     Column(Modifier.fillMaxWidth().padding(top = Space.s)) {
         Notice(PermissionCopy.BACKGROUND_TIP)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -309,8 +328,8 @@ internal fun BackgroundTip(state: NavigationRuntimeState, actions: NavigationAct
 
 /** On the road the buttons stand in the header, and a trip in a map app has none once it is over. */
 private fun hasFooter(plan: TourPlan, state: NavigationRuntimeState): Boolean = when (navigationKind(plan, state)) {
-    NavigationKind.ROAD -> !state.isRunning || isTerminal(state.progress?.state)
-    NavigationKind.EXTERNAL -> !isTerminal(state.progress?.state)
+    NavigationKind.ROAD -> !isGuided(state)
+    NavigationKind.EXTERNAL -> !state.isTripOver
     NavigationKind.TRANSIT, NavigationKind.AT_STOP, NavigationKind.RECOVER -> true
 }
 
@@ -321,7 +340,7 @@ private fun NavigationFooter(plan: TourPlan, state: NavigationRuntimeState, acti
     val fill = Modifier.fillMaxWidth()
     when {
         plan.externalMap != null && progress != null -> ExternalTripFooter(plan, progress, state.isRunning, actions.externalTrip)
-        isTerminal(progress?.state) -> InkButton(NavigationCopy.BACK_HOME, onClick = actions.onStop, modifier = fill)
+        state.isTripOver -> InkButton(NavigationCopy.BACK_HOME, onClick = actions.onStop, modifier = fill)
         !state.isRunning -> RecoverFooter(state, actions)
         kind == NavigationKind.AT_STOP -> StopFooter(plan, state, actions)
         else -> InkButton(

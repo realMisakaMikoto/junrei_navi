@@ -56,7 +56,7 @@ internal fun NavigationHeader(
             NavigationKind.ROAD, NavigationKind.TRANSIT -> if (isGuided(state)) {
                 GuidedHeader(plan, state, actions, clock)
             } else {
-                PlainHeader(plan, state, actions.onBack.takeUnless { isTerminal(state.progress?.state) })
+                PlainHeader(plan, state, actions.onBack.takeUnless { state.isTripOver })
             }
             NavigationKind.EXTERNAL, NavigationKind.RECOVER -> PlainHeader(plan, state, actions.onBack)
         }

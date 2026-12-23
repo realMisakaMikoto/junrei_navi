@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.ui.navigation
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -15,6 +16,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import cn.anitabi.navigator.core.model.NavigationProgress
@@ -27,8 +31,10 @@ import cn.anitabi.navigator.navigation.externalTripStep
 import cn.anitabi.navigator.navigation.externalTripStepLabel
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.design.ButtonRow
 import cn.anitabi.navigator.ui.design.InkButton
+import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
@@ -115,20 +121,13 @@ internal fun ExternalTripSettings() {
     var missing by remember { mutableStateOf(missingControls(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { missing = missingControls(context) }
     if (!missing.overlay && !missing.notifications) return
+    var isPageMissing by remember { mutableStateOf(false) }
+    val open = { page: Intent -> isPageMissing = runCatching { context.startActivity(page) }.isFailure }
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        if (missing.notifications) {
-            TextAction(
-                ExternalMapCopy.NOTIFICATION_SETTINGS,
-                { runCatching { context.startActivity(notificationSettingsIntent(context)) } },
-            )
-        }
-        if (missing.overlay) {
-            TextAction(
-                ExternalMapCopy.OVERLAY_SETTINGS,
-                { runCatching { context.startActivity(overlaySettingsIntent(context)) } },
-            )
-        }
+        if (missing.notifications) TextAction(ExternalMapCopy.NOTIFICATION_SETTINGS, { open(notificationSettingsIntent(context)) })
+        if (missing.overlay) TextAction(ExternalMapCopy.OVERLAY_SETTINGS, { open(overlaySettingsIntent(context)) })
     }
+    if (isPageMissing) Notice(SettingsCopy.OPEN_FAILED, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, warning = true)
 }
 
 private data class MissingControls(val overlay: Boolean, val notifications: Boolean)
