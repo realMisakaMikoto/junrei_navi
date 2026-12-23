@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.planner
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TravelMode
@@ -26,6 +27,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -162,6 +164,27 @@ class NewOrderTest {
         assertTrue(fixture.drafts.completeGeneratedTour(plan.id, NavigationState.COMPLETED))
         assertNull("Once it is walked they are done with", fixture.drafts.state.value.draft)
         assertEquals(asked, fixture.routes.requests)
+    }
+
+    @Test
+    fun `the next trip of the places is theirs as well after one was put back`() = runTest(dispatcher) {
+        viewModel.configure(ANIME, listOf(places[0], places[2], places[1]))
+        viewModel.setEndPolicy(EndPolicy.OPEN)
+        viewModel.generate()
+        advanceUntilIdle()
+        val first = requireNotNull(fixture.state.plan)
+        assertEquals("The app goes another way than the places were chosen in", places, first.orderedPoints)
+        viewModel.moveDraft(1, 2)
+        viewModel.moveDraft(2, 1)
+
+        fixture.repository.save(first, NavigationProgress(first.id, legIndex = 1, completedPointIds = setOf("a", "b")))
+        viewModel.dropPreviewOfStartedTrip()
+        viewModel.generate()
+        advanceUntilIdle()
+
+        val second = requireNotNull(fixture.state.plan)
+        assertNotEquals(first.id, second.id)
+        assertEquals(second.id, fixture.drafts.state.value.draft?.generatedTourId)
     }
 
     @Test

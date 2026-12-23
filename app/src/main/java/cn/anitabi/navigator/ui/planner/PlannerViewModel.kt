@@ -225,7 +225,10 @@ class PlannerViewModel(
         val stored: PlannerDraftState = draftRepository?.awaitLoaded() ?: return null
         val draft = stored.draft ?: return null
         if (draft.draftId != inputs.draftId || draft.displayAnime != inputs.anime || !draft.selectedPoints.samePlanningPoints(inputs.selectedPoints)) return null
-        return stored.revision.takeIf { inputs.toDraft(draft).withValidEndpointOrder() == draft }
+        val asked = inputs.toDraft(draft).withValidEndpointOrder()
+        // Where the app finds the order, it does not matter which one the places are listed in.
+        val order = if (inputs.manualOrderRequested) asked.manualOrderPointIds else draft.manualOrderPointIds
+        return stored.revision.takeIf { asked.copy(manualOrderPointIds = order) == draft }
     }
 
     /**
