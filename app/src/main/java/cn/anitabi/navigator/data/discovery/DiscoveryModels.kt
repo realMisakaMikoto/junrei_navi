@@ -4,6 +4,7 @@ import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.data.images.AnitabiImageReference
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import kotlinx.serialization.Serializable
 
 internal const val DISCOVERY_IMAGE_METADATA_VERSION = AnitabiImageReference.RULE_VERSION
@@ -40,7 +41,8 @@ data class DiscoveryPoint(
     val imageMetadataVersion: Int = 0,
 ) {
     val id: String get() = "$subjectId::$rawId"
-    val displayName: String get() = nameCn ?: name ?: "\u672a\u547d\u540d\u5730\u70b9"
+    val loadedName: String? get() = nameCn ?: name
+    val displayName: String get() = loadedName ?: if (detailsLoaded) CommonCopy.NAMELESS_PLACE else CommonCopy.NAME_NOT_LOADED
     val detailsLoaded: Boolean get() = detailsVersion != null
 
     fun toPilgrimagePoint(): PilgrimagePoint = PilgrimagePoint(

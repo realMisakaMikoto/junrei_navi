@@ -23,6 +23,10 @@ object CommonCopy {
     const val FOLDED = "已收起"
     const val UNFOLDED = "已展开"
 
+    /** What a place is called that nobody gave a name, and one whose name is still to come. */
+    const val NAMELESS_PLACE = "未命名地点"
+    const val NAME_NOT_LOADED = "名字还没加载"
+
     fun points(n: Int) = "$n 个地点"
     fun trips(n: Int) = "$n 个行程"
     fun episode(n: Number) = "第 $n 话"

@@ -1,7 +1,9 @@
 package cn.anitabi.navigator.data.repository
 
+import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.PlannerDraft
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.withName
 import cn.anitabi.navigator.data.images.samePlanningPoints
 import cn.anitabi.navigator.data.images.withMissingAnitabiImage
 import java.io.File
@@ -193,10 +195,17 @@ class PlannerDraftRepository(
     }
 
     /** Fill only matching, absent display images; all planning inputs and the formal link stay intact. */
-    fun supplementPointImages(draftId: String, imagesByPointId: Map<String, String>): Boolean = synchronized(lock) {
+    fun supplementPointImages(draftId: String, imagesByPointId: Map<String, String>): Boolean =
+        supplement(draftId) { point -> point.withMissingAnitabiImage(imagesByPointId[point.id]) }
+
+    /** Places chosen before their names were loaded get them here, just as they get their pictures. */
+    fun supplementPointNames(draftId: String, namesByPointId: Map<String, String>): Boolean =
+        supplement(draftId) { point -> namesByPointId[point.id]?.let { point.copy(name = withName(point.name, it)) } ?: point }
+
+    private fun supplement(draftId: String, transform: (PilgrimagePoint) -> PilgrimagePoint): Boolean = synchronized(lock) {
         val current = state.value.draft?.takeIf { state.value.initialized && it.draftId == draftId }
             ?: return@synchronized false
-        val points = current.selectedPoints.map { point -> point.withMissingAnitabiImage(imagesByPointId[point.id]) }
+        val points = current.selectedPoints.map(transform)
         if (points != current.selectedPoints) publish(current.copy(selectedPoints = points), imageOnly = true)
         true
     }

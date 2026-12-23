@@ -9,7 +9,10 @@ fun PilgrimagePoint.withMissingAnitabiImage(reference: String?): PilgrimagePoint
     return copy(imageUrl = normalized)
 }
 
+/** Pictures and names are for the eye and may come later; no route depends on them. */
 internal fun List<PilgrimagePoint>.samePlanningPoints(other: List<PilgrimagePoint>): Boolean =
     size == other.size && indices.all { index ->
-        this[index] == other[index] || this[index].copy(imageUrl = null) == other[index].copy(imageUrl = null)
+        this[index] == other[index] || this[index].withoutLooks() == other[index].withoutLooks()
     }
+
+private fun PilgrimagePoint.withoutLooks(): PilgrimagePoint = copy(imageUrl = null, name = "")
