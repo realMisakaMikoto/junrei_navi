@@ -16,12 +16,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
-import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -299,7 +297,7 @@ private fun TimeChoices(state: PlannerUiState, actions: PlannerActions, back: ()
             },
             dismissButton = { DialogAction(CommonCopy.CANCEL, { pendingMode = null }) },
             shape = Shapes.dialog,
-        ) { DatePicker(state = dateState) }
+        ) { DayCalendar(dateState) }
     } else {
         val initial = if (state.transitTimeMode == TransitTimeMode.NOW) LocalTime.now(zone) else state.transitTime
         val timeState = rememberTimePickerState(initial.hour, initial.minute, DateFormat.is24HourFormat(context))
@@ -307,7 +305,7 @@ private fun TimeChoices(state: PlannerUiState, actions: PlannerActions, back: ()
         InkDialog(
             onDismissRequest = close,
             title = { Text(if (mode == TransitTimeMode.ARRIVE_BY) PlannerCopy.ARRIVE_BY else PlannerCopy.DEPART_AT) },
-            text = { TimePicker(state = timeState) },
+            text = { ClockFace(timeState) },
             confirmButton = {
                 DialogAction(
                     PlannerCopy.CONFIRM,
@@ -320,6 +318,7 @@ private fun TimeChoices(state: PlannerUiState, actions: PlannerActions, back: ()
                 )
             },
             dismissButton = { DialogAction(CommonCopy.CANCEL, close) },
+            textScrollsItself = true,
         )
     }
 }
