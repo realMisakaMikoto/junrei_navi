@@ -256,10 +256,7 @@ fun AppShell(
             var amapAgreed by remember(amap) { mutableStateOf(amap.consent() == true) }
             SettingsScreen(
                 amapLocationEnabled = amapAgreed.takeIf { amap.available },
-                onAmapLocationChange = { agreed ->
-                    amap.answer(agreed)
-                    amapAgreed = agreed
-                },
+                onAmapLocationChange = { agreed -> amap.change(agreed).also { amapAgreed = amap.consent() == true } },
                 onBack = { controller.leave(AppRoutes.SETTINGS) }, telemetryConsentController = container.telemetryConsentController,
                 appearance = appearance, onAppearanceChange = onAppearanceChange,
                 imageMarkersEnabled = imagesEnabled, onImageMarkersEnabledChange = onImagesEnabledChange,
