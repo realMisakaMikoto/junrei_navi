@@ -253,7 +253,7 @@ private fun BoxWithConstraintsScope.BottomCard(
     ) {
         val ownSides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
         Column(Modifier.fillMaxSize().cardGestures(card, heights, release).windowInsetsPadding(ownSides)) {
-            CardHeader(parts, detent, onDetentChange) { headerPx = it }
+            CardHeader(parts, detent, heights, onDetentChange) { headerPx = it }
             // Below the compact stage only the handle and header fit; the list and footer would be
             // squeezed. They stay as long as a finger holds the card, which may well be on the list.
             if (card.isHeld || card.px > heights.compact + 1f) CardBody(parts, Modifier.weight(1f)) { footerPx = it }
@@ -306,11 +306,12 @@ private fun rememberCardHeight(detent: PanelDetent, heights: SheetHeights, layer
 private fun CardHeader(
     parts: SheetParts,
     detent: PanelDetent,
+    heights: SheetHeights,
     onDetentChange: (PanelDetent) -> Unit,
     onHeight: (Float) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = SHEET_GUTTER)) {
-        SheetHandle(detent, onDetentChange)
+        SheetHandle(detent, heights, onDetentChange)
         Column(
             Modifier.onSizeChanged {
                 onHeight(it.height.toFloat())
@@ -348,7 +349,8 @@ private fun CardBody(parts: SheetParts, modifier: Modifier, onFooterHeight: (Flo
  * gets explicit expand and collapse actions.
  */
 @Composable
-private fun ColumnScope.SheetHandle(detent: PanelDetent, onDetentChange: (PanelDetent) -> Unit) {
+private fun ColumnScope.SheetHandle(detent: PanelDetent, heights: SheetHeights, onDetentChange: (PanelDetent) -> Unit) {
+    val tapped = SheetStages.tapped(detent, heights)
     val up = SheetStages.step(detent, 1)
     val down = SheetStages.step(detent, -1)
     val keyboard = LocalSoftwareKeyboardController.current
@@ -363,9 +365,9 @@ private fun ColumnScope.SheetHandle(detent: PanelDetent, onDetentChange: (PanelD
             .clickable(
                 interactionSource = null,
                 indication = null,
-                onClickLabel = if (detent == PanelDetent.EXPANDED) CommonCopy.COLLAPSE else CommonCopy.EXPAND,
+                onClickLabel = if (tapped < detent) CommonCopy.COLLAPSE else CommonCopy.EXPAND,
                 role = Role.Button,
-            ) { moveTo(if (detent == PanelDetent.EXPANDED) PanelDetent.HALF else up) }
+            ) { moveTo(tapped) }
             .semantics {
                 contentDescription = SheetCopy.CARD
                 stateDescription = when (detent) {

@@ -89,6 +89,26 @@ class SheetStagesTest {
     }
 
     @Test
+    fun aTapOnTheHandleOpensTheCardAndHalfClosesAFullyOpenOne() {
+        assertEquals(PanelDetent.HALF, SheetStages.tapped(PanelDetent.COLLAPSED, heights))
+        assertEquals(PanelDetent.EXPANDED, SheetStages.tapped(PanelDetent.HALF, heights))
+        assertEquals(PanelDetent.HALF, SheetStages.tapped(PanelDetent.EXPANDED, heights))
+    }
+
+    @Test
+    fun aTapOnTheHandlePassesAStageThatLooksTheSame() {
+        // In a low window the half-open card takes all the room, or all but a few pixels of it.
+        listOf(SheetHeights(200f, 700f, 700f), SheetHeights(200f, 690f, 700f)).forEach { low ->
+            assertEquals("$low", PanelDetent.COLLAPSED, SheetStages.tapped(PanelDetent.HALF, low))
+            assertEquals("$low", PanelDetent.COLLAPSED, SheetStages.tapped(PanelDetent.EXPANDED, low))
+            assertEquals("$low", PanelDetent.HALF, SheetStages.tapped(PanelDetent.COLLAPSED, low))
+        }
+        // Nothing but the header fits below the fully open card.
+        assertEquals(PanelDetent.EXPANDED, SheetStages.tapped(PanelDetent.COLLAPSED, SheetHeights(480f, 480f, 800f)))
+        assertEquals("nowhere to go", PanelDetent.HALF, SheetStages.tapped(PanelDetent.HALF, SheetHeights(350f, 350f, 350f)))
+    }
+
+    @Test
     fun clampKeepsDragsInsideTheStages() {
         assertEquals(200f, heights.clamp(10f))
         assertEquals(1850f, heights.clamp(5000f))

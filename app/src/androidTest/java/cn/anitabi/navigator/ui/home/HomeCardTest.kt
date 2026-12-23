@@ -216,6 +216,18 @@ class HomeCardTest {
     }
 
     @Test
+    fun aTapOnTheHandleMovesACardThatAlreadyTakesAllTheRoom() {
+        val harness = HomeHarness()
+        insets = windowInsets(navigationBar = NAVIGATION_BAR)
+        show(harness, height = LOW_WINDOW)
+        harness.open(DiscoveryPanel.Subject(101))
+        listOf(PanelDetent.COLLAPSED, PanelDetent.HALF).forEach { detent ->
+            composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
+            composeRule.runOnIdle { assertEquals(detent, harness.state.panel.presentation.detent) }
+        }
+    }
+
+    @Test
     fun whatFloatsOnALowMapIsWholeOrNotThere() {
         val initial = fixture().copy(pinnedSubjectIds = listOf(101)).rescoped()
         val harness = HomeHarness(initial, selected = setOf(id(101, 0)))
