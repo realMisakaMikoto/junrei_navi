@@ -52,6 +52,37 @@ class HandoffConversationTest {
     }
 
     @Test
+    fun `the button used again while the question is open asks from where the user is now`() = runTest {
+        val service = Service()
+        val page = service.conversation(this)
+        page.begin(arrive)
+        service.answer(HandoffResult.AskAboutEarlyArrival)
+        runCurrent()
+
+        page.begin(arrive, isNew = true)
+        runCurrent()
+        assertEquals("They may have walked on since", listOf(arrive, arrive), service.asked)
+        service.answer(HandoffResult.Done(isTripOver = false))
+        runCurrent()
+        assertEquals(HandoffUiState.Done(isTripOver = false), page.state.value)
+    }
+
+    @Test
+    fun `the second of two taps leaves the map that is about to open alone`() = runTest {
+        val next = HandoffRequest(HandoffMode.NEXT, "trip", legIndex = 1)
+        val service = Service()
+        val page = service.conversation(this)
+        page.begin(next)
+        service.answer(HandoffResult.Open(ExternalMapApp.AMAP, "x"))
+        runCurrent()
+
+        page.begin(next, isNew = true)
+        runCurrent()
+        assertEquals(listOf(next), service.asked)
+        assertEquals(HandoffUiState.Open(ExternalMapApp.AMAP, "x"), page.state.value)
+    }
+
+    @Test
     fun `after a failure the same button tries again`() = runTest {
         val service = Service()
         val page = service.conversation(this)
