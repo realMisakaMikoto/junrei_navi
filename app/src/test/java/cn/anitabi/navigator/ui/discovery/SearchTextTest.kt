@@ -80,12 +80,14 @@ class SearchTextTest {
         assertEquals(SearchMatch.INSIDE, names.match(fold("wili")))
         assertNull(names.match(fold("light 港")))
         assertNull(searchNames(null, "★").match("a"))
+        assertEquals("in the second name", SearchMatch.WORD, searchNames("青沢", "Old Light").match("light"))
     }
 
     @Test
     fun aWordBeginsWhereTheAlphabetChanges() {
         assertEquals(SearchMatch.WORD, searchNames("JR港駅").match(fold("港")))
         assertEquals(SearchMatch.INSIDE, searchNames("北港駅").match(fold("港")))
+        assertEquals("the word begins after its linking kana", SearchMatch.WORD, searchNames("青沢 の灯台").match(fold("灯台")))
     }
 
     @Test

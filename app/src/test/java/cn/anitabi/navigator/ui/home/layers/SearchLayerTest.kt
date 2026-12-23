@@ -102,6 +102,10 @@ class SearchLayerTest {
         advanceTimeBy(5_000)
         frame()
         assertEquals(emptyList<SearchRow>(), page.rows)
+
+        type("a")
+        frame()
+        assertEquals("The wait begins with the first letter", emptyList<String>(), notes())
     }
 
     @Test
