@@ -1,0 +1,246 @@
+package cn.anitabi.navigator.navigation
+
+import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.TurnKind
+import cn.anitabi.navigator.core.navigation.Guidance
+import cn.anitabi.navigator.core.navigation.NavigationUpdate
+import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
+import cn.anitabi.navigator.ui.copy.TransitCopy
+import cn.anitabi.navigator.ui.navigation.PlaceClock
+import java.time.Instant
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The notification says what is ahead, so that nobody has to open the app for it. */
+class NavigationNoticeTest {
+    private val tokyo = ZoneId.of("Asia/Tokyo")
+    private val phoneThere = PlaceClock(tokyo) { tokyo }
+    private val beforeTheRide = Instant.parse("2026-12-22T01:20:00Z")
+    private val onTheRide = Instant.parse("2026-12-22T01:40:00Z")
+
+    private val road = testTrip(TravelMode.WALK, walkLeg(to = "神社"), walkLeg(to = "海港"))
+    private val left = Guidance(TurnKind.LEFT, "向左转，进入中山路", distanceMeters = 124.0)
+
+    private val train = ride(line = "中央线", direction = "高尾", from = "东京站", to = "四谷站").copy(
+        departureTime = "2026-12-22T10:27:00+09:00",
+        arrivalTime = "2026-12-22T10:52:00+09:00",
+        departureTimeZone = "Asia/Tokyo",
+        arrivalTimeZone = "Asia/Tokyo",
+    )
+    private val byTrain = testTrip(
+        TravelMode.TRANSIT, walkLeg("向左转，进入站前通"), rideLeg(train), walkLeg("步行至神社", to = "神社"), walkLeg(to = "海港"),
+    )
+
+    @Test
+    fun `on a road it tells the next turn, the place ahead and how many are reached`() {
+        val notice = road.noticeAt(0, guidance = left)
+
+        assertEquals("120 米后向左转，进入中山路", notice.title)
+        assertEquals("下一站 神社 · 已到 0 / 2 个地点", notice.text)
+        assertNull("all has been said", notice.words)
+        assertNull("only a place can be left", notice.goOnLabel)
+        assertTrue(notice.canEnd)
+    }
+
+    @Test
+    fun `words for a whole way are not told as if they came after the distance`() {
+        val alongTheRoad = Guidance(TurnKind.RIGHT, "沿人民路步行300米右转", distanceMeters = 90.0, wayMeters = 300.0)
+
+        assertEquals("90 米后右转", road.noticeAt(0, guidance = alongTheRoad).title)
+        assertEquals("沿人民路步行300米右转", road.noticeAt(0, guidance = alongTheRoad.copy(turn = null)).title)
+    }
+
+    @Test
+    fun `after the last turn the place is ahead, also while that turn is still being made`() {
+        val lastTurn = Guidance(TurnKind.ARRIVE, "向左转", distanceMeters = 60.0, isInstructionAhead = false)
+        assertEquals("60 米后到达 神社", road.noticeAt(0, guidance = lastTurn).title)
+    }
+
+    @Test
+    fun `without a fresh position nobody can say how far the turn is`() {
+        assertEquals("向左转，进入中山路", road.noticeAt(0, guidance = left) { copy(isLocationStale = true) }.title)
+        assertEquals("向左转，进入中山路", road.noticeAt(0, guidance = left.copy(distanceMeters = null)).title)
+        assertEquals("the route has no words", "前往 神社", road.noticeAt(0).title)
+    }
+
+    @Test
+    fun `beside the route it says that a new one is looked for, and then that none was found`() {
+        assertEquals(NavigationCopy.REROUTING, road.noticeAt(0, guidance = left, isRerouting = true).title)
+
+        val onTheOldRoute = road.noticeAt(0, guidance = left, problem = NavigationMessageCopy.REROUTE_FAILED)
+        assertEquals("120 米后向左转，进入中山路", onTheOldRoute.title)
+        assertEquals(NavigationMessageCopy.REROUTE_FAILED, onTheOldRoute.text)
+    }
+
+    @Test
+    fun `on foot to a station it tells when the ride leaves, and the way there in the opened notification`() {
+        val notice = byTrain.noticeAt(0)
+
+        assertEquals("步行到 东京站 · 10:27 发车", notice.title)
+        assertEquals("下一站 神社 · 已到 0 / 2 个地点", notice.text)
+        assertEquals("向左转，进入站前通", notice.words)
+    }
+
+    @Test
+    fun `on foot to a place it tells how far that is`() {
+        val lastSteps = byTrain.noticeAt(3) { copy(remainingDistanceMeters = 304.0) }
+        assertEquals("步行到 海港 · 300 米", lastSteps.title)
+        assertNull("the words name the place and no way", lastSteps.words)
+        assertEquals("步行到 海港", byTrain.noticeAt(3) { copy(remainingDistanceMeters = 304.0, isLocationStale = true) }.title)
+    }
+
+    @Test
+    fun `a taxi is on its way to the station of the ride, but the walk to the taxi is not`() {
+        val trip = testTrip(TravelMode.TRANSIT, walkLeg(), taxiLeg(), rideLeg(train), walkLeg(to = "神社"))
+
+        assertEquals("步行到 上车点", trip.noticeAt(0).title)
+        assertEquals("打车到 东京站 · 10:27 发车", trip.noticeAt(1).title)
+    }
+
+    @Test
+    fun `a ride tells its line and when it leaves, and once it has left where to get off`() {
+        val waiting = byTrain.noticeAt(1)
+        assertEquals("中央线 · 10:27 发车", waiting.title)
+        assertEquals("乘坐 中央线，开往 高尾，在 四谷站 下车", waiting.words)
+
+        val riding = byTrain.noticeAt(1, now = onTheRide)
+        assertEquals("在 四谷站 下车 · 10:52 到达", riding.title)
+        assertEquals("what it was called can still be looked up", waiting.words, riding.words)
+        assertEquals("下一站 神社 · 已到 0 / 2 个地点", riding.text)
+    }
+
+    @Test
+    fun `a ride tells what is known of it`() {
+        fun title(ride: TransitLegDetails?) =
+            testTrip(TravelMode.TRANSIT, rideLeg(ride, to = "神社")).noticeAt(0, now = onTheRide).title
+
+        assertEquals("中央线 · 在 四谷站 下车", title(train.copy(departureTime = null, arrivalTime = null)))
+        assertEquals("在 四谷站 下车", title(train.copy(arrivalTime = null)))
+        assertEquals("中央线 · 10:27 发车", title(train.copy(arrivalStop = " ")))
+        assertEquals(TransitCopy.SUBWAY, title(ride()))
+        assertEquals(TransitCopy.TRANSIT, title(null))
+    }
+
+    @Test
+    fun `a ride that does not run is no ride to catch`() {
+        val cancelled = testTrip(TravelMode.TRANSIT, walkLeg(), rideLeg(train.copy(cancelled = true)), walkLeg(to = "神社"))
+
+        assertEquals("步行到 东京站", cancelled.noticeAt(0).title)
+        assertEquals(NavigationCopy.CANCELLED, cancelled.noticeAt(1).title)
+        assertNull(cancelled.noticeAt(1).words)
+    }
+
+    @Test
+    fun `a phone that keeps the time of home is told whose time it is`() {
+        val phoneAtHome = PlaceClock(tokyo) { ZoneId.of("Asia/Shanghai") }
+
+        assertEquals("步行到 东京站 · 当地时间 10:27 发车", byTrain.noticeAt(0, clock = phoneAtHome).title)
+        assertEquals("在 四谷站 下车 · 当地时间 10:52 到达", byTrain.noticeAt(1, now = onTheRide, clock = phoneAtHome).title)
+    }
+
+    @Test
+    fun `where one part of the way ends and the next begins there is nothing in between`() {
+        assertEquals(byTrain.noticeAt(0).title, byTrain.noticeAt(0, NavigationState.ARRIVING).title)
+        assertEquals(byTrain.noticeAt(1), byTrain.noticeAt(0, NavigationState.NEXT_STOP))
+    }
+
+    @Test
+    fun `what has just happened stands before what comes`() {
+        assertEquals("准备在 四谷站 下车", byTrain.noticeAt(1, NavigationState.ARRIVING, now = onTheRide).title)
+        assertEquals("已到 神社", byTrain.noticeAt(2, NavigationState.ARRIVING).title)
+        assertEquals("前往 海港", byTrain.noticeAt(2, NavigationState.NEXT_STOP).title)
+    }
+
+    @Test
+    fun `at a place it says what comes next and can be left from there`() {
+        val notice = road.noticeAt(0, NavigationState.DWELLING, reached = setOf("神社"))
+
+        assertEquals("已到 神社", notice.title)
+        assertEquals("下一站 海港 · 已到 1 / 2 个地点", notice.text)
+        assertNull(notice.words)
+        assertEquals(NavigationCopy.GO_ON, notice.goOnLabel)
+    }
+
+    @Test
+    fun `at the last place it says so, unless the way leads back to the start`() {
+        val everyPlace = setOf("神社", "海港")
+        val last = road.noticeAt(1, NavigationState.DWELLING, reached = everyPlace)
+        assertEquals("这是最后一站 · 已到 2 / 2 个地点", last.text)
+        assertEquals(NavigationCopy.FINISH, last.goOnLabel)
+
+        val roundTrip = testTrip(TravelMode.WALK, walkLeg(to = "神社"), walkLeg(to = "海港"), walkLeg())
+        val beforeTheWayBack = roundTrip.noticeAt(1, NavigationState.DWELLING, reached = everyPlace)
+        assertEquals("回到起点 · 已到 2 / 2 个地点", beforeTheWayBack.text)
+        assertEquals(NavigationCopy.GO_ON, beforeTheWayBack.goOnLabel)
+        assertEquals("回到起点 · 已到 2 / 2 个地点", roundTrip.noticeAt(2, reached = everyPlace).text)
+    }
+
+    @Test
+    fun `a trip that is over offers nothing any more`() {
+        val notice = road.noticeAt(1, NavigationState.COMPLETED, reached = setOf("神社", "海港"))
+        assertEquals(NavigationNotice(NavigationCopy.FINISHED), notice)
+    }
+
+    @Test
+    fun `while a trip gets ready it says what for, and it can be ended`() {
+        val waiting = road.copy(legs = emptyList())
+        val afterTheFirst = NavigationProgress(road.id, legIndex = -1, completedPointIds = setOf("神社"), state = NavigationState.DWELLING)
+        val state = navigationRuntimeWhilePreparing(NavigationRuntimeState(), waiting, afterTheFirst, NavigationMessageCopy.LOCATING)
+
+        assertEquals(
+            NavigationNotice(NavigationMessageCopy.LOCATING, "下一站 海港 · 已到 1 / 2 个地点", canEnd = true),
+            preparingNotice(state),
+        )
+    }
+
+    @Test
+    fun `before a trip is known it says nothing of another one`() {
+        val nothingYet = NavigationNotice(NavigationMessageCopy.PREPARING)
+        val stoppedBefore = navigationRuntimeAfterRefusedStart(NavigationRuntimeState(), road, NavigationMessageCopy.REOPEN_APP)
+
+        assertEquals(nothingYet, preparingNotice(NavigationRuntimeState()))
+        assertEquals(nothingYet, preparingNotice(stoppedBefore))
+        assertNull("how far it is nobody knows yet", preparingNotice(navigationRuntimeWhilePreparing(NavigationRuntimeState(), road)).text)
+    }
+
+    @Test
+    fun `it is only put up again when it says something new`() {
+        val posted = mutableListOf<String>()
+        val board = NoticeBoard { posted += it.title }
+
+        board.isUp(NavigationNotice("准备"))
+        board.show(NavigationNotice("准备"))
+        assertEquals(emptyList<String>(), posted)
+
+        board.show(NavigationNotice("左转"))
+        board.show(NavigationNotice("左转"))
+        board.show(NavigationNotice("右转"))
+        board.show(NavigationNotice("左转"))
+        assertEquals(listOf("左转", "右转", "左转"), posted)
+    }
+
+    private fun TourPlan.noticeAt(
+        legIndex: Int,
+        state: NavigationState = NavigationState.NAVIGATING,
+        reached: Set<String> = emptySet(),
+        guidance: Guidance? = null,
+        isRerouting: Boolean = false,
+        problem: String? = null,
+        now: Instant = beforeTheRide,
+        clock: PlaceClock = phoneThere,
+        change: NavigationUpdate.() -> NavigationUpdate = { this },
+    ): NavigationNotice {
+        val update = updateAt(legIndex, state, reached = reached).copy(guidance = guidance).change()
+        val sentence = navigationSentence(this, update)
+        val shown = navigationRuntimeWhileGuiding(NavigationRuntimeState(), this, update, sentence, isRerouting, problem)
+        return navigationNotice(this, shown, sentence, clock, now)
+    }
+}

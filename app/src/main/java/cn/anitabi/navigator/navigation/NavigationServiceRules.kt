@@ -4,6 +4,7 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.NavigationUpdate
 import cn.anitabi.navigator.core.navigation.hasWayLeft
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.data.repository.ProgressCommitResult
@@ -104,6 +105,29 @@ internal fun navigationRuntimeWhilePreparing(
     instruction = instruction,
     isPreparing = true,
 ).withPositionOf(previous)
+
+/**
+ * What is shown of [plan] while guidance runs, after [update]: where the user is, how far on, and in
+ * the words of [sentence] what there is to do. [problem] is what could not be done about the route.
+ */
+internal fun navigationRuntimeWhileGuiding(
+    previous: NavigationRuntimeState,
+    plan: TourPlan,
+    update: NavigationUpdate,
+    sentence: NavigationSentence = navigationSentence(plan, update),
+    isRerouting: Boolean = false,
+    problem: String? = null,
+): NavigationRuntimeState = NavigationRuntimeState(
+    plan = plan,
+    progress = update.progress,
+    instruction = sentence.shown,
+    remainingDistanceMeters = update.remainingDistanceMeters,
+    isRunning = !update.progress.isOver,
+    isRerouting = isRerouting,
+    errorMessage = problem,
+    guidance = update.guidance,
+    routePosition = update.routePosition,
+).withPositionOf(previous).withPositionFrom(update)
 
 /** What is shown of [plan] when its service was not started: the trip as it was, and in [message] why it waits. */
 internal fun navigationRuntimeAfterRefusedStart(

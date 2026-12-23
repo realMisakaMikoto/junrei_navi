@@ -114,7 +114,9 @@ class NavigationRuntimeInstrumentedTest {
                 }
             }
             assertEquals("1", shell("settings get global airplane_mode_on").trim())
-            assertNotNull(activeNavigationNotification())
+            awaitCondition("the notification did not say what is ahead") {
+                shownPlaceLine() == placeLine("Runtime Stop A", reached = 1)
+            }
             assertEquals(plan.id, ActiveNavigationStore.get(application))
             // Opening a force-stopped app also delivers the boot broadcast on Android 15 and later.
             awaitCondition("the restore entry stayed up after the trip resumed") { !isRestoreEntryShown() }
@@ -125,6 +127,9 @@ class NavigationRuntimeInstrumentedTest {
                     progress.legIndex == 1 && progress.state == NavigationState.NAVIGATING &&
                         FIRST_STOP_ID in progress.completedPointIds
                 } == true
+            }
+            awaitCondition("the notification did not go on to the next place") {
+                shownPlaceLine() == placeLine("Runtime Stop B", reached = 2)
             }
 
             sendServiceAction(NavigationService.ACTION_MANUAL_ARRIVAL)
@@ -316,13 +321,14 @@ class NavigationRuntimeInstrumentedTest {
 
     private fun activeNavigationNotification(): Notification? {
         val manager = application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        return manager.activeNotifications
-            .map { it.notification }
-            .firstOrNull { notification ->
-                notification.extras.getString(Notification.EXTRA_TITLE) == "巡礼手帳 · 连续导航" &&
-                    notification.flags and Notification.FLAG_ONGOING_EVENT != 0
-            }
+        return manager.activeNotifications.firstOrNull { it.id == NavigationService.NOTIFICATION_ID }?.notification
+            ?.takeIf { it.flags and Notification.FLAG_ONGOING_EVENT != 0 }
     }
+
+    private fun shownPlaceLine(): String? = activeNavigationNotification()?.extras?.getString(Notification.EXTRA_TEXT)
+
+    /** What the notification says of the way to [next] with [reached] of the three places behind. */
+    private fun placeLine(next: String, reached: Int) = "${NavigationCopy.nextStop(next)} · ${NavigationCopy.progress(reached, 3)}"
 
     private fun isRestoreEntryShown(): Boolean {
         val manager = application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

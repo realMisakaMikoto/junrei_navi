@@ -1,16 +1,11 @@
 package cn.anitabi.navigator.navigation
 
-import android.app.Notification
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
-import androidx.core.app.NotificationCompat
 import cn.anitabi.navigator.AnitabiApplication
-import cn.anitabi.navigator.MainActivity
-import cn.anitabi.navigator.R
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
@@ -27,9 +22,11 @@ import cn.anitabi.navigator.core.routing.isExternalMapFailure
 import cn.anitabi.navigator.data.network.isPhoneOffline
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.data.repository.progressWithStart
-import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
+import cn.anitabi.navigator.ui.navigation.PlaceClock
+import cn.anitabi.navigator.ui.navigation.placeZone
+import cn.anitabi.navigator.ui.navigation.withRideZones
 import java.time.OffsetDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -45,6 +42,10 @@ class NavigationService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val container by lazy { (application as AnitabiApplication).container }
     private val locationUpdates by lazy { NavigationLocationUpdates(this, ::onFix) }
+    private val notices = NoticeBoard { notice ->
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(NOTIFICATION_ID, navigationNotification(this, notice))
+    }
     private var plan: TourPlan? = null
     private var engine: NavigationEngine? = null
 
@@ -178,8 +179,14 @@ class NavigationService : Service() {
      */
     private fun comeToForeground(): Boolean {
         val isAllowed = AndroidLocationProvider.hasLocationPermission(this)
+        val state = NavigationRuntime.state.value
+        // A trip that only takes in a change goes on meanwhile, and what is said of it still holds.
+        val notice = notices.shown.takeIf { state.isRunning } ?: preparingNotice(state)
         val isPromoted = tryLocationForegroundPromotion(
-            promote = { startForeground(NOTIFICATION_ID, notification(NavigationMessageCopy.PREPARING)) },
+            promote = {
+                startForeground(NOTIFICATION_ID, navigationNotification(this, notice))
+                notices.isUp(notice)
+            },
             onFailure = { stopAfterForegroundPromotionFailure(isAllowed) },
         )
         // Before Android 14 it gets there without the permission as well, only no position would ever come.
@@ -271,7 +278,10 @@ class NavigationService : Service() {
         replan = { here ->
             container.tourPlanner.replanRemaining(plan, here, progress.completedPointIds, OffsetDateTime.now().toString())
         },
-        say = { words -> NavigationRuntime.update { navigationRuntimeWhilePreparing(it, plan, progress, words) } },
+        say = { words ->
+            NavigationRuntime.update { navigationRuntimeWhilePreparing(it, plan, progress, words) }
+            notices.show(preparingNotice(NavigationRuntime.state.value))
+        },
     )
 
     private fun startTicker(generation: Long) {
@@ -291,20 +301,15 @@ class NavigationService : Service() {
         container.tourRepository.noteRuntimeProgress(update.progress)
         val sentence = navigationSentence(currentPlan, update)
         failedReroute = failedReroute?.takeIf { isStillWithoutNewRoute(currentPlan, it, update.progress) }
-        val previous = NavigationRuntime.state.value
-        NavigationRuntime.set(
-            NavigationRuntimeState(
-                plan = currentPlan,
-                progress = update.progress,
-                instruction = sentence.shown,
-                remainingDistanceMeters = update.remainingDistanceMeters,
-                isRunning = !update.progress.isOver,
-                isRerouting = reroute?.isActive == true,
-                errorMessage = NavigationMessageCopy.REROUTE_FAILED.takeIf { failedReroute != null },
-                guidance = update.guidance,
-                routePosition = update.routePosition,
-            ).withPositionOf(previous).withPositionFrom(update),
+        val state = navigationRuntimeWhileGuiding(
+            previous = NavigationRuntime.state.value,
+            plan = currentPlan,
+            update = update,
+            sentence = sentence,
+            isRerouting = reroute?.isActive == true,
+            problem = NavigationMessageCopy.REROUTE_FAILED.takeIf { failedReroute != null },
         )
+        NavigationRuntime.set(state)
         if (update.progress != lastSavedProgress) {
             val expectedProgress = lastSavedProgress ?: return
             lastSavedProgress = update.progress
@@ -345,9 +350,15 @@ class NavigationService : Service() {
                 )
             }
         }
-        updateNotification(sentence.shown)
+        showNotice(currentPlan, state, sentence)
         voice.speak(sentence.spoken, update.announcementKey, sentence.isNews)
         refreshTransitWhenNeeded(update, expectedGeneration)
+    }
+
+    /** Puts what is ahead into the notification. A ride goes by the clock of the places, as on the screen. */
+    private fun showNotice(plan: TourPlan, state: NavigationRuntimeState, sentence: NavigationSentence) {
+        val zone = if (plan.mode == TravelMode.TRANSIT) placeZone(plan, state, container.territoryClassifier::classify) else null
+        notices.show(navigationNotice(plan.withRideZones(zone), state, sentence, PlaceClock(zone)))
     }
 
     /**
@@ -678,38 +689,6 @@ class NavigationService : Service() {
         }
     }
 
-    private fun updateNotification(text: String) {
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(NOTIFICATION_ID, notification(text))
-    }
-
-    private fun notification(text: String): Notification {
-        val openIntent = userVisibleActivityPendingIntent(
-            this,
-            0,
-            Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        )
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_navigation_notification)
-            .setContentTitle("巡礼手帳 · 连续导航")
-            .setContentText(text)
-            .setContentIntent(openIntent)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setCategory(navigationNotificationCategory())
-
-        val progress = engine?.progress
-        if (progress?.state == NavigationState.DWELLING) {
-            val isLast = progress.legIndex >= plan?.legs?.lastIndex ?: -1
-            builder.addAction(0, if (isLast) NavigationCopy.FINISH else NavigationCopy.GO_ON, servicePendingIntent(2, ACTION_LEAVE_STOP))
-        }
-        if (plan != null) {
-            builder.addAction(0, NavigationCopy.END_NOW, servicePendingIntent(1, ACTION_STOP))
-        }
-        return builder.build()
-    }
-
     private fun leaveForeground() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf(lastStartId)
@@ -734,13 +713,6 @@ class NavigationService : Service() {
         leaveForeground()
     }
 
-    private fun servicePendingIntent(requestCode: Int, action: String): PendingIntent = PendingIntent.getService(
-        this,
-        requestCode,
-        Intent(this, NavigationService::class.java).setAction(action),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
-
     companion object {
         const val ACTION_START = "cn.anitabi.navigator.navigation.START"
         const val ACTION_STOP = "cn.anitabi.navigator.navigation.STOP"
@@ -756,6 +728,6 @@ class NavigationService : Service() {
         const val RESULT_RELOAD_SUPERSEDED = 6
         const val RESULT_ERROR = -1
         internal const val CHANNEL_ID = "continuous_navigation"
-        private const val NOTIFICATION_ID = 1001
+        internal const val NOTIFICATION_ID = 1001
     }
 }
