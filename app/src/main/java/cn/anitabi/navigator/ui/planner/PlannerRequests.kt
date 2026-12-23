@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui.planner
 
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.routing.RoadPlanRequest
@@ -35,27 +36,40 @@ internal fun PlannerUiState.roadRequest(anime: Anime, start: GeoPoint) = RoadPla
     manualOrderPointIds = manualOrderIds(),
 )
 
-internal fun PlannerUiState.transitRequest(anime: Anime, start: GeoPoint, clock: Clock) = TransitPlanRequest(
-    anime = anime,
-    selectedPoints = selectedPoints,
-    start = start,
-    startPointId = startPoint?.id,
-    endPolicy = endPolicy,
-    fixedEndPointId = fixedEndPointId,
-    manualOrderPointIds = manualOrderIds(),
-    timeMode = transitTimeMode,
-    anchorTime = formatTransitDepartureTime(
-        resolveTransitAnchor(
-            mode = transitTimeMode,
-            date = transitDate,
-            time = transitTime,
-            now = currentTransitPlanningTime(clock.withZone(ZoneId.of(transitZoneId))),
-        ).toOffsetDateTime(),
-    ),
-    routingPreference = transitRoutingPreference,
-    transitTravelModes = transitTravelModes,
-    dwellMinutes = dwellMinutesInput.toIntOrNull() ?: DEFAULT_STAY_MINUTES,
-)
+internal fun PlannerUiState.transitRequest(anime: Anime, start: GeoPoint, clock: Clock): TransitPlanRequest {
+    val asked = withinTransitLimits()
+    val anchor = resolveTransitAnchor(
+        mode = asked.transitTimeMode,
+        date = transitDate,
+        time = transitTime,
+        now = currentTransitPlanningTime(clock.withZone(ZoneId.of(transitZoneId))),
+    )
+    return TransitPlanRequest(
+        anime = anime,
+        selectedPoints = selectedPoints,
+        start = start,
+        startPointId = startPoint?.id,
+        endPolicy = endPolicy,
+        fixedEndPointId = fixedEndPointId,
+        manualOrderPointIds = manualOrderIds(),
+        timeMode = asked.transitTimeMode,
+        anchorTime = formatTransitDepartureTime(anchor.toOffsetDateTime()),
+        routingPreference = transitRoutingPreference,
+        transitTravelModes = asked.transitTravelModes,
+        dwellMinutes = dwellMinutesInput.toIntOrNull() ?: DEFAULT_STAY_MINUTES,
+    )
+}
+
+/**
+ * The settings as they are shown and asked for. AMap plans transit in mainland China and knows
+ * neither a time of arrival nor a choice of vehicles, so a trip there leaves now, by whatever runs.
+ * What the user chose for places elsewhere stays in the draft and holds again once they are back.
+ */
+internal fun PlannerUiState.withinTransitLimits(): PlannerUiState =
+    if (transitProvider != MapProvider.AMAP) this else copy(
+        transitTimeMode = if (transitTimeMode == TransitTimeMode.ARRIVE_BY) TransitTimeMode.NOW else transitTimeMode,
+        transitTravelModes = emptySet(),
+    )
 
 private fun PlannerUiState.manualOrderIds(): List<String>? =
     draftOrder.map(PilgrimagePoint::id).takeIf { manualOrderRequested }

@@ -107,7 +107,7 @@ internal fun PlannerScreen(
         val slots = when {
             plan != null -> previewLayer(state, plan, actions)
             isReplan -> replanLayer(state, actions)
-            else -> settingsLayers(state, layer, actions, settingsPlace, open = { layer = it }, back = toSettings)
+            else -> settingsLayers(state.withinTransitLimits(), layer, actions, settingsPlace, open = { layer = it }, back = toSettings)
         }
         SheetScaffold(
             detent = detent,
