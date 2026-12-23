@@ -38,6 +38,7 @@ import org.junit.Test
 class SavedTripsUiTest {
     @get:Rule val composeRule = createComposeRule()
 
+    private val repository = memoryTourRepository()
     private var deleted = 0
     private var backs = 0
     private var again: SavedTour? = null
@@ -79,6 +80,17 @@ class SavedTripsUiTest {
 
         composeRule.onNodeWithText(SavedTripCopy.CONTINUE).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.TRIP_DELETE).assertDoesNotExist()
+    }
+
+    @Test
+    fun thePageFollowsTheTripWhileItIsOpen() {
+        val underWay = syntheticTripRecord(NavigationState.DWELLING)
+        show(underWay)
+        composeRule.onNodeWithText(SavedTripCopy.CONTINUE).assertIsDisplayed()
+
+        runBlocking { repository.save(underWay.plan, underWay.progress?.copy(state = NavigationState.COMPLETED)) }
+        composeRule.onNodeWithText(SavedTripCopy.AGAIN).assertIsDisplayed()
+        composeRule.onNodeWithText(SavedTripCopy.CONTINUE).assertDoesNotExist()
     }
 
     @Test
@@ -149,7 +161,6 @@ class SavedTripsUiTest {
         refusal: String? = null,
         onDelete: suspend (SavedTour) -> Boolean = { error("Unexpected deletion") },
     ) {
-        val repository = memoryTourRepository()
         runBlocking { repository.save(trip.plan, trip.progress) }
         composeRule.setContent {
             AnitabiTheme {

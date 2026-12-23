@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.ResultReceiver
 import cn.anitabi.navigator.core.model.ExternalMapApp
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -12,6 +13,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * would cover the map, the same buttons on the card, and the questions of the handoff page.
  */
 internal val appPagesOnScreen = MutableStateFlow(0)
+
+/** Each trip in a map app the user ends, for a page of it that is still open and has nothing left to show. */
+internal val endedExternalTrips = MutableSharedFlow<String>(extraBufferCapacity = 1)
 
 /** What the handoff page asks of [ExternalNavigationService]. A null leg means whichever is current. */
 internal data class HandoffRequest(

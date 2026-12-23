@@ -47,7 +47,7 @@ object ExternalMapCopy {
     const val EARLY_TITLE = "还没检测到你到了"
     const val EARLY_BODY = "定位还没有连续 15 秒在目标 80 米以内，仍然确认到达吗"
     const val END_TITLE = "结束这次巡礼"
-    const val END_BODY = "会停止定位、通知和悬浮窗，行程和进度会保留"
+    const val END_BODY = "定位、通知和悬浮窗都会停下，到过的地点都记着，以后可以在“${TripsCopy.TITLE}”里继续"
     const val KEEP_GOING = "继续巡礼"
     const val FAILED_TITLE = "没能完成"
     const val CHANGED = "行程状态已经变化，请返回应用查看"

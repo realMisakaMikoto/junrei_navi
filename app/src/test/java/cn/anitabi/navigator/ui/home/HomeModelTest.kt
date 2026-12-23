@@ -6,6 +6,7 @@ import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
@@ -18,6 +19,8 @@ import cn.anitabi.navigator.data.discovery.DiscoverySnapshot
 import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.data.repository.PilgrimageData
+import cn.anitabi.navigator.data.repository.SavedTour
+import cn.anitabi.navigator.data.repository.TripRecord
 import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyEntry
 import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyKey
 import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyResult
@@ -301,9 +304,9 @@ class HomeModelTest {
         fun progress(state: NavigationState) = NavigationProgress("t", completedPointIds = setOf("a"), state = state)
 
         assertEquals(null, ongoingTrip(NavigationRuntimeState()))
-        assertEquals(OngoingTrip("W7-cn", done = 1, total = 3),
+        assertEquals(OngoingTrip("t", "W7-cn", done = 1, total = 3),
             ongoingTrip(NavigationRuntimeState(plan = plan, progress = progress(NavigationState.NAVIGATING), isRunning = true)))
-        assertEquals(OngoingTrip("W7-cn", done = 0, total = 3), ongoingTrip(NavigationRuntimeState(plan = plan)))
+        assertEquals(OngoingTrip("t", "W7-cn", done = 0, total = 3, isUnderWay = false), ongoingTrip(NavigationRuntimeState(plan = plan)))
         assertEquals(null, ongoingTrip(NavigationRuntimeState(plan = plan, progress = progress(NavigationState.COMPLETED))))
         assertEquals(null, ongoingTrip(NavigationRuntimeState(plan = plan, progress = progress(NavigationState.ENDED))))
         assertEquals("W7", ongoingTrip(NavigationRuntimeState(plan = plan.copy(anime = Anime(7, "W7"))))?.title)
@@ -329,8 +332,31 @@ class HomeModelTest {
         assertEquals("W7", ongoingTrip(stopped.copy(errorMessage = "x"))?.title)
         // A new route is being asked for: guidance goes on.
         assertEquals("W7", ongoingTrip(stopped.copy(isRerouting = true))?.title)
-        // A trip in a map app waits on its own card between legs.
-        assertEquals("W7", ongoingTrip(stopped.copy(plan = plan.copy(externalMap = ExternalMapApp.AMAP)))?.title)
+        // A trip in a map app is ended the same way. A paused one waits on its own card.
+        val inMapApp = stopped.copy(plan = plan.copy(externalMap = ExternalMapApp.AMAP))
+        assertEquals(null, ongoingTrip(inMapApp))
+        val paused = NavigationProgress("t", completedPointIds = setOf("a"), state = NavigationState.NAVIGATING, isPaused = true)
+        assertEquals(OngoingTrip("t", "W7", done = 1, total = 2), ongoingTrip(inMapApp.copy(progress = paused)))
+    }
+
+    @Test fun theTripUnderWayIsListedOnce() {
+        val trips = listOf("a", "b").map { id -> record(id) }
+        val ongoing = OngoingTrip("a", "W7", done = 0, total = 1)
+
+        assertEquals(trips, tripsBelow(null, trips))
+        assertEquals(listOf(trips[1]), tripsBelow(ongoing, trips))
+        // One that could not go on has only a message there; its own page is the place to delete it.
+        assertEquals(trips, tripsBelow(ongoing.copy(isUnderWay = false), trips))
+    }
+
+    private fun record(id: String): TripRecord {
+        val stops = listOf(PilgrimagePoint("s", "S", GeoPoint(1.0, 2.0)))
+        val plan = TourPlan(
+            id = id, anime = Anime(7, "W7"), selectedPoints = stops, orderedPoints = stops,
+            legs = emptyList(), mode = TravelMode.WALK, objective = RouteObjective.SHORTEST,
+            endPolicy = EndPolicy.OPEN, estimatedDurationSeconds = 0.0, attribution = emptyList(),
+        )
+        return TripRecord(SavedTour(StoredTourV2.from(plan, null), plan, null, routeNeedsRefresh = true), savedAtEpochMillis = 0L)
     }
 
     @Test

@@ -273,7 +273,7 @@ class MapHomeScreenTest {
 
     @Test fun largeTextKeepsNamesWholeWhereSomethingStandsBesideThem() {
         val trip = "Synthetic trip to several places"
-        val harness = HomeHarness(ongoing = OngoingTrip(trip, 1, 3))
+        val harness = HomeHarness(ongoing = OngoingTrip("trip", trip, 1, 3))
         show(harness, fontScale = 2f, bars = Insets.NONE)
         assertNotCut(trip)
         composeRule.onNodeWithText(HomeCopy.BACK_TO_NAV).performClick()

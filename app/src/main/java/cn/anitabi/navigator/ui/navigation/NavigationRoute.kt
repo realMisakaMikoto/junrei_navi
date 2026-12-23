@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,7 @@ import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.navigation.NavigationViewModel
+import cn.anitabi.navigator.navigation.endedExternalTrips
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
@@ -72,6 +74,8 @@ fun NavigationRoute(
         MissingNavigationState(state.errorMessage ?: NavigationCopy.NONE, onBack = { onBack(null) })
         return
     }
+    // Ended in the window over the map app or in the question on top of this page, not by a button here.
+    LaunchedEffect(plan.id) { endedExternalTrips.collect { ended -> if (ended == plan.id) onBack(ended) } }
     val startExternalTrip = rememberExternalTripStarter(onDenied = viewModel::permissionDenied)
     val actions = NavigationActions(
         onBack = { onBack(plan.id) },

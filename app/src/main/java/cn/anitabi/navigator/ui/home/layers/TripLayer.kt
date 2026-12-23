@@ -42,6 +42,7 @@ import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.tripCheck
 import cn.anitabi.navigator.ui.home.tripGroups
+import cn.anitabi.navigator.ui.home.tripsBelow
 import cn.anitabi.navigator.ui.trips.title
 import cn.anitabi.navigator.ui.trips.tripSummary
 import java.time.LocalDate
@@ -133,7 +134,7 @@ private fun TripsBody(ctx: LayerContext) {
                 )
             }
         }
-        items(saved.trips, key = { "saved:" + it.tour.storedTour.id }) { record ->
+        items(tripsBelow(ctx.ui.ongoing, saved.trips), key = { "saved:" + it.tour.storedTour.id }) { record ->
             SavedTripRow(record, today, rowMotion()) { actions.onSavedTrip(record.tour.storedTour.id) }
         }
         if (saved.unreadable > 0) item(key = "unreadable") { Notice(TripsCopy.unreadable(saved.unreadable), rowMotion()) }

@@ -87,25 +87,24 @@ class ExternalMapEngine(private val plan: TourPlan) {
     fun confirmArrival(state: ExternalTripState, nowEpochMillis: Long): ExternalTripState {
         val progress = state.progress
         if (progress.isPaused || progress.state !in setOf(NavigationState.NAVIGATING, NavigationState.ARRIVING)) return state
+        // Back at the start of a round trip there is nothing to look at and no leg after it.
         val reachedPointId = plan.legs.getOrNull(progress.legIndex)?.destinationPointId
-        return ExternalTripState(
-            if (reachedPointId == null) {
-                // Back at the start of a round trip: there is nothing to look at and no leg after it.
-                progress.copy(state = NavigationState.COMPLETED, dwellingUntilEpochMillis = null)
-            } else {
-                progress.copy(
-                    completedPointIds = progress.completedPointIds + reachedPointId,
-                    state = NavigationState.DWELLING,
-                    dwellingUntilEpochMillis = nowEpochMillis + plan.dwellMinutes * MILLIS_PER_MINUTE,
-                )
-            },
+            ?: return ExternalTripState(progress.copy(state = NavigationState.COMPLETED, dwellingUntilEpochMillis = null))
+        val staying = ExternalTripState(
+            progress.copy(
+                completedPointIds = progress.completedPointIds + reachedPointId,
+                state = NavigationState.DWELLING,
+                dwellingUntilEpochMillis = nowEpochMillis + plan.dwellMinutes * MILLIS_PER_MINUTE,
+            ),
         )
+        // Whoever confirms an arrival is told at once whether the trip is over with it.
+        return if (plan.dwellMinutes == 0) afterDwelling(staying) else staying
     }
 
     /** Leaves the current stop, also before its dwell time is over. */
     fun startNextLeg(state: ExternalTripState): ExternalTripState {
         val progress = state.progress
-        if (progress.isPaused || progress.state !in setOf(NavigationState.DWELLING, NavigationState.NEXT_STOP)) return state
+        if (progress.isPaused || progress.state !in AT_STOP_STATES) return state
         val nextLegIndex = progress.legIndex + 1
         return ExternalTripState(
             if (nextLegIndex in plan.legs.indices) {
@@ -144,11 +143,20 @@ class ExternalMapEngine(private val plan: TourPlan) {
         )
     }
 
+    /**
+     * Stops the trip as one guided in the app is stopped: it is planned as before, keeps the places
+     * already reached and goes on with the next one when it is started again. With no leg left it is over.
+     */
     fun end(state: ExternalTripState): ExternalTripState {
-        if (state.progress.isOver) return state
+        val progress = state.progress
+        if (progress.isOver) return state
+        val nextLegIndex = if (progress.state in AT_STOP_STATES) progress.legIndex + 1 else progress.legIndex
+        val hasLegLeft = nextLegIndex in plan.legs.indices
         return ExternalTripState(
-            state.progress.copy(
-                state = NavigationState.ENDED,
+            progress.copy(
+                state = if (hasLegLeft) NavigationState.PLANNED else NavigationState.COMPLETED,
+                legIndex = if (hasLegLeft) nextLegIndex else progress.legIndex,
+                stepIndex = 0,
                 isPaused = false,
                 pausedAtEpochMillis = null,
                 dwellingUntilEpochMillis = null,
@@ -170,6 +178,7 @@ class ExternalMapEngine(private val plan: TourPlan) {
         const val ARRIVAL_CONFIRMATION_MILLIS = 15_000L
         const val MAX_FIX_GAP_MILLIS = 5_000L
         private const val MILLIS_PER_MINUTE = 60_000L
+        private val AT_STOP_STATES = setOf(NavigationState.DWELLING, NavigationState.NEXT_STOP)
     }
 }
 

@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.core.model.placesInOrder
 import cn.anitabi.navigator.core.model.shownMode
 import cn.anitabi.navigator.data.repository.SavedTour
@@ -135,19 +136,24 @@ private sealed interface TripOnPage {
     data class Shown(val trip: SavedTour) : TripOnPage
 }
 
+/** The trip as it is saved now. It is read again after every change, and stays on the page until that is done. */
 @Composable
 private fun rememberTripOnPage(repository: TourRepository, tourId: String): TripOnPage {
-    val page by produceState<TripOnPage>(TripOnPage.Loading, repository, tourId) {
-        value = TripOnPage.Loading
-        value = try {
-            repository.get(tourId)?.let { TripOnPage.Shown(it) } ?: TripOnPage.Gone
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            TripOnPage.Unreadable
-        }
+    val changes by repository.persistedChanges.collectAsStateWithLifecycle()
+    val page by produceState<TripOnPage>(TripOnPage.Loading, repository, tourId, changes) {
+        val read = readTrip(repository, tourId)
+        // A trip deleted here stays until the page has closed: it is on its way out already.
+        if (read != TripOnPage.Gone || value !is TripOnPage.Shown) value = read
     }
     return page
+}
+
+private suspend fun readTrip(repository: TourRepository, tourId: String): TripOnPage = try {
+    repository.get(tourId)?.let { TripOnPage.Shown(it) } ?: TripOnPage.Gone
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    TripOnPage.Unreadable
 }
 
 @Composable

@@ -120,13 +120,12 @@ class ExternalNavigationService : Service() {
     }
 
     override fun onDestroy() {
-        stopWatching()
         overlay.remove()
         voice.close()
         trip?.let { running ->
-            repository.clearRuntimeProgress(running.plan.id)
             NavigationRuntime.update { if (it.plan?.id == running.plan.id) it.copy(isRunning = false) else it }
         }
+        letGo()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -150,8 +149,7 @@ class ExternalNavigationService : Service() {
         observe { running ->
             if (!isUnderControl()) {
                 commit(running.engine.pause(running.state, System.currentTimeMillis()))
-                stopWatching()
-                trip = null
+                letGo()
                 report(ExternalMapCopy.NEED_CONTROL)
             } else {
                 commit(running.engine.onTick(running.state, System.currentTimeMillis(), SystemClock.elapsedRealtime()))
@@ -178,9 +176,18 @@ class ExternalNavigationService : Service() {
     }
 
     private suspend fun begin(tourId: String?, resume: Boolean) {
-        stopWatching()
-        trip = null
+        letGo()
         val loaded = load(tourId)
+        trip = loaded
+        try {
+            start(loaded, resume)
+        } catch (exception: Exception) {
+            letGo()
+            throw exception
+        }
+    }
+
+    private suspend fun start(loaded: Trip, resume: Boolean) {
         val started = loaded.engine.start(loaded.state)
         val next = if (resume) loaded.engine.resume(started, System.currentTimeMillis()) else started
         // The trip is on screen even when it cannot start, so that the user can try again.
@@ -190,17 +197,10 @@ class ExternalNavigationService : Service() {
             freshness = LocationFreshness()
             locationUpdates.start()
         }
-        trip = loaded
-        try {
-            commit(next)
-        } catch (exception: Exception) {
-            stopWatching()
-            trip = null
-            throw exception
-        }
+        commit(next)
         ActiveNavigationStore.set(this, loaded.plan.id)
         NavigationRestoreReceiver.cancelRestoreEntry(this)
-        if (!next.progress.isPaused) startTicker()
+        if (next.progress.isPaused) release(loaded.plan.id) else startTicker()
     }
 
     private suspend fun load(tourId: String?): Trip {
@@ -213,10 +213,12 @@ class ExternalNavigationService : Service() {
         return Trip(saved.plan, ExternalMapEngine(saved.plan), ExternalTripState(progress))
     }
 
+    /** Nothing moves a paused trip on by itself, so it may be changed or deleted meanwhile. */
     private suspend fun pause() {
         val running = trip ?: return
         commit(running.engine.pause(running.state, System.currentTimeMillis()))
         stopWatching()
+        release(running.plan.id)
     }
 
     private suspend fun end(tourId: String?) {
@@ -225,11 +227,21 @@ class ExternalNavigationService : Service() {
         val ending = running ?: load(tourId)
         trip = ending
         try {
-            commit(ending.engine.end(ending.state))
+            val ended = ending.engine.end(ending.state)
+            if (ended.progress.isOver) commit(ended) else putAway(ending, ended)
         } catch (exception: Exception) {
-            if (running == null) trip = null
+            if (running == null) letGo()
             throw exception
         }
+    }
+
+    /** Ended with legs left to go: the trip waits among the saved ones and can go on from there. */
+    private suspend fun putAway(ending: Trip, ended: ExternalTripState) {
+        save(ending, ended.progress)
+        publish(ending.copy(state = ended), errorMessage = null, isRunning = false)
+        overlay.remove()
+        finish(ending)
+        endedExternalTrips.tryEmit(ending.plan.id)
     }
 
     private suspend fun handOff(request: HandoffRequest, reply: HandoffReply) {
@@ -305,11 +317,19 @@ class ExternalNavigationService : Service() {
     }
 
     private fun finish(ended: Trip) {
-        stopWatching()
         ActiveNavigationStore.clear(this, ended.plan.id)
-        repository.clearRuntimeProgress(ended.plan.id, ended.progress)
+        letGo()
+    }
+
+    /** Follows no trip any more, whatever became of the last one. */
+    private fun letGo() {
+        stopWatching()
+        trip?.let { release(it.plan.id) }
         trip = null
     }
+
+    /** While a trip counts as under way, the saved one is neither replaced nor deleted. */
+    private fun release(tourId: String) = repository.clearRuntimeProgress(tourId)
 
     /** Stops the service once nothing runs, unless a newer command is already waiting. */
     private fun leave() {
@@ -458,6 +478,12 @@ class ExternalNavigationService : Service() {
     }
 }
 
-/** Brings the app to the front as it was left. */
-internal fun openAppIntent(context: Context): Intent = Intent(context, MainActivity::class.java)
+/** Brings the app to the front as it was left, or with the end of the trip that has just been finished. */
+internal fun openAppIntent(context: Context, finishedTourId: String? = null): Intent = Intent(context, MainActivity::class.java)
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    .putExtra(EXTRA_FINISHED_TOUR_ID, finishedTourId)
+
+/** The trip whose end the app is to show, if it was opened for that. */
+internal val Intent.finishedTourId: String? get() = getStringExtra(EXTRA_FINISHED_TOUR_ID)
+
+private const val EXTRA_FINISHED_TOUR_ID = "finished_tour_id"

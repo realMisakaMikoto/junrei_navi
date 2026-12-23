@@ -6,13 +6,13 @@ import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TerritoryRegion
-import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.mapProvider
 import cn.anitabi.navigator.core.model.reachedCount
 import cn.anitabi.navigator.data.discovery.DiscoveryError
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
+import cn.anitabi.navigator.data.repository.TripRecord
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.discovery.DiscoveryCity
 import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyEntry
@@ -229,23 +229,30 @@ internal fun homeNearby(discovery: DiscoveryUiState): HomeNearby? {
 
 /**
  * The trip being navigated, until it is completed or ended; shown as the "continue" row. A trip
- * stopped with "结束" is left out: it stays in 我的行程, where it can be continued. Trips in a
- * map app and trips with a message to read keep the row, because their own card is the way on.
+ * stopped with "结束" is left out: it stays in 我的行程, where it can be continued. A paused one and
+ * one with a message to read keep the row, because their own card is the way on.
  */
 fun ongoingTrip(navigation: NavigationRuntimeState): OngoingTrip? {
     val plan = navigation.plan ?: return null
     if (navigation.progress?.state == NavigationState.COMPLETED || navigation.progress?.state == NavigationState.ENDED) return null
-    if (isStoppedByUser(navigation, plan)) return null
+    if (isStoppedByUser(navigation)) return null
     return OngoingTrip(
+        tourId = plan.id,
         title = plan.anime.nameCn ?: plan.anime.name,
         done = plan.reachedCount(navigation.progress),
         total = plan.selectedPoints.size,
+        isUnderWay = navigation.isRunning || navigation.progress?.isPaused == true,
     )
 }
 
-private fun isStoppedByUser(navigation: NavigationRuntimeState, plan: TourPlan): Boolean =
-    navigation.progress != null &&
+/** The saved [trips] without the one under way, which has its own row above: a second one looks like another trip. */
+internal fun tripsBelow(ongoing: OngoingTrip?, trips: List<TripRecord>): List<TripRecord> {
+    val underWayId = ongoing?.takeIf { it.isUnderWay }?.tourId ?: return trips
+    return trips.filter { it.tour.storedTour.id != underWayId }
+}
+
+private fun isStoppedByUser(navigation: NavigationRuntimeState): Boolean =
+    navigation.progress?.isPaused == false &&
         !navigation.isRunning &&
         !navigation.isRerouting &&
-        navigation.errorMessage == null &&
-        plan.externalMap == null
+        navigation.errorMessage == null
