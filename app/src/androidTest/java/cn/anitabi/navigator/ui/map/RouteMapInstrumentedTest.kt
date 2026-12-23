@@ -1,0 +1,204 @@
+package cn.anitabi.navigator.ui.map
+
+import android.view.View
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.ui.copy.RouteMapCopy
+import cn.anitabi.navigator.ui.discovery.map.NativeMap
+import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import kotlin.math.abs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+
+/**
+ * The real camera of a route map and fingers on it, on a phone held upright. The places are public
+ * ones in Tokyo; this checks where the map looks, not what its tiles show.
+ */
+class RouteMapInstrumentedTest {
+    @get:Rule val composeRule = createComposeRule()
+
+    private lateinit var root: View
+    private var places by mutableStateOf(listOf(station, palace))
+    private var card by mutableStateOf(0.dp)
+    private var guidance by mutableStateOf<MapGuidance?>(null)
+    private var moves = 0
+
+    /** Every zoom the camera has been at. */
+    private val zooms = mutableListOf<Double>()
+
+    @Test
+    fun itOpensOnItsPlacesWithoutFlyingInFromTheWorld() {
+        val map = show()
+        // A card comes to rest a moment after its screen has opened.
+        composeRule.runOnIdle { card = CARD }
+        awaitInSight(map)
+        composeRule.runOnIdle { assertTrue("It came by way of $zooms", zooms.none { it in WORLD_ZOOM..CITY_ZOOM }) }
+    }
+
+    @Test
+    fun placesAFewMetresApartKeepTheStreetsAroundThem() {
+        places = listOf(station, station.copy(id = "beside", coordinate = station.coordinate.copy(latitude = 35.68125)))
+        card = CARD
+        val map = show()
+        awaitInSight(map)
+        composeRule.runOnIdle { assertEquals(MAX_FRAME_ZOOM, map.cameraPosition.zoom, .01) }
+    }
+
+    @Test
+    fun aMapMovedByHandStaysUntilItIsAskedBack() {
+        card = CARD
+        val map = show()
+        awaitInSight(map)
+        composeRule.onNodeWithText(RouteMapCopy.ALL_PLACES).assertDoesNotExist()
+
+        composeRule.onNodeWithTag(MAP).performTouchInput {
+            val start = Offset(width * .8f, height * .3f)
+            down(start)
+            repeat(12) { step -> moveTo(start - Offset(width * .6f * (step + 1) / 12, 0f), 40L) }
+            // A finger that rests before it leaves does not fling the map.
+            moveTo(start - Offset(width * .6f, 0f), 300L)
+            up()
+        }
+        composeRule.onNodeWithText(RouteMapCopy.ALL_PLACES).assertIsDisplayed()
+        val left = composeRule.runOnIdle { map.cameraPosition }
+        composeRule.runOnIdle { card = LOWER_CARD }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.runOnIdle { assertTrue("A card that moves must leave the map alone", map.cameraPosition.showsTheSameAs(left)) }
+
+        composeRule.onNodeWithText(RouteMapCopy.ALL_PLACES).performClick()
+        awaitInSight(map)
+        composeRule.onNodeWithText(RouteMapCopy.ALL_PLACES).assertDoesNotExist()
+    }
+
+    @Test
+    fun aDoubleTapMovesTheMapAndTheWholeWayCanBeAskedForAgain() {
+        card = CARD
+        guidance = guiding(GuidanceView.OVERVIEW)
+        val map = show()
+        awaitInSight(map)
+        val whole = composeRule.runOnIdle { map.cameraPosition }
+
+        composeRule.onNodeWithTag(MAP).performTouchInput { doubleClick(Offset(width / 2f, height / 4f)) }
+        composeRule.waitUntil(5_000) { moves > 0 }
+        awaitCamera(map) { it.zoom > whole.zoom + .9 }
+
+        composeRule.runOnIdle { guidance = guidance?.copy(view = GuidanceView.OVERVIEW, overviewRequest = 1) }
+        awaitCamera(map) { it.showsTheSameAs(whole) }
+    }
+
+    @Test
+    fun aTapWithTwoFingersLeavesTheUserBehind() {
+        card = CARD
+        guidance = guiding(GuidanceView.FOLLOW)
+        val map = show()
+        val close = followFraming(TravelMode.WALK, isHeadingUp = false).zoom
+        awaitCamera(map) { it.zoom > close - .01 }
+
+        composeRule.onNodeWithTag(MAP).performTouchInput {
+            down(0, Offset(width * .4f, height * .3f))
+            down(1, Offset(width * .6f, height * .3f))
+            up(0)
+            up(1)
+        }
+        composeRule.waitUntil(5_000) { moves > 0 }
+        awaitCamera(map) { it.zoom < close - .99 }
+        val left = composeRule.runOnIdle { map.cameraPosition }
+        composeRule.runOnIdle { guidance = guidance?.copy(location = palace.coordinate) }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.runOnIdle { assertTrue("The user walks on alone", map.cameraPosition.showsTheSameAs(left)) }
+    }
+
+    /** A position without a direction, so that the sensors of the device have no part in it. */
+    private fun guiding(view: GuidanceView) = MapGuidance(
+        location = station.coordinate,
+        framing = followFraming(TravelMode.WALK, isHeadingUp = false),
+        isApproximate = true,
+        view = view,
+    )
+
+    private fun show(): MapLibreMap {
+        composeRule.setContent {
+            val window = LocalView.current.rootView
+            SideEffect { root = window }
+            AnitabiTheme {
+                RouteMap(
+                    stopsMapContent(places),
+                    Modifier.fillMaxSize().testTag(MAP),
+                    PaddingValues(bottom = card),
+                    guidance,
+                    onMovedByUser = {
+                        moves++
+                        guidance = guidance?.copy(view = GuidanceView.FREE)
+                    },
+                )
+            }
+        }
+        var ready: MapLibreMap? = null
+        composeRule.runOnIdle {
+            (nativeView() as MapView).getMapAsync { map ->
+                map.addOnCameraMoveListener { zooms += map.cameraPosition.zoom }
+                ready = map
+            }
+        }
+        composeRule.waitUntil(30_000) { ready != null }
+        return checkNotNull(ready)
+    }
+
+    private fun nativeView(): View = NativeMap.attached(root).single()
+
+    private fun awaitCamera(map: MapLibreMap, isThere: (CameraPosition) -> Boolean) =
+        composeRule.waitUntil(15_000) { composeRule.runOnIdle { isThere(map.cameraPosition) } }
+
+    /** Waits until all places stand in what the card leaves of the map, and the map is close to them. */
+    private fun awaitInSight(map: MapLibreMap) = awaitCamera(map) { camera ->
+        val view = nativeView()
+        val density = view.resources.displayMetrics.density
+        fun px(length: Dp) = length.value * density
+        camera.zoom > CITY_ZOOM && places.all { place ->
+            val at = map.projection.toScreenLocation(LatLng(place.coordinate.latitude, place.coordinate.longitude))
+            at.x in px(EDGE)..view.width - px(EDGE) && at.y in px(EDGE)..view.height - px(card + EDGE)
+        }
+    }
+
+    private fun CameraPosition.showsTheSameAs(other: CameraPosition): Boolean =
+        abs(zoom - other.zoom) < .01 && checkNotNull(target).distanceTo(checkNotNull(other.target)) < 1
+
+    private companion object {
+        const val MAP = "route-map"
+        const val WORLD_ZOOM = 4.0
+        const val CITY_ZOOM = 10.0
+        val CARD = 280.dp
+        val LOWER_CARD = 120.dp
+
+        /** Less than the room a frame keeps, but a marker is still whole there. */
+        val EDGE = 24.dp
+        val station = PilgrimagePoint("station", "东京站", GeoPoint(35.6812, 139.7671))
+        val palace = PilgrimagePoint("palace", "皇居", GeoPoint(35.6852, 139.7528))
+    }
+}
