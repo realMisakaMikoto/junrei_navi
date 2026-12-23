@@ -4,13 +4,13 @@ import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.PlannerCopy
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
-import cn.anitabi.navigator.ui.copy.CommonCopy
-import cn.anitabi.navigator.ui.copy.PlannerCopy
 
 /** The chosen time in words. [now] is the clock where the places are; a time it has passed says so. */
 internal fun transitScheduleLabel(
@@ -19,10 +19,9 @@ internal fun transitScheduleLabel(
     time: LocalTime,
     now: LocalDateTime,
 ): String {
-    if (mode == TransitTimeMode.NOW) return "现在出发"
-    val timeLabel = time.format(DateTimeFormatter.ofPattern("HH:mm"))
-    val action = if (mode == TransitTimeMode.ARRIVE_BY) "前到达" else "出发"
-    val label = "${CommonCopy.day(date, now.toLocalDate())} $timeLabel $action"
+    if (mode == TransitTimeMode.NOW) return PlannerCopy.NOW
+    val dayAndTime = "${CommonCopy.day(date, now.toLocalDate())} ${time.format(DateTimeFormatter.ofPattern("HH:mm"))}"
+    val label = if (mode == TransitTimeMode.ARRIVE_BY) PlannerCopy.arriveBefore(dayAndTime) else PlannerCopy.departAt(dayAndTime)
     return if (LocalDateTime.of(date, time) < now.truncatedTo(ChronoUnit.MINUTES)) PlannerCopy.passed(label) else label
 }
 
@@ -33,14 +32,14 @@ internal fun transitPreferenceLabel(preference: TransitRoutingPreference): Strin
 }
 
 internal fun transitTravelModeLabel(mode: TransitTravelMode): String = when (mode) {
-    TransitTravelMode.BUS -> "公交"
-    TransitTravelMode.SUBWAY -> "地铁"
-    TransitTravelMode.TRAIN -> "火车"
-    TransitTravelMode.LIGHT_RAIL -> "轻轨"
+    TransitTravelMode.BUS -> PlannerCopy.BUS
+    TransitTravelMode.SUBWAY -> PlannerCopy.SUBWAY
+    TransitTravelMode.TRAIN -> PlannerCopy.TRAIN
+    TransitTravelMode.LIGHT_RAIL -> PlannerCopy.LIGHT_RAIL
 }
 
 internal fun transitTravelModesLabel(storedModes: Set<TransitTravelMode>): String {
-    if (storedModes.isEmpty()) return "全部方式"
+    if (storedModes.isEmpty()) return PlannerCopy.ALL_VEHICLES
     return allTransitTravelModes
         .filter(storedModes::contains)
         .joinToString("、", transform = ::transitTravelModeLabel)
@@ -55,8 +54,8 @@ internal fun loadingRouteLabel(state: PlannerUiState): String {
     if (state.mode != TravelMode.TRANSIT || state.totalTransitSegments <= 0) return PlannerCopy.GENERATING
     val completed = state.plannedTransitSegments.coerceIn(0, state.totalTransitSegments)
     return if (completed < state.totalTransitSegments) {
-        "正在查询第 ${completed + 1}/${state.totalTransitSegments} 段"
+        PlannerCopy.lookingUp(completed + 1, state.totalTransitSegments)
     } else {
-        "正在整理完整路线"
+        PlannerCopy.PUTTING_TOGETHER
     }
 }

@@ -23,6 +23,10 @@ object PlannerCopy {
     const val ARRIVE_BY = "指定到达时间"
     const val ARRIVE_BY_UNAVAILABLE = "这里的公交不能按到达时间查"
 
+    /** The chosen time in words, with its day: "明天 09:00 前到达". */
+    fun departAt(time: String) = "$time 出发"
+    fun arriveBefore(time: String) = "$time 前到达"
+
     /** Shown where the places keep another clock than the phone. */
     const val LOCAL_TIME = "这里的时间是地点当地的时间"
 
@@ -41,8 +45,15 @@ object PlannerCopy {
     const val ORDER_AUTO = "自动安排"
     const val TRANSIT_MODES = "交通工具"
     const val TRANSIT_MODES_FIXED = "这里的公交不能按交通工具筛选"
+    const val ALL_VEHICLES = "全部方式"
+    const val BUS = "公交"
+    const val SUBWAY = "地铁"
+    const val TRAIN = "火车"
+    const val LIGHT_RAIL = "轻轨"
     const val GENERATE = "生成路线"
     const val GENERATING = "正在生成路线"
+    fun lookingUp(way: Int, ways: Int) = "正在查询第 $way/$ways 段"
+    const val PUTTING_TOGETHER = "正在整理完整路线"
     const val BETA = "步行和骑行路线是测试版，请以现场道路为准"
     const val NO_ROUTE = "这几个地点之间没有找到路线"
 
