@@ -31,7 +31,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -193,6 +195,8 @@ class ExternalNavigationService : Service() {
         publish(loaded, errorMessage = null, isRunning = false)
         if (!next.progress.isPaused) {
             requireTripCanRun()
+            putAwayOtherTrips(repository, loaded.plan.id)
+            requireAlive()
             freshness = LocationFreshness()
             locationUpdates.start()
         }
@@ -223,6 +227,7 @@ class ExternalNavigationService : Service() {
     private suspend fun end(tourId: String?) {
         // A paused trip may have been edited since; its saved state is the one to end.
         val running = trip?.takeIf { it.plan.id == tourId && !it.progress.isPaused }
+        if (running == null && endUnguidable(tourId)) return
         val ending = running ?: load(tourId)
         trip = ending
         try {
@@ -237,11 +242,32 @@ class ExternalNavigationService : Service() {
     /** Ended with legs left to go: the trip waits among the saved ones and can go on from there. */
     private suspend fun putAway(ending: Trip, ended: ExternalTripState) {
         save(ending, ended.progress)
-        publish(ending.copy(state = ended), errorMessage = null, isRunning = false)
-        overlay.remove()
-        finish(ending)
-        endedExternalTrips.tryEmit(ending.plan.id)
+        showAsPutAway(ending.copy(state = ended))
     }
+
+    /**
+     * Ends a trip that nothing can guide any more, because the service for its places is not known.
+     * It can not be loaded, and the app would offer it at every start for ever. True when it was one.
+     */
+    private suspend fun endUnguidable(tourId: String?): Boolean {
+        val saved = tourId?.let { repository.get(it) } ?: return false
+        if (saved.routingError == null || saved.plan.externalMap == null) return false
+        val ended = repository.stopTrip(saved.plan.id) ?: return false
+        requireAlive()
+        letGo()
+        showAsPutAway(Trip(ended.plan, ExternalMapEngine(ended.plan), ExternalTripState(ended.progress)))
+        return true
+    }
+
+    private fun showAsPutAway(ended: Trip) {
+        publish(ended, errorMessage = null, isRunning = false)
+        overlay.remove()
+        finish(ended)
+        endedExternalTrips.tryEmit(ended.plan.id)
+    }
+
+    /** What is saved is saved to the end, even when the service is gone by then. Nothing is begun or shown after that. */
+    private suspend fun requireAlive() = currentCoroutineContext().ensureActive()
 
     private suspend fun handOff(request: HandoffRequest, reply: HandoffReply) {
         if (isAlreadyOver(request.tourId)) {
@@ -321,6 +347,7 @@ class ExternalNavigationService : Service() {
             repository.noteRuntimeProgress(current.progress)
             throw TripRefusedException(NavigationMessageCopy.STEP_NOT_SAVED, exception)
         }
+        requireAlive()
     }
 
     private fun finish(ended: Trip) {
