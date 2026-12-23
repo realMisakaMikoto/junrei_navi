@@ -112,6 +112,8 @@ internal fun MapLibreMapView(
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = mapAlpha })
     }
 
+    // A map without a style has no tiles to give back.
+    if (styleShown) ReleaseMapMemory(mapView)
     DisposableEffect(lifecycle, mapView) {
         var started = false
         var resumed = false
