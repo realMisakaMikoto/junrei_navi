@@ -10,6 +10,8 @@ import cn.anitabi.navigator.ui.copy.SearchCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.discovery.DiscoveryCity
 import cn.anitabi.navigator.ui.discovery.DiscoverySearchResults
+import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
+import cn.anitabi.navigator.ui.discovery.foldSearchText
 import cn.anitabi.navigator.ui.search.BangumiSearch
 import cn.anitabi.navigator.ui.search.BangumiStatus
 
@@ -52,10 +54,10 @@ internal enum class SearchGroup(val title: (Int) -> String, val showAll: (Int) -
 internal const val SEARCH_GROUP_LIMIT = 8
 
 /** Before anything is typed: the way back to the works seen last, and cities to look around in. */
-internal fun searchStartPage(data: DiscoveryState, recentIds: List<Long>, subjects: Map<Long, DiscoverySubject>): SearchPage {
-    val missing = missingPlaces(data)
-    val recent = recentWorks(recentIds, subjects)
-    val cities = homeCities(data.snapshot?.subjects.orEmpty())
+internal fun searchStartPage(discovery: DiscoveryUiState, subjects: Map<Long, DiscoverySubject>): SearchPage {
+    val missing = missingPlaces(discovery.data)
+    val recent = recentWorks(discovery.recentSubjectIds, subjects)
+    val cities = if (discovery.listMode) emptyList() else citiesToVisit(discovery.data.snapshot?.subjects.orEmpty())
     val rows = buildList {
         missing?.let(::add)
         if (recent.isNotEmpty()) {
@@ -71,18 +73,21 @@ internal fun searchStartPage(data: DiscoveryState, recentIds: List<Long>, subjec
 }
 
 /**
- * What was found for [typed]: first on the phone, then at Bangumi. The [results] may still belong
- * to the text of a moment ago, and an [overdue] answer is worth a word.
+ * What was [found] for [typed]: first on the phone, then at Bangumi. What was found may still
+ * belong to the text of a moment ago, and an [overdue] answer is worth a word.
  */
 internal fun searchResultPage(
     typed: String,
-    data: DiscoveryState,
-    results: DiscoverySearchResults,
+    discovery: DiscoveryUiState,
+    found: DiscoverySearchResults,
     bangumi: BangumiSearch?,
     subjects: Map<Long, DiscoverySubject>,
     unfolded: Set<SearchGroup> = emptySet(),
     overdue: Boolean = false,
 ): SearchPage {
+    val data = discovery.data
+    // A city is a place to take the map to, so there is none to offer while the map is not there.
+    val results = if (discovery.listMode && found.cities.isNotEmpty()) found.copy(cities = emptyList()) else found
     val asked = bangumi?.takeIf { it.query == typed }
     val status = missingPlaces(data) ?: if (results.query.isEmpty()) waiting(overdue) else incompletePlaces(data, results)
     val notFound = notFound(typed, results, asked)
@@ -97,7 +102,10 @@ internal fun searchResultPage(
     return SearchPage(rows, results.query, spoken(typed, results, asked, status))
 }
 
-/** "Test City · 12 个地点" under a work, wherever it is found. */
+/** The cities to choose from. A city whose name is written in several ways is one of them, as it is among the results. */
+internal fun citiesToVisit(subjects: List<DiscoverySubject>): List<HomeCity> = homeCities(subjects) { foldSearchText(it).text }
+
+/** "Test City · 12 个地点" under a work, wherever it is listed. */
 internal fun workLine(subject: DiscoverySubject): String =
     listOfNotNull(subject.city, CommonCopy.points(subject.pointIds.size)).joinToString(" · ")
 
@@ -130,16 +138,20 @@ private fun <T> MutableList<SearchRow>.addGroup(group: SearchGroup, found: List<
     if (!showsAll) add(SearchRow.More(group, group.showAll(found.size)))
 }
 
-/** The work a place belongs to, and what tells it from another place of that work with the same name. */
-private fun placeLine(point: DiscoveryPoint, results: DiscoverySearchResults, subjects: Map<Long, DiscoverySubject>): String? =
-    listOfNotNull(subjects[point.subjectId]?.name, whichShot(point).takeIf { point.id in results.namesakes })
-        .joinToString(" · ").ifEmpty { null }
+/**
+ * The work a place belongs to. What tells the place from another one of that work with the same
+ * name comes before it, because the end of a long line is cut.
+ */
+private fun placeLine(point: DiscoveryPoint, results: DiscoverySearchResults, subjects: Map<Long, DiscoverySubject>): String? {
+    val shot = if (point.id in results.namesakes) whichShot(point) else null
+    return listOfNotNull(shot, subjects[point.subjectId]?.name).joinToString(" · ").ifEmpty { null }
+}
 
 /** "第 3 话 · 08:12" as far as it is known, or else the group the place is in. */
 private fun whichShot(point: DiscoveryPoint): String? {
-    val episode = episodeNumber(point.episode)?.let(CommonCopy::episode) ?: point.episode?.trim()
+    val episode = episodeNumber(point.episode)?.let(CommonCopy::episode) ?: point.episode?.takeIf(String::isNotBlank)
     val time = point.timecodeSeconds?.let { CommonCopy.timecode(it.toInt()) }
-    return listOfNotNull(episode, time).joinToString(" · ").ifEmpty { point.groupName?.trim() }
+    return listOfNotNull(episode, time).joinToString(" · ").ifEmpty { point.groupName?.takeIf(String::isNotBlank) }
 }
 
 /** Said once, and only when everyone who was asked has answered for the text in the field. */

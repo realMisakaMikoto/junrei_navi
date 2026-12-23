@@ -34,7 +34,7 @@ object HomeCopy {
 
 object SearchCopy {
     const val CLEAR = "清空"
-    const val OFFLINE = "没有网络，结果可能不全"
+    const val OFFLINE = "没连上，结果可能不全"
     const val INCOMPLETE = "有些地点没加载出来，结果可能不全"
     const val BANGUMI_RESULTS = "Bangumi 结果"
     const val BANGUMI_FAILED = "Bangumi 暂时连不上"
