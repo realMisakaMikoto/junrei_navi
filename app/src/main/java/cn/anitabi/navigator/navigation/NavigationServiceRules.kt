@@ -129,6 +129,23 @@ internal fun navigationRuntimeAfterRefusedStart(
     needsLocationPermission = needsLocationPermission,
 ).withPositionOf(previous)
 
+/**
+ * The trip that "结束" means: the one the service holds, or else the one on screen, which can have
+ * failed before a service had it. Null when there is none, and when a map app guides the one shown.
+ */
+internal fun tripToStop(heldTourId: String?, shown: TourPlan?, rememberedTourId: String?): String? = when {
+    heldTourId != null -> heldTourId
+    shown != null -> shown.id.takeIf { shown.externalMap == null }
+    else -> rememberedTourId
+}
+
+/** What is shown once the service that had the trip with [tourId] is gone. Another trip is in other hands. */
+internal fun navigationRuntimeAfterServiceEnded(previous: NavigationRuntimeState, tourId: String?): NavigationRuntimeState =
+    if (previous.showsOtherTripThan(tourId)) previous
+    else previous.copy(isRunning = false, isRerouting = false, isPreparing = false)
+
+internal fun NavigationRuntimeState.showsOtherTripThan(tourId: String?): Boolean = plan != null && plan.id != tourId
+
 private fun NavigationRuntimeState.progressOf(plan: TourPlan): NavigationProgress? = progress?.takeIf { it.tourId == plan.id }
 
 internal suspend fun completeNavigationCleanup(
