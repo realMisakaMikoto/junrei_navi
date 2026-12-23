@@ -59,6 +59,7 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.WorkChip
 import cn.anitabi.navigator.ui.design.pressScale
+import cn.anitabi.navigator.ui.design.isLargeText
 import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.HomeActions
 import cn.anitabi.navigator.ui.home.HomeDataStatus
