@@ -53,7 +53,8 @@ data class AnitabiLiteDto(
     val geo: List<Double> = emptyList(),
     val zoom: Double? = null,
     val modified: Long? = null,
-    val pointsLength: Int = 0,
+    /** How many places the work has, or null when the answer does not say. */
+    val pointsLength: Int? = null,
 ) {
     fun toAnime(): Anime = Anime(
         subjectId = id,
