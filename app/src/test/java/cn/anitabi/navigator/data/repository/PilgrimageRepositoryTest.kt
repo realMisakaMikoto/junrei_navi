@@ -298,10 +298,14 @@ class PilgrimageRepositoryTest {
             requests++
             failure?.let { throw it }
             val isWork = chain.request().url.encodedPath.endsWith("/lite")
-            val number = if (announcesNumber) ""","pointsLength":${announced ?: places.size}""" else ""
-            val body = if (isWork) """{"id":$WORK,"title":"Synthetic work"$number}""" else places.joinToString(",", "[", "]", transform = ::row)
+            val body = if (isWork) work() else places.joinToString(",", "[", "]", transform = ::row)
             return Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
                 .code(listStatus.takeUnless { isWork } ?: status).message("Synthetic").body(body.toResponseBody()).build()
+        }
+
+        private fun work(): String {
+            val number = if (announcesNumber) ""","pointsLength":${announced ?: places.size}""" else ""
+            return """{"id":$WORK,"title":"Synthetic work"$number}"""
         }
 
         private fun row(name: String): String {

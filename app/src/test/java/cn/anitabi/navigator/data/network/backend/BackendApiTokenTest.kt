@@ -163,7 +163,7 @@ class BackendApiTokenTest {
         const val STALE = "TEST_ONLY_stale"
         const val FRESH = "TEST_ONLY_fresh"
         const val REGION_VERSION = "TEST_ONLY-v1"
-        const val ROUTE =
-            """{"distanceMeters":1000,"durationSeconds":600,"legs":[],"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}"""
+        const val ROUTE = """{"distanceMeters":1000,"durationSeconds":600,"legs":[],"provider":"GOOGLE",""" +
+            """"coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}"""
     }
 }
