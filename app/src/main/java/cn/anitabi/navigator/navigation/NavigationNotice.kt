@@ -19,7 +19,7 @@ import cn.anitabi.navigator.ui.navigation.activeLegIndex
 import cn.anitabi.navigator.ui.navigation.headedForName
 import cn.anitabi.navigator.ui.navigation.navigationGlance
 import cn.anitabi.navigator.ui.navigation.rideName
-import cn.anitabi.navigator.ui.planner.formatTransitTime
+import cn.anitabi.navigator.ui.planner.times
 import java.time.Instant
 
 /** What the notification of a trip under way says, and what it offers. */
@@ -103,13 +103,13 @@ private fun walkAhead(plan: TourPlan, state: NavigationRuntimeState, way: List<T
     return listOfNotNull(words, figure).joinToString(" · ")
 }
 
-/** What to get on and when it leaves. Once it has left, where to get off and when it gets there. */
+/** What to get on and when it leaves, with the day where that is not today. Once it has left, where to get off and when it gets there. */
 private fun rideAhead(leg: TourLeg, clock: PlaceClock, now: Instant): String {
     val ride = leg.transit
     val stop = ride?.arrivalStop?.takeIf(String::isNotBlank)?.let { GuidanceCopy.ride(towards = null, length = null, stop = it) }
     val hasLeft = ride?.departureTime?.let(::timetableMillisOrNull)?.let { it <= now.toEpochMilli() } == true
     val parts = if (hasLeft && stop != null) {
-        listOf(stop, ride.arrivalTime?.let { clock.named(NavigationCopy.arrival(formatTransitTime(it, ride.arrivalTimeZone)), now) })
+        listOf(stop, ride.times(now).arrival?.let { clock.named(NavigationCopy.arrival(it), now) })
     } else {
         listOf(leg.rideName(), ride?.departure(clock, now) ?: stop)
     }
@@ -117,7 +117,7 @@ private fun rideAhead(leg: TourLeg, clock: PlaceClock, now: Instant): String {
 }
 
 private fun TransitLegDetails.departure(clock: PlaceClock, now: Instant): String? =
-    departureTime?.let { clock.named(GuidanceCopy.departs(formatTransitTime(it, departureTimeZone)), now) }
+    times(now).departure?.let { clock.named(GuidanceCopy.departs(it), now) }
 
 /** The ride at the end of this walk or taxi. A walk to a taxi leads to that first, and one that does not run is not to be caught. */
 private fun List<TourLeg>.rideToCatch(): TransitLegDetails? {

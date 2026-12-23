@@ -12,6 +12,7 @@ import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.TransitCopy
 import cn.anitabi.navigator.ui.navigation.PlaceClock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -115,6 +116,16 @@ class NavigationNoticeTest {
         assertEquals("在 四谷站 下车 · 10:52 到达", riding.title)
         assertEquals("what it was called can still be looked up", waiting.words, riding.words)
         assertEquals("下一站 神社 · 已到 0 / 2 个地点", riding.text)
+    }
+
+    @Test
+    fun `a ride that does not leave today says its day, and so does one that gets there tomorrow`() {
+        val theDayBefore = beforeTheRide.minus(Duration.ofDays(1))
+        assertEquals("步行到 东京站 · 明天 10:27 发车", byTrain.noticeAt(0, now = theDayBefore).title)
+        assertEquals("中央线 · 明天 10:27 发车", byTrain.noticeAt(1, now = theDayBefore).title)
+
+        val overnight = testTrip(TravelMode.TRANSIT, rideLeg(train.copy(arrivalTime = "2026-12-23T06:10:00+09:00"), to = "神社"))
+        assertEquals("在 四谷站 下车 · 明天 06:10 到达", overnight.noticeAt(0, now = onTheRide).title)
     }
 
     @Test
