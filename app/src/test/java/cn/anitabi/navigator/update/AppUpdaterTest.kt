@@ -71,6 +71,9 @@ class AppUpdaterTest {
         override fun reject(rejection: Rejection) {
             this.rejection = rejection
         }
+        override fun clearRejection() {
+            rejection = null
+        }
         override fun lastPrompt() = prompt
         override fun savePrompt(prompt: InstallPrompt) {
             this.prompt = prompt
@@ -217,6 +220,30 @@ class AppUpdaterTest {
         updater.foreground()
         assertEquals(2, downloader.fetches)
         assertEquals(UpdateState.Failed(UpdateFailure.BROKEN_DOWNLOAD, AppVersion(0, 4, 3)), updater.state.value)
+    }
+
+    @Test
+    fun aGoodDownloadAfterABrokenOneStaysReady() {
+        source.answer = { ReleaseCheck.Latest(release(), null) }
+        downloader.failure = UpdateFailure.BROKEN_DOWNLOAD
+        val updater = updater()
+        updater.foreground()
+        assertEquals(UpdateState.Failed(UpdateFailure.BROKEN_DOWNLOAD, AppVersion(0, 4, 3)), updater.state.value)
+
+        downloader.failure = null
+        updater.onUserRequest()
+        scope.advanceUntilIdle()
+        assertTrue(updater.state.value is UpdateState.Ready)
+
+        now += AppUpdater.CHECK_INTERVAL_MS
+        updater.foreground()
+        assertTrue("the next look at GitHub: ${updater.state.value}", updater.state.value is UpdateState.Ready)
+
+        // The next start of the app, with GitHub out of reach.
+        source.answer = { throw IOException("Synthetic network failure") }
+        val restarted = updater()
+        restarted.foreground()
+        assertTrue("without GitHub: ${restarted.state.value}", restarted.state.value is UpdateState.Ready)
     }
 
     @Test

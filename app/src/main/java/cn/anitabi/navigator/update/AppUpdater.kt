@@ -199,6 +199,8 @@ class AppUpdater internal constructor(
             false
         }
         if (installable) {
+            // An earlier download of it may have been broken; this one is good.
+            store.clearRejection()
             mutableState.value = UpdateState.Ready(release.version, apk)
         } else {
             store.reject(Rejection(release.sha256, UpdateFailure.NOT_INSTALLABLE))

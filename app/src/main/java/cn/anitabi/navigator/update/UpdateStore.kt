@@ -15,6 +15,9 @@ internal interface UpdateStore {
 
     fun reject(rejection: Rejection)
 
+    /** A later download of it was good. */
+    fun clearRejection()
+
     /** When the installer was last shown, and for what. A restart in between must not show it again at once. */
     fun lastPrompt(): InstallPrompt?
 
@@ -55,6 +58,10 @@ internal class PreferencesUpdateStore(context: Context) : UpdateStore {
 
     override fun reject(rejection: Rejection) {
         preferences.edit { putString(KEY_REJECTED, rejection.sha256).putString(KEY_REJECTED_FAILURE, rejection.failure.name) }
+    }
+
+    override fun clearRejection() {
+        preferences.edit { remove(KEY_REJECTED).remove(KEY_REJECTED_FAILURE) }
     }
 
     override fun lastPrompt(): InstallPrompt? {
