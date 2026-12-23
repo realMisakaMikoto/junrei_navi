@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -79,7 +78,7 @@ private val SEGMENT_TRACK_PADDING = 3.dp
 private val SEGMENT_MIN_HEIGHT = Size.touch - SEGMENT_TRACK_PADDING * 2
 private val CHIP_PADDING = 14.dp
 private val WORK_DOT = 14.dp
-private val DIVIDER_WIDTH = 24.dp
+private val DIVIDER_LENGTH = 24.dp
 
 /** How strong the two parts of a paper shadow are: the wide soft one and the one under the edge. */
 private const val AMBIENT_SHADOW = 0.07f
@@ -242,8 +241,9 @@ fun Segmented(
 }
 
 /**
- * Floating map controls: locate and layers in one vertical capsule. A non-null
- * [locatingDescription] shows the locate control as busy, without an endless animation.
+ * Floating map controls: locate and layers in one capsule, one above the other, or [sideBySide]
+ * where the map is too low for that. A non-null [locatingDescription] shows the locate control as
+ * busy, without an endless animation.
  */
 @Composable
 fun MapControls(
@@ -253,22 +253,33 @@ fun MapControls(
     onLayers: () -> Unit,
     modifier: Modifier = Modifier,
     locatingDescription: String? = null,
+    sideBySide: Boolean = false,
 ) {
     val c = LocalAppColors.current
     val locateModifier = Modifier.testTag(TestTags.MAP_LOCATE).let { base ->
         if (locatingDescription == null) base else base.semantics { stateDescription = locatingDescription }
     }
-    Column(
-        modifier.paperShadow(Shapes.pill, 10.dp).clip(Shapes.pill).background(c.surface),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    val locate = @Composable {
         IconAction(
             if (locatingDescription == null) Icons.Rounded.MyLocation else Icons.Rounded.LocationSearching,
             locateLabel, onLocate, locateModifier,
             tint = if (locatingDescription == null) null else c.location,
         )
-        Box(Modifier.width(DIVIDER_WIDTH).height(1.dp).background(c.hairline))
-        IconAction(Icons.Rounded.Layers, layersLabel, onLayers, Modifier.testTag(TestTags.MAP_LAYERS))
+    }
+    val layers = @Composable { IconAction(Icons.Rounded.Layers, layersLabel, onLayers, Modifier.testTag(TestTags.MAP_LAYERS)) }
+    val capsule = modifier.paperShadow(Shapes.pill, 10.dp).clip(Shapes.pill).background(c.surface)
+    if (sideBySide) {
+        Row(capsule, verticalAlignment = Alignment.CenterVertically) {
+            locate()
+            Box(Modifier.size(1.dp, DIVIDER_LENGTH).background(c.hairline))
+            layers()
+        }
+    } else {
+        Column(capsule, horizontalAlignment = Alignment.CenterHorizontally) {
+            locate()
+            Box(Modifier.size(DIVIDER_LENGTH, 1.dp).background(c.hairline))
+            layers()
+        }
     }
 }
 

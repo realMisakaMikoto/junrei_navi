@@ -36,6 +36,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
 import cn.anitabi.navigator.core.model.Anime
@@ -50,6 +52,7 @@ import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.discovery.rescoped
 import cn.anitabi.navigator.ui.home.HomeFixture.POINTS_PER_SUBJECT
 import cn.anitabi.navigator.ui.home.HomeFixture.fixture
 import cn.anitabi.navigator.ui.home.HomeFixture.id
@@ -212,6 +215,38 @@ class HomeCardTest {
         composeRule.runOnIdle { assertEquals(PanelDetent.HALF, harness.state.panel.presentation.detent) }
     }
 
+    @Test
+    fun whatFloatsOnALowMapIsWholeOrNotThere() {
+        val initial = fixture().copy(pinnedSubjectIds = listOf(101)).rescoped()
+        val harness = HomeHarness(initial, selected = setOf(id(101, 0)))
+        insets = windowInsets(navigationBar = NAVIGATION_BAR)
+        show(harness, height = LOW_WINDOW)
+        val floating = listOf(TestTags.MAP_LOCATE, TestTags.MAP_LAYERS, TestTags.TRIP_PILL)
+        assertFloatFreely(floating)
+        // There is room for one row, and the trip comes before what is shown.
+        composeRule.onNodeWithTag(TestTags.SCOPE_PILL).assertDoesNotExist()
+
+        // The half-open card of a work takes all the room, and a closed one gives it back.
+        harness.open(DiscoveryPanel.Subject(101))
+        floating.forEach { composeRule.onNodeWithTag(it).assertDoesNotExist() }
+        composeRule.runOnIdle { harness.state = harness.state.withCard(PanelDetent.COLLAPSED) }
+        assertFloatFreely(floating)
+    }
+
+    /** Each of them is whole and lies between the top of the window and the card, on none of the others. */
+    private fun assertFloatFreely(tags: List<String>) {
+        val home = composeRule.onNodeWithTag(TestTags.HOME).getUnclippedBoundsInRoot()
+        val card = composeRule.onNodeWithTag(TestTags.SHEET).getUnclippedBoundsInRoot()
+        val floating = tags.map { composeRule.onNodeWithTag(it).assertIsDisplayed().getUnclippedBoundsInRoot() }
+        floating.forEachIndexed { index, one ->
+            assertTrue("$one is whole", one.width >= Size.pill - 1.dp && one.height >= Size.pill - 1.dp)
+            assertTrue("$one in $home above $card", one.top >= home.top && one.bottom <= card.top)
+            floating.drop(index + 1).forEach { other ->
+                assertTrue("$one beside $other", one.right <= other.left || other.right <= one.left)
+            }
+        }
+    }
+
     private fun keyboardComesUp() {
         assumeTrue("Before Android 11 the window can not be told of a keyboard", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
         insets = windowInsets(keyboard = KEYBOARD)
@@ -239,6 +274,9 @@ class HomeCardTest {
         const val STATUS_BAR = 40
         const val KEYBOARD = 300
 
+        /** The bar with three buttons. */
+        const val NAVIGATION_BAR = 48
+
         /** As low as the smaller part of a split screen. */
         const val LOW_WINDOW = 280
 
@@ -247,8 +285,9 @@ class HomeCardTest {
 
         val IS_READ_OUT = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
-        fun windowInsets(statusBar: Int = 0, keyboard: Int = 0): WindowInsetsCompat = WindowInsetsCompat.Builder()
+        fun windowInsets(statusBar: Int = 0, navigationBar: Int = 0, keyboard: Int = 0): WindowInsetsCompat = WindowInsetsCompat.Builder()
             .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, statusBar, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, navigationBar))
             .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, keyboard))
             .build()
     }
