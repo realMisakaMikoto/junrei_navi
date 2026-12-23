@@ -102,6 +102,19 @@ class SavedTripActionTest {
         assertFalse(canReplanTrip(stored(NavigationState.NAVIGATING, emptySet())))
     }
 
+    /** Older versions kept such a trip as one to go on with, though it leads nowhere any more. */
+    @Test
+    fun aTripStoppedAtItsLastPlaceIsOver() {
+        val everyPlace = setOf("a", "b", "c")
+        val stopped = stored(NavigationState.PLANNED, everyPlace)
+        assertTrue(isTripOver(stopped))
+        assertFalse(canContinueTrip(stopped))
+        assertTrue(canReplanTrip(stopped))
+
+        assertTrue("The way back is left", canContinueTrip(stopped.copy(endPolicy = EndPolicy.RETURN_TO_START)))
+        assertTrue("It is still there", canContinueTrip(stored(NavigationState.DWELLING, everyPlace)))
+    }
+
     @Test
     fun onlyPlacesThatNoSavedTripHasAreAtStake() {
         val draft = PlannerDraft(

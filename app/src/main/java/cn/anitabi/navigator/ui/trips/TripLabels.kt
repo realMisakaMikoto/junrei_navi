@@ -1,10 +1,13 @@
 package cn.anitabi.navigator.ui.trips
 
+import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.core.model.reachedCount
 import cn.anitabi.navigator.core.model.shownMode
+import cn.anitabi.navigator.core.navigation.isOver
+import cn.anitabi.navigator.core.navigation.stoppedAt
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TripRecord
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -18,12 +21,26 @@ import java.time.ZoneId
 internal fun tripStatus(trip: StoredTourV2): String {
     val reached = trip.reachedCount()
     val progress = TripsCopy.progress(reached, trip.selectedPoints.size)
+    val state = trip.standing().state
     return when {
-        trip.navigationState == NavigationState.COMPLETED -> TripsCopy.FINISHED
-        trip.navigationState == NavigationState.ENDED -> if (reached == 0) TripsCopy.ENDED else "${TripsCopy.ENDED} · $progress"
+        state == NavigationState.COMPLETED -> TripsCopy.FINISHED
+        state == NavigationState.ENDED -> if (reached == 0) TripsCopy.ENDED else "${TripsCopy.ENDED} · $progress"
         trip.isUnstarted -> TripsCopy.READY
         else -> progress
     }
+}
+
+/** A trip that is over stays as the record it is: its places are walked again as a new trip. */
+internal fun isTripOver(trip: StoredTourV2): Boolean = trip.standing().isOver
+
+/**
+ * Where the trip stands. Older versions kept a trip that was stopped at its last place as one to go
+ * on with, though it leads nowhere any more. So a stopped trip is judged by the rule it would be
+ * stored by today.
+ */
+private fun StoredTourV2.standing(): NavigationProgress {
+    val isStopped = navigationState == NavigationState.PLANNED && !isUnstarted
+    return toNavigationProgress().let { if (isStopped) toUnresolvedPlan().stoppedAt(it) else it }
 }
 
 /** What tells two trips to the same work apart: the day they were last saved, the way, the size and how far they got. */

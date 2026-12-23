@@ -155,9 +155,5 @@ internal fun canGo(tour: SavedTour, now: Instant): Boolean = canContinueTrip(tou
 /** Anything not under way can be planned anew; a stopped trip too, since going on may not work. */
 internal fun canReplanTrip(tour: StoredTourV2): Boolean = tour.navigationState == NavigationState.PLANNED || isTripOver(tour)
 
-/** A trip that is over stays as the record it is: its places are walked again as a new trip. */
-internal fun isTripOver(tour: StoredTourV2): Boolean =
-    tour.navigationState == NavigationState.COMPLETED || tour.navigationState == NavigationState.ENDED
-
 private fun anotherTripRunning(tour: SavedTour, runningTourId: String?): Boolean =
     runningTourId != null && runningTourId != tour.plan.id
