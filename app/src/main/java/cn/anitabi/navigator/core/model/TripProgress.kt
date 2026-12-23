@@ -23,8 +23,9 @@ fun TourPlan.placesInOrder(reached: Set<String>): List<PilgrimagePoint> {
 }
 
 /**
- * Planned, and no place reached but the one it begins at: the start counts as reached as soon as
- * guidance begins, wherever the user was then.
+ * Planned, and no place reached but the one it begins at: with guidance in this app the start counts
+ * as reached as soon as that begins, wherever the user was then. A map app leads to the start as to
+ * any other place, so there it was really reached.
  */
 val StoredTourV2.isUnstarted: Boolean
-    get() = navigationState == NavigationState.PLANNED && completedPointIds.all { it == startPointId }
+    get() = navigationState == NavigationState.PLANNED && completedPointIds.all { it == startPointId && externalMap == null }

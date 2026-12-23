@@ -1,6 +1,8 @@
 package cn.anitabi.navigator.core.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TripProgressTest {
@@ -32,4 +34,19 @@ class TripProgressTest {
         val replanned = plan.copy(orderedPoints = listOf(b))
         assertEquals(listOf(c, a, b), replanned.placesInOrder(linkedSetOf("c", "removed", "a")))
     }
+
+    @Test fun `a trip has begun once a place besides the one it starts at is reached`() {
+        assertTrue(StoredTourV2.from(plan, null).isUnstarted)
+        assertTrue("Guidance counts the start by itself", StoredTourV2.from(plan, reached("a")).isUnstarted)
+        assertFalse(StoredTourV2.from(plan, reached("a", "b")).isUnstarted)
+    }
+
+    @Test fun `a map app leads to the start too, so reaching it begins the trip`() {
+        val guidedElsewhere = plan.forExternalMap(ExternalMapApp.GOOGLE_MAPS)
+        assertTrue(StoredTourV2.from(guidedElsewhere, null).isUnstarted)
+        assertFalse(StoredTourV2.from(guidedElsewhere, reached("a")).isUnstarted)
+    }
+
+    private fun reached(vararg places: String) =
+        NavigationProgress("tour", completedPointIds = places.toSet(), state = NavigationState.PLANNED)
 }
