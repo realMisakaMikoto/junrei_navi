@@ -27,6 +27,7 @@ import cn.anitabi.navigator.data.repository.PlannerDraftRepository
 import cn.anitabi.navigator.data.repository.PlannerDraftState
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
+import cn.anitabi.navigator.data.repository.samePlanningInputs
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.ui.copy.DraftCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
@@ -146,14 +147,9 @@ class PlannerViewModel(
 
     /** Fills the planner with a saved trip whose places and settings stay as they are. Asks no service. */
     fun configureSaved(saved: SavedTour) {
-        val progress = saved.currentProgress()
-        val filled = saved.toUiState(planningClock.zoneOf(saved.storedTour.selectedPoints), clock).copy(
-            restoredTourId = saved.storedTour.id,
-            restoredNavigationState = progress.state,
-            completedPointIds = progress.completedPointIds,
-            errorMessage = saved.replanObstacle(),
-        )
-        startOver(filled, saved.storedTour.selectedAnimes, saved)
+        val filled = saved.toUiState(planningClock.zoneOf(saved.storedTour.selectedPoints), clock)
+            .copy(restoredTourId = saved.storedTour.id, errorMessage = saved.replanObstacle())
+        startOver(filled.withProgressOf(saved), saved.storedTour.selectedAnimes, saved)
     }
 
     /**
@@ -225,10 +221,7 @@ class PlannerViewModel(
         val stored: PlannerDraftState = draftRepository?.awaitLoaded() ?: return null
         val draft = stored.draft ?: return null
         if (draft.draftId != inputs.draftId || draft.displayAnime != inputs.anime || !draft.selectedPoints.samePlanningPoints(inputs.selectedPoints)) return null
-        val asked = inputs.toDraft(draft).withValidEndpointOrder()
-        // Where the app finds the order, it does not matter which one the places are listed in.
-        val order = if (inputs.manualOrderRequested) asked.manualOrderPointIds else draft.manualOrderPointIds
-        return stored.revision.takeIf { asked.copy(manualOrderPointIds = order) == draft }
+        return stored.revision.takeIf { inputs.toDraft(draft).withValidEndpointOrder().samePlanningInputs(draft) }
     }
 
     /**
@@ -403,22 +396,16 @@ class PlannerViewModel(
     /** Lets the planner and its draft say the same as the record of the trip. */
     private fun follow(saved: SavedTour) {
         val trip = saved.storedTour.toUnresolvedPlan()
-        val progress = saved.currentProgress()
         restoredTour = saved
         mutableState.update {
-            it.copy(
-                draftOrder = trip.orderedPoints,
-                completedPointIds = progress.completedPointIds,
-                restoredNavigationState = progress.state,
-                transitTimeMode = trip.transitTimeMode,
-            )
+            it.copy(draftOrder = trip.orderedPoints, transitTimeMode = trip.transitTimeMode).withProgressOf(saved)
         }
         val id = state.value.draftId ?: return
         val drafts = draftRepository ?: return
         restoreGeneration += 1
         drafts.update(id) { it.following(saved.storedTour) }
         appliedDraftRevision = drafts.state.value.revision
-        if (!progress.isOver) linkDraftTo(saved.storedTour.id)
+        if (!saved.currentProgress().isOver) linkDraftTo(saved.storedTour.id)
     }
 
     /** Takes the offered trip for a map app: it is saved and previewed like any other plan. */

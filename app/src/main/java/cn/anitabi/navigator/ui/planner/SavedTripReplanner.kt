@@ -161,10 +161,13 @@ private fun SavedTour.withoutRoute(): TourPlan =
 internal fun SavedTour.forMapApp(): TourPlan? =
     currentProgress().takeUnless { it.isOver }?.let { withoutRoute().withVisitedStopsFirst(it).forExternalMap() }
 
-/** Places the user really got to. The start counts as reached as soon as a trip begins, wherever they were. */
-private fun NavigationProgress.placesReached(stored: StoredTourV2): Set<String> {
+/**
+ * Places the user really got to. With guidance in this app the start counts as reached as soon as a
+ * trip begins, wherever they were; a map app leads there as to any other place.
+ */
+internal fun NavigationProgress.placesReached(stored: StoredTourV2): Set<String> {
     val places = stored.selectedPoints.mapTo(hashSetOf(), PilgrimagePoint::id)
-    return completedPointIds.filterTo(linkedSetOf()) { it in places && it != stored.startPointId }
+    return completedPointIds.filterTo(linkedSetOf()) { it in places && (it != stored.startPointId || stored.externalMap != null) }
 }
 
 /** What was reached stays reached; the stay or pause the trip was stopped in is over. */

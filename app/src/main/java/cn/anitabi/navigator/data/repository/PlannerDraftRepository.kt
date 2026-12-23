@@ -282,10 +282,6 @@ class PlannerDraftRepository(
         return incoming.copy(generatedTourId = preserved)
     }
 
-    private fun PlannerDraft.samePlanningInputs(other: PlannerDraft): Boolean =
-        selectedPoints.samePlanningPoints(other.selectedPoints) &&
-            copy(selectedPoints = other.selectedPoints, generatedTourId = null) == other.copy(generatedTourId = null)
-
     /** Also invalidates pending restores and is written even if no draft was loaded yet. */
     fun clear(draftId: String? = null) {
         synchronized(lock) {
@@ -337,3 +333,14 @@ class PlannerDraftRepository(
         }
     }
 }
+
+/**
+ * Whether both drafts ask for the same trip. As long as the app finds the order, it does not matter
+ * in which one the places are listed.
+ */
+internal fun PlannerDraft.samePlanningInputs(other: PlannerDraft): Boolean =
+    selectedPoints.samePlanningPoints(other.selectedPoints) && other.copy(generatedTourId = null) == copy(
+        selectedPoints = other.selectedPoints,
+        manualOrderPointIds = if (manualOrderRequested) manualOrderPointIds else other.manualOrderPointIds,
+        generatedTourId = null,
+    )

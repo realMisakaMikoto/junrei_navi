@@ -188,6 +188,24 @@ class NewOrderTest {
     }
 
     @Test
+    fun `a setting chosen once more as it was leaves the places with their trip`() = runTest(dispatcher) {
+        viewModel.configure(ANIME, listOf(places[0], places[2], places[1]))
+        viewModel.setEndPolicy(EndPolicy.OPEN)
+        viewModel.generate()
+        advanceUntilIdle()
+        val plan = requireNotNull(fixture.state.plan)
+        viewModel.moveDraft(1, 2)
+        viewModel.moveDraft(2, 1)
+        viewModel.clearPlan()
+
+        viewModel.setMode(fixture.state.mode)
+        assertEquals(plan.id, fixture.drafts.state.value.draft?.generatedTourId)
+
+        viewModel.setMode(TravelMode.BIKE)
+        assertNull("The trip that is stored goes on foot", fixture.drafts.state.value.draft?.generatedTourId)
+    }
+
+    @Test
     fun `an order of the user's own stays that when a place comes back to where it was`() = runTest(dispatcher) {
         viewModel.configure(ANIME, places)
         viewModel.generate()
