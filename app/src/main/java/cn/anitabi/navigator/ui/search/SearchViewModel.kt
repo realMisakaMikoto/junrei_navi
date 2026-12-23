@@ -200,25 +200,13 @@ class SearchViewModel(
         val chosen = current.worksWithChosenPoints()
         val combined = mergePilgrimageData(chosen) ?: run { drafts.clear(); return null }
         val works = chosen.map(PilgrimageData::anime)
-        val points = combined.points.filter { it.id in current.selectedPointIds }
-        val zone = classify?.let { region -> localZoneOf(points.map { it.coordinate }, region) ?: ZoneId.systemDefault() }
+        val places = combined.points.filter { it.id in current.selectedPointIds }
+        val zone = classify?.let { region -> localZoneOf(places.map { it.coordinate }, region) ?: ZoneId.systemDefault() }
         val previous = drafts.state.value.draft?.takeIf { it.sourceTourId == null }
-        val initial = previous ?: newDraft(works, combined.anime, points, zone ?: ZoneId.systemDefault())
-        val ids = points.mapTo(hashSetOf(), PilgrimagePoint::id)
-        val order = initial.manualOrderPointIds.filter { it in ids }
-        val orderedIds = order.toHashSet()
-        val draft = initial.copy(
-            selectedAnimes = works,
-            displayAnime = combined.anime,
-            selectedPoints = points,
-            manualOrderPointIds = order + points.filterNot { it.id in orderedIds }.map(PilgrimagePoint::id),
-            startPointId = if (initial.useCurrentLocation) null else initial.startPointId?.takeIf { it in ids } ?: points.firstOrNull()?.id,
-            fixedEndPointId = initial.fixedEndPointId?.takeIf { it in ids } ?: points.lastOrNull()?.id,
-            // The date and time stay as typed: they are read on the clock of the places.
-            transitZoneId = zone?.id ?: initial.transitZoneId,
-        )
-        val normalized = draft.withValidEndpointOrder()
-        if (normalized != previous) drafts.replace(normalized)
+        val initial = previous ?: newDraft(works, combined.anime, places, zone ?: ZoneId.systemDefault())
+        // The date and time stay as typed: they are read on the clock of the places.
+        val draft = initial.withPlaces(works, combined.anime, places).copy(transitZoneId = zone?.id ?: initial.transitZoneId)
+        if (draft != previous) drafts.replace(draft)
         mutableState.update { it.copy(draftId = draft.draftId) }
         return draft.draftId
     }
