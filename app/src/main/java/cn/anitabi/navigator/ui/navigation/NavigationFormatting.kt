@@ -5,6 +5,7 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.placeNameOf
+import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.legEndsByTimetable
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -17,7 +18,6 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.ceil
 import kotlin.math.roundToLong
 
-private val TERMINAL_STATES = setOf(NavigationState.COMPLETED, NavigationState.ENDED)
 private const val SECONDS_PER_MINUTE = 60L
 
 /** The user is on the way in these states; while dwelling at a place nothing waits for a position. */
@@ -150,8 +150,7 @@ internal fun arrivalClock(secondsLeft: Double, now: ZonedDateTime): String {
  * their number says nothing about the places. Null when there is nothing to say.
  */
 internal fun navigationStatusLine(plan: TourPlan, state: NavigationRuntimeState): String? {
-    val progressState = state.progress?.state
-    if (progressState in TERMINAL_STATES || plan.legs.isEmpty()) return null
+    if (state.isTripOver || plan.legs.isEmpty()) return null
     val distance = if (plan.externalMap == null) {
         val index = activeLegIndex(plan, state)
         val isLastPart = index + plan.legsToNextPlace(index).size > plan.legs.lastIndex
@@ -163,7 +162,7 @@ internal fun navigationStatusLine(plan: TourPlan, state: NavigationRuntimeState)
         straightDistanceAhead(state)
     }
     val leg = NavigationCopy.leg(legNumber(plan, state), plan.legs.size).takeUnless { hasTransitJourney(plan) }
-    return listOfNotNull(stateLabel(progressState), leg, distance).joinToString(" · ").ifEmpty { null }
+    return listOfNotNull(stateLabel(state.progress?.state), leg, distance).joinToString(" · ").ifEmpty { null }
 }
 
 /**
@@ -207,10 +206,11 @@ internal fun stateLabel(state: NavigationState?): String? = when (state) {
     else -> null
 }
 
-internal fun isTerminal(state: NavigationState?): Boolean = state in TERMINAL_STATES
+/** Finished or ended: there is no way left to lead. */
+internal val NavigationRuntimeState.isTripOver: Boolean get() = progress?.isOver == true
 
 /** The app leads the way now: the trip runs and is not over. */
-internal fun isGuided(state: NavigationRuntimeState): Boolean = state.isRunning && !isTerminal(state.progress?.state)
+internal fun isGuided(state: NavigationRuntimeState): Boolean = state.isRunning && !state.isTripOver
 
 /** 1-based leg number; a tour that is dwelling before its first leg reads as leg 1. */
 private fun legNumber(plan: TourPlan, state: NavigationRuntimeState): Int = (activeLegIndex(plan, state) + 1).coerceAtLeast(1)

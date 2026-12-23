@@ -220,7 +220,7 @@ private fun NavigationBody(
             modifier = Modifier.fillMaxWidth().padding(top = Space.m),
         )
     }
-    if (plan.externalMap != null && !isTerminal(progress?.state)) ExternalTripSettings()
+    if (plan.externalMap != null && !state.isTripOver) ExternalTripSettings()
     // At a place the user has seen it on the way there.
     if (!isInHeader && kind != NavigationKind.AT_STOP) BackgroundTip(state, actions)
     if (showTransit) {
@@ -296,7 +296,7 @@ private fun PlacesOfTrip(plan: TourPlan, state: NavigationRuntimeState, onEditFu
         points = plan.placesInOrder(reached),
         completedIds = reached,
         ends = plan.endsOnTheWay(),
-        currentId = headedForId(plan, state).takeUnless { isTerminal(state.progress?.state) },
+        currentId = headedForId(plan, state).takeUnless { state.isTripOver },
     )
 }
 
@@ -304,7 +304,7 @@ private fun PlacesOfTrip(plan: TourPlan, state: NavigationRuntimeState, onEditFu
 @Composable
 internal fun BackgroundTip(state: NavigationRuntimeState, actions: NavigationActions) {
     val onOpen = actions.onOpenBackgroundSettings ?: return
-    if (!state.isRunning || isTerminal(state.progress?.state)) return
+    if (!isGuided(state)) return
     Column(Modifier.fillMaxWidth().padding(top = Space.s)) {
         Notice(PermissionCopy.BACKGROUND_TIP)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -316,8 +316,8 @@ internal fun BackgroundTip(state: NavigationRuntimeState, actions: NavigationAct
 
 /** On the road the buttons stand in the header, and a trip in a map app has none once it is over. */
 private fun hasFooter(plan: TourPlan, state: NavigationRuntimeState): Boolean = when (navigationKind(plan, state)) {
-    NavigationKind.ROAD -> !state.isRunning || isTerminal(state.progress?.state)
-    NavigationKind.EXTERNAL -> !isTerminal(state.progress?.state)
+    NavigationKind.ROAD -> !isGuided(state)
+    NavigationKind.EXTERNAL -> !state.isTripOver
     NavigationKind.TRANSIT, NavigationKind.AT_STOP, NavigationKind.RECOVER -> true
 }
 
@@ -328,7 +328,7 @@ private fun NavigationFooter(plan: TourPlan, state: NavigationRuntimeState, acti
     val fill = Modifier.fillMaxWidth()
     when {
         plan.externalMap != null && progress != null -> ExternalTripFooter(plan, progress, state.isRunning, actions.externalTrip)
-        isTerminal(progress?.state) -> InkButton(NavigationCopy.BACK_HOME, onClick = actions.onStop, modifier = fill)
+        state.isTripOver -> InkButton(NavigationCopy.BACK_HOME, onClick = actions.onStop, modifier = fill)
         !state.isRunning -> RecoverFooter(state, actions)
         kind == NavigationKind.AT_STOP -> StopFooter(plan, state, actions)
         else -> InkButton(
