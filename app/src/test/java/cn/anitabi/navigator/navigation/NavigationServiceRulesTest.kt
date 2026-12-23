@@ -45,13 +45,14 @@ class NavigationServiceRulesTest {
     }
 
     @Test
-    fun `the places left keep an order made by hand, and their first as long as the user has to go there`() {
+    fun `only after leaving a road route the places left may be sorted again, and not against the user`() {
         val start = PilgrimagePoint("start", "start", requireNotNull(trip.initialStart))
         val fromAPlace = trip.copy(selectedPoints = listOf(start) + trip.selectedPoints, orderedPoints = listOf(start) + trip.orderedPoints)
         val begun = NavigationProgress("trip", state = NavigationState.NAVIGATING, completedPointIds = setOf("start"))
 
         assertFalse(keepsOrder(fromAPlace, begun))
         assertTrue(keepsOrder(fromAPlace.copy(isOrderByHand = true), begun))
+        assertTrue("a transit route is planned again after every stay", keepsOrder(fromAPlace.copy(mode = TravelMode.TRANSIT), begun))
         val ledThere = begun.copy(completedPointIds = emptySet(), isStartAStop = true)
         assertTrue(keepsOrder(fromAPlace, ledThere))
         assertFalse(keepsOrder(fromAPlace, ledThere.copy(completedPointIds = setOf("start"))))

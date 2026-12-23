@@ -70,9 +70,13 @@ internal fun reroutingWords(plan: TourPlan, progress: NavigationProgress?): Stri
 internal fun rerouteFailedWords(plan: TourPlan, failedAt: NavigationProgress): String =
     plan.placeName(plan.startLeftOut(failedAt)?.id)?.let(NavigationMessageCopy::noWayTo) ?: NavigationMessageCopy.REROUTE_FAILED
 
-/** Whether the places left keep their order when the way is planned again. The one a trip begins at stays its first. */
+/**
+ * Whether the places left keep their order when the way is planned again. Only somebody who has left
+ * a road route may be led on in a better one, and not when they made the order themselves. A transit
+ * route is planned again after every stay, and the place a trip begins at stays its first.
+ */
 internal fun keepsOrder(plan: TourPlan, progress: NavigationProgress): Boolean =
-    plan.isOrderByHand || plan.startAhead(progress) != null
+    plan.isOrderByHand || plan.mode == TravelMode.TRANSIT || plan.startAhead(progress) != null
 
 /**
  * Whether the voice may say [sentence]. While another road is looked for the turns of the old one

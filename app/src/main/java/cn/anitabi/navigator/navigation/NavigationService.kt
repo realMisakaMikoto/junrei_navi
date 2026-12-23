@@ -275,11 +275,10 @@ class NavigationService : Service() {
     private suspend fun planRemaining(plan: TourPlan, progress: NavigationProgress): TourPlan = planRemainingRoute(
         plan = plan,
         completedPointIds = progress.completedPointIds,
+        planner = container.tourPlanner,
+        now = { OffsetDateTime.now().toString() },
         isOffline = { isPhoneOffline(this) },
         locate = container.locationProvider::currentLocation,
-        replan = { here ->
-            container.tourPlanner.replanRemaining(plan, here, progress.completedPointIds, OffsetDateTime.now().toString())
-        },
         say = { words ->
             // A trip deleted meanwhile is on no screen any more, and is not brought back to one.
             NavigationRuntime.update { if (it.isInHand) navigationRuntimeWhilePreparing(it, plan, progress, words) else it }

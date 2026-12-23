@@ -7,6 +7,7 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.navigation.afterRouteRefresh
 import cn.anitabi.navigator.core.navigation.hasWayLeft
 import cn.anitabi.navigator.core.navigation.isOver
+import cn.anitabi.navigator.core.routing.TourPlanner
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
@@ -38,16 +39,17 @@ internal suspend fun TourRepository.readyToGuide(
 }
 
 /**
- * [plan] with a route from where the user is now through the places that are left. A trip that goes
- * on after the app was closed needs one, because routes are never stored. That can take half a
- * minute, so [say] is told what it waits for.
+ * [plan] with a route from where the user is now through the places that are left, in the order they
+ * have. A trip that goes on after the app was closed needs one, because routes are never stored.
+ * That can take half a minute, so [say] is told what it waits for.
  */
 internal suspend fun planRemainingRoute(
     plan: TourPlan,
     completedPointIds: Set<String>,
+    planner: TourPlanner,
+    now: () -> String,
     isOffline: () -> Boolean,
     locate: suspend () -> GeoPoint,
-    replan: suspend (from: GeoPoint) -> TourPlan,
     say: (String) -> Unit,
 ): TourPlan {
     say(NavigationMessageCopy.LOCATING)
@@ -55,5 +57,5 @@ internal suspend fun planRemainingRoute(
     if (plan.hasWayLeft(completedPointIds) && isOffline()) throw ApiException.Network(IOException("The phone has no network"))
     val here = locate()
     say(NavigationMessageCopy.PLANNING)
-    return replan(here)
+    return planner.replanRemaining(plan, here, completedPointIds, now(), keepOrder = true)
 }
