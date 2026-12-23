@@ -99,9 +99,7 @@ class PlannerViewModel(
         appliedDraftRevision = current.revision
         val places = current.draft?.selectedPoints.orEmpty()
         val byId = places.associateBy(PilgrimagePoint::id)
-        mutableState.update { shown ->
-            shown.copy(selectedPoints = places, draftOrder = shown.draftOrder.map { byId[it.id] ?: it })
-        }
+        mutableState.update { it.copy(selectedPoints = places, draftOrder = it.draftOrder.map { place -> byId[place.id] ?: place }) }
         return true
     }
 
@@ -365,7 +363,8 @@ class PlannerViewModel(
     private suspend fun keepNewTrip(plan: TourPlan, inputs: PlannerUiState, draftRevision: Long?, isCurrent: () -> Boolean) {
         if (!isCurrent()) return
         val kept = storing { repository.saveGenerated(plan.withLooksOf(state.value.selectedPoints)) }
-        if (!isCurrent()) return
+        // Taken back just now it stays stored, and the route on screen is not the one it would be started with.
+        if (!isCurrent() && state.value.plan?.id == kept.id) clearPlan()
         linkSavedGeneration(inputs, draftRevision, kept.id)
         if (isCurrent()) mutableState.update { it.withPlan(kept) }
     }
@@ -394,11 +393,10 @@ class PlannerViewModel(
 
     /** Lets the planner and its draft say the same as the record of the trip. */
     private fun follow(saved: SavedTour) {
-        val trip = saved.storedTour.toUnresolvedPlan()
+        val trip = saved.storedTour.toUnresolvedPlan().withLooksOf(state.value.selectedPoints)
         restoredTour = saved
         mutableState.update {
-            val order = trip.withLooksOf(it.selectedPoints).orderedPoints
-            it.copy(draftOrder = order, transitTimeMode = trip.chosenTimeMode()).withProgressOf(saved)
+            it.copy(draftOrder = trip.orderedPoints, transitTimeMode = trip.chosenTimeMode()).withProgressOf(saved)
         }
         val id = state.value.draftId ?: return
         val drafts = draftRepository ?: return

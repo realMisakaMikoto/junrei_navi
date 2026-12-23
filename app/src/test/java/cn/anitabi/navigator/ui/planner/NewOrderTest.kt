@@ -167,6 +167,25 @@ class NewOrderTest {
     }
 
     @Test
+    fun `a new order taken back just as it was stored leaves no route of the old one to start`() = runTest(dispatcher) {
+        viewModel.configure(ANIME, places)
+        viewModel.generate()
+        advanceUntilIdle()
+        val id = requireNotNull(fixture.state.plan).id
+        viewModel.moveDraft(1, 2)
+        val order = fixture.state.draftOrder
+        fixture.dao.onWritten = viewModel::cancelPlanning
+        viewModel.applyManualOrder()
+        advanceUntilIdle()
+
+        assertEquals("The write was done by then", order, fixture.stored(id).plan.orderedPoints)
+        assertNull("Started, the trip would go another way than this route", fixture.state.plan)
+        assertEquals(order, fixture.state.draftOrder)
+        assertTrue(fixture.state.manualOrderRequested && fixture.state.canGenerate)
+        assertEquals("The places are those of this trip", id, fixture.drafts.state.value.draft?.generatedTourId)
+    }
+
+    @Test
     fun `the next trip of the places is theirs as well after one was put back`() = runTest(dispatcher) {
         viewModel.configure(ANIME, listOf(places[0], places[2], places[1]))
         viewModel.setEndPolicy(EndPolicy.OPEN)

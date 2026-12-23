@@ -70,6 +70,18 @@ class GeneratedTripTest {
     }
 
     @Test
+    fun `a trip that was stored just as its planning was taken back has its places all the same`() = runTest(dispatcher) {
+        viewModel.configure(Anime(1, "TEST_ONLY"), places)
+        fixture.dao.onWritten = viewModel::cancelPlanning
+        viewModel.generate()
+        advanceUntilIdle()
+
+        assertNull("Nobody waits for the route any more", fixture.state.plan)
+        val kept = fixture.repository.getSavedTours().single().plan
+        assertEquals("Walked from the list of trips, they are done with", kept.id, fixture.drafts.state.value.draft?.generatedTourId)
+    }
+
+    @Test
     fun `walking a finished trip again keeps the old one as a record`() = runTest(dispatcher) {
         val walked = fixture.store(
             trip("walked"),
