@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,7 +19,9 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -27,6 +30,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -69,6 +73,7 @@ import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.copy.SheetCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
@@ -87,6 +92,9 @@ class NavigationScreenTest {
 
     private val done = mutableListOf<String>()
     private var state by mutableStateOf(onTheWay())
+
+    /** The size of the window, where it is not that of the test device. */
+    private var window by mutableStateOf<DpSize?>(null)
     private lateinit var map: GuidanceMapState
 
     @Test
@@ -122,6 +130,36 @@ class NavigationScreenTest {
         handle.performClick()
         composeRule.onNodeWithText(TURN_IN_WORDS).assertDoesNotExist()
     }
+
+    @Test
+    fun turningThePhoneLeavesTheCardAsFarOpenAsItWas() {
+        val page = StateRestorationTester(composeRule)
+        show(size = DpSize(360.dp, 760.dp), page = page)
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_CONTROL_PANEL).assertDoesNotExist()
+        composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
+        assertCardIs(SheetCopy.HALF_OPEN)
+
+        page.emulateSavedInstanceStateRestore()
+        assertCardIs(SheetCopy.HALF_OPEN)
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_CONTROL_PANEL).assertIsDisplayed()
+    }
+
+    @Test
+    fun aHeightForTheWholeScreenIsNotMeantForHalfOfIt() {
+        state = atStop(legIndex = 0)
+        show(size = DpSize(360.dp, 760.dp))
+        repeat(2) { composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick() }
+        assertCardIs(SheetCopy.HALF_OPEN)
+
+        // There the buttons stand among the rest of the card, so it opens fully to show them.
+        composeRule.runOnIdle { window = DpSize(360.dp, 350.dp) }
+        assertCardIs(CommonCopy.UNFOLDED)
+        composeRule.runOnIdle { window = DpSize(360.dp, 760.dp) }
+        assertCardIs(SheetCopy.HALF_OPEN)
+    }
+
+    private fun assertCardIs(height: String) = composeRule.onNodeWithTag(TestTags.SHEET_HANDLE)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, height))
 
     @Test
     fun nearThePlaceTheSmallCardOffersToArrive() {
@@ -476,19 +514,21 @@ class NavigationScreenTest {
         hintsAboutBackground: Boolean = false,
         regionOfThePlaces: TerritoryRegion? = null,
         uriHandler: UriHandler? = null,
+        page: StateRestorationTester? = null,
     ) {
-        composeRule.setContent {
+        window = size
+        val content: @Composable () -> Unit = {
             var isVoiceOn by remember { mutableStateOf(true) }
             var isHeadingUp by remember { mutableStateOf(true) }
             val density = LocalDensity.current
             val bars = WindowInsets.safeDrawing
-            val window = if (size == null) Modifier.fillMaxSize() else Modifier.requiredSize(size).consumeWindowInsets(bars)
+            val room = window?.let { Modifier.requiredSize(it).consumeWindowInsets(bars) } ?: Modifier.fillMaxSize()
             AnitabiTheme(appearance = appearance) {
                 CompositionLocalProvider(
-                    LocalDensity provides Density(if (size == null) density.density else 1f, fontScale ?: density.fontScale),
+                    LocalDensity provides Density(if (window == null) density.density else 1f, fontScale ?: density.fontScale),
                     LocalUriHandler provides (uriHandler ?: LocalUriHandler.current),
                 ) {
-                    Box(window) {
+                    Box(room) {
                         NavigationScreen(
                             requireNotNull(state.plan),
                             state,
@@ -516,6 +556,7 @@ class NavigationScreenTest {
                 }
             }
         }
+        if (page == null) composeRule.setContent(content) else page.setContent(content)
     }
 
     /** No edge of the card or of the window cuts anything off it. */

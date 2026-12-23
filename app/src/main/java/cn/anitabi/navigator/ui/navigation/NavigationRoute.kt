@@ -18,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,14 +47,13 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.map.RouteMap
-import cn.anitabi.navigator.ui.settings.openBackgroundSettings
 import cn.anitabi.navigator.ui.map.routeMapContent
 import cn.anitabi.navigator.ui.planner.rememberExternalTripStarter
+import cn.anitabi.navigator.ui.settings.openBackgroundSettings
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
 import cn.anitabi.navigator.ui.sheet.isSidePanel
-
 
 @Composable
 fun NavigationRoute(
@@ -155,10 +153,7 @@ internal fun NavigationScreen(
     background: @Composable BoxScope.(NavigationKind, PaddingValues, GuidanceMapState) -> Unit = { _, _, _ -> },
 ) {
     val kind = navigationKind(plan, state)
-    // What the user chose for the card while on the way is not meant for the news after it. A trip
-    // that is about to start lies as it will on the way, so that the card does not jump.
-    val detents = remember(plan.id) { mutableStateMapOf<Pair<NavigationKind, Boolean>, PanelDetent>() }
-    val detentKey = kind to state.isInHand
+    val detents = rememberCardDetents(plan.id)
     val map = rememberGuidanceMap(plan.id, kind, state.isInHand)
     var bannerHeight by remember { mutableStateOf(0.dp) }
     val zone = remember(plan, headedForId(plan, state), activeLegIndex(plan, state), classify) { placeZone(plan, state, classify) }
@@ -167,14 +162,15 @@ internal fun NavigationScreen(
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = isSidePanel(maxWidth, maxHeight)
         val isLow = isTooLowForFooter(maxHeight, LocalDensity.current.fontScale, isInMapApp = plan.externalMap != null)
-        val detent = detents[detentKey] ?: defaultDetent(kind, state.isInHand, isLow)
+        val moment = cardMoment(kind, state.isInHand, isLow)
+        val detent = detents[moment] ?: defaultDetent(kind, state.isInHand, isLow)
         val slots = navigationSlots(
             shown, state, actions, showTransit = hasTransitJourney(plan), clock, cardPlace(wide), lowHeight = maxHeight.takeIf { isLow },
             isBannerCovered = !wide && detent == PanelDetent.EXPANDED,
         )
         SheetScaffold(
             detent = detent,
-            onDetentChange = { detents[detentKey] = it },
+            onDetentChange = { detents[moment] = it },
             mediumRatio = SheetRatios.of(kind.key),
             wide = wide,
             layerKey = kind.key,
