@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.core.model.GeoPoint
@@ -49,6 +50,7 @@ import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.settings.openBackgroundSettings
 import cn.anitabi.navigator.ui.map.routeMapContent
 import cn.anitabi.navigator.ui.planner.rememberExternalTripStarter
+import cn.anitabi.navigator.ui.sheet.SheetInsets
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
 import cn.anitabi.navigator.ui.sheet.isSidePanel
@@ -77,6 +79,7 @@ fun NavigationRoute(
     // Ended in the window over the map app or in the question on top of this page, not by a button here.
     LaunchedEffect(plan.id) { endedExternalTrips.collect { ended -> if (ended == plan.id) onBack(ended) } }
     val startExternalTrip = rememberExternalTripStarter(onDenied = viewModel::permissionDenied)
+    val canEditLaterStops = remember(plan, state.progress, availablePoints) { canEditLaterStops(state, availablePoints) }
     val actions = NavigationActions(
         onBack = { onBack(plan.id) },
         onStop = {
@@ -87,7 +90,7 @@ fun NavigationRoute(
         onArrived = viewModel::markArrived,
         onLeaveStop = viewModel::leaveStop,
         onRefreshTransit = viewModel::refreshTransit,
-        onEditFuture = { viewModel.openFutureEditor(availablePoints) },
+        onEditFuture = { viewModel.openFutureEditor(availablePoints) }.takeIf { canEditLaterStops },
         onUseExternalMap = { startExternalTrip(viewModel::useExternalMap) },
         externalTrip = ExternalTripActions(
             onStep = viewModel::handOff,
@@ -156,16 +159,14 @@ internal fun NavigationScreen(
     val shown = remember(plan, zone) { plan.withRideZones(zone) }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = isSidePanel(maxWidth, maxHeight)
-        val slots = navigationSlots(shown, state, actions, showTransit = hasTransitJourney(plan), clock)
+        val slots = navigationSlots(shown, state, actions, showTransit = hasTransitJourney(plan), clock, cardPlace(wide))
         SheetScaffold(
             detent = detents[detentKey] ?: defaultDetent(kind, state.isInHand),
             onDetentChange = { detents[detentKey] = it },
             mediumRatio = SheetRatios.of(kind.key),
             wide = wide,
             layerKey = kind.key,
-            background = { insets ->
-                background(kind, PaddingValues(insets.start, top = bannerHeight, end = insets.end, bottom = insets.settledBottom), map)
-            },
+            background = { insets -> background(kind, guidanceMapPadding(insets, bannerHeight), map) },
             overlay = { insets -> NavigationOverlay(shown, state, kind, map, settings, insets, wide) { bannerHeight = it } },
             header = slots.header,
             body = slots.body,
@@ -173,6 +174,10 @@ internal fun NavigationScreen(
         )
     }
 }
+
+/** The part of the map that something covers: the card, the banner, and on its side the bars of the phone. */
+internal fun guidanceMapPadding(insets: SheetInsets, bannerHeight: Dp): PaddingValues =
+    PaddingValues(start = insets.start, top = bannerHeight, end = insets.end, bottom = insets.settledBottom)
 
 /**
  * Every tour that has a route shows it on the route map, with the card and the banner as padding

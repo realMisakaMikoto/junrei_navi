@@ -11,6 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertContentDescriptionContains
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -26,6 +29,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
@@ -33,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
@@ -83,6 +88,7 @@ class NavigationScreenTest {
             .assertContentDescriptionContains("120 米后左转，进入合成路，然后右转")
         composeRule.onNodeWithTag(TestTags.NAVIGATION_HEADER).assertIsDisplayed()
         composeRule.onNodeWithText("下一站 合成站一").assertIsDisplayed()
+        composeRule.onNodeWithText(NavigationCopy.SOURCE_GOOGLE).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.NAVIGATION_CONTROL_PANEL).assertDoesNotExist()
         composeRule.onNodeWithText(NavigationCopy.ARRIVED).assertDoesNotExist()
         composeRule.onRoot().captureFrontendReview("navigation-road-light")
@@ -183,6 +189,33 @@ class NavigationScreenTest {
     }
 
     @Test
+    fun aFinishedTripSaysSoOnce() {
+        val last = atStop(legIndex = 1)
+        state = last.copy(
+            progress = last.progress?.copy(state = NavigationState.COMPLETED),
+            instruction = NavigationCopy.FINISHED, isRunning = false,
+        )
+        show()
+
+        composeRule.onAllNodesWithText(NavigationCopy.FINISHED).assertCountEquals(1)
+        composeRule.onNodeWithText(NavigationCopy.BACK_HOME).assertIsDisplayed()
+        composeRule.onRoot().captureFrontendReview("navigation-finished-light")
+    }
+
+    @Test
+    fun placesReachedBeforeTheWayWasPlannedAgainKeepTheirRowAndNumber() {
+        val atTheEnd = atStop(legIndex = 1)
+        val plannedAgain = plan().let { it.copy(orderedPoints = listOf(second), legs = it.legs.drop(1)) }
+        state = atTheEnd.copy(plan = plannedAgain, progress = atTheEnd.progress?.copy(legIndex = 0))
+        show()
+
+        composeRule.onNodeWithText("合成站一").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1").assertIsDisplayed()
+        composeRule.onNodeWithText("2").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText(NavigationCopy.STOP_DONE).assertCountEquals(2)
+    }
+
+    @Test
     fun aMovedMapOffersTheWayBackToTheUser() {
         show()
         composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).assertDoesNotExist()
@@ -244,6 +277,17 @@ class NavigationScreenTest {
     }
 
     @Test
+    fun onlyATripUnderWayCanLookUpNewTimes() {
+        state = riding()
+        show()
+        composeRule.onNodeWithText(NavigationCopy.REFRESH_TRANSIT).performScrollTo().assertIsDisplayed()
+
+        composeRule.runOnIdle { state = riding().copy(isRunning = false) }
+        composeRule.onNodeWithText(NavigationCopy.STOPS).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(NavigationCopy.REFRESH_TRANSIT).assertDoesNotExist()
+    }
+
+    @Test
     fun timesAreThoseOfThePlacesAndSaySoOnce() {
         val now = OffsetDateTime.now(ZoneOffset.UTC)
         state = riding(leaves = now.minusMinutes(5).toString(), arrives = now.plusMinutes(20).toString())
@@ -291,6 +335,20 @@ class NavigationScreenTest {
     }
 
     @Test
+    fun withoutABrowserACreditSaysSoWhereItWasTapped() {
+        val ride = riding()
+        val byTransitous = requireNotNull(ride.plan).let { plan ->
+            plan.copy(mapProvider = MapProvider.TRANSITOUS, legs = plan.legs.map { it.copy(provider = MapProvider.TRANSITOUS) })
+        }
+        state = ride.copy(plan = byTransitous)
+        show(uriHandler = NoWebApp)
+
+        composeRule.onNodeWithText(NavigationCopy.SOURCE_TRANSITOUS).performScrollTo().performClick()
+        composeRule.onNode(hasText(NavigationCopy.SOURCE_TRANSITOUS) and hasText(SettingsCopy.NO_WEB_APP)).assertIsDisplayed()
+        composeRule.onNodeWithText(NavigationCopy.SOURCE_GOOGLE).assertDoesNotExist()
+    }
+
+    @Test
     fun largeTextKeepsTheTurnAndTheWayOnInSight() {
         show(AppAppearance.DARK, fontScale = 1.5f)
         composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).assertIsDisplayed()
@@ -318,13 +376,17 @@ class NavigationScreenTest {
         size: DpSize? = null,
         hintsAboutBackground: Boolean = false,
         regionOfThePlaces: TerritoryRegion? = null,
+        uriHandler: UriHandler? = null,
     ) {
         composeRule.setContent {
             var isVoiceOn by remember { mutableStateOf(true) }
             var isHeadingUp by remember { mutableStateOf(true) }
             val density = LocalDensity.current
             AnitabiTheme(appearance = appearance) {
-                CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density.density, fontScale ?: density.fontScale),
+                    LocalUriHandler provides (uriHandler ?: LocalUriHandler.current),
+                ) {
                     Box(if (size == null) Modifier.fillMaxSize() else Modifier.requiredSize(size)) {
                         NavigationScreen(
                             requireNotNull(state.plan),
@@ -352,6 +414,11 @@ class NavigationScreenTest {
                 }
             }
         }
+    }
+
+    /** A phone on which nothing can show a web page. */
+    private object NoWebApp : UriHandler {
+        override fun openUri(uri: String) = throw IllegalArgumentException("Can't open $uri.")
     }
 
     private companion object {

@@ -32,7 +32,6 @@ internal fun TripStopList(
     completedIds: Set<String>,
     modifier: Modifier = Modifier,
     currentId: String? = null,
-    firstNumber: Int = 1,
 ) {
     val c = LocalAppColors.current
     Column(modifier.fillMaxWidth()) {
@@ -41,7 +40,7 @@ internal fun TripStopList(
             val completed = point.id in completedIds
             val current = point.id == currentId
             TimelineRow(
-                number = firstNumber + index,
+                number = index + 1,
                 mark = when {
                     completed -> StopMark.DONE
                     current -> StopMark.NEXT

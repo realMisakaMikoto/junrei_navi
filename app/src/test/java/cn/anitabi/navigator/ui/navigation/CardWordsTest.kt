@@ -6,7 +6,10 @@ import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.core.navigation.NavigationUpdate
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.navigation.externalTripInstruction
+import cn.anitabi.navigator.navigation.navigationSentence
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -57,6 +60,21 @@ class CardWordsTest {
     }
 
     @Test
+    fun `the end of a trip is told by the title alone`() {
+        val inAMapApp = road.forExternalMap(ExternalMapApp.GOOGLE_MAPS)
+        listOf(road, trip, inAMapApp).forEach { plan ->
+            listOf(NavigationState.COMPLETED, NavigationState.ENDED).forEach { end ->
+                val over = moving(plan, "", plan.legs.lastIndex, end)
+                val told = over.copy(instruction = whatIsSaid(plan, over), isRunning = false)
+                assertEquals("${plan.mode} $end", navigationHeadline(plan, told), told.instruction)
+                assertNull(cardInstruction(plan, told))
+                assertNull(navigationStatusLine(plan, told))
+                assertEquals(emptyList<String>(), cardNotices(plan, told))
+            }
+        }
+    }
+
+    @Test
     fun `a missing position is told by the banner, and by the card only when the banner has worse news`() {
         val stale = moving(trip, "", legIndex = 1).copy(isLocationStale = true)
         assertEquals(NavigationCopy.TIMETABLE_WITHOUT_LOCATION, navigationBanner(trip, stale)?.note?.text)
@@ -77,6 +95,17 @@ class CardWordsTest {
         assertEquals(listOf(NavigationCopy.REPLANNING), cardNotices(trip, moving(trip, "", legIndex = 1).copy(isRerouting = true)))
         val first = road.copy(legs = emptyList())
         assertEquals("the first route is no new one", emptyList<String>(), cardNotices(first, moving(first, "").copy(isRerouting = true)))
+    }
+
+    /** What guidance shows for this moment, and says aloud where it is news. */
+    private fun whatIsSaid(plan: TourPlan, state: NavigationRuntimeState): String {
+        val progress = requireNotNull(state.progress)
+        if (plan.externalMap != null) return externalTripInstruction(plan, progress)
+        val now = NavigationUpdate(
+            progress, currentLocation = null, target = null, targetPointId = null,
+            remainingDistanceMeters = 0.0, instruction = "", requestReroute = false,
+        )
+        return navigationSentence(plan, now).shown
     }
 
     private fun words(plan: TourPlan, instruction: String, legIndex: Int = 0, state: NavigationState = NavigationState.NAVIGATING) =

@@ -7,9 +7,11 @@ import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.core.model.placesInOrder
 import cn.anitabi.navigator.core.navigation.RoutePosition
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.map.firstStopNumber
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.a
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.b
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.leg
@@ -185,13 +187,13 @@ class NavigationFormattingTest {
     }
 
     @Test
-    fun futureStopsAreEditableOnlyWhileStopsRemain() {
-        val plan = plan()
-        assertTrue(canEditFutureStops(plan, running(plan, NavigationState.NAVIGATING)))
-        assertFalse(canEditFutureStops(plan, running(plan, NavigationState.PLANNED)))
-        assertFalse(canEditFutureStops(plan, running(plan, NavigationState.ENDED)))
-        val returnLeg = plan(legs = listOf(leg(start, a, a.id), leg(a, start, null)))
-        assertFalse(canEditFutureStops(returnLeg, running(returnLeg, NavigationState.NAVIGATING, legIndex = 1)))
+    fun theListOfTheCardNumbersThePlacesAsTheMapDoes() {
+        // The start and the first place were reached, then the way was planned again from there.
+        val reached = linkedSetOf(start.id, a.id)
+        val plannedAgain = plan(legs = listOf(leg(a, b, b.id))).copy(orderedPoints = listOf(b))
+        val listed = plannedAgain.placesInOrder(reached)
+        assertEquals(listOf(start, a, b), listed)
+        assertEquals(firstStopNumber(plannedAgain, reached), listed.indexOf(b) + 1)
     }
 
     @Test

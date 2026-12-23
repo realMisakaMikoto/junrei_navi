@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.placesInOrder
 import cn.anitabi.navigator.core.model.reachedCount
 import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
@@ -48,7 +49,6 @@ import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
-import cn.anitabi.navigator.ui.map.firstStopNumber
 import cn.anitabi.navigator.ui.planner.ExternalMapAction
 
 private val COMPACT_PANEL_HEIGHT = 360.dp
@@ -66,7 +66,8 @@ internal class NavigationActions(
     /** Ends the stay at a place and goes on to the next one, or finishes after the last. */
     val onLeaveStop: () -> Unit = {},
     val onRefreshTransit: () -> Unit = {},
-    val onEditFuture: () -> Unit = {},
+    /** Changes the places after the next one. Null where there is nothing to change. */
+    val onEditFuture: (() -> Unit)? = null,
     /** Goes on in a map app after the rest of the route could not be planned. */
     val onUseExternalMap: () -> Unit = {},
     val externalTrip: ExternalTripActions = ExternalTripActions(),
@@ -88,15 +89,16 @@ internal fun navigationSlots(
     actions: NavigationActions,
     showTransit: Boolean,
     clock: PlaceClock = PlaceClock(),
+    place: CardPlace = CardPlace.BELOW_MAP,
 ): LayerSlots = LayerSlots(
-    header = { NavigationHeader(plan, state, actions, clock) },
+    header = { NavigationHeader(plan, state, actions, clock, place) },
     body = {
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberPartScroll(cardPart(plan, state)))
                 .testTag(TestTags.NAVIGATION_CONTROL_PANEL),
-        ) { NavigationBody(plan, state, actions, showTransit, clock) }
+        ) { NavigationBody(plan, state, actions, showTransit, clock, place) }
     },
     footer = if (hasFooter(plan, state)) ({ NavigationFooter(plan, state, actions) }) else null,
 )
@@ -136,21 +138,22 @@ internal fun NavigationDetailPanel(
                 LocalDensity.current.fontScale >= LARGE_FONT_SCALE
             val padded = Modifier.padding(horizontal = Space.l)
             val clock = PlaceClock()
+            val place = CardPlace.BESIDE_MAP
             if (scrollAll) {
                 Column(
                     (if (fillAvailableHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
                         .verticalScroll(rememberScrollState())
                         .then(padded),
                 ) {
-                    NavigationHeader(plan, state, actions, clock)
-                    NavigationBody(plan, state, actions, transitDetailsScrollable, clock)
+                    NavigationHeader(plan, state, actions, clock, place)
+                    NavigationBody(plan, state, actions, transitDetailsScrollable, clock, place)
                     if (hasFooter(plan, state)) NavigationFooter(plan, state, actions)
                 }
             } else {
                 Column(Modifier.fillMaxSize().then(padded)) {
-                    NavigationHeader(plan, state, actions, clock)
+                    NavigationHeader(plan, state, actions, clock, place)
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        NavigationBody(plan, state, actions, transitDetailsScrollable, clock)
+                        NavigationBody(plan, state, actions, transitDetailsScrollable, clock, place)
                     }
                     if (hasFooter(plan, state)) NavigationFooter(plan, state, actions)
                 }
@@ -166,10 +169,12 @@ private fun NavigationBody(
     actions: NavigationActions,
     showTransit: Boolean,
     clock: PlaceClock,
+    place: CardPlace,
 ) {
     val progress = state.progress
     val kind = navigationKind(plan, state)
     val isGuided = isGuided(state)
+    val isInHeader = showsHeaderOnly(plan, state, place)
     CardNews(plan, state)
     if (state.offersExternalMap) ExternalMapAction(actions.onUseExternalMap)
     if (kind == NavigationKind.ROAD && isGuided && !isNearStop(plan, state)) {
@@ -182,7 +187,8 @@ private fun NavigationBody(
         )
     }
     if (plan.externalMap != null && !isTerminal(progress?.state)) ExternalTripSettings()
-    if (kind == NavigationKind.TRANSIT || kind == NavigationKind.EXTERNAL) BackgroundTip(state, actions)
+    // At a place the user has seen it on the way there.
+    if (!isInHeader && kind != NavigationKind.AT_STOP) BackgroundTip(state, actions)
     if (showTransit) {
         cardRide(plan, state)?.let { ride ->
             TransitJourneyDetails(
@@ -203,7 +209,7 @@ private fun NavigationBody(
         }
     }
     PlacesOfTrip(plan, state, actions.onEditFuture)
-    RouteCredits(plan, Modifier.padding(top = Space.m, bottom = Space.s))
+    if (!isInHeader) RouteCredits(plan, Modifier.padding(top = Space.l, bottom = Space.m))
     val leave = actions.onBack
     if (leave != null && isGuided && plan.externalMap == null) TextAction(NavigationCopy.KEEP_RUNNING, leave)
 }
@@ -239,29 +245,22 @@ private fun CardNews(plan: TourPlan, state: NavigationRuntimeState) {
     state.errorMessage?.let { ProblemNotice(it, state.needsLocationPermission) }
 }
 
-/** The places in their order. Those still ahead can be changed while the trip is under way. */
+/** Every place of the trip in its order, also those reached before the way was planned again. */
 @Composable
-private fun PlacesOfTrip(plan: TourPlan, state: NavigationRuntimeState, onEditFuture: () -> Unit) {
-    val progress = state.progress
+private fun PlacesOfTrip(plan: TourPlan, state: NavigationRuntimeState, onEditFuture: (() -> Unit)?) {
+    val reached = state.progress?.completedPointIds.orEmpty()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         SectionTitle(NavigationCopy.STOPS, Modifier.weight(1f))
-        if (canEditFutureStops(plan, state)) {
-            TextAction(NavigationCopy.EDIT_FUTURE, onEditFuture, Modifier.offset(y = LABEL_DROP))
-        }
+        if (onEditFuture != null) TextAction(NavigationCopy.EDIT_FUTURE, onEditFuture, Modifier.offset(y = LABEL_DROP))
     }
     TripStopList(
-        points = plan.orderedPoints,
-        completedIds = progress?.completedPointIds.orEmpty(),
-        currentId = headedForId(plan, state).takeUnless { isTerminal(progress?.state) },
-        firstNumber = firstStopNumber(plan, progress?.completedPointIds.orEmpty()),
+        points = plan.placesInOrder(reached),
+        completedIds = reached,
+        currentId = headedForId(plan, state).takeUnless { isTerminal(state.progress?.state) },
     )
 }
 
-/**
- * Shown once: navigation stops when the phone locks unless the system lets it run. On the road
- * the card is closed, so there it stands in the header; a hint nobody sees is none. At a place
- * the user has seen it on the way there.
- */
+/** Shown once: navigation stops when the phone locks unless the system lets it run. */
 @Composable
 internal fun BackgroundTip(state: NavigationRuntimeState, actions: NavigationActions) {
     val onOpen = actions.onOpenBackgroundSettings ?: return
