@@ -3,13 +3,13 @@ package cn.anitabi.navigator.ui.home
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
-import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.core.model.mapProvider
 import cn.anitabi.navigator.core.model.reachedCount
+import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.data.discovery.DiscoveryError
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.data.discovery.DiscoveryState
@@ -262,7 +262,7 @@ internal fun homeNearby(discovery: DiscoveryUiState): HomeNearby? {
  */
 fun ongoingTrip(navigation: NavigationRuntimeState): OngoingTrip? {
     val plan = navigation.plan ?: return null
-    if (navigation.progress?.state == NavigationState.COMPLETED || navigation.progress?.state == NavigationState.ENDED) return null
+    if (navigation.progress?.isOver == true) return null
     if (isStoppedByUser(navigation)) return null
     val isPaused = navigation.progress?.isPaused == true
     val isUnderWay = navigation.isInHand || navigation.isRerouting || isPaused

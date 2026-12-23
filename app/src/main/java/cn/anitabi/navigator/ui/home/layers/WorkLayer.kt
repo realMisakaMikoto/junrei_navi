@@ -33,6 +33,7 @@ import cn.anitabi.navigator.ui.home.hasEpisodes
 import cn.anitabi.navigator.ui.home.spotTiming
 import cn.anitabi.navigator.ui.home.subjectGroups
 import cn.anitabi.navigator.ui.home.unselectedPoints
+import cn.anitabi.navigator.ui.home.workLine
 
 internal fun workLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
     val subject = ctx.subjects[subjectId]
@@ -42,7 +43,7 @@ internal fun workLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
         header = {
             ActionHeader(
                 title = subject?.name ?: ctx.missingTitle,
-                subtitle = subject?.let { listOfNotNull(it.city, CommonCopy.points(points.size)).joinToString(" · ") },
+                subtitle = subject?.let(::workLine),
                 onClose = ctx.actions.onBack,
                 color = subject?.let { workColor(it.color, subjectId) },
                 // Without a map on screen there is nothing the places could be framed on.
