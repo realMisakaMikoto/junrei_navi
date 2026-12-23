@@ -75,6 +75,13 @@ internal fun showsTripRow(panel: DiscoveryPanelState, wide: Boolean): Boolean =
 internal fun makesWayForDrag(panel: DiscoveryPanelState, wide: Boolean): Boolean =
     !wide && panel.presentation.detent == PanelDetent.HALF
 
+/**
+ * Whether Back lowers the card instead of leaving the app. The first card has nothing to go back
+ * to, but at its full height it covers the map, and that is what people want to see again.
+ */
+internal fun isLoweredByBack(panel: DiscoveryPanelState, wide: Boolean): Boolean =
+    !wide && !panel.canGoBack && panel.presentation.detent == PanelDetent.EXPANDED
+
 internal data class AreaWork(val subject: DiscoverySubject, val count: Int)
 
 /** Works with points in the current view, most points first. */

@@ -72,6 +72,7 @@ fun MapHomeScreen(
     ) {
         val height = maxHeight
         val wide = isSidePanel(maxWidth, height)
+        BackHandler(isLoweredByBack(d.panel, wide)) { actions.onDetent(PanelDetent.HALF) }
         OpenForTyping(isTyping = panel == DiscoveryPanel.Search && !wide && isKeyboardUp(), actions.onDetent)
         val isLow = isTooLowForButtons(height, wide, LocalDensity.current.fontScale)
         val layer = layerSlots(LayerContext(ui, actions, subjects, isLow, toast = { toast.value = it }), panel)

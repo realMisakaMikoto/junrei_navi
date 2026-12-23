@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
+import androidx.test.espresso.Espresso
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
@@ -133,6 +134,17 @@ class HomeCardTest {
         val harness = HomeHarness()
         show(harness)
         keyboardComesUp()
+        composeRule.runOnIdle { assertEquals(PanelDetent.HALF, harness.state.panel.presentation.detent) }
+    }
+
+    @Test
+    fun backUncoversTheMapBeforeItLeavesTheApp() {
+        val harness = HomeHarness()
+        show(harness)
+        composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
+        composeRule.runOnIdle { assertEquals(PanelDetent.EXPANDED, harness.state.panel.presentation.detent) }
+        Espresso.pressBack()
+        composeRule.onNodeWithTag(TestTags.HOME).assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(PanelDetent.HALF, harness.state.panel.presentation.detent) }
     }
 

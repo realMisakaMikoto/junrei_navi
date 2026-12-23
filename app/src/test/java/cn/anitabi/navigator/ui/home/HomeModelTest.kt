@@ -82,6 +82,17 @@ class HomeModelTest {
         assertFalse(makesWayForDrag(card(PanelDetent.COLLAPSED), wide = false))
     }
 
+    @Test fun backLowersTheFirstCardOnlyWhereItCoversTheMap() {
+        val first = { detent: PanelDetent -> DiscoveryPanelState().remember(PanelPresentation(detent)) }
+        assertTrue(isLoweredByBack(first(PanelDetent.EXPANDED), wide = false))
+        // The map is in sight already, so Back leaves the app.
+        assertFalse(isLoweredByBack(first(PanelDetent.HALF), wide = false))
+        assertFalse(isLoweredByBack(first(PanelDetent.COLLAPSED), wide = false))
+        assertFalse("a panel stands beside the map", isLoweredByBack(first(PanelDetent.EXPANDED), wide = true))
+        // Search opens at its full height, and Back closes it like every card that lies on another one.
+        assertFalse(isLoweredByBack(first(PanelDetent.EXPANDED).open(DiscoveryPanel.Search), wide = false))
+    }
+
     @Test fun areaWorksCountsVisibleSpotsPerWorkMostFirst() {
         val points = listOf(point(1, "a"), point(1, "b"), point(2, "c"), point(2, "d"), point(2, "e"), point(3, "f"))
         val byId = points.associateBy { it.id }
