@@ -117,6 +117,25 @@ class HomeLayerViewModelTest {
         assertEquals(PanelPresentation(PanelDetent.EXPANDED), vm.state.value.panel.presentation)
     }
 
+    @Test fun aCityFoundInTheSearchLeadsBackToTheSearch() = runTest(main) {
+        val vm = viewModel()
+        val city = DiscoveryCity("CityA", setOf("1::a"))
+        vm.openSearch()
+        val left = PanelPresentation(PanelDetent.EXPANDED, firstVisibleItem = 12, scrollOffset = 30)
+        vm.rememberPanel(left)
+        vm.openCity(city)
+        assertEquals(DiscoveryPanel.Overview, vm.state.value.panel.current)
+        vm.backPanel()
+        assertEquals(DiscoveryPanel.Search, vm.state.value.panel.current)
+        assertEquals(left, vm.state.value.panel.presentation)
+
+        vm.openCity(city)
+        vm.openHome()
+        assertFalse("Coming home from a trip is a new start", vm.state.value.panel.canGoBack)
+        vm.openCity(city)
+        assertFalse("On the home card a city is only a move of the map", vm.state.value.panel.canGoBack)
+    }
+
     @Test fun stageChangesStayWithTheirLayer() = runTest(main) {
         val vm = viewModel()
         vm.openTrips()

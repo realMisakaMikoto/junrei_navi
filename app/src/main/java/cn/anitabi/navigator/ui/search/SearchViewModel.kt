@@ -37,6 +37,8 @@ class SearchViewModel(
     private val draftRepository: PlannerDraftRepository? = null,
     /** Tells whose clock the chosen places keep; without it a draft keeps the zone it has. */
     private val classify: ((GeoPoint) -> TerritoryRegion?)? = null,
+    /** Tells a phone without a network from a Bangumi that does not answer. */
+    private val isOffline: () -> Boolean = { false },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(SearchUiState())
     val state: StateFlow<SearchUiState> = mutableState.asStateFlow()
@@ -74,16 +76,11 @@ class SearchViewModel(
     /** The search is opened anew: nothing is typed yet, and nobody waits for an answer to the last text. */
     fun startSearch() {
         searchJob?.cancel()
-        mutableState.update {
-            it.copy(
-                query = "", searchOpening = UUID.randomUUID().toString(),
-                bangumiQuery = null, searchResults = emptyList(), isLoading = false, searchFailed = false,
-            )
-        }
+        mutableState.update { it.copy(query = "", bangumi = null, searchOpening = UUID.randomUUID().toString()) }
     }
 
     fun updateQuery(query: String) {
-        mutableState.update { it.copy(query = query, searchFailed = false) }
+        mutableState.update { it.copy(query = query) }
     }
 
     /** What the user was told is read; a later failure is told again. */
@@ -91,21 +88,21 @@ class SearchViewModel(
         mutableState.update { it.copy(errorMessage = null) }
     }
 
+    /** Asks Bangumi for what is typed. The answer belongs to that text, whatever is typed meanwhile. */
     fun search() {
         val keyword = state.value.query.trim()
-        if (keyword.isEmpty()) return
+        if (keyword.isEmpty() || state.value.bangumi == BangumiSearch(keyword)) return
         searchJob?.cancel()
+        mutableState.update { it.copy(bangumi = BangumiSearch(keyword)) }
         searchJob = viewModelScope.launch {
-            mutableState.update { it.copy(isLoading = true, searchFailed = false) }
-            val results = try {
-                bangumiApi.searchAnime(keyword).distinctBy(Anime::subjectId)
+            val answer = try {
+                BangumiSearch(keyword, BangumiStatus.ANSWERED, bangumiApi.searchAnime(keyword).distinctBy(Anime::subjectId))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                mutableState.update { it.copy(isLoading = false, searchFailed = true) }
-                return@launch
+                BangumiSearch(keyword, if (isOffline()) BangumiStatus.OFFLINE else BangumiStatus.FAILED)
             }
-            mutableState.update { it.copy(searchResults = results, bangumiQuery = keyword, isLoading = false) }
+            mutableState.update { it.copy(bangumi = answer) }
         }
     }
 
@@ -241,10 +238,11 @@ class SearchViewModel(
         private val pilgrimageRepository: PilgrimageRepository,
         private val draftRepository: PlannerDraftRepository,
         private val classify: (GeoPoint) -> TerritoryRegion?,
+        private val isOffline: () -> Boolean,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return SearchViewModel(bangumiApi, pilgrimageRepository, draftRepository, classify) as T
+            return SearchViewModel(bangumiApi, pilgrimageRepository, draftRepository, classify, isOffline) as T
         }
     }
 }
@@ -345,13 +343,10 @@ data class SearchUiState(
     val query: String = "",
     /** Tells one opening of the search from the next. Null until it is opened, also after a restart of the app. */
     val searchOpening: String? = null,
-    val bangumiQuery: String? = null,
-    val searchResults: List<Anime> = emptyList(),
+    /** The last question to Bangumi; the places come from the device. */
+    val bangumi: BangumiSearch? = null,
     val selectedAnimeData: Map<Long, PilgrimageData> = emptyMap(),
     val selectedPointIds: Set<String> = emptySet(),
-    /** The Bangumi search only; the places come from the device. */
-    val isLoading: Boolean = false,
-    val searchFailed: Boolean = false,
     val hiddenNavigationTourId: String? = null,
     /** What went wrong with the chosen places, told once at the top of the home screen. */
     val errorMessage: String? = null,
@@ -369,6 +364,15 @@ data class SearchUiState(
         data.points.any { scopedPilgrimagePointId(data.anime.subjectId, it.id) in selectedPointIds }
     }
 }
+
+/** What Bangumi was asked for and how far it got. It says nothing about any other text than [query]. */
+data class BangumiSearch(
+    val query: String,
+    val status: BangumiStatus = BangumiStatus.ASKING,
+    val works: List<Anime> = emptyList(),
+)
+
+enum class BangumiStatus { ASKING, ANSWERED, FAILED, OFFLINE }
 
 /** A Bangumi work shown as a list-only card. */
 data class RemoteWork(

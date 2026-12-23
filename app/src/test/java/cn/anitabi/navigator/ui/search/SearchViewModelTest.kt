@@ -54,6 +54,11 @@ class SearchViewModelTest {
     private val far = PilgrimagePoint("q", "Far", GeoPoint(11.0, 21.0))
     private val storage = MemoryDraftStorage()
 
+    private val network = InPlaceExecutor()
+
+    /** The paths that were asked for, in order. */
+    private val asked = mutableListOf<String>()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
@@ -212,11 +217,70 @@ class SearchViewModelTest {
         search.search()
         advanceUntilIdle()
 
-        assertTrue(search.state.value.searchFailed)
-        assertFalse(search.state.value.isLoading)
+        assertEquals(BangumiSearch("anything", BangumiStatus.FAILED), search.state.value.bangumi)
         assertNull(search.state.value.errorMessage)
+    }
+
+    @Test
+    fun `a phone without a network is told apart from a Bangumi that does not answer`() = runTest(dispatcher) {
+        var isOffline = true
+        val search = search(drafts(), status = 503, isOffline = { isOffline })
+        search.updateQuery("anything")
+        search.search()
+        advanceUntilIdle()
+        assertEquals(BangumiStatus.OFFLINE, search.state.value.bangumi?.status)
+
+        isOffline = false
+        search.search()
+        assertEquals("asked once more", BangumiStatus.ASKING, search.state.value.bangumi?.status)
+        advanceUntilIdle()
+        assertEquals(BangumiStatus.FAILED, search.state.value.bangumi?.status)
+    }
+
+    @Test
+    fun `what Bangumi found names the text it was asked for`() = runTest(dispatcher) {
+        val search = search(drafts(), status = 200, body = TWO_WORKS_ONE_OF_THEM_TWICE)
+        search.updateQuery("  synthetic ")
+        search.search()
+        assertEquals(BangumiSearch("synthetic"), search.state.value.bangumi)
+        // Whatever is typed while Bangumi is thinking, the answer is not taken for one to that.
         search.updateQuery("something else")
-        assertFalse(search.state.value.searchFailed)
+        advanceUntilIdle()
+
+        val answer = requireNotNull(search.state.value.bangumi)
+        assertEquals("synthetic", answer.query)
+        assertEquals(BangumiStatus.ANSWERED, answer.status)
+        assertEquals("a list with one row twice cannot be shown", listOf(1L, 2L), answer.works.map { it.subjectId })
+    }
+
+    @Test
+    fun `a question that is still being asked is not asked twice`() = runTest(dispatcher) {
+        val search = search(drafts(), status = 200, body = NO_WORKS)
+        search.updateQuery("anything")
+        network.isSlow = true
+        search.search()
+        advanceUntilIdle()
+        search.search()
+        advanceUntilIdle()
+        assertEquals("the first one is still on its way", 1, network.underway.size)
+
+        network.answer()
+        advanceUntilIdle()
+        assertEquals(BangumiStatus.ANSWERED, search.state.value.bangumi?.status)
+        assertEquals(1, asked.size)
+        search.search()
+        advanceUntilIdle()
+        assertEquals("but it may be asked again later", 2, asked.size)
+    }
+
+    @Test
+    fun `nothing is asked while nothing is typed`() = runTest(dispatcher) {
+        val search = search(drafts(), status = 200, body = NO_WORKS)
+        search.updateQuery("  ")
+        search.search()
+        advanceUntilIdle()
+        assertNull(search.state.value.bangumi)
+        assertTrue(asked.isEmpty())
     }
 
     @Test
@@ -226,13 +290,17 @@ class SearchViewModelTest {
         search.startSearch()
         val first = search.state.value.searchOpening
         search.updateQuery("anything")
+        network.isSlow = true
         search.search()
         advanceUntilIdle()
 
+        // Bangumi has not answered yet, and nobody waits for it any more.
         search.startSearch()
+        network.answer()
+        advanceUntilIdle()
         val state = search.state.value
         assertEquals("", state.query)
-        assertFalse(state.searchFailed)
+        assertNull(state.bangumi)
         assertNotNull(first)
         assertNotNull(state.searchOpening)
         assertNotEquals(first, state.searchOpening)
@@ -246,18 +314,27 @@ class SearchViewModelTest {
     private fun search(
         drafts: PlannerDraftRepository,
         status: Int = 404,
+        body: String = "{}",
+        isOffline: () -> Boolean = { false },
         classify: ((GeoPoint) -> TerritoryRegion?)? = null,
     ): SearchViewModel {
         val answer = Interceptor { chain ->
+            asked += chain.request().url.encodedPath
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
-                .code(status).message("Synthetic").body("{}".toResponseBody()).build()
+                .code(status).message("Synthetic").body(body.toResponseBody()).build()
         }
         val http = ApiHttpClient(
             UserAgentInterceptor("TEST_ONLY", "1", "mailto:test@example.invalid"),
-            clientBuilder = OkHttpClient.Builder().dispatcher(Dispatcher(InPlaceExecutor())).addInterceptor(answer),
+            clientBuilder = OkHttpClient.Builder().dispatcher(Dispatcher(network)).addInterceptor(answer),
         )
         val places = PilgrimageRepository(AnitabiApi(http), NoCache, ApiHttpClient.defaultJson)
-        return SearchViewModel(BangumiApi(http), places, drafts, classify)
+        return SearchViewModel(BangumiApi(http), places, drafts, classify, isOffline)
+    }
+
+    private companion object {
+        const val NO_WORKS = """{"total":0,"data":[]}"""
+        const val TWO_WORKS_ONE_OF_THEM_TWICE =
+            """{"total":3,"data":[{"id":1,"name":"Synthetic A"},{"id":2,"name":"Synthetic B"},{"id":1,"name":"Synthetic A"}]}"""
     }
 }
 
@@ -268,7 +345,19 @@ private object NoCache : PilgrimageCacheDao {
 
 /** Runs each call where it is made, so a test never waits for another thread. */
 private class InPlaceExecutor : AbstractExecutorService() {
-    override fun execute(command: Runnable) = command.run()
+    /** While it is, every request stays [underway] until [answer]. */
+    var isSlow = false
+    val underway = mutableListOf<Runnable>()
+
+    fun answer() {
+        isSlow = false
+        underway.toList().also { underway.clear() }.forEach(Runnable::run)
+    }
+
+    override fun execute(command: Runnable) {
+        if (isSlow) underway += command else command.run()
+    }
+
     override fun shutdown() = Unit
     override fun shutdownNow(): List<Runnable> = emptyList()
     override fun isShutdown() = false

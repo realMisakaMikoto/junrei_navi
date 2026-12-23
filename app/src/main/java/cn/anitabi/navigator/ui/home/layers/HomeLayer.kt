@@ -65,10 +65,11 @@ import cn.anitabi.navigator.ui.home.HomeActions
 import cn.anitabi.navigator.ui.home.HomeDataStatus
 import cn.anitabi.navigator.ui.home.OngoingTrip
 import cn.anitabi.navigator.ui.home.areaWorks
-import cn.anitabi.navigator.ui.home.homeCities
+import cn.anitabi.navigator.ui.home.citiesToVisit
 import cn.anitabi.navigator.ui.home.homeDataStatus
 import cn.anitabi.navigator.ui.home.homeNearby
 import cn.anitabi.navigator.ui.home.recentWorks
+import cn.anitabi.navigator.ui.home.workLine
 import cn.anitabi.navigator.ui.trips.NextTripRow
 import cn.anitabi.navigator.ui.trips.nextTrip
 import java.time.Instant
@@ -121,7 +122,7 @@ private fun HomeBody(ctx: LayerContext) {
     val actions = ctx.actions
     val area = remember(d.areaIds, d.pointsById, ctx.subjects) { areaWorks(d.areaIds, d.pointsById, ctx.subjects) }
     val recent = remember(d.recentSubjectIds, ctx.subjects) { recentWorks(d.recentSubjectIds, ctx.subjects) }
-    val cities = remember(d.data.snapshot?.subjects) { homeCities(d.data.snapshot?.subjects.orEmpty()) }
+    val cities = remember(d.data.snapshot?.subjects) { citiesToVisit(d.data.snapshot?.subjects.orEmpty()) }
     val nearby = homeNearby(d)
     val next = remember(ctx.ui.saved.trips) { nextTrip(ctx.ui.saved.trips, Instant.now()) }
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
@@ -148,9 +149,7 @@ private fun HomeBody(ctx: LayerContext) {
         if (recent.isNotEmpty()) {
             item(key = "recent-title") { SectionTitle(HomeCopy.RECENT, rowMotion()) }
             items(recent, key = { "recent:" + it.id }) { subject ->
-                WorkRow(subject, listOfNotNull(subject.city, CommonCopy.points(subject.pointIds.size)).joinToString(" · "), rowMotion()) {
-                    actions.onSubject(subject.id)
-                }
+                WorkRow(subject, workLine(subject), rowMotion()) { actions.onSubject(subject.id) }
             }
         }
         // A city is a place to take the map to, so there is none to offer while the map is not there.

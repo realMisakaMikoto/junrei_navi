@@ -621,7 +621,7 @@ class DiscoveryViewModel(
         changePanel { it.forget(DiscoveryPanel.Overlap).openFromMap(DiscoveryPanel.Overlap) }
     }
     fun openCity(city: DiscoveryCity) {
-        open(DiscoveryPanel.Overview)
+        changePanel { it.openHomeOnTop() }
         val current = state.value
         // While only some works are shown, most places of the city are not on the map to be framed.
         if (!current.scope.isLimited) return fitAll(city.pointIds)

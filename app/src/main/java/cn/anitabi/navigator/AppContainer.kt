@@ -20,6 +20,7 @@ import cn.anitabi.navigator.data.network.direct.ProviderHttp
 import cn.anitabi.navigator.data.network.direct.ProviderKeyCheck
 import cn.anitabi.navigator.data.network.direct.ProviderUsageMeter
 import cn.anitabi.navigator.data.network.direct.TransitousClient
+import cn.anitabi.navigator.data.network.isPhoneOffline
 import cn.anitabi.navigator.data.repository.PilgrimageRepository
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.core.model.GeoPoint
@@ -193,6 +194,9 @@ class AppContainer internal constructor(
         classifyTerritory = classifyTerritory,
         regionDataVersion = regionDataVersion,
     )
+
+    /** Asked by view models, which live longer than the activity that makes them. */
+    fun isOffline(): Boolean = isPhoneOffline(appContext)
 
     init {
         val localScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
