@@ -178,6 +178,19 @@ class RouteCameraTest {
     }
 
     @Test
+    fun askingForTheWholeWayOnceMoreBringsItBack() = shownMapTest { frame ->
+        val guidance = MapGuidance(here, follow.framing, view = GuidanceView.OVERVIEW, overviewRequest = 1)
+        aim = guidance.aim(whole)
+        frame()
+        aim = guidance.copy(location = b).aim(whole)
+        frame()
+        assertEquals("Only a new position", listOf("glide above 900"), camera.moves)
+        aim = guidance.copy(overviewRequest = 2).aim(whole)
+        frame()
+        assertEquals(listOf("glide above 900", "glide above 900"), camera.moves)
+    }
+
+    @Test
     fun whatTheMapShowsUnderGuidance() {
         fun shown(view: GuidanceView, at: GeoPoint? = here) = MapGuidance(at, follow.framing, view = view).aim(whole)
 

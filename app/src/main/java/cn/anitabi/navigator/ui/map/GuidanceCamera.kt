@@ -81,6 +81,8 @@ internal data class MapGuidance(
     val view: GuidanceView = GuidanceView.FOLLOW,
     /** The legs [GuidanceView.OVERVIEW] shows; without any it shows the whole route. */
     val overviewLegs: IntRange = IntRange.EMPTY,
+    /** How often the user has asked for the overview: once more brings it back although the map is on it. */
+    val overviewRequest: Int = 0,
 )
 
 private const val HEADING_MILLIS = 250

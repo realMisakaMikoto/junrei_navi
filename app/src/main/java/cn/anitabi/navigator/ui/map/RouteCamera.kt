@@ -50,9 +50,17 @@ internal data class RouteRoom(val viewport: IntSize, val insets: MapInsetsPx) {
 
 /** What the camera of a route map is meant to show. */
 internal sealed interface RouteAim {
-    /** All of [places] with [margins] around them, and the user among them where [withUser] says so. */
+    /**
+     * All of [places] with [margins] around them, and the user among them where [withUser] says so.
+     * A new [request] for the same frame moves the camera back to it.
+     */
     @Immutable
-    data class Frame(val places: List<GeoPoint>, val margins: MapInsetsPx, val withUser: Boolean = false) : RouteAim
+    data class Frame(
+        val places: List<GeoPoint>,
+        val margins: MapInsetsPx,
+        val withUser: Boolean = false,
+        val request: Int = 0,
+    ) : RouteAim
 
     /** The user, as they move. */
     @Immutable
@@ -79,7 +87,7 @@ internal fun MapGuidance.aim(overview: RouteAim.Frame): RouteAim = when {
     view == GuidanceView.FREE -> RouteAim.Leave(overview)
     // Without a position there is nobody to follow; the way is shown until one comes.
     view == GuidanceView.FOLLOW && location != null -> RouteAim.Follow(framing)
-    else -> overview
+    else -> overview.copy(request = overviewRequest)
 }
 
 /** What a route map's camera can do. Tests put another one in its place, because a map needs a device. */

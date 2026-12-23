@@ -23,6 +23,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
@@ -157,7 +160,7 @@ internal fun RouteMap(
     val session = remember(live.map) { live.map?.let { RouteMapSession(MapLibreRouteCamera(it)) } }
     MapLibreMapView(
         darkTheme = LocalAppColors.current.isDark,
-        modifier = modifier,
+        modifier = modifier.onSecondFinger(onMovedByUser),
         onMapReady = live::start,
         onStyleLoaded = { _, loaded -> live.style = loaded },
         onUnavailable = live::stop,
@@ -233,6 +236,24 @@ private fun GuidedUser(
     }
 }
 
+/**
+ * Tells when a second finger comes down on the map: a tap with two fingers zooms out without a drag
+ * or a pinch. The map's own word for it gets lost while the camera follows, see [MapMoves].
+ */
+@Composable
+private fun Modifier.onSecondFinger(action: () -> Unit): Modifier {
+    val latest by rememberUpdatedState(action)
+    return pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                // Looked at on its way to the map, which gets it all the same.
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type == PointerEventType.Press && event.changes.count { it.pressed } > 1) latest()
+            }
+        }
+    }
+}
+
 /** Tells when a finger moves the map, and how the map is turned. */
 @Composable
 private fun MapMoves(map: MapLibreMap?, onMovedByUser: () -> Unit, onBearing: (Float) -> Unit) {
@@ -240,8 +261,11 @@ private fun MapMoves(map: MapLibreMap?, onMovedByUser: () -> Unit, onBearing: (F
     val turned by rememberUpdatedState(onBearing)
     DisposableEffect(map) {
         if (map == null) return@DisposableEffect onDispose {}
-        // The gestures themselves are listened to: a camera that follows is always moving, so the
-        // start of a movement says nothing about a finger.
+        // A double tap moves the camera and nothing else tells of it. A camera that follows is always
+        // moving, so there the start of a movement gets lost and the gestures have to be listened to.
+        val starts = MapLibreMap.OnCameraMoveStartedListener { reason ->
+            if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) moved()
+        }
         val drags = object : MapLibreMap.OnMoveListener {
             override fun onMoveBegin(detector: MoveGestureDetector) = moved()
             override fun onMove(detector: MoveGestureDetector) = Unit
@@ -253,10 +277,12 @@ private fun MapMoves(map: MapLibreMap?, onMovedByUser: () -> Unit, onBearing: (F
             override fun onScaleEnd(detector: StandardScaleGestureDetector) = Unit
         }
         val turns = MapLibreMap.OnCameraMoveListener { turned(map.cameraPosition.bearing.toFloat()) }
+        map.addOnCameraMoveStartedListener(starts)
         map.addOnMoveListener(drags)
         map.addOnScaleListener(pinches)
         map.addOnCameraMoveListener(turns)
         onDispose {
+            map.removeOnCameraMoveStartedListener(starts)
             map.removeOnMoveListener(drags)
             map.removeOnScaleListener(pinches)
             map.removeOnCameraMoveListener(turns)

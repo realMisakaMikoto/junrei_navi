@@ -191,7 +191,7 @@ private fun NavigationBackground(
                 content = content,
                 modifier = Modifier.fillMaxSize(),
                 padding = padding,
-                guidance = mapGuidance(plan, state, kind, map.view, isHeadingUp),
+                guidance = mapGuidance(plan, state, kind, map.view, isHeadingUp, map.overviewRequest),
                 onMovedByUser = { map.view = GuidanceView.FREE },
                 onBearing = { map.bearing = it },
             )

@@ -20,6 +20,7 @@ internal fun mapGuidance(
     kind: NavigationKind,
     view: GuidanceView,
     isHeadingUp: Boolean,
+    overviewRequest: Int = 0,
 ): MapGuidance {
     val progressState = state.progress?.state
     val isAtStop = kind == NavigationKind.AT_STOP
@@ -41,6 +42,7 @@ internal fun mapGuidance(
         isOnFoot = plan.mode == TravelMode.WALK || plan.mode == TravelMode.TRANSIT || plan.externalMap != null,
         view = view,
         overviewLegs = overviewLegs(plan, kind, legIndex, state.isRunning),
+        overviewRequest = overviewRequest,
     )
 }
 

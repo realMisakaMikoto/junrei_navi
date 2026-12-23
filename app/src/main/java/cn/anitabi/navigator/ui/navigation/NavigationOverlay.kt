@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -61,8 +62,18 @@ internal class GuidanceMapState(private val initial: GuidanceView) {
     var view by mutableStateOf(initial)
     var bearing by mutableFloatStateOf(0f)
 
+    /** How often [showOverview] was asked for. */
+    var overviewRequest by mutableIntStateOf(0)
+        private set
+
     /** The map is neither on the user nor where the screen had put it. */
     val isAway: Boolean get() = view != GuidanceView.FOLLOW && view != initial
+
+    /** Shows the whole way, also when the map is on it already: the user may have walked out of it since. */
+    fun showOverview() {
+        view = GuidanceView.OVERVIEW
+        overviewRequest++
+    }
 }
 
 /** Kept clear around floating things inside the part that moves, so their shadow moves with them. */
@@ -168,9 +179,7 @@ private fun GuidanceControls(
                 TestTags.NAVIGATION_VOICE,
             ) { settings.onVoiceChange(!settings.isVoiceOn) }
         }
-        ControlButton(Icons.Rounded.ZoomOutMap, GuidanceCopy.OVERVIEW, TestTags.NAVIGATION_OVERVIEW) {
-            map.view = GuidanceView.OVERVIEW
-        }
+        ControlButton(Icons.Rounded.ZoomOutMap, GuidanceCopy.OVERVIEW, TestTags.NAVIGATION_OVERVIEW, onClick = map::showOverview)
     }
 }
 
