@@ -1,15 +1,20 @@
 package cn.anitabi.navigator.ui.home
 
+import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
@@ -22,17 +27,22 @@ import androidx.compose.ui.test.hasAnyChild
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.home.HomeFixture.fixture
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import kotlinx.coroutines.awaitCancellation
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -43,6 +53,13 @@ class HomeCardTest {
 
     /** What the window is told about the bars and the keyboard. */
     private var insets by mutableStateOf(windowInsets())
+
+    /** How often the keyboard was asked to go away. */
+    private var hidden = 0
+    private val keyboard = object : SoftwareKeyboardController {
+        override fun show() = Unit
+        override fun hide() { hidden++ }
+    }
 
     @Test
     fun aMessageLiesOnTopOfAFullyOpenCard() {
@@ -62,11 +79,60 @@ class HomeCardTest {
         assertTrue("$beside", beside.all { it < 0.2f })
     }
 
+    @Test
+    fun theSearchOpensFullyWhenTheKeyboardWouldCoverIt() {
+        val harness = HomeHarness()
+        show(harness)
+        listOf(PanelDetent.COLLAPSED, PanelDetent.HALF).forEach { detent ->
+            harness.open(DiscoveryPanel.Search)
+            composeRule.runOnIdle { harness.state = harness.state.withCard(detent) }
+            keyboardComesUp()
+            composeRule.waitUntil("open from $detent", 5_000) { harness.state.panel.presentation.detent == PanelDetent.EXPANDED }
+            composeRule.waitForIdle()
+            val free = composeRule.onNodeWithTag(TestTags.HOME).getUnclippedBoundsInRoot().bottom - KEYBOARD.dp
+            val field = composeRule.onNodeWithTag(TestTags.SEARCH_FIELD).assertIsDisplayed().getUnclippedBoundsInRoot()
+            val list = composeRule.onNodeWithTag(TestTags.SHEET_LIST).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue("$field above $free", field.bottom < free)
+            assertTrue("$list above $free", list.bottom <= free + 1.dp && list.bottom - list.top > 150.dp)
+
+            // The keyboard goes again and the card stays open.
+            insets = windowInsets()
+            composeRule.runOnIdle { assertEquals(PanelDetent.EXPANDED, harness.state.panel.presentation.detent) }
+        }
+    }
+
+    @Test
+    fun aKeyboardWithoutASearchMovesNoCard() {
+        val harness = HomeHarness()
+        show(harness)
+        keyboardComesUp()
+        composeRule.runOnIdle { assertEquals(PanelDetent.HALF, harness.state.panel.presentation.detent) }
+    }
+
+    @Test
+    fun aTapOnTheHandlePutsTheKeyboardAway() {
+        val harness = HomeHarness()
+        show(harness)
+        harness.open(DiscoveryPanel.Search)
+        composeRule.runOnIdle { hidden = 0 }
+        composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
+        composeRule.runOnIdle { assertEquals(1, hidden) }
+    }
+
+    private fun keyboardComesUp() {
+        assumeTrue("Before Android 11 the window can not be told of a keyboard", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+        insets = windowInsets(keyboard = KEYBOARD)
+    }
+
+    /** The phone's own keyboard stays away: the tests say themselves when there is one. */
+    @OptIn(ExperimentalComposeUiApi::class)
     private fun show(harness: HomeHarness, width: Int = 360, height: Int = 720) = composeRule.setContent {
         DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets)) {
-            CompositionLocalProvider(LocalDensity provides Density(1f)) {
-                AnitabiTheme(appearance = AppAppearance.LIGHT) {
-                    Box(Modifier.requiredSize(width.dp, height.dp)) { harness.Content(dark = false) }
+            InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) {
+                CompositionLocalProvider(LocalDensity provides Density(1f), LocalSoftwareKeyboardController provides keyboard) {
+                    AnitabiTheme(appearance = AppAppearance.LIGHT) {
+                        Box(Modifier.requiredSize(width.dp, height.dp)) { harness.Content(dark = false) }
+                    }
                 }
             }
         }
@@ -78,14 +144,16 @@ class HomeCardTest {
     private companion object {
         /** As high as the status bar around a camera hole. */
         const val STATUS_BAR = 40
+        const val KEYBOARD = 300
 
         /** A column of the capsule that is past its round corner and before its first letter. */
         const val BESIDE_THE_WORDS = 14
 
         val IS_READ_OUT = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
-        fun windowInsets(statusBar: Int = 0): WindowInsetsCompat = WindowInsetsCompat.Builder()
+        fun windowInsets(statusBar: Int = 0, keyboard: Int = 0): WindowInsetsCompat = WindowInsetsCompat.Builder()
             .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, statusBar, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, keyboard))
             .build()
     }
 }

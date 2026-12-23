@@ -108,6 +108,7 @@ fun MapHomeScreen(
         },
     ) {
         val wide = isSidePanel(maxWidth, maxHeight)
+        OpenForTyping(isTyping = panel == DiscoveryPanel.Search && !wide && isKeyboardUp(), actions.onDetent)
         val inTrip = if (showsTripRow(d.panel, wide)) ui.selection.selectedPointIds.size else 0
         val slots = savedLayer(holder, panel.key, layer.withTripRow(inTrip, actions.onOpenTrip))
         SheetScaffold(

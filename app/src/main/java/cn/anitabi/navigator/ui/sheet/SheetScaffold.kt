@@ -346,6 +346,12 @@ private fun CardBody(parts: SheetParts, modifier: Modifier, onFooterHeight: (Flo
 private fun ColumnScope.SheetHandle(detent: PanelDetent, onDetentChange: (PanelDetent) -> Unit) {
     val up = SheetStages.step(detent, 1)
     val down = SheetStages.step(detent, -1)
+    val keyboard = LocalSoftwareKeyboardController.current
+    // A tap moves the card as a finger does, so it ends the typing as well.
+    val moveTo = { stage: PanelDetent ->
+        keyboard?.hide()
+        onDetentChange(stage)
+    }
     Box(
         Modifier
             .align(Alignment.CenterHorizontally)
@@ -354,7 +360,7 @@ private fun ColumnScope.SheetHandle(detent: PanelDetent, onDetentChange: (PanelD
                 indication = null,
                 onClickLabel = if (detent == PanelDetent.EXPANDED) CommonCopy.COLLAPSE else CommonCopy.EXPAND,
                 role = Role.Button,
-            ) { onDetentChange(if (detent == PanelDetent.EXPANDED) PanelDetent.HALF else up) }
+            ) { moveTo(if (detent == PanelDetent.EXPANDED) PanelDetent.HALF else up) }
             .semantics {
                 contentDescription = SheetCopy.CARD
                 stateDescription = when (detent) {
@@ -363,8 +369,8 @@ private fun ColumnScope.SheetHandle(detent: PanelDetent, onDetentChange: (PanelD
                     PanelDetent.EXPANDED -> CommonCopy.UNFOLDED
                 }
                 customActions = listOfNotNull(
-                    CustomAccessibilityAction(CommonCopy.EXPAND) { onDetentChange(up); true }.takeIf { up != detent },
-                    CustomAccessibilityAction(CommonCopy.COLLAPSE) { onDetentChange(down); true }.takeIf { down != detent },
+                    CustomAccessibilityAction(CommonCopy.EXPAND) { moveTo(up); true }.takeIf { up != detent },
+                    CustomAccessibilityAction(CommonCopy.COLLAPSE) { moveTo(down); true }.takeIf { down != detent },
                 )
             }
             .padding(horizontal = Space.l, vertical = Space.s)
