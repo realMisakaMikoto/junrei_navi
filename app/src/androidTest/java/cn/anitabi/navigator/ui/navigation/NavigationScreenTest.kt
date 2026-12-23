@@ -502,7 +502,6 @@ class NavigationScreenTest {
         composeRule.onNodeWithText(ExternalMapCopy.CONFIRM_ARRIVAL).assertIsDisplayed().performClick()
 
         composeRule.runOnIdle { state = state.copy(progress = state.progress?.copy(state = NavigationState.NAVIGATING)) }
-        composeRule.mainClock.advanceTimeBy(A_MOMENT_MILLIS)
         assertEquals("the buttons keep their places", mapAppFirst.left, openMapApp.getUnclippedBoundsInRoot().left)
         openMapApp.performClick()
 

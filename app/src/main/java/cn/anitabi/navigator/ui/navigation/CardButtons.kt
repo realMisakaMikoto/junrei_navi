@@ -14,11 +14,19 @@ import cn.anitabi.navigator.ui.home.layers.hasSettledOn
 internal fun actionsMeantNow(plan: TourPlan, state: NavigationRuntimeState, actions: NavigationActions): NavigationActions =
     if (hasSettledOn(buttonsOf(plan, state))) actions else actions.withoutSteps()
 
-/** All that decides which buttons the card has. A trip in a map app has other ones for every step. */
-private fun buttonsOf(plan: TourPlan, state: NavigationRuntimeState): Any = listOf(
-    navigationKind(plan, state),
-    state.isRunning,
-    state.isTripOver,
-    isNearStop(plan, state),
-    state.progress?.state.takeIf { plan.externalMap != null },
-)
+/**
+ * All that decides which buttons the card has. A button that stays where it is and only gets another
+ * word is still the one that was meant.
+ */
+private fun buttonsOf(plan: TourPlan, state: NavigationRuntimeState): Any {
+    val kind = navigationKind(plan, state)
+    return listOf(
+        kind,
+        state.isRunning,
+        state.isTripOver,
+        // Near the place "到达" comes into the small card of a road. The other cards have it all the way.
+        kind == NavigationKind.ROAD && isNearStop(plan, state),
+        // A trip in a map app has one button for its next step at a place, and two on the way there.
+        kind == NavigationKind.EXTERNAL && state.progress?.state in ON_THE_WAY,
+    )
+}

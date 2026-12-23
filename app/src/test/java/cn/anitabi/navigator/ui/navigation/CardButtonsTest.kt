@@ -105,6 +105,39 @@ class CardButtonsTest {
         assertEquals(listOf("arrived", "arrived"), done)
     }
 
+    @Test
+    fun `a ride's card has its button all the way, so it takes a tap near the place as well`() = test { frame ->
+        val walks = NavigationFixtures.transitPlan(walk(500.0, to = a), walk(500.0, to = b))
+        state = running(walks, NavigationState.NAVIGATING).copy(remainingDistanceMeters = 700.0)
+        frame()
+        aMomentLater(frame)
+        state = state.copy(remainingDistanceMeters = 640.0)
+        frame()
+        actions.onArrived()
+        assertEquals(listOf("arrived"), done)
+    }
+
+    @Test
+    fun `a trip in a map app takes a tap as its button gets another word`() = test { frame ->
+        val inMapApp = running(road.forExternalMap(ExternalMapApp.GOOGLE_MAPS), NavigationState.NAVIGATING)
+        fun at(step: NavigationState) = inMapApp.copy(progress = inMapApp.progress?.copy(state = step))
+        state = inMapApp
+        frame()
+        aMomentLater(frame)
+        state = at(NavigationState.ARRIVING)
+        frame()
+        actions.externalTrip.onStep(HandoffMode.ARRIVE)
+        assertEquals("the app noticed the place just then", listOf("ARRIVE"), done)
+
+        state = at(NavigationState.DWELLING)
+        frame()
+        aMomentLater(frame)
+        state = at(NavigationState.NEXT_STOP)
+        frame()
+        actions.externalTrip.onStep(HandoffMode.NEXT)
+        assertEquals("the stay was over just then", listOf("ARRIVE", "NEXT"), done)
+    }
+
     private fun TestScope.aMomentLater(frame: () -> Unit) {
         advanceTimeBy(1_000)
         frame()

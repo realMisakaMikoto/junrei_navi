@@ -41,7 +41,8 @@ import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.planner.notificationSettingsIntent
 import cn.anitabi.navigator.ui.planner.overlaySettingsIntent
 
-private val ON_THE_WAY = setOf(NavigationState.NAVIGATING, NavigationState.ARRIVING)
+/** The states between two places, in which the same buttons stand under a trip in a map app. */
+internal val ON_THE_WAY = setOf(NavigationState.NAVIGATING, NavigationState.ARRIVING)
 
 /** What the card of a trip in a map app can ask for. */
 internal class ExternalTripActions(
