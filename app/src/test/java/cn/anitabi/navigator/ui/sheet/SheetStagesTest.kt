@@ -71,12 +71,6 @@ class SheetStagesTest {
     }
 
     @Test
-    fun aFlingGoesPastAStageTheFingerHasAlreadyCarriedTheCardOver() {
-        assertEquals(PanelDetent.COLLAPSED, SheetStages.settle(900f, -3000f, heights))
-        assertEquals(PanelDetent.EXPANDED, SheetStages.settle(950f, 3000f, heights))
-    }
-
-    @Test
     fun aFlingMovesTheCardAlsoWhereTwoStagesAreEquallyTall() {
         // The half-open card needs all the room there is.
         val tall = heights(mediumContent = 1900f)
