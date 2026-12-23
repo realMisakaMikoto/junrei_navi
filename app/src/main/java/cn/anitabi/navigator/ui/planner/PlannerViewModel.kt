@@ -443,13 +443,15 @@ class PlannerViewModel(
         persistDraftInputs()
     }
 
+    /** Plans the route anew in the order made by hand. A trip from here begins where the user is by now. */
     fun applyManualOrder() {
         val current = state.value
         if (current.isLoading || current.isSavedTrip) return
-        val plan = current.plan?.copy(isOrderByHand = true) ?: return
-        launchPlanning({ plan.copy(orderedPoints = current.draftOrder).forExternalMap() }) { isCurrent ->
+        var plan = current.plan?.copy(orderedPoints = current.draftOrder, isOrderByHand = true) ?: return
+        launchPlanning({ plan.forExternalMap() }) { isCurrent ->
             val draftRevision = matchingDraftRevision(current)
-            keepNewTrip(planner.rebuild(planningClock.leavingNow(plan), current.draftOrder), current, draftRevision, isCurrent)
+            if (current.startsHere) plan = plan.copy(initialStart = locationProvider.currentLocation())
+            keepNewTrip(planner.rebuild(planningClock.leavingNow(plan), plan.orderedPoints), current, draftRevision, isCurrent)
         }
     }
 

@@ -1,0 +1,164 @@
+package cn.anitabi.navigator.ui.planner
+
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.navigation.LocationServicesDisabledException
+import cn.anitabi.navigator.navigation.LocationUnavailableException
+import cn.anitabi.navigator.navigation.MissingLocationPermissionException
+import cn.anitabi.navigator.ui.copy.MessageCopy
+import cn.anitabi.navigator.ui.copy.RouteErrorCopy
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/** The places of a route that is there already are put in another order, and the route is made anew for it. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class NewOrderTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val fixture by lazy { PlannerFixture(scope) }
+    private val viewModel get() = fixture.viewModel
+    private val places = placesNorthOf(35.0, "a", "b", "c")
+    private val home = GeoPoint(35.0, 139.0)
+    private val station = GeoPoint(35.0, 139.02)
+
+    @Before
+    fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `a trip from here begins where the user is by now, and leads back there`() = runTest(dispatcher) {
+        for (mode in listOf(TravelMode.WALK, TravelMode.TRANSIT)) {
+            planFromHome(mode, EndPolicy.RETURN_TO_START)
+            val first = requireNotNull(fixture.state.plan)
+            assertEquals(home, first.initialStart)
+
+            fixture.position = { station }
+            val order = putLastFirst()
+
+            val plan = requireNotNull(fixture.state.plan)
+            assertNull("$mode", fixture.state.errorMessage)
+            assertEquals(order, plan.orderedPoints)
+            assertEquals(station, plan.initialStart)
+            assertEquals(station, plan.legs.first().from)
+            assertEquals(station, plan.legs.last().to)
+            assertEquals("It is still the same trip", first.id, plan.id)
+            assertEquals(station, fixture.stored(plan.id).storedTour.start)
+        }
+    }
+
+    @Test
+    fun `without a position it says so as it does for a new route, and what is there stays`() = runTest(dispatcher) {
+        planFromHome(TravelMode.WALK)
+        val before = requireNotNull(fixture.state.plan)
+        val asked = fixture.routes.requests
+        val cases = listOf(
+            MissingLocationPermissionException() to (PlannerProblem.START_LOCATION to RouteErrorCopy.NEED_LOCATION),
+            LocationServicesDisabledException() to (PlannerProblem.LOCATION_OFF to MessageCopy.LOCATION_OFF),
+            LocationUnavailableException("TEST_ONLY") to (PlannerProblem.NO_POSITION to RouteErrorCopy.NO_LOCATION),
+        )
+        viewModel.moveDraft(2, 0)
+        val order = fixture.state.draftOrder
+        for ((failure, expected) in cases) {
+            fixture.position = { throw failure }
+            viewModel.applyManualOrder()
+            advanceUntilIdle()
+
+            assertEquals(expected, fixture.state.problem to fixture.state.errorMessage)
+            assertEquals(before, fixture.state.plan)
+            assertEquals(order, fixture.state.draftOrder)
+            assertTrue("The new order can still be asked for", fixture.state.orderChanged)
+            assertNull("A map app does not know where the user is either", fixture.state.externalMapPlan)
+        }
+        assertEquals("No route is asked for from an old position", asked, fixture.routes.requests)
+
+        fixture.position = { station }
+        viewModel.applyManualOrder()
+        advanceUntilIdle()
+        assertEquals(station, fixture.state.plan?.initialStart)
+        assertEquals(order, fixture.state.plan?.orderedPoints)
+    }
+
+    @Test
+    fun `a map app that is offered instead begins where the user is too`() = runTest(dispatcher) {
+        planFromHome(TravelMode.WALK, EndPolicy.RETURN_TO_START)
+        fixture.position = { station }
+        fixture.routes.failure = ApiException.QuotaExhausted()
+        val order = putLastFirst()
+
+        val offered = requireNotNull(fixture.state.externalMapPlan)
+        assertEquals(station, offered.initialStart)
+        assertEquals(station, offered.legs.last().to)
+        assertEquals(order, offered.orderedPoints)
+
+        viewModel.useExternalMap()
+        advanceUntilIdle()
+        val kept = requireNotNull(fixture.state.plan)
+        fixture.position = { home }
+        viewModel.moveDraft(0, 1)
+        viewModel.applyManualOrder()
+        advanceUntilIdle()
+        assertEquals("A trip for a map app follows the user as well", home, fixture.state.plan?.initialStart)
+        assertEquals(kept.externalMap, fixture.state.plan?.externalMap)
+    }
+
+    @Test
+    fun `a trip that begins at one of its places asks for no position`() = runTest(dispatcher) {
+        viewModel.configure(ANIME, places)
+        viewModel.generate()
+        advanceUntilIdle()
+        viewModel.moveDraft(2, 1)
+        viewModel.applyManualOrder()
+        advanceUntilIdle()
+
+        assertEquals(listOf("a", "c", "b"), fixture.state.plan?.orderedPoints?.map(PilgrimagePoint::id))
+        assertEquals(places.first().coordinate, fixture.state.plan?.initialStart)
+        assertEquals(0, fixture.positionRequests)
+    }
+
+    private fun TestScope.planFromHome(mode: TravelMode, endPolicy: EndPolicy = EndPolicy.OPEN) {
+        fixture.position = { home }
+        viewModel.configure(ANIME, places)
+        viewModel.setMode(mode)
+        viewModel.setUseCurrentLocation()
+        viewModel.setEndPolicy(endPolicy)
+        viewModel.generate()
+        advanceUntilIdle()
+    }
+
+    /** Asks for the route once more with the last place in front, and tells that order. */
+    private fun TestScope.putLastFirst(): List<PilgrimagePoint> {
+        val before = fixture.state.draftOrder
+        viewModel.moveDraft(2, 0)
+        viewModel.applyManualOrder()
+        advanceUntilIdle()
+        return listOf(before.last()) + before.dropLast(1)
+    }
+
+    private companion object {
+        val ANIME = Anime(1, "TEST_ONLY")
+    }
+}
