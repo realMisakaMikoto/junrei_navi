@@ -119,7 +119,7 @@ internal fun BoxScope.NavigationOverlay(
     wide: Boolean,
     onBannerHeight: (Dp) -> Unit,
 ) {
-    val banner = navigationBanner(plan, state, rememberNewProblem(state.errorMessage))
+    val banner = navigationBanner(plan, state, rememberNewProblem(state.errorMessage), rememberNow())
     FloatingBanner(banner, insets, Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter), onBannerHeight)
     if (kind == NavigationKind.RECOVER) return
 
