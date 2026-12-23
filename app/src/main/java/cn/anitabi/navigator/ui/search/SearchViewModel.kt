@@ -188,7 +188,8 @@ class SearchViewModel(
         val drafts = draftRepository ?: return null
         val id = persistSelection() ?: return null
         drafts.flush(id)
-        return id
+        // The last place may have been taken away while they were stored.
+        return id.takeIf { it == drafts.state.value.draft?.draftId }
     }
 
     private fun persistSelection(): String? {

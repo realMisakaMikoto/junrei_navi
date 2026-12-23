@@ -145,8 +145,9 @@ fun AppShell(
 
     val openPlanner: () -> Unit = {
         scope.launch {
-            val draftId = searchViewModel.preparePlanner() ?: return@launch
             plannerViewModel.dropPreviewOfStartedTrip()
+            // Last, so that the planner opens with places that are still chosen.
+            val draftId = searchViewModel.preparePlanner() ?: return@launch
             controller.open(AppRoutes.planner(draftId))
         }
     }

@@ -128,9 +128,8 @@ class HomeAndBackTest {
     /** Back to the home screen, which shows the places of the draft, and into the planner from there. */
     private suspend fun TestScope.openFromHome(): PlannerDraft {
         goHome()
-        val draftId = requireNotNull(home.preparePlanner())
         viewModel.dropPreviewOfStartedTrip()
-        viewModel.restoreDraft(draftId)
+        viewModel.restoreDraft(requireNotNull(home.preparePlanner()))
         advanceUntilIdle()
         return draft
     }
