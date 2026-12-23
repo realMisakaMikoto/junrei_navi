@@ -193,10 +193,62 @@ class LaterStopsEditorTest {
         assertEquals("a place taken out can come back", listOf("third"), editor.state.value.addablePoints.map { it.id })
     }
 
-    private suspend fun begin(started: TourPlan = plan, available: List<PilgrimagePoint> = emptyList()) {
-        repository.save(started, onTheWay)
-        repository.noteRuntimeProgress(onTheWay)
-        NavigationRuntime.set(NavigationRuntimeState(plan = started, progress = onTheWay, isRunning = true))
+    @Test
+    fun `what was opened for one trip never changes another`() = runTest {
+        begin()
+        editor.remove("fourth")
+        val next = walkTo(placesNorthOf(2.0, "one", "two", "three")).copy(id = "next")
+        val underWay = onTheWay.copy(tourId = next.id)
+        repository.save(next, underWay)
+        repository.noteRuntimeProgress(underWay)
+        NavigationRuntime.set(NavigationRuntimeState(plan = next, progress = underWay, isRunning = true))
+
+        editor.save()
+
+        assertEquals(NavigationMessageCopy.EDIT_CLOSED, editor.state.value.errorMessage)
+        assertEquals(next, NavigationRuntime.state.value.plan)
+        assertEquals(next, repository.get(next.id)?.plan)
+        assertEquals("nothing was looked up", 0, routes.requests)
+    }
+
+    @Test
+    fun `a list closed while it is saved stays closed whatever becomes of it`() = runTest {
+        begin()
+        editor.move(index = 2, delta = -2)
+        saveWhile {
+            editor.close()
+            goOn(onTheWay.copy(legIndex = 1, completedPointIds = setOf("first")))
+        }
+        assertEquals("refused, and nobody is there to read it", ActiveTourEditUiState(), editor.state.value)
+
+        begin()
+        editor.move(index = 2, delta = -2)
+        saveWhile { editor.close() }
+        assertEquals(ActiveTourEditUiState(), editor.state.value)
+        assertEquals("what was asked for is kept", listOf("first", "fourth", "second", "third"), keptOrder())
+    }
+
+    @Test
+    fun `nothing changes in a list while it is saved`() = runTest {
+        begin()
+        editor.move(index = 2, delta = -2)
+        val sent = editor.state.value.futurePoints
+        saveWhile {
+            editor.remove("fourth")
+            editor.move(index = 0, delta = 1)
+            assertEquals(sent, editor.state.value.futurePoints)
+        }
+        assertEquals(listOf("first", "fourth", "second", "third"), keptOrder())
+    }
+
+    private suspend fun begin(
+        started: TourPlan = plan,
+        available: List<PilgrimagePoint> = emptyList(),
+        progress: NavigationProgress = onTheWay,
+    ) {
+        repository.save(started, progress)
+        repository.noteRuntimeProgress(progress)
+        NavigationRuntime.set(NavigationRuntimeState(plan = started, progress = progress, isRunning = true))
         editor.open(available)
     }
 

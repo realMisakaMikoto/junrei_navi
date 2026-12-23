@@ -36,6 +36,7 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.data.repository.SavedTour
+import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.navigation.ActiveNavigationStore
 import cn.anitabi.navigator.navigation.NavigationRuntime
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
@@ -210,21 +211,7 @@ class FrontendRemainingFlowsTest {
         )
         repository.save(plan, progress)
         val expected = requireNotNull(repository.get(plan.id))
-        val previousRuntime = NavigationRuntime.state.value
-        val previousActiveId = ActiveNavigationStore.get(application)
-        val store = ViewModelStore()
-        lateinit var viewModel: NavigationViewModel
-        try {
-            composeRule.runOnIdle {
-                // Skip startup recovery, then display a stopped no-leg recovery view: no SDK is created.
-                NavigationRuntime.set(NavigationRuntimeState(plan = plan, progress = progress, isRunning = true))
-                viewModel = NavigationViewModel(application, repository, application.container.tourPlanner)
-                store.put("remaining-editor", viewModel)
-                NavigationRuntime.update { it.copy(isRunning = false) }
-            }
-            composeRule.setContent {
-                AnitabiTheme { NavigationRoute(viewModel, plan.selectedPoints, onBack = {}) }
-            }
+        withStoppedTrip(repository, plan, progress) { viewModel ->
             // The dialog is private; enter through its real public ViewModel action, not reflection.
             composeRule.runOnIdle { viewModel.openFutureEditor(plan.selectedPoints) }
             composeRule.onNodeWithText(EDITOR_TITLE).assertIsDisplayed()
@@ -244,6 +231,47 @@ class FrontendRemainingFlowsTest {
             assertEquals(expected, repository.get(plan.id))
             composeRule.onNodeWithText(CANCEL).performClick()
             composeRule.runOnIdle { assertFalse(viewModel.editState.value.isOpen) }
+        }
+    }
+
+    @Test
+    fun futureEditorOfOneTripIsNotSeenOnTheNext() = runBlocking<Unit> {
+        val repository = repository()
+        val plan = fixturePlan()
+        val progress = NavigationProgress(tourId = plan.id, legIndex = -1, state = NavigationState.DWELLING)
+        repository.save(plan, progress)
+        withStoppedTrip(repository, plan, progress) { viewModel ->
+            composeRule.runOnIdle { viewModel.openFutureEditor(plan.selectedPoints) }
+            composeRule.onNodeWithText(EDITOR_TITLE).assertIsDisplayed()
+            val next = plan.copy(id = "synthetic-next")
+            composeRule.runOnIdle { NavigationRuntime.update { it.copy(plan = next, progress = progress.copy(tourId = next.id)) } }
+            composeRule.onNodeWithText(EDITOR_TITLE).assertDoesNotExist()
+        }
+    }
+
+    /** Shows the page of a trip that was stopped before it had a route: no map and no SDK is created for it. */
+    private suspend fun withStoppedTrip(
+        repository: TourRepository,
+        plan: TourPlan,
+        progress: NavigationProgress,
+        check: suspend (NavigationViewModel) -> Unit,
+    ) {
+        val previousRuntime = NavigationRuntime.state.value
+        val previousActiveId = ActiveNavigationStore.get(application)
+        val store = ViewModelStore()
+        lateinit var viewModel: NavigationViewModel
+        try {
+            composeRule.runOnIdle {
+                // A trip that seems to run keeps the model from looking for one to recover.
+                NavigationRuntime.set(NavigationRuntimeState(plan = plan, progress = progress, isRunning = true))
+                viewModel = NavigationViewModel(application, repository, application.container.tourPlanner)
+                store.put("remaining-editor", viewModel)
+                NavigationRuntime.update { it.copy(isRunning = false) }
+            }
+            composeRule.setContent {
+                AnitabiTheme { NavigationRoute(viewModel, plan.selectedPoints, onBack = {}) }
+            }
+            check(viewModel)
         } finally {
             composeRule.runOnIdle {
                 store.clear()

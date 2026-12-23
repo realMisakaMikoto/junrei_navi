@@ -70,21 +70,26 @@ fun NavigationRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val editState by viewModel.editState.collectAsStateWithLifecycle()
     val plan = state.plan
-    BackHandler { onBack(plan?.id) }
+    // The list of later places is part of this page: left open, it would lie on the page when it is next seen.
+    val leave: (String?) -> Unit = { tourId ->
+        viewModel.closeFutureEditor()
+        onBack(tourId)
+    }
+    BackHandler { leave(plan?.id) }
 
     if (plan == null) {
-        MissingNavigationState(state.errorMessage ?: NavigationCopy.NONE, onBack = { onBack(null) })
+        MissingNavigationState(state.errorMessage ?: NavigationCopy.NONE, onBack = { leave(null) })
         return
     }
     // Ended in the window over the map app or in the question on top of this page, not by a button here.
-    LaunchedEffect(plan.id) { endedExternalTrips.collect { ended -> if (ended == plan.id) onBack(ended) } }
+    LaunchedEffect(plan.id) { endedExternalTrips.collect { ended -> if (ended == plan.id) leave(ended) } }
     val startExternalTrip = rememberExternalTripStarter(onDenied = viewModel::permissionDenied)
     val canEditLaterStops = remember(plan, state.progress, availablePoints) { canEditLaterStops(state, availablePoints) }
     val actions = NavigationActions(
-        onBack = { onBack(plan.id) },
+        onBack = { leave(plan.id) },
         onStop = {
             viewModel.stop()
-            onBack(plan.id)
+            leave(plan.id)
         },
         onResume = rememberGoOn(viewModel, plan, needsPermission = state.needsLocationPermission),
         onArrived = viewModel::markArrived,
@@ -110,7 +115,7 @@ fun NavigationRoute(
         NavigationBackground(plan, state, kind, padding, map, settings.isHeadingUp)
     }
 
-    if (editState.isOpen) {
+    if (editState.isOpen && editState.tourId == plan.id) {
         FutureStopsEditor(
             state = editState,
             onDismiss = viewModel::closeFutureEditor,
