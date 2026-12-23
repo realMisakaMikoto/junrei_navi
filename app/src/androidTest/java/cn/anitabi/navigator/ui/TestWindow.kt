@@ -17,6 +17,10 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.pressBack
+import androidx.test.espresso.matcher.RootMatchers
+import androidx.test.espresso.matcher.ViewMatchers.isRoot
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import org.junit.Assert.assertTrue
 
@@ -46,6 +50,14 @@ internal fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
     val layouts = mutableListOf<TextLayoutResult>()
     performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
     return checkNotNull(layouts.singleOrNull()) { "There is no text to look at" }
+}
+
+/**
+ * Presses Back in the dialog on top. A dialog gets the focus a moment after it is drawn; until then
+ * Espresso picks the window below it, which will not have the focus again, and waits for that in vain.
+ */
+internal fun pressBackInDialog() {
+    onView(isRoot()).inRoot(RootMatchers.isDialog()).perform(pressBack())
 }
 
 /** A phone on which nothing can show a web page. */

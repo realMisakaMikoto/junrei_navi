@@ -320,7 +320,7 @@ class FrontendRemainingFlowsTest {
             composeRule.waitUntil(5_000) { requests.get() == 1 }
             composeRule.onNodeWithContentDescription(CLOSE_IMAGE).assertIsDisplayed()
             composeRule.onNode(isDialog()).captureFrontendReview("fullscreen-image", nativeWindow = true)
-            Espresso.pressBack()
+            pressBackInDialog()
             composeRule.onNodeWithContentDescription(CLOSE_IMAGE).assertDoesNotExist()
             composeRule.onNodeWithText("Open failed fixture image").performClick()
             composeRule.waitUntil(5_000) {

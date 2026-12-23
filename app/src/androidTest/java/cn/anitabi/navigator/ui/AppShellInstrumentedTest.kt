@@ -419,7 +419,10 @@ class AppShellInstrumentedTest {
                 composeRule.waitUntil(timeoutMillis = 10_000) {
                     composeRule.onAllNodes(stopNumber(2), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
                 }
-                composeRule.onAllNodes(stopNumber(1), useUnmergedTree = true).assertCountEquals(0)
+                // The place reached before that keeps its line and its number above the one that is left.
+                composeRule.onAllNodes(stopNumber(1), useUnmergedTree = true).assertCountEquals(1)
+                composeRule.onAllNodesWithText(NavigationCopy.STOP_DONE, useUnmergedTree = true).assertCountEquals(1)
+                composeRule.onAllNodes(stopNumber(2), useUnmergedTree = true).assertCountEquals(1)
 
                 // "结束" stops guidance; the trip waits in 我的行程, not on the home screen.
                 NavigationRuntime.set(stopped(running))
