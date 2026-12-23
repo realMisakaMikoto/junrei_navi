@@ -195,12 +195,15 @@ private fun NavigationBody(
                 saysLocalTime = rideNamesItsClock(plan, state, clock, rememberNow()),
             )
         }
-        OutlineButton(
-            NavigationCopy.REFRESH_TRANSIT,
-            onClick = actions.onRefreshTransit,
-            enabled = !state.isRerouting,
-            modifier = Modifier.fillMaxWidth().padding(top = Space.s),
-        )
+        // Only guidance can look up new times: on a trip that was stopped or is over the button did nothing.
+        if (isGuided) {
+            OutlineButton(
+                NavigationCopy.REFRESH_TRANSIT,
+                onClick = actions.onRefreshTransit,
+                enabled = !state.isRerouting,
+                modifier = Modifier.fillMaxWidth().padding(top = Space.s),
+            )
+        }
     }
     PlacesOfTrip(plan, state, actions.onEditFuture)
     if (!isInHeader) RouteCredits(plan, Modifier.padding(top = Space.l, bottom = Space.m))

@@ -238,6 +238,17 @@ class NavigationScreenTest {
     }
 
     @Test
+    fun onlyATripUnderWayCanLookUpNewTimes() {
+        state = riding()
+        show()
+        composeRule.onNodeWithText(NavigationCopy.REFRESH_TRANSIT).performScrollTo().assertIsDisplayed()
+
+        composeRule.runOnIdle { state = riding().copy(isRunning = false) }
+        composeRule.onNodeWithText(NavigationCopy.STOPS).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(NavigationCopy.REFRESH_TRANSIT).assertDoesNotExist()
+    }
+
+    @Test
     fun timesAreThoseOfThePlacesAndSaySoOnce() {
         val now = OffsetDateTime.now(ZoneOffset.UTC)
         state = riding(leaves = now.minusMinutes(5).toString(), arrives = now.plusMinutes(20).toString())
