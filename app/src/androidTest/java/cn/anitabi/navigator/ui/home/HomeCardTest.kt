@@ -38,6 +38,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.data.repository.PilgrimageData
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.HomeCopy
@@ -49,6 +53,7 @@ import cn.anitabi.navigator.ui.home.HomeFixture.POINTS_PER_SUBJECT
 import cn.anitabi.navigator.ui.home.HomeFixture.fixture
 import cn.anitabi.navigator.ui.home.HomeFixture.id
 import cn.anitabi.navigator.ui.home.HomeFixture.subjects
+import cn.anitabi.navigator.ui.search.RemoteWork
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
@@ -167,6 +172,27 @@ class HomeCardTest {
         composeRule.onNodeWithTag(TestTags.pointRow(first.last())).assertIsDisplayed()
         harness.openSpot(second)
         composeRule.onNodeWithTag(TestTags.pointRow(second.first())).assertIsDisplayed()
+    }
+
+    @Test
+    fun aWorkWithoutPlacesIsNotSaidToListThem() {
+        val work = Anime(7, "Synthetic work")
+        val place = PilgrimagePoint("a", "Synthetic place", GeoPoint(0.0, 0.0))
+        val harness = HomeHarness()
+        val answer = { points: List<PilgrimagePoint> ->
+            composeRule.runOnIdle {
+                harness.remoteWorks = mapOf(work.subjectId to RemoteWork(work, data = PilgrimageData(work, points, points.size)))
+            }
+        }
+        show(harness)
+        answer(emptyList())
+        harness.open(DiscoveryPanel.RemoteWork(work.subjectId))
+        composeRule.onNodeWithText(WorkCopy.NO_POINTS).assertIsDisplayed()
+        composeRule.onNodeWithText(WorkCopy.LIST_ONLY).assertDoesNotExist()
+
+        answer(listOf(place))
+        composeRule.onNodeWithText(place.name).assertIsDisplayed()
+        composeRule.onNodeWithText(WorkCopy.LIST_ONLY).assertIsDisplayed()
     }
 
     private fun keyboardComesUp() {

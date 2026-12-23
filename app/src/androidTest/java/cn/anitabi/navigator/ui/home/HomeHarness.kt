@@ -27,6 +27,7 @@ import cn.anitabi.navigator.ui.discovery.rescoped
 import cn.anitabi.navigator.ui.home.HomeFixture.fixture
 import cn.anitabi.navigator.ui.home.HomeFixture.selectionOf
 import cn.anitabi.navigator.ui.home.HomeFixture.subjects
+import cn.anitabi.navigator.ui.search.RemoteWork
 import cn.anitabi.navigator.ui.search.SearchUiState
 
 /** The home screen with a synthetic map and a small model behind it that answers its actions and counts them. */
@@ -40,6 +41,7 @@ internal class HomeHarness(
     var selectedIds by mutableStateOf(selected)
     var query by mutableStateOf("")
     var imagesEnabled by mutableStateOf(imagesEnabled)
+    var remoteWorks by mutableStateOf(emptyMap<Long, RemoteWork>())
     var addAllRequests = 0
     var planRequests = 0
     var retryRequests = 0
@@ -78,7 +80,7 @@ internal class HomeHarness(
         MapHomeScreen(
             ui = HomeUi(
                 discovery = state,
-                selection = selectionOf(selectedIds).copy(query = query),
+                selection = selectionOf(selectedIds).copy(query = query, remoteWorks = remoteWorks),
                 ongoing = ongoing,
                 imagesEnabled = imagesEnabled,
                 darkTheme = dark,
