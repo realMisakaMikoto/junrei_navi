@@ -165,6 +165,7 @@ class NavigationService : Service() {
             previousCleanup?.join()
             pendingSave?.join()
             if (generation != navigationGeneration) return@launch
+            putAwayOtherTrips(container.tourRepository, activeTourId)
             loadAndStart(activeTourId, generation)
         }
     }
@@ -296,7 +297,8 @@ class NavigationService : Service() {
             val previousSave = progressSaveJob
             progressSaveJob = serviceScope.launch {
                 previousSave?.join()
-                if (expectedGeneration != navigationGeneration) return@launch
+                // The last step of a trip that another one takes over from still counts for it.
+                if (expectedGeneration != navigationGeneration && heldTourId == currentPlan.id) return@launch
                 val committed = try {
                     container.tourRepository.saveProgressResultOnLatestPlan(
                         basePlan = currentPlan,

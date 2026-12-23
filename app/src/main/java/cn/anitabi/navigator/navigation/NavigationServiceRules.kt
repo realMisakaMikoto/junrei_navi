@@ -6,8 +6,10 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.data.repository.ProgressCommitResult
+import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
+import kotlinx.coroutines.CancellationException
 
 /** Whether a trip that is over and saved may be put away: it is still the one that runs, and nothing newer has begun. */
 internal fun shouldFinalizePersistedTerminalNavigation(
@@ -122,6 +124,22 @@ internal fun tripToStop(heldTourId: String?, shown: TourPlan?, rememberedTourId:
     heldTourId != null -> heldTourId
     shown != null -> shown.id.takeIf { shown.externalMap == null }
     else -> rememberedTourId
+}
+
+/**
+ * Comes before a service takes up the trip with [tourId]. Only one trip is under way at a time: any
+ * other is stored as if the user had ended it, so that it waits among the saved ones and does not
+ * begin again by itself when the app is next opened. That it cannot be written does not keep the
+ * new trip from beginning; a full storage is told as soon as that one has something to save.
+ */
+internal suspend fun putAwayOtherTrips(repository: TourRepository, tourId: String) {
+    try {
+        repository.stopOtherTrips(startedId = tourId)
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (_: Exception) {
+        // The next trip that begins puts them away.
+    }
 }
 
 /** What is shown once the service that had the trip with [tourId] is gone. */

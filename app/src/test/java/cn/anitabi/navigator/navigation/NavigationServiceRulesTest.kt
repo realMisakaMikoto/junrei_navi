@@ -5,9 +5,13 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.data.network.ApiHttpClient
 import cn.anitabi.navigator.data.repository.ProgressCommitResult
+import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
+import cn.anitabi.navigator.ui.planner.MemoryTourDao
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -49,6 +53,33 @@ class NavigationServiceRulesTest {
 
         val nothingShown = NavigationRuntimeState(isPreparing = true)
         assertEquals(NavigationRuntimeState(), navigationRuntimeAfterServiceEnded(nothingShown, "trip"))
+    }
+
+    @Test
+    fun `a trip that another one takes over from is not begun again when the app is next opened`() = runBlocking {
+        val dao = MemoryTourDao()
+        val repository = TourRepository(dao, ApiHttpClient.defaultJson)
+        repository.save(trip, NavigationProgress("trip", completedPointIds = setOf("a"), state = NavigationState.NAVIGATING))
+        repository.save(otherTrip)
+
+        putAwayOtherTrips(repository, "other")
+        repository.save(otherTrip, NavigationProgress("other", completedPointIds = setOf("a", "b"), state = NavigationState.COMPLETED))
+
+        val nextStart = TourRepository(dao, ApiHttpClient.defaultJson)
+        assertNull(loadNavigationRecoveryCandidate(storedActiveTourId = null, nextStart))
+        assertEquals(NavigationState.PLANNED, nextStart.get("trip")?.progress?.state)
+    }
+
+    @Test
+    fun `a full storage does not keep the next trip from beginning`() = runBlocking {
+        val dao = MemoryTourDao()
+        val repository = TourRepository(dao, ApiHttpClient.defaultJson)
+        repository.save(trip, NavigationProgress("trip", state = NavigationState.NAVIGATING))
+        dao.failWrites = true
+
+        putAwayOtherTrips(repository, "other")
+
+        assertEquals(NavigationState.NAVIGATING, repository.get("trip")?.progress?.state)
     }
 
     @Test

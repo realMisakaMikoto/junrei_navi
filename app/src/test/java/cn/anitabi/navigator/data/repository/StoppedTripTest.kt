@@ -11,6 +11,7 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.core.navigation.UNDER_WAY_STATES
 import cn.anitabi.navigator.data.network.ApiHttpClient
 import cn.anitabi.navigator.ui.planner.MemoryTourDao
 import kotlinx.coroutines.runBlocking
@@ -20,7 +21,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** What is stored of a trip when it is ended. */
+/** What is stored of a trip when it is ended, and of the others when one begins. */
 class StoppedTripTest {
     private val dao = MemoryTourDao()
     private var time = 1_000L
@@ -91,7 +92,7 @@ class StoppedTripTest {
         assertEquals(StoredRoutingError.REGION_UNRESOLVED, withoutMap.get("trip")?.routingError)
 
         assertEquals(NavigationState.PLANNED, withoutMap.stopTrip("trip")?.progress?.state)
-        assertNull("The next start of the app does not find it again", withoutMap.getMostRecentInStates(setOf(NavigationState.NAVIGATING)))
+        assertNull("The next start of the app does not find it again", withoutMap.getMostRecentInStates(UNDER_WAY_STATES))
     }
 
     @Test
@@ -127,6 +128,69 @@ class StoppedTripTest {
         assertThrows(IllegalStateException::class.java) { runBlocking { repository.stopTrip("trip") } }
         assertEquals(NavigationState.NAVIGATING, runBlocking { repository.get("trip") }?.storedTour?.navigationState)
     }
+
+    @Test
+    fun `when a trip begins every other one that is under way is ended`() = runBlocking {
+        UNDER_WAY_STATES.forEach { state ->
+            repository.save(trip("$state"), NavigationProgress("$state", completedPointIds = setOf("a"), state = state))
+        }
+        repository.save(trip("at its last place"), lastStay.copy(tourId = "at its last place"))
+        val pausedOnTheWay = NavigationProgress("in a map app", state = NavigationState.NAVIGATING, isPaused = true)
+        repository.save(trip("in a map app").forExternalMap(), pausedOnTheWay)
+        repository.save(trip("begins"), NavigationProgress("begins", state = NavigationState.NAVIGATING))
+
+        repository.stopOtherTrips("begins")
+
+        val stopped = UNDER_WAY_STATES.associate { "$it" to NavigationState.PLANNED } + mapOf(
+            "at its last place" to NavigationState.COMPLETED,
+            "in a map app" to NavigationState.PLANNED,
+            "begins" to NavigationState.NAVIGATING,
+        )
+        assertEquals(stopped, storedStates(repository))
+        assertEquals("As the next start of the app finds them", stopped, storedStates(repositoryAfterRestart()))
+        assertEquals("begins", repositoryAfterRestart().getMostRecentInStates(UNDER_WAY_STATES)?.plan?.id)
+        assertEquals(setOf("a"), repository.get("NAVIGATING")?.progress?.completedPointIds)
+        assertEquals(false, repository.get("in a map app")?.storedTour?.isPaused)
+    }
+
+    @Test
+    fun `a trip that another one takes over from keeps its day, its route and nothing that holds it`() = runBlocking {
+        val replaced = trip()
+        repository.save(replaced, onTheWay)
+        repository.noteRuntimeProgress(onTheWay)
+        time = 2_000L
+        repository.save(trip("begins"))
+
+        repository.stopOtherTrips("begins")
+
+        val record = repository.getSavedTrips().records.single { it.tour.plan.id == "trip" }
+        assertEquals("It was not used today", 1_000L, record.savedAtEpochMillis)
+        assertEquals(replaced, record.tour.plan)
+        assertTrue(repository.delete("trip"))
+    }
+
+    @Test
+    fun `trips that wait or are over and records that cannot be read are left alone`() = runBlocking {
+        repository.save(trip("waiting"), NavigationProgress("waiting", completedPointIds = setOf("a")))
+        repository.save(trip("over"), lastStay.copy(tourId = "over", state = NavigationState.ENDED))
+        repository.save(trip(), onTheWay)
+        val broken = requireNotNull(dao.entities["trip"]).copy(id = "broken", storedTourJson = "{\"schemaVersion\":2,")
+        dao.entities["broken"] = broken
+        repository.noteRuntimeProgress(NavigationProgress("begins"))
+        dao.writes = 0
+
+        repository.stopOtherTrips("begins")
+
+        assertEquals("only the one that was under way", 1, dao.writes)
+        assertEquals(broken, dao.entities["broken"])
+        val states = mapOf("waiting" to NavigationState.PLANNED, "over" to NavigationState.ENDED, "trip" to NavigationState.PLANNED)
+        assertEquals(states, storedStates(repository))
+        repository.save(trip("begins"))
+        assertEquals("The trip that begins stays in hand", false, repository.delete("begins"))
+    }
+
+    private suspend fun storedStates(repository: TourRepository): Map<String, NavigationState> =
+        repository.getSavedTours().associate { it.plan.id to it.storedTour.navigationState }
 
     private fun repositoryAfterRestart() = TourRepository(dao, ApiHttpClient.defaultJson, now = { time })
 

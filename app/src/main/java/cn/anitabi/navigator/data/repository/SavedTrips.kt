@@ -38,3 +38,10 @@ internal data class ProgressCommitResult(
     val plan: TourPlan,
     val progress: NavigationProgress,
 )
+
+/** How far the trip is that a service has in hand; its record follows a moment later. */
+internal data class RuntimeProgressStamp(
+    val tourId: String,
+    val progress: NavigationProgress,
+    val version: Long,
+)
