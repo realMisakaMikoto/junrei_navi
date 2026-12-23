@@ -30,6 +30,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -194,6 +195,19 @@ class LaterStopsEditorTest {
     }
 
     @Test
+    fun `a place taken out and put back is the one the trip has, however the work names it now`() = runTest {
+        val sameUnderItsWork = places[2].copy(name = "《TEST_ONLY》· third")
+        begin(available = listOf(sameUnderItsWork))
+        editor.remove("third")
+        editor.add("third")
+
+        editor.save()
+
+        assertNull(editor.state.value.errorMessage)
+        assertEquals(listOf("first", "second", "fourth", "third"), keptOrder())
+    }
+
+    @Test
     fun `what was opened for one trip never changes another`() = runTest {
         begin()
         editor.remove("fourth")
@@ -239,6 +253,39 @@ class LaterStopsEditorTest {
             assertEquals(sent, editor.state.value.futurePoints)
         }
         assertEquals(listOf("first", "fourth", "second", "third"), keptOrder())
+    }
+
+    @Test
+    fun `the places have the numbers of the map, also after the way was planned again`() = runTest {
+        begin()
+        assertEquals("heading for the first", 2, editor.state.value.firstNumber)
+
+        val left = plan.copy(orderedPoints = places.drop(2), legs = plan.legs.drop(2))
+        val headingForThird = onTheWay.copy(completedPointIds = setOf("first", "second"))
+        begin(left, progress = headingForThird)
+        assertEquals(listOf("fourth"), editor.state.value.futurePoints.map { it.id })
+        assertEquals(4, editor.state.value.firstNumber)
+
+        editor.remove("fourth")
+        editor.add("fourth")
+        assertEquals("whatever is done to the list", 4, editor.state.value.firstNumber)
+    }
+
+    @Test
+    fun `places to add are offered from the nearest to the way ahead on`() = runTest {
+        val far = PilgrimagePoint("far", "Far", GeoPoint(9.0, 139.0))
+        val beside = PilgrimagePoint("beside", "Beside", GeoPoint(1.025, 139.001))
+        val near = PilgrimagePoint("near", "Near", GeoPoint(1.025, 139.01))
+        begin(available = listOf(far, near, beside))
+
+        assertEquals(listOf("beside", "near", "far"), editor.state.value.addablePoints.map { it.id })
+        val meters = editor.state.value.metersFromRoute
+        assertEquals(111.0, requireNotNull(meters["beside"]), 1.0)
+        assertEquals(1_112.0, requireNotNull(meters["near"]), 2.0)
+
+        editor.remove("third")
+        val offered = editor.state.value.addablePoints.map { it.id }
+        assertEquals("a place taken out lies on the way", listOf("third", "beside", "near", "far"), offered)
     }
 
     private suspend fun begin(

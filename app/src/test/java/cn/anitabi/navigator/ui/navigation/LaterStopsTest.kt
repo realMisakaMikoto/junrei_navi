@@ -5,12 +5,15 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.ui.copy.FutureStopsCopy
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.a
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.b
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.leg
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.running
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.start
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -50,6 +53,14 @@ class LaterStopsTest {
         assertFalse("on the way back", canEdit(back, NavigationState.NAVIGATING, legIndex = 1, offered = listOf(another)))
         val waiting = trip.copy(legs = emptyList())
         assertFalse("before the route", canEdit(waiting, NavigationState.DWELLING, legIndex = -1, offered = listOf(another)))
+    }
+
+    @Test
+    fun `a place to add says how far it lies from the way`() {
+        assertEquals("离路线 320 米", offRoute(318.0))
+        assertEquals("离路线 1.2 公里", offRoute(1_234.0))
+        assertEquals("passed anyway", FutureStopsCopy.BESIDE_ROUTE, offRoute(12.0))
+        assertNull("there is no way yet", offRoute(null))
     }
 
     private fun canEdit(plan: TourPlan, state: NavigationState, legIndex: Int = 0, offered: List<PilgrimagePoint> = emptyList()) =

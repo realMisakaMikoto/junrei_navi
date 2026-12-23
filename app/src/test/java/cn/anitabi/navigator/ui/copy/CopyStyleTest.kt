@@ -71,6 +71,7 @@ class CopyStyleTest {
         "navAbout" to NavigationCopy.about(CommonCopy.duration(35)),
         "navBoardAt" to NavigationCopy.boardAt("海港站"),
         "navDone" to NavigationCopy.done(1, 3),
+        "editFromRoute" to FutureStopsCopy.fromRoute(CommonCopy.distance(320.0)),
         "guideArrive" to GuidanceCopy.arriveAt("海港站"),
         "guideWalk" to GuidanceCopy.walkTo("海港站"),
         "guideHead" to GuidanceCopy.headTo("海港站"),

@@ -5,6 +5,7 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.placesInOrder
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.stageOf
 import cn.anitabi.navigator.core.routing.ActiveTourEditException
@@ -13,6 +14,7 @@ import cn.anitabi.navigator.core.routing.editActiveTourFuture
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
+import cn.anitabi.navigator.ui.navigation.wayAhead
 import cn.anitabi.navigator.ui.planner.PlannerStorageException
 import cn.anitabi.navigator.ui.planner.plannerFailureMessage
 import kotlinx.coroutines.CancellationException
@@ -29,6 +31,10 @@ data class ActiveTourEditUiState(
     val availablePoints: List<PilgrimagePoint> = emptyList(),
     val lockedPointIds: Set<String> = emptySet(),
     val fixedEndPointId: String? = null,
+    /** The number the first of [futurePoints] has on the map and on the card. */
+    val firstNumber: Int = 1,
+    /** How far each of [availablePoints] lies from the way ahead, by its id; without an entry nobody knows. */
+    val metersFromRoute: Map<String, Double> = emptyMap(),
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
 ) {
@@ -66,7 +72,7 @@ internal class LaterStopsEditor(
     val state: StateFlow<ActiveTourEditUiState> = mutableState.asStateFlow()
 
     fun open(availablePoints: List<PilgrimagePoint>) {
-        mutableState.value = laterStops(NavigationRuntime.state.value, availablePoints) ?: return
+        mutableState.value = laterStopsNearestFirst(NavigationRuntime.state.value, availablePoints) ?: return
     }
 
     fun close() {
@@ -198,19 +204,38 @@ internal fun laterStops(runtime: NavigationRuntimeState, availablePoints: List<P
         plan.orderedPoints.indexOfFirst { it.id == target }.takeIf { it >= 0 } ?: return null
     }
     val locked = plan.orderedPoints.take(ahead + 1).mapTo(mutableSetOf()) { it.id } + progress.completedPointIds
+    val later = plan.orderedPoints.drop(ahead + 1)
     return ActiveTourEditUiState(
         isOpen = true,
         tourId = plan.id,
-        futurePoints = plan.orderedPoints.drop(ahead + 1),
-        availablePoints = (availablePoints + plan.selectedPoints).distinctBy(PilgrimagePoint::id).filterNot { it.id in locked },
+        futurePoints = later,
+        // The trip's own come first: a place taken out must come back as the one the trip has.
+        availablePoints = (plan.selectedPoints + availablePoints).distinctBy(PilgrimagePoint::id).filterNot { it.id in locked },
         lockedPointIds = locked,
         fixedEndPointId = plan.orderedPoints.lastOrNull()?.id?.takeIf { plan.endPolicy == EndPolicy.FIXED },
+        firstNumber = plan.placesInOrder(progress.completedPointIds).size - later.size + 1,
+    )
+}
+
+/**
+ * As [laterStops], with the places in the order of how near they lie to the way ahead. A work can
+ * have a thousand of them, so this is only done when the list is opened.
+ */
+private fun laterStopsNearestFirst(runtime: NavigationRuntimeState, availablePoints: List<PilgrimagePoint>): ActiveTourEditUiState? {
+    val later = laterStops(runtime, availablePoints) ?: return null
+    val way = wayAhead(runtime.plan ?: return null, runtime)
+    val meters = later.availablePoints
+        .mapNotNull { place -> way.metersTo(place.coordinate)?.let { place.id to it } }
+        .toMap()
+    return later.copy(
+        availablePoints = later.availablePoints.sortedBy { meters[it.id] ?: Double.POSITIVE_INFINITY },
+        metersFromRoute = meters,
     )
 }
 
 /** Keeps what the user did to the places that are still ahead, so that saving again is all there is to do. */
 private fun ActiveTourEditUiState.onWhatIsAheadNow(): ActiveTourEditUiState {
-    val ahead = laterStops(NavigationRuntime.state.value, availablePoints)?.takeIf { it.tourId == tourId }
+    val ahead = laterStopsNearestFirst(NavigationRuntime.state.value, availablePoints)?.takeIf { it.tourId == tourId }
         ?: return copy(isSaving = false, errorMessage = NavigationMessageCopy.EDIT_CLOSED)
     return ahead.copy(
         futurePoints = futurePoints.filterNot { it.id in ahead.lockedPointIds },

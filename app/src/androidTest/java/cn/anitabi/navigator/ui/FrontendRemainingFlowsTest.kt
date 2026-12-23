@@ -13,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
@@ -25,7 +24,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
@@ -215,6 +213,9 @@ class FrontendRemainingFlowsTest {
             // The dialog is private; enter through its real public ViewModel action, not reflection.
             composeRule.runOnIdle { viewModel.openFutureEditor(plan.selectedPoints) }
             composeRule.onNodeWithText(EDITOR_TITLE).assertIsDisplayed()
+            // One place is behind the user, so the numbers go on from there.
+            composeRule.onNode(hasText("2") and hasText(plan.orderedPoints.first().name)).assertExists()
+            composeRule.onNode(hasText("3") and hasText(fixedEnd.name)).assertExists()
             composeRule.onAllNodes(hasText(DELETE) and isEnabled()).assertCountEquals(1)
             composeRule.onAllNodes(hasText(DELETE) and !isEnabled()).assertCountEquals(1)
             composeRule.onNode(isDialog()).captureFrontendReview("future-editor-fixed-end", nativeWindow = true)

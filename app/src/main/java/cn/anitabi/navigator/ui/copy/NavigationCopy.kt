@@ -79,15 +79,23 @@ object NavigationCopy {
 object FutureStopsCopy {
     const val TITLE = "后续地点"
     const val LOCKED = "已到的地点和当前目标不能改"
-    const val ORDER = "后面的地点"
     const val EMPTY = "后面没有地点了"
     const val FIXED_END = "终点"
     const val UP = "上移"
     const val DOWN = "下移"
     const val ADDABLE = "可以加入的地点"
     const val ADD = "加入"
+    const val MORE = "看更多地点"
+
+    /** Said of a place the user comes past anyway. */
+    const val BESIDE_ROUTE = "就在路线旁"
     const val SAVE = "保存"
     const val SAVING = "保存中"
+
+    /** What takes the time while the change is saved. */
+    const val PLANNING = "正在规划新的路线"
+
+    fun fromRoute(distance: String) = "离路线 $distance"
 }
 
 object SavedTripCopy {
