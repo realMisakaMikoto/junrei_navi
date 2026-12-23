@@ -6,6 +6,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -77,6 +78,24 @@ internal class UpdateDownloader(private val client: OkHttpClient, private val di
         // Older releases, a stale target and stray files go; only this release's partial download stays.
         directory.listFiles()?.filter { it.name != partial.name }?.forEach { it.delete() }
         val resumeFrom = partial.length().takeIf { partial.isFile && it in 1 until release.sizeBytes } ?: 0L
+        try {
+            download(release, partial, resumeFrom, onProgress)
+        } catch (failure: UpdateException) {
+            // What had arrived earlier may be damaged, or be from an APK that was replaced under this
+            // version. Only a download in one go says something about the release itself.
+            if (resumeFrom == 0L || failure.failure != UpdateFailure.BROKEN_DOWNLOAD) throw failure
+            download(release, partial, resumeFrom = 0L, onProgress)
+        }
+        keep(release) ?: throw UpdateException(UpdateFailure.DOWNLOAD_FAILED, "Download not kept")
+    }
+
+    /** Fills [partial] from byte [resumeFrom] on, and deletes it when it is not what GitHub published. */
+    private suspend fun download(
+        release: AppRelease,
+        partial: File,
+        resumeFrom: Long,
+        onProgress: (Long) -> Unit,
+    ) = coroutineScope {
         if (resumeFrom == 0L) partial.delete()
         if (!hasRoomFor(release.sizeBytes - resumeFrom + SPACE_MARGIN_BYTES)) {
             throw UpdateException(UpdateFailure.NO_SPACE, "Not enough free storage")
@@ -98,7 +117,6 @@ internal class UpdateDownloader(private val client: OkHttpClient, private val di
             partial.delete()
             throw UpdateException(UpdateFailure.BROKEN_DOWNLOAD, "SHA-256 differs from GitHub's")
         }
-        keep(release) ?: throw UpdateException(UpdateFailure.DOWNLOAD_FAILED, "Download not kept")
     }
 
     private fun apkFile(release: AppRelease) = File(directory, ReleaseRules.apkName(release.version))

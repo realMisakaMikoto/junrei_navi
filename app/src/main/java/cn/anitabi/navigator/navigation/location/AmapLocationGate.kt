@@ -16,7 +16,9 @@ import kotlinx.coroutines.withContext
 /** Where the user's answer about AMap location is kept. Null means they were never asked. */
 interface AmapLocationConsentStore {
     fun amapLocationConsent(): Boolean?
-    fun setAmapLocationConsent(agreed: Boolean)
+
+    /** False when the phone could not keep it; the old answer stands then. */
+    fun setAmapLocationConsent(agreed: Boolean): Boolean
 }
 
 /** What is known when deciding whether AMap location may run. */
@@ -78,6 +80,9 @@ internal class AmapLocationController(
     var lastDecision = AmapGateDecision.OFF
         private set
 
+    /** An answer the phone could not keep. It counts until the app ends, and the next start asks again. */
+    private var unkeptAnswer: Boolean? = null
+
     init {
         if (keyConfigured) scope.launch {
             tracker.running.collectLatest { running ->
@@ -93,11 +98,23 @@ internal class AmapLocationController(
         }
     }
 
-    fun consent(): Boolean? = store.amapLocationConsent()
+    fun consent(): Boolean? = unkeptAnswer ?: store.amapLocationConsent()
 
-    /** The user's answer, from the one-time question or from the settings switch. */
+    /** The user's answer to the one-time question. */
     fun answer(agreed: Boolean) {
-        store.setAmapLocationConsent(agreed)
+        unkeptAnswer = agreed.takeUnless { store.setAmapLocationConsent(agreed) }
+        follow(agreed)
+    }
+
+    /** The switch in the settings. False when the phone could not keep it: then nothing changes. */
+    fun change(agreed: Boolean): Boolean {
+        if (!store.setAmapLocationConsent(agreed)) return false
+        unkeptAnswer = null
+        follow(agreed)
+        return true
+    }
+
+    private fun follow(agreed: Boolean) {
         if (!agreed) {
             apply(AmapGateDecision.OFF)
             onWithdrawn()
@@ -113,7 +130,7 @@ internal class AmapLocationController(
         apply(decideAmapLocation(AmapGateInput(
             keyConfigured = keyConfigured,
             hasLocationPermission = hasLocationPermission(),
-            consent = store.amapLocationConsent(),
+            consent = consent(),
             region = region,
             networkCountryIso = networkCountryIso(),
         )))

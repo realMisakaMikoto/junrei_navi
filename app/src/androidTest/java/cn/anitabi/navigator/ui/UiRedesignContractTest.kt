@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
@@ -236,6 +237,18 @@ class UiRedesignContractTest {
     }
 
     @Test
+    fun settingsScreen_showsTheOldStateOfASwitchThePhoneCouldNotKeep() {
+        val controller = TelemetryConsentController(FakeTelemetryConsentStore(hasRoom = false), FakeTelemetryRuntime())
+        composeRule.setContent {
+            AnitabiTheme { SettingsScreen(onBack = {}, telemetryConsentController = controller) }
+        }
+
+        composeRule.onNodeWithText(SettingsCopy.ANALYTICS).performScrollTo().assertIsOff().performClick()
+        composeRule.onNodeWithText(SettingsCopy.NOT_KEPT).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.ANALYTICS).assertIsOff()
+    }
+
+    @Test
     fun settingsScreen_creditsTheMapAndEveryRouteSource() {
         val controller = TelemetryConsentController(FakeTelemetryConsentStore(), FakeTelemetryRuntime())
         composeRule.setContent {
@@ -446,17 +459,19 @@ class UiRedesignContractTest {
         )
     }
 
-    private class FakeTelemetryConsentStore : TelemetryConsentStore {
+    private class FakeTelemetryConsentStore(private val hasRoom: Boolean = true) : TelemetryConsentStore {
         var consent = TelemetryConsent()
 
         override fun telemetryConsent(): TelemetryConsent = consent
 
-        override fun setAnalyticsConsent(enabled: Boolean) {
-            consent = consent.copy(analyticsEnabled = enabled)
+        override fun setAnalyticsConsent(enabled: Boolean): Boolean {
+            if (hasRoom) consent = consent.copy(analyticsEnabled = enabled)
+            return hasRoom
         }
 
-        override fun setCrashlyticsConsent(enabled: Boolean) {
-            consent = consent.copy(crashlyticsEnabled = enabled)
+        override fun setCrashlyticsConsent(enabled: Boolean): Boolean {
+            if (hasRoom) consent = consent.copy(crashlyticsEnabled = enabled)
+            return hasRoom
         }
     }
 

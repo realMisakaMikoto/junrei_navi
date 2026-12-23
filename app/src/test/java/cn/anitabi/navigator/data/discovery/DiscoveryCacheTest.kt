@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.data.discovery
 
 import java.io.File
+import java.io.IOException
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -55,6 +56,41 @@ class DiscoveryCacheTest {
         assertFalse(cache.read()!!.detailsCurrent)
     }
 
+    /** Half a list would fill the storage, and then no trip and no setting could be kept either. */
+    @Test fun aWriteThatFailsHalfWayGivesTheSpaceBack() {
+        val cache = FileDiscoveryCache(temporary.root)
+        val first = DiscoveryParser.index(indexFixture())
+        cache.write(first)
+        val next = largeSnapshot()
+        val full = next.copy(points = object : AbstractList<DiscoveryPoint>() {
+            override val size = next.points.size
+            override fun get(index: Int): DiscoveryPoint {
+                if (index == size / 2 && pending().length() > 0) throw IOException("Synthetic full storage")
+                return next.points[index]
+            }
+        })
+        assertThrows(IOException::class.java) { cache.write(full) }
+        assertEquals(listOf("current.json"), File(temporary.root, "discovery").list()!!.toList())
+        assertEquals(first, cache.read())
+    }
+
+    @Test fun aWriteThatCannotTakeItsPlaceGivesTheSpaceBack() {
+        val cache = FileDiscoveryCache(temporary.root)
+        val first = DiscoveryParser.index(indexFixture())
+        cache.write(first)
+        File(temporary.root, "discovery/previous.json/occupied").mkdirs()
+        assertThrows(IOException::class.java) { cache.write(DiscoveryParser.index(indexFixture(modified = 200))) }
+        assertFalse(pending().exists())
+        assertEquals(first, cache.read())
+    }
+
+    @Test fun whatAWriteLeftThatEndedWithTheAppIsRemoved() {
+        FileDiscoveryCache(temporary.root).write(DiscoveryParser.index(indexFixture()))
+        pending().writeText("half a list")
+        assertNotNull(FileDiscoveryCache(temporary.root).read())
+        assertFalse(pending().exists())
+    }
+
     @Test fun textThatSpansStreamBuffersSurvivesARoundTrip() {
         val cache = FileDiscoveryCache(temporary.root)
         val snapshot = largeSnapshot()
@@ -79,6 +115,8 @@ class DiscoveryCacheTest {
         // The decoded places are allocated either way: about 3 times the size streamed, 10 times through a string.
         assertTrue("read allocated $read bytes for a $size byte file", read < size * 5)
     }
+
+    private fun pending() = File(temporary.root, "discovery/pending.json")
 
     private fun largeSnapshot(): DiscoverySnapshot {
         val index = DiscoveryParser.index(indexFixture(count = 2_000, pageSize = 50))

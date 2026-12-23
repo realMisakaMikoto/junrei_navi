@@ -78,6 +78,13 @@ fun MapHomeRoute(
     }
 
     val snapshot = state.data.snapshot
+    val workOnMap = workNowOnMap(panel, selected.remoteWorks, snapshot)
+    LaunchedEffect(workOnMap) {
+        if (workOnMap != null) {
+            viewModel.backPanel()
+            viewModel.openSubject(workOnMap)
+        }
+    }
     val togglePoint: (DiscoveryPoint) -> Unit = { point ->
         snapshot?.subjects?.find { it.id == point.subjectId }?.let { subject ->
             selection.toggleDiscoveryPoint(subject.anime, point.toPilgrimagePoint().copy(id = point.rawId))

@@ -52,7 +52,8 @@ fun SettingsScreen(
     onUpdate: (() -> Unit)? = null,
     /** Whether the user agreed to AMap location; null on a build that cannot use it, which hides the switch. */
     amapLocationEnabled: Boolean? = null,
-    onAmapLocationChange: (Boolean) -> Unit = {},
+    /** Returns false when the phone could not keep it. */
+    onAmapLocationChange: (Boolean) -> Boolean = { true },
     routeSource: RouteSource = RouteSource.OFFICIAL,
     onRouteService: () -> Unit = {},
 ) {
@@ -116,20 +117,22 @@ fun SettingsScreen(
 
 /** What may leave the phone: nothing of it before the user has said yes. */
 @Composable
-private fun PrivacySection(controller: TelemetryConsentController, amapEnabled: Boolean?, onAmapChange: (Boolean) -> Unit) {
+private fun PrivacySection(controller: TelemetryConsentController, amapEnabled: Boolean?, onAmapChange: (Boolean) -> Boolean) {
     var telemetry by remember(controller) { mutableStateOf(controller.currentConsent()) }
+    var isKept by rememberSaveable { mutableStateOf(true) }
     SectionTitle(SettingsCopy.PRIVACY)
     RowGroup {
         SwitchRow(SettingsCopy.ANALYTICS, telemetry.analyticsEnabled, { enabled ->
-            controller.setAnalyticsConsent(enabled)
-            telemetry = telemetry.copy(analyticsEnabled = enabled)
+            isKept = controller.setAnalyticsConsent(enabled)
+            telemetry = controller.currentConsent()
         })
         SwitchRow(SettingsCopy.CRASH_REPORTS, telemetry.crashlyticsEnabled, { enabled ->
-            controller.setCrashlyticsConsent(enabled)
-            telemetry = telemetry.copy(crashlyticsEnabled = enabled)
+            isKept = controller.setCrashlyticsConsent(enabled)
+            telemetry = controller.currentConsent()
         })
-        if (amapEnabled != null) SwitchRow(SettingsCopy.AMAP_LOCATION, amapEnabled, onAmapChange)
+        if (amapEnabled != null) SwitchRow(SettingsCopy.AMAP_LOCATION, amapEnabled, { isKept = onAmapChange(it) })
     }
+    if (!isKept) NotKeptNotice()
 }
 
 /** What keeps guidance going. The first row leads out of the app; back from there it says what is allowed now. */

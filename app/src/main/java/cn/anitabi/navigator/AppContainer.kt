@@ -11,6 +11,7 @@ import cn.anitabi.navigator.data.network.backend.OwnServerRoutesApi
 import cn.anitabi.navigator.data.network.backend.RoutesApi
 import cn.anitabi.navigator.data.network.backend.SelectedRoutesApi
 import cn.anitabi.navigator.data.network.backend.createOwnServerHttpClient
+import cn.anitabi.navigator.data.network.backend.createRouteServerHttpClient
 import cn.anitabi.navigator.data.network.bangumi.BangumiApi
 import cn.anitabi.navigator.data.network.direct.AmapClient
 import cn.anitabi.navigator.data.network.direct.DirectRoutesApi
@@ -167,7 +168,7 @@ class AppContainer internal constructor(
         source = appSettingsStore::routeSource,
         official = {
             BackendApi(
-                httpClient = httpClient,
+                httpClient = createRouteServerHttpClient(createAppUserAgentInterceptor(), json),
                 tokenProvider = FirebaseAnonymousTokenProvider(),
                 json = json,
                 regionDataVersion = regionDataVersion,

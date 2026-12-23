@@ -20,9 +20,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.PageBar
 import cn.anitabi.navigator.ui.design.PageTitle
 import cn.anitabi.navigator.ui.design.Space
@@ -64,3 +69,11 @@ internal fun SettingsPage(
         }
     }
 }
+
+/**
+ * Stands under the rows where the phone could not keep a change. It is read out as well: the row
+ * itself looks and sounds as if nothing had been tapped.
+ */
+@Composable
+internal fun NotKeptNotice() =
+    Notice(SettingsCopy.NOT_KEPT, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, warning = true)

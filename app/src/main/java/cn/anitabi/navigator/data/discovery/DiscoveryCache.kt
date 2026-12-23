@@ -41,6 +41,8 @@ class FileDiscoveryCache(
         val reading = trace.begin(DiscoveryLoadPhase.CACHE_READ)
         trace.increment(DiscoveryLoadCounter.CACHE_READ_BYTES, 0)
         readFailure = null
+        // Left behind when the app was ended in the middle of a write.
+        pending.delete()
         val snapshot = readFile(current) ?: readFile(previous)?.copy(endVersionVerified = false)
         val outcome = when {
             snapshot != null -> DiscoveryLoadOutcome.OBSERVED
@@ -84,6 +86,9 @@ class FileDiscoveryCache(
                 else -> DiscoveryLoadError.INVALID_DATA
             })
             throw failure
+        } finally {
+            // Half a list is as large as the space that was left, and trips and settings need that space.
+            pending.delete()
         }
     }
 

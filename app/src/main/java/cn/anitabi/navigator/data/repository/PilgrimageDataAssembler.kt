@@ -14,12 +14,12 @@ fun assemblePilgrimageData(
     val points = detailDtos.mapNotNull(AnitabiPointDto::toPilgrimagePointOrNull)
     val warnings = buildSet {
         if (points.size < detailDtos.size) add(PilgrimageWarning.INVALID_COORDINATES_SKIPPED)
-        if (points.size < lite.pointsLength) add(PilgrimageWarning.PARTIAL_DATA)
+        if (lite.pointsLength == null || points.size < lite.pointsLength) add(PilgrimageWarning.PARTIAL_DATA)
     }
     return PilgrimageData(
         anime = lite.toAnime(),
         points = points,
-        expectedPointCount = lite.pointsLength,
+        expectedPointCount = lite.pointsLength ?: points.size,
         warnings = warnings,
     )
 }
@@ -66,6 +66,7 @@ data class PilgrimageData(
 
 @Serializable
 enum class PilgrimageWarning {
+    /** The answer gave fewer places than it announced, or did not announce how many there are. */
     PARTIAL_DATA,
     INVALID_COORDINATES_SKIPPED,
 }

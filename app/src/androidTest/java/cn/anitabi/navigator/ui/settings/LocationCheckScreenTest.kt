@@ -207,8 +207,8 @@ class LocationCheckScreenTest {
 
     private class SilentConsentStore : TelemetryConsentStore {
         override fun telemetryConsent() = TelemetryConsent()
-        override fun setAnalyticsConsent(enabled: Boolean) = Unit
-        override fun setCrashlyticsConsent(enabled: Boolean) = Unit
+        override fun setAnalyticsConsent(enabled: Boolean) = true
+        override fun setCrashlyticsConsent(enabled: Boolean) = true
     }
 
     private class SilentTelemetryRuntime : TelemetryRuntime {
