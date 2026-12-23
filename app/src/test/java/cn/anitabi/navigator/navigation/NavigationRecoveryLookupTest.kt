@@ -203,8 +203,10 @@ class NavigationRecoveryLookupTest {
         val recovered = runtimeState("tour", NavigationState.DWELLING, isRunning = false)
         val running = runtimeState("tour", NavigationState.NEXT_STOP, isRunning = true)
         val newerIdle = runtimeState("tour", NavigationState.NEXT_STOP, isRunning = false)
+        val preparing = navigationRuntimeWhilePreparing(NavigationRuntimeState(), requireNotNull(newerIdle.plan))
 
         assertEquals(running, navigationRuntimeAfterColdRecovery(running, recovered))
+        assertEquals("a service is busy with it", preparing, navigationRuntimeAfterColdRecovery(preparing, recovered))
         assertEquals(newerIdle, navigationRuntimeAfterColdRecovery(newerIdle, recovered))
         assertEquals(recovered, navigationRuntimeAfterColdRecovery(NavigationRuntimeState(), recovered))
     }

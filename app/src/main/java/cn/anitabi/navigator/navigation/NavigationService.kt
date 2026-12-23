@@ -56,6 +56,9 @@ class NavigationService : Service() {
     private var stopping = false
     private var navigationGeneration = 0L
 
+    /** The newest command. Stopping by it leaves the service up when another one is already on its way. */
+    private var lastStartId = 0
+
     private data class PersistedNavigationStop(
         val plan: TourPlan,
         val progress: NavigationProgress,
@@ -70,17 +73,23 @@ class NavigationService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         when (intent?.action) {
             ACTION_STOP -> stopNavigation()
             ACTION_MANUAL_ARRIVAL -> processUpdate(engine?.manualArrival())
             ACTION_LEAVE_STOP -> processUpdate(engine?.leaveStop())
             ACTION_REFRESH_TRANSIT -> refreshTransitRoute()
-            ACTION_START -> startNavigation(intent.getStringExtra(EXTRA_TOUR_ID), startId)
-            ACTION_RELOAD_TOUR -> reloadNavigation(intent, startId)
-            else -> ActiveNavigationStore.get(this)?.let { startNavigation(it, startId) } ?: stopSelf(startId)
+            ACTION_START -> startNavigation(intent.getStringExtra(EXTRA_TOUR_ID))
+            ACTION_RELOAD_TOUR -> reloadNavigation(intent)
+            else -> ActiveNavigationStore.get(this)?.let(::startNavigation)
         }
+        // Nothing to go on with, or a button that was still on screen after its trip had ended.
+        if (isIdle) stopSelf(lastStartId)
         return START_STICKY
     }
+
+    private val isIdle: Boolean
+        get() = engine == null && loadJob?.isActive != true && cleanupJob?.isActive != true
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -108,38 +117,26 @@ class NavigationService : Service() {
         cleanupJob?.cancel()
         voice.close()
         plan?.id?.let { container.tourRepository.clearRuntimeProgress(it) }
-        NavigationRuntime.update { it.copy(isRunning = false, isRerouting = false) }
+        NavigationRuntime.update { it.copy(isRunning = false, isRerouting = false, isPreparing = false) }
         serviceScope.cancel()
         super.onDestroy()
     }
 
-    private fun reloadNavigation(intent: Intent, startId: Int) {
+    private fun reloadNavigation(intent: Intent) {
         val tourId = intent.getStringExtra(EXTRA_TOUR_ID)
         supersedePendingReload()
         pendingReload = tourId?.let { PendingReload.from(intent, it) }
-        startNavigation(tourId, startId, preservePendingReload = true)
+        startNavigation(tourId, preservePendingReload = true)
     }
 
-    private fun startNavigation(
-        tourId: String?,
-        startId: Int? = null,
-        preservePendingReload: Boolean = false,
-    ) {
+    private fun startNavigation(tourId: String?, preservePendingReload: Boolean = false) {
         if (!preservePendingReload) supersedePendingReload()
+        if (!comeToForeground()) return
         val activeTourId = tourId ?: ActiveNavigationStore.get(this)
         if (activeTourId == null) {
             failAndStop(NavigationMessageCopy.NO_TRIP)
             return
         }
-        if (!AndroidLocationProvider.hasLocationPermission(this)) {
-            stopAfterForegroundPromotionFailure(PermissionCopy.NAV_LOCATION, startId)
-            return
-        }
-        val promoted = tryLocationForegroundPromotion(
-            promote = { startForeground(NOTIFICATION_ID, notification(NavigationMessageCopy.PREPARING)) },
-            onFailure = { stopAfterForegroundPromotionFailure(NavigationMessageCopy.REOPEN_APP, startId) },
-        )
-        if (!promoted) return
         val generation = ++navigationGeneration
         stopping = false
         loadingTourId = activeTourId
@@ -166,6 +163,21 @@ class NavigationService : Service() {
             if (generation != navigationGeneration) return@launch
             loadAndStart(activeTourId, generation)
         }
+    }
+
+    /**
+     * Comes before anything else a start brings: Android ends the app when a service that was
+     * started for the foreground does not get there. False when it may not, and then it stops.
+     */
+    private fun comeToForeground(): Boolean {
+        val isAllowed = AndroidLocationProvider.hasLocationPermission(this)
+        val isPromoted = tryLocationForegroundPromotion(
+            promote = { startForeground(NOTIFICATION_ID, notification(NavigationMessageCopy.PREPARING)) },
+            onFailure = { stopAfterForegroundPromotionFailure(isAllowed) },
+        )
+        // Before Android 14 it gets there without the permission as well, only no position would ever come.
+        if (isPromoted && !isAllowed) stopAfterForegroundPromotionFailure(isAllowed = false)
+        return isPromoted && isAllowed
     }
 
     private suspend fun loadAndStart(tourId: String?, generation: Long) {
@@ -379,11 +391,11 @@ class NavigationService : Service() {
                 instruction = "",
                 isRunning = false,
                 isRerouting = false,
+                isPreparing = false,
                 errorMessage = NavigationMessageCopy.PROGRESS_NOT_SAVED,
             )
         }
-        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-        stopSelf()
+        leaveForeground()
     }
 
     private suspend fun rerouteFrom(
@@ -540,6 +552,9 @@ class NavigationService : Service() {
                 instruction = NavigationMessageCopy.STOPPING,
                 isRunning = false,
                 isRerouting = false,
+                isPreparing = false,
+                errorMessage = null,
+                needsLocationPermission = false,
             )
         }
         val pendingSave = progressSaveJob
@@ -583,10 +598,7 @@ class NavigationService : Service() {
                     }
                 }
             } finally {
-                if (generation == navigationGeneration) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                }
+                if (generation == navigationGeneration) leaveForeground()
             }
         }
     }
@@ -639,8 +651,7 @@ class NavigationService : Service() {
             delay(2_000L)
             voice.letFinish()
             if (expectedGeneration != navigationGeneration) return@launch
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            leaveForeground()
         }
     }
 
@@ -702,10 +713,7 @@ class NavigationService : Service() {
                         }
                     }
                 },
-                stopService = {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                },
+                stopService = ::leaveForeground,
             )
         }
     }
@@ -742,7 +750,12 @@ class NavigationService : Service() {
         return builder.build()
     }
 
-    private fun stopAfterForegroundPromotionFailure(message: String, startId: Int?) {
+    private fun leaveForeground() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(lastStartId)
+    }
+
+    private fun stopAfterForegroundPromotionFailure(isAllowed: Boolean) {
         ++navigationGeneration
         stopping = true
         pendingReload?.failed()
@@ -754,9 +767,11 @@ class NavigationService : Service() {
         reroute?.cancel()
         reroute = null
         engine = null
-        NavigationRuntime.update { navigationRuntimeAfterForegroundPromotionFailure(it, message) }
-        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-        if (startId == null) stopSelf() else stopSelf(startId)
+        val message = if (isAllowed) NavigationMessageCopy.REOPEN_APP else PermissionCopy.NAV_LOCATION
+        NavigationRuntime.update {
+            navigationRuntimeAfterForegroundPromotionFailure(it, message, needsLocationPermission = !isAllowed)
+        }
+        leaveForeground()
     }
 
     private fun servicePendingIntent(requestCode: Int, action: String): PendingIntent = PendingIntent.getService(

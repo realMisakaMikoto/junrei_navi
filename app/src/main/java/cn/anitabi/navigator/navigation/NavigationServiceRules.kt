@@ -3,6 +3,7 @@ package cn.anitabi.navigator.navigation
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 
 /** Whether a trip that is over and saved may be put away: it is still the one that runs, and nothing newer has begun. */
 internal fun shouldFinalizePersistedTerminalNavigation(
@@ -55,25 +56,63 @@ internal fun navigationRuntimeAfterFailure(
     currentPlan: TourPlan?,
     progress: NavigationProgress?,
     message: String,
+    needsLocationPermission: Boolean = false,
 ): NavigationRuntimeState = previous.copy(
     plan = currentPlan ?: previous.plan,
     progress = if (currentPlan != null) progress else previous.progress,
     instruction = "",
     isRunning = false,
     isRerouting = false,
+    isPreparing = false,
     errorMessage = message,
+    needsLocationPermission = needsLocationPermission,
 )
 
 /** As [navigationRuntimeAfterFailure], for a service that could not even begin. */
 internal fun navigationRuntimeAfterForegroundPromotionFailure(
     previous: NavigationRuntimeState,
     message: String,
+    needsLocationPermission: Boolean = false,
 ): NavigationRuntimeState = previous.copy(
     instruction = "",
     isRunning = false,
     isRerouting = false,
+    isPreparing = false,
     errorMessage = message,
+    needsLocationPermission = needsLocationPermission,
 )
+
+/**
+ * What is shown of [plan] from the tap that starts it until guidance runs: its places, and in
+ * [instruction] what the app is busy with. Without [progress] it is what is known of the trip already.
+ */
+internal fun navigationRuntimeWhilePreparing(
+    previous: NavigationRuntimeState,
+    plan: TourPlan,
+    progress: NavigationProgress? = null,
+    instruction: String = NavigationMessageCopy.PREPARING,
+): NavigationRuntimeState = NavigationRuntimeState(
+    plan = plan,
+    progress = progress ?: previous.progressOf(plan),
+    instruction = instruction,
+    isPreparing = true,
+).withPositionOf(previous)
+
+/** What is shown of [plan] when its service was not started: the trip as it was, and in [message] why it waits. */
+internal fun navigationRuntimeAfterRefusedStart(
+    previous: NavigationRuntimeState,
+    plan: TourPlan,
+    message: String,
+    progress: NavigationProgress? = null,
+    needsLocationPermission: Boolean = false,
+): NavigationRuntimeState = NavigationRuntimeState(
+    plan = plan,
+    progress = progress ?: previous.progressOf(plan),
+    errorMessage = message,
+    needsLocationPermission = needsLocationPermission,
+).withPositionOf(previous)
+
+private fun NavigationRuntimeState.progressOf(plan: TourPlan): NavigationProgress? = progress?.takeIf { it.tourId == plan.id }
 
 internal suspend fun completeNavigationCleanup(
     expectedGeneration: Long,
