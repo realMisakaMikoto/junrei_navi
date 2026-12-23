@@ -313,48 +313,52 @@ class NavigationService : Service() {
         )
         NavigationRuntime.set(state)
         if (update.progress != lastSavedProgress) {
-            val expectedProgress = lastSavedProgress ?: return
-            lastSavedProgress = update.progress
-            val previousSave = progressSaveJob
-            progressSaveJob = serviceScope.launch {
-                previousSave?.join()
-                // The last step of a trip that another one takes over from still counts for it.
-                if (expectedGeneration != navigationGeneration && heldTourId == currentPlan.id) return@launch
-                val committed = try {
-                    container.tourRepository.saveProgressResultOnLatestPlan(
-                        basePlan = currentPlan,
-                        expectedProgress = expectedProgress,
-                        updatedProgress = update.progress,
-                    )
-                } catch (exception: CancellationException) {
-                    throw exception
-                } catch (_: ConcurrentTourUpdateException) {
-                    loadChangedTrip(currentPlan, expectedGeneration)
-                    return@launch
-                } catch (_: Exception) {
-                    if (expectedGeneration == navigationGeneration && !stopping) {
-                        stopAfterProgressPersistenceFailure(
-                            currentPlan = currentPlan,
-                            expectedProgress = expectedProgress,
-                            expectedGeneration = expectedGeneration,
-                        )
-                    }
-                    return@launch
-                }
-                if (committed.plan != currentPlan) {
-                    loadChangedTrip(currentPlan, expectedGeneration)
-                    return@launch
-                }
-                finishPersistedTerminalIfCurrent(
-                    persistedPlan = committed.plan,
-                    persistedProgress = committed.progress,
-                    expectedGeneration = expectedGeneration,
-                )
-            }
+            saveStep(currentPlan, from = lastSavedProgress ?: return, to = update.progress, expectedGeneration)
         }
         showNotice(currentPlan, state, sentence)
         voice.speak(sentence.spoken, update.announcementKey, sentence.isNews)
         refreshTransitWhenNeeded(update, expectedGeneration)
+    }
+
+    /** Saves that [currentPlan] went on [from] one step [to] the next, once the steps before are saved. */
+    private fun saveStep(currentPlan: TourPlan, from: NavigationProgress, to: NavigationProgress, expectedGeneration: Long) {
+        lastSavedProgress = to
+        val previousSave = progressSaveJob
+        progressSaveJob = serviceScope.launch {
+            previousSave?.join()
+            // The last step of a trip that another one takes over from still counts for it.
+            if (expectedGeneration != navigationGeneration && heldTourId == currentPlan.id) return@launch
+            val committed = try {
+                container.tourRepository.saveProgressResultOnLatestPlan(
+                    basePlan = currentPlan,
+                    expectedProgress = from,
+                    updatedProgress = to,
+                )
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (_: ConcurrentTourUpdateException) {
+                loadChangedTrip(currentPlan, expectedGeneration)
+                return@launch
+            } catch (_: Exception) {
+                if (expectedGeneration == navigationGeneration && !stopping) {
+                    stopAfterProgressPersistenceFailure(
+                        currentPlan = currentPlan,
+                        expectedProgress = from,
+                        expectedGeneration = expectedGeneration,
+                    )
+                }
+                return@launch
+            }
+            if (committed.plan != currentPlan) {
+                loadChangedTrip(currentPlan, expectedGeneration)
+                return@launch
+            }
+            finishPersistedTerminalIfCurrent(
+                persistedPlan = committed.plan,
+                persistedProgress = committed.progress,
+                expectedGeneration = expectedGeneration,
+            )
+        }
     }
 
     /** Puts what is ahead into the notification. A ride goes by the clock of the places, as on the screen. */
