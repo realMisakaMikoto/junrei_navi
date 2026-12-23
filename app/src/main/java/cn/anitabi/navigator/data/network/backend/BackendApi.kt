@@ -316,10 +316,10 @@ class BackendApi(
             else -> when (status) {
                 400 -> ApiException.InvalidArgument()
                 401 -> ApiException.Unauthenticated()
-                404 -> ApiException.BackendUnavailable()
                 429 -> ApiException.RateLimited()
                 426 -> ApiException.ClientUpgradeRequired()
-                503 -> ApiException.BackendUnavailable()
+                // The server names its own errors. Without a name, what stands in front of it answered.
+                404, in 500..599 -> ApiException.BackendUnavailable()
                 else -> ApiException.Http(status)
             }
         }
