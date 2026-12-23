@@ -5,7 +5,9 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TerritoryRegion
+import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.core.model.mapProvider
 import cn.anitabi.navigator.core.model.reachedCount
 import cn.anitabi.navigator.data.discovery.DiscoveryError
@@ -246,13 +248,16 @@ fun ongoingTrip(navigation: NavigationRuntimeState): OngoingTrip? {
     if (navigation.progress?.state == NavigationState.COMPLETED || navigation.progress?.state == NavigationState.ENDED) return null
     if (isStoppedByUser(navigation)) return null
     val isPaused = navigation.progress?.isPaused == true
+    val isUnderWay = navigation.isInHand || navigation.isRerouting || isPaused
     return OngoingTrip(
         tourId = plan.id,
         title = plan.anime.nameCn ?: plan.anime.name,
         done = plan.reachedCount(navigation.progress),
         total = plan.selectedPoints.size,
-        isUnderWay = navigation.isInHand || navigation.isRerouting || isPaused,
+        isUnderWay = isUnderWay,
         isPaused = isPaused,
+        // Asked of the trip as it is stored, so that the list of trips calls it the same.
+        isUnstarted = !isUnderWay && StoredTourV2.from(plan, navigation.progress).isUnstarted,
     )
 }
 
@@ -262,8 +267,7 @@ internal fun ongoingStatus(trip: OngoingTrip): String {
     return when {
         trip.isPaused -> "${HomeCopy.PAUSED} · $progress"
         trip.isUnderWay -> "${HomeCopy.ONGOING} · $progress"
-        // It could not even begin, and still waits to be started, as the list of trips says too.
-        trip.done == 0 -> "${TripsCopy.READY} · ${CommonCopy.points(trip.total)}"
+        trip.isUnstarted -> "${TripsCopy.READY} · ${CommonCopy.points(trip.total)}"
         else -> "${TripsCopy.UNFINISHED} · $progress"
     }
 }
