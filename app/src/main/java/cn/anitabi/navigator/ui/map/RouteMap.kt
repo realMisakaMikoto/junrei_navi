@@ -63,6 +63,8 @@ internal data class RouteMapContent(
     val numbered: Boolean = true,
     /** The number of the first stop drawn; stops reached before a new route was planned come first. */
     val firstNumber: Int = 1,
+    /** The places already reached. They matter least on the map, so where stops overlap they lie at the bottom. */
+    val reachedIds: Set<String> = emptySet(),
 )
 
 /** A planned route, or null when its legs or coordinate system do not match the map. */
@@ -75,6 +77,7 @@ internal fun routeMapContent(plan: TourPlan, completedIds: Set<String> = emptySe
             plan.legs,
             plan.mode == TravelMode.TRANSIT,
             firstNumber = firstStopNumber(plan, completedIds),
+            reachedIds = completedIds,
         )
     }
 

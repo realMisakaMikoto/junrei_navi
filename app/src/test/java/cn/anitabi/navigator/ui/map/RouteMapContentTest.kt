@@ -62,6 +62,24 @@ class RouteMapContentTest {
     }
 
     @Test
+    fun whereStopsOverlapTheNextOneIsOnTopAndTheReachedOnesAreAtTheBottom() {
+        assertEquals("nothing reached yet: 1 covers 2, 2 covers 3", "a b c d", fromTheTop(reached = emptySet()))
+        assertEquals("the next is 2, and it covers the later ones", "b c d a", fromTheTop(reached = setOf("a")))
+        assertEquals("the one reached last lies above the ones before it", "d c b a", fromTheTop(reached = setOf("a", "b", "c")))
+        assertEquals("with a map app the places can be ticked off in any order", "a c d b", fromTheTop(reached = setOf("b")))
+    }
+
+    /** The stops of a trip through a, b, c and d, the one drawn over all others first. */
+    private fun fromTheTop(reached: Set<String>): String {
+        val stops = listOf("a", "b", "c", "d").map { PilgrimagePoint(it, it, a.coordinate) }
+        val plan = plan(MapProvider.GOOGLE, CoordinateSystem.WGS84, leg(MapProvider.GOOGLE, CoordinateSystem.WGS84), TravelMode.WALK)
+            .copy(selectedPoints = stops, orderedPoints = stops)
+        val levels = requireNotNull(routeMapContent(plan, reached)).stopLevels()
+        assertEquals("no two share a level", stops.size, levels.toSet().size)
+        return stops.indices.sortedByDescending(levels::get).joinToString(" ") { stops[it].id }
+    }
+
+    @Test
     fun aRouteWhoseLegsBelongToAnotherProviderIsNotDrawn() {
         val leg = leg(MapProvider.AMAP, CoordinateSystem.WGS84)
         assertNull(routeMapContent(plan(MapProvider.GOOGLE, CoordinateSystem.WGS84, leg, TravelMode.WALK)))
