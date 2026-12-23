@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.placeNameOf
 import cn.anitabi.navigator.ui.copy.NavigationCopy
@@ -20,12 +19,11 @@ import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.StopMark
 import cn.anitabi.navigator.ui.design.TimelineRow
-import cn.anitabi.navigator.ui.design.nameLines
 
 /**
  * The stops of a trip on one line, in visiting order. Reached stops are greyed and say so in
- * words, the stop being headed for is the one ink circle. Shared by the navigation card and
- * saved trips.
+ * words, the stop being headed for is the one ink circle. A name is whole here however long it is,
+ * because a header may have to end it in "…". Shared by the navigation card and saved trips.
  */
 @Composable
 internal fun TripStopList(
@@ -35,7 +33,6 @@ internal fun TripStopList(
     currentId: String? = null,
 ) {
     val c = LocalAppColors.current
-    val lines = nameLines()
     Column(modifier.fillMaxWidth()) {
         points.forEachIndexed { index, point ->
             val place = placeNameOf(point.name)
@@ -62,18 +59,8 @@ internal fun TripStopList(
                         color = if (completed) c.inkMuted else c.ink,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = if (current) FontWeight.Medium else FontWeight.Normal,
-                        maxLines = lines,
-                        overflow = TextOverflow.Ellipsis,
                     )
-                    place.work?.let { work ->
-                        Text(
-                            work,
-                            color = c.inkMuted,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = lines,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    place.work?.let { Text(it, color = c.inkMuted, style = MaterialTheme.typography.labelMedium) }
                 }
                 if (completed) {
                     Spacer(Modifier.width(Space.s))

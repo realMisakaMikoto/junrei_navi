@@ -30,7 +30,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.TourLeg
@@ -47,7 +46,6 @@ import cn.anitabi.navigator.ui.design.TIMELINE_RAIL
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.TimelineRow
 import cn.anitabi.navigator.ui.design.bleed
-import cn.anitabi.navigator.ui.design.nameLines
 import cn.anitabi.navigator.ui.design.timelineScale
 import cn.anitabi.navigator.ui.navigation.isRide
 import cn.anitabi.navigator.ui.navigation.picture
@@ -162,8 +160,6 @@ internal fun TransitJourneyTimeline(
                         color = c.ink,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
-                        maxLines = nameLines(),
-                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         section.lengthInWords(),

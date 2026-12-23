@@ -23,11 +23,20 @@ private val FRAME_HEIGHT = 160.dp
 private val WORDS_HEIGHT = 200.dp
 
 /**
+ * What the buttons of a trip in a map app take on top of that in text of twice the size. There are
+ * two lines of them with long words, and the larger the text, the more lines they break into.
+ */
+private val MAP_APP_LINES_HEIGHT = 160.dp
+
+/**
  * Whether the window is too low for buttons that stay at the foot of the card. On a phone on its
  * side and in half a split screen, large text leaves no room for them below the header, and the
  * last one would be cut off. They scroll with the rest of the card then.
  */
-internal fun isTooLowForFooter(windowHeight: Dp, fontScale: Float): Boolean = windowHeight < FRAME_HEIGHT + WORDS_HEIGHT * fontScale
+internal fun isTooLowForFooter(windowHeight: Dp, fontScale: Float, isInMapApp: Boolean = false): Boolean {
+    val moreLines = if (isInMapApp) MAP_APP_LINES_HEIGHT * (fontScale - 1f).coerceAtLeast(0f) else 0.dp
+    return windowHeight < FRAME_HEIGHT + WORDS_HEIGHT * fontScale + moreLines
+}
 
 /** True on the road, where the card stays closed: what has to be seen all the same stands in its header. */
 internal fun showsHeaderOnly(plan: TourPlan, state: NavigationRuntimeState, place: CardPlace): Boolean =

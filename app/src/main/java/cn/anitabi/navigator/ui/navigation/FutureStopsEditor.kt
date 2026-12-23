@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.DialogProperties
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.placeNameOf
@@ -49,7 +48,6 @@ import cn.anitabi.navigator.ui.design.StopMark
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.TimelineRow
 import cn.anitabi.navigator.ui.design.isLargeText
-import cn.anitabi.navigator.ui.design.nameLines
 import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.layers.Thumb
 
@@ -223,10 +221,8 @@ private fun PlaceToAdd(point: PilgrimagePoint, distance: String?, enabled: Boole
 @Composable
 private fun PlaceWords(name: String, details: List<String>) {
     val c = LocalAppColors.current
-    Text(name, color = c.ink, style = MaterialTheme.typography.bodyLarge, maxLines = nameLines(), overflow = TextOverflow.Ellipsis)
-    details.forEach {
-        Text(it, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium, maxLines = nameLines(), overflow = TextOverflow.Ellipsis)
-    }
+    Text(name, color = c.ink, style = MaterialTheme.typography.bodyLarge)
+    details.forEach { Text(it, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium) }
 }
 
 /** How far a place lies from the way ahead, in words; null while there is no way to measure from. */

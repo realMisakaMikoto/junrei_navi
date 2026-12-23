@@ -47,9 +47,19 @@ internal fun navigationKind(plan: TourPlan, state: NavigationRuntimeState): Navi
     else -> NavigationKind.ROAD
 }
 
-/** A road trip that is not under way has news instead of turns, and the small card has no room for them. */
-internal fun defaultDetent(kind: NavigationKind, isRunning: Boolean): PanelDetent =
-    if (kind == NavigationKind.ROAD && !isRunning) PanelDetent.HALF else kind.defaultDetent
+/**
+ * How far the card is open until the user moves it. A road trip that is not under way has news
+ * instead of turns, and the small card has no room for them. In an [isLow] window the buttons stand
+ * among the rest of the card, which opens fully to show them unless the banner needs that room.
+ */
+internal fun defaultDetent(kind: NavigationKind, isRunning: Boolean, isLow: Boolean = false): PanelDetent {
+    val hasBanner = isRunning && (kind == NavigationKind.ROAD || kind == NavigationKind.TRANSIT)
+    return when {
+        isLow && !hasBanner -> PanelDetent.EXPANDED
+        kind == NavigationKind.ROAD && !isRunning -> PanelDetent.HALF
+        else -> kind.defaultDetent
+    }
+}
 
 /** True when the in-app transit timeline belongs on the card. */
 internal fun hasTransitJourney(plan: TourPlan): Boolean =

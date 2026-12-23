@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +30,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
@@ -84,8 +86,9 @@ internal class NavigationActions(
 /**
  * Card slots for the navigation screen. The header tells what counts right now and stays visible
  * at every card height; the body holds progress, the transit leg and the stop list; the footer
- * keeps the main step within reach wherever the card is open by itself. In an [isLow] window the
- * buttons come right after the header and scroll with the rest, as the header does beside the map.
+ * keeps the main step within reach wherever the card is open by itself. A window that is too low
+ * for all that gives its height as [lowHeight]: there the buttons come right after the header and
+ * scroll with the rest, as the header does beside the map.
  */
 internal fun navigationSlots(
     plan: TourPlan,
@@ -94,28 +97,40 @@ internal fun navigationSlots(
     showTransit: Boolean,
     clock: PlaceClock = PlaceClock(),
     place: CardPlace = CardPlace.BELOW_MAP,
-    isLow: Boolean = false,
+    lowHeight: Dp? = null,
 ): LayerSlots {
     val hasButtons = hasFooter(plan, state)
+    val part = cardPart(plan, state)
     // Below the map the header is all there is of a closed card, so it stays where it is.
-    val scrollsHeader = isLow && place == CardPlace.BESIDE_MAP
+    val scrollsHeader = lowHeight != null && place == CardPlace.BESIDE_MAP
     return LayerSlots(
-        header = { if (!scrollsHeader) NavigationHeader(plan, state, actions, clock, place) },
+        header = {
+            when {
+                scrollsHeader -> Unit
+                lowHeight == null -> NavigationHeader(plan, state, actions, clock, place)
+                // Long names would leave no room for the buttons below it, or for the banner above the card.
+                else -> Column(Modifier.heightIn(max = lowHeight / 2).verticalScroll(rememberPartScroll(part))) {
+                    NavigationHeader(plan, state, actions, clock, place)
+                }
+            }
+        },
         body = {
             Column(
                 Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberPartScroll(cardPart(plan, state)))
+                    .verticalScroll(rememberPartScroll(part))
                     .testTag(TestTags.NAVIGATION_CONTROL_PANEL),
             ) {
                 if (scrollsHeader) NavigationHeader(plan, state, actions, clock, place)
-                if (isLow && hasButtons) {
-                    Column(Modifier.padding(top = Space.xs, bottom = Space.m)) { NavigationFooter(plan, state, actions) }
+                if (lowHeight != null && hasButtons) {
+                    // Below the map they begin at the very top: a half-open card shows no more than one line of them.
+                    val top = if (scrollsHeader) Space.xs else 0.dp
+                    Column(Modifier.padding(top = top, bottom = Space.m)) { NavigationFooter(plan, state, actions) }
                 }
                 NavigationBody(plan, state, actions, showTransit, clock, place)
             }
         },
-        footer = if (hasButtons && !isLow) ({ NavigationFooter(plan, state, actions) }) else null,
+        footer = if (hasButtons && lowHeight == null) ({ NavigationFooter(plan, state, actions) }) else null,
     )
 }
 
