@@ -1,6 +1,12 @@
 package cn.anitabi.navigator.ui.sheet
 
 import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.drawFor
+import cn.anitabi.navigator.ui.effectsTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.plus
@@ -101,6 +107,40 @@ class CardHeightTest {
         assertEquals(CardRest(HALF, "home"), card.rest)
     }
 
+    @Test
+    fun aNewCardComesOnceItsHeaderHasBeenMeasuredAndRestsAtNoOtherHeight() {
+        var heights by mutableStateOf<SheetHeights?>(null)
+        lateinit var card: CardHeight
+        effectsTest(content = { card = rememberCardHeight(PanelDetent.COLLAPSED, heights, "home") }) { frame ->
+            drawFor(100, frame)
+            assertEquals("the map would take a guess for the card's place", CardRest(), card.rest)
+
+            heights = SheetHeights(COMPACT, HALF, FULL)
+            frame()
+            assertEquals("it is there at once", COMPACT, card.px)
+            assertEquals(CardRest(COMPACT, "home"), card.rest)
+        }
+    }
+
+    @Test
+    fun aCardStaysWhereItIsWhileTheHeaderOfTheNextLayerIsMeasured() {
+        var layer by mutableStateOf("home")
+        var heights by mutableStateOf<SheetHeights?>(SheetHeights(COMPACT, HALF, FULL))
+        lateinit var card: CardHeight
+        effectsTest(content = { card = rememberCardHeight(PanelDetent.COLLAPSED, heights, layer) }) { frame ->
+            frame()
+            layer = "work"
+            heights = null
+            drawFor(100, frame)
+            assertEquals(CardRest(COMPACT, "home"), card.rest)
+            assertEquals(COMPACT, card.px)
+
+            heights = SheetHeights(COMPACT + 60f, HALF, FULL)
+            drawFor(MANY * FRAME_MILLIS, frame)
+            assertEquals(CardRest(COMPACT + 60f, "work"), card.rest)
+        }
+    }
+
     private fun TestScope.cardAt(height: Float, layerKey: String): CardHeight =
         CardHeight(0f, framedScope()).apply { moveTo(height, layerKey) }
 
@@ -117,6 +157,7 @@ class CardHeightTest {
     }
 
     private companion object {
+        const val COMPACT = 240f
         const val HALF = 920f
         const val WORK_HALF = 1_040f
         const val FULL = 1_850f
