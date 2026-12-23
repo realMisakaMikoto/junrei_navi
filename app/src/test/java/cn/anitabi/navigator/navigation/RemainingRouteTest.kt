@@ -15,8 +15,14 @@ import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import cn.anitabi.navigator.ui.planner.MemoryTourDao
+import cn.anitabi.navigator.ui.planner.PlanningClock
 import cn.anitabi.navigator.ui.planner.RecordedRoutes
 import cn.anitabi.navigator.ui.planner.placesNorthOf
+import java.time.Clock
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,6 +35,7 @@ class RemainingRouteTest {
     private val trip = testTrip(TravelMode.WALK, walkLeg(to = "a"), walkLeg(to = "b"))
     private val waiting = trip.copy(legs = emptyList())
     private val here = GeoPoint(35.001, 139.0)
+    private val now = Instant.parse("2026-12-22T01:00:00Z")
     private val routes = RecordedRoutes()
 
     /** What happened, in the order it happened. */
@@ -55,6 +62,13 @@ class RemainingRouteTest {
             assertEquals("$mode", listOf("further", "near"), rest.legs.map { it.destinationPointId })
         }
         assertEquals("no distances are asked for to sort them", 0, routes.matrices)
+    }
+
+    @Test
+    fun `it leaves now by the clock the places keep, whatever the phone shows`() {
+        planRest(plan = waiting.copy(mode = TravelMode.TRANSIT))
+
+        assertEquals(now.atOffset(ZoneOffset.ofHours(8)), OffsetDateTime.parse(routes.journeys.first().departureTime))
     }
 
     @Test
@@ -163,7 +177,7 @@ class RemainingRouteTest {
             plan = plan,
             completedPointIds = reached,
             planner = TourPlanner(roadProvider = routes, transitProvider = routes, classifyTerritory = { TerritoryRegion.OTHER }),
-            now = { "2026-12-22T09:00:00+08:00" },
+            clock = PlanningClock(Clock.fixed(now, ZoneId.of("Asia/Tokyo"))) { TerritoryRegion.MAINLAND_CHINA },
             isOffline = { isOffline },
             locate = { course += "locate"; here },
             say = course::add,

@@ -22,14 +22,15 @@ class ActiveTourEditException(message: String) : IllegalArgumentException(messag
 /**
  * Builds an updated active tour without persisting it. [orderedFuturePoints] contains only the
  * visits after the current target, so callers can save [ActiveTourEditResult] atomically after
- * this function has completed successfully.
+ * this function has completed successfully. [currentTime] is written with the offset the times of
+ * public transport are to be told in.
  */
 suspend fun editActiveTourFuture(
     currentPlan: TourPlan,
     currentProgress: NavigationProgress,
     orderedFuturePoints: List<PilgrimagePoint>,
     planner: TourPlanner,
-    transitAnchorTime: String = formatTransitDepartureTime(OffsetDateTime.now()),
+    currentTime: String,
 ): ActiveTourEditResult {
     if (currentProgress.tourId != currentPlan.id) {
         throw ActiveTourEditException("Navigation progress belongs to a different tour")
@@ -127,10 +128,10 @@ suspend fun editActiveTourFuture(
             progress = currentProgress,
             currentDestinationLegIndex = currentDestinationLegIndex,
             preservedThroughLegIndex = preservedThroughLegIndex,
-            fallbackAnchorTime = transitAnchorTime,
+            currentTime = currentTime,
         )
     } else {
-        transitAnchorTime
+        currentTime
     }
     val suffixFuturePoints = orderedFuturePoints.drop(unchangedFutureCount)
     val suffix = planner.rebuildActiveFutureSuffix(
@@ -173,15 +174,15 @@ private fun activeTransitSuffixAnchor(
     progress: NavigationProgress,
     currentDestinationLegIndex: Int,
     preservedThroughLegIndex: Int,
-    fallbackAnchorTime: String,
+    currentTime: String,
 ): String {
-    val fallback = OffsetDateTime.parse(fallbackAnchorTime)
+    val now = OffsetDateTime.parse(currentTime)
     val base = if (progress.state == NavigationState.DWELLING) {
         progress.dwellingUntilEpochMillis?.let { deadline ->
-            Instant.ofEpochMilli(deadline).atOffset(fallback.offset).takeIf { it.isAfter(fallback) }
-        } ?: fallback
+            Instant.ofEpochMilli(deadline).atOffset(now.offset).takeIf { it.isAfter(now) }
+        } ?: now
     } else {
-        fallback
+        now
     }
     val firstUnaccountedLeg = when (progress.state) {
         NavigationState.DWELLING, NavigationState.NEXT_STOP -> currentDestinationLegIndex + 1

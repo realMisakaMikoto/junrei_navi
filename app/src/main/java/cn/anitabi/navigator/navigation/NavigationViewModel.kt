@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
@@ -23,6 +24,8 @@ import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
+import cn.anitabi.navigator.ui.planner.PlanningClock
+import java.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -33,7 +36,12 @@ class NavigationViewModel(
     planner: TourPlanner,
 ) : AndroidViewModel(application) {
     val state: StateFlow<NavigationRuntimeState> = NavigationRuntime.state
-    private val laterStops = LaterStopsEditor(repository, planner, ServiceGuidance(application)) { isPhoneOffline(application) }
+    private val laterStops = LaterStopsEditor(
+        repository = repository,
+        planner = planner,
+        guidance = ServiceGuidance(application),
+        clock = PlanningClock(Clock.systemDefaultZone(), (application as AnitabiApplication).container.territoryClassifier::classify),
+    ) { isPhoneOffline(application) }
     val editState: StateFlow<ActiveTourEditUiState> = laterStops.state
 
     init {

@@ -14,6 +14,7 @@ import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.data.repository.progressWithStart
 import cn.anitabi.navigator.data.repository.unseenStart
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
+import cn.anitabi.navigator.ui.planner.PlanningClock
 import java.io.IOException
 
 /** A trip as guidance takes it up. [unseenStart] is the place it begins at, while nobody was seen there yet. */
@@ -40,14 +41,14 @@ internal suspend fun TourRepository.readyToGuide(
 
 /**
  * [plan] with a route from where the user is now through the places that are left, in the order they
- * have. A trip that goes on after the app was closed needs one, because routes are never stored.
- * That can take half a minute, so [say] is told what it waits for.
+ * have, leaving now by [clock]. A trip that goes on after the app was closed needs one, because routes
+ * are never stored. That can take half a minute, so [say] is told what it waits for.
  */
 internal suspend fun planRemainingRoute(
     plan: TourPlan,
     completedPointIds: Set<String>,
     planner: TourPlanner,
-    now: () -> String,
+    clock: PlanningClock,
     isOffline: () -> Boolean,
     locate: suspend () -> GeoPoint,
     say: (String) -> Unit,
@@ -57,5 +58,5 @@ internal suspend fun planRemainingRoute(
     if (plan.hasWayLeft(completedPointIds) && isOffline()) throw ApiException.Network(IOException("The phone has no network"))
     val here = locate()
     say(NavigationMessageCopy.PLANNING)
-    return planner.replanRemaining(plan, here, completedPointIds, now(), keepOrder = true)
+    return planner.replanRemaining(plan, here, completedPointIds, clock.nowAt(plan.selectedPoints), keepOrder = true)
 }

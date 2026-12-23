@@ -16,6 +16,7 @@ import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.navigation.wayAhead
 import cn.anitabi.navigator.ui.planner.PlannerStorageException
+import cn.anitabi.navigator.ui.planner.PlanningClock
 import cn.anitabi.navigator.ui.planner.plannerFailureMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -72,6 +73,7 @@ internal class LaterStopsEditor(
     private val repository: TourRepository,
     private val planner: TourPlanner,
     private val guidance: RunningGuidance,
+    private val clock: PlanningClock,
     private val measuring: CoroutineDispatcher = Dispatchers.Default,
     private val isOffline: () -> Boolean = { false },
 ) {
@@ -166,7 +168,7 @@ internal class LaterStopsEditor(
         mutableState.update { if (it.isSaving && it.futurePoints === sent.futurePoints) result(it) else it }
 
     private suspend fun commit(plan: TourPlan, askedAt: NavigationProgress, later: List<PilgrimagePoint>) {
-        val edited = editActiveTourFuture(plan, askedAt, later, planner).plan
+        val edited = editActiveTourFuture(plan, askedAt, later, planner, clock.nowAt(plan.selectedPoints)).plan
         if (edited == plan) return
         val now = NavigationRuntime.state.value
         val progress = now.progress?.takeIf { now.plan == plan && plan.stageOf(it) == plan.stageOf(askedAt) }

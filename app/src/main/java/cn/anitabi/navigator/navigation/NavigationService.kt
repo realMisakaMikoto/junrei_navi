@@ -26,7 +26,8 @@ import cn.anitabi.navigator.ui.copy.PermissionCopy
 import cn.anitabi.navigator.ui.navigation.PlaceClock
 import cn.anitabi.navigator.ui.navigation.placeZone
 import cn.anitabi.navigator.ui.navigation.withRideZones
-import java.time.OffsetDateTime
+import cn.anitabi.navigator.ui.planner.PlanningClock
+import java.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,7 @@ import kotlinx.coroutines.launch
 class NavigationService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val container by lazy { (application as AnitabiApplication).container }
+    private val planningClock by lazy { PlanningClock(Clock.systemDefaultZone(), container.territoryClassifier::classify) }
     private val locationUpdates by lazy { NavigationLocationUpdates(this, ::onFix) }
     private val notices = NoticeBoard { notice ->
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -276,7 +278,7 @@ class NavigationService : Service() {
         plan = plan,
         completedPointIds = progress.completedPointIds,
         planner = container.tourPlanner,
-        now = { OffsetDateTime.now().toString() },
+        clock = planningClock,
         isOffline = { isPhoneOffline(this) },
         locate = container.locationProvider::currentLocation,
         say = { words ->
@@ -451,7 +453,7 @@ class NavigationService : Service() {
                 plan = oldPlan,
                 currentLocation = location,
                 completedPointIds = progress.completedPointIds,
-                currentTime = OffsetDateTime.now().toString(),
+                currentTime = planningClock.nowAt(oldPlan.selectedPoints),
                 keepOrder = keepsOrder(oldPlan, progress),
             )
             if (expectedGeneration != navigationGeneration) return
