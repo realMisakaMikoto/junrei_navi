@@ -371,6 +371,7 @@ class HomeModelTest {
         assertEquals("正在巡礼 · 已到 2 / 6", ongoingStatus(trip))
         assertEquals("已暂停 · 已到 2 / 6", ongoingStatus(trip.copy(isPaused = true)))
         assertEquals("没走完 · 已到 2 / 6", ongoingStatus(trip.copy(isUnderWay = false)))
+        assertEquals("待出发 · 6 个地点", ongoingStatus(trip.copy(done = 0, isUnderWay = false)))
     }
 
     @Test fun theTripUnderWayIsListedOnce() {

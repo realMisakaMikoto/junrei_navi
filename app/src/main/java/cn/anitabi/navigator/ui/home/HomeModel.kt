@@ -14,6 +14,7 @@ import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.data.repository.TripRecord
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
 import cn.anitabi.navigator.ui.copy.TripsCopy
 import cn.anitabi.navigator.ui.discovery.DiscoveryCity
@@ -257,12 +258,14 @@ fun ongoingTrip(navigation: NavigationRuntimeState): OngoingTrip? {
 
 /** What [trip] is at and how far it got, for the line under its name. */
 internal fun ongoingStatus(trip: OngoingTrip): String {
-    val state = when {
-        trip.isPaused -> HomeCopy.PAUSED
-        trip.isUnderWay -> HomeCopy.ONGOING
-        else -> TripsCopy.UNFINISHED
+    val progress = TripsCopy.progress(trip.done, trip.total)
+    return when {
+        trip.isPaused -> "${HomeCopy.PAUSED} · $progress"
+        trip.isUnderWay -> "${HomeCopy.ONGOING} · $progress"
+        // It could not even begin, and still waits to be started, as the list of trips says too.
+        trip.done == 0 -> "${TripsCopy.READY} · ${CommonCopy.points(trip.total)}"
+        else -> "${TripsCopy.UNFINISHED} · $progress"
     }
-    return "$state · ${TripsCopy.progress(trip.done, trip.total)}"
 }
 
 /** The saved [trips] without the one under way, which has its own row above: a second one looks like another trip. */
