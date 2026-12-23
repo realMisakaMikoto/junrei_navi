@@ -12,12 +12,13 @@ internal interface AnonymousAccount {
     fun signOut()
 
     /**
-     * A token of the account that is signed in.
+     * A token of the account that is signed in. The one that is kept is good for as long as the
+     * phone's clock says so, unless a [fresh] one is asked for.
      *
      * @throws AccountGoneException when the account was deleted or its sign-in revoked.
      * @throws AccountSwitchedOffException when somebody switched the account off.
      */
-    suspend fun token(): String
+    suspend fun token(fresh: Boolean = false): String
 }
 
 internal class AccountGoneException(cause: Throwable? = null) : Exception("The anonymous account is gone", cause)

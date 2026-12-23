@@ -224,37 +224,54 @@ class BackendApi(
         extraHeaders: Map<String, String> = emptyMap(),
         asked: MapProvider? = null,
     ): ResponseBody {
-        val token = tokenProvider.idToken()
         val version = regionDataVersion()?.takeIf(String::isNotBlank)
             ?: throw ApiException.RegionDataOutdated()
         val request = Request.Builder()
             .url("${baseUrl.trimEnd('/')}/$path")
-            .header("Authorization", "Bearer $token")
             .header(REGION_DATA_VERSION_HEADER, version)
             .header(APP_VERSION_HEADER, appVersion)
             .apply { extraHeaders.forEach { (name, value) -> header(name, value) } }
             .post(json.encodeToString(serializer, body).toRequestBody(JSON_MEDIA_TYPE))
             .build()
         return postMutex.withLock {
+            // Taken when it is this request's turn, so that those who waited go on with a renewed one.
+            val token = tokenProvider.idToken()
+            try {
+                send(request, token, deserializer, asked)
+            } catch (refused: ApiException.Unauthenticated) {
+                // The server looks at the token before it counts anything, so nothing is counted twice.
+                val renewed = tokenProvider.tokenAfter(token) ?: throw refused
+                send(request, renewed, deserializer, asked)
+            }
+        }
+    }
+
+    /** Waits for the pace the server asked for, and once more when it asks for it now. */
+    private suspend fun <ResponseBody> send(
+        unsigned: Request,
+        token: String,
+        deserializer: DeserializationStrategy<ResponseBody>,
+        asked: MapProvider?,
+    ): ResponseBody {
+        val request = unsigned.newBuilder().header("Authorization", "Bearer $token").build()
+        waitForPostSlot()
+        markPostStarted()
+        return try {
+            executeOnce(request, deserializer, asked).also { scheduleNextPostIfNeeded() }
+        } catch (exception: ApiException.RateLimited) {
+            val retryAfterMillis = exception.retryAfterMillis ?: throw exception
+            pacedAfterRateLimit = true
+            nextPostAtMillis = maxOf(nextPostAtMillis, monotonicMillis() + retryAfterMillis)
             waitForPostSlot()
             markPostStarted()
             try {
-                executeOnce(request, deserializer, asked).also { scheduleNextPostIfNeeded() }
-            } catch (exception: ApiException.RateLimited) {
-                val retryAfterMillis = exception.retryAfterMillis ?: throw exception
-                pacedAfterRateLimit = true
-                nextPostAtMillis = maxOf(nextPostAtMillis, monotonicMillis() + retryAfterMillis)
-                waitForPostSlot()
-                markPostStarted()
-                try {
-                    executeOnce(request, deserializer, asked)
-                } finally {
-                    scheduleNextPostIfNeeded()
-                }
-            } catch (exception: Exception) {
+                executeOnce(request, deserializer, asked)
+            } finally {
                 scheduleNextPostIfNeeded()
-                throw exception
             }
+        } catch (exception: Exception) {
+            scheduleNextPostIfNeeded()
+            throw exception
         }
     }
 

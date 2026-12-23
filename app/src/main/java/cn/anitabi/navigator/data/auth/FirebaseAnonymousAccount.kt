@@ -22,10 +22,10 @@ internal class FirebaseAnonymousAccount(
 
     override fun signOut() = auth.signOut()
 
-    override suspend fun token(): String {
+    override suspend fun token(fresh: Boolean): String {
         val user = checkNotNull(auth.currentUser) { "Nobody is signed in to Firebase" }
         val token = try {
-            user.getIdToken(false).await().token
+            user.getIdToken(fresh).await().token
         } catch (refused: FirebaseAuthInvalidUserException) {
             throw accountFailure(refused.errorCode, refused)
         }

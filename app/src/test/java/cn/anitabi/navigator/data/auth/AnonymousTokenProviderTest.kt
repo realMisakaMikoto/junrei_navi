@@ -125,6 +125,55 @@ class AnonymousTokenProviderTest {
     }
 
     @Test
+    fun `a token the server turned down is renewed once for all who were turned down with it`() = runTest {
+        val account = FakeAccount(pauses = true)
+        val provider = FirebaseAnonymousTokenProvider(account)
+        val refused = provider.idToken()
+
+        val renewed = List(2) { async { provider.tokenAfter(refused) } }.awaitAll()
+
+        assertEquals(listOf("token-0-renewed-1", "token-0-renewed-1"), renewed)
+        assertEquals("the next request starts with it", "token-0-renewed-1", provider.idToken())
+        assertEquals(1, account.renewals)
+        assertEquals(0, account.signIns + account.signOuts)
+    }
+
+    @Test
+    fun `an account found gone when its token is renewed is replaced`() = runTest {
+        val account = FakeAccount(refusals = mapOf(0 to AccountGoneException()), keepsToken = true)
+        val provider = FirebaseAnonymousTokenProvider(account)
+
+        assertEquals("token-1", provider.tokenAfter(provider.idToken()))
+        assertEquals(1, account.signIns)
+    }
+
+    @Test
+    fun `an account found switched off when its token is renewed is not replaced`() = runTest {
+        val account = FakeAccount(refusals = mapOf(0 to AccountSwitchedOffException()), keepsToken = true)
+        val provider = FirebaseAnonymousTokenProvider(account)
+        val refused = provider.idToken()
+
+        repeat(2) {
+            assertTrue(runCatching { provider.tokenAfter(refused) }.exceptionOrNull() is ApiException.Unauthenticated)
+        }
+        assertEquals(0, account.signIns)
+        assertEquals("nobody asks again about an account that was switched off", 1, account.renewals)
+    }
+
+    @Test
+    fun `a token that cannot be renewed says why and leaves the account alone`() = runTest {
+        val offline = IOException("no network")
+        val account = FakeAccount(refusals = mapOf(0 to offline), keepsToken = true)
+        val provider = FirebaseAnonymousTokenProvider(account)
+
+        val failure = runCatching { provider.tokenAfter(provider.idToken()) }.exceptionOrNull()
+
+        assertTrue(failure is ApiException.Unauthenticated)
+        assertSame(offline, failure?.cause)
+        assertEquals(0, account.signIns + account.signOuts)
+    }
+
+    @Test
     fun `only deleted and revoked accounts count as gone`() {
         val failure = IOException()
 
@@ -134,13 +183,19 @@ class AnonymousTokenProviderTest {
         assertSame(failure, accountFailure("ERROR_INVALID_USER_TOKEN", failure))
     }
 
-    /** Accounts are numbered from the one the test starts with; [refusals] are by that number. */
+    /**
+     * Accounts are numbered from the one the test starts with; [refusals] are by that number. With
+     * [keepsToken] only a fresh token asks the account, as with one that is still valid by the clock.
+     */
     private class FakeAccount(
         signedIn: Boolean = true,
         private val refusals: Map<Int, Exception> = emptyMap(),
         private val pauses: Boolean = false,
+        private val keepsToken: Boolean = false,
     ) : AnonymousAccount {
         private var number = 0
+        var renewals = 0
+            private set
         var signIns = 0
             private set
         var signOuts = 0
@@ -160,12 +215,13 @@ class AnonymousTokenProviderTest {
             isSignedIn = false
         }
 
-        override suspend fun token(): String {
+        override suspend fun token(fresh: Boolean): String {
             val asked = number
+            if (fresh) renewals++
             pause()
             check(isSignedIn) { "Asked for the token of nobody" }
-            refusals[asked]?.let { throw it }
-            return "token-$asked"
+            if (fresh || !keepsToken) refusals[asked]?.let { throw it }
+            return if (renewals == 0 || asked > 0) "token-$asked" else "token-$asked-renewed-$renewals"
         }
 
         private suspend fun pause() {
