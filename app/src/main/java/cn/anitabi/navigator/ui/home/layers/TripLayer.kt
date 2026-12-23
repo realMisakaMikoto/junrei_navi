@@ -74,7 +74,7 @@ internal fun tripLayer(ctx: LayerContext): LayerSlots {
                     items(group.points, key = { it.id }) { point ->
                         ListRow(
                             title = point.name,
-                            subtitle = point.timing,
+                            subtitle = point.shot,
                             onClick = { openChosen(ctx, group.anime, point.id) },
                             leading = { Thumb(point.imageUrl) },
                             trailing = {

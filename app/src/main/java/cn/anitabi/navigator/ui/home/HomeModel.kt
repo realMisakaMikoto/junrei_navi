@@ -27,6 +27,7 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.discovery.PanelPresentation
 import cn.anitabi.navigator.ui.discovery.map.boundsAround
+import cn.anitabi.navigator.ui.discovery.namesakesAmong
 import cn.anitabi.navigator.ui.search.SearchUiState
 
 /** Pure decisions behind the home card; no Compose, so they are tested on the JVM. */
@@ -159,7 +160,7 @@ internal data class TripGroup(val anime: Anime, val points: List<TripPoint>) {
 }
 
 /**
- * [id] is the scoped selection id, the same string as the map's point id. [timing] tells the shots of
+ * [id] is the scoped selection id, the same string as the map's point id. [shot] tells the shots of
  * one place apart, which all have its name; it is known of the places on the map only.
  */
 internal data class TripPoint(
@@ -167,20 +168,22 @@ internal data class TripPoint(
     val name: String,
     val imageUrl: String?,
     val coordinate: GeoPoint,
-    val timing: String? = null,
+    val shot: String? = null,
 )
 
 /** Selected spots grouped by work, in the order the works were added. */
-internal fun tripGroups(selection: SearchUiState, onMap: Map<String, DiscoveryPoint>): List<TripGroup> =
-    selection.selectedAnimeData.values.mapNotNull { data ->
+internal fun tripGroups(selection: SearchUiState, onMap: Map<String, DiscoveryPoint>): List<TripGroup> {
+    val namesakes = namesakesAmong(selection.selectedPointIds.mapNotNull(onMap::get))
+    return selection.selectedAnimeData.values.mapNotNull { data ->
         val prefix = "${data.anime.subjectId}::"
         val points = data.points.mapNotNull { point ->
             val id = prefix + point.id
             if (id !in selection.selectedPointIds) null
-            else TripPoint(id, point.name, point.imageUrl, point.coordinate, onMap[id]?.let(::spotTiming))
+            else TripPoint(id, point.name, point.imageUrl, point.coordinate, onMap[id]?.let { shotLine(it, namesakes) })
         }
         if (points.isEmpty()) null else TripGroup(data.anime, points)
     }
+}
 
 internal data class TripCheck(val count: Int, val mixedRegions: Boolean) {
     val canPlan: Boolean get() = count >= 1 && !mixedRegions

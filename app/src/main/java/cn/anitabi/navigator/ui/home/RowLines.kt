@@ -13,9 +13,16 @@ internal fun workLine(subject: DiscoverySubject): String =
  * name, one of the [namesakes], comes before it, because the end of a long line is cut.
  */
 internal fun placeLine(point: DiscoveryPoint, namesakes: Set<String>, subjects: Map<Long, DiscoverySubject>): String? {
-    val shot = if (point.id in namesakes) spotTiming(point) ?: point.groupName?.takeIf(String::isNotBlank) else null
+    val shot = if (point.id in namesakes) shotLine(point, namesakes) else null
     return listOfNotNull(shot, subjects[point.subjectId]?.name).joinToString(" · ").ifEmpty { null }
 }
+
+/**
+ * Which shot a place is, for a list that has its work as a heading. Where the episode is not known,
+ * the part of the work tells the place from its [namesakes].
+ */
+internal fun shotLine(point: DiscoveryPoint, namesakes: Set<String>): String? =
+    spotTiming(point) ?: point.groupName?.takeIf { it.isNotBlank() && point.id in namesakes }
 
 /** "第 3 话 · 08:12" as far as the data has it. */
 internal fun spotTiming(point: DiscoveryPoint): String? {
