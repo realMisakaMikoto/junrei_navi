@@ -1,0 +1,26 @@
+package cn.anitabi.navigator.ui.home.layers
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+
+/** The second of two quick taps comes sooner than this, and nobody reads new words and taps on them faster. */
+private const val SECOND_TAP_MILLIS = 500L
+
+/**
+ * Whether a button that now stands for [meaning] has done so for long enough that a tap is meant
+ * for it. The second tap of two would otherwise undo what the first one has just done.
+ */
+@Composable
+internal fun hasSettledOn(meaning: Any): Boolean {
+    var settled by remember { mutableStateOf(meaning) }
+    LaunchedEffect(meaning) {
+        if (settled != meaning) delay(SECOND_TAP_MILLIS)
+        settled = meaning
+    }
+    return settled == meaning
+}

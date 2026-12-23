@@ -20,8 +20,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.WindowInsets
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyChild
 import androidx.compose.ui.test.hasText
@@ -29,6 +31,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
@@ -36,10 +39,13 @@ import androidx.core.view.WindowInsetsCompat
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.HomeCopy
+import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.home.HomeFixture.fixture
+import cn.anitabi.navigator.ui.home.HomeFixture.id
+import cn.anitabi.navigator.ui.home.HomeFixture.subjects
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
@@ -128,6 +134,23 @@ class HomeCardTest {
         composeRule.onNodeWithText(ongoingStatus(trip)).assertIsDisplayed()
         composeRule.onNodeWithText(HomeCopy.ONGOING, substring = true).assertDoesNotExist()
         composeRule.onNodeWithText(HomeCopy.BACK_TO_NAV).assertIsDisplayed()
+    }
+
+    @Test
+    fun aDoubleTapFillsTheTripAndDoesNotEmptyItAgain() {
+        val all = subjects.first { it.id == 101L }.pointIds.toSet()
+        val harness = HomeHarness(selected = setOf(id(101, 4)))
+        show(harness)
+        harness.open(DiscoveryPanel.Subject(101))
+        val button = composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL)
+        button.performTouchInput { doubleClick() }
+        composeRule.runOnIdle { assertEquals(all, harness.selectedIds) }
+        button.assert(hasText(WorkCopy.REMOVE_ALL))
+
+        composeRule.mainClock.advanceTimeBy(1_000)
+        button.performTouchInput { doubleClick() }
+        composeRule.runOnIdle { assertEquals(emptySet<String>(), harness.selectedIds) }
+        button.assert(hasText(WorkCopy.ADD_ALL))
     }
 
     private fun keyboardComesUp() {

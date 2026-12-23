@@ -26,6 +26,7 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryViewportToken
 import cn.anitabi.navigator.ui.discovery.rescoped
 import cn.anitabi.navigator.ui.home.HomeFixture.fixture
 import cn.anitabi.navigator.ui.home.HomeFixture.selectionOf
+import cn.anitabi.navigator.ui.home.HomeFixture.subjects
 import cn.anitabi.navigator.ui.search.SearchUiState
 
 /** The home screen with a synthetic map and a small model behind it that answers its actions and counts them. */
@@ -64,6 +65,7 @@ internal class HomeHarness(
     }
     private fun pin(ids: List<Long>) { state = state.copy(pinnedSubjectIds = ids).rescoped() }
     private fun toggle(id: String) { selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id }
+    private fun missingIds(subjectId: Long) = subjects.first { it.id == subjectId }.pointIds.filter { it !in selectedIds }
 
     @Composable
     fun Content(dark: Boolean) {
@@ -100,7 +102,7 @@ internal class HomeHarness(
                 onOpenTrip = { open(DiscoveryPanel.Trip) },
                 onOpenTrips = { open(DiscoveryPanel.Trips) },
                 onGroupByEpisode = { state = state.copy(groupByEpisode = it) },
-                onAddAll = { addAllRequests++; 3 },
+                onAddAll = { id -> addAllRequests++; missingIds(id).also { selectedIds = selectedIds + it }.size },
                 onRemoveAll = { id -> chosenPointIds(id, selectedIds).also { selectedIds = selectedIds - it }.size },
                 onPlan = { planRequests++ },
                 onImagesEnabled = { imagesEnabled = it },
