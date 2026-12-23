@@ -78,7 +78,8 @@ fun NavigationRoute(
     }
     // Ended in the window over the map app or in the question on top of this page, not by a button here.
     LaunchedEffect(plan.id) { endedExternalTrips.collect { ended -> if (ended == plan.id) onBack(ended) } }
-    val startExternalTrip = rememberExternalTripStarter(onDenied = viewModel::permissionDenied)
+    val switchToMapApp = rememberExternalTripStarter(plan.id, onStart = viewModel::useExternalMap, onDenied = viewModel::permissionDenied)
+    val goOnInMapApp = rememberExternalTripStarter(plan.id, onStart = { viewModel.resume(plan) }, onDenied = viewModel::permissionDenied)
     val canEditLaterStops = remember(plan, state.progress, availablePoints) { canEditLaterStops(state, availablePoints) }
     val actions = NavigationActions(
         onBack = { onBack(plan.id) },
@@ -91,11 +92,11 @@ fun NavigationRoute(
         onLeaveStop = viewModel::leaveStop,
         onRefreshTransit = viewModel::refreshTransit,
         onEditFuture = { viewModel.openFutureEditor(availablePoints) }.takeIf { canEditLaterStops },
-        onUseExternalMap = { startExternalTrip(viewModel::useExternalMap) },
+        onUseExternalMap = switchToMapApp,
         externalTrip = ExternalTripActions(
             onStep = viewModel::handOff,
             onPause = viewModel::pauseExternalTrip,
-            onResume = { startExternalTrip { viewModel.resume(plan) } },
+            onResume = goOnInMapApp,
         ),
         onOpenBackgroundSettings = {
             onBackgroundTipDone()

@@ -17,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -48,24 +47,25 @@ fun PlannerRoute(
         return
     }
     val context = LocalContext.current
-    val requestLocation = rememberLocationRequest()
-    val startGuidance = rememberGuidanceStarter(onStartNavigation, onDenied = viewModel::navigationPermissionDenied)
-    val startExternalTrip = rememberExternalTripStarter(onDenied = viewModel::navigationPermissionDenied)
     val plan = state.plan
+    val startPlan: () -> Unit = { if (plan != null) onStartNavigation(plan) }
+    val startGuidance = rememberGuidanceStarter(plan?.id, startPlan, onDenied = viewModel::navigationPermissionDenied)
+    val startExternalTrip = rememberExternalTripStarter(plan?.id, startPlan, onDenied = viewModel::navigationPermissionDenied)
+    val useCurrentLocation = rememberLocationRequest { isAllowed ->
+        if (isAllowed) viewModel.setUseCurrentLocation() else viewModel.locationPermissionDenied()
+    }
+    val generateFromHere = rememberLocationRequest { isAllowed ->
+        // Without the position a saved trip is planned from where it began, and says so.
+        if (isAllowed || state.replansFromHere) viewModel.generate() else viewModel.locationPermissionDenied()
+    }
     val generate: () -> Unit = {
-        when {
-            // Without the position a saved trip is planned from where it began, and says so.
-            state.replansFromHere -> requestLocation { viewModel.generate() }
-            state.startsHere && !state.isSavedTrip ->
-                requestLocation { isAllowed -> if (isAllowed) viewModel.generate() else viewModel.locationPermissionDenied() }
-            else -> viewModel.generate()
-        }
+        if (state.replansFromHere || state.startsHere && !state.isSavedTrip) generateFromHere() else viewModel.generate()
     }
-    LaunchedEffect(state.isReplanRequested) { if (state.isReplanRequested) generate() }
-    LifecycleResumeEffect(state.problem, plan) {
-        if (isSolved(context, state.problem, plan)) viewModel.problemSolved(state.problem)
-        onPauseOrDispose { }
+    LaunchedEffect(state.isReplanRequested) {
+        // The newest state: an answer that came while the page was made anew has begun the route already.
+        if (viewModel.state.value.isReplanRequested) generate()
     }
+    LookAgain(state.problem, plan) { if (isSolved(context, state.problem, plan)) viewModel.problemSolved(state.problem) }
     val content = rememberPlannerMap(state)
     PlannerScreen(
         state = state,
@@ -75,9 +75,7 @@ fun PlannerRoute(
             onObjectiveChange = viewModel::setObjective,
             onEndPolicyChange = viewModel::setEndPolicy,
             onStartChange = viewModel::setStartPoint,
-            onUseCurrentLocation = {
-                requestLocation { isAllowed -> if (isAllowed) viewModel.setUseCurrentLocation() else viewModel.locationPermissionDenied() }
-            },
+            onUseCurrentLocation = useCurrentLocation,
             onFixedEndChange = viewModel::setFixedEndPoint,
             onAutomaticOrder = viewModel::setAutomaticOrder,
             onTransitScheduleChange = viewModel::setTransitSchedule,
@@ -101,13 +99,7 @@ fun PlannerRoute(
             },
             onMove = viewModel::moveDraft,
             onApplyOrder = viewModel::applyManualOrder,
-            onStartNavigation = {
-                when {
-                    plan == null -> Unit
-                    plan.externalMap != null -> startExternalTrip { onStartNavigation(plan) }
-                    else -> startGuidance(plan)
-                }
-            },
+            onStartNavigation = if (plan?.externalMap != null) startExternalTrip else startGuidance,
         ),
         mapContent = { padding -> RouteMap(content, Modifier.fillMaxSize(), padding) },
     )
