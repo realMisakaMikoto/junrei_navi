@@ -222,20 +222,21 @@ class DiscoveryRepository(
             val document = source.index(token)
             parse(DiscoveryLoadPhase.INDEX_PARSE) { DiscoveryParser.index(document) }
         }
-        withSnapshotLock {
-            val current = state.value.snapshot ?: return@withSnapshotLock
-            val consistent = rechecked.version == index.version
-            val completed = current.copy(endVersionVerified = consistent && !pageFailure)
-            // Nothing is missing any more, whatever went wrong on the way: a work asked for on its own,
-            // or a write that this one makes up for. If this one fails, it says so itself.
-            if (completed.detailsCurrent) mutableState.update { it.copy(error = null) }
-            publish(completed)
-            if (completed.detailsCurrent) trace.mark(
-                DiscoveryLoadPhase.DETAILS_SYNC_COMPLETE,
-                itemCount = completed.points.size.toLong(),
-            )
-            if (!consistent) mutableState.update { it.copy(error = DiscoveryError.VERSION_CHANGED) }
-        }
+        finishRound(consistent = rechecked.version == index.version, pageFailure)
+    }
+
+    private suspend fun finishRound(consistent: Boolean, pageFailure: Boolean) = withSnapshotLock {
+        val current = state.value.snapshot ?: return@withSnapshotLock
+        val completed = current.copy(endVersionVerified = consistent && !pageFailure)
+        // Nothing is missing any more, whatever went wrong on the way: a work asked for on its own, or
+        // a write that this one makes up for. If this one fails, it says so itself.
+        if (completed.detailsCurrent) mutableState.update { it.copy(error = null) }
+        publish(completed)
+        if (completed.detailsCurrent) trace.mark(
+            DiscoveryLoadPhase.DETAILS_SYNC_COMPLETE,
+            itemCount = completed.points.size.toLong(),
+        )
+        if (!consistent) mutableState.update { it.copy(error = DiscoveryError.VERSION_CHANGED) }
     }
 
     private suspend fun <T> request(block: suspend () -> T): T {
