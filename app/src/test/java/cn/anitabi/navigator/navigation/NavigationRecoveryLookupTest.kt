@@ -19,6 +19,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class NavigationRecoveryLookupTest {
@@ -209,6 +210,17 @@ class NavigationRecoveryLookupTest {
         assertEquals("a service is busy with it", preparing, navigationRuntimeAfterColdRecovery(preparing, recovered))
         assertEquals(newerIdle, navigationRuntimeAfterColdRecovery(newerIdle, recovered))
         assertEquals(recovered, navigationRuntimeAfterColdRecovery(NavigationRuntimeState(), recovered))
+    }
+
+    @Test
+    fun `a recovery that fails says why, but does not stop a trip that a service has taken up meanwhile`() {
+        val running = runtimeState("tour", NavigationState.NAVIGATING, isRunning = true)
+        val preparing = navigationRuntimeWhilePreparing(NavigationRuntimeState(), requireNotNull(running.plan))
+        val finished = runtimeState("tour", NavigationState.COMPLETED, isRunning = false)
+
+        assertSame(running, navigationRuntimeAfterFailedRecovery(running, "why"))
+        assertSame(preparing, navigationRuntimeAfterFailedRecovery(preparing, "why"))
+        assertEquals(finished.copy(errorMessage = "why"), navigationRuntimeAfterFailedRecovery(finished, "why"))
     }
 
     private fun v022StoredTour(

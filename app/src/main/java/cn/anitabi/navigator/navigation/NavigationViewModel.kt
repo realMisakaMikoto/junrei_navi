@@ -43,7 +43,7 @@ class NavigationViewModel(
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                NavigationRuntime.update { it.copy(isRunning = false, errorMessage = navigationFailureMessage(exception)) }
+                NavigationRuntime.update { navigationRuntimeAfterFailedRecovery(it, navigationFailureMessage(exception)) }
             }
         }
     }
@@ -289,6 +289,10 @@ internal fun navigationBootRestoreAction(saved: SavedTour?): NavigationBootResto
     if (!candidate.plan.hasWayLeft(progress.completedPointIds)) return NavigationBootRestoreAction.IGNORE
     return NavigationBootRestoreAction.SHOW_RESTORE_ENTRY
 }
+
+/** [message] says why no trip could be looked for. One that a service has in hand by now is not concerned. */
+internal fun navigationRuntimeAfterFailedRecovery(current: NavigationRuntimeState, message: String): NavigationRuntimeState =
+    if (current.isInHand) current else current.copy(errorMessage = message)
 
 internal fun navigationRuntimeAfterColdRecovery(
     current: NavigationRuntimeState,
