@@ -18,7 +18,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import cn.anitabi.navigator.data.network.isPhoneOffline
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.map.LocalApiKeys
 import cn.anitabi.navigator.ui.onboarding.OnboardingRoute
@@ -46,7 +45,7 @@ class MainActivity : ComponentActivity() {
             container.pilgrimageRepository,
             container.plannerDraftRepository,
             container.territoryClassifier::classify,
-            isOffline = { isPhoneOffline(applicationContext) },
+            isOffline = container::isOffline,
         )
     }
     private val plannerViewModel by viewModels<PlannerViewModel> {
@@ -56,7 +55,7 @@ class MainActivity : ComponentActivity() {
             locationProvider = container.locationProvider,
             draftRepository = container.plannerDraftRepository,
             classify = container.territoryClassifier::classify,
-            isOffline = { isPhoneOffline(applicationContext) },
+            isOffline = container::isOffline,
         )
     }
     private val navigationViewModel by viewModels<NavigationViewModel> {
