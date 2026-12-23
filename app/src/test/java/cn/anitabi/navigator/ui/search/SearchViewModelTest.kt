@@ -36,6 +36,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -216,6 +217,25 @@ class SearchViewModelTest {
         assertNull(search.state.value.errorMessage)
         search.updateQuery("something else")
         assertFalse(search.state.value.searchFailed)
+    }
+
+    @Test
+    fun `a new opening of the search starts empty`() = runTest(dispatcher) {
+        val search = search(drafts(), status = 503)
+        assertNull(search.state.value.searchOpening)
+        search.startSearch()
+        val first = search.state.value.searchOpening
+        search.updateQuery("anything")
+        search.search()
+        advanceUntilIdle()
+
+        search.startSearch()
+        val state = search.state.value
+        assertEquals("", state.query)
+        assertFalse(state.searchFailed)
+        assertNotNull(first)
+        assertNotNull(state.searchOpening)
+        assertNotEquals(first, state.searchOpening)
     }
 
     private fun drafts(): PlannerDraftRepository {

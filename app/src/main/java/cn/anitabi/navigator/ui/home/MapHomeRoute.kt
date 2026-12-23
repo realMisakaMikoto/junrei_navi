@@ -92,7 +92,7 @@ fun MapHomeRoute(
                 viewModel.rememberPanel(key, viewModel.state.value.panel.withListPosition(key, reported))
             },
             onBack = viewModel::backPanel,
-            onOpenSearch = viewModel::openSearch,
+            onOpenSearch = { selection.startSearch(); viewModel.openSearch() },
             onQuery = selection::updateQuery,
             onSearchBangumi = selection::search,
             onBangumiWork = { anime ->

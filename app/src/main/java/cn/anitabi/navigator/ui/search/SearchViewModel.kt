@@ -71,6 +71,17 @@ class SearchViewModel(
         }
     }
 
+    /** The search is opened anew: nothing is typed yet, and nobody waits for an answer to the last text. */
+    fun startSearch() {
+        searchJob?.cancel()
+        mutableState.update {
+            it.copy(
+                query = "", searchOpening = UUID.randomUUID().toString(),
+                bangumiQuery = null, searchResults = emptyList(), isLoading = false, searchFailed = false,
+            )
+        }
+    }
+
     fun updateQuery(query: String) {
         mutableState.update { it.copy(query = query, searchFailed = false) }
     }
@@ -332,6 +343,8 @@ internal fun restoreSearchSelection(
 data class SearchUiState(
     val draftId: String? = null,
     val query: String = "",
+    /** Tells one opening of the search from the next. Null until it is opened, also after a restart of the app. */
+    val searchOpening: String? = null,
     val bangumiQuery: String? = null,
     val searchResults: List<Anime> = emptyList(),
     val selectedAnimeData: Map<Long, PilgrimageData> = emptyMap(),
