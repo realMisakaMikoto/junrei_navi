@@ -156,7 +156,7 @@ fun SheetScaffold(
     message: @Composable BoxScope.(SheetInsets) -> Unit = {},
 ) {
     val layer = SheetLayer(header, body, footer, leastBody)
-    val memory = remember { LayerMemory() }
+    val memory = rememberLayerMemory()
     memory.show(layerKey, layerDepth, layer)
     val headerHeights = remember { HeaderHeights() }
     headerHeights.show(layerKey)

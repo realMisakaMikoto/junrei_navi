@@ -1,27 +1,36 @@
 package cn.anitabi.navigator.ui.sheet
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import org.junit.Assert.assertEquals
@@ -29,13 +38,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** The card on its own, with a header and nothing else in it. */
+/** The card on its own, with a header and a list that counts how often it was tapped. */
 class SheetScaffoldTest {
     @get:Rule
     val composeRule = createComposeRule()
 
     private var layer by mutableStateOf("home")
     private var header by mutableStateOf(160.dp)
+    private var detent by mutableStateOf(PanelDetent.COLLAPSED)
 
     /** All the map was told about the card, from the first frame on. */
     private val told = mutableListOf<SheetInsets>()
@@ -89,17 +99,57 @@ class SheetScaffoldTest {
         assertEquals(height(TestTags.SHEET).value, heights.single(), 1f)
     }
 
+    @Test fun whatTheCardRemembersStaysWhenTheWindowGrowsAndShrinksAgain() {
+        var wide by mutableStateOf(false)
+        detent = PanelDetent.HALF
+        composeRule.setContent { Page(wide) }
+        tapTwice()
+        listOf(true, false).forEach {
+            composeRule.runOnUiThread { wide = it }
+            composeRule.onNodeWithTag(COUNTER).assertTextEquals("home 2")
+        }
+    }
+
+    @Test fun whatTheCardRemembersStaysWhenThePhoneIsTurned() {
+        // Not a state: only the page that is built anew is to know of it, as after a real turn.
+        var wide = false
+        detent = PanelDetent.HALF
+        val page = StateRestorationTester(composeRule)
+        page.setContent { Page(wide) }
+        tapTwice()
+        listOf(true, false).forEach {
+            wide = it
+            page.emulateSavedInstanceStateRestore()
+            composeRule.onNodeWithTag(COUNTER).assertTextEquals("home 2")
+        }
+    }
+
+    @Test fun whatTheCardRemembersStaysWhenItIsFoldedAndOpenedAgain() {
+        detent = PanelDetent.HALF
+        show()
+        tapTwice()
+        composeRule.runOnUiThread { detent = PanelDetent.COLLAPSED }
+        composeRule.onNodeWithTag(COUNTER).assertDoesNotExist()
+        composeRule.runOnUiThread { detent = PanelDetent.HALF }
+        composeRule.onNodeWithTag(COUNTER).assertTextEquals("home 2")
+    }
+
+    private fun tapTwice() = repeat(2) { composeRule.onNodeWithTag(COUNTER).performClick() }
+
     private fun height(tag: String): Dp = composeRule.onNodeWithTag(tag).getUnclippedBoundsInRoot().let { it.bottom - it.top }
 
-    private fun show() = composeRule.setContent {
+    private fun show() = composeRule.setContent { Page(wide = false) }
+
+    @Composable
+    private fun Page(wide: Boolean) {
         CompositionLocalProvider(LocalDensity provides Density(1f)) {
             AnitabiTheme(appearance = AppAppearance.LIGHT) {
                 Box(Modifier.requiredSize(360.dp, 720.dp)) {
                     SheetScaffold(
-                        detent = PanelDetent.COLLAPSED,
-                        onDetentChange = {},
+                        detent = detent,
+                        onDetentChange = { detent = it },
                         mediumRatio = 0.5f,
-                        wide = false,
+                        wide = wide,
                         layerKey = layer,
                         background = { insets -> SideEffect { told += insets } },
                         header = headerOf(header),
@@ -114,10 +164,14 @@ class SheetScaffoldTest {
     private fun headerOf(height: Dp): @Composable ColumnScope.() -> Unit =
         { Box(Modifier.fillMaxWidth().height(height).testTag(HEADER)) }
 
-    private fun bodyOf(layer: String): @Composable ColumnScope.() -> Unit = { Box(Modifier.testTag(layer)) }
+    private fun bodyOf(layer: String): @Composable ColumnScope.() -> Unit = {
+        var taps by rememberSaveable { mutableIntStateOf(0) }
+        Text("$layer $taps", Modifier.size(Size.touch).clickable { taps++ }.testTag(COUNTER))
+    }
 
     private companion object {
         const val HEADER = "header"
+        const val COUNTER = "counter"
         val GROWTH = 80.dp
         val SHRINKAGE = 70.dp
 
