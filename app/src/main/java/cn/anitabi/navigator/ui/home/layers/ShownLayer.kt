@@ -52,9 +52,11 @@ private fun ShownBody(ctx: LayerContext) {
     val rows = remember(ctx.subjects) { shownRows(d, ctx.subjects) }
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, ctx.actions.onPanelPresentation)
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
-        // Without the places no work is known, wherever the map is moved to.
-        if (!d.data.indexAvailable) dataStatus(homeDataStatus(d.data), ctx.actions.onRefresh)
-        else if (rows.isEmpty) item(key = "empty") { EmptyNote(ScopeCopy.EMPTY, rowMotion()) }
+        when {
+            // Without the places no work is known, wherever the map is moved to.
+            !d.data.indexAvailable -> dataStatus(homeDataStatus(d.data), ctx.actions.onRefresh)
+            rows.isEmpty -> item(key = "empty") { EmptyNote(ScopeCopy.EMPTY, rowMotion()) }
+        }
         val stillPinned = rows.pinned.any { it.id in d.scope.pinnedIds }
         workGroup(ctx, if (stillPinned) ScopeCopy.PINNED else ScopeCopy.UNPINNED, rows.pinned)
         workGroup(ctx, HomeCopy.AREA, rows.area)
