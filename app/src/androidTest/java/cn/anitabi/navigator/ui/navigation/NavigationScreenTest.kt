@@ -150,6 +150,20 @@ class NavigationScreenTest {
     }
 
     @Test
+    fun aFinishedTripSaysSoOnce() {
+        val last = atStop(legIndex = 1)
+        state = last.copy(
+            progress = last.progress?.copy(state = NavigationState.COMPLETED),
+            instruction = NavigationCopy.FINISHED, isRunning = false,
+        )
+        show()
+
+        composeRule.onAllNodesWithText(NavigationCopy.FINISHED).assertCountEquals(1)
+        composeRule.onNodeWithText(NavigationCopy.BACK_HOME).assertIsDisplayed()
+        composeRule.onRoot().captureFrontendReview("navigation-finished-light")
+    }
+
+    @Test
     fun placesReachedBeforeTheWayWasPlannedAgainKeepTheirRowAndNumber() {
         val atTheEnd = atStop(legIndex = 1)
         val plannedAgain = plan().let { it.copy(orderedPoints = listOf(second), legs = it.legs.drop(1)) }

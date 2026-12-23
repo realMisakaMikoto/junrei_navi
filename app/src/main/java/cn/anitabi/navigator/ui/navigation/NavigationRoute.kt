@@ -73,6 +73,7 @@ fun NavigationRoute(
         return
     }
     val startExternalTrip = rememberExternalTripStarter(onDenied = viewModel::permissionDenied)
+    val canEditLaterStops = remember(plan, state.progress, availablePoints) { canEditLaterStops(state, availablePoints) }
     val actions = NavigationActions(
         onBack = { onBack(plan.id) },
         onStop = {
@@ -82,7 +83,7 @@ fun NavigationRoute(
         onArrived = viewModel::markArrived,
         onLeaveStop = viewModel::leaveStop,
         onRefreshTransit = viewModel::refreshTransit,
-        onEditFuture = { viewModel.openFutureEditor(availablePoints) },
+        onEditFuture = { viewModel.openFutureEditor(availablePoints) }.takeIf { canEditLaterStops },
         onUseExternalMap = { startExternalTrip(viewModel::useExternalMap) },
         externalTrip = ExternalTripActions(
             onStep = viewModel::handOff,

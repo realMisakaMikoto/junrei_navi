@@ -197,16 +197,6 @@ class NavigationFormattingTest {
     }
 
     @Test
-    fun futureStopsAreEditableOnlyWhileStopsRemain() {
-        val plan = plan()
-        assertTrue(canEditFutureStops(plan, running(plan, NavigationState.NAVIGATING)))
-        assertFalse(canEditFutureStops(plan, running(plan, NavigationState.PLANNED)))
-        assertFalse(canEditFutureStops(plan, running(plan, NavigationState.ENDED)))
-        val returnLeg = plan(legs = listOf(leg(start, a, a.id), leg(a, start, null)))
-        assertFalse(canEditFutureStops(returnLeg, running(returnLeg, NavigationState.NAVIGATING, legIndex = 1)))
-    }
-
-    @Test
     fun aTransitTripWithoutAPositionGoesOnByTheTimetableWhereItHasOne() {
         val timed = TransitLegDetails(
             vehicleMode = "SUBWAY",

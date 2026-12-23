@@ -186,15 +186,6 @@ internal fun stateLabel(state: NavigationState?): String? = when (state) {
     else -> null
 }
 
-/** Stops after the current target can be changed while a tour is under way and has stops left. */
-internal fun canEditFutureStops(plan: TourPlan, state: NavigationRuntimeState): Boolean {
-    val progress = state.progress ?: return false
-    if (progress.state == NavigationState.PLANNED || progress.state in TERMINAL_STATES) return false
-    return plan.legs.indices
-        .drop(progress.legIndex.coerceAtLeast(0))
-        .any { plan.legs[it].destinationPointId != null }
-}
-
 internal fun isTerminal(state: NavigationState?): Boolean = state in TERMINAL_STATES
 
 /** The app leads the way now: the trip runs and is not over. */

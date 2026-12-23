@@ -65,7 +65,8 @@ internal class NavigationActions(
     /** Ends the stay at a place and goes on to the next one, or finishes after the last. */
     val onLeaveStop: () -> Unit = {},
     val onRefreshTransit: () -> Unit = {},
-    val onEditFuture: () -> Unit = {},
+    /** Changes the places after the next one. Null where there is nothing to change. */
+    val onEditFuture: (() -> Unit)? = null,
     /** Goes on in a map app after the rest of the route could not be planned. */
     val onUseExternalMap: () -> Unit = {},
     val externalTrip: ExternalTripActions = ExternalTripActions(),
@@ -240,18 +241,13 @@ private fun CardNews(plan: TourPlan, state: NavigationRuntimeState) {
     }
 }
 
-/**
- * Every place of the trip in its order, also those reached before the way was planned again. The
- * ones still ahead can be changed while the trip is under way.
- */
+/** Every place of the trip in its order, also those reached before the way was planned again. */
 @Composable
-private fun PlacesOfTrip(plan: TourPlan, state: NavigationRuntimeState, onEditFuture: () -> Unit) {
+private fun PlacesOfTrip(plan: TourPlan, state: NavigationRuntimeState, onEditFuture: (() -> Unit)?) {
     val reached = state.progress?.completedPointIds.orEmpty()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         SectionTitle(NavigationCopy.STOPS, Modifier.weight(1f))
-        if (canEditFutureStops(plan, state)) {
-            TextAction(NavigationCopy.EDIT_FUTURE, onEditFuture, Modifier.offset(y = LABEL_DROP))
-        }
+        if (onEditFuture != null) TextAction(NavigationCopy.EDIT_FUTURE, onEditFuture, Modifier.offset(y = LABEL_DROP))
     }
     TripStopList(
         points = plan.placesInOrder(reached),
