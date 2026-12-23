@@ -1,8 +1,11 @@
 package cn.anitabi.navigator.ui.planner
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.DatePickerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberDatePickerState
@@ -91,7 +94,9 @@ class TimeQuestionUiTest {
         page.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f)) {
                 AnitabiTheme {
-                    Box(if (isUpright) Modifier.requiredSize(360.dp, 760.dp) else Modifier.requiredSize(760.dp, 360.dp)) {
+                    val window = if (isUpright) Modifier.requiredSize(360.dp, 760.dp) else Modifier.requiredSize(760.dp, 360.dp)
+                    // The bars of the test device are no part of this window.
+                    Box(window.consumeWindowInsets(WindowInsets.safeDrawing)) {
                         PlannerScreen(departingOn(inThreeDays), PlannerActions(onTransitScheduleChange = { _, day, _ -> answers += day }))
                     }
                 }

@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -35,9 +36,11 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.ui.assertIsWhole
 import cn.anitabi.navigator.ui.copy.OrderCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.copy.PreviewCopy
+import cn.anitabi.navigator.ui.setContentIn
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -227,6 +230,12 @@ class StopOrderInstrumentedTest {
     }
 
     @Test
+    fun aPlaceCanBeReadAndMovedInHalfASplitScreen() = moveAPlaceInHalfASplitScreen(textSize = 1f)
+
+    @Test
+    fun aPlaceCanBeReadAndMovedThereInLargeTextToo() = moveAPlaceInHalfASplitScreen(textSize = 2f)
+
+    @Test
     fun aPlaceKeepsItsOwnNameWithItsWorkBelowWhereATripHasSeveral() {
         showPreview(3)
         // As the places of several works arrive here: the work is written in front of the place.
@@ -247,17 +256,22 @@ class StopOrderInstrumentedTest {
         state = previewState(count).copy(startPointId = startPointId, endPolicy = endPolicy, useCurrentLocation = useCurrentLocation)
         composeRule.setContent {
             AnitabiTheme {
-                RoutePreviewDetails(
-                    state = state,
-                    plan = requireNotNull(state.plan),
-                    transitSections = emptyList(),
-                    onMove = ::move,
-                    onApplyOrder = {},
-                    onStartNavigation = {},
-                    modifier = Modifier.fillMaxSize(),
-                )
+                RoutePreviewDetails(state, requireNotNull(state.plan), PlannerActions(onMove = ::move), Modifier.fillMaxSize())
             }
         }
+    }
+
+    /** The header, the list and the action share very little room there, and in large text each needs more of it. */
+    private fun moveAPlaceInHalfASplitScreen(textSize: Float) {
+        state = previewState(4)
+        composeRule.setContentIn(360.dp, 400.dp, textSize) { PlannerScreen(state, PlannerActions(onMove = ::move)) }
+
+        composeRule.onNodeWithText(PreviewCopy.START).assertIsInFullView()
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(name(2)))
+        composeRule.onNodeWithText(name(2), useUnmergedTree = true).performScrollTo().assertIsInFullView().assertIsWhole()
+        composeRule.onNode(hasContentDescription(PreviewCopy.MOVE_DOWN) and hasAnyAncestor(hasText(name(2))))
+            .performScrollTo().assertIsInFullView().performClick()
+        assertEquals(listOf(1, 3, 2, 4), order())
     }
 
     private fun move(from: Int, to: Int) {
@@ -288,6 +302,11 @@ class StopOrderInstrumentedTest {
     private fun name(number: Int) = "第${number}处"
 
     private fun row(number: Int) = composeRule.onNodeWithText(name(number))
+
+    private fun SemanticsNodeInteraction.assertIsInFullView(): SemanticsNodeInteraction = apply {
+        val node = assertIsDisplayed().fetchSemanticsNode()
+        assertEquals("Cut: ${node.boundsInRoot}", node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+    }
 
     /** The last place whose handle still lies inside the list. */
     private fun lowestInSight(): Int = (24 downTo 1).first { number ->

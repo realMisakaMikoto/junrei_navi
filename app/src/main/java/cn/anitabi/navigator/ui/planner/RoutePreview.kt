@@ -52,31 +52,19 @@ import cn.anitabi.navigator.ui.navigation.rememberNow
 import cn.anitabi.navigator.ui.navigation.withRideZones
 import java.time.Duration
 import java.time.OffsetDateTime
-import java.time.ZoneId
 import kotlin.math.roundToInt
 
-/** The route preview card: total time and distance on top, then the legs and the stop order. */
+/** The route preview card: total time and distance on top, then the legs and the stop order, and the way to set out. */
 internal fun previewLayer(state: PlannerUiState, plan: TourPlan, actions: PlannerActions): LayerSlots = LayerSlots(
     header = { PreviewHeader(plan, actions.onCloseRoute) },
-    body = {
-        // A ride that comes without a zone would show its times in UTC.
-        val timed = remember(plan, state.transitZoneId) { plan.withRideZones(ZoneId.of(state.transitZoneId)) }
-        val sections = remember(timed.legs) { groupTransitJourneySections(timed.legs) }
-        RoutePreviewDetails(
-            state = state,
-            plan = timed,
-            transitSections = sections,
-            onMove = actions.onMove,
-            onApplyOrder = actions.onApplyOrder,
-            onStartNavigation = actions.onStartNavigation,
-            onUseExternalMap = actions.onUseExternalMap,
-            onOpenSettings = actions.onOpenSettings,
-            onGenerateAgain = actions.onGenerateAgain,
-            onCancel = actions.onCancel,
-            modifier = Modifier.fillMaxSize(),
-        )
-    },
+    body = { RoutePreviewDetails(state, rememberTimed(plan, state.transitZoneId), actions, Modifier.fillMaxSize()) },
+    footer = { PreviewAction(state, rememberTimed(plan, state.transitZoneId), actions) },
 )
+
+/** The plan with a zone for every ride: one that comes without would show its times in UTC. */
+@Composable
+private fun rememberTimed(plan: TourPlan, zoneId: String): TourPlan =
+    remember(plan, zoneId) { plan.withRideZones(transitZone(zoneId)) }
 
 @Composable
 private fun PreviewHeader(plan: TourPlan, onClose: () -> Unit) {
@@ -116,93 +104,61 @@ internal fun TourPlan.wayMinutes(): Int {
 private const val SECONDS_PER_MINUTE = 60
 
 /**
- * Body of the route preview: notices, the transit timeline, the stops and the main action. The
- * stops of a new route can be put in another order; the action then plans it again. Those of a
- * saved trip stay as they are, and the places it has been to are marked.
+ * Body of the route preview: notices, the transit timeline and the stops. The stops of a new route
+ * can be put in another order. Those of a saved trip stay as they are, and the places it has been
+ * to are marked.
  */
 @Composable
-internal fun RoutePreviewDetails(
-    state: PlannerUiState,
-    plan: TourPlan,
-    transitSections: List<TransitJourneySection>,
-    onMove: (Int, Int) -> Unit,
-    onApplyOrder: () -> Unit,
-    onStartNavigation: () -> Unit,
-    modifier: Modifier = Modifier,
-    onUseExternalMap: () -> Unit = {},
-    onOpenSettings: (PlannerProblem) -> Unit = {},
-    onGenerateAgain: () -> Unit = {},
-    onCancel: () -> Unit = {},
-) {
+internal fun RoutePreviewDetails(state: PlannerUiState, plan: TourPlan, actions: PlannerActions, modifier: Modifier = Modifier) {
     val externalMap = plan.externalMap
     val showTransitJourney = externalMap == null && plannerTransitPresentation(plan.shownMode).showTransitJourneyDetails
+    val transitSections = remember(plan.legs) { groupTransitJourneySections(plan.legs) }
     val canReorder = !state.isSavedTrip && state.draftOrder.size > 1
     val list = rememberLazyListState()
-    val order = rememberStopOrder(state, list, onMove)
+    val order = rememberStopOrder(state, list, actions.onMove)
     ScrollToError(state) { list.animateScrollToItem(0) }
-    Column(modifier.testTag(TestTags.ROUTE_PREVIEW_DETAILS)) {
-        // The rows touch, so the line that joins the stops runs through; each part brings its own air.
-        LazyColumn(modifier = Modifier.weight(1f), state = list, contentPadding = PaddingValues(bottom = Space.m)) {
-            item(key = "preview:error") {
-                PlannerRouteError(state, onUseExternalMap, onOpenSettings, rowMotion().padding(vertical = Space.xs))
-            }
-            items(state.notices, key = { "preview:notice:$it" }) { Notice(it, rowMotion()) }
-            item(key = "preview:summary") {
-                when {
-                    externalMap != null -> Notice(ExternalMapCopy.preview(externalMap), rowMotion())
-                    plan.isWalkedTransit -> Notice(PreviewCopy.WALKED_TRANSIT, rowMotion())
-                    plan.mode == TravelMode.TRANSIT -> TransitJourneySummary(plan, rowMotion().padding(top = Space.xs))
-                }
-            }
-            if (externalMap == null && plan.routeProvider == MapProvider.GOOGLE && googleRouteBetaNotice(plan.shownMode) != null) {
-                item(key = "preview:beta") { Notice(PlannerCopy.BETA, rowMotion()) }
-            }
-            if (showTransitJourney) {
-                item(key = "preview:journey") {
-                    TransitJourneyTimeline(
-                        transitSections,
-                        plan,
-                        rowMotion().padding(top = Space.l),
-                        firstNumber = firstStopNumber(plan, state.completedPointIds),
-                    )
-                }
-            }
-            item(key = "preview:order") { SectionTitle(if (canReorder) PreviewCopy.ORDER else NavigationCopy.STOPS, rowMotion()) }
-            if (state.isSavedTrip) {
-                item(key = "preview:stops") { TripStopList(state.draftOrder, state.completedPointIds, rowMotion()) }
-            } else {
-                stopOrder(state, order)
-            }
-            item(key = "preview:source") {
-                // Route attribution stays visible under the stop list.
-                RouteCredits(plan, rowMotion().padding(top = Space.l))
+    // The rows touch, so the line that joins the stops runs through; each part brings its own air.
+    LazyColumn(modifier.testTag(TestTags.ROUTE_PREVIEW_DETAILS), state = list, contentPadding = PaddingValues(bottom = Space.m)) {
+        item(key = "preview:error") {
+            PlannerRouteError(state, actions.onUseExternalMap, actions.onOpenSettings, rowMotion().padding(vertical = Space.xs))
+        }
+        items(state.notices, key = { "preview:notice:$it" }) { Notice(it, rowMotion()) }
+        item(key = "preview:summary") {
+            when {
+                externalMap != null -> Notice(ExternalMapCopy.preview(externalMap), rowMotion())
+                plan.isWalkedTransit -> Notice(PreviewCopy.WALKED_TRANSIT, rowMotion())
+                plan.mode == TravelMode.TRANSIT -> TransitJourneySummary(plan, rowMotion().padding(top = Space.xs))
             }
         }
-        PreviewAction(
-            state,
-            plan,
-            onApplyOrder = onApplyOrder,
-            onGenerateAgain = onGenerateAgain,
-            onStartNavigation = onStartNavigation,
-            onCancel = onCancel,
-            modifier = Modifier.padding(top = Space.s, bottom = Space.l),
-        )
+        if (externalMap == null && plan.routeProvider == MapProvider.GOOGLE && googleRouteBetaNotice(plan.shownMode) != null) {
+            item(key = "preview:beta") { Notice(PlannerCopy.BETA, rowMotion()) }
+        }
+        if (showTransitJourney) {
+            item(key = "preview:journey") {
+                TransitJourneyTimeline(
+                    transitSections,
+                    plan,
+                    rowMotion().padding(top = Space.l),
+                    firstNumber = firstStopNumber(plan, state.completedPointIds),
+                )
+            }
+        }
+        item(key = "preview:order") { SectionTitle(if (canReorder) PreviewCopy.ORDER else NavigationCopy.STOPS, rowMotion()) }
+        if (state.isSavedTrip) {
+            item(key = "preview:stops") { TripStopList(state.draftOrder, state.completedPointIds, rowMotion()) }
+        } else {
+            stopOrder(state, order)
+        }
+        // Route attribution stays visible under the stop list.
+        item(key = "preview:source") { RouteCredits(plan, rowMotion().padding(top = Space.l)) }
     }
 }
 
 /** Starts the trip, or plans it again once the places are in another order or its first ride has left. */
 @Composable
-private fun PreviewAction(
-    state: PlannerUiState,
-    plan: TourPlan,
-    onApplyOrder: () -> Unit,
-    onGenerateAgain: () -> Unit,
-    onStartNavigation: () -> Unit,
-    onCancel: () -> Unit,
-    modifier: Modifier,
-) {
+private fun PreviewAction(state: PlannerUiState, plan: TourPlan, actions: PlannerActions) {
     if (state.isLoading) {
-        PlanningInProgress(PreviewCopy.REGENERATING, onCancel, modifier)
+        PlanningInProgress(PreviewCopy.REGENERATING, actions.onCancel)
         return
     }
     val overLabel = when (state.restoredNavigationState) {
@@ -214,15 +170,15 @@ private fun PreviewAction(
     val now = rememberNow(LocalWindowInfo.current.isWindowFocused)
     val missed = plan.missedRide(now).takeUnless { overLabel != null || state.orderChanged }
     val wide = Modifier.fillMaxWidth()
-    Column(modifier) {
+    Column {
         missed?.times(now)?.departure?.let { departure ->
             Notice(PreviewCopy.rideGone(departure), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, warning = true)
         }
         when {
             overLabel != null -> InkButton(overLabel, onClick = {}, modifier = wide, enabled = false)
-            state.orderChanged -> InkButton(PreviewCopy.REGENERATE, onApplyOrder, wide, icon = Icons.Rounded.Route)
-            missed != null -> InkButton(PreviewCopy.GENERATE_AGAIN, onGenerateAgain, wide, icon = Icons.Rounded.Route)
-            else -> InkButton(PreviewCopy.START, onStartNavigation, wide)
+            state.orderChanged -> InkButton(PreviewCopy.REGENERATE, actions.onApplyOrder, wide, icon = Icons.Rounded.Route)
+            missed != null -> InkButton(PreviewCopy.GENERATE_AGAIN, actions.onGenerateAgain, wide, icon = Icons.Rounded.Route)
+            else -> InkButton(PreviewCopy.START, actions.onStartNavigation, wide)
         }
     }
 }

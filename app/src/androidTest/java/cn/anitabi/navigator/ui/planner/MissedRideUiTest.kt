@@ -1,10 +1,8 @@
 package cn.anitabi.navigator.ui.planner
 
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -64,15 +62,13 @@ class MissedRideUiTest {
 
     private fun show(plan: () -> TourPlan) = composeRule.setContent {
         AnitabiTheme {
-            RoutePreviewDetails(
+            PlannerScreen(
                 state = PlannerUiState(selectedPoints = places, draftOrder = places, mode = TravelMode.TRANSIT, plan = plan()),
-                plan = plan(),
-                transitSections = groupTransitJourneySections(plan().legs),
-                onMove = { _, _ -> },
-                onApplyOrder = { taps += "order" },
-                onStartNavigation = { taps += "start" },
-                modifier = Modifier.fillMaxSize(),
-                onGenerateAgain = { taps += "again" },
+                actions = PlannerActions(
+                    onApplyOrder = { taps += "order" },
+                    onStartNavigation = { taps += "start" },
+                    onGenerateAgain = { taps += "again" },
+                ),
             )
         }
     }

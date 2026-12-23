@@ -58,7 +58,6 @@ import cn.anitabi.navigator.ui.planner.PlannerActions
 import cn.anitabi.navigator.ui.planner.PlannerProblem
 import cn.anitabi.navigator.ui.planner.PlannerScreen
 import cn.anitabi.navigator.ui.planner.PlannerUiState
-import cn.anitabi.navigator.ui.planner.RoutePreviewDetails
 import cn.anitabi.navigator.ui.planner.UnavailableRouteEndpoint
 import cn.anitabi.navigator.ui.planner.UnavailableRouteSegment
 import cn.anitabi.navigator.ui.search.SearchUiState
@@ -184,25 +183,20 @@ class UiRedesignContractTest {
     }
 
     @Test
-    fun routePreviewDetails_keepsSummaryOrderAndPrimaryAction() {
+    fun routePreview_keepsSummaryOrderAndPrimaryAction() {
         val plan = tourPlan()
         var started = false
 
         composeRule.setContent {
             AnitabiTheme {
-                RoutePreviewDetails(
+                PlannerScreen(
                     state = PlannerUiState(
                         anime = plan.anime,
                         selectedPoints = plan.selectedPoints,
                         plan = plan,
                         draftOrder = plan.orderedPoints,
                     ),
-                    plan = plan,
-                    transitSections = emptyList(),
-                    onMove = { _, _ -> },
-                    onApplyOrder = {},
-                    onStartNavigation = { started = true },
-                    modifier = Modifier.fillMaxSize(),
+                    actions = PlannerActions(onStartNavigation = { started = true }),
                 )
             }
         }
