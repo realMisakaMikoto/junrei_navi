@@ -21,8 +21,11 @@ fun assemblePilgrimageData(
         points = points,
         expectedPointCount = lite.pointsLength ?: points.size,
         warnings = warnings,
-    )
+    ).withEachPlaceOnce()
 }
+
+/** The service may name a place twice. The lists of the app tell places apart by their id and can not show one twice. */
+internal fun PilgrimageData.withEachPlaceOnce(): PilgrimageData = copy(points = points.distinctBy { it.id })
 
 fun mergePilgrimageData(selections: Collection<PilgrimageData>): PilgrimageData? {
     if (selections.isEmpty()) return null

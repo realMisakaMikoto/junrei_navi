@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
@@ -109,7 +110,7 @@ private val SHEET_GUTTER = Space.xl
 /** How much of its list a half-open card shows at least, between its header and its footer: one row. */
 private val LIST_PEEK = Size.rowMin
 
-/** What the bottom card and the side panel both draw: the card's parts, the map behind it and what floats above it. */
+/** What the bottom card and the side panel both draw: the card's parts, the map behind it and what lies over the two. */
 private class SheetParts(
     val layerKey: Any,
     val layer: SheetLayer,
@@ -117,6 +118,7 @@ private class SheetParts(
     val headerHeights: HeaderHeights,
     val background: @Composable BoxScope.(SheetInsets) -> Unit,
     val overlay: @Composable BoxScope.(SheetInsets) -> Unit,
+    val message: @Composable BoxScope.(SheetInsets) -> Unit,
 )
 
 /**
@@ -129,6 +131,9 @@ private class SheetParts(
  *
  * When [layerKey] changes the old layer fades out as the new one fades in a few steps away:
  * from below when [layerDepth] grew, from above when the card came back out of a layer.
+ *
+ * What stands in [overlay] floats on the map, and the card may cover it. A [message] lies on top
+ * of the card, because a fully open one leaves less room above it than a line of text takes.
  */
 @Composable
 fun SheetScaffold(
@@ -144,13 +149,14 @@ fun SheetScaffold(
     layerDepth: Int = 0,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
     overlay: @Composable BoxScope.(SheetInsets) -> Unit = {},
+    message: @Composable BoxScope.(SheetInsets) -> Unit = {},
 ) {
     val layer = SheetLayer(header, body, footer)
     val memory = remember { LayerMemory() }
     memory.show(layerKey, layerDepth, layer)
     val headerHeights = remember { HeaderHeights() }
     headerHeights.show(layerKey)
-    val parts = SheetParts(layerKey, layer, memory, headerHeights, background, overlay)
+    val parts = SheetParts(layerKey, layer, memory, headerHeights, background, overlay, message)
     BoxWithConstraints(modifier.fillMaxSize()) {
         if (wide) SidePanel(parts) else BottomCard(parts, detent, onDetentChange, mediumRatio)
     }
@@ -197,7 +203,10 @@ private fun BoxScope.SidePanel(parts: SheetParts) {
     }
     // What floats beside the panel has nothing left to keep clear of on the panel's side.
     val beside = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
-    Box(beside) { parts.overlay(this, insets) }
+    Box(beside) {
+        parts.overlay(this, insets)
+        parts.message(this, insets)
+    }
 }
 
 /** The card at the bottom of the map, as tall as its stage, a finger or the way between two stages says. */
@@ -225,7 +234,7 @@ private fun BoxWithConstraintsScope.BottomCard(
         end = bars.calculateEndPadding(direction),
     )
     val release = { growing: Float ->
-        val stage = SheetStages.settle(detent, card.px, growing, heights)
+        val stage = SheetStages.settle(card.px, growing, heights)
         card.letGo(heights.of(stage), parts.layerKey)
         if (stage != detent) onDetentChange(stage)
     }
@@ -250,6 +259,7 @@ private fun BoxWithConstraintsScope.BottomCard(
             if (card.isHeld || card.px > heights.compact + 1f) CardBody(parts, Modifier.weight(1f)) { footerPx = it }
         }
     }
+    Box(Modifier.fillMaxSize()) { parts.message(this, insets) }
 }
 
 /**
@@ -262,12 +272,16 @@ private fun BoxWithConstraintsScope.sheetHeights(headerPx: Float, footerPx: Floa
     val navigationBarPx = WindowInsets.navigationBars.getBottom(density).toFloat()
     val handlePx = with(density) { (Size.handleHeight + Space.s * 2 + Space.s).toPx() }
     val compactContent = handlePx + navigationBarPx + headerPx
+    val topGap = with(density) { SheetStages.EXPANDED_TOP_GAP_DP.dp.toPx() }
+    val statusBarPx = WindowInsets.statusBars.getTop(density).toFloat()
     return SheetStages.heights(
         container = with(density) { maxHeight.toPx() },
         compactContent = compactContent,
         mediumContent = compactContent + footerPx + with(density) { LIST_PEEK.toPx() },
         mediumRatio = mediumRatio,
-        topGap = with(density) { SheetStages.EXPANDED_TOP_GAP_DP.dp.toPx() },
+        topGap = topGap,
+        // The card may come close to the clock, and never under it.
+        leastGap = maxOf(statusBarPx, with(density) { SheetStages.LEAST_TOP_GAP_DP.dp.toPx() }).coerceAtMost(topGap),
     )
 }
 
@@ -337,6 +351,12 @@ private fun CardBody(parts: SheetParts, modifier: Modifier, onFooterHeight: (Flo
 private fun ColumnScope.SheetHandle(detent: PanelDetent, onDetentChange: (PanelDetent) -> Unit) {
     val up = SheetStages.step(detent, 1)
     val down = SheetStages.step(detent, -1)
+    val keyboard = LocalSoftwareKeyboardController.current
+    // A tap moves the card as a finger does, so it ends the typing as well.
+    val moveTo = { stage: PanelDetent ->
+        keyboard?.hide()
+        onDetentChange(stage)
+    }
     Box(
         Modifier
             .align(Alignment.CenterHorizontally)
@@ -345,7 +365,7 @@ private fun ColumnScope.SheetHandle(detent: PanelDetent, onDetentChange: (PanelD
                 indication = null,
                 onClickLabel = if (detent == PanelDetent.EXPANDED) CommonCopy.COLLAPSE else CommonCopy.EXPAND,
                 role = Role.Button,
-            ) { onDetentChange(if (detent == PanelDetent.EXPANDED) PanelDetent.HALF else up) }
+            ) { moveTo(if (detent == PanelDetent.EXPANDED) PanelDetent.HALF else up) }
             .semantics {
                 contentDescription = SheetCopy.CARD
                 stateDescription = when (detent) {
@@ -354,8 +374,8 @@ private fun ColumnScope.SheetHandle(detent: PanelDetent, onDetentChange: (PanelD
                     PanelDetent.EXPANDED -> CommonCopy.UNFOLDED
                 }
                 customActions = listOfNotNull(
-                    CustomAccessibilityAction(CommonCopy.EXPAND) { onDetentChange(up); true }.takeIf { up != detent },
-                    CustomAccessibilityAction(CommonCopy.COLLAPSE) { onDetentChange(down); true }.takeIf { down != detent },
+                    CustomAccessibilityAction(CommonCopy.EXPAND) { moveTo(up); true }.takeIf { up != detent },
+                    CustomAccessibilityAction(CommonCopy.COLLAPSE) { moveTo(down); true }.takeIf { down != detent },
                 )
             }
             .padding(horizontal = Space.l, vertical = Space.s)

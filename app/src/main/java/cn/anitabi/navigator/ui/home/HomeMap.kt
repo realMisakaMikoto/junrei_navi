@@ -45,6 +45,7 @@ internal fun HomeMap(
     actions: HomeActions,
     insets: SheetInsets,
     onBearing: (Float) -> Unit,
+    onDrag: () -> Unit,
     mapContent: (@Composable (Modifier) -> Unit)?,
 ) {
     val d = ui.discovery
@@ -84,7 +85,7 @@ internal fun HomeMap(
                     onPointClick = { id -> actions.onPoint(id, true) },
                     onOverlapClick = actions.onOverlap,
                     onCameraChanged = { onBearing(it.bearing); actions.onCameraChanged(it) },
-                    onManualMove = actions.onManualMove,
+                    onManualMove = onDrag,
                     onUnavailable = actions.onMapUnavailable,
                     modifier = mapModifier,
                     onCameraCommandApplied = { sequence, camera ->

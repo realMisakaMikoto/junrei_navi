@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.repository.TripRecord
 import cn.anitabi.navigator.ui.TestTags
@@ -66,10 +67,7 @@ internal fun tripLayer(ctx: LayerContext): LayerSlots {
                     items(group.points, key = { it.id }) { point ->
                         ListRow(
                             title = point.name,
-                            // A work found on Bangumi has no places on the map; its own card shows them.
-                            onClick = {
-                                if (point.id in d.pointsById) ctx.actions.onPoint(point.id, false) else ctx.actions.onBangumiWork(group.anime)
-                            },
+                            onClick = { openChosen(ctx, group.anime, point.id) },
                             leading = { Thumb(point.imageUrl) },
                             trailing = {
                                 IconAction(Icons.Rounded.Close, CommonCopy.REMOVE, { ctx.actions.onRemoveSelected(point.id) }, tint = LocalAppColors.current.inkMuted)
@@ -87,6 +85,16 @@ internal fun tripLayer(ctx: LayerContext): LayerSlots {
             InkButton(TripCopy.PLAN, ctx.actions.onPlan, Modifier.fillMaxWidth().testTag(TestTags.TRIP_PLAN), enabled = check.canPlan)
         },
     )
+}
+
+/**
+ * Shows a chosen place. The map does not have the places of a work found on Bangumi, so the card of
+ * the [work] shows those; before the places are there nobody knows which works are on the map.
+ */
+internal fun openChosen(ctx: LayerContext, work: Anime, pointId: String) = when {
+    pointId in ctx.discovery.pointsById -> ctx.actions.onPoint(pointId, false)
+    ctx.discovery.data.indexAvailable -> ctx.actions.onBangumiWork(work)
+    else -> ctx.toast(ctx.missingTitle)
 }
 
 @Composable

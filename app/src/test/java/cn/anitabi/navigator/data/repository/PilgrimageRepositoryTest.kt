@@ -239,6 +239,20 @@ class PilgrimageRepositoryTest {
         assertEquals("Without a copy they are asked for again", 4, service.requests)
     }
 
+    @Test
+    fun `a place that is named twice is one place, also in a copy an earlier version kept`() = runTest {
+        service.places = listOf("a", "b", "a")
+        assertEquals(listOf("a", "b"), namesOfPlaces())
+
+        val kept = copies.held.getValue(WORK)
+        val json = ApiHttpClient.defaultJson
+        val once = json.decodeFromString(PilgrimageData.serializer(), kept.payloadJson)
+        val twice = once.copy(points = once.points + once.points)
+        copies.held[WORK] = kept.copy(payloadJson = json.encodeToString(PilgrimageData.serializer(), twice))
+        assertEquals(listOf("a", "b"), namesOfPlaces())
+        assertEquals("It is the copy that was read", 2, service.requests)
+    }
+
     private suspend fun namesOfPlaces(): List<String> = repository.load(WORK).points.map { it.name }
 
     private suspend fun assertCannotBeShown(what: String) {

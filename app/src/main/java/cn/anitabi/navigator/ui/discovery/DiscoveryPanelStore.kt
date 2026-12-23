@@ -7,6 +7,7 @@ private const val PANELS_FROM_MAP = "panelsFromMap"
 private const val OVERLAP_IDS = "overlapIds"
 private const val PRESENTATION_KEYS = "presentationKeys"
 private const val PRESENTATIONS = "presentations"
+private const val USER_MOVED_MAP = "userMovedMap"
 
 /** Every presentation is kept as its stage, its first visible row and how far that row is scrolled. */
 private const val VALUES_PER_PRESENTATION = 3
@@ -21,6 +22,14 @@ internal fun SavedStateHandle.savePanels(state: DiscoveryUiState) {
     this[PRESENTATIONS] = panel.presentations.values
         .flatMap { listOf(it.detent.ordinal, it.firstVisibleItem, it.scrollOffset) }.toIntArray()
 }
+
+/**
+ * Whether the user has taken the map somewhere since the app was started. It is kept with the
+ * cards: an open work would show nothing of its places on a map that has gone to the own position.
+ */
+internal var SavedStateHandle.userMovedMap: Boolean
+    get() = get<Boolean>(USER_MOVED_MAP) == true
+    set(moved) { this[USER_MOVED_MAP] = moved }
 
 /** The places of the list at one spot, as they were kept. */
 internal fun SavedStateHandle.restoredOverlapIds(): List<String> = get<ArrayList<String>>(OVERLAP_IDS).orEmpty()

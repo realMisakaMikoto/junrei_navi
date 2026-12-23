@@ -26,6 +26,8 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryViewportToken
 import cn.anitabi.navigator.ui.discovery.rescoped
 import cn.anitabi.navigator.ui.home.HomeFixture.fixture
 import cn.anitabi.navigator.ui.home.HomeFixture.selectionOf
+import cn.anitabi.navigator.ui.home.HomeFixture.subjects
+import cn.anitabi.navigator.ui.search.RemoteWork
 import cn.anitabi.navigator.ui.search.SearchUiState
 
 /** The home screen with a synthetic map and a small model behind it that answers its actions and counts them. */
@@ -39,6 +41,7 @@ internal class HomeHarness(
     var selectedIds by mutableStateOf(selected)
     var query by mutableStateOf("")
     var imagesEnabled by mutableStateOf(imagesEnabled)
+    var remoteWorks by mutableStateOf(emptyMap<Long, RemoteWork>())
     var addAllRequests = 0
     var planRequests = 0
     var retryRequests = 0
@@ -62,15 +65,22 @@ internal class HomeHarness(
         val found = (panel as? DiscoveryPanel.Subject)?.takeIf { series != null }?.let { DiscoverySeries(it.subjectId, series) }
         state = state.copy(panel = state.panel.open(panel), series = found).rescoped()
     }
+
+    /** What the view model makes of a tap on a spot where several places lie. */
+    fun openSpot(ids: List<String>) {
+        val panel = state.panel.forget(DiscoveryPanel.Overlap).openFromMap(DiscoveryPanel.Overlap)
+        state = state.copy(overlapIds = ids, panel = panel).rescoped()
+    }
     private fun pin(ids: List<Long>) { state = state.copy(pinnedSubjectIds = ids).rescoped() }
     private fun toggle(id: String) { selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id }
+    private fun missingIds(subjectId: Long) = subjects.first { it.id == subjectId }.pointIds.filter { it !in selectedIds }
 
     @Composable
     fun Content(dark: Boolean) {
         MapHomeScreen(
             ui = HomeUi(
                 discovery = state,
-                selection = selectionOf(selectedIds).copy(query = query),
+                selection = selectionOf(selectedIds).copy(query = query, remoteWorks = remoteWorks),
                 ongoing = ongoing,
                 imagesEnabled = imagesEnabled,
                 darkTheme = dark,
@@ -100,7 +110,7 @@ internal class HomeHarness(
                 onOpenTrip = { open(DiscoveryPanel.Trip) },
                 onOpenTrips = { open(DiscoveryPanel.Trips) },
                 onGroupByEpisode = { state = state.copy(groupByEpisode = it) },
-                onAddAll = { addAllRequests++; 3 },
+                onAddAll = { id -> addAllRequests++; missingIds(id).also { selectedIds = selectedIds + it }.size },
                 onRemoveAll = { id -> chosenPointIds(id, selectedIds).also { selectedIds = selectedIds - it }.size },
                 onPlan = { planRequests++ },
                 onImagesEnabled = { imagesEnabled = it },

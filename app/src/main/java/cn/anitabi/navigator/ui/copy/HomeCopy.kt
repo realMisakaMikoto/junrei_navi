@@ -16,6 +16,7 @@ object HomeCopy {
     const val CITIES = "城市"
     const val TRIPS = "我的行程"
     const val ONGOING = "正在巡礼"
+    const val PAUSED = "已暂停"
     const val BACK_TO_NAV = "回到导航"
     const val PARTIAL = "还有地点在加载，结果可能不全"
     const val OFFLINE = "没连上，地点可能不是最新的"

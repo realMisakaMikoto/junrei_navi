@@ -79,11 +79,13 @@ private fun WorkActions(ctx: LayerContext, subjectId: Long, remaining: Int) {
 @Composable
 private fun AllPlacesButton(ctx: LayerContext, subjectId: Long, remaining: Int, onAdd: (Long) -> Int, modifier: Modifier = Modifier) {
     val tagged = modifier.testTag(TestTags.WORK_ADD_ALL)
+    val adds = remaining > 0
+    val isMeant = hasSettledOn(adds)
     val tell = { count: Int, words: (Int) -> String -> if (count > 0) ctx.toast(words(count)) }
-    if (remaining > 0) {
-        InkButton(WorkCopy.ADD_ALL, { tell(onAdd(subjectId), WorkCopy::addedAll) }, tagged)
+    if (adds) {
+        InkButton(WorkCopy.ADD_ALL, { if (isMeant) tell(onAdd(subjectId), WorkCopy::addedAll) }, tagged)
     } else {
-        OutlineButton(WorkCopy.REMOVE_ALL, { tell(ctx.actions.onRemoveAll(subjectId), WorkCopy::removedAll) }, tagged)
+        OutlineButton(WorkCopy.REMOVE_ALL, { if (isMeant) tell(ctx.actions.onRemoveAll(subjectId), WorkCopy::removedAll) }, tagged)
     }
 }
 
@@ -159,18 +161,20 @@ private fun RemoteWorkBody(ctx: LayerContext, subjectId: Long) {
     val d = ctx.discovery
     val actions = ctx.actions
     val work = ctx.ui.selection.remoteWorks[subjectId]
+    val points = work?.data?.points.orEmpty()
     val color = workColor(null, subjectId)
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
-        item(key = "list-only") { Notice(WorkCopy.LIST_ONLY) }
+        // Most works found on Bangumi have no places, and nothing is in the list of those.
+        if (points.isNotEmpty()) item(key = "list-only") { Notice(WorkCopy.LIST_ONLY, rowMotion()) }
         when {
             work == null -> item(key = "status") { Notice(WorkCopy.COULD_NOT_LOAD, rowMotion(), warning = true) }
             work.loading -> item(key = "status") { Notice(CommonCopy.LOADING, rowMotion()) }
             work.failed || work.data == null -> item(key = "status") {
                 NoticeAction(WorkCopy.COULD_NOT_LOAD, CommonCopy.RETRY, { actions.onRetryRemote(work.anime) }, rowMotion(), warning = true)
             }
-            work.data.points.isEmpty() -> item(key = "status") { EmptyNote(WorkCopy.NO_POINTS, rowMotion()) }
-            else -> items(work.data.points, key = { it.id }) { point ->
+            points.isEmpty() -> item(key = "status") { EmptyNote(WorkCopy.NO_POINTS, rowMotion()) }
+            else -> items(points, key = { it.id }) { point ->
                 val id = "$subjectId::${point.id}"
                 val toggle = { actions.onToggleRemotePoint(work.anime, point) }
                 SpotRow(

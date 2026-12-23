@@ -29,15 +29,27 @@ object SheetStages {
     /** Space left above an expanded card so a strip of map stays visible. */
     const val EXPANDED_TOP_GAP_DP = 56f
 
+    /** How much of that space stays at least where the card needs the room, as in the smaller part of a split screen. */
+    const val LEAST_TOP_GAP_DP = 24f
+
     /** Fling speed (px/s) above which the card moves one stage in the fling direction. */
     const val FLING_VELOCITY_PX = 1_200f
 
     /**
      * [compactContent] is what the smallest card shows and [mediumContent] the least a half-open
      * one has to: in large text or in a low window that can be more than its [mediumRatio] gives.
+     * Where it is even more than [topGap] leaves, the strip of map above the card gives way down to [leastGap].
      */
-    fun heights(container: Float, compactContent: Float, mediumContent: Float, mediumRatio: Float, topGap: Float): SheetHeights {
-        val expanded = (container - topGap).coerceAtLeast(0f)
+    fun heights(
+        container: Float,
+        compactContent: Float,
+        mediumContent: Float,
+        mediumRatio: Float,
+        topGap: Float,
+        leastGap: Float = topGap,
+    ): SheetHeights {
+        val gap = (container - mediumContent).coerceIn(leastGap, topGap)
+        val expanded = (container - gap).coerceAtLeast(0f)
         val compact = compactContent.coerceIn(0f, expanded)
         val medium = (container * mediumRatio).coerceAtLeast(mediumContent).coerceIn(compact, expanded)
         return SheetHeights(compact = compact, medium = medium, expanded = expanded)
@@ -45,19 +57,13 @@ object SheetStages {
 
     /**
      * Stage to settle on after a drag that ended at [height] with [velocity]
-     * (px/s, positive when the card is growing).
+     * (px/s, positive when the card is growing). A fling carries the card on to the first stage
+     * ahead of it, so a long swipe from either end stops at the half-open card on its way.
      */
-    fun settle(from: PanelDetent, height: Float, velocity: Float, heights: SheetHeights): PanelDetent {
-        if (abs(velocity) >= FLING_VELOCITY_PX) {
-            val order = PanelDetent.entries
-            val start = heights.nearest(height).let { nearest ->
-                // A fling continues from where the drag began unless the card already passed a stage.
-                if (abs(heights.of(from) - height) < abs(heights.of(nearest) - height)) from else nearest
-            }
-            val step = if (velocity > 0) 1 else -1
-            return order[(order.indexOf(start) + step).coerceIn(0, order.lastIndex)]
-        }
-        return heights.nearest(height)
+    fun settle(height: Float, velocity: Float, heights: SheetHeights): PanelDetent = when {
+        abs(velocity) < FLING_VELOCITY_PX -> heights.nearest(height)
+        velocity > 0f -> PanelDetent.entries.firstOrNull { heights.of(it) > height } ?: PanelDetent.EXPANDED
+        else -> PanelDetent.entries.lastOrNull { heights.of(it) < height } ?: PanelDetent.COLLAPSED
     }
 
     /**

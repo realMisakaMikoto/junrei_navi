@@ -1,0 +1,255 @@
+package cn.anitabi.navigator.ui.home
+
+import android.os.Build
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.WindowInsets
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyChild
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.data.repository.PilgrimageData
+import cn.anitabi.navigator.security.AppAppearance
+import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.copy.HomeCopy
+import cn.anitabi.navigator.ui.copy.WorkCopy
+import cn.anitabi.navigator.ui.design.Size
+import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
+import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
+import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.home.HomeFixture.POINTS_PER_SUBJECT
+import cn.anitabi.navigator.ui.home.HomeFixture.fixture
+import cn.anitabi.navigator.ui.home.HomeFixture.id
+import cn.anitabi.navigator.ui.home.HomeFixture.subjects
+import cn.anitabi.navigator.ui.search.RemoteWork
+import cn.anitabi.navigator.ui.sheet.SheetStages
+import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import kotlinx.coroutines.awaitCancellation
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+
+/** The card of the home screen together with what comes from the phone: its bars, its keyboard and messages. */
+class HomeCardTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    /** What the window is told about the bars and the keyboard. */
+    private var insets by mutableStateOf(windowInsets())
+
+    /** How often the keyboard was asked to go away. */
+    private var hidden = 0
+    private val keyboard = object : SoftwareKeyboardController {
+        override fun show() = Unit
+        override fun hide() { hidden++ }
+    }
+
+    @Test
+    fun aMessageLiesOnTopOfAFullyOpenCard() {
+        val message = "Synthetic message"
+        insets = windowInsets(statusBar = STATUS_BAR)
+        composeRule.mainClock.autoAdvance = false
+        show(HomeHarness(initial = fixture().copy(message = message).withCard(PanelDetent.EXPANDED)))
+        composeRule.mainClock.advanceTimeBy(1_000)
+
+        val capsule = composeRule.onNode(IS_READ_OUT and hasAnyChild(hasText(message))).assertIsDisplayed()
+        val card = composeRule.onNodeWithTag(TestTags.SHEET).getUnclippedBoundsInRoot()
+        val bounds = capsule.getUnclippedBoundsInRoot()
+        assertTrue("$card has to reach under $bounds", card.top < bounds.bottom - 10.dp)
+        // Beside the words the capsule is ink from its top to its bottom, and the card is white paper.
+        val pixels = capsule.captureToImage().toPixelMap()
+        val beside = (4 until pixels.height - 4).map { row -> pixels[BESIDE_THE_WORDS, row].luminance() }
+        assertTrue("$beside", beside.all { it < 0.2f })
+    }
+
+    @Test
+    fun theSearchOpensFullyWhenTheKeyboardWouldCoverIt() {
+        val harness = HomeHarness()
+        show(harness)
+        listOf(PanelDetent.COLLAPSED, PanelDetent.HALF).forEach { detent ->
+            harness.open(DiscoveryPanel.Search)
+            composeRule.runOnIdle { harness.state = harness.state.withCard(detent) }
+            keyboardComesUp()
+            composeRule.waitUntil("open from $detent", 5_000) { harness.state.panel.presentation.detent == PanelDetent.EXPANDED }
+            composeRule.waitForIdle()
+            val free = composeRule.onNodeWithTag(TestTags.HOME).getUnclippedBoundsInRoot().bottom - KEYBOARD.dp
+            val field = composeRule.onNodeWithTag(TestTags.SEARCH_FIELD).assertIsDisplayed().getUnclippedBoundsInRoot()
+            val list = composeRule.onNodeWithTag(TestTags.SHEET_LIST).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue("$field above $free", field.bottom < free)
+            assertTrue("$list above $free", list.bottom <= free + 1.dp && list.bottom - list.top > 150.dp)
+
+            // The keyboard goes again and the card stays open.
+            insets = windowInsets()
+            composeRule.runOnIdle { assertEquals(PanelDetent.EXPANDED, harness.state.panel.presentation.detent) }
+        }
+    }
+
+    @Test
+    fun aKeyboardWithoutASearchMovesNoCard() {
+        val harness = HomeHarness()
+        show(harness)
+        keyboardComesUp()
+        composeRule.runOnIdle { assertEquals(PanelDetent.HALF, harness.state.panel.presentation.detent) }
+    }
+
+    @Test
+    fun aTapOnTheHandlePutsTheKeyboardAway() {
+        val harness = HomeHarness()
+        show(harness)
+        harness.open(DiscoveryPanel.Search)
+        composeRule.runOnIdle { hidden = 0 }
+        composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
+        composeRule.runOnIdle { assertEquals(1, hidden) }
+    }
+
+    @Test
+    fun aPausedTripIsNotCalledUnderWay() {
+        val trip = OngoingTrip("trip", "Synthetic trip", done = 1, total = 3, isPaused = true)
+        show(HomeHarness(ongoing = trip))
+        composeRule.onNodeWithText(ongoingStatus(trip)).assertIsDisplayed()
+        composeRule.onNodeWithText(HomeCopy.ONGOING, substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText(HomeCopy.BACK_TO_NAV).assertIsDisplayed()
+    }
+
+    @Test
+    fun aDoubleTapFillsTheTripAndDoesNotEmptyItAgain() {
+        val all = subjects.first { it.id == 101L }.pointIds.toSet()
+        val harness = HomeHarness(selected = setOf(id(101, 4)))
+        show(harness)
+        harness.open(DiscoveryPanel.Subject(101))
+        val button = composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL)
+        button.performTouchInput { doubleClick() }
+        composeRule.runOnIdle { assertEquals(all, harness.selectedIds) }
+        button.assert(hasText(WorkCopy.REMOVE_ALL))
+
+        composeRule.mainClock.advanceTimeBy(1_000)
+        button.performTouchInput { doubleClick() }
+        composeRule.runOnIdle { assertEquals(emptySet<String>(), harness.selectedIds) }
+        button.assert(hasText(WorkCopy.ADD_ALL))
+    }
+
+    @Test
+    fun theListOfAnotherSpotStartsAtItsTop() {
+        val (first, second) = listOf(101L, 102L).map { work -> List(POINTS_PER_SUBJECT) { id(work, it) } }
+        val harness = HomeHarness()
+        // Beside the map, where the next spot can be tapped while the list of this one is scrolled.
+        show(harness, width = 900, height = 420)
+        harness.openSpot(first)
+        composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasTestTag(TestTags.pointRow(first.last())))
+        composeRule.onNodeWithTag(TestTags.pointRow(first.last())).assertIsDisplayed()
+        harness.openSpot(second)
+        composeRule.onNodeWithTag(TestTags.pointRow(second.first())).assertIsDisplayed()
+    }
+
+    @Test
+    fun aWorkWithoutPlacesIsNotSaidToListThem() {
+        val work = Anime(7, "Synthetic work")
+        val place = PilgrimagePoint("a", "Synthetic place", GeoPoint(0.0, 0.0))
+        val harness = HomeHarness()
+        val answer = { points: List<PilgrimagePoint> ->
+            composeRule.runOnIdle {
+                harness.remoteWorks = mapOf(work.subjectId to RemoteWork(work, data = PilgrimageData(work, points, points.size)))
+            }
+        }
+        show(harness)
+        answer(emptyList())
+        harness.open(DiscoveryPanel.RemoteWork(work.subjectId))
+        composeRule.onNodeWithText(WorkCopy.NO_POINTS).assertIsDisplayed()
+        composeRule.onNodeWithText(WorkCopy.LIST_ONLY).assertDoesNotExist()
+
+        answer(listOf(place))
+        composeRule.onNodeWithText(place.name).assertIsDisplayed()
+        composeRule.onNodeWithText(WorkCopy.LIST_ONLY).assertIsDisplayed()
+    }
+
+    @Test
+    fun aHalfOpenCardShowsARowOfItsListInALowWindowToo() {
+        val harness = HomeHarness()
+        show(harness, height = LOW_WINDOW)
+        harness.open(DiscoveryPanel.Subject(101))
+        val list = composeRule.onNodeWithTag(TestTags.SHEET_LIST).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("a row of $list", list.bottom - list.top >= Size.rowMin - 1.dp)
+        val home = composeRule.onNodeWithTag(TestTags.HOME).getUnclippedBoundsInRoot()
+        val card = composeRule.onNodeWithTag(TestTags.SHEET).getUnclippedBoundsInRoot()
+        val add = composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("$add in $card", add.bottom <= card.bottom)
+        assertTrue("some map above $card in $home", card.top - home.top >= SheetStages.LEAST_TOP_GAP_DP.dp - 1.dp)
+        composeRule.runOnIdle { assertEquals(PanelDetent.HALF, harness.state.panel.presentation.detent) }
+    }
+
+    private fun keyboardComesUp() {
+        assumeTrue("Before Android 11 the window can not be told of a keyboard", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+        insets = windowInsets(keyboard = KEYBOARD)
+    }
+
+    /** The phone's own keyboard stays away: the tests say themselves when there is one. */
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun show(harness: HomeHarness, width: Int = 360, height: Int = 720) = composeRule.setContent {
+        DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets)) {
+            InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) {
+                CompositionLocalProvider(LocalDensity provides Density(1f), LocalSoftwareKeyboardController provides keyboard) {
+                    AnitabiTheme(appearance = AppAppearance.LIGHT) {
+                        Box(Modifier.requiredSize(width.dp, height.dp)) { harness.Content(dark = false) }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun DiscoveryUiState.withCard(detent: PanelDetent) =
+        copy(panel = panel.remember(panel.current.key, panel.presentation.copy(detent = detent)))
+
+    private companion object {
+        /** As high as the status bar around a camera hole. */
+        const val STATUS_BAR = 40
+        const val KEYBOARD = 300
+
+        /** As low as the smaller part of a split screen. */
+        const val LOW_WINDOW = 280
+
+        /** A column of the capsule that is past its round corner and before its first letter. */
+        const val BESIDE_THE_WORDS = 14
+
+        val IS_READ_OUT = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+
+        fun windowInsets(statusBar: Int = 0, keyboard: Int = 0): WindowInsetsCompat = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, statusBar, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, keyboard))
+            .build()
+    }
+}

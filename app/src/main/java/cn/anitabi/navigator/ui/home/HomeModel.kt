@@ -14,6 +14,8 @@ import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.data.repository.TripRecord
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.ui.copy.HomeCopy
+import cn.anitabi.navigator.ui.copy.TripsCopy
 import cn.anitabi.navigator.ui.discovery.DiscoveryCity
 import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyEntry
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
@@ -62,6 +64,13 @@ internal fun DiscoveryPanelState.withListPosition(key: String, reported: PanelPr
 internal fun showsTripRow(panel: DiscoveryPanelState, wide: Boolean): Boolean =
     !wide && panel.presentation.detent == PanelDetent.EXPANDED &&
         panel.current != DiscoveryPanel.Trip && panel.current != DiscoveryPanel.Trips
+
+/**
+ * Whether the card is tucked away when the map is dragged, as in other map apps. One that stands
+ * beside the map is not in the way, and would be found folded once the phone is turned back.
+ */
+internal fun makesWayForDrag(panel: DiscoveryPanelState, wide: Boolean): Boolean =
+    !wide && panel.presentation.detent == PanelDetent.HALF
 
 internal data class AreaWork(val subject: DiscoverySubject, val count: Int)
 
@@ -208,7 +217,7 @@ internal sealed interface HomeNearby {
     /** There is no position, and nobody is asking for one right now. */
     data object Off : HomeNearby
 
-    /** The position, the places or the distances between them are still on their way. */
+    /** The position or the distances to the places are still on their way. */
     data object Looking : HomeNearby
 
     data object None : HomeNearby
@@ -216,12 +225,11 @@ internal sealed interface HomeNearby {
     data class Found(val entries: List<DiscoveryNearbyEntry>) : HomeNearby
 }
 
-/** Null when there are no places to look among; the card then says that they could not be loaded. */
+/** Null while there are no places to look among; the card then says that they are loading or did not load. */
 internal fun homeNearby(discovery: DiscoveryUiState): HomeNearby? {
+    if (!discovery.data.indexAvailable) return null
     if (discovery.location == null) return if (discovery.locating) HomeNearby.Looking else HomeNearby.Off
-    if (homeDataStatus(discovery.data) == HomeDataStatus.FAILED) return null
-    val measured = discovery.shownNearby
-    if (measured == null || !discovery.data.indexAvailable) return HomeNearby.Looking
+    val measured = discovery.shownNearby ?: return HomeNearby.Looking
     // The nearest come first.
     val near = measured.entries.asSequence().takeWhile { it.distanceMeters <= HOME_NEARBY_METERS }.take(HOME_NEARBY_LIMIT).toList()
     return if (near.isEmpty()) HomeNearby.None else HomeNearby.Found(near)
@@ -236,13 +244,25 @@ fun ongoingTrip(navigation: NavigationRuntimeState): OngoingTrip? {
     val plan = navigation.plan ?: return null
     if (navigation.progress?.state == NavigationState.COMPLETED || navigation.progress?.state == NavigationState.ENDED) return null
     if (isStoppedByUser(navigation)) return null
+    val isPaused = navigation.progress?.isPaused == true
     return OngoingTrip(
         tourId = plan.id,
         title = plan.anime.nameCn ?: plan.anime.name,
         done = plan.reachedCount(navigation.progress),
         total = plan.selectedPoints.size,
-        isUnderWay = navigation.isRunning || navigation.progress?.isPaused == true,
+        isUnderWay = navigation.isInHand || navigation.isRerouting || isPaused,
+        isPaused = isPaused,
     )
+}
+
+/** What [trip] is at and how far it got, for the line under its name. */
+internal fun ongoingStatus(trip: OngoingTrip): String {
+    val state = when {
+        trip.isPaused -> HomeCopy.PAUSED
+        trip.isUnderWay -> HomeCopy.ONGOING
+        else -> TripsCopy.UNFINISHED
+    }
+    return "$state · ${TripsCopy.progress(trip.done, trip.total)}"
 }
 
 /** The saved [trips] without the one under way, which has its own row above: a second one looks like another trip. */

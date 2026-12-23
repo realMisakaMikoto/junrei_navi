@@ -80,7 +80,10 @@ class PilgrimageRepository(
         }
     }
 
-    private class KeptCopy(val data: PilgrimageData, val keptAtMillis: Long)
+    private class KeptCopy(answer: PilgrimageData, val keptAtMillis: Long) {
+        // Earlier versions kept an answer as it came.
+        val data: PilgrimageData = answer.withEachPlaceOnce()
+    }
 
     private companion object {
         const val COPY_LIFE_MILLIS = 24L * 60 * 60 * 1_000

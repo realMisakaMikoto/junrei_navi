@@ -36,18 +36,56 @@ class SheetStagesTest {
     }
 
     @Test
+    fun inALowWindowTheListComesBeforeTheStripOfMap() {
+        val low = { mediumContent: Float ->
+            SheetStages.heights(container = 800f, compactContent = 200f, mediumContent, mediumRatio = 0.46f, topGap = 150f, leastGap = 60f)
+        }
+        assertEquals("both have room", SheetHeights(200f, 600f, 650f), low(600f))
+        assertEquals("the header, one row and the buttons need a part of the strip", SheetHeights(200f, 700f, 700f), low(700f))
+        assertEquals("some map stays whatever they need", SheetHeights(200f, 740f, 740f), low(790f))
+    }
+
+    @Test
     fun slowDragSnapsToTheNearestStage() {
-        assertEquals(PanelDetent.HALF, SheetStages.settle(PanelDetent.COLLAPSED, 800f, 0f, heights))
-        assertEquals(PanelDetent.COLLAPSED, SheetStages.settle(PanelDetent.HALF, 400f, 100f, heights))
-        assertEquals(PanelDetent.EXPANDED, SheetStages.settle(PanelDetent.HALF, 1500f, -100f, heights))
+        assertEquals(PanelDetent.HALF, SheetStages.settle(800f, 0f, heights))
+        assertEquals(PanelDetent.COLLAPSED, SheetStages.settle(400f, 100f, heights))
+        assertEquals(PanelDetent.EXPANDED, SheetStages.settle(1500f, -100f, heights))
     }
 
     @Test
     fun flingMovesOneStageInItsDirection() {
-        assertEquals(PanelDetent.EXPANDED, SheetStages.settle(PanelDetent.HALF, 950f, 3000f, heights))
-        assertEquals(PanelDetent.COLLAPSED, SheetStages.settle(PanelDetent.HALF, 900f, -3000f, heights))
-        assertEquals(PanelDetent.COLLAPSED, SheetStages.settle(PanelDetent.COLLAPSED, 210f, -3000f, heights))
-        assertEquals(PanelDetent.EXPANDED, SheetStages.settle(PanelDetent.EXPANDED, 1840f, 3000f, heights))
+        assertEquals(PanelDetent.EXPANDED, SheetStages.settle(950f, 3000f, heights))
+        assertEquals(PanelDetent.COLLAPSED, SheetStages.settle(900f, -3000f, heights))
+        assertEquals(PanelDetent.COLLAPSED, SheetStages.settle(210f, -3000f, heights))
+        assertEquals(PanelDetent.EXPANDED, SheetStages.settle(1840f, 3000f, heights))
+    }
+
+    @Test
+    fun aFlingStopsAtTheNextStageHoweverFarTheFingerCarriedTheCard() {
+        listOf(1840f, 1300f, 930f).forEach { height ->
+            assertEquals("down at $height", PanelDetent.HALF, SheetStages.settle(height, -3000f, heights))
+        }
+        listOf(210f, 600f, 910f).forEach { height ->
+            assertEquals("up at $height", PanelDetent.HALF, SheetStages.settle(height, 3000f, heights))
+        }
+    }
+
+    @Test
+    fun aFlingGoesPastAStageTheFingerHasAlreadyCarriedTheCardOver() {
+        assertEquals(PanelDetent.COLLAPSED, SheetStages.settle(900f, -3000f, heights))
+        assertEquals(PanelDetent.EXPANDED, SheetStages.settle(950f, 3000f, heights))
+    }
+
+    @Test
+    fun aFlingMovesTheCardAlsoWhereTwoStagesAreEquallyTall() {
+        // The half-open card needs all the room there is.
+        val tall = heights(mediumContent = 1900f)
+        assertEquals(PanelDetent.COLLAPSED, SheetStages.settle(1800f, -3000f, tall))
+        assertEquals(1850f, tall.of(SheetStages.settle(300f, 3000f, tall)))
+        // Nothing but the header fits below the fully open card.
+        val low = SheetHeights(compact = 480f, medium = 480f, expanded = 800f)
+        assertEquals(PanelDetent.EXPANDED, SheetStages.settle(490f, 3000f, low))
+        assertEquals(480f, low.of(SheetStages.settle(700f, -3000f, low)))
     }
 
     @Test

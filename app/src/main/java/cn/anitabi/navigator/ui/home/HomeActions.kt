@@ -17,8 +17,8 @@ import cn.anitabi.navigator.ui.search.SearchUiState
 import cn.anitabi.navigator.ui.trips.SavedTripsState
 
 /**
- * A trip that is being navigated right now, shown as "正在巡礼" on the card. One that could not go
- * on and only has a message to read is not [isUnderWay].
+ * The trip the app still has in hand: it leads the way, or gets ready to, or the user has paused it.
+ * One that could not go on and only has a message to read is not [isUnderWay].
  */
 data class OngoingTrip(
     val tourId: String,
@@ -26,6 +26,7 @@ data class OngoingTrip(
     val done: Int,
     val total: Int,
     val isUnderWay: Boolean = true,
+    val isPaused: Boolean = false,
 )
 
 /** Everything the home screen draws. Built by [MapHomeRoute]; tests build it directly. */

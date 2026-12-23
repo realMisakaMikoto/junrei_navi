@@ -51,6 +51,7 @@ import cn.anitabi.navigator.ui.design.TripPill
 import cn.anitabi.navigator.ui.design.rememberLast
 import cn.anitabi.navigator.ui.design.toastMillis
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
+import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.home.layers.LayerContext
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.layerSlots
@@ -108,8 +109,13 @@ fun MapHomeScreen(
         },
     ) {
         val wide = isSidePanel(maxWidth, maxHeight)
+        OpenForTyping(isTyping = panel == DiscoveryPanel.Search && !wide && isKeyboardUp(), actions.onDetent)
         val inTrip = if (showsTripRow(d.panel, wide)) ui.selection.selectedPointIds.size else 0
         val slots = savedLayer(holder, panel.key, layer.withTripRow(inTrip, actions.onOpenTrip))
+        val onDrag = {
+            actions.onManualMove()
+            if (makesWayForDrag(d.panel, wide)) actions.onDetent(PanelDetent.COLLAPSED)
+        }
         SheetScaffold(
             detent = d.panel.presentation.detent,
             onDetentChange = actions.onDetent,
@@ -117,11 +123,15 @@ fun MapHomeScreen(
             wide = wide,
             layerKey = panel.key,
             layerDepth = d.panel.stack.size,
-            background = { insets -> HomeMap(ui, actions, insets, { bearing = it }, mapContent) },
+            background = { insets -> HomeMap(ui, actions, insets, { bearing = it }, onDrag, mapContent) },
             header = slots.header,
             body = slots.body,
             footer = slots.footer,
-            overlay = { insets -> HomeOverlay(ui, actions, insets, wide, bearing, shownToast) },
+            overlay = { insets -> HomeOverlay(ui, actions, insets, wide, bearing) },
+            message = { insets ->
+                val free = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(start = insets.start, end = insets.end)
+                ToastHost(shownToast, free, inset = Space.s)
+            },
         )
     }
 }
@@ -144,7 +154,6 @@ private fun BoxScope.HomeOverlay(
     insets: SheetInsets,
     wide: Boolean,
     bearing: Float,
-    toast: String?,
 ) {
     val d = ui.discovery
     val count = ui.selection.selectedPointIds.size
@@ -191,11 +200,6 @@ private fun BoxScope.HomeOverlay(
             Icon(Icons.Rounded.Navigation, null, Modifier.size(20.dp).rotate(-bearing), tint = LocalAppColors.current.ink)
         }
     }
-    ToastHost(
-        toast,
-        Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(start = insets.start, end = insets.end),
-        inset = Space.s,
-    )
 }
 
 /** A pill for something counted, shown while there is any; it leaves still showing the last number. */
