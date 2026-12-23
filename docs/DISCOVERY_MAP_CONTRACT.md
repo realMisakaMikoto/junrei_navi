@@ -37,7 +37,7 @@ MapLibre signatures used here were checked with `javap` against the 13.0.2 AAR. 
 | --- | --- |
 | Thread and camera callbacks | Map operations run on the main thread. Camera movement invalidates calculation tokens; idle starts a 300 ms debounce. A gesture start retires pending automatic focus. |
 | Projection | Screen coordinates are physical pixels relative to the map view. Visible bounds come from the projection's visible region; workers receive plain screen points, never SDK objects. |
-| Padding and framing | Content padding is part of every camera the adapter builds, and attribution margins follow it. Bounds framing waits for a laid-out map. A tapped point uses minimum pixel pan; explicit focus uses the measured content centre. |
+| Padding and framing | Content padding is part of every camera the adapter builds, and attribution margins follow it. Bounds framing waits for a laid-out map. A tapped point uses minimum pixel pan; explicit focus uses the measured content centre. Places close together are never framed closer than street level (zoom 17 as Google counts it). |
 | Anchors and theme | A symbol's offset puts the bitmap's anchor on the coordinate. Light and dark are two app styles, not a server-side style. |
 | Lifecycle | `MapLibreMapView` forwards the host lifecycle and disposes the view; there is one map per screen and no cross-map lease. |
 
@@ -49,6 +49,7 @@ MapLibre signatures used here were checked with `javap` against the 13.0.2 AAR. 
 - `DiscoveryCameraPosition` is a view-only WGS-84 position saved with `crs = WGS84`. A camera saved by an older version is restored only if it was a Google camera; an AMap camera had a GCJ-02 centre and is dropped, so the map opens on its default view.
 - Disposal detaches listeners and unregisters the adapter's dot tiles.
 - No automatic reframing occurs on metadata, theme, selection, or panel updates. A first map with no camera command uses an authored country overview. Explicit restore/location commands take precedence. Navigation follow remains owned by the navigation session.
+- A new map stays hidden until it stands where it should in the room the card at rest leaves it, for at most one second of drawn time: only frames that are really drawn count, so a busy phone or an app in the background does not use the time up. A map shown before its card came to rest is set right once, at the first rest, unless the user has moved it by then. After that, new room never moves what the map shows. The route maps follow the same rule, and a view the user has chosen there outlives a turn of the phone, a new window size and a change of appearance.
 
 ## Computation and rendering invariants
 
