@@ -9,9 +9,12 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.region.JapanRegion
 import cn.anitabi.navigator.data.local.TourPlanEntity
 import cn.anitabi.navigator.data.network.ApiHttpClient
 import cn.anitabi.navigator.ui.planner.MemoryTourDao
+import java.util.concurrent.Executors
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -136,6 +139,25 @@ class SavedTripStorageTest {
         assertEquals("new", repository.saveGenerated(trip("new")).id)
         assertNotNull(dao.entities["broken"])
         assertNotNull(dao.entities["newer"])
+    }
+
+    @Test
+    fun `many trips are decoded away from the thread that asks for them`() = runBlocking {
+        val decodedOn = mutableSetOf<Thread>()
+        val asking = Thread.currentThread()
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { decoding ->
+            val classify = { _: GeoPoint -> JapanRegion.JAPAN.also { decodedOn += Thread.currentThread() } }
+            val repository = TourRepository(dao, ApiHttpClient.defaultJson, classifyRegion = classify, decoding = decoding)
+            repository.save(trip("ride", mode = TravelMode.TRANSIT), NavigationProgress("ride", state = NavigationState.NAVIGATING))
+
+            assertEquals("ride", repository.getSavedTrips().records.single().tour.storedTour.id)
+            assertEquals("ride", repository.getMostRecentInStates(setOf(NavigationState.NAVIGATING))?.storedTour?.id)
+            assertEquals("other", repository.saveGenerated(trip("other")).id)
+            repository.stopOtherTrips("other")
+        }
+
+        assertEquals(1, decodedOn.size)
+        assertFalse(asking in decodedOn)
     }
 
     private suspend fun ids(): Set<String> = repository.getSavedTrips().records.mapTo(hashSetOf()) { it.tour.storedTour.id }

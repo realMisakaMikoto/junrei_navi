@@ -9,18 +9,18 @@ import kotlinx.coroutines.withContext
 
 /**
  * Deletes a saved trip and all that still points at it, so that nothing offers to go on with it.
- * False, and nothing is deleted, while the trip is under way. [forgetActive] drops the note of
- * which trip to go on with after a restart.
+ * False, and nothing is deleted, while the trip is under way. One that only waits, or whose way is
+ * still looked up, is let go of by [forget], which stops its service as well.
  */
 internal suspend fun removeTrip(
     tourId: String,
     repository: TourRepository,
     drafts: PlannerDraftRepository,
-    forgetActive: (String) -> Unit,
+    forget: () -> Unit,
 ): Boolean = withContext(NonCancellable) {
     val shown = NavigationRuntime.state.value
     if (shown.plan?.id == tourId && shown.isRunning || !repository.delete(tourId)) return@withContext false
-    forgetActive(tourId)
+    forget()
     NavigationRuntime.update { if (it.plan?.id == tourId) NavigationRuntimeState() else it }
     drafts.forgetTour(tourId)
     true

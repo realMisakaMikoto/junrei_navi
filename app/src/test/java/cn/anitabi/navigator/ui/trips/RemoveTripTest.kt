@@ -8,9 +8,11 @@ import cn.anitabi.navigator.core.model.PlannerDraft
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.data.repository.PlannerDraftRead
 import cn.anitabi.navigator.navigation.NavigationRuntime
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.navigation.isHeldByService
 import cn.anitabi.navigator.ui.planner.PlannerFixture
 import cn.anitabi.navigator.ui.planner.placesNorthOf
 import kotlinx.coroutines.CoroutineScope
@@ -86,6 +88,35 @@ class RemoveTripTest {
     }
 
     @Test
+    fun `a trip whose way is still looked up can be deleted, and is let go of before the screen is`() = runTest(dispatcher) {
+        fixture.store(trip("gone"))
+        NavigationRuntime.set(NavigationRuntimeState(plan = trip("gone"), isPreparing = true))
+        var isHeld: Boolean? = null
+
+        assertTrue(
+            removeTrip("gone", fixture.repository, fixture.drafts) {
+                isHeld = isHeldByService("gone", NavigationRuntime.state.value, rememberedTourId = null)
+            },
+        )
+
+        assertEquals("its service can still be told by what is on screen", true, isHeld)
+        assertEquals(NavigationRuntimeState(), NavigationRuntime.state.value)
+        assertNull(fixture.repository.get("gone"))
+    }
+
+    @Test
+    fun `only the service that has the deleted trip stops`() {
+        val waiting = NavigationRuntimeState(plan = trip("gone").forExternalMap(), progress = NavigationProgress("gone"))
+        assertTrue("it waits with it", isHeldByService("gone", waiting, rememberedTourId = "gone"))
+        assertTrue("started again by Android, it shows nothing yet", isHeldByService("gone", NavigationRuntimeState(), "gone"))
+
+        val another = NavigationRuntimeState(plan = trip("other"), isRunning = true)
+        assertFalse(isHeldByService("gone", another, rememberedTourId = "other"))
+        assertFalse("nor the one on screen, whatever the note says", isHeldByService("gone", another, rememberedTourId = "gone"))
+        assertFalse(isHeldByService("gone", NavigationRuntimeState(), rememberedTourId = null))
+    }
+
+    @Test
     fun `chosen places are in no trip again once the one planned from them is gone`() = runTest(dispatcher) {
         fixture.store(trip("gone"))
         fixture.drafts.replace(draft())
@@ -125,7 +156,7 @@ class RemoveTripTest {
         assertEquals(emptyList<String>(), forgotten)
     }
 
-    private suspend fun remove(id: String): Boolean = removeTrip(id, fixture.repository, fixture.drafts) { forgotten += it }
+    private suspend fun remove(id: String): Boolean = removeTrip(id, fixture.repository, fixture.drafts) { forgotten += id }
 
     private fun trip(id: String) = TourPlan(
         id = id, anime = Anime(1, "TEST_ONLY"), selectedPoints = places, orderedPoints = places, legs = emptyList(),

@@ -9,13 +9,11 @@ import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
-import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.NavigationEngine
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
 import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
-import cn.anitabi.navigator.core.navigation.afterRouteRefresh
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.stageOf
 import cn.anitabi.navigator.core.navigation.stillWantsRoute
@@ -23,8 +21,6 @@ import cn.anitabi.navigator.core.navigation.stoppedAt
 import cn.anitabi.navigator.core.routing.isExternalMapFailure
 import cn.anitabi.navigator.data.network.isPhoneOffline
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
-import cn.anitabi.navigator.data.repository.progressWithStart
-import cn.anitabi.navigator.data.repository.unseenStart
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
 import cn.anitabi.navigator.ui.navigation.PlaceClock
@@ -215,27 +211,20 @@ class NavigationService : Service() {
         try {
             if (generation != navigationGeneration) return
             locationUpdates.stop()
+            // How far the last run of this trip was is saved by now, and that is what it goes on from.
+            container.tourRepository.clearRuntimeProgress(tourId)
             val saved = container.tourRepository.get(tourId)
                 ?: throw TripRefusedException(NavigationMessageCopy.NO_TRIP)
             saved.routingError?.let { throw TripRefusedException(storedRoutingErrorMessage(it)) }
             if (generation != navigationGeneration) return
-            if (saved.hasNothingLeft) return showAsOver(tourId, generation)
             ActiveNavigationStore.set(this, saved.plan.id)
-            var loadedPlan = saved.plan
-            plan = loadedPlan
-            var initialProgress = saved.progressWithStart
-            if (saved.routeNeedsRefresh) {
-                routeRefreshRequired = true
-                loadedPlan = planRemaining(loadedPlan, initialProgress)
-                if (generation != navigationGeneration) return
-                initialProgress = initialProgress.afterRouteRefresh(loadedPlan.legs.isNotEmpty())
-                container.tourRepository.save(loadedPlan, initialProgress)
-                if (generation != navigationGeneration) return
-                routeRefreshRequired = false
-            }
-            // The new route came back without a leg, so it leads nowhere.
-            if (initialProgress.isOver) return showAsOver(tourId, generation)
-            beginGuidance(loadedPlan, initialProgress, generation, saved.unseenStart)
+            plan = saved.plan
+            routeRefreshRequired = saved.routeNeedsRefresh
+            val ready = container.tourRepository.readyToGuide(saved, ::planRemaining)
+            if (generation != navigationGeneration) return
+            if (ready == null) return showWithoutGuidance(tourId, generation)
+            routeRefreshRequired = false
+            beginGuidance(ready, generation)
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
@@ -249,10 +238,11 @@ class NavigationService : Service() {
         }
     }
 
-    private fun beginGuidance(loadedPlan: TourPlan, progress: NavigationProgress, generation: Long, unseenStart: PilgrimagePoint?) {
+    private fun beginGuidance(trip: TripToGuide, generation: Long) {
+        val progress = trip.progress
         container.tourRepository.noteRuntimeProgress(progress)
-        val loadedEngine = NavigationEngine(loadedPlan, progress, unseenStart)
-        plan = loadedPlan
+        val loadedEngine = NavigationEngine(trip.plan, progress, trip.unseenStart)
+        plan = trip.plan
         engine = loadedEngine
         val firstUpdate = if (progress.state == NavigationState.PLANNED) {
             loadedEngine.start()
@@ -265,11 +255,11 @@ class NavigationService : Service() {
         locationUpdates.start()
         startTicker(generation)
         NavigationRestoreReceiver.cancelRestoreEntry(this)
-        completePendingReload(generation, loadedPlan.id)
+        completePendingReload(generation, trip.plan.id)
     }
 
-    /** Nothing is left to lead to, so the trip is shown as the finished one it is. */
-    private suspend fun showAsOver(tourId: String, generation: Long) {
+    /** There is nothing to lead to, so the trip is shown as it is stored: finished, or not at all when it was deleted. */
+    private suspend fun showWithoutGuidance(tourId: String, generation: Long) {
         if (!endTrip(tourId, generation)) return
         stopping = true
         completePendingReload(generation, tourId)
@@ -295,7 +285,8 @@ class NavigationService : Service() {
             container.tourPlanner.replanRemaining(plan, here, progress.completedPointIds, OffsetDateTime.now().toString())
         },
         say = { words ->
-            NavigationRuntime.update { navigationRuntimeWhilePreparing(it, plan, progress, words) }
+            // A trip deleted meanwhile is on no screen any more, and is not brought back to one.
+            NavigationRuntime.update { if (it.isInHand) navigationRuntimeWhilePreparing(it, plan, progress, words) else it }
             notices.show(preparingNotice(NavigationRuntime.state.value))
         },
     )

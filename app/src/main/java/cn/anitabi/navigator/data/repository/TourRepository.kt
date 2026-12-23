@@ -26,7 +26,8 @@ import cn.anitabi.navigator.data.local.TourPlanEntity
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.Dispatchers
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,6 +46,8 @@ class TourRepository(
     private val classifyRegion: (GeoPoint) -> JapanRegion = { JapanRegion.NON_JAPAN },
     private val classifyTerritory: ((GeoPoint) -> TerritoryRegion?)? = null,
     private val regionDataVersion: () -> String? = { null },
+    /** Where many trips are decoded at once, which takes too long for the thread that draws. */
+    private val decoding: CoroutineContext = EmptyCoroutineContext,
 ) {
     private val resolvedRoutes = ConcurrentHashMap<String, TourPlan>()
     private val resolvedProgress = ConcurrentHashMap<String, NavigationProgress>()
@@ -106,12 +109,14 @@ class TourRepository(
      * with other settings, so the new one takes its place and trying things out does not fill the
      * list. One that was started stays, even if [plan] was made from it. Returns the plan as it is kept.
      */
-    suspend fun saveGenerated(plan: TourPlan): TourPlan = writeAtomically {
-        val id = unstartedTripOfSamePlaces(plan) ?: plan.id.takeIf { dao.get(it) == null } ?: UUID.randomUUID().toString()
-        val kept = plan.copy(id = id)
-        persist(kept, null)
-        publishResolved(kept, null)
-        kept
+    suspend fun saveGenerated(plan: TourPlan): TourPlan = withContext(decoding) {
+        writeAtomically {
+            val id = unstartedTripOfSamePlaces(plan) ?: plan.id.takeIf { dao.get(it) == null } ?: UUID.randomUUID().toString()
+            val kept = plan.copy(id = id)
+            persist(kept, null)
+            publishResolved(kept, null)
+            kept
+        }
     }
 
     /** Whether the trip is stored and nobody has set out on it. */
@@ -140,7 +145,7 @@ class TourRepository(
      * Stores every trip that is still under way as stopped, except the one with [startedId], which
      * begins now. They keep the day they were last on the way, and with it their place in the list.
      */
-    internal suspend fun stopOtherTrips(startedId: String): Unit = withContext(Dispatchers.Default) {
+    internal suspend fun stopOtherTrips(startedId: String): Unit = withContext(decoding) {
         writeAtomically {
             for (id in dao.getIdsMostRecentFirst()) {
                 if (id == startedId) continue
@@ -407,7 +412,7 @@ class TourRepository(
     suspend fun getMostRecent(): SavedTour? = readConsistently { dao.getMostRecent()?.toSavedTour() }
 
     /** Every trip, the one saved last first. */
-    suspend fun getSavedTrips(): SavedTrips = readConsistently {
+    suspend fun getSavedTrips(): SavedTrips = readMany {
         val entities = dao.getIdsMostRecentFirst().mapNotNull { id -> dao.get(id) }
         val records = entities.mapNotNull { entity ->
             readable { entity.toSavedTour() }?.let { TripRecord(it, entity.updatedAtEpochMillis) }
@@ -417,16 +422,12 @@ class TourRepository(
 
     suspend fun getSavedTours(): List<SavedTour> = getSavedTrips().records.map(TripRecord::tour)
 
-    suspend fun getMostRecentInStates(states: Set<NavigationState>): SavedTour? = readConsistently {
-        findMostRecentInStates(states)
-    }
+    suspend fun getMostRecentInStates(states: Set<NavigationState>): SavedTour? = readMany { findMostRecentInStates(states) }
 
     suspend fun getMostRecentInStatesNewerThan(
         states: Set<NavigationState>,
         tourId: String,
-    ): SavedTour? = readConsistently {
-        findMostRecentInStates(states, stopAtTourId = tourId)
-    }
+    ): SavedTour? = readMany { findMostRecentInStates(states, stopAtTourId = tourId) }
 
     private suspend fun findMostRecentInStates(
         states: Set<NavigationState>,
@@ -445,6 +446,8 @@ class TourRepository(
     suspend fun getMostRecentRecoveryError(): String? = readConsistently { dao.getMostRecentMigrationError() }
 
     private suspend fun <T> readConsistently(block: suspend () -> T): T = writeMutex.withLock { block() }
+
+    private suspend fun <T> readMany(block: suspend () -> T): T = withContext(decoding) { readConsistently(block) }
 
     /** Null for a record this version cannot read: it stays stored, and hides no other trip. */
     private suspend fun <T> readable(read: suspend () -> T?): T? = try {
