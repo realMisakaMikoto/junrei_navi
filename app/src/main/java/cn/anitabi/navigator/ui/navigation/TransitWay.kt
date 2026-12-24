@@ -21,8 +21,8 @@ internal fun TourPlan.legsToNextPlace(from: Int): List<TourLeg> {
 }
 
 /**
- * The first of these legs, with those after it that only go on with the same walk. Google cuts a
- * walk to a station into a leg for every turn; for the user it stays one walk.
+ * The first of these legs, with those after it that only go on with the same walk. Routes come with
+ * one leg for a walk; one in several legs would still be one walk for the user.
  */
 internal fun List<TourLeg>.sameWalk(): List<TourLeg> {
     val first = firstOrNull() ?: return emptyList()

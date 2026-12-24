@@ -368,15 +368,17 @@ class NavigationEngine(
     }
 
     private fun advancedStepIndex(location: GeoPoint, leg: TourLeg, currentIndex: Int): Int {
-        fun isAt(index: Int): Boolean = leg.steps[index].coordinate
-            ?.let { TourOptimizer.haversineMeters(location, it) <= STEP_ADVANCE_RADIUS_METERS } == true
+        fun metersTo(index: Int): Double = leg.steps.getOrNull(index)?.coordinate
+            ?.let { TourOptimizer.haversineMeters(location, it) } ?: Double.POSITIVE_INFINITY
 
         var index = currentIndex.coerceIn(0, leg.steps.lastIndex.coerceAtLeast(0))
-        // A transit trip is not planned again off route, so one missed turn must not hold the rest back.
         if (plan.mode == TravelMode.TRANSIT) {
-            index = (index + 1..leg.steps.lastIndex).firstOrNull(::isAt) ?: index
+            // A transit trip is not planned again off route, so one missed turn must not hold the rest back.
+            // Of corners close together each is told: the next one waits until the last is no longer nearer.
+            val reach = minOf(STEP_ADVANCE_RADIUS_METERS, metersTo(index))
+            return (index + 1..leg.steps.lastIndex).firstOrNull { metersTo(it) <= reach } ?: index
         }
-        while (index < leg.steps.lastIndex && isAt(index + 1)) index += 1
+        while (index < leg.steps.lastIndex && metersTo(index + 1) <= STEP_ADVANCE_RADIUS_METERS) index += 1
         return index
     }
 

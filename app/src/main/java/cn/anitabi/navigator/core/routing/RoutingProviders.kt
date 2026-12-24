@@ -325,8 +325,8 @@ class BackendTransitJourneyProvider(private val api: RoutesApi) : ProviderAwareT
                 journeyEnd = to,
                 provider = provider,
                 coordinateSystem = coordinateSystem,
-            )
-            if (provider == MapProvider.AMAP) stepLegs.joinedAmapLegs(from, to) else stepLegs
+            ).withJoinedWalks()
+            if (provider == MapProvider.AMAP) stepLegs.withAmapGapsFilled(from, to) else stepLegs
         }
         val (departureTime, arrivalTime) = resolveJourneyTimes(
             steps = routeSteps,
@@ -342,26 +342,29 @@ class BackendTransitJourneyProvider(private val api: RoutesApi) : ProviderAwareT
 }
 
 /**
- * AMap names every turn of a walk as a step of its own, so neighbouring walks are joined into one
- * leg. It also snaps the trip to the road; the legs keep the places that were asked for, because
- * arriving is judged there.
+ * A walk is one leg however many turns it has. Google and AMap give every turn a step of its own, and
+ * each of them as a leg would have to be reached by itself: one corner nobody came near would hold
+ * back the ride or the place behind it.
  */
-private fun List<TourLeg>.joinedAmapLegs(from: GeoPoint, to: GeoPoint): List<TourLeg> {
-    val joined = fold(emptyList<TourLeg>()) { legs, next ->
-        val previous = legs.lastOrNull()
-        if (previous?.mode == TravelMode.WALK && next.mode == TravelMode.WALK) {
-            legs.dropLast(1) + previous.joinedWith(next)
-        } else {
-            legs + next
-        }
+private fun List<TourLeg>.withJoinedWalks(): List<TourLeg> = fold(emptyList()) { legs, next ->
+    val previous = legs.lastOrNull()
+    if (previous?.mode == TravelMode.WALK && next.mode == TravelMode.WALK) {
+        legs.dropLast(1) + previous.joinedWith(next)
+    } else {
+        legs + next
     }
-    return joined.mapIndexed { index, leg ->
-        leg.copy(
-            from = if (index == 0) from else leg.from,
-            to = if (index == joined.lastIndex) to else leg.to,
-            durationSeconds = leg.walkingSecondsOrOwn(),
-        )
-    }
+}
+
+/**
+ * AMap snaps the trip to the road; the legs keep the places that were asked for, because arriving is
+ * judged there. Its walks get the time it leaves out.
+ */
+private fun List<TourLeg>.withAmapGapsFilled(from: GeoPoint, to: GeoPoint): List<TourLeg> = mapIndexed { index, leg ->
+    leg.copy(
+        from = if (index == 0) from else leg.from,
+        to = if (index == lastIndex) to else leg.to,
+        durationSeconds = leg.walkingSecondsOrOwn(),
+    )
 }
 
 /** AMap gives the walks inside a transit trip a length but no time, so that is worked out here. */

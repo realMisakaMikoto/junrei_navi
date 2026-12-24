@@ -316,6 +316,34 @@ class NavigationEngineTest {
     }
 
     @Test
+    fun `a place reached by a parallel street is ticked off, although no turn was near`() {
+        val place = point("a", 0.004)
+        val walk = leg(GeoPoint(0.0, 0.0), place.coordinate, "a").withTurnsAt(0.0, 0.001, 0.0025)
+        val engine = NavigationEngine(plan(listOf(place), listOf(walk), dwellMinutes = 5).copy(mode = TravelMode.TRANSIT))
+        engine.start()
+
+        (0..40).forEach { engine.onLocation(GeoPoint(it * 0.0001, 0.0006), it * 10_000L) } // about 67 m beside the route
+        assertEquals(NavigationState.NAVIGATING, engine.progress.state)
+        engine.onLocation(GeoPoint(0.004, 0.0002), 410_000L)
+
+        assertEquals(NavigationState.DWELLING, engine.onTick(411_000L).progress.state)
+        assertEquals(setOf("a"), engine.progress.completedPointIds)
+    }
+
+    @Test
+    fun `a walk with turns ends when its ride leaves, also without a position after the first`() {
+        val change = tripWithChange(timed = true)
+        val trip = change.copy(legs = change.legs.mapIndexed { index, leg -> if (index == 1) leg.withTurnsAt(0.05, 0.051, 0.0517) else leg })
+        val engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex = 1, state = NavigationState.NAVIGATING))
+
+        engine.onLocation(GeoPoint(0.0502, 0.0), SECOND_DEPARTURE - 120_000L)
+        val before = engine.tickEverySecond(SECOND_DEPARTURE - 119_000L, SECOND_DEPARTURE - 1_000L).progress
+
+        assertEquals("still on the first turn of the walk", 1 to 0, before.legIndex to before.stepIndex)
+        assertEquals(2, engine.tickEverySecond(SECOND_DEPARTURE, SECOND_DEPARTURE + 2_000L).progress.legIndex)
+    }
+
+    @Test
     fun `approaching the next maneuver advances spoken step`() {
         val start = GeoPoint(0.0, 0.0)
         val turn = GeoPoint(0.0005, 0.0)
@@ -701,6 +729,9 @@ class NavigationEngineTest {
         source = "test",
         destinationPointId = destinationPointId,
     )
+
+    private fun TourLeg.withTurnsAt(vararg latitudes: Double): TourLeg =
+        copy(steps = latitudes.map { RouteStep("turn at $it", 100.0, 80.0, GeoPoint(it, 0.0)) })
 
     private fun point(id: String, latitude: Double) = PilgrimagePoint(
         id = id,

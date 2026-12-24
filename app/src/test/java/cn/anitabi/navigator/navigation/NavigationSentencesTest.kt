@@ -83,7 +83,7 @@ class NavigationSentencesTest {
 
     @Test
     fun `the first words of a walk come with where it leads, the others alone`() {
-        // Google cuts a walk into a leg for every turn; another service gives it several steps.
+        // A walk has a step for every turn. One that came in two legs would still be one walk.
         val trip = testTrip(
             TravelMode.TRANSIT,
             walkLeg("向北走", "左转"),

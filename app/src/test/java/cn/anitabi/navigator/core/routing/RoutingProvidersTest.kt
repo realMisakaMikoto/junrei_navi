@@ -13,6 +13,7 @@ import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.ApiHttpClient
 import cn.anitabi.navigator.data.network.UserAgentInterceptor
 import cn.anitabi.navigator.data.network.backend.BackendApi
+import cn.anitabi.navigator.ui.copy.RouteTextCopy
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -355,6 +356,48 @@ class RoutingProvidersTest {
     }
 
     @Test
+    fun `a walk that Google cuts up at its turns is one leg with a step for each`() = runBlocking {
+        val (door, corner, crossing, station) = listOf(0.0 to 0.0, 0.001 to 0.0, 0.001 to 0.002, 0.003 to 0.002).map { GeoPoint(it.first, it.second) }
+        val (exit, turn, place) = listOf(0.05 to 0.002, 0.051 to 0.002, 0.051 to 0.003).map { GeoPoint(it.first, it.second) }
+        server.enqueue(
+            MockResponse().setBody(
+                googleTransit(
+                    walkStep("向北走", 110, 90, door, corner),
+                    // Now and then Google leaves out how long a step is.
+                    walkStep("右转", 0, 0, corner, crossing),
+                    walkStep("左转", 220, 180, crossing, station),
+                    rideStep(station, exit),
+                    walkStep("向北走", 110, 90, exit, turn),
+                    walkStep(null, 111, 95, turn, place),
+                ),
+            ),
+        )
+
+        val legs = BackendTransitJourneyProvider(api).journey(GeoPoint(-0.0001, 0.0), GeoPoint(0.0512, 0.003), ANY_TIME).legs
+
+        assertEquals(listOf(TravelMode.WALK to 3, TravelMode.TRANSIT to 1, TravelMode.WALK to 2), legs.map { it.mode to it.steps.size })
+        val toStation = legs.first()
+        assertEquals(listOf("向北走", "右转", "左转"), toStation.steps.map { it.instruction })
+        assertEquals("each turn keeps its corner", listOf(door, corner, crossing), toStation.steps.map { it.coordinate })
+        assertEquals("no corner comes twice", listOf(door, corner, crossing, station), toStation.geometry)
+        assertEquals("what is known adds up", 330.0 to 270.0, toStation.distanceMeters to toStation.durationSeconds)
+        assertEquals("the ends are Google's own", door to station, toStation.from to toStation.to)
+        assertEquals(exit to place, legs.last().from to legs.last().to)
+        assertEquals(listOf("向北走", RouteTextCopy.WALK_TO_NEXT), legs.last().steps.map { it.instruction })
+    }
+
+    @Test
+    fun `two rides in a row stay two legs`() = runBlocking {
+        val (first, change, last) = listOf(0.0, 0.05, 0.1).map { GeoPoint(it, 0.0) }
+        server.enqueue(MockResponse().setBody(googleTransit(rideStep(first, change), rideStep(change, last))))
+
+        val legs = BackendTransitJourneyProvider(api).journey(first, last, ANY_TIME).legs
+
+        assertEquals(listOf(first to change, change to last), legs.map { it.from to it.to })
+        assertTrue(legs.all { it.transit?.line == "L" })
+    }
+
+    @Test
     fun `the end of a mainland line is told apart from its name, and other names stay as they are`() = runBlocking {
         fun ride(provider: String) =
             """{"distanceMeters":1000,"durationSeconds":600,"legs":[{"distanceMeters":1000,"durationSeconds":600,"steps":[{"travelMode":"TRANSIT","distanceMeters":1000,"durationSeconds":600,"encodedPolyline":"_p~iF~ps|U_ulLnnqC","transit":{"lineName":"2号线(东站--西站)","vehicleType":"SUBWAY"}}]}],"provider":"$provider","coordinateSystem":"WGS84","regionDataVersion":"TEST_ONLY-v1"}"""
@@ -400,5 +443,22 @@ class RoutingProvidersTest {
         assertEquals(AMAP_WEB_SERVICE_SOURCE, leg.source)
         assertTrue(leg.geometry.isNotEmpty())
         assertTrue(leg.geometry.first() != from)
+    }
+
+    private fun googleTransit(vararg steps: String): String =
+        """{"distanceMeters":9000,"durationSeconds":1800,"legs":[{"distanceMeters":9000,"durationSeconds":1800,"steps":[${steps.joinToString(",")}]}],""" +
+            """"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"TEST_ONLY-v1"}"""
+
+    private fun walkStep(words: String?, meters: Int, seconds: Int, vararg way: GeoPoint): String =
+        """{"travelMode":"WALK","distanceMeters":$meters,"durationSeconds":$seconds,"encodedPolyline":"${way.encoded()}"""" +
+            words?.let { ""","instruction":"$it"""" }.orEmpty() + "}"
+
+    private fun rideStep(vararg way: GeoPoint): String =
+        """{"travelMode":"TRANSIT","distanceMeters":5000,"durationSeconds":600,"encodedPolyline":"${way.encoded()}","transit":{"lineShortName":"L"}}"""
+
+    private fun Array<out GeoPoint>.encoded(): String = PolylineEncoder.encode(toList()).replace("\\", "\\\\")
+
+    private companion object {
+        val ANY_TIME = TransitJourneyQuery(departureTime = "2026-08-10T09:00:00+08:00")
     }
 }

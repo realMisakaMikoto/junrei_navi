@@ -61,7 +61,7 @@ private fun roadSentence(plan: TourPlan, update: NavigationUpdate): NavigationSe
     return NavigationSentence(shown, spoken = shown.takeUnless { isTurnSomewhere })
 }
 
-/** A ride, or a walk between rides. Google cuts such a walk into a leg for every turn, and it stays one walk. */
+/** A ride, or a walk between rides with a step for every turn. One that came in several legs would still be told as one. */
 private fun transitSentence(plan: TourPlan, legIndex: Int, stepIndex: Int): NavigationSentence {
     val way = plan.wayFrom(legIndex)
     val leg = way.firstOrNull() ?: return silent(NavigationCopy.FINISHED)

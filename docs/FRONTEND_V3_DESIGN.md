@@ -429,3 +429,7 @@ v0.4.3 起就有的两个问题，v0.4.4 时记下没改，这次修好：
 - Google Routes 的 [`computeRoutes`](https://developers.google.com/maps/documentation/routes/reference/rest/v2/TopLevel/computeRoutes) 和[公交路线](https://developers.google.com/maps/documentation/routes/transit-route)：`stopCount` 包括到达站、不包括出发站；车辆类型的取值表用来选图标；公交的出发和到达时间二选一，最早 7 天前、最晚 100 天后，不能带途经点；步行、骑行和驾车的途经点没有下限，所以只有一个地点也能查。
 - Google Routes 的[署名要求](https://developers.google.com/maps/documentation/routes/policies)：不在 Google 地图上显示它的内容时要署名，地方小可以只写文字 “Google Maps”，不能翻译、改大小写、折行、隐藏或改动，12 到 16 sp，对比度至少 4.5:1，和内容放在同一块里。
 - Firebase 的 [`FirebaseAuthInvalidUserException`](https://firebase.google.com/docs/reference/android/com/google/firebase/auth/FirebaseAuthInvalidUserException) 和[匿名登录](https://firebase.google.com/docs/auth/android/anonymous-auth)：这个异常表示账号被停用、删除或凭据失效；项目开了自动清理时，30 天以上的匿名账号会被删除。文档没有写重新登录后编号是否相同。
+
+2026-12-25 查阅：
+
+- Google Routes 的 [`computeRoutes`](https://developers.google.com/maps/documentation/routes/reference/rest/v2/TopLevel/computeRoutes) 和[公交路线](https://developers.google.com/maps/documentation/routes/transit-route)：`RouteLegStep` 的一步对应一条导航指示，出行方式相同、连在一起的几步是同一段；`transitDetails` 只在乘车的步骤里；一步的 `distanceMeters` 和 `staticDuration` 有时没有值。所以一段步行每转一个弯就多一步。`RoutingProviders.kt` 对每个路线服务都把连着的步行合成一段，转弯留作这一段里的步骤，挨得近的也一个一个说，没有值的长度和时间不计；连着的两趟车仍是两段。以前只有高德的步行会合起来，Google 的公交行程漏过一个路口，后面的车和地点就都不再带了。

@@ -118,7 +118,7 @@ private fun List<TourLeg>.withoutEmptyWalks(): List<TourLeg> {
     return steps.dropLast(1) + steps.last().copy(destinationPointId = last().destinationPointId)
 }
 
-/** A walk that comes in several legs, one for every turn, is one row like any other walk. */
+/** A walk that comes in several legs is one row like any other walk. */
 private fun List<TourLeg>.withJoinedWalks(): List<TourLeg> = fold(emptyList()) { rows, leg ->
     val before = rows.lastOrNull()
     if (before?.mode != TravelMode.WALK || leg.mode != TravelMode.WALK) return@fold rows + leg
