@@ -109,12 +109,13 @@ class TourRepository(
     /**
      * Keeps a newly planned trip. A trip of the same places that was never started is the same plan
      * with other settings, so the new one takes its place and trying things out does not fill the
-     * list. One that was started stays, even if [plan] was made from it. Returns the plan as it is kept.
+     * list. The names and pictures the old one had stay. One that was started stays, even if [plan]
+     * was made from it. Returns the plan as it is kept.
      */
     suspend fun saveGenerated(plan: TourPlan): TourPlan = withContext(decoding) {
         writeAtomically {
             val id = unstartedTripOfSamePlaces(plan) ?: plan.id.takeIf { dao.get(it) == null } ?: UUID.randomUUID().toString()
-            val kept = plan.copy(id = id)
+            val kept = plan.copy(id = id).withMissingLooksOf(unstartedTrip(id)?.selectedPoints.orEmpty())
             persist(kept, null)
             publishResolved(kept, null)
             kept

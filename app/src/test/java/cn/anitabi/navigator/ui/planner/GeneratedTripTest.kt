@@ -5,6 +5,7 @@ import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
@@ -20,6 +21,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -238,6 +240,44 @@ class GeneratedTripTest {
     }
 
     @Test
+    fun `names that come after a setting was changed still reach the trip`() = runTest(dispatcher) {
+        observeTripLooks(fixture.drafts, fixture.repository, scope, isInHand = { false })
+        val tripId = generateNameless(places)
+
+        viewModel.clearPlan()
+        viewModel.setMode(TravelMode.BIKE)
+        advanceUntilIdle()
+        assertNull("The route is not the one of the draft any more", fixture.drafts.state.value.draft?.generatedTourId)
+        namesArrive()
+
+        assertEquals(places.map { it.name }, storedNames(tripId))
+        assertEquals("It stays the trip that was planned", TravelMode.WALK, fixture.stored(tripId).plan.mode)
+    }
+
+    @Test
+    fun `names reach every trip that was made while they were awaited`() = runTest(dispatcher) {
+        observeTripLooks(fixture.drafts, fixture.repository, scope, isInHand = { false })
+        val before = generateNameless(places.take(2))
+        val after = generateNameless(places)
+        assertNotEquals(before, after)
+
+        namesArrive()
+
+        assertEquals(places.take(2).map { it.name }, storedNames(before))
+        assertEquals(places.map { it.name }, storedNames(after))
+    }
+
+    @Test
+    fun `a trip that takes the place of another keeps the names that one had`() = runTest(dispatcher) {
+        fixture.store(trip("named"))
+
+        assertEquals("The same places, and nobody has set out", "named", generateNameless(places))
+
+        assertEquals(places.map { it.name }, storedNames("named"))
+        assertEquals(places.map { it.name }, fixture.stored("named").plan.orderedPoints.map { it.name })
+    }
+
+    @Test
     fun `a trip that somebody sets out on stays as it was begun`() = runTest(dispatcher) {
         var inHand: String? = null
         observeTripLooks(fixture.drafts, fixture.repository, scope, isInHand = { it == inHand })
@@ -257,6 +297,19 @@ class GeneratedTripTest {
         nameLoaded("b")
         advanceUntilIdle()
         assertEquals("it was under way when the app ended", plan, fixture.stored(plan.id).plan)
+    }
+
+    /** Plans a trip through [chosen] before their names are loaded, and returns its id. */
+    private fun TestScope.generateNameless(chosen: List<PilgrimagePoint>): String {
+        viewModel.configure(Anime(1, "TEST_ONLY"), chosen.map { it.copy(name = CommonCopy.NAME_NOT_LOADED) })
+        viewModel.generate()
+        advanceUntilIdle()
+        return requireNotNull(fixture.state.plan).id
+    }
+
+    private fun TestScope.namesArrive() {
+        fixture.drafts.supplementPointNames(requireNotNull(fixture.state.draftId), places.associate { it.id to it.name })
+        advanceUntilIdle()
     }
 
     private suspend fun storedNames(tripId: String) = fixture.stored(tripId).storedTour.selectedPoints.map { it.name }
