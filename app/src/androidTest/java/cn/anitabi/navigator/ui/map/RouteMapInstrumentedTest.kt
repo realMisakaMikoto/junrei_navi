@@ -32,9 +32,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.ui.copy.MapCopy
 import cn.anitabi.navigator.ui.copy.RouteMapCopy
 import cn.anitabi.navigator.ui.discovery.map.NativeMap
 import cn.anitabi.navigator.ui.discovery.map.NativeTouch
+import cn.anitabi.navigator.ui.settings.MapSources
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -87,6 +89,18 @@ class RouteMapInstrumentedTest {
         val map = show()
         awaitInSight(map)
         composeRule.runOnIdle { assertEquals(MAX_FRAME_ZOOM, map.cameraPosition.zoom, .01) }
+    }
+
+    @Test
+    fun theMarkInTheCornerListsWhoseMapItIs() {
+        show()
+        composeRule.runOnIdle {
+            val marks = ArrayList<View>()
+            root.findViewsWithText(marks, MapCopy.SOURCES, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+            marks.single().performClick()
+        }
+        composeRule.onNodeWithText(MapCopy.SOURCES).assertIsDisplayed()
+        MapSources.forEach { (name) -> composeRule.onNodeWithText(name).assertIsDisplayed() }
     }
 
     @Test

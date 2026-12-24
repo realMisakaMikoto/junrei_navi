@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui.map
 
 import android.content.Context
 import android.util.Log
+import android.view.View
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -38,16 +40,22 @@ import cn.anitabi.navigator.ui.copy.MapCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.OutlineButton
+import cn.anitabi.navigator.ui.settings.MapSources
+import cn.anitabi.navigator.ui.settings.SourcesDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import org.maplibre.android.maps.AttributionDialogManager
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 
 private const val LOG_TAG = "MapLibreMapView"
+
+/** What MapLibre calls the view of the mark in the corner. */
+private const val ATTRIBUTION_TAG = "attrView"
 
 /**
  * The app's one base map: MapLibre drawing the app's own style over Mapbox vector tiles, in WGS-84
@@ -75,6 +83,7 @@ internal fun MapLibreMapView(
     val currentOnStyleLoaded = rememberUpdatedState(onStyleLoaded)
     val currentOnUnavailable = rememberUpdatedState(onUnavailable)
     val currentOnSize = rememberUpdatedState(onViewportSizeChanged)
+    var showsSources by rememberSaveable { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     var runtimeFailure by remember(attempt) { mutableStateOf(false) }
     val mapView = remember(attempt) {
@@ -112,6 +121,7 @@ internal fun MapLibreMapView(
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = mapAlpha })
     }
 
+    if (showsSources) SourcesDialog(MapCopy.SOURCES, MapSources, onClose = { showsSources = false })
     // A map without a style has no tiles to give back.
     if (styleShown) ReleaseMapMemory(mapView)
     val steps = remember(mapView) { MapViewSteps(mapView) }
@@ -123,6 +133,7 @@ internal fun MapLibreMapView(
                 ready.uiSettings.setCompassEnabled(false)
                 ready.uiSettings.setLogoEnabled(false)
                 ready.uiSettings.setAttributionEnabled(true)
+                mapView.nameItsSources(ready) { showsSources = true }
                 map = ready
                 trace.mark(DiscoveryLoadPhase.SDK_READY)
                 currentOnMapReady.value(ready)
@@ -181,6 +192,18 @@ private fun createMapView(context: Context): MapView {
         .logoEnabled(false)
         .attributionEnabled(true)
     return MapView(context, options).apply { onCreate(null) }
+}
+
+/**
+ * The mark in the corner leads to the app's own list, by [onOpen]. MapLibre's own box is headed by its name and lists
+ * nothing but links. What it says to screen readers is in the language of the phone, unlike the rest of the app.
+ */
+private fun MapView.nameItsSources(map: MapLibreMap, onOpen: () -> Unit) {
+    contentDescription = MapCopy.MAP
+    findViewWithTag<View>(ATTRIBUTION_TAG)?.contentDescription = MapCopy.SOURCES
+    map.uiSettings.setAttributionDialogManager(object : AttributionDialogManager(context, map) {
+        override fun onClick(view: View) = onOpen()
+    })
 }
 
 @Composable

@@ -98,6 +98,12 @@ object ImageCopy {
 object MapCopy {
     const val MAP_DOWN = "地图暂时无法加载"
     const val KEPT = "地点、行程和导航进度都还在，请稍后重试"
+
+    /** The mark in the corner of the map and what it opens. */
+    const val SOURCES = "地图数据来源"
+
+    /** For screen readers, which need one finger for themselves. */
+    const val MAP = "地图，用两个手指拖动来移动，捏合来缩放"
 }
 
 /** Rides and the walks between them, in the route preview and while navigating. */
