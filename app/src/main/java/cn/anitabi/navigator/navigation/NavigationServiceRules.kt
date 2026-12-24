@@ -152,6 +152,7 @@ internal fun navigationRuntimeWhilePreparing(
 /**
  * What is shown of [plan] while guidance runs, after [update]: where the user is, how far on, and in
  * the words of [sentence] what there is to do. [problem] is what could not be done about the route.
+ * [isExactLocationMissing] while the app may only know roughly where the user is.
  */
 internal fun navigationRuntimeWhileGuiding(
     previous: NavigationRuntimeState,
@@ -160,11 +161,13 @@ internal fun navigationRuntimeWhileGuiding(
     sentence: NavigationSentence = navigationSentence(plan, update),
     isRerouting: Boolean = false,
     problem: String? = null,
+    isExactLocationMissing: Boolean = false,
 ): NavigationRuntimeState = NavigationRuntimeState(
     plan = plan,
     progress = update.progress,
     instruction = sentence.shown,
     remainingDistanceMeters = update.remainingDistanceMeters,
+    isExactLocationMissing = isExactLocationMissing && !update.progress.isOver,
     isRunning = !update.progress.isOver,
     isRerouting = isRerouting,
     errorMessage = problem,

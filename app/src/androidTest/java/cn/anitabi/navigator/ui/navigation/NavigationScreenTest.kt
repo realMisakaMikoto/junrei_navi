@@ -268,6 +268,37 @@ class NavigationScreenTest {
     }
 
     @Test
+    fun withARoughPositionTheUserSaysThatTheyAreThereAndTheCardLeadsToTheSettings() {
+        state = onTheWay().copy(currentLocation = null, isExactLocationMissing = true)
+        show()
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER)
+            .assertContentDescriptionContains(NavigationCopy.arriveWithoutPermission(NavigationCopy.I_ARRIVED), substring = true)
+
+        composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
+        composeRule.letButtonsSettle()
+        composeRule.onNodeWithText(ExternalMapCopy.NEED_PRECISE_LOCATION).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.OPEN_SYSTEM_SETTINGS).performScrollTo().assertIsDisplayed()
+        composeRule.onRoot().captureFrontendReview("navigation-rough-position-light")
+        composeRule.onNodeWithText(NavigationCopy.I_ARRIVED).performScrollTo().performClick()
+        composeRule.runOnIdle { assertEquals(listOf("arrived"), done) }
+
+        composeRule.runOnIdle { state = onTheWay() }
+        composeRule.onNodeWithText(ExternalMapCopy.NEED_PRECISE_LOCATION).assertDoesNotExist()
+        composeRule.onNodeWithText(SettingsCopy.OPEN_SYSTEM_SETTINGS).assertDoesNotExist()
+    }
+
+    @Test
+    fun aRideGoesOnByItsTimetableWithARoughPosition() {
+        state = riding().copy(isExactLocationMissing = true)
+        show()
+
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER)
+            .assertContentDescriptionContains(NavigationCopy.TIMETABLE_WITHOUT_PERMISSION, substring = true)
+        composeRule.onNodeWithText(NavigationCopy.ARRIVED).assertIsDisplayed()
+        composeRule.onNodeWithText(ExternalMapCopy.NEED_PRECISE_LOCATION).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun atAPlaceOneTapLeadsOnToTheNext() {
         state = atStop(legIndex = 0)
         show(AppAppearance.DARK)

@@ -27,6 +27,7 @@ object NavigationCopy {
     const val REPLANNING = "正在按现在的时间重新规划"
     const val TIMETABLE_WITHOUT_LOCATION = "地下信号弱，按时刻表继续"
     const val WAITING_FOR_LOCATION = "正在等待定位"
+    const val TIMETABLE_WITHOUT_PERMISSION = "没有精确定位权限，按时刻表继续"
     const val EDIT_FUTURE = "编辑后续地点"
     const val STOPS = "地点"
 
@@ -58,6 +59,9 @@ object NavigationCopy {
 
     fun leg(index: Int, total: Int) = "第 $index 段 · 共 $total 段"
     fun arrivedAt(name: String) = "已到 $name"
+
+    /** Where only a rough position is allowed the app never sees the user arrive, so they say it with [button]. */
+    fun arriveWithoutPermission(button: String) = "没有精确定位权限，到了请点“$button”"
     fun nextStop(name: String) = "下一站 $name"
     fun arrival(clock: String) = "$clock 到达"
 

@@ -35,6 +35,9 @@ internal class NavigationLocationUpdates(
     }
     private var following: Job? = null
 
+    /** Whether the sources were asked with the permission for the exact position. */
+    private var isExact = false
+
     /**
      * Starts over with the sources that can be listened to now.
      *
@@ -47,6 +50,7 @@ internal class NavigationLocationUpdates(
         // Google's provider accepts a request with the system's location switched off and then stays
         // silent, so the switch is looked at here; guidance must not start without saying why it is blind.
         AndroidLocationProvider(context).requireLocatable()
+        isExact = AndroidLocationProvider.hasFineLocationPermission(context)
         if (!tracker.acquire(this)) {
             tracker.release(this)
             throw LocationUnavailableException(NO_PROVIDER_MESSAGE)
@@ -63,6 +67,15 @@ internal class NavigationLocationUpdates(
                 }
             }
         }
+    }
+
+    /**
+     * Takes in that the user has allowed the exact position since [start]. Sources go on giving a rough
+     * one to whoever was allowed no more when they were asked, and the satellites are not asked at all then.
+     */
+    fun takeUpExactLocation() {
+        if (following == null || isExact || !AndroidLocationProvider.hasFineLocationPermission(context)) return
+        isExact = tracker.acquire(this)
     }
 
     /**

@@ -19,7 +19,7 @@ enum class TripNeed {
     /** That the app may know the position. */
     LOCATION,
 
-    /** That it may know the exact one: a trip in a map app notices arrivals by nothing else. */
+    /** That it may know the exact one: a trip in a map app notices arrivals by nothing else. Guidance in the app goes on without it. */
     EXACT_LOCATION,
 
     /** The phone's own location switch, whatever the app is allowed. */
@@ -46,6 +46,8 @@ data class NavigationRuntimeState(
     val currentLocationAccuracyMeters: Double? = null,
     /** No fix that at least tells the station has come for a while, so [currentLocation] may be old. */
     val isLocationStale: Boolean = false,
+    /** The app may only know roughly where the phone is. Guidance goes on, but no such position is exact enough for it. */
+    val isExactLocationMissing: Boolean = false,
     /** The turn ahead on a road; null on rides, at places and where the route has no steps. */
     val guidance: Guidance? = null,
     /** Where on the leg under way the user is; null before the first exact position. */

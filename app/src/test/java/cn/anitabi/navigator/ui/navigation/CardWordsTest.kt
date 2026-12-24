@@ -107,6 +107,28 @@ class CardWordsTest {
     }
 
     @Test
+    fun `where only a rough position is allowed nobody is told to wait for an exact one`() {
+        fun note(plan: TourPlan, legIndex: Int = 0, state: NavigationState = NavigationState.NAVIGATING) =
+            navigationBanner(plan, moving(plan, "", legIndex, state).copy(currentLocation = null, isExactLocationMissing = true))?.note
+
+        // The walk to the station and the ride end by the timetable, the walk to the place does not.
+        val byTheClock = BannerNote(NavigationCopy.TIMETABLE_WITHOUT_PERMISSION)
+        val byHand = BannerNote(NavigationCopy.arriveWithoutPermission(NavigationCopy.ARRIVED))
+        assertEquals(listOf(byTheClock, byTheClock, byHand), trip.legs.indices.map { note(trip, it) })
+        assertEquals("a road has its own button", BannerNote("没有精确定位权限，到了请点“我已到达”"), note(road))
+        assertNull("at a place nothing waits for a position", note(road, state = NavigationState.DWELLING))
+    }
+
+    @Test
+    fun `the card tells it too where the banner has worse news`() {
+        val cancelled = tripWith(timed.copy(cancelled = true))
+        val both = moving(cancelled, "", legIndex = 1).copy(isLocationStale = true, isExactLocationMissing = true)
+        assertEquals(NavigationCopy.CANCELLED, navigationBanner(cancelled, both)?.note?.text)
+        assertEquals(listOf(NavigationCopy.TIMETABLE_WITHOUT_PERMISSION), cardNotices(cancelled, both))
+        assertEquals("a trip that does not run waits for nothing", emptyList<String>(), cardNotices(cancelled, both.copy(isRunning = false)))
+    }
+
+    @Test
     fun `a new plan is told once, and no way was lost on a transit trip`() {
         val planning = moving(road, "").copy(isRerouting = true)
         assertEquals(NavigationCopy.REROUTING, navigationBanner(road, planning)?.text)

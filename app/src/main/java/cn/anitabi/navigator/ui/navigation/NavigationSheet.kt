@@ -40,6 +40,7 @@ import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.navigation.TripNeed
 import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
@@ -266,6 +267,8 @@ private fun CardNews(plan: TourPlan, state: NavigationRuntimeState, covered: Nav
     covered?.note?.let { Notice(it.text, polite, warning = it.isWarning) }
     cardNotices(plan, state).forEach { Notice(it, polite) }
     state.errorMessage?.let { ProblemNotice(it, state.needs) }
+    // The trip goes on without it, so the state has no error for this.
+    if (state.isRunning && state.isExactLocationMissing) ProblemNotice(ExternalMapCopy.NEED_PRECISE_LOCATION, TripNeed.EXACT_LOCATION)
 }
 
 /** A trip in a map app is controlled from there, and one that was just to go on in one needs the same for that. */

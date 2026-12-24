@@ -4,6 +4,7 @@ import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.navigation.reroutingWords
+import cn.anitabi.navigator.ui.copy.NavigationCopy
 
 /** How the words of a walk begin that only name where it leads. */
 private val GOAL_ONLY_WORDS = listOf("步行至", "步行到", "步行前往")
@@ -40,10 +41,28 @@ private fun isWalkDirection(plan: TourPlan, state: NavigationRuntimeState): Bool
     state.progress?.state == NavigationState.NAVIGATING && !namesOnlyTheGoal(state.instruction) &&
         activeLeg(plan, state)?.vehicle() == TransitVehicle.WALK
 
+/**
+ * What is said about the position. Where only a rough one is allowed, waiting never brings an exact
+ * one, so from the first moment on this says what leads the trip on instead. That is the same as where
+ * none comes in, see [staleLocationNotice].
+ */
+internal fun positionNotice(plan: TourPlan, state: NavigationRuntimeState): String? {
+    if (!state.isExactLocationMissing) return staleLocationNotice(plan, state)
+    return when (staleLocationNotice(plan, state.copy(isLocationStale = true))) {
+        null -> null
+        NavigationCopy.TIMETABLE_WITHOUT_LOCATION -> NavigationCopy.TIMETABLE_WITHOUT_PERMISSION
+        else -> NavigationCopy.arriveWithoutPermission(arrivalButton(plan, state))
+    }
+}
+
+/** The word on the button for arriving. The card of a road has another one in it until the place is near. */
+private fun arrivalButton(plan: TourPlan, state: NavigationRuntimeState): String =
+    if (navigationKind(plan, state) == NavigationKind.ROAD && !isNearStop(plan, state)) NavigationCopy.I_ARRIVED else NavigationCopy.ARRIVED
+
 /** What is going on with the route and the position, as far as the banner does not say it. */
 internal fun cardNotices(plan: TourPlan, state: NavigationRuntimeState): List<String> {
     // Before the first route there is none to plan again: the state's own words say what it waits for.
     val planning = reroutingWords(plan, state.progress).takeIf { state.isRerouting && plan.legs.isNotEmpty() }
     val banner = navigationBanner(plan, state)
-    return listOfNotNull(planning, staleLocationNotice(plan, state)).filterNot { it == banner?.text || it == banner?.note?.text }
+    return listOfNotNull(planning, positionNotice(plan, state)).filterNot { it == banner?.text || it == banner?.note?.text }
 }

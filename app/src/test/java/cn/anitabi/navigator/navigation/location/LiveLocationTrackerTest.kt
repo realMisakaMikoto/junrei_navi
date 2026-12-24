@@ -142,6 +142,20 @@ class LiveLocationTrackerTest {
         assertEquals(2, engine.starts)
     }
 
+    /** As guidance does when the user allows the exact position on the way. */
+    @Test fun aHolderMayAskAgainAndStillLetsGoAtOnce() = runTest {
+        val engine = FakeEngine()
+        var precise = false
+        val tracker = tracker(listOf(engine)) { precise }
+        tracker.acquire("navigation")
+        precise = true
+        assertTrue(tracker.acquire("navigation"))
+        assertEquals(2, engine.starts)
+        tracker.release("navigation")
+        advanceTimeBy(LiveLocationTracker.LINGER_MILLIS + 1)
+        assertFalse(engine.running)
+    }
+
     @Test fun optionalEngineRunsOnlyWhileEnabledAndHeld() = runTest {
         val always = FakeEngine()
         val optional = FakeEngine()

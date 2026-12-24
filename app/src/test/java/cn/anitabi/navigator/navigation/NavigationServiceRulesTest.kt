@@ -47,6 +47,19 @@ class NavigationServiceRulesTest {
     }
 
     @Test
+    fun `that only a rough position is allowed is told as long as it holds and guidance runs`() {
+        fun shownAt(state: NavigationState, isMissing: Boolean, before: NavigationRuntimeState = NavigationRuntimeState()) =
+            navigationRuntimeWhileGuiding(before, trip, trip.updateAt(1, state), isExactLocationMissing = isMissing)
+
+        val without = shownAt(NavigationState.NAVIGATING, isMissing = true)
+        assertTrue(without.isExactLocationMissing)
+        assertTrue("guidance goes on", without.isRunning)
+        assertNull("and nothing went wrong", without.errorMessage)
+        assertFalse(shownAt(NavigationState.NAVIGATING, isMissing = false, before = without).isExactLocationMissing)
+        assertFalse(shownAt(NavigationState.COMPLETED, isMissing = true).isExactLocationMissing)
+    }
+
+    @Test
     fun `only after leaving a road route the places left may be sorted again, and not against the user`() {
         val start = PilgrimagePoint("start", "start", requireNotNull(trip.initialStart))
         val fromAPlace = trip.copy(selectedPoints = listOf(start) + trip.selectedPoints, orderedPoints = listOf(start) + trip.orderedPoints)

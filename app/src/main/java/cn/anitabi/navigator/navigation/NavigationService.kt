@@ -320,6 +320,7 @@ class NavigationService : Service() {
         ticker = serviceScope.launch {
             while (isActive && generation == navigationGeneration) {
                 delay(TICK_MILLIS)
+                locationUpdates.takeUpExactLocation()
                 val update = engine?.onTick(System.currentTimeMillis(), holdsTimetable = reroute?.isActive == true)
                 processUpdate(update, generation)
             }
@@ -343,6 +344,7 @@ class NavigationService : Service() {
             sentence = sentence,
             isRerouting = isRerouting,
             problem = failedReroute?.let { rerouteFailedWords(currentPlan, it) },
+            isExactLocationMissing = !AndroidLocationProvider.hasFineLocationPermission(this),
         )
         NavigationRuntime.set(state)
         if (update.progress != lastSavedProgress) {

@@ -86,7 +86,7 @@ internal fun navigationBanner(
     val waiting = NavigationCopy.WAITING_FOR_LOCATION.takeIf { state.currentLocation == null }
     val note = problem?.let { BannerNote(it, isWarning = true) }
         ?: banner.note
-        ?: (staleLocationNotice(plan, state) ?: waiting)?.takeUnless { it == banner.text }?.let { BannerNote(it) }
+        ?: (positionNotice(plan, state) ?: waiting)?.takeUnless { it == banner.text }?.let { BannerNote(it) }
     return banner.copy(note = note)
 }
 
