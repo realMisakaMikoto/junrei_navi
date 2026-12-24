@@ -56,6 +56,8 @@ data class NavigationRuntimeState(
     val isPreparing: Boolean = false,
     /** What the trip waits for the user to allow or to switch on. [errorMessage] says so. */
     val needs: TripNeed? = null,
+    /** The rides of the route are gone and no others were found, so no clock moves the trip on. */
+    val hasOldTimes: Boolean = false,
 ) {
     /** A service has the trip in hand: it leads the way, or gets ready to. */
     val isInHand: Boolean get() = isRunning || isPreparing

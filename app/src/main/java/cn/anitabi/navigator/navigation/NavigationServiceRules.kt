@@ -173,6 +173,7 @@ internal fun navigationRuntimeWhileGuiding(
     errorMessage = problem,
     guidance = update.guidance,
     routePosition = update.routePosition,
+    hasOldTimes = update.hasOldTimes,
 ).withPositionOf(previous).withPositionFrom(update)
 
 /** What is shown of [plan] when its service was not started: the trip as it was, and in [message] why it waits. */

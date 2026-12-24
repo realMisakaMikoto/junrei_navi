@@ -282,7 +282,7 @@ class TransitRefreshPolicyTest {
         (1L..60L).forEach { second -> waiting.onTick(missed + second * 1_000L, holdsTimetable = true) }
         assertEquals(NavigationState.NAVIGATING, waiting.progress.state)
         assertTrue(TransitRefreshPolicy.stillApplies(askedAt = askedAt, current = waiting.progress))
-        // Without a new route the timetable is all there is, so it counts again.
+        // The timetable counts again after the look, unless the engine is told that it found nothing.
         assertEquals(NavigationState.ARRIVING, waiting.onTick(missed + 61_000L).progress.state)
 
         val movedOn = engineAt()
@@ -352,6 +352,26 @@ class TransitRefreshPolicyTest {
         assertTrue("stopped at a place, the way goes on from there", isRideGone("16:03", legIndex = 2, "shrine"))
         assertFalse(isRideGone("15:00", legIndex = 2, "shrine"))
         assertFalse("nothing is left", isRideGone("23:00", legIndex = 9))
+    }
+
+    @Test
+    fun `a look that finds nothing ends the old times for whoever has missed the next ride`() {
+        fun hasMissed(at: String, legIndex: Int, state: NavigationState, plan: TourPlan = dayOut) = TransitRefreshPolicy.hasMissedRide(
+            plan = plan,
+            askedAt = NavigationProgress(dayOut.id, legIndex, state = state),
+            nowEpochMillis = OffsetDateTime.parse("2026-12-24T$at:00+09:00").toInstant().toEpochMilli(),
+        )
+
+        assertTrue("at the station, and the train has left", hasMissed("10:23", legIndex = 0, NavigationState.NEXT_STOP))
+        assertTrue("on foot to it", hasMissed("10:23", legIndex = 0, NavigationState.NAVIGATING))
+        assertFalse("trains are late at times", hasMissed("10:21", legIndex = 0, NavigationState.NEXT_STOP))
+        assertFalse("new times asked for on a train, which can be late", hasMissed("11:30", legIndex = 1, NavigationState.NAVIGATING))
+        assertTrue("the stay took longer, and the bus after it has left", hasMissed("16:03", legIndex = 2, NavigationState.NEXT_STOP))
+        assertFalse(hasMissed("15:00", legIndex = 2, NavigationState.NEXT_STOP))
+        assertFalse("on foot to a place no train is waited for", hasMissed("23:00", legIndex = 2, NavigationState.NAVIGATING))
+        assertFalse("nothing is left", hasMissed("23:00", legIndex = 4, NavigationState.NEXT_STOP))
+        val untimed = dayOut.copy(legs = dayOut.legs.map { it.copy(transit = it.transit?.copy(departureTime = null)) })
+        assertFalse("without a time nobody knows", hasMissed("23:00", legIndex = 0, NavigationState.NEXT_STOP, untimed))
     }
 
     @Test

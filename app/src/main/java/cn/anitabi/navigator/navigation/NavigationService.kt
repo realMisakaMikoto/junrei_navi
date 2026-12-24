@@ -68,7 +68,7 @@ class NavigationService : Service() {
     /** Where the trip was when the route could last not be planned again, until that no longer matters. */
     private var failedReroute: NavigationProgress? = null
 
-    /** Whether the trip was taken up again too late for its rides, and no others were found so far. */
+    /** Whether the rides of the trip are gone, and no others were found so far. */
     private var hasOldTimes = false
     private lateinit var voice: NavigationVoice
     private var stopping = false
@@ -466,7 +466,7 @@ class NavigationService : Service() {
         } catch (exception: CancellationException) {
             throw exception
         } catch (_: Exception) {
-            if (expectedGeneration == navigationGeneration) keepOldRoute(oldPlan)
+            if (expectedGeneration == navigationGeneration) keepOldRoute(oldPlan, askedAt = progress)
             null
         } finally {
             if (expectedGeneration == navigationGeneration) NavigationRuntime.update { it.copy(isRerouting = false) }
@@ -519,8 +519,15 @@ class NavigationService : Service() {
     private fun guidedProgress(generation: Long): NavigationProgress? =
         engine?.progress?.takeIf { generation == navigationGeneration && !stopping }
 
-    /** No new route was found, and the trip goes on by the one of [oldPlan]. */
-    private fun keepOldRoute(oldPlan: TourPlan) {
+    /**
+     * No new route was found, and the trip goes on by the one of [oldPlan]. When its ride has left
+     * without the user its times end here: they would soon tell somebody still at the station to get off.
+     */
+    private fun keepOldRoute(oldPlan: TourPlan, askedAt: NavigationProgress) {
+        if (TransitRefreshPolicy.hasMissedRide(oldPlan, askedAt, System.currentTimeMillis())) {
+            hasOldTimes = true
+            engine?.goOnWithOldTimes()
+        }
         failedReroute = engine?.progress?.takeIf { isStillWithoutNewRoute(oldPlan, it, it) }
         val problem = failedReroute?.let { rerouteFailedWords(oldPlan, it) }
         NavigationRuntime.update { it.withMessage(problem) }

@@ -49,9 +49,7 @@ object TransitRefreshPolicy {
         val missedConnection = progress.state == NavigationState.NEXT_STOP &&
             targetPointId == null &&
             nextTransit?.vehicleMode != "WALK" &&
-            nextTransit?.departureTime
-                ?.let(::timetableMillisOrNull)
-                ?.let { departure -> nowEpochMillis - departure > MISSED_CONNECTION_GRACE_MILLIS } == true
+            isPast(nextTransit?.departureTime, nowEpochMillis)
         return completedPilgrimageStop || cancelledLeg || missedConnection
     }
 
@@ -76,9 +74,24 @@ object TransitRefreshPolicy {
         if (plan.mode != TravelMode.TRANSIT) return false
         val way = plan.wayFrom(plan.legToGoOnWith(progress))
         val ride = way.firstNotNullOfOrNull(TourLeg::transit) ?: return false
-        val lastMoment = if (way.first().transit != null) ride.arrivalTime else ride.departureTime
-        return lastMoment?.let(::timetableMillisOrNull)?.let { nowEpochMillis - it > MISSED_CONNECTION_GRACE_MILLIS } == true
+        return isPast(if (way.first().transit != null) ride.arrivalTime else ride.departureTime, nowEpochMillis)
     }
+
+    /**
+     * Whether the next ride has left without the user, who asked for a new route at [askedAt] and got
+     * none. From there on the timetable of [plan] is about people on that ride. Whoever asked during a
+     * ride is on it, however late it is.
+     */
+    fun hasMissedRide(plan: TourPlan, askedAt: NavigationProgress, nowEpochMillis: Long): Boolean {
+        val isAtEndOfLeg = askedAt.state in LEG_FINISHED_STATES
+        val way = plan.wayFrom(if (isAtEndOfLeg) askedAt.legIndex + 1 else askedAt.legIndex)
+        val isOnRide = !isAtEndOfLeg && way.firstOrNull()?.transit != null
+        return !isOnRide && isPast(way.firstNotNullOfOrNull(TourLeg::transit)?.departureTime, nowEpochMillis)
+    }
+
+    /** Whether [timetableTime] is so long ago that a ride that is late at times can no longer be meant. */
+    private fun isPast(timetableTime: String?, nowEpochMillis: Long): Boolean =
+        timetableTime?.let(::timetableMillisOrNull)?.let { nowEpochMillis - it > MISSED_CONNECTION_GRACE_MILLIS } == true
 
     /**
      * Where a transit route that is planned again starts. [lastUsableFix] is the last fix that at

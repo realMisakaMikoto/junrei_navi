@@ -22,7 +22,7 @@ import kotlin.math.max
 class NavigationEngine(
     private val plan: TourPlan,
     initialProgress: NavigationProgress = NavigationProgress(tourId = plan.id),
-    private val hasOldTimes: Boolean = false,
+    private var hasOldTimes: Boolean = false,
 ) {
     var progress: NavigationProgress = initialProgress
         private set
@@ -260,6 +260,11 @@ class NavigationEngine(
         return withStartReached(start)
     }
 
+    /** The next ride has left without the user, and no other could be found. Where they are on the way stays as it is. */
+    fun goOnWithOldTimes() {
+        hasOldTimes = true
+    }
+
     /** Ends the stay at a place before its time is up. The trip goes on as it does after a full stay. */
     fun leaveStop(): NavigationUpdate {
         if (progress.state == NavigationState.DWELLING) progress = progress.withLegBehind()
@@ -430,6 +435,7 @@ class NavigationEngine(
             announcementKey = "${progress.state}:${progress.legIndex}:$told$nearMark",
             guidance = guidance,
             routePosition = onRoute,
+            hasOldTimes = hasOldTimes,
         )
     }
 
@@ -565,6 +571,8 @@ data class NavigationUpdate(
     val guidance: Guidance? = null,
     /** Where on the leg under way the user is; null before the first exact position. */
     val routePosition: RoutePosition? = null,
+    /** The rides of the route are gone and no others were found, so no clock moves the trip on. */
+    val hasOldTimes: Boolean = false,
 )
 
 /** The next thing to do on a road. */

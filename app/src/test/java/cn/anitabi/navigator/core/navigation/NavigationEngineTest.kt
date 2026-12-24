@@ -235,6 +235,30 @@ class NavigationEngineTest {
     }
 
     @Test
+    fun `when no other ride is found for a missed one, nobody still at the station is told to get off`() {
+        val withAWalkAtTheEnd = tripWithChange(timed = true)
+        val straightToThePlace = withAWalkAtTheEnd.let { trip ->
+            val place = point("b", 0.1)
+            trip.copy(selectedPoints = listOf(place), orderedPoints = listOf(place), legs = trip.legs.take(2) + trip.legs[2].copy(destinationPointId = place.id))
+        }
+        listOf(withAWalkAtTheEnd, straightToThePlace).forEach { trip ->
+            val late = SECOND_DEPARTURE + 3_000_000L // it has long been where it goes
+            val engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex = 1, state = NavigationState.NAVIGATING))
+            engine.onLocation(trip.legs[1].to, late)
+            // While another ride is looked for the timetable is held, and then the look fails.
+            (1L..5L).forEach { engine.onTick(late + it * 1_000L, holdsTimetable = true) }
+            engine.goOnWithOldTimes()
+
+            val waiting = engine.tickEverySecond(late + 6_000L, late + 900_000L)
+            assertEquals(NavigationState.NAVIGATING, waiting.progress.state)
+            assertEquals("the ride from here is still ahead", 2, waiting.progress.legIndex)
+            assertEquals("no place is reached by standing at a station", emptySet<String>(), waiting.progress.completedPointIds)
+            assertTrue(waiting.hasOldTimes)
+            assertEquals("the next train got there", NavigationState.ARRIVING, engine.onLocation(trip.legs[2].to, late + 1_500_000L).progress.state)
+        }
+    }
+
+    @Test
     fun `a change ends when the next ride leaves, even if GPS never reached the platform`() {
         val trip = tripWithChange(timed = true)
         val engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex = 1, state = NavigationState.NAVIGATING))

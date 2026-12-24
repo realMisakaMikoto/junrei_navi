@@ -40,6 +40,9 @@ class NavigationServiceRulesTest {
         assertEquals("前往 a", onTheWay.instruction)
         assertEquals("new", onTheWay.errorMessage)
         assertTrue(onTheWay.isRunning)
+        assertFalse(onTheWay.hasOldTimes)
+        val missedItsTrain = trip.updateAt(0, NavigationState.NAVIGATING).copy(hasOldTimes = true)
+        assertTrue(navigationRuntimeWhileGuiding(before, trip, missedItsTrain).hasOldTimes)
 
         val arrived = navigationRuntimeWhileGuiding(onTheWay, trip, trip.updateAt(1, NavigationState.COMPLETED))
         assertFalse(arrived.isRunning)

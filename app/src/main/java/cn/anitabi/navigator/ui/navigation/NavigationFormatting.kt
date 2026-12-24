@@ -201,14 +201,14 @@ private fun straightDistanceAhead(state: NavigationRuntimeState): String? =
 
 /**
  * What the card says while no usable position comes in; null when there is nothing to say. A
- * transit leg that the timetable can end goes on by it. Every other leg can only wait: a road is
- * followed by position, and a chosen place is never reached by the clock.
+ * transit leg that the timetable can end goes on by it, as long as that still holds. Every other leg
+ * can only wait: a road is followed by position, and a chosen place is never reached by the clock.
  */
 internal fun staleLocationNotice(plan: TourPlan, state: NavigationRuntimeState): String? {
     val progress = state.progress ?: return null
     if (!state.isLocationStale || !state.isRunning || progress.state !in ON_THE_WAY_STATES) return null
     return when (navigationKind(plan, state)) {
-        NavigationKind.TRANSIT -> if (plan.legEndsByTimetable(progress.legIndex)) {
+        NavigationKind.TRANSIT -> if (plan.legEndsByTimetable(progress.legIndex) && !state.hasOldTimes) {
             NavigationCopy.TIMETABLE_WITHOUT_LOCATION
         } else {
             NavigationCopy.WAITING_FOR_LOCATION
