@@ -6,10 +6,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SheetStagesTest {
-    private val heights = heights(mediumContent = 400f)
+    private val heights: SheetHeights = heights(mediumContent = 400f)
 
     private fun heights(container: Float = 2000f, compactContent: Float = 200f, mediumContent: Float) =
         SheetStages.heights(container, compactContent, mediumContent, mediumRatio = 0.46f, topGap = 150f)
+
+    private fun slowDrag(from: Float, to: Float, heights: SheetHeights = this.heights) =
+        SheetStages.settle(from, to, velocity = 0f, heights, density = 1f)
+
+    /** A quick swipe that began a moment before the card reached [height]. */
+    private fun fling(height: Float, velocity: Float, heights: SheetHeights = this.heights) =
+        SheetStages.settle(from = height, height, velocity, heights, density = 1f)
 
     @Test
     fun stagesAreFixedFractionsOfTheWindow() {
@@ -46,27 +53,70 @@ class SheetStagesTest {
     }
 
     @Test
-    fun slowDragSnapsToTheNearestStage() {
-        assertEquals(PanelDetent.HALF, SheetStages.settle(800f, 0f, heights))
-        assertEquals(PanelDetent.COLLAPSED, SheetStages.settle(400f, 100f, heights))
-        assertEquals(PanelDetent.EXPANDED, SheetStages.settle(1500f, -100f, heights))
+    fun aSlowDragGoesOnTheWayItWentOnceItHasCarriedTheCardFarEnough() {
+        val enough = SheetStages.CARRIED_DP
+        assertEquals("up", PanelDetent.EXPANDED, slowDrag(from = 920f, to = 920f + enough))
+        assertEquals("down", PanelDetent.COLLAPSED, slowDrag(from = 920f, to = 920f - enough))
+        assertEquals("from the smallest one", PanelDetent.HALF, slowDrag(from = 200f, to = 200f + enough))
+        assertEquals("from the tallest one", PanelDetent.HALF, slowDrag(from = 1850f, to = 1850f - enough))
+        assertEquals("past the half-open one", PanelDetent.HALF, slowDrag(from = 1850f, to = 800f))
+        assertEquals("nearly all the way", PanelDetent.COLLAPSED, slowDrag(from = 1850f, to = 300f))
+    }
+
+    @Test
+    fun aShortSlowDragSpringsBack() {
+        listOf(200f to PanelDetent.COLLAPSED, 920f to PanelDetent.HALF, 1850f to PanelDetent.EXPANDED).forEach { (height, stage) ->
+            assertEquals("up from $height", stage, slowDrag(from = height, to = height + 50f))
+            assertEquals("down from $height", stage, slowDrag(from = height, to = height - 50f))
+        }
+    }
+
+    @Test
+    fun aCardCaughtOnItsWayGoesWhereTheFingerTakesIt() {
+        assertEquals(PanelDetent.EXPANDED, slowDrag(from = 1_000f, to = 1_100f))
+        assertEquals(PanelDetent.HALF, slowDrag(from = 1_100f, to = 1_000f))
+        assertEquals("just held", PanelDetent.HALF, slowDrag(from = 1_100f, to = 1_100f))
+    }
+
+    @Test
+    fun aSlowDragEndsAtAStageThatLooksDifferentWhereThereIsOne() {
+        // In a low window the half-open card takes all but a few pixels of the room.
+        val low = SheetHeights(compact = 200f, medium = 690f, expanded = 700f)
+        assertEquals(PanelDetent.COLLAPSED, slowDrag(from = 700f, to = 600f, low))
+        // Nothing but the header fits below the fully open card.
+        assertEquals(480f, low.copy(compact = 480f, medium = 480f).let { it.of(slowDrag(from = 700f, to = 600f, it)) })
+        assertEquals("nowhere to go", 350f, SheetHeights(350f, 350f, 350f).let { it.of(slowDrag(from = 350f, to = 250f, it)) })
+    }
+
+    @Test
+    fun whatIsEnoughGoesByTheDensityOfTheScreen() {
+        val to = 920f + SheetStages.CARRIED_DP
+        assertEquals(PanelDetent.HALF, SheetStages.settle(920f, to, 0f, heights, density = 3f))
+        assertEquals(PanelDetent.EXPANDED, SheetStages.settle(920f, 930f, SheetStages.FLING_DP, heights, density = 1f))
+        assertEquals(PanelDetent.HALF, SheetStages.settle(920f, 930f, SheetStages.FLING_DP, heights, density = 3f))
     }
 
     @Test
     fun flingMovesOneStageInItsDirection() {
-        assertEquals(PanelDetent.EXPANDED, SheetStages.settle(950f, 3000f, heights))
-        assertEquals(PanelDetent.COLLAPSED, SheetStages.settle(900f, -3000f, heights))
-        assertEquals(PanelDetent.COLLAPSED, SheetStages.settle(210f, -3000f, heights))
-        assertEquals(PanelDetent.EXPANDED, SheetStages.settle(1840f, 3000f, heights))
+        assertEquals(PanelDetent.EXPANDED, fling(950f, 3000f))
+        assertEquals(PanelDetent.COLLAPSED, fling(900f, -3000f))
+        assertEquals(PanelDetent.COLLAPSED, fling(210f, -3000f))
+        assertEquals(PanelDetent.EXPANDED, fling(1840f, 3000f))
+    }
+
+    @Test
+    fun aFingerThatTurnsRoundAtTheEndSaysWhereTheCardGoes() {
+        assertEquals(PanelDetent.HALF, SheetStages.settle(from = 920f, height = 1_300f, velocity = -3000f, heights, density = 1f))
+        assertEquals(PanelDetent.EXPANDED, SheetStages.settle(from = 1850f, height = 1_300f, velocity = 3000f, heights, density = 1f))
     }
 
     @Test
     fun aFlingStopsAtTheNextStageHoweverFarTheFingerCarriedTheCard() {
         listOf(1840f, 1300f, 930f).forEach { height ->
-            assertEquals("down at $height", PanelDetent.HALF, SheetStages.settle(height, -3000f, heights))
+            assertEquals("down at $height", PanelDetent.HALF, fling(height, -3000f))
         }
         listOf(210f, 600f, 910f).forEach { height ->
-            assertEquals("up at $height", PanelDetent.HALF, SheetStages.settle(height, 3000f, heights))
+            assertEquals("up at $height", PanelDetent.HALF, fling(height, 3000f))
         }
     }
 
@@ -74,12 +124,12 @@ class SheetStagesTest {
     fun aFlingMovesTheCardAlsoWhereTwoStagesAreEquallyTall() {
         // The half-open card needs all the room there is.
         val tall = heights(mediumContent = 1900f)
-        assertEquals(PanelDetent.COLLAPSED, SheetStages.settle(1800f, -3000f, tall))
-        assertEquals(1850f, tall.of(SheetStages.settle(300f, 3000f, tall)))
+        assertEquals(PanelDetent.COLLAPSED, fling(1800f, -3000f, tall))
+        assertEquals(1850f, tall.of(fling(300f, 3000f, tall)))
         // Nothing but the header fits below the fully open card.
         val low = SheetHeights(compact = 480f, medium = 480f, expanded = 800f)
-        assertEquals(PanelDetent.EXPANDED, SheetStages.settle(490f, 3000f, low))
-        assertEquals(480f, low.of(SheetStages.settle(700f, -3000f, low)))
+        assertEquals(PanelDetent.EXPANDED, fling(490f, 3000f, low))
+        assertEquals(480f, low.of(fling(700f, -3000f, low)))
     }
 
     @Test

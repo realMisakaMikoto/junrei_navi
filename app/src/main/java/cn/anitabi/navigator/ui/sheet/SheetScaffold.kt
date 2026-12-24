@@ -248,7 +248,7 @@ private fun BoxWithConstraintsScope.BottomCard(
         end = bars.calculateEndPadding(direction),
     )
     val release = { growing: Float ->
-        val stage = SheetStages.settle(card.px, growing, heights)
+        val stage = SheetStages.settle(card.heldFrom, card.px, growing, heights, density.density)
         card.letGo(heights.of(stage), parts.layerKey)
         if (stage != detent) onDetentChange(stage)
     }

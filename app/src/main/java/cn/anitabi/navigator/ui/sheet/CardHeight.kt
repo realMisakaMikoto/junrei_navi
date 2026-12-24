@@ -37,12 +37,17 @@ internal class CardHeight(initialPx: Float, private val scope: CoroutineScope) {
     var isHeld by mutableStateOf(false)
         private set
 
+    /** Where the finger that holds the card took hold of it, or where the card is while none does. */
+    val heldFrom: Float get() = if (isHeld) takenAt else px
+
+    private var takenAt = initialPx
     private var goal: CardRest? = null
     private var movement: Job? = null
 
     /** Follows a finger to [height]. It counts at once, so steps that come close together add up. */
     fun dragTo(height: Float) {
         stopMoving()
+        if (!isHeld) takenAt = px
         isHeld = true
         px = height
     }

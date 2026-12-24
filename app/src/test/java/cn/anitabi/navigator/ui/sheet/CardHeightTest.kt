@@ -76,6 +76,21 @@ class CardHeightTest {
     }
 
     @Test
+    fun aHeldCardKnowsWhereTheFingerTookIt() = runTest {
+        val card = cardAt(HALF, "home")
+        assertEquals("nothing holds it", HALF, card.heldFrom)
+        repeat(2) { card.dragTo(card.px + 90f) }
+        assertEquals(HALF, card.heldFrom)
+
+        card.letGo(FULL, "home")
+        frames(3)
+        val caughtAt = card.px
+        assertTrue("$caughtAt is on its way", caughtAt > HALF + 180f && caughtAt < FULL)
+        card.dragTo(caughtAt - 10f)
+        assertEquals("the next finger took it further up", caughtAt, card.heldFrom)
+    }
+
+    @Test
     fun beingSentToTheSamePlaceAgainDoesNotStartOver() = runTest {
         val once = cardAt(HALF, "home")
         val twice = cardAt(HALF, "home")

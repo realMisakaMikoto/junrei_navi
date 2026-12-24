@@ -11,7 +11,7 @@ data class SheetHeights(val compact: Float, val medium: Float, val expanded: Flo
         PanelDetent.EXPANDED -> expanded
     }
 
-    fun nearest(height: Float): PanelDetent = PanelDetent.entries.minBy { abs(of(it) - height) }
+    fun nearest(height: Float, among: List<PanelDetent> = PanelDetent.entries): PanelDetent = among.minBy { abs(of(it) - height) }
 
     fun clamp(height: Float): Float = height.coerceIn(compact, expanded)
 }
@@ -47,8 +47,11 @@ object SheetStages {
     /** How much of that space stays at least where the card needs the room, as in the smaller part of a split screen. */
     const val LEAST_TOP_GAP_DP = 24f
 
-    /** Fling speed (px/s) above which the card moves one stage in the fling direction. */
-    const val FLING_VELOCITY_PX = 1_200f
+    /** How fast a fling carries the card on to the next stage, in dp/s: as fast as one that opens a drawer. */
+    const val FLING_DP = 400f
+
+    /** How far a slow drag carries the card before it goes on by itself, in dp: as far as Material's sheets ask for. */
+    const val CARRIED_DP = 56f
 
     /**
      * [compactContent] is what the smallest card shows and [mediumContent] the least a half-open
@@ -71,14 +74,23 @@ object SheetStages {
     }
 
     /**
-     * Stage to settle on after a drag that ended at [height] with [velocity]
+     * Stage to settle on after a finger took the card at [from] and left it at [height] with [velocity]
      * (px/s, positive when the card is growing). A fling carries the card on to the first stage
-     * ahead of it, so a long swipe from either end stops at the half-open card on its way.
+     * ahead of it, so a long swipe from either end stops at the half-open card on its way. A slow
+     * drag that has carried the card far enough goes on the way it went, and a short one ends at the
+     * nearest stage. What is enough goes by the screen's [density].
      */
-    fun settle(height: Float, velocity: Float, heights: SheetHeights): PanelDetent = when {
-        abs(velocity) < FLING_VELOCITY_PX -> heights.nearest(height)
-        velocity > 0f -> PanelDetent.entries.firstOrNull { heights.of(it) > height } ?: PanelDetent.EXPANDED
-        else -> PanelDetent.entries.lastOrNull { heights.of(it) < height } ?: PanelDetent.COLLAPSED
+    fun settle(from: Float, height: Float, velocity: Float, heights: SheetHeights, density: Float): PanelDetent = when {
+        velocity >= FLING_DP * density -> PanelDetent.entries.firstOrNull { heights.of(it) > height } ?: PanelDetent.EXPANDED
+        velocity <= -FLING_DP * density -> PanelDetent.entries.lastOrNull { heights.of(it) < height } ?: PanelDetent.COLLAPSED
+        abs(height - from) < CARRIED_DP * density -> heights.nearest(height)
+        else -> heights.nearest(height, among = onTheWay(from, height, heights).ifEmpty { PanelDetent.entries })
+    }
+
+    /** The stages that lie where a drag from [from] to [height] was going, without one that looks like where it began. */
+    private fun onTheWay(from: Float, height: Float, heights: SheetHeights): List<PanelDetent> {
+        val least = heights.expanded * LEAST_STEP
+        return PanelDetent.entries.filter { if (height > from) heights.of(it) > from + least else heights.of(it) < from - least }
     }
 
     /**
