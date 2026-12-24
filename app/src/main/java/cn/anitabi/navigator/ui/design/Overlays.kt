@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.PopupProperties
 
 private val DIALOG_MIN_WIDTH = 280.dp
 private val DIALOG_MAX_WIDTH = 520.dp
@@ -172,7 +173,10 @@ fun DialogAction(
     }
 }
 
-/** A short list of things to do, opening from the control that asked for it. */
+/**
+ * A short list of things to do, opening from the control that asked for it. The second of two taps on
+ * that control does not send it away again.
+ */
 @Composable
 fun InkMenu(
     expanded: Boolean,
@@ -185,6 +189,7 @@ fun InkMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         modifier = modifier.widthIn(min = MENU_MIN_WIDTH),
+        properties = PopupProperties(focusable = true, dismissOnClickOutside = hasSettledOn(expanded)),
         shape = Shapes.card,
         containerColor = c.surface,
         tonalElevation = 0.dp,

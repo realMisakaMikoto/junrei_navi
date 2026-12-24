@@ -47,6 +47,7 @@ import cn.anitabi.navigator.ui.design.TIMELINE_RAIL
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.TimelineRow
 import cn.anitabi.navigator.ui.design.bleed
+import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.design.timelineScale
 import cn.anitabi.navigator.ui.navigation.isRide
 import cn.anitabi.navigator.ui.navigation.picture
@@ -186,6 +187,8 @@ private fun TransitTimelineLegRow(row: JourneyRow, rideTime: String?, showConnec
     val c = LocalAppColors.current
     // The timeline is one item of a list, and that forgets what has been scrolled out of sight.
     var expanded by rememberSaveable(row) { mutableStateOf(false) }
+    // One line more moves the button too little to take it away from under the finger.
+    val isMeant = hasSettledOn(expanded)
     val line = c.hairline
     // The same rail as the numbered stops above and below, which widens with large text.
     val railWidth = TIMELINE_RAIL * timelineScale()
@@ -209,7 +212,7 @@ private fun TransitTimelineLegRow(row: JourneyRow, rideTime: String?, showConnec
             if (row.hasMore) {
                 TextAction(
                     if (expanded) TransitCopy.HIDE_DETAILS else TransitCopy.SHOW_DETAILS,
-                    { expanded = !expanded },
+                    { if (isMeant) expanded = !expanded },
                     Modifier.bleed(Space.m).heightIn(min = Size.touch),
                 )
             }

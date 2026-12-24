@@ -28,6 +28,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -40,6 +41,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -418,6 +420,15 @@ class NavigationScreenTest {
         composeRule.onNodeWithContentDescription(GuidanceCopy.VOICE_ON).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(GuidanceCopy.NORTH_UP).performClick()
         composeRule.onNodeWithContentDescription(GuidanceCopy.HEADING_UP).assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(listOf("voice false", "heading false"), done) }
+    }
+
+    @Test
+    fun aDoubleTapOnAMapButtonCountsOnce() {
+        show()
+        listOf(TestTags.NAVIGATION_VOICE, TestTags.NAVIGATION_ORIENTATION).forEach { tag ->
+            composeRule.onNodeWithTag(tag).performTouchInput { doubleClick() }
+        }
         composeRule.runOnIdle { assertEquals(listOf("voice false", "heading false"), done) }
     }
 

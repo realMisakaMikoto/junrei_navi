@@ -9,7 +9,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
@@ -20,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
@@ -36,6 +40,7 @@ import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.copy.SheetCopy
+import cn.anitabi.navigator.ui.letButtonsSettle
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import java.time.LocalDate
 import java.time.LocalTime
@@ -131,6 +136,33 @@ class PlannerSettingsUiTest {
         composeRule.onNodeWithText(transitOptionsSummaryLabel(TransitRoutingPreference.RECOMMENDED, emptySet())).assertExists()
         composeRule.onNodeWithText(PlannerCopy.TIME).performScrollTo().performClick()
         composeRule.onNodeWithText(PlannerCopy.NOW).assertIsSelected()
+    }
+
+    @Test
+    fun aDoubleTapLeavesAVehicleOutAndDoesNotTakeItBack() {
+        var vehicles by mutableStateOf(emptySet<TransitTravelMode>())
+        composeRule.setContent {
+            AnitabiTheme {
+                PlannerScreen(
+                    state = PlannerUiState(
+                        anime = Anime(7, "Synthetic work"),
+                        selectedPoints = List(2) { PilgrimagePoint("p$it", "Place $it", GeoPoint(1.0, it.toDouble())) },
+                        mode = TravelMode.TRANSIT,
+                        transitProvider = MapProvider.GOOGLE,
+                        transitTravelModes = vehicles,
+                    ),
+                    actions = PlannerActions(onTransitTravelModeToggle = { vehicles = toggledTransitTravelModes(vehicles, it) }),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(PlannerCopy.PREFS).performScrollTo().performClick()
+        val bus = composeRule.onNodeWithText(PlannerCopy.BUS)
+        bus.assertIsOn().performScrollTo().performTouchInput { doubleClick() }
+        bus.assertIsOff()
+
+        composeRule.letButtonsSettle()
+        bus.performClick().assertIsOn()
     }
 
     @Test

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
@@ -231,6 +233,21 @@ class UiRedesignContractTest {
             assertTrue(store.consent.analyticsEnabled)
             assertTrue(runtime.analyticsEnabled)
         }
+    }
+
+    @Test
+    fun settingsScreen_aDoubleTapTurnsASwitchOnAndNotOffAgain() {
+        val controller = TelemetryConsentController(FakeTelemetryConsentStore(), FakeTelemetryRuntime())
+        composeRule.setContent {
+            AnitabiTheme { SettingsScreen(onBack = {}, telemetryConsentController = controller) }
+        }
+
+        val switch = composeRule.onNodeWithText(SettingsCopy.ANALYTICS)
+        switch.performScrollTo().assertIsOff().performTouchInput { doubleClick() }
+        switch.assertIsOn()
+
+        composeRule.letButtonsSettle()
+        switch.performClick().assertIsOff()
     }
 
     @Test

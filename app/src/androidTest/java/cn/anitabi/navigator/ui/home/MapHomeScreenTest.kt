@@ -622,6 +622,7 @@ class MapHomeScreenTest {
         assertAtTop()
         composeRule.onNodeWithTag(TestTags.pointRow(id(101, 7))).assertDoesNotExist()
         composeRule.onNodeWithText("Synthetic Group B · 8").assertIsDisplayed()
+        composeRule.letButtonsSettle()
         group.performClick()
         assertAtTop()
         composeRule.onNodeWithTag(TestTags.pointRow(id(101, 0))).assertIsDisplayed()
@@ -740,6 +741,7 @@ class MapHomeScreenTest {
         harness.open(DiscoveryPanel.Subject(101), series = SeriesResult.Found(SeriesGroup(listOf(101), related = listOf(102))))
         composeRule.onNodeWithText(ScopeCopy.RELATED).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.relatedChip(102)).assertIsOff().performClick()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithTag(TestTags.relatedChip(102)).assertIsOn().performClick()
         composeRule.onNodeWithTag(TestTags.relatedChip(102)).assertIsOff()
         composeRule.runOnIdle { assertEquals(DiscoveryPanel.Subject(101), harness.state.panel.current) }

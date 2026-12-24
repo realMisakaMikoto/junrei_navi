@@ -30,6 +30,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyChild
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -79,6 +80,7 @@ import cn.anitabi.navigator.ui.home.HomeFixture.subjects
 import cn.anitabi.navigator.ui.letButtonsSettle
 import cn.anitabi.navigator.ui.search.RemoteWork
 import cn.anitabi.navigator.ui.sheet.SheetStages
+import cn.anitabi.navigator.ui.tapOnScreen
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
@@ -229,6 +231,59 @@ class HomeCardTest {
         composeRule.onNode(hasContentDescription(PointCopy.ADD) and hasAnyAncestor(hasTestTag(TestTags.pointRow(id(101, 0)))))
             .performTouchInput { doubleClick() }
         composeRule.runOnIdle { assertEquals(setOf(id(101, 0)), harness.selectedIds) }
+    }
+
+    @Test
+    fun aDoubleTapOnARelatedWorkKeepsItOnTheMap() {
+        val harness = HomeHarness()
+        show(harness)
+        harness.open(DiscoveryPanel.Subject(101), series = SeriesResult.Found(SeriesGroup(listOf(101), related = listOf(102))))
+        composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasTestTag(TestTags.relatedChip(102)))
+        composeRule.onNodeWithTag(TestTags.relatedChip(102)).performTouchInput { doubleClick() }
+        composeRule.runOnIdle { assertEquals(listOf(102L), harness.state.pinnedSubjectIds) }
+    }
+
+    /** Its places are not on the map, so a row opens nothing: it does the same as its plus. */
+    @Test
+    fun aDoubleTapOnAPlaceOfAWorkFromBangumiKeepsItInTheTrip() {
+        val work = Anime(7, "Synthetic work")
+        val place = PilgrimagePoint("a", "Synthetic place", GeoPoint(0.0, 0.0))
+        val harness = HomeHarness()
+        harness.remoteWorks = mapOf(work.subjectId to RemoteWork(work, data = PilgrimageData(work, listOf(place), 1)))
+        show(harness)
+        harness.open(DiscoveryPanel.RemoteWork(work.subjectId))
+        val row = composeRule.onNodeWithTag(TestTags.pointRow("7::a"))
+        row.performTouchInput { doubleClick() }
+        composeRule.runOnIdle { assertEquals(setOf("7::a"), harness.selectedIds) }
+
+        composeRule.letButtonsSettle()
+        row.performClick()
+        composeRule.runOnIdle { assertEquals(emptySet<String>(), harness.selectedIds) }
+    }
+
+    @Test
+    fun aDoubleTapFoldsAGroupAndDoesNotOpenItAgain() {
+        val harness = HomeHarness()
+        show(harness)
+        harness.open(DiscoveryPanel.Subject(101))
+        val group = composeRule.onNodeWithText("Synthetic Group A · 8")
+        group.assert(hasStateDescription(CommonCopy.UNFOLDED)).performTouchInput { doubleClick() }
+        group.assert(hasStateDescription(CommonCopy.FOLDED))
+    }
+
+    /** The second tap lands beside the menu, which is a window of its own. */
+    @Test
+    fun aDoubleTapOnAButtonLeavesItsMenuOpen() {
+        show(HomeHarness())
+        val button = composeRule.onNodeWithTag(TestTags.MAP_LAYERS)
+        button.tapOnScreen()
+        composeRule.onNodeWithTag(TestTags.LAYERS_AUTO_SERIES).assertIsDisplayed()
+        button.tapOnScreen()
+        composeRule.onNodeWithTag(TestTags.LAYERS_AUTO_SERIES).assertIsDisplayed()
+
+        composeRule.letButtonsSettle()
+        button.tapOnScreen()
+        composeRule.onNodeWithTag(TestTags.LAYERS_AUTO_SERIES).assertDoesNotExist()
     }
 
     /** The next place comes to lie where the first one was, and nothing says which one a second tap took out. */

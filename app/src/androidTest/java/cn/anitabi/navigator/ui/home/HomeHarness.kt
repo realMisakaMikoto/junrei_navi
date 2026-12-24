@@ -106,6 +106,7 @@ internal class HomeHarness(
                 onSubject = { open(DiscoveryPanel.Subject(it)) },
                 onPoint = { id, _ -> open(DiscoveryPanel.Point(id)) },
                 onTogglePoint = { toggle(it.id) },
+                onToggleRemotePoint = { work, place -> toggle("${work.subjectId}::${place.id}") },
                 onRemoveSelected = { toggle(it) },
                 onOpenTrip = { open(DiscoveryPanel.Trip) },
                 onOpenTrips = { open(DiscoveryPanel.Trips) },

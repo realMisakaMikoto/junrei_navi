@@ -182,6 +182,7 @@ private fun RemoteWorkBody(ctx: LayerContext, subjectId: Long, buttons: LayerBut
             points.isEmpty() -> item(key = "status") { EmptyNote(WorkCopy.NO_POINTS, rowMotion()) }
             else -> items(points, key = { it.id }) { point ->
                 val id = "$subjectId::${point.id}"
+                val isMeant = hasSettledOn(id in ctx.selectedIds)
                 val toggle = { actions.onToggleRemotePoint(work.anime, point) }
                 SpotRow(
                     id = id,
@@ -190,7 +191,8 @@ private fun RemoteWorkBody(ctx: LayerContext, subjectId: Long, buttons: LayerBut
                     imageUrl = point.imageUrl,
                     selected = id in ctx.selectedIds,
                     color = color,
-                    onOpen = toggle,
+                    // The place is not on the map, so there is nothing to open. The plus rests by itself.
+                    onOpen = { if (isMeant) toggle() },
                     onToggle = toggle,
                     modifier = rowMotion(),
                 )

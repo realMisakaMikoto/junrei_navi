@@ -13,6 +13,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.SyntheticDiscoveryFixture
@@ -118,6 +120,16 @@ class TransitPresentationInstrumentedTest {
         inPreview(TransitCopy.boardPlatform("A")).assertIsDisplayed()
         inPreview(TransitCopy.HIDE_DETAILS).performClick()
         composeRule.onNodeWithText(TransitCopy.boardPlatform("A")).assertDoesNotExist()
+    }
+
+    /** With one line more the button is still under the finger. */
+    @Test
+    fun aDoubleTapOpensTheDetailsOfARideAndDoesNotCloseThemAgain() {
+        val plan = plan(MapProvider.GOOGLE).withRide { it.copy(intermediateStops = emptyList()) }
+        composeRule.setContent { AnitabiTheme { Preview(plan) } }
+
+        inPreview(TransitCopy.SHOW_DETAILS).performTouchInput { doubleClick(bottomCenter) }
+        inPreview(TransitCopy.boardPlatform("A")).assertIsDisplayed()
     }
 
     /** What two lines cut off was the stop to get off at, and nothing opened the row. */

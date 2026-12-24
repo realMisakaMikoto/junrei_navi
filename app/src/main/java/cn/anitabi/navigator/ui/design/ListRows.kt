@@ -303,16 +303,18 @@ private fun RowScope.LabelAndValue(label: String, value: String?) {
     }
 }
 
+/** A setting that is on or off. A double tap counts once. */
 @Composable
 fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
+    val isMeant = hasSettledOn(checked)
     val inset = LocalRowInset.current
     Row(
         modifier
             .fillMaxWidth()
             .heightIn(min = Size.rowMin)
             .rowBounds(inset)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = { now -> if (isMeant) onCheckedChange(now) })
             .padding(horizontal = rowPadding(inset)),
         verticalAlignment = Alignment.CenterVertically,
     ) {

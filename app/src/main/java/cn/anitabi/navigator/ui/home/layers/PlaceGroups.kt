@@ -25,6 +25,7 @@ import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.ROW_BLEED
 import cn.anitabi.navigator.ui.design.bleed
+import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.design.rowMotion
 
 /** Whether [list] is high enough for the heading of the group in view to stay at its top. */
@@ -66,9 +67,10 @@ internal fun LazyListScope.placeGroups(
 /** Paper reaches as far as the rows do, for they pass under the heading while it is pinned. */
 @Composable
 private fun FoldingHeading(text: String, isFolded: Boolean, onFold: () -> Unit, modifier: Modifier) {
+    val isMeant = hasSettledOn(isFolded)
     GroupHeading(
         text = text,
-        onClick = onFold,
+        onClick = { if (isMeant) onFold() },
         onClickLabel = if (isFolded) CommonCopy.EXPAND else CommonCopy.COLLAPSE,
         trailing = { FoldArrow(isFolded) },
         modifier = modifier

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
@@ -22,6 +23,7 @@ import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.pressBack
 import androidx.test.espresso.matcher.RootMatchers
 import androidx.test.espresso.matcher.ViewMatchers.isRoot
+import cn.anitabi.navigator.ui.discovery.map.NativeTouch
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import org.junit.Assert.assertTrue
 
@@ -48,6 +50,15 @@ internal fun InWindow(width: Dp, height: Dp, fontScale: Float, content: @Composa
 internal fun ComposeTestRule.letButtonsSettle() {
     waitForIdle()
     mainClock.advanceTimeBy(1_000)
+}
+
+/**
+ * A real tap where this node is on the screen. It goes to the window that lies on top there, as that of
+ * a finger does; a click of a test goes to the node itself, whatever covers it.
+ */
+internal fun SemanticsNodeInteraction.tapOnScreen() {
+    val node = fetchSemanticsNode()
+    NativeTouch.jitteredTap(node.positionOnScreen + Offset(node.size.width / 2f, node.size.height / 2f))
 }
 
 /** Fails when the end of a text is missing. */

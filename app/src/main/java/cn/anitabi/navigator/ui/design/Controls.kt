@@ -163,10 +163,14 @@ private fun ChipLabel(text: String, count: Int?) {
     }
 }
 
-/** A capsule that is chosen or not, as one kind of vehicle among several; the chosen ones are ink. */
+/**
+ * A capsule that is chosen or not, as one kind of vehicle among several; the chosen ones are ink.
+ * A double tap counts once.
+ */
 @Composable
 fun ToggleChip(text: String, selected: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val paint = LocalAppColors.current.chip(selected, enabled)
+    val isMeant = hasSettledOn(selected)
     val interaction = remember { MutableInteractionSource() }
     val fill by animateColorAsState(paint.fill, Motion.fade(), label = "chip fill")
     val ink by animateColorAsState(paint.ink, Motion.fade(), label = "chip ink")
@@ -177,7 +181,10 @@ fun ToggleChip(text: String, selected: Boolean, onToggle: () -> Unit, modifier: 
             .heightIn(min = Size.chip)
             .clip(Shapes.pill)
             .background(fill)
-            .toggleable(selected, interaction, LocalIndication.current, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() })
+            .toggleable(
+                selected, interaction, LocalIndication.current,
+                enabled = enabled, role = Role.Checkbox, onValueChange = { if (isMeant) onToggle() },
+            )
             .padding(horizontal = CHIP_PADDING, vertical = Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {

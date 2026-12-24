@@ -53,6 +53,7 @@ import cn.anitabi.navigator.ui.design.MapPill
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
+import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.design.rememberLast
 import cn.anitabi.navigator.ui.map.FRAME_MARGIN
 import cn.anitabi.navigator.ui.map.GuidanceView
@@ -308,9 +309,11 @@ internal fun cornerSteps(count: Int, room: Int, side: Int, step: Int): List<IntO
     }
 }
 
+/** The [label] says what a tap does. Voice and direction get the opposite one with every tap, and a double tap counts once. */
 @Composable
 private fun ControlButton(icon: ImageVector, label: String, tag: String, turn: Float = 0f, onClick: () -> Unit) {
-    MapButton(label, onClick, Modifier.testTag(tag)) {
+    val isMeant = hasSettledOn(label)
+    MapButton(label, { if (isMeant) onClick() }, Modifier.testTag(tag)) {
         Icon(icon, contentDescription = null, tint = LocalAppColors.current.ink, modifier = Modifier.size(Size.icon).rotate(turn))
     }
 }
