@@ -150,7 +150,9 @@ class LargeTextInstrumentedTest {
         listOf(NORMAL, BIGGER, LARGE).forEach { size ->
             textSize = size
             listOf("8", "88", "108").forEach { number ->
-                assertFalse("Cut: $number at $size", composeRule.onNodeWithText(number).textLayout().didOverflowWidth)
+                // A text that may be as wide as it likes always says of itself that it did overflow.
+                val layout = composeRule.onNodeWithText(number).textLayout()
+                assertTrue("Cut: $number at $size", layout.multiParagraph.maxIntrinsicWidth <= layout.size.width)
             }
         }
     }

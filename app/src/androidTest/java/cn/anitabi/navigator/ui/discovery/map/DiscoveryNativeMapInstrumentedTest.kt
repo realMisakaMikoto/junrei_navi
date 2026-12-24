@@ -425,15 +425,9 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
         awaitColor(harness, view, initialAnchor, POINT_COLOR, "gesture-initial-dot")
         val idleBeforeDrag = harness.cameraIdleCount
         val movesBeforeDrag = harness.manualMoves
-        composeRule.onNodeWithTag(MAP_TAG).performTouchInput {
-            val start = Offset(width * .25f, height * .7f)
-            val end = Offset(width * .39f, start.y)
-            down(start)
-            repeat(12) { step -> moveTo(start + (end - start) * ((step + 1) / 12f), 40L) }
-            // End with a stationary event, so the regression observes a completed drag instead of a fling.
-            moveTo(end, 300L)
-            up()
-        }
+        val origin = composeRule.runOnIdle { IntArray(2).also(view::getLocationOnScreen) }
+        val start = Offset(origin[0] + view.width * .25f, origin[1] + view.height * .7f)
+        NativeTouch.drag(start, start + Offset(view.width * .14f, 0f))
         composeRule.waitUntil(15_000) {
             check(!harness.unavailable) { "Native map unavailable after drag" }
             harness.manualMoves > movesBeforeDrag && harness.cameraIdleCount > idleBeforeDrag &&

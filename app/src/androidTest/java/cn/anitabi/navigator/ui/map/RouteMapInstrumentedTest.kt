@@ -29,6 +29,7 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.ui.copy.RouteMapCopy
 import cn.anitabi.navigator.ui.discovery.map.NativeMap
+import cn.anitabi.navigator.ui.discovery.map.NativeTouch
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -170,13 +171,14 @@ class RouteMapInstrumentedTest {
     }
 
     /** Pulls the map to the left and lets go of it where it is. */
-    private fun drag() = composeRule.onNodeWithTag(MAP).performTouchInput {
-        val start = Offset(width * .8f, height * .3f)
-        down(start)
-        repeat(12) { step -> moveTo(start - Offset(width * .6f * (step + 1) / 12, 0f), 40L) }
-        // A finger that rests before it leaves does not fling the map.
-        moveTo(start - Offset(width * .6f, 0f), 300L)
-        up()
+    private fun drag() {
+        val (corner, size) = composeRule.runOnIdle {
+            val view = nativeView()
+            val onScreen = IntArray(2).also(view::getLocationOnScreen)
+            Offset(onScreen[0].toFloat(), onScreen[1].toFloat()) to Offset(view.width.toFloat(), view.height.toFloat())
+        }
+        val start = corner + Offset(size.x * .8f, size.y * .3f)
+        NativeTouch.drag(start, start - Offset(size.x * .6f, 0f))
     }
 
     /** A position without a direction, so that the sensors of the device have no part in it. */
