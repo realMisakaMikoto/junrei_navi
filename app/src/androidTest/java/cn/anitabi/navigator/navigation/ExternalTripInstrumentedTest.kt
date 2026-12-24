@@ -292,7 +292,9 @@ class ExternalTripInstrumentedTest {
             .putExtra(NavigationService.EXTRA_RESULT_RECEIVER, receiver)
     }
 
-    private fun notifications(): Int = notificationManager.activeNotifications.size
+    /** Android puts a summary of its own over two notifications of an app, and can leave it over the last one. */
+    private fun notifications(): Int =
+        notificationManager.activeNotifications.count { it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
 
     private fun tripNotification(): Notification? = notification(ExternalNavigationService.NOTIFICATION_ID)
 

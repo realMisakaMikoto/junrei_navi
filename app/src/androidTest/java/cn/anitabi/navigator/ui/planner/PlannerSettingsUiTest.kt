@@ -271,7 +271,9 @@ class PlannerSettingsUiTest {
         attribution = emptyList(),
     )
 
+    /** The list has just come up where the row that opens it was tapped, and may have this place on that very spot. */
     private fun choose(place: String) {
+        composeRule.letButtonsSettle()
         composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(place))
         composeRule.onNodeWithText(place).performClick()
     }
