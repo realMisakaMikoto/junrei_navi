@@ -214,6 +214,27 @@ class NavigationEngineTest {
     }
 
     @Test
+    fun `with old times a ride ends near its station, and no clock moves the trip on`() {
+        val trip = tripWithChange(timed = true)
+        fun riding(hasOldTimes: Boolean) =
+            NavigationEngine(trip, NavigationProgress(trip.id, legIndex = 0, state = NavigationState.NAVIGATING), hasOldTimes)
+        val nearStation = GeoPoint(0.0509, 0.0) // about 100 m past it, as outside the exit
+        val longAfter = SECOND_DEPARTURE + 7_200_000L
+
+        val held = riding(hasOldTimes = true)
+        assertEquals("the train of the plan has left without the user", NavigationState.NAVIGATING, held.onTick(longAfter).progress.state)
+        assertEquals(NavigationState.ARRIVING, held.onLocation(nearStation, longAfter + 1_000L, accuracyMeters = 100.0).progress.state)
+        held.onTick(longAfter + 2_000L)
+        assertEquals("on foot to the next train", 1, held.onTick(longAfter + 3_000L).progress.legIndex)
+        assertEquals("that one is gone as well", NavigationState.NAVIGATING, held.onTick(longAfter + 4_000L).progress.state)
+
+        val onTime = riding(hasOldTimes = false)
+        val early = SECOND_DEPARTURE - 600_000L
+        assertEquals("the timetable ends it", NavigationState.NAVIGATING, onTime.onLocation(nearStation, early, accuracyMeters = 100.0).progress.state)
+        assertEquals(NavigationState.ARRIVING, onTime.onTick(SECOND_DEPARTURE - 300_000L).progress.state)
+    }
+
+    @Test
     fun `a change ends when the next ride leaves, even if GPS never reached the platform`() {
         val trip = tripWithChange(timed = true)
         val engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex = 1, state = NavigationState.NAVIGATING))

@@ -5,6 +5,7 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.legAhead
+import cn.anitabi.navigator.core.navigation.startComingLast
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
@@ -51,13 +52,15 @@ internal fun goalOf(plan: TourPlan, part: List<TourLeg>): String {
 /**
  * The place the user is on the way to, with walks to stations and rides in between; at a place it
  * is the one after it. Null on the way back to the start. A trip that still waits for its route
- * goes on to the first place that is not reached yet.
+ * goes on to the first place that is not reached yet, and one at the end of it to a start left out.
  */
 internal fun headedForId(plan: TourPlan, state: NavigationRuntimeState): String? {
     if (plan.legs.isEmpty()) {
         return plan.orderedPoints.firstOrNull { it.id !in state.progress?.completedPointIds.orEmpty() }?.id
     }
-    return (legsAhead(plan, state).lastOrNull() ?: plan.legs.last()).destinationPointId
+    val way = legsAhead(plan, state)
+    if (way.isNotEmpty()) return way.last().destinationPointId
+    return state.progress?.let(plan::startComingLast)?.id ?: plan.legs.last().destinationPointId
 }
 
 /** The way to the next place from the leg under way on; at a place, or stopped at one, from the leg after it. */

@@ -2,6 +2,7 @@ package cn.anitabi.navigator.navigation
 
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
@@ -254,6 +255,20 @@ class NavigationNoticeTest {
     }
 
     @Test
+    fun `at the last place it leads on to a start that was left out`() {
+        val start = PilgrimagePoint("start", "车站", road.legs.first().from)
+        val fromStart = road.copy(
+            selectedPoints = listOf(start) + road.selectedPoints, orderedPoints = listOf(start) + road.orderedPoints, initialStart = start.coordinate,
+        )
+        fun at(state: NavigationState) = fromStart.noticeAt(1, state, reached = setOf("神社", "海港"), isStartAStop = true)
+
+        val last = at(NavigationState.DWELLING)
+        assertEquals("下一站 车站 · 已到 2 / 3 个地点", last.text)
+        assertEquals(NavigationCopy.GO_ON, last.goOnLabel)
+        assertEquals("前往 车站", at(NavigationState.NEXT_STOP).title)
+    }
+
+    @Test
     fun `a trip that is over offers nothing any more`() {
         val notice = road.noticeAt(1, NavigationState.COMPLETED, reached = setOf("神社", "海港"))
         assertEquals(NavigationNotice(NavigationCopy.FINISHED), notice)
@@ -347,9 +362,11 @@ class NavigationNoticeTest {
         problem: String? = null,
         now: Instant = beforeTheRide,
         clock: PlaceClock = phoneThere,
+        isStartAStop: Boolean = false,
         change: NavigationUpdate.() -> NavigationUpdate = { this },
     ): NavigationNotice {
-        val update = updateAt(legIndex, state, reached = reached).copy(guidance = guidance).change()
+        val update = updateAt(legIndex, state, reached = reached).copy(guidance = guidance)
+            .let { it.copy(progress = it.progress.copy(isStartAStop = isStartAStop)) }.change()
         val sentence = navigationSentence(this, update)
         val shown = navigationRuntimeWhileGuiding(NavigationRuntimeState(), this, update, sentence, isRerouting, problem)
         return navigationNotice(this, shown, sentence, clock, now)

@@ -497,16 +497,13 @@ class TourRepository(
             resolvedMapProvider = routing.provider,
             resolvedRegionDataVersion = routing.regionDataVersion,
         )
-        val restoredProgress = toNavigationProgress()
-        val normalizedCompletedPointIds = startPointId
-            ?.takeIf { it in expected.completedPointIds }
-            ?.let { completedPointIds + it }
-            ?: completedPointIds
+        val restoredProgress = toNavigationProgress().withStartAsIn(expectedProgress, startPointId)
         val normalized = copy(
             departureTime = null,
             transitTimeMode = restoredPlan.transitTimeMode,
             transitAnchorTime = restoredPlan.transitAnchorTime,
-            completedPointIds = normalizedCompletedPointIds,
+            completedPointIds = restoredProgress.completedPointIds,
+            isStartUnseen = restoredProgress.isStartUnseen,
             // Without its legs a plan cannot name the place that was ahead, as the record still does.
             activePointId = activePointId.takeIf { expectedPlan.legs.isNotEmpty() } ?: expected.activePointId,
             activeLegIndex = restoredProgress.legIndex,
@@ -521,10 +518,13 @@ class TourRepository(
         deterministicStartPointId: String?,
     ): Boolean = withStartAsIn(expected, deterministicStartPointId) == expected
 
-    /** The place a trip starts at counts as reached from the first moment, which older records do not say. */
+    /**
+     * The place a trip starts at counts as reached from the first moment. Older records and a trip
+     * not begun yet do not say so, and nothing of whether anybody was seen there either.
+     */
     private fun NavigationProgress.withStartAsIn(expected: NavigationProgress, startPointId: String?): NavigationProgress =
-        if (startPointId != null && startPointId in expected.completedPointIds) {
-            copy(completedPointIds = completedPointIds + startPointId)
+        if (startPointId != null && startPointId in expected.completedPointIds && startPointId !in completedPointIds) {
+            copy(completedPointIds = completedPointIds + startPointId, isStartUnseen = expected.isStartUnseen)
         } else {
             this
         }

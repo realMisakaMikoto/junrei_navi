@@ -42,6 +42,8 @@ data class StoredTourV2(
     val isOrderByHand: Boolean = false,
     /** See [NavigationProgress.isStartAStop]. Older records do not tell: they passed the start over. */
     val isStartAStop: Boolean = false,
+    /** See [NavigationProgress.isStartUnseen]. */
+    val isStartUnseen: Boolean = false,
 ) {
     init {
         require(schemaVersion == SCHEMA_VERSION) { "Unsupported stored tour schema" }
@@ -116,6 +118,7 @@ data class StoredTourV2(
             isPaused = isPaused,
             pausedAtEpochMillis = pausedAtEpochMillis,
             isStartAStop = isStartAStop,
+            isStartUnseen = isStartUnseen,
         )
     }
 
@@ -167,6 +170,7 @@ data class StoredTourV2(
             externalMap = plan.externalMap,
             isOrderByHand = plan.isOrderByHand,
             isStartAStop = progress?.isStartAStop ?: false,
+            isStartUnseen = progress?.isStartUnseen ?: false,
         )
     }
 }

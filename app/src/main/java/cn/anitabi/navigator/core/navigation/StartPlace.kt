@@ -27,6 +27,22 @@ internal fun canHaveSetOutAt(
     return TourOptimizer.haversineMeters(start, here) <= START_RADIUS_METERS + accuracyMeters + travelledMeters
 }
 
+/**
+ * The start while it only counts as reached. Once another place is reached no position tells any
+ * more where the user set out.
+ */
+internal fun TourPlan.startUnseen(progress: NavigationProgress): PilgrimagePoint? =
+    startPlace?.takeIf { progress.isStartUnseen && progress.completedPointIds == setOf(it.id) }
+
+/**
+ * This route, planned on the way of [old], with a start in its order that nobody was seen at yet:
+ * the next position can still tell that the user has to go there.
+ */
+internal fun TourPlan.withUnseenStartOf(old: TourPlan, progress: NavigationProgress): TourPlan {
+    val start = old.startUnseen(progress) ?: return this
+    return copy(orderedPoints = listOf(start) + orderedPoints.filterNot { it.id == start.id })
+}
+
 /** The start while the user still has to go there, because they set out somewhere else. */
 internal fun TourPlan.startAhead(progress: NavigationProgress): PilgrimagePoint? =
     startPlace?.takeIf { progress.isStartAStop && it.id !in progress.completedPointIds }
@@ -35,13 +51,21 @@ internal fun TourPlan.startAhead(progress: NavigationProgress): PilgrimagePoint?
 internal fun TourPlan.startLeftOut(progress: NavigationProgress): PilgrimagePoint? =
     startAhead(progress)?.takeIf { start -> legs.none { it.destinationPointId == start.id } }
 
+/** The start left out, once the user is at the end of the route: it is the one place that is still to come. */
+internal fun TourPlan.startComingLast(progress: NavigationProgress): PilgrimagePoint? =
+    startLeftOut(progress)?.takeIf { legAhead(progress) > legs.lastIndex }
+
+/** The user goes on from there, but the route is at its end: the way to the start has to be looked up. */
+internal fun TourPlan.isRouteUsedUp(progress: NavigationProgress): Boolean =
+    progress.state != NavigationState.DWELLING && startComingLast(progress) != null
+
 /** The user is at [start], or was when they set out. It comes before every other place. */
 internal fun NavigationProgress.withStartReached(start: PilgrimagePoint): NavigationProgress =
-    copy(completedPointIds = setOf(start.id) + completedPointIds, isStartAStop = false)
+    copy(completedPointIds = setOf(start.id) + completedPointIds, isStartAStop = false, isStartUnseen = false)
 
 /** The user set out somewhere else, so [start] is a place to go to like any other. */
 internal fun NavigationProgress.withStartAhead(start: PilgrimagePoint): NavigationProgress =
-    copy(completedPointIds = completedPointIds - start.id, isStartAStop = true)
+    copy(completedPointIds = completedPointIds - start.id, isStartAStop = true, isStartUnseen = false)
 
 /**
  * Whether a route looked up for [askedAt] is still wanted at [current]. One that leads to a start

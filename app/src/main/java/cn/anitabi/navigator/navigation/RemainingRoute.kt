@@ -3,49 +3,48 @@ package cn.anitabi.navigator.navigation
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
-import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.core.navigation.afterRouteRefresh
 import cn.anitabi.navigator.core.navigation.hasWayLeft
 import cn.anitabi.navigator.core.navigation.isOver
+import cn.anitabi.navigator.core.navigation.isRouteUsedUp
 import cn.anitabi.navigator.core.navigation.withoutPastStay
 import cn.anitabi.navigator.core.routing.TourPlanner
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.data.repository.progressWithStart
-import cn.anitabi.navigator.data.repository.unseenStart
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.planner.PlanningClock
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 
-/**
- * A trip as guidance takes it up. [unseenStart] is the place it begins at, while nobody was seen
- * there yet. [hasOldTimes] says that its rides are gone and no others could be found.
- */
+/** A trip as guidance takes it up. [hasOldTimes] says that its rides are gone and no others could be found. */
 internal class TripToGuide(
     val plan: TourPlan,
     val progress: NavigationProgress,
-    val unseenStart: PilgrimagePoint? = null,
     val hasOldTimes: Boolean = false,
 )
 
 /**
- * Gets [saved] ready to be guided. When its route is no longer in memory, or its train has left since
- * it was stopped, [planRest] looks up the rest of the way. That takes a while, so it is kept only if
- * the trip is still the one that was read. Null when there is nothing to guide: every place is
- * reached, or somebody deleted the trip or planned it anew meanwhile. What is stored counts then.
+ * Gets [saved] ready to be guided. When its route is no longer in memory or leads nowhere any more
+ * while its start is still ahead, or when its train has left since it was stopped, [planRest] looks
+ * up the rest of the way. That takes a while, so it is kept only if the trip is still the one that
+ * was read. [hasOldTimes] says that the route it has was already guided without its times. Null when
+ * there is nothing to guide: every place is reached, or somebody deleted the trip or planned it anew
+ * meanwhile. What is stored counts then.
  */
 internal suspend fun TourRepository.readyToGuide(
     saved: SavedTour,
     now: () -> Long = System::currentTimeMillis,
+    hasOldTimes: Boolean = false,
     planRest: suspend (TourPlan, NavigationProgress) -> TourPlan,
 ): TripToGuide? {
     if (saved.hasNothingLeft) return null
     val isRideGone = saved.isStoppedWithoutRide(now())
-    if (!saved.routeNeedsRefresh && !isRideGone) return saved.asItIs()
+    val needsRoute = saved.routeNeedsRefresh || saved.plan.isRouteUsedUp(saved.progressWithStart)
+    if (!needsRoute && !isRideGone) return saved.asItIs(hasOldTimes)
     val progress = saved.copy(routeNeedsRefresh = true).progressWithStart
     val plan = try {
         planRest(saved.plan, progress)
@@ -60,7 +59,7 @@ internal suspend fun TourRepository.readyToGuide(
     return if (saveReplannedIfCurrent(saved, plan, next) && !next.isOver) TripToGuide(plan, next) else null
 }
 
-private fun SavedTour.asItIs(hasOldTimes: Boolean = false) = TripToGuide(plan, progressWithStart, unseenStart, hasOldTimes)
+private fun SavedTour.asItIs(hasOldTimes: Boolean) = TripToGuide(plan, progressWithStart, hasOldTimes)
 
 /**
  * Whether the trip has its route, but no longer the ride it was to go on with. Under way that is

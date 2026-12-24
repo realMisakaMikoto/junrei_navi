@@ -4,7 +4,6 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
-import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteStep
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
@@ -17,13 +16,13 @@ import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import kotlin.math.max
 
 /**
- * [unseenStart] is the place the trip begins at, as long as no position has told whether the user
- * is there. It counts as reached until one says otherwise.
+ * Follows the user along the route of [plan]. [hasOldTimes] says that its rides are gone and no
+ * others could be found: it still leads there, but its timetable tells nothing any more.
  */
 class NavigationEngine(
     private val plan: TourPlan,
     initialProgress: NavigationProgress = NavigationProgress(tourId = plan.id),
-    private var unseenStart: PilgrimagePoint? = null,
+    private val hasOldTimes: Boolean = false,
 ) {
     var progress: NavigationProgress = initialProgress
         private set
@@ -91,8 +90,7 @@ class NavigationEngine(
         val legIndex = plan.legToGoOnWith(progress)
         progress = when {
             legIndex == progress.legIndex -> progress.copy(state = NavigationState.NAVIGATING)
-            legIndex > plan.legs.lastIndex ->
-                progress.copy(state = NavigationState.COMPLETED, legIndex = plan.legs.lastIndex.coerceAtLeast(0))
+            legIndex > plan.legs.lastIndex -> progress.copy(legIndex = plan.legs.lastIndex.coerceAtLeast(0)).withLegBehind()
             else -> progress.copy(state = NavigationState.NAVIGATING, legIndex = legIndex, stepIndex = 0)
         }
         return snapshot()
@@ -132,7 +130,7 @@ class NavigationEngine(
      * reaches it as well.
      */
     private fun lookForStart(fix: ShownFix, isPrecise: Boolean, blindMillis: Long) {
-        val start = unseenStart?.takeIf { progress.completedPointIds == setOf(it.id) } ?: plan.startLeftOut(progress) ?: return
+        val start = plan.startUnseen(progress) ?: plan.startLeftOut(progress) ?: return
         val unknownMillis = if (hasAskedForStart) 0L else blindMillis
         progress = when {
             canHaveSetOutAt(start.coordinate, fix.coordinate, fix.accuracyMeters, plan.mode, unknownMillis) ->
@@ -140,7 +138,12 @@ class NavigationEngine(
             isPrecise -> progress.withStartAhead(start)
             else -> return
         }
-        unseenStart = null
+    }
+
+    /** So long without any position, as underground, nobody can tell any more whether the user was at the start. */
+    private fun giveUpOnStart() {
+        val isUnknown = progress.isStartUnseen && freshness.unknownForMillis > START_GIVEN_UP_AFTER_MILLIS
+        if (isUnknown) progress = progress.copy(isStartUnseen = false)
     }
 
     /** True once: the user is on the way, and nothing leads them to the start they have not been at. */
@@ -177,16 +180,17 @@ class NavigationEngine(
     /**
      * [holdsTimetable] says that the timetable of this route no longer holds. It must not move the
      * trip on then: a new route that is asked for starts where the trip was at that moment, and would
-     * lead back; and where none was found, the user is not where the timetable has them.
+     * lead back; and with old times the user is not where the timetable has them.
      */
     fun onTick(nowEpochMillis: Long, holdsTimetable: Boolean = false): NavigationUpdate {
         freshness.onTime(nowEpochMillis)
+        giveUpOnStart()
         val leg = currentLeg()
         progress = when (progress.state) {
             NavigationState.NAVIGATING -> {
                 val scheduledArrival = leg?.transit?.arrivalTime?.let(::timetableMillisOrNull)
                 val hasArrived = scheduledArrival != null && nowEpochMillis >= scheduledArrival
-                if (!holdsTimetable && (hasArrived || isNextRideLeaving(nowEpochMillis))) {
+                if (!holdsTimetable && !hasOldTimes && (hasArrived || isNextRideLeaving(nowEpochMillis))) {
                     arrivedByTimetable = true
                     progress.copy(state = NavigationState.ARRIVING)
                 } else {
@@ -196,7 +200,7 @@ class NavigationEngine(
             NavigationState.ARRIVING -> {
                 val pointId = leg?.destinationPointId
                 if (pointId == null) {
-                    progress.withLegBehind()
+                    progress.withStartReachedAtTheEnd().withLegBehind()
                 } else {
                     stayedAt = lastPreciseLocation.takeUnless { arrivedByTimetable }
                     leavingSinceEpochMillis = null
@@ -204,6 +208,7 @@ class NavigationEngine(
                         state = NavigationState.DWELLING,
                         completedPointIds = progress.completedPointIds + pointId,
                         dwellingUntilEpochMillis = nowEpochMillis + plan.dwellMinutes * 60_000L,
+                        isStartUnseen = false,
                     )
                 }
             }
@@ -213,7 +218,7 @@ class NavigationEngine(
             NavigationState.NEXT_STOP -> {
                 val nextLegIndex = progress.legIndex + 1
                 if (nextLegIndex >= plan.legs.size) {
-                    progress.copy(state = NavigationState.COMPLETED, legIndex = plan.legs.lastIndex.coerceAtLeast(0))
+                    progress.copy(legIndex = plan.legs.lastIndex.coerceAtLeast(0)).withLegBehind()
                 } else {
                     missedTurnSinceEpochMillis = null
                     progress.copy(
@@ -238,12 +243,22 @@ class NavigationEngine(
 
     /**
      * On to the next leg. After the last one there is none, so the tour is complete at once: nobody
-     * is told to go where they have just been.
+     * is told to go where they have just been. Only a start that was left out is still to come then,
+     * and the trip waits for the way there, see [isRouteUsedUp].
      */
-    private fun NavigationProgress.withLegBehind(): NavigationProgress = copy(
-        state = if (legIndex >= plan.legs.lastIndex) NavigationState.COMPLETED else NavigationState.NEXT_STOP,
-        dwellingUntilEpochMillis = null,
-    )
+    private fun NavigationProgress.withLegBehind(): NavigationProgress {
+        val isLast = legIndex >= plan.legs.lastIndex && plan.startLeftOut(this) == null
+        return copy(
+            state = if (isLast) NavigationState.COMPLETED else NavigationState.NEXT_STOP,
+            dwellingUntilEpochMillis = null,
+        )
+    }
+
+    /** The last leg of a round trip leads back to the start, also for somebody who set out somewhere else. */
+    private fun NavigationProgress.withStartReachedAtTheEnd(): NavigationProgress {
+        val start = plan.startLeftOut(this)?.takeIf { legIndex == plan.legs.lastIndex } ?: return this
+        return withStartReached(start)
+    }
 
     /** Ends the stay at a place before its time is up. The trip goes on as it does after a full stay. */
     fun leaveStop(): NavigationUpdate {
@@ -276,12 +291,14 @@ class NavigationEngine(
     }
 
     /**
-     * A ride with no timetable can only end by position, so it ends around its station, and a fix
-     * that tells the station is enough for that. Every other leg ends up close, by a precise fix.
+     * A ride with no timetable, or with one that no longer holds, can only end by position, so it
+     * ends around its station, and a fix that tells the station is enough for that. Every other leg
+     * ends up close, by a precise fix.
      */
     private fun TourLeg.isReachedAt(location: GeoPoint, isPrecise: Boolean): Boolean {
         val distance = TourOptimizer.haversineMeters(location, to)
-        val endsAtItsStation = transit != null && transit.arrivalTime == null && destinationPointId == null
+        val hasTimes = transit?.arrivalTime != null && !hasOldTimes
+        val endsAtItsStation = transit != null && !hasTimes && destinationPointId == null
         return if (endsAtItsStation) {
             distance <= STATION_RADIUS_METERS
         } else {
@@ -523,6 +540,7 @@ class NavigationEngine(
         const val MISSED_TURN_CONFIRMATION_MILLIS = 5_000L
         const val OFF_ROUTE_CONFIRMATION_MILLIS = 15_000L
         const val REROUTE_COOLDOWN_MILLIS = 60_000L
+        const val START_GIVEN_UP_AFTER_MILLIS = 5 * 60_000L
     }
 }
 

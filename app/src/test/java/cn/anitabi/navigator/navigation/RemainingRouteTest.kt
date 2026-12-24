@@ -171,15 +171,47 @@ class RemainingRouteTest {
 
     @Test
     fun `with its route in memory a trip begins as it is`() = runBlocking {
-        val start = PilgrimagePoint("start", "start", requireNotNull(trip.initialStart))
-        val fromAPlace = trip.copy(selectedPoints = listOf(start) + trip.selectedPoints, orderedPoints = listOf(start) + trip.orderedPoints)
+        val fromAPlace = tripFromAPlace()
         val repository = TourRepository(MemoryTourDao(), ApiHttpClient.defaultJson).also { it.save(fromAPlace) }
 
         val ready = repository.readyToGuide(repository.saved()) { _, _ -> error("It has its route") }
 
         assertEquals(fromAPlace, ready?.plan)
-        assertEquals(start, ready?.unseenStart)
         assertEquals(setOf("start"), ready?.progress?.completedPointIds)
+        assertEquals("nobody was seen there yet", true, ready?.progress?.isStartUnseen)
+    }
+
+    @Test
+    fun `a trip at the end of its route goes on to the place it left out at the start`() = runBlocking {
+        val fromAPlace = tripFromAPlace()
+        val repository = TourRepository(MemoryTourDao(), ApiHttpClient.defaultJson)
+        val leaving = progress("a", "b").copy(legIndex = 1, state = NavigationState.NEXT_STOP, isStartAStop = true)
+        repository.save(fromAPlace, leaving)
+        val wayToStart = fromAPlace.copy(legs = listOf(walkLeg(to = "start")))
+
+        val ready = repository.readyToGuide(repository.saved()) { plan, progress ->
+            assertEquals(listOf("start"), plan.orderedPoints.filterNot { it.id in progress.completedPointIds }.map { it.id })
+            wayToStart
+        }
+
+        assertEquals(wayToStart, ready?.plan)
+        val guided = NavigationEngine(requireNotNull(ready).plan, ready.progress).onTick(now.toEpochMilli())
+        assertEquals("start", guided.targetPointId)
+        assertEquals(NavigationState.NAVIGATING, guided.progress.state)
+    }
+
+    @Test
+    fun `without a way to that place the trip waits instead of being over`() {
+        val repository = TourRepository(MemoryTourDao(), ApiHttpClient.defaultJson)
+        val leaving = progress("a", "b").copy(legIndex = 1, state = NavigationState.NEXT_STOP, isStartAStop = true)
+        runBlocking { repository.save(tripFromAPlace(), leaving) }
+
+        assertThrows(ApiException.Network::class.java) {
+            runBlocking { repository.readyToGuide(repository.saved()) { _, _ -> throw ApiException.Network(IOException()) } }
+        }
+
+        val stopped = runBlocking { repository.stopTrip(trip.id) }
+        assertEquals(NavigationState.PLANNED, stopped?.progress?.state)
     }
 
     @Test
@@ -220,6 +252,16 @@ class RemainingRouteTest {
     }
 
     @Test
+    fun `a change of the later places leaves old times as old as they were`() = runBlocking {
+        val underWay = stoppedOnTheWayTo(trainAt("09:40"), NavigationState.NAVIGATING)
+
+        val ready = underWay.readyToGuide(underWay.saved(), now = now::toEpochMilli, hasOldTimes = true) { _, _ -> error("Nobody asked for another train") }
+
+        assertEquals(true, ready?.hasOldTimes)
+        assertEquals(underWay.saved().plan, ready?.plan)
+    }
+
+    @Test
     fun `a train that is still to come is kept, and so is that of a trip under way`() = runBlocking {
         suspend fun TourRepository.goOn() = readyToGuide(saved(), now = now::toEpochMilli) { _, _ -> error("Nobody asked for another train") }
 
@@ -242,6 +284,12 @@ class RemainingRouteTest {
         repository.readyToGuide(repository.saved(), now = now::toEpochMilli) { plan, progress -> plan.also { asked = progress } }
 
         assertEquals("it is still to be gone to", emptySet<String>(), asked?.completedPointIds)
+    }
+
+    /** The trip, beginning at a place of its own. */
+    private fun tripFromAPlace(): TourPlan {
+        val start = PilgrimagePoint("start", "start", requireNotNull(trip.initialStart))
+        return trip.copy(selectedPoints = listOf(start) + trip.selectedPoints, orderedPoints = listOf(start) + trip.orderedPoints)
     }
 
     /** From the place "a" on foot to [train], and by it to "b". */

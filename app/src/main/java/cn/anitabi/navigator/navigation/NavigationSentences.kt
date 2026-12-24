@@ -8,6 +8,7 @@ import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
 import cn.anitabi.navigator.core.navigation.onOneLine
+import cn.anitabi.navigator.core.navigation.startComingLast
 import cn.anitabi.navigator.core.navigation.wayFrom
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
@@ -112,7 +113,8 @@ private fun goingOnSentence(plan: TourPlan, progress: NavigationProgress): Navig
     // A stay that was reopened after the app was closed has no leg of its own.
     val leavesPlace = progress.legIndex < 0 || plan.legs.getOrNull(progress.legIndex)?.destinationPointId != null
     return when {
-        way.isEmpty() -> silent(NavigationCopy.FINISHED)
+        way.isEmpty() -> plan.placeName(plan.startComingLast(progress)?.id)?.let { news(GuidanceCopy.headTo(it)) }
+            ?: silent(NavigationCopy.FINISHED)
         leavesPlace -> news(headingFor(plan, way))
         else -> transitSentence(plan, nextLeg, stepIndex = 0).copy(spoken = null)
     }

@@ -8,6 +8,7 @@ import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.reachedCount
 import cn.anitabi.navigator.core.navigation.isOver
+import cn.anitabi.navigator.core.navigation.startComingLast
 import cn.anitabi.navigator.core.navigation.timetableMillisOrNull
 import cn.anitabi.navigator.core.navigation.wayFrom
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -158,6 +159,7 @@ private fun placeLine(plan: TourPlan, state: NavigationRuntimeState, progress: N
     return "$next · ${NavigationCopy.progress(plan.reachedCount(progress), plan.selectedPoints.size)}"
 }
 
-/** A trip that still waits for its route has no legs, and more places to go to. */
+/** A trip that still waits for its route has no legs, and more places to go to. A start left out comes last. */
 private fun isAtLastPlace(plan: TourPlan, progress: NavigationProgress): Boolean =
-    progress.state == NavigationState.DWELLING && plan.legs.isNotEmpty() && progress.legIndex >= plan.legs.lastIndex
+    progress.state == NavigationState.DWELLING && plan.legs.isNotEmpty() && progress.legIndex >= plan.legs.lastIndex &&
+        plan.startComingLast(progress) == null

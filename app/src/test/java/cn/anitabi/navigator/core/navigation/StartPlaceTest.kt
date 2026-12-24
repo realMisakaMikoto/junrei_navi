@@ -17,6 +17,7 @@ import cn.anitabi.navigator.ui.planner.RecordedRoutes
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -82,10 +83,11 @@ class StartPlaceTest {
         val before = engine.progress
 
         assertFalse(engine.onLocation(northOfStart(20.0), 1_000L, accuracyMeters = 8.0).requestReroute)
-        assertEquals(before, engine.progress)
+        val seenThere = before.copy(isStartUnseen = false)
+        assertEquals(seenThere, engine.progress)
         // Now they are on their way, and a position far off says nothing of where they set out.
         engine.onLocation(northOfStart(600.0), 2_000L, accuracyMeters = 8.0)
-        assertEquals(before, engine.progress)
+        assertEquals(seenThere, engine.progress)
     }
 
     @Test
@@ -108,6 +110,104 @@ class StartPlaceTest {
 
         assertFalse(engine.onLocation(northOfStart(500.0), 241_000L, accuracyMeters = 8.0).requestReroute)
         assertEquals(setOf("start"), engine.progress.completedPointIds)
+    }
+
+    @Test
+    fun `after a long time without any position nobody can tell any more where the user set out`() {
+        val engine = begin()
+        (1_000L..301_000L step 1_000L).forEach(engine::onTick)
+        assertTrue("for five minutes a position can", engine.progress.isStartUnseen)
+
+        engine.onTick(302_000L)
+
+        assertFalse(engine.progress.isStartUnseen)
+        assertFalse(engine.onLocation(home, 303_000L, accuracyMeters = 8.0).requestReroute)
+        assertEquals(setOf("start"), engine.progress.completedPointIds)
+    }
+
+    @Test
+    fun `indoors, where positions are coarse, the start stays open for as long as that takes`() {
+        val engine = begin()
+        (1_000L..900_000L step 1_000L).forEach { engine.onLocation(home, it, accuracyMeters = 100.0); engine.onTick(it) }
+
+        assertTrue(engine.onLocation(home, 901_000L, accuracyMeters = 8.0).requestReroute)
+        assertEquals(emptySet<String>(), engine.progress.completedPointIds)
+    }
+
+    @Test
+    fun `new times looked up before the first position leave the start open`() {
+        val trip = trip(mode = TravelMode.TRANSIT)
+        val asked = begin(trip).progress
+        val newRoute = trip.copy(orderedPoints = listOf(a, b), legs = listOf(leg(home, a), leg(a.coordinate, b)))
+
+        val taken = newRoute.withUnseenStartOf(trip, asked)
+
+        assertEquals(listOf(start, a, b), taken.orderedPoints)
+        assertTrue(NavigationEngine(taken, asked).onLocation(home, 1_000L, accuracyMeters = 8.0).requestReroute)
+        assertEquals("seen there, it is behind the user", newRoute, newRoute.withUnseenStartOf(trip, asked.withStartReached(start)))
+        assertEquals(trip, trip.withUnseenStartOf(trip, asked))
+        assertEquals(
+            "it stands at the same place as another one",
+            listOf(start, a), newRoute.copy(orderedPoints = listOf(a, start)).withUnseenStartOf(trip, asked).orderedPoints,
+        )
+    }
+
+    @Test
+    fun `the first position at the start does not make a route useless that is on its way`() {
+        val trip = trip(mode = TravelMode.TRANSIT)
+        val engine = begin(trip)
+        val underWay = engine.progress
+        val transfer = underWay.copy(state = NavigationState.NEXT_STOP)
+        engine.onLocation(northOfStart(20.0), 1_000L, accuracyMeters = 8.0)
+        assertNotEquals(underWay, engine.progress)
+
+        assertTrue(trip.stillWantsRoute(askedAt = underWay, current = engine.progress))
+        assertTrue(trip.stillWantsRoute(askedAt = transfer, current = transfer.copy(isStartUnseen = false)))
+        assertEquals(trip.stageOf(underWay), trip.stageOf(engine.progress))
+    }
+
+    @Test
+    fun `behind the last place a start that was left out is still to come`() {
+        val trip = trip()
+        fun atTheLastPlace() = NavigationEngine(trip, stayAt(b, "a", "b").copy(isStartAStop = true))
+
+        val here = atTheLastPlace()
+        assertEquals(start, trip.startComingLast(here.progress))
+        assertFalse("they are still there", trip.isRouteUsedUp(here.progress))
+        val leaving = here.leaveStop().progress
+        val byTheClock = atTheLastPlace().onTick(STAY_ENDS).progress
+
+        listOf(leaving, byTheClock).forEach { progress ->
+            assertEquals(NavigationState.NEXT_STOP, progress.state)
+            assertTrue(trip.isRouteUsedUp(progress))
+        }
+        assertEquals("it waits for the way there", leaving, here.onTick(STAY_ENDS).progress)
+        assertEquals(NavigationState.PLANNED, trip.stoppedAt(leaving).state)
+        assertTrue("and does so when it is stopped", trip.isRouteUsedUp(trip.stoppedAt(leaving)))
+    }
+
+    @Test
+    fun `behind the last place a trip whose start was reached is complete`() {
+        val trip = trip()
+        val here = NavigationEngine(trip, stayAt(b, "start", "a", "b"))
+
+        assertNull(trip.startComingLast(here.progress))
+        assertEquals(NavigationState.COMPLETED, here.leaveStop().progress.state)
+        assertFalse(trip.isRouteUsedUp(here.progress))
+    }
+
+    @Test
+    fun `a round trip leads to the start in the end, however the arrival there is told`() {
+        val roundTrip = trip(endPolicy = EndPolicy.RETURN_TO_START).let { it.copy(legs = it.legs + it.legs.last().backTo(start.coordinate)) }
+        val lastStay = stayAt(b, "a", "b").copy(isStartAStop = true)
+        assertNull("the way back leads there", roundTrip.startComingLast(lastStay))
+
+        val back = NavigationEngine(roundTrip, lastStay.copy(legIndex = 2, state = NavigationState.NAVIGATING))
+        back.manualArrival()
+        val end = back.onTick(STAY_ENDS).progress
+
+        assertEquals(NavigationState.COMPLETED, end.state)
+        assertEquals(3, roundTrip.reachedCount(end))
     }
 
     @Test
@@ -225,7 +325,17 @@ class StartPlaceTest {
     }
 
     private fun begin(trip: TourPlan = trip()): NavigationEngine =
-        NavigationEngine(trip, NavigationProgress(TRIP, completedPointIds = setOf("start")), unseenStart = start).also { it.start() }
+        NavigationEngine(trip, NavigationProgress(TRIP, completedPointIds = setOf("start"), isStartUnseen = true)).also { it.start() }
+
+    private fun stayAt(place: PilgrimagePoint, vararg reached: String) = NavigationProgress(
+        TRIP,
+        legIndex = trip().legs.indexOfFirst { it.destinationPointId == place.id },
+        completedPointIds = reached.toSet(),
+        state = NavigationState.DWELLING,
+        dwellingUntilEpochMillis = STAY_ENDS,
+    )
+
+    private fun TourLeg.backTo(place: GeoPoint) = copy(from = to, to = place, geometry = listOf(to, place), destinationPointId = null)
 
     private fun northOfStart(meters: Double) = GeoPoint(35.0 + meters / METERS_PER_DEGREE, 139.0)
 
@@ -254,6 +364,7 @@ class StartPlaceTest {
 
     private companion object {
         const val TRIP = "trip"
+        const val STAY_ENDS = 900_000L
         const val METERS_PER_DEGREE = 111_195.0
     }
 }

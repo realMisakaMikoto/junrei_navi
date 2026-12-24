@@ -11,13 +11,16 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.core.model.reachedCount
+import cn.anitabi.navigator.core.navigation.NavigationEngine
 import cn.anitabi.navigator.data.network.ApiHttpClient
 import cn.anitabi.navigator.ui.planner.MemoryTourDao
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Which places count as reached when a saved trip goes on. */
@@ -29,23 +32,66 @@ class SavedTourProgressTest {
     @Test
     fun `a trip that begins at one of its places has reached that one and no other`() {
         val fresh = justPlanned(trip(listOf(start, sameSpot, last)))
-        assertEquals(NavigationProgress("trip", completedPointIds = setOf("start")), fresh.progressWithStart)
+        assertEquals(setOf("start"), fresh.progressWithStart.completedPointIds)
 
         val begun = NavigationProgress("trip", completedPointIds = setOf("start"), state = NavigationState.NAVIGATING)
         assertEquals(begun, afterRestart(trip(listOf(start, sameSpot, last)), begun).progressWithStart)
     }
 
     @Test
-    fun `only of a trip that nobody has set out on it is still to be seen where the user is`() {
+    fun `it is to be seen where the user is until a position has told that`() {
         val trip = trip(listOf(start, sameSpot, last))
-        assertEquals(start, justPlanned(trip).unseenStart)
+        fun isStartOpen(progress: NavigationProgress?, of: TourPlan = trip) = justPlanned(of, progress).progressWithStart.isStartUnseen
+        assertTrue(isStartOpen(progress = null))
 
         val waiting = NavigationProgress("trip", completedPointIds = setOf("start"))
-        assertNull("seen there before it was stopped", justPlanned(trip, waiting).unseenStart)
-        assertNull(justPlanned(trip, waiting.copy(completedPointIds = emptySet(), state = NavigationState.NAVIGATING)).unseenStart)
-        assertNull("it leads there anyway", justPlanned(trip, NavigationProgress("trip", isStartAStop = true)).unseenStart)
-        assertNull("so does a map app", justPlanned(trip.forExternalMap()).unseenStart)
-        assertNull(justPlanned(trip.copy(initialStart = GeoPoint(34.0, 139.0))).unseenStart)
+        assertFalse("seen there before it was stopped", isStartOpen(waiting))
+        assertTrue("stopped before anybody was", isStartOpen(waiting.copy(isStartUnseen = true)))
+        assertFalse("an older record", isStartOpen(waiting.copy(completedPointIds = emptySet(), state = NavigationState.NAVIGATING)))
+        assertFalse("it leads there anyway", isStartOpen(NavigationProgress("trip", isStartAStop = true)))
+        assertFalse("so does a map app", isStartOpen(progress = null, of = trip.forExternalMap()))
+        assertFalse(isStartOpen(progress = null, of = trip.copy(initialStart = GeoPoint(34.0, 139.0))))
+    }
+
+    @Test
+    fun `a trip that was ended, or could not go on, before anybody was seen at its start still looks for them there`() = runBlocking {
+        val dao = MemoryTourDao()
+        val repository = TourRepository(dao, ApiHttpClient.defaultJson)
+        val trip = trip(listOf(start, last)).let { it.copy(legs = listOf(leg(it))) }
+        repository.save(trip)
+        val counted = requireNotNull(repository.get("trip")).progressWithStart
+        val begun = NavigationEngine(trip, counted).start().progress
+        assertTrue(begun.isStartUnseen)
+        repository.saveProgressOnLatestPlan(trip, counted, begun)
+
+        repository.stopTrip("trip")
+
+        val stopped = requireNotNull(repository.get("trip"))
+        assertEquals(NavigationState.PLANNED, stopped.progress?.state)
+        assertTrue("nobody has set out", stopped.storedTour.isUnstarted)
+        val goingOn = NavigationEngine(trip, stopped.progressWithStart).also { it.start() }
+        assertTrue(goingOn.onLocation(GeoPoint(34.9, 139.0), 1_000L, accuracyMeters = 8.0).requestReroute)
+        // With the route gone as well, the way is planned through the start from where they are.
+        val reopened = requireNotNull(TourRepository(dao, ApiHttpClient.defaultJson).get("trip"))
+        assertEquals(NavigationProgress("trip", isStartAStop = true), reopened.progressWithStart)
+    }
+
+    @Test
+    fun `that somebody was seen at the start is saved, though no place is reached by that`() = runBlocking {
+        val dao = MemoryTourDao()
+        val repository = TourRepository(dao, ApiHttpClient.defaultJson)
+        val trip = trip(listOf(start, last)).let { it.copy(legs = listOf(leg(it))) }
+        repository.save(trip)
+        val counted = requireNotNull(repository.get("trip")).progressWithStart
+        val engine = NavigationEngine(trip, counted).also { it.start() }
+        val begun = engine.progress
+        repository.saveProgressOnLatestPlan(trip, counted, begun)
+
+        val seen = engine.onLocation(start.coordinate, 1_000L, accuracyMeters = 8.0).progress
+        repository.saveProgressOnLatestPlan(trip, begun, seen)
+
+        assertEquals(begun.copy(isStartUnseen = false), seen)
+        assertEquals(seen, TourRepository(dao, ApiHttpClient.defaultJson).get("trip")?.progress)
     }
 
     @Test
@@ -53,7 +99,8 @@ class SavedTourProgressTest {
         val fresh = afterRestart(trip(listOf(start, sameSpot, last)), progress = null)
 
         assertEquals(NavigationProgress("trip", isStartAStop = true), fresh.progressWithStart)
-        assertNull("no position is asked where the trip began", fresh.unseenStart)
+        val stoppedUnseen = NavigationProgress("trip", completedPointIds = setOf("start"), isStartUnseen = true)
+        assertEquals(fresh.progressWithStart, afterRestart(trip(listOf(start, sameSpot, last)), stoppedUnseen).progressWithStart)
     }
 
     @Test

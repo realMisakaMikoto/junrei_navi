@@ -18,6 +18,7 @@ import cn.anitabi.navigator.navigation.walkLeg
 import java.time.OffsetDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -288,6 +289,42 @@ class TransitRefreshPolicyTest {
         movedOn.onTick(missed)
         (1L..60L).forEach { second -> movedOn.onTick(missed + second * 1_000L) }
         assertFalse("the missed ride is taken as ridden", TransitRefreshPolicy.stillApplies(askedAt = askedAt, current = movedOn.progress))
+    }
+
+    @Test
+    fun `two connections missed one after the other are two reasons for a new route`() {
+        fun missed(plan: TourPlan) = NavigationProgress(tourId = plan.id, state = NavigationState.NEXT_STOP).let { TransitRefreshPolicy.occasion(plan, it) }
+        val first = twoLegTransitPlan(nextDeparture = "2026-07-29T09:10:00+09:00")
+        // The route that came instead has a leg with the same number, and its ride is missed as well.
+        val second = twoLegTransitPlan(nextDeparture = "2026-07-29T09:40:00+09:00")
+
+        assertNotEquals(missed(first), missed(second))
+        assertEquals("nobody asks for the same ride twice", missed(first), missed(first))
+    }
+
+    @Test
+    fun `a ride that is cancelled again after a new route is another one`() {
+        fun cancelled(departure: String) = transitPlan(cancelled = true).let { plan ->
+            plan.copy(legs = plan.legs.map { it.copy(transit = it.transit?.copy(departureTime = departure)) })
+        }
+        val riding = NavigationProgress(tourId = "tour", state = NavigationState.NAVIGATING)
+        val ten = TransitRefreshPolicy.occasion(cancelled("2026-07-29T10:00:00+09:00"), riding)
+
+        assertEquals("the service knows no other", ten, TransitRefreshPolicy.occasion(cancelled("2026-07-29T10:00:00+09:00"), riding))
+        assertNotEquals(ten, TransitRefreshPolicy.occasion(cancelled("2026-07-29T10:30:00+09:00"), riding))
+        assertNotEquals("each place left is a reason of its own", ten, TransitRefreshPolicy.occasion(cancelled("2026-07-29T10:00:00+09:00"), riding.copy(completedPointIds = setOf("stop"))))
+    }
+
+    @Test
+    fun `at the end of the route there is nothing to refresh when the start is still to come`() {
+        val plan = transitPlan(cancelled = false).let { plan ->
+            val start = PilgrimagePoint("start", "Start", plan.legs.first().from)
+            plan.copy(selectedPoints = listOf(start) + plan.selectedPoints, orderedPoints = listOf(start) + plan.orderedPoints, initialStart = start.coordinate)
+        }
+        val leaving = NavigationProgress(plan.id, state = NavigationState.NEXT_STOP, completedPointIds = setOf("stop"), isStartAStop = true)
+
+        assertTrue(plan.isRouteUsedUp(leaving))
+        assertFalse(TransitRefreshPolicy.shouldRefresh(plan, leaving, targetPointId = "stop", nowEpochMillis = NOW))
     }
 
     @Test

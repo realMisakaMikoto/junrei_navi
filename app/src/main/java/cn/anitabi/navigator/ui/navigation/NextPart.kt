@@ -4,6 +4,7 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.startComingLast
 import cn.anitabi.navigator.core.navigation.timetableMillisOrNull
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -34,7 +35,7 @@ internal data class NextRide(
 )
 
 internal fun nextStop(plan: TourPlan, state: NavigationRuntimeState): NextStop? {
-    val way = plan.legsToNextPlace((state.progress?.legIndex ?: 0) + 1).ifEmpty { return null }
+    val way = plan.legsToNextPlace((state.progress?.legIndex ?: 0) + 1).ifEmpty { return startAsNextStop(plan, state) }
     val mode = if (plan.mode == TravelMode.TRANSIT) way.modeOnATransitTrip() else plan.mode
     val hasFigures = mode != TravelMode.TRANSIT
     return NextStop(
@@ -45,6 +46,12 @@ internal fun nextStop(plan: TourPlan, state: NavigationRuntimeState): NextStop? 
         ride = way.firstRide(),
     )
 }
+
+/** After the last place there can still be a start that was left out. The way there is looked up when they go on. */
+private fun startAsNextStop(plan: TourPlan, state: NavigationRuntimeState): NextStop? =
+    state.progress?.let(plan::startComingLast)?.let { start ->
+        NextStop(name = placeName(plan, start.id), mode = plan.mode, meters = null, seconds = null)
+    }
 
 private fun List<TourLeg>.modeOnATransitTrip(): TravelMode = when {
     any(TourLeg::isRide) -> TravelMode.TRANSIT

@@ -181,4 +181,9 @@ data class NavigationProgress(
      * to any other place, and it counts as reached once they get there.
      */
     val isStartAStop: Boolean = false,
+    /**
+     * The place the trip begins at counts as reached, but no position has told yet whether the user
+     * was there. One from far away takes it back.
+     */
+    val isStartUnseen: Boolean = false,
 )

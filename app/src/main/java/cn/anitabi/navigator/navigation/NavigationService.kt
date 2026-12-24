@@ -14,9 +14,11 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.NavigationEngine
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
 import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
+import cn.anitabi.navigator.core.navigation.isRouteUsedUp
 import cn.anitabi.navigator.core.navigation.stageOf
 import cn.anitabi.navigator.core.navigation.stillWantsRoute
 import cn.anitabi.navigator.core.navigation.stoppedAt
+import cn.anitabi.navigator.core.navigation.withUnseenStartOf
 import cn.anitabi.navigator.core.routing.isExternalMapFailure
 import cn.anitabi.navigator.data.network.isPhoneOffline
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
@@ -57,12 +59,14 @@ class NavigationService : Service() {
     private var progressSaveJob: Job? = null
     private var cleanupJob: Job? = null
     private var lastSavedProgress: NavigationProgress? = null
-    private var lastTransitRefreshKey: String? = null
+
+    /** What a new transit route was already asked for, see [TransitRefreshPolicy.occasion]. */
+    private var refreshOccasions = emptySet<String>()
 
     /** Where the trip was when the route could last not be planned again, until that no longer matters. */
     private var failedReroute: NavigationProgress? = null
 
-    /** Whether the trip was taken up again too late for its rides, and no others were found. */
+    /** Whether the trip was taken up again too late for its rides, and no others were found so far. */
     private var hasOldTimes = false
     private lateinit var voice: NavigationVoice
     private var stopping = false
@@ -163,6 +167,11 @@ class NavigationService : Service() {
         }
         val generation = ++navigationGeneration
         stopping = false
+        // A trip that only takes in a change keeps the rides it had, and with them times that no longer hold.
+        val isSameTrip = preservePendingReload && heldTourId == activeTourId
+        hasOldTimes = hasOldTimes && isSameTrip
+        // The change would end the look for new rides, and nothing on the way asks for them again.
+        val isRouteAwaited = isSameTrip && reroute?.isActive == true
         heldTourId = activeTourId
         // A trip that only takes in a change goes on meanwhile.
         NavigationRuntime.update { it.copy(isPreparing = !it.isRunning).withMessage(null) }
@@ -173,9 +182,8 @@ class NavigationService : Service() {
         plan = null
         lastSavedProgress = null
         voice.startOver()
-        lastTransitRefreshKey = null
+        refreshOccasions = emptySet()
         failedReroute = null
-        hasOldTimes = false
         val pendingSave = progressSaveJob
         loadJob = serviceScope.launch {
             previousLoad?.join()
@@ -185,6 +193,7 @@ class NavigationService : Service() {
             if (generation != navigationGeneration) return@launch
             putAwayOtherTrips(container.tourRepository, activeTourId)
             loadAndStart(activeTourId, generation)
+            if (isRouteAwaited && generation == navigationGeneration) refreshTransitRoute()
         }
     }
 
@@ -236,7 +245,7 @@ class NavigationService : Service() {
             if (generation != navigationGeneration) return
             ActiveNavigationStore.set(this, saved.plan.id)
             plan = saved.plan
-            val ready = container.tourRepository.readyToGuide(saved, planRest = ::planRemaining)
+            val ready = container.tourRepository.readyToGuide(saved, hasOldTimes = hasOldTimes, planRest = ::planRemaining)
             if (generation != navigationGeneration) return
             if (ready == null) return showWithoutGuidance(tourId, generation)
             beginGuidance(ready, generation)
@@ -253,9 +262,11 @@ class NavigationService : Service() {
     }
 
     private fun beginGuidance(trip: TripToGuide, generation: Long) {
+        // Without the location nobody sets out: nothing is said, and no step of the trip is saved.
+        AndroidLocationProvider(this).requireLocatable()
         val progress = trip.progress
         container.tourRepository.noteRuntimeProgress(progress)
-        val loadedEngine = NavigationEngine(trip.plan, progress, trip.unseenStart)
+        val loadedEngine = NavigationEngine(trip.plan, progress, trip.hasOldTimes)
         plan = trip.plan
         engine = loadedEngine
         val firstUpdate = if (progress.state == NavigationState.PLANNED) {
@@ -309,7 +320,7 @@ class NavigationService : Service() {
         ticker = serviceScope.launch {
             while (isActive && generation == navigationGeneration) {
                 delay(TICK_MILLIS)
-                val update = engine?.onTick(System.currentTimeMillis(), holdsTimetable = hasOldTimes || reroute?.isActive == true)
+                val update = engine?.onTick(System.currentTimeMillis(), holdsTimetable = reroute?.isActive == true)
                 processUpdate(update, generation)
             }
         }
@@ -358,7 +369,7 @@ class NavigationService : Service() {
             } catch (exception: CancellationException) {
                 throw exception
             } catch (_: ConcurrentTourUpdateException) {
-                loadChangedTrip(currentPlan, expectedGeneration)
+                takeUpAgain(currentPlan, expectedGeneration)
                 return@launch
             } catch (_: Exception) {
                 if (expectedGeneration == navigationGeneration && !stopping) {
@@ -371,10 +382,11 @@ class NavigationService : Service() {
                 return@launch
             }
             if (committed.plan != currentPlan) {
-                loadChangedTrip(currentPlan, expectedGeneration)
+                takeUpAgain(currentPlan, expectedGeneration)
                 return@launch
             }
             finishPersistedTerminalIfCurrent(committed, expectedGeneration)
+            if (currentPlan.isRouteUsedUp(to)) takeUpAgain(currentPlan, expectedGeneration)
         }
     }
 
@@ -385,10 +397,11 @@ class NavigationService : Service() {
     }
 
     /**
-     * Goes on with what is saved now, after somebody changed the trip while [oldPlan] was running.
-     * A new route that has taken its place meanwhile is what was saved last, so there is nothing to do.
+     * Goes on with what is saved now: somebody changed the trip while [oldPlan] was running, or that
+     * is at its end and the start is still to come. A new route that has taken its place meanwhile
+     * is what was saved last, so there is nothing to do.
      */
-    private fun loadChangedTrip(oldPlan: TourPlan, expectedGeneration: Long) {
+    private fun takeUpAgain(oldPlan: TourPlan, expectedGeneration: Long) {
         if (expectedGeneration != navigationGeneration || stopping || plan !== oldPlan) return
         startNavigation(oldPlan.id, preservePendingReload = true)
     }
@@ -452,7 +465,7 @@ class NavigationService : Service() {
                 completedPointIds = progress.completedPointIds,
                 currentTime = planningClock.nowAt(oldPlan.selectedPoints),
                 keepOrder = keepsOrder(oldPlan, progress),
-            )
+            ).withUnseenStartOf(oldPlan, progress)
             takeNewRoute(oldPlan, newPlan, askedAt = progress, expectedGeneration)
         } catch (exception: CancellationException) {
             throw exception
@@ -517,7 +530,6 @@ class NavigationService : Service() {
         if (expectedGeneration != navigationGeneration) return
         val currentPlan = plan ?: return
         if (currentPlan.mode != TravelMode.TRANSIT || reroute?.isActive == true) return
-        val currentLeg = currentPlan.legs.getOrNull(update.progress.legIndex)
         if (!TransitRefreshPolicy.shouldRefresh(
                 currentPlan,
                 update.progress,
@@ -525,10 +537,9 @@ class NavigationService : Service() {
                 nowEpochMillis = System.currentTimeMillis(),
             )
         ) return
-        val cancelledLeg = currentLeg?.transit?.cancelled == true
-        val key = "${update.progress.completedPointIds.size}:${update.progress.legIndex}:$cancelledLeg"
-        if (key == lastTransitRefreshKey) return
-        lastTransitRefreshKey = key
+        val occasion = TransitRefreshPolicy.occasion(currentPlan, update.progress)
+        if (occasion in refreshOccasions) return
+        refreshOccasions = refreshOccasions + occasion
         val location = transitRefreshOrigin(currentPlan, update.progress) ?: return
         startReroute(location, update.progress, expectedGeneration)
     }

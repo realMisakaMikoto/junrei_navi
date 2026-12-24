@@ -9,8 +9,10 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.core.model.placeNameOf
 import cn.anitabi.navigator.core.navigation.LEG_BEHIND_STATES
+import cn.anitabi.navigator.core.navigation.isRouteUsedUp
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.legAhead
+import cn.anitabi.navigator.core.navigation.startComingLast
 import cn.anitabi.navigator.core.navigation.legEndsByTimetable
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -84,8 +86,11 @@ internal fun activeLegIndex(plan: TourPlan, state: NavigationRuntimeState): Int 
 
 internal fun activeLeg(plan: TourPlan, state: NavigationRuntimeState): TourLeg? = plan.legs.getOrNull(activeLegIndex(plan, state))
 
-internal fun navigationTargetId(plan: TourPlan, state: NavigationRuntimeState): String? =
-    activeLeg(plan, state)?.destinationPointId
+/** Where that leg leads. Behind the last one only a start that was left out is still to come. */
+internal fun navigationTargetId(plan: TourPlan, state: NavigationRuntimeState): String? {
+    val start = state.progress?.takeIf(plan::isRouteUsedUp)?.let(plan::startComingLast)
+    return start?.id ?: activeLeg(plan, state)?.destinationPointId
+}
 
 internal fun navigationTargetName(plan: TourPlan, state: NavigationRuntimeState): String? =
     placeName(plan, navigationTargetId(plan, state))

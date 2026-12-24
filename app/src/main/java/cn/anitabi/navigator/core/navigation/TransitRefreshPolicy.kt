@@ -37,7 +37,8 @@ object TransitRefreshPolicy {
         targetPointId: String?,
         nowEpochMillis: Long = System.currentTimeMillis(),
     ): Boolean {
-        if (plan.mode != TravelMode.TRANSIT) return false
+        // After the last place only the start can be left, and the trip is taken up again to get there.
+        if (plan.mode != TravelMode.TRANSIT || plan.isRouteUsedUp(progress)) return false
         val currentLeg = plan.legs.getOrNull(progress.legIndex)
         // A stay reopened after the app was closed has no leg to its place, and the way on from
         // there was planned when it was reopened, not for when it ends.
@@ -52,6 +53,17 @@ object TransitRefreshPolicy {
                 ?.let(::timetableMillisOrNull)
                 ?.let { departure -> nowEpochMillis - departure > MISSED_CONNECTION_GRACE_MILLIS } == true
         return completedPilgrimageStop || cancelledLeg || missedConnection
+    }
+
+    /**
+     * What [shouldRefresh] asks for a new route for, so that it asks once: the place just left, the
+     * ride that was missed or the one that is cancelled. The next route numbers its legs from the
+     * start again, so its rides are told apart by when they leave.
+     */
+    fun occasion(plan: TourPlan, progress: NavigationProgress): String {
+        val isUnderWay = progress.state == NavigationState.NAVIGATING
+        val ride = plan.legs.getOrNull(if (isUnderWay) progress.legIndex else progress.legIndex + 1)?.transit
+        return listOf(progress.completedPointIds.size, progress.legIndex, isUnderWay, ride?.departureTime).joinToString("/")
     }
 
     /**
@@ -117,13 +129,16 @@ object TransitRefreshPolicy {
     /**
      * Still on the leg of [askedAt], and still off its route if they were. Someone back on the
      * route does not need another. A turn made meanwhile does not matter: walking to a station
-     * goes past several while a new route is on its way.
+     * goes past several while a new route is on its way. Nor does the first position at the start.
      */
     private fun NavigationProgress.isOnTheWayOf(askedAt: NavigationProgress): Boolean {
         val isOffRoute = offRouteSinceEpochMillis != null
         val wasOffRoute = askedAt.offRouteSinceEpochMillis != null
-        return isOffRoute == wasOffRoute &&
-            copy(stepIndex = askedAt.stepIndex, offRouteSinceEpochMillis = askedAt.offRouteSinceEpochMillis) == askedAt
+        return isOffRoute == wasOffRoute && askedAt == copy(
+            stepIndex = askedAt.stepIndex,
+            offRouteSinceEpochMillis = askedAt.offRouteSinceEpochMillis,
+            isStartUnseen = askedAt.isStartUnseen,
+        )
     }
 
     /** Everything but where on the trip guidance is: completed places and the rest must not change. */
@@ -132,5 +147,6 @@ object TransitRefreshPolicy {
         stepIndex = 0,
         state = NavigationState.PLANNED,
         dwellingUntilEpochMillis = null,
+        isStartUnseen = false,
     )
 }

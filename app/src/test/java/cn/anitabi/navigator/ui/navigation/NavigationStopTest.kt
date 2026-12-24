@@ -11,6 +11,7 @@ import cn.anitabi.navigator.core.navigation.stoppedAt
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.navigation.navigationRuntimeAfterFailure
 import cn.anitabi.navigator.navigation.navigationRuntimeWhilePreparing
+import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.discovery.PanelDetent
@@ -83,6 +84,27 @@ class NavigationStopTest {
         assertEquals("Stop A", stayingAt(plan, atFirst))
         assertEquals(NextStop("Stop B", TravelMode.WALK, 280.0, 230.0), nextStop(plan, atFirst))
         assertNull("the last place", nextStop(plan, fixtures.running(plan, NavigationState.DWELLING, legIndex = 1)))
+    }
+
+    @Test
+    fun `at the last place a start that was left out comes next, and its way is looked up`() {
+        val fromStart = plan.copy(initialStart = fixtures.start.coordinate)
+        fun reachedBoth(state: NavigationState) = fixtures.running(fromStart, state, legIndex = 1).let {
+            it.copy(progress = it.progress?.copy(completedPointIds = setOf("a", "b"), isStartAStop = true))
+        }
+        val last = reachedBoth(NavigationState.DWELLING)
+
+        assertEquals("Stop B", stayingAt(fromStart, last))
+        assertEquals(NextStop("Start", TravelMode.WALK, meters = null, seconds = null), nextStop(fromStart, last))
+        assertEquals("start", headedForId(fromStart, last))
+        val leaving = reachedBoth(NavigationState.NEXT_STOP)
+        assertEquals("Start", navigationHeadline(fromStart, leaving))
+        assertEquals(GuidanceCopy.headTo("Start"), navigationBanner(fromStart, leaving)?.text)
+        assertEquals("one that was stopped there", "Start", navigationHeadline(fromStart, reachedBoth(NavigationState.PLANNED)))
+
+        val wasThere = last.copy(progress = last.progress?.copy(completedPointIds = setOf("start", "a", "b"), isStartAStop = false))
+        assertNull(nextStop(fromStart, wasThere))
+        assertEquals("b", headedForId(fromStart, wasThere))
     }
 
     @Test

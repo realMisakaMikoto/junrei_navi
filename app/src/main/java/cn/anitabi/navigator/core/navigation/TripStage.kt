@@ -7,8 +7,8 @@ import cn.anitabi.navigator.core.model.TourPlan
 
 /**
  * How far the user is: the places reached, the one ahead and what they do there. A turn made, a
- * change of trains or a moment off the route happens all the time on the way and leaves it the same,
- * so whatever was decided for one stage still holds within it.
+ * change of trains, a moment off the route or the first position at the start happens on the way and
+ * leaves it the same, so whatever was decided for one stage still holds within it.
  */
 internal data class TripStage(val placeAhead: String?, val progress: NavigationProgress)
 
@@ -19,6 +19,7 @@ internal fun TourPlan.stageOf(progress: NavigationProgress): TripStage = TripSta
         stepIndex = 0,
         offRouteSinceEpochMillis = null,
         lastRerouteEpochMillis = null,
+        isStartUnseen = false,
     ),
 )
 
