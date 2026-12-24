@@ -42,6 +42,7 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.design.rowMotion
+import cn.anitabi.navigator.ui.design.takingNoTapAtFirst
 import cn.anitabi.navigator.ui.home.tripCheck
 import cn.anitabi.navigator.ui.home.tripGroups
 import cn.anitabi.navigator.ui.home.tripsBelow
@@ -140,7 +141,9 @@ private fun TripsBody(ctx: LayerContext) {
     val hasNothing = saved.trips.isEmpty() && saved.unreadable == 0 && draftCount == 0 && ctx.ui.ongoing == null
     val today = remember(saved) { LocalDate.now() }
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
-    LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
+    // It comes up where the menu that opened it was, and the menu's taps are not the card's to know.
+    val list = Modifier.fillMaxSize().takingNoTapAtFirst().testTag(TestTags.SHEET_LIST)
+    LazyColumn(list, state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
         ctx.ui.ongoing?.let { trip -> item(key = "ongoing") { OngoingRow(trip, actions.onResumeNavigation, rowMotion()) } }
         if (draftCount > 0) item(key = "draft") {
             RowGroup(rowMotion().padding(top = Space.xs, bottom = Space.xs)) {

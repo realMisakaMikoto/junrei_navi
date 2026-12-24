@@ -107,6 +107,7 @@ class PlannerSettingsUiTest {
         }
         mode = TravelMode.WALK
         composeRule.onNodeWithText(PlannerCopy.STAY).performScrollTo().performClick()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(PlannerCopy.stay(45)).performClick()
         assertEquals("45", chosen)
     }

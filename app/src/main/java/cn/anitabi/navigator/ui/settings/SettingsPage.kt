@@ -31,13 +31,15 @@ import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.PageBar
 import cn.anitabi.navigator.ui.design.PageTitle
 import cn.anitabi.navigator.ui.design.Space
+import cn.anitabi.navigator.ui.design.takingNoTapAtFirst
 
 private val CONTENT_MAX_WIDTH = 640.dp
 
 /**
  * One full page of the settings: the way back, the page's name as the first thing that scrolls, then
  * what belongs to it. On a phone on its side all of it, the way back as well, keeps clear of the
- * cutout and of a navigation bar at the edge.
+ * cutout and of a navigation bar at the edge. What scrolls takes no tap in its first moment: a switch
+ * may lie where the entry was that opened the page, and the second of two quick taps would turn it.
  */
 @Composable
 internal fun SettingsPage(
@@ -55,7 +57,7 @@ internal fun SettingsPage(
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
     ) {
         PageBar(CommonCopy.BACK, onBack)
-        Box(listModifier.fillMaxSize().verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
+        Box(listModifier.takingNoTapAtFirst().fillMaxSize().verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier
                     .widthIn(max = CONTENT_MAX_WIDTH)

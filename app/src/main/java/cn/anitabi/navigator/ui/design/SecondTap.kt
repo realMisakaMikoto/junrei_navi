@@ -5,19 +5,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.node.PointerInputModifierNode
-import androidx.compose.ui.node.requireDensity
-import androidx.compose.ui.node.requireLayoutCoordinates
-import androidx.compose.ui.platform.InspectorInfo
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
@@ -45,60 +42,60 @@ internal fun hasSettledOn(meaning: Any, comesWithPage: Boolean = false): Boolean
 /**
  * Lets no tap through to what has just come up under the finger. The buttons of a card lie where the
  * last rows of the one before it were, and the second of two taps on such a row would press them.
+ * This stays when the moment is over: taken away it would end the swipe that is under way by then.
  */
 @Composable
 internal fun Modifier.takingNoTapAtFirst(): Modifier {
-    if (hasSettledOn(Unit, comesWithPage = true)) return this
-    return pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach(PointerInputChange::consume)
-        }
+    val takesTaps by rememberUpdatedState(hasSettledOn(Unit, comesWithPage = true))
+    return pointerInput(Unit) { onEveryEvent { if (!takesTaps) it.holdBackDowns() } }
+}
+
+/**
+ * Tells [taps] of every finger that comes down on the page, on the map as well as on the card, while
+ * the card shows [layer].
+ */
+@Composable
+internal fun Modifier.noticingTaps(taps: SecondTaps, layer: Any): Modifier {
+    val open by rememberUpdatedState(layer)
+    return pointerInput(taps) {
+        onEveryEvent { event -> event.firstDown()?.let { taps.noteDown(Touch(it.position, it.uptimeMillis, open), SAME_SPOT.toPx()) } }
     }
 }
 
 /**
- * Lets no second tap of two through to the [layer] that the first one has opened. It would press
- * what has just come to lie under the finger, as the picture of a place whose row was tapped twice.
- * Any other tap is meant, however soon it comes.
+ * Lets no second tap of two through to the layer that the first one has opened. It would press what
+ * has just come to lie under the finger, as the picture of a place whose row was tapped twice. Any
+ * other tap is meant, however soon it comes. The page around this is [noticingTaps].
  */
-internal fun Modifier.takingNoSecondTapOn(layer: Any): Modifier = this then SecondTapElement(layer)
+internal fun Modifier.takingNoSecondTap(taps: SecondTaps): Modifier =
+    pointerInput(taps) { onEveryEvent { if (taps.isSecond) it.holdBackDowns() } }
 
-private data class SecondTapElement(val layer: Any) : ModifierNodeElement<SecondTapNode>() {
-    override fun create() = SecondTapNode(layer)
+/** Hands every event to [act] before anything below gets it. */
+private suspend fun PointerInputScope.onEveryEvent(act: (PointerEvent) -> Unit) =
+    awaitPointerEventScope { while (true) act(awaitPointerEvent(PointerEventPass.Initial)) }
 
-    override fun update(node: SecondTapNode) {
-        node.layer = layer
-    }
+/** The finger that comes down while no other one lies there. */
+private fun PointerEvent.firstDown(): PointerInputChange? =
+    changes.takeIf { all -> all.none { it.previousPressed } }?.firstOrNull { it.pressed }
 
-    override fun InspectorInfo.inspectableProperties() {
-        name = "takingNoSecondTapOn"
-        value = layer
-    }
-}
+/** Without a finger coming down nothing is pressed. All that follows gets through, so a swipe still moves the list. */
+private fun PointerEvent.holdBackDowns() = changes.filter { it.changedToDownIgnoreConsumed() }.forEach(PointerInputChange::consume)
 
-private class SecondTapNode(var layer: Any) : Modifier.Node(), PointerInputModifierNode {
+/** Remembers the last tap on a page, to tell whether the next one is the second of two on one spot. */
+internal class SecondTaps {
     private var first: Touch? = null
-    private var isSecondTap = false
 
-    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
-        if (pass != PointerEventPass.Initial) return
-        // The card can move between two taps, so what counts is the spot in the window.
-        val down = pointerEvent.changes.takeIf { changes -> changes.none { it.previousPressed } }?.firstOrNull { it.pressed }
-        if (down != null) begin(Touch(requireLayoutCoordinates().localToWindow(down.position), down.uptimeMillis, layer))
-        if (isSecondTap) pointerEvent.changes.forEach(PointerInputChange::consume)
-    }
+    /** The finger that came down last taps for the second time, while another layer has come up. */
+    var isSecond = false
+        private set
 
-    private fun begin(touch: Touch) {
-        isSecondTap = first?.let { touch.isSecondTapOf(it, with(requireDensity()) { SAME_SPOT.toPx() }) } == true
-        if (!isSecondTap) first = touch
-    }
-
-    override fun onCancelPointerInput() {
-        isSecondTap = false
+    fun noteDown(touch: Touch, sameSpot: Float) {
+        isSecond = first?.let { touch.isSecondTapOf(it, sameSpot) } == true
+        if (!isSecond) first = touch
     }
 }
 
-/** A finger put down: where in the window, when, and on which layer. */
+/** A finger put down: where on the page, when, and on which layer. */
 internal data class Touch(val spot: Offset, val atMillis: Long, val layer: Any)
 
 /** Whether this follows [first] so soon and so close by that it is the second of two taps, while another layer has come up. */

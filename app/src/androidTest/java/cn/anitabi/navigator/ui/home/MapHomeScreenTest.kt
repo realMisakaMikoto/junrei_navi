@@ -683,6 +683,7 @@ class MapHomeScreenTest {
 
         // Choosing another work leaves every row where it was.
         composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasTestTag(TestTags.shownRow(102)))
+        composeRule.letButtonsSettle()
         composeRule.onNode(hasParent(hasTestTag(TestTags.shownRow(102))) and hasContentDescription(ScopeCopy.PIN)).performClick()
         composeRule.runOnIdle { assertEquals(listOf(101L, 102L), harness.state.pinnedSubjectIds) }
         composeRule.onNodeWithText(HomeCopy.RECENT).assertExists()

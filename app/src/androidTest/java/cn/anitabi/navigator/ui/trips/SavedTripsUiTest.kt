@@ -287,8 +287,37 @@ class SavedTripsUiTest {
 
         composeRule.runOnIdle { saved = SavedTripsState(failed = true, loaded = true) }
         composeRule.onNodeWithText(TripsCopy.FAILED).assertIsDisplayed()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(CommonCopy.RETRY).performClick()
         composeRule.runOnIdle { assertEquals(1, retries) }
+    }
+
+    /** The list comes up where the entry of the menu was, and the second of two quick taps on that falls on a trip. */
+    @Test
+    fun theListOpensNoTripInItsFirstMoment() {
+        val trip = syntheticTripRecord()
+        val opened = mutableListOf<String>()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            AnitabiTheme {
+                MapHomeScreen(
+                    ui = HomeUi(
+                        discovery = DiscoveryUiState().let { it.copy(panel = it.panel.open(DiscoveryPanel.Trips)) },
+                        saved = SavedTripsState(trips = listOf(TripRecord(trip, 0L)), loaded = true),
+                    ),
+                    actions = HomeActions(onSavedTrip = { opened += it }),
+                    mapContent = { Box(it) },
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(300)
+        composeRule.onNodeWithText(TripsCopy.READY, substring = true).performClick()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.runOnIdle { assertEquals(emptyList<String>(), opened) }
+
+        composeRule.onNodeWithText(TripsCopy.READY, substring = true).performClick()
+        composeRule.mainClock.advanceTimeBy(100)
+        composeRule.runOnIdle { assertEquals(listOf(trip.storedTour.id), opened) }
     }
 
     private fun show(

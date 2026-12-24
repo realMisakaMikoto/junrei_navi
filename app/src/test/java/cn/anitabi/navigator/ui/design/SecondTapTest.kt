@@ -108,6 +108,22 @@ class SecondTapTest {
         assertFalse("it is aimed at something else", elsewhere.isSecondTapOf(first, SAME_SPOT))
     }
 
+    @Test
+    fun `the page remembers the first tap, wherever on it that was made`() {
+        val taps = SecondTaps()
+        fun tap(touch: Touch): Boolean {
+            taps.noteDown(touch, SAME_SPOT)
+            return taps.isSecond
+        }
+
+        assertFalse("nothing was tapped before", tap(first))
+        assertTrue(tap(first.copy(atMillis = 10_200, layer = "place")))
+        assertTrue("three quick taps are two too many", tap(first.copy(atMillis = 10_400, layer = "place")))
+        assertFalse("counted from the first of them", tap(first.copy(atMillis = 10_600, layer = "place")))
+        assertFalse("this one opened nothing", tap(first.copy(atMillis = 10_800, layer = "place")))
+        assertTrue(tap(first.copy(atMillis = 11_000, layer = "picture")))
+    }
+
     private fun test(comesWithPage: Boolean = false, body: TestScope.(frame: () -> Unit) -> Unit) =
         effectsTest({ isMeant = hasSettledOn(isFull, comesWithPage) }, body)
 

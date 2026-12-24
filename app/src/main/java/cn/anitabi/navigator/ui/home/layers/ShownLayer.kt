@@ -22,6 +22,7 @@ import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.rowMotion
+import cn.anitabi.navigator.ui.design.takingNoTapAtFirst
 import cn.anitabi.navigator.ui.home.HomeDataStatus
 import cn.anitabi.navigator.ui.home.homeDataStatus
 import cn.anitabi.navigator.ui.home.shownRows
@@ -59,7 +60,9 @@ private fun ShownBody(ctx: LayerContext) {
     // Choosing a work changes its check, never the row under the finger.
     val rows = remember(ctx.subjects, isMapThere, area, isMoving) { shownRows(d, ctx.subjects) }
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, ctx.actions.onPanelPresentation)
-    LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
+    // It comes up where the menu that opened it was, and the menu's taps are not the card's to know.
+    val list = Modifier.fillMaxSize().takingNoTapAtFirst().testTag(TestTags.SHEET_LIST)
+    LazyColumn(list, state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
         when {
             // Without the places no work is known, wherever the map is moved to.
             !d.data.indexAvailable -> dataStatus(homeDataStatus(d.data), ctx.actions.onRefresh)

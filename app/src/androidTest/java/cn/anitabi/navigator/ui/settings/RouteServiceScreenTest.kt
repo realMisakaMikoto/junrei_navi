@@ -49,12 +49,15 @@ class RouteServiceScreenTest {
     private val desk = MemoryKeyDesk()
     private val clipboard = FakeClipboard()
 
-    private fun show() = composeRule.setContent {
-        AnitabiTheme {
-            CompositionLocalProvider(LocalClipboard provides clipboard, LocalUriHandler provides NoWebApp) {
-                RouteServiceScreen(desk, onBack = {})
+    private fun show() {
+        composeRule.setContent {
+            AnitabiTheme {
+                CompositionLocalProvider(LocalClipboard provides clipboard, LocalUriHandler provides NoWebApp) {
+                    RouteServiceScreen(desk, onBack = {})
+                }
             }
         }
+        composeRule.letButtonsSettle()
     }
 
     private fun tap(tag: String) = composeRule.onNodeWithTag(tag).performScrollTo().performClick()

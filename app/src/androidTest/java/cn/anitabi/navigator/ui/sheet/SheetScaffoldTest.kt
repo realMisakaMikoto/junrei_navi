@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,9 +19,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -30,12 +34,15 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.design.Size
@@ -58,6 +65,9 @@ class SheetScaffoldTest {
 
     /** The layer that a tap on the word opens. */
     private var leadsTo: String? = null
+
+    /** The corner of a button that floats over the map and opens a layer half way. */
+    private var button by mutableStateOf<Offset?>(null)
 
     /** All the map was told about the card, from the first frame on. */
     private val told = mutableListOf<SheetInsets>()
@@ -164,19 +174,80 @@ class SheetScaffoldTest {
         detent = PanelDetent.HALF
         leadsTo = "work"
         composeRule.setContent { Page(wide) }
-        val word = composeRule.onNodeWithTag(COUNTER).fetchSemanticsNode().boundsInRoot.center
+        val word = middleOfTheWord()
         composeRule.mainClock.autoAdvance = false
-        fun tapTwice() = repeat(2) {
-            composeRule.onRoot().performTouchInput { click(word) }
-            composeRule.mainClock.advanceTimeBy(A_FEW_FRAMES)
-        }
 
-        tapTwice()
+        tapTwice(word)
         composeRule.mainClock.advanceTimeBy(1_000)
         composeRule.onNodeWithTag(COUNTER).assertTextEquals("work 0")
 
-        tapTwice()
+        tapTwice(word)
         composeRule.onNodeWithTag(COUNTER).assertTextEquals("work 2")
+    }
+
+    /** What floats over the map opens the card as well, and it comes up under the finger. */
+    @Test fun theSecondOfTwoQuickTapsBesideTheCardPressesNothingOnTheCardThatCameUp() {
+        header = LOW_HEADER
+        detent = PanelDetent.HALF
+        show()
+        val word = middleOfTheWord()
+        composeRule.runOnUiThread {
+            detent = PanelDetent.COLLAPSED
+            button = word - Offset(Size.touch.value / 2, Size.touch.value / 2)
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+
+        tapTwice(word, pause = 400)
+        composeRule.onNodeWithTag(COUNTER).assertTextEquals("work 0")
+        tapTwice(word)
+        composeRule.onNodeWithTag(COUNTER).assertTextEquals("work 2")
+    }
+
+    /** Only the tap is held back, not the finger: whoever flicks a new list up at once moves it. */
+    @Test fun aSwipeRightAfterTheTapThatOpenedTheLayerIsMeant() {
+        header = LOW_HEADER
+        detent = PanelDetent.HALF
+        leadsTo = "work"
+        show()
+        val word = middleOfTheWord()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onRoot().performTouchInput { click(word) }
+        composeRule.mainClock.advanceTimeBy(A_FEW_FRAMES)
+        composeRule.onRoot().performTouchInput { swipe(word, word - Offset(0f, 300f)) }
+        composeRule.mainClock.advanceTimeBy(1_000)
+
+        composeRule.onNodeWithTag(COUNTER).assertTextEquals("work 0")
+        assertEquals(PanelDetent.EXPANDED, detent)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun afterADoubleClickTheWheelOfAMouseStillTurnsTheList() {
+        header = LOW_HEADER
+        leadsTo = "work"
+        composeRule.setContent { Page(wide = true) }
+        val word = middleOfTheWord()
+        composeRule.mainClock.autoAdvance = false
+        repeat(2) {
+            composeRule.onRoot().performMouseInput { click(word) }
+            composeRule.mainClock.advanceTimeBy(A_FEW_FRAMES)
+        }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithTag(COUNTER).assertTextEquals("work 0")
+
+        composeRule.onNodeWithTag(LIST).performMouseInput {
+            moveTo(center)
+            scroll(20f)
+        }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithText("row 0").assertIsNotDisplayed()
+    }
+
+    private fun middleOfTheWord(): Offset = composeRule.onNodeWithTag(COUNTER).fetchSemanticsNode().boundsInRoot.center
+
+    private fun tapTwice(spot: Offset, pause: Long = A_FEW_FRAMES) = repeat(2) {
+        composeRule.onRoot().performTouchInput { click(spot) }
+        composeRule.mainClock.advanceTimeBy(pause)
     }
 
     /** A half-open card with room for its list, on the page that [setContent] shows: taps the word twice and scrolls down. */
@@ -212,11 +283,20 @@ class SheetScaffoldTest {
                         header = headerOf(header),
                         body = bodyOf(layer),
                         footer = footer?.let(::footerOf),
+                        overlay = { button?.let { Button(it) } },
                     )
                 }
             }
         }
     }
+
+    @Composable
+    private fun Button(corner: Offset) = Box(
+        Modifier.offset { corner.round() }.size(Size.touch).clickable {
+            layer = "work"
+            detent = PanelDetent.HALF
+        },
+    )
 
     // Made outside composition, as the parts of every layer are: only so is the one that leaves still drawn.
     private fun headerOf(height: Dp): @Composable ColumnScope.() -> Unit =

@@ -36,6 +36,7 @@ import cn.anitabi.navigator.telemetry.TelemetryRuntime
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.letButtonsSettle
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -66,6 +67,7 @@ class LocationCheckScreenTest {
         composeRule.onNodeWithText(report.details()).assertIsDisplayed()
         // The note sits under the details, which can be taller than a small screen.
         composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_PRIVACY).performScrollTo().assertIsDisplayed()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_COPY).performScrollTo().performClick()
         composeRule.runOnIdle {
             assertEquals(report.details(), clipboard.entry?.clipData?.getItemAt(0)?.text?.toString())
@@ -80,6 +82,7 @@ class LocationCheckScreenTest {
         }
 
         composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_NOTHING).assertIsDisplayed()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_AGAIN).performClick()
         composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_NETWORK_WORKS).assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(2, calls) }
@@ -98,6 +101,7 @@ class LocationCheckScreenTest {
 
         composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_FAILED).assertIsDisplayed()
         composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_COPY).assertDoesNotExist()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_AGAIN).performClick()
         composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK_NETWORK_WORKS).assertIsDisplayed()
     }
@@ -162,6 +166,7 @@ class LocationCheckScreenTest {
         }
 
         composeRule.onNodeWithTag(TestTags.SETTINGS_CONTENT).performScrollToNode(hasText(SettingsCopy.LOCATION_CHECK))
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SettingsCopy.LOCATION_CHECK).performClick()
         // What the providers say depends on the device; that all four are listed does not.
         composeRule.waitUntil(REAL_CHECK_TIMEOUT_MILLIS) {

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.WindowInsets
@@ -20,12 +21,14 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
@@ -45,6 +48,7 @@ import cn.anitabi.navigator.data.discovery.DiscoveryError
 import cn.anitabi.navigator.data.discovery.DiscoveryState
 import cn.anitabi.navigator.data.repository.PilgrimageData
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.telemetry.TelemetryConsent
 import cn.anitabi.navigator.telemetry.TelemetryConsentController
 import cn.anitabi.navigator.telemetry.TelemetryConsentStore
@@ -228,11 +232,45 @@ class UiRedesignContractTest {
         composeRule.onNodeWithTag(TestTags.SETTINGS).captureFrontendReview("settings")
         composeRule.runOnIdle { assertFalse(store.consent.analyticsEnabled) }
         composeRule.onNodeWithTag(TestTags.SETTINGS_CONTENT).performScrollToNode(hasText(SettingsCopy.ANALYTICS))
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SettingsCopy.ANALYTICS).performScrollTo().performClick()
         composeRule.runOnIdle {
             assertTrue(store.consent.analyticsEnabled)
             assertTrue(runtime.analyticsEnabled)
         }
+    }
+
+    /** A switch may lie where the entry of the menu was that opened the page. */
+    @Test
+    fun settingsScreen_theSecondOfTwoQuickTapsOnItsEntryChangesNothing() {
+        val controller = TelemetryConsentController(FakeTelemetryConsentStore(), FakeTelemetryRuntime())
+        val chosen = mutableListOf<AppAppearance>()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            AnitabiTheme { SettingsScreen(onBack = {}, telemetryConsentController = controller, onAppearanceChange = { chosen += it }) }
+        }
+        composeRule.mainClock.advanceTimeBy(300)
+        composeRule.onNodeWithText(SettingsCopy.DARK).assertIsDisplayed().performClick()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.runOnIdle { assertEquals(emptyList<AppAppearance>(), chosen) }
+
+        composeRule.onNodeWithText(SettingsCopy.DARK).performClick()
+        composeRule.mainClock.advanceTimeBy(100)
+        composeRule.runOnIdle { assertEquals(listOf(AppAppearance.DARK), chosen) }
+    }
+
+    /** Only taps have to wait: a slow swipe that begins in the page's first moment goes on after it. */
+    @Test
+    fun settingsScreen_aSwipeBegunWhileThePageTakesNoTapsMovesIt() {
+        val controller = TelemetryConsentController(FakeTelemetryConsentStore(), FakeTelemetryRuntime())
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { AnitabiTheme { SettingsScreen(onBack = {}, telemetryConsentController = controller) } }
+        composeRule.mainClock.advanceTimeBy(300)
+        fun top() = composeRule.onNodeWithText(SettingsCopy.DARK).fetchSemanticsNode().positionInRoot.y
+        val before = top()
+        composeRule.onRoot().performTouchInput { swipe(center, center - Offset(0f, 400f), durationMillis = 960) }
+        composeRule.mainClock.advanceTimeBy(100)
+        assertTrue("moved by ${before - top()} px", before - top() > 300f)
     }
 
     @Test
@@ -242,6 +280,7 @@ class UiRedesignContractTest {
             AnitabiTheme { SettingsScreen(onBack = {}, telemetryConsentController = controller) }
         }
 
+        composeRule.letButtonsSettle()
         val switch = composeRule.onNodeWithText(SettingsCopy.ANALYTICS)
         switch.performScrollTo().assertIsOff().performTouchInput { doubleClick() }
         switch.assertIsOn()
@@ -257,6 +296,7 @@ class UiRedesignContractTest {
             AnitabiTheme { SettingsScreen(onBack = {}, telemetryConsentController = controller) }
         }
 
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SettingsCopy.ANALYTICS).performScrollTo().assertIsOff().performClick()
         composeRule.onNodeWithText(SettingsCopy.NOT_KEPT).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(SettingsCopy.ANALYTICS).assertIsOff()
@@ -271,6 +311,7 @@ class UiRedesignContractTest {
             }
         }
 
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SettingsCopy.CRASH_REPORTS).performScrollTo().assertIsOn().performClick()
         composeRule.onNodeWithText(SettingsCopy.NOT_KEPT).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(SettingsCopy.CRASH_REPORTS).assertIsOff()
@@ -283,6 +324,7 @@ class UiRedesignContractTest {
             AnitabiTheme { SettingsScreen(onBack = {}, telemetryConsentController = controller) }
         }
 
+        composeRule.letButtonsSettle()
         // The about group is the last one of the page, below the first screenful.
         composeRule.onNodeWithText(SettingsCopy.SOURCES).performScrollTo().performClick()
         listOf(
@@ -302,6 +344,7 @@ class UiRedesignContractTest {
             }
         }
 
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SettingsCopy.LICENSES).performScrollTo().performClick()
         composeRule.onNode(hasText(SettingsCopy.LICENSES) and hasText(SettingsCopy.NO_WEB_APP)).assertIsDisplayed()
 
@@ -326,6 +369,7 @@ class UiRedesignContractTest {
             }
         }
         composeRule.onNodeWithText(UpdateCopy.CHECK_FAILED).performScrollTo().assertIsDisplayed()
+        composeRule.letButtonsSettle()
 
         composeRule.mainClock.autoAdvance = false
         composeRule.onNodeWithTag(TestTags.APP_UPDATE).performClick()

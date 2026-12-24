@@ -67,11 +67,13 @@ import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.SheetCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.SecondTaps
 import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
+import cn.anitabi.navigator.ui.design.noticingTaps
 import cn.anitabi.navigator.ui.design.paperShadow
-import cn.anitabi.navigator.ui.design.takingNoSecondTapOn
+import cn.anitabi.navigator.ui.design.takingNoSecondTap
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 
 /**
@@ -123,6 +125,7 @@ private class SheetParts(
     val layer: SheetLayer,
     val memory: LayerMemory,
     val headerHeights: HeaderHeights,
+    val taps: SecondTaps,
     val background: @Composable BoxScope.(SheetInsets) -> Unit,
     val overlay: @Composable BoxScope.(SheetInsets) -> Unit,
     val message: @Composable BoxScope.(SheetInsets) -> Unit,
@@ -166,9 +169,10 @@ fun SheetScaffold(
     memory.show(layerKey, layerDepth, layer)
     val headerHeights = remember { HeaderHeights() }
     headerHeights.show(layerKey)
-    val parts = SheetParts(layerKey, layer, memory, headerHeights, background, overlay, message)
+    val taps = remember { SecondTaps() }
+    val parts = SheetParts(layerKey, layer, memory, headerHeights, taps, background, overlay, message)
     KeepingTheBackground {
-        BoxWithConstraints(modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier.fillMaxSize().noticingTaps(taps, layerKey)) {
             if (wide) SidePanel(parts) else BottomCard(parts, detent, onDetentChange, mediumRatio)
         }
     }
@@ -203,7 +207,7 @@ private fun BoxScope.SidePanel(parts: SheetParts) {
             .fillMaxHeight()
             .paperShadow(Shapes.row, SHEET_SHADOW)
             .testTag(TestTags.SHEET)
-            .takingNoSecondTapOn(parts.layerKey),
+            .takingNoSecondTap(parts.taps),
     ) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(ownSides).padding(horizontal = SHEET_GUTTER)) {
             Box(Modifier.height(Space.s))
@@ -270,7 +274,7 @@ private fun BoxWithConstraintsScope.BottomCard(
             .height(insets.liveBottom)
             .paperShadow(Shapes.sheet, SHEET_SHADOW)
             .testTag(TestTags.SHEET)
-            .takingNoSecondTapOn(parts.layerKey),
+            .takingNoSecondTap(parts.taps),
     ) {
         val ownSides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
         Column(Modifier.fillMaxSize().cardGestures(card, heights, release).windowInsetsPadding(ownSides)) {

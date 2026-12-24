@@ -117,6 +117,7 @@ class FrontendRemainingFlowsTest {
         composeRule.runOnIdle { savedTrips.refresh() }
         composeRule.waitUntil(5_000) { savedTrips.state.value.loaded }
         composeRule.onNodeWithText(TripsCopy.progress(1, plan.selectedPoints.size), substring = true).assertIsDisplayed()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SyntheticDiscoveryFixture.SUBJECT_NAME).performClick()
         composeRule.onNodeWithText(CONTINUE).assertIsDisplayed().assertIsEnabled()
         composeRule.onNodeWithText(plan.orderedPoints.first().name).assertIsDisplayed()

@@ -33,16 +33,15 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -292,12 +291,12 @@ class HomeCardTest {
         show(harness)
         harness.open(DiscoveryPanel.Trip)
         val firstRow = hasAnyAncestor(hasTestTag(TestTags.pointRow(places[0])))
-        val spot = composeRule.onNode(hasContentDescription(CommonCopy.REMOVE) and firstRow).getUnclippedBoundsInRoot()
-        // The page is drawn inside another one of the size of the test, so there are two roots.
-        val page = composeRule.onAllNodes(isRoot()).onLast()
-        val tapThere = {
-            page.performTouchInput { click(Offset(((spot.left + spot.right) / 2).toPx(), ((spot.top + spot.bottom) / 2).toPx())) }
-        }
+        val cross = composeRule.onNode(hasContentDescription(CommonCopy.REMOVE) and firstRow).getUnclippedBoundsInRoot()
+        // The rows close up, the list around them stays where it is.
+        val list = composeRule.onNodeWithTag(TestTags.SHEET_LIST)
+        val corner = list.getUnclippedBoundsInRoot()
+        val spot = DpOffset((cross.left + cross.right) / 2 - corner.left, (cross.top + cross.bottom) / 2 - corner.top)
+        val tapThere = { list.performTouchInput { click(Offset(spot.x.toPx(), spot.y.toPx())) } }
 
         tapThere()
         composeRule.runOnIdle { assertEquals(places.drop(1).toSet(), harness.selectedIds) }
@@ -384,6 +383,7 @@ class HomeCardTest {
             composeRule.runOnIdle { harness.refreshRequests = 0; open() }
             composeRule.onNodeWithText(WorkCopy.COULD_NOT_LOAD).assertIsDisplayed()
             composeRule.onNodeWithText(ScopeCopy.EMPTY).assertDoesNotExist()
+            composeRule.letButtonsSettle()
             composeRule.onNodeWithText(CommonCopy.RETRY).assertIsDisplayed().performClick()
             composeRule.runOnIdle { assertEquals(1, harness.refreshRequests) }
         }
