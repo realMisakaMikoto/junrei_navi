@@ -12,6 +12,7 @@ import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.placesInOrder
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.core.navigation.NavigationEngine
@@ -450,8 +451,10 @@ class ReplanSavedTripTest {
     fun `walking a finished trip again makes a new one in the order it was visited`() = runTest(dispatcher) {
         fixture.position = { here }
         val visited = linkedSetOf("b", "c", "a", "d")
-        val over = NavigationProgress(TRIP, legIndex = 4, completedPointIds = visited, state = NavigationState.COMPLETED)
-        val old = fixture.store(trip().copy(state = NavigationState.COMPLETED), over)
+        val over = NavigationProgress(TRIP, legIndex = 2, completedPointIds = visited, state = NavigationState.COMPLETED)
+        // Led on in a better order after the second place, it holds the route from there.
+        val route = listOf("a", "d").map { id -> places.single { it.id == id } }
+        val old = fixture.store(trip().copy(orderedPoints = route, state = NavigationState.COMPLETED), over)
 
         viewModel.prepareAgain(old)
         assertFalse(fixture.state.isSavedTrip)
@@ -521,16 +524,21 @@ class ReplanSavedTripTest {
     }
 
     @Test
-    fun `a trip that an older version handed to a map app is walked again from where it began`() = runTest(dispatcher) {
-        // Up to v0.3 such a trip did not count the place it begins at as reached.
-        val walked = NavigationProgress(TRIP, completedPointIds = linkedSetOf("a", "c", "d"), state = NavigationState.COMPLETED)
-        viewModel.prepareAgain(fixture.store(trip().copy(initialStart = coordinateOf("b")), walked))
-        viewModel.generate()
-        advanceUntilIdle()
+    fun `a trip is walked again in the order its page lists, also when its first place was passed over`() = runTest(dispatcher) {
+        fixture.position = { here }
+        // Up to v0.3 a trip in a map app never counted the place it began at, and whoever sets out elsewhere may not get there.
+        val fromPlace = trip().copy(initialStart = coordinateOf("b"))
+        val ended = listOf(fromPlace to linkedSetOf("a", "c", "d"), fromPlace to linkedSetOf("a"), trip() to linkedSetOf("a"))
+        for ((trip, reached) in ended) {
+            val old = fixture.store(trip, NavigationProgress(TRIP, completedPointIds = reached, state = NavigationState.ENDED))
+            viewModel.prepareAgain(old)
+            viewModel.generate()
+            advanceUntilIdle()
 
-        assertNull(fixture.state.errorMessage)
-        assertEquals("b", fixture.state.startPointId)
-        assertEquals(order, fixture.state.plan?.orderedPoints?.map { it.id })
+            assertNull(fixture.state.errorMessage)
+            assertEquals("b".takeIf { trip == fromPlace }, fixture.state.startPointId)
+            assertEquals(old.plan.placesInOrder(reached), fixture.state.plan?.orderedPoints)
+        }
     }
 
     /** The write is done by then and stays; only its answer comes too late. */

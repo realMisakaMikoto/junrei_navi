@@ -9,7 +9,6 @@ import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.images.samePlanningPoints
 import cn.anitabi.navigator.data.repository.SavedTour
-import cn.anitabi.navigator.data.repository.progressWithStart
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -119,23 +118,19 @@ internal fun SavedTour.toUiState(zone: ZoneId, clock: Clock): PlannerUiState {
 }
 
 /**
- * The settings for walking this trip once more as a new one: the places in the order they were
- * visited in, from the same place if it began at one, and from wherever the user is if not.
+ * The settings for walking this trip once more as a new one: the places in the order its page lists
+ * them, from the same place if it began at one, and from wherever the user is if not.
  */
 internal fun SavedTour.toUiStateAgain(zone: ZoneId, clock: Clock): PlannerUiState {
     val filled = toUiState(zone, clock)
-    val places = storedTour.selectedPoints.associateBy(PilgrimagePoint::id)
-    val visited = progressWithStart.completedPointIds.mapNotNull(places::get)
-    val order = (visited + filled.draftOrder).distinctBy(PilgrimagePoint::id)
     // Planned again on the way, a trip no longer names the place it began at, or names another one at that very spot.
-    val startId = order.firstOrNull()?.takeIf { it.coordinate == storedTour.start }?.id
+    val startId = filled.draftOrder.firstOrNull()?.takeIf { it.coordinate == storedTour.start }?.id
     val time = LocalDateTime.of(filled.transitDate, filled.transitTime).atZone(zone)
     return filled.copy(
         startPointId = startId,
         useCurrentLocation = startId == null,
-        fixedEndPointId = storedTour.fixedEndPointId ?: order.lastOrNull { it.id != startId }?.id,
+        fixedEndPointId = storedTour.fixedEndPointId ?: filled.draftOrder.lastOrNull { it.id != startId }?.id,
         transitTimeMode = if (time.toInstant() < clock.instant()) TransitTimeMode.NOW else filled.transitTimeMode,
-        draftOrder = order,
         manualOrderRequested = true,
     )
 }
