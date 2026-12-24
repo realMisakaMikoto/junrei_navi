@@ -4,13 +4,20 @@ import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.routing.RouteSource
+import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.KeyProblem
 import cn.anitabi.navigator.data.network.OwnServerProblem
+import cn.anitabi.navigator.data.network.QuotaStop
+import cn.anitabi.navigator.security.KeyFormatProblem
 import cn.anitabi.navigator.security.KeyService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.lang.reflect.Modifier
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 
 /** Keeps UI copy plain: no jargon, no exclamation, no emoji, no chatty particles. */
 class CopyStyleTest {
@@ -29,6 +36,7 @@ class CopyStyleTest {
 
     private fun formatted(): Map<String, String> = mapOf(
         "points" to CommonCopy.points(12),
+        "trips" to CommonCopy.trips(2),
         "episode" to CommonCopy.episode(3),
         "straight" to CommonCopy.straightDistance(1_234.0),
         "duration" to CommonCopy.duration(130),
@@ -99,6 +107,7 @@ class CopyStyleTest {
         "transitAlight" to TransitCopy.alightPlatform("B"),
         "transitPassing" to TransitCopy.passing("一站 → 二站"),
         "placesCurrent" to SettingsCopy.placesCurrent("今天 14:05"),
+        "aboutVersion" to SettingsCopy.version("0.4.2"),
         "updateAvailable" to UpdateCopy.available("0.4.2", 53),
         "updateDownloading" to UpdateCopy.downloading(42),
         "updateReady" to UpdateCopy.ready("0.4.2"),
@@ -124,7 +133,13 @@ class CopyStyleTest {
         "externalReached" to ExternalMapCopy.reached("海港站"),
         "externalTarget" to ExternalMapCopy.overlayTarget("海港站"),
         "externalSummary" to ExternalMapCopy.overlaySummary(1, 3, CommonCopy.distance(850.0)),
-    ) + routeService() + navigationMessages()
+    ) + days() + routeService() + navigationMessages()
+
+    private fun days(): Map<String, String> {
+        val today = LocalDate.of(2027, 1, 1)
+        return listOf(today, today.minusDays(1), today.plusDays(1), today.plusMonths(1), today.plusYears(1))
+            .associate { "day$it" to CommonCopy.day(it, today) }
+    }
 
     private fun navigationMessages(): Map<String, String> = mapOf(
         "routeTake" to RouteTextCopy.take("山手线"),
@@ -157,12 +172,36 @@ class CopyStyleTest {
     } + (MapProvider.entries + null).map { "quota$it" to RouteErrorCopy.quota(it, RESETS) } + mapOf(
         "quotaGoogleMonth" to KeyCopy.googleMonthUsed(RESETS.googleMonth),
         "quotaTransitousDay" to KeyCopy.transitousDayUsed(RESETS.day),
-    ) + RouteSource.entries.flatMap { listOf("source$it" to KeyCopy.name(it), "sourceUse$it" to KeyCopy.use(it)) }
+    ) + RouteSource.entries.flatMap { listOf("source$it" to KeyCopy.name(it), "sourceUse$it" to KeyCopy.use(it)) } +
+        KeyFormatProblem.entries.map { "keyRefused$it" to KeyCopy.refused(it) } + keyFailures()
+
+    /** What is said in place of a route, and under a key that was tested, when something stopped the request. */
+    private fun keyFailures(): Map<String, String> {
+        val quotas = (MapProvider.entries + null).flatMap { provider -> QuotaStop.entries.map { ApiException.QuotaExhausted(provider, it) } }
+        val others = listOf(
+            ApiException.KeyMissing(KeyService.GOOGLE),
+            ApiException.KeyRejected(KeyService.GOOGLE, KeyProblem.INVALID),
+            ApiException.OwnServer(OwnServerProblem.QUOTA, MapProvider.GOOGLE),
+            ApiException.Network(IOException()),
+            ApiException.RateLimited(),
+            ApiException.ClientUpgradeRequired(),
+            ApiException.NoRoute(),
+        )
+        return (quotas + others).flatMapIndexed { index, failure ->
+            listOfNotNull(
+                keyFailureMessage(failure, NOW)?.let { "keyFailure$index" to it },
+                "keyTest$index" to keyTestMessage(KeyService.GOOGLE, failure),
+            )
+        }.toMap()
+    }
 
     private val banned = listOf(
         "索引", "核对", "发现数据", "提供方", "数据源", "缓存", "版本", "SDK",
         "智能", "一键", "轻松", "您", "哦", "呢", "啦", "成功", "!", "！",
     )
+
+    /** The page about the app may name its version. */
+    private val allowed = mapOf("aboutVersion" to "版本")
 
     @Test
     fun copyIsNotEmpty() {
@@ -172,7 +211,7 @@ class CopyStyleTest {
     @Test
     fun noBannedWordsOrPunctuation() {
         for ((key, text) in constants() + formatted()) {
-            for (word in banned) assertTrue("$key contains '$word': $text", !text.contains(word))
+            for (word in banned) assertTrue("$key contains '$word': $text", !text.contains(word) || allowed[key] == word)
             assertTrue("$key ends with a period: $text", !text.endsWith("。") && !text.endsWith("."))
             assertTrue("$key has surrounding spaces: '$text'", text == text.trim())
         }
@@ -221,6 +260,7 @@ class CopyStyleTest {
     }
 
     private companion object {
+        val NOW: ZonedDateTime = ZonedDateTime.of(2027, 1, 1, 9, 0, 0, 0, ZoneOffset.ofHours(9))
         val RESETS = QuotaResets(day = "明天 09:00", month = "2027年1月1日", googleMonth = "2027年1月1日 17:00")
     }
 }

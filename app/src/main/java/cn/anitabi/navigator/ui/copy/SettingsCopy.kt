@@ -67,7 +67,7 @@ object SettingsCopy {
     /** [checkedAt] is a day and a time, as 今天 14:05. */
     fun placesCurrent(checkedAt: String) = "已是最新 · $checkedAt"
 
-    /** About page only; the copy style check leaves this one out on purpose. */
+    /** About page only: the copy style check lets no other text say this word. */
     fun version(name: String) = "版本 $name"
 }
 
