@@ -70,6 +70,13 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationCo
         preferences.edit { putBoolean(PREFERENCE_BACKGROUND_TIP_SEEN, true) }
     }
 
+    /** The user does without the floating window over a map app; the notification there does the same. */
+    fun hasDeclinedOverlay(): Boolean = preferences.getBoolean(PREFERENCE_OVERLAY_DECLINED, false)
+
+    fun markOverlayDeclined() {
+        preferences.edit { putBoolean(PREFERENCE_OVERLAY_DECLINED, true) }
+    }
+
     /** Null until the user answered whether AMap may locate them in mainland China. */
     override fun amapLocationConsent(): Boolean? =
         if (preferences.contains(PREFERENCE_AMAP_LOCATION_CONSENT)) preferences.getBoolean(PREFERENCE_AMAP_LOCATION_CONSENT, false) else null
@@ -123,6 +130,7 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationCo
         internal const val PREFERENCE_AMAP_LOCATION_CONSENT = "amap_location_consent"
         internal const val LEGACY_AMAP_PRIVACY_CONSENT_VERSION = "amap_privacy_consent_version"
         internal const val PREFERENCE_BACKGROUND_TIP_SEEN = "background_tip_seen"
+        internal const val PREFERENCE_OVERLAY_DECLINED = "overlay_declined"
         internal const val LEGACY_PREFERENCES_NAME = "secure_routing_settings"
         internal const val LEGACY_ORS_KEY = "ors_key_encrypted"
         internal const val LEGACY_ONBOARDING_COMPLETE = "onboarding_complete"

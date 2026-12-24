@@ -22,6 +22,7 @@ import cn.anitabi.navigator.navigation.NavigationControlAvailability
 import cn.anitabi.navigator.ui.Allowing
 import cn.anitabi.navigator.ui.LOCATION
 import cn.anitabi.navigator.ui.NOTIFICATIONS
+import cn.anitabi.navigator.ui.OwnFiles
 import cn.anitabi.navigator.ui.Questions
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
@@ -34,8 +35,10 @@ import cn.anitabi.navigator.ui.trips.memoryTourRepository
 import cn.anitabi.navigator.ui.trips.rememberSavedTripStart
 import cn.anitabi.navigator.ui.trips.syntheticTrip
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -51,6 +54,9 @@ class PermissionQuestionTest {
     private val android = Questions()
     private val happened = mutableListOf<String>()
     private var allowed = emptySet<String>()
+
+    @After
+    fun forget() = OwnFiles.forget(appContext)
 
     @Test
     fun theAnswerIsForWhatWasAskedAlsoAfterATurn() {
@@ -169,6 +175,25 @@ class PermissionQuestionTest {
         assertHappened(*if (hasControl) arrayOf("started") else emptyArray())
     }
 
+    /** The card of the trip leads to the setting for whoever changes their mind. */
+    @Test
+    fun whoeverIsContentWithTheNotificationIsNotAskedForTheWindowAgain() {
+        assumeFalse("This device lets the app show windows already", NavigationControlAvailability.canShowOverlay(appContext))
+        assumeTrue("Without a notification only the window is left", hasControl)
+        allowed = LOCATION + NOTIFICATIONS
+        lateinit var start: () -> Unit
+        show { start = rememberExternalTripStarter("t", onStart = { happened += "started" }, onDenied = { happened += it }) }
+
+        composeRule.runOnIdle { start() }
+        composeRule.onNodeWithText(CommonCopy.CANCEL).assertDoesNotExist()
+        composeRule.onNodeWithText(ExternalMapCopy.OVERLAY_SKIP).performClick()
+        assertHappened("started")
+
+        composeRule.runOnIdle { start() }
+        composeRule.onNodeWithText(ExternalMapCopy.OVERLAY_TITLE).assertDoesNotExist()
+        assertHappened("started", "started")
+    }
+
     @Test
     fun comingBackFromTheSettingsForTheWindowStartsTheTripAfterATurn() {
         assumeFalse("This device lets the app show windows already", NavigationControlAvailability.canShowOverlay(appContext))
@@ -214,7 +239,7 @@ class PermissionQuestionTest {
             page = rememberSavedTripStart(
                 repository, "t",
                 onStart = { happened += "began ${it.id}" },
-                onResume = { happened += "went on with ${it.id}" },
+                onResume = { happened += "went on with ${it.plan.id}" },
             )
         }
 
@@ -243,7 +268,7 @@ class PermissionQuestionTest {
         AnitabiTheme {
             CompositionLocalProvider(
                 LocalActivityResultRegistryOwner provides android,
-                LocalContext provides Allowing(LocalContext.current) { it in allowed },
+                LocalContext provides Allowing(OwnFiles(LocalContext.current)) { it in allowed },
                 // Whether notifications are asked for depends on the device. Without an activity they are not.
                 LocalActivity provides null,
                 content = content,

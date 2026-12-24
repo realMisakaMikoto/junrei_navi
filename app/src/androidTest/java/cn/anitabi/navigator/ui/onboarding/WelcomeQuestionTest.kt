@@ -1,8 +1,6 @@
 package cn.anitabi.navigator.ui.onboarding
 
 import android.content.Context
-import android.content.ContextWrapper
-import android.content.SharedPreferences
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
@@ -13,6 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import cn.anitabi.navigator.security.AppSettingsStore
 import cn.anitabi.navigator.ui.Allowing
 import cn.anitabi.navigator.ui.LOCATION
+import cn.anitabi.navigator.ui.OwnFiles
 import cn.anitabi.navigator.ui.Questions
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.permissionAnswer
@@ -32,10 +31,7 @@ class WelcomeQuestionTest {
     private var timesOpened = 0
 
     @After
-    fun forget() {
-        listOf(AppSettingsStore.PREFERENCES_NAME, AppSettingsStore.LEGACY_PREFERENCES_NAME)
-            .forEach { appContext.deleteSharedPreferences(OwnFiles.nameOf(it)) }
-    }
+    fun forget() = OwnFiles.forget(appContext)
 
     @Test
     fun aSecondTapDoesNotOpenTheAppUnderTheOpenQuestion() {
@@ -68,14 +64,5 @@ class WelcomeQuestionTest {
     private fun assertOpened(times: Int) = composeRule.runOnIdle {
         assertEquals(times, timesOpened)
         assertEquals(times > 0, settings.hasCompletedOnboarding())
-    }
-
-    /** The settings of this test, apart from those of the app on this device. */
-    private class OwnFiles(base: Context) : ContextWrapper(base) {
-        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = super.getSharedPreferences(nameOf(name), mode)
-
-        companion object {
-            fun nameOf(name: String) = "welcome_question_test_$name"
-        }
     }
 }

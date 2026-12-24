@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.navigation.NavigationControlAvailability
+import cn.anitabi.navigator.security.AppSettingsStore
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
@@ -45,7 +46,7 @@ internal fun rememberExternalTripStarter(tripId: String?, onStart: () -> Unit, o
         }
     }
     val askForOverlay: () -> Unit = {
-        if (AndroidLocationProvider.hasFineLocationPermission(context) && !NavigationControlAvailability.canShowOverlay(context)) {
+        if (AndroidLocationProvider.hasFineLocationPermission(context) && asksForOverlay(context)) {
             isOverlayExplained = true
         } else {
             finish()
@@ -60,7 +61,8 @@ internal fun rememberExternalTripStarter(tripId: String?, onStart: () -> Unit, o
                 isOverlayExplained = false
                 runCatching { overlaySettings.launch(overlaySettingsIntent(context)) }.onFailure { finish() }
             },
-            onSkip = if (NavigationControlAvailability.hasExternalTripControl(context)) finish else null,
+            onSkip = { AppSettingsStore(context).markOverlayDeclined(); finish() }
+                .takeIf { NavigationControlAvailability.hasExternalTripControl(context) },
             onDismiss = { isOverlayExplained = false },
         )
     }
@@ -72,6 +74,10 @@ internal fun rememberExternalTripStarter(tripId: String?, onStart: () -> Unit, o
         if (missing.isEmpty()) askForOverlay() else askForPermissions(missing)
     }
 }
+
+/** Whoever was content with the notification is not asked at every start, only once there is none either. */
+private fun asksForOverlay(context: Context): Boolean = !NavigationControlAvailability.canShowOverlay(context) &&
+    !(NavigationControlAvailability.notificationsVisible(context) && AppSettingsStore(context).hasDeclinedOverlay())
 
 /** [onSkip] starts without the floating window; it is missing where notifications are refused too. */
 @Composable
