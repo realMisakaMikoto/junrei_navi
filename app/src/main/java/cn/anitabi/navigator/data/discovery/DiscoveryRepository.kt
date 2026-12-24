@@ -131,7 +131,7 @@ class DiscoveryRepository(
      */
     fun onNetworkAvailable() {
         synchronized(workLock) {
-            if (updateJob == null && state.value.error !in LEFT_BY_A_NETWORK) return
+            if (updateJob == null && !state.value.isLeftByANetwork) return
             pendingRefresh = true
             if (foreground && updateJob == null) startRefreshLocked()
         }
@@ -236,12 +236,7 @@ class DiscoveryRepository(
             DiscoveryLoadPhase.DETAILS_SYNC_COMPLETE,
             itemCount = completed.points.size.toLong(),
         )
-        if (!consistent) {
-            mutableState.update { it.copy(error = DiscoveryError.VERSION_CHANGED) }
-        } else if (pageFailure) {
-            // The page got no answer, but what was asked after it did, and that ended the message about the network.
-            mutableState.update { if (it.error == null) it.copy(error = DiscoveryError.INCOMPLETE) else it }
-        }
+        if (!consistent) mutableState.update { it.copy(error = DiscoveryError.VERSION_CHANGED) }
     }
 
     private suspend fun <T> request(block: suspend () -> T): T {
@@ -315,11 +310,15 @@ class DiscoveryRepository(
 
     companion object {
         const val UPDATE_INTERVAL_MILLIS = 24L * 60 * 60 * 1_000
-
-        /** What a new network can make up for. */
-        private val LEFT_BY_A_NETWORK = setOf(DiscoveryError.NETWORK, DiscoveryError.INCOMPLETE)
     }
 }
+
+/**
+ * A new network can make up for what is missing: nothing answered, or a page got no answer and what
+ * was asked after it did, so that nothing is known to be wrong. What was refused is not asked for again.
+ */
+private val DiscoveryState.isLeftByANetwork: Boolean
+    get() = error == DiscoveryError.NETWORK || error == null && snapshot?.endVersionVerified == false
 
 private fun DiscoverySnapshot?.orEmptyPages(): Set<Int> = this?.loadedPages.orEmpty()
 

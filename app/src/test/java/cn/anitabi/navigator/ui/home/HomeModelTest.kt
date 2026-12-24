@@ -270,17 +270,24 @@ class HomeModelTest {
         val partial = DiscoverySnapshot("v1", 1, 10, listOf(subject(1, points = listOf("1::a"))), listOf(point(1, "a")))
         assertEquals(HomeDataStatus.OFFLINE, homeDataStatus(DiscoveryState(partial, initialized = true, error = DiscoveryError.NETWORK)))
         assertEquals(HomeDataStatus.PARTIAL, homeDataStatus(DiscoveryState(partial, initialized = true, refreshing = true)))
-        assertEquals(HomeDataStatus.READY, homeDataStatus(DiscoveryState(partial, initialized = true)))
+        assertEquals(HomeDataStatus.READY, homeDataStatus(DiscoveryState(partial.copy(endVersionVerified = true), initialized = true)))
+    }
+
+    @Test fun placesThatDidNotAllComeAreMissedAlsoWhenNothingIsWrongAnyMore() {
+        val unfinished = DiscoverySnapshot("v1", 2, 1, listOf(subject(1, points = listOf("1::a"))), listOf(point(1, "a")), loadedPages = setOf(0))
+        assertEquals(HomeDataStatus.INCOMPLETE, homeDataStatus(DiscoveryState(unfinished, initialized = true)))
+        assertEquals(HomeDataStatus.INCOMPLETE, homeDataStatus(DiscoveryState(unfinished, initialized = true, error = DiscoveryError.CACHE)))
+        // Back on the screen the update goes on at once, so its row is there from the first moment.
+        assertEquals(HomeDataStatus.PARTIAL, homeDataStatus(DiscoveryState(unfinished, initialized = true, paused = true)))
     }
 
     @Test fun aFailedUpdateSaysWhetherThereWasAnAnswer() {
-        val places = DiscoverySnapshot("v1", 1, 10, listOf(subject(1, points = listOf("1::a"))), listOf(point(1, "a")))
+        val places = DiscoverySnapshot("v1", 1, 10, listOf(subject(1, points = listOf("1::a"))), listOf(point(1, "a")), endVersionVerified = true)
         DiscoveryError.entries.forEach { error ->
             val expected = when (error) {
                 DiscoveryError.NETWORK -> HomeDataStatus.OFFLINE
                 // The new places are there, they only could not be kept.
                 DiscoveryError.CACHE -> HomeDataStatus.READY
-                DiscoveryError.INCOMPLETE -> HomeDataStatus.INCOMPLETE
                 else -> HomeDataStatus.STALE
             }
             assertEquals(error.name, expected, homeDataStatus(DiscoveryState(places, initialized = true, error = error)))

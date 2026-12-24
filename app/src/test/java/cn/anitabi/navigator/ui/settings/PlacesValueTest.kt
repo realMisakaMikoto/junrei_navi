@@ -32,7 +32,6 @@ class PlacesValueTest {
         assertEquals("没连上，点按重试", words[DiscoveryError.NETWORK])
         assertEquals("没能存下来，请清理存储空间", words[DiscoveryError.CACHE])
         assertEquals("没能更新，点按重试", words[DiscoveryError.SERVICE])
-        assertEquals("没更新完，点按继续", words[DiscoveryError.INCOMPLETE])
         assertTrue(words.values.none { it == null || "已是最新" in it })
     }
 

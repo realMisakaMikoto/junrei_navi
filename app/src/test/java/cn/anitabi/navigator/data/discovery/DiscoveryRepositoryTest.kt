@@ -1,6 +1,8 @@
 package cn.anitabi.navigator.data.discovery
 
 import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.ui.home.HomeDataStatus
+import cn.anitabi.navigator.ui.home.homeDataStatus
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
@@ -229,20 +231,28 @@ class DiscoveryRepositoryTest {
         source.offline = false
         repository.ensureSubjectDetails(1)
         assertNull(repository.state.value.error)
+
+        // The other places are still missing, and nothing says so but the snapshot itself.
+        assertFalse(repository.state.value.detailsCurrent)
+        repository.onNetworkAvailable()
+        repository.awaitQuiet()
+        assertTrue(repository.state.value.detailsCurrent)
     }
 
     @Test fun aPageThatDidNotComeIsMissedButNoNetworkErrorOnceTheNextOneDoes() = runTest {
         val source = FakeSource().apply { failPage = 0 }
         val repository = DiscoveryRepository(source, MemoryDiscoveryCache(), this, requestIntervalMillis = 0)
         repository.refresh()!!.join()
-        assertEquals(DiscoveryError.INCOMPLETE, repository.state.value.error)
+        assertNull(repository.state.value.error)
         assertFalse(repository.state.value.detailsCurrent)
+        assertEquals(HomeDataStatus.INCOMPLETE, homeDataStatus(repository.state.value))
 
         source.failPage = null
         repository.onNetworkAvailable()
         repository.awaitQuiet()
         assertNull(repository.state.value.error)
         assertTrue(repository.state.value.detailsCurrent)
+        assertEquals(HomeDataStatus.READY, homeDataStatus(repository.state.value))
     }
 
     @Test fun anErrorOfTheOtherSideIsNotCalledANetworkError() = runTest {
