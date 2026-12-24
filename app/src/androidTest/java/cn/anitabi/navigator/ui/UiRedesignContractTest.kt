@@ -117,6 +117,7 @@ class UiRedesignContractTest {
             .fetchSemanticsNode()
             .boundsInRoot
         assertTrue(abs(driveCardBounds.center.y - driveLabelBounds.center.y) <= 2f)
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(PlannerCopy.GENERATE).performClick()
         composeRule.runOnIdle { assertTrue(generated) }
     }
@@ -204,6 +205,7 @@ class UiRedesignContractTest {
         composeRule.onNodeWithTag(TestTags.ROUTE_PREVIEW_DETAILS).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.ROUTE_PREVIEW_DETAILS).captureFrontendReview("route-preview")
         composeRule.onNodeWithText(PreviewCopy.ORDER).assertIsDisplayed()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(PreviewCopy.START).performClick()
         composeRule.runOnIdle { assertTrue(started) }
     }

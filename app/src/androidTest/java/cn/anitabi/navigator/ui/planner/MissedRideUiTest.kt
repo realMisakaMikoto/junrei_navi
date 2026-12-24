@@ -17,6 +17,7 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.ui.copy.PreviewCopy
+import cn.anitabi.navigator.ui.letButtonsSettle
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -60,17 +61,20 @@ class MissedRideUiTest {
 
     private fun show(plan: TourPlan) = show { plan }
 
-    private fun show(plan: () -> TourPlan) = composeRule.setContent {
-        AnitabiTheme {
-            PlannerScreen(
-                state = PlannerUiState(selectedPoints = places, draftOrder = places, mode = TravelMode.TRANSIT, plan = plan()),
-                actions = PlannerActions(
-                    onApplyOrder = { taps += "order" },
-                    onStartNavigation = { taps += "start" },
-                    onGenerateAgain = { taps += "again" },
-                ),
-            )
+    private fun show(plan: () -> TourPlan) {
+        composeRule.setContent {
+            AnitabiTheme {
+                PlannerScreen(
+                    state = PlannerUiState(selectedPoints = places, draftOrder = places, mode = TravelMode.TRANSIT, plan = plan()),
+                    actions = PlannerActions(
+                        onApplyOrder = { taps += "order" },
+                        onStartNavigation = { taps += "start" },
+                        onGenerateAgain = { taps += "again" },
+                    ),
+                )
+            }
         }
+        composeRule.letButtonsSettle()
     }
 
     private fun planWith(rideAt: String?) = TourPlan(

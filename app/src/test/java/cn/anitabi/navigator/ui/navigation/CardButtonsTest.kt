@@ -7,6 +7,8 @@ import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.navigation.HandoffMode
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.navigation.navigationRuntimeWhilePreparing
 import cn.anitabi.navigator.ui.effectsTest
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.a
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.b
@@ -49,6 +51,29 @@ class CardButtonsTest {
         aMomentLater(frame)
         actions.onLeaveStop()
         assertEquals("whoever has read the new card means it", listOf("back", "leave"), done)
+    }
+
+    @Test
+    fun `the second tap on starting a trip does not end it`() = test { frame ->
+        state = navigationRuntimeWhilePreparing(NavigationRuntimeState(), road)
+        frame()
+        actions.onStop()
+        assertEquals(emptyList<String>(), done)
+
+        aMomentLater(frame)
+        actions.onStop()
+        assertEquals(listOf("stop"), done)
+    }
+
+    @Test
+    fun `a page that opens on a trip under way takes no tap meant for the page before`() = test { frame ->
+        actions.onStop()
+        actions.onArrived()
+        assertEquals(emptyList<String>(), done)
+
+        aMomentLater(frame)
+        actions.onArrived()
+        assertEquals(listOf("arrived"), done)
     }
 
     @Test

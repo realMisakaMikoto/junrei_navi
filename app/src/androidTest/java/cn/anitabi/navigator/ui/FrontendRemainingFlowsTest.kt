@@ -127,6 +127,7 @@ class FrontendRemainingFlowsTest {
         )
         composeRule.onRoot().captureFrontendReview("saved-record-progress")
         composeRule.runOnIdle { assertEquals(null, resumed) }
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(CONTINUE).performClick()
         composeRule.runOnIdle { assertEquals(expected, resumed) }
         assertEquals(expected, repository.get(plan.id))
@@ -158,7 +159,9 @@ class FrontendRemainingFlowsTest {
                 )
             }
         }
-        composeRule.onNodeWithText(REPLAN).assertIsEnabled().performClick()
+        composeRule.onNodeWithText(REPLAN).assertIsEnabled()
+        composeRule.letButtonsSettle()
+        composeRule.onNodeWithText(REPLAN).performClick()
         composeRule.runOnIdle { assertEquals(expected, replanned) }
         assertEquals(expected, repository.get(plan.id))
         composeRule.runOnIdle { dao.failReads = true; recordId = "synthetic-load-failure" }
@@ -187,7 +190,9 @@ class FrontendRemainingFlowsTest {
             }
         }
         composeRule.onNodeWithText(REPLAN).assertIsDisplayed().assertIsEnabled()
-        composeRule.onNodeWithText(CONTINUE).assertIsDisplayed().assertIsEnabled().performClick()
+        composeRule.onNodeWithText(CONTINUE).assertIsDisplayed().assertIsEnabled()
+        composeRule.letButtonsSettle()
+        composeRule.onNodeWithText(CONTINUE).performClick()
         composeRule.runOnIdle { assertEquals(expected, resumed); assertEquals(null, replanned) }
         composeRule.onNodeWithText(REPLAN).performClick()
         composeRule.runOnIdle { assertEquals(expected, replanned) }

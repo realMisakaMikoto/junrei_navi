@@ -28,6 +28,7 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.home.HomeActions
 import cn.anitabi.navigator.ui.home.HomeUi
 import cn.anitabi.navigator.ui.home.MapHomeScreen
+import cn.anitabi.navigator.ui.letButtonsSettle
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -99,6 +100,7 @@ class SavedTripsUiTest {
     fun placesChosenAtHomeAreNotReplacedWithoutAsking() {
         show(syntheticTripRecord(), placesAtStake = 3)
 
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SavedTripCopy.REPLAN).performClick()
         composeRule.onNodeWithText(SavedTripCopy.replaceBody(3)).assertIsDisplayed()
         composeRule.onNodeWithText(CommonCopy.CANCEL).performClick()
@@ -112,6 +114,7 @@ class SavedTripsUiTest {
     @Test
     fun theQuestionAboutPlacesChosenAtHomeStaysWhenThePhoneIsTurned() {
         show(syntheticTripRecord(), placesAtStake = 3)
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SavedTripCopy.REPLAN).performClick()
 
         restoration.emulateSavedInstanceStateRestore()
@@ -125,6 +128,7 @@ class SavedTripsUiTest {
 
         composeRule.onNodeWithText(TripsCopy.FINISHED, substring = true).assertIsDisplayed()
         composeRule.onNodeWithText(SavedTripCopy.REPLAN).assertDoesNotExist()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SavedTripCopy.AGAIN).performClick()
         composeRule.runOnIdle { assertEquals(TRIP, again?.storedTour?.id); assertEquals(null, replanned) }
     }

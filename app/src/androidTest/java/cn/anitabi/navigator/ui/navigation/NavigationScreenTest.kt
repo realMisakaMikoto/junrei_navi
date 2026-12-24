@@ -78,6 +78,7 @@ import cn.anitabi.navigator.ui.copy.PermissionCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.copy.SheetCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.letButtonsSettle
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import java.time.Instant
@@ -623,6 +624,7 @@ class NavigationScreenTest {
             }
         }
         if (page == null) composeRule.setContent(content) else page.setContent(content)
+        composeRule.letButtonsSettle()
     }
 
     /** No edge of the card or of the window cuts anything off it. */

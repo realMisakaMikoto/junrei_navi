@@ -67,5 +67,20 @@ class SecondTapTest {
         assertTrue(isMeant)
     }
 
-    private fun test(body: TestScope.(frame: () -> Unit) -> Unit) = effectsTest({ isMeant = hasSettledOn(isFull) }, body)
+    @Test
+    fun aButtonThatComesWithItsPageWaitsOutTheTapThatOpenedThePage() = test(comesWithPage = true) { frame ->
+        assertFalse(isMeant)
+        tap()
+        advanceTimeBy(400)
+        frame()
+        assertFalse(isMeant)
+        assertFalse(isFull)
+
+        advanceTimeBy(200)
+        frame()
+        assertTrue(isMeant)
+    }
+
+    private fun test(comesWithPage: Boolean = false, body: TestScope.(frame: () -> Unit) -> Unit) =
+        effectsTest({ isMeant = hasSettledOn(isFull, comesWithPage) }, body)
 }

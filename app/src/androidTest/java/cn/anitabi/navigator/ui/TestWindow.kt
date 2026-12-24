@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -37,6 +38,12 @@ internal fun ComposeContentTestRule.setContentIn(
             Box(Modifier.requiredSize(width, height).consumeWindowInsets(WindowInsets.safeDrawing)) { content() }
         }
     }
+}
+
+/** The main button of a page that has just opened takes no tap for half a second: it may belong to the page before. */
+internal fun ComposeTestRule.letButtonsSettle() {
+    waitForIdle()
+    mainClock.advanceTimeBy(1_000)
 }
 
 /** Fails when the end of a text is missing. */

@@ -39,7 +39,7 @@ internal enum class PlannerLayer(val kind: String) {
 }
 
 /** Everything the planner screen can ask for. Defaults do nothing, so tests pass only what they check. */
-internal class PlannerActions(
+internal data class PlannerActions(
     val onBack: () -> Unit = {},
     val onModeChange: (TravelMode) -> Unit = {},
     val onObjectiveChange: (RouteObjective) -> Unit = {},
@@ -64,7 +64,10 @@ internal class PlannerActions(
     val onMove: (Int, Int) -> Unit = { _, _ -> },
     val onApplyOrder: () -> Unit = {},
     val onStartNavigation: () -> Unit = {},
-)
+) {
+    /** The same without everything the button at the foot of the card can stand for. */
+    fun withoutSteps() = copy(onGenerate = {}, onGenerateAgain = {}, onCancel = {}, onApplyOrder = {}, onStartNavigation = {})
+}
 
 /**
  * Route map with one card on top, like the home screen. Before a route exists the card
@@ -87,6 +90,7 @@ internal fun PlannerScreen(
     val plan = state.plan
     val page = cardPage(state, layer)
     val shown = state.withinTransitLimits()
+    val meantNow = actionsMeantNow(state, actions)
     val toSettings = { layer = PlannerLayer.SETTINGS }
 
     // An option may have been opened while the route was looked up. Closing the route leads past it.
@@ -96,9 +100,9 @@ internal fun PlannerScreen(
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val slots = when {
-            plan != null -> previewLayer(state, plan, actions)
-            state.isSavedTrip -> replanLayer(state, actions)
-            else -> settingsLayers(shown, layer, actions, settingsPlace, { layer = it }, askTime = { askedTime = it }, back = toSettings)
+            plan != null -> previewLayer(state, plan, meantNow)
+            state.isSavedTrip -> replanLayer(state, meantNow)
+            else -> settingsLayers(shown, layer, meantNow, settingsPlace, { layer = it }, askTime = { askedTime = it }, back = toSettings)
         }
         SheetScaffold(
             detent = detents[page.key] ?: PanelDetent.HALF,

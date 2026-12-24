@@ -9,11 +9,12 @@ import cn.anitabi.navigator.ui.design.hasSettledOn
 /**
  * The [actions] of the card, as soon as its buttons have stood where they are for a moment. The trip
  * changes them by itself, at the very time when the user reaches for "到达": the app notices the
- * arrival, and under the finger lies "结束", which ends the trip without a question.
+ * arrival, and under the finger lies "结束", which ends the trip without a question. "结束" also comes
+ * up where "开始导航" was, on the page that opens with that tap.
  */
 @Composable
 internal fun actionsMeantNow(plan: TourPlan, state: NavigationRuntimeState, actions: NavigationActions): NavigationActions =
-    if (hasSettledOn(buttonsOf(plan, state))) actions else actions.withoutSteps()
+    if (hasSettledOn(buttonsOf(plan, state), comesWithPage = true)) actions else actions.withoutSteps()
 
 /**
  * All that decides which buttons the card has. A button that stays where it is and only gets another

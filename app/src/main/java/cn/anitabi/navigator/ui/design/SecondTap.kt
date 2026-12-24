@@ -13,11 +13,12 @@ private const val SECOND_TAP_MILLIS = 500L
 
 /**
  * Whether a button that now stands for [meaning] has done so for long enough that a tap is meant
- * for it. The second tap of two would otherwise undo what the first one has just done.
+ * for it. The second tap of two would otherwise undo what the first one has just done. A button that
+ * [comesWithPage] waits from the start: the tap that opened its page may have been the first of two.
  */
 @Composable
-internal fun hasSettledOn(meaning: Any): Boolean {
-    var settled by remember { mutableStateOf(meaning) }
+internal fun hasSettledOn(meaning: Any, comesWithPage: Boolean = false): Boolean {
+    var settled by remember { mutableStateOf(meaning.takeUnless { comesWithPage }) }
     LaunchedEffect(meaning) {
         if (settled != meaning) delay(SECOND_TAP_MILLIS)
         settled = meaning

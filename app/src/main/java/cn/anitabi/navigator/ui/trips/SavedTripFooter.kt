@@ -35,6 +35,7 @@ import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.NoticeAction
 import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.TextAction
+import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.navigation.rememberNow
 import cn.anitabi.navigator.ui.planner.missedRide
 import java.time.Instant
@@ -68,18 +69,23 @@ internal fun SavedTripFooter(
 @Composable
 private fun SavedTripButtons(tour: SavedTour, runningTourId: String?, onResume: (SavedTour) -> Unit, onPlan: () -> Unit) {
     val canGo = canGo(tour, rememberNow(LocalWindowInfo.current.isWindowFocused))
+    val canReplan = canReplanTrip(tour.storedTour)
+    // The row that opened this page may have been tapped twice, and the second tap would set out.
+    val isMeant = hasSettledOn(canGo to canReplan, comesWithPage = true)
+    val go = { if (isMeant) onResume(tour) }
+    val plan = { if (isMeant) onPlan() }
     val goLabel = if (tour.storedTour.isUnstarted) PreviewCopy.START else SavedTripCopy.CONTINUE
     val goEnabled = !anotherTripRunning(tour, runningTourId) && tour.routingError == null
     val planEnabled = runningTourId == null && tour.routingError == null
     when {
-        canGo && canReplanTrip(tour.storedTour) -> ButtonRow {
-            OutlineButton(SavedTripCopy.REPLAN, onClick = onPlan, enabled = planEnabled)
-            InkButton(goLabel, onClick = { onResume(tour) }, enabled = goEnabled)
+        canGo && canReplan -> ButtonRow {
+            OutlineButton(SavedTripCopy.REPLAN, onClick = plan, enabled = planEnabled)
+            InkButton(goLabel, onClick = go, enabled = goEnabled)
         }
-        canGo -> InkButton(goLabel, onClick = { onResume(tour) }, enabled = goEnabled, modifier = Modifier.fillMaxWidth())
+        canGo -> InkButton(goLabel, onClick = go, enabled = goEnabled, modifier = Modifier.fillMaxWidth())
         else -> InkButton(
             if (isTripOver(tour.storedTour)) SavedTripCopy.AGAIN else SavedTripCopy.REPLAN,
-            onClick = onPlan,
+            onClick = plan,
             enabled = planEnabled,
             modifier = Modifier.fillMaxWidth(),
         )
