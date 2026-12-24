@@ -33,7 +33,10 @@ internal data class NavigationNotice(
     /** The label of the button that leads on from a place; null on the way. */
     val goOnLabel: String? = null,
     val canEnd: Boolean = false,
-)
+) {
+    /** What stands under the title of the opened notification. The closed one cuts a long name off. */
+    val opened: String? get() = listOfNotNull(words, text).joinToString("\n").ifEmpty { null }
+}
 
 /** The user is between two places in these states. */
 private val ON_THE_WAY_STATES = setOf(NavigationState.NAVIGATING, NavigationState.ARRIVING, NavigationState.NEXT_STOP)
@@ -97,7 +100,7 @@ private fun turnAhead(plan: TourPlan, state: NavigationRuntimeState, way: List<T
 /** Where to walk, or where to have the taxi go. What counts then is when the ride leaves there, and without one how far it is. */
 private fun walkAhead(plan: TourPlan, state: NavigationRuntimeState, way: List<TourLeg>, clock: PlaceClock, now: Instant): String {
     val goal = plan.walkGoalOf(way)
-    val words = if (way.first().mode == TravelMode.DRIVE) NavigationMessageCopy.taxiTo(goal) else GuidanceCopy.walkTo(goal)
+    val words = if (way.first().mode == TravelMode.DRIVE) GuidanceCopy.taxiTo(goal) else GuidanceCopy.walkTo(goal)
     val meters = navigationGlance(plan, state)?.distanceMeters?.takeUnless { state.isLocationStale }
     val figure = way.rideToCatch()?.departure(clock, now) ?: meters?.let(CommonCopy::distance)
     return listOfNotNull(words, figure).joinToString(" · ")

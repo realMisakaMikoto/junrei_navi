@@ -91,6 +91,16 @@ class NavigationNoticeTest {
     }
 
     @Test
+    fun `opened it has room for all that is said, also for a long name of a place`() {
+        val byRoad = road.noticeAt(0, guidance = left)
+        assertEquals(byRoad.text, byRoad.opened)
+
+        val toTheStation = byTrain.noticeAt(0)
+        assertEquals("${toTheStation.words}\n${toTheStation.text}", toTheStation.opened)
+        assertNull(road.noticeAt(1, NavigationState.COMPLETED).opened)
+    }
+
+    @Test
     fun `on foot to a place it tells how far that is`() {
         val lastSteps = byTrain.noticeAt(3) { copy(remainingDistanceMeters = 304.0) }
         assertEquals("步行到 海港 · 300 米", lastSteps.title)

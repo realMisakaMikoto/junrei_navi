@@ -66,7 +66,7 @@ private fun transitSentence(plan: TourPlan, legIndex: Int, stepIndex: Int): Navi
     if (leg.isRide) return rideSentence(leg.transit)
     val goal = plan.walkGoalOf(way)
     val isTaxi = leg.mode == TravelMode.DRIVE
-    val toGoal = if (isTaxi) NavigationMessageCopy.taxiTo(goal) else GuidanceCopy.walkTo(goal)
+    val toGoal = if (isTaxi) GuidanceCopy.taxiTo(goal) else GuidanceCopy.walkTo(goal)
     val words = leg.steps.getOrNull(stepIndex)?.instruction.orEmpty()
     val isBeginning = stepIndex == 0 && !plan.goesOnWithWalk(legIndex)
     return when {

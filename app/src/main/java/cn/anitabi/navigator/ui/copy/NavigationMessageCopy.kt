@@ -44,8 +44,6 @@ object NavigationMessageCopy {
     /** Where a taxi waits that follows a walk; no service names the spot. */
     const val PICK_UP = "上车点"
 
-    fun taxiTo(place: String) = "打车到 $place"
-
     /** The trip begins at [place], but the user set out somewhere else: the way goes there first. */
     fun planningWayTo(place: String) = "正在规划去 $place 的路线"
 

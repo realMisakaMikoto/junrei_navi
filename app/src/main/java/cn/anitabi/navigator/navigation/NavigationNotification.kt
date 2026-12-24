@@ -48,9 +48,7 @@ internal fun navigationNotification(context: Context, notice: NavigationNotice):
         // What it says holds until it changes, and "20 分钟前" beside it would make it look old.
         .setShowWhen(false)
         .setCategory(navigationNotificationCategory())
-    if (notice.words != null) {
-        builder.setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull(notice.words, notice.text).joinToString("\n")))
-    }
+    notice.opened?.let { builder.setStyle(NotificationCompat.BigTextStyle().bigText(it)) }
     if (notice.goOnLabel != null) {
         builder.addAction(0, notice.goOnLabel, servicePendingIntent(context, REQUEST_LEAVE_STOP, NavigationService.ACTION_LEAVE_STOP))
     }
