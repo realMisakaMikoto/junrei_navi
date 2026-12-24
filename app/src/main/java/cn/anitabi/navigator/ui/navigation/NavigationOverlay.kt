@@ -138,7 +138,8 @@ private val BANNER_MAX_WIDTH = 440.dp
 /**
  * Everything that floats on the map: what to do next at the top, the ways to look at the map at
  * the end side, and the way back to the user next to the card. None of them lies on another, not
- * even in a low window or with large text, and all of them leave while a fully open card covers the
+ * even in a low window or with large text, as long as the turn leaves the height of one button. With
+ * less they cover its end rather than the card. All of them leave while a fully open card covers the
  * map. [onBannerHeight] tells how much of the map's top the banner covers.
  */
 @Composable
