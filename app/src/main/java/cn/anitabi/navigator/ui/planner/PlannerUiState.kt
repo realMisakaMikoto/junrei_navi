@@ -168,5 +168,13 @@ internal fun PlannerUiState.withPlan(plan: TourPlan, notices: List<String> = emp
         notices = notices,
     )
 
+/** The settings without a route; an order made by hand stays one of them. */
+internal fun PlannerUiState.withoutPlan(): PlannerUiState = copy(
+    plan = null,
+    draftOrder = if (manualOrderRequested) draftOrder else emptyList(),
+    orderChanged = false,
+    notices = emptyList(),
+).withoutRouteError()
+
 internal fun PlannerUiState.notLoading(): PlannerUiState =
     copy(isLoading = false, plannedTransitSegments = 0, totalTransitSegments = 0)

@@ -28,6 +28,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -183,6 +184,27 @@ class NewOrderTest {
         assertEquals(order, fixture.state.draftOrder)
         assertTrue(fixture.state.manualOrderRequested && fixture.state.canGenerate)
         assertEquals("The places are those of this trip", id, fixture.drafts.state.value.draft?.generatedTourId)
+    }
+
+    @Test
+    fun `asked for once more just as it was stored, a new order leaves no route of the old one either`() = runTest(dispatcher) {
+        viewModel.configure(ANIME, places)
+        viewModel.generate()
+        advanceUntilIdle()
+        viewModel.moveDraft(1, 2)
+        val order = fixture.state.draftOrder
+        fixture.dao.onWritten = {
+            viewModel.cancelPlanning()
+            fixture.routes.failure = ApiException.NoRoute()
+            viewModel.applyManualOrder()
+        }
+        viewModel.applyManualOrder()
+        advanceUntilIdle()
+
+        assertNotNull(fixture.state.errorMessage)
+        assertNull("Put back, its places would start a trip that goes another way", fixture.state.plan)
+        assertEquals(order, fixture.state.draftOrder)
+        assertTrue(fixture.state.canGenerate)
     }
 
     @Test

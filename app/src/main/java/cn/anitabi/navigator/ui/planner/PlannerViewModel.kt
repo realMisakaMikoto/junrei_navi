@@ -210,8 +210,9 @@ class PlannerViewModel(
     private suspend fun matchingDraftRevision(inputs: PlannerUiState): Long? {
         val stored = draftRepository?.awaitLoaded() ?: return null
         val draft = stored.draft ?: return null
-        if (draft.draftId != inputs.draftId || draft.displayAnime != inputs.anime || !draft.selectedPoints.samePlanningPoints(inputs.selectedPoints)) return null
-        return stored.revision.takeIf { inputs.toDraft(draft).withValidEndpointOrder().samePlanningInputs(draft) }
+        val isOnScreen = draft.draftId == inputs.draftId && draft.displayAnime == inputs.anime &&
+            draft.selectedPoints.samePlanningPoints(inputs.selectedPoints)
+        return stored.revision.takeIf { isOnScreen && inputs.toDraft(draft).withValidEndpointOrder().samePlanningInputs(draft) }
     }
 
     /**
@@ -362,7 +363,7 @@ class PlannerViewModel(
         if (!isCurrent()) return
         val kept = storing { repository.saveGenerated(plan.withLooksOf(state.value.selectedPoints)) }
         // Taken back just now it stays stored, and the route on screen is not the one it would be started with.
-        if (!isCurrent() && state.value.plan?.id == kept.id) clearPlan()
+        if (!isCurrent()) mutableState.update { if (it.plan?.id == kept.id) it.withoutPlan() else it }
         linkSavedGeneration(inputs, draftRevision, kept.id)
         if (isCurrent()) mutableState.update { it.withPlan(kept).withLooksOf(it.selectedPoints) }
     }
@@ -460,17 +461,7 @@ class PlannerViewModel(
         if (!isStillAhead) clearPlan()
     }
 
-    fun clearPlan() {
-        mutableState.update {
-            if (it.isLoading) it
-            else it.copy(
-                plan = null,
-                draftOrder = if (it.manualOrderRequested) it.draftOrder else emptyList(),
-                orderChanged = false,
-                notices = emptyList(),
-            ).withoutRouteError()
-        }
-    }
+    fun clearPlan() = mutableState.update { if (it.isLoading) it else it.withoutPlan() }
 
     /**
      * Runs one planning request. Another request, an edit or closing the page outdates it: [block]
