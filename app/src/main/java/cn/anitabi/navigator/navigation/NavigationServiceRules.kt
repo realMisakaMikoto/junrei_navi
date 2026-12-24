@@ -206,9 +206,12 @@ internal suspend fun putAwayOtherTrips(repository: TourRepository, tourId: Strin
     }
 }
 
-/** What is shown once the service that had the trip with [tourId] is gone. */
+/** What is shown once the service that had the trip with [tourId] is gone. It is not ending the trip any more either. */
 internal fun navigationRuntimeAfterServiceEnded(previous: NavigationRuntimeState, tourId: String?): NavigationRuntimeState =
-    previous.ofTrip(tourId) { copy(isRunning = false, isRerouting = false, isPreparing = false) }
+    previous.ofTrip(tourId) {
+        val words = instruction.takeUnless { it == NavigationMessageCopy.STOPPING }.orEmpty()
+        copy(instruction = words, isRunning = false, isRerouting = false, isPreparing = false)
+    }
 
 /** What is shown of the trip with [tourId] once it is stored as [stopped]; nothing when it was gone already. */
 internal fun navigationRuntimeAfterStop(

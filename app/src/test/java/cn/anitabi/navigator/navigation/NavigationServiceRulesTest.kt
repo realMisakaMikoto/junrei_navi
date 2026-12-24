@@ -101,6 +101,16 @@ class NavigationServiceRulesTest {
     }
 
     @Test
+    fun `no trip is still being ended once its service is gone`() {
+        val over = NavigationRuntimeState(plan = trip, progress = NavigationProgress("trip", state = NavigationState.COMPLETED))
+
+        // The tap on the button came while the trip ended by itself.
+        assertEquals(over, navigationRuntimeAfterServiceEnded(over.copy(instruction = NavigationMessageCopy.STOPPING), "trip"))
+        val finished = over.copy(instruction = NavigationCopy.FINISHED)
+        assertEquals("how it ended stays", finished, navigationRuntimeAfterServiceEnded(finished, "trip"))
+    }
+
+    @Test
     fun `a trip that another one takes over from is not begun again when the app is next opened`() = runBlocking {
         val dao = MemoryTourDao()
         val repository = TourRepository(dao, ApiHttpClient.defaultJson)
