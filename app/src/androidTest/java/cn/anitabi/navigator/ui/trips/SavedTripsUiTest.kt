@@ -55,7 +55,7 @@ class SavedTripsUiTest {
 
         composeRule.onNodeWithTag(TestTags.TRIP_DELETE).performClick()
         composeRule.onNodeWithText(SavedTripCopy.DELETE_TITLE).assertIsDisplayed()
-        composeRule.onNodeWithText(CommonCopy.CANCEL).performClick()
+        confirm(CommonCopy.CANCEL)
         composeRule.runOnIdle { assertEquals(0, deleted) }
 
         composeRule.onNodeWithTag(TestTags.TRIP_DELETE).performClick()
@@ -64,6 +64,21 @@ class SavedTripsUiTest {
         answer.complete(true)
         composeRule.waitUntil(5_000) { backs > 0 }
         composeRule.runOnIdle { assertEquals(1, backs) }
+    }
+
+    /** "删除" of the question comes up right under the "删除" that asks. */
+    @Test
+    fun theSecondOfTwoQuickTapsDoesNotAnswerTheQuestion() {
+        show(syntheticTripRecord(), onDelete = { deleted++; true })
+
+        composeRule.onNodeWithTag(TestTags.TRIP_DELETE).performClick()
+        answer(CommonCopy.DELETE).performClick()
+        composeRule.onNodeWithText(SavedTripCopy.DELETE_TITLE).assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(0, deleted) }
+
+        confirm(CommonCopy.DELETE)
+        composeRule.onNodeWithText(SavedTripCopy.DELETE_TITLE).assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, deleted) }
     }
 
     @Test
@@ -103,7 +118,7 @@ class SavedTripsUiTest {
         composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SavedTripCopy.REPLAN).performClick()
         composeRule.onNodeWithText(SavedTripCopy.replaceBody(3)).assertIsDisplayed()
-        composeRule.onNodeWithText(CommonCopy.CANCEL).performClick()
+        confirm(CommonCopy.CANCEL)
         composeRule.runOnIdle { assertEquals(null, replanned) }
 
         composeRule.onNodeWithText(SavedTripCopy.REPLAN).performClick()
@@ -203,7 +218,13 @@ class SavedTripsUiTest {
         }
     }
 
-    private fun confirm(action: String) = composeRule.onNode(hasText(action) and hasAnyAncestor(isDialog())).performClick()
+    private fun answer(words: String) = composeRule.onNode(hasText(words) and hasAnyAncestor(isDialog()))
+
+    /** Gives an answer once the question has been there long enough to be read. */
+    private fun confirm(words: String) {
+        composeRule.letButtonsSettle()
+        answer(words).performClick()
+    }
 
     private fun syntheticTripRecord(state: NavigationState = NavigationState.PLANNED): SavedTour = runBlocking {
         val plan = syntheticTrip(TRIP)

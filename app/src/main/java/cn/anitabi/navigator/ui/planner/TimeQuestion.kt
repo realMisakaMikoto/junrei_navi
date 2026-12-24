@@ -33,6 +33,7 @@ import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.design.DialogAction
 import cn.anitabi.navigator.ui.design.InkDialog
 import cn.anitabi.navigator.ui.design.Shapes
+import cn.anitabi.navigator.ui.design.takingNoTapAtFirst
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -76,6 +77,8 @@ private fun DayDialog(state: PlannerUiState, today: LocalDate, onChoose: (LocalD
         confirmButton = {
             DialogAction(PlannerCopy.NEXT, { if (chosen != null) onChoose(dayOf(chosen)) }, enabled = chosen != null, primary = true)
         },
+        // The second of two quick taps on the way here would choose the day it falls on.
+        modifier = Modifier.takingNoTapAtFirst(),
         dismissButton = { DialogAction(CommonCopy.CANCEL, onDismiss) },
         shape = Shapes.dialog,
     ) { DayCalendar(calendar) }

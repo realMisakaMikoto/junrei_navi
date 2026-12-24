@@ -64,7 +64,9 @@ private val MENU_SHADOW = 6.dp
 /**
  * A question that needs an answer before anything else: a quiet sheet of paper with the title,
  * one sentence or a short list, and its actions at the bottom edge. It takes the same parts as
- * Material's alert dialog, so a caller only names what goes where.
+ * Material's alert dialog, so a caller only names what goes where. In its first moment it takes no
+ * tap: the second of two on the button that asks would answer it, or send it away, before anybody
+ * has read it.
  */
 @Composable
 fun InkDialog(
@@ -74,11 +76,12 @@ fun InkDialog(
     dismissButton: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
-    properties: DialogProperties = DialogProperties(),
+    dismissOnClickOutside: Boolean = true,
     textScrollsItself: Boolean = false,
 ) {
     val c = LocalAppColors.current
-    Dialog(onDismissRequest = onDismissRequest, properties = properties) {
+    val isRead = hasSettledOn(Unit, comesWithPage = true)
+    Dialog(onDismissRequest, DialogProperties(dismissOnClickOutside = dismissOnClickOutside && isRead)) {
         val shown = remember { MutableTransitionState(false).apply { targetState = true } }
         AnimatedVisibility(
             visibleState = shown,
@@ -90,7 +93,7 @@ fun InkDialog(
                 color = c.surface,
                 contentColor = c.ink,
                 border = BorderStroke(1.dp, c.hairline),
-                modifier = modifier.widthIn(min = DIALOG_MIN_WIDTH, max = DIALOG_MAX_WIDTH),
+                modifier = modifier.widthIn(min = DIALOG_MIN_WIDTH, max = DIALOG_MAX_WIDTH).takingNoTapAtFirst(),
             ) {
                 Column(Modifier.padding(start = Space.xxl, end = Space.xxl, top = Space.xxl, bottom = Space.l)) {
                     if (title != null) {

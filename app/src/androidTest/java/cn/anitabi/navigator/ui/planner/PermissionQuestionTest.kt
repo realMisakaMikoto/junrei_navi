@@ -29,6 +29,7 @@ import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.permissionAnswer
+import cn.anitabi.navigator.ui.letButtonsSettle
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import cn.anitabi.navigator.ui.trips.SavedTripStart
 import cn.anitabi.navigator.ui.trips.memoryTourRepository
@@ -151,6 +152,7 @@ class PermissionQuestionTest {
         composeRule.runOnIdle { start() }
         answer(LOCATION + NOTIFICATIONS)
         composeRule.onNodeWithText(ExternalMapCopy.OVERLAY_TITLE).assertIsDisplayed()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SettingsCopy.OPEN_SYSTEM_SETTINGS).performClick()
         composeRule.runOnIdle { android.answer(Intent()) }
         assertHappened(if (hasControl) "started t" else "t: ${ExternalMapCopy.NEED_CONTROL}")
@@ -169,6 +171,7 @@ class PermissionQuestionTest {
 
         turnThePhone()
         composeRule.onNodeWithText(ExternalMapCopy.OVERLAY_TITLE).assertIsDisplayed()
+        composeRule.letButtonsSettle()
         // Without the window the notification has to do; whether it can be seen is up to the device.
         composeRule.onNodeWithText(if (hasControl) ExternalMapCopy.OVERLAY_SKIP else CommonCopy.CANCEL).performClick()
         composeRule.onNodeWithText(ExternalMapCopy.OVERLAY_TITLE).assertDoesNotExist()
@@ -186,6 +189,7 @@ class PermissionQuestionTest {
 
         composeRule.runOnIdle { start() }
         composeRule.onNodeWithText(CommonCopy.CANCEL).assertDoesNotExist()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(ExternalMapCopy.OVERLAY_SKIP).performClick()
         assertHappened("started")
 
@@ -202,6 +206,7 @@ class PermissionQuestionTest {
         show { start = rememberExternalTripStarter("t", onStart = { happened += "started" }, onDenied = { happened += it }) }
 
         composeRule.runOnIdle { start() }
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SettingsCopy.OPEN_SYSTEM_SETTINGS).performClick()
         turnThePhone()
         composeRule.onNodeWithText(ExternalMapCopy.OVERLAY_TITLE).assertDoesNotExist()

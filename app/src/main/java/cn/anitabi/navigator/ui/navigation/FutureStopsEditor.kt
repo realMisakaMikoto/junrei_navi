@@ -30,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.window.DialogProperties
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.placeNameOf
 import cn.anitabi.navigator.navigation.ActiveTourEditUiState
@@ -106,7 +105,7 @@ internal fun FutureStopsEditor(
         },
         dismissButton = { DialogAction(CommonCopy.CANCEL, onDismiss, enabled = !state.isSaving) },
         // A tap beside the list must not throw away what was done to it.
-        properties = DialogProperties(dismissOnClickOutside = false),
+        dismissOnClickOutside = false,
         textScrollsItself = true,
     )
 }

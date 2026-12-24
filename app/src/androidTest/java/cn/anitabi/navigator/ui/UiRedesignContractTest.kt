@@ -289,6 +289,7 @@ class UiRedesignContractTest {
         composeRule.onNode(hasText(SettingsCopy.LICENSES) and hasText(SettingsCopy.NO_WEB_APP)).assertIsDisplayed()
 
         composeRule.onNodeWithText(SettingsCopy.SOURCES).performScrollTo().performClick()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SettingsCopy.SOURCE_BANGUMI).performClick()
         composeRule.onNode(hasText(SettingsCopy.SOURCE_BANGUMI) and hasText(SettingsCopy.NO_WEB_APP)).assertIsDisplayed()
     }

@@ -218,6 +218,7 @@ class FrontendRemainingFlowsTest {
             // The dialog is private; enter through its real public ViewModel action, not reflection.
             composeRule.runOnIdle { viewModel.openFutureEditor(plan.selectedPoints) }
             composeRule.onNodeWithText(EDITOR_TITLE).assertIsDisplayed()
+            composeRule.letButtonsSettle()
             // One place is behind the user, so the numbers go on from there.
             composeRule.onNode(hasText("2") and hasText(plan.orderedPoints.first().name)).assertExists()
             composeRule.onNode(hasText("3") and hasText(fixedEnd.name)).assertExists()

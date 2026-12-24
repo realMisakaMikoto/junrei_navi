@@ -20,6 +20,7 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.navigation.ActiveTourEditUiState
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.FutureStopsCopy
+import cn.anitabi.navigator.ui.letButtonsSettle
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -107,6 +108,7 @@ class FutureStopsEditorTest {
                 )
             }
         }
+        composeRule.letButtonsSettle()
     }
 
     /** Taps where the button of the stop lies now, whatever has come to lie there by the second tap. */

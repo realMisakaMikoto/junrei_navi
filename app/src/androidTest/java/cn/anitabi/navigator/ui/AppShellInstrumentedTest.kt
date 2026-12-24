@@ -366,6 +366,7 @@ class AppShellInstrumentedTest {
 
                 clickResult(trip.anime.name)
                 composeRule.onNodeWithTag(TestTags.TRIP_DELETE).performClick()
+                composeRule.letButtonsSettle()
                 composeRule.onNode(hasText(CommonCopy.DELETE) and hasAnyAncestor(isDialog())).performClick()
                 awaitShell()
                 assertLayer(TripsCopy.TITLE)

@@ -30,6 +30,7 @@ import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.assertIsWhole
 import cn.anitabi.navigator.ui.copy.KeyCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
+import cn.anitabi.navigator.ui.letButtonsSettle
 import cn.anitabi.navigator.ui.setContentIn
 import cn.anitabi.navigator.ui.textLayout
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
@@ -193,10 +194,12 @@ class RouteServiceScreenTest {
         show()
         tap(TestTags.keyDelete(GOOGLE))
         composeRule.onNodeWithText(KeyCopy.deleteTitle(KeyService.GOOGLE)).assertIsDisplayed()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(KeyCopy.KEEP).performClick()
         assertEquals(1, desk.keys.keys.value.size)
 
         tap(TestTags.keyDelete(GOOGLE))
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithTag(TestTags.KEY_DELETE_CONFIRM).performClick()
         composeRule.waitForIdle()
         assertEquals(emptyMap<KeyService, ApiKey>(), desk.keys.keys.value)
@@ -208,6 +211,7 @@ class RouteServiceScreenTest {
         desk.hasRoom = false
         show()
         tap(TestTags.keyDelete(GOOGLE))
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithTag(TestTags.KEY_DELETE_CONFIRM).performClick()
         composeRule.onNodeWithText(SettingsCopy.NOT_KEPT).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(KeyCopy.filled("0001")).performScrollTo().assertIsDisplayed()

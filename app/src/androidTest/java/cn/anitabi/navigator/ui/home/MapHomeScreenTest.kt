@@ -495,6 +495,7 @@ class MapHomeScreenTest {
             }
         }
         composeRule.onNodeWithText(HomeCopy.LOCATION_REFUSED_HELP).assertIsDisplayed()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SettingsCopy.OPEN_SYSTEM_SETTINGS).performClick()
         composeRule.onNodeWithText(SettingsCopy.OPEN_FAILED).assertIsDisplayed()
         composeRule.onNodeWithText(SettingsCopy.OPEN_SYSTEM_SETTINGS).performClick()

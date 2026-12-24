@@ -40,6 +40,7 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.ui.copy.PlannerCopy
+import cn.anitabi.navigator.ui.letButtonsSettle
 import cn.anitabi.navigator.ui.setContentIn
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import java.time.LocalDate
@@ -106,6 +107,7 @@ class TimeQuestionUiTest {
             isUpright = !isUpright
             composeRule.waitForIdle()
             page.emulateSavedInstanceStateRestore()
+            composeRule.letButtonsSettle()
         }
         composeRule.onNodeWithText(PlannerCopy.TIME).performScrollTo().performClick()
         composeRule.onNodeWithText(PlannerCopy.DEPART_AT).performClick()
