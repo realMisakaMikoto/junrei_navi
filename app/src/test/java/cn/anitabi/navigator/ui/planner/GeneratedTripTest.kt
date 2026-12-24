@@ -166,13 +166,14 @@ class GeneratedTripTest {
     fun `names that come once the trip is stored are on screen with its route`() = runTest(dispatcher) {
         fun shownNames() = listOf(fixture.state.draftOrder, fixture.state.plan?.orderedPoints).map { places -> places?.map { it.name } }
         val nameless = places.map { it.copy(name = CommonCopy.NAME_NOT_LOADED) }
+        val saved = trip("open").copy(selectedPoints = nameless, orderedPoints = nameless, initialStart = far)
         fixture.dao.onWritten = {
             fixture.drafts.supplementPointNames(requireNotNull(fixture.state.draftId), mapOf("a" to "Shrine", "b" to "Bridge"))
         }
         val opened: List<suspend () -> Unit> = listOf(
             { viewModel.configure(Anime(1, "TEST_ONLY"), nameless) },
             // Planned again from where the user is by now, a saved trip is stored anew as well.
-            { viewModel.prepareReplan(fixture.store(trip("open").copy(selectedPoints = nameless, orderedPoints = nameless, initialStart = far))) },
+            { viewModel.prepareReplan(fixture.store(saved)) },
         )
         fixture.position = { near }
         for (open in opened) {

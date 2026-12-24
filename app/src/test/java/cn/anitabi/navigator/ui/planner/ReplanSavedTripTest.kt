@@ -181,7 +181,8 @@ class ReplanSavedTripTest {
         val fromPlace = trip().copy(initialStart = coordinateOf("b")) to setOf("b")
         val fromHere = trip() to emptySet<String>()
         for ((trip, reached) in listOf(fromPlace, fromHere)) {
-            val stopped = NavigationProgress(TRIP, legIndex = 1, stepIndex = 2, completedPointIds = reached, state = NavigationState.PLANNED)
+            val stopped =
+                NavigationProgress(TRIP, legIndex = 1, stepIndex = 2, completedPointIds = reached, state = NavigationState.PLANNED)
             fixture.repository.save(trip.copy(mode = TravelMode.TRANSIT), stopped)
             viewModel.configureSaved(fixture.stored(TRIP))
             viewModel.generate()
