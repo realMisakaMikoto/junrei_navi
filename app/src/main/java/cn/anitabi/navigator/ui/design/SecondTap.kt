@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 /** The second of two quick taps comes sooner than this, and nobody reads new words and taps on them faster. */
-private const val SECOND_TAP_MILLIS = 500L
+internal const val SECOND_TAP_MILLIS = 500L
 
 /** Two taps no further apart than this are meant for the same spot. */
 private val SAME_SPOT = 48.dp

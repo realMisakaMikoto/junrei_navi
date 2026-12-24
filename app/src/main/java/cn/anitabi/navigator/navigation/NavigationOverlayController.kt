@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -15,6 +16,7 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.security.AppSettingsStore
+import cn.anitabi.navigator.ui.design.SECOND_TAP_MILLIS
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -31,7 +33,7 @@ internal class NavigationOverlayController(
 ) {
     private class Trip(val plan: TourPlan, val progress: NavigationProgress, val targetDistanceMeters: Double?)
 
-    private class Window(val root: FrameLayout, val params: WindowManager.LayoutParams)
+    private class Window(val root: OverlayRoot, val params: WindowManager.LayoutParams)
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val screen = NavigationOverlayScreen(context, windowManager)
@@ -85,7 +87,7 @@ internal class NavigationOverlayController(
 
     private fun attach(): Boolean {
         val shown = layout ?: store.restore().also { layout = it }
-        val root = FrameLayout(context).apply {
+        val root = OverlayRoot(context).apply {
             elevation = screen.dp(ELEVATION_DP).toFloat()
             clipToOutline = true
             visibility = rootVisibility()
@@ -231,7 +233,10 @@ internal class NavigationOverlayController(
     }
 
     private fun changeLayout(change: (NavigationOverlayLayout) -> NavigationOverlayLayout) {
-        layout = change(layout ?: return)
+        val before = layout ?: return
+        val after = change(before)
+        layout = after
+        if (after.form != before.form) window?.root?.rest()
         saveLayout()
         refresh()
     }
@@ -348,5 +353,23 @@ internal class NavigationOverlayController(
     private companion object {
         const val ELEVATION_DP = 12
         const val DOCK_MILLIS = 180L
+    }
+}
+
+/**
+ * What the floating window is made in. Just after it was folded or opened the second of two quick taps
+ * finds something else under the finger than the first, so for that moment no finger gets through.
+ */
+private class OverlayRoot(context: Context) : FrameLayout(context) {
+    private var restsUntilMillis = 0L
+    private var isResting = false
+
+    fun rest() {
+        restsUntilMillis = SystemClock.uptimeMillis() + SECOND_TAP_MILLIS
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) isResting = event.eventTime < restsUntilMillis
+        return isResting || super.dispatchTouchEvent(event)
     }
 }
