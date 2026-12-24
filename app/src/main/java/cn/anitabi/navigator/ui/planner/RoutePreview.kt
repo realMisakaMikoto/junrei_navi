@@ -42,6 +42,7 @@ import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
+import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.modeLabel
@@ -170,6 +171,8 @@ private fun PreviewAction(state: PlannerUiState, plan: TourPlan, actions: Planne
     // Read anew as soon as the user is back: rides leave while the phone is locked, too.
     val now = rememberNow(LocalWindowInfo.current.isWindowFocused)
     val missed = plan.missedRide(now).takeUnless { overLabel != null || state.orderChanged }
+    // The ride may leave just as the finger comes down to set out.
+    val isMeant = hasSettledOn(missed != null)
     val wide = Modifier.fillMaxWidth()
     Column {
         missed?.times(now)?.departure?.let { departure ->
@@ -178,8 +181,8 @@ private fun PreviewAction(state: PlannerUiState, plan: TourPlan, actions: Planne
         when {
             overLabel != null -> InkButton(overLabel, onClick = {}, modifier = wide, enabled = false)
             state.orderChanged -> InkButton(PreviewCopy.REGENERATE, actions.onApplyOrder, wide, icon = Icons.Rounded.Route)
-            missed != null -> InkButton(PreviewCopy.GENERATE_AGAIN, actions.onGenerateAgain, wide, icon = Icons.Rounded.Route)
-            else -> InkButton(PreviewCopy.START, actions.onStartNavigation, wide)
+            missed != null -> InkButton(PreviewCopy.GENERATE_AGAIN, { if (isMeant) actions.onGenerateAgain() }, wide, icon = Icons.Rounded.Route)
+            else -> InkButton(PreviewCopy.START, { if (isMeant) actions.onStartNavigation() }, wide)
         }
     }
 }
