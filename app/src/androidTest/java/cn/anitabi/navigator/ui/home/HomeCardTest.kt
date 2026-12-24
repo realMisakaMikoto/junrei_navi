@@ -62,6 +62,8 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportSnapshot
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportToken
 import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPoint
 import cn.anitabi.navigator.ui.discovery.rescoped
 import cn.anitabi.navigator.ui.home.HomeFixture.POINTS_PER_SUBJECT
 import cn.anitabi.navigator.ui.home.HomeFixture.fixture
@@ -286,6 +288,30 @@ class HomeCardTest {
             composeRule.onNodeWithText(CommonCopy.RETRY).assertIsDisplayed().performClick()
             composeRule.runOnIdle { assertEquals(1, harness.refreshRequests) }
         }
+    }
+
+    @Test
+    fun theWorksOfTheAreaAreListedOnceTheMapStandsSomewhere() {
+        val places = HomeFixture.points.map { DiscoveryMapPoint(it.id, it.subjectId, it.coordinate, it.name.orEmpty(), colorArgb = 0) }
+        val harness = HomeHarness(fixture().copy(mapPoints = places, recentSubjectIds = emptyList()))
+        show(harness)
+        harness.open(DiscoveryPanel.Shown)
+        composeRule.onNodeWithText(CommonCopy.LOADING).assertIsDisplayed()
+        composeRule.onNodeWithText(ScopeCopy.EMPTY).assertDoesNotExist()
+
+        composeRule.runOnIdle {
+            harness.state = harness.state.copy(camera = DiscoveryCameraPosition(HomeFixture.points.first().coordinate, zoom = 8f))
+        }
+        composeRule.onNodeWithText(CommonCopy.LOADING).assertDoesNotExist()
+        composeRule.onNodeWithTag(TestTags.shownRow(101)).assertIsDisplayed()
+
+        composeRule.runOnIdle {
+            val farAway = DiscoveryCameraPosition(GeoPoint(60.0, 60.0), zoom = 8f)
+            harness.state = harness.state.copy(camera = farAway, panel = harness.state.panel.back())
+        }
+        composeRule.onNodeWithText(ScopeCopy.TITLE).assertDoesNotExist()
+        harness.open(DiscoveryPanel.Shown)
+        composeRule.onNodeWithText(ScopeCopy.EMPTY).assertIsDisplayed()
     }
 
     @Test

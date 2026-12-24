@@ -22,6 +22,7 @@ import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.rowMotion
+import cn.anitabi.navigator.ui.home.HomeDataStatus
 import cn.anitabi.navigator.ui.home.homeDataStatus
 import cn.anitabi.navigator.ui.home.shownRows
 import cn.anitabi.navigator.ui.home.workLine
@@ -48,13 +49,16 @@ internal fun shownLayer(ctx: LayerContext) = LayerSlots(
 @Composable
 private fun ShownBody(ctx: LayerContext) {
     val d = ctx.discovery
+    // Before the map has loaded nobody knows where it stands, and so not which works are around.
+    val isMapThere = d.camera != null || d.mapFailed
     // Worked out once on the way in: choosing a work changes its check, never the row under the finger.
-    val rows = remember(ctx.subjects) { shownRows(d, ctx.subjects) }
+    val rows = remember(ctx.subjects, isMapThere) { shownRows(d, ctx.subjects) }
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, ctx.actions.onPanelPresentation)
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
         when {
             // Without the places no work is known, wherever the map is moved to.
             !d.data.indexAvailable -> dataStatus(homeDataStatus(d.data), ctx.actions.onRefresh)
+            rows.isEmpty && !isMapThere -> dataStatus(HomeDataStatus.LOADING, ctx.actions.onRefresh)
             rows.isEmpty -> item(key = "empty") { EmptyNote(ScopeCopy.EMPTY, rowMotion()) }
         }
         val stillPinned = rows.pinned.any { it.id in d.scope.pinnedIds }
