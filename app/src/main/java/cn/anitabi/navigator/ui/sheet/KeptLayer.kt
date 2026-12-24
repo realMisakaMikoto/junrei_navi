@@ -48,10 +48,13 @@ internal class KeptLayer(private val key: Any, private val holder: SaveableState
     private fun idOf(name: String) = "$key:$name"
 }
 
-/** Draws [part] of the layer [key], and tells [memory] when it is gone. */
+/** Draws [part] of the layer [key], and tells [memory] when it is there and when it is gone. */
 @Composable
 internal fun KeptPart(memory: LayerMemory, key: Any, current: SheetLayer, part: @Composable (SheetLayer) -> Unit) {
     val kept = remember { memory.kept(key) }
-    DisposableEffect(kept) { onDispose { memory.drawnNoMore(key) } }
+    DisposableEffect(kept) {
+        memory.drawn(key)
+        onDispose { memory.drawnNoMore(key) }
+    }
     memory.layerFor(key, current)?.let { part(kept.of(it)) }
 }

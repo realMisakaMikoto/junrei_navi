@@ -9,8 +9,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +32,9 @@ class KeptLayerTest {
     private var drawn by mutableStateOf(listOf("home"))
     private var wide by mutableStateOf(false)
     private var folded by mutableStateOf(false)
+
+    /** The home page keeps what a layer saves once more, for when the user comes back to it. */
+    private var isHome = false
     private val counters = mutableMapOf<String, Counter>()
 
     @Test
@@ -115,6 +120,27 @@ class KeptLayerTest {
         onScreen(saved) { assertEquals(8, counters.getValue("home:body").saved) }
     }
 
+    /** The card is folded while its new layer comes in, and the layer that had half gone is called back. */
+    @Test
+    fun aLayerThatComesBackBeforeItsTitleHasGoneIsStillOneLayer() {
+        isHome = true
+        onScreen { frame ->
+            changeTo("work", frame)
+            folded = true
+            frame()
+            layer = "home"
+            frame()
+            folded = false
+            drawn = listOf("home")
+            frame()
+            counters.getValue("home:header").count(9)
+            frame()
+            wide = true
+            frame()
+            assertEquals(9, counters.getValue("home:header").saved)
+        }
+    }
+
     private fun changeTo(next: String, frame: () -> Unit) {
         drawn = listOf(layer, next)
         layer = next
@@ -138,7 +164,8 @@ class KeptLayerTest {
     @Composable
     private fun Card() {
         val memory = rememberLayerMemory()
-        val current = layerOf(layer)
+        val holder = rememberSaveableStateHolder()
+        val current = if (isHome) layerOf(layer).keptIn(holder, layer) else layerOf(layer)
         memory.show(layer, 0, current)
         if (wide) Parts(memory, current, showsBody = true) else Parts(memory, current, showsBody = !folded)
     }
@@ -162,6 +189,13 @@ class KeptLayerTest {
         body = { Counted("$name:body") },
         footer = { Counted("$name:footer") },
         leastBody = 0.dp,
+    )
+
+    private fun SheetLayer.keptIn(holder: SaveableStateHolder, name: String) = SheetLayer(
+        header = { holder.SaveableStateProvider("$name:title") { header(this) } },
+        body = { holder.SaveableStateProvider(name) { body(this) } },
+        footer = footer,
+        leastBody = leastBody,
     )
 
     @Composable

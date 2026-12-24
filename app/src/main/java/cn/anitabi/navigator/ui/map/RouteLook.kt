@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui.map
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,6 +12,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
+import cn.anitabi.navigator.ui.sheet.LocalBackgroundMemory
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 
@@ -32,8 +34,8 @@ internal class FreeLook(private val whole: RouteAim.Frame, isMoved: Boolean = fa
 }
 
 /**
- * What the user has moved the map to stays while the card moves and when the phone is turned; another
- * route is shown whole.
+ * What the user has moved the map to stays while the card moves, when the phone is turned and in a window
+ * of another size; another route is shown whole.
  */
 @Composable
 internal fun rememberFreeLook(whole: RouteAim.Frame): FreeLook =
@@ -69,18 +71,23 @@ private val lastCameraSaver: Saver<LastCamera, Any> = listSaver<LastCamera, Doub
 /**
  * Remembers and saves a value like `rememberSaveable`, but finds it again by its [name]. A page has one
  * route map, and when the phone is turned that moves from behind the card to a place beside it, where
- * what is saved by the place in the page is not found.
+ * what is saved by the place in the page is not found. Without a turn the page stays when its window
+ * gets wider, and the value itself goes on at the new place.
  */
 @Composable
-private fun <T : Any> rememberByName(
+private inline fun <reified T : Any> rememberByName(
     name: String,
     saver: Saver<T, Any>,
     key: Any? = null,
     isSaved: Boolean = true,
-    create: () -> T,
+    crossinline create: () -> T,
 ): T {
     val registry = LocalSaveableStateRegistry.current
-    val value = remember(registry, key) { registry?.consumeRestored(name)?.let(saver::restore) ?: create() }
+    val living = LocalBackgroundMemory.current
+    val value = remember(registry, key) {
+        registry?.consumeRestored(name)?.let(saver::restore) ?: living?.find(name, key) as? T ?: create()
+    }
+    SideEffect { living?.keep(name, key, value) }
     DisposableEffect(registry, value, isSaved) {
         val entry = registry?.takeIf { isSaved }?.registerProvider(name) {
             with(saver) { SaverScope(registry::canBeSaved).save(value) }

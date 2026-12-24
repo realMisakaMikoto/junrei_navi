@@ -45,6 +45,7 @@ internal class LayerMemory(private val holder: SaveableStateHolder) {
     private var leavingKey: Any? = null
     private var leaving: SheetLayer? = null
     private var kept = emptyMap<Any, KeptLayer>()
+    private var partsDrawn = emptyMap<Any, Int>()
 
     /** Whether the last change went deeper into the card or came back out of it. */
     var forward = true
@@ -72,12 +73,20 @@ internal class LayerMemory(private val holder: SaveableStateHolder) {
     /** What the parts of the layer [key] remember, the same wherever they are drawn. */
     fun kept(key: Any): KeptLayer = kept[key] ?: KeptLayer(key, holder).also { kept = kept + (key to it) }
 
+    /** A part of the layer [key] is drawn from now on. */
+    fun drawn(key: Any) {
+        partsDrawn = partsDrawn + (key to partsDrawn.getOrDefault(key, 0) + 1)
+    }
+
     /**
      * A part of the layer [key] is no longer drawn. The layer the card shows has only been folded
-     * away or goes on beside the map. Any other has left, and begins anew should it come back.
+     * away or goes on beside the map. Any other has left once none of its parts is there any more,
+     * and begins anew should it come back.
      */
     fun drawnNoMore(key: Any) {
-        if (key == this.key) return
+        val left = partsDrawn.getOrDefault(key, 1) - 1
+        partsDrawn = if (left > 0) partsDrawn + (key to left) else partsDrawn - key
+        if (left > 0 || key == this.key) return
         kept[key]?.forget()
         kept = kept - key
     }

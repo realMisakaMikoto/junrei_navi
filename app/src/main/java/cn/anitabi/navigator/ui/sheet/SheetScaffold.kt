@@ -160,8 +160,10 @@ fun SheetScaffold(
     val headerHeights = remember { HeaderHeights() }
     headerHeights.show(layerKey)
     val parts = SheetParts(layerKey, layer, memory, headerHeights, background, overlay, message)
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        if (wide) SidePanel(parts) else BottomCard(parts, detent, onDetentChange, mediumRatio)
+    KeepingTheBackground {
+        BoxWithConstraints(modifier.fillMaxSize()) {
+            if (wide) SidePanel(parts) else BottomCard(parts, detent, onDetentChange, mediumRatio)
+        }
     }
 }
 

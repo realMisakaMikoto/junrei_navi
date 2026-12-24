@@ -2,10 +2,14 @@ package cn.anitabi.navigator.ui.map
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
+import androidx.compose.runtime.setValue
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.ui.effectsTest
+import cn.anitabi.navigator.ui.sheet.KeepingTheBackground
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -66,6 +70,41 @@ class RouteLookTest {
         page(isOnItsSide = false, saved = onItsSide) { look, last ->
             assertEquals(RouteAim.Leave(whole), look.aim)
             assertEquals("The last look counts, not the last one in this position", furtherOut, last.position)
+        }
+    }
+
+    /** The window gets wider or narrower and the page stays, as in split screen or on a tablet. */
+    @Test
+    fun whatTheUserHasMovedTheMapToIsStillThereInAWindowOfAnotherSize() {
+        var isWide by mutableStateOf(false)
+        var route by mutableStateOf(whole)
+        lateinit var look: FreeLook
+        lateinit var last: LastCamera
+        val map = @Composable {
+            look = rememberFreeLook(route)
+            last = rememberLastCamera(isMoved = look.isMoved)
+        }
+        effectsTest(content = {
+            KeepingTheBackground { if (isWide) BesideTheCard(map) else BehindTheCard(map) }
+        }) { frame ->
+            look.moved()
+            last.position = closeUp
+            listOf(true, false).forEach {
+                isWide = it
+                frame()
+                assertEquals("wide: $it", RouteAim.Leave(whole), look.aim)
+                assertEquals("wide: $it", closeUp, last.position)
+            }
+            look.showAll()
+            isWide = true
+            frame()
+            assertEquals(whole, look.aim)
+
+            look.moved()
+            route = whole.copy(places = whole.places.reversed())
+            isWide = false
+            frame()
+            assertEquals("another route is shown whole", route, look.aim)
         }
     }
 
