@@ -13,6 +13,7 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.continueAfterVisitedStops
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.model.withVisitedStopsFirst
+import cn.anitabi.navigator.core.navigation.ExternalTripState
 import cn.anitabi.navigator.core.navigation.UNDER_WAY_STATES
 import cn.anitabi.navigator.core.navigation.hasWayLeft
 import cn.anitabi.navigator.core.navigation.isOver
@@ -84,7 +85,7 @@ class NavigationViewModel(
         if (NavigationRuntime.state.value.isInHand) return
         when {
             saved.plan.externalMap != null && progress.isPaused ->
-                NavigationRuntime.update { navigationRuntimeAfterColdRecovery(it, waitingState(saved.plan, progress)) }
+                NavigationRuntime.update { navigationRuntimeAfterColdRecovery(it, externalTripBeforeItsService(it, saved.plan, progress)) }
             progress.state == NavigationState.PLANNED -> Unit
             saved.plan.externalMap != null -> launchExternalTrip(saved.plan, ExternalNavigationService.ACTION_START, progress)
             else -> guideHere(saved.plan, progress)
@@ -97,13 +98,18 @@ class NavigationViewModel(
             guideHere(plan)
         } else {
             stopOtherService(plan)
+            // The page that opens the map app is see-through, and what lies below it is this trip.
+            NavigationRuntime.update { externalTripBeforeItsService(it, plan) }
             openHandoff(HandoffMode.OPEN, plan.id, legIndex = null)
         }
     }
 
-    /** Goes on with a trip already under way. One for a map app waits here until a leg is opened. */
-    fun resume(plan: TourPlan) {
-        if (plan.externalMap == null) guideHere(plan) else launchExternalTrip(plan, ExternalNavigationService.ACTION_RESUME)
+    /**
+     * Goes on with a trip already under way. One for a map app waits here until a leg is opened.
+     * [progress] is how far the trip is, where the caller knows it.
+     */
+    fun resume(plan: TourPlan, progress: NavigationProgress? = null) {
+        if (plan.externalMap == null) guideHere(plan, progress) else launchExternalTrip(plan, ExternalNavigationService.ACTION_RESUME, progress)
     }
 
     /** Has the app itself lead the way. [progress] is how far the trip is, where the caller knows it. */
@@ -137,7 +143,7 @@ class NavigationViewModel(
                 val external = plan.withVisitedStopsFirst(progress).forExternalMap()
                 val continued = external.continueAfterVisitedStops(progress)
                 repository.save(external, continued)
-                NavigationRuntime.set(waitingState(external, continued))
+                NavigationRuntime.update { externalTripRuntime(it, external, ExternalTripState(continued), isRunning = false) }
                 start(external)
             } catch (exception: CancellationException) {
                 throw exception
@@ -178,7 +184,10 @@ class NavigationViewModel(
     private fun launchExternalTrip(plan: TourPlan, action: String, progress: NavigationProgress? = null) {
         val app = getApplication<Application>()
         val intent = ExternalNavigationService.intent(app, action, plan.id)
-        if (app.startLocationService(intent) { stopOtherService(plan) } == null) return
+        if (app.startLocationService(intent) { stopOtherService(plan) } == null) {
+            NavigationRuntime.update { externalTripBeforeItsService(it, plan, progress) }
+            return
+        }
         val isLocationMissing = isLocationMissingFor(plan)
         val message = if (isLocationMissing) ExternalMapCopy.NEED_PRECISE_LOCATION else ExternalMapCopy.REOPEN_APP
         NavigationRuntime.update {
@@ -197,13 +206,6 @@ class NavigationViewModel(
         val other = if (plan.externalMap == null) ExternalNavigationService::class.java else NavigationService::class.java
         app.stopService(Intent(app, other))
     }
-
-    private fun waitingState(plan: TourPlan, progress: NavigationProgress) = NavigationRuntimeState(
-        plan = plan,
-        progress = progress,
-        instruction = externalTripInstruction(plan, progress),
-        isRunning = false,
-    )
 
     fun stop() {
         getApplication<Application>().startService(

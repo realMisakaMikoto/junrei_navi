@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.navigation
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -30,6 +31,7 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.repository.StoredRoutingError
+import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import java.io.FileInputStream
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -37,6 +39,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -78,7 +82,7 @@ class ExternalTripInstrumentedTest {
         assertEquals(StoredRoutingError.REGION_UNRESOLVED, repository.get(MAP_APP_TRIP)?.routingError)
 
         val answers = mutableListOf<HandoffResult>()
-        application.startService(end(MAP_APP_TRIP, answers))
+        application.startService(handOff(HandoffMode.END, MAP_APP_TRIP, answers))
         await("nobody answered") { answers.isNotEmpty() }
 
         assertEquals(listOf<HandoffResult>(HandoffResult.Done(isTripOver = false)), answers)
@@ -112,21 +116,79 @@ class ExternalTripInstrumentedTest {
         }
     }
 
+    /** Nothing but the services keep the rule for a step in a notification: the app itself is asked for none of this. */
+    @Test
+    fun aTripBegunByItsNotificationStopsTheOneTheAppGuides() = runBlocking {
+        repository.save(plan(OWN_TRIP), underWay(OWN_TRIP))
+        repository.save(plan(MAP_APP_TRIP).copy(externalMap = ExternalMapApp.GOOGLE_MAPS))
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            await("the first trip did not go on") { isGuided(OWN_TRIP) }
+            application.startService(handOff(HandoffMode.OPEN, MAP_APP_TRIP, mutableListOf()))
+            await("the trip in the map app did not begin") { isGuided(MAP_APP_TRIP) }
+
+            // Each service shows its trip once a second for as long as it runs.
+            repeat(30) {
+                delay(100L)
+                assertTrue("the first trip is still guided", isGuided(MAP_APP_TRIP))
+            }
+            assertEquals(NavigationState.PLANNED, repository.get(OWN_TRIP)?.progress?.state)
+            await("the first trip still has a notification") { notifications() == 1 }
+        } finally {
+            scenario.close()
+        }
+    }
+
+    /** The notification is all there is of a paused trip outside the app. It has to say what is missing, and be there to try again. */
+    @Test
+    fun aPausedTripThatCannotGoOnYetKeepsItsNotification() = runBlocking {
+        assumeTrue("No command turns the location off here", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+        val paused = underWay(MAP_APP_TRIP).copy(isPaused = true, pausedAtEpochMillis = System.currentTimeMillis())
+        repository.save(plan(MAP_APP_TRIP).copy(externalMap = ExternalMapApp.GOOGLE_MAPS), paused)
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            await("the paused trip is not shown") { NavigationRuntime.state.value.progress?.isPaused == true }
+            shell("cmd location set-location-enabled false")
+            application.startService(ExternalNavigationService.intent(application, ExternalNavigationService.ACTION_RESUME, MAP_APP_TRIP))
+            val reason = navigationFailureMessage(LocationServicesDisabledException())
+            await("nothing says what is missing") { NavigationRuntime.state.value.errorMessage == reason }
+
+            // A service with nothing left to do goes with its notification, after a last sentence.
+            delay(2_000L)
+            val left = checkNotNull(tripNotification()) { "the notification is gone" }
+            assertEquals(reason, left.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+            assertEquals(listOf(ExternalMapCopy.RESUME, ExternalMapCopy.END), left.actions.map { it.title.toString() })
+            assertEquals(true, repository.get(MAP_APP_TRIP)?.progress?.isPaused)
+
+            shell("cmd location set-location-enabled true")
+            application.startService(ExternalNavigationService.intent(application, ExternalNavigationService.ACTION_RESUME, MAP_APP_TRIP))
+            await("the trip did not go on") { isGuided(MAP_APP_TRIP) }
+            assertEquals(false, repository.get(MAP_APP_TRIP)?.progress?.isPaused)
+        } finally {
+            shell("cmd location set-location-enabled true")
+            scenario.close()
+        }
+    }
+
     private fun isGuided(tourId: String): Boolean = NavigationRuntime.state.value.let { it.plan?.id == tourId && it.isRunning }
 
-    private fun end(tourId: String, answers: MutableList<HandoffResult>): Intent {
+    private fun handOff(mode: HandoffMode, tourId: String, answers: MutableList<HandoffResult>): Intent {
         val receiver = object : ResultReceiver(Handler(Looper.getMainLooper())) {
             override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
                 answers += HandoffReply.read(resultCode, resultData, unknownMessage = "")
             }
         }
-        return HandoffRequest(HandoffMode.END, tourId, legIndex = null)
+        return HandoffRequest(mode, tourId, legIndex = null)
             .writeTo(ExternalNavigationService.intent(application, ExternalNavigationService.ACTION_HAND_OFF, tourId))
             .putExtra(NavigationService.EXTRA_RESULT_RECEIVER, receiver)
     }
 
-    private fun notifications(): Int =
-        (application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).activeNotifications.size
+    private fun notifications(): Int = notificationManager.activeNotifications.size
+
+    private fun tripNotification(): Notification? =
+        notificationManager.activeNotifications.firstOrNull { it.id == ExternalNavigationService.NOTIFICATION_ID }?.notification
+
+    private val notificationManager get() = application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     private suspend fun await(message: String, condition: suspend () -> Boolean) {
         repeat(150) {

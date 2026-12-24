@@ -246,7 +246,7 @@ fun AppShell(
                 runningTourId = navigation.plan?.id.takeIf { navigation.isInHand },
                 onBack = { controller.leave(AppRoutes.TRIP) },
                 onStart = startNavigation,
-                onResume = { plan -> navigationViewModel.resume(plan); openNavigation() },
+                onResume = { trip -> navigationViewModel.resume(trip.plan, trip.progress); openNavigation() },
                 onReplan = { saved -> planning.start { plannerViewModel.prepareReplan(saved) } },
                 onAgain = { saved -> planning.start { plannerViewModel.prepareAgain(saved) } },
                 planFailure = planning.failure,

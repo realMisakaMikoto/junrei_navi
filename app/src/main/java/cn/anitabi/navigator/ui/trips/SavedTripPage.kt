@@ -33,7 +33,7 @@ internal fun SavedTripPage(
     runningTourId: String?,
     onBack: () -> Unit,
     onStart: (TourPlan) -> Unit,
-    onResume: (TourPlan) -> Unit,
+    onResume: (SavedTour) -> Unit,
     onReplan: (SavedTour) -> Unit,
     onAgain: (SavedTour) -> Unit,
     planFailure: String?,
@@ -72,7 +72,7 @@ internal fun rememberSavedTripStart(
     repository: TourRepository,
     tourId: String,
     onStart: (TourPlan) -> Unit,
-    onResume: (TourPlan) -> Unit,
+    onResume: (SavedTour) -> Unit,
 ): SavedTripStart {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -80,7 +80,7 @@ internal fun rememberSavedTripStart(
     var isForMapApp by rememberSaveable(tourId) { mutableStateOf(false) }
     var tapped by remember(tourId) { mutableStateOf<SavedTour?>(null) }
     fun goWith(trip: SavedTour) =
-        if (trip.plan.externalMap != null && trip.storedTour.isUnstarted) onStart(trip.plan) else onResume(trip.plan)
+        if (trip.plan.externalMap != null && trip.storedTour.isUnstarted) onStart(trip.plan) else onResume(trip)
     val go: () -> Unit = {
         val trip = tapped
         if (trip != null) {

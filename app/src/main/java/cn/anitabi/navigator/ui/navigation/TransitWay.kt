@@ -1,16 +1,13 @@
 package cn.anitabi.navigator.ui.navigation
 
-import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.LEG_BEHIND_STATES
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
-
-/** The user is at the end of the leg under way in these states, and the next one is ahead. */
-internal val LEG_BEHIND_STATES = setOf(NavigationState.DWELLING, NavigationState.NEXT_STOP)
 
 /** Somebody else drives, by a timetable or not; all that is known of the ride may be that it is one. */
 internal fun TourLeg.isRide(): Boolean = transit != null || mode == TravelMode.TRANSIT

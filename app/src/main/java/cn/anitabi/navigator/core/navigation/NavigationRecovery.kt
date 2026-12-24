@@ -13,6 +13,9 @@ val UNDER_WAY_STATES: Set<NavigationState> = setOf(
     NavigationState.NEXT_STOP,
 )
 
+/** The user is at the end of the leg under way in these, and the next one is ahead. */
+val LEG_BEHIND_STATES: Set<NavigationState> = setOf(NavigationState.DWELLING, NavigationState.NEXT_STOP)
+
 /** Whether the trip still leads anywhere: to a place that was not reached yet, or back to where it began. */
 fun TourPlan.hasWayLeft(completedPointIds: Set<String>): Boolean =
     endPolicy == EndPolicy.RETURN_TO_START || orderedPoints.any { it.id !in completedPointIds }

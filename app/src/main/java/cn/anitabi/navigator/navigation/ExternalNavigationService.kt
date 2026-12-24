@@ -125,6 +125,8 @@ class ExternalNavigationService : Service() {
         voice.close()
         trip?.let { running ->
             NavigationRuntime.update { if (it.plan?.id == running.plan.id) it.copy(isRunning = false) else it }
+            // Shown by the last tick, it would offer the steps of a trip that nobody follows any more.
+            if (!running.progress.isPaused) notificationManager().cancel(NOTIFICATION_ID)
         }
         letGo()
         serviceScope.cancel()
@@ -182,10 +184,21 @@ class ExternalNavigationService : Service() {
         trip = loaded
         try {
             start(loaded, resume)
-        } catch (exception: Exception) {
+        } catch (exception: CancellationException) {
             letGo()
             throw exception
+        } catch (exception: Exception) {
+            // Outside the app the notification is all there is of a paused trip, so it stays and says what is missing.
+            val waiting = trip?.takeIf { resume && it.progress.isPaused }
+            if (waiting == null) letGo() else keepPaused(waiting, navigationFailureMessage(exception))
+            throw exception
         }
+    }
+
+    private fun keepPaused(paused: Trip, message: String?) {
+        stopWatching()
+        release(paused.plan.id)
+        show(paused, message)
     }
 
     private suspend fun start(loaded: Trip, resume: Boolean) {
@@ -195,6 +208,8 @@ class ExternalNavigationService : Service() {
         publish(loaded, errorMessage = null, isRunning = false)
         if (!next.progress.isPaused) {
             requireTripCanRun()
+            // A step in a notification gets here without the app, which would have stopped the other trip.
+            stopService(Intent(this, NavigationService::class.java))
             putAwayOtherTrips(repository, loaded.plan.id)
             requireAlive()
             freshness = LocationFreshness()
@@ -387,24 +402,14 @@ class ExternalNavigationService : Service() {
         val instruction = externalTripInstruction(shown.plan, progress)
         publish(shown, errorMessage, isRunning = !progress.isPaused && !progress.isOver)
         notificationManager().notify(NOTIFICATION_ID, notification(shown, errorMessage ?: instruction))
-        overlay.render(shown.plan, progress, shown.state.targetDistanceMeters)
+        overlay.render(shown.plan, progress, NavigationRuntime.state.value.currentTargetDistanceMeters)
         if (!progress.isPaused && progress.state in SPOKEN_STATES) {
             voice.speak(instruction, "${shown.plan.id}:${progress.state}:${progress.legIndex}")
         }
     }
 
     private fun publish(shown: Trip, errorMessage: String?, isRunning: Boolean) {
-        NavigationRuntime.set(
-            NavigationRuntimeState(
-                plan = shown.plan,
-                progress = shown.progress,
-                instruction = externalTripInstruction(shown.plan, shown.progress),
-                remainingDistanceMeters = shown.state.targetDistanceMeters ?: 0.0,
-                currentTargetDistanceMeters = shown.state.targetDistanceMeters,
-                isRunning = isRunning,
-                errorMessage = errorMessage,
-            ).withPositionOf(NavigationRuntime.state.value),
-        )
+        NavigationRuntime.update { externalTripRuntime(it, shown.plan, shown.state, isRunning, errorMessage) }
     }
 
     private fun report(message: String) {
@@ -497,7 +502,7 @@ class ExternalNavigationService : Service() {
         const val ACTION_RELOAD = "cn.anitabi.navigator.navigation.external.RELOAD"
         const val ACTION_HAND_OFF = "cn.anitabi.navigator.navigation.external.HAND_OFF"
         const val EXTRA_TOUR_ID = NavigationService.EXTRA_TOUR_ID
-        private const val NOTIFICATION_ID = 1003
+        internal const val NOTIFICATION_ID = 1003
         private const val REQUEST_APP = 0
         private const val REQUEST_STEP = 31
         private const val REQUEST_END = 32

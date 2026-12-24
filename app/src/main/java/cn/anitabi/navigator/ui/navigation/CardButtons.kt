@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui.navigation
 
 import androidx.compose.runtime.Composable
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.navigation.LEG_BEHIND_STATES
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.home.layers.hasSettledOn
 

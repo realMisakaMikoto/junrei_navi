@@ -90,5 +90,6 @@ object ExternalMapCopy {
     /** Where the trip stops nowhere for long, there is no stay whose end could be told. */
     fun reached(target: String) = "已到 $target，可以开始下一段"
     fun overlayTarget(target: String) = "目标 · $target"
-    fun overlaySummary(leg: Int, count: Int, distance: String) = "第 $leg/$count 段 · $distance"
+    /** At a place there is no [distance] to tell. */
+    fun overlaySummary(leg: Int, count: Int, distance: String?) = listOfNotNull("第 $leg/$count 段", distance).joinToString(" · ")
 }

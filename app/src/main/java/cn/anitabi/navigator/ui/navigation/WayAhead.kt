@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.navigation
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.navigation.LEG_BEHIND_STATES
 import cn.anitabi.navigator.core.navigation.RouteLine
 import cn.anitabi.navigator.core.navigation.RoutePosition
 import cn.anitabi.navigator.core.navigation.routeLine

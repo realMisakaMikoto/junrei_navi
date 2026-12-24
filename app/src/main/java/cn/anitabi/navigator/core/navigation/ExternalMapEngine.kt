@@ -104,7 +104,7 @@ class ExternalMapEngine(private val plan: TourPlan) {
     /** Leaves the current stop, also before its dwell time is over. */
     fun startNextLeg(state: ExternalTripState): ExternalTripState {
         val progress = state.progress
-        if (progress.isPaused || progress.state !in AT_STOP_STATES) return state
+        if (progress.isPaused || progress.state !in LEG_BEHIND_STATES) return state
         val nextLegIndex = progress.legIndex + 1
         return ExternalTripState(
             if (nextLegIndex in plan.legs.indices) {
@@ -150,7 +150,7 @@ class ExternalMapEngine(private val plan: TourPlan) {
     fun end(state: ExternalTripState): ExternalTripState {
         val progress = state.progress
         if (progress.isOver) return state
-        val nextLegIndex = if (progress.state in AT_STOP_STATES) progress.legIndex + 1 else progress.legIndex
+        val nextLegIndex = if (progress.state in LEG_BEHIND_STATES) progress.legIndex + 1 else progress.legIndex
         val hasLegLeft = nextLegIndex in plan.legs.indices
         return ExternalTripState(
             progress.copy(
@@ -178,7 +178,6 @@ class ExternalMapEngine(private val plan: TourPlan) {
         const val ARRIVAL_CONFIRMATION_MILLIS = 15_000L
         const val MAX_FIX_GAP_MILLIS = 5_000L
         private const val MILLIS_PER_MINUTE = 60_000L
-        private val AT_STOP_STATES = setOf(NavigationState.DWELLING, NavigationState.NEXT_STOP)
     }
 }
 

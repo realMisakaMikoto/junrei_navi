@@ -50,9 +50,19 @@ class ExternalTripTextTest {
     fun `while staying only leaving early is possible`() {
         val text = overlayText(plan(), progress(NavigationState.DWELLING), targetDistanceMeters = null)
 
-        assertEquals("第 1/3 段 · 等待定位", text.summary)
+        assertEquals("第 1/3 段", text.summary)
         assertEquals(ExternalMapCopy.STAYING, text.status)
         assertEquals(ExternalMapCopy.LEAVE_EARLY, text.step)
+    }
+
+    @Test
+    fun `at a place the window tells no distance and waits for no position`() {
+        listOf(NavigationState.DWELLING, NavigationState.NEXT_STOP).forEach { atPlace ->
+            assertEquals("第 1/3 段", overlayText(plan(), progress(atPlace), targetDistanceMeters = 20.0).summary)
+            assertEquals("第 1/3 段", overlayText(plan(), progress(atPlace), targetDistanceMeters = null).summary)
+        }
+        assertEquals("第 1/3 段 · 等待定位", overlayText(plan(), progress(NavigationState.NAVIGATING), targetDistanceMeters = null).summary)
+        assertEquals("第 1/3 段 · 等待定位", overlayText(plan(), progress(NavigationState.ARRIVING), targetDistanceMeters = null).summary)
     }
 
     @Test

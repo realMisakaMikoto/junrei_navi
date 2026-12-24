@@ -5,6 +5,7 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.placeNameOf
+import cn.anitabi.navigator.core.navigation.LEG_BEHIND_STATES
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
@@ -27,7 +28,7 @@ internal enum class HandoffMode {
 internal fun externalTripStep(progress: NavigationProgress): HandoffMode? = when {
     progress.isPaused || progress.isOver -> null
     progress.state == NavigationState.ARRIVING -> HandoffMode.ARRIVE
-    progress.state == NavigationState.DWELLING || progress.state == NavigationState.NEXT_STOP -> HandoffMode.NEXT
+    progress.state in LEG_BEHIND_STATES -> HandoffMode.NEXT
     else -> HandoffMode.OPEN
 }
 
@@ -82,7 +83,11 @@ internal fun overlayText(plan: TourPlan, progress: NavigationProgress, targetDis
     val legCount = plan.legs.size.coerceAtLeast(1)
     val legNumber = (progress.legIndex + 1).coerceIn(1, legCount)
     val target = externalTripTarget(plan, progress)
-    val distance = targetDistanceMeters?.let(CommonCopy::distance) ?: ExternalMapCopy.WAITING_LOCATION
+    val distance = if (progress.state in LEG_BEHIND_STATES) {
+        null
+    } else {
+        targetDistanceMeters?.let(CommonCopy::distance) ?: ExternalMapCopy.WAITING_LOCATION
+    }
     val status = when (progress.state) {
         NavigationState.ARRIVING -> ExternalMapCopy.STATUS_ARRIVING
         NavigationState.DWELLING -> ExternalMapCopy.STAYING
