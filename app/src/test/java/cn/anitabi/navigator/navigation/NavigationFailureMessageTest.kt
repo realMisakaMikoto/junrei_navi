@@ -170,7 +170,7 @@ class NavigationFailureMessageTest {
         completeNavigationCleanup(
             expectedGeneration = 1L,
             currentGeneration = { 2L },
-            persistRollback = { persisted = true },
+            beforeLeaving = { persisted = true },
             stopService = { stopped = true },
         )
 

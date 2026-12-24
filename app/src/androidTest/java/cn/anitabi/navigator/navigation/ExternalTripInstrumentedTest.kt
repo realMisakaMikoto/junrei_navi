@@ -3,6 +3,7 @@ package cn.anitabi.navigator.navigation
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -45,7 +46,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Trips that a map app guides, with the real service and the real storage. No map app is opened. */
+/** Trips that a map app guides, and what both ways to guide have in common, with the real services and the real storage. No map app is opened. */
 @RunWith(AndroidJUnit4::class)
 class ExternalTripInstrumentedTest {
     private val application: TestAnitabiApplication
@@ -201,20 +202,26 @@ class ExternalTripInstrumentedTest {
         }
     }
 
-    /** Android starts the service again by itself after it had ended the app. The user is in the map app then. */
     @Test
-    fun aTripThatAndroidCannotTakeUpAgainLeavesAWayBack() = runBlocking {
+    fun aTripInAMapAppThatAndroidCannotTakeUpAgainLeavesAWayBack() =
+        leavesAWayBack(plan(MAP_APP_TRIP).copy(externalMap = ExternalMapApp.GOOGLE_MAPS), ExternalNavigationService::class.java)
+
+    @Test
+    fun aTripOfTheAppThatAndroidCannotTakeUpAgainLeavesAWayBack() = leavesAWayBack(plan(OWN_TRIP), NavigationService::class.java)
+
+    /** Android starts the service again by itself after it had ended the app. The user is in another app then. */
+    private fun leavesAWayBack(plan: TourPlan, service: Class<out Service>) = runBlocking {
         assumeTrue("No command turns the location off here", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-        repository.save(plan(MAP_APP_TRIP).copy(externalMap = ExternalMapApp.GOOGLE_MAPS), underWay(MAP_APP_TRIP))
-        ActiveNavigationStore.set(application, MAP_APP_TRIP)
+        repository.save(plan, underWay(plan.id))
+        ActiveNavigationStore.set(application, plan.id)
         try {
             shell("cmd location set-location-enabled false")
-            application.startService(Intent(application, ExternalNavigationService::class.java))
+            application.startService(Intent(application, service))
             await("nothing leads back into the trip") { notification(NavigationRestoreReceiver.RESTORE_NOTIFICATION_ID) != null }
 
             await("the notification of a trip that nobody follows is left") { notifications() == 1 }
-            assertEquals(NavigationState.NAVIGATING, repository.get(MAP_APP_TRIP)?.progress?.state)
-            assertEquals(MAP_APP_TRIP, ActiveNavigationStore.get(application))
+            assertEquals("the app goes on with it once it is opened", NavigationState.NAVIGATING, repository.get(plan.id)?.progress?.state)
+            assertEquals(plan.id, ActiveNavigationStore.get(application))
         } finally {
             shell("cmd location set-location-enabled true")
         }

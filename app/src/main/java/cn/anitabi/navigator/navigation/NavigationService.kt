@@ -627,6 +627,9 @@ class NavigationService : Service() {
     ) {
         if (stopping || expectedGeneration != navigationGeneration) return
         stopping = true
+        // In the background a service that Android started again gets no position, and nobody is there to read that.
+        // The trip stays under way then: the app goes on with it by itself as soon as it is opened.
+        val isUnnoticed = isRestart && appPagesOnScreen.value == 0
         val currentPlan = plan
         val progress = currentPlan?.let { NavigationRuntime.state.value.progressOf(it) }?.let(currentPlan::stoppedAt)
         pendingReload?.failed()
@@ -645,7 +648,13 @@ class NavigationService : Service() {
             completeNavigationCleanup(
                 expectedGeneration = expectedGeneration,
                 currentGeneration = { navigationGeneration },
-                persistRollback = { currentPlan?.let { storeAsStopped(it.id, expectedGeneration) } },
+                beforeLeaving = {
+                    if (isUnnoticed) {
+                        NavigationRestoreReceiver.offerWayBack(this@NavigationService)
+                    } else {
+                        currentPlan?.let { storeAsStopped(it.id, expectedGeneration) }
+                    }
+                },
                 stopService = ::leaveForeground,
             )
         }

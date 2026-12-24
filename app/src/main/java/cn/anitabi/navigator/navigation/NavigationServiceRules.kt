@@ -243,11 +243,11 @@ internal fun NavigationRuntimeState.progressOf(plan: TourPlan): NavigationProgre
 internal suspend fun completeNavigationCleanup(
     expectedGeneration: Long,
     currentGeneration: () -> Long,
-    persistRollback: suspend () -> Unit,
+    beforeLeaving: suspend () -> Unit,
     stopService: () -> Unit,
 ) {
     try {
-        persistRollback()
+        beforeLeaving()
     } finally {
         if (expectedGeneration == currentGeneration()) stopService()
     }
