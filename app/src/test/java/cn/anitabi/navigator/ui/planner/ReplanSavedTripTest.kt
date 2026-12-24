@@ -521,7 +521,7 @@ class ReplanSavedTripTest {
     }
 
     @Test
-    fun `a trip that a map app guided before this version could is walked again from where it began`() = runTest(dispatcher) {
+    fun `a trip that an older version handed to a map app is walked again from where it began`() = runTest(dispatcher) {
         // Up to v0.3 such a trip did not count the place it begins at as reached.
         val walked = NavigationProgress(TRIP, completedPointIds = linkedSetOf("a", "c", "d"), state = NavigationState.COMPLETED)
         viewModel.prepareAgain(fixture.store(trip().copy(initialStart = coordinateOf("b")), walked))
