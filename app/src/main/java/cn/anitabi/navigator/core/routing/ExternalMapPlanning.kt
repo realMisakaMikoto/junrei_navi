@@ -31,6 +31,7 @@ fun TourPlanner.planForExternalMap(request: RoadPlanRequest): TourPlan = TourPla
     endPolicy = request.endPolicy,
     estimatedDurationSeconds = 0.0,
     attribution = emptyList(),
+    dwellMinutes = request.dwellMinutes,
     initialStart = request.start,
     state = NavigationState.PLANNED,
     mapProvider = routeProvider(request.mode, request.start, request.selectedPoints),

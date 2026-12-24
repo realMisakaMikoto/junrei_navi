@@ -104,6 +104,7 @@ class TourPlanner(
             endPolicy = request.endPolicy,
             estimatedDurationSeconds = route.segments.sumOf { it.durationSeconds },
             attribution = routingContext.attribution(),
+            dwellMinutes = request.dwellMinutes,
             initialStart = request.start,
             state = NavigationState.PLANNED,
             mapProvider = routingContext.provider,
@@ -894,6 +895,8 @@ data class RoadPlanRequest(
     val endPolicy: EndPolicy,
     val fixedEndPointId: String? = null,
     val manualOrderPointIds: List<String>? = null,
+    /** The stay at each place. The route is the same with any, but guidance waits that long before it goes on. */
+    val dwellMinutes: Int = 15,
 )
 
 /** About twenty minutes on foot: closer than this, nobody waits for a ride. */

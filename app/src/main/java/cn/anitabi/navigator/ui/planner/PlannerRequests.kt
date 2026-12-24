@@ -34,6 +34,7 @@ internal fun PlannerUiState.roadRequest(anime: Anime, start: GeoPoint) = RoadPla
     endPolicy = endPolicy,
     fixedEndPointId = fixedEndPointId,
     manualOrderPointIds = manualOrderIds(),
+    dwellMinutes = stayMinutes(),
 )
 
 internal fun PlannerUiState.transitRequest(anime: Anime, start: GeoPoint, clock: Clock): TransitPlanRequest {
@@ -56,7 +57,7 @@ internal fun PlannerUiState.transitRequest(anime: Anime, start: GeoPoint, clock:
         anchorTime = formatTransitDepartureTime(anchor.toOffsetDateTime()),
         routingPreference = transitRoutingPreference,
         transitTravelModes = asked.transitTravelModes,
-        dwellMinutes = dwellMinutesInput.toIntOrNull() ?: DEFAULT_STAY_MINUTES,
+        dwellMinutes = stayMinutes(),
     )
 }
 
@@ -73,6 +74,8 @@ internal fun PlannerUiState.withinTransitLimits(): PlannerUiState =
 
 private fun PlannerUiState.manualOrderIds(): List<String>? =
     draftOrder.map(PilgrimagePoint::id).takeIf { manualOrderRequested }
+
+private fun PlannerUiState.stayMinutes(): Int = dwellMinutesInput.toIntOrNull() ?: DEFAULT_STAY_MINUTES
 
 internal fun resolveTransitAnchor(
     mode: TransitTimeMode,
