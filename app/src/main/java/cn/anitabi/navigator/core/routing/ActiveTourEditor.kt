@@ -8,6 +8,7 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.LEG_BEHIND_STATES
 import java.time.Instant
 import java.time.OffsetDateTime
 import kotlin.math.roundToLong
@@ -38,8 +39,7 @@ suspend fun editActiveTourFuture(
     if (currentProgress.state in TERMINAL_OR_INACTIVE_STATES) {
         throw ActiveTourEditException("Only an active tour can be edited")
     }
-    val recoveredBetweenLegs = currentProgress.legIndex == -1 &&
-        currentProgress.state in setOf(NavigationState.DWELLING, NavigationState.NEXT_STOP)
+    val recoveredBetweenLegs = currentProgress.legIndex == -1 && currentProgress.state in LEG_BEHIND_STATES
     if (!recoveredBetweenLegs && currentProgress.legIndex !in currentPlan.legs.indices) {
         throw ActiveTourEditException("Active leg is outside the current tour")
     }
@@ -184,10 +184,8 @@ private fun activeTransitSuffixAnchor(
     } else {
         now
     }
-    val firstUnaccountedLeg = when (progress.state) {
-        NavigationState.DWELLING, NavigationState.NEXT_STOP -> currentDestinationLegIndex + 1
-        else -> progress.legIndex.coerceAtLeast(0)
-    }
+    val firstUnaccountedLeg =
+        if (progress.state in LEG_BEHIND_STATES) currentDestinationLegIndex + 1 else progress.legIndex.coerceAtLeast(0)
     if (firstUnaccountedLeg > preservedThroughLegIndex) return formatTransitDepartureTime(base)
     val accountedLegs = plan.legs.subList(
         firstUnaccountedLeg.coerceAtLeast(0),

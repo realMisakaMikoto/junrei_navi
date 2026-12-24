@@ -183,8 +183,10 @@ class ExternalMapEngine(private val plan: TourPlan) {
 }
 
 /** Finished or ended; nothing about the trip changes any more. */
-val NavigationProgress.isOver: Boolean
-    get() = state == NavigationState.COMPLETED || state == NavigationState.ENDED
+val NavigationState.isOver: Boolean
+    get() = this == NavigationState.COMPLETED || this == NavigationState.ENDED
+
+val NavigationProgress.isOver: Boolean get() = state.isOver
 
 private val NavigationProgress.isMoving: Boolean
     get() = !isPaused && !isOver

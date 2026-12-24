@@ -61,10 +61,7 @@ internal fun NavigationProgress.withoutPastStay(nowEpochMillis: Long): Navigatio
 }
 
 fun NavigationProgress.afterRouteRefresh(hasRemainingLegs: Boolean): NavigationProgress = copy(
-    legIndex = when (state) {
-        NavigationState.DWELLING, NavigationState.NEXT_STOP -> -1
-        else -> 0
-    },
+    legIndex = if (state in LEG_BEHIND_STATES) -1 else 0,
     stepIndex = 0,
     state = if (hasRemainingLegs) state else NavigationState.COMPLETED,
     offRouteSinceEpochMillis = null,

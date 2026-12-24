@@ -27,9 +27,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import cn.anitabi.navigator.AppContainer
-import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.laterStopsOf
+import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.navigation.NavigationViewModel
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.design.Motion
@@ -157,9 +157,8 @@ fun AppShell(
         controller.open(AppRoutes.NAVIGATION)
     }
     val activeId = navigation.plan?.id
-    val recoverable = activeId != null && (navigation.errorMessage != null || navigation.isPreparing) && navigation.progress?.state?.let {
-        it != NavigationState.COMPLETED && it != NavigationState.ENDED
-    } == true
+    val recoverable = activeId != null && (navigation.errorMessage != null || navigation.isPreparing) &&
+        navigation.progress?.isOver == false
     LaunchedEffect(activeId, navigation.isRunning, recoverable, selection.hiddenNavigationTourId) {
         if (activeId != null && (navigation.isRunning || recoverable) && activeId != selection.hiddenNavigationTourId &&
             route != AppRoutes.NAVIGATION

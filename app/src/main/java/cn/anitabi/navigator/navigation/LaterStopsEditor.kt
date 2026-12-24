@@ -6,6 +6,7 @@ import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.placesInOrder
+import cn.anitabi.navigator.core.navigation.LEG_BEHIND_STATES
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.stageOf
 import cn.anitabi.navigator.core.routing.ActiveTourEditException
@@ -231,7 +232,7 @@ internal class LaterStopsEditor(
 internal fun laterStops(runtime: NavigationRuntimeState, availablePoints: List<PilgrimagePoint>): ActiveTourEditUiState? {
     val plan = runtime.plan ?: return null
     val progress = runtime.progress?.takeUnless { it.isOver || it.state == NavigationState.PLANNED } ?: return null
-    val isBetweenLegs = progress.legIndex == -1 && progress.state in STATES_AT_A_PLACE
+    val isBetweenLegs = progress.legIndex == -1 && progress.state in LEG_BEHIND_STATES
     val ahead = if (isBetweenLegs) {
         -1
     } else {
@@ -287,5 +288,3 @@ internal fun activeEditPlanStillPersisted(
     requestedPlan: TourPlan,
     latestPersisted: SavedTour?,
 ): Boolean = latestPersisted?.plan == requestedPlan
-
-private val STATES_AT_A_PLACE = setOf(NavigationState.DWELLING, NavigationState.NEXT_STOP)

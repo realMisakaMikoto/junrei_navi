@@ -26,6 +26,7 @@ import cn.anitabi.navigator.data.repository.PilgrimageRepository
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.TerritoryRegion
+import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.routing.BackendRoadRoutingProvider
 import cn.anitabi.navigator.core.routing.BackendTransitJourneyProvider
 import cn.anitabi.navigator.core.routing.TourPlanner
@@ -139,13 +140,7 @@ class AppContainer internal constructor(
     )
     val plannerDraftRepository = plannerDraftRepositoryOverride ?: cn.anitabi.navigator.data.repository.PlannerDraftRepository(
         cn.anitabi.navigator.data.repository.FilePlannerDraftStorage(java.io.File(appContext.filesDir, "planner-draft")),
-        isTourComplete = { id ->
-            when (tourRepository.get(id)?.storedTour?.navigationState) {
-                cn.anitabi.navigator.core.model.NavigationState.COMPLETED,
-                cn.anitabi.navigator.core.model.NavigationState.ENDED -> true
-                else -> false
-            }
-        },
+        isTourComplete = { id -> tourRepository.get(id)?.storedTour?.navigationState?.isOver == true },
     )
     /** The user's own keys and the code of their own server. Most people have none of them. */
     val apiKeyStore = ApiKeyStore(appContext)

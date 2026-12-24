@@ -4,6 +4,7 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.PlannerDraft
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.withName
+import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.data.images.samePlanningPoints
 import cn.anitabi.navigator.data.images.withMissingAnitabiImage
 import java.io.File
@@ -246,7 +247,7 @@ class PlannerDraftRepository(
 
     /** Completion affects only this draft; the formal journey and navigation progress stay intact. */
     suspend fun completeGeneratedTour(tourId: String, navigationState: NavigationState): Boolean {
-        if (navigationState != NavigationState.COMPLETED && navigationState != NavigationState.ENDED) return false
+        if (!navigationState.isOver) return false
         loaded.await()
         val ownership = synchronized(lock) {
             if (state.value.draft?.generatedTourId != tourId &&
