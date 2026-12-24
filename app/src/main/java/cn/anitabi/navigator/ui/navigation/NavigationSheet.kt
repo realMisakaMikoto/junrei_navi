@@ -250,7 +250,7 @@ private fun CardNews(plan: TourPlan, state: NavigationRuntimeState, covered: Nav
         // A distance changes every second, so only what the trip waits for is announced, as on the banner.
         bannerInWords(covered, plan, state)?.let { WhatToDo(it, if (covered.sign == BannerSign.Wait) polite else Modifier) }
     }
-    if (!headerSaysStatus(plan, state)) {
+    if (!headerSaysStatus(plan, state, rememberNow(state.remainingDistanceMeters))) {
         navigationStatusLine(plan, state)?.let { line ->
             Text(line, color = LocalAppColors.current.inkMuted, style = MaterialTheme.typography.bodyMedium)
         }

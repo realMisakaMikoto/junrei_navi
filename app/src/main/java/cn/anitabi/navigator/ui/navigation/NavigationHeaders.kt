@@ -110,18 +110,18 @@ private fun GuidedHeader(plan: TourPlan, state: NavigationRuntimeState, actions:
 }
 
 /** True when the header shows the status line, for want of figures; the body then leaves it out. */
-internal fun headerSaysStatus(plan: TourPlan, state: NavigationRuntimeState): Boolean = when (navigationKind(plan, state)) {
+internal fun headerSaysStatus(plan: TourPlan, state: NavigationRuntimeState, now: Instant): Boolean = when (navigationKind(plan, state)) {
     NavigationKind.AT_STOP -> true
-    NavigationKind.ROAD, NavigationKind.TRANSIT -> isGuided(state) && navigationGlance(plan, state) == null
+    NavigationKind.ROAD, NavigationKind.TRANSIT -> isGuided(state) && placeGlance(plan, state, now) == null
     NavigationKind.EXTERNAL, NavigationKind.RECOVER -> false
 }
 
 /** The time to the next place is what a traveller asks first; where nobody can tell it, the distance leads. */
 @Composable
 private fun GlanceFigures(glance: PlaceGlance, clock: PlaceClock, now: Instant) {
-    val distance = CommonCopy.distance(glance.distanceMeters)
+    val distance = glance.distanceMeters?.let(CommonCopy::distance)
     val time = glance.secondsLeft?.let { CommonCopy.duration(minutesLeft(it)) }
-    Figure(time?.let { if (glance.isExact) it else NavigationCopy.about(it) } ?: distance)
+    Figure(time?.let { if (glance.isExact) it else NavigationCopy.about(it) } ?: distance.orEmpty())
     val arrival = glance.arrival(clock, now)
     val details = listOfNotNull(distance.takeIf { time != null }, arrival?.let(NavigationCopy::arrival))
     if (details.isNotEmpty()) {

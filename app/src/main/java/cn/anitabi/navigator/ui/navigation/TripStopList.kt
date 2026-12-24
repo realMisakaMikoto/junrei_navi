@@ -41,7 +41,8 @@ internal fun TripStopList(
         points.forEachIndexed { index, point ->
             val place = placeNameOf(point.name)
             val completed = point.id in completedIds
-            val current = point.id == currentId
+            // The place the user is at stays the last one headed for until there is another.
+            val current = !completed && point.id == currentId
             TimelineRow(
                 number = index + 1,
                 mark = when {

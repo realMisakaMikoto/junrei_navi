@@ -123,8 +123,12 @@ class NavigationEngineTest {
         assertEquals(1, engine.progress.legIndex)
         engine.onLocation(plan.legs[1].to, 62_000L)
         engine.onTick(62_000L)
-        engine.onTick(122_000L)
-        assertEquals(NavigationState.COMPLETED, engine.onTick(122_001L).progress.state)
+        assertEquals(NavigationState.DWELLING, engine.onTick(121_999L).progress.state)
+        val over = engine.onTick(122_000L).progress
+        assertEquals("nothing sends the user to the place again", NavigationState.COMPLETED, over.state)
+        assertEquals(1, over.legIndex)
+        assertNull(over.dwellingUntilEpochMillis)
+        assertEquals(over, engine.onTick(123_000L).progress)
     }
 
     @Test
@@ -155,9 +159,17 @@ class NavigationEngineTest {
         engine.onTick(2L)
         engine.onLocation(start, 3L)
         assertEquals(NavigationState.ARRIVING, engine.progress.state)
-        engine.onTick(3L)
-        assertEquals(NavigationState.NEXT_STOP, engine.progress.state)
-        assertEquals(NavigationState.COMPLETED, engine.onTick(4L).progress.state)
+        assertEquals("back where it began there is nowhere to go on to", NavigationState.COMPLETED, engine.onTick(3L).progress.state)
+        assertEquals(setOf("a"), engine.progress.completedPointIds)
+    }
+
+    /** Saved by an earlier release in the second in which it told the user to go on, a trip is over all the same. */
+    @Test
+    fun `a trip taken up behind its last leg is complete`() {
+        val plan = planWithTwoStops(dwellMinutes = 1)
+        val engine = NavigationEngine(plan, NavigationProgress(plan.id, legIndex = 1, state = NavigationState.NEXT_STOP, completedPointIds = setOf("a", "b")))
+
+        assertEquals(NavigationState.COMPLETED, engine.onTick(1L).progress.state)
     }
 
     @Test

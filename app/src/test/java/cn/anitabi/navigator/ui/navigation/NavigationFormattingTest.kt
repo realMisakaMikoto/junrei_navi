@@ -3,12 +3,15 @@ package cn.anitabi.navigator.ui.navigation
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.model.placesInOrder
 import cn.anitabi.navigator.core.navigation.RoutePosition
+import cn.anitabi.navigator.core.navigation.stoppedAt
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.map.firstStopNumber
@@ -18,6 +21,8 @@ import cn.anitabi.navigator.ui.navigation.NavigationFixtures.leg
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.plan
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.running
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.start
+import cn.anitabi.navigator.ui.navigation.NavigationFixtures.transitPlan
+import cn.anitabi.navigator.ui.navigation.NavigationFixtures.walk
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -165,6 +170,39 @@ class NavigationFormattingTest {
         // Dwelling before the first leg still reads as leg 1.
         assertEquals("停留中 · 第 1 段 · 共 2 段", navigationStatusLine(plan, running(plan, NavigationState.DWELLING, legIndex = -1)))
         assertNull(navigationStatusLine(plan, running(plan, NavigationState.COMPLETED)))
+    }
+
+    @Test
+    fun whereARideHasNoLengthTheWalksDoNotPassForTheWholeWay() {
+        val unknown = transitPlan(walk(300.0), NavigationFixtures.ride(null, 0.0), walk(200.0, to = a), walk(400.0, to = b))
+        fun line(legIndex: Int, meters: Double) =
+            navigationStatusLine(unknown, running(unknown, NavigationState.NAVIGATING, legIndex).copy(remainingDistanceMeters = meters))
+        assertNull(line(legIndex = 0, meters = 900.0))
+        assertNull(line(legIndex = 1, meters = 600.0))
+        assertEquals("the ride is behind", "全程还有 600 米", line(legIndex = 2, meters = 600.0))
+
+        val twoAtOneSpot = plan(listOf(walk(500.0, to = a), walk(0.0, to = b), walk(300.0, to = start)), TravelMode.DRIVE)
+        val driving = running(twoAtOneSpot, NavigationState.NAVIGATING).copy(remainingDistanceMeters = 800.0)
+        assertTrue("on a road no length is none", requireNotNull(navigationStatusLine(twoAtOneSpot, driving)).endsWith("全程还有 800 米"))
+    }
+
+    @Test
+    fun aTripStoppedAtAPlaceIsHeadedByTheNextOne() {
+        val plan = plan()
+        val stay = NavigationProgress(plan.id, completedPointIds = setOf("start", "a"), state = NavigationState.DWELLING, dwellingUntilEpochMillis = 1L)
+        val stopped = NavigationRuntimeState(plan = plan, progress = plan.stoppedAt(stay))
+        assertEquals(NavigationState.PLANNED, stopped.progress?.state)
+        assertEquals("the leg to the place it was stopped at is saved", 0, stopped.progress?.legIndex)
+
+        assertEquals(1, activeLegIndex(plan, stopped))
+        assertEquals("Stop B", navigationHeadline(plan, stopped))
+        assertEquals("b", headedForId(plan, stopped))
+        assertTrue(requireNotNull(navigationStatusLine(plan, stopped)).endsWith("第 2 段 · 共 2 段"))
+
+        val onTheWay = plan.stoppedAt(stay.copy(completedPointIds = setOf("start"), state = NavigationState.NAVIGATING))
+        assertEquals("stopped on the way to a", "Stop A", navigationHeadline(plan, stopped.copy(progress = onTheWay)))
+        val waiting = plan.copy(legs = emptyList())
+        assertEquals("without a route the first place that is left", "b", headedForId(waiting, stopped.copy(plan = waiting)))
     }
 
     @Test

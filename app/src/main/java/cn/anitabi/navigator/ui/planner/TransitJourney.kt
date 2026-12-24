@@ -10,6 +10,7 @@ import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.TransitCopy
 import cn.anitabi.navigator.ui.navigation.goalOf
 import cn.anitabi.navigator.ui.navigation.isRide
+import cn.anitabi.navigator.ui.navigation.lengthIfKnown
 import cn.anitabi.navigator.ui.navigation.namesOnlyTheGoal
 import cn.anitabi.navigator.ui.navigation.placeName
 import cn.anitabi.navigator.ui.navigation.rideName
@@ -60,13 +61,9 @@ internal fun TransitJourneySection.travelSeconds(): Double {
 
 private const val MILLIS_PER_SECOND = 1_000.0
 
-/**
- * How long this part takes, and how far it goes where each of its rides has a length: without one
- * the walks alone would pass for the whole way.
- */
+/** How long this part takes, and how far it goes, as far as that is known. */
 internal fun TransitJourneySection.lengthInWords(): String {
-    val isKnown = legs.none { it.mode != TravelMode.WALK && it.distanceMeters <= 0.0 }
-    val distance = legs.sumOf(TourLeg::distanceMeters).takeIf { isKnown }?.let(::distanceOrNull)
+    val distance = legs.lengthIfKnown()?.let(::distanceOrNull)
     return listOfNotNull(CommonCopy.travelTime(travelSeconds()), distance).joinToString(" · ")
 }
 

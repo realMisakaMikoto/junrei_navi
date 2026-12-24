@@ -10,7 +10,8 @@ private const val MILLIS_PER_SECOND = 1_000.0
 
 /** The large figures of the card: how far the next place is, and how long it takes to get there. */
 internal data class PlaceGlance(
-    val distanceMeters: Double,
+    /** Null where a ride on the way has no length. */
+    val distanceMeters: Double?,
     /** Null where nobody can tell, as on a ride without a timetable. */
     val secondsLeft: Double?,
     /** False where no timetable says when a ride on the way leaves: the time is then only the length of the way. */
@@ -24,16 +25,23 @@ internal fun PlaceGlance.arrival(clock: PlaceClock, now: Instant): String? =
 /**
  * On the road the leg under way ends at the next place. A transit trip has walks and rides in
  * between, and the banner tells about the one under way, so the card looks ahead to the place.
- * When the user gets there the timetable knows, the wait for the ride included.
+ * When the user gets there the timetable knows, the wait for the ride included, and it does so
+ * without the length of a ride as well. Null where neither figure can be told.
  */
 internal fun placeGlance(plan: TourPlan, state: NavigationRuntimeState, now: Instant): PlaceGlance? {
-    val glance = navigationGlance(plan, state) ?: return null
+    if (!isOnTheWay(plan, state)) return null
+    val glance = navigationGlance(plan, state)
     val way = plan.legsToNextPlace(activeLegIndex(plan, state))
     val rest = way.drop(way.sameWalk().size)
-    val distance = glance.distanceMeters + rest.sumOf(TourLeg::distanceMeters)
-    if (way.any(TourLeg::hasTimetable)) return PlaceGlance(distance, way.secondsByTimetable(now))
-    val seconds = glance.secondsLeft?.plus(rest.sumOf(TourLeg::durationSeconds))
-    return PlaceGlance(distance, seconds, isExact = way.none(TourLeg::isRide))
+    val distance = glance?.let { rest.lengthIfKnown()?.plus(it.distanceMeters) }
+    val isTimed = way.any(TourLeg::hasTimetable)
+    val seconds = when {
+        // A trip that only gets ready may be about to get a new timetable.
+        isTimed -> if (glance != null || state.isRunning) way.secondsByTimetable(now) else null
+        else -> glance?.secondsLeft?.plus(rest.sumOf(TourLeg::durationSeconds))
+    }
+    if (distance == null && seconds == null) return null
+    return PlaceGlance(distance, seconds, isExact = isTimed || way.none(TourLeg::isRide))
 }
 
 /**

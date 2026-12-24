@@ -4,7 +4,7 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
-import cn.anitabi.navigator.core.navigation.LEG_BEHIND_STATES
+import cn.anitabi.navigator.core.navigation.legAhead
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
@@ -27,6 +27,13 @@ internal fun List<TourLeg>.sameWalk(): List<TourLeg> {
     val first = firstOrNull() ?: return emptyList()
     return if (first.isRide()) take(1) else takeWhile { !it.isRide() && it.mode == first.mode }
 }
+
+/**
+ * How far these walks and rides go together. Null where one that is no walk has no length: the walks
+ * alone would pass for the whole way.
+ */
+internal fun List<TourLeg>.lengthIfKnown(): Double? =
+    if (any { it.mode != TravelMode.WALK && it.distanceMeters <= 0.0 }) null else sumOf(TourLeg::distanceMeters)
 
 /**
  * Where the walk or the taxi at the start of [part] leads: the station of the next ride, the place,
@@ -53,11 +60,9 @@ internal fun headedForId(plan: TourPlan, state: NavigationRuntimeState): String?
     return (legsAhead(plan, state).lastOrNull() ?: plan.legs.last()).destinationPointId
 }
 
-/** The way to the next place from the leg under way on; at a place from the leg after it. */
-private fun legsAhead(plan: TourPlan, state: NavigationRuntimeState): List<TourLeg> {
-    val index = state.progress?.legIndex ?: 0
-    return plan.legsToNextPlace(if (state.progress?.state in LEG_BEHIND_STATES) index + 1 else index)
-}
+/** The way to the next place from the leg under way on; at a place, or stopped at one, from the leg after it. */
+private fun legsAhead(plan: TourPlan, state: NavigationRuntimeState): List<TourLeg> =
+    plan.legsToNextPlace(state.progress?.let { plan.legAhead(it) } ?: 0)
 
 internal fun headedForName(plan: TourPlan, state: NavigationRuntimeState): String? = placeName(plan, headedForId(plan, state))
 

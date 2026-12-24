@@ -50,7 +50,7 @@ class PlaceGlanceTest {
         val plan = tripWith(timed)
         val onFoot = glance(plan, onTheWay(plan, meters = 8_600.0))
 
-        assertEquals("all the way to the place", 8_600.0, onFoot.distanceMeters, 0.1)
+        assertEquals("all the way to the place", 8_600.0, requireNotNull(onFoot.distanceMeters), 0.1)
         assertEquals("15:14", onFoot.arrival(atHome, now))
         assertEquals(34 * 60.0, requireNotNull(onFoot.secondsLeft), 0.1)
 
@@ -65,7 +65,7 @@ class PlaceGlanceTest {
         val missed = glance(plan, onTheWay(plan, meters = 8_600.0), at = "2026-12-22T05:56:01Z")
         assertNull(missed.secondsLeft)
         assertNull(missed.arrival(atHome, now))
-        assertEquals(8_600.0, missed.distanceMeters, 0.1)
+        assertEquals(8_600.0, requireNotNull(missed.distanceMeters), 0.1)
 
         val cancelled = tripWith(timed.copy(cancelled = true))
         assertNull(glance(cancelled, onTheWay(cancelled, meters = 8_600.0)).secondsLeft)
@@ -93,6 +93,35 @@ class PlaceGlanceTest {
         assertNull("a ride nobody describes", glance(unnamed, onTheWay(unnamed, meters = 4_300.0, legIndex = 1)).secondsLeft)
     }
 
+    /** Some services do not say how long a ride is. The walks alone are not the way to the place. */
+    @Test
+    fun `without the length of a ride the timetable still says when the user gets there`() {
+        val plan = tripWith(timed, meters = 0.0)
+        val onFoot = glance(plan, onTheWay(plan, meters = 600.0))
+        assertEquals(PlaceGlance(null, 34 * 60.0), onFoot)
+        assertEquals("15:14", onFoot.arrival(atHome, now))
+
+        // With no position on the ride nothing is left of it either.
+        val riding = onTheWay(plan, meters = 300.0, legIndex = 1)
+        assertEquals(PlaceGlance(null, 34 * 60.0), glance(plan, riding))
+        assertFalse("the header has the arrival, not the status line", headerSaysStatus(plan, riding, now))
+        assertFalse(rideNamesItsClock(plan, riding, phoneInChina, now))
+        assertEquals("the walk after it has its length", 300.0, glance(plan, onTheWay(plan, 300.0, legIndex = 2)).distanceMeters)
+
+        val untimed = tripWith(TransitLegDetails(vehicleMode = "SUBWAY"), meters = 0.0)
+        assertEquals(PlaceGlance(null, 290.0 + 840.0 + 240.0, isExact = false), glance(untimed, onTheWay(untimed, meters = 600.0)))
+        val nothingToTell = onTheWay(untimed, meters = 300.0, legIndex = 1)
+        assertNull(placeGlance(untimed, nothingToTell, now))
+        assertTrue(headerSaysStatus(untimed, nothingToTell, now))
+    }
+
+    @Test
+    fun `a trip that only gets ready does not tell an arrival by the timetable it had`() {
+        val plan = tripWith(timed)
+        val gettingReady = onTheWay(plan, meters = 0.0).copy(isRunning = false, isPreparing = true)
+        assertNull(placeGlance(plan, gettingReady, now))
+    }
+
     @Test
     fun `the times of a ride are named only where the header does not do it`() {
         val plan = tripWith(timed)
@@ -106,8 +135,8 @@ class PlaceGlanceTest {
         assertFalse("the phone shows the same time", isNamed(onFoot.copy(isRunning = false), clock = atHome))
     }
 
-    private fun tripWith(ride: TransitLegDetails?): TourPlan = fixtures.transitPlan(
-        fixtures.walk(300.0, 290.0), fixtures.ride(ride, 8_000.0, 840.0), fixtures.walk(300.0, 240.0, to = fixtures.a),
+    private fun tripWith(ride: TransitLegDetails?, meters: Double = 8_000.0): TourPlan = fixtures.transitPlan(
+        fixtures.walk(300.0, 290.0), fixtures.ride(ride, meters, 840.0), fixtures.walk(300.0, 240.0, to = fixtures.a),
     )
 
     private fun onTheWay(plan: TourPlan, meters: Double, legIndex: Int = 0): NavigationRuntimeState =

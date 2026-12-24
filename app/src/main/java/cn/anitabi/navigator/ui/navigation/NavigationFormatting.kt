@@ -7,6 +7,7 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.placeNameOf
 import cn.anitabi.navigator.core.navigation.LEG_BEHIND_STATES
 import cn.anitabi.navigator.core.navigation.isOver
+import cn.anitabi.navigator.core.navigation.legAhead
 import cn.anitabi.navigator.core.navigation.legEndsByTimetable
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -67,11 +68,15 @@ internal fun defaultDetent(kind: NavigationKind, isRunning: Boolean, isLow: Bool
 internal fun hasTransitJourney(plan: TourPlan): Boolean =
     plan.mode == TravelMode.TRANSIT && plan.legs.isNotEmpty() && plan.externalMap == null
 
-/** The leg the screen is about. One who leaves a place is already on the way to the next. */
+/**
+ * The leg the screen is about. One who leaves a place is already on the way to the next, and a trip
+ * that was stopped at a place goes on to the next as well.
+ */
 internal fun activeLegIndex(plan: TourPlan, state: NavigationRuntimeState): Int {
-    val index = state.progress?.legIndex ?: 0
-    val isLeaving = plan.externalMap == null && state.progress?.state == NavigationState.NEXT_STOP
-    return if (isLeaving && index < plan.legs.lastIndex) index + 1 else index
+    val progress = state.progress ?: return 0
+    val isLeaving = plan.externalMap == null && progress.state == NavigationState.NEXT_STOP
+    val index = if (isLeaving || progress.state == NavigationState.PLANNED) plan.legAhead(progress) else progress.legIndex
+    return if (index <= plan.legs.lastIndex) index else progress.legIndex
 }
 
 internal fun activeLeg(plan: TourPlan, state: NavigationRuntimeState): TourLeg? = plan.legs.getOrNull(activeLegIndex(plan, state))
@@ -102,6 +107,10 @@ internal fun navigationHeadline(plan: TourPlan, state: NavigationRuntimeState): 
     }
 }
 
+/** The app leads this trip, and the user is not at a place. */
+internal fun isOnTheWay(plan: TourPlan, state: NavigationRuntimeState): Boolean =
+    plan.externalMap == null && state.progress?.state in ON_THE_WAY_STATES
+
 /** How far what is under way still goes, and how long that takes. */
 internal data class NavigationGlance(val distanceMeters: Double, val secondsLeft: Double?)
 
@@ -114,7 +123,7 @@ internal data class NavigationGlance(val distanceMeters: Double, val secondsLeft
  */
 internal fun navigationGlance(plan: TourPlan, state: NavigationRuntimeState): NavigationGlance? {
     val progress = state.progress ?: return null
-    if (plan.externalMap != null || progress.state !in ON_THE_WAY_STATES) return null
+    if (!isOnTheWay(plan, state)) return null
     val index = activeLegIndex(plan, state)
     val way = plan.legsToNextPlace(index).sameWalk()
     val leg = way.firstOrNull() ?: return null
@@ -148,8 +157,9 @@ internal fun arrivalClock(secondsLeft: Double, now: ZonedDateTime): String {
 /**
  * One quiet line under the title: state, leg and what the whole route still has. On the way to
  * the last place the large figure already says how far it is, so the line leaves it out while
- * that figure shows. The legs of a transit trip are not counted: they are walks and rides, and
- * their number says nothing about the places. Null when there is nothing to say.
+ * that figure shows, and also where a ride has no length. The legs of a transit trip are not
+ * counted: they are walks and rides, and their number says nothing about the places. Null when
+ * there is nothing to say.
  */
 internal fun navigationStatusLine(plan: TourPlan, state: NavigationRuntimeState): String? {
     if (state.isTripOver || plan.legs.isEmpty()) return null
@@ -157,8 +167,9 @@ internal fun navigationStatusLine(plan: TourPlan, state: NavigationRuntimeState)
         val index = activeLegIndex(plan, state)
         val isLastPart = index + plan.legsToNextPlace(index).size > plan.legs.lastIndex
         val figureSaysIt = isLastPart && navigationGlance(plan, state) != null
+        val isKnown = plan.mode != TravelMode.TRANSIT || plan.legs.drop(index.coerceAtLeast(0)).lengthIfKnown() != null
         state.remainingDistanceMeters
-            .takeIf { it > 0.0 && !figureSaysIt }
+            .takeIf { it > 0.0 && isKnown && !figureSaysIt }
             ?.let { NavigationCopy.remainingRoute(CommonCopy.distance(it)) }
     } else {
         straightDistanceAhead(state)

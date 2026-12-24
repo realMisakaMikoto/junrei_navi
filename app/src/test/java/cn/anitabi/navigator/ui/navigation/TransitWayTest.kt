@@ -8,6 +8,8 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.core.navigation.stoppedAt
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -52,6 +54,17 @@ class TransitWayTest {
         fun stopped(state: NavigationState) = cardRide(direct, fixtures.running(direct, state).copy(isRunning = false))
         assertEquals(CardRide(subway, isUnderWay = false), stopped(NavigationState.NAVIGATING))
         assertEquals(CardRide(bus, isUnderWay = false), stopped(NavigationState.DWELLING))
+    }
+
+    /** "结束" was used at the place: what is saved is the leg that led there, and that the place is reached. */
+    @Test
+    fun `a trip stopped at a place has the ride to the next one`() {
+        val direct = with(fixtures) { transitPlan(ride(subway).copy(destinationPointId = a.id), walk(), ride(bus), walk(to = b)) }
+        val stay = requireNotNull(fixtures.running(direct, NavigationState.DWELLING).progress).copy(completedPointIds = setOf("start", "a"))
+        val stopped = NavigationRuntimeState(plan = direct, progress = direct.stoppedAt(stay))
+        assertEquals(NavigationState.PLANNED, stopped.progress?.state)
+        assertEquals(CardRide(bus, isUnderWay = false), cardRide(direct, stopped))
+        assertEquals("b", headedForId(direct, stopped))
     }
 
     @Test

@@ -196,7 +196,7 @@ class NavigationEngine(
             NavigationState.ARRIVING -> {
                 val pointId = leg?.destinationPointId
                 if (pointId == null) {
-                    progress.copy(state = NavigationState.NEXT_STOP)
+                    progress.withLegBehind()
                 } else {
                     stayedAt = lastPreciseLocation.takeUnless { arrivedByTimetable }
                     leavingSinceEpochMillis = null
@@ -208,11 +208,7 @@ class NavigationEngine(
                 }
             }
             NavigationState.DWELLING -> {
-                if (nowEpochMillis >= (progress.dwellingUntilEpochMillis ?: nowEpochMillis)) {
-                    progress.copy(state = NavigationState.NEXT_STOP, dwellingUntilEpochMillis = null)
-                } else {
-                    progress
-                }
+                if (nowEpochMillis >= (progress.dwellingUntilEpochMillis ?: nowEpochMillis)) progress.withLegBehind() else progress
             }
             NavigationState.NEXT_STOP -> {
                 val nextLegIndex = progress.legIndex + 1
@@ -241,14 +237,17 @@ class NavigationEngine(
     }
 
     /**
-     * Ends the stay at a place before its time is up. The next leg starts as it does after a full
-     * stay; after the last place there is none, so the tour is complete at once.
+     * On to the next leg. After the last one there is none, so the tour is complete at once: nobody
+     * is told to go where they have just been.
      */
+    private fun NavigationProgress.withLegBehind(): NavigationProgress = copy(
+        state = if (legIndex >= plan.legs.lastIndex) NavigationState.COMPLETED else NavigationState.NEXT_STOP,
+        dwellingUntilEpochMillis = null,
+    )
+
+    /** Ends the stay at a place before its time is up. The trip goes on as it does after a full stay. */
     fun leaveStop(): NavigationUpdate {
-        if (progress.state == NavigationState.DWELLING) {
-            val next = if (progress.legIndex >= plan.legs.lastIndex) NavigationState.COMPLETED else NavigationState.NEXT_STOP
-            progress = progress.copy(state = next, dwellingUntilEpochMillis = null)
-        }
+        if (progress.state == NavigationState.DWELLING) progress = progress.withLegBehind()
         return snapshot()
     }
 

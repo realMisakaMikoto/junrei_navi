@@ -7,6 +7,8 @@ import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.model.ExternalMapApp
+import cn.anitabi.navigator.core.navigation.stoppedAt
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.navigation.navigationRuntimeAfterFailure
 import cn.anitabi.navigator.navigation.navigationRuntimeWhilePreparing
 import cn.anitabi.navigator.ui.copy.NavigationCopy
@@ -184,6 +186,13 @@ class NavigationStopTest {
     }
 
     @Test
+    fun `the map shows a trip that was stopped at a place from there on`() {
+        val stay = requireNotNull(atFirst.progress).copy(completedPointIds = setOf("start", "a"))
+        val stopped = guidance(NavigationRuntimeState(plan = plan, progress = plan.stoppedAt(stay)))
+        assertEquals("the leg that was walked is behind", 1, stopped.legIndex)
+    }
+
+    @Test
     fun `a map app's trip keeps north up and shows all stops`() {
         val external = plan.forExternalMap(ExternalMapApp.GOOGLE_MAPS)
         val guidance = guidance(fixtures.running(external, NavigationState.NAVIGATING), external)
@@ -191,7 +200,7 @@ class NavigationStopTest {
         assertTrue(guidance.overviewLegs.isEmpty())
     }
 
-    private fun guidance(state: cn.anitabi.navigator.navigation.NavigationRuntimeState, of: TourPlan = plan) = mapGuidance(
+    private fun guidance(state: NavigationRuntimeState, of: TourPlan = plan) = mapGuidance(
         of, state.copy(currentLocation = GeoPoint(1.0, 1.0)), navigationKind(of, state), GuidanceView.FOLLOW, isHeadingUp = true,
     )
 }
