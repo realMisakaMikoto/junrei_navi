@@ -17,7 +17,6 @@ import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.core.navigation.isRouteUsedUp
 import cn.anitabi.navigator.core.navigation.stageOf
 import cn.anitabi.navigator.core.navigation.stillWantsRoute
-import cn.anitabi.navigator.core.navigation.stoppedAt
 import cn.anitabi.navigator.core.navigation.withUnseenStartOf
 import cn.anitabi.navigator.core.routing.isExternalMapFailure
 import cn.anitabi.navigator.data.network.isPhoneOffline
@@ -77,9 +76,6 @@ class NavigationService : Service() {
     /** The newest command. Stopping by it leaves the service up when another one is already on its way. */
     private var lastStartId = 0
 
-    /** Whether that came from Android itself, which had ended the app and starts what was running again. */
-    private var isRestart = false
-
     private var pendingReload: PendingReload? = null
 
     override fun onCreate() {
@@ -90,7 +86,6 @@ class NavigationService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
-        isRestart = intent?.action == null
         when (intent?.action) {
             ACTION_STOP -> stopNavigation()
             ACTION_MANUAL_ARRIVAL -> processUpdate(engine?.manualArrival())
@@ -441,8 +436,7 @@ class NavigationService : Service() {
             completeNavigationCleanup(
                 expectedGeneration = generation,
                 currentGeneration = { navigationGeneration },
-                // With the phone in a pocket nobody reads what the page says.
-                beforeLeaving = { if (appPagesOnScreen.value == 0) NavigationRestoreReceiver.offerWayBack(this@NavigationService) },
+                beforeLeaving = { if (leavesWayBack(appPagesOnScreen.value)) NavigationRestoreReceiver.offerWayBack(this@NavigationService) },
                 stopService = ::leaveForeground,
             )
         }
@@ -645,11 +639,9 @@ class NavigationService : Service() {
     ) {
         if (stopping || expectedGeneration != navigationGeneration) return
         stopping = true
-        // In the background a service that Android started again gets no position, and nobody is there to read that.
-        // The trip stays under way then: the app goes on with it by itself as soon as it is opened.
-        val isUnnoticed = isRestart && appPagesOnScreen.value == 0
+        val staysUnderWay = leavesWayBack(appPagesOnScreen.value)
         val currentPlan = plan
-        val progress = currentPlan?.let { NavigationRuntime.state.value.progressOf(it) }?.let(currentPlan::stoppedAt)
+        val progress = currentPlan?.let { NavigationRuntime.state.value.progressAfterFailure(it, staysUnderWay) }
         pendingReload?.failed()
         pendingReload = null
         val pendingReroute = stopGuiding()
@@ -667,7 +659,7 @@ class NavigationService : Service() {
                 expectedGeneration = expectedGeneration,
                 currentGeneration = { navigationGeneration },
                 beforeLeaving = {
-                    if (isUnnoticed) {
+                    if (staysUnderWay) {
                         NavigationRestoreReceiver.offerWayBack(this@NavigationService)
                     } else {
                         currentPlan?.let { storeAsStopped(it.id, expectedGeneration) }
@@ -688,7 +680,7 @@ class NavigationService : Service() {
             return
         }
         if (generation != navigationGeneration) return
-        ActiveNavigationStore.clear(this, tourId)
+        if (ActiveNavigationStore.clear(this, tourId)) NavigationRestoreReceiver.cancelRestoreEntry(this)
         // Deleted meanwhile, it is not offered on any screen again.
         if (stopped == null) NavigationRuntime.update { navigationRuntimeAfterStop(it, tourId, stopped = null) }
     }
@@ -710,10 +702,9 @@ class NavigationService : Service() {
         NavigationRuntime.update {
             navigationRuntimeAfterForegroundPromotionFailure(it, message, TripNeed.LOCATION.takeUnless { isAllowed })
         }
-        if (isRestart) leaveWithWayBack() else leaveForeground()
+        if (leavesWayBack(appPagesOnScreen.value)) leaveWithWayBack() else leaveForeground()
     }
 
-    /** The user is in another app and would not notice that guidance is gone. */
     private fun leaveWithWayBack() {
         val generation = navigationGeneration
         cleanupJob = serviceScope.launch {

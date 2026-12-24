@@ -7,6 +7,7 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.core.navigation.stoppedAt
 import cn.anitabi.navigator.data.network.ApiHttpClient
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.data.repository.ProgressCommitResult
@@ -94,6 +95,20 @@ class NavigationServiceRulesTest {
         val full = IOException("TEST_ONLY storage is full")
         assertFalse(isTripChanged(full, refusedInARow = 1))
         assertEquals(NavigationMessageCopy.PROGRESS_NOT_SAVED, stepFailureMessage(full))
+    }
+
+    @Test
+    fun `a trip that can not go on stays under way while nobody looks, and is put away where the page says why`() {
+        assertTrue("the phone is in a pocket", leavesWayBack(pagesOnScreen = 0))
+        assertFalse(leavesWayBack(pagesOnScreen = 1))
+
+        val arriving = NavigationProgress("trip", state = NavigationState.ARRIVING)
+        val shown = NavigationRuntimeState(plan = trip, progress = arriving)
+        assertEquals("it can still be ended", arriving, shown.progressAfterFailure(trip, staysUnderWay = true))
+        val putAway = shown.progressAfterFailure(trip, staysUnderWay = false)
+        assertEquals(trip.stoppedAt(arriving), putAway)
+        assertEquals(NavigationState.PLANNED, putAway?.state)
+        assertNull("the progress of another trip", shown.progressAfterFailure(otherTrip, staysUnderWay = true))
     }
 
     @Test

@@ -3,7 +3,6 @@ package cn.anitabi.navigator.navigation
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
-import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -202,21 +201,48 @@ class ExternalTripInstrumentedTest {
         }
     }
 
+    /** Android starts the service again by itself after it had ended the app. The user is in another app then. */
     @Test
     fun aTripInAMapAppThatAndroidCannotTakeUpAgainLeavesAWayBack() =
-        leavesAWayBack(plan(MAP_APP_TRIP).copy(externalMap = ExternalMapApp.GOOGLE_MAPS), ExternalNavigationService::class.java)
+        leavesAWayBack(plan(MAP_APP_TRIP).copy(externalMap = ExternalMapApp.GOOGLE_MAPS), Intent(application, ExternalNavigationService::class.java))
 
     @Test
-    fun aTripOfTheAppThatAndroidCannotTakeUpAgainLeavesAWayBack() = leavesAWayBack(plan(OWN_TRIP), NavigationService::class.java)
+    fun aTripOfTheAppThatAndroidCannotTakeUpAgainLeavesAWayBack() = leavesAWayBack(plan(OWN_TRIP), Intent(application, NavigationService::class.java))
 
-    /** Android starts the service again by itself after it had ended the app. The user is in another app then. */
-    private fun leavesAWayBack(plan: TourPlan, service: Class<out Service>) = runBlocking {
+    /** The app was opened and goes on with the trip, but the phone is in a pocket before the position or the route is there. */
+    @Test
+    fun aTripThatCannotGoOnWhileNobodyLooksLeavesAWayBack() = leavesAWayBack(
+        plan(OWN_TRIP),
+        Intent(application, NavigationService::class.java).setAction(NavigationService.ACTION_START).putExtra(NavigationService.EXTRA_TOUR_ID, OWN_TRIP),
+    )
+
+    /** The way back into a trip was offered after a restart of the phone. The page says why it does not go on. */
+    @Test
+    fun aTripPutAwayInFrontOfTheUserIsNoLongerOfferedByItsNotification() = runBlocking {
+        assumeTrue("No command turns the location off here", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+        repository.save(plan(OWN_TRIP), underWay(OWN_TRIP))
+        ActiveNavigationStore.set(application, OWN_TRIP)
+        NavigationRestoreReceiver.offerWayBack(application)
+        await("nothing leads back into the trip") { notification(NavigationRestoreReceiver.RESTORE_NOTIFICATION_ID) != null }
+        try {
+            shell("cmd location set-location-enabled false")
+            ActivityScenario.launch(MainActivity::class.java).use {
+                await("the trip was not put away") { repository.get(OWN_TRIP)?.progress?.state == NavigationState.PLANNED }
+                await("a notification still offers to go on with it") { notifications() == 0 }
+                assertNull(ActiveNavigationStore.get(application))
+            }
+        } finally {
+            shell("cmd location set-location-enabled true")
+        }
+    }
+
+    private fun leavesAWayBack(plan: TourPlan, start: Intent) = runBlocking {
         assumeTrue("No command turns the location off here", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
         repository.save(plan, underWay(plan.id))
         ActiveNavigationStore.set(application, plan.id)
         try {
             shell("cmd location set-location-enabled false")
-            application.startService(Intent(application, service))
+            application.startService(start)
             await("nothing leads back into the trip") { notification(NavigationRestoreReceiver.RESTORE_NOTIFICATION_ID) != null }
 
             await("the notification of a trip that nobody follows is left") { notifications() == 1 }

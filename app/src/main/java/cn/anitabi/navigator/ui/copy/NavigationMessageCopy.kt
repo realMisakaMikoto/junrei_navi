@@ -36,7 +36,7 @@ object NavigationMessageCopy {
     const val CHANNEL = "导航"
     const val CHANNEL_USE = "锁屏和在后台时继续导航"
 
-    /** Under [NavigationCopy.RECOVER_TITLE] in the notification after the phone was restarted. */
+    /** Under [NavigationCopy.RECOVER_TITLE] in the notification that leads back into a trip nobody guides. */
     const val RESTORE = "点一下回到应用继续"
 
     const val BACK_AT_START = "已回到起点"

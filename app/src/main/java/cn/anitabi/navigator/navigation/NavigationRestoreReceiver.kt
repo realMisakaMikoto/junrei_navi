@@ -45,8 +45,8 @@ class NavigationRestoreReceiver : BroadcastReceiver() {
 
         /**
          * Puts up a notification that leads back into the trip under way, if there is one and
-         * nothing guides it: after a reboot, and when Android ended the app and could not let its
-         * service go on.
+         * nothing guides it: after a reboot, and when guidance ended while nobody looked, see
+         * [leavesWayBack].
          */
         internal suspend fun offerWayBack(context: Context) {
             val application = context.applicationContext as? AnitabiApplication ?: return

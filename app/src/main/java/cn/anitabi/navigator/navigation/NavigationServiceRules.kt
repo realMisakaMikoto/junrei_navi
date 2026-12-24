@@ -9,6 +9,7 @@ import cn.anitabi.navigator.core.navigation.hasWayLeft
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.startAhead
 import cn.anitabi.navigator.core.navigation.startLeftOut
+import cn.anitabi.navigator.core.navigation.stoppedAt
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.data.repository.ProgressCommitResult
 import cn.anitabi.navigator.data.repository.SavedTour
@@ -85,6 +86,18 @@ internal fun keepsOrder(plan: TourPlan, progress: NavigationProgress): Boolean =
  */
 internal fun isWorthSaying(plan: TourPlan, sentence: NavigationSentence, isRerouting: Boolean): Boolean =
     sentence.isNews || !isRerouting || plan.mode == TravelMode.TRANSIT
+
+/**
+ * Whether guidance that can not begin or go on leaves the trip under way, with a notification that
+ * leads back into it. With the phone in a pocket or another app on screen nobody reads what the page
+ * says, and the app goes on with the trip by itself once it is opened. With a page of the app on
+ * screen the trip is stored as stopped instead, so that it is not tried again at every start.
+ */
+internal fun leavesWayBack(pagesOnScreen: Int): Boolean = pagesOnScreen == 0
+
+/** How far [plan] is shown to be after that: as it is stored, whether it [staysUnderWay] or is stopped. */
+internal fun NavigationRuntimeState.progressAfterFailure(plan: TourPlan, staysUnderWay: Boolean): NavigationProgress? =
+    progressOf(plan)?.let { if (staysUnderWay) it else plan.stoppedAt(it) }
 
 /** [message] says why navigation is not under way, so no instruction stands beside it. */
 internal fun navigationRuntimeAfterFailure(
