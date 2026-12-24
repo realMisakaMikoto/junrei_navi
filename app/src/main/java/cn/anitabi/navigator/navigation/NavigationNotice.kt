@@ -30,12 +30,17 @@ internal data class NavigationNotice(
     val text: String? = null,
     /** Which way to walk, or where the ride goes: more than a glance needs, so it shows in the opened notification. */
     val words: String? = null,
+    /** What went wrong and still holds. It takes the place of [text] until the notification is opened. */
+    val problem: String? = null,
     /** The label of the button that leads on from a place; null on the way. */
     val goOnLabel: String? = null,
     val canEnd: Boolean = false,
 ) {
-    /** What stands under the title of the opened notification. The closed one cuts a long name off. */
-    val opened: String? get() = listOfNotNull(words, text).joinToString("\n").ifEmpty { null }
+    /** What stands under the title of the closed notification, which cuts a long name off. */
+    val closed: String? get() = problem ?: text
+
+    /** What stands under the title of the opened notification. */
+    val opened: String? get() = listOfNotNull(problem, words, text).joinToString("\n").ifEmpty { null }
 }
 
 /** The user is between two places in these states. */
@@ -67,8 +72,9 @@ internal fun navigationNotice(
     if (progress.isOver) return NavigationNotice(title)
     return NavigationNotice(
         title = title,
-        text = state.errorMessage ?: placeLine(plan, state, progress),
+        text = placeLine(plan, state, progress),
         words = sentence.shown.takeIf { plan.mode == TravelMode.TRANSIT && !title.startsWith(it) },
+        problem = state.errorMessage,
         goOnLabel = when {
             progress.state != NavigationState.DWELLING -> null
             isAtLastPlace(plan, progress) -> NavigationCopy.FINISH

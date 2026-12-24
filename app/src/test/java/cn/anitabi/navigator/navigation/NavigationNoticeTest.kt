@@ -78,7 +78,18 @@ class NavigationNoticeTest {
 
         val onTheOldRoute = road.noticeAt(0, guidance = left, problem = NavigationMessageCopy.REROUTE_FAILED)
         assertEquals("120 米后向左转，进入中山路", onTheOldRoute.title)
-        assertEquals(NavigationMessageCopy.REROUTE_FAILED, onTheOldRoute.text)
+        assertEquals(NavigationMessageCopy.REROUTE_FAILED, onTheOldRoute.closed)
+    }
+
+    @Test
+    fun `what went wrong hides neither the way nor the place from whoever opens the notification`() {
+        val withOldTimes = byTrain.noticeAt(0, problem = NavigationMessageCopy.REROUTE_FAILED)
+
+        assertEquals(NavigationMessageCopy.REROUTE_FAILED, withOldTimes.closed)
+        assertEquals(
+            listOf(NavigationMessageCopy.REROUTE_FAILED, "向左转，进入站前通", "下一站 神社 · 已到 0 / 2 个地点"),
+            withOldTimes.opened?.lines(),
+        )
     }
 
     @Test
@@ -93,7 +104,7 @@ class NavigationNoticeTest {
     @Test
     fun `opened it has room for all that is said, also for a long name of a place`() {
         val byRoad = road.noticeAt(0, guidance = left)
-        assertEquals(byRoad.text, byRoad.opened)
+        assertEquals(byRoad.closed, byRoad.opened)
 
         val toTheStation = byTrain.noticeAt(0)
         assertEquals("${toTheStation.words}\n${toTheStation.text}", toTheStation.opened)

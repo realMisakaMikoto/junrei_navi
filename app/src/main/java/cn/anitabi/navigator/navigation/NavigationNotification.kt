@@ -41,7 +41,7 @@ internal fun navigationNotification(context: Context, notice: NavigationNotice):
     val builder = NotificationCompat.Builder(context, NavigationService.CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_navigation_notification)
         .setContentTitle(notice.title)
-        .setContentText(notice.text)
+        .setContentText(notice.closed)
         .setContentIntent(userVisibleActivityPendingIntent(context, REQUEST_APP, openAppIntent(context)))
         .setOngoing(true)
         .setOnlyAlertOnce(true)
