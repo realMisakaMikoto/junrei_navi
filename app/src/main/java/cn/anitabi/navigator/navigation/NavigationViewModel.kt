@@ -150,9 +150,9 @@ class NavigationViewModel(
             try {
                 val external = plan.withVisitedStopsFirst(progress).forExternalMap()
                 val continued = external.continueAfterVisitedStops(progress)
-                storingStep { repository.save(external, continued) }
-                NavigationRuntime.update { externalTripRuntime(it, external, ExternalTripState(continued), isRunning = false) }
-                start(external)
+                val kept = storingStep { repository.save(external, continued) }
+                NavigationRuntime.update { externalTripRuntime(it, kept, ExternalTripState(continued), isRunning = false) }
+                start(kept)
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {

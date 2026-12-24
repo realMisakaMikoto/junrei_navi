@@ -60,9 +60,13 @@ class TourRepository(
     private val runtimeProgressVersion = AtomicLong()
     private val runtimeProgress = AtomicReference<RuntimeProgressStamp?>()
 
-    suspend fun save(plan: TourPlan, progress: NavigationProgress? = null) = writeAtomically {
-        persist(plan, progress)
-        publishResolved(plan, progress)
+    /** Keeps the names and pictures that only the record of the trip has by now. Returns the plan as it is kept. */
+    suspend fun save(plan: TourPlan, progress: NavigationProgress? = null): TourPlan = writeAtomically {
+        val stored = dao.get(plan.id)?.let { entity -> readable { entity.toStoredTour() } }
+        val kept = plan.withMissingLooksOf(stored?.selectedPoints.orEmpty())
+        persist(kept, progress)
+        publishResolved(kept, progress)
+        kept
     }
 
     suspend fun saveUnresolved(plan: TourPlan, progress: NavigationProgress? = null) = writeAtomically {

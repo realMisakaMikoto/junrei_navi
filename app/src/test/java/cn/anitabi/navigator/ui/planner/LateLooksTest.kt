@@ -8,6 +8,7 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.observeTripLooks
@@ -108,6 +109,18 @@ class LateLooksTest {
         val route = fixture.stored(TRIP).withNames(nameless)
         assertTrue(repository.publishRefreshedRouteIfCurrent(route, route.plan))
         assertEquals(named.map { it.name }, fixture.stored(TRIP).plan.orderedPoints.map { it.name })
+    }
+
+    /** The page of a start that failed holds the trip as it was then, and its way out through a map app stores it. */
+    @Test
+    fun `nor by a page that still shows the trip without them`() = runTest(dispatcher) {
+        val shown = fixture.store(trip(nameless)).plan
+        fixture.repository.supplementLooks(TRIP, named, isInHand = { false })
+
+        val kept = fixture.repository.save(shown.forExternalMap(), NavigationProgress(TRIP))
+        assertEquals(named.map { it.name }, storedNames())
+        assertEquals("the map app is asked for them by name", named.map { it.name }, kept.orderedPoints.map { it.name })
+        assertEquals(kept, fixture.stored(TRIP).plan)
     }
 
     private suspend fun TestScope.planAgainWhile(places: List<PilgrimagePoint>, arrive: () -> Unit) {
