@@ -39,6 +39,7 @@ import cn.anitabi.navigator.ui.home.layers.modeLabel
 import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.map.RouteMapContent
 import cn.anitabi.navigator.ui.map.routeMapContent
+import cn.anitabi.navigator.ui.navigation.RouteCredits
 import cn.anitabi.navigator.ui.navigation.TripStopList
 import cn.anitabi.navigator.ui.navigation.ends
 import kotlinx.coroutines.CancellationException
@@ -176,4 +177,6 @@ private fun SavedTripBody(tour: SavedTour) {
         ends = tour.storedTour.ends(),
         modifier = Modifier.padding(bottom = Space.m),
     )
+    // The way is on the map for as long as the app still has it, and there it needs its credit.
+    if (tour.plan.legs.any { it.geometry.isNotEmpty() }) RouteCredits(tour.plan, Modifier.padding(bottom = Space.m))
 }

@@ -22,11 +22,14 @@ import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.SyntheticDiscoveryFixture
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.TourLeg
+import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TripRecord
 import cn.anitabi.navigator.ui.InWindow
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SavedTripCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.copy.TripsCopy
@@ -178,6 +181,23 @@ class SavedTripsUiTest {
         composeRule.onNodeWithText(SavedTripCopy.REPLAN).assertIsEnabled()
     }
 
+    /** The map of the page draws the way for as long as the app has it, and nothing else on the page says whose it is. */
+    @Test
+    fun aWayOnTheMapSaysWhereItComesFrom() {
+        val trip = stoppedTrip()
+        show(trip.copy(plan = trip.plan.withAWay()))
+
+        composeRule.onNodeWithText(NavigationCopy.SOURCE_GOOGLE).performScrollTo().assertAllInSight()
+    }
+
+    @Test
+    fun aTripWithoutAWayNamesNobodyForIt() {
+        show(stoppedTrip())
+
+        composeRule.onNodeWithText(LAST_PLACE).assertExists()
+        composeRule.onNodeWithText(NavigationCopy.SOURCE_GOOGLE).assertDoesNotExist()
+    }
+
     @Test
     fun onItsSideInTheLargestTextThePageShowsItsPlacesAndItsButtons() {
         show(stoppedTrip(), window = ON_ITS_SIDE)
@@ -324,6 +344,16 @@ class SavedTripsUiTest {
         composeRule.letButtonsSettle()
         answer(words).performClick()
     }
+
+    private fun TourPlan.withAWay() = copy(
+        legs = orderedPoints.zipWithNext { from, to ->
+            TourLeg(
+                from = from.coordinate, to = to.coordinate, mode = mode, geometry = listOf(from.coordinate, to.coordinate),
+                steps = emptyList(), distanceMeters = 100.0, durationSeconds = 90.0, source = "synthetic",
+                destinationPointId = to.id,
+            )
+        },
+    )
 
     /** It can go on where it was, and be planned anew: two buttons. */
     private fun stoppedTrip() = syntheticTripRecord(hasSetOut = true)
