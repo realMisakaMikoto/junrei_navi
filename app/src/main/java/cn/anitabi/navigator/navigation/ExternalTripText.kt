@@ -48,10 +48,11 @@ private const val AWAY_AGAIN_METERS = 300.0
 
 /**
  * The user came near the place, never said that they were there, and is far from it again. They may
- * have seen it and walked on, or have only passed it on the way.
+ * have seen it and walked on, or have only passed it on the way. Nor is anybody told to be almost
+ * there whose position is not known now: in a train or a building they may be anywhere.
  */
-internal fun isAwayAgain(progress: NavigationProgress, targetDistanceMeters: Double?): Boolean =
-    progress.state == NavigationState.ARRIVING && targetDistanceMeters != null && targetDistanceMeters > AWAY_AGAIN_METERS
+internal fun mayBeAwayAgain(progress: NavigationProgress, targetDistanceMeters: Double?): Boolean =
+    progress.state == NavigationState.ARRIVING && (targetDistanceMeters == null || targetDistanceMeters > AWAY_AGAIN_METERS)
 
 /** One sentence for the notification, the card and the voice. */
 internal fun externalTripInstruction(plan: TourPlan, progress: NavigationProgress, targetDistanceMeters: Double?): String {
@@ -62,7 +63,7 @@ internal fun externalTripInstruction(plan: TourPlan, progress: NavigationProgres
         NavigationState.PLANNED -> ExternalMapCopy.READY
         NavigationState.NAVIGATING -> ExternalMapCopy.heading(target, app)
         NavigationState.ARRIVING ->
-            if (isAwayAgain(progress, targetDistanceMeters)) ExternalMapCopy.wasNear(target) else ExternalMapCopy.arriving(target)
+            if (mayBeAwayAgain(progress, targetDistanceMeters)) ExternalMapCopy.wasNear(target) else ExternalMapCopy.arriving(target)
         NavigationState.DWELLING -> ExternalMapCopy.staying(target)
         NavigationState.NEXT_STOP -> if (plan.dwellMinutes > 0) ExternalMapCopy.LEAVE_NOW else ExternalMapCopy.reached(target)
         NavigationState.COMPLETED -> ExternalMapCopy.FINISHED
@@ -99,9 +100,9 @@ internal fun overlayText(plan: TourPlan, progress: NavigationProgress, targetDis
     } else {
         targetDistanceMeters?.let(CommonCopy::distance) ?: ExternalMapCopy.WAITING_LOCATION
     }
-    val isAwayAgain = isAwayAgain(progress, targetDistanceMeters)
+    val isAway = mayBeAwayAgain(progress, targetDistanceMeters)
     val status = when (progress.state) {
-        NavigationState.ARRIVING -> if (isAwayAgain) ExternalMapCopy.STATUS_WAS_NEAR else ExternalMapCopy.STATUS_ARRIVING
+        NavigationState.ARRIVING -> if (isAway) ExternalMapCopy.STATUS_WAS_NEAR else ExternalMapCopy.STATUS_ARRIVING
         NavigationState.DWELLING -> ExternalMapCopy.STAYING
         NavigationState.NEXT_STOP -> if (plan.dwellMinutes > 0) ExternalMapCopy.STATUS_NEXT else ExternalMapCopy.STATUS_REACHED
         else -> ExternalMapCopy.plannedBy(app)
@@ -112,7 +113,7 @@ internal fun overlayText(plan: TourPlan, progress: NavigationProgress, targetDis
         summary = summary,
         status = status,
         ball = when (progress.state) {
-            NavigationState.ARRIVING -> if (isAwayAgain) ExternalMapCopy.BALL_CONFIRM else ExternalMapCopy.BALL_ARRIVED
+            NavigationState.ARRIVING -> if (isAway) ExternalMapCopy.BALL_CONFIRM else ExternalMapCopy.BALL_ARRIVED
             NavigationState.NEXT_STOP -> ExternalMapCopy.BALL_LEAVE
             else -> "$legNumber/$legCount"
         },

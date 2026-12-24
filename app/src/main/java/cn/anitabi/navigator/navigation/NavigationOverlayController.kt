@@ -16,7 +16,6 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.security.AppSettingsStore
-import cn.anitabi.navigator.ui.design.SECOND_TAP_MILLIS
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -50,6 +49,12 @@ internal class NavigationOverlayController(
     private var docking: ValueAnimator? = null
     private var density = screen.density
     private var fontScale = context.resources.configuration.fontScale
+
+    /** Folded and opened, the window has something else at every spot. */
+    private val formRest = TapRest()
+
+    /** The main button offers the next step as soon as one is done, or when the user comes near a place. */
+    private val stepRest = TapRest()
 
     val isShowing: Boolean get() = window != null
 
@@ -87,7 +92,7 @@ internal class NavigationOverlayController(
 
     private fun attach(): Boolean {
         val shown = layout ?: store.restore().also { layout = it }
-        val root = OverlayRoot(context).apply {
+        val root = OverlayRoot(context, formRest).apply {
             elevation = screen.dp(ELEVATION_DP).toFloat()
             clipToOutline = true
             visibility = rootVisibility()
@@ -134,6 +139,7 @@ internal class NavigationOverlayController(
         val root = window?.root ?: return
         val metricsChanged = rescaleAfterDensityChange()
         val form = layout?.form ?: return
+        formRest.show(form, SystemClock.uptimeMillis())
         val palette = overlayPalette(context, settings.appearance())
         if (metricsChanged || content == null || form != builtForm || palette != builtPalette) {
             content = NavigationOverlayViews(context, screen, palette, actions).build(form, root)
@@ -142,7 +148,12 @@ internal class NavigationOverlayController(
             shownSide = null
         }
         showSide()
-        trip?.let { content?.show(overlayText(it.plan, it.progress, it.targetDistanceMeters)) }
+        trip?.let { showTrip(it) }
+    }
+
+    private fun showTrip(shown: Trip) {
+        stepRest.show(externalTripStep(shown.progress) to shown.progress.legIndex, SystemClock.uptimeMillis())
+        content?.show(overlayText(shown.plan, shown.progress, shown.targetDistanceMeters))
     }
 
     private fun showSide() {
@@ -233,10 +244,7 @@ internal class NavigationOverlayController(
     }
 
     private fun changeLayout(change: (NavigationOverlayLayout) -> NavigationOverlayLayout) {
-        val before = layout ?: return
-        val after = change(before)
-        layout = after
-        if (after.form != before.form) window?.root?.rest()
+        layout = change(layout ?: return)
         saveLayout()
         refresh()
     }
@@ -317,7 +325,8 @@ internal class NavigationOverlayController(
 
     private val actions = object : NavigationOverlayActions {
         override fun onStep() = withTrip { plan, progress ->
-            externalTripStep(progress)?.let { openHandoff(it, plan, progress) }
+            val step = externalTripStep(progress)
+            if (step != null && stepRest.isOver(SystemClock.uptimeMillis())) openHandoff(step, plan, progress)
         }
 
         override fun onPause() {
@@ -356,20 +365,12 @@ internal class NavigationOverlayController(
     }
 }
 
-/**
- * What the floating window is made in. Just after it was folded or opened the second of two quick taps
- * finds something else under the finger than the first, so for that moment no finger gets through.
- */
-private class OverlayRoot(context: Context) : FrameLayout(context) {
-    private var restsUntilMillis = 0L
+/** What the floating window is made in. No finger that comes down before [rest] is over gets through. */
+private class OverlayRoot(context: Context, private val rest: TapRest) : FrameLayout(context) {
     private var isResting = false
 
-    fun rest() {
-        restsUntilMillis = SystemClock.uptimeMillis() + SECOND_TAP_MILLIS
-    }
-
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) isResting = event.eventTime < restsUntilMillis
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) isResting = !rest.isOver(event.eventTime)
         return isResting || super.dispatchTouchEvent(event)
     }
 }

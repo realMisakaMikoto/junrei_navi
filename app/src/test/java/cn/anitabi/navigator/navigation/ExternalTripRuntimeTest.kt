@@ -96,6 +96,18 @@ class ExternalTripRuntimeTest {
     }
 
     @Test
+    fun `almost there does not come back when the position of one who walked on is lost`() {
+        val near = ExternalTripState(NavigationProgress(trip.id, state = NavigationState.ARRIVING), targetDistanceMeters = 5_000.0)
+        val underground = running(near.progress).copy(isLocationStale = true)
+
+        val shown = externalTripRuntime(underground, trip, near, isRunning = true)
+        assertEquals(ExternalMapCopy.wasNear(externalTripTarget(trip, near.progress)), shown.instruction)
+        assertEquals("第 1 段 · 共 2 段 · ${ExternalMapCopy.WAITING_LOCATION}", navigationStatusLine(trip, shown))
+        val readAgain = externalTripRuntime(NavigationRuntimeState(), trip, ExternalTripState(near.progress), isRunning = true)
+        assertEquals("after Android ended the app", shown.instruction, readAgain.instruction)
+    }
+
+    @Test
     fun `nobody looks for the position while a trip is paused`() {
         val before = NavigationRuntimeState().withFix(here, accuracyMeters = 5.0)
         val onTheWay = NavigationProgress(trip.id, state = NavigationState.NAVIGATING)

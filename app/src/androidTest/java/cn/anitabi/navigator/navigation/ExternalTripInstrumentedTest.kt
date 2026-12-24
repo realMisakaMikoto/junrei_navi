@@ -158,6 +158,9 @@ class ExternalTripInstrumentedTest {
             delay(2_000L)
             val left = checkNotNull(tripNotification()) { "the notification is gone" }
             assertEquals(reason, left.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+            // Opened it shows the whole sentence, and never its age: it was put up when the trip began.
+            assertEquals(reason, left.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString())
+            assertFalse(left.extras.getBoolean(Notification.EXTRA_SHOW_WHEN))
             assertEquals(listOf(ExternalMapCopy.RESUME, ExternalMapCopy.END), left.actions.map { it.title.toString() })
             assertEquals(true, repository.get(MAP_APP_TRIP)?.progress?.isPaused)
 

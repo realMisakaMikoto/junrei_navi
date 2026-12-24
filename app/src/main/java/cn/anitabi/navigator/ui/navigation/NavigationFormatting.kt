@@ -14,7 +14,7 @@ import cn.anitabi.navigator.core.navigation.legAhead
 import cn.anitabi.navigator.core.navigation.startComingLast
 import cn.anitabi.navigator.core.navigation.legEndsByTimetable
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
-import cn.anitabi.navigator.navigation.isAwayAgain
+import cn.anitabi.navigator.navigation.mayBeAwayAgain
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
@@ -231,7 +231,9 @@ private fun stateLabel(plan: TourPlan, state: NavigationRuntimeState): String? {
     return when (progress.state) {
         // One that was stopped half way has set out long ago, and the list of trips says so as well.
         NavigationState.PLANNED -> NavigationCopy.STATE_PLANNED.takeIf { StoredTourV2.from(plan, progress).isUnstarted }
-        NavigationState.ARRIVING -> NavigationCopy.STATE_ARRIVING.takeUnless { isAwayAgain(progress, state.currentTargetDistanceMeters) }
+        NavigationState.ARRIVING -> NavigationCopy.STATE_ARRIVING.takeUnless {
+            plan.externalMap != null && mayBeAwayAgain(progress, state.currentTargetDistanceMeters)
+        }
         NavigationState.DWELLING -> NavigationCopy.STATE_DWELLING
         NavigationState.NEXT_STOP -> NavigationCopy.STATE_NEXT_STOP
         else -> null

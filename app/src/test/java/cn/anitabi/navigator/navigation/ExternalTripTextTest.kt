@@ -50,15 +50,20 @@ class ExternalTripTextTest {
     fun `whoever came near and is far away again is not told that they are almost there`() {
         val near = progress(NavigationState.ARRIVING)
 
-        listOf(null, 20.0, 300.0).forEach { distance ->
+        listOf(20.0, 300.0).forEach { distance ->
+            val text = overlayText(plan(), near, distance)
             assertEquals("快到 一号 了，到达后请确认", externalTripInstruction(plan(), near, distance))
-            assertEquals(ExternalMapCopy.STATUS_ARRIVING, overlayText(plan(), near, distance).status)
+            assertEquals(ExternalMapCopy.STATUS_ARRIVING, text.status)
+            assertEquals(ExternalMapCopy.BALL_ARRIVED, text.ball)
         }
-        val far = overlayText(plan(), near, targetDistanceMeters = 380.0)
-        assertEquals("刚才到过 一号 附近，去过了请确认到达", externalTripInstruction(plan(), near, targetDistanceMeters = 380.0))
-        assertEquals(ExternalMapCopy.STATUS_WAS_NEAR, far.status)
-        assertEquals(ExternalMapCopy.BALL_CONFIRM, far.ball)
-        assertEquals("they may well have been there", ExternalMapCopy.CONFIRM_ARRIVAL, far.step)
+        // In a train or a building no position comes in, and they may be anywhere.
+        listOf(null, 380.0).forEach { distance ->
+            val text = overlayText(plan(), near, distance)
+            assertEquals("刚才到过 一号 附近，去过了请确认到达", externalTripInstruction(plan(), near, distance))
+            assertEquals(ExternalMapCopy.STATUS_WAS_NEAR, text.status)
+            assertEquals(ExternalMapCopy.BALL_CONFIRM, text.ball)
+            assertEquals("they may well have been there", ExternalMapCopy.CONFIRM_ARRIVAL, text.step)
+        }
         assertEquals(
             "one who never came near is still on the way",
             "前往 一号，路线由 Google 地图规划",
@@ -99,7 +104,7 @@ class ExternalTripTextTest {
 
     @Test
     fun `folded into the ball the window still says when the user is needed`() {
-        val balls = NavigationState.entries.associateWith { overlayText(plan(), progress(it), targetDistanceMeters = null).ball }
+        val balls = NavigationState.entries.associateWith { overlayText(plan(), progress(it), targetDistanceMeters = 20.0).ball }
 
         assertEquals(ExternalMapCopy.BALL_ARRIVED, balls[NavigationState.ARRIVING])
         assertEquals("1/3", balls[NavigationState.DWELLING])

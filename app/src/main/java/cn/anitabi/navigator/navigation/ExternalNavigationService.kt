@@ -458,7 +458,7 @@ class ExternalNavigationService : Service() {
 
     private fun promote(): Boolean = AndroidLocationProvider.hasLocationPermission(this) && tryLocationForegroundPromotion(
         promote = {
-            val text = trip?.let { externalTripInstruction(it.plan, it.progress, it.state.targetDistanceMeters) } ?: ExternalMapCopy.READY
+            val text = trip?.let { externalTripInstruction(it.plan, it.progress, currentDistanceOf(it)) } ?: ExternalMapCopy.READY
             val notice = ExternalNotice(trip?.plan, trip?.progress, text)
             startForeground(NOTIFICATION_ID, notification(notice))
             notices.isUp(notice)
@@ -467,13 +467,20 @@ class ExternalNavigationService : Service() {
         onFailure = {},
     )
 
+    /** How far the next place is, while the position it was counted from still says where the user is. */
+    private fun currentDistanceOf(shown: Trip): Double? = shown.state.targetDistanceMeters.takeUnless { freshness.isStale }
+
     private fun notification(notice: ExternalNotice): Notification {
         val builder = NotificationCompat.Builder(this, NavigationService.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_navigation_notification)
             .setContentTitle(ExternalMapCopy.NOTIFICATION_TITLE)
             .setContentText(notice.text)
+            // What to do stands at the end of a sentence, which a long name of a place pushes out of the line.
+            .setStyle(NotificationCompat.BigTextStyle().bigText(notice.text))
             .setContentIntent(userVisibleActivityPendingIntent(this, REQUEST_APP, openAppIntent(this)))
             .setOngoing(true)
+            // It is put up once and stays for the whole way: its age would make it look forgotten.
+            .setShowWhen(false)
             .setOnlyAlertOnce(true)
             .setCategory(navigationNotificationCategory())
         val plan = notice.plan
