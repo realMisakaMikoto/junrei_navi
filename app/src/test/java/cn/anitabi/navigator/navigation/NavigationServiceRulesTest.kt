@@ -101,6 +101,15 @@ class NavigationServiceRulesTest {
     }
 
     @Test
+    fun `no turn is ahead any more once nobody follows the way`() {
+        val running = NavigationRuntimeState(plan = trip, instruction = "120 米后，左转", isRunning = true)
+        assertEquals("", navigationRuntimeAfterServiceEnded(running, "trip").instruction)
+
+        val stopped = NavigationRuntimeState(plan = trip, instruction = NavigationMessageCopy.STOPPED)
+        assertEquals("what was said of its end stays", stopped, navigationRuntimeAfterServiceEnded(stopped, "trip"))
+    }
+
+    @Test
     fun `no trip is still being ended once its service is gone`() {
         val over = NavigationRuntimeState(plan = trip, progress = NavigationProgress("trip", state = NavigationState.COMPLETED))
 

@@ -66,6 +66,13 @@ class NavigationNoticeTest {
     }
 
     @Test
+    fun `what Google writes below a turn does not follow it into the title`() {
+        val roadworks = left.copy(instruction = "${left.instruction}\n前方施工")
+        assertEquals("120 米后向左转，进入中山路", road.noticeAt(0, guidance = roadworks).title)
+        assertEquals("向左转，进入中山路", road.noticeAt(0, guidance = roadworks.copy(distanceMeters = null)).title)
+    }
+
+    @Test
     fun `without a fresh position nobody can say how far the turn is`() {
         assertEquals("向左转，进入中山路", road.noticeAt(0, guidance = left) { copy(isLocationStale = true) }.title)
         assertEquals("向左转，进入中山路", road.noticeAt(0, guidance = left.copy(distanceMeters = null)).title)

@@ -563,21 +563,29 @@ data class Guidance(
     /** How long the way is that [instruction] tells up to the turn, as AMap's words do; null when it tells the turn alone. */
     val wayMeters: Double? = null,
 ) {
+    /** The turn in the route service's own words; empty when it has none. */
+    val turnWords: String get() = instructionLines(instruction).firstOrNull().orEmpty()
+
+    /** What else there is to know, as roadworks or the side of the road the place is on. */
+    val moreWords: List<String> get() = instructionLines(instruction).drop(1)
+
     /** What to do at the turn itself; null when there are only words for the whole way to it. [arrival] tells that the place is reached. */
     internal fun atTurn(arrival: String): String? = when {
         turn == TurnKind.ARRIVE -> arrival
-        wayMeters == null && instruction.isNotBlank() -> instruction
+        wayMeters == null && turnWords.isNotEmpty() -> turnWords
         else -> turn?.let(GuidanceCopy::turn)
     }
 
     /**
      * One sentence for the voice. Words for a whole way hold its length and are right at its
-     * beginning; further on only the turn is still ahead.
+     * beginning; further on only the turn is still ahead. What else there is to know is on the
+     * screen, and only told with the last turn: then it says where to look for the place.
      */
     internal fun spoken(arrival: String = GuidanceCopy.turn(TurnKind.ARRIVE)): String {
-        val meters = distanceMeters?.takeIf { isInstructionAhead } ?: return instruction
+        if (!isInstructionAhead) return onOneLine(instruction)
+        val meters = distanceMeters ?: return turnWords
         val isWholeWayAhead = wayMeters != null && meters >= wayMeters * WHOLE_WAY_SHARE
-        val what = atTurn(arrival).takeUnless { isWholeWayAhead } ?: return instruction
+        val what = atTurn(arrival).takeUnless { isWholeWayAhead } ?: return turnWords
         return if (meters < MIN_ANNOUNCED_DISTANCE_METERS) what else NavigationMessageCopy.inDistance(CommonCopy.distance(meters), what)
     }
 
@@ -586,6 +594,13 @@ data class Guidance(
         const val WHOLE_WAY_SHARE = 0.8
     }
 }
+
+/** The lines of what a route service says of a step. The first is what to do; Google writes the rest below it. */
+private fun instructionLines(instruction: String): List<String> =
+    instruction.lines().map(String::trim).filter(String::isNotEmpty)
+
+/** All of what a route service says of a step, for where it stands or is heard as one sentence. */
+internal fun onOneLine(instruction: String): String = instructionLines(instruction).joinToString("，")
 
 /** A position and when it was known, on the clock the engine is driven by. */
 data class TimedLocation(val coordinate: GeoPoint, val atEpochMillis: Long)

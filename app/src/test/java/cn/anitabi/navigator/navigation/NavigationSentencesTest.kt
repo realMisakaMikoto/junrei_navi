@@ -101,6 +101,15 @@ class NavigationSentencesTest {
     }
 
     @Test
+    fun `the words of a walk stand on one line, also where Google writes several`() {
+        val trip = testTrip(TravelMode.TRANSIT, walkLeg("向南走", "左转\n 目的地在右侧", to = "神社"))
+        val lastTurn = trip.sentenceAt(0, NavigationState.NAVIGATING, stepIndex = 1)
+
+        assertEquals("左转，目的地在右侧", lastTurn.shown)
+        assertEquals("左转，目的地在右侧", lastTurn.spoken)
+    }
+
+    @Test
     fun `where a walk leads is said once, however many steps only name it again`() {
         val trip = testTrip(TravelMode.TRANSIT, walkLeg("步行至东站", "步行至东站"), walkLeg("步行至东站"), rideLeg(line, to = "神社"))
 

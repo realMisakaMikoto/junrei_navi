@@ -100,14 +100,12 @@ private fun roadBanner(plan: TourPlan, state: NavigationRuntimeState): Navigatio
             else -> NavigationBanner(BannerSign.Turn(null), null, state.instruction.ifBlank { GuidanceCopy.headTo(place) })
         }
     }
-    val words = guidance.instruction.lines().map(String::trim).filter(String::isNotEmpty)
     return NavigationBanner(
         sign = BannerSign.Turn(guidance.turn),
         // An old position no longer says how far the turn is.
         figure = guidance.distanceMeters?.takeUnless { state.isLocationStale }?.let(CommonCopy::distance),
-        text = if (guidance.turn == TurnKind.ARRIVE) GuidanceCopy.arriveAt(place) else words.firstOrNull() ?: guidance.turnInWords(),
-        // The first line is the turn. Google writes the rest below it.
-        more = words.drop(1),
+        text = if (guidance.turn == TurnKind.ARRIVE) GuidanceCopy.arriveAt(place) else guidance.turnWords.ifEmpty { guidance.turnInWords() },
+        more = guidance.moreWords,
         then = guidance.then,
     )
 }

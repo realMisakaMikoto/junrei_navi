@@ -7,6 +7,7 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
+import cn.anitabi.navigator.core.navigation.onOneLine
 import cn.anitabi.navigator.core.navigation.wayFrom
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
@@ -67,7 +68,7 @@ private fun transitSentence(plan: TourPlan, legIndex: Int, stepIndex: Int): Navi
     val goal = plan.walkGoalOf(way)
     val isTaxi = leg.mode == TravelMode.DRIVE
     val toGoal = if (isTaxi) GuidanceCopy.taxiTo(goal) else GuidanceCopy.walkTo(goal)
-    val words = leg.steps.getOrNull(stepIndex)?.instruction.orEmpty()
+    val words = onOneLine(leg.steps.getOrNull(stepIndex)?.instruction.orEmpty())
     val isBeginning = stepIndex == 0 && !plan.goesOnWithWalk(legIndex)
     return when {
         isTaxi || words.isBlank() || WORDS_WITHOUT_A_WAY.any(words::startsWith) ->

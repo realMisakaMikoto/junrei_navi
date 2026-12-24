@@ -84,6 +84,21 @@ class NavigationGuidanceTest {
     }
 
     @Test
+    fun `aloud a turn is told without what Google writes below it`() {
+        fun spokenAt(meters: Double?) = Guidance(TurnKind.LEFT, "左转，进入合成路\n可能有道路限制", meters).spoken()
+
+        assertEquals("120 米后，左转，进入合成路", spokenAt(120.0))
+        assertEquals("左转，进入合成路", spokenAt(12.0))
+        assertEquals("左转，进入合成路", spokenAt(null))
+    }
+
+    @Test
+    fun `with the last turn it is told which side of the road the place is on`() {
+        val lastTurn = Guidance(TurnKind.ARRIVE, "右转，进入合成路\r\n\n 目的地在左侧 ", distanceMeters = 60.0, isInstructionAhead = false)
+        assertEquals("右转，进入合成路，目的地在左侧", lastTurn.spoken())
+    }
+
+    @Test
     fun `a turn is told until it is made, for both services`() {
         listOf(MapProvider.GOOGLE, MapProvider.AMAP).forEach { provider ->
             // Google names a step by the turn at its start, AMap by the one at its end.
