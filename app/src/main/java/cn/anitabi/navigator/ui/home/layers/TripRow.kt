@@ -23,14 +23,16 @@ import androidx.compose.ui.unit.IntSize
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.TripCopy
+import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.RowGroup
 import cn.anitabi.navigator.ui.design.SettingRow
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.rememberLast
+import cn.anitabi.navigator.ui.sheet.footerLine
 
-private val ABOVE_TRIP_ROW = Space.s
+private val ABOVE_TRIP_ROW = Space.m
 private val BELOW_TRIP_ROW = Space.m
 
 /** How high the list and the row have to be together, so that the list keeps the room it needs. */
@@ -63,6 +65,7 @@ private fun TripRow(count: Int, hasRoom: Boolean, onOpen: () -> Unit) {
     val shown = rememberLast(count.takeIf { it > 0 }) ?: count
     AnimatedVisibility(
         visible = count > 0 && hasRoom,
+        modifier = Modifier.footerLine(LocalAppColors.current.hairline),
         enter = expandVertically(Motion.spatial(IntSize.VisibilityThreshold)) + fadeIn(Motion.fade()),
         exit = shrinkVertically(Motion.spatial(IntSize.VisibilityThreshold)) + fadeOut(Motion.fade()),
     ) {

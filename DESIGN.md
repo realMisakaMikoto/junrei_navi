@@ -139,7 +139,7 @@ This file records the implemented design. The implementation source is the `ui/d
 
 `AppColors` holds the surface and ink roles; `AnitabiTheme` maps them onto Material 3 roles so the two stock controls that remain (the date and time pickers) match. Components read `LocalAppColors` rather than copying literals.
 
-- **Surfaces:** `surface` for the card, pages and dialogs; `surfaceMuted` for the search capsule, notices, row groups and secondary fills; `surfaceStrong` for tracks, the handle and the circle of a stop that is done; `hairline` for the card's edge and the footer line.
+- **Surfaces:** `surface` for the card, pages and dialogs; `surfaceMuted` for the search capsule, notices, row groups and secondary fills; `surfaceStrong` for tracks, the handle and the circle of a stop that is done; `hairline` for the card's edge and the line above whatever is pinned below a list: a footer, or the row 行程 of a card that covers the map (`footerLine`).
 - **Ink:** `ink` for text and primary buttons, `inkMuted` for supporting text, `inkFaint` for hints, disabled text and the outline of a stop still ahead. Ink equals the marker artwork foreground (rgb 36,36,38 light / 243,241,238 dark), so markers and controls read as one system.
 - **Work colors:** taken from the work's data color, falling back to the existing `subjectColor`. If contrast against the card surface is below 3:1, the color is darkened or lightened in small steps. A chosen place shows a check in the work's color; rows are not tinted.
 - **Status:** `warning` for warning notices, `location` for the location dot.

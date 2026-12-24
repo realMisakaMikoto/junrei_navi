@@ -47,6 +47,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -107,6 +110,9 @@ private val SHEET_SHADOW = 24.dp
 
 /** How far the card keeps what it holds from its own edge. */
 private val SHEET_GUTTER = Space.xl
+
+/** The line between the list and what is pinned below it. */
+private val FOOTER_LINE = 1.dp
 
 /** How much of its list a half-open card shows at least, between its header and its footer: one row. */
 internal val LIST_PEEK = Size.rowMin
@@ -420,7 +426,16 @@ private fun ColumnScope.SheetHandle(detent: PanelDetent, heights: SheetHeights, 
 private fun SheetFooter(content: @Composable ColumnScope.() -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalAppColors.current
     Column(Modifier.fillMaxWidth().background(colors.surface)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
+        Box(Modifier.fillMaxWidth().height(FOOTER_LINE).background(colors.hairline))
         Column(modifier.fillMaxWidth().padding(top = Space.m, bottom = Space.l), content = content)
     }
+}
+
+/**
+ * The same line from edge to edge of the card, above a row that is pinned below the list and stands
+ * between the gutters. Without it the row reads as the last one of the list.
+ */
+internal fun Modifier.footerLine(color: Color): Modifier = drawBehind {
+    val gutter = SHEET_GUTTER.toPx()
+    if (size.height > 0f) drawRect(color, Offset(-gutter, 0f), size.copy(width = size.width + 2 * gutter, height = FOOTER_LINE.toPx()))
 }
