@@ -95,7 +95,9 @@ class ExternalNavigationService : Service() {
                     throw exception
                 } catch (exception: Exception) {
                     val message = navigationFailureMessage(exception)
-                    if (reply == null) report(message, tripNeedOf(exception)) else reply.failed(message)
+                    // A page of the handoff shows the answer itself. Whoever changed the later places shows none.
+                    if (reply == null || intent?.action == ACTION_RELOAD) report(message, tripNeedOf(exception))
+                    reply?.failed(message)
                     // Started again by Android, which had ended the app. The user is in the map app and would not notice.
                     if (intent?.action == null) NavigationRestoreReceiver.offerWayBack(this@ExternalNavigationService)
                 }

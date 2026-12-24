@@ -171,6 +171,36 @@ class ExternalTripInstrumentedTest {
         }
     }
 
+    /** With the location off the trip goes on by taps, but it cannot begin again with other places. */
+    @Test
+    fun aTripThatStopsOverAChangeToItsLaterPlacesSaysWhy() = runBlocking {
+        assumeTrue("No command turns the location off here", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+        val planned = plan(MAP_APP_TRIP).copy(externalMap = ExternalMapApp.GOOGLE_MAPS)
+        repository.save(planned)
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            ContextCompat.startForegroundService(
+                application,
+                ExternalNavigationService.intent(application, ExternalNavigationService.ACTION_START, MAP_APP_TRIP),
+            )
+            await("the trip did not begin") { isGuided(MAP_APP_TRIP) }
+            shell("cmd location set-location-enabled false")
+            val shorter = planned.copy(orderedPoints = planned.orderedPoints.dropLast(1), legs = planned.legs.dropLast(1))
+            val progress = checkNotNull(repository.get(MAP_APP_TRIP)?.progress)
+            assertTrue(repository.saveActiveEditIfCurrent(planned, progress, shorter, progress))
+
+            assertEquals(TourReloadResult.FAILED, ServiceGuidance(application).reload(shorter))
+
+            val state = NavigationRuntime.state.value
+            assertFalse(state.isRunning)
+            assertEquals(navigationFailureMessage(LocationServicesDisabledException()), state.errorMessage)
+            assertEquals("the card has to lead to the switch", TripNeed.LOCATION_SWITCH, state.needs)
+        } finally {
+            shell("cmd location set-location-enabled true")
+            scenario.close()
+        }
+    }
+
     /** Android starts the service again by itself after it had ended the app. The user is in the map app then. */
     @Test
     fun aTripThatAndroidCannotTakeUpAgainLeavesAWayBack() = runBlocking {
