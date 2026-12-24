@@ -5,6 +5,7 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.navigation.ActiveTourEditUiState
 import cn.anitabi.navigator.ui.copy.FutureStopsCopy
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.a
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.b
@@ -53,6 +54,15 @@ class LaterStopsTest {
         assertFalse("on the way back", canEdit(back, NavigationState.NAVIGATING, legIndex = 1, offered = listOf(another)))
         val waiting = trip.copy(legs = emptyList())
         assertFalse("before the route", canEdit(waiting, NavigationState.DWELLING, legIndex = -1, offered = listOf(another)))
+    }
+
+    @Test
+    fun `every later stop can be moved but a chosen end`() {
+        val stops = listOf(a, b, another)
+        assertEquals(0..2, ActiveTourEditUiState(futurePoints = stops).movableStops())
+        assertEquals("the others change places in front of it", 0..1, ActiveTourEditUiState(futurePoints = stops, fixedEndPointId = "c").movableStops())
+        assertTrue("it stays where it is", ActiveTourEditUiState(futurePoints = listOf(another), fixedEndPointId = "c").movableStops().isEmpty())
+        assertTrue(ActiveTourEditUiState().movableStops().isEmpty())
     }
 
     @Test

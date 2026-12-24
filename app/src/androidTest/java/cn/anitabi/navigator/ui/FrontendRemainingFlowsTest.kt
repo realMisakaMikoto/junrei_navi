@@ -216,8 +216,8 @@ class FrontendRemainingFlowsTest {
             // One place is behind the user, so the numbers go on from there.
             composeRule.onNode(hasText("2") and hasText(plan.orderedPoints.first().name)).assertExists()
             composeRule.onNode(hasText("3") and hasText(fixedEnd.name)).assertExists()
-            composeRule.onAllNodes(hasText(DELETE) and isEnabled()).assertCountEquals(1)
-            composeRule.onAllNodes(hasText(DELETE) and !isEnabled()).assertCountEquals(1)
+            // The chosen end has nothing to press.
+            composeRule.onAllNodes(hasText(DELETE)).assertCountEquals(1)
             composeRule.onNode(isDialog()).captureFrontendReview("future-editor-fixed-end", nativeWindow = true)
             composeRule.onNode(hasText(DELETE) and isEnabled()).performScrollTo().performClick()
             composeRule.runOnIdle {

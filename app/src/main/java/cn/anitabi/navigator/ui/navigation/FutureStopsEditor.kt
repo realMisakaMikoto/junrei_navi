@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -20,7 +20,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -42,12 +41,16 @@ import cn.anitabi.navigator.ui.design.InkDialog
 import cn.anitabi.navigator.ui.design.InkProgress
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
+import cn.anitabi.navigator.ui.design.ReorderHandle
+import cn.anitabi.navigator.ui.design.ReorderState
+import cn.anitabi.navigator.ui.design.ReorderableRow
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.StopMark
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.TimelineRow
 import cn.anitabi.navigator.ui.design.isLargeText
+import cn.anitabi.navigator.ui.design.rememberReorderState
 import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.layers.Thumb
 
@@ -72,6 +75,7 @@ internal fun FutureStopsEditor(
     onSave: () -> Unit,
 ) {
     val list = rememberLazyListState()
+    val rowKeys = remember(state.futurePoints) { state.futurePoints.map(PilgrimagePoint::rowKey) }
     var placesShown by rememberSaveable { mutableIntStateOf(PLACES_AT_ONCE) }
     // They come all at once, each with its distance, instead of changing places under the finger.
     val places = remember(state) { if (state.metersFromRoute == null) emptyList() else state.addablePoints }
@@ -82,10 +86,10 @@ internal fun FutureStopsEditor(
         onDismissRequest = { if (!state.isSaving) onDismiss() },
         title = { Text(FutureStopsCopy.TITLE) },
         text = {
-            StayWhenReordered(list, state.futurePoints)
+            val reorder = rememberReorderState(list, rowKeys, state.movableStops()) { from, to -> onMove(from, to - from) }
             LazyColumn(Modifier.fillMaxWidth(), list) {
                 item(key = "news") { EditorNews(state.isSaving, state.errorMessage) }
-                laterStops(state, onMove, onRemove)
+                laterStops(state, reorder, onRemove)
                 placesToAdd(places, placesShown, state, onAdd, onMore = { placesShown += PLACES_AT_ONCE })
             }
         },
@@ -104,19 +108,11 @@ internal fun FutureStopsEditor(
     )
 }
 
-/**
- * A lazy list keeps its first row in sight by its key, so it would run after that row when another
- * one is moved in front of it, and the moved one would be gone. Here the two just change places.
- */
-@Composable
-private fun StayWhenReordered(list: LazyListState, stops: List<PilgrimagePoint>) {
-    val seen = remember { arrayOf(stops) }
-    SideEffect {
-        val isReordered = seen[0] != stops && seen[0].size == stops.size
-        if (isReordered) list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
-        seen[0] = stops
-    }
-}
+private val PilgrimagePoint.rowKey: String get() = "stop $id"
+
+/** The places in the order that may be moved: all but a chosen end, which stays last. */
+internal fun ActiveTourEditUiState.movableStops(): IntRange =
+    if (futurePoints.lastOrNull()?.id == fixedEndPointId) 0 until futurePoints.lastIndex else futurePoints.indices
 
 /** The one line above the list: what cannot be changed, that the change is being saved, or why it was not. */
 @Composable
@@ -137,47 +133,66 @@ private fun EditorNews(isSaving: Boolean, error: String?) {
     }
 }
 
-private fun LazyListScope.laterStops(state: ActiveTourEditUiState, onMove: (Int, Int) -> Unit, onRemove: (String) -> Unit) {
+private fun LazyListScope.laterStops(state: ActiveTourEditUiState, reorder: ReorderState, onRemove: (String) -> Unit) {
     if (state.futurePoints.isEmpty()) {
         item(key = "empty") {
             Text(FutureStopsCopy.EMPTY, rowMotion(), LocalAppColors.current.inkMuted, style = MaterialTheme.typography.bodyLarge)
         }
     }
-    itemsIndexed(state.futurePoints, key = { _, point -> "stop ${point.id}" }) { index, _ ->
-        LaterStopRow(state, index, onMove, onRemove, rowMotion())
+    itemsIndexed(state.futurePoints, key = { _, point -> point.rowKey }) { index, _ ->
+        LaterStopRow(state, index, reorder, onRemove)
     }
 }
 
+/**
+ * One of the later stops: the handle or a long press lifts it under the finger, and each tap on
+ * 上移 or 下移 moves it on by one place, however the others change places under the finger.
+ */
 @Composable
-private fun LaterStopRow(
+private fun LazyItemScope.LaterStopRow(
     state: ActiveTourEditUiState,
     index: Int,
-    onMove: (Int, Int) -> Unit,
+    reorder: ReorderState,
     onRemove: (String) -> Unit,
-    modifier: Modifier,
 ) {
-    val stops = state.futurePoints
-    val stop = stops[index]
-    val isFixedEnd = stop.id == state.fixedEndPointId
-    val isBeforeFixedEnd = stops.getOrNull(index + 1)?.id == state.fixedEndPointId
-    val canChange = !isFixedEnd && !state.isSaving
+    val stop = state.futurePoints[index]
+    val movable = state.movableStops()
+    val isFixedEnd = index !in movable
+    val canMoveUp = !state.isSaving && !isFixedEnd && index - 1 in movable
+    val canMoveDown = !state.isSaving && !isFixedEnd && index + 1 in movable
     val place = placeNameOf(stop.name)
-    TimelineRow(
-        number = state.firstNumber + index,
-        mark = StopMark.AHEAD,
-        first = index == 0,
-        last = index == stops.lastIndex,
-        modifier = modifier.semantics(mergeDescendants = true) {},
-    ) {
-        Column(Modifier.weight(1f).padding(top = Space.s)) {
-            PlaceWords(place.name, listOfNotNull(place.work, FutureStopsCopy.FIXED_END.takeIf { isFixedEnd }))
-            // The first of them begins where the name does.
-            FlowRow(Modifier.offset(x = -Space.m)) {
-                TextAction(FutureStopsCopy.UP, { onMove(index, -1) }, enabled = canChange && index > 0)
-                TextAction(FutureStopsCopy.DOWN, { onMove(index, 1) }, enabled = canChange && index < stops.lastIndex && !isBeforeFixedEnd)
-                TextAction(CommonCopy.REMOVE, { onRemove(stop.id) }, enabled = canChange)
+    ReorderableRow(stop.rowKey, reorder, enabled = canMoveUp || canMoveDown) { inTheAir ->
+        TimelineRow(
+            number = state.firstNumber + index,
+            mark = StopMark.AHEAD,
+            // Nothing joins a stop in the air to the ones it passes.
+            first = inTheAir || index == 0,
+            last = inTheAir || index == state.futurePoints.lastIndex,
+            modifier = Modifier.semantics(mergeDescendants = true) {},
+        ) {
+            Column(Modifier.weight(1f).padding(vertical = Space.s)) {
+                PlaceWords(place.name, listOfNotNull(place.work, FutureStopsCopy.FIXED_END.takeIf { isFixedEnd }))
+                if (!isFixedEnd) StopActions(stop, reorder, canMoveUp, canMoveDown, onRemove.takeUnless { state.isSaving })
             }
+            ReorderHandle(enabled = canMoveUp || canMoveDown, isLocked = isFixedEnd)
         }
+    }
+}
+
+/** [onRemove] is null while nothing may be changed. */
+@Composable
+private fun StopActions(
+    stop: PilgrimagePoint,
+    reorder: ReorderState,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onRemove: ((String) -> Unit)?,
+) {
+    // The first of them begins where the name does.
+    FlowRow(Modifier.offset(x = -Space.m)) {
+        TextAction(FutureStopsCopy.UP, { reorder.tapArrow(stop.rowKey, -1) }, enabled = canMoveUp)
+        TextAction(FutureStopsCopy.DOWN, { reorder.tapArrow(stop.rowKey, 1) }, enabled = canMoveDown)
+        TextAction(CommonCopy.REMOVE, { onRemove?.invoke(stop.id) }, enabled = onRemove != null)
     }
 }
 

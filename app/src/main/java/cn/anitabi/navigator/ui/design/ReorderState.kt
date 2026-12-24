@@ -129,10 +129,19 @@ internal class ReorderState(
     /** Takes what the list shows now. Answers whether these are the same rows in another order. */
     fun update(places: Map<Any, Int>, allowed: IntRange, onMove: (Int, Int) -> Unit): Boolean {
         val isReordered = places != this.places && places.keys == this.places.keys
+        if (places.keys != this.places.keys) startAgainWith(places)
         this.places = places
         this.allowed = allowed
         this.onMove = onMove
         return isReordered
+    }
+
+    /** With a row more or less the others have new places, and another one lies at the spot of the last tap. */
+    private fun startAgainWith(places: Map<Any, Int>) {
+        forgetTap()
+        val row = held ?: return
+        val place = places[row.key]
+        if (place == null) held = null else row.place = place
     }
 
     /** Takes a row in the hand, unless another finger holds one already. */

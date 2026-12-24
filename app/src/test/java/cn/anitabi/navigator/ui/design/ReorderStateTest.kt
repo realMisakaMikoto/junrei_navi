@@ -530,6 +530,48 @@ class ReorderStateTest {
         }
     }
 
+    /** The row that has come to lie at the spot of the last tap was never moved, and its arrow means itself. */
+    @Test
+    fun onceARowHasGoneOrComeAnArrowMovesItsOwnRow() {
+        val moves = mutableListOf<Pair<Int, Int>>()
+        val state = ReorderState(rows(1), 24f, 720f, 8f)
+        fun show(vararg keys: String) {
+            keys.forEachIndexed { place, key -> state.add(key, RowPlacement().apply { placed(place * 100f, 100) }) }
+            state.update(keys.withIndex().associate { (place, key) -> key to place }, keys.indices) { from, to -> moves += from to to }
+        }
+        show("a", "b", "c", "d")
+        state.tapArrow("b", 1)
+        show("a", "c", "b", "d")
+        show("a", "b", "d")
+        // It lies where the first tap was made, and so does c in what follows.
+        state.tapArrow("b", 1)
+        show("a", "d", "b")
+        show("a", "c", "d", "b")
+        state.tapArrow("c", 1)
+        assertEquals(listOf(1 to 2, 1 to 2, 1 to 2), moves)
+    }
+
+    /** A second finger can take out a row while the first one carries another, or that one itself. */
+    @Test
+    fun aRowInTheHandGoesOnFromItsNewPlaceOnceAnotherIsGone() {
+        val rows = rows(5)
+        val moves = mutableListOf<Pair<Int, Int>>()
+        fun show(vararg keys: String) =
+            rows.state.update(keys.withIndex().associate { (place, key) -> key to place }, keys.indices) { from, to -> moves += from to to }
+        rows.state.lift("c")
+        show("b", "c", "d", "e")
+        rows.state.nudge("d", 1)
+        assertEquals("one row is in the hand", emptyList<Pair<Int, Int>>(), moves)
+        rows.state.drop("c")
+        rows.state.nudge("c", 1)
+        assertEquals(listOf(1 to 2), moves)
+
+        rows.state.lift("d")
+        show("b", "c", "e")
+        assertFalse(rows.state.isAloft("d"))
+        assertTrue("the hand is free again", rows.state.lift("c"))
+    }
+
     /** A screen reader names the row it moves, so there is nothing to guess. */
     @Test
     fun aScreenReaderMovesTheRowItNames() = runTest {
