@@ -3,9 +3,14 @@ package cn.anitabi.navigator.ui.planner
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.PlannerDraft
+import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
+import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.ui.search.SearchViewModel
@@ -136,6 +141,46 @@ class ChangedSavedTripTest {
         assertEquals("1::b", draft.startPointId)
         assertEquals("1::a", draft.fixedEndPointId)
         assertEquals(EndPolicy.FIXED, draft.endPolicy)
+    }
+
+    @Test
+    fun `a trip by road has no time of departure, so with other places and by transit it leaves now`() = runTest(dispatcher) {
+        for (isRouted in listOf(true, false)) {
+            viewModel.configure(work, placesNorthOf(35.0, "1::a", "1::b", "1::c"))
+            generate()
+            if (isRouted) planAgain() else viewModel.prepareReplan(fixture.stored(requireNotNull(fixture.state.plan).id))
+
+            val home = home()
+            home.togglePoint("1::c")
+            viewModel.restoreDraft(requireNotNull(home.preparePlanner()))
+            advanceUntilIdle()
+            viewModel.setMode(TravelMode.TRANSIT)
+
+            assertEquals(TransitTimeMode.NOW, fixture.state.transitTimeMode)
+        }
+    }
+
+    @Test
+    fun `a round that ends where it began keeps both ends when it was planned again on the way`() = runTest(dispatcher) {
+        val (a, b) = placesNorthOf(35.0, "1::a", "1::b")
+        val end = a.copy(id = "1::end")
+        val round = listOf(a, b, end)
+        val trip = TourPlan(
+            id = "round", anime = work, selectedPoints = round.reversed(), orderedPoints = round, legs = emptyList(),
+            mode = TravelMode.WALK, objective = RouteObjective.FASTEST, endPolicy = EndPolicy.FIXED,
+            estimatedDurationSeconds = 0.0, attribution = emptyList(), initialStart = a.coordinate, isOrderByHand = true,
+        )
+        fixture.position = { b.coordinate }
+        val reached = NavigationProgress("round", completedPointIds = linkedSetOf(a.id, b.id), state = NavigationState.PLANNED)
+        viewModel.prepareReplan(fixture.store(trip, reached))
+        generate()
+
+        home().selectDiscoveryPoints(work, listOf(PilgrimagePoint("d", "Place d", GeoPoint(35.04, 139.0))))
+        advanceUntilIdle()
+
+        assertEquals("1::a", draft.startPointId)
+        assertEquals("1::end", draft.fixedEndPointId)
+        assertEquals(listOf("1::a", "1::b", "1::d", "1::end"), draft.manualOrderPointIds)
     }
 
     private class PlannedAgain(val draftId: String?, val trip: SavedTour)

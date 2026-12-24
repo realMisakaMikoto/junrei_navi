@@ -8,6 +8,11 @@ import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.data.repository.PlannerDraftRead
+import cn.anitabi.navigator.ui.copy.CommonCopy
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -16,11 +21,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
@@ -64,6 +71,37 @@ class GeneratedTripTest {
     }
 
     @Test
+    fun `a trip that was stored just as its planning was taken back has its places all the same`() = runTest(dispatcher) {
+        viewModel.configure(Anime(1, "TEST_ONLY"), places)
+        fixture.dao.onWritten = viewModel::cancelPlanning
+        viewModel.generate()
+        advanceUntilIdle()
+
+        assertNull("Nobody waits for the route any more", fixture.state.plan)
+        val kept = fixture.repository.getSavedTours().single().plan
+        assertEquals("Walked from the list of trips, they are done with", kept.id, fixture.drafts.state.value.draft?.generatedTourId)
+    }
+
+    @Test
+    fun `places name their trip on the phone too when it was taken back just as it was stored`() = runTest(dispatcher) {
+        viewModel.configure(Anime(1, "TEST_ONLY"), places)
+        advanceUntilIdle()
+        val slowPhone = CompletableDeferred<Unit>()
+        fixture.dao.onWritten = {
+            fixture.draftStorage.gate = slowPhone
+            viewModel.cancelPlanning()
+        }
+        viewModel.generate()
+        runCurrent()
+        slowPhone.complete(Unit)
+        runCurrent()
+
+        val written = fixture.draftStorage.read() as PlannerDraftRead.Loaded
+        val kept = fixture.repository.getSavedTours().single().plan
+        assertEquals("The app may be closed any moment", kept.id, written.envelope.draft?.generatedTourId)
+    }
+
+    @Test
     fun `walking a finished trip again keeps the old one as a record`() = runTest(dispatcher) {
         val walked = fixture.store(
             trip("walked"),
@@ -95,8 +133,25 @@ class GeneratedTripTest {
     }
 
     @Test
-    fun `an opened trip that was not planned again stays when an old copy of it ends`() = runTest(dispatcher) {
-        viewModel.configureSaved(fixture.store(trip("open")))
+    fun `places of an opened trip are done with once it is walked on its old route`() = runTest(dispatcher) {
+        fixture.position = { places.last().coordinate }
+        val stopped = NavigationProgress("open", completedPointIds = setOf("a", "b"), state = NavigationState.PLANNED)
+        viewModel.prepareReplan(fixture.store(trip("open"), stopped))
+        fixture.routes.failure = ApiException.Network(IOException())
+        viewModel.generate()
+        advanceUntilIdle()
+        assertNotNull(fixture.state.errorMessage)
+
+        fixture.completedTours += "open"
+        fixture.drafts.completeGeneratedTour("open", NavigationState.COMPLETED)
+        advanceUntilIdle()
+        assertNull(fixture.drafts.state.value.draft)
+    }
+
+    @Test
+    fun `places of a finished trip that is opened stay to be planned`() = runTest(dispatcher) {
+        val walked = NavigationProgress("open", completedPointIds = setOf("a", "b", "c"), state = NavigationState.COMPLETED)
+        viewModel.configureSaved(fixture.store(trip("open"), walked))
         advanceUntilIdle()
 
         fixture.completedTours += "open"
@@ -104,6 +159,57 @@ class GeneratedTripTest {
         advanceUntilIdle()
         assertEquals("open", fixture.drafts.state.value.draft?.sourceTourId)
     }
+
+    @Test
+    fun `names loaded while the planner is open reach its list and the trip`() = runTest(dispatcher) {
+        viewModel.configure(Anime(1, "TEST_ONLY"), places.map { it.copy(name = CommonCopy.NAME_NOT_LOADED) })
+        advanceUntilIdle()
+        val draftId = requireNotNull(fixture.state.draftId)
+        fixture.drafts.supplementPointNames(draftId, mapOf("a" to "Shrine"))
+        advanceUntilIdle()
+        assertEquals("Shrine", fixture.state.selectedPoints.first().name)
+
+        val answer = CompletableDeferred<Unit>().also { fixture.routes.gate = it }
+        viewModel.generate()
+        runCurrent()
+        fixture.drafts.supplementPointNames(draftId, mapOf("b" to "Bridge", "c" to "Harbour"))
+        answer.complete(Unit)
+        advanceUntilIdle()
+
+        val plan = requireNotNull(fixture.state.plan)
+        assertEquals(listOf("Shrine", "Bridge", "Harbour"), plan.orderedPoints.map { it.name })
+        assertEquals(plan, fixture.stored(plan.id).plan)
+        assertEquals(plan.selectedPoints, fixture.stored(plan.id).storedTour.selectedPoints)
+    }
+
+    @Test
+    fun `names that come once the trip is stored are on screen with its route`() = runTest(dispatcher) {
+        fun shownNames() = listOf(fixture.state.draftOrder, fixture.state.plan?.orderedPoints).map { places -> places?.map { it.name } }
+        val nameless = places.map { it.copy(name = CommonCopy.NAME_NOT_LOADED) }
+        val saved = trip("open").copy(selectedPoints = nameless, orderedPoints = nameless, initialStart = far)
+        fixture.dao.onWritten = {
+            fixture.drafts.supplementPointNames(requireNotNull(fixture.state.draftId), mapOf("a" to "Shrine", "b" to "Bridge"))
+        }
+        val opened: List<suspend () -> Unit> = listOf(
+            { viewModel.configure(Anime(1, "TEST_ONLY"), nameless) },
+            // Planned again from where the user is by now, a saved trip is stored anew as well.
+            { viewModel.prepareReplan(fixture.store(saved)) },
+        )
+        fixture.position = { near }
+        for (open in opened) {
+            open()
+            viewModel.generate()
+            advanceUntilIdle()
+            assertEquals(List(2) { listOf("Shrine", "Bridge", CommonCopy.NAME_NOT_LOADED) }, shownNames())
+
+            fixture.drafts.supplementPointNames(requireNotNull(fixture.state.draftId), mapOf("c" to "Harbour"))
+            advanceUntilIdle()
+            assertEquals(List(2) { listOf("Shrine", "Bridge", "Harbour") }, shownNames())
+        }
+    }
+
+    private val near = GeoPoint(35.0, 139.0)
+    private val far = GeoPoint(35.0, 139.02)
 
     private fun trip(id: String) = TourPlan(
         id = id, anime = Anime(1, "TEST_ONLY"), selectedPoints = places, orderedPoints = places, legs = emptyList(),

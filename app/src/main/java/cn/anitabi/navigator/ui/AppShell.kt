@@ -148,7 +148,8 @@ fun AppShell(
             plannerViewModel.dropPreviewOfStartedTrip()
             // Last, so that the planner opens with places that are still chosen.
             val draftId = searchViewModel.preparePlanner() ?: return@launch
-            controller.open(AppRoutes.planner(draftId))
+            // Another page that was opened while the places were stored stays in front.
+            if (controller.currentDestination?.route == AppRoutes.HOME) controller.open(AppRoutes.planner(draftId))
         }
     }
     val openNavigation: () -> Unit = {

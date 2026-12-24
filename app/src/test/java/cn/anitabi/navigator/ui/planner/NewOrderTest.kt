@@ -28,6 +28,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -164,6 +165,46 @@ class NewOrderTest {
         assertTrue(fixture.drafts.completeGeneratedTour(plan.id, NavigationState.COMPLETED))
         assertNull("Once it is walked they are done with", fixture.drafts.state.value.draft)
         assertEquals(asked, fixture.routes.requests)
+    }
+
+    @Test
+    fun `a new order taken back just as it was stored leaves no route of the old one to start`() = runTest(dispatcher) {
+        viewModel.configure(ANIME, places)
+        viewModel.generate()
+        advanceUntilIdle()
+        val id = requireNotNull(fixture.state.plan).id
+        viewModel.moveDraft(1, 2)
+        val order = fixture.state.draftOrder
+        fixture.dao.onWritten = viewModel::cancelPlanning
+        viewModel.applyManualOrder()
+        advanceUntilIdle()
+
+        assertEquals("The write was done by then", order, fixture.stored(id).plan.orderedPoints)
+        assertNull("Started, the trip would go another way than this route", fixture.state.plan)
+        assertEquals(order, fixture.state.draftOrder)
+        assertTrue(fixture.state.manualOrderRequested && fixture.state.canGenerate)
+        assertEquals("The places are those of this trip", id, fixture.drafts.state.value.draft?.generatedTourId)
+    }
+
+    @Test
+    fun `asked for once more just as it was stored, a new order leaves no route of the old one either`() = runTest(dispatcher) {
+        viewModel.configure(ANIME, places)
+        viewModel.generate()
+        advanceUntilIdle()
+        viewModel.moveDraft(1, 2)
+        val order = fixture.state.draftOrder
+        fixture.dao.onWritten = {
+            viewModel.cancelPlanning()
+            fixture.routes.failure = ApiException.NoRoute()
+            viewModel.applyManualOrder()
+        }
+        viewModel.applyManualOrder()
+        advanceUntilIdle()
+
+        assertNotNull(fixture.state.errorMessage)
+        assertNull("Put back, its places would start a trip that goes another way", fixture.state.plan)
+        assertEquals(order, fixture.state.draftOrder)
+        assertTrue(fixture.state.canGenerate)
     }
 
     @Test

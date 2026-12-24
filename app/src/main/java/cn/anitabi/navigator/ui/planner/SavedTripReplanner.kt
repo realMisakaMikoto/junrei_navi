@@ -42,7 +42,8 @@ internal class SavedTripReplanner(
     private val locationProvider: CurrentLocationProvider,
     private val clock: PlanningClock,
 ) {
-    suspend fun replan(saved: SavedTour): ReplannedTrip {
+    /** [looks] are the places of the trip with the names and pictures known once the route has come. */
+    suspend fun replan(saved: SavedTour, looks: () -> List<PilgrimagePoint>): ReplannedTrip {
         val progress = saved.currentProgress()
         val timed = withTimeAhead(saved.withoutRoute(), isRideGone = saved.plan.missedRide(clock.instant()) != null)
         val routed = when {
@@ -52,10 +53,11 @@ internal class SavedTripReplanner(
         }
         // The answer may arrive after the user has moved on; nothing of it is kept then.
         currentCoroutineContext().ensureActive()
-        if (!keep(saved, routed.plan, progress)) throw ConcurrentTourUpdateException()
+        val plan = routed.plan.withLooksOf(looks())
+        if (!keep(saved, plan, progress)) throw ConcurrentTourUpdateException()
         return ReplannedTrip(
             saved = requireNotNull(repository.get(saved.storedTour.id)),
-            plan = routed.plan,
+            plan = plan,
             notices = listOfNotNull(timed.notice, routed.notice),
         )
     }
@@ -160,7 +162,13 @@ private fun SavedTour.withoutRoute(): TourPlan =
 
 /** The trip for a map app when no route service helps; null when it is over and there is nowhere left to go. */
 internal fun SavedTour.forMapApp(): TourPlan? =
-    currentProgress().takeUnless { it.isOver }?.let { withoutRoute().withVisitedStopsFirst(it).forExternalMap() }
+    progressForMapApp().takeUnless { it.isOver }?.let { withoutRoute().withVisitedStopsFirst(it).forExternalMap() }
+
+/** As far as the user really got: a start that was only counted is still to be reached with a map app. */
+internal fun SavedTour.progressForMapApp(): NavigationProgress {
+    val progress = currentProgress()
+    return if (progress.placesReached(storedTour).isEmpty()) progress.copy(completedPointIds = emptySet()) else progress
+}
 
 /** Places the user really got to: a start that was only ticked off when the trip began is none. */
 internal fun NavigationProgress.placesReached(stored: StoredTourV2): Set<String> {

@@ -4,6 +4,7 @@ import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.PlannerDraft
 import cn.anitabi.navigator.core.model.StoredTourV2
+import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.images.samePlanningPoints
@@ -104,7 +105,7 @@ internal fun SavedTour.toUiState(zone: ZoneId, clock: Clock): PlannerUiState {
         endPolicy = storedTour.endPolicy,
         startPointId = storedTour.startPointId,
         fixedEndPointId = storedTour.fixedEndPointId,
-        transitTimeMode = trip.transitTimeMode,
+        transitTimeMode = trip.chosenTimeMode(),
         transitDate = time.toLocalDate(),
         transitTime = time.toLocalTime(),
         transitZoneId = zone.id,
@@ -118,53 +119,74 @@ internal fun SavedTour.toUiState(zone: ZoneId, clock: Clock): PlannerUiState {
 }
 
 /**
- * The settings for walking this trip once more as a new one: the places in the order they were
- * visited in, from the same place if it began at one, and from wherever the user is if not.
+ * The settings for walking this trip once more as a new one: the places in the order its page lists
+ * them, from the same place if it began at one, and from wherever the user is if not.
  */
 internal fun SavedTour.toUiStateAgain(zone: ZoneId, clock: Clock): PlannerUiState {
     val filled = toUiState(zone, clock)
-    val places = storedTour.selectedPoints.associateBy(PilgrimagePoint::id)
-    val visited = storedTour.completedPointIds.mapNotNull(places::get)
-    val order = (visited + filled.draftOrder).distinctBy(PilgrimagePoint::id)
-    // A route planned again on the way no longer names the place the trip began at.
-    val startId = storedTour.startPointId ?: storedTour.selectedPoints.firstOrNull { it.coordinate == storedTour.start }?.id
+    // Planned again on the way, a trip no longer names the place it began at, or names another one at that very spot.
+    val startId = filled.draftOrder.firstOrNull()?.takeIf { it.coordinate == storedTour.start }?.id
     val time = LocalDateTime.of(filled.transitDate, filled.transitTime).atZone(zone)
     return filled.copy(
         startPointId = startId,
         useCurrentLocation = startId == null,
-        fixedEndPointId = storedTour.fixedEndPointId ?: order.lastOrNull { it.id != startId }?.id,
+        fixedEndPointId = storedTour.fixedEndPointId ?: filled.draftOrder.lastOrNull { it.id != startId }?.id,
         transitTimeMode = if (time.toInstant() < clock.instant()) TransitTimeMode.NOW else filled.transitTimeMode,
-        draftOrder = order,
         manualOrderRequested = true,
     )
 }
 
 /**
- * The draft of a saved trip after that trip changed, as when it was planned again from another
- * start. The next launch compares the two and opens the trip only while they agree.
+ * This draft as the planner opens it. One that was opened from a trip follows [saved], that trip as it is by now:
+ * the app may have been closed just as it was planned again. Null when the two no longer are the same trip.
  */
+internal fun PlannerDraft.openedFrom(saved: SavedTour?): PlannerDraft? =
+    if (saved == null) takeIf { sourceTourId == null } else following(saved.storedTour).takeIf { it.matchesSavedInputs(saved) }
+
+/** The draft of a saved trip after that trip changed, as when it was planned again from another start. */
 internal fun PlannerDraft.following(stored: StoredTourV2): PlannerDraft = copy(
     savedStart = stored.start,
     startPointId = stored.startPointId,
     fixedEndPointId = stored.fixedEndPointId,
     manualOrderPointIds = stored.wholeOrder(),
-    transitTimeMode = stored.toUnresolvedPlan().transitTimeMode,
+    transitTimeMode = stored.toUnresolvedPlan().chosenTimeMode(),
 )
 
+/**
+ * When the user wanted to leave. The record of a trip by road names a time of departure as well, but nobody
+ * chose one: with that a new trip of its places would leave at a time that has passed.
+ */
+internal fun TourPlan.chosenTimeMode(): TransitTimeMode =
+    if (mode == TravelMode.TRANSIT) transitTimeMode else TransitTimeMode.NOW
+
+/** The same trip with the names and pictures its [places] have by now: they may come later than the places. */
+internal fun TourPlan.withLooksOf(places: List<PilgrimagePoint>): TourPlan =
+    copy(selectedPoints = selectedPoints.withLooksOf(places), orderedPoints = orderedPoints.withLooksOf(places))
+
+/** The page with its [places] as they are known by now, in the list and in the route that is there already. */
+internal fun PlannerUiState.withLooksOf(places: List<PilgrimagePoint>): PlannerUiState =
+    copy(selectedPoints = places, draftOrder = draftOrder.withLooksOf(places), plan = plan?.withLooksOf(places))
+
+private fun List<PilgrimagePoint>.withLooksOf(places: List<PilgrimagePoint>): List<PilgrimagePoint> {
+    val byId = places.associateBy(PilgrimagePoint::id)
+    return map { byId[it.id] ?: it }
+}
+
 /** Whether this draft still says the same as the trip it was opened from. */
-internal fun PlannerDraft.matchesSavedInputs(saved: SavedTour): Boolean {
+private fun PlannerDraft.matchesSavedInputs(saved: SavedTour): Boolean {
     val stored = saved.storedTour
     val anchor = saved.plan.transitAnchorTime?.takeIf { mode == TravelMode.TRANSIT }?.let {
         OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.of(transitZoneId))
     }
-    // Road plans retain the model's legacy DEPART_AT default without having a transit anchor.
-    val scheduleMatches = mode != TravelMode.TRANSIT || transitTimeMode == TransitTimeMode.NOW ||
+    val timeMatches = transitTimeMode == TransitTimeMode.NOW ||
         anchor != null && anchor.toLocalDate() == LocalDate.parse(transitDate) && anchor.toLocalTime() == LocalTime.parse(transitTime)
+    // The time of departure in an older draft of a trip by road means nothing.
+    val scheduleMatches = mode != TravelMode.TRANSIT || transitTimeMode == saved.plan.transitTimeMode && timeMatches
     return sourceTourId == stored.id && selectedAnimes.map(Anime::subjectId) == stored.selectedAnimes.map(Anime::subjectId) &&
         selectedPoints.samePlanningPoints(stored.selectedPoints) && manualOrderPointIds == stored.wholeOrder() &&
         savedStart == stored.start && startPointId == stored.startPointId && mode == stored.mode &&
         objective == stored.objective && endPolicy == stored.endPolicy && fixedEndPointId == stored.fixedEndPointId &&
-        dwellMinutesInput == stored.dwellMinutes.toString() && transitTimeMode == saved.plan.transitTimeMode && scheduleMatches &&
+        dwellMinutesInput == stored.dwellMinutes.toString() && scheduleMatches &&
         transitRoutingPreference == stored.transitRoutingPreference && transitTravelModes == stored.transitTravelModes
 }
 

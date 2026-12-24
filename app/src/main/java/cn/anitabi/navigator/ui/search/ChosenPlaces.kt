@@ -38,10 +38,12 @@ private fun PlannerDraft.withWork(pointId: String): String =
 
 /**
  * The settings of a saved trip for a new one: its draft only shows that trip, which stays as it is.
- * A trip that did not begin at one of its places begins where the user is again.
+ * A trip that did not begin at one of its places begins where the user is again. Planned again on
+ * the way, it no longer names the place it began at, or names another one at that very spot.
  */
 internal fun PlannerDraft.asNewTrip(): PlannerDraft {
-    val start = startPointId ?: selectedPoints.firstOrNull { it.coordinate == savedStart }?.id
+    val atStart = selectedPoints.filter { it.coordinate == savedStart }.mapTo(hashSetOf(), PilgrimagePoint::id)
+    val start = manualOrderPointIds.firstOrNull(atStart::contains)
     return copy(
         draftId = UUID.randomUUID().toString(),
         startPointId = start,

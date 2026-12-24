@@ -85,7 +85,7 @@ class PlannerRecoveryProvider : ContentProvider() {
             planner.setTransitSchedule(TransitTimeMode.DEPART_AT, LocalDate.of(2026, 10, 2), LocalTime.of(9, 45))
             planner.moveDraft(1, 2)
         }
-        check(planner.flushDraft() != null)
+        check(application.container.plannerDraftRepository.flush(planner.state.value.draftId))
         val expected = requireNotNull(application.container.plannerDraftRepository.state.value.draft)
         check(expected.manualOrderRequested && expected.manualOrderPointIds != expected.selectedPoints.map(PilgrimagePoint::id))
         withContext(Dispatchers.IO) {

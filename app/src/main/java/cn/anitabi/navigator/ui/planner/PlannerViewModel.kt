@@ -24,7 +24,6 @@ import cn.anitabi.navigator.data.images.samePlanningPoints
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.data.repository.PlannerDraftProblem
 import cn.anitabi.navigator.data.repository.PlannerDraftRepository
-import cn.anitabi.navigator.data.repository.PlannerDraftState
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.data.repository.samePlanningInputs
@@ -38,11 +37,13 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class PlannerViewModel(
     private val planner: TourPlanner,
@@ -63,6 +64,12 @@ class PlannerViewModel(
     private var restoreGeneration = 0L
     private var restoringDraftId: String? = null
     private var appliedDraftRevision = -1L
+
+    init {
+        draftRepository?.let { drafts ->
+            viewModelScope.launch { drafts.state.collect { state.value.draftId?.let { id -> keepsShowing(drafts, id) } } }
+        }
+    }
 
     // region Opening the planner
 
@@ -87,16 +94,12 @@ class PlannerViewModel(
         }
     }
 
-    /** The draft is on screen already and at most its pictures are new, so whatever runs may go on. */
+    /** The draft is on screen already and at most its names and pictures are new, so whatever runs may go on. */
     private fun keepsShowing(drafts: PlannerDraftRepository, draftId: String): Boolean {
         if (state.value.draftId != draftId || state.value.draftRecoveryError != null) return false
         val current = drafts.stateForUnchangedInputs(draftId, appliedDraftRevision) ?: return false
         appliedDraftRevision = current.revision
-        val places = current.draft?.selectedPoints.orEmpty()
-        val byId = places.associateBy(PilgrimagePoint::id)
-        mutableState.update { shown ->
-            shown.copy(selectedPoints = places, draftOrder = shown.draftOrder.map { byId[it.id] ?: it })
-        }
+        mutableState.update { it.withLooksOf(current.draft?.selectedPoints.orEmpty()) }
         return true
     }
 
@@ -107,13 +110,13 @@ class PlannerViewModel(
             ?: return showDraftProblem(loaded.problem ?: PlannerDraftProblem.MISSING)
         val saved = captured.sourceTourId?.let { repository.get(it) }
         if (!isCurrent()) return
-        val owned = drafts.stateForUnchangedInputs(draftId, loaded.revision)
-        val draft = owned?.draft
-        val isTripUnchanged = draft != null && if (saved == null) draft.sourceTourId == null else draft.matchesSavedInputs(saved)
-        if (draft == null || !isTripUnchanged) return showDraftProblem(PlannerDraftProblem.MISSING)
+        val draft = drafts.stateForUnchangedInputs(draftId, loaded.revision)?.draft?.openedFrom(saved)
+            ?: return showDraftProblem(PlannerDraftProblem.MISSING)
         restoredTour = saved
-        appliedDraftRevision = owned.revision
+        if (saved != null) drafts.update(draftId) { it.following(saved.storedTour) }
+        appliedDraftRevision = drafts.state.value.revision
         mutableState.value = draft.toUiState(saved).withTransitProvider()
+        if (saved != null) linkDraftTo(saved)
     }
 
     private fun showDraftProblem(problem: PlannerDraftProblem) {
@@ -150,19 +153,15 @@ class PlannerViewModel(
         val filled = saved.toUiState(planningClock.zoneOf(saved.storedTour.selectedPoints), clock)
             .copy(restoredTourId = saved.storedTour.id, errorMessage = saved.replanObstacle())
         startOver(filled.withProgressOf(saved), saved.storedTour.selectedAnimes, saved)
+        linkDraftTo(saved)
     }
 
     /**
-     * Fills the planner with a saved trip and returns the draft that holds it. A draft that could
-     * not be stored is still in memory and still planned; the home screen says it was not kept.
+     * Fills the planner with a saved trip, to be planned as soon as it is on screen, and returns the draft that
+     * holds it. One that could not be stored is in memory all the same; the home screen says it was not kept.
      */
-    suspend fun prepareSavedDraft(saved: SavedTour): String? {
-        configureSaved(saved)
-        return keepDraft()
-    }
-
-    /** As [prepareSavedDraft], and asks for the route as soon as the planner is on screen. */
     suspend fun prepareReplan(saved: SavedTour): String? {
+        draftRepository?.awaitLoaded() // Before that a draft cannot name its trip.
         configureSaved(saved)
         mutableState.update { it.copy(isReplanRequested = saved.replanObstacle() == null) }
         return keepDraft()
@@ -180,13 +179,6 @@ class PlannerViewModel(
         val id = state.value.draftId ?: return null
         draftRepository?.flush(id)
         return id.takeIf { state.value.draftId == it }
-    }
-
-    suspend fun flushDraft(): String? {
-        val id = state.value.draftId ?: return null
-        if (draftRepository?.flush(id) == true) return id
-        mutableState.update { it.withError(DraftCopy.SAVE_FAILED, PlannerProblem.SAVE) }
-        return null
     }
 
     /** The draft comes first: a trip that gives none leaves the planner with what it had. */
@@ -218,10 +210,11 @@ class PlannerViewModel(
     }
 
     private suspend fun matchingDraftRevision(inputs: PlannerUiState): Long? {
-        val stored: PlannerDraftState = draftRepository?.awaitLoaded() ?: return null
+        val stored = draftRepository?.awaitLoaded() ?: return null
         val draft = stored.draft ?: return null
-        if (draft.draftId != inputs.draftId || draft.displayAnime != inputs.anime || !draft.selectedPoints.samePlanningPoints(inputs.selectedPoints)) return null
-        return stored.revision.takeIf { inputs.toDraft(draft).withValidEndpointOrder().samePlanningInputs(draft) }
+        val isOnScreen = draft.draftId == inputs.draftId && draft.displayAnime == inputs.anime &&
+            draft.selectedPoints.samePlanningPoints(inputs.selectedPoints)
+        return stored.revision.takeIf { isOnScreen && inputs.toDraft(draft).withValidEndpointOrder().samePlanningInputs(draft) }
     }
 
     /**
@@ -234,6 +227,11 @@ class PlannerViewModel(
         if (revision == null || !drafts.linkGeneratedTour(id, revision, tourId)) return
         appliedDraftRevision = drafts.state.value.revision
         drafts.flush(id)
+    }
+
+    /** The places of an opened trip are done with once it is walked, also on its old route. A finished one was walked before. */
+    private fun linkDraftTo(saved: SavedTour) {
+        if (!saved.currentProgress().isOver) linkDraftTo(saved.storedTour.id)
     }
 
     /** The places on the home screen are those of the trip on screen, and are done with once it is walked. */
@@ -362,13 +360,19 @@ class PlannerViewModel(
         }
     }
 
-    /** Stores a trip planned from [inputs], lets their draft name it, and shows it. */
+    /**
+     * Stores a trip planned from [inputs], lets their draft name it, and shows it. Taken back while it is
+     * written it stays stored, so the rest is done all the same.
+     */
     private suspend fun keepNewTrip(plan: TourPlan, inputs: PlannerUiState, draftRevision: Long?, isCurrent: () -> Boolean) {
         if (!isCurrent()) return
-        val kept = storing { repository.saveGenerated(plan) }
-        if (!isCurrent()) return
-        linkSavedGeneration(inputs, draftRevision, kept.id)
-        if (isCurrent()) mutableState.update { it.withPlan(kept) }
+        withContext(NonCancellable) {
+            val kept = storing { repository.saveGenerated(plan.withLooksOf(state.value.selectedPoints)) }
+            // The route still on screen then is not the one the trip would be started with.
+            if (!isCurrent()) mutableState.update { if (it.plan?.id == kept.id) it.withoutPlan() else it }
+            linkSavedGeneration(inputs, draftRevision, kept.id)
+            if (isCurrent()) mutableState.update { it.withPlan(kept).withLooksOf(it.selectedPoints) }
+        }
     }
 
     private fun replan(held: SavedTour) {
@@ -382,7 +386,7 @@ class PlannerViewModel(
             val saved = repository.get(held.storedTour.id)?.takeIf { it.replanObstacle() == null } ?: throw ConcurrentTourUpdateException()
             if (!isCurrent()) return@launchPlanning
             if (saved != held) follow(saved)
-            val replanned = replanner.replan(saved)
+            val replanned = replanner.replan(saved, looks = { state.value.selectedPoints })
             if (isCurrent()) showSavedRoute(replanned)
         }
     }
@@ -390,22 +394,24 @@ class PlannerViewModel(
     /** Shows the new route of a saved trip. The card lists every place, also those the route leaves behind. */
     private fun showSavedRoute(replanned: ReplannedTrip) {
         follow(replanned.saved)
-        mutableState.update { it.withPlan(replanned.plan, replanned.notices).copy(draftOrder = it.draftOrder) }
+        mutableState.update {
+            it.withPlan(replanned.plan, replanned.notices).copy(draftOrder = it.draftOrder).withLooksOf(it.selectedPoints)
+        }
     }
 
     /** Lets the planner and its draft say the same as the record of the trip. */
     private fun follow(saved: SavedTour) {
-        val trip = saved.storedTour.toUnresolvedPlan()
+        val trip = saved.storedTour.toUnresolvedPlan().withLooksOf(state.value.selectedPoints)
         restoredTour = saved
         mutableState.update {
-            it.copy(draftOrder = trip.orderedPoints, transitTimeMode = trip.transitTimeMode).withProgressOf(saved)
+            it.copy(draftOrder = trip.orderedPoints, transitTimeMode = trip.chosenTimeMode()).withProgressOf(saved)
         }
         val id = state.value.draftId ?: return
         val drafts = draftRepository ?: return
         restoreGeneration += 1
         drafts.update(id) { it.following(saved.storedTour) }
         appliedDraftRevision = drafts.state.value.revision
-        if (!saved.currentProgress().isOver) linkDraftTo(saved.storedTour.id)
+        linkDraftTo(saved)
     }
 
     /** Takes the offered trip for a map app: it is saved and previewed like any other plan. */
@@ -415,10 +421,11 @@ class PlannerViewModel(
         if (current.isLoading || current.isRestoringDraft) return
         launchPlanning({ plan }) { isCurrent ->
             val saved = restoredTour ?: return@launchPlanning keepNewTrip(plan, current, matchingDraftRevision(current), isCurrent)
-            val progress = plan.continueAfterVisitedStops(saved.currentProgress())
-            if (!storing { repository.saveReplannedIfCurrent(saved, plan, progress) }) throw ConcurrentTourUpdateException()
-            val kept = requireNotNull(repository.get(plan.id))
-            if (isCurrent()) showSavedRoute(ReplannedTrip(kept, plan, notices = emptyList()))
+            val named = plan.withLooksOf(state.value.selectedPoints)
+            val progress = named.continueAfterVisitedStops(saved.progressForMapApp())
+            if (!storing { repository.saveReplannedIfCurrent(saved, named, progress) }) throw ConcurrentTourUpdateException()
+            val kept = requireNotNull(repository.get(named.id))
+            if (isCurrent()) showSavedRoute(ReplannedTrip(kept, named, notices = emptyList()))
         }
     }
 
@@ -461,17 +468,7 @@ class PlannerViewModel(
         if (!isStillAhead) clearPlan()
     }
 
-    fun clearPlan() {
-        mutableState.update {
-            if (it.isLoading) it
-            else it.copy(
-                plan = null,
-                draftOrder = if (it.manualOrderRequested) it.draftOrder else emptyList(),
-                orderChanged = false,
-                notices = emptyList(),
-            ).withoutRouteError()
-        }
-    }
+    fun clearPlan() = mutableState.update { if (it.isLoading) it else it.withoutPlan() }
 
     /**
      * Runs one planning request. Another request, an edit or closing the page outdates it: [block]
