@@ -55,6 +55,19 @@ object TransitRefreshPolicy {
     }
 
     /**
+     * Whether a trip that was stopped on the way and goes on at [progress] needs another ride than
+     * it was planned with: the one it was stopped on has got there by now, or the one ahead has left.
+     * What comes after the next place does not count, because that is planned again after the stay.
+     */
+    fun isRideGone(plan: TourPlan, progress: NavigationProgress, nowEpochMillis: Long): Boolean {
+        if (plan.mode != TravelMode.TRANSIT) return false
+        val way = plan.wayFrom(plan.legToGoOnWith(progress))
+        val ride = way.firstNotNullOfOrNull(TourLeg::transit) ?: return false
+        val lastMoment = if (way.first().transit != null) ride.arrivalTime else ride.departureTime
+        return lastMoment?.let(::timetableMillisOrNull)?.let { nowEpochMillis - it > MISSED_CONNECTION_GRACE_MILLIS } == true
+    }
+
+    /**
      * Where a transit route that is planned again starts. [lastUsableFix] is the last fix that at
      * least told the station; one from the last minute is where the user is. Without one the plan
      * says where they must be: at the end of a leg they finished, or at the start of the leg they

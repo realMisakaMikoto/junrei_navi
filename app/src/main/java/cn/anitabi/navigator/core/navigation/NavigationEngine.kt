@@ -82,14 +82,13 @@ class NavigationEngine(
     }
 
     /**
-     * A trip stopped during a stay is saved on the leg to the place it had reached. It goes on
-     * with the next leg, so the place is not headed for, nor stayed at, a second time. One that was
-     * reopened during that stay has no leg under way at all, and goes on with the first.
+     * A trip stopped during a stay is saved on the leg to the place it had reached, and goes on with
+     * the next one, see [legToGoOnWith]. One that was reopened during that stay has no leg under way
+     * at all, and goes on with the first.
      */
     fun start(): NavigationUpdate {
         require(progress.state == NavigationState.PLANNED) { "Only a planned tour can be started" }
-        var legIndex = progress.legIndex.coerceAtLeast(0)
-        while (plan.legs.getOrNull(legIndex)?.destinationPointId?.let { it in progress.completedPointIds } == true) legIndex++
+        val legIndex = plan.legToGoOnWith(progress)
         progress = when {
             legIndex == progress.legIndex -> progress.copy(state = NavigationState.NAVIGATING)
             legIndex > plan.legs.lastIndex ->
@@ -176,9 +175,9 @@ class NavigationEngine(
     }
 
     /**
-     * [holdsTimetable] says that a new route is being asked for because the timetable of this one
-     * no longer holds. Until it is here, that timetable must not move the trip on: the new route
-     * starts where the trip was when it was asked for, and would lead back.
+     * [holdsTimetable] says that the timetable of this route no longer holds. It must not move the
+     * trip on then: a new route that is asked for starts where the trip was at that moment, and would
+     * lead back; and where none was found, the user is not where the timetable has them.
      */
     fun onTick(nowEpochMillis: Long, holdsTimetable: Boolean = false): NavigationUpdate {
         freshness.onTime(nowEpochMillis)

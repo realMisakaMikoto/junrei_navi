@@ -6,7 +6,11 @@ import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.NavigationEngine
+import cn.anitabi.navigator.core.navigation.NavigationUpdate
+import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.core.routing.TourPlanner
 import cn.anitabi.navigator.core.routing.isExternalMapFailure
 import cn.anitabi.navigator.data.network.ApiException
@@ -18,11 +22,13 @@ import cn.anitabi.navigator.ui.planner.MemoryTourDao
 import cn.anitabi.navigator.ui.planner.PlanningClock
 import cn.anitabi.navigator.ui.planner.RecordedRoutes
 import cn.anitabi.navigator.ui.planner.placesNorthOf
+import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,6 +109,26 @@ class RemainingRouteTest {
     }
 
     @Test
+    fun `a stay that ran out while the app was closed ends with the way just planned, and not with another`() = runBlocking {
+        val rest = trip.copy(legs = listOf(walkLeg(to = "b")))
+        val endsNow = progress("a").copy(state = NavigationState.DWELLING, dwellingUntilEpochMillis = now.toEpochMilli())
+        suspend fun reopened(stay: NavigationProgress): NavigationUpdate {
+            val repository = afterRestart(stay)
+            val ready = requireNotNull(repository.readyToGuide(repository.saved(), now = now::toEpochMilli) { _, _ -> rest })
+            return NavigationEngine(ready.plan, ready.progress).onTick(now.toEpochMilli())
+        }
+
+        val onTheWay = reopened(endsNow)
+        assertEquals(NavigationState.NAVIGATING, onTheWay.progress.state)
+        assertEquals(0, onTheWay.progress.legIndex)
+        val byTransit = rest.copy(mode = TravelMode.TRANSIT)
+        assertFalse(TransitRefreshPolicy.shouldRefresh(byTransit, onTheWay.progress, onTheWay.targetPointId, now.toEpochMilli()))
+
+        val stayGoesOn = endsNow.copy(dwellingUntilEpochMillis = now.toEpochMilli() + 60_000L)
+        assertEquals(NavigationState.DWELLING, reopened(stayGoesOn).progress.state)
+    }
+
+    @Test
     fun `a trip deleted while its way is looked up does not come back`() = runBlocking {
         val repository = afterRestart(progress("a"))
 
@@ -155,6 +181,82 @@ class RemainingRouteTest {
         assertEquals(start, ready?.unseenStart)
         assertEquals(setOf("start"), ready?.progress?.completedPointIds)
     }
+
+    @Test
+    fun `a stopped trip whose train has left looks for the next one`() = runBlocking {
+        val repository = stoppedOnTheWayTo(trainAt("09:40"))
+        val nextTrain = byTrain(trainAt("10:20"))
+
+        val ready = repository.readyToGuide(repository.saved(), now = now::toEpochMilli) { _, progress ->
+            assertEquals(setOf("a"), progress.completedPointIds)
+            nextTrain
+        }
+
+        assertEquals(nextTrain, ready?.plan)
+        assertEquals("the new route is walked from its beginning", 0, ready?.progress?.legIndex)
+        assertEquals(false, ready?.hasOldTimes)
+        assertEquals(nextTrain, repository.saved().plan)
+    }
+
+    @Test
+    fun `when no other train is found it goes on by the old route and tells that`() = runBlocking {
+        val repository = stoppedOnTheWayTo(trainAt("09:40"))
+        val before = repository.saved()
+
+        val ready = repository.readyToGuide(before, now = now::toEpochMilli) { _, _ -> throw ApiException.Network(IOException()) }
+
+        assertEquals(before.plan, ready?.plan)
+        assertEquals(before.progress, ready?.progress)
+        assertEquals(true, ready?.hasOldTimes)
+    }
+
+    @Test
+    fun `whoever ends a trip while another train is looked for is not taken along by the old one`() {
+        val repository = runBlocking { stoppedOnTheWayTo(trainAt("09:40")) }
+
+        assertThrows(CancellationException::class.java) {
+            runBlocking { repository.readyToGuide(repository.saved(), now = now::toEpochMilli) { _, _ -> throw CancellationException() } }
+        }
+    }
+
+    @Test
+    fun `a train that is still to come is kept, and so is that of a trip under way`() = runBlocking {
+        suspend fun TourRepository.goOn() = readyToGuide(saved(), now = now::toEpochMilli) { _, _ -> error("Nobody asked for another train") }
+
+        val early = stoppedOnTheWayTo(trainAt("10:20"))
+        assertEquals(early.saved().plan, early.goOn()?.plan)
+        // A change of the later places is taken in while the user is on the way to a train that is late.
+        val underWay = stoppedOnTheWayTo(trainAt("09:40"), NavigationState.NAVIGATING)
+        assertEquals(underWay.saved().plan, underWay.goOn()?.plan)
+    }
+
+    @Test
+    fun `a trip nobody has set out on is led through its first place by the new route as well`() = runBlocking {
+        val start = PilgrimagePoint("start", "start", requireNotNull(trip.initialStart))
+        val fromAPlace = testTrip(TravelMode.TRANSIT, walkLeg(), rideLeg(trainAt("09:40"), to = "a")).let {
+            it.copy(selectedPoints = listOf(start) + it.selectedPoints, orderedPoints = listOf(start) + it.orderedPoints)
+        }
+        val repository = TourRepository(MemoryTourDao(), ApiHttpClient.defaultJson).also { it.save(fromAPlace) }
+        var asked: NavigationProgress? = null
+
+        repository.readyToGuide(repository.saved(), now = now::toEpochMilli) { plan, progress -> plan.also { asked = progress } }
+
+        assertEquals("it is still to be gone to", emptySet<String>(), asked?.completedPointIds)
+    }
+
+    /** From the place "a" on foot to [train], and by it to "b". */
+    private fun byTrain(train: TransitLegDetails): TourPlan =
+        testTrip(TravelMode.TRANSIT, walkLeg(to = "a"), walkLeg(), rideLeg(train, to = "b"))
+
+    private fun trainAt(clock: String) = ride(line = "中央线").copy(
+        departureTime = "2026-12-22T$clock:00+09:00",
+        arrivalTime = "2026-12-22T12:00:00+09:00",
+    )
+
+    private suspend fun stoppedOnTheWayTo(train: TransitLegDetails, state: NavigationState = NavigationState.PLANNED) =
+        TourRepository(MemoryTourDao(), ApiHttpClient.defaultJson).also {
+            it.save(byTrain(train), NavigationProgress(trip.id, legIndex = 1, state = state, completedPointIds = setOf("a")))
+        }
 
     private fun progress(vararg reached: String) =
         NavigationProgress(trip.id, state = NavigationState.NAVIGATING, completedPointIds = reached.toSet())

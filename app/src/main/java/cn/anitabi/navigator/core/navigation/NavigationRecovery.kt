@@ -49,6 +49,17 @@ private fun TourPlan.isBackAtStart(progress: NavigationProgress): Boolean {
     return isWalked && leg.destinationPointId == null && progress.legIndex == legs.lastIndex
 }
 
+/**
+ * Ends a stay whose time has run out by [nowEpochMillis], as it does while the app is closed: the way
+ * on that was planned just now leads away from it. Left to the clock the stay would end a second
+ * later, and the end of a stay has a transit route planned once more.
+ */
+internal fun NavigationProgress.withoutPastStay(nowEpochMillis: Long): NavigationProgress {
+    val isStayAhead = (dwellingUntilEpochMillis ?: nowEpochMillis) > nowEpochMillis
+    if (state != NavigationState.DWELLING || isStayAhead) return this
+    return copy(state = NavigationState.NEXT_STOP, dwellingUntilEpochMillis = null)
+}
+
 fun NavigationProgress.afterRouteRefresh(hasRemainingLegs: Boolean): NavigationProgress = copy(
     legIndex = when (state) {
         NavigationState.DWELLING, NavigationState.NEXT_STOP -> -1

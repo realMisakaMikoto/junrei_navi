@@ -24,6 +24,16 @@ internal fun TourPlan.stageOf(progress: NavigationProgress): TripStage = TripSta
 /** The legs from the one the user is on to the next place, or back to the start when none is left. */
 internal fun TourPlan.wayAhead(progress: NavigationProgress): List<TourLeg> = wayFrom(progress.legIndex)
 
+/**
+ * The leg a stopped trip goes on with: the one it was stopped on, or the next one where that led to
+ * a place it has reached. The place is not headed for, nor stayed at, a second time.
+ */
+internal fun TourPlan.legToGoOnWith(progress: NavigationProgress): Int {
+    val stoppedOn = progress.legIndex.coerceAtLeast(0)
+    val isBehind: (TourLeg) -> Boolean = { it.destinationPointId != null && it.destinationPointId in progress.completedPointIds }
+    return stoppedOn + legs.drop(stoppedOn).takeWhile(isBehind).size
+}
+
 /** As [wayAhead], from the leg at [legIndex]; empty after the last one. */
 internal fun TourPlan.wayFrom(legIndex: Int): List<TourLeg> {
     val ahead = legs.drop(legIndex.coerceAtLeast(0))

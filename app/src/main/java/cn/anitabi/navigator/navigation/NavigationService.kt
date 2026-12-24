@@ -62,6 +62,9 @@ class NavigationService : Service() {
 
     /** Where the trip was when the route could last not be planned again, until that no longer matters. */
     private var failedReroute: NavigationProgress? = null
+
+    /** Whether the trip was taken up again too late for its rides, and no others were found. */
+    private var hasOldTimes = false
     private lateinit var voice: NavigationVoice
     private var stopping = false
     private var navigationGeneration = 0L
@@ -167,6 +170,7 @@ class NavigationService : Service() {
         voice.startOver()
         lastTransitRefreshKey = null
         failedReroute = null
+        hasOldTimes = false
         val pendingSave = progressSaveJob
         loadJob = serviceScope.launch {
             previousLoad?.join()
@@ -226,7 +230,7 @@ class NavigationService : Service() {
             if (generation != navigationGeneration) return
             ActiveNavigationStore.set(this, saved.plan.id)
             plan = saved.plan
-            val ready = container.tourRepository.readyToGuide(saved, ::planRemaining)
+            val ready = container.tourRepository.readyToGuide(saved, planRest = ::planRemaining)
             if (generation != navigationGeneration) return
             if (ready == null) return showWithoutGuidance(tourId, generation)
             beginGuidance(ready, generation)
@@ -254,6 +258,8 @@ class NavigationService : Service() {
             loadedEngine.onTick(System.currentTimeMillis())
         }
         lastSavedProgress = progress
+        hasOldTimes = trip.hasOldTimes
+        failedReroute = firstUpdate.progress.takeIf { hasOldTimes }
         processUpdate(firstUpdate, generation)
         if (generation != navigationGeneration) return
         locationUpdates.start()
@@ -297,7 +303,7 @@ class NavigationService : Service() {
         ticker = serviceScope.launch {
             while (isActive && generation == navigationGeneration) {
                 delay(TICK_MILLIS)
-                val update = engine?.onTick(System.currentTimeMillis(), holdsTimetable = reroute?.isActive == true)
+                val update = engine?.onTick(System.currentTimeMillis(), holdsTimetable = hasOldTimes || reroute?.isActive == true)
                 processUpdate(update, generation)
             }
         }
@@ -483,6 +489,7 @@ class NavigationService : Service() {
         container.tourRepository.noteRuntimeProgress(newProgress)
         plan = newPlan
         engine = NavigationEngine(newPlan, newProgress)
+        hasOldTimes = false
         lastSavedProgress = newProgress
         // The hints are numbered from the start of a route, so this one has the numbers of the last.
         if (newPlan.mode == TravelMode.TRANSIT) voice.takeNewTimetable() else voice.startOver()

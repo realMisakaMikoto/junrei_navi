@@ -11,6 +11,11 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.navigation.ride
+import cn.anitabi.navigator.navigation.rideLeg
+import cn.anitabi.navigator.navigation.testTrip
+import cn.anitabi.navigator.navigation.walkLeg
+import java.time.OffsetDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -295,6 +300,34 @@ class TransitRefreshPolicyTest {
     }
 
     @Test
+    fun `a stopped trip has lost its ride once that got there or left without the user`() {
+        fun isRideGone(at: String, legIndex: Int, vararg reached: String) = TransitRefreshPolicy.isRideGone(
+            plan = dayOut,
+            progress = NavigationProgress(dayOut.id, legIndex, completedPointIds = reached.toSet()),
+            nowEpochMillis = OffsetDateTime.parse("2026-12-24T$at:00+09:00").toInstant().toEpochMilli(),
+        )
+
+        assertFalse("on the way to a train that is still to come", isRideGone("10:10", legIndex = 0))
+        assertFalse("trains are late at times", isRideGone("10:21", legIndex = 0))
+        assertTrue("it has left", isRideGone("10:23", legIndex = 0))
+        assertFalse("on the train", isRideGone("10:45", legIndex = 1))
+        assertTrue("the train has got there", isRideGone("12:30", legIndex = 1))
+        assertFalse("on foot to a place no train is waited for", isRideGone("23:00", legIndex = 2))
+        assertTrue("stopped at a place, the way goes on from there", isRideGone("16:03", legIndex = 2, "shrine"))
+        assertFalse(isRideGone("15:00", legIndex = 2, "shrine"))
+        assertFalse("nothing is left", isRideGone("23:00", legIndex = 9))
+    }
+
+    @Test
+    fun `without a time of its own no ride is gone, and on a road there is none`() {
+        val noon = OffsetDateTime.parse("2026-12-24T23:00:00+09:00").toInstant().toEpochMilli()
+        val untimed = dayOut.copy(legs = dayOut.legs.map { leg -> leg.copy(transit = leg.transit?.copy(departureTime = null, arrivalTime = null)) })
+
+        assertFalse(TransitRefreshPolicy.isRideGone(untimed, NavigationProgress(dayOut.id), noon))
+        assertFalse(TransitRefreshPolicy.isRideGone(dayOut.copy(mode = TravelMode.WALK), NavigationProgress(dayOut.id), noon))
+    }
+
+    @Test
     fun `after a stay that was reopened the way on is planned again, from where that plan starts`() {
         val plan = twoStopTransitPlan().let { it.copy(legs = it.legs.drop(1)) }
         val left = NavigationProgress(tourId = plan.id, legIndex = -1, state = NavigationState.NEXT_STOP, completedPointIds = setOf("stop"))
@@ -307,6 +340,16 @@ class TransitRefreshPolicyTest {
             TransitRefreshPolicy.origin(plan, left.copy(legIndex = 5), lastUsableFix = null, nowEpochMillis = NOW),
         )
     }
+
+    /** On foot to a train, by train, on foot to the shrine; from there on foot to a bus, and by bus to the harbour. */
+    private val dayOut = testTrip(
+        TravelMode.TRANSIT,
+        walkLeg(),
+        rideLeg(ride().copy(departureTime = "2026-12-24T10:20:00+09:00", arrivalTime = "2026-12-24T11:00:00+09:00")),
+        walkLeg(to = "shrine"),
+        walkLeg(),
+        rideLeg(ride().copy(departureTime = "2026-12-24T16:00:00+09:00", arrivalTime = "2026-12-24T16:30:00+09:00"), to = "harbour"),
+    )
 
     /** A ride to the place "stop", then a ride on to the place "next", with no time spent at either. */
     private fun twoStopTransitPlan(): TourPlan {
