@@ -97,7 +97,7 @@ internal fun SavedTripCard(
     var detent by rememberSaveable { mutableStateOf(PanelDetent.HALF) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = isSidePanel(maxWidth, maxHeight)
-        val slots = savedTripSlots(cardPlace(wide), maxHeight, LocalDensity.current.fontScale, header, buttons, body)
+        val slots = savedTripSlots(cardPlace(wide, maxHeight), maxHeight, LocalDensity.current.fontScale, header, buttons, body)
         SheetScaffold(
             detent = detent,
             onDetentChange = { detent = it },

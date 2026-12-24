@@ -12,11 +12,21 @@ internal enum class CardPlace {
     /** Below the map. It can be closed down to its header, and on the road it stays so. */
     BELOW_MAP,
 
+    /** The same in a low window, as in half a split screen, where the card and the next turn share what there is. */
+    BELOW_LOW_MAP,
+
     /** Beside the map, as tall as the window and never closed. */
     BESIDE_MAP,
 }
 
-internal fun cardPlace(isBesideMap: Boolean): CardPlace = if (isBesideMap) CardPlace.BESIDE_MAP else CardPlace.BELOW_MAP
+/** What a long turn and the closed card take one above the other, with the button for arriving and the one-time tip. */
+private val ROOM_FOR_TURN_AND_TIP = 540.dp
+
+internal fun cardPlace(isBesideMap: Boolean, windowHeight: Dp): CardPlace = when {
+    isBesideMap -> CardPlace.BESIDE_MAP
+    windowHeight < ROOM_FOR_TURN_AND_TIP -> CardPlace.BELOW_LOW_MAP
+    else -> CardPlace.BELOW_MAP
+}
 
 /** What is as high in every text size: the bars of the phone, the handle, the strip of map and the room around the buttons. */
 private val FRAME_HEIGHT = 160.dp
@@ -42,12 +52,12 @@ internal fun isTooLowForFooter(windowHeight: Dp, fontScale: Float, isInMapApp: B
 
 /** True on the road, where the card stays closed: what has to be seen all the same stands in its header. */
 internal fun showsHeaderOnly(plan: TourPlan, state: NavigationRuntimeState, place: CardPlace): Boolean =
-    place == CardPlace.BELOW_MAP && isGuided(state) && navigationKind(plan, state) == NavigationKind.ROAD
+    place != CardPlace.BESIDE_MAP && isGuided(state) && navigationKind(plan, state) == NavigationKind.ROAD
 
 /**
- * Whether the closed card has the one-time tip as well. In large text it would push the card up over
- * the map and the next turn, so there it waits in the open card.
+ * Whether the closed card has the one-time tip as well. In large text and in a low window it would push
+ * the card up over the map and the next turn, so there it waits in the open card.
  */
 @Composable
 internal fun showsTipInHeader(plan: TourPlan, state: NavigationRuntimeState, place: CardPlace): Boolean =
-    showsHeaderOnly(plan, state, place) && !isLargeText()
+    showsHeaderOnly(plan, state, place) && place != CardPlace.BELOW_LOW_MAP && !isLargeText()

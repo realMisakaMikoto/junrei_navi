@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.ui.navigation
 
 import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,6 +12,13 @@ class CardPlaceTest {
         assertFalse("a phone on its side", isTooLowForFooter(360.dp, 1f))
         assertFalse("half a split screen", isTooLowForFooter(370.dp, 1f))
         assertFalse("a small phone with the largest text", isTooLowForFooter(640.dp, 2f))
+    }
+
+    @Test
+    fun `half a split screen is a low window, a whole phone is none`() {
+        assertEquals(CardPlace.BELOW_LOW_MAP, cardPlace(isBesideMap = false, windowHeight = 440.dp))
+        assertEquals(CardPlace.BELOW_MAP, cardPlace(isBesideMap = false, windowHeight = 640.dp))
+        assertEquals("a phone on its side", CardPlace.BESIDE_MAP, cardPlace(isBesideMap = true, windowHeight = 360.dp))
     }
 
     @Test

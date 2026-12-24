@@ -199,6 +199,20 @@ class NavigationScreenTest {
     }
 
     @Test
+    fun inHalfASplitScreenTheHintLeavesTheNextTurnItsRoom() {
+        state = onTheWay().copy(remainingDistanceMeters = 90.0 + NEXT_LEG_METERS)
+        show(size = DpSize(411.dp, 440.dp), hintsAboutBackground = true)
+        composeRule.onNodeWithText(NavigationCopy.ARRIVED).assertIsDisplayed()
+        composeRule.onNodeWithText(PermissionCopy.BACKGROUND_TIP).assertDoesNotExist()
+        val card = composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).getUnclippedBoundsInRoot().top
+        val turn = composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER).getUnclippedBoundsInRoot()
+        assertTrue("The card at $card covers the turn at $turn", card >= turn.bottom)
+
+        composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
+        composeRule.onNodeWithText(PermissionCopy.BACKGROUND_TIP).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun theHintIsNotToldAgainAtAPlace() {
         state = atStop(legIndex = 0)
         show(hintsAboutBackground = true)

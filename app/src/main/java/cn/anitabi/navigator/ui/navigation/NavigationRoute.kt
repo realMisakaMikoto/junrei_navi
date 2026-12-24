@@ -184,7 +184,8 @@ internal fun NavigationScreen(
         val moment = cardMoment(kind, state.isInHand, isLow)
         val detent = detents[moment] ?: defaultDetent(kind, state.isInHand, isLow)
         val slots = navigationSlots(
-            shown, state, meantNow, showTransit = hasTransitJourney(plan), clock, cardPlace(wide), lowHeight = maxHeight.takeIf { isLow },
+            shown, state, meantNow, showTransit = hasTransitJourney(plan), clock, cardPlace(wide, maxHeight),
+            lowHeight = maxHeight.takeIf { isLow },
             isBannerCovered = !wide && detent == PanelDetent.EXPANDED,
         )
         SheetScaffold(
