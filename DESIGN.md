@@ -211,7 +211,7 @@ Card top corners 28 dp; row groups, notices and muted blocks 20 dp; a pressed ro
 - **Works:** `WorkDot`, `WorkChip` (opens the work layer, which also leaves only that work and its series on the map; drawn 40 dp tall inside 48 dp of room), `PlainChip`, `ToggleChip` (ink when chosen, faint when it cannot be changed), `ChipRow`.
 - **Map:** `MapControls` (locate + layers), `MapButton`, `TripPill` ("行程 · N", ink), `ScopePill` ("固定显示 · N", paper, opens the layer of shown works), `ToastCapsule`.
 - **Pages and settings:** `PageBar`, `PageTitle`, `RowGroup`, `SettingRow`, `ValueRow`, `SwitchRow`, `ChoiceRow`, `Segmented`.
-- **Overlays and progress:** `InkDialog` with `DialogAction`, `InkMenu` with `InkMenuItem`, `InkProgress` (a 2 dp line, moving when the amount is unknown). Material's `AlertDialog`, progress indicators, buttons and dividers are not used. `InkMenu` is the stock `DropdownMenu` given the paper's shape, edge and shadow; the date and time pickers are the only other stock Material surfaces, colored by the theme.
+- **Overlays and progress:** `InkDialog` with `DialogAction`, `InkMenu` with `InkMenuItem`, `InkProgress` (a 2 dp line, moving when the amount is unknown). Material's `AlertDialog`, progress indicators, buttons and dividers are not used. `InkMenu` is the stock `DropdownMenu` given the paper's shape, edge and shadow; the date and time pickers are the only other stock Material surfaces, colored by the theme. A tap beside a question closes it like "取消". It does nothing where it would throw away what was just set (the day and the time of a ride, the later stops) or be kept as an answer (the question about AMap location, which is asked only once); Back still leads out of these.
 
 ## Copy
 

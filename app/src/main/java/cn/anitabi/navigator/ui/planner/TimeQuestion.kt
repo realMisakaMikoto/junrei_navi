@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
@@ -45,6 +46,7 @@ private val DIAL_HEIGHT = 372.dp
 /**
  * Asks for the day and then for the time a trip by public transport leaves at or arrives by. It belongs
  * beside the card: turning the phone builds the card anew in another place, which forgets what it held.
+ * Both are set by hand, so a tap beside the question does not throw them away.
  */
 @Composable
 internal fun TimeQuestion(
@@ -81,6 +83,7 @@ private fun DayDialog(state: PlannerUiState, today: LocalDate, onChoose: (LocalD
         modifier = Modifier.takingNoTapAtFirst(),
         dismissButton = { DialogAction(CommonCopy.CANCEL, onDismiss) },
         shape = Shapes.dialog,
+        properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false),
     ) { DayCalendar(calendar) }
 }
 
@@ -94,6 +97,7 @@ private fun ClockDialog(title: String, begin: LocalTime, onChoose: (LocalTime) -
         text = { ClockFace(clock) },
         confirmButton = { DialogAction(PlannerCopy.CONFIRM, { onChoose(LocalTime.of(clock.hour, clock.minute)) }, primary = true) },
         dismissButton = { DialogAction(CommonCopy.CANCEL, onDismiss) },
+        dismissOnClickOutside = false,
         textScrollsItself = true,
     )
 }

@@ -18,20 +18,26 @@ internal const val AMAP_LOCATION_CONSENT_TAG = "amap-location-consent"
 /**
  * Asks once, the first time the user is found in mainland China, whether AMap may locate them.
  * AMap gets the position and the Wi-Fi and cell surroundings, so nothing is sent before a yes.
- * Closing the question without an answer counts as no; the switch in settings changes it later.
  */
 @Composable
 internal fun AmapLocationConsentPrompt() {
     val context = LocalContext.current.applicationContext
     val controller = remember(context) { (context as? AnitabiApplication)?.container?.liveLocation?.amap } ?: return
     val needed by controller.consentNeeded.collectAsStateWithLifecycle()
-    if (!needed) return
-    InkDialog(
-        onDismissRequest = { controller.answer(false) },
-        title = { Text(SettingsCopy.AMAP_LOCATION_TITLE) },
-        text = { Text(SettingsCopy.AMAP_LOCATION_BODY) },
-        confirmButton = { DialogAction(SettingsCopy.AMAP_LOCATION_AGREE, { controller.answer(true) }, primary = true) },
-        dismissButton = { DialogAction(SettingsCopy.AMAP_LOCATION_DECLINE, { controller.answer(false) }) },
-        modifier = Modifier.testTag(AMAP_LOCATION_CONSENT_TAG),
-    )
+    if (needed) AmapLocationQuestion(controller::answer)
 }
+
+/**
+ * The question itself. It comes up on its own, over a map that may just be tapped, and its answer is
+ * kept, so a tap beside it is none. Back counts as no; the switch in settings changes it later.
+ */
+@Composable
+internal fun AmapLocationQuestion(onAnswer: (Boolean) -> Unit) = InkDialog(
+    onDismissRequest = { onAnswer(false) },
+    title = { Text(SettingsCopy.AMAP_LOCATION_TITLE) },
+    text = { Text(SettingsCopy.AMAP_LOCATION_BODY) },
+    confirmButton = { DialogAction(SettingsCopy.AMAP_LOCATION_AGREE, { onAnswer(true) }, primary = true) },
+    dismissButton = { DialogAction(SettingsCopy.AMAP_LOCATION_DECLINE, { onAnswer(false) }) },
+    modifier = Modifier.testTag(AMAP_LOCATION_CONSENT_TAG),
+    dismissOnClickOutside = false,
+)
