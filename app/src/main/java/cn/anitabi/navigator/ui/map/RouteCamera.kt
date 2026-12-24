@@ -161,11 +161,20 @@ private fun RouteMapSession.open(opening: RouteAim.Frame, room: RouteRoom, user:
     if (left == null) show(opening, room, user) else camera.goTo(left, room.frameInsets)
 
 private fun RouteMapSession.show(frame: RouteAim.Frame, room: RouteRoom, user: GeoPoint?) {
-    val insets = room.frameInsets
-    val margins = fitMargins(room.viewport, insets, frame.margins) ?: return
+    val clear = room.clearAround(frame.margins) ?: return
     val places = frame.places + listOfNotNull(user.takeIf { frame.withUser })
-    if (places.isNotEmpty()) camera.frame(places, insets + margins, isAnimated = isPlaced)
+    if (places.isNotEmpty()) camera.frame(places, clear, isAnimated = isPlaced)
 }
+
+/**
+ * What a frame with these [margins] keeps clear. In a low window a banner in large text can cover all
+ * that the card leaves. The places are framed behind it then, as if it was not there: a new map would
+ * otherwise go on showing the whole world beside it.
+ */
+internal fun RouteRoom.clearAround(margins: MapInsetsPx): MapInsetsPx? =
+    listOf(frameInsets, frameInsets.copy(top = 0)).firstNotNullOfOrNull { covered ->
+        fitMargins(viewport, covered, margins)?.let { covered + it }
+    }
 
 /** Below this part of what is wanted, the map is too small to fit a route into. */
 private const val LEAST_MARGIN_PART = 1f / 8

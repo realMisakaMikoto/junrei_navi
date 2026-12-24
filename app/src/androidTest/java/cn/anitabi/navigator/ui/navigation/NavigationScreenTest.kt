@@ -187,6 +187,16 @@ class NavigationScreenTest {
     }
 
     @Test
+    fun inLargeTextTheHintWaitsInTheOpenCardAndLeavesTheTurnAndTheMapTheirRoom() {
+        show(fontScale = 1.3f, size = DpSize(411.dp, 730.dp), hintsAboutBackground = true)
+        composeRule.onNodeWithText(PermissionCopy.BACKGROUND_TIP).assertDoesNotExist()
+        composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
+        composeRule.onNodeWithText(PermissionCopy.BACKGROUND_TIP).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(PermissionCopy.NOT_NOW).performScrollTo().performClick()
+        composeRule.runOnIdle { assertEquals(listOf("hint dismissed"), done) }
+    }
+
+    @Test
     fun theHintIsNotToldAgainAtAPlace() {
         state = atStop(legIndex = 0)
         show(hintsAboutBackground = true)
@@ -352,6 +362,7 @@ class NavigationScreenTest {
 
         composeRule.runOnIdle { map.view = GuidanceView.FREE }
         composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).assertIsDisplayed()
+        composeRule.onNodeWithText(GuidanceCopy.RECENTER).assertIsDisplayed()
         // It is drawn lower than that; what counts is where a finger may land.
         val touch = composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).fetchSemanticsNode().touchBoundsInRoot
         assertTrue("$touch", touch.height >= with(composeRule.density) { 48.dp.toPx() } - 1f)
@@ -532,11 +543,11 @@ class NavigationScreenTest {
         state = onTheWay().copy(
             plan = plan().with(first.copy(name = LONG_NAME), second), remainingDistanceMeters = 90.0 + NEXT_LEG_METERS,
         )
-        show(fontScale = 2f, size = window, hintsAboutBackground = true)
+        show(fontScale = 2f, size = window)
 
         val header = composeRule.onNodeWithTag(TestTags.NAVIGATION_HEADER).fetchSemanticsNode().boundsInRoot
         assertTrue("the card lies on the turn", header.height <= window.height.value / 2)
-        listOf(NavigationCopy.END_NOW, NavigationCopy.ARRIVED, PermissionCopy.NOT_NOW, NavigationCopy.SOURCE_GOOGLE).forEach { text ->
+        listOf(NavigationCopy.END_NOW, NavigationCopy.ARRIVED, NavigationCopy.SOURCE_GOOGLE).forEach { text ->
             composeRule.onNodeWithText(text).performScrollTo().assertIsDisplayed()
         }
     }

@@ -60,10 +60,8 @@ internal fun NavigationHeader(
             }
             NavigationKind.EXTERNAL, NavigationKind.RECOVER -> PlainHeader(plan, state, actions.onBack)
         }
-        if (showsHeaderOnly(plan, state, place)) {
-            BackgroundTip(state, actions)
-            RouteCredits(plan, Modifier.padding(top = Space.xs))
-        }
+        if (showsTipInHeader(plan, state, place)) BackgroundTip(state, actions)
+        if (showsHeaderOnly(plan, state, place)) RouteCredits(plan, Modifier.padding(top = Space.xs))
     }
 }
 

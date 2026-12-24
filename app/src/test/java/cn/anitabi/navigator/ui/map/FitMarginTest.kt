@@ -39,5 +39,16 @@ class FitMarginTest {
         assertEquals("A narrow one", MapInsetsPx(50, 100, 100, 300), fitMargins(IntSize(300, 1920), insets(), wanted))
     }
 
+    @Test
+    fun aBannerOverAllThatTheCardLeavesIsLeftOutOfAccount() {
+        // A phone on its side with the largest text: 47 px are free below the turn.
+        val room = RouteRoom(IntSize(1920, 1080), MapInsetsPx(left = 1_019, top = 970, right = 0, bottom = 63))
+        val around = MapInsetsPx(wanted, wanted, wanted, wanted)
+        assertNull(fitMargins(room.viewport, room.frameInsets, around))
+        assertEquals(MapInsetsPx(1_019 + wanted, wanted, wanted, 63 + wanted), room.clearAround(around))
+        val open = room.copy(insets = room.insets.copy(top = 400))
+        assertEquals("A lower one is not", 400 + wanted, open.clearAround(around)?.top)
+    }
+
     private fun insets(top: Int = 0, bottom: Int = 0) = MapInsetsPx(left = 0, top = top, right = 0, bottom = bottom)
 }

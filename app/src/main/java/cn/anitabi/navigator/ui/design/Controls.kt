@@ -68,6 +68,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -79,6 +80,10 @@ private val SEGMENT_MIN_HEIGHT = Size.touch - SEGMENT_TRACK_PADDING * 2
 private val CHIP_PADDING = 14.dp
 private val WORK_DOT = 14.dp
 private val DIVIDER_LENGTH = 24.dp
+private val PILL_ICON = 20.dp
+
+/** What a capsule takes beside its words, and a hair more, so that rounding does not break them. */
+private val PILL_AROUND_WORDS = Space.m + PILL_ICON + Space.s + Space.l + 1.dp
 
 /** How strong the two parts of a paper shadow are: the wide soft one and the one under the edge. */
 private const val AMBIENT_SHADOW = 0.07f
@@ -315,11 +320,27 @@ fun ScopePill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) 
     FloatingPill(text, Icons.Rounded.PushPin, onClick, modifier, fill = c.surface, ink = c.ink)
 }
 
-/** A paper capsule that takes the map somewhere, as "回到我的位置". */
+/**
+ * A paper capsule that takes the map somewhere, as "回到我的位置". Where large text leaves its words
+ * no room in one line it is a round button with the same icon, like the others on the map.
+ */
 @Composable
 fun MapPill(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
-    FloatingPill(text, icon, onClick, modifier, fill = c.surface, ink = c.ink)
+    BoxWithConstraints(modifier) {
+        if (widthInOneLine(text) + PILL_AROUND_WORDS <= maxWidth) {
+            FloatingPill(text, icon, onClick, Modifier, fill = c.surface, ink = c.ink)
+        } else {
+            MapButton(text, onClick) { Icon(icon, contentDescription = null, tint = c.ink, modifier = Modifier.size(Size.icon)) }
+        }
+    }
+}
+
+/** How wide [text] is on a capsule. */
+@Composable
+private fun widthInOneLine(text: String): Dp {
+    val line = rememberTextMeasurer().measure(text, MaterialTheme.typography.labelLarge, softWrap = false, maxLines = 1)
+    return with(LocalDensity.current) { line.size.width.toDp() }
 }
 
 /**
@@ -345,7 +366,7 @@ private fun FloatingPill(text: String, icon: ImageVector, onClick: () -> Unit, m
             .clearAndSetSemantics { this.text = AnnotatedString(text) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(PILL_ICON))
         Spacer(Modifier.width(Space.s))
         // The number is measured first: words that need a second line leave it its place.
         Text(words, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, color = ink)

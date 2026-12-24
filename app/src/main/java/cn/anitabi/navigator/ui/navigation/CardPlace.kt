@@ -1,9 +1,11 @@
 package cn.anitabi.navigator.ui.navigation
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.ui.design.isLargeText
 
 /** Where the card stands, which decides how much of it can be counted on to be seen. */
 internal enum class CardPlace {
@@ -41,3 +43,11 @@ internal fun isTooLowForFooter(windowHeight: Dp, fontScale: Float, isInMapApp: B
 /** True on the road, where the card stays closed: what has to be seen all the same stands in its header. */
 internal fun showsHeaderOnly(plan: TourPlan, state: NavigationRuntimeState, place: CardPlace): Boolean =
     place == CardPlace.BELOW_MAP && isGuided(state) && navigationKind(plan, state) == NavigationKind.ROAD
+
+/**
+ * Whether the closed card has the one-time tip as well. In large text it would push the card up over
+ * the map and the next turn, so there it waits in the open card.
+ */
+@Composable
+internal fun showsTipInHeader(plan: TourPlan, state: NavigationRuntimeState, place: CardPlace): Boolean =
+    showsHeaderOnly(plan, state, place) && !isLargeText()

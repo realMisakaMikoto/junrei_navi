@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -173,8 +174,9 @@ internal fun BoxScope.NavigationOverlay(
             .offset { IntOffset(x = 0, y = (rest - insets.liveBottom).roundToPx()) },
         verticalAlignment = Alignment.Bottom,
     ) {
-        // The buttons are measured first, and the words of the pill take what they leave.
-        Box(Modifier.weight(1f)) {
+        // The buttons are measured first, and the pill takes the width they leave. With less height than
+        // it needs it covers what lies above it, as they do.
+        Box(Modifier.weight(1f).wrapContentHeight(Alignment.Bottom, unbounded = true)) {
             RecenterPill(isAfloat && map.isAway && state.currentLocation != null) { map.view = GuidanceView.FOLLOW }
         }
         GuidanceControls(

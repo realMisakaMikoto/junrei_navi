@@ -217,7 +217,6 @@ private fun NavigationBody(
 ) {
     val kind = navigationKind(plan, state)
     val isGuided = isGuided(state)
-    val isInHeader = showsHeaderOnly(plan, state, place)
     CardNews(plan, state, if (isBannerCovered) navigationBanner(plan, state) else null)
     if (state.offersExternalMap) ExternalMapAction(actions.onUseExternalMap)
     if (kind == NavigationKind.ROAD && isGuided && !isNearStop(plan, state)) {
@@ -231,10 +230,10 @@ private fun NavigationBody(
     }
     if (saysHowToControl(plan, state)) ExternalTripSettings()
     // At a place the user has seen it on the way there.
-    if (!isInHeader && kind != NavigationKind.AT_STOP) BackgroundTip(state, actions)
+    if (!showsTipInHeader(plan, state, place) && kind != NavigationKind.AT_STOP) BackgroundTip(state, actions)
     if (showTransit) RideOfTrip(plan, state, clock, actions.onRefreshTransit)
     PlacesOfTrip(plan, state, actions.onEditFuture)
-    if (!isInHeader) RouteCredits(plan, Modifier.padding(top = Space.l, bottom = Space.m))
+    if (!showsHeaderOnly(plan, state, place)) RouteCredits(plan, Modifier.padding(top = Space.l, bottom = Space.m))
     val leave = actions.onBack
     if (leave != null && isGuided && plan.externalMap == null) TextAction(NavigationCopy.KEEP_RUNNING, leave)
 }

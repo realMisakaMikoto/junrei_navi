@@ -38,6 +38,7 @@ class RouteCameraTest {
 
     private var aim by mutableStateOf<RouteAim>(whole)
     private var cardHeight by mutableStateOf(0)
+    private var bannerHeight by mutableStateOf(60)
     private val location = mutableStateOf<GeoPoint?>(here)
     private val heading = mutableStateOf<Float?>(null)
 
@@ -76,7 +77,7 @@ class RouteCameraTest {
         }
     }
 
-    private fun room() = RouteRoom(IntSize(1000, 2000), MapInsetsPx(left = 0, top = 60, right = 0, bottom = cardHeight), cardHeight > 0)
+    private fun room() = RouteRoom(IntSize(1000, 2000), MapInsetsPx(left = 0, top = bannerHeight, right = 0, bottom = cardHeight), cardHeight > 0)
 
     private fun cameraTest(body: TestScope.(frame: () -> Unit) -> Unit) =
         effectsTest(content = { RouteCameraEffects(session, room(), aim, location, heading) }, body = body)
@@ -214,6 +215,17 @@ class RouteCameraTest {
         cardHeight = 1_850
         frame()
         assertEquals("As above a card at half", listOf("glide above 1140"), camera.moves)
+    }
+
+    @Test
+    fun aNewMapBehindABannerOverAllThatTheCardLeavesDoesNotShowTheWorld() {
+        bannerHeight = 1_160
+        cameraTest { frame ->
+            cardHeight = 800
+            frame()
+            assertEquals(listOf("jump above 100", "jump above 900"), camera.moves)
+            assertEquals("Behind the banner", 100, camera.clear?.top)
+        }
     }
 
     @Test

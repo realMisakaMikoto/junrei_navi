@@ -13,11 +13,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -38,6 +42,7 @@ import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.navigation.Guidance
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.setContentIn
 import cn.anitabi.navigator.ui.sheet.SheetInsets
@@ -99,6 +104,19 @@ class NavigationOverlayTest {
         val insets = SheetInsets(liveBottom = 24.dp, settledBottom = 24.dp, start = 380.dp, expanded = false)
         show(760.dp, 360.dp, insets, wide = true, fontScale = 1.3f)
         assertNothingOverlaps()
+    }
+
+    @Test
+    fun withTheLargestTextTheWayBackToTheUserIsARoundButtonThatCanBeTapped() {
+        // The turn takes all the height there is, and the words of the button would take two lines.
+        map.view = GuidanceView.OVERVIEW
+        state = onTheWay(LONG_TURN)
+        val insets = SheetInsets(liveBottom = 24.dp, settledBottom = 24.dp, start = 380.dp, expanded = false)
+        show(760.dp, 360.dp, insets, wide = true, fontScale = 2f)
+        composeRule.onNodeWithText(GuidanceCopy.RECENTER).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(GuidanceCopy.RECENTER).assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+        composeRule.runOnIdle { assertEquals(GuidanceView.FOLLOW, map.view) }
     }
 
     @Test
