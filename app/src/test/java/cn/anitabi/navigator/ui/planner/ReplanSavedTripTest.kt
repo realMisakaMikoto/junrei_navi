@@ -145,6 +145,7 @@ class ReplanSavedTripTest {
         val place = places.first()
         val onlyStart = trip().copy(selectedPoints = listOf(place), orderedPoints = listOf(place), initialStart = place.coordinate)
         viewModel.configureSaved(fixture.store(onlyStart, NavigationProgress(TRIP, isStartAStop = true)))
+        assertTrue("so Android asks for the position first", fixture.state.replansFromHere)
 
         viewModel.generate()
         advanceUntilIdle()

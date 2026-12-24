@@ -83,10 +83,13 @@ internal fun PlannerDraft.toUiState(saved: SavedTour?): PlannerUiState {
 /** How far the saved trip has come, and with that where its next route begins. */
 internal fun PlannerUiState.withProgressOf(saved: SavedTour): PlannerUiState {
     val progress = saved.currentProgress()
+    // Where the place it begins at is the only one, the way leads there from the user.
+    val hasOnePlace = saved.storedTour.selectedPoints.size == 1
     return copy(
         restoredNavigationState = progress.state,
         completedPointIds = progress.completedPointIds,
-        replansFromHere = saved.storedTour.startPointId == null || progress.placesReached(saved.storedTour).isNotEmpty(),
+        replansFromHere = saved.storedTour.startPointId == null || hasOnePlace ||
+            progress.placesReached(saved.storedTour).isNotEmpty(),
         savedStart = saved.storedTour.start,
     )
 }
