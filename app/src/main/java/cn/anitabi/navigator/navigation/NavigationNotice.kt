@@ -7,9 +7,9 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.reachedCount
+import cn.anitabi.navigator.core.navigation.hasLeft
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.startComingLast
-import cn.anitabi.navigator.core.navigation.timetableMillisOrNull
 import cn.anitabi.navigator.core.navigation.wayFrom
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
@@ -109,7 +109,7 @@ private fun titleOf(plan: TourPlan, state: NavigationRuntimeState, sentence: Nav
         leg == null || sentence.isNews || state.progress?.state !in ON_THE_WAY_STATES -> sentence.shown
         plan.mode != TravelMode.TRANSIT ->
             if (state.isRerouting) reroutingWords(plan, state.progress) else turnAhead(plan, state, way, sentence)
-        leg.isRide -> rideAhead(leg, clock, now)
+        leg.isRide -> rideAhead(leg, state.hasOldTimes, clock, now)
         else -> walkAhead(plan, state, way, clock, now)
     }
 }
@@ -121,24 +121,34 @@ private fun turnAhead(plan: TourPlan, state: NavigationRuntimeState, way: List<T
     return GuidanceCopy.inDistance(CommonCopy.distance(meters), what)
 }
 
-/** Where to walk, or where to have the taxi go. What counts then is when the ride leaves there, and without one how far it is. */
+/**
+ * Where to walk, or where to have the taxi go. What counts then is when the ride leaves there. Without
+ * one, and when it is gone already, it is how far the way is.
+ */
 private fun walkAhead(plan: TourPlan, state: NavigationRuntimeState, way: List<TourLeg>, clock: PlaceClock, now: Instant): String {
     val goal = plan.walkGoalOf(way)
     val words = if (way.first().mode == TravelMode.DRIVE) GuidanceCopy.taxiTo(goal) else GuidanceCopy.walkTo(goal)
     val meters = navigationGlance(plan, state)?.distanceMeters?.takeUnless { state.isLocationStale }
-    val figure = way.rideToCatch()?.departure(clock, now) ?: meters?.let(CommonCopy::distance)
+    val distance = meters?.let(CommonCopy::distance)
+    val ride = way.rideToCatch()
+    val departure = ride?.departure(clock, now)
+    val figure = if (ride?.hasLeft(now.toEpochMilli()) == true) distance ?: departure else departure ?: distance
     return listOfNotNull(words, figure).joinToString(" · ")
 }
 
-/** What to get on and when it leaves, with the day where that is not today. Once it has left, where to get off and when it gets there. */
-private fun rideAhead(leg: TourLeg, clock: PlaceClock, now: Instant): String {
+/**
+ * What to get on and when it leaves, with the day where that is not today. Once it has left, where to
+ * get off and when it gets there. With old times the user was not on it, so only the line and the
+ * station still hold.
+ */
+private fun rideAhead(leg: TourLeg, hasOldTimes: Boolean, clock: PlaceClock, now: Instant): String {
     val ride = leg.transit
     val stop = ride?.arrivalStop?.takeIf(String::isNotBlank)?.let { GuidanceCopy.ride(towards = null, length = null, stop = it) }
-    val hasLeft = ride?.departureTime?.let(::timetableMillisOrNull)?.let { it <= now.toEpochMilli() } == true
-    val parts = if (hasLeft && stop != null) {
-        listOf(stop, ride.times(now).arrival?.let { clock.named(NavigationCopy.arrival(it), now) })
-    } else {
-        listOf(leg.rideName(), ride?.departure(clock, now) ?: stop)
+    val hasLeft = ride?.hasLeft(now.toEpochMilli()) == true
+    val parts = when {
+        hasLeft && hasOldTimes -> listOf(leg.rideName(), stop)
+        hasLeft && stop != null -> listOf(stop, ride.times(now).arrival?.let { clock.named(NavigationCopy.arrival(it), now) })
+        else -> listOf(leg.rideName(), ride?.departure(clock, now) ?: stop)
     }
     return parts.filterNotNull().joinToString(" · ")
 }

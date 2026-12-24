@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui.navigation
 
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.navigation.hasLeft
 import cn.anitabi.navigator.core.navigation.timetableMillisOrNull
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import java.time.Instant
@@ -36,9 +37,12 @@ internal fun placeGlance(plan: TourPlan, state: NavigationRuntimeState, now: Ins
     val distance = glance?.let { rest.lengthIfKnown()?.plus(it.distanceMeters) }
     val isTimed = way.any(TourLeg::hasTimetable)
     val seconds = when {
+        !isTimed -> glance?.secondsLeft?.plus(rest.sumOf(TourLeg::durationSeconds))
         // A trip that only gets ready may be about to get a new timetable.
-        isTimed -> if (glance != null || state.isRunning) way.secondsByTimetable(now) else null
-        else -> glance?.secondsLeft?.plus(rest.sumOf(TourLeg::durationSeconds))
+        glance == null && !state.isRunning -> null
+        // Whoever has missed this ride takes a later one, and nobody knows when that gets there.
+        state.hasOldTimes && way.first().isGone(now) -> null
+        else -> way.secondsByTimetable(now)
     }
     if (distance == null && seconds == null) return null
     return PlaceGlance(distance, seconds, isExact = isTimed || way.none(TourLeg::isRide))
@@ -55,6 +59,10 @@ internal fun rideNamesItsClock(plan: TourPlan, state: NavigationRuntimeState, cl
 }
 
 private fun TourLeg.hasTimetable(): Boolean = transit?.departureTime != null || transit?.arrivalTime != null
+
+/** A ride nobody can wait for any more: it has left, or its timetable does not say when it does. */
+private fun TourLeg.isGone(now: Instant): Boolean =
+    transit?.let { it.departureTime == null || it.hasLeft(now.toEpochMilli()) } == true
 
 /**
  * From [now] to the end of these legs: the arrival of their last ride, and the walk after it. Null

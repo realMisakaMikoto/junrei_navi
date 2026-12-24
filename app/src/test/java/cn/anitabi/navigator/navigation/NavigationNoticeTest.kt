@@ -3,6 +3,7 @@ package cn.anitabi.navigator.navigation
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
@@ -168,6 +169,26 @@ class NavigationNoticeTest {
         assertEquals("下一站 神社 · 已到 0 / 2 个地点", riding.text)
     }
 
+    /** They wait for a later one, or sit in it, and nobody knows when that gets there. */
+    @Test
+    fun `whoever has missed a ride is told its line and where to get off, and no time of it`() {
+        fun title(now: Instant) = byTrain.noticeAt(1, now = now) { copy(hasOldTimes = true) }.title
+
+        assertEquals("中央线 · 在 四谷站 下车", title(onTheRide))
+        assertEquals("中央线 · 在 四谷站 下车", title(onTheRide.plus(Duration.ofHours(2))))
+        assertEquals("the next one can still be caught", "中央线 · 10:27 发车", title(beforeTheRide))
+    }
+
+    @Test
+    fun `on foot to a ride that is gone it tells how far the station is`() {
+        val left = 304.0 + byTrain.legs.drop(1).sumOf(TourLeg::distanceMeters)
+        fun title(isOld: Boolean) =
+            byTrain.noticeAt(0, now = onTheRide) { copy(remainingDistanceMeters = left, isLocationStale = isOld) }.title
+
+        assertEquals("步行到 东京站 · 300 米", title(isOld = false))
+        assertEquals("nothing else is known", "步行到 东京站 · 10:27 发车", title(isOld = true))
+    }
+
     @Test
     fun `a ride that does not leave today says its day, and so does one that gets there tomorrow`() {
         val theDayBefore = beforeTheRide.minus(Duration.ofDays(1))
@@ -241,20 +262,6 @@ class NavigationNoticeTest {
         assertEquals(NavigationCopy.GO_ON, notice.goOnLabel)
     }
 
-    @Test
-    fun `at the last place it says so, unless the way leads back to the start`() {
-        val everyPlace = setOf("神社", "海港")
-        val last = road.noticeAt(1, NavigationState.DWELLING, reached = everyPlace)
-        assertEquals("这是最后一站 · 已到 2 / 2 个地点", last.text)
-        assertEquals(NavigationCopy.FINISH, last.goOnLabel)
-
-        val roundTrip = testTrip(TravelMode.WALK, walkLeg(to = "神社"), walkLeg(to = "海港"), walkLeg())
-        val beforeTheWayBack = roundTrip.noticeAt(1, NavigationState.DWELLING, reached = everyPlace)
-        assertEquals("回到起点 · 已到 2 / 2 个地点", beforeTheWayBack.text)
-        assertEquals(NavigationCopy.GO_ON, beforeTheWayBack.goOnLabel)
-        assertEquals("回到起点 · 已到 2 / 2 个地点", roundTrip.noticeAt(2, reached = everyPlace).text)
-    }
-
     /** Android lays them out from the left, so "结束" slides to where "去下一站" began. */
     @Test
     fun `the second of two quick taps on the way on does not end the trip`() {
@@ -269,6 +276,20 @@ class NavigationNoticeTest {
         assertFalse(rest.isOver(60_200))
         rest.show(onTheWay.copy(title = "再走 80 米").buttons, nowMillis = 60_400)
         assertTrue("other words on the way hold nothing back", rest.isOver(60_600))
+    }
+
+    @Test
+    fun `at the last place it says so, unless the way leads back to the start`() {
+        val everyPlace = setOf("神社", "海港")
+        val last = road.noticeAt(1, NavigationState.DWELLING, reached = everyPlace)
+        assertEquals("这是最后一站 · 已到 2 / 2 个地点", last.text)
+        assertEquals(NavigationCopy.FINISH, last.goOnLabel)
+
+        val roundTrip = testTrip(TravelMode.WALK, walkLeg(to = "神社"), walkLeg(to = "海港"), walkLeg())
+        val beforeTheWayBack = roundTrip.noticeAt(1, NavigationState.DWELLING, reached = everyPlace)
+        assertEquals("回到起点 · 已到 2 / 2 个地点", beforeTheWayBack.text)
+        assertEquals(NavigationCopy.GO_ON, beforeTheWayBack.goOnLabel)
+        assertEquals("回到起点 · 已到 2 / 2 个地点", roundTrip.noticeAt(2, reached = everyPlace).text)
     }
 
     @Test

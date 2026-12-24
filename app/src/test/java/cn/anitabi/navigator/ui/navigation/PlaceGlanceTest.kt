@@ -81,6 +81,19 @@ class PlaceGlanceTest {
         assertNull(glance(endsAtThePlace, onTheWay(endsAtThePlace, 900.0), at = "2026-12-22T06:13:00Z").secondsLeft)
     }
 
+    /** They wait for a later one, or sit in it, and nobody knows when that gets there. */
+    @Test
+    fun `whoever has missed the ride under way is promised no arrival by it`() {
+        val plan = tripWith(timed)
+        val waiting = onTheWay(plan, meters = 4_300.0, legIndex = 1).copy(hasOldTimes = true)
+        listOf("2026-12-22T05:57:00Z", "2026-12-22T06:09:00Z", "2026-12-22T06:25:00Z").forEach { at ->
+            val seen = glance(plan, waiting, at)
+            assertNull(at, seen.secondsLeft)
+            assertEquals(at, 4_300.0, requireNotNull(seen.distanceMeters), 0.1)
+        }
+        assertEquals("one that can still be caught holds", "15:14", glance(plan, waiting).arrival(atHome, now))
+    }
+
     @Test
     fun `without a timetable the time is only the length of the way`() {
         val plan = tripWith(TransitLegDetails(vehicleMode = "SUBWAY", line = "地铁2号线"))
