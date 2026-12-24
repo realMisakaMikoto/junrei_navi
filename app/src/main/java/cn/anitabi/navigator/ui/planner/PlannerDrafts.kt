@@ -175,6 +175,10 @@ private fun List<PilgrimagePoint>.withLooksOf(places: List<PilgrimagePoint>): Li
     return map { byId[it.id] ?: it }
 }
 
+/** Whether both lead through the same places in the same order, here or in the same map app. */
+internal fun TourPlan.visitsLike(other: TourPlan): Boolean =
+    externalMap == other.externalMap && orderedPoints.samePlanningPoints(other.orderedPoints)
+
 /** Whether this draft still says the same as the trip it was opened from. */
 private fun PlannerDraft.matchesSavedInputs(saved: SavedTour): Boolean {
     val stored = saved.storedTour

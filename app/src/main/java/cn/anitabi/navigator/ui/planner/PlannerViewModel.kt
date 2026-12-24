@@ -458,17 +458,20 @@ class PlannerViewModel(
         }
     }
 
-    /** Once its trip was started or deleted a kept preview is over: opened anew, the planner is for another trip. */
+    /**
+     * Once its trip was started or deleted a kept preview is over: opened anew, the planner is for another trip.
+     * One that was ended before its first place is still ahead, along the way it has by now.
+     */
     suspend fun dropPreviewOfStartedTrip() {
         val shown = state.value.plan ?: return
-        val isStillAhead = try {
-            repository.isUnstarted(shown.id)
+        val ahead = try {
+            repository.get(shown.id)?.takeIf { repository.isUnstarted(shown.id) }?.plan?.takeIf { it.visitsLike(shown) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            false // The settings hold whatever became of the trip.
+            null // The settings hold whatever became of the trip.
         }
-        if (!isStillAhead) clearPlan()
+        if (ahead == null) clearPlan() else mutableState.update { if (it.plan === shown) it.copy(plan = ahead) else it }
     }
 
     fun clearPlan() = mutableState.update { if (it.isLoading) it else it.withoutPlan() }

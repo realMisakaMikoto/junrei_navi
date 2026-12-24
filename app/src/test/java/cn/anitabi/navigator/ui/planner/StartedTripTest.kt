@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui.planner
 
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.ExternalMapApp
+import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
@@ -158,6 +159,43 @@ class StartedTripTest {
         fixture.repository.delete(requireNotNull(fixture.state.plan).id)
         viewModel.dropPreviewOfStartedTrip()
         assertNull(fixture.state.plan)
+    }
+
+    @Test
+    fun `a trip that leads elsewhere since it was ended before its first place is not shown as it was planned`() = runTest(dispatcher) {
+        val changes = mapOf<String, (TourPlan) -> TourPlan>(
+            "a place less" to { it.copy(selectedPoints = it.selectedPoints.dropLast(1), orderedPoints = it.orderedPoints.dropLast(1)) },
+            "another order" to { it.copy(orderedPoints = it.orderedPoints.reversed()) },
+            "a map app" to { it.copy(externalMap = ExternalMapApp.GOOGLE_MAPS) },
+        )
+        for ((what, change) in changes) {
+            val planned = planned()
+            endedAtOnceAs(change(planned))
+
+            viewModel.dropPreviewOfStartedTrip()
+
+            assertNull(what, fixture.state.plan)
+            assertEquals("$what: what was chosen stays", listOf("a", "b", "c", "d"), fixture.state.selectedPoints.map(PilgrimagePoint::id))
+        }
+    }
+
+    @Test
+    fun `a trip that found another way to the same places is shown with it`() = runTest(dispatcher) {
+        val planned = planned()
+        val elsewhere = GeoPoint(35.001, 139.001)
+        val found = planned.copy(initialStart = elsewhere, legs = planned.legs.map { it.copy(durationSeconds = it.durationSeconds + 60) })
+        endedAtOnceAs(found)
+
+        viewModel.dropPreviewOfStartedTrip()
+
+        assertEquals("It is what 开始导航 leads along", found, fixture.state.plan)
+        assertEquals(found, fixture.stored(planned.id).plan)
+    }
+
+    /** As a trip is stored that was changed to [plan] on the way and ended before its first place. */
+    private suspend fun endedAtOnceAs(plan: TourPlan) {
+        fixture.repository.save(plan, NavigationProgress(plan.id, state = NavigationState.NAVIGATING))
+        fixture.repository.stopTrip(plan.id)
     }
 
     private fun TestScope.planned(): TourPlan {
