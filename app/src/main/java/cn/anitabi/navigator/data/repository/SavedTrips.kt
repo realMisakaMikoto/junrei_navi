@@ -2,9 +2,12 @@ package cn.anitabi.navigator.data.repository
 
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.tickedOffStartId
+import cn.anitabi.navigator.data.images.withMissingLooksOf
+import cn.anitabi.navigator.data.images.withoutLooks
 
 data class SavedTour(
     val storedTour: StoredTourV2,
@@ -37,6 +40,19 @@ internal val SavedTour.progressWithStart: NavigationProgress
 /** Whether nobody has set out yet, or no position has told so far that they were at the start. */
 private fun NavigationProgress.leavesOpen(startId: String): Boolean =
     (state == NavigationState.PLANNED && completedPointIds.isEmpty()) || (isStartUnseen && completedPointIds == setOf(startId))
+
+/** The trip without the names and pictures of its places: they may come at any time, and nothing of the way depends on them. */
+internal fun SavedTour.withoutLooks(): SavedTour = copy(
+    storedTour = storedTour.copy(selectedPoints = storedTour.selectedPoints.map { it.withoutLooks() }),
+    plan = plan.copy(
+        selectedPoints = plan.selectedPoints.map { it.withoutLooks() },
+        orderedPoints = plan.orderedPoints.map { it.withoutLooks() },
+    ),
+)
+
+/** The route with the names and pictures that the [known] places have and its own lack. */
+internal fun TourPlan.withMissingLooksOf(known: List<PilgrimagePoint>): TourPlan =
+    copy(selectedPoints = selectedPoints.withMissingLooksOf(known), orderedPoints = orderedPoints.withMissingLooksOf(known))
 
 /** A saved trip and when it was last saved. */
 data class TripRecord(val tour: SavedTour, val savedAtEpochMillis: Long)

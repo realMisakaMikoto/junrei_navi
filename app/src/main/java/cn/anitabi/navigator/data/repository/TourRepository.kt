@@ -83,9 +83,9 @@ class TourRepository(
         if (StoredTourV2.from(savedPlan, null) != StoredTourV2.from(refreshedPlan, null)) {
             return@writeAtomically false
         }
-        if (!isStillCurrent(expected)) return@writeAtomically false
+        val current = recordIfUnchanged(expected) ?: return@writeAtomically false
         // New route legs must not re-derive or persist the user's existing progress.
-        publishResolved(refreshedPlan, expected.progress)
+        publishResolved(refreshedPlan.withMissingLooksOf(current.storedTour.selectedPoints), expected.progress)
         true
     }
 
@@ -99,9 +99,10 @@ class TourRepository(
         progress: NavigationProgress,
     ): Boolean = writeAtomically {
         require(expected.storedTour.id == replanned.id && progress.tourId == replanned.id)
-        if (!isStillCurrent(expected)) return@writeAtomically false
-        persist(replanned, progress)
-        publishResolved(replanned, progress)
+        val current = recordIfUnchanged(expected) ?: return@writeAtomically false
+        val plan = replanned.withMissingLooksOf(current.storedTour.selectedPoints)
+        persist(plan, progress)
+        publishResolved(plan, progress)
         true
     }
 
@@ -130,15 +131,11 @@ class TourRepository(
         if (isInHand(id)) return@writeAtomically
         val stored = unstartedTrip(id) ?: return@writeAtomically
         val entity = dao.get(id) ?: return@writeAtomically
-        val known = places.associateBy(PilgrimagePoint::id)
-        fun List<PilgrimagePoint>.supplemented() = map { it.withMissingLooksOf(known[it.id]) }
-        val complete = stored.copy(selectedPoints = stored.selectedPoints.supplemented())
+        val complete = stored.copy(selectedPoints = stored.selectedPoints.withMissingLooksOf(places))
         if (complete == stored) return@writeAtomically
         dao.upsert(entity.copy(storedTourJson = json.encodeToString(StoredTourV2.serializer(), complete)))
         wroteDuringOperation = true
-        resolvedRoutes.computeIfPresent(id) { _, plan ->
-            plan.copy(selectedPoints = plan.selectedPoints.supplemented(), orderedPoints = plan.orderedPoints.supplemented())
-        }
+        resolvedRoutes.computeIfPresent(id) { _, plan -> plan.withMissingLooksOf(places) }
     }
 
     /** Whether the trip is stored and nobody has set out on it. */
@@ -200,13 +197,16 @@ class TourRepository(
         true
     }
 
-    /** Whether nobody saved or moved on with this trip since [expected] was read. */
-    private suspend fun isStillCurrent(expected: SavedTour): Boolean {
+    /**
+     * The trip as it is stored, as long as nobody saved or moved on with it since [expected] was read.
+     * Names and pictures that came meanwhile are no such change, see [supplementLooks].
+     */
+    private suspend fun recordIfUnchanged(expected: SavedTour): SavedTour? {
         val id = expected.storedTour.id
         val stamp = runtimeProgress.get()
-        if (stamp?.tourId == id && stamp.progress != expected.progress) return false
-        val current = dao.get(id)?.toSavedTour() ?: return false
-        return current == expected && runtimeProgress.get() == stamp
+        if (stamp?.tourId == id && stamp.progress != expected.progress) return null
+        val current = dao.get(id)?.toSavedTour() ?: return null
+        return current.takeIf { it.withoutLooks() == expected.withoutLooks() && runtimeProgress.get() == stamp }
     }
 
     /**

@@ -14,10 +14,16 @@ fun PilgrimagePoint.withMissingAnitabiImage(reference: String?): PilgrimagePoint
 internal fun PilgrimagePoint.withMissingLooksOf(known: PilgrimagePoint?): PilgrimagePoint =
     if (known == null) this else withMissingAnitabiImage(known.imageUrl).copy(name = if (isNameMissing(name)) known.name else name)
 
+/** The places with the names and pictures they lack, as far as those that are [known] have them by now. */
+internal fun List<PilgrimagePoint>.withMissingLooksOf(known: List<PilgrimagePoint>): List<PilgrimagePoint> {
+    val byId = known.associateBy(PilgrimagePoint::id)
+    return map { it.withMissingLooksOf(byId[it.id]) }
+}
+
 /** Pictures and names are for the eye and may come later; no route depends on them. */
 internal fun List<PilgrimagePoint>.samePlanningPoints(other: List<PilgrimagePoint>): Boolean =
     size == other.size && indices.all { index ->
         this[index] == other[index] || this[index].withoutLooks() == other[index].withoutLooks()
     }
 
-private fun PilgrimagePoint.withoutLooks(): PilgrimagePoint = copy(imageUrl = null, name = "")
+internal fun PilgrimagePoint.withoutLooks(): PilgrimagePoint = copy(imageUrl = null, name = "")
