@@ -94,7 +94,7 @@ private fun GuidedHeader(plan: TourPlan, state: NavigationRuntimeState, actions:
         Modifier.padding(top = Space.xs),
     )
     // The card of a ride has the button at its foot all the time: it is open anyway.
-    if (navigationKind(plan, state) == NavigationKind.ROAD && isNearStop(plan, state)) {
+    if (navigationKind(plan, state) == NavigationKind.ROAD && hasArrivalAtHand(plan, state)) {
         InkButton(
             NavigationCopy.ARRIVED,
             onClick = actions.onArrived,

@@ -274,15 +274,18 @@ class NavigationScreenTest {
         state = onTheWay().copy(currentLocation = null, isExactLocationMissing = true)
         show()
         composeRule.onNodeWithTag(TestTags.NAVIGATION_BANNER)
-            .assertContentDescriptionContains(NavigationCopy.arriveWithoutPermission(NavigationCopy.I_ARRIVED), substring = true)
+            .assertContentDescriptionContains(NavigationCopy.ARRIVE_WITHOUT_PERMISSION, substring = true)
+        // The button that the banner names stands in the card before it is opened.
+        composeRule.letButtonsSettle()
+        composeRule.onNodeWithText(NavigationCopy.ARRIVED).assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertEquals(listOf("arrived"), done) }
 
         composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
         composeRule.letButtonsSettle()
         composeRule.onNodeWithText(ExternalMapCopy.NEED_PRECISE_LOCATION).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(SettingsCopy.OPEN_SYSTEM_SETTINGS).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(NavigationCopy.I_ARRIVED).assertDoesNotExist()
         composeRule.onRoot().captureFrontendReview("navigation-rough-position-light")
-        composeRule.onNodeWithText(NavigationCopy.I_ARRIVED).performScrollTo().performClick()
-        composeRule.runOnIdle { assertEquals(listOf("arrived"), done) }
 
         composeRule.runOnIdle { state = onTheWay() }
         composeRule.onNodeWithText(ExternalMapCopy.NEED_PRECISE_LOCATION).assertDoesNotExist()

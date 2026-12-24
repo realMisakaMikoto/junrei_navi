@@ -220,7 +220,7 @@ private fun NavigationBody(
     val isGuided = isGuided(state)
     CardNews(plan, state, if (isBannerCovered) navigationBanner(plan, state) else null)
     if (state.offersExternalMap) ExternalMapAction(actions.onUseExternalMap)
-    if (kind == NavigationKind.ROAD && isGuided && !isNearStop(plan, state)) {
+    if (kind == NavigationKind.ROAD && isGuided && !hasArrivalAtHand(plan, state)) {
         OutlineButton(
             NavigationCopy.I_ARRIVED,
             onClick = actions.onArrived,

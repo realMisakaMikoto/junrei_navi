@@ -76,7 +76,6 @@ class CopyStyleTest {
         "navPlatform" to NavigationCopy.platform("A"),
         "navProgress" to NavigationCopy.progress(1, 3),
         "navArrivedAt" to NavigationCopy.arrivedAt("海港站"),
-        "navArriveWithoutPermission" to NavigationCopy.arriveWithoutPermission(NavigationCopy.I_ARRIVED),
         "navNextStop" to NavigationCopy.nextStop("海港站"),
         "navArrival" to NavigationCopy.arrival("12:27"),
         "navLocalTime" to NavigationCopy.localTime("12:27"),

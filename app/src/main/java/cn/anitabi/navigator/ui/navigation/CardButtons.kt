@@ -27,7 +27,7 @@ private fun buttonsOf(plan: TourPlan, state: NavigationRuntimeState): Any {
         state.isRunning,
         state.isTripOver,
         // Near the place "到达" comes into the small card of a road. The other cards have it all the way.
-        kind == NavigationKind.ROAD && isNearStop(plan, state),
+        kind == NavigationKind.ROAD && hasArrivalAtHand(plan, state),
         // A trip in a map app has one button for its next step at a place, and two on the way there.
         kind == NavigationKind.EXTERNAL && state.progress?.state in LEG_BEHIND_STATES,
     )

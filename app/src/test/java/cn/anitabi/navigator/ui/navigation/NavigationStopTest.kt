@@ -162,14 +162,25 @@ class NavigationStopTest {
     }
 
     @Test
-    fun `the button for arriving shows near the place only`() {
-        fun isNear(meters: Double, isStale: Boolean = false, state: NavigationState = NavigationState.NAVIGATING): Boolean =
-            isNearStop(plan, fixtures.running(plan, state).copy(remainingDistanceMeters = meters + 280.0, isLocationStale = isStale))
+    fun `the button for arriving shows near the place, and all the way with a rough position`() {
+        fun shows(
+            meters: Double,
+            isStale: Boolean = false,
+            state: NavigationState = NavigationState.NAVIGATING,
+            isOnlyRough: Boolean = false,
+        ): Boolean = hasArrivalAtHand(
+            plan,
+            fixtures.running(plan, state).copy(
+                remainingDistanceMeters = meters + 280.0, isLocationStale = isStale, isExactLocationMissing = isOnlyRough,
+            ),
+        )
 
-        assertTrue(isNear(149.0))
-        assertFalse(isNear(151.0))
-        assertFalse("an old position tells nothing", isNear(50.0, isStale = true))
-        assertFalse("already there", isNear(50.0, state = NavigationState.ARRIVING))
+        assertTrue(shows(149.0))
+        assertFalse(shows(151.0))
+        assertFalse("an old position tells nothing", shows(50.0, isStale = true))
+        assertFalse("already there", shows(50.0, state = NavigationState.ARRIVING))
+        assertTrue("nobody but the user can tell", shows(900.0, isStale = true, isOnlyRough = true))
+        assertFalse("already there", shows(900.0, state = NavigationState.DWELLING, isOnlyRough = true))
     }
 
     @Test

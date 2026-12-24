@@ -51,13 +51,9 @@ internal fun positionNotice(plan: TourPlan, state: NavigationRuntimeState): Stri
     return when (staleLocationNotice(plan, state.copy(isLocationStale = true))) {
         null -> null
         NavigationCopy.TIMETABLE_WITHOUT_LOCATION -> NavigationCopy.TIMETABLE_WITHOUT_PERMISSION
-        else -> NavigationCopy.arriveWithoutPermission(arrivalButton(plan, state))
+        else -> NavigationCopy.ARRIVE_WITHOUT_PERMISSION
     }
 }
-
-/** The word on the button for arriving. The card of a road has another one in it until the place is near. */
-private fun arrivalButton(plan: TourPlan, state: NavigationRuntimeState): String =
-    if (navigationKind(plan, state) == NavigationKind.ROAD && !isNearStop(plan, state)) NavigationCopy.I_ARRIVED else NavigationCopy.ARRIVED
 
 /** What is going on with the route and the position, as far as the banner does not say it. */
 internal fun cardNotices(plan: TourPlan, state: NavigationRuntimeState): List<String> {

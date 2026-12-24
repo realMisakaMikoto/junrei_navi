@@ -15,6 +15,7 @@ import cn.anitabi.navigator.navigation.navigationSentence
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The banner is where the user looks first: the card says only what the banner leaves out. */
@@ -113,9 +114,10 @@ class CardWordsTest {
 
         // The walk to the station and the ride end by the timetable, the walk to the place does not.
         val byTheClock = BannerNote(NavigationCopy.TIMETABLE_WITHOUT_PERMISSION)
-        val byHand = BannerNote(NavigationCopy.arriveWithoutPermission(NavigationCopy.ARRIVED))
+        val byHand = BannerNote("没有精确定位权限，到了请点“到达”")
         assertEquals(listOf(byTheClock, byTheClock, byHand), trip.legs.indices.map { note(trip, it) })
-        assertEquals("a road has its own button", BannerNote("没有精确定位权限，到了请点“我已到达”"), note(road))
+        assertEquals("a road has that button all the way as well", byHand, note(road))
+        assertTrue(hasArrivalAtHand(road, moving(road, "").copy(currentLocation = null, isExactLocationMissing = true)))
         assertNull("at a place nothing waits for a position", note(road, state = NavigationState.DWELLING))
     }
 

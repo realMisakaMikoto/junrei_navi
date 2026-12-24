@@ -150,9 +150,15 @@ internal fun navigationGlance(plan: TourPlan, state: NavigationRuntimeState): Na
 /** From here on "到达" stands in the small card too: the place can be in sight before the app knows. */
 private const val NEAR_STOP_METERS = 150.0
 
-internal fun isNearStop(plan: TourPlan, state: NavigationRuntimeState): Boolean =
-    state.isRunning && state.progress?.state == NavigationState.NAVIGATING && !state.isLocationStale &&
-        navigationGlance(plan, state)?.let { it.distanceMeters <= NEAR_STOP_METERS } == true
+/**
+ * Whether the small card of a road has "到达". Where only a rough position is allowed it stands there all
+ * the way: nobody but the user can tell then, and the banner asks for that tap.
+ */
+internal fun hasArrivalAtHand(plan: TourPlan, state: NavigationRuntimeState): Boolean =
+    state.isRunning && state.progress?.state == NavigationState.NAVIGATING && (state.isExactLocationMissing || isNearStop(plan, state))
+
+private fun isNearStop(plan: TourPlan, state: NavigationRuntimeState): Boolean =
+    !state.isLocationStale && navigationGlance(plan, state)?.let { it.distanceMeters <= NEAR_STOP_METERS } == true
 
 /** Whole minutes left, never none: the last steps take a moment too. */
 internal fun minutesLeft(seconds: Double): Int = ceil(seconds / SECONDS_PER_MINUTE).toInt().coerceAtLeast(1)
