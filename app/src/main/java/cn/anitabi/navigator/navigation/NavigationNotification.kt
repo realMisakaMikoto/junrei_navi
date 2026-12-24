@@ -79,6 +79,6 @@ internal fun navigationNotification(context: Context, notice: NavigationNotice):
 private fun servicePendingIntent(context: Context, requestCode: Int, action: String): PendingIntent = PendingIntent.getService(
     context,
     requestCode,
-    Intent(context, NavigationService::class.java).setAction(action),
+    Intent(context, NavigationService::class.java).setAction(action).putExtra(NavigationService.EXTRA_FROM_NOTIFICATION, true),
     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
 )

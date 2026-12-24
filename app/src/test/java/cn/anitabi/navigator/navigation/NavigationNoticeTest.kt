@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -252,6 +253,22 @@ class NavigationNoticeTest {
         assertEquals("回到起点 · 已到 2 / 2 个地点", beforeTheWayBack.text)
         assertEquals(NavigationCopy.GO_ON, beforeTheWayBack.goOnLabel)
         assertEquals("回到起点 · 已到 2 / 2 个地点", roundTrip.noticeAt(2, reached = everyPlace).text)
+    }
+
+    /** Android lays them out from the left, so "结束" slides to where "去下一站" began. */
+    @Test
+    fun `the second of two quick taps on the way on does not end the trip`() {
+        val atPlace = road.noticeAt(0, NavigationState.DWELLING, reached = setOf("神社"))
+        val onTheWay = road.noticeAt(1, reached = setOf("神社"))
+        assertEquals(listOf(NavigationCopy.GO_ON, NavigationCopy.END_NOW), atPlace.buttons)
+        assertEquals(listOf(NavigationCopy.END_NOW), onTheWay.buttons)
+
+        val rest = TapRest()
+        rest.show(atPlace.buttons, nowMillis = 10_000)
+        rest.show(onTheWay.buttons, nowMillis = 60_000)
+        assertFalse(rest.isOver(60_200))
+        rest.show(onTheWay.copy(title = "再走 80 米").buttons, nowMillis = 60_400)
+        assertTrue("other words on the way hold nothing back", rest.isOver(60_600))
     }
 
     @Test

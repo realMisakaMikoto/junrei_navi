@@ -5,6 +5,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
+import android.os.SystemClock
 import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
@@ -44,7 +45,11 @@ class NavigationService : Service() {
     private val container by lazy { (application as AnitabiApplication).container }
     private val planningClock by lazy { PlanningClock(Clock.systemDefaultZone(), container.territoryClassifier::classify) }
     private val locationUpdates by lazy { NavigationLocationUpdates(this, ::onFix) }
+
+    /** "结束" comes to lie where "去下一站" was, and would end the trip with the second of two quick taps. */
+    private val noticeRest = TapRest()
     private val notices = NoticeBoard<NavigationNotice> { notice ->
+        noticeRest.show(notice.buttons, SystemClock.uptimeMillis())
         notificationManager().notify(NOTIFICATION_ID, navigationNotification(this, notice))
     }
     private var plan: TourPlan? = null
@@ -90,19 +95,27 @@ class NavigationService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
-        when (intent?.action) {
-            ACTION_STOP -> stopNavigation()
-            ACTION_MANUAL_ARRIVAL -> processUpdate(engine?.manualArrival())
-            ACTION_LEAVE_STOP -> processUpdate(engine?.leaveStop())
-            ACTION_REFRESH_TRANSIT -> refreshTransitRoute()
-            ACTION_START -> startNavigation(intent.getStringExtra(EXTRA_TOUR_ID))
-            ACTION_RELOAD_TOUR -> reloadNavigation(intent)
-            else -> ActiveNavigationStore.get(this)?.let(::startNavigation)
-        }
+        if (isMeant(intent)) follow(intent)
         // Nothing to go on with, or a button that was still on screen after its trip had ended.
         if (isIdle) stopSelf(lastStartId)
         return START_STICKY
     }
+
+    private fun follow(command: Intent?) {
+        when (command?.action) {
+            ACTION_STOP -> stopNavigation()
+            ACTION_MANUAL_ARRIVAL -> processUpdate(engine?.manualArrival())
+            ACTION_LEAVE_STOP -> processUpdate(engine?.leaveStop())
+            ACTION_REFRESH_TRANSIT -> refreshTransitRoute()
+            ACTION_START -> startNavigation(command.getStringExtra(EXTRA_TOUR_ID))
+            ACTION_RELOAD_TOUR -> reloadNavigation(command)
+            else -> ActiveNavigationStore.get(this)?.let(::startNavigation)
+        }
+    }
+
+    /** False for a tap on a button of the notification that lay somewhere else, or was not there, a moment ago. */
+    private fun isMeant(command: Intent?): Boolean =
+        command?.getBooleanExtra(EXTRA_FROM_NOTIFICATION, false) != true || noticeRest.isOver(SystemClock.uptimeMillis())
 
     private val isIdle: Boolean
         get() = engine == null && loadJob?.isActive != true && cleanupJob?.isActive != true
@@ -223,6 +236,7 @@ class NavigationService : Service() {
         val isPromoted = tryLocationForegroundPromotion(
             promote = {
                 startForeground(NOTIFICATION_ID, navigationNotification(this, notice))
+                noticeRest.show(notice.buttons, SystemClock.uptimeMillis())
                 notices.isUp(notice)
                 serviceScope.launch { notices.uncoverNewer(notice) }
             },
@@ -732,6 +746,7 @@ class NavigationService : Service() {
         const val EXTRA_TOUR_ID = "tour_id"
         const val EXTRA_RESULT_RECEIVER = "result_receiver"
         const val EXTRA_RESULT_MESSAGE = "result_message"
+        internal const val EXTRA_FROM_NOTIFICATION = "from_notification"
 
         const val RESULT_RELOADED = 5
         const val RESULT_RELOAD_SUPERSEDED = 6

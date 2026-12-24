@@ -37,6 +37,9 @@ internal data class NavigationNotice(
     val goOnLabel: String? = null,
     val canEnd: Boolean = false,
 ) {
+    /** The buttons, in their order. They stand close together, so each lies somewhere else once one of them comes or goes. */
+    val buttons: List<String> get() = listOfNotNull(goOnLabel, NavigationCopy.END_NOW.takeIf { canEnd })
+
     /** What stands under the title of the closed notification, which cuts a long name off. */
     val closed: String? get() = problem ?: text
 

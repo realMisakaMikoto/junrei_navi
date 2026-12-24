@@ -239,6 +239,29 @@ class ExternalTripInstrumentedTest {
         }
     }
 
+    /** The buttons close up when the first of them goes, and the one that ends the trip comes to lie under the finger. */
+    @Test
+    fun theSecondOfTwoQuickTapsOnGoOnInTheNotificationDoesNotEndTheTrip() = runBlocking {
+        val stay = underWay(OWN_TRIP).copy(
+            completedPointIds = setOf(START, "stop-a"),
+            state = NavigationState.DWELLING,
+            dwellingUntilEpochMillis = System.currentTimeMillis() + 600_000L,
+        )
+        repository.save(plan(OWN_TRIP).copy(dwellMinutes = 10), stay)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            await("the stay is not in the notification") { notification(NavigationService.NOTIFICATION_ID)?.actions?.size == 2 }
+            val (goOn, end) = checkNotNull(notification(NavigationService.NOTIFICATION_ID)).actions
+            goOn.actionIntent.send()
+            end.actionIntent.send()
+            await("the trip did not go on") { NavigationRuntime.state.value.progress?.state != NavigationState.DWELLING }
+            delay(1_000L)
+            assertTrue("the second tap has ended the trip", isGuided(OWN_TRIP))
+
+            end.actionIntent.send()
+            await("the trip did not end") { !isGuided(OWN_TRIP) }
+        }
+    }
+
     private fun leavesAWayBack(plan: TourPlan, start: Intent) = runBlocking {
         assumeTrue("No command turns the location off here", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
         repository.save(plan, underWay(plan.id))
