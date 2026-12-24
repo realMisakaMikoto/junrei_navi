@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestMultiple
 import androidx.core.app.ActivityOptionsCompat
 
 internal val LOCATION = setOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+internal val ROUGH_LOCATION = setOf(Manifest.permission.ACCESS_COARSE_LOCATION)
 internal val NOTIFICATIONS = setOf(Manifest.permission.POST_NOTIFICATIONS)
 
 /** The app with just the permissions the test gives it. */

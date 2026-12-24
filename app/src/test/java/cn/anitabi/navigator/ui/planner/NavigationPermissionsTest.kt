@@ -10,16 +10,16 @@ import org.junit.Test
 class NavigationPermissionsTest {
     @Test
     fun `only the missing permissions are requested`() {
-        assertTrue(navigationRuntimePermissions(hasLocation = true, asksForNotifications = false).isEmpty())
+        assertTrue(navigationRuntimePermissions(hasPreciseLocation = true, asksForNotifications = false).isEmpty())
         assertEquals(
             listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
-            navigationRuntimePermissions(hasLocation = false, asksForNotifications = false),
+            navigationRuntimePermissions(hasPreciseLocation = false, asksForNotifications = false),
         )
         assertEquals(
             listOf(Manifest.permission.POST_NOTIFICATIONS),
-            navigationRuntimePermissions(hasLocation = true, asksForNotifications = true),
+            navigationRuntimePermissions(hasPreciseLocation = true, asksForNotifications = true),
         )
-        assertEquals(3, navigationRuntimePermissions(hasLocation = false, asksForNotifications = true).size)
+        assertEquals(3, navigationRuntimePermissions(hasPreciseLocation = false, asksForNotifications = true).size)
     }
 
     @Test

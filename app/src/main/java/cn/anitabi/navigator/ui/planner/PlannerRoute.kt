@@ -53,7 +53,7 @@ fun PlannerRoute(
     val useCurrentLocation = rememberLocationRequest { isAllowed ->
         if (isAllowed) viewModel.setUseCurrentLocation() else viewModel.locationPermissionDenied()
     }
-    val generateFromHere = rememberLocationRequest { isAllowed ->
+    val generateFromHere = rememberLocationRequest(wantsExact = true) { isAllowed ->
         // Without the position a saved trip is planned from where it began, and says so.
         if (isAllowed || state.replansFromHere) viewModel.generate() else viewModel.locationPermissionDenied()
     }

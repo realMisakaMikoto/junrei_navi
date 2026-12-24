@@ -26,12 +26,13 @@ private val LOCATION_PERMISSIONS =
     listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
 
 /**
- * What to ask for before guidance in the app starts. It cannot do without the position. The
- * notification only shows it on the lock screen, so a trip starts without that one as well.
+ * What to ask for before guidance in the app starts. It follows the exact position, so that is asked
+ * for also where a rough one is allowed. The notification only shows it on the lock screen, so a trip
+ * starts without that one as well.
  */
 @SuppressLint("InlinedApi")
-internal fun navigationRuntimePermissions(hasLocation: Boolean, asksForNotifications: Boolean): List<String> = buildList {
-    if (!hasLocation) addAll(LOCATION_PERMISSIONS)
+internal fun navigationRuntimePermissions(hasPreciseLocation: Boolean, asksForNotifications: Boolean): List<String> = buildList {
+    if (!hasPreciseLocation) addAll(LOCATION_PERMISSIONS)
     if (asksForNotifications) add(Manifest.permission.POST_NOTIFICATIONS)
 }
 
@@ -63,17 +64,29 @@ internal fun rememberPermissionQuestion(onAnswered: () -> Unit): (List<String>) 
     return { permissions -> question.launch(permissions.toTypedArray()) }
 }
 
-/** Asks for the position if the app may not have it yet, and tells [onAnswer] whether it may. */
+/**
+ * Asks for the position if the app may not have it yet, and tells [onAnswer] whether it may. Where the
+ * exact one is better ([wantsExact]), a user who allowed a rough one is asked for that as well, and may
+ * keep to it. That never goes on for long: after two refusals Android gives the answer by itself.
+ */
 @Composable
-internal fun rememberLocationRequest(onAnswer: (isAllowed: Boolean) -> Unit): () -> Unit {
+internal fun rememberLocationRequest(wantsExact: Boolean = false, onAnswer: (isAllowed: Boolean) -> Unit): () -> Unit {
     val context = LocalContext.current
     val ask = rememberPermissionQuestion { onAnswer(AndroidLocationProvider.hasLocationPermission(context)) }
-    return { if (AndroidLocationProvider.hasLocationPermission(context)) onAnswer(true) else ask(LOCATION_PERMISSIONS) }
+    return {
+        val hasIt = if (wantsExact) {
+            AndroidLocationProvider.hasFineLocationPermission(context)
+        } else {
+            AndroidLocationProvider.hasLocationPermission(context)
+        }
+        if (hasIt) onAnswer(true) else ask(LOCATION_PERMISSIONS)
+    }
 }
 
 /**
- * Starts guidance in the app for the trip [tripId], after asking for what is missing. The page may have
- * been made anew by the time of the answer, so [onStart] looks up the trip. With none left nothing starts.
+ * Starts guidance in the app for the trip [tripId], after asking for what is missing. A rough position
+ * is enough to start: the timetable and the user lead through such a trip. The page may have been made
+ * anew by the time of the answer, so [onStart] looks up the trip. With none left nothing starts.
  */
 @Composable
 internal fun rememberGuidanceStarter(tripId: String?, onStart: () -> Unit, onDenied: (String) -> Unit): () -> Unit {
@@ -89,7 +102,7 @@ internal fun rememberGuidanceStarter(tripId: String?, onStart: () -> Unit, onDen
     val ask = rememberPermissionQuestion(startOrExplain)
     return {
         val missing = navigationRuntimePermissions(
-            hasLocation = AndroidLocationProvider.hasLocationPermission(context),
+            hasPreciseLocation = AndroidLocationProvider.hasFineLocationPermission(context),
             asksForNotifications = asksForNotifications(activity),
         )
         if (missing.isEmpty()) startOrExplain() else ask(missing)

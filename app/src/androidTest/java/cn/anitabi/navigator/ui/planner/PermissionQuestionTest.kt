@@ -24,6 +24,7 @@ import cn.anitabi.navigator.ui.LOCATION
 import cn.anitabi.navigator.ui.NOTIFICATIONS
 import cn.anitabi.navigator.ui.OwnFiles
 import cn.anitabi.navigator.ui.Questions
+import cn.anitabi.navigator.ui.ROUGH_LOCATION
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
@@ -101,6 +102,45 @@ class PermissionQuestionTest {
         turnThePhone()
         answer(LOCATION)
         assertHappened(PermissionCopy.NAV_LOCATION, "started")
+    }
+
+    /** Since Android 12 the user may allow a rough position only. */
+    @Test
+    fun guidanceAsksForTheExactPositionAndStartsWithoutItToo() {
+        allowed = ROUGH_LOCATION
+        lateinit var start: () -> Unit
+        show { start = rememberGuidanceStarter("t", onStart = { happened += "started" }, onDenied = { happened += it }) }
+
+        composeRule.runOnIdle { start() }
+        assertHappened()
+        answer(ROUGH_LOCATION)
+        assertHappened("started")
+
+        composeRule.runOnIdle { start() }
+        assertHappened("started")
+        answer(LOCATION)
+        assertHappened("started", "started")
+
+        composeRule.runOnIdle { start() }
+        assertHappened("started", "started", "started")
+    }
+
+    @Test
+    fun onlyARouteFromHereAsksForTheExactPositionAndItIsPlannedWithoutItToo() {
+        allowed = ROUGH_LOCATION
+        lateinit var startHere: () -> Unit
+        lateinit var generate: () -> Unit
+        show {
+            startHere = rememberLocationRequest { isAllowed -> happened += "start here: $isAllowed" }
+            generate = rememberLocationRequest(wantsExact = true) { isAllowed -> happened += "generate: $isAllowed" }
+        }
+
+        composeRule.runOnIdle { startHere() }
+        assertHappened("start here: true")
+        composeRule.runOnIdle { generate() }
+        assertHappened("start here: true")
+        answer(ROUGH_LOCATION)
+        assertHappened("start here: true", "generate: true")
     }
 
     @Test
