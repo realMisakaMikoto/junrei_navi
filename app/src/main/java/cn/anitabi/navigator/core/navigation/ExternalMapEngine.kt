@@ -57,7 +57,8 @@ class ExternalMapEngine(private val plan: TourPlan) {
         val target = plan.legs.getOrNull(state.progress.legIndex)?.to
         if (!state.progress.isMoving || target == null) return state
         val distance = TourOptimizer.haversineMeters(fix.coordinate, target)
-        val measured = state.copy(targetDistanceMeters = distance)
+        val isUsable = locationFixQuality(fix.accuracyMeters) != LocationFixQuality.UNUSABLE
+        val measured = if (isUsable) state.copy(targetDistanceMeters = distance) else state
         if (state.progress.state != NavigationState.NAVIGATING) return measured
 
         val arrival = state.arrival.withoutStaleFixes(fix.elapsedRealtimeMillis).after(fix, distance)

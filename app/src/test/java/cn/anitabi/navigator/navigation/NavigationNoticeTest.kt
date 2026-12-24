@@ -225,7 +225,7 @@ class NavigationNoticeTest {
     @Test
     fun `it is only put up again when it says something new`() {
         val posted = mutableListOf<String>()
-        val board = NoticeBoard { posted += it.title }
+        val board = NoticeBoard<NavigationNotice> { posted += it.title }
 
         board.isUp(NavigationNotice("准备"))
         board.show(NavigationNotice("准备"))

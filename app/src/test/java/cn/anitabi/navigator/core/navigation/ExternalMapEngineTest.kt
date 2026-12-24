@@ -69,6 +69,21 @@ class ExternalMapEngineTest {
         assertEquals(121.0, requireNotNull(state.targetDistanceMeters), 0.01)
     }
 
+    /** The map does not show such a position either, and the arrival check never counts it. */
+    @Test
+    fun `a fix that is good for nothing tells no distance`() {
+        val plan = plan(stops = 1)
+        val engine = ExternalMapEngine(plan)
+        val started = engine.start(initial(plan))
+        assertNull(engine.near(started, metres = 3_000.0, at = 0L, accuracy = 3_500.0).targetDistanceMeters)
+
+        val measured = engine.near(started, metres = 200.0, at = 0L, accuracy = STATION_FIX_ACCURACY_METERS)
+        val later = engine.near(measured, metres = 3_000.0, at = 1_000L, accuracy = 3_500.0)
+
+        assertEquals(200.0, requireNotNull(measured.targetDistanceMeters), 0.01)
+        assertEquals(200.0, requireNotNull(later.targetDistanceMeters), 0.01)
+    }
+
     @Test
     fun `an arrival is only early while nothing suggests it and it starts the stay`() {
         val plan = plan(stops = 2, dwellMinutes = 2)

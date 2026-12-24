@@ -27,36 +27,53 @@ class NavigationRestoreReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                restoreControlEntry(appContext)
+                offerWayBack(appContext)
             } finally {
                 pendingResult.finish()
             }
         }
     }
 
-    private suspend fun restoreControlEntry(context: Context) {
-        val application = context as? AnitabiApplication ?: return
-        val storedTourId = ActiveNavigationStore.get(context)
-        val saved = try {
-            loadNavigationRecoveryCandidate(storedTourId, application.container.tourRepository)
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (_: Exception) {
-            return
-        }
-        when (navigationBootRestoreAction(saved)) {
-            NavigationBootRestoreAction.CLEAR_STALE_POINTER -> {
-                if (storedTourId != null) {
-                    ActiveNavigationStore.replaceIfCurrent(context, storedTourId, null)
-                }
+    companion object {
+        internal const val RESTORE_NOTIFICATION_ID = 2002
+
+        /** Removes the way back once the trip is under way again. */
+        internal fun cancelRestoreEntry(context: Context) =
+            notificationManager(context).cancel(RESTORE_NOTIFICATION_ID)
+
+        private const val RESTORE_REQUEST_CODE = 2002
+
+        /**
+         * Puts up a notification that leads back into the trip under way, if there is one and
+         * nothing guides it: after a reboot, and when Android ended the app and could not let its
+         * service go on.
+         */
+        internal suspend fun offerWayBack(context: Context) {
+            val application = context.applicationContext as? AnitabiApplication ?: return
+            val storedTourId = ActiveNavigationStore.get(context)
+            val saved = try {
+                loadNavigationRecoveryCandidate(storedTourId, application.container.tourRepository)
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (_: Exception) {
                 return
             }
-            NavigationBootRestoreAction.IGNORE -> return
-            NavigationBootRestoreAction.SHOW_RESTORE_ENTRY -> Unit
+            when (navigationBootRestoreAction(saved)) {
+                NavigationBootRestoreAction.CLEAR_STALE_POINTER -> {
+                    if (storedTourId != null) {
+                        ActiveNavigationStore.replaceIfCurrent(context, storedTourId, null)
+                    }
+                    return
+                }
+                NavigationBootRestoreAction.IGNORE -> return
+                NavigationBootRestoreAction.SHOW_RESTORE_ENTRY -> Unit
+            }
+            if (NavigationRuntime.state.value.isInHand || ActiveNavigationStore.get(context) != storedTourId) return
+            if (!NavigationControlAvailability.notificationsVisible(context)) return
+            notificationManager(context).notify(RESTORE_NOTIFICATION_ID, wayBack(context))
         }
-        if (NavigationRuntime.state.value.isInHand || ActiveNavigationStore.get(context) != storedTourId) return
-        if (!NavigationControlAvailability.notificationsVisible(context)) return
-        val notification = NotificationCompat.Builder(context, NavigationService.CHANNEL_ID)
+
+        private fun wayBack(context: Context) = NotificationCompat.Builder(context, NavigationService.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_navigation_notification)
             .setContentTitle(NavigationCopy.RECOVER_TITLE)
             .setContentText(NavigationMessageCopy.RESTORE)
@@ -64,16 +81,6 @@ class NavigationRestoreReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
             .setCategory(navigationNotificationCategory())
             .build()
-        notificationManager(context).notify(RESTORE_NOTIFICATION_ID, notification)
-    }
-
-    companion object {
-        private const val RESTORE_REQUEST_CODE = 2002
-        internal const val RESTORE_NOTIFICATION_ID = 2002
-
-        /** Removes the way back once the trip is under way again. */
-        internal fun cancelRestoreEntry(context: Context) =
-            notificationManager(context).cancel(RESTORE_NOTIFICATION_ID)
 
         private fun notificationManager(context: Context) =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

@@ -16,19 +16,19 @@ private const val REQUEST_LEAVE_STOP = 2
  * Has [post] show what is new, and leaves alone what is up already: guidance has something to say
  * every second, and mostly it is the same.
  */
-internal class NoticeBoard(private val post: (NavigationNotice) -> Unit) {
+internal class NoticeBoard<T : Any>(private val post: (T) -> Unit) {
     /** What the notification says now; null before there was one. */
-    var shown: NavigationNotice? = null
+    var shown: T? = null
         private set
 
-    fun show(notice: NavigationNotice) {
+    fun show(notice: T) {
         if (notice == shown) return
         shown = notice
         post(notice)
     }
 
     /** [notice] came up in another way: with the call that brings a service to the foreground. */
-    fun isUp(notice: NavigationNotice) {
+    fun isUp(notice: T) {
         shown = notice
     }
 }

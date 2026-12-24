@@ -49,6 +49,9 @@ class ExternalNavigationService : Service() {
         val progress: NavigationProgress get() = state.progress
     }
 
+    /** What the notification says, and the trip whose next steps it offers. */
+    private data class ExternalNotice(val plan: TourPlan?, val progress: NavigationProgress?, val text: String)
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val repository by lazy { (application as AnitabiApplication).container.tourRepository }
     private val locationUpdates by lazy { NavigationLocationUpdates(this, ::onFix) }
@@ -58,6 +61,7 @@ class ExternalNavigationService : Service() {
 
     /** One change at a time. Commands wait for their turn; fixes and ticks that come meanwhile are dropped. */
     private val lock = Mutex()
+    private val notices = NoticeBoard<ExternalNotice> { notificationManager().notify(NOTIFICATION_ID, notification(it)) }
     private var trip: Trip? = null
     private var ticker: Job? = null
     private var handledStartId = 0
@@ -92,6 +96,8 @@ class ExternalNavigationService : Service() {
                 } catch (exception: Exception) {
                     val message = navigationFailureMessage(exception)
                     if (reply == null) report(message) else reply.failed(message)
+                    // Started again by Android, which had ended the app. The user is in the map app and would not notice.
+                    if (intent?.action == null) NavigationRestoreReceiver.offerWayBack(this@ExternalNavigationService)
                 }
                 if (trip == null) leave()
             }
@@ -401,7 +407,7 @@ class ExternalNavigationService : Service() {
         val progress = shown.progress
         val instruction = externalTripInstruction(shown.plan, progress)
         publish(shown, errorMessage, isRunning = !progress.isPaused && !progress.isOver)
-        notificationManager().notify(NOTIFICATION_ID, notification(shown, errorMessage ?: instruction))
+        notices.show(ExternalNotice(shown.plan, progress, errorMessage ?: instruction))
         overlay.render(shown.plan, progress, NavigationRuntime.state.value.currentTargetDistanceMeters)
         if (!progress.isPaused && progress.state in SPOKEN_STATES) {
             voice.speak(instruction, "${shown.plan.id}:${progress.state}:${progress.legIndex}")
@@ -449,42 +455,43 @@ class ExternalNavigationService : Service() {
     private fun promote(): Boolean = AndroidLocationProvider.hasLocationPermission(this) && tryLocationForegroundPromotion(
         promote = {
             val text = trip?.let { externalTripInstruction(it.plan, it.progress) } ?: ExternalMapCopy.READY
-            startForeground(NOTIFICATION_ID, notification(trip, text))
+            val notice = ExternalNotice(trip?.plan, trip?.progress, text)
+            startForeground(NOTIFICATION_ID, notification(notice))
+            notices.isUp(notice)
         },
         onFailure = {},
     )
 
-    private fun notification(shown: Trip?, text: String): Notification {
+    private fun notification(notice: ExternalNotice): Notification {
         val builder = NotificationCompat.Builder(this, NavigationService.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_navigation_notification)
             .setContentTitle(ExternalMapCopy.NOTIFICATION_TITLE)
-            .setContentText(text)
+            .setContentText(notice.text)
             .setContentIntent(userVisibleActivityPendingIntent(this, REQUEST_APP, openAppIntent(this)))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(navigationNotificationCategory())
-        if (shown == null || shown.progress.isOver) return builder.build()
+        val plan = notice.plan
+        val progress = notice.progress
+        if (plan == null || progress == null || progress.isOver) return builder.build()
 
-        externalTripStep(shown.progress)?.let { step ->
-            builder.addAction(0, externalTripStepLabel(shown.plan, shown.progress), handoffPendingIntent(REQUEST_STEP, step, shown))
+        externalTripStep(progress)?.let { step ->
+            val steps = handoffPendingIntent(REQUEST_STEP, step, plan.id, progress.legIndex)
+            builder.addAction(0, externalTripStepLabel(plan, progress), steps)
         }
-        val (label, action) = if (shown.progress.isPaused) {
+        val (label, action) = if (progress.isPaused) {
             ExternalMapCopy.RESUME to ACTION_RESUME
         } else {
             ExternalMapCopy.PAUSE to ACTION_PAUSE
         }
         return builder
-            .addAction(0, label, servicePendingIntent(action, shown.plan.id))
-            .addAction(0, ExternalMapCopy.END, handoffPendingIntent(REQUEST_END, HandoffMode.END, shown))
+            .addAction(0, label, servicePendingIntent(action, plan.id))
+            .addAction(0, ExternalMapCopy.END, handoffPendingIntent(REQUEST_END, HandoffMode.END, plan.id, progress.legIndex))
             .build()
     }
 
-    private fun handoffPendingIntent(requestCode: Int, mode: HandoffMode, shown: Trip): PendingIntent =
-        userVisibleActivityPendingIntent(
-            this,
-            requestCode,
-            ExternalMapHandoffActivity.intent(this, mode, shown.plan.id, shown.progress.legIndex),
-        )
+    private fun handoffPendingIntent(requestCode: Int, mode: HandoffMode, tourId: String, legIndex: Int): PendingIntent =
+        userVisibleActivityPendingIntent(this, requestCode, ExternalMapHandoffActivity.intent(this, mode, tourId, legIndex))
 
     private fun servicePendingIntent(action: String, tourId: String): PendingIntent = PendingIntent.getService(
         this,

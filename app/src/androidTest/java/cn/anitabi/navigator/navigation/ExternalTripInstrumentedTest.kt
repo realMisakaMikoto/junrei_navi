@@ -70,6 +70,7 @@ class ExternalTripInstrumentedTest {
         listOf(NavigationService::class.java, ExternalNavigationService::class.java).forEach { application.stopService(Intent(application, it)) }
         ActiveNavigationStore.clear(application)
         NavigationRuntime.set(NavigationRuntimeState())
+        NavigationRestoreReceiver.cancelRestoreEntry(application)
         runBlocking { listOf(OWN_TRIP, MAP_APP_TRIP).forEach { repository.clearRuntimeProgress(it); repository.delete(it) } }
     }
 
@@ -170,6 +171,25 @@ class ExternalTripInstrumentedTest {
         }
     }
 
+    /** Android starts the service again by itself after it had ended the app. The user is in the map app then. */
+    @Test
+    fun aTripThatAndroidCannotTakeUpAgainLeavesAWayBack() = runBlocking {
+        assumeTrue("No command turns the location off here", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+        repository.save(plan(MAP_APP_TRIP).copy(externalMap = ExternalMapApp.GOOGLE_MAPS), underWay(MAP_APP_TRIP))
+        ActiveNavigationStore.set(application, MAP_APP_TRIP)
+        try {
+            shell("cmd location set-location-enabled false")
+            application.startService(Intent(application, ExternalNavigationService::class.java))
+            await("nothing leads back into the trip") { notification(NavigationRestoreReceiver.RESTORE_NOTIFICATION_ID) != null }
+
+            await("the notification of a trip that nobody follows is left") { notifications() == 1 }
+            assertEquals(NavigationState.NAVIGATING, repository.get(MAP_APP_TRIP)?.progress?.state)
+            assertEquals(MAP_APP_TRIP, ActiveNavigationStore.get(application))
+        } finally {
+            shell("cmd location set-location-enabled true")
+        }
+    }
+
     private fun isGuided(tourId: String): Boolean = NavigationRuntime.state.value.let { it.plan?.id == tourId && it.isRunning }
 
     private fun handOff(mode: HandoffMode, tourId: String, answers: MutableList<HandoffResult>): Intent {
@@ -185,8 +205,9 @@ class ExternalTripInstrumentedTest {
 
     private fun notifications(): Int = notificationManager.activeNotifications.size
 
-    private fun tripNotification(): Notification? =
-        notificationManager.activeNotifications.firstOrNull { it.id == ExternalNavigationService.NOTIFICATION_ID }?.notification
+    private fun tripNotification(): Notification? = notification(ExternalNavigationService.NOTIFICATION_ID)
+
+    private fun notification(id: Int): Notification? = notificationManager.activeNotifications.firstOrNull { it.id == id }?.notification
 
     private val notificationManager get() = application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 

@@ -42,7 +42,7 @@ class NavigationService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val container by lazy { (application as AnitabiApplication).container }
     private val locationUpdates by lazy { NavigationLocationUpdates(this, ::onFix) }
-    private val notices = NoticeBoard { notice ->
+    private val notices = NoticeBoard<NavigationNotice> { notice ->
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(NOTIFICATION_ID, navigationNotification(this, notice))
     }
