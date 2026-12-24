@@ -21,6 +21,7 @@ import cn.anitabi.navigator.core.navigation.withUnseenStartOf
 import cn.anitabi.navigator.core.routing.isExternalMapFailure
 import cn.anitabi.navigator.data.network.isPhoneOffline
 import cn.anitabi.navigator.data.repository.ProgressCommitResult
+import cn.anitabi.navigator.data.repository.progressWithStart
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
 import cn.anitabi.navigator.ui.navigation.PlaceClock
@@ -60,6 +61,9 @@ class NavigationService : Service() {
 
     /** What a new transit route was already asked for, see [TransitRefreshPolicy.occasion]. */
     private var refreshOccasions = emptySet<String>()
+
+    /** How far the trip was when it was loaded, counted by the route of [plan]. What the screen shows can go by an older one. */
+    private var loadedProgress: NavigationProgress? = null
 
     /** How many steps in a row were refused because the trip had changed. */
     private var refusedSteps = 0
@@ -234,12 +238,11 @@ class NavigationService : Service() {
             if (generation != navigationGeneration) return
             // How far the last run of this trip was is saved by now, and that is what it goes on from.
             container.tourRepository.clearRuntimeProgress(tourId)
-            val saved = container.tourRepository.get(tourId)
-                ?: throw TripRefusedException(NavigationMessageCopy.NO_TRIP)
-            saved.routingError?.let { throw TripRefusedException(storedRoutingErrorMessage(it)) }
+            val saved = requireGuidable(container.tourRepository.get(tourId))
             if (generation != navigationGeneration) return
             ActiveNavigationStore.set(this, saved.plan.id)
             plan = saved.plan
+            loadedProgress = saved.progressWithStart
             val ready = container.tourRepository.readyToGuide(saved, hasOldTimes = hasOldTimes, planRest = ::planRemaining)
             if (generation != navigationGeneration) return
             if (ready == null) return showWithoutGuidance(tourId, generation)
@@ -369,6 +372,8 @@ class NavigationService : Service() {
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
+                // Another route has taken its place meanwhile, and that one is stored already.
+                if (plan !== currentPlan) return@launch
                 refusedSteps += 1
                 if (isTripChanged(exception, refusedSteps)) takeUpAgain(currentPlan, expectedGeneration)
                 else stopAtUnsavedStep(currentPlan, from, expectedGeneration, stepFailureMessage(exception))
@@ -503,6 +508,7 @@ class NavigationService : Service() {
         plan = newPlan
         engine = NavigationEngine(newPlan, newProgress)
         hasOldTimes = false
+        refusedSteps = 0
         lastSavedProgress = newProgress
         // The hints are numbered from the start of a route, so this one has the numbers of the last.
         if (newPlan.mode == TravelMode.TRANSIT) voice.takeNewTimetable() else voice.startOver()
@@ -641,7 +647,8 @@ class NavigationService : Service() {
         stopping = true
         val staysUnderWay = leavesWayBack(appPagesOnScreen.value)
         val currentPlan = plan
-        val progress = currentPlan?.let { NavigationRuntime.state.value.progressAfterFailure(it, staysUnderWay) }
+        val reached = engine?.progress ?: loadedProgress
+        val progress = reached?.let { currentPlan?.progressAfterFailure(it, staysUnderWay) }
         pendingReload?.failed()
         pendingReload = null
         val pendingReroute = stopGuiding()

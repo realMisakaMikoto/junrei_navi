@@ -12,6 +12,7 @@ import cn.anitabi.navigator.data.network.ApiHttpClient
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.data.repository.ProgressCommitResult
 import cn.anitabi.navigator.data.repository.SavedTour
+import cn.anitabi.navigator.data.repository.StoredRoutingError
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
@@ -22,6 +23,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -103,12 +105,43 @@ class NavigationServiceRulesTest {
         assertFalse(leavesWayBack(pagesOnScreen = 1))
 
         val arriving = NavigationProgress("trip", state = NavigationState.ARRIVING)
-        val shown = NavigationRuntimeState(plan = trip, progress = arriving)
-        assertEquals("it can still be ended", arriving, shown.progressAfterFailure(trip, staysUnderWay = true))
-        val putAway = shown.progressAfterFailure(trip, staysUnderWay = false)
+        assertEquals("it can still be ended", arriving, trip.progressAfterFailure(arriving, staysUnderWay = true))
+        val putAway = trip.progressAfterFailure(arriving, staysUnderWay = false)
         assertEquals(trip.stoppedAt(arriving), putAway)
-        assertEquals(NavigationState.PLANNED, putAway?.state)
-        assertNull("the progress of another trip", shown.progressAfterFailure(otherTrip, staysUnderWay = true))
+        assertEquals(NavigationState.PLANNED, putAway.state)
+    }
+
+    @Test
+    fun `a trip that is over with that does not say why it can not go on`() {
+        val shown = NavigationRuntimeState(plan = trip, progress = lastStay, isPreparing = true)
+        fun failedAt(reached: NavigationProgress) =
+            navigationRuntimeAfterFailure(shown, trip, trip.progressAfterFailure(reached, staysUnderWay = false), "switch it on", TripNeed.LOCATION_SWITCH)
+
+        val over = failedAt(lastStay)
+        assertEquals(NavigationState.COMPLETED, over.progress?.state)
+        assertNull("every place is reached", over.errorMessage)
+        assertNull(over.needs)
+        val waiting = failedAt(NavigationProgress("trip", state = NavigationState.NAVIGATING))
+        assertEquals("switch it on", waiting.errorMessage)
+        assertEquals(TripNeed.LOCATION_SWITCH, waiting.needs)
+
+        val another = navigationRuntimeAfterFailure(over, null, null, "no trip")
+        assertEquals("what failed was not the trip on screen", "no trip", another.errorMessage)
+    }
+
+    @Test
+    fun `the app leads no trip that was planned for a map app`() = runBlocking {
+        val own = savedTrip(trip, NavigationProgress("trip"), isRestarted = false)
+        assertSame(own, requireGuidable(own))
+
+        val forMapApp = savedTrip(trip.forExternalMap(), NavigationProgress("trip"), isRestarted = false)
+        listOf(forMapApp, null).forEach { refused ->
+            val failure = assertThrows(TripRefusedException::class.java) { requireGuidable(refused) }
+            assertEquals(NavigationMessageCopy.NO_TRIP, failure.userText)
+        }
+        val withoutMap = own.copy(routingError = StoredRoutingError.REGION_UNRESOLVED)
+        val failure = assertThrows(TripRefusedException::class.java) { requireGuidable(withoutMap) }
+        assertEquals(storedRoutingErrorMessage(StoredRoutingError.REGION_UNRESOLVED), failure.userText)
     }
 
     @Test

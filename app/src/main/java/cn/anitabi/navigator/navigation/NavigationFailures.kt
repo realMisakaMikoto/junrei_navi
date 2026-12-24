@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.navigation
 
 import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.StoredRoutingError
 import cn.anitabi.navigator.ui.copy.MessageCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
@@ -23,6 +24,13 @@ internal inline fun <T> storingStep(write: () -> T): T = try {
     throw cancelled
 } catch (failure: Exception) {
     throw TripRefusedException(NavigationMessageCopy.STEP_NOT_SAVED, failure)
+}
+
+/** [saved], as long as this app can lead its way: one that was planned for a map app has no turns to tell. */
+internal fun requireGuidable(saved: SavedTour?): SavedTour {
+    val trip = saved?.takeIf { it.plan.externalMap == null } ?: throw TripRefusedException(NavigationMessageCopy.NO_TRIP)
+    trip.routingError?.let { throw TripRefusedException(storedRoutingErrorMessage(it)) }
+    return trip
 }
 
 /** What the user has to allow or to switch on before the trip can go on; null where that is not what stopped it. */

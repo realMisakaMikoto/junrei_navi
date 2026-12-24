@@ -95,27 +95,31 @@ internal fun isWorthSaying(plan: TourPlan, sentence: NavigationSentence, isRerou
  */
 internal fun leavesWayBack(pagesOnScreen: Int): Boolean = pagesOnScreen == 0
 
-/** How far [plan] is shown to be after that: as it is stored, whether it [staysUnderWay] or is stopped. */
-internal fun NavigationRuntimeState.progressAfterFailure(plan: TourPlan, staysUnderWay: Boolean): NavigationProgress? =
-    progressOf(plan)?.let { if (staysUnderWay) it else plan.stoppedAt(it) }
+/** How far the trip is shown to be after that, having come to [reached]: as it is stored, whether it [staysUnderWay] or is stopped. */
+internal fun TourPlan.progressAfterFailure(reached: NavigationProgress, staysUnderWay: Boolean): NavigationProgress =
+    if (staysUnderWay) reached else stoppedAt(reached)
 
-/** [message] says why navigation is not under way, so no instruction stands beside it. */
+/**
+ * [message] says why navigation is not under way, so no instruction stands beside it. A trip that is
+ * over with that has nothing to go on with, and so nothing that keeps it from going on either.
+ */
 internal fun navigationRuntimeAfterFailure(
     previous: NavigationRuntimeState,
     currentPlan: TourPlan?,
     progress: NavigationProgress?,
     message: String,
     needs: TripNeed? = null,
-): NavigationRuntimeState = previous.copy(
-    plan = currentPlan ?: previous.plan,
-    progress = if (currentPlan != null) progress else previous.progress,
-    instruction = "",
-    isRunning = false,
-    isRerouting = false,
-    isPreparing = false,
-    errorMessage = message,
-    needs = needs,
-).withPositionUnwatched()
+): NavigationRuntimeState {
+    val isOver = currentPlan != null && progress?.isOver == true
+    return previous.copy(
+        plan = currentPlan ?: previous.plan,
+        progress = if (currentPlan != null) progress else previous.progress,
+        instruction = "",
+        isRunning = false,
+        isRerouting = false,
+        isPreparing = false,
+    ).withMessage(message.takeUnless { isOver }, needs.takeUnless { isOver }).withPositionUnwatched()
+}
 
 /** Nobody changes a trip so often in a row: a step that is refused again and again can not be stored. */
 private const val MAX_REFUSED_STEPS = 3
