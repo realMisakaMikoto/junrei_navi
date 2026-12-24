@@ -165,7 +165,7 @@ class NavigationService : Service() {
         stopping = false
         heldTourId = activeTourId
         // A trip that only takes in a change goes on meanwhile.
-        NavigationRuntime.update { it.copy(isPreparing = !it.isRunning, errorMessage = null, needs = null) }
+        NavigationRuntime.update { it.copy(isPreparing = !it.isRunning).withMessage(null) }
         val previousCleanup = cleanupJob
         val previousLoad = loadJob
         previousLoad?.cancel()
@@ -434,8 +434,7 @@ class NavigationService : Service() {
                 isRunning = false,
                 isRerouting = false,
                 isPreparing = false,
-                errorMessage = NavigationMessageCopy.PROGRESS_NOT_SAVED,
-            )
+            ).withMessage(NavigationMessageCopy.PROGRESS_NOT_SAVED)
         }
         leaveForeground()
     }
@@ -445,7 +444,7 @@ class NavigationService : Service() {
         if (expectedGeneration != navigationGeneration) return
         val oldPlan = plan ?: return
         failedReroute = null
-        NavigationRuntime.update { it.copy(isRerouting = true, errorMessage = null) }
+        NavigationRuntime.update { it.copy(isRerouting = true).withMessage(null) }
         val taken = try {
             val newPlan = container.tourPlanner.replanRemaining(
                 plan = oldPlan,
@@ -511,7 +510,7 @@ class NavigationService : Service() {
     private fun keepOldRoute(oldPlan: TourPlan) {
         failedReroute = engine?.progress?.takeIf { isStillWithoutNewRoute(oldPlan, it, it) }
         val problem = failedReroute?.let { rerouteFailedWords(oldPlan, it) }
-        NavigationRuntime.update { it.copy(errorMessage = problem) }
+        NavigationRuntime.update { it.withMessage(problem) }
     }
 
     private fun refreshTransitWhenNeeded(update: NavigationUpdate, expectedGeneration: Long) {
@@ -580,9 +579,7 @@ class NavigationService : Service() {
                     isRunning = false,
                     isRerouting = false,
                     isPreparing = false,
-                    errorMessage = null,
-                    needs = null,
-                )
+                ).withMessage(null)
             }
         }
         val pendingSave = progressSaveJob
@@ -599,7 +596,7 @@ class NavigationService : Service() {
             } catch (_: Exception) {
                 if (generation != navigationGeneration) return@launch
                 NavigationRuntime.update {
-                    it.ofTrip(tourId) { copy(instruction = "", errorMessage = NavigationMessageCopy.STOP_NOT_SAVED) }
+                    it.ofTrip(tourId) { copy(instruction = "").withMessage(NavigationMessageCopy.STOP_NOT_SAVED) }
                 }
             } finally {
                 if (generation == navigationGeneration) leaveForeground()

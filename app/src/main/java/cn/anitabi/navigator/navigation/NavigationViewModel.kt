@@ -156,7 +156,7 @@ class NavigationViewModel(
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                NavigationRuntime.update { it.copy(errorMessage = navigationFailureMessage(exception)) }
+                NavigationRuntime.update { it.withMessage(navigationFailureMessage(exception), tripNeedOf(exception)) }
             }
         }
     }
@@ -174,7 +174,7 @@ class NavigationViewModel(
 
     /** The user was asked for what the trip needs and did not allow it. [message] says what is missing. */
     fun permissionDenied(message: String, need: TripNeed) {
-        NavigationRuntime.update { it.copy(errorMessage = message, needs = need) }
+        NavigationRuntime.update { it.withMessage(message, need) }
     }
 
     /** The trip has what the message asked for by now. It still waits for the user to go on with it. */
@@ -320,7 +320,7 @@ internal fun navigationBootRestoreAction(saved: SavedTour?): NavigationBootResto
 
 /** [message] says why no trip could be looked for. One that a service has in hand by now is not concerned. */
 internal fun navigationRuntimeAfterFailedRecovery(current: NavigationRuntimeState, message: String): NavigationRuntimeState =
-    if (current.isInHand) current else current.copy(errorMessage = message)
+    if (current.isInHand) current else current.withMessage(message)
 
 internal fun navigationRuntimeAfterColdRecovery(
     current: NavigationRuntimeState,

@@ -56,6 +56,18 @@ class ExternalTripRuntimeTest {
     }
 
     @Test
+    fun `what a trip asks for goes with the message about it`() {
+        val waiting = externalTripBeforeItsService(NavigationRuntimeState(), trip).withMessage("allow one of them", TripNeed.CONTROL)
+        val state = ExternalTripState(NavigationProgress(trip.id, isPaused = true))
+
+        val stillSaid = externalTripRuntime(waiting, trip, state, isRunning = false, errorMessage = waiting.errorMessage)
+        assertEquals("said again when the trip is saved", TripNeed.CONTROL, stillSaid.needs)
+        assertNull(externalTripRuntime(waiting, trip, state, isRunning = false, errorMessage = "not saved").needs)
+        assertNull(externalTripRuntime(waiting, trip, state, isRunning = true).needs)
+        assertNull("another message asks for nothing", waiting.withMessage("not saved").needs)
+    }
+
+    @Test
     fun `an old position tells no distance`() {
         val onTheWay = ExternalTripState(NavigationProgress(trip.id, state = NavigationState.NAVIGATING), targetDistanceMeters = 1_234.0)
         val before = NavigationRuntimeState(currentLocation = here)

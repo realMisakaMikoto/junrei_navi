@@ -24,6 +24,8 @@ internal fun externalTripRuntime(
         currentTargetDistanceMeters = distance,
         isRunning = isRunning,
         errorMessage = errorMessage,
+        // What is still said asks for the same as before.
+        needs = previous.needs.takeIf { errorMessage != null && errorMessage == previous.errorMessage },
     ).withPositionOf(previous)
 }
 

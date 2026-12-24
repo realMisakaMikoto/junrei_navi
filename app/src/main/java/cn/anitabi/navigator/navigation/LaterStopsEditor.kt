@@ -181,7 +181,7 @@ internal class LaterStopsEditor(
             handOver(plan, edited, progress)
         } else {
             NavigationRuntime.update {
-                it.copy(plan = edited, progress = progress, isRunning = false, isRerouting = false, errorMessage = null)
+                it.copy(plan = edited, progress = progress, isRunning = false, isRerouting = false).withMessage(null)
             }
         }
     }

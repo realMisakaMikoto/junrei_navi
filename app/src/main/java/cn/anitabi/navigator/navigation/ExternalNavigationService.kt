@@ -420,7 +420,7 @@ class ExternalNavigationService : Service() {
     }
 
     private fun report(message: String, need: TripNeed?) {
-        NavigationRuntime.update { it.copy(isRunning = trip?.progress?.isPaused == false, errorMessage = message, needs = need) }
+        NavigationRuntime.update { it.copy(isRunning = trip?.progress?.isPaused == false).withMessage(message, need) }
     }
 
     private fun requireTripCanRun() {

@@ -71,9 +71,13 @@ internal fun NavigationRuntimeState.withFix(coordinate: GeoPoint, accuracyMeters
         copy(currentLocation = coordinate, currentLocationAccuracyMeters = accuracyMeters, isLocationStale = false)
     }
 
+/** A message and what it asks of the user come and go together. */
+internal fun NavigationRuntimeState.withMessage(text: String?, needs: TripNeed? = null): NavigationRuntimeState =
+    copy(errorMessage = text, needs = needs)
+
 /** The user has allowed or switched on what [need] asked for, so nothing is said of it any more. */
 internal fun NavigationRuntimeState.withNeedMet(need: TripNeed): NavigationRuntimeState =
-    if (needs == need) copy(errorMessage = null, needs = null) else this
+    if (needs == need) withMessage(null) else this
 
 /** Keeps the position [other] shows, with how exact and how old it is. */
 internal fun NavigationRuntimeState.withPositionOf(other: NavigationRuntimeState): NavigationRuntimeState = copy(
