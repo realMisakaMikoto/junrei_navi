@@ -33,6 +33,8 @@ data class ActiveTourEditUiState(
     /** The trip this was opened for. It neither shows on another one nor changes it. */
     val tourId: String? = null,
     val futurePoints: List<PilgrimagePoint> = emptyList(),
+    /** [futurePoints] as the route had them when the list was shown. What differs the user has done. */
+    val shownPoints: List<PilgrimagePoint> = emptyList(),
     val availablePoints: List<PilgrimagePoint> = emptyList(),
     val lockedPointIds: Set<String> = emptySet(),
     val fixedEndPointId: String? = null,
@@ -46,12 +48,11 @@ data class ActiveTourEditUiState(
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
 ) {
+    /** The user heads for the place the trip has to end at, so nothing can come after it any more. */
+    val isEndAhead: Boolean get() = fixedEndPointId != null && fixedEndPointId in lockedPointIds
+
     val addablePoints: List<PilgrimagePoint>
-        get() = if (fixedEndPointId != null && fixedEndPointId in lockedPointIds) {
-            emptyList()
-        } else {
-            availablePoints.filter { candidate -> futurePoints.none { it.id == candidate.id } }
-        }
+        get() = if (isEndAhead) emptyList() else availablePoints.filter { candidate -> futurePoints.none { it.id == candidate.id } }
 }
 
 /** What the editor of the later places asks of the guidance that runs the trip. */
@@ -68,7 +69,8 @@ internal interface RunningGuidance {
 /**
  * The places after the one the user heads for, while the trip is under way: keeps what the user
  * does to the list, looks up the new way and hands it to the guidance. The user walks on in the
- * meantime, which changes nothing about the later places until another one is ahead.
+ * meantime, which changes nothing about the later places until another one is ahead or a new route
+ * has them in another order.
  */
 internal class LaterStopsEditor(
     private val repository: TourRepository,
@@ -136,7 +138,7 @@ internal class LaterStopsEditor(
         }
         mutableState.update { it.copy(isSaving = true, errorMessage = null) }
         try {
-            requireSamePlaceAhead(draft, runtime)
+            requireUpToDate(draft, runtime)
             commit(plan, progress, draft.futurePoints)
             endSaving(draft) { ActiveTourEditUiState() }
         } catch (exception: CancellationException) {
@@ -153,24 +155,24 @@ internal class LaterStopsEditor(
      * The list leaves out the places reached and the one ahead. If a new route has put another one
      * first since it was shown, the place guidance headed for comes later now, and saving the list
      * would take it out of the trip although the user never did. The other way round, a place they
-     * took out that is ahead by now would stay without a word.
+     * took out that is ahead by now would stay without a word. And an order they never touched
+     * would be kept as their own, against the better one of the new route.
      */
-    private fun requireSamePlaceAhead(draft: ActiveTourEditUiState, runtime: NavigationRuntimeState) {
-        if (laterStops(runtime, draft.availablePoints)?.lockedPointIds == draft.lockedPointIds) return
-        throw ActiveTourEditException("Another place is ahead than when the list was shown")
+    private fun requireUpToDate(draft: ActiveTourEditUiState, runtime: NavigationRuntimeState) {
+        val now = laterStops(runtime, draft.availablePoints)
+        if (now?.lockedPointIds == draft.lockedPointIds && draft.carriedOverTo(now) == draft.futurePoints) return
+        throw ActiveTourEditException("The trip has changed since the list was shown")
     }
 
     /**
      * Keeps what the user did to the places that are still ahead, so that saving again is all there
-     * is to do. A place the list left out because it was ahead then comes before them. Null when the
-     * trip is over.
+     * is to do. Null when no try can help: the trip is over, or its chosen end is the next place.
      */
     private suspend fun onWhatIsAheadNow(draft: ActiveTourEditUiState): ActiveTourEditUiState? {
         val runtime = NavigationRuntime.state.value
-        val ahead = laterStops(runtime, draft.availablePoints)?.takeIf { it.tourId == draft.tourId } ?: return null
-        val aheadBefore = ahead.futurePoints.filter { it.id in draft.lockedPointIds }
+        val ahead = laterStops(runtime, draft.availablePoints)?.takeIf { it.tourId == draft.tourId && !it.isEndAhead } ?: return null
         return withContext(measuring) { ahead.nearestFirst(runtime) }.copy(
-            futurePoints = aheadBefore + draft.futurePoints.filterNot { it.id in ahead.lockedPointIds },
+            futurePoints = draft.carriedOverTo(ahead),
             errorMessage = NavigationMessageCopy.EDIT_REFUSED,
         )
     }
@@ -260,12 +262,30 @@ internal fun laterStops(runtime: NavigationRuntimeState, availablePoints: List<P
         isOpen = true,
         tourId = plan.id,
         futurePoints = later,
+        shownPoints = later,
         // The trip's own come first: a place taken out must come back as the one the trip has.
         availablePoints = (plan.selectedPoints + availablePoints).distinctBy(PilgrimagePoint::id).filterNot { it.id in locked },
         lockedPointIds = locked,
         fixedEndPointId = plan.orderedPoints.lastOrNull()?.id?.takeIf { plan.endPolicy == EndPolicy.FIXED },
         firstNumber = plan.placesInOrder(progress.completedPointIds).size - later.size + 1,
     )
+}
+
+/**
+ * This list for the later places of [now], with what the user did to it. A place it left out because
+ * it was ahead then comes before the others. An order they never touched is the one of the new route.
+ */
+private fun ActiveTourEditUiState.carriedOverTo(now: ActiveTourEditUiState): List<PilgrimagePoint> {
+    val aheadBefore = now.futurePoints.filter { it.id in lockedPointIds }
+    val places = aheadBefore + futurePoints.filterNot { it.id in now.lockedPointIds }
+    val isOrderTheirs = futurePoints != futurePoints.inOrderOf(shownPoints, fixedEndPointId)
+    return if (isOrderTheirs) places else places.inOrderOf(now.shownPoints, now.fixedEndPointId)
+}
+
+/** The places in the order of [route]. Those added to it follow as they are, and a chosen end stays last. */
+private fun List<PilgrimagePoint>.inOrderOf(route: List<PilgrimagePoint>, endId: String?): List<PilgrimagePoint> {
+    val positions = route.withIndex().associate { (index, place) -> place.id to index }
+    return sortedWith(compareBy({ it.id == endId }, { positions[it.id] ?: route.size }))
 }
 
 /**

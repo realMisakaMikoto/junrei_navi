@@ -171,6 +171,75 @@ class LaterStopsEditorTest {
     }
 
     @Test
+    fun `an order nobody touched is the one of the new route, whatever was taken out`() = runTest {
+        for (takenOut in listOf(null, "second", "third", "fourth")) {
+            val left = listOf("fourth", "second", "first") - setOfNotNull(takenOut)
+            begin()
+            takenOut?.let(editor::remove)
+            goOnBy("third", "fourth", "second", "first")
+
+            editor.save()
+
+            assertEquals(NavigationMessageCopy.EDIT_REFUSED, editor.state.value.errorMessage)
+            assertEquals("$takenOut taken out", left, listed())
+            editor.save()
+            assertFalse(editor.state.value.isOpen)
+            assertEquals(listOf("third") + left, keptOrder())
+            assertFalse("the app may sort them again", kept().isOrderByHand)
+        }
+    }
+
+    @Test
+    fun `later places that have another order by now are shown before they are saved`() = runTest {
+        begin()
+        editor.remove("third")
+        goOnBy("first", "fourth", "third", "second")
+
+        editor.save()
+
+        assertEquals(NavigationMessageCopy.EDIT_REFUSED, editor.state.value.errorMessage)
+        assertEquals(listOf("fourth", "second"), listed())
+        assertEquals("nothing was looked up", 0, routes.requests)
+        editor.save()
+        assertFalse(editor.state.value.isOpen)
+        assertEquals(listOf("first", "fourth", "second"), keptOrder())
+        assertFalse(kept().isOrderByHand)
+    }
+
+    @Test
+    fun `an order the user made is saved as they see it, whatever a new route made of the rest`() = runTest {
+        begin()
+        editor.move(index = 1, delta = 1)
+        goOnBy("first", "fourth", "third", "second")
+
+        editor.save()
+
+        assertFalse("there is nothing new to look at", editor.state.value.isOpen)
+        assertEquals(listOf("first", "second", "fourth", "third"), keptOrder())
+        assertTrue(kept().isOrderByHand)
+    }
+
+    @Test
+    fun `a place added stays behind the others, or where the user moved it, when a new route comes`() = runTest {
+        val added = PilgrimagePoint("added", "Added", GeoPoint(1.05, 139.0))
+        suspend fun listedOnNewRoute(moveIt: () -> Unit): List<String> {
+            begin(plan.copy(endPolicy = EndPolicy.FIXED), available = listOf(added))
+            editor.add("added")
+            moveIt()
+            goOnBy("third", "second", "first", "fourth")
+            editor.save()
+            return listed()
+        }
+
+        assertEquals("the end stays last", listOf("second", "first", "added", "fourth"), listedOnNewRoute { })
+        editor.save()
+        assertEquals(listOf("third", "second", "first", "added", "fourth"), keptOrder())
+        assertEquals(listOf("first", "added", "second", "fourth"), listedOnNewRoute { editor.move(index = 2, delta = -2) })
+        editor.save()
+        assertEquals(listOf("third", "first", "added", "second", "fourth"), keptOrder())
+    }
+
+    @Test
     fun `a place taken out that is the next one by now is told, not passed over`() = runTest {
         val staying = onTheWay.copy(completedPointIds = setOf("first"), state = NavigationState.DWELLING, dwellingUntilEpochMillis = 1L)
         begin(progress = staying)
@@ -185,6 +254,23 @@ class LaterStopsEditorTest {
         editor.save()
         assertFalse(editor.state.value.isOpen)
         assertEquals("guidance leads there, so it stays", places.map { it.id }, keptOrder())
+    }
+
+    @Test
+    fun `with the chosen end ahead nobody is told to try again`() = runTest {
+        val added = PilgrimagePoint("added", "Added", GeoPoint(1.05, 139.0))
+        val reached = setOf("first", "second", "third")
+        val staying = onTheWay.copy(legIndex = 2, completedPointIds = reached, state = NavigationState.DWELLING, dwellingUntilEpochMillis = 1L)
+        begin(plan.copy(endPolicy = EndPolicy.FIXED), available = listOf(added), progress = staying)
+        editor.add("added")
+        assertEquals(listOf("added", "fourth"), listed())
+        goOn(onTheWay.copy(legIndex = 3, completedPointIds = reached))
+
+        editor.save()
+
+        assertEquals(NavigationMessageCopy.EDIT_CLOSED, editor.state.value.errorMessage)
+        assertEquals(places.map { it.id }, keptOrder())
+        assertEquals("nothing was looked up", 0, routes.requests)
     }
 
     @Test
@@ -497,7 +583,9 @@ class LaterStopsEditorTest {
 
     private fun listed(): List<String> = editor.state.value.futurePoints.map { it.id }
 
-    private suspend fun keptOrder(): List<String> = requireNotNull(repository.get(plan.id)).plan.orderedPoints.map { it.id }
+    private suspend fun kept(): TourPlan = requireNotNull(repository.get(plan.id)).plan
+
+    private suspend fun keptOrder(): List<String> = kept().orderedPoints.map { it.id }
 
     private fun walkTo(stops: List<PilgrimagePoint>): TourPlan {
         val start = GeoPoint(1.0, 139.0)
