@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.navigation
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,11 +11,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.navigation.AndroidLocationProvider
+import cn.anitabi.navigator.navigation.NavigationControlAvailability
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.navigation.NavigationViewModel
+import cn.anitabi.navigator.navigation.TripNeed
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
@@ -23,10 +26,11 @@ import cn.anitabi.navigator.ui.design.InkButton
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.NoticeAction
 import cn.anitabi.navigator.ui.design.OutlineButton
-import cn.anitabi.navigator.ui.planner.PlannerProblem
-import cn.anitabi.navigator.ui.planner.isSolved
+import cn.anitabi.navigator.ui.planner.LookAgain
 import cn.anitabi.navigator.ui.planner.rememberGuidanceStarter
+import cn.anitabi.navigator.ui.settings.isLocationSwitchedOn
 import cn.anitabi.navigator.ui.settings.openAppSettings
+import cn.anitabi.navigator.ui.settings.openLocationSettings
 
 /** What can be done about a trip the app does not lead just now. */
 internal data class WaitingTrip(
@@ -42,7 +46,7 @@ internal fun waitingTrip(state: NavigationRuntimeState): WaitingTrip {
     val hasFailed = state.errorMessage != null
     return WaitingTrip(
         // Without the permission nothing was tried: the button asks for it and then goes on.
-        isRetry = hasFailed && !state.needsLocationPermission,
+        isRetry = hasFailed && state.needs != TripNeed.LOCATION,
         isBusy = state.isPreparing,
         isStopped = !hasFailed && !state.isPreparing && state.progress?.state == NavigationState.PLANNED,
     )
@@ -71,36 +75,48 @@ internal fun RecoverFooter(state: NavigationRuntimeState, actions: NavigationAct
 }
 
 /**
- * What went wrong. A permission is only asked for a few times by Android and then given in its
- * settings alone, so with [needsPermission] the way there stands beside it.
+ * What went wrong. A permission is only asked for a few times by Android and its location switch
+ * never, so with one of these in [needs] the way to the settings stands beside it. What controls a
+ * trip in a map app has buttons of its own, see [ExternalTripSettings].
  */
 @Composable
-internal fun ProblemNotice(message: String, needsPermission: Boolean) {
+internal fun ProblemNotice(message: String, needs: TripNeed?) {
     val context = LocalContext.current
     var isPageMissing by remember(message) { mutableStateOf(false) }
     val announced = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }
-    if (needsPermission) {
-        NoticeAction(
-            if (isPageMissing) SettingsCopy.OPEN_FAILED else message,
-            SettingsCopy.OPEN_SYSTEM_SETTINGS,
-            onAction = { isPageMissing = !openAppSettings(context) },
-            announced,
-            warning = true,
-        )
-    } else {
+    if (needs == null || needs == TripNeed.CONTROL) {
         Notice(message, announced, warning = true)
+        return
     }
+    NoticeAction(
+        if (isPageMissing) SettingsCopy.OPEN_FAILED else message,
+        SettingsCopy.OPEN_SYSTEM_SETTINGS,
+        onAction = {
+            isPageMissing = !if (needs == TripNeed.LOCATION_SWITCH) openLocationSettings(context) else openAppSettings(context)
+        },
+        announced,
+        warning = true,
+    )
 }
 
-/** Goes on with [plan] in the app, after asking for the position if it may not have it yet. */
+/**
+ * Goes on with [plan] in the app, after asking for the position if it may not have it yet. Once the
+ * user has allowed or switched on what the trip [needs], the message about it goes.
+ */
 @Composable
-internal fun rememberGoOn(viewModel: NavigationViewModel, plan: TourPlan, needsPermission: Boolean): () -> Unit {
+internal fun rememberGoOn(viewModel: NavigationViewModel, plan: TourPlan, needs: TripNeed?): () -> Unit {
     val context = LocalContext.current
-    val start = rememberGuidanceStarter(plan.id, onStart = { viewModel.resume(plan) }, onDenied = viewModel::permissionDenied)
-    LifecycleResumeEffect(needsPermission, plan) {
-        // The user may come back from the system settings with what the message asked for.
-        if (needsPermission && isSolved(context, PlannerProblem.NAVIGATION, plan)) viewModel.permissionGranted()
-        onPauseOrDispose { }
-    }
-    return start
+    LookAgain(needs, plan) { if (needs != null && isMet(context, needs)) viewModel.needIsMet(needs) }
+    return rememberGuidanceStarter(
+        plan.id,
+        onStart = { viewModel.resume(plan) },
+        onDenied = { message -> viewModel.permissionDenied(message, TripNeed.LOCATION) },
+    )
+}
+
+private fun isMet(context: Context, need: TripNeed): Boolean = when (need) {
+    TripNeed.LOCATION -> AndroidLocationProvider.hasLocationPermission(context)
+    TripNeed.EXACT_LOCATION -> AndroidLocationProvider.hasFineLocationPermission(context)
+    TripNeed.LOCATION_SWITCH -> isLocationSwitchedOn(context)
+    TripNeed.CONTROL -> NavigationControlAvailability.hasExternalTripControl(context)
 }

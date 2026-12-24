@@ -134,9 +134,8 @@ class NavigationViewModel(
         NavigationRuntime.update { previous ->
             when (refusal) {
                 null -> navigationRuntimeWhilePreparing(previous, plan, progress)
-                StartRefusal.NO_LOCATION_PERMISSION -> navigationRuntimeAfterRefusedStart(
-                    previous, plan, PermissionCopy.NAV_LOCATION, progress, needsLocationPermission = true,
-                )
+                StartRefusal.NO_LOCATION_PERMISSION ->
+                    navigationRuntimeAfterRefusedStart(previous, plan, PermissionCopy.NAV_LOCATION, progress, TripNeed.LOCATION)
                 StartRefusal.NOT_NOW -> navigationRuntimeAfterRefusedStart(previous, plan, NavigationMessageCopy.REOPEN_APP, progress)
             }
         }
@@ -174,17 +173,15 @@ class NavigationViewModel(
     }
 
     /** The user was asked for what the trip needs and did not allow it. [message] says what is missing. */
-    fun permissionDenied(message: String) {
-        NavigationRuntime.update { it.copy(errorMessage = message, needsLocationPermission = isLocationMissingFor(it.plan)) }
+    fun permissionDenied(message: String, need: TripNeed) {
+        NavigationRuntime.update { it.copy(errorMessage = message, needs = need) }
     }
 
-    /** What [permissionDenied] told is no longer missing. The trip still waits for the user to go on with it. */
-    fun permissionGranted() {
-        NavigationRuntime.update { if (it.needsLocationPermission) it.copy(errorMessage = null, needsLocationPermission = false) else it }
-    }
+    /** The trip has what the message asked for by now. It still waits for the user to go on with it. */
+    fun needIsMet(need: TripNeed) = NavigationRuntime.update { it.withNeedMet(need) }
 
     /** A trip in a map app notices arrivals by an exact position only. */
-    private fun isLocationMissingFor(plan: TourPlan?): Boolean = if (plan?.externalMap == null) {
+    private fun isLocationMissingFor(plan: TourPlan): Boolean = if (plan.externalMap == null) {
         !AndroidLocationProvider.hasLocationPermission(getApplication())
     } else {
         !AndroidLocationProvider.hasFineLocationPermission(getApplication())
@@ -200,7 +197,7 @@ class NavigationViewModel(
         val isLocationMissing = isLocationMissingFor(plan)
         val message = if (isLocationMissing) ExternalMapCopy.NEED_PRECISE_LOCATION else ExternalMapCopy.REOPEN_APP
         NavigationRuntime.update {
-            navigationRuntimeAfterRefusedStart(it, plan, message, progress, needsLocationPermission = isLocationMissing)
+            navigationRuntimeAfterRefusedStart(it, plan, message, progress, TripNeed.EXACT_LOCATION.takeIf { isLocationMissing })
         }
     }
 

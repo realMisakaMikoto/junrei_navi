@@ -91,7 +91,7 @@ internal fun navigationRuntimeAfterFailure(
     currentPlan: TourPlan?,
     progress: NavigationProgress?,
     message: String,
-    needsLocationPermission: Boolean = false,
+    needs: TripNeed? = null,
 ): NavigationRuntimeState = previous.copy(
     plan = currentPlan ?: previous.plan,
     progress = if (currentPlan != null) progress else previous.progress,
@@ -100,21 +100,21 @@ internal fun navigationRuntimeAfterFailure(
     isRerouting = false,
     isPreparing = false,
     errorMessage = message,
-    needsLocationPermission = needsLocationPermission,
+    needs = needs,
 )
 
 /** As [navigationRuntimeAfterFailure], for a service that could not even begin. */
 internal fun navigationRuntimeAfterForegroundPromotionFailure(
     previous: NavigationRuntimeState,
     message: String,
-    needsLocationPermission: Boolean = false,
+    needs: TripNeed? = null,
 ): NavigationRuntimeState = previous.copy(
     instruction = "",
     isRunning = false,
     isRerouting = false,
     isPreparing = false,
     errorMessage = message,
-    needsLocationPermission = needsLocationPermission,
+    needs = needs,
 )
 
 /**
@@ -162,12 +162,12 @@ internal fun navigationRuntimeAfterRefusedStart(
     plan: TourPlan,
     message: String,
     progress: NavigationProgress? = null,
-    needsLocationPermission: Boolean = false,
+    needs: TripNeed? = null,
 ): NavigationRuntimeState = NavigationRuntimeState(
     plan = plan,
     progress = progress ?: previous.progressOf(plan),
     errorMessage = message,
-    needsLocationPermission = needsLocationPermission,
+    needs = needs,
 ).withPositionOf(previous)
 
 /**

@@ -95,7 +95,7 @@ class ExternalNavigationService : Service() {
                     throw exception
                 } catch (exception: Exception) {
                     val message = navigationFailureMessage(exception)
-                    if (reply == null) report(message) else reply.failed(message)
+                    if (reply == null) report(message, tripNeedOf(exception)) else reply.failed(message)
                     // Started again by Android, which had ended the app. The user is in the map app and would not notice.
                     if (intent?.action == null) NavigationRestoreReceiver.offerWayBack(this@ExternalNavigationService)
                 }
@@ -159,7 +159,7 @@ class ExternalNavigationService : Service() {
             if (!isUnderControl()) {
                 commit(running.engine.pause(running.state, System.currentTimeMillis()))
                 letGo()
-                report(ExternalMapCopy.NEED_CONTROL)
+                report(ExternalMapCopy.NEED_CONTROL, TripNeed.CONTROL)
             } else {
                 commit(running.engine.onTick(running.state, System.currentTimeMillis(), SystemClock.elapsedRealtime()))
             }
@@ -177,7 +177,7 @@ class ExternalNavigationService : Service() {
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                report(navigationFailureMessage(exception))
+                report(navigationFailureMessage(exception), tripNeedOf(exception))
             } finally {
                 lock.unlock()
             }
@@ -419,16 +419,16 @@ class ExternalNavigationService : Service() {
         NavigationRuntime.update { externalTripRuntime(it, shown.plan, shown.state, isRunning, errorMessage) }
     }
 
-    private fun report(message: String) {
-        NavigationRuntime.update { it.copy(isRunning = trip?.progress?.isPaused == false, errorMessage = message) }
+    private fun report(message: String, need: TripNeed?) {
+        NavigationRuntime.update { it.copy(isRunning = trip?.progress?.isPaused == false, errorMessage = message, needs = need) }
     }
 
     private fun requireTripCanRun() {
         if (!AndroidLocationProvider.hasFineLocationPermission(this)) {
-            throw TripRefusedException(ExternalMapCopy.NEED_PRECISE_LOCATION)
+            throw TripRefusedException(ExternalMapCopy.NEED_PRECISE_LOCATION, need = TripNeed.EXACT_LOCATION)
         }
         if (!NavigationControlAvailability.hasExternalTripControl(this)) {
-            throw TripRefusedException(ExternalMapCopy.NEED_CONTROL)
+            throw TripRefusedException(ExternalMapCopy.NEED_CONTROL, need = TripNeed.CONTROL)
         }
         if (!promote()) throw TripRefusedException(ExternalMapCopy.REOPEN_APP)
     }

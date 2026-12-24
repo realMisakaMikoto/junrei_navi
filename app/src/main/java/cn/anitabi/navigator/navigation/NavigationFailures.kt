@@ -8,9 +8,20 @@ import cn.anitabi.navigator.ui.copy.PermissionCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import cn.anitabi.navigator.ui.planner.plannerFailureMessage
 
-/** A trip cannot start or go on. [userText] is what the user reads about it; the message is for the log. */
-internal class TripRefusedException(val userText: String, cause: Throwable? = null) :
+/**
+ * A trip cannot start or go on. [userText] is what the user reads about it; the message is for the log.
+ * [need] is what the user can do about it in the settings of the phone, if anything.
+ */
+internal class TripRefusedException(val userText: String, cause: Throwable? = null, val need: TripNeed? = null) :
     Exception("The trip can not go on as asked", cause)
+
+/** What the user has to allow or to switch on before the trip can go on; null where that is not what stopped it. */
+internal fun tripNeedOf(throwable: Throwable): TripNeed? = when (throwable) {
+    is TripRefusedException -> throwable.need
+    is MissingLocationPermissionException -> TripNeed.LOCATION
+    is LocationServicesDisabledException -> TripNeed.LOCATION_SWITCH
+    else -> null
+}
 
 /**
  * One plain sentence for what stopped navigation. What an exception says itself is meant for the

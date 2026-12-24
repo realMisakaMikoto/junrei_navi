@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.navigation.NavigationControlAvailability
+import cn.anitabi.navigator.navigation.TripNeed
 import cn.anitabi.navigator.security.AppSettingsStore
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
@@ -106,6 +107,10 @@ internal fun externalTripProblem(context: Context): String? = externalTripProble
     hasPreciseLocation = AndroidLocationProvider.hasFineLocationPermission(context),
     hasControl = NavigationControlAvailability.hasExternalTripControl(context),
 )
+
+/** What the user can allow after [externalTripProblem] has said what is missing. */
+internal fun externalTripNeed(context: Context): TripNeed =
+    if (AndroidLocationProvider.hasFineLocationPermission(context)) TripNeed.CONTROL else TripNeed.EXACT_LOCATION
 
 internal fun externalTripProblem(hasPreciseLocation: Boolean, hasControl: Boolean): String? = when {
     !hasPreciseLocation -> ExternalMapCopy.NEED_PRECISE_LOCATION

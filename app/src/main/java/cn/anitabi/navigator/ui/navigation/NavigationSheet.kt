@@ -38,6 +38,7 @@ import cn.anitabi.navigator.core.model.placesInOrder
 import cn.anitabi.navigator.core.model.reachedCount
 import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.navigation.TripNeed
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
@@ -228,7 +229,7 @@ private fun NavigationBody(
             modifier = Modifier.fillMaxWidth().padding(top = Space.m),
         )
     }
-    if (plan.externalMap != null && !state.isTripOver) ExternalTripSettings()
+    if (saysHowToControl(plan, state)) ExternalTripSettings()
     // At a place the user has seen it on the way there.
     if (!isInHeader && kind != NavigationKind.AT_STOP) BackgroundTip(state, actions)
     if (showTransit) RideOfTrip(plan, state, clock, actions.onRefreshTransit)
@@ -265,8 +266,12 @@ private fun CardNews(plan: TourPlan, state: NavigationRuntimeState, covered: Nav
     }
     covered?.note?.let { Notice(it.text, polite, warning = it.isWarning) }
     cardNotices(plan, state).forEach { Notice(it, polite) }
-    state.errorMessage?.let { ProblemNotice(it, state.needsLocationPermission) }
+    state.errorMessage?.let { ProblemNotice(it, state.needs) }
 }
+
+/** A trip in a map app is controlled from there, and one that was just to go on in one needs the same for that. */
+internal fun saysHowToControl(plan: TourPlan, state: NavigationRuntimeState): Boolean =
+    !state.isTripOver && (plan.externalMap != null || state.needs == TripNeed.CONTROL)
 
 @Composable
 private fun WhatToDo(words: String, modifier: Modifier) =

@@ -62,6 +62,7 @@ import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.navigation.Guidance
 import cn.anitabi.navigator.core.region.localZone
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.navigation.TripNeed
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.NoWebApp
 import cn.anitabi.navigator.ui.TestTags
@@ -70,6 +71,7 @@ import cn.anitabi.navigator.ui.captureFrontendReview
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
+import cn.anitabi.navigator.ui.copy.MessageCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
@@ -233,13 +235,24 @@ class NavigationScreenTest {
 
     @Test
     fun withoutThePermissionTheSettingsStandBesideTheMessage() {
-        state = waiting().copy(errorMessage = PermissionCopy.NAV_LOCATION, needsLocationPermission = true)
+        state = waiting().copy(errorMessage = PermissionCopy.NAV_LOCATION, needs = TripNeed.LOCATION)
         show()
 
         composeRule.onAllNodesWithText(PermissionCopy.NAV_LOCATION).assertCountEquals(1)
         composeRule.onNodeWithText(SettingsCopy.OPEN_SYSTEM_SETTINGS).assertIsDisplayed()
         composeRule.onRoot().captureFrontendReview("navigation-permission-light")
         composeRule.onNodeWithText(NavigationCopy.RESUME).performClick()
+        composeRule.runOnIdle { assertEquals(listOf("resume"), done) }
+    }
+
+    @Test
+    fun withTheLocationSwitchedOffTheSettingsStandBesideTheMessageToo() {
+        state = waiting().copy(errorMessage = MessageCopy.LOCATION_OFF, needs = TripNeed.LOCATION_SWITCH)
+        show()
+
+        composeRule.onAllNodesWithText(MessageCopy.LOCATION_OFF).assertCountEquals(1)
+        composeRule.onNodeWithText(SettingsCopy.OPEN_SYSTEM_SETTINGS).assertIsDisplayed()
+        composeRule.onNodeWithText(CommonCopy.RETRY).performClick()
         composeRule.runOnIdle { assertEquals(listOf("resume"), done) }
     }
 

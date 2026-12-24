@@ -36,12 +36,12 @@ class NavigationServiceActionPolicyTest {
             isPreparing = true,
         )
 
-        val failed = navigationRuntimeAfterForegroundPromotionFailure(previous, "blocked", needsLocationPermission = true)
+        val failed = navigationRuntimeAfterForegroundPromotionFailure(previous, "blocked", TripNeed.LOCATION)
 
         assertFalse(failed.isRunning)
         assertFalse(failed.isRerouting)
         assertFalse(failed.isPreparing)
-        assertTrue(failed.needsLocationPermission)
+        assertEquals(TripNeed.LOCATION, failed.needs)
         assertEquals("blocked", failed.errorMessage)
         assertEquals("the message says it once", "", failed.instruction)
         assertSame(plan, failed.plan)
@@ -54,17 +54,17 @@ class NavigationServiceActionPolicyTest {
         val saved = NavigationProgress(tourId = plan.id, state = NavigationState.DWELLING, completedPointIds = setOf("point"))
 
         val afterRestart = navigationRuntimeAfterRefusedStart(
-            NavigationRuntimeState(), plan, "allow it", saved, needsLocationPermission = true,
+            NavigationRuntimeState(), plan, "allow it", saved, TripNeed.LOCATION,
         )
         assertSame(plan, afterRestart.plan)
         assertSame(saved, afterRestart.progress)
         assertEquals("allow it", afterRestart.errorMessage)
-        assertTrue(afterRestart.needsLocationPermission)
+        assertEquals(TripNeed.LOCATION, afterRestart.needs)
         assertFalse(afterRestart.isInHand)
 
         val again = navigationRuntimeAfterRefusedStart(afterRestart, plan, "open the app")
         assertSame("a caller that does not know how far the trip is does not lose it", saved, again.progress)
-        assertFalse(again.needsLocationPermission)
+        assertNull(again.needs)
         val other = navigationRuntimeAfterRefusedStart(afterRestart, plan.copy(id = "other"), "open the app")
         assertNull("another trip has reached none of these places", other.progress)
     }
@@ -75,7 +75,7 @@ class NavigationServiceActionPolicyTest {
         val saved = NavigationProgress(tourId = plan.id, state = NavigationState.NAVIGATING, completedPointIds = setOf("point"))
         val here = GeoPoint(35.1, 139.1)
         val failed = NavigationRuntimeState(
-            plan = plan, progress = saved, currentLocation = here, errorMessage = "no position", needsLocationPermission = true,
+            plan = plan, progress = saved, currentLocation = here, errorMessage = "no position", needs = TripNeed.LOCATION,
             offersExternalMap = true,
         )
 
@@ -85,7 +85,7 @@ class NavigationServiceActionPolicyTest {
         assertTrue(preparing.isInHand)
         assertFalse("guidance has not begun", preparing.isRunning)
         assertNull(preparing.errorMessage)
-        assertFalse(preparing.needsLocationPermission)
+        assertNull(preparing.needs)
         assertFalse(preparing.offersExternalMap)
         assertSame(saved, preparing.progress)
         assertEquals("the map keeps the user", here, preparing.currentLocation)

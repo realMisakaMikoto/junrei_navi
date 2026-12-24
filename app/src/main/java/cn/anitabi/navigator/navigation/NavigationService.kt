@@ -165,7 +165,7 @@ class NavigationService : Service() {
         stopping = false
         heldTourId = activeTourId
         // A trip that only takes in a change goes on meanwhile.
-        NavigationRuntime.update { it.copy(isPreparing = !it.isRunning, errorMessage = null, needsLocationPermission = false) }
+        NavigationRuntime.update { it.copy(isPreparing = !it.isRunning, errorMessage = null, needs = null) }
         val previousCleanup = cleanupJob
         val previousLoad = loadJob
         previousLoad?.cancel()
@@ -247,7 +247,7 @@ class NavigationService : Service() {
                 navigationFailureMessage(exception, isPhoneOffline(this)),
                 expectedGeneration = generation,
                 offersExternalMap = isExternalMapFailure(exception),
-                needsLocationPermission = exception is MissingLocationPermissionException,
+                needs = tripNeedOf(exception),
             )
         }
     }
@@ -581,7 +581,7 @@ class NavigationService : Service() {
                     isRerouting = false,
                     isPreparing = false,
                     errorMessage = null,
-                    needsLocationPermission = false,
+                    needs = null,
                 )
             }
         }
@@ -626,7 +626,7 @@ class NavigationService : Service() {
         message: String,
         expectedGeneration: Long = navigationGeneration,
         offersExternalMap: Boolean = false,
-        needsLocationPermission: Boolean = false,
+        needs: TripNeed? = null,
     ) {
         if (stopping || expectedGeneration != navigationGeneration) return
         stopping = true
@@ -638,7 +638,7 @@ class NavigationService : Service() {
         val previousCleanup = cleanupJob
         val pendingSave = progressSaveJob
         NavigationRuntime.update { previous ->
-            navigationRuntimeAfterFailure(previous, currentPlan, progress, message, needsLocationPermission)
+            navigationRuntimeAfterFailure(previous, currentPlan, progress, message, needs)
                 .copy(offersExternalMap = offersExternalMap)
         }
         cleanupJob = serviceScope.launch {
@@ -684,7 +684,7 @@ class NavigationService : Service() {
         stopGuiding()
         val message = if (isAllowed) NavigationMessageCopy.REOPEN_APP else PermissionCopy.NAV_LOCATION
         NavigationRuntime.update {
-            navigationRuntimeAfterForegroundPromotionFailure(it, message, needsLocationPermission = !isAllowed)
+            navigationRuntimeAfterForegroundPromotionFailure(it, message, TripNeed.LOCATION.takeUnless { isAllowed })
         }
         if (isRestart) leaveWithWayBack() else leaveForeground()
     }

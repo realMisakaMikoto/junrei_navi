@@ -14,6 +14,7 @@ import cn.anitabi.navigator.data.network.OwnServerProblem
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.data.repository.StoredRoutingError
 import cn.anitabi.navigator.security.KeyService
+import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.MessageCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
@@ -135,13 +136,31 @@ class NavigationFailureMessageTest {
     }
 
     @Test
-    fun `only a missing permission lets the card ask for it`() {
+    fun `only what the user can allow or switch on leads to the settings`() {
+        assertEquals(TripNeed.LOCATION, tripNeedOf(MissingLocationPermissionException()))
+        assertEquals(TripNeed.LOCATION_SWITCH, tripNeedOf(LocationServicesDisabledException()))
+        assertEquals(TripNeed.CONTROL, tripNeedOf(TripRefusedException(ExternalMapCopy.NEED_CONTROL, need = TripNeed.CONTROL)))
+        assertNull("no satellite in sight", tripNeedOf(LocationUnavailableException("no provider answered")))
+        assertNull(tripNeedOf(TripRefusedException(NavigationMessageCopy.NO_TRIP)))
+        assertNull(tripNeedOf(IOException("disk I/O error")))
+    }
+
+    @Test
+    fun `what the trip needs is said until it is there or something else goes wrong`() {
         val preparing = NavigationRuntimeState(plan = emptyPlan("tour"), isPreparing = true)
 
-        val refused = navigationRuntimeAfterFailure(preparing, null, null, "allow it", needsLocationPermission = true)
-        assertTrue(refused.needsLocationPermission)
+        val refused = navigationRuntimeAfterFailure(preparing, null, null, "switch it on", TripNeed.LOCATION_SWITCH)
+        assertEquals(TripNeed.LOCATION_SWITCH, refused.needs)
         assertFalse("nothing is looked for any more", refused.isInHand)
-        assertFalse(navigationRuntimeAfterFailure(refused, null, null, "no route").needsLocationPermission)
+        assertNull(navigationRuntimeAfterFailure(refused, null, null, "no route").needs)
+
+        assertEquals("allowed, but still switched off", refused, refused.withNeedMet(TripNeed.LOCATION))
+        val met = refused.withNeedMet(TripNeed.LOCATION_SWITCH)
+        assertNull(met.errorMessage)
+        assertNull(met.needs)
+        assertEquals("the trip still waits for the user", refused.plan, met.plan)
+        val noRoute = navigationRuntimeAfterFailure(refused, null, null, "no route")
+        assertEquals("another message is left alone", noRoute, noRoute.withNeedMet(TripNeed.LOCATION_SWITCH))
     }
 
     @Test

@@ -48,6 +48,7 @@ import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.map.routeMapContent
+import cn.anitabi.navigator.ui.planner.externalTripNeed
 import cn.anitabi.navigator.ui.planner.rememberExternalTripStarter
 import cn.anitabi.navigator.ui.settings.openBackgroundSettings
 import cn.anitabi.navigator.ui.sheet.SheetInsets
@@ -113,8 +114,9 @@ private fun navigationActions(
     onBackgroundTipDone: () -> Unit,
 ): NavigationActions {
     val context = LocalContext.current
-    val switchToMapApp = rememberExternalTripStarter(plan.id, onStart = viewModel::useExternalMap, onDenied = viewModel::permissionDenied)
-    val goOnInMapApp = rememberExternalTripStarter(plan.id, onStart = { viewModel.resume(plan) }, onDenied = viewModel::permissionDenied)
+    val sayWhatIsMissing: (String) -> Unit = { message -> viewModel.permissionDenied(message, externalTripNeed(context)) }
+    val switchToMapApp = rememberExternalTripStarter(plan.id, onStart = viewModel::useExternalMap, onDenied = sayWhatIsMissing)
+    val goOnInMapApp = rememberExternalTripStarter(plan.id, onStart = { viewModel.resume(plan) }, onDenied = sayWhatIsMissing)
     val canEditLaterStops = remember(plan, state.progress, availablePoints) { canEditLaterStops(state, availablePoints) }
     return NavigationActions(
         onBack = leave,
@@ -122,7 +124,7 @@ private fun navigationActions(
             viewModel.stop()
             leave()
         },
-        onResume = rememberGoOn(viewModel, plan, needsPermission = state.needsLocationPermission),
+        onResume = rememberGoOn(viewModel, plan, state.needs),
         onArrived = viewModel::markArrived,
         onLeaveStop = viewModel::leaveStop,
         onRefreshTransit = viewModel::refreshTransit,

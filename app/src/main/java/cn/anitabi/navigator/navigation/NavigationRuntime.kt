@@ -14,6 +14,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+/** What a trip can not go on without, and only the user can allow or switch on. */
+enum class TripNeed {
+    /** That the app may know the position. */
+    LOCATION,
+
+    /** That it may know the exact one: a trip in a map app notices arrivals by nothing else. */
+    EXACT_LOCATION,
+
+    /** The phone's own location switch, whatever the app is allowed. */
+    LOCATION_SWITCH,
+
+    /** The floating window or the notification: without either nobody could stop a trip in a map app. */
+    CONTROL,
+}
+
 data class NavigationRuntimeState(
     val plan: TourPlan? = null,
     val progress: NavigationProgress? = null,
@@ -37,8 +52,8 @@ data class NavigationRuntimeState(
     val routePosition: RoutePosition? = null,
     /** The app looks for the position or plans the way: nothing moves yet, and nothing is wrong. */
     val isPreparing: Boolean = false,
-    /** The trip can not go on before the user allows the app to know the position. [errorMessage] says so. */
-    val needsLocationPermission: Boolean = false,
+    /** What the trip waits for the user to allow or to switch on. [errorMessage] says so. */
+    val needs: TripNeed? = null,
 ) {
     /** A service has the trip in hand: it leads the way, or gets ready to. */
     val isInHand: Boolean get() = isRunning || isPreparing
@@ -55,6 +70,10 @@ internal fun NavigationRuntimeState.withFix(coordinate: GeoPoint, accuracyMeters
     } else {
         copy(currentLocation = coordinate, currentLocationAccuracyMeters = accuracyMeters, isLocationStale = false)
     }
+
+/** The user has allowed or switched on what [need] asked for, so nothing is said of it any more. */
+internal fun NavigationRuntimeState.withNeedMet(need: TripNeed): NavigationRuntimeState =
+    if (needs == need) copy(errorMessage = null, needs = null) else this
 
 /** Keeps the position [other] shows, with how exact and how old it is. */
 internal fun NavigationRuntimeState.withPositionOf(other: NavigationRuntimeState): NavigationRuntimeState = copy(
