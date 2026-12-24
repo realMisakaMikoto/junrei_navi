@@ -77,8 +77,11 @@ internal class SavedTripReplanner(
     }
 
     private suspend fun wholeTrip(trip: TourPlan, stored: StoredTourV2): Planned {
-        // A trip from one of its places always begins there.
-        if (stored.startPointId != null) return Planned(planner.rebuild(trip, trip.orderedPoints))
+        // A trip from one of its places always begins there. Where that is the only one there is no way from it, but one to it.
+        if (stored.startPointId != null) {
+            if (trip.orderedPoints.size > 1) return Planned(planner.rebuild(trip, trip.orderedPoints))
+            return Planned(planner.rebuild(trip.copy(initialStart = locationProvider.currentLocation()), trip.orderedPoints))
+        }
         val here = positionFor(trip, trip.orderedPoints.map(PilgrimagePoint::coordinate), otherwise = stored.start)
         return Planned(
             plan = planner.rebuild(trip.copy(initialStart = here ?: stored.start), trip.orderedPoints),

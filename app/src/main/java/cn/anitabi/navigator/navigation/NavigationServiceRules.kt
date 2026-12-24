@@ -9,6 +9,7 @@ import cn.anitabi.navigator.core.navigation.hasWayLeft
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.startAhead
 import cn.anitabi.navigator.core.navigation.startLeftOut
+import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.data.repository.ProgressCommitResult
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
@@ -102,6 +103,21 @@ internal fun navigationRuntimeAfterFailure(
     errorMessage = message,
     needs = needs,
 )
+
+/** Nobody changes a trip so often in a row: a step that is refused again and again can not be stored. */
+private const val MAX_REFUSED_STEPS = 3
+
+/**
+ * Whether a step was not stored because somebody had changed the trip meanwhile, which loading it anew
+ * takes in. After [refusedInARow] steps that does not help, and guidance that begins over and over
+ * would keep the phone busy without an end.
+ */
+internal fun isTripChanged(failure: Exception, refusedInARow: Int): Boolean =
+    failure is ConcurrentTourUpdateException && refusedInARow < MAX_REFUSED_STEPS
+
+/** Only a storage that is full is the user's to help with. */
+internal fun stepFailureMessage(failure: Exception): String =
+    if (failure is ConcurrentTourUpdateException) NavigationMessageCopy.NOT_STARTED else NavigationMessageCopy.PROGRESS_NOT_SAVED
 
 /** As [navigationRuntimeAfterFailure], for a service that could not even begin. */
 internal fun navigationRuntimeAfterForegroundPromotionFailure(

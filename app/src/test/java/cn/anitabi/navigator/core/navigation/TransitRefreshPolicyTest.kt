@@ -355,6 +355,29 @@ class TransitRefreshPolicyTest {
     }
 
     @Test
+    fun `whoever has walked to the station while its next ride was looked up takes it when the old one had left`() {
+        // The stay at the shrine is over; the bus from the stop near by leaves at 16:00.
+        val leaving = NavigationProgress(dayOut.id, legIndex = 2, state = NavigationState.NEXT_STOP, completedPointIds = setOf("shrine"))
+        val atStop = listOf(
+            leaving.copy(legIndex = 3, state = NavigationState.ARRIVING),
+            leaving.copy(legIndex = 3),
+            leaving.copy(legIndex = 4, state = NavigationState.NAVIGATING),
+        )
+        fun isWanted(current: NavigationProgress, at: String, plan: TourPlan = dayOut) =
+            plan.stillWantsRoute(leaving, current, OffsetDateTime.parse("2026-12-24T$at:00+09:00").toInstant().toEpochMilli())
+
+        atStop.forEach { current ->
+            assertTrue("$current", isWanted(current, "16:03"))
+            assertFalse("they can be on it by now: $current", isWanted(current, "16:01"))
+            assertFalse("another place is reached: $current", isWanted(current.copy(completedPointIds = setOf("shrine", "harbour")), "16:03"))
+        }
+        assertTrue("on the way there it is wanted anyway", isWanted(leaving.copy(legIndex = 3, state = NavigationState.NAVIGATING), "15:00"))
+        assertFalse("on foot to a place it would lead back", isWanted(atStop.last(), "16:03", dayOut.copy(legs = dayOut.legs.mapIndexed { index, leg ->
+            if (index == 3) leg.copy(destinationPointId = "bridge") else leg
+        })))
+    }
+
+    @Test
     fun `without a time of its own no ride is gone, and on a road there is none`() {
         val noon = OffsetDateTime.parse("2026-12-24T23:00:00+09:00").toInstant().toEpochMilli()
         val untimed = dayOut.copy(legs = dayOut.legs.map { leg -> leg.copy(transit = leg.transit?.copy(departureTime = null, arrivalTime = null)) })

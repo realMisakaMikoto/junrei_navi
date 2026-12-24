@@ -129,6 +129,18 @@ class RemainingRouteTest {
     }
 
     @Test
+    fun `an arrival at a station just before the app was closed ticks off no place of the new way`() = runBlocking {
+        val repository = afterRestart(progress().copy(legIndex = 1, state = NavigationState.ARRIVING))
+
+        val ready = requireNotNull(repository.readyToGuide(repository.saved()) { _, _ -> trip })
+        val guided = NavigationEngine(ready.plan, ready.progress).onTick(now.toEpochMilli())
+
+        assertEquals(NavigationState.NAVIGATING, guided.progress.state)
+        assertEquals("a", guided.targetPointId)
+        assertEquals(emptySet<String>(), guided.progress.completedPointIds)
+    }
+
+    @Test
     fun `a trip deleted while its way is looked up does not come back`() = runBlocking {
         val repository = afterRestart(progress("a"))
 

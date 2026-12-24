@@ -128,6 +128,20 @@ object TransitRefreshPolicy {
     }
 
     /**
+     * Whether the user has walked to the station since [askedAt], and the ride of the old route had
+     * left too long before for them to be on it: what the new route has is the ride they wait for.
+     */
+    fun isWaitingForNewRide(plan: TourPlan, askedAt: NavigationProgress, current: NavigationProgress, nowEpochMillis: Long): Boolean {
+        val walk = askedAt.legIndex + 1
+        val isAtStation = current.legIndex == walk && current.state in LEG_FINISHED_STATES ||
+            current.legIndex == walk + 1 && current.state == NavigationState.NAVIGATING
+        if (askedAt.state !in LEG_FINISHED_STATES || !isAtStation) return false
+        val departure = plan.nextRideDepartureMillis(walk) ?: return false
+        return nowEpochMillis - departure > MISSED_CONNECTION_GRACE_MILLIS &&
+            current.apartFromLegPosition() == askedAt.apartFromLegPosition()
+    }
+
+    /**
      * Still on the leg of [askedAt], and still off its route if they were. Someone back on the
      * route does not need another. A turn made meanwhile does not matter: walking to a station
      * goes past several while a new route is on its way. Nor does the first position at the start.

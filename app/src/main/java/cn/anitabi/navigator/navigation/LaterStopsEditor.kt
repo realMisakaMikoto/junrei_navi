@@ -201,6 +201,7 @@ internal class LaterStopsEditor(
         val isOnNewWay = runtime.isRunning && runtime.plan?.id == edited.id && runtime.plan != plan
         if (result == TourReloadResult.RELOADED && isOnNewWay) return
         val persisted = persistedTrip(edited.id)
+        if (hasEndedAsEdited(edited, persisted)) return
         if (!activeEditPlanStillPersisted(edited, persisted)) {
             throw ActiveTourEditException("The trip went on before guidance took over its later places")
         }
@@ -282,6 +283,13 @@ internal fun shouldStopAfterReloadFailure(
         requestedPlan.stageOf(persisted) == requestedPlan.stageOf(requestedProgress) &&
         runtime.plan == expectedRuntimePlan &&
         expectedRuntimePlan.stageOf(running) == expectedRuntimePlan.stageOf(expectedRuntimeProgress)
+}
+
+/** With no place left ahead there is nothing to guide to, so the trip has ended, and the change is in it. */
+internal fun hasEndedAsEdited(requestedPlan: TourPlan, latestPersisted: SavedTour?): Boolean {
+    val progress = latestPersisted?.progress?.takeIf { it.isOver } ?: return false
+    fun placesOf(plan: TourPlan) = plan.placesInOrder(progress.completedPointIds).map(PilgrimagePoint::id)
+    return placesOf(latestPersisted.plan) == placesOf(requestedPlan)
 }
 
 internal fun activeEditPlanStillPersisted(

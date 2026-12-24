@@ -21,7 +21,6 @@ import cn.anitabi.navigator.core.navigation.stoppedAt
 import cn.anitabi.navigator.core.navigation.withUnseenStartOf
 import cn.anitabi.navigator.core.routing.isExternalMapFailure
 import cn.anitabi.navigator.data.network.isPhoneOffline
-import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.data.repository.ProgressCommitResult
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
@@ -62,6 +61,9 @@ class NavigationService : Service() {
 
     /** What a new transit route was already asked for, see [TransitRefreshPolicy.occasion]. */
     private var refreshOccasions = emptySet<String>()
+
+    /** How many steps in a row were refused because the trip had changed. */
+    private var refusedSteps = 0
 
     /** Where the trip was when the route could last not be planned again, until that no longer matters. */
     private var failedReroute: NavigationProgress? = null
@@ -167,6 +169,7 @@ class NavigationService : Service() {
         // A trip that only takes in a change keeps the rides it had, and with them times that no longer hold.
         val isSameTrip = preservePendingReload && heldTourId == activeTourId
         hasOldTimes = hasOldTimes && isSameTrip
+        if (!isSameTrip) refusedSteps = 0
         // The change would end the look for new rides, and nothing on the way asks for them again.
         val isRouteAwaited = isSameTrip && reroute?.isActive == true
         heldTourId = activeTourId
@@ -368,19 +371,13 @@ class NavigationService : Service() {
                 )
             } catch (exception: CancellationException) {
                 throw exception
-            } catch (_: ConcurrentTourUpdateException) {
-                takeUpAgain(currentPlan, expectedGeneration)
-                return@launch
-            } catch (_: Exception) {
-                if (expectedGeneration == navigationGeneration && !stopping) {
-                    stopAfterProgressPersistenceFailure(
-                        currentPlan = currentPlan,
-                        expectedProgress = from,
-                        expectedGeneration = expectedGeneration,
-                    )
-                }
+            } catch (exception: Exception) {
+                refusedSteps += 1
+                if (isTripChanged(exception, refusedSteps)) takeUpAgain(currentPlan, expectedGeneration)
+                else stopAtUnsavedStep(currentPlan, from, expectedGeneration, stepFailureMessage(exception))
                 return@launch
             }
+            refusedSteps = 0
             if (committed.plan != currentPlan) {
                 takeUpAgain(currentPlan, expectedGeneration)
                 return@launch
@@ -428,27 +425,15 @@ class NavigationService : Service() {
         finishCompletedNavigation(expectedGeneration)
     }
 
-    private fun stopAfterProgressPersistenceFailure(
-        currentPlan: TourPlan,
-        expectedProgress: NavigationProgress,
-        expectedGeneration: Long,
-    ) {
-        if (expectedGeneration != navigationGeneration) return
+    /** The trip stays as it was stored last, at [saved], and [message] says why it does not go on. */
+    private fun stopAtUnsavedStep(currentPlan: TourPlan, saved: NavigationProgress, expectedGeneration: Long, message: String) {
+        if (expectedGeneration != navigationGeneration || stopping) return
         ++navigationGeneration
         stopping = true
-        container.tourRepository.noteRuntimeProgress(expectedProgress)
-        lastSavedProgress = expectedProgress
+        container.tourRepository.noteRuntimeProgress(saved)
+        lastSavedProgress = saved
         stopGuiding()
-        NavigationRuntime.update {
-            it.copy(
-                plan = currentPlan,
-                progress = expectedProgress,
-                instruction = "",
-                isRunning = false,
-                isRerouting = false,
-                isPreparing = false,
-            ).withMessage(NavigationMessageCopy.PROGRESS_NOT_SAVED)
-        }
+        NavigationRuntime.update { navigationRuntimeAfterFailure(it, currentPlan, saved, message) }
         val generation = navigationGeneration
         cleanupJob = serviceScope.launch {
             completeNavigationCleanup(
@@ -495,24 +480,29 @@ class NavigationService : Service() {
         askedAt: NavigationProgress,
         expectedGeneration: Long,
     ): ProgressCommitResult? {
-        progressSaveJob?.join()
-        // A route asked for at a stop comes back after guidance has left it for the next leg.
-        val current = guidedProgress(expectedGeneration)?.takeIf { oldPlan.stillWantsRoute(askedAt, current = it) } ?: return null
-        val newProgress = current.copy(
-            legIndex = 0,
-            stepIndex = 0,
-            state = if (newPlan.legs.isEmpty()) NavigationState.COMPLETED else NavigationState.NAVIGATING,
-            offRouteSinceEpochMillis = null,
-        )
-        val isSaved = container.tourRepository.saveActiveEditIfCurrent(
-            expectedPlan = oldPlan,
-            expectedProgress = current,
-            updatedPlan = newPlan,
-            updatedProgress = newProgress,
-        )
-        // The user may have made a turn on the old route while this was written, but reached no place.
-        val now = guidedProgress(expectedGeneration)
-        if (!isSaved || now == null || oldPlan.stageOf(now) != oldPlan.stageOf(current)) return null
+        // A step made while the route is written refuses it, as in the seconds after reaching a station.
+        repeat(ROUTE_TRIES) {
+            progressSaveJob?.join()
+            // A route asked for at a stop comes back after guidance has left it for the next leg.
+            val current = guidedProgress(expectedGeneration)?.takeIf { oldPlan.stillWantsRoute(askedAt, current = it) } ?: return null
+            val newProgress = current.copy(
+                legIndex = 0,
+                stepIndex = 0,
+                state = if (newPlan.legs.isEmpty()) NavigationState.COMPLETED else NavigationState.NAVIGATING,
+                offRouteSinceEpochMillis = null,
+            )
+            if (container.tourRepository.saveActiveEditIfCurrent(oldPlan, current, newPlan, newProgress)) {
+                // The user may have made a turn on the old route while this was written, but reached no place.
+                val now = guidedProgress(expectedGeneration) ?: return null
+                if (oldPlan.stageOf(now) != oldPlan.stageOf(current)) return null
+                goOnBy(newPlan, newProgress, expectedGeneration)
+                return ProgressCommitResult(newPlan, newProgress)
+            }
+        }
+        return null
+    }
+
+    private fun goOnBy(newPlan: TourPlan, newProgress: NavigationProgress, expectedGeneration: Long) {
         container.tourRepository.noteRuntimeProgress(newProgress)
         plan = newPlan
         engine = NavigationEngine(newPlan, newProgress)
@@ -521,7 +511,6 @@ class NavigationService : Service() {
         // The hints are numbered from the start of a route, so this one has the numbers of the last.
         if (newPlan.mode == TravelMode.TRANSIT) voice.takeNewTimetable() else voice.startOver()
         processUpdate(engine?.onTick(System.currentTimeMillis()), expectedGeneration)
-        return ProgressCommitResult(newPlan, newProgress)
     }
 
     /** How far the trip is, as long as the guidance begun as [generation] leads the way. */
@@ -743,6 +732,7 @@ class NavigationService : Service() {
         internal const val CHANNEL_ID = "continuous_navigation"
         internal const val NOTIFICATION_ID = 1001
         private const val TICK_MILLIS = 1_000L
+        private const val ROUTE_TRIES = 2
         private const val FINISHED_NOTICE_MILLIS = 2_000L
     }
 }

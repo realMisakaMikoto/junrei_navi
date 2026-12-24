@@ -60,9 +60,18 @@ internal fun NavigationProgress.withoutPastStay(nowEpochMillis: Long): Navigatio
     return copy(state = NavigationState.NEXT_STOP, dwellingUntilEpochMillis = null)
 }
 
+/**
+ * The trip at the beginning of a route that was planned again for what is left of it. An arrival told
+ * just before was one on the old route, often at a station: taken along it would tick off the place the
+ * new one leads to. Whoever really is there arrives again with the next position.
+ */
 fun NavigationProgress.afterRouteRefresh(hasRemainingLegs: Boolean): NavigationProgress = copy(
     legIndex = if (state in LEG_BEHIND_STATES) -1 else 0,
     stepIndex = 0,
-    state = if (hasRemainingLegs) state else NavigationState.COMPLETED,
+    state = when {
+        !hasRemainingLegs -> NavigationState.COMPLETED
+        state == NavigationState.ARRIVING -> NavigationState.NAVIGATING
+        else -> state
+    },
     offRouteSinceEpochMillis = null,
 )

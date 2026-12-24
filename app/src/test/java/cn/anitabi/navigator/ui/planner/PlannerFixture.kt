@@ -57,7 +57,7 @@ internal class PlannerFixture(
     /** Where the user is; throws when that can not be found out. */
     var position: suspend () -> GeoPoint = { throw LocationUnavailableException("TEST_ONLY") }
 
-    private val planner = TourPlanner(
+    val planner = TourPlanner(
         roadProvider = routes,
         transitProvider = routes,
         classifyTerritory = classify,
@@ -114,6 +114,9 @@ internal class RecordedRoutes : ProviderAwareRoadRoutingProvider, ProviderAwareT
     var failure: Exception? = null
     var gate: CompletableDeferred<Unit>? = null
 
+    /** Whether each journey begins with the way to a station, half way to the place. */
+    var walksToStations = false
+
     val requests: Int get() = roads.size + journeys.size + matrices
 
     override suspend fun matrix(
@@ -145,13 +148,15 @@ internal class RecordedRoutes : ProviderAwareRoadRoutingProvider, ProviderAwareT
         journeys += query
         answer()
         val departure = query.departureTime?.let(OffsetDateTime::parse) ?: OffsetDateTime.parse(query.arrivalTime).minusMinutes(RIDE_MINUTES)
+        val station = GeoPoint((from.latitude + to.latitude) / 2, (from.longitude + to.longitude) / 2)
+        val stops = if (walksToStations) listOf(from, station, to) else listOf(from, to)
         return TransitJourney(
-            legs = listOf(
+            legs = stops.zipWithNext { start, end ->
                 TourLeg(
-                    from, to, TravelMode.TRANSIT, listOf(from, to), emptyList(), 100.0, RIDE_MINUTES * 60.0,
+                    start, end, TravelMode.TRANSIT, listOf(start, end), emptyList(), 100.0, RIDE_MINUTES * 60.0 / (stops.size - 1),
                     source = "TEST_ONLY", provider = context.provider,
-                ),
-            ),
+                )
+            },
             departureTime = departure.toString(),
             arrivalTime = departure.plusMinutes(RIDE_MINUTES).toString(),
         )

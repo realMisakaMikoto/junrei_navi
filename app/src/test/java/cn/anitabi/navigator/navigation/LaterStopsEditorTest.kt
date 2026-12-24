@@ -168,6 +168,30 @@ class LaterStopsEditorTest {
     }
 
     @Test
+    fun `a change that leaves no place ahead is kept, though the trip ends with it`() = runTest {
+        // The app was opened again during the stay at the second place, so no leg leads there any more.
+        val rest = plan.copy(orderedPoints = places.drop(2), legs = plan.legs.drop(2))
+        val stay = NavigationProgress(plan.id, -1, completedPointIds = setOf("first", "second"), state = NavigationState.DWELLING, dwellingUntilEpochMillis = 1L)
+        guidance.answer = { changed ->
+            val saved = requireNotNull(repository.get(changed.id))
+            assertNull(repository.readyToGuide(saved) { _, _ -> error("There is no way to look for") })
+            val ended = repository.stopTrip(changed.id)
+            NavigationRuntime.update { navigationRuntimeAfterStop(it, changed.id, ended) }
+            TourReloadResult.FAILED
+        }
+        begin(rest, progress = stay)
+        editor.remove("third")
+        editor.remove("fourth")
+
+        editor.save()
+
+        assertEquals(ActiveTourEditUiState(), editor.state.value)
+        assertEquals(emptyList<String>(), guidance.stopped)
+        assertEquals(NavigationState.COMPLETED, repository.get(plan.id)?.progress?.state)
+        assertEquals(listOf("first", "second"), keptOrder())
+    }
+
+    @Test
     fun `another command that has the trip now goes on with what was saved`() = runTest {
         for (result in listOf(TourReloadResult.SUPERSEDED, TourReloadResult.TIMED_OUT)) {
             guidance.answer = { result }

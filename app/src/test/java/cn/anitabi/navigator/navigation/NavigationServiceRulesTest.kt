@@ -8,12 +8,14 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.data.network.ApiHttpClient
+import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.data.repository.ProgressCommitResult
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.planner.MemoryTourDao
+import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -65,6 +67,17 @@ class NavigationServiceRulesTest {
         assertTrue(isWorthSaying(trip, turn, isRerouting = false))
         assertTrue("an arrival has happened", isWorthSaying(trip, turn.copy(isNews = true), isRerouting = true))
         assertTrue("a ride goes on until there is another", isWorthSaying(trip.copy(mode = TravelMode.TRANSIT), turn, isRerouting = true))
+    }
+
+    @Test
+    fun `a trip somebody changed is loaded anew, but not without an end`() {
+        val changed = ConcurrentTourUpdateException()
+
+        assertEquals(listOf(true, true, false, false), (1..4).map { isTripChanged(changed, refusedInARow = it) })
+        assertEquals(NavigationMessageCopy.NOT_STARTED, stepFailureMessage(changed))
+        val full = IOException("TEST_ONLY storage is full")
+        assertFalse(isTripChanged(full, refusedInARow = 1))
+        assertEquals(NavigationMessageCopy.PROGRESS_NOT_SAVED, stepFailureMessage(full))
     }
 
     @Test

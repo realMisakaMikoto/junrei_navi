@@ -141,6 +141,25 @@ class ReplanSavedTripTest {
     }
 
     @Test
+    fun `a trip whose one place left is the one it begins at leads there from here`() = runTest(dispatcher) {
+        val place = places.first()
+        val onlyStart = trip().copy(selectedPoints = listOf(place), orderedPoints = listOf(place), initialStart = place.coordinate)
+        viewModel.configureSaved(fixture.store(onlyStart, NavigationProgress(TRIP, isStartAStop = true)))
+
+        viewModel.generate()
+        advanceUntilIdle()
+        assertEquals(RouteErrorCopy.NO_LOCATION, fixture.state.errorMessage)
+        assertEquals("not finished", NavigationState.PLANNED, fixture.stored(TRIP).progress?.state)
+
+        fixture.position = { here }
+        viewModel.generate()
+        advanceUntilIdle()
+        assertEquals(listOf(here, place.coordinate), fixture.routes.roads.single())
+        assertEquals(NavigationState.PLANNED, fixture.stored(TRIP).progress?.state)
+        assertEquals("a", NavigationEngine(requireNotNull(fixture.state.plan), NavigationProgress(TRIP)).start().targetPointId)
+    }
+
+    @Test
     fun `a stopped trip goes on from here through what is left`() = runTest(dispatcher) {
         fixture.position = { here }
         val stopped = NavigationProgress(TRIP, legIndex = 1, completedPointIds = setOf("b"), state = NavigationState.PLANNED)

@@ -504,8 +504,9 @@ class TourRepository(
             transitAnchorTime = restoredPlan.transitAnchorTime,
             completedPointIds = restoredProgress.completedPointIds,
             isStartUnseen = restoredProgress.isStartUnseen,
-            // Without its legs a plan cannot name the place that was ahead, as the record still does.
-            activePointId = activePointId.takeIf { expectedPlan.legs.isNotEmpty() } ?: expected.activePointId,
+            // Which place is ahead follows from the legs, and those are not stored: the record names the one of
+            // the route it was written with, or the start, where that did not count as reached yet.
+            activePointId = expected.activePointId,
             activeLegIndex = restoredProgress.legIndex,
             mapProvider = routing.provider,
             regionDataVersion = routing.regionDataVersion,
