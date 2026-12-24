@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
@@ -24,6 +25,8 @@ import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
+import cn.anitabi.navigator.ui.planner.PlanningClock
+import java.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -34,7 +37,12 @@ class NavigationViewModel(
     planner: TourPlanner,
 ) : AndroidViewModel(application) {
     val state: StateFlow<NavigationRuntimeState> = NavigationRuntime.state
-    private val laterStops = LaterStopsEditor(repository, planner, ServiceGuidance(application)) { isPhoneOffline(application) }
+    private val laterStops = LaterStopsEditor(
+        repository = repository,
+        planner = planner,
+        guidance = ServiceGuidance(application),
+        clock = PlanningClock(Clock.systemDefaultZone(), (application as AnitabiApplication).container.territoryClassifier::classify),
+    ) { isPhoneOffline(application) }
     val editState: StateFlow<ActiveTourEditUiState> = laterStops.state
 
     init {
@@ -83,12 +91,13 @@ class NavigationViewModel(
         }
         if (!ActiveNavigationStore.replaceIfCurrent(context, storedActiveTourId, saved.plan.id)) return
         if (NavigationRuntime.state.value.isInHand) return
-        when {
-            saved.plan.externalMap != null && progress.isPaused ->
+        when (recoveryStep(saved.plan, progress, isLocationMissingFor(saved.plan))) {
+            RecoveryStep.NONE -> Unit
+            RecoveryStep.SHOW_PAUSED ->
                 NavigationRuntime.update { navigationRuntimeAfterColdRecovery(it, externalTripBeforeItsService(it, saved.plan, progress)) }
-            progress.state == NavigationState.PLANNED -> Unit
-            saved.plan.externalMap != null -> launchExternalTrip(saved.plan, ExternalNavigationService.ACTION_START, progress)
-            else -> guideHere(saved.plan, progress)
+            RecoveryStep.SHOW_FINISHED -> showEndedTrip(context, saved.plan.id, repository.stopTrip(saved.plan.id))
+            RecoveryStep.USE_MAP_APP -> launchExternalTrip(saved.plan, ExternalNavigationService.ACTION_START, progress)
+            RecoveryStep.GUIDE_HERE -> guideHere(saved.plan, progress)
         }
     }
 
@@ -275,6 +284,24 @@ internal suspend fun loadNavigationRecoveryCandidate(
         }
     }
     return repository.getMostRecentInStates(UNDER_WAY_STATES)
+}
+
+/** What becomes of a trip that was under way when the app was closed. */
+internal enum class RecoveryStep {
+    NONE,
+    SHOW_PAUSED,
+    SHOW_FINISHED,
+    USE_MAP_APP,
+    GUIDE_HERE,
+}
+
+/** With every place reached there is nothing to locate, so nobody is asked for the permission to do so. */
+internal fun recoveryStep(plan: TourPlan, progress: NavigationProgress, isLocationMissing: Boolean): RecoveryStep = when {
+    plan.externalMap != null && progress.isPaused -> RecoveryStep.SHOW_PAUSED
+    progress.state == NavigationState.PLANNED -> RecoveryStep.NONE
+    isLocationMissing && !plan.hasWayLeft(progress.completedPointIds) -> RecoveryStep.SHOW_FINISHED
+    plan.externalMap != null -> RecoveryStep.USE_MAP_APP
+    else -> RecoveryStep.GUIDE_HERE
 }
 
 internal enum class NavigationBootRestoreAction {

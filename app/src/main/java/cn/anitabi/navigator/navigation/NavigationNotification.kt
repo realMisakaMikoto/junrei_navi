@@ -41,16 +41,14 @@ internal fun navigationNotification(context: Context, notice: NavigationNotice):
     val builder = NotificationCompat.Builder(context, NavigationService.CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_navigation_notification)
         .setContentTitle(notice.title)
-        .setContentText(notice.text)
+        .setContentText(notice.closed)
         .setContentIntent(userVisibleActivityPendingIntent(context, REQUEST_APP, openAppIntent(context)))
         .setOngoing(true)
         .setOnlyAlertOnce(true)
         // What it says holds until it changes, and "20 分钟前" beside it would make it look old.
         .setShowWhen(false)
         .setCategory(navigationNotificationCategory())
-    if (notice.words != null) {
-        builder.setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull(notice.words, notice.text).joinToString("\n")))
-    }
+    notice.opened?.let { builder.setStyle(NotificationCompat.BigTextStyle().bigText(it)) }
     if (notice.goOnLabel != null) {
         builder.addAction(0, notice.goOnLabel, servicePendingIntent(context, REQUEST_LEAVE_STOP, NavigationService.ACTION_LEAVE_STOP))
     }

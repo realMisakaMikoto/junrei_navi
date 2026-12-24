@@ -9,6 +9,7 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.core.model.tickedOffStartId
 import cn.anitabi.navigator.core.model.withVisitedStopsFirst
 import cn.anitabi.navigator.core.navigation.afterRouteRefresh
 import cn.anitabi.navigator.core.navigation.isOver
@@ -161,13 +162,10 @@ private fun SavedTour.withoutRoute(): TourPlan =
 internal fun SavedTour.forMapApp(): TourPlan? =
     currentProgress().takeUnless { it.isOver }?.let { withoutRoute().withVisitedStopsFirst(it).forExternalMap() }
 
-/**
- * Places the user really got to. With guidance in this app the start counts as reached as soon as a
- * trip begins, wherever they were; a map app leads there as to any other place.
- */
+/** Places the user really got to: a start that was only ticked off when the trip began is none. */
 internal fun NavigationProgress.placesReached(stored: StoredTourV2): Set<String> {
     val places = stored.selectedPoints.mapTo(hashSetOf(), PilgrimagePoint::id)
-    return completedPointIds.filterTo(linkedSetOf()) { it in places && (it != stored.startPointId || stored.externalMap != null) }
+    return completedPointIds.filterTo(linkedSetOf()) { it in places && it != stored.tickedOffStartId }
 }
 
 /** What was reached stays reached; the stay or pause the trip was stopped in is over. */

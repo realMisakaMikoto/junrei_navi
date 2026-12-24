@@ -18,9 +18,15 @@ import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import cn.anitabi.navigator.ui.planner.MemoryTourDao
+import cn.anitabi.navigator.ui.planner.PlanningClock
 import cn.anitabi.navigator.ui.planner.RecordedRoutes
 import cn.anitabi.navigator.ui.planner.placesNorthOf
 import java.io.IOException
+import java.time.Clock
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +60,8 @@ class LaterStopsEditorTest {
     private val guidance = FakeGuidance()
     private var isOffline = false
     private var measuring: CoroutineDispatcher = Dispatchers.Default
-    private val editor by lazy { LaterStopsEditor(repository, planner, guidance, measuring) { isOffline } }
+    private val clock = PlanningClock(Clock.fixed(NOW, ZoneId.of("Asia/Tokyo"))) { TerritoryRegion.MAINLAND_CHINA }
+    private val editor by lazy { LaterStopsEditor(repository, planner, guidance, clock, measuring) { isOffline } }
 
     private val places = placesNorthOf(1.0, "first", "second", "third", "fourth")
     private val plan = walkTo(places)
@@ -129,6 +136,17 @@ class LaterStopsEditorTest {
             assertEquals(places.map { it.id }, keptOrder())
             assertEquals("nothing was looked up", 0, routes.requests)
         }
+    }
+
+    @Test
+    fun `rides to later stops are looked up by the clock the places keep, whatever the phone shows`() = runTest {
+        begin(plan.copy(mode = TravelMode.TRANSIT))
+        editor.move(index = 2, delta = -2)
+
+        editor.save()
+
+        val leavingTheFirst = NOW.plusSeconds(60L + plan.dwellMinutes * 60L)
+        assertEquals(leavingTheFirst.atOffset(ZoneOffset.ofHours(8)), OffsetDateTime.parse(routes.journeys.first().departureTime))
     }
 
     @Test
@@ -420,5 +438,9 @@ class LaterStopsEditorTest {
         override fun stop(plan: TourPlan) {
             stopped += plan.id
         }
+    }
+
+    private companion object {
+        val NOW: Instant = Instant.parse("2026-12-22T01:00:00Z")
     }
 }

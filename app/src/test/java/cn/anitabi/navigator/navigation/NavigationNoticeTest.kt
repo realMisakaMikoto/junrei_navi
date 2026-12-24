@@ -12,6 +12,7 @@ import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.TransitCopy
 import cn.anitabi.navigator.ui.navigation.PlaceClock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -77,7 +78,18 @@ class NavigationNoticeTest {
 
         val onTheOldRoute = road.noticeAt(0, guidance = left, problem = NavigationMessageCopy.REROUTE_FAILED)
         assertEquals("120 米后向左转，进入中山路", onTheOldRoute.title)
-        assertEquals(NavigationMessageCopy.REROUTE_FAILED, onTheOldRoute.text)
+        assertEquals(NavigationMessageCopy.REROUTE_FAILED, onTheOldRoute.closed)
+    }
+
+    @Test
+    fun `what went wrong hides neither the way nor the place from whoever opens the notification`() {
+        val withOldTimes = byTrain.noticeAt(0, problem = NavigationMessageCopy.REROUTE_FAILED)
+
+        assertEquals(NavigationMessageCopy.REROUTE_FAILED, withOldTimes.closed)
+        assertEquals(
+            listOf(NavigationMessageCopy.REROUTE_FAILED, "向左转，进入站前通", "下一站 神社 · 已到 0 / 2 个地点"),
+            withOldTimes.opened?.lines(),
+        )
     }
 
     @Test
@@ -87,6 +99,16 @@ class NavigationNoticeTest {
         assertEquals("步行到 东京站 · 10:27 发车", notice.title)
         assertEquals("下一站 神社 · 已到 0 / 2 个地点", notice.text)
         assertEquals("向左转，进入站前通", notice.words)
+    }
+
+    @Test
+    fun `opened it has room for all that is said, also for a long name of a place`() {
+        val byRoad = road.noticeAt(0, guidance = left)
+        assertEquals(byRoad.closed, byRoad.opened)
+
+        val toTheStation = byTrain.noticeAt(0)
+        assertEquals("${toTheStation.words}\n${toTheStation.text}", toTheStation.opened)
+        assertNull(road.noticeAt(1, NavigationState.COMPLETED).opened)
     }
 
     @Test
@@ -115,6 +137,16 @@ class NavigationNoticeTest {
         assertEquals("在 四谷站 下车 · 10:52 到达", riding.title)
         assertEquals("what it was called can still be looked up", waiting.words, riding.words)
         assertEquals("下一站 神社 · 已到 0 / 2 个地点", riding.text)
+    }
+
+    @Test
+    fun `a ride that does not leave today says its day, and so does one that gets there tomorrow`() {
+        val theDayBefore = beforeTheRide.minus(Duration.ofDays(1))
+        assertEquals("步行到 东京站 · 明天 10:27 发车", byTrain.noticeAt(0, now = theDayBefore).title)
+        assertEquals("中央线 · 明天 10:27 发车", byTrain.noticeAt(1, now = theDayBefore).title)
+
+        val overnight = testTrip(TravelMode.TRANSIT, rideLeg(train.copy(arrivalTime = "2026-12-23T06:10:00+09:00"), to = "神社"))
+        assertEquals("在 四谷站 下车 · 明天 06:10 到达", overnight.noticeAt(0, now = onTheRide).title)
     }
 
     @Test

@@ -4,6 +4,7 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteStep
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
@@ -15,12 +16,20 @@ import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import kotlin.math.max
 
+/**
+ * [unseenStart] is the place the trip begins at, as long as no position has told whether the user
+ * is there. It counts as reached until one says otherwise.
+ */
 class NavigationEngine(
     private val plan: TourPlan,
     initialProgress: NavigationProgress = NavigationProgress(tourId = plan.id),
+    private var unseenStart: PilgrimagePoint? = null,
 ) {
     var progress: NavigationProgress = initialProgress
         private set
+
+    /** Whether the way to a start that was left out has been asked for, which happens once. */
+    private var hasAskedForStart = false
 
     /**
      * The last fix that at least told the station, and when it came. The next ride is judged from
@@ -99,6 +108,7 @@ class NavigationEngine(
         freshness.onTime(nowEpochMillis)
         val quality = locationFixQuality(accuracyMeters)
         if (quality == LocationFixQuality.UNUSABLE) return snapshot()
+        val blindMillis = freshness.unknownForMillis
         freshness.onUsableFix(nowEpochMillis)
         lastUsableFix = TimedLocation(location, nowEpochMillis)
         val isPrecise = quality == LocationFixQuality.PRECISE
@@ -106,14 +116,40 @@ class NavigationEngine(
         val shown = ShownFix(location, accuracyMeters)
         if (progress.state == NavigationState.DWELLING && isPrecise) leaveWhenWalkingAway(location, nowEpochMillis)
         if (progress.state != NavigationState.NAVIGATING) return snapshot(shown)
+        lookForStart(shown, isPrecise, blindMillis)
         boardedLegIndex(location, nowEpochMillis)?.let { progress = progress.copy(legIndex = it, stepIndex = 0) }
         val leg = currentLeg() ?: return complete(shown)
-        val requestReroute = isPrecise && followRoute(location, leg, nowEpochMillis)
+        val hasLeftRoute = isPrecise && followRoute(location, leg, nowEpochMillis)
         if (leg.isReachedAt(location, isPrecise)) {
             arrivedByTimetable = false
             progress = progress.copy(state = NavigationState.ARRIVING, offRouteSinceEpochMillis = null)
         }
-        return snapshot(shown, requestReroute)
+        return snapshot(shown, requestReroute = isPrecise && needsWayToStart(nowEpochMillis) || hasLeftRoute)
+    }
+
+    /**
+     * Looks whether the user set out at the place the trip begins at; only a precise fix can deny
+     * it, and none can once another place is reached. Coming by a start that was left out later on
+     * reaches it as well.
+     */
+    private fun lookForStart(fix: ShownFix, isPrecise: Boolean, blindMillis: Long) {
+        val start = unseenStart?.takeIf { progress.completedPointIds == setOf(it.id) } ?: plan.startLeftOut(progress) ?: return
+        val unknownMillis = if (hasAskedForStart) 0L else blindMillis
+        progress = when {
+            canHaveSetOutAt(start.coordinate, fix.coordinate, fix.accuracyMeters, plan.mode, unknownMillis) ->
+                progress.withStartReached(start)
+            isPrecise -> progress.withStartAhead(start)
+            else -> return
+        }
+        unseenStart = null
+    }
+
+    /** True once: the user is on the way, and nothing leads them to the start they have not been at. */
+    private fun needsWayToStart(nowEpochMillis: Long): Boolean {
+        if (hasAskedForStart || progress.state != NavigationState.NAVIGATING || plan.startLeftOut(progress) == null) return false
+        hasAskedForStart = true
+        progress = progress.copy(lastRerouteEpochMillis = nowEpochMillis)
+        return true
     }
 
     /** Moves along the steps and keeps the off-route clock. True when the route should be planned again. */

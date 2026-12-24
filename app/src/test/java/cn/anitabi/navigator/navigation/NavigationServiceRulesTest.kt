@@ -3,6 +3,7 @@ package cn.anitabi.navigator.navigation
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
@@ -44,6 +45,29 @@ class NavigationServiceRulesTest {
     }
 
     @Test
+    fun `only after leaving a road route the places left may be sorted again, and not against the user`() {
+        val start = PilgrimagePoint("start", "start", requireNotNull(trip.initialStart))
+        val fromAPlace = trip.copy(selectedPoints = listOf(start) + trip.selectedPoints, orderedPoints = listOf(start) + trip.orderedPoints)
+        val begun = NavigationProgress("trip", state = NavigationState.NAVIGATING, completedPointIds = setOf("start"))
+
+        assertFalse(keepsOrder(fromAPlace, begun))
+        assertTrue(keepsOrder(fromAPlace.copy(isOrderByHand = true), begun))
+        assertTrue("a transit route is planned again after every stay", keepsOrder(fromAPlace.copy(mode = TravelMode.TRANSIT), begun))
+        val ledThere = begun.copy(completedPointIds = emptySet(), isStartAStop = true)
+        assertTrue(keepsOrder(fromAPlace, ledThere))
+        assertFalse(keepsOrder(fromAPlace, ledThere.copy(completedPointIds = setOf("start"))))
+    }
+
+    @Test
+    fun `while another road is looked for the turns of the old one are not said`() {
+        val turn = NavigationSentence(shown = "左转", spoken = "左转")
+        assertFalse(isWorthSaying(trip, turn, isRerouting = true))
+        assertTrue(isWorthSaying(trip, turn, isRerouting = false))
+        assertTrue("an arrival has happened", isWorthSaying(trip, turn.copy(isNews = true), isRerouting = true))
+        assertTrue("a ride goes on until there is another", isWorthSaying(trip.copy(mode = TravelMode.TRANSIT), turn, isRerouting = true))
+    }
+
+    @Test
     fun `the trip a service has is the one that is ended`() {
         assertEquals("trip", tripToStop(heldTourId = "trip", shown = trip, rememberedTourId = "trip"))
         assertEquals("trip", tripToStop(heldTourId = "trip", shown = otherTrip.forExternalMap(), rememberedTourId = "other"))
@@ -74,6 +98,16 @@ class NavigationServiceRulesTest {
 
         val nothingShown = NavigationRuntimeState(isPreparing = true)
         assertEquals(NavigationRuntimeState(), navigationRuntimeAfterServiceEnded(nothingShown, "trip"))
+    }
+
+    @Test
+    fun `no trip is still being ended once its service is gone`() {
+        val over = NavigationRuntimeState(plan = trip, progress = NavigationProgress("trip", state = NavigationState.COMPLETED))
+
+        // The tap on the button came while the trip ended by itself.
+        assertEquals(over, navigationRuntimeAfterServiceEnded(over.copy(instruction = NavigationMessageCopy.STOPPING), "trip"))
+        val finished = over.copy(instruction = NavigationCopy.FINISHED)
+        assertEquals("how it ended stays", finished, navigationRuntimeAfterServiceEnded(finished, "trip"))
     }
 
     @Test

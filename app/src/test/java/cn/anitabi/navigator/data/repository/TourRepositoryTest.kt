@@ -124,7 +124,7 @@ class TourRepositoryTest {
     }
 
     @Test
-    fun `cold unresolved rollback accepts deterministic start normalization`() = runBlocking {
+    fun `a trip closed right after it began is stopped with its start reached`() = runBlocking {
         val dao = FakeTourPlanDao()
         val plan = fixturePlan()
         val persistedProgress = NavigationProgress(
@@ -134,18 +134,12 @@ class TourRepositoryTest {
         TourRepository(dao, ApiHttpClient.defaultJson, now = { 123L }).save(plan, persistedProgress)
         val repository = TourRepository(dao, ApiHttpClient.defaultJson, now = { 123L })
         val recovered = requireNotNull(repository.get(plan.id))
-        val activeProgress = requireNotNull(recovered.progress).copy(
+        val rollback = requireNotNull(recovered.progress).copy(
             completedPointIds = setOf("first"),
-        )
-        val rollback = activeProgress.copy(
             state = NavigationState.PLANNED,
         )
 
-        repository.saveUnresolvedProgressOnLatestPlan(
-            basePlan = recovered.plan,
-            expectedProgress = activeProgress,
-            updatedProgress = rollback,
-        )
+        assertEquals(rollback, repository.stopTrip(plan.id)?.progress)
 
         val restored = requireNotNull(repository.get(plan.id))
         assertTrue(restored.routeNeedsRefresh)

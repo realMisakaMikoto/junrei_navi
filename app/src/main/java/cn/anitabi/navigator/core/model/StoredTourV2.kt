@@ -40,6 +40,8 @@ data class StoredTourV2(
     val externalMap: ExternalMapApp? = null,
     /** Whether the user made the order above, which is stored for every trip. Older records do not tell. */
     val isOrderByHand: Boolean = false,
+    /** See [NavigationProgress.isStartAStop]. Older records do not tell: they passed the start over. */
+    val isStartAStop: Boolean = false,
 ) {
     init {
         require(schemaVersion == SCHEMA_VERSION) { "Unsupported stored tour schema" }
@@ -113,6 +115,7 @@ data class StoredTourV2(
             lastRerouteEpochMillis = lastRerouteEpochMillis,
             isPaused = isPaused,
             pausedAtEpochMillis = pausedAtEpochMillis,
+            isStartAStop = isStartAStop,
         )
     }
 
@@ -127,9 +130,7 @@ data class StoredTourV2(
             manualOrderPointIds = plan.orderedPoints.map(PilgrimagePoint::id),
             start = plan.initialStart ?: plan.orderedPoints.firstOrNull()?.coordinate
                 ?: plan.selectedPoints.first().coordinate,
-            startPointId = plan.orderedPoints.firstOrNull()
-                ?.takeIf { it.coordinate == plan.initialStart }
-                ?.id,
+            startPointId = plan.startPlace?.id,
             mode = plan.mode,
             objective = plan.objective,
             endPolicy = plan.endPolicy,
@@ -165,6 +166,7 @@ data class StoredTourV2(
             pausedAtEpochMillis = progress?.pausedAtEpochMillis,
             externalMap = plan.externalMap,
             isOrderByHand = plan.isOrderByHand,
+            isStartAStop = progress?.isStartAStop ?: false,
         )
     }
 }

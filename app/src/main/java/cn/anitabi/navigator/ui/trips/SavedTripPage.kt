@@ -14,7 +14,7 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
-import cn.anitabi.navigator.navigation.ActiveNavigationStore
+import cn.anitabi.navigator.navigation.forgetTrip
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.planner.LookAgain
 import cn.anitabi.navigator.ui.planner.mayStartTrip
@@ -50,8 +50,8 @@ internal fun SavedTripPage(
             onReplan = onReplan,
             onAgain = onAgain,
             onDelete = { trip ->
-                removeTrip(trip.storedTour.id, container.tourRepository, container.plannerDraftRepository) { id ->
-                    ActiveNavigationStore.clear(context, expectedTourId = id)
+                removeTrip(trip.storedTour.id, container.tourRepository, container.plannerDraftRepository) {
+                    forgetTrip(context, trip.plan)
                 }
             },
             onOpenSettings = tripStart.openSettings,

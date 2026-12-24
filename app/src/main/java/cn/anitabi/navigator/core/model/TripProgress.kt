@@ -22,10 +22,18 @@ fun TourPlan.placesInOrder(reached: Set<String>): List<PilgrimagePoint> {
     return reached.filterNot(onRoute::contains).mapNotNull(places::get) + orderedPoints
 }
 
+/** The place the trip begins at. Null when it began where the user was, or a route planned on the way has left it behind. */
+val TourPlan.startPlace: PilgrimagePoint?
+    get() = orderedPoints.firstOrNull()?.takeIf { it.coordinate == initialStart }
+
 /**
- * Planned, and no place reached but the one it begins at: with guidance in this app the start counts
- * as reached as soon as that begins, wherever the user was then. A map app leads to the start as to
- * any other place, so there it was really reached.
+ * The start, where it counts as reached as soon as guidance begins and so tells of no way made.
+ * Null where the way led there as to any other place: in a map app, and when the user set out
+ * somewhere else. There it was really reached.
  */
+val StoredTourV2.tickedOffStartId: String?
+    get() = startPointId?.takeUnless { externalMap != null || isStartAStop }
+
+/** Planned, and no place reached on the way. */
 val StoredTourV2.isUnstarted: Boolean
-    get() = navigationState == NavigationState.PLANNED && completedPointIds.all { it == startPointId && externalMap == null }
+    get() = navigationState == NavigationState.PLANNED && completedPointIds.all { it == tickedOffStartId }

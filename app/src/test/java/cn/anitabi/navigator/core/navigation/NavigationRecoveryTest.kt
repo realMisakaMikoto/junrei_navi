@@ -7,6 +7,7 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
@@ -56,6 +57,32 @@ class NavigationRecoveryTest {
     }
 
     @Test
+    fun `a place the user was just told they are at counts, although its stay has not begun`() {
+        val trip = trip(EndPolicy.OPEN).copy(legs = listOf(leg(to = "a"), leg(to = "b")))
+        val arriving = NavigationProgress(tourId = trip.id, legIndex = 0, state = NavigationState.ARRIVING)
+
+        val afterTheFirst = arriving.copy(completedPointIds = setOf("a"), state = NavigationState.PLANNED)
+        assertEquals(afterTheFirst, trip.stoppedAt(arriving))
+        val over = afterTheFirst.copy(legIndex = 1, completedPointIds = setOf("a", "b"), state = NavigationState.COMPLETED)
+        assertEquals(over, trip.stoppedAt(arriving.copy(legIndex = 1, completedPointIds = setOf("a"))))
+    }
+
+    @Test
+    fun `a round trip is over as soon as its last leg is walked, and not before`() {
+        val trip = trip(EndPolicy.RETURN_TO_START).copy(legs = listOf(leg(to = "a"), leg(to = "b"), leg(to = null)))
+        fun stoppedOn(leg: Int, state: NavigationState, plan: TourPlan = trip) = plan.stoppedAt(
+            NavigationProgress(tourId = plan.id, legIndex = leg, completedPointIds = setOf("a", "b"), state = state),
+        ).state
+
+        assertEquals(NavigationState.COMPLETED, stoppedOn(leg = 2, NavigationState.ARRIVING))
+        assertEquals(NavigationState.COMPLETED, stoppedOn(leg = 2, NavigationState.NEXT_STOP))
+        assertEquals(NavigationState.PLANNED, stoppedOn(leg = 2, NavigationState.NAVIGATING))
+        assertEquals(NavigationState.PLANNED, stoppedOn(leg = 1, NavigationState.NEXT_STOP))
+        val waiting = trip.copy(legs = emptyList())
+        assertEquals("its way back is still looked up", NavigationState.PLANNED, stoppedOn(leg = -1, NavigationState.NEXT_STOP, waiting))
+    }
+
+    @Test
     fun `a trip that is over stays as it ended`() {
         listOf(NavigationState.COMPLETED, NavigationState.ENDED).forEach { state ->
             val ended = NavigationProgress(tourId = "trip", completedPointIds = setOf("a"), state = state)
@@ -78,6 +105,11 @@ class NavigationRecoveryTest {
         val over = NavigationProgress(tourId = trip.id, legIndex = 1, completedPointIds = everyPlace, state = NavigationState.COMPLETED)
         assertEquals(over, trip.stoppedAt(paused.copy(legIndex = 1, completedPointIds = everyPlace)))
     }
+
+    private fun leg(to: String?) = TourLeg(
+        from = GeoPoint(35.0, 139.0), to = GeoPoint(35.0, 139.0), mode = TravelMode.WALK, geometry = emptyList(), steps = emptyList(),
+        distanceMeters = 0.0, durationSeconds = 0.0, source = "TEST_ONLY", destinationPointId = to,
+    )
 
     private fun trip(endPolicy: EndPolicy): TourPlan {
         val places = listOf("a", "b").map { PilgrimagePoint(it, it, GeoPoint(35.0, 139.0)) }

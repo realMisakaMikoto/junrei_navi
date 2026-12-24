@@ -135,6 +135,7 @@ class AppContainer internal constructor(
         json = json,
         classifyTerritory = classifyTerritory,
         regionDataVersion = regionDataVersion,
+        decoding = Dispatchers.Default,
     )
     val plannerDraftRepository = plannerDraftRepositoryOverride ?: cn.anitabi.navigator.data.repository.PlannerDraftRepository(
         cn.anitabi.navigator.data.repository.FilePlannerDraftStorage(java.io.File(appContext.filesDir, "planner-draft")),

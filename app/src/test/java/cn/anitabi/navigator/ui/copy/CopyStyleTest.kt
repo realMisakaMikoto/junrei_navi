@@ -127,7 +127,8 @@ class CopyStyleTest {
     private fun navigationMessages(): Map<String, String> = mapOf(
         "routeTake" to RouteTextCopy.take("山手线"),
         "routeTowards" to RouteTextCopy.towards("山手线", "海港站"),
-        "messageTaxi" to NavigationMessageCopy.taxiTo("海港站"),
+        "messageWayToStart" to NavigationMessageCopy.planningWayTo("神社前"),
+        "messageNoWayToStart" to NavigationMessageCopy.noWayTo("神社前"),
         "messageDistance" to NavigationMessageCopy.inDistance(CommonCopy.distance(120.0), GuidanceCopy.turn(TurnKind.LEFT)),
         "messageRide" to NavigationMessageCopy.ride("山手线", "海港站", "神社前"),
         "messageRideUnknown" to NavigationMessageCopy.ride(null, null, null),

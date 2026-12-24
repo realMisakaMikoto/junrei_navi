@@ -19,7 +19,7 @@ import cn.anitabi.navigator.ui.navigation.activeLegIndex
 import cn.anitabi.navigator.ui.navigation.headedForName
 import cn.anitabi.navigator.ui.navigation.navigationGlance
 import cn.anitabi.navigator.ui.navigation.rideName
-import cn.anitabi.navigator.ui.planner.formatTransitTime
+import cn.anitabi.navigator.ui.planner.times
 import java.time.Instant
 
 /** What the notification of a trip under way says, and what it offers. */
@@ -30,10 +30,18 @@ internal data class NavigationNotice(
     val text: String? = null,
     /** Which way to walk, or where the ride goes: more than a glance needs, so it shows in the opened notification. */
     val words: String? = null,
+    /** What went wrong and still holds. It takes the place of [text] until the notification is opened. */
+    val problem: String? = null,
     /** The label of the button that leads on from a place; null on the way. */
     val goOnLabel: String? = null,
     val canEnd: Boolean = false,
-)
+) {
+    /** What stands under the title of the closed notification, which cuts a long name off. */
+    val closed: String? get() = problem ?: text
+
+    /** What stands under the title of the opened notification. */
+    val opened: String? get() = listOfNotNull(problem, words, text).joinToString("\n").ifEmpty { null }
+}
 
 /** The user is between two places in these states. */
 private val ON_THE_WAY_STATES = setOf(NavigationState.NAVIGATING, NavigationState.ARRIVING, NavigationState.NEXT_STOP)
@@ -64,8 +72,9 @@ internal fun navigationNotice(
     if (progress.isOver) return NavigationNotice(title)
     return NavigationNotice(
         title = title,
-        text = state.errorMessage ?: placeLine(plan, state, progress),
+        text = placeLine(plan, state, progress),
         words = sentence.shown.takeIf { plan.mode == TravelMode.TRANSIT && !title.startsWith(it) },
+        problem = state.errorMessage,
         goOnLabel = when {
             progress.state != NavigationState.DWELLING -> null
             isAtLastPlace(plan, progress) -> NavigationCopy.FINISH
@@ -80,7 +89,8 @@ private fun titleOf(plan: TourPlan, state: NavigationRuntimeState, sentence: Nav
     val leg = way.firstOrNull()
     return when {
         leg == null || sentence.isNews || state.progress?.state !in ON_THE_WAY_STATES -> sentence.shown
-        plan.mode != TravelMode.TRANSIT -> if (state.isRerouting) NavigationCopy.REROUTING else turnAhead(plan, state, way, sentence)
+        plan.mode != TravelMode.TRANSIT ->
+            if (state.isRerouting) reroutingWords(plan, state.progress) else turnAhead(plan, state, way, sentence)
         leg.isRide -> rideAhead(leg, clock, now)
         else -> walkAhead(plan, state, way, clock, now)
     }
@@ -96,19 +106,19 @@ private fun turnAhead(plan: TourPlan, state: NavigationRuntimeState, way: List<T
 /** Where to walk, or where to have the taxi go. What counts then is when the ride leaves there, and without one how far it is. */
 private fun walkAhead(plan: TourPlan, state: NavigationRuntimeState, way: List<TourLeg>, clock: PlaceClock, now: Instant): String {
     val goal = plan.walkGoalOf(way)
-    val words = if (way.first().mode == TravelMode.DRIVE) NavigationMessageCopy.taxiTo(goal) else GuidanceCopy.walkTo(goal)
+    val words = if (way.first().mode == TravelMode.DRIVE) GuidanceCopy.taxiTo(goal) else GuidanceCopy.walkTo(goal)
     val meters = navigationGlance(plan, state)?.distanceMeters?.takeUnless { state.isLocationStale }
     val figure = way.rideToCatch()?.departure(clock, now) ?: meters?.let(CommonCopy::distance)
     return listOfNotNull(words, figure).joinToString(" · ")
 }
 
-/** What to get on and when it leaves. Once it has left, where to get off and when it gets there. */
+/** What to get on and when it leaves, with the day where that is not today. Once it has left, where to get off and when it gets there. */
 private fun rideAhead(leg: TourLeg, clock: PlaceClock, now: Instant): String {
     val ride = leg.transit
     val stop = ride?.arrivalStop?.takeIf(String::isNotBlank)?.let { GuidanceCopy.ride(towards = null, length = null, stop = it) }
     val hasLeft = ride?.departureTime?.let(::timetableMillisOrNull)?.let { it <= now.toEpochMilli() } == true
     val parts = if (hasLeft && stop != null) {
-        listOf(stop, ride.arrivalTime?.let { clock.named(NavigationCopy.arrival(formatTransitTime(it, ride.arrivalTimeZone)), now) })
+        listOf(stop, ride.times(now).arrival?.let { clock.named(NavigationCopy.arrival(it), now) })
     } else {
         listOf(leg.rideName(), ride?.departure(clock, now) ?: stop)
     }
@@ -116,7 +126,7 @@ private fun rideAhead(leg: TourLeg, clock: PlaceClock, now: Instant): String {
 }
 
 private fun TransitLegDetails.departure(clock: PlaceClock, now: Instant): String? =
-    departureTime?.let { clock.named(GuidanceCopy.departs(formatTransitTime(it, departureTimeZone)), now) }
+    times(now).departure?.let { clock.named(GuidanceCopy.departs(it), now) }
 
 /** The ride at the end of this walk or taxi. A walk to a taxi leads to that first, and one that does not run is not to be caught. */
 private fun List<TourLeg>.rideToCatch(): TransitLegDetails? {

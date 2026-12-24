@@ -3,12 +3,14 @@ package cn.anitabi.navigator.navigation
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.region.JapanRegion
 import cn.anitabi.navigator.data.local.TourPlanDao
 import cn.anitabi.navigator.data.local.TourPlanEntity
@@ -197,6 +199,32 @@ class NavigationRecoveryLookupTest {
         val recovered = loadNavigationRecoveryCandidate(null, repository)
 
         assertEquals(activeRoad.id, recovered?.plan?.id)
+    }
+
+    @Test
+    fun `a trip under way goes on where it is guided, and one that was stopped or paused waits`() {
+        val plan = v022StoredTour(NavigationState.NAVIGATING).toUnresolvedPlan()
+        val onTheWay = NavigationProgress(plan.id, state = NavigationState.NAVIGATING)
+
+        for (isLocationMissing in listOf(false, true)) {
+            fun step(plan: TourPlan, progress: NavigationProgress) = recoveryStep(plan, progress, isLocationMissing)
+            assertEquals(RecoveryStep.GUIDE_HERE, step(plan, onTheWay))
+            assertEquals(RecoveryStep.USE_MAP_APP, step(plan.forExternalMap(), onTheWay))
+            assertEquals(RecoveryStep.SHOW_PAUSED, step(plan.forExternalMap(), onTheWay.copy(isPaused = true)))
+            assertEquals(RecoveryStep.NONE, step(plan, onTheWay.copy(state = NavigationState.PLANNED)))
+        }
+    }
+
+    @Test
+    fun `nobody is asked where they are when every place is reached`() {
+        val plan = v022StoredTour(NavigationState.DWELLING).toUnresolvedPlan()
+        val lastStay = NavigationProgress(plan.id, completedPointIds = setOf("point"), state = NavigationState.DWELLING)
+        val roundTrip = plan.copy(endPolicy = EndPolicy.RETURN_TO_START)
+
+        assertEquals(RecoveryStep.SHOW_FINISHED, recoveryStep(plan, lastStay, isLocationMissing = true))
+        assertEquals(RecoveryStep.SHOW_FINISHED, recoveryStep(plan.forExternalMap(), lastStay, isLocationMissing = true))
+        assertEquals("it still leads back", RecoveryStep.GUIDE_HERE, recoveryStep(roundTrip, lastStay, isLocationMissing = true))
+        assertEquals("the stay goes on", RecoveryStep.GUIDE_HERE, recoveryStep(plan, lastStay, isLocationMissing = false))
     }
 
     @Test

@@ -146,7 +146,7 @@ class ActiveTripSaveTest {
         val progress = requireNotNull(reopened.progress)
         assertEquals(staying, progress)
 
-        afterRestart.saveUnresolvedProgressOnLatestPlan(
+        afterRestart.saveProgressOnLatestPlan(
             basePlan = reopened.plan,
             expectedProgress = progress,
             updatedProgress = progress.copy(state = NavigationState.PLANNED, dwellingUntilEpochMillis = null),
@@ -187,7 +187,7 @@ class ActiveTripSaveTest {
         val progress = requireNotNull(reopened.progress)
         val reached = progress.copy(completedPointIds = setOf("first"))
 
-        afterUpdate.saveUnresolvedProgressOnLatestPlan(reopened.plan, progress, reached)
+        afterUpdate.saveProgressOnLatestPlan(reopened.plan, progress, reached)
         assertEquals(setOf("first"), requireNotNull(afterUpdate.get(plan.id)).progress?.completedPointIds)
         assertTrue(afterUpdate.saveActiveEditIfCurrent(reopened.plan, reached, plan, reached))
     }

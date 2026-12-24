@@ -50,11 +50,14 @@ class LocationFreshness {
         latestMillis = nowMillis
     }
 
-    /** True once no usable fix has come for more than [LOCATION_STALE_AFTER_MILLIS]. */
-    val isStale: Boolean
+    /** How long ago the last usable fix came, or the count started when none has come yet. */
+    val unknownForMillis: Long
         get() {
-            val knownAt = knownAtMillis ?: return false
-            val latest = latestMillis ?: return false
-            return latest - knownAt > LOCATION_STALE_AFTER_MILLIS
+            val knownAt = knownAtMillis ?: return 0L
+            val latest = latestMillis ?: return 0L
+            return latest - knownAt
         }
+
+    /** True once no usable fix has come for more than [LOCATION_STALE_AFTER_MILLIS]. */
+    val isStale: Boolean get() = unknownForMillis > LOCATION_STALE_AFTER_MILLIS
 }

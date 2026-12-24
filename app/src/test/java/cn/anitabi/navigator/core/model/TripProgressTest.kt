@@ -47,6 +47,13 @@ class TripProgressTest {
         assertFalse(StoredTourV2.from(guidedElsewhere, reached("a")).isUnstarted)
     }
 
+    @Test fun `so does a trip whose user set out somewhere else than at its start`() {
+        val led = NavigationProgress("tour", isStartAStop = true)
+        assertTrue(StoredTourV2.from(plan, led).isUnstarted)
+        assertFalse(StoredTourV2.from(plan, led.copy(completedPointIds = setOf("a"))).isUnstarted)
+        assertEquals(led, StoredTourV2.from(plan, led).toNavigationProgress())
+    }
+
     private fun reached(vararg places: String) =
         NavigationProgress("tour", completedPointIds = places.toSet(), state = NavigationState.PLANNED)
 }
