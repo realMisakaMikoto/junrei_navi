@@ -12,6 +12,7 @@ internal interface DiscoveryMapAdapter {
     val minZoom: Float
     /** True when camera padding already centres the camera target in the visible content. */
     val centresOnContent: Boolean
+    /** Where the map draws a place at [source]. Any thread may ask. */
     fun displayCoordinate(id: String, source: GeoPoint): GeoPoint
     fun trimCoordinates(ids: Set<String>)
     fun project(displayCoordinate: GeoPoint): ScreenPoint

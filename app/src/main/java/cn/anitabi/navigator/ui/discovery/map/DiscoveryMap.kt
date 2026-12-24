@@ -204,8 +204,18 @@ private fun DiscoveryMapListeners(
     }
 }
 
+/** Where [map] draws the places. There are tens of thousands, so this is no work for the main thread. */
+private inline fun displayPoints(
+    places: List<DiscoveryMapPoint>,
+    map: DiscoveryMapAdapter,
+    checkActive: () -> Unit,
+): Map<String, GeoPoint> = places.associateTo(LinkedHashMap(places.size)) { place ->
+    checkActive()
+    place.id to map.displayCoordinate(place.id, place.coordinate)
+}.also { require(it.size == places.size) { "Discovery IDs must be unique" } }
+
 @Composable
-private fun DiscoveryIndexEffect(
+internal fun DiscoveryIndexEffect(
     state: DiscoveryMapState,
     session: DiscoveryMapSession?,
     scene: DiscoveryMapScene,
@@ -226,11 +236,12 @@ private fun DiscoveryIndexEffect(
         }
         try {
             val source = currentPoints.value
-            val converted = LinkedHashMap<String, GeoPoint>(source.size)
-            trace.measure(DiscoveryLoadPhase.CONVERT, source.size.toLong()) { source.forEachCooperatively(trace) { point ->
-                require(point.id !in converted) { "Discovery IDs must be unique" }
-                converted[point.id] = map.displayCoordinate(point.id, point.coordinate)
-            } }
+            val converted = trace.measure(DiscoveryLoadPhase.CONVERT, source.size.toLong()) {
+                withContext(Dispatchers.Default) {
+                    val workerContext = coroutineContext
+                    displayPoints(source, map) { workerContext.ensureActive() }
+                }
+            }
             trace.increment(DiscoveryLoadCounter.INDEX_REBUILD_COUNT)
             val rebuilt = withContext(Dispatchers.Default) {
                 val workerContext = coroutineContext

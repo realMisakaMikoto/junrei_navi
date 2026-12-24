@@ -64,6 +64,9 @@ internal class DiscoveryViewportDots(
     /** The inputs this was calculated for; a newer set makes it stale for diagnostics. */
     val inputs: Any?,
 ) {
+    /** Made along with the rest, away from the main thread: there can be tens of thousands. */
+    val ids: Set<String> = visible.mapTo(HashSet(visible.size)) { it.id }
+
     companion object {
         val EMPTY = DiscoveryViewportDots(emptyList(), emptyList(), null)
     }
@@ -141,6 +144,12 @@ internal class DiscoveryMapSession(val map: DiscoveryMapAdapter, clock: () -> Lo
         val settled = if (abs(measured / nominal - 1.0) < NOMINAL_SNAP_TOLERANCE) nominal else measured
         measuredWorldPixels = settled
         return settled
+    }
+
+    /** Where places are in the view of now. The map is asked once, on the main thread; the answers are worked out on any. */
+    fun flatProjector(density: Float): (GeoPoint) -> ScreenPoint {
+        val camera = map.camera()
+        return flatProjector(camera, map.project(camera.center), worldPixelsAtZoomZero(density))
     }
 
     private companion object {

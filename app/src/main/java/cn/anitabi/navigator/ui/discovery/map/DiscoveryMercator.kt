@@ -73,6 +73,29 @@ internal fun measuredWorldPixelsAtZoomZero(center: GeoPoint, zoom: Float, projec
 }
 
 /**
+ * Where places are on a map seen flat from above, worked out instead of asked for: the SDK answers
+ * for one place at a time and on the main thread only, and a view of the whole world holds tens of
+ * thousands of them. [middle] is where the centre of [camera] is on the screen. Any thread may ask.
+ */
+internal fun flatProjector(
+    camera: DiscoveryCameraPosition,
+    middle: ScreenPoint,
+    worldPixelsAtZoomZero: Double,
+): (GeoPoint) -> ScreenPoint {
+    val origin = camera.center.toWorld()
+    val bearing = Math.toRadians(camera.bearing.toDouble())
+    val scale = worldPixels(worldPixelsAtZoomZero, camera.zoom)
+    val across = cos(bearing) * scale
+    val along = sin(bearing) * scale
+    return { place ->
+        val world = place.toWorld()
+        val dx = origin.wrappedDx(world)
+        val dy = world.y - origin.y
+        ScreenPoint((middle.x + dx * across + dy * along).toFloat(), (middle.y - dx * along + dy * across).toFloat())
+    }
+}
+
+/**
  * About what a phone shows around the middle of [camera], whichever way the map is turned. For
  * asking what is there while the map itself shows only some works.
  */

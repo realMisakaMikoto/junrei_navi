@@ -52,6 +52,33 @@ class DiscoveryMercatorTest {
         }
     }
 
+    @Test fun placesAreWorkedOutWhereTheMapWouldShowThem() {
+        // The room above the card, so the middle of the camera is not the middle of the screen.
+        val middle = ScreenPoint(540f, 610f)
+        listOf(0f, 33f, 90f, 180f, 270f).forEach { bearing ->
+            listOf(2f, 12.5f, 20f).forEach { zoom ->
+                val shown = projector(tokyo, zoom, bearing)
+                val answer = flatProjector(DiscoveryCameraPosition(tokyo, zoom, bearing), middle, WORLD_AT_ZERO)
+                // A few hundred pixels away in every direction, whatever the zoom.
+                val reach = .3 / 2.0.pow(zoom.toDouble())
+                listOf(0.0 to 0.0, reach to 0.0, -reach to reach, 0.0 to -reach).forEach { (dx, dy) ->
+                    val place = tokyo.toWorld().let { WorldPoint(it.x + dx, it.y + dy) }.toGeo()
+                    val expected = shown(place).let { ScreenPoint(it.x - WIDTH / 2f + middle.x, it.y - HEIGHT / 2f + middle.y) }
+                    assertEquals("x at $bearing and zoom $zoom", expected.x, answer(place).x, .5f)
+                    assertEquals("y at $bearing and zoom $zoom", expected.y, answer(place).y, .5f)
+                }
+            }
+        }
+    }
+
+    @Test fun aPlaceBeyondTheDateLineIsWorkedOutBesideTheMiddle() {
+        val fiji = DiscoveryCameraPosition(GeoPoint(-17.0, 179.0), 5f)
+        val middle = ScreenPoint(500f, 500f)
+        val samoa = flatProjector(fiji, middle, WORLD_AT_ZERO)(GeoPoint(-17.0, -179.0))
+        assertEquals("Two degrees further east", 500f + (2.0 / 360.0 * WORLD_AT_ZERO * 32).toFloat(), samoa.x, .5f)
+        assertEquals(500f, samoa.y, .5f)
+    }
+
     @Test fun centredContentNeedsNoOffset() {
         val content = ScreenRect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat())
         assertTrue(contentCentredCenter(tokyo, 16f, 45f, content, WIDTH, HEIGHT, WORLD_AT_ZERO) === tokyo)
