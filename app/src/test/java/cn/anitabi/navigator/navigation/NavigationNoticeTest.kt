@@ -125,6 +125,18 @@ class NavigationNoticeTest {
     }
 
     @Test
+    fun `a sentence too long for the title is told whole in the opened notification`() {
+        val longTurn = left.copy(instruction = "向左转，进入中山北路四段高架桥下的辅路")
+        val byRoad = road.noticeAt(0, guidance = longTurn)
+        assertEquals("120 米后向左转，进入中山北路四段高架桥下的辅路", byRoad.title)
+        assertEquals(listOf(byRoad.title, byRoad.text), byRoad.opened?.lines())
+        assertEquals("closed it says where that leads", byRoad.text, byRoad.closed)
+
+        val withProblem = road.noticeAt(0, guidance = longTurn, problem = NavigationMessageCopy.REROUTE_FAILED)
+        assertEquals(listOf(NavigationMessageCopy.REROUTE_FAILED, byRoad.title, byRoad.text), withProblem.opened?.lines())
+    }
+
+    @Test
     fun `on foot to a place it tells how far that is`() {
         val lastSteps = byTrain.noticeAt(3) { copy(remainingDistanceMeters = 304.0) }
         assertEquals("步行到 海港 · 300 米", lastSteps.title)

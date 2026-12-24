@@ -39,8 +39,14 @@ internal data class NavigationNotice(
     /** What stands under the title of the closed notification, which cuts a long name off. */
     val closed: String? get() = problem ?: text
 
-    /** What stands under the title of the opened notification. */
-    val opened: String? get() = listOfNotNull(problem, words, text).joinToString("\n").ifEmpty { null }
+    /** What stands under the title of the opened notification, which has one line on many phones: a longer one is told whole here. */
+    val opened: String? get() =
+        listOfNotNull(problem, title.takeIf { it.length > TITLE_LINE }, words, text).joinToString("\n").ifEmpty { null }
+
+    private companion object {
+        /** So many Chinese characters fit into the title at the usual size of text. */
+        const val TITLE_LINE = 20
+    }
 }
 
 /** The user is between two places in these states. */
