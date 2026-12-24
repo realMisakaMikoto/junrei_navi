@@ -23,10 +23,12 @@ import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import cn.anitabi.navigator.ui.copy.keyFailureMessage
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -83,6 +85,15 @@ class NavigationFailureMessageTest {
         val refused = TripRefusedException(NavigationMessageCopy.NO_TRIP, IOException("private detail"))
 
         assertEquals(NavigationMessageCopy.NO_TRIP, navigationFailureMessage(refused))
+    }
+
+    @Test
+    fun `a step that a full storage does not keep says so, and one called off is no failure`() {
+        val refused = assertThrows(TripRefusedException::class.java) { storingStep { throw IOException("disk I/O error") } }
+
+        assertEquals(NavigationMessageCopy.STEP_NOT_SAVED, navigationFailureMessage(refused))
+        assertThrows(CancellationException::class.java) { storingStep { throw CancellationException() } }
+        assertEquals("kept", storingStep { "kept" })
     }
 
     @Test

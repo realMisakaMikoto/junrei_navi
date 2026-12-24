@@ -19,6 +19,7 @@ import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import cn.anitabi.navigator.ui.planner.MemoryTourDao
+import cn.anitabi.navigator.ui.planner.PlannerStorageException
 import cn.anitabi.navigator.ui.planner.PlanningClock
 import cn.anitabi.navigator.ui.planner.RecordedRoutes
 import cn.anitabi.navigator.ui.planner.placesNorthOf
@@ -106,6 +107,19 @@ class RemainingRouteTest {
         assertEquals(progress("a"), ready?.progress)
         assertEquals("the route is in memory now", rest, repository.saved().plan)
         assertFalse(repository.saved().routeNeedsRefresh)
+    }
+
+    @Test
+    fun `a new route that a full storage does not keep says so, and not that guidance did not start`() {
+        val dao = MemoryTourDao()
+        val repository = afterRestart(progress("a"), dao)
+        dao.failWrites = true
+
+        val failure = assertThrows(PlannerStorageException::class.java) {
+            runBlocking { repository.readyToGuide(repository.saved()) { _, _ -> trip.copy(legs = listOf(walkLeg(to = "b"))) } }
+        }
+
+        assertEquals(RouteErrorCopy.NOT_SAVED, navigationFailureMessage(failure))
     }
 
     @Test
@@ -324,8 +338,7 @@ class RemainingRouteTest {
     private suspend fun TourRepository.saved() = requireNotNull(get(trip.id))
 
     /** What is stored of the trip, read by an app that knows no route of it. */
-    private fun afterRestart(progress: NavigationProgress?): TourRepository = runBlocking {
-        val dao = MemoryTourDao()
+    private fun afterRestart(progress: NavigationProgress?, dao: MemoryTourDao = MemoryTourDao()): TourRepository = runBlocking {
         TourRepository(dao, ApiHttpClient.defaultJson).save(trip, progress)
         TourRepository(dao, ApiHttpClient.defaultJson)
     }

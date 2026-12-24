@@ -22,7 +22,7 @@ object NavigationMessageCopy {
     const val PROGRESS_NOT_SAVED = "进度没能存下来，导航已停止，请清理存储空间后再试"
     const val STOP_NOT_SAVED = "停下的位置没能存下来，导航已停止，请清理存储空间后再试"
 
-    /** One step of a trip in a map app: the arrival or the start of the next leg. */
+    /** One step of a trip that no route was looked up for: its end, or an arrival in a map app. */
     const val STEP_NOT_SAVED = "这一步没能存下来，请清理存储空间后再试"
 
     const val EDIT_REFUSED = "行程刚有变化，改动没有保存，请再试一次"

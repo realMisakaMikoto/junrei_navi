@@ -275,7 +275,7 @@ class ExternalNavigationService : Service() {
     private suspend fun endUnguidable(tourId: String?): Boolean {
         val saved = tourId?.let { repository.get(it) } ?: return false
         if (saved.routingError == null || saved.plan.externalMap == null) return false
-        val ended = repository.stopTrip(saved.plan.id) ?: return false
+        val ended = storingStep { repository.stopTrip(saved.plan.id) } ?: return false
         requireAlive()
         letGo()
         showAsPutAway(Trip(ended.plan, ExternalMapEngine(ended.plan), ExternalTripState(ended.progress)))

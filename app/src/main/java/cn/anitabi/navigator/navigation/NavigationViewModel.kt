@@ -95,7 +95,7 @@ class NavigationViewModel(
             RecoveryStep.NONE -> Unit
             RecoveryStep.SHOW_PAUSED ->
                 NavigationRuntime.update { navigationRuntimeAfterColdRecovery(it, externalTripBeforeItsService(it, saved.plan, progress)) }
-            RecoveryStep.SHOW_FINISHED -> showEndedTrip(context, saved.plan.id, repository.stopTrip(saved.plan.id))
+            RecoveryStep.SHOW_FINISHED -> showEndedTrip(context, saved.plan.id, storingStep { repository.stopTrip(saved.plan.id) })
             RecoveryStep.USE_MAP_APP -> launchExternalTrip(saved.plan, ExternalNavigationService.ACTION_START, progress)
             RecoveryStep.GUIDE_HERE -> guideHere(saved.plan, progress)
         }
@@ -150,7 +150,7 @@ class NavigationViewModel(
             try {
                 val external = plan.withVisitedStopsFirst(progress).forExternalMap()
                 val continued = external.continueAfterVisitedStops(progress)
-                repository.save(external, continued)
+                storingStep { repository.save(external, continued) }
                 NavigationRuntime.update { externalTripRuntime(it, external, ExternalTripState(continued), isRunning = false) }
                 start(external)
             } catch (exception: CancellationException) {

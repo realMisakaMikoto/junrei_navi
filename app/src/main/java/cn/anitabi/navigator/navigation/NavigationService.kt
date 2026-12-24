@@ -287,7 +287,7 @@ class NavigationService : Service() {
 
     /** There is nothing to lead to, so the trip is shown as it is stored: finished, or not at all when it was deleted. */
     private suspend fun showWithoutGuidance(tourId: String, generation: Long) {
-        if (!endTrip(tourId, generation)) return
+        if (!storingStep { endTrip(tourId, generation) }) return
         stopping = true
         completePendingReload(generation, tourId)
         leaveForeground()

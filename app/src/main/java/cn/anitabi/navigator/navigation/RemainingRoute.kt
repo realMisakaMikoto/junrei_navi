@@ -17,6 +17,7 @@ import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.data.repository.progressWithStart
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.planner.PlanningClock
+import cn.anitabi.navigator.ui.planner.storing
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 
@@ -56,7 +57,8 @@ internal suspend fun TourRepository.readyToGuide(
     }
     // The new route can come back without a leg, and then it leads nowhere.
     val next = progress.afterRouteRefresh(plan.legs.isNotEmpty()).withoutPastStay(now())
-    return if (saveReplannedIfCurrent(saved, plan, next) && !next.isOver) TripToGuide(plan, next) else null
+    val isKept = storing { saveReplannedIfCurrent(saved, plan, next) }
+    return if (isKept && !next.isOver) TripToGuide(plan, next) else null
 }
 
 private fun SavedTour.asItIs(hasOldTimes: Boolean) = TripToGuide(plan, progressWithStart, hasOldTimes)

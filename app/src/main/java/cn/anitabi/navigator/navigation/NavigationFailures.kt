@@ -7,6 +7,7 @@ import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import cn.anitabi.navigator.ui.planner.plannerFailureMessage
+import kotlinx.coroutines.CancellationException
 
 /**
  * A trip cannot start or go on. [userText] is what the user reads about it; the message is for the log.
@@ -14,6 +15,15 @@ import cn.anitabi.navigator.ui.planner.plannerFailureMessage
  */
 internal class TripRefusedException(val userText: String, cause: Throwable? = null, val need: TripNeed? = null) :
     Exception("The trip can not go on as asked", cause)
+
+/** Runs [write], which keeps how far a trip is, and tells a full or broken storage from guidance that did not start. */
+internal inline fun <T> storingStep(write: () -> T): T = try {
+    write()
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (failure: Exception) {
+    throw TripRefusedException(NavigationMessageCopy.STEP_NOT_SAVED, failure)
+}
 
 /** What the user has to allow or to switch on before the trip can go on; null where that is not what stopped it. */
 internal fun tripNeedOf(throwable: Throwable): TripNeed? = when (throwable) {
