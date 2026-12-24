@@ -127,6 +127,20 @@ class NavigationFormattingTest {
     }
 
     @Test
+    fun whoeverIsFurtherAwayThanTheLegIsLongNeedsLongerThanPlanned() {
+        val plan = plan(legs = listOf(leg(start, a, a.id).copy(distanceMeters = 130.0, durationSeconds = 120.0)))
+        val farFromItsStart = RoutePosition(start.coordinate, 0.0, lengthMeters = 130.0, offsetMeters = 2_600.0, segmentIndex = 0, bearingDegrees = 0f)
+
+        val glance = navigationGlance(
+            plan,
+            running(plan, NavigationState.NAVIGATING).copy(remainingDistanceMeters = 2_600.0, routePosition = farFromItsStart),
+        )
+
+        assertEquals(2_600.0, requireNotNull(glance).distanceMeters, 0.5)
+        assertEquals("at the pace of the route", 2_400.0, requireNotNull(glance.secondsLeft), 1.0)
+    }
+
+    @Test
     fun aRideHasNoGuessedArrivalAndAStopHasNoFigures() {
         val ride = leg(start, a, a.id).copy(
             distanceMeters = 5_000.0,

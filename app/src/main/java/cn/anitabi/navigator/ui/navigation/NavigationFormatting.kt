@@ -125,9 +125,10 @@ internal data class NavigationGlance(val distanceMeters: Double, val secondsLeft
 /**
  * How far the end of the leg under way is, and how long it still takes; a walk that is cut into
  * several legs counts as one. The distance is what the route has left without the legs after it.
- * The time is the leg's planned time, cut down by the share of the way that is already behind; a
- * ride gets none, since its timetable says when it arrives. Null when there is nothing to tell:
- * a map app guides, the user is not on the way, or no distance is known yet.
+ * The time is the leg's planned time, cut down by the share of the way that is already behind, and
+ * longer than planned for somebody who is further away than the leg is long; a ride gets none, since
+ * its timetable says when it arrives. Null when there is nothing to tell: a map app guides, the user
+ * is not on the way, or no distance is known yet.
  */
 internal fun navigationGlance(plan: TourPlan, state: NavigationRuntimeState): NavigationGlance? {
     val progress = state.progress ?: return null
@@ -141,7 +142,7 @@ internal fun navigationGlance(plan: TourPlan, state: NavigationRuntimeState): Na
     // Without a position the whole leg is still to go.
     val whole = state.routePosition?.lengthMeters?.takeIf { it > 0.0 && progress.state != NavigationState.NEXT_STOP }
     val ofThisLeg = distance - further.sumOf(TourLeg::distanceMeters)
-    val share = if (whole != null) (ofThisLeg / whole).coerceIn(0.0, 1.0) else 1.0
+    val share = if (whole != null) (ofThisLeg / whole).coerceAtLeast(0.0) else 1.0
     val seconds = leg.durationSeconds * share + further.sumOf(TourLeg::durationSeconds)
     return NavigationGlance(distance, seconds.takeIf { !leg.isRide() && it > 0.0 })
 }

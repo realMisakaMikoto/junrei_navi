@@ -102,7 +102,7 @@ internal fun navigationRuntimeAfterFailure(
     isPreparing = false,
     errorMessage = message,
     needs = needs,
-)
+).withPositionUnwatched()
 
 /** Nobody changes a trip so often in a row: a step that is refused again and again can not be stored. */
 private const val MAX_REFUSED_STEPS = 3
@@ -131,7 +131,7 @@ internal fun navigationRuntimeAfterForegroundPromotionFailure(
     isPreparing = false,
     errorMessage = message,
     needs = needs,
-)
+).withPositionUnwatched()
 
 /**
  * What is shown of [plan] from the tap that starts it until guidance runs: its places, and in
@@ -184,7 +184,7 @@ internal fun navigationRuntimeAfterRefusedStart(
     progress = progress ?: previous.progressOf(plan),
     errorMessage = message,
     needs = needs,
-).withPositionOf(previous)
+).withPositionOf(previous).withPositionUnwatched()
 
 /**
  * The trip that "结束" means: the one the service holds, or else the one on screen, which can have

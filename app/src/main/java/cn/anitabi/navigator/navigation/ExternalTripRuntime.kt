@@ -16,7 +16,7 @@ internal fun externalTripRuntime(
     errorMessage: String? = null,
 ): NavigationRuntimeState {
     val distance = trip.targetDistanceMeters.takeUnless { previous.isLocationStale }
-    return NavigationRuntimeState(
+    val shown = NavigationRuntimeState(
         plan = plan,
         progress = trip.progress,
         instruction = externalTripInstruction(plan, trip.progress),
@@ -27,6 +27,7 @@ internal fun externalTripRuntime(
         // What is still said asks for the same as before.
         needs = previous.needs.takeIf { errorMessage != null && errorMessage == previous.errorMessage },
     ).withPositionOf(previous)
+    return if (trip.progress.isPaused) shown.withPositionUnwatched() else shown
 }
 
 /**

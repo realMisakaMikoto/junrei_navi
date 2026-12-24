@@ -86,6 +86,9 @@ internal fun NavigationRuntimeState.withPositionOf(other: NavigationRuntimeState
     isLocationStale = other.isLocationStale,
 )
 
+/** Nobody looks for the position any more, so the map does not show the last one as if the user were there now. */
+internal fun NavigationRuntimeState.withPositionUnwatched(): NavigationRuntimeState = copy(isLocationStale = true)
+
 /** Takes what the engine says about the position: the fix [update] brings, if any, and whether it is old. */
 internal fun NavigationRuntimeState.withPositionFrom(update: NavigationUpdate): NavigationRuntimeState {
     val fix = update.currentLocation ?: return copy(isLocationStale = update.isLocationStale)

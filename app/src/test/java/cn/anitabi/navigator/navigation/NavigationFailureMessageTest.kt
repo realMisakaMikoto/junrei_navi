@@ -2,6 +2,7 @@ package cn.anitabi.navigator.navigation
 
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
@@ -26,6 +27,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NavigationFailureMessageTest {
@@ -160,6 +162,24 @@ class NavigationFailureMessageTest {
         assertEquals("the trip still waits for the user", refused.plan, met.plan)
         val noRoute = navigationRuntimeAfterFailure(refused, null, null, "no route")
         assertEquals("another message is left alone", noRoute, noRoute.withNeedMet(TripNeed.LOCATION_SWITCH))
+    }
+
+    @Test
+    fun `a position that nobody renews any more is shown as an old one`() {
+        val here = GeoPoint(35.0, 139.0)
+        val plan = emptyPlan("tour")
+        val led = NavigationRuntimeState(plan = plan, isRunning = true).withFix(here, accuracyMeters = 5.0)
+        assertFalse(led.isLocationApproximate)
+
+        listOf(
+            navigationRuntimeAfterFailure(led, null, null, "the location is off"),
+            navigationRuntimeAfterForegroundPromotionFailure(led, "not now"),
+            navigationRuntimeAfterRefusedStart(led, plan, "allow it"),
+        ).forEach { waiting ->
+            assertEquals("the map still draws where it was", here, waiting.currentLocation)
+            assertTrue("but not as if the user were there now", waiting.isLocationApproximate)
+            assertFalse("until a new one comes", waiting.withFix(here, accuracyMeters = 5.0).isLocationApproximate)
+        }
     }
 
     @Test

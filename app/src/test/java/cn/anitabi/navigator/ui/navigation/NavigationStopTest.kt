@@ -51,7 +51,8 @@ class NavigationStopTest {
 
         val preparing = navigationRuntimeWhilePreparing(failed, plan)
         assertEquals(NavigationKind.AT_STOP, navigationKind(plan, preparing))
-        assertEquals("the map does not move when the trip goes on", guidance(atFirst), guidance(preparing))
+        val untilTheNextFix = guidance(atFirst).copy(isApproximate = true)
+        assertEquals("the map does not move when the trip goes on", untilTheNextFix, guidance(preparing))
         assertEquals(NavigationMessageCopy.PREPARING, cardInstruction(plan, preparing))
         assertNull("the title says where the user is", cardInstruction(plan, atFirst.copy(instruction = "已到 Stop A")))
 

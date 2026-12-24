@@ -15,6 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExternalTripRuntimeTest {
@@ -80,6 +81,17 @@ class ExternalTripRuntimeTest {
         assertNull(old.currentTargetDistanceMeters)
         assertEquals("${NavigationCopy.leg(1, 2)} · ${ExternalMapCopy.WAITING_LOCATION}", navigationStatusLine(trip, old))
         assertEquals("the map still draws where it was", here, old.currentLocation)
+    }
+
+    @Test
+    fun `nobody looks for the position while a trip is paused`() {
+        val before = NavigationRuntimeState().withFix(here, accuracyMeters = 5.0)
+        val onTheWay = NavigationProgress(trip.id, state = NavigationState.NAVIGATING)
+
+        assertFalse(externalTripRuntime(before, trip, ExternalTripState(onTheWay), isRunning = true).isLocationApproximate)
+        val paused = externalTripRuntime(before, trip, ExternalTripState(onTheWay.copy(isPaused = true)), isRunning = false)
+        assertEquals("the map still draws where it was", here, paused.currentLocation)
+        assertTrue("but not as if the user were there now", paused.isLocationApproximate)
     }
 
     private fun running(progress: NavigationProgress) = NavigationRuntimeState(plan = trip, progress = progress, isRunning = true)
