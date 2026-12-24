@@ -9,6 +9,7 @@ import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.images.samePlanningPoints
 import cn.anitabi.navigator.data.repository.SavedTour
+import cn.anitabi.navigator.data.repository.progressWithStart
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -124,7 +125,7 @@ internal fun SavedTour.toUiState(zone: ZoneId, clock: Clock): PlannerUiState {
 internal fun SavedTour.toUiStateAgain(zone: ZoneId, clock: Clock): PlannerUiState {
     val filled = toUiState(zone, clock)
     val places = storedTour.selectedPoints.associateBy(PilgrimagePoint::id)
-    val visited = storedTour.completedPointIds.mapNotNull(places::get)
+    val visited = progressWithStart.completedPointIds.mapNotNull(places::get)
     val order = (visited + filled.draftOrder).distinctBy(PilgrimagePoint::id)
     // Planned again on the way, a trip no longer names the place it began at, or names another one at that very spot.
     val startId = order.firstOrNull()?.takeIf { it.coordinate == storedTour.start }?.id
