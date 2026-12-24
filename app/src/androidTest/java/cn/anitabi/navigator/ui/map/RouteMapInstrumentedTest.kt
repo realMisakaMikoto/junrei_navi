@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +25,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TravelMode
@@ -33,6 +38,8 @@ import cn.anitabi.navigator.ui.discovery.map.NativeTouch
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -56,6 +63,9 @@ class RouteMapInstrumentedTest {
     private var places by mutableStateOf(listOf(station, palace))
     private var card by mutableStateOf(0.dp)
     private var guidance by mutableStateOf<MapGuidance?>(null)
+
+    /** Another lifecycle than that of the test's own page. */
+    private var newLife by mutableStateOf<LifecycleOwner?>(null)
     private var moves = 0
 
     /** Every zoom the camera has been at. */
@@ -112,6 +122,28 @@ class RouteMapInstrumentedTest {
         awaitCamera(onItsSide) { it.showsTheSameAs(left) }
         composeRule.onNodeWithText(RouteMapCopy.ALL_PLACES).performClick()
         awaitInSight(onItsSide)
+    }
+
+    @Test
+    fun theSameMapGoesOnWhenItsPageGetsANewLifecycle() {
+        card = CARD
+        val map = show()
+        awaitInSight(map)
+        drag()
+        val left = composeRule.runOnIdle { map.cameraPosition }
+        val view = composeRule.runOnIdle { nativeView() as MapView }
+
+        composeRule.runOnIdle { newLife = PageInFront() }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            assertFalse("The map has come to its end", view.isDestroyed)
+            assertSame(view, nativeView())
+            assertTrue(map.cameraPosition.showsTheSameAs(left))
+        }
+    }
+
+    private class PageInFront : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
     }
 
     @Test
@@ -193,8 +225,10 @@ class RouteMapInstrumentedTest {
         page.setContent {
             val window = LocalView.current.rootView
             SideEffect { root = window }
-            // As the card does, which stands below the map or beside it.
-            AnitabiTheme { if (isOnItsSide) Row { Map() } else Column { Map() } }
+            CompositionLocalProvider(LocalLifecycleOwner provides (newLife ?: LocalLifecycleOwner.current)) {
+                // As the card does, which stands below the map or beside it.
+                AnitabiTheme { if (isOnItsSide) Row { Map() } else Column { Map() } }
+            }
         }
         return awaitMap()
     }

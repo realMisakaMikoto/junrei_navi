@@ -114,26 +114,9 @@ internal fun MapLibreMapView(
 
     // A map without a style has no tiles to give back.
     if (styleShown) ReleaseMapMemory(mapView)
-    DisposableEffect(lifecycle, mapView) {
-        var started = false
-        var resumed = false
+    val steps = remember(mapView) { MapViewSteps(mapView) }
+    DisposableEffect(steps) {
         var disposed = false
-        val observer = LifecycleEventObserver { _, event ->
-            runCatching {
-                when (event) {
-                    Lifecycle.Event.ON_START -> if (!started) { mapView.onStart(); started = true }
-                    Lifecycle.Event.ON_RESUME -> if (!resumed) { mapView.onResume(); resumed = true }
-                    Lifecycle.Event.ON_PAUSE -> if (resumed) { mapView.onPause(); resumed = false }
-                    Lifecycle.Event.ON_STOP -> if (started) { mapView.onStop(); started = false }
-                    else -> Unit
-                }
-            }.onFailure {
-                Log.w(LOG_TAG, "LIFECYCLE $event failed (${it.javaClass.name})")
-                runtimeFailure = true
-            }
-        }
-        // Adding the observer replays the events up to the current state.
-        lifecycle.addObserver(observer)
         mapView.getMapAsync { ready ->
             if (disposed) return@getMapAsync
             runCatching {
@@ -150,14 +133,22 @@ internal fun MapLibreMapView(
         }
         onDispose {
             disposed = true
-            lifecycle.removeObserver(observer)
-            runCatching {
-                if (resumed) mapView.onPause()
-                if (started) mapView.onStop()
-                mapView.onDestroy()
-            }.onFailure { Log.w(LOG_TAG, "DESTROY failed (${it.javaClass.name})") }
+            runCatching { steps.destroy() }.onFailure { Log.w(LOG_TAG, "DESTROY failed (${it.javaClass.name})") }
             trace.increment(DiscoveryLoadCounter.SDK_VIEW_RELEASE_COUNT)
         }
+    }
+    // The page can get a new lifecycle while it is open. The map then goes on as it is.
+    DisposableEffect(lifecycle, steps) {
+        val follow = { event: Lifecycle.Event ->
+            runCatching { steps.follow(event) }.onFailure {
+                Log.w(LOG_TAG, "LIFECYCLE $event failed (${it.javaClass.name})")
+                runtimeFailure = true
+            }
+        }
+        val observer = LifecycleEventObserver { _, event -> follow(event) }
+        // Adding the observer replays the events up to the current state.
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(map, darkTheme, apiKeys) {

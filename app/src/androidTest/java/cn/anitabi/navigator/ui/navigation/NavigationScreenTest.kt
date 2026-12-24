@@ -538,6 +538,28 @@ class NavigationScreenTest {
     }
 
     @Test
+    fun aTripInAMapAppEndsLikeAnyOther() {
+        val inMapApp = plan().forExternalMap(ExternalMapApp.GOOGLE_MAPS)
+        state = onTheWay().copy(plan = inMapApp, progress = NavigationProgress(inMapApp.id, legIndex = 1, state = NavigationState.DWELLING))
+        show(size = DpSize(360.dp, 760.dp))
+        composeRule.onNodeWithText(NavigationCopy.FINISH).performClick()
+        composeRule.runOnIdle {
+            assertEquals(1, done.size)
+            done.clear()
+            state = state.copy(isRunning = false, progress = state.progress?.copy(state = NavigationState.COMPLETED))
+        }
+
+        composeRule.onNodeWithText(NavigationCopy.FINISHED).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(CommonCopy.BACK).assertDoesNotExist()
+        // The second of two quick taps on "完成" does not take that page away again.
+        composeRule.onNodeWithText(NavigationCopy.BACK_HOME).assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertEquals(emptyList<String>(), done) }
+        composeRule.mainClock.advanceTimeBy(A_MOMENT_MILLIS)
+        composeRule.onNodeWithText(NavigationCopy.BACK_HOME).performClick()
+        composeRule.runOnIdle { assertEquals(listOf("stop"), done) }
+    }
+
+    @Test
     fun inHalfAScreenLargeTextOnTheRoadLeavesTheTurnItsRoom() {
         val window = DpSize(360.dp, 440.dp)
         state = onTheWay().copy(

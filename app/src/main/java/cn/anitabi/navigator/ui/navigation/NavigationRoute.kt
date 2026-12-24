@@ -179,7 +179,8 @@ internal fun NavigationScreen(
     val meantNow = actionsMeantNow(plan, state, actions)
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = isSidePanel(maxWidth, maxHeight)
-        val isLow = isTooLowForFooter(maxHeight, LocalDensity.current.fontScale, isInMapApp = plan.externalMap != null)
+        val isInMapApp = plan.externalMap != null && !state.isTripOver
+        val isLow = isTooLowForFooter(maxHeight, LocalDensity.current.fontScale, isInMapApp)
         val moment = cardMoment(kind, state.isInHand, isLow)
         val detent = detents[moment] ?: defaultDetent(kind, state.isInHand, isLow)
         val slots = navigationSlots(

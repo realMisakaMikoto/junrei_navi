@@ -53,11 +53,8 @@ internal fun NavigationHeader(
     Column(Modifier.fillMaxWidth().padding(bottom = Space.xs).testTag(TestTags.NAVIGATION_HEADER)) {
         when (navigationKind(plan, state)) {
             NavigationKind.AT_STOP -> StopHeader(plan, state, clock)
-            NavigationKind.ROAD, NavigationKind.TRANSIT -> if (isGuided(state)) {
-                GuidedHeader(plan, state, actions, clock)
-            } else {
-                PlainHeader(plan, state, actions.onBack.takeUnless { state.isTripOver })
-            }
+            NavigationKind.ROAD, NavigationKind.TRANSIT ->
+                if (isGuided(state)) GuidedHeader(plan, state, actions, clock) else PlainHeader(plan, state, actions.onBack)
             NavigationKind.EXTERNAL, NavigationKind.RECOVER -> PlainHeader(plan, state, actions.onBack)
         }
         if (showsTipInHeader(plan, state, place)) BackgroundTip(state, actions)
@@ -210,6 +207,7 @@ private fun PlainHeader(plan: TourPlan, state: NavigationRuntimeState, onBack: (
                 },
             )
         }
-        if (onBack != null) IconAction(Icons.Rounded.Close, CommonCopy.BACK, onBack)
+        // Once the trip is over, the button at the foot leads home.
+        if (onBack != null && !state.isTripOver) IconAction(Icons.Rounded.Close, CommonCopy.BACK, onBack)
     }
 }

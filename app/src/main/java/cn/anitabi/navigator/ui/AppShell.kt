@@ -76,8 +76,13 @@ private fun NavBackStackEntry.isPage(): Boolean = destination.route in PAGES
 
 private val PAGES = setOf(AppRoutes.SETTINGS, AppRoutes.ROUTE_SERVICE)
 
-/** Opens [route] once, however quickly it is asked for again. */
-private fun NavHostController.open(route: String) = navigate(route) { launchSingleTop = true }
+/**
+ * Opens [route] once, however quickly it is asked for again. The page that is open already is left as
+ * it is: a second visit would give it a new life, and with that a new map that is blank at first.
+ */
+internal fun NavHostController.open(route: String) {
+    if (currentDestination?.route != route) navigate(route) { launchSingleTop = true }
+}
 
 /**
  * Leaves the screen [route] and nothing below it. A page on its way out still takes taps, and a

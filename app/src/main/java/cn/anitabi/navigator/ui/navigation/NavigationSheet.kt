@@ -330,12 +330,9 @@ internal fun BackgroundTip(state: NavigationRuntimeState, actions: NavigationAct
     }
 }
 
-/** On the road the buttons stand in the header, and a trip in a map app has none once it is over. */
-private fun hasFooter(plan: TourPlan, state: NavigationRuntimeState): Boolean = when (navigationKind(plan, state)) {
-    NavigationKind.ROAD -> !isGuided(state)
-    NavigationKind.EXTERNAL -> !state.isTripOver
-    NavigationKind.TRANSIT, NavigationKind.AT_STOP, NavigationKind.RECOVER -> true
-}
+/** On the road the buttons stand in the header. */
+private fun hasFooter(plan: TourPlan, state: NavigationRuntimeState): Boolean =
+    navigationKind(plan, state) != NavigationKind.ROAD || !isGuided(state)
 
 @Composable
 private fun NavigationFooter(plan: TourPlan, state: NavigationRuntimeState, actions: NavigationActions) {
@@ -343,8 +340,9 @@ private fun NavigationFooter(plan: TourPlan, state: NavigationRuntimeState, acti
     val kind = navigationKind(plan, state)
     val fill = Modifier.fillMaxWidth()
     when {
-        plan.externalMap != null && progress != null -> ExternalTripFooter(plan, progress, state.isRunning, actions.externalTrip)
+        // The end looks the same, whoever has led the way.
         state.isTripOver -> InkButton(NavigationCopy.BACK_HOME, onClick = actions.onStop, modifier = fill)
+        plan.externalMap != null && progress != null -> ExternalTripFooter(plan, progress, state.isRunning, actions.externalTrip)
         !state.isRunning -> RecoverFooter(state, actions)
         kind == NavigationKind.AT_STOP -> StopFooter(plan, state, actions)
         else -> InkButton(
