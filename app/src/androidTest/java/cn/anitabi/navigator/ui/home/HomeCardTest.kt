@@ -33,10 +33,11 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -217,9 +218,6 @@ class HomeCardTest {
         harness.open(DiscoveryPanel.Point(id(101, 0)))
         val add = composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT)
         add.performTouchInput { doubleClick() }
-        composeRule.runOnIdle { assertEquals("two taps on a row have opened its card", emptySet<String>(), harness.selectedIds) }
-        composeRule.letButtonsSettle()
-        add.performTouchInput { doubleClick() }
         composeRule.runOnIdle { assertEquals(setOf(id(101, 0)), harness.selectedIds) }
         // Whoever has read the new words and taps means them.
         composeRule.mainClock.advanceTimeBy(1_000)
@@ -295,8 +293,10 @@ class HomeCardTest {
         harness.open(DiscoveryPanel.Trip)
         val firstRow = hasAnyAncestor(hasTestTag(TestTags.pointRow(places[0])))
         val spot = composeRule.onNode(hasContentDescription(CommonCopy.REMOVE) and firstRow).getUnclippedBoundsInRoot()
+        // The page is drawn inside another one of the size of the test, so there are two roots.
+        val page = composeRule.onAllNodes(isRoot()).onLast()
         val tapThere = {
-            composeRule.onRoot().performTouchInput { click(Offset(((spot.left + spot.right) / 2).toPx(), ((spot.top + spot.bottom) / 2).toPx())) }
+            page.performTouchInput { click(Offset(((spot.left + spot.right) / 2).toPx(), ((spot.top + spot.bottom) / 2).toPx())) }
         }
 
         tapThere()

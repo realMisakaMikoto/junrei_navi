@@ -333,6 +333,10 @@ class MapHomeScreenTest {
         composeRule.runOnIdle { assertEquals(DiscoveryPanel.Point(id(101, 0)), harness.state.panel.current) }
         composeRule.onNodeWithTag(TestTags.SHEET_CLOSE).performClick()
         composeRule.runOnIdle { assertEquals(DiscoveryPanel.Subject(101), harness.state.panel.current) }
+        // The cross of the card below lies in the same place, and the second of two quick taps does not press it.
+        composeRule.onNodeWithTag(TestTags.SHEET_CLOSE).performClick()
+        composeRule.runOnIdle { assertEquals(DiscoveryPanel.Subject(101), harness.state.panel.current) }
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithTag(TestTags.SHEET_CLOSE).performClick()
         composeRule.onNodeWithTag(TestTags.HOME_SEARCH).assertIsDisplayed()
     }
