@@ -12,6 +12,7 @@ import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.ToggleChip
 import cn.anitabi.navigator.ui.design.WorkChip
+import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.design.rowMotion
 
 /**

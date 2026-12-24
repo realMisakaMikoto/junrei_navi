@@ -54,6 +54,7 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.WorkDot
 import cn.anitabi.navigator.ui.design.bleed
+import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.discovery.DiscoveryImageViewer
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState

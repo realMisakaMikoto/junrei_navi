@@ -19,7 +19,6 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -71,13 +70,8 @@ class PlannerFormattingTest {
     }
 
     @Test
-    fun `Google walking and cycling routes show beta notice`() {
-        val notice = "Google 地图的步行和骑行路线仍是测试版，请以现场道路和交通规则为准"
-
-        assertEquals(notice, googleRouteBetaNotice(TravelMode.WALK))
-        assertEquals(notice, googleRouteBetaNotice(TravelMode.BIKE))
-        assertNull(googleRouteBetaNotice(TravelMode.DRIVE))
-        assertNull(googleRouteBetaNotice(TravelMode.TRANSIT))
+    fun `only walking and cycling routes of Google are in beta`() {
+        assertEquals(setOf(TravelMode.WALK, TravelMode.BIKE), TravelMode.entries.filter(::isGoogleRouteInBeta).toSet())
     }
 
     @Test

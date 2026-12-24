@@ -262,8 +262,4 @@ private fun RideStatus(cancelled: Boolean, realtime: Boolean) {
     }
 }
 
-internal fun googleRouteBetaNotice(mode: TravelMode): String? = when (mode) {
-    TravelMode.WALK, TravelMode.BIKE ->
-        TransitCopy.BETA_NOTICE
-    TravelMode.DRIVE, TravelMode.TRANSIT -> null
-}
+internal fun isGoogleRouteInBeta(mode: TravelMode): Boolean = mode == TravelMode.WALK || mode == TravelMode.BIKE

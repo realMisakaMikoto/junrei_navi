@@ -131,7 +131,7 @@ internal fun RoutePreviewDetails(state: PlannerUiState, plan: TourPlan, actions:
                 plan.mode == TravelMode.TRANSIT -> TransitJourneySummary(plan, rowMotion().padding(top = Space.xs))
             }
         }
-        if (externalMap == null && plan.routeProvider == MapProvider.GOOGLE && googleRouteBetaNotice(plan.shownMode) != null) {
+        if (externalMap == null && plan.routeProvider == MapProvider.GOOGLE && isGoogleRouteInBeta(plan.shownMode)) {
             item(key = "preview:beta") { Notice(PlannerCopy.BETA, rowMotion()) }
         }
         if (showTransitJourney) {

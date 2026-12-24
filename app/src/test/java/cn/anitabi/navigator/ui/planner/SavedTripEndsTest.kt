@@ -82,7 +82,7 @@ class SavedTripEndsTest {
         val reached = NavigationProgress(TRIP, completedPointIds = linkedSetOf("a", "b"), state = NavigationState.PLANNED)
         for (saved in listOf(fixture.store(roundTrip), fixture.store(onTheWay, reached))) {
             open(saved)
-            assertEquals(TripEnds(back = "回到出发点"), fixture.state.savedTripEnds())
+            assertEquals(TripEnds(back = "回到起点"), fixture.state.savedTripEnds())
         }
     }
 

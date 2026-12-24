@@ -1,4 +1,4 @@
-package cn.anitabi.navigator.ui.home.layers
+package cn.anitabi.navigator.ui.design
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf

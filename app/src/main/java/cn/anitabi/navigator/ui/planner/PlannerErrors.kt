@@ -21,7 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +62,7 @@ internal fun PlannerRouteError(
 ) {
     val message = state.errorMessage ?: return
     val problem = state.problem
-    var showDetails by remember(state.unavailableRouteSegment) { mutableStateOf(false) }
+    var showDetails by rememberSaveable(state.unavailableRouteSegment) { mutableStateOf(false) }
     PlannerErrorCard(
         message = message,
         unavailableRouteSegment = state.unavailableRouteSegment,

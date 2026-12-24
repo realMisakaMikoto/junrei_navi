@@ -28,6 +28,7 @@ import cn.anitabi.navigator.ui.design.Segmented
 import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
+import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.hasEpisodes
 import cn.anitabi.navigator.ui.home.spotTiming

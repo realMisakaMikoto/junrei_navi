@@ -11,7 +11,7 @@ object PlannerCopy {
     const val START_CURRENT = "当前位置"
     const val START_AUTO = "不指定"
     const val END = "结束"
-    const val END_BACK = "回到出发点"
+    const val END_BACK = "回到起点"
     const val END_FREE = "自由结束"
     const val END_AT = "在这个地点结束"
     const val STAY = "停留"
@@ -54,6 +54,8 @@ object PlannerCopy {
     const val GENERATING = "正在生成路线"
     fun lookingUp(way: Int, ways: Int) = "正在查询第 $way/$ways 段"
     const val PUTTING_TOGETHER = "正在整理完整路线"
+
+    /** Google asks apps to say that its walking and cycling routes are still in beta. */
     const val BETA = "步行和骑行路线是测试版，请以现场道路为准"
     const val NO_ROUTE = "这几个地点之间没有找到路线"
 

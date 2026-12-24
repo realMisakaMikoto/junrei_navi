@@ -41,7 +41,7 @@ class TripEndsTest {
     @Test
     fun `a round trip says that it leads back, in the words of the screen it is on`() {
         val roundTrip = fromPlace.copy(endPolicy = EndPolicy.RETURN_TO_START)
-        assertEquals(TripEnds(back = "回到出发点"), StoredTourV2.from(roundTrip, null).ends())
+        assertEquals(TripEnds(back = "回到起点"), StoredTourV2.from(roundTrip, null).ends())
         assertEquals(TripEnds(back = "回到起点"), roundTrip.endsOnTheWay())
     }
 }

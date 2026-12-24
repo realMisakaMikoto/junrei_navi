@@ -130,9 +130,6 @@ object TransitCopy {
     /** Heads the stops a ride only passes. */
     const val PASSING = "途经"
 
-    /** Google asks apps to say that its walking and cycling routes are still in beta. */
-    const val BETA_NOTICE = "Google 地图的步行和骑行路线仍是测试版，请以现场道路和交通规则为准"
-
     fun leaves(clock: String) = "$clock 出发"
     fun count(n: Int) = "$n 个"
     fun towards(direction: String) = "开往 $direction"

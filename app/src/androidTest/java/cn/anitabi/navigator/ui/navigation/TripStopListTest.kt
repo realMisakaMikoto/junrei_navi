@@ -38,7 +38,7 @@ class TripStopListTest {
 
     private companion object {
         const val START = "当前位置"
-        const val BACK = "回到出发点"
+        const val BACK = "回到起点"
         val PLACES = listOf(
             PilgrimagePoint("a", "合成咖啡馆", GeoPoint(1.0, 1.0)),
             PilgrimagePoint("b", "合成展望台", GeoPoint(1.1, 1.1)),

@@ -121,7 +121,7 @@ private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, place: 
             enabled = !state.isLoading,
             optionTag = { TestTags.plannerMode(MODES[it].name) },
         )
-        if (googleRouteBetaNotice(state.mode) != null) Notice(PlannerCopy.BETA)
+        if (isGoogleRouteInBeta(state.mode)) Notice(PlannerCopy.BETA)
         RowGroup(Modifier.padding(top = Space.m)) {
             SettingRow(PlannerCopy.START, { open(PlannerLayer.START) }, value = startLabel(state))
             SettingRow(PlannerCopy.END, { open(PlannerLayer.END) }, value = endLabel(state))
