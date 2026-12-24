@@ -9,6 +9,7 @@ import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.data.repository.PlannerDraftRead
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -79,6 +80,25 @@ class GeneratedTripTest {
         assertNull("Nobody waits for the route any more", fixture.state.plan)
         val kept = fixture.repository.getSavedTours().single().plan
         assertEquals("Walked from the list of trips, they are done with", kept.id, fixture.drafts.state.value.draft?.generatedTourId)
+    }
+
+    @Test
+    fun `places name their trip on the phone too when it was taken back just as it was stored`() = runTest(dispatcher) {
+        viewModel.configure(Anime(1, "TEST_ONLY"), places)
+        advanceUntilIdle()
+        val slowPhone = CompletableDeferred<Unit>()
+        fixture.dao.onWritten = {
+            fixture.draftStorage.gate = slowPhone
+            viewModel.cancelPlanning()
+        }
+        viewModel.generate()
+        runCurrent()
+        slowPhone.complete(Unit)
+        runCurrent()
+
+        val written = fixture.draftStorage.read() as PlannerDraftRead.Loaded
+        val kept = fixture.repository.getSavedTours().single().plan
+        assertEquals("The app may be closed any moment", kept.id, written.envelope.draft?.generatedTourId)
     }
 
     @Test

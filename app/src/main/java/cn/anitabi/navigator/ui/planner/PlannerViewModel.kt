@@ -37,11 +37,13 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class PlannerViewModel(
     private val planner: TourPlanner,
@@ -358,14 +360,19 @@ class PlannerViewModel(
         }
     }
 
-    /** Stores a trip planned from [inputs], lets their draft name it, and shows it. */
+    /**
+     * Stores a trip planned from [inputs], lets their draft name it, and shows it. Taken back while it is
+     * written it stays stored, so the rest is done all the same.
+     */
     private suspend fun keepNewTrip(plan: TourPlan, inputs: PlannerUiState, draftRevision: Long?, isCurrent: () -> Boolean) {
         if (!isCurrent()) return
-        val kept = storing { repository.saveGenerated(plan.withLooksOf(state.value.selectedPoints)) }
-        // Taken back just now it stays stored, and the route on screen is not the one it would be started with.
-        if (!isCurrent()) mutableState.update { if (it.plan?.id == kept.id) it.withoutPlan() else it }
-        linkSavedGeneration(inputs, draftRevision, kept.id)
-        if (isCurrent()) mutableState.update { it.withPlan(kept).withLooksOf(it.selectedPoints) }
+        withContext(NonCancellable) {
+            val kept = storing { repository.saveGenerated(plan.withLooksOf(state.value.selectedPoints)) }
+            // The route still on screen then is not the one the trip would be started with.
+            if (!isCurrent()) mutableState.update { if (it.plan?.id == kept.id) it.withoutPlan() else it }
+            linkSavedGeneration(inputs, draftRevision, kept.id)
+            if (isCurrent()) mutableState.update { it.withPlan(kept).withLooksOf(it.selectedPoints) }
+        }
     }
 
     private fun replan(held: SavedTour) {
