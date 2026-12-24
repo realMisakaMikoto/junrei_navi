@@ -90,12 +90,13 @@ class NavigationViewModel(
         }
         if (!ActiveNavigationStore.replaceIfCurrent(context, storedActiveTourId, saved.plan.id)) return
         if (NavigationRuntime.state.value.isInHand) return
-        when {
-            saved.plan.externalMap != null && progress.isPaused ->
+        when (recoveryStep(saved.plan, progress, isLocationMissingFor(saved.plan))) {
+            RecoveryStep.NONE -> Unit
+            RecoveryStep.SHOW_PAUSED ->
                 NavigationRuntime.update { navigationRuntimeAfterColdRecovery(it, waitingState(saved.plan, progress)) }
-            progress.state == NavigationState.PLANNED -> Unit
-            saved.plan.externalMap != null -> launchExternalTrip(saved.plan, ExternalNavigationService.ACTION_START, progress)
-            else -> guideHere(saved.plan, progress)
+            RecoveryStep.SHOW_FINISHED -> showEndedTrip(context, saved.plan.id, repository.stopTrip(saved.plan.id))
+            RecoveryStep.USE_MAP_APP -> launchExternalTrip(saved.plan, ExternalNavigationService.ACTION_START, progress)
+            RecoveryStep.GUIDE_HERE -> guideHere(saved.plan, progress)
         }
     }
 
@@ -281,6 +282,24 @@ internal suspend fun loadNavigationRecoveryCandidate(
         }
     }
     return repository.getMostRecentInStates(UNDER_WAY_STATES)
+}
+
+/** What becomes of a trip that was under way when the app was closed. */
+internal enum class RecoveryStep {
+    NONE,
+    SHOW_PAUSED,
+    SHOW_FINISHED,
+    USE_MAP_APP,
+    GUIDE_HERE,
+}
+
+/** With every place reached there is nothing to locate, so nobody is asked for the permission to do so. */
+internal fun recoveryStep(plan: TourPlan, progress: NavigationProgress, isLocationMissing: Boolean): RecoveryStep = when {
+    plan.externalMap != null && progress.isPaused -> RecoveryStep.SHOW_PAUSED
+    progress.state == NavigationState.PLANNED -> RecoveryStep.NONE
+    isLocationMissing && !plan.hasWayLeft(progress.completedPointIds) -> RecoveryStep.SHOW_FINISHED
+    plan.externalMap != null -> RecoveryStep.USE_MAP_APP
+    else -> RecoveryStep.GUIDE_HERE
 }
 
 internal enum class NavigationBootRestoreAction {

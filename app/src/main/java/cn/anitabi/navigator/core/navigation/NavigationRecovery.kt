@@ -24,11 +24,26 @@ fun TourPlan.hasWayLeft(completedPointIds: Set<String>): Boolean =
 fun TourPlan.stoppedAt(progress: NavigationProgress): NavigationProgress = when {
     progress.isOver -> progress
     externalMap != null -> ExternalMapEngine(this).end(ExternalTripState(progress)).progress
-    else -> progress.copy(
-        state = if (hasWayLeft(progress.completedPointIds)) NavigationState.PLANNED else NavigationState.COMPLETED,
-        dwellingUntilEpochMillis = null,
-        offRouteSinceEpochMillis = null,
-    )
+    else -> {
+        val reached = progress.completedPointIds + listOfNotNull(placeJustReached(progress))
+        progress.copy(
+            completedPointIds = reached,
+            state = if (hasWayLeft(reached) && !isBackAtStart(progress)) NavigationState.PLANNED else NavigationState.COMPLETED,
+            dwellingUntilEpochMillis = null,
+            offRouteSinceEpochMillis = null,
+        )
+    }
+}
+
+/** The place the user was just told they are at. It is ticked off a moment later, when the stay begins. */
+private fun TourPlan.placeJustReached(progress: NavigationProgress): String? =
+    legs.getOrNull(progress.legIndex)?.destinationPointId?.takeIf { progress.state == NavigationState.ARRIVING }
+
+/** Whether the last leg of a round trip is behind the user. The trip is over a moment later. */
+private fun TourPlan.isBackAtStart(progress: NavigationProgress): Boolean {
+    val leg = legs.getOrNull(progress.legIndex) ?: return false
+    val isWalked = progress.state == NavigationState.ARRIVING || progress.state == NavigationState.NEXT_STOP
+    return isWalked && leg.destinationPointId == null && progress.legIndex == legs.lastIndex
 }
 
 fun NavigationProgress.afterRouteRefresh(hasRemainingLegs: Boolean): NavigationProgress = copy(

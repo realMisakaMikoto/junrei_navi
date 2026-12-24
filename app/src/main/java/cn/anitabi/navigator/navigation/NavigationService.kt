@@ -268,9 +268,7 @@ class NavigationService : Service() {
     private suspend fun endTrip(tourId: String, generation: Long): Boolean {
         val ended = container.tourRepository.stopTrip(tourId)
         if (generation != navigationGeneration) return false
-        ActiveNavigationStore.clear(this, tourId)
-        NavigationRestoreReceiver.cancelRestoreEntry(this)
-        NavigationRuntime.update { navigationRuntimeAfterStop(it, tourId, ended) }
+        showEndedTrip(this, tourId, ended)
         return true
     }
 
