@@ -1,6 +1,5 @@
 package cn.anitabi.navigator.ui.navigation
 
-import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourLeg
@@ -15,6 +14,7 @@ import cn.anitabi.navigator.core.navigation.legAhead
 import cn.anitabi.navigator.core.navigation.startComingLast
 import cn.anitabi.navigator.core.navigation.legEndsByTimetable
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.navigation.isAwayAgain
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
@@ -184,7 +184,7 @@ internal fun navigationStatusLine(plan: TourPlan, state: NavigationRuntimeState)
         straightDistanceAhead(state)
     }
     val leg = NavigationCopy.leg(legNumber(plan, state), plan.legs.size).takeUnless { hasTransitJourney(plan) }
-    return listOfNotNull(stateLabel(plan, state.progress), leg, distance).joinToString(" · ").ifEmpty { null }
+    return listOfNotNull(stateLabel(plan, state), leg, distance).joinToString(" · ").ifEmpty { null }
 }
 
 /**
@@ -220,13 +220,16 @@ internal fun staleLocationNotice(plan: TourPlan, state: NavigationRuntimeState):
 }
 
 /** Only states the user can not see from the map get a word; driving along needs none. */
-private fun stateLabel(plan: TourPlan, progress: NavigationProgress?): String? = when (progress?.state) {
-    // One that was stopped half way has set out long ago, and the list of trips says so as well.
-    NavigationState.PLANNED -> NavigationCopy.STATE_PLANNED.takeIf { StoredTourV2.from(plan, progress).isUnstarted }
-    NavigationState.ARRIVING -> NavigationCopy.STATE_ARRIVING
-    NavigationState.DWELLING -> NavigationCopy.STATE_DWELLING
-    NavigationState.NEXT_STOP -> NavigationCopy.STATE_NEXT_STOP
-    else -> null
+private fun stateLabel(plan: TourPlan, state: NavigationRuntimeState): String? {
+    val progress = state.progress ?: return null
+    return when (progress.state) {
+        // One that was stopped half way has set out long ago, and the list of trips says so as well.
+        NavigationState.PLANNED -> NavigationCopy.STATE_PLANNED.takeIf { StoredTourV2.from(plan, progress).isUnstarted }
+        NavigationState.ARRIVING -> NavigationCopy.STATE_ARRIVING.takeUnless { isAwayAgain(progress, state.currentTargetDistanceMeters) }
+        NavigationState.DWELLING -> NavigationCopy.STATE_DWELLING
+        NavigationState.NEXT_STOP -> NavigationCopy.STATE_NEXT_STOP
+        else -> null
+    }
 }
 
 /** Finished or ended: there is no way left to lead. */

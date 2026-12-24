@@ -120,7 +120,7 @@ class CardWordsTest {
     /** What guidance shows for this moment, and says aloud where it is news. */
     private fun whatIsSaid(plan: TourPlan, state: NavigationRuntimeState): String {
         val progress = requireNotNull(state.progress)
-        if (plan.externalMap != null) return externalTripInstruction(plan, progress)
+        if (plan.externalMap != null) return externalTripInstruction(plan, progress, targetDistanceMeters = null)
         val now = NavigationUpdate(
             progress, currentLocation = null, target = null, targetPointId = null,
             remainingDistanceMeters = 0.0, instruction = "", requestReroute = false,

@@ -47,6 +47,26 @@ class ExternalTripTextTest {
     }
 
     @Test
+    fun `whoever came near and is far away again is not told that they are almost there`() {
+        val near = progress(NavigationState.ARRIVING)
+
+        listOf(null, 20.0, 300.0).forEach { distance ->
+            assertEquals("快到 一号 了，到达后请确认", externalTripInstruction(plan(), near, distance))
+            assertEquals(ExternalMapCopy.STATUS_ARRIVING, overlayText(plan(), near, distance).status)
+        }
+        val far = overlayText(plan(), near, targetDistanceMeters = 380.0)
+        assertEquals("刚才到过 一号 附近，去过了请确认到达", externalTripInstruction(plan(), near, targetDistanceMeters = 380.0))
+        assertEquals(ExternalMapCopy.STATUS_WAS_NEAR, far.status)
+        assertEquals(ExternalMapCopy.BALL_CONFIRM, far.ball)
+        assertEquals("they may well have been there", ExternalMapCopy.CONFIRM_ARRIVAL, far.step)
+        assertEquals(
+            "one who never came near is still on the way",
+            "前往 一号，路线由 Google 地图规划",
+            externalTripInstruction(plan(), progress(NavigationState.NAVIGATING), targetDistanceMeters = 380.0),
+        )
+    }
+
+    @Test
     fun `while staying only leaving early is possible`() {
         val text = overlayText(plan(), progress(NavigationState.DWELLING), targetDistanceMeters = null)
 
@@ -70,10 +90,10 @@ class ExternalTripTextTest {
         val next = progress(NavigationState.NEXT_STOP)
         val withoutStay = plan().copy(dwellMinutes = 0)
 
-        assertEquals("已到 一号，可以开始下一段", externalTripInstruction(withoutStay, next))
+        assertEquals("已到 一号，可以开始下一段", externalTripInstruction(withoutStay, next, targetDistanceMeters = null))
         assertEquals(ExternalMapCopy.STATUS_REACHED, overlayText(withoutStay, next, targetDistanceMeters = 20.0).status)
         val withStay = plan().copy(dwellMinutes = 15)
-        assertEquals(ExternalMapCopy.LEAVE_NOW, externalTripInstruction(withStay, next))
+        assertEquals(ExternalMapCopy.LEAVE_NOW, externalTripInstruction(withStay, next, targetDistanceMeters = null))
         assertEquals(ExternalMapCopy.STATUS_NEXT, overlayText(withStay, next, targetDistanceMeters = 20.0).status)
     }
 
@@ -90,8 +110,8 @@ class ExternalTripTextTest {
     fun `the way back is named after where the trip started`() {
         val back = progress(NavigationState.NAVIGATING).copy(legIndex = 2)
 
-        assertEquals("前往 出发时的位置，路线由 Google 地图规划", externalTripInstruction(plan(), back))
-        assertEquals(ExternalMapCopy.PAUSED, externalTripInstruction(plan(), back.copy(isPaused = true)))
+        assertEquals("前往 出发时的位置，路线由 Google 地图规划", externalTripInstruction(plan(), back, targetDistanceMeters = null))
+        assertEquals(ExternalMapCopy.PAUSED, externalTripInstruction(plan(), back.copy(isPaused = true), targetDistanceMeters = null))
     }
 
     @Test

@@ -84,6 +84,18 @@ class ExternalTripRuntimeTest {
     }
 
     @Test
+    fun `the card says the same as the window to one who came near and walked on`() {
+        val near = ExternalTripState(NavigationProgress(trip.id, state = NavigationState.ARRIVING), targetDistanceMeters = 380.0)
+        val shown = externalTripRuntime(running(near.progress), trip, near, isRunning = true)
+
+        assertEquals(ExternalMapCopy.wasNear(externalTripTarget(trip, near.progress)), shown.instruction)
+        assertEquals("第 1 段 · 共 2 段 · 直线 380 米", navigationStatusLine(trip, shown))
+        val back = externalTripRuntime(shown, trip, near.copy(targetDistanceMeters = 60.0), isRunning = true)
+        assertEquals(ExternalMapCopy.arriving(externalTripTarget(trip, near.progress)), back.instruction)
+        assertEquals("快到了 · 第 1 段 · 共 2 段 · 直线 60 米", navigationStatusLine(trip, back))
+    }
+
+    @Test
     fun `nobody looks for the position while a trip is paused`() {
         val before = NavigationRuntimeState().withFix(here, accuracyMeters = 5.0)
         val onTheWay = NavigationProgress(trip.id, state = NavigationState.NAVIGATING)

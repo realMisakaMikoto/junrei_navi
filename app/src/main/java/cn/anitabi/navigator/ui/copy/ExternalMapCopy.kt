@@ -29,9 +29,11 @@ object ExternalMapCopy {
     const val WAITING_LOCATION = "等待定位"
     const val STAYING = "停留中"
     const val STATUS_ARRIVING = "快到了，到达后请确认"
+    const val STATUS_WAS_NEAR = "刚才到过附近，去过了请确认到达"
     const val STATUS_NEXT = "停留结束，等你开始下一段"
     const val STATUS_REACHED = "到了，等你开始下一段"
     const val BALL_ARRIVED = "到了"
+    const val BALL_CONFIRM = "确认"
     const val BALL_LEAVE = "出发"
     const val OVERLAY_MOVE = "拖动移动，轻点换个角落"
     const val OVERLAY_RESIZE = "拖动调整大小，轻点切换大小"
@@ -85,6 +87,7 @@ object ExternalMapCopy {
 
     fun heading(target: String, app: ExternalMapApp) = "前往 $target，${plannedBy(app)}"
     fun arriving(target: String) = "快到 $target 了，到达后请确认"
+    fun wasNear(target: String) = "刚才到过 $target 附近，去过了请确认到达"
     fun staying(target: String) = "已到 $target，正在停留"
 
     /** Where the trip stops nowhere for long, there is no stay whose end could be told. */

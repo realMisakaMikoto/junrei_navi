@@ -408,10 +408,11 @@ class ExternalNavigationService : Service() {
 
     private fun show(shown: Trip, errorMessage: String?) {
         val progress = shown.progress
-        val instruction = externalTripInstruction(shown.plan, progress)
         publish(shown, errorMessage, isRunning = !progress.isPaused && !progress.isOver)
+        val distance = NavigationRuntime.state.value.currentTargetDistanceMeters
+        val instruction = externalTripInstruction(shown.plan, progress, distance)
         notices.show(ExternalNotice(shown.plan, progress, errorMessage ?: instruction))
-        overlay.render(shown.plan, progress, NavigationRuntime.state.value.currentTargetDistanceMeters)
+        overlay.render(shown.plan, progress, distance)
         if (!progress.isPaused && progress.state in SPOKEN_STATES) {
             voice.speak(instruction, "${shown.plan.id}:${progress.state}:${progress.legIndex}")
         }
@@ -457,7 +458,7 @@ class ExternalNavigationService : Service() {
 
     private fun promote(): Boolean = AndroidLocationProvider.hasLocationPermission(this) && tryLocationForegroundPromotion(
         promote = {
-            val text = trip?.let { externalTripInstruction(it.plan, it.progress) } ?: ExternalMapCopy.READY
+            val text = trip?.let { externalTripInstruction(it.plan, it.progress, it.state.targetDistanceMeters) } ?: ExternalMapCopy.READY
             val notice = ExternalNotice(trip?.plan, trip?.progress, text)
             startForeground(NOTIFICATION_ID, notification(notice))
             notices.isUp(notice)

@@ -19,7 +19,7 @@ internal fun externalTripRuntime(
     val shown = NavigationRuntimeState(
         plan = plan,
         progress = trip.progress,
-        instruction = externalTripInstruction(plan, trip.progress),
+        instruction = externalTripInstruction(plan, trip.progress, distance),
         remainingDistanceMeters = distance ?: 0.0,
         currentTargetDistanceMeters = distance,
         isRunning = isRunning,

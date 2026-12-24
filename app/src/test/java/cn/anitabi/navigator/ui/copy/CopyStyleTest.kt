@@ -118,6 +118,7 @@ class CopyStyleTest {
         )
     } + mapOf(
         "externalArriving" to ExternalMapCopy.arriving("海港站"),
+        "externalWasNear" to ExternalMapCopy.wasNear("海港站"),
         "externalStaying" to ExternalMapCopy.staying("海港站"),
         "externalReached" to ExternalMapCopy.reached("海港站"),
         "externalTarget" to ExternalMapCopy.overlayTarget("海港站"),
