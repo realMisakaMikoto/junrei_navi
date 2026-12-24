@@ -188,9 +188,13 @@ internal class MemoryTourDao : TourPlanDao {
     /** Runs when a trip has just been written and whoever wrote it does not know yet. */
     var onWritten: () -> Unit = {}
 
+    /** Runs when a trip is about to be read. */
+    var onRead: () -> Unit = {}
+
     /** As with the real storage, one who no longer waits for the answer gets none. */
     override suspend fun get(id: String): TourPlanEntity? {
         currentCoroutineContext().ensureActive()
+        onRead()
         return entities[id]
     }
 

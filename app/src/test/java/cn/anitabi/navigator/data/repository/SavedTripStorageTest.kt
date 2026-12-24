@@ -112,6 +112,24 @@ class SavedTripStorageTest {
     }
 
     @Test
+    fun `planning a trip again is refused by a step of its own, not by one of the trip under way`() = runBlocking {
+        repository.save(trip("waiting"))
+        val opened = requireNotNull(repository.get("waiting"))
+        val anew = trip("waiting", points = places.reversed())
+        fun stepOf(id: String): () -> Unit = {
+            repository.noteRuntimeProgress(NavigationProgress(id, legIndex = 1, state = NavigationState.NAVIGATING))
+        }
+
+        dao.onRead = stepOf("under way")
+        assertTrue(repository.saveReplannedIfCurrent(opened, anew, NavigationProgress("waiting")))
+        assertEquals(places.reversed(), repository.get("waiting")?.plan?.orderedPoints)
+
+        val again = requireNotNull(repository.get("waiting"))
+        dao.onRead = stepOf("waiting")
+        assertFalse(repository.saveReplannedIfCurrent(again, trip("waiting"), NavigationProgress("waiting")))
+    }
+
+    @Test
     fun `a deleted trip leaves nothing behind and is announced`() = runBlocking {
         repository.save(trip("first"), NavigationProgress("first", completedPointIds = setOf("a")))
         val before = repository.persistedChanges.value

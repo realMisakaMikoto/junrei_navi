@@ -204,10 +204,12 @@ class TourRepository(
      */
     private suspend fun recordIfUnchanged(expected: SavedTour): SavedTour? {
         val id = expected.storedTour.id
-        val stamp = runtimeProgress.get()
-        if (stamp?.tourId == id && stamp.progress != expected.progress) return null
+        // Another trip may well be under way, and make a step at this very moment.
+        fun stamp() = runtimeProgress.get()?.takeIf { it.tourId == id }
+        val before = stamp()
+        if (before != null && before.progress != expected.progress) return null
         val current = dao.get(id)?.toSavedTour() ?: return null
-        return current.takeIf { it.withoutLooks() == expected.withoutLooks() && runtimeProgress.get() == stamp }
+        return current.takeIf { it.withoutLooks() == expected.withoutLooks() && stamp() == before }
     }
 
     /**
