@@ -68,6 +68,7 @@ import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.paperShadow
+import cn.anitabi.navigator.ui.design.takingNoSecondTapOn
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 
 /**
@@ -191,7 +192,12 @@ private fun BoxScope.SidePanel(parts: SheetParts) {
     Surface(
         color = colors.surface,
         border = BorderStroke(1.dp, colors.hairline),
-        modifier = Modifier.width(width).fillMaxHeight().paperShadow(Shapes.row, SHEET_SHADOW).testTag(TestTags.SHEET),
+        modifier = Modifier
+            .width(width)
+            .fillMaxHeight()
+            .paperShadow(Shapes.row, SHEET_SHADOW)
+            .testTag(TestTags.SHEET)
+            .takingNoSecondTapOn(parts.layerKey),
     ) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(ownSides).padding(horizontal = SHEET_GUTTER)) {
             Box(Modifier.height(Space.s))
@@ -257,7 +263,8 @@ private fun BoxWithConstraintsScope.BottomCard(
             .fillMaxWidth()
             .height(insets.liveBottom)
             .paperShadow(Shapes.sheet, SHEET_SHADOW)
-            .testTag(TestTags.SHEET),
+            .testTag(TestTags.SHEET)
+            .takingNoSecondTapOn(parts.layerKey),
     ) {
         val ownSides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
         Column(Modifier.fillMaxSize().cardGestures(card, heights, release).windowInsetsPadding(ownSides)) {

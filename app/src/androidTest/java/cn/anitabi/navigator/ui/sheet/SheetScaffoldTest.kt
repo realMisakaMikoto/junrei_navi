@@ -22,13 +22,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -52,6 +55,9 @@ class SheetScaffoldTest {
     private var header by mutableStateOf(160.dp)
     private var footer by mutableStateOf<Dp?>(null)
     private var detent by mutableStateOf(PanelDetent.COLLAPSED)
+
+    /** The layer that a tap on the word opens. */
+    private var leadsTo: String? = null
 
     /** All the map was told about the card, from the first frame on. */
     private val told = mutableListOf<SheetInsets>()
@@ -148,6 +154,31 @@ class SheetScaffoldTest {
         assertItIsAsItWasLeft()
     }
 
+    @Test fun theSecondOfTwoQuickTapsPressesNothingOfTheLayerTheFirstOneOpened() = assertSecondTapIsSwallowed(wide = false)
+
+    @Test fun theSecondOfTwoQuickTapsPressesNothingBesideTheMapEither() = assertSecondTapIsSwallowed(wide = true)
+
+    /** The word of the next layer comes up where the word that leads there was. */
+    private fun assertSecondTapIsSwallowed(wide: Boolean) {
+        header = LOW_HEADER
+        detent = PanelDetent.HALF
+        leadsTo = "work"
+        composeRule.setContent { Page(wide) }
+        val word = composeRule.onNodeWithTag(COUNTER).fetchSemanticsNode().boundsInRoot.center
+        composeRule.mainClock.autoAdvance = false
+        fun tapTwice() = repeat(2) {
+            composeRule.onRoot().performTouchInput { click(word) }
+            composeRule.mainClock.advanceTimeBy(A_FEW_FRAMES)
+        }
+
+        tapTwice()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithTag(COUNTER).assertTextEquals("work 0")
+
+        tapTwice()
+        composeRule.onNodeWithTag(COUNTER).assertTextEquals("work 2")
+    }
+
     /** A half-open card with room for its list, on the page that [setContent] shows: taps the word twice and scrolls down. */
     private fun useHalfOpenCard(setContent: () -> Unit) {
         header = LOW_HEADER
@@ -195,8 +226,13 @@ class SheetScaffoldTest {
 
     private fun bodyOf(layer: String): @Composable ColumnScope.() -> Unit = {
         var taps by rememberSaveable { mutableIntStateOf(0) }
-        Text("$layer $taps", Modifier.size(Size.touch).clickable { taps++ }.testTag(COUNTER))
+        Text("$layer $taps", Modifier.size(Size.touch).clickable { taps++; open(leadsTo) }.testTag(COUNTER))
         LazyColumn(Modifier.testTag(LIST)) { items(ROWS) { Text("row $it", Modifier.height(Size.touch)) } }
+    }
+
+    private fun open(next: String?) {
+        if (next != null) layer = next
+        leadsTo = null
     }
 
     private companion object {

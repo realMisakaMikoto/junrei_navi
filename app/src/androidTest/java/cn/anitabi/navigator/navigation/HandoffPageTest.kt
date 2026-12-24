@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
+import cn.anitabi.navigator.ui.letButtonsSettle
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -63,6 +64,7 @@ class HandoffPageTest {
         rule.onNodeWithText(ExternalMapCopy.END_TITLE).assertIsDisplayed()
         assertEquals(1, appPagesOnScreen.value)
 
+        rule.letButtonsSettle()
         rule.onNodeWithText(ExternalMapCopy.KEEP_GOING).performClick()
         assertEquals(listOf("close"), answers)
 
