@@ -8,7 +8,7 @@
 
 ## 客户端与服务端密钥边界
 
-- APK 只包含一个 Mapbox 公开访问令牌（`pk.`），只开放样式、字体和瓦片读取权限，并在 Mapbox 账户里设置用量告警。它不得具有任何写入或私有数据权限。从 v0.4 起 APK 不再包含 Google Navigation Android Key 或高德 Android Key。
+- APK 里的地图令牌只有一个 Mapbox 公开访问令牌（`pk.`），只开放样式、字体和瓦片读取权限，并在 Mapbox 账户里设置用量告警。它不得具有任何写入或私有数据权限。从 v0.4 起 APK 不再包含 Google Navigation Android Key。从 v0.4.3 起，APK 带有高德定位 SDK 用的 Android Key；它和服务端的高德 Key 是两把，只对本应用的包名和签名证书有效。
 - 从 v0.5.0 起，用户可以在应用里填写自己的 Google、高德、Mapbox Key 和自建服务器的连接码。它们用 Android Keystore 加密保存，只发给各自所属的服务，不进入日志、异常信息、崩溃报告和备份。连接码只接受 HTTPS 地址，请求不跟随跳转。官方登录令牌不会发给自建服务器。
 - 只有 `data/network/direct` 可以直接访问 Google Routes、高德 Web 服务和 Transitous，由源码审计检查。
 - Firebase Android 配置不作为服务端凭据使用，并由源码审计阻止误提交。
@@ -38,4 +38,4 @@
 
 每个公开 APK 必须通过测试、Android Lint、R8 Release 构建、源码与 APK 密钥审计、固定签名验证、SHA-256 校验以及 [发布检查清单](docs/RELEASE_CHECKLIST.md)。v0.2.5 在 [双地图发布门禁](docs/V0.2.5_RELEASE_GATE.md) 状态不是精确的 `READY`、受保护 Release Environment 未批准或未钉住标签提交，或生产地区资产缺失/校验不符时，标签工作流必须拒绝发布。
 
-从 v0.4 起 APK 不再包含高德 SDK 或 Google Navigation SDK；APK 内容审计会拒绝含有这两个 SDK 类的安装包。
+从 v0.4 起 APK 不再包含高德的地图、导航和搜索 SDK，也不再包含 Google Navigation SDK；APK 内容审计会拒绝含有这些类的安装包。高德的 SDK 里只有定位 SDK 可以随 APK 发布（v0.4.3 起）。
