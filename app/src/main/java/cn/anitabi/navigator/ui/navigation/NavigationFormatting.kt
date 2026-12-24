@@ -1,9 +1,12 @@
 package cn.anitabi.navigator.ui.navigation
 
+import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.core.model.placeNameOf
 import cn.anitabi.navigator.core.navigation.LEG_BEHIND_STATES
 import cn.anitabi.navigator.core.navigation.isOver
@@ -175,7 +178,7 @@ internal fun navigationStatusLine(plan: TourPlan, state: NavigationRuntimeState)
         straightDistanceAhead(state)
     }
     val leg = NavigationCopy.leg(legNumber(plan, state), plan.legs.size).takeUnless { hasTransitJourney(plan) }
-    return listOfNotNull(stateLabel(state.progress?.state), leg, distance).joinToString(" · ").ifEmpty { null }
+    return listOfNotNull(stateLabel(plan, state.progress), leg, distance).joinToString(" · ").ifEmpty { null }
 }
 
 /**
@@ -211,8 +214,9 @@ internal fun staleLocationNotice(plan: TourPlan, state: NavigationRuntimeState):
 }
 
 /** Only states the user can not see from the map get a word; driving along needs none. */
-internal fun stateLabel(state: NavigationState?): String? = when (state) {
-    NavigationState.PLANNED -> NavigationCopy.STATE_PLANNED
+private fun stateLabel(plan: TourPlan, progress: NavigationProgress?): String? = when (progress?.state) {
+    // One that was stopped half way has set out long ago, and the list of trips says so as well.
+    NavigationState.PLANNED -> NavigationCopy.STATE_PLANNED.takeIf { StoredTourV2.from(plan, progress).isUnstarted }
     NavigationState.ARRIVING -> NavigationCopy.STATE_ARRIVING
     NavigationState.DWELLING -> NavigationCopy.STATE_DWELLING
     NavigationState.NEXT_STOP -> NavigationCopy.STATE_NEXT_STOP

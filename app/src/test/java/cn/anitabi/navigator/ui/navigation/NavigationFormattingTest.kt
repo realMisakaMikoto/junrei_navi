@@ -164,7 +164,7 @@ class NavigationFormattingTest {
         // Before setting off there is no figure, so the line still says it.
         val notStarted = running(plan, NavigationState.PLANNED, legIndex = 1).copy(remainingDistanceMeters = 850.0)
         assertNull(navigationGlance(plan, notStarted))
-        assertTrue(requireNotNull(navigationStatusLine(plan, notStarted)).endsWith("第 2 段 · 共 2 段 · 全程还有 850 米"))
+        assertEquals("待出发 · 第 2 段 · 共 2 段 · 全程还有 850 米", navigationStatusLine(plan, notStarted))
         // Unknown distance is left out rather than shown as zero.
         assertEquals("第 1 段 · 共 2 段", navigationStatusLine(plan, navigating.copy(remainingDistanceMeters = 0.0)))
         // Dwelling before the first leg still reads as leg 1.
@@ -197,10 +197,12 @@ class NavigationFormattingTest {
         assertEquals(1, activeLegIndex(plan, stopped))
         assertEquals("Stop B", navigationHeadline(plan, stopped))
         assertEquals("b", headedForId(plan, stopped))
-        assertTrue(requireNotNull(navigationStatusLine(plan, stopped)).endsWith("第 2 段 · 共 2 段"))
+        assertEquals("it has set out already", "第 2 段 · 共 2 段", navigationStatusLine(plan, stopped))
 
         val onTheWay = plan.stoppedAt(stay.copy(completedPointIds = setOf("start"), state = NavigationState.NAVIGATING))
         assertEquals("stopped on the way to a", "Stop A", navigationHeadline(plan, stopped.copy(progress = onTheWay)))
+        val new = stopped.copy(progress = NavigationProgress(plan.id))
+        assertEquals("待出发 · 第 1 段 · 共 2 段", navigationStatusLine(plan, new))
         val waiting = plan.copy(legs = emptyList())
         assertEquals("without a route the first place that is left", "b", headedForId(waiting, stopped.copy(plan = waiting)))
     }
