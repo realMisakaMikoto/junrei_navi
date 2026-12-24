@@ -19,6 +19,7 @@ import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
+import cn.anitabi.navigator.navigation.showPlannedAnew
 import cn.anitabi.navigator.ui.copy.DraftCopy
 import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.copy.SavedTripCopy
@@ -70,10 +71,12 @@ internal class SavedTripReplanner(
         val next = if (progress.isOver) progress else progress.onNewRoute(plan)
         val before = saved.storedTour.toUnresolvedPlan(saved.plan.mapProvider, saved.plan.regionDataVersion)
         val isStoredAlready = next == progress && StoredTourV2.from(before, null) == StoredTourV2.from(plan, null)
-        return storing {
+        val isKept = storing {
             if (isStoredAlready) repository.publishRefreshedRouteIfCurrent(expected = saved, refreshedPlan = plan)
             else repository.saveReplannedIfCurrent(expected = saved, replanned = plan, progress = next)
         }
+        if (isKept) showPlannedAnew(plan, next)
+        return isKept
     }
 
     private suspend fun wholeTrip(trip: TourPlan, stored: StoredTourV2): Planned {

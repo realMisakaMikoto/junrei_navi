@@ -28,6 +28,7 @@ import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.data.repository.samePlanningInputs
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
+import cn.anitabi.navigator.navigation.showPlannedAnew
 import cn.anitabi.navigator.ui.copy.DraftCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
@@ -368,6 +369,7 @@ class PlannerViewModel(
         if (!isCurrent()) return
         withContext(NonCancellable) {
             val kept = storing { repository.saveGenerated(plan.withLooksOf(state.value.selectedPoints)) }
+            showPlannedAnew(kept)
             // The route still on screen then is not the one the trip would be started with.
             if (!isCurrent()) mutableState.update { if (it.plan?.id == kept.id) it.withoutPlan() else it }
             linkSavedGeneration(inputs, draftRevision, kept.id)
@@ -424,6 +426,7 @@ class PlannerViewModel(
             val named = plan.withLooksOf(state.value.selectedPoints)
             val progress = named.continueAfterVisitedStops(saved.progressForMapApp())
             if (!storing { repository.saveReplannedIfCurrent(saved, named, progress) }) throw ConcurrentTourUpdateException()
+            showPlannedAnew(named, progress)
             val kept = requireNotNull(repository.get(named.id))
             if (isCurrent()) showSavedRoute(ReplannedTrip(kept, named, notices = emptyList()))
         }
