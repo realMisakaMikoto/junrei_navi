@@ -58,12 +58,13 @@ object TransitRefreshPolicy {
     /**
      * What [shouldRefresh] asks for a new route for, so that it asks once: the place just left, the
      * ride that was missed or the one that is cancelled. The next route numbers its legs from the
-     * start again, so its rides are told apart by when they leave.
+     * start again, so rides that were missed are told apart by when they left. Cancelled ones are
+     * not: on a closed line every new route can bring another, and each would ask for the next.
      */
     fun occasion(plan: TourPlan, progress: NavigationProgress): String {
-        val isUnderWay = progress.state == NavigationState.NAVIGATING
-        val ride = plan.legs.getOrNull(if (isUnderWay) progress.legIndex else progress.legIndex + 1)?.transit
-        return listOf(progress.completedPointIds.size, progress.legIndex, isUnderWay, ride?.departureTime).joinToString("/")
+        val isCancelled = progress.state == NavigationState.NAVIGATING
+        val missed = plan.legs.getOrNull(progress.legIndex + 1)?.transit?.takeUnless { isCancelled }
+        return listOf(progress.completedPointIds.size, progress.legIndex, isCancelled, missed?.departureTime).joinToString("/")
     }
 
     /**

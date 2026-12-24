@@ -303,15 +303,14 @@ class TransitRefreshPolicyTest {
     }
 
     @Test
-    fun `a ride that is cancelled again after a new route is another one`() {
+    fun `a closed line is asked about once between two places`() {
         fun cancelled(departure: String) = transitPlan(cancelled = true).let { plan ->
             plan.copy(legs = plan.legs.map { it.copy(transit = it.transit?.copy(departureTime = departure)) })
         }
         val riding = NavigationProgress(tourId = "tour", state = NavigationState.NAVIGATING)
         val ten = TransitRefreshPolicy.occasion(cancelled("2026-07-29T10:00:00+09:00"), riding)
 
-        assertEquals("the service knows no other", ten, TransitRefreshPolicy.occasion(cancelled("2026-07-29T10:00:00+09:00"), riding))
-        assertNotEquals(ten, TransitRefreshPolicy.occasion(cancelled("2026-07-29T10:30:00+09:00"), riding))
+        assertEquals("every new route may bring one more", ten, TransitRefreshPolicy.occasion(cancelled("2026-07-29T10:30:00+09:00"), riding))
         assertNotEquals("each place left is a reason of its own", ten, TransitRefreshPolicy.occasion(cancelled("2026-07-29T10:00:00+09:00"), riding.copy(completedPointIds = setOf("stop"))))
     }
 

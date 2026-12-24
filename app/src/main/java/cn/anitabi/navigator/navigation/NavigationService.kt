@@ -111,13 +111,10 @@ class NavigationService : Service() {
     /** The engine decides what a fix is exact enough for; only a precise one can ask for a new route. */
     private fun onFix(fix: NavigationFix) {
         if (stopping) return
-        val reachedBefore = engine?.progress?.completedPointIds
         val update = engine?.onLocation(fix.coordinate, System.currentTimeMillis(), fix.accuracyMeters) ?: run {
             NavigationRuntime.update { it.withFix(fix.coordinate, fix.accuracyMeters) }
             return
         }
-        // It told where the user set out, and a route looked up before that leads through other places.
-        if (update.progress.completedPointIds != reachedBefore) reroute?.cancel()
         val generation = navigationGeneration
         processUpdate(update, generation)
         if (update.requestReroute) startReroute(fix.coordinate, update.progress, generation)
@@ -329,6 +326,9 @@ class NavigationService : Service() {
     private fun processUpdate(update: NavigationUpdate?, expectedGeneration: Long = navigationGeneration) {
         if (stopping || expectedGeneration != navigationGeneration || update == null) return
         val currentPlan = plan ?: return
+        // A route looked up before a place was reached, or before anybody saw where the trip began, leads
+        // through other places. And no other is asked for as long as somebody waits for that one.
+        if (update.progress.completedPointIds != lastSavedProgress?.completedPointIds) reroute?.cancel()
         container.tourRepository.noteRuntimeProgress(update.progress)
         val sentence = navigationSentence(currentPlan, update)
         failedReroute = failedReroute?.takeIf { isStillWithoutNewRoute(currentPlan, it, update.progress) }
@@ -449,7 +449,16 @@ class NavigationService : Service() {
                 isPreparing = false,
             ).withMessage(NavigationMessageCopy.PROGRESS_NOT_SAVED)
         }
-        leaveForeground()
+        val generation = navigationGeneration
+        cleanupJob = serviceScope.launch {
+            completeNavigationCleanup(
+                expectedGeneration = generation,
+                currentGeneration = { navigationGeneration },
+                // With the phone in a pocket nobody reads what the page says.
+                beforeLeaving = { if (appPagesOnScreen.value == 0) NavigationRestoreReceiver.offerWayBack(this@NavigationService) },
+                stopService = ::leaveForeground,
+            )
+        }
     }
 
     private suspend fun rerouteFrom(location: GeoPoint, progress: NavigationProgress, expectedGeneration: Long) {
