@@ -8,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -42,7 +41,10 @@ import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** The buttons for a saved trip, and right above them why one of them does nothing. */
+/**
+ * The buttons for a saved trip, and right above them why one of them does nothing. [isAsking] says that
+ * the question about the places chosen at home is open, which [onAsk] opens and closes.
+ */
 @Composable
 internal fun SavedTripFooter(
     tour: SavedTour,
@@ -51,18 +53,23 @@ internal fun SavedTripFooter(
     refusal: String?,
     planFailure: String?,
     actions: SavedTripActions,
+    isAsking: Boolean,
+    onAsk: (Boolean) -> Unit,
 ) {
     val plan = { if (isTripOver(tour.storedTour)) actions.onAgain(tour) else actions.onReplan(tour) }
-    var isAsking by rememberSaveable(tour.storedTour.id) { mutableStateOf(false) }
     if (isAsking && placesAtStake > 0) {
-        ReplaceChosenPlaces(placesAtStake, onConfirm = { isAsking = false; plan() }, onDismiss = { isAsking = false })
+        ReplaceChosenPlaces(placesAtStake, onConfirm = { onAsk(false); plan() }, onDismiss = { onAsk(false) })
     }
     Column(Modifier.fillMaxWidth()) {
         if (anotherTripRunning(tour, runningTourId)) Notice(SavedTripCopy.ANOTHER_RUNNING, warning = true)
         if (tour.routingError != null) Notice(SavedTripCopy.CANNOT_RESTORE, warning = true)
-        if (refusal != null) NoticeAction(refusal, SettingsCopy.OPEN_SYSTEM_SETTINGS, actions.onOpenSettings, warning = true)
-        if (planFailure != null) Notice(planFailure, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, warning = true)
-        SavedTripButtons(tour, runningTourId, actions.onResume, onPlan = { if (placesAtStake > 0) isAsking = true else plan() })
+        if (refusal != null) {
+            NoticeAction(refusal, SettingsCopy.OPEN_SYSTEM_SETTINGS, actions.onOpenSettings, Modifier.comingIntoSight(), warning = true)
+        }
+        if (planFailure != null) {
+            Notice(planFailure, Modifier.comingIntoSight().semantics { liveRegion = LiveRegionMode.Assertive }, warning = true)
+        }
+        SavedTripButtons(tour, runningTourId, actions.onResume, onPlan = { if (placesAtStake > 0) onAsk(true) else plan() })
     }
 }
 
@@ -101,14 +108,22 @@ private fun ReplaceChosenPlaces(count: Int, onConfirm: () -> Unit, onDismiss: ()
     dismissButton = { DialogAction(CommonCopy.CANCEL, onDismiss) },
 )
 
-/** Asks once and then deletes. Nothing brings a deleted trip back, so [onFailed] keeps the page open. */
+/**
+ * Asks once, for as long as [isAsking] says, and then deletes. Nothing brings a deleted trip back, so
+ * [onFailed] keeps the page open.
+ */
 @Composable
-internal fun DeleteTripAction(onDelete: suspend () -> Boolean, onDeleted: () -> Unit, onFailed: () -> Unit) {
+internal fun DeleteTripAction(
+    isAsking: Boolean,
+    onAsk: (Boolean) -> Unit,
+    onDelete: suspend () -> Boolean,
+    onDeleted: () -> Unit,
+    onFailed: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
-    var isAsking by rememberSaveable { mutableStateOf(false) }
     var isDeleting by remember { mutableStateOf(false) }
     val delete: () -> Unit = {
-        isAsking = false
+        onAsk(false)
         isDeleting = true
         scope.launch {
             val isGone = try {
@@ -122,13 +137,13 @@ internal fun DeleteTripAction(onDelete: suspend () -> Boolean, onDeleted: () -> 
             if (isGone) onDeleted() else onFailed()
         }
     }
-    TextAction(CommonCopy.DELETE, { isAsking = true }, Modifier.testTag(TestTags.TRIP_DELETE), enabled = !isDeleting)
+    TextAction(CommonCopy.DELETE, { onAsk(true) }, Modifier.testTag(TestTags.TRIP_DELETE), enabled = !isDeleting)
     if (isAsking) InkDialog(
-        onDismissRequest = { isAsking = false },
+        onDismissRequest = { onAsk(false) },
         title = { Text(SavedTripCopy.DELETE_TITLE) },
         text = { Text(SavedTripCopy.DELETE_BODY) },
         confirmButton = { DialogAction(CommonCopy.DELETE, delete, warning = true) },
-        dismissButton = { DialogAction(CommonCopy.CANCEL, { isAsking = false }) },
+        dismissButton = { DialogAction(CommonCopy.CANCEL, { onAsk(false) }) },
     )
 }
 

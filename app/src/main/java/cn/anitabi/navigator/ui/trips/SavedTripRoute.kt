@@ -4,13 +4,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,19 +35,13 @@ import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
-import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.home.layers.modeLabel
 import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.map.RouteMapContent
 import cn.anitabi.navigator.ui.map.routeMapContent
 import cn.anitabi.navigator.ui.navigation.TripStopList
 import cn.anitabi.navigator.ui.navigation.ends
-import cn.anitabi.navigator.ui.sheet.SheetRatios
-import cn.anitabi.navigator.ui.sheet.SheetScaffold
-import cn.anitabi.navigator.ui.sheet.isSidePanel
 import kotlinx.coroutines.CancellationException
-
-private const val SAVED_KIND = "saved"
 
 /**
  * What the page of a saved trip can do. [onResume] goes on with the trip, or begins one that was
@@ -91,45 +82,40 @@ internal fun SavedTripRoute(
     val page = rememberTripOnPage(repository, tourId)
     val tour = (page as? TripOnPage.Shown)?.trip
     BackHandler(onBack = actions.onBack)
-    var detent by rememberSaveable { mutableStateOf(PanelDetent.HALF) }
     var isDeleteFailed by remember(tourId) { mutableStateOf(false) }
+    // In large text a turned phone has the buttons in another part of the card, which does not know what they had asked.
+    var isAskingToDelete by rememberSaveable(tourId) { mutableStateOf(false) }
+    var isAskingToReplace by rememberSaveable(tourId) { mutableStateOf(false) }
     val content = remember(tour) { tour?.let { routeMapContent(it.plan, it.storedTour.completedPointIds) } }
-    val c = LocalAppColors.current
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        SheetScaffold(
-            detent = detent,
-            onDetentChange = { detent = it },
-            mediumRatio = SheetRatios.of(SAVED_KIND),
-            wide = isSidePanel(maxWidth, maxHeight),
-            layerKey = SAVED_KIND,
-            background = { insets ->
-                if (tour != null) map(content, insets.mapPadding) else Box(Modifier.fillMaxSize().background(c.surfaceMuted))
-            },
-            header = {
-                SheetHeader(
-                    title = tour?.title ?: TripsCopy.TITLE,
-                    subtitle = tour?.let { "${modeLabel(it.plan.shownMode)} · ${tripStatus(it.storedTour)}" },
-                    closeLabel = CommonCopy.BACK,
-                    onClose = actions.onBack,
-                    actions = {
-                        if (tour != null && tour.storedTour.id != runningTourId) DeleteTripAction(
-                            onDelete = { actions.onDelete(tour) },
-                            onDeleted = actions.onBack,
-                            onFailed = { isDeleteFailed = true },
-                        )
-                    },
+    SavedTripCard(
+        map = { insets ->
+            if (tour != null) map(content, insets.mapPadding)
+            else Box(Modifier.fillMaxSize().background(LocalAppColors.current.surfaceMuted))
+        },
+        header = {
+            SavedTripHeader(tour, actions.onBack) {
+                if (tour != null && tour.storedTour.id != runningTourId) DeleteTripAction(
+                    isAsking = isAskingToDelete, onAsk = { isAskingToDelete = it },
+                    onDelete = { actions.onDelete(tour) },
+                    onDeleted = actions.onBack,
+                    onFailed = { isDeleteFailed = true },
                 )
-            },
-            body = {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    if (isDeleteFailed) Notice(SavedTripCopy.DELETE_FAILED, warning = true)
-                    if (tour == null) TripMissing(page) else SavedTripBody(tour)
-                }
-            },
-            footer = tour?.let { { SavedTripFooter(it, runningTourId, placesAtStake(it), refusal, planFailure, actions) } },
-        )
-    }
+            }
+        },
+        buttons = tour?.let {
+            {
+                SavedTripFooter(
+                    it, runningTourId, placesAtStake(it), refusal, planFailure, actions,
+                    isAsking = isAskingToReplace, onAsk = { isAsking -> isAskingToReplace = isAsking },
+                )
+            }
+        },
+        body = {
+            if (isDeleteFailed) Notice(SavedTripCopy.DELETE_FAILED, Modifier.comingIntoSight(), warning = true)
+            if (tour == null) TripMissing(page) else SavedTripBody(tour)
+        },
+    )
 }
 
 private sealed interface TripOnPage {
@@ -158,6 +144,15 @@ private suspend fun readTrip(repository: TourRepository, tourId: String): TripOn
 } catch (_: Exception) {
     TripOnPage.Unreadable
 }
+
+@Composable
+private fun SavedTripHeader(tour: SavedTour?, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit) = SheetHeader(
+    title = tour?.title ?: TripsCopy.TITLE,
+    subtitle = tour?.let { "${modeLabel(it.plan.shownMode)} · ${tripStatus(it.storedTour)}" },
+    closeLabel = CommonCopy.BACK,
+    onClose = onBack,
+    actions = actions,
+)
 
 @Composable
 private fun TripMissing(page: TripOnPage) = Text(

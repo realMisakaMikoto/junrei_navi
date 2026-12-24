@@ -31,7 +31,11 @@ internal fun ComposeContentTestRule.setContentIn(
     height: Dp,
     fontScale: Float = 1f,
     content: @Composable () -> Unit,
-) = setContent {
+) = setContent { InWindow(width, height, fontScale, content) }
+
+/** The window of [setContentIn], for a test that shows its content in another way. */
+@Composable
+internal fun InWindow(width: Dp, height: Dp, fontScale: Float, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
         AnitabiTheme {
             // The bars of the test device are no part of this window.

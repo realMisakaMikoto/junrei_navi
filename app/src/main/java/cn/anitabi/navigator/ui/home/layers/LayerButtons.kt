@@ -30,7 +30,7 @@ private val WORDS_HEIGHT = 160.dp
 private val BELOW_BUTTONS = Space.m
 
 /** What a half-open card shows of a list that begins with its buttons: them and one row. */
-private val BUTTONS_AND_ROW = Size.button + BELOW_BUTTONS + LIST_PEEK
+internal val BUTTONS_AND_ROW = Size.button + BELOW_BUTTONS + LIST_PEEK
 
 /**
  * Whether a window of [height] is too low for buttons that stay below the list, because they and the
