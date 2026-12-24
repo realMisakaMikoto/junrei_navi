@@ -10,6 +10,7 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.repository.PlannerDraftRead
+import cn.anitabi.navigator.data.repository.observeTripLooks
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -26,6 +27,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -207,6 +209,57 @@ class GeneratedTripTest {
             assertEquals(List(2) { listOf("Shrine", "Bridge", "Harbour") }, shownNames())
         }
     }
+
+    @Test
+    fun `names that come once the trip is stored reach the trip as well`() = runTest(dispatcher) {
+        observeTripLooks(fixture.drafts, fixture.repository, scope, isInHand = { false })
+        fixture.dao.onWritten = {
+            fixture.dao.onWritten = {}
+            fixture.drafts.supplementPointNames(requireNotNull(fixture.state.draftId), mapOf("a" to "Shrine"))
+        }
+        viewModel.configure(Anime(1, "TEST_ONLY"), places.map { it.copy(name = CommonCopy.NAME_NOT_LOADED) })
+        viewModel.generate()
+        advanceUntilIdle()
+        val tripId = requireNotNull(fixture.state.plan).id
+        val plannedAt = fixture.dao.get(tripId)?.updatedAtEpochMillis
+        assertEquals(listOf("Shrine", CommonCopy.NAME_NOT_LOADED, CommonCopy.NAME_NOT_LOADED), storedNames(tripId))
+
+        val picture = "https://image.anitabi.cn/points/synthetic/image.jpg"
+        val draftId = requireNotNull(fixture.state.draftId)
+        fixture.drafts.supplementPointNames(draftId, mapOf("b" to "Bridge", "c" to "Harbour"))
+        fixture.drafts.supplementPointImages(draftId, mapOf("b" to picture))
+        advanceUntilIdle()
+        assertEquals(listOf("Shrine", "Bridge", "Harbour"), storedNames(tripId))
+        val saved = fixture.stored(tripId)
+        assertEquals(picture, saved.storedTour.selectedPoints[1].imageUrl)
+        assertEquals("It can be started as it is on screen", fixture.state.plan, saved.plan)
+        assertFalse(saved.routeNeedsRefresh)
+        assertEquals("It is no newer trip for that", plannedAt, fixture.dao.get(tripId)?.updatedAtEpochMillis)
+    }
+
+    @Test
+    fun `a trip that somebody sets out on stays as it was begun`() = runTest(dispatcher) {
+        var inHand: String? = null
+        observeTripLooks(fixture.drafts, fixture.repository, scope, isInHand = { it == inHand })
+        viewModel.configure(Anime(1, "TEST_ONLY"), places.map { it.copy(name = CommonCopy.NAME_NOT_LOADED) })
+        viewModel.generate()
+        advanceUntilIdle()
+        val plan = requireNotNull(fixture.state.plan)
+        fun nameLoaded(id: String) = fixture.drafts.supplementPointNames(requireNotNull(fixture.state.draftId), mapOf(id to "Name of $id"))
+
+        inHand = plan.id
+        nameLoaded("a")
+        advanceUntilIdle()
+        assertEquals("its start is being looked up", plan, fixture.stored(plan.id).plan)
+
+        inHand = null
+        fixture.repository.save(plan, NavigationProgress(plan.id, state = NavigationState.NAVIGATING))
+        nameLoaded("b")
+        advanceUntilIdle()
+        assertEquals("it was under way when the app ended", plan, fixture.stored(plan.id).plan)
+    }
+
+    private suspend fun storedNames(tripId: String) = fixture.stored(tripId).storedTour.selectedPoints.map { it.name }
 
     private val near = GeoPoint(35.0, 139.0)
     private val far = GeoPoint(35.0, 139.02)

@@ -21,6 +21,7 @@ import cn.anitabi.navigator.core.navigation.wayAhead
 import cn.anitabi.navigator.core.region.JapanRegion
 import cn.anitabi.navigator.core.region.JourneyProviderResolutionException
 import cn.anitabi.navigator.core.region.resolveJourneyProvider
+import cn.anitabi.navigator.data.images.withMissingLooksOf
 import cn.anitabi.navigator.data.local.TourPlanDao
 import cn.anitabi.navigator.data.local.TourPlanEntity
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
@@ -116,6 +117,27 @@ class TourRepository(
             persist(kept, null)
             publishResolved(kept, null)
             kept
+        }
+    }
+
+    /**
+     * Gives the places of a trip the names and pictures they lacked when it was planned, as far as
+     * [places] have them by now. It stays the trip of the day it was planned on. Once somebody sets out
+     * nothing changes any more, which [isInHand] tells before there is any progress: whoever saves that
+     * goes by the trip as it was begun.
+     */
+    internal suspend fun supplementLooks(id: String, places: List<PilgrimagePoint>, isInHand: (String) -> Boolean): Unit = writeAtomically {
+        if (isInHand(id)) return@writeAtomically
+        val stored = unstartedTrip(id) ?: return@writeAtomically
+        val entity = dao.get(id) ?: return@writeAtomically
+        val known = places.associateBy(PilgrimagePoint::id)
+        fun List<PilgrimagePoint>.supplemented() = map { it.withMissingLooksOf(known[it.id]) }
+        val complete = stored.copy(selectedPoints = stored.selectedPoints.supplemented())
+        if (complete == stored) return@writeAtomically
+        dao.upsert(entity.copy(storedTourJson = json.encodeToString(StoredTourV2.serializer(), complete)))
+        wroteDuringOperation = true
+        resolvedRoutes.computeIfPresent(id) { _, plan ->
+            plan.copy(selectedPoints = plan.selectedPoints.supplemented(), orderedPoints = plan.orderedPoints.supplemented())
         }
     }
 

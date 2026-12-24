@@ -24,6 +24,8 @@ import cn.anitabi.navigator.data.network.direct.TransitousClient
 import cn.anitabi.navigator.data.network.isPhoneOffline
 import cn.anitabi.navigator.data.repository.PilgrimageRepository
 import cn.anitabi.navigator.data.repository.TourRepository
+import cn.anitabi.navigator.data.repository.observePlannerDraftImages
+import cn.anitabi.navigator.data.repository.observeTripLooks
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.navigation.isOver
@@ -36,6 +38,7 @@ import cn.anitabi.navigator.security.AppSettingsStore
 import cn.anitabi.navigator.telemetry.FirebaseTelemetryRuntime
 import cn.anitabi.navigator.telemetry.TelemetryConsentController
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
+import cn.anitabi.navigator.navigation.NavigationRuntime
 import cn.anitabi.navigator.data.discovery.DiscoveryRepository
 import cn.anitabi.navigator.data.discovery.DiscoveryCache
 import cn.anitabi.navigator.data.discovery.DiscoverySource
@@ -197,7 +200,10 @@ class AppContainer internal constructor(
 
     init {
         val localScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        cn.anitabi.navigator.data.repository.observePlannerDraftImages(plannerDraftRepository, discoveryRepository, localScope)
+        observePlannerDraftImages(plannerDraftRepository, discoveryRepository, localScope)
+        observeTripLooks(plannerDraftRepository, tourRepository, localScope, isInHand = { id ->
+            NavigationRuntime.state.value.run { isInHand && plan?.id == id }
+        })
         localScope.launch {
             combine(
                 plannerDraftRepository.state.map { it.draft?.generatedTourId }.distinctUntilChanged(),
