@@ -242,14 +242,14 @@ private fun TimeChoices(state: PlannerUiState, actions: PlannerActions, askTime:
     val enabled = !state.isLoading
     val amapTransit = state.transitProvider == MapProvider.AMAP
 
-    fun leaveNow() {
+    val leaveNow: () -> Unit = {
         val now = LocalDateTime.now(zone).withSecond(0).withNano(0)
         actions.onTransitScheduleChange(TransitTimeMode.NOW, now.toLocalDate(), now.toLocalTime())
         back()
     }
 
     if (isElsewhere(zone)) Notice(PlannerCopy.LOCAL_TIME)
-    ChoiceRow(PlannerCopy.NOW, state.transitTimeMode == TransitTimeMode.NOW, ::leaveNow, enabled = enabled)
+    ChoiceRow(PlannerCopy.NOW, state.transitTimeMode == TransitTimeMode.NOW, leaveNow, enabled = enabled)
     ChoiceRow(
         PlannerCopy.DEPART_AT,
         state.transitTimeMode == TransitTimeMode.DEPART_AT,
