@@ -159,16 +159,16 @@ internal fun TourPlan.chosenTimeMode(): TransitTimeMode =
     if (mode == TravelMode.TRANSIT) transitTimeMode else TransitTimeMode.NOW
 
 /** The same trip with the names and pictures its [places] have by now: they may come later than the places. */
-internal fun TourPlan.withLooksOf(places: List<PilgrimagePoint>): TourPlan {
-    val byId = places.associateBy(PilgrimagePoint::id)
-    fun shown(place: PilgrimagePoint) = byId[place.id] ?: place
-    return copy(selectedPoints = selectedPoints.map(::shown), orderedPoints = orderedPoints.map(::shown))
-}
+internal fun TourPlan.withLooksOf(places: List<PilgrimagePoint>): TourPlan =
+    copy(selectedPoints = selectedPoints.withLooksOf(places), orderedPoints = orderedPoints.withLooksOf(places))
 
 /** The page with its [places] as they are known by now, in the list and in the route that is there already. */
-internal fun PlannerUiState.withLooksOf(places: List<PilgrimagePoint>): PlannerUiState {
+internal fun PlannerUiState.withLooksOf(places: List<PilgrimagePoint>): PlannerUiState =
+    copy(selectedPoints = places, draftOrder = draftOrder.withLooksOf(places), plan = plan?.withLooksOf(places))
+
+private fun List<PilgrimagePoint>.withLooksOf(places: List<PilgrimagePoint>): List<PilgrimagePoint> {
     val byId = places.associateBy(PilgrimagePoint::id)
-    return copy(selectedPoints = places, draftOrder = draftOrder.map { byId[it.id] ?: it }, plan = plan?.withLooksOf(places))
+    return map { byId[it.id] ?: it }
 }
 
 /** Whether this draft still says the same as the trip it was opened from. */
