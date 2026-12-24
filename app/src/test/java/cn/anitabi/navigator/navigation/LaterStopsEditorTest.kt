@@ -123,6 +123,71 @@ class LaterStopsEditorTest {
     }
 
     @Test
+    fun `the place headed for stays in the trip when the way leads to the start first after all`() = runTest {
+        // The user set out somewhere else, and the way to the first place is still being looked up.
+        val fromTheFirst = plan.copy(initialStart = places[0].coordinate, legs = plan.legs.drop(1))
+        begin(fromTheFirst, progress = onTheWay.copy(isStartAStop = true))
+        editor.move(index = 1, delta = -1)
+        assertEquals("heading for the second", listOf("fourth", "third"), listed())
+        goOnBy("first", "second", "third", "fourth")
+
+        editor.save()
+
+        assertEquals(NavigationMessageCopy.EDIT_REFUSED, editor.state.value.errorMessage)
+        assertEquals("the second comes later now", listOf("second", "fourth", "third"), listed())
+        assertEquals(places.map { it.id }, keptOrder())
+        editor.save()
+        assertFalse(editor.state.value.isOpen)
+        assertEquals(listOf("first", "second", "fourth", "third"), keptOrder())
+    }
+
+    @Test
+    fun `the place headed for stays in the trip when a new route puts another one first`() = runTest {
+        begin()
+        editor.move(index = 1, delta = 1)
+        goOnBy("third", "first", "second", "fourth")
+
+        editor.save()
+
+        assertEquals(NavigationMessageCopy.EDIT_REFUSED, editor.state.value.errorMessage)
+        assertEquals(listOf("first", "second", "fourth"), listed())
+        editor.save()
+        assertFalse(editor.state.value.isOpen)
+        assertEquals(listOf("third", "first", "second", "fourth"), keptOrder())
+    }
+
+    @Test
+    fun `the place headed for stays in the trip when a new route comes while the list is saved`() = runTest {
+        begin()
+        editor.move(index = 2, delta = -2)
+
+        saveWhile { goOnBy("third", "first", "second", "fourth") }
+
+        assertEquals(NavigationMessageCopy.EDIT_REFUSED, editor.state.value.errorMessage)
+        assertEquals(listOf("first", "fourth", "second"), listed())
+        editor.save()
+        assertFalse(editor.state.value.isOpen)
+        assertEquals(listOf("third", "first", "fourth", "second"), keptOrder())
+    }
+
+    @Test
+    fun `a place taken out that is the next one by now is told, not passed over`() = runTest {
+        val staying = onTheWay.copy(completedPointIds = setOf("first"), state = NavigationState.DWELLING, dwellingUntilEpochMillis = 1L)
+        begin(progress = staying)
+        editor.remove("second")
+        goOn(onTheWay.copy(legIndex = 1, completedPointIds = setOf("first")))
+
+        editor.save()
+
+        assertTrue(editor.state.value.isOpen)
+        assertEquals(NavigationMessageCopy.EDIT_REFUSED, editor.state.value.errorMessage)
+        assertEquals("what can still be changed", listOf("third", "fourth"), listed())
+        editor.save()
+        assertFalse(editor.state.value.isOpen)
+        assertEquals("guidance leads there, so it stays", places.map { it.id }, keptOrder())
+    }
+
+    @Test
     fun `a trip that ended or was stopped meanwhile can not be changed any more`() = runTest {
         for (state in listOf(NavigationState.ENDED, NavigationState.PLANNED)) {
             begin()
@@ -407,6 +472,19 @@ class LaterStopsEditorTest {
         repository.saveProgressOnLatestPlan(requireNotNull(NavigationRuntime.state.value.plan), before, progress)
     }
 
+    /** What the running guidance does with a new route through the places that are left. */
+    private suspend fun goOnBy(vararg stops: String) {
+        val running = NavigationRuntime.state.value
+        val old = requireNotNull(running.plan)
+        val before = requireNotNull(running.progress)
+        val order = stops.map { id -> places.first { it.id == id } }
+        val route = old.copy(orderedPoints = order, legs = walkTo(order).legs)
+        val progress = before.copy(legIndex = 0, stepIndex = 0, state = NavigationState.NAVIGATING)
+        assertTrue("the route is taken", repository.saveActiveEditIfCurrent(old, before, route, progress))
+        repository.noteRuntimeProgress(progress)
+        NavigationRuntime.update { it.copy(plan = route, progress = progress) }
+    }
+
     private suspend fun TestScope.saveWhile(somethingHappens: suspend () -> Unit) {
         val gate = CompletableDeferred<Unit>().also { routes.gate = it }
         val saving = launch { editor.save() }
@@ -416,6 +494,8 @@ class LaterStopsEditorTest {
         gate.complete(Unit)
         saving.join()
     }
+
+    private fun listed(): List<String> = editor.state.value.futurePoints.map { it.id }
 
     private suspend fun keptOrder(): List<String> = requireNotNull(repository.get(plan.id)).plan.orderedPoints.map { it.id }
 

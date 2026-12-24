@@ -68,7 +68,7 @@ internal interface RunningGuidance {
 /**
  * The places after the one the user heads for, while the trip is under way: keeps what the user
  * does to the list, looks up the new way and hands it to the guidance. The user walks on in the
- * meantime, which changes nothing about the later places until one of them is reached.
+ * meantime, which changes nothing about the later places until another one is ahead.
  */
 internal class LaterStopsEditor(
     private val repository: TourRepository,
@@ -136,6 +136,7 @@ internal class LaterStopsEditor(
         }
         mutableState.update { it.copy(isSaving = true, errorMessage = null) }
         try {
+            requireSamePlaceAhead(draft, runtime)
             commit(plan, progress, draft.futurePoints)
             endSaving(draft) { ActiveTourEditUiState() }
         } catch (exception: CancellationException) {
@@ -149,14 +150,27 @@ internal class LaterStopsEditor(
     }
 
     /**
+     * The list leaves out the places reached and the one ahead. If a new route has put another one
+     * first since it was shown, the place guidance headed for comes later now, and saving the list
+     * would take it out of the trip although the user never did. The other way round, a place they
+     * took out that is ahead by now would stay without a word.
+     */
+    private fun requireSamePlaceAhead(draft: ActiveTourEditUiState, runtime: NavigationRuntimeState) {
+        if (laterStops(runtime, draft.availablePoints)?.lockedPointIds == draft.lockedPointIds) return
+        throw ActiveTourEditException("Another place is ahead than when the list was shown")
+    }
+
+    /**
      * Keeps what the user did to the places that are still ahead, so that saving again is all there
-     * is to do. Null when the trip is over.
+     * is to do. A place the list left out because it was ahead then comes before them. Null when the
+     * trip is over.
      */
     private suspend fun onWhatIsAheadNow(draft: ActiveTourEditUiState): ActiveTourEditUiState? {
         val runtime = NavigationRuntime.state.value
         val ahead = laterStops(runtime, draft.availablePoints)?.takeIf { it.tourId == draft.tourId } ?: return null
+        val aheadBefore = ahead.futurePoints.filter { it.id in draft.lockedPointIds }
         return withContext(measuring) { ahead.nearestFirst(runtime) }.copy(
-            futurePoints = draft.futurePoints.filterNot { it.id in ahead.lockedPointIds },
+            futurePoints = aheadBefore + draft.futurePoints.filterNot { it.id in ahead.lockedPointIds },
             errorMessage = NavigationMessageCopy.EDIT_REFUSED,
         )
     }
