@@ -24,7 +24,8 @@ class DiscoveryScopeTest {
         pinned: List<Long> = emptyList(),
         series: DiscoverySeries? = null,
         known: Set<Long> = (1L..9L).toSet(),
-    ) = discoveryScope(listOf(Overview) + stack, pinned, series, known) { it.substringBefore("::").toLong() }
+        overlap: List<String> = emptyList(),
+    ) = discoveryScope(listOf(Overview) + stack, pinned, series, known, overlap) { it.substringBefore("::").toLong() }
 
     @Test fun theWorkStaysOpenUnderWhatLiesOnTopOfIt() {
         assertEquals(1L, openWork(listOf(Overview, Subject(1))))
@@ -68,6 +69,15 @@ class DiscoveryScopeTest {
         assertEquals(setOf(5L, 7L), scope(Trip, Point("7::a"), pinned = listOf(5)).shownIds)
         assertEquals(setOf(1L, 7L), scope(Subject(1), Point("7::a")).shownIds)
         assertEquals(setOf(5L), scope(Trip, pinned = listOf(5)).shownIds)
+    }
+
+    @Test fun thePlacesAtOneSpotStayOnTheMapWhileTheirListIsOpen() {
+        val spot = listOf("7::a", "8::b")
+        assertEquals(setOf(5L, 7L, 8L), scope(Trip, Overlap, pinned = listOf(5), overlap = spot).shownIds)
+        assertEquals(setOf(1L, 7L, 8L), scope(Subject(1), Overlap, overlap = spot).shownIds)
+        assertEquals("the spot was left", setOf(5L), scope(Trip, pinned = listOf(5), overlap = spot).shownIds)
+        assertEquals("one of them is open", setOf(5L, 8L), scope(Overlap, Point("8::b"), pinned = listOf(5), overlap = spot).shownIds)
+        assertFalse("nothing limits the map", scope(Overlap, overlap = spot).isLimited)
     }
 
     @Test fun worksWithoutPlacesNeverBlankTheMap() {

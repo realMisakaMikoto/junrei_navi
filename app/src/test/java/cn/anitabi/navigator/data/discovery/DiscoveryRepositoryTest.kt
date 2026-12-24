@@ -3,6 +3,7 @@ package cn.anitabi.navigator.data.discovery
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.ui.home.HomeDataStatus
 import cn.anitabi.navigator.ui.home.homeDataStatus
+import cn.anitabi.navigator.ui.home.isLoadingDetailsOf
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
@@ -11,6 +12,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.advanceTimeBy
@@ -143,6 +145,32 @@ class DiscoveryRepositoryTest {
         repository.setForeground(true)
         runCurrent()
         repository.refresh()!!.join()
+        assertTrue(repository.state.value.detailsCurrent)
+    }
+
+    /** As when the phone is turned while the details of an open work are on their way. */
+    @Test fun afterALookAwayTheDetailsOfAWorkStillCountAsComing() = runTest {
+        val source = FakeSource().apply { firstPageGate = CompletableDeferred(); subjectGate = CompletableDeferred() }
+        val repository = DiscoveryRepository(source, MemoryDiscoveryCache(), this, requestIntervalMillis = 0)
+        val update = repository.refresh()!!
+        source.firstPageStarted.await()
+        val asked = launch { repository.ensureSubjectDetails(1) }
+        runCurrent()
+        assertTrue(1L in repository.state.value.loadingSubjectIds)
+
+        repository.setForeground(false)
+        update.join()
+        asked.join()
+        repository.setForeground(true)
+        runCurrent()
+
+        val back = repository.state.value
+        assertTrue("nobody asks for that work alone any more", back.loadingSubjectIds.isEmpty())
+        assertNull(back.error)
+        assertTrue("the update brings it", back.isLoadingDetailsOf(1))
+        source.firstPageGate!!.complete(Unit)
+        repository.refresh()!!.join()
+        assertFalse(repository.state.value.isLoadingDetailsOf(1))
         assertTrue(repository.state.value.detailsCurrent)
     }
 

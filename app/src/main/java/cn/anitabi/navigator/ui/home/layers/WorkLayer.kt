@@ -31,6 +31,7 @@ import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.hasEpisodes
+import cn.anitabi.navigator.ui.home.isLoadingDetailsOf
 import cn.anitabi.navigator.ui.home.spotTiming
 import cn.anitabi.navigator.ui.home.subjectGroups
 import cn.anitabi.navigator.ui.home.unselectedPoints
@@ -117,7 +118,7 @@ private fun WorkBody(ctx: LayerContext, subjectId: Long, points: List<DiscoveryP
             Segmented(listOf(WorkCopy.BY_GROUP, WorkCopy.BY_EPISODE), if (byEpisode) 1 else 0, { actions.onGroupByEpisode(it == 1) }, rowMotion())
         }
         if (detailsMissing) item(key = "details") {
-            if (subjectId in d.data.loadingSubjectIds) Notice(CommonCopy.LOADING, rowMotion())
+            if (d.data.isLoadingDetailsOf(subjectId)) Notice(CommonCopy.LOADING, rowMotion())
             else NoticeAction(WorkCopy.COULD_NOT_LOAD, CommonCopy.RETRY, { actions.onRetryDetails(subjectId) }, rowMotion())
         }
         val fold = { group: String, heading: Any ->

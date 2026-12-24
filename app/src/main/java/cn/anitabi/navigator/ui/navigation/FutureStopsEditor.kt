@@ -49,6 +49,7 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.StopMark
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.TimelineRow
+import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.design.isLargeText
 import cn.anitabi.navigator.ui.design.rememberReorderState
 import cn.anitabi.navigator.ui.design.rowMotion
@@ -79,6 +80,8 @@ internal fun FutureStopsEditor(
     var placesShown by rememberSaveable { mutableIntStateOf(PLACES_AT_ONCE) }
     // They come all at once, each with its distance, instead of changing places under the finger.
     val places = remember(state) { if (state.metersFromRoute == null) emptyList() else state.addablePoints }
+    // Each stop that comes or goes moves the rows, and the second of two quick taps would hit another one.
+    val isMeant = hasSettledOn(rowKeys.toSet())
     LaunchedEffect(state.isSaving, state.errorMessage) {
         if (state.isSaving || state.errorMessage != null) list.animateScrollToItem(0)
     }
@@ -89,8 +92,8 @@ internal fun FutureStopsEditor(
             val reorder = rememberReorderState(list, rowKeys, state.movableStops()) { from, to -> onMove(from, to - from) }
             LazyColumn(Modifier.fillMaxWidth(), list) {
                 item(key = "news") { EditorNews(state.isSaving, state.errorMessage) }
-                laterStops(state, reorder, onRemove)
-                placesToAdd(places, placesShown, state, onAdd, onMore = { placesShown += PLACES_AT_ONCE })
+                laterStops(state, reorder, onRemove = { if (isMeant) onRemove(it) })
+                placesToAdd(places, placesShown, state, onAdd = { if (isMeant) onAdd(it) }, onMore = { placesShown += PLACES_AT_ONCE })
             }
         },
         confirmButton = {

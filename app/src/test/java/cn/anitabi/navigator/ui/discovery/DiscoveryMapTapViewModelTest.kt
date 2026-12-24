@@ -56,7 +56,10 @@ class DiscoveryMapTapViewModelTest {
         loadedPages = setOf(0), endVersionVerified = true,
     )
 
-    private suspend fun TestScope.viewModel(saved: SavedStateHandle = SavedStateHandle()): DiscoveryViewModel {
+    private suspend fun TestScope.viewModel(
+        saved: SavedStateHandle = SavedStateHandle(),
+        catalogue: DiscoverySnapshot = this@DiscoveryMapTapViewModelTest.catalogue,
+    ): DiscoveryViewModel {
         val repository = DiscoveryRepository(object : DiscoverySource {
             override suspend fun index(cacheToken: String): JsonElement = awaitCancellation()
             override suspend fun page(page: Int, cacheToken: String): JsonElement = awaitCancellation()
@@ -115,6 +118,28 @@ class DiscoveryMapTapViewModelTest {
         vm.openPoint("1::a", fromMap = true)
         assertEquals(PanelDetent.HALF, vm.presentation.detent)
         assertEquals(2, vm.stack.size)
+    }
+
+    /** The place of the trip is of another work than the one kept on the map, and shares its spot. */
+    @Test fun thePlacesOfAListedSpotStayOnTheMap() = runTest(main) {
+        val spot = listOf("2::a", "2::b")
+        val vm = viewModel(
+            catalogue = catalogue.copy(
+                subjects = catalogue.subjects + DiscoverySubject(Anime(2, "W2"), pointIds = spot),
+                points = catalogue.points + listOf("a", "b").map { DiscoveryPoint(2, it, GeoPoint(2.0, 2.0)) },
+                loadedPages = setOf(0, 1),
+            ),
+        )
+        vm.setPinned(listOf(1), true)
+        vm.openPoint("2::a")
+        assertEquals(setOf(1L, 2L), vm.state.value.scope.shownIds)
+
+        vm.openOverlap(spot)
+        assertEquals("they are still there", setOf(1L, 2L), vm.state.value.scope.shownIds)
+        vm.backPanel()
+        assertEquals(DiscoveryPanel.Point("2::a"), vm.stack.last())
+        vm.backPanel()
+        assertEquals(setOf(1L), vm.state.value.scope.shownIds)
     }
 
     @Test fun theListOfEverySpotOpensAtItsTop() = runTest(main) {

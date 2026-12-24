@@ -63,7 +63,7 @@ fun MapHomeScreen(
         BackHandler(isLoweredByBack(d.panel, wide)) { actions.onDetent(PanelDetent.HALF) }
         OpenForTyping(isTyping = panel == DiscoveryPanel.Search && !wide && isKeyboardUp(), actions.onDetent)
         val isLow = isTooLowForButtons(height, wide, LocalDensity.current.fontScale)
-        val layer = layerSlots(LayerContext(ui, actions, subjects, isLow, toast = { toast.value = it }), panel)
+        val layer = layerSlots(LayerContext(ui, actions, subjects, isLow, isBeside = wide, toast = { toast.value = it }), panel)
         val inTrip = if (showsTripRow(d.panel, wide)) ui.selection.selectedPointIds.size else 0
         val slots = savedLayer(holder, panel.key, layer.withTripRow(inTrip, actions.onOpenTrip))
         val onDrag = { actions.mapDragged(d.panel, wide) }

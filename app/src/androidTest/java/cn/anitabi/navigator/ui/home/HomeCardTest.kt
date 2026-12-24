@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.InterceptPlatformTextInput
@@ -23,14 +24,18 @@ import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyChild
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -54,6 +59,7 @@ import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
+import cn.anitabi.navigator.ui.copy.PointCopy
 import cn.anitabi.navigator.ui.copy.ScopeCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.design.Size
@@ -62,6 +68,7 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportSnapshot
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportToken
 import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraCommand
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPoint
 import cn.anitabi.navigator.ui.discovery.rescoped
@@ -69,6 +76,7 @@ import cn.anitabi.navigator.ui.home.HomeFixture.POINTS_PER_SUBJECT
 import cn.anitabi.navigator.ui.home.HomeFixture.fixture
 import cn.anitabi.navigator.ui.home.HomeFixture.id
 import cn.anitabi.navigator.ui.home.HomeFixture.subjects
+import cn.anitabi.navigator.ui.letButtonsSettle
 import cn.anitabi.navigator.ui.search.RemoteWork
 import cn.anitabi.navigator.ui.sheet.SheetStages
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
@@ -181,6 +189,7 @@ class HomeCardTest {
         val harness = HomeHarness(selected = setOf(id(101, 4)))
         show(harness)
         harness.open(DiscoveryPanel.Subject(101))
+        composeRule.letButtonsSettle()
         val button = composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL)
         button.performTouchInput { doubleClick() }
         composeRule.runOnIdle { assertEquals(all, harness.selectedIds) }
@@ -197,6 +206,7 @@ class HomeCardTest {
         val harness = HomeHarness()
         show(harness)
         harness.open(DiscoveryPanel.Subject(101), series = SeriesResult.Found(SeriesGroup(listOf(101, 102))))
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithTag(TestTags.WORK_PIN).performTouchInput { doubleClick() }
         composeRule.runOnIdle { assertEquals(listOf(101L), harness.state.pinnedSubjectIds) }
         composeRule.onNodeWithTag(TestTags.SERIES_PIN_ALL).performTouchInput { doubleClick() }
@@ -205,11 +215,45 @@ class HomeCardTest {
         harness.open(DiscoveryPanel.Point(id(101, 0)))
         val add = composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT)
         add.performTouchInput { doubleClick() }
+        composeRule.runOnIdle { assertEquals("two taps on a row have opened its card", emptySet<String>(), harness.selectedIds) }
+        composeRule.letButtonsSettle()
+        add.performTouchInput { doubleClick() }
         composeRule.runOnIdle { assertEquals(setOf(id(101, 0)), harness.selectedIds) }
         // Whoever has read the new words and taps means them.
         composeRule.mainClock.advanceTimeBy(1_000)
         add.performClick()
         composeRule.runOnIdle { assertEquals(emptySet<String>(), harness.selectedIds) }
+
+        // The plus of a row is the same button.
+        harness.open(DiscoveryPanel.Subject(101))
+        composeRule.onNode(hasContentDescription(PointCopy.ADD) and hasAnyAncestor(hasTestTag(TestTags.pointRow(id(101, 0)))))
+            .performTouchInput { doubleClick() }
+        composeRule.runOnIdle { assertEquals(setOf(id(101, 0)), harness.selectedIds) }
+    }
+
+    /** The next place comes to lie where the first one was, and nothing says which one a second tap took out. */
+    @Test
+    fun aDoubleTapOnACrossTakesOutThatPlaceOnly() {
+        val places = List(4) { id(101, it) }
+        val harness = HomeHarness(selected = places.toSet())
+        show(harness)
+        harness.open(DiscoveryPanel.Trip)
+        val firstRow = hasAnyAncestor(hasTestTag(TestTags.pointRow(places[0])))
+        val spot = composeRule.onNode(hasContentDescription(CommonCopy.REMOVE) and firstRow).getUnclippedBoundsInRoot()
+        val tapThere = {
+            composeRule.onRoot().performTouchInput { click(Offset(((spot.left + spot.right) / 2).toPx(), ((spot.top + spot.bottom) / 2).toPx())) }
+        }
+
+        tapThere()
+        composeRule.runOnIdle { assertEquals(places.drop(1).toSet(), harness.selectedIds) }
+        tapThere()
+        composeRule.runOnIdle {
+            assertEquals("the second tap was for the same place", places.drop(1).toSet(), harness.selectedIds)
+            assertEquals("and opened none", DiscoveryPanel.Trip, harness.state.panel.current)
+        }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        tapThere()
+        composeRule.runOnIdle { assertEquals(places.drop(2).toSet(), harness.selectedIds) }
     }
 
     @Test
@@ -313,6 +357,43 @@ class HomeCardTest {
         harness.open(DiscoveryPanel.Shown)
         composeRule.onNodeWithText(ScopeCopy.EMPTY).assertIsDisplayed()
     }
+
+    /** There the card stays open while the map is moved, as it tells the user to do. */
+    @Test
+    fun besideTheMapTheWorksOfTheAreaFollowTheMap() {
+        val places = HomeFixture.points.map { DiscoveryMapPoint(it.id, it.subjectId, it.coordinate, it.name.orEmpty(), colorArgb = 0) }
+        val farAway = DiscoveryCameraPosition(GeoPoint(60.0, 60.0), zoom = 8f)
+        val harness = HomeHarness(fixture().copy(mapPoints = places, recentSubjectIds = emptyList(), camera = farAway))
+        show(harness, width = 900, height = 420)
+        harness.open(DiscoveryPanel.Shown)
+        composeRule.onNodeWithText(ScopeCopy.EMPTY).assertIsDisplayed()
+
+        composeRule.runOnIdle { harness.state = harness.state.copy(camera = overTheFirstWork) }
+
+        composeRule.onNodeWithText(ScopeCopy.EMPTY).assertDoesNotExist()
+        composeRule.onNodeWithTag(TestTags.shownRow(101)).assertIsDisplayed()
+    }
+
+    /** The button that goes to where the user is leaves a half-open card as it is. */
+    @Test
+    fun theWorksOfTheAreaFollowTheMapToWhereTheUserIs() {
+        val places = HomeFixture.points.map { DiscoveryMapPoint(it.id, it.subjectId, it.coordinate, it.name.orEmpty(), colorArgb = 0) }
+        val farAway = DiscoveryCameraPosition(GeoPoint(60.0, 60.0), zoom = 8f)
+        val harness = HomeHarness(fixture().copy(mapPoints = places, recentSubjectIds = emptyList(), camera = farAway))
+        show(harness)
+        harness.open(DiscoveryPanel.Shown)
+        composeRule.onNodeWithText(ScopeCopy.EMPTY).assertIsDisplayed()
+
+        val there = DiscoveryCameraCommand.Restore(1, overTheFirstWork)
+        composeRule.runOnIdle { harness.state = harness.state.copy(cameraCommand = there) }
+        composeRule.onNodeWithText(ScopeCopy.EMPTY).assertIsDisplayed()
+        composeRule.runOnIdle { harness.state = harness.state.copy(camera = overTheFirstWork, cameraCommand = null) }
+
+        composeRule.onNodeWithText(ScopeCopy.EMPTY).assertDoesNotExist()
+        composeRule.onNodeWithTag(TestTags.shownRow(101)).assertIsDisplayed()
+    }
+
+    private val overTheFirstWork = DiscoveryCameraPosition(HomeFixture.points.first().coordinate, zoom = 8f)
 
     @Test
     fun aHalfOpenCardShowsItsButtonsAndSomeOfItsListInALowWindowToo() {

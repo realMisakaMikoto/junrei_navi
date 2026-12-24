@@ -40,6 +40,7 @@ import cn.anitabi.navigator.ui.design.RowGroup
 import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
+import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.tripCheck
 import cn.anitabi.navigator.ui.home.tripGroups
@@ -63,6 +64,8 @@ internal fun tripLayer(ctx: LayerContext): LayerSlots {
         body = { buttons ->
             val d = ctx.discovery
             val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, ctx.actions.onPanelPresentation)
+            // Once a place is taken out the next one lies under the finger, and the second of two quick taps would hit that.
+            val isMeant = hasSettledOn(ctx.selectedIds)
             LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
                 if (check.count == 0) item(key = "empty") { EmptyNote(TripCopy.EMPTY, rowMotion(), TripCopy.FIND, ctx.actions.onOpenSearch) }
                 buttonsRow(buttons)
@@ -75,10 +78,15 @@ internal fun tripLayer(ctx: LayerContext): LayerSlots {
                         ListRow(
                             title = point.name,
                             subtitle = point.shot,
-                            onClick = { openChosen(ctx, group.anime, point.id) },
+                            onClick = { if (isMeant) openChosen(ctx, group.anime, point.id) },
                             leading = { Thumb(point.imageUrl) },
                             trailing = {
-                                IconAction(Icons.Rounded.Close, CommonCopy.REMOVE, { ctx.actions.onRemoveSelected(point.id) }, tint = LocalAppColors.current.inkMuted)
+                                IconAction(
+                                    Icons.Rounded.Close,
+                                    CommonCopy.REMOVE,
+                                    { if (isMeant) ctx.actions.onRemoveSelected(point.id) },
+                                    tint = LocalAppColors.current.inkMuted,
+                                )
                             },
                             modifier = rowMotion().testTag(TestTags.pointRow(point.id)),
                         )

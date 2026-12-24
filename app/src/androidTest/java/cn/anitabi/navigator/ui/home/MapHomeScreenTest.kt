@@ -27,6 +27,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasParent
@@ -85,6 +86,7 @@ import cn.anitabi.navigator.ui.home.HomeFixture.fixture
 import cn.anitabi.navigator.ui.home.HomeFixture.id
 import cn.anitabi.navigator.ui.home.HomeFixture.points
 import cn.anitabi.navigator.ui.home.layers.GroupHeading
+import cn.anitabi.navigator.ui.letButtonsSettle
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
 import cn.anitabi.navigator.ui.sheet.SheetStages
@@ -127,6 +129,7 @@ class MapHomeScreenTest {
         show(harness)
         composeRule.onNodeWithTag(TestTags.workChip(101)).assertIsDisplayed().performClick()
         composeRule.onNodeWithText(SUBJECT_101).assertIsDisplayed()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).assertIsEnabled().performClick()
         composeRule.runOnIdle { assertEquals(1, harness.addAllRequests) }
     }
@@ -136,6 +139,7 @@ class MapHomeScreenTest {
         val harness = HomeHarness(selected = all + id(102, 0))
         show(harness)
         harness.open(DiscoveryPanel.Subject(101))
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).assert(hasText(WorkCopy.REMOVE_ALL)).assertIsEnabled().performClick()
         composeRule.runOnIdle { assertEquals("the other work stays", setOf(id(102, 0)), harness.selectedIds) }
         composeRule.onNodeWithText(WorkCopy.removedAll(all.size)).assertIsDisplayed()
@@ -155,6 +159,7 @@ class MapHomeScreenTest {
         composeRule.onNodeWithTag(TestTags.TRIP_PLAN).assertIsNotEnabled()
 
         harness.selectedIds = setOf(id(101, 0), id(101, 1))
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithTag(TestTags.TRIP_PLAN).assertIsEnabled().performClick()
         composeRule.runOnIdle { assertEquals(1, harness.planRequests) }
     }
@@ -552,6 +557,9 @@ class MapHomeScreenTest {
         show(harness)
         harness.open(DiscoveryPanel.Point(MISSING_DETAILS))
         composeRule.onNodeWithText(WorkCopy.COULD_NOT_LOAD).assertIsDisplayed()
+        // Nobody knows yet whether there is a picture.
+        composeRule.onNodeWithText(PointCopy.NO_IMAGE).assertDoesNotExist()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT).assertIsEnabled().performClick()
         composeRule.runOnIdle { assertTrue(MISSING_DETAILS in harness.selectedIds) }
         composeRule.onNodeWithText(PointCopy.ADDED).assertIsDisplayed()
@@ -634,8 +642,15 @@ class MapHomeScreenTest {
         row.assertDoesNotExist()
         composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertIsDisplayed()
         handle.performClick()
-        row.performClick()
-        composeRule.runOnIdle { assertEquals(DiscoveryPanel.Trip, harness.state.panel.current) }
+        // The button of the card this row opens lies where the row was.
+        row.performTouchInput { doubleClick() }
+        composeRule.runOnIdle {
+            assertEquals(DiscoveryPanel.Trip, harness.state.panel.current)
+            assertEquals(0, harness.planRequests)
+        }
+        composeRule.letButtonsSettle()
+        composeRule.onNodeWithTag(TestTags.TRIP_PLAN).performClick()
+        composeRule.runOnIdle { assertEquals(1, harness.planRequests) }
     }
 
     @Test fun aLowCardLeavesItsRoomToTheList() {
@@ -652,6 +667,7 @@ class MapHomeScreenTest {
         val harness = HomeHarness()
         show(harness)
         harness.open(DiscoveryPanel.Subject(101))
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithTag(TestTags.WORK_PIN).assert(hasText(ScopeCopy.PIN)).performClick()
         composeRule.onNodeWithTag(TestTags.WORK_PIN).assert(hasText(ScopeCopy.UNPIN))
         composeRule.onNodeWithTag(TestTags.SHEET_CLOSE).performClick()

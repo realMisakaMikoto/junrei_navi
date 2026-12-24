@@ -238,6 +238,14 @@ internal fun homeDataStatus(data: DiscoveryState): HomeDataStatus = when {
     else -> HomeDataStatus.READY
 }
 
+/**
+ * Whether the names and pictures of a work can still come by themselves: they are asked for, or the
+ * update that brings those of every work is under way. Turning the phone ends the first of these for
+ * good, while the other begins once more.
+ */
+internal fun DiscoveryState.isLoadingDetailsOf(subjectId: Long): Boolean =
+    subjectId in loadingSubjectIds || refreshing || paused
+
 /** What the home card can tell about the places around the user. */
 internal sealed interface HomeNearby {
     /** There is no position, and nobody is asking for one right now. */

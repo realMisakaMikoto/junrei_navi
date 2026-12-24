@@ -6,11 +6,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.rowMotion
+import cn.anitabi.navigator.ui.design.takingNoTapAtFirst
 import cn.anitabi.navigator.ui.sheet.LIST_PEEK
 
 /** The buttons for what can be done with all that a layer shows. */
@@ -43,14 +45,19 @@ internal fun isTooLowForButtons(height: Dp, wide: Boolean, fontScale: Float): Bo
 /**
  * A layer with [buttons], which stay below its list and are always at hand there. In a window too
  * low for that [body] is given them to begin its list with, so they leave when the list is moved.
+ * They rest until the tap that opened the layer cannot be the first of two any more.
  */
 internal fun LayerContext.slotsWithButtons(
     header: @Composable ColumnScope.() -> Unit,
     buttons: LayerButtons?,
     body: @Composable ColumnScope.(LayerButtons?) -> Unit,
-): LayerSlots =
-    if (buttons == null || !isLow) LayerSlots(header, { body(this, null) }, buttons)
-    else LayerSlots(header, { body(this, buttons) }, leastBody = BUTTONS_AND_ROW)
+): LayerSlots {
+    val resting: LayerButtons? = buttons?.let { those ->
+        { Column(Modifier.fillMaxWidth().takingNoTapAtFirst()) { those() } }
+    }
+    return if (resting == null || !isLow) LayerSlots(header, { body(this, null) }, resting)
+    else LayerSlots(header, { body(this, resting) }, leastBody = BUTTONS_AND_ROW)
+}
 
 /** The row [buttons] get in the list, where there are any for it. */
 internal fun LazyListScope.buttonsRow(buttons: LayerButtons?) {

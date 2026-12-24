@@ -178,11 +178,12 @@ fun IconAction(icon: ImageVector, contentDescription: String, onClick: () -> Uni
 
 /**
  * Round add/added toggle shown at the end of a spot row. The plus turns into a check as the
- * circle fills with the work's color, and the phone answers with a light tick.
+ * circle fills with the work's color, and the phone answers with a light tick. A double tap adds.
  */
 @Composable
 fun AddToggle(selected: Boolean, color: Color, label: String, onToggle: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
+    val isMeant = hasSettledOn(selected)
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val added by animateFloatAsState(if (selected) 1f else 0f, Motion.control(), label = "added")
@@ -201,8 +202,10 @@ fun AddToggle(selected: Boolean, color: Color, label: String, onToggle: () -> Un
                 indication = LocalIndication.current,
                 role = Role.Checkbox,
                 onValueChange = { now ->
-                    haptics.performHapticFeedback(if (now) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
-                    onToggle()
+                    if (isMeant) {
+                        haptics.performHapticFeedback(if (now) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+                        onToggle()
+                    }
                 },
             )
             .semantics { contentDescription = label },

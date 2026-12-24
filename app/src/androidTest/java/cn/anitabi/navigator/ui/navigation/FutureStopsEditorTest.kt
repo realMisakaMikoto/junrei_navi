@@ -78,6 +78,17 @@ class FutureStopsEditorTest {
         assertEquals(listOf(3, 1, 4), order())
     }
 
+    /** The next stop comes to lie where the first one was, and nothing says which one a second tap took out. */
+    @Test
+    fun twoTapsOnOneSpotTakeOutOneStop() {
+        showEditor(count = 4)
+        tapTwice(CommonCopy.REMOVE, number = 1)
+        assertEquals(listOf(2, 3, 4), order())
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNode(button(CommonCopy.REMOVE, number = 2)).performClick()
+        assertEquals(listOf(3, 4), order())
+    }
+
     private fun showEditor(count: Int, fixedEnd: Int? = null) {
         state = ActiveTourEditUiState(
             isOpen = true,

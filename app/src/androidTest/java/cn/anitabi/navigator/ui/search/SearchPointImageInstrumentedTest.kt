@@ -25,6 +25,7 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.home.HomeActions
 import cn.anitabi.navigator.ui.home.HomeUi
 import cn.anitabi.navigator.ui.home.MapHomeScreen
+import cn.anitabi.navigator.ui.letButtonsSettle
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -117,6 +118,7 @@ class SearchPointImageInstrumentedTest {
             assertTrue("Image recovery must preserve the authored WGS84 position",
                 state.pointsById.getValue(SCOPED_POINT_ID).coordinate == point.coordinate)
         }
+        compose.letButtonsSettle()
         compose.onNodeWithContentDescription(PointCopy.ADD).performClick().assertIsOff()
         compose.runOnIdle { assertEquals(2, toggles) }
     }

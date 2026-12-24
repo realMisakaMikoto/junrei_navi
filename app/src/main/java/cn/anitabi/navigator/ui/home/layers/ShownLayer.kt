@@ -51,8 +51,13 @@ private fun ShownBody(ctx: LayerContext) {
     val d = ctx.discovery
     // Before the map has loaded nobody knows where it stands, and so not which works are around.
     val isMapThere = d.camera != null || d.mapFailed
-    // Worked out once on the way in: choosing a work changes its check, never the row under the finger.
-    val rows = remember(ctx.subjects, isMapThere) { shownRows(d, ctx.subjects) }
+    // The works around are those of where the map has come to rest. A drag folds the card, but beside
+    // the map it stays open, and so it does on the way to where the user is. Below the map the camera
+    // alone tells nothing: it looks at another place whenever the card gets higher or lower.
+    val area = d.camera.takeIf { ctx.isBeside }
+    val isMoving = d.cameraCommand != null
+    // Choosing a work changes its check, never the row under the finger.
+    val rows = remember(ctx.subjects, isMapThere, area, isMoving) { shownRows(d, ctx.subjects) }
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, ctx.actions.onPanelPresentation)
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
         when {

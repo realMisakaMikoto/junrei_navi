@@ -151,6 +151,7 @@ class AppShellInstrumentedTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             awaitHome()
             openSearchedPoint(SyntheticDiscoveryFixture.FIRST_POINT_NAME)
+            composeRule.letButtonsSettle()
             composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT).performClick()
             composeRule.onNodeWithText(PointCopy.ADDED).assertIsDisplayed()
             composeRule.onNodeWithText(TripCopy.pill(1)).assertIsDisplayed()
@@ -202,6 +203,7 @@ class AppShellInstrumentedTest {
             try {
                 rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
                 openSearchedPoint(SyntheticDiscoveryFixture.FIRST_POINT_NAME)
+                composeRule.letButtonsSettle()
                 composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT).performClick()
                 composeRule.onNodeWithText(PointCopy.ADDED).assertIsDisplayed()
                 var selectedOwner: SearchViewModel? = null
@@ -245,6 +247,7 @@ class AppShellInstrumentedTest {
             assertLayer(SyntheticDiscoveryFixture.SUBJECT_NAME)
             clickResult(SyntheticDiscoveryFixture.SECOND_POINT_NAME)
             assertLayer(SyntheticDiscoveryFixture.SECOND_POINT_NAME)
+            composeRule.letButtonsSettle()
             composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT).performClick()
 
             Espresso.pressBack()

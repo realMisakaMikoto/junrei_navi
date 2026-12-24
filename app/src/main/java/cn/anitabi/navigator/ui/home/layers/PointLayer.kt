@@ -60,6 +60,7 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryImageViewer
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.PanelPresentation
 import cn.anitabi.navigator.ui.discovery.namesakesAmong
+import cn.anitabi.navigator.ui.home.isLoadingDetailsOf
 import cn.anitabi.navigator.ui.home.placeLine
 import cn.anitabi.navigator.ui.home.sceneBadge
 import cn.anitabi.navigator.ui.theme.NumericTextStyle
@@ -103,7 +104,8 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?, buttons: LayerB
         val subject = ctx.subjects[point.subjectId]
         val scene = sceneBadge(point)
         buttonsRow(buttons)
-        item(key = "screenshot") {
+        // Before the details of the place are there nobody knows whether it has a picture.
+        if (point.imageUrl != null || point.detailsLoaded) item(key = "screenshot") {
             if (point.imageUrl != null) Screenshot(point.imageUrl, point.displayName, rowMotion(), onClick = { viewer = true })
             else Notice(PointCopy.NO_IMAGE, rowMotion())
         }
@@ -122,7 +124,7 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?, buttons: LayerB
             }
         }
         if (!point.detailsLoaded) item(key = "details") {
-            if (point.subjectId in d.data.loadingSubjectIds) Notice(CommonCopy.LOADING, rowMotion())
+            if (d.data.isLoadingDetailsOf(point.subjectId)) Notice(CommonCopy.LOADING, rowMotion())
             else NoticeAction(WorkCopy.COULD_NOT_LOAD, CommonCopy.RETRY, { actions.onRetryDetails(point.subjectId) }, rowMotion())
         }
         point.description?.takeIf(String::isNotBlank)?.let { text ->

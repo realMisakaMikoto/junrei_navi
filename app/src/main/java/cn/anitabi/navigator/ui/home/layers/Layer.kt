@@ -35,6 +35,8 @@ internal class LayerContext(
     val subjects: Map<Long, DiscoverySubject>,
     /** There is no room for buttons below the list, see [isTooLowForButtons]. */
     val isLow: Boolean = false,
+    /** The card stands beside the map, not over it. */
+    val isBeside: Boolean = false,
     val toast: (String) -> Unit,
 ) {
     val discovery get() = ui.discovery

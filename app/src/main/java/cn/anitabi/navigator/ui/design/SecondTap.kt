@@ -6,6 +6,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
 
 /** The second of two quick taps comes sooner than this, and nobody reads new words and taps on them faster. */
@@ -24,4 +28,18 @@ internal fun hasSettledOn(meaning: Any, comesWithPage: Boolean = false): Boolean
         settled = meaning
     }
     return settled == meaning
+}
+
+/**
+ * Lets no tap through to what has just come up under the finger. The buttons of a card lie where the
+ * last rows of the one before it were, and the second of two taps on such a row would press them.
+ */
+@Composable
+internal fun Modifier.takingNoTapAtFirst(): Modifier {
+    if (hasSettledOn(Unit, comesWithPage = true)) return this
+    return pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach(PointerInputChange::consume)
+        }
+    }
 }
