@@ -399,6 +399,7 @@ class ExternalNavigationService : Service() {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 // A service that was not allowed to the foreground showed it as an ordinary notification.
                 notificationManager().cancel(NOTIFICATION_ID)
+                notices.takeDown()
             }
         }
     }
@@ -458,6 +459,7 @@ class ExternalNavigationService : Service() {
             val notice = ExternalNotice(trip?.plan, trip?.progress, text)
             startForeground(NOTIFICATION_ID, notification(notice))
             notices.isUp(notice)
+            serviceScope.launch { notices.uncoverNewer(notice) }
         },
         onFailure = {},
     )

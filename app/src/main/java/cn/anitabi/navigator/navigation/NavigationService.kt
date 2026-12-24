@@ -44,8 +44,7 @@ class NavigationService : Service() {
     private val planningClock by lazy { PlanningClock(Clock.systemDefaultZone(), container.territoryClassifier::classify) }
     private val locationUpdates by lazy { NavigationLocationUpdates(this, ::onFix) }
     private val notices = NoticeBoard<NavigationNotice> { notice ->
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(NOTIFICATION_ID, navigationNotification(this, notice))
+        notificationManager().notify(NOTIFICATION_ID, navigationNotification(this, notice))
     }
     private var plan: TourPlan? = null
     private var engine: NavigationEngine? = null
@@ -72,6 +71,9 @@ class NavigationService : Service() {
     /** The newest command. Stopping by it leaves the service up when another one is already on its way. */
     private var lastStartId = 0
 
+    /** Whether that came from Android itself, which had ended the app and starts what was running again. */
+    private var isRestart = false
+
     private var pendingReload: PendingReload? = null
 
     override fun onCreate() {
@@ -82,6 +84,7 @@ class NavigationService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
+        isRestart = intent?.action == null
         when (intent?.action) {
             ACTION_STOP -> stopNavigation()
             ACTION_MANUAL_ARRIVAL -> processUpdate(engine?.manualArrival())
@@ -138,6 +141,8 @@ class NavigationService : Service() {
         heldTourId?.let { container.tourRepository.clearRuntimeProgress(it) }
         NavigationRuntime.update { navigationRuntimeAfterServiceEnded(it, heldTourId) }
         serviceScope.cancel()
+        // It would go on telling the way of a trip that nobody follows any more.
+        notificationManager().cancel(NOTIFICATION_ID)
         super.onDestroy()
     }
 
@@ -211,6 +216,7 @@ class NavigationService : Service() {
             promote = {
                 startForeground(NOTIFICATION_ID, navigationNotification(this, notice))
                 notices.isUp(notice)
+                serviceScope.launch { notices.uncoverNewer(notice) }
             },
             onFailure = { stopAfterForegroundPromotionFailure(isAllowed) },
         )
@@ -665,6 +671,7 @@ class NavigationService : Service() {
 
     private fun leaveForeground() {
         stopForeground(STOP_FOREGROUND_REMOVE)
+        notices.takeDown()
         stopSelf(lastStartId)
     }
 
@@ -679,8 +686,19 @@ class NavigationService : Service() {
         NavigationRuntime.update {
             navigationRuntimeAfterForegroundPromotionFailure(it, message, needsLocationPermission = !isAllowed)
         }
-        leaveForeground()
+        if (isRestart) leaveWithWayBack() else leaveForeground()
     }
+
+    /** The user is in another app and would not notice that guidance is gone. */
+    private fun leaveWithWayBack() {
+        val generation = navigationGeneration
+        cleanupJob = serviceScope.launch {
+            NavigationRestoreReceiver.offerWayBack(this@NavigationService)
+            if (generation == navigationGeneration) leaveForeground()
+        }
+    }
+
+    private fun notificationManager() = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     companion object {
         const val ACTION_START = "cn.anitabi.navigator.navigation.START"

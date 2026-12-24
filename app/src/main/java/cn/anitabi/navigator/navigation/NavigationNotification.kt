@@ -7,17 +7,21 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import cn.anitabi.navigator.R
 import cn.anitabi.navigator.ui.copy.NavigationCopy
+import kotlinx.coroutines.delay
 
 private const val REQUEST_APP = 0
 private const val REQUEST_STOP = 1
 private const val REQUEST_LEAVE_STOP = 2
+
+/** By then the notification of the foreground call is up, also on a phone that is busy. */
+private const val BROUGHT_UP_MILLIS = 1_000L
 
 /**
  * Has [post] show what is new, and leaves alone what is up already: guidance has something to say
  * every second, and mostly it is the same.
  */
 internal class NoticeBoard<T : Any>(private val post: (T) -> Unit) {
-    /** What the notification says now; null before there was one. */
+    /** What the notification says now; null while there is none. */
     var shown: T? = null
         private set
 
@@ -30,6 +34,20 @@ internal class NoticeBoard<T : Any>(private val post: (T) -> Unit) {
     /** [notice] came up in another way: with the call that brings a service to the foreground. */
     fun isUp(notice: T) {
         shown = notice
+    }
+
+    /**
+     * Belongs to [isUp]. Android puts up what a service came to the foreground with on its own time,
+     * and that can be over something newer. So whatever is newer than [brought] is shown once more.
+     */
+    suspend fun uncoverNewer(brought: T) {
+        delay(BROUGHT_UP_MILLIS)
+        shown?.takeIf { it != brought }?.let(post)
+    }
+
+    /** The notification is gone. */
+    fun takeDown() {
+        shown = null
     }
 }
 

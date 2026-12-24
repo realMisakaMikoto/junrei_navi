@@ -15,12 +15,18 @@ import cn.anitabi.navigator.ui.navigation.PlaceClock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The notification says what is ahead, so that nobody has to open the app for it. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class NavigationNoticeTest {
     private val tokyo = ZoneId.of("Asia/Tokyo")
     private val phoneThere = PlaceClock(tokyo) { tokyo }
@@ -60,16 +66,16 @@ class NavigationNoticeTest {
     }
 
     @Test
-    fun `after the last turn the place is ahead, also while that turn is still being made`() {
-        val lastTurn = Guidance(TurnKind.ARRIVE, "向左转", distanceMeters = 60.0, isInstructionAhead = false)
-        assertEquals("60 米后到达 神社", road.noticeAt(0, guidance = lastTurn).title)
-    }
-
-    @Test
     fun `what Google writes below a turn does not follow it into the title`() {
         val roadworks = left.copy(instruction = "${left.instruction}\n前方施工")
         assertEquals("120 米后向左转，进入中山路", road.noticeAt(0, guidance = roadworks).title)
         assertEquals("向左转，进入中山路", road.noticeAt(0, guidance = roadworks.copy(distanceMeters = null)).title)
+    }
+
+    @Test
+    fun `after the last turn the place is ahead, also while that turn is still being made`() {
+        val lastTurn = Guidance(TurnKind.ARRIVE, "向左转", distanceMeters = 60.0, isInstructionAhead = false)
+        assertEquals("60 米后到达 神社", road.noticeAt(0, guidance = lastTurn).title)
     }
 
     @Test
@@ -275,6 +281,47 @@ class NavigationNoticeTest {
         board.show(NavigationNotice("右转"))
         board.show(NavigationNotice("左转"))
         assertEquals(listOf("左转", "右转", "左转"), posted)
+    }
+
+    /** Android shows the notification a service came to the foreground with on its own time, at times over a newer one. */
+    @Test
+    fun `what is newer than the notification of the foreground call is put up once more`() = runTest {
+        val posted = mutableListOf<String>()
+        val board = NoticeBoard<NavigationNotice> { posted += it.title }
+        val brought = NavigationNotice("准备")
+
+        board.isUp(brought)
+        backgroundScope.launch { board.uncoverNewer(brought) }
+        board.show(NavigationNotice("左转"))
+        board.show(NavigationNotice("右转"))
+        advanceTimeBy(1.minutes)
+        assertEquals(listOf("左转", "右转", "右转"), posted)
+    }
+
+    @Test
+    fun `nothing is put up again when nothing newer was said, or when the notification is gone`() = runTest {
+        val posted = mutableListOf<String>()
+        val brought = NavigationNotice("准备")
+        fun boardAtTheFront() = NoticeBoard<NavigationNotice> { posted += it.title }.also { board ->
+            board.isUp(brought)
+            backgroundScope.launch { board.uncoverNewer(brought) }
+        }
+
+        boardAtTheFront()
+        boardAtTheFront().takeDown()
+        advanceTimeBy(1.minutes)
+        assertEquals(emptyList<String>(), posted)
+    }
+
+    @Test
+    fun `a notification that was taken down is put up again though it says the same`() {
+        val posted = mutableListOf<String>()
+        val board = NoticeBoard<NavigationNotice> { posted += it.title }
+
+        board.show(NavigationNotice("左转"))
+        board.takeDown()
+        board.show(NavigationNotice("左转"))
+        assertEquals(listOf("左转", "左转"), posted)
     }
 
     private fun TourPlan.noticeAt(
