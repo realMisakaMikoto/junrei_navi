@@ -118,6 +118,7 @@ class NavigationNoticeTest {
     fun `opened it has room for all that is said, also for a long name of a place`() {
         val byRoad = road.noticeAt(0, guidance = left)
         assertEquals(byRoad.closed, byRoad.opened)
+        assertEquals(byRoad.title, byRoad.openedTitle)
 
         val toTheStation = byTrain.noticeAt(0)
         assertEquals("${toTheStation.words}\n${toTheStation.text}", toTheStation.opened)
@@ -129,11 +130,12 @@ class NavigationNoticeTest {
         val longTurn = left.copy(instruction = "向左转，进入中山北路四段高架桥下的辅路")
         val byRoad = road.noticeAt(0, guidance = longTurn)
         assertEquals("120 米后向左转，进入中山北路四段高架桥下的辅路", byRoad.title)
-        assertEquals(listOf(byRoad.title, byRoad.text), byRoad.opened?.lines())
         assertEquals("closed it says where that leads", byRoad.text, byRoad.closed)
+        assertEquals("nothing is said twice", byRoad.text, byRoad.openedTitle)
+        assertEquals(byRoad.title, byRoad.opened)
 
         val withProblem = road.noticeAt(0, guidance = longTurn, problem = NavigationMessageCopy.REROUTE_FAILED)
-        assertEquals(listOf(NavigationMessageCopy.REROUTE_FAILED, byRoad.title, byRoad.text), withProblem.opened?.lines())
+        assertEquals(listOf(NavigationMessageCopy.REROUTE_FAILED, byRoad.title), withProblem.opened?.lines())
     }
 
     @Test

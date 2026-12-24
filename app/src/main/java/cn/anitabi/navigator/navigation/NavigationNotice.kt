@@ -39,9 +39,17 @@ internal data class NavigationNotice(
     /** What stands under the title of the closed notification, which cuts a long name off. */
     val closed: String? get() = problem ?: text
 
-    /** What stands under the title of the opened notification, which has one line on many phones: a longer one is told whole here. */
-    val opened: String? get() =
-        listOfNotNull(problem, title.takeIf { it.length > TITLE_LINE }, words, text).joinToString("\n").ifEmpty { null }
+    /** A title has one line on many phones, also in the opened notification. One that is longer changes places with [text] there. */
+    private val isTitleCutOff: Boolean get() = text != null && title.length > TITLE_LINE
+
+    /** The title of the opened notification. */
+    val openedTitle: String get() = text?.takeIf { isTitleCutOff } ?: title
+
+    /** What stands under [openedTitle]. */
+    val opened: String? get() {
+        val parts = if (isTitleCutOff) listOfNotNull(problem, title, words) else listOfNotNull(problem, words, text)
+        return parts.joinToString("\n").ifEmpty { null }
+    }
 
     private companion object {
         /** So many Chinese characters fit into the title at the usual size of text. */
