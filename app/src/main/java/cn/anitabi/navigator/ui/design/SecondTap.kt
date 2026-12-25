@@ -71,8 +71,9 @@ internal fun Modifier.takingNoSecondTap(taps: SecondTaps): Modifier =
     pointerInput(taps) { onEveryEvent { if (taps.isSecond) it.holdBackDowns() } }
 
 /** Hands every event to [act] before anything below gets it. */
-private suspend fun PointerInputScope.onEveryEvent(act: (PointerEvent) -> Unit) =
+private suspend fun PointerInputScope.onEveryEvent(act: (PointerEvent) -> Unit) {
     awaitPointerEventScope { while (true) act(awaitPointerEvent(PointerEventPass.Initial)) }
+}
 
 /** The finger that comes down while no other one lies there. */
 private fun PointerEvent.firstDown(): PointerInputChange? =
