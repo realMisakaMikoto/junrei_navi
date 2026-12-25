@@ -66,6 +66,22 @@ class NavigationServiceRulesTest {
     }
 
     @Test
+    fun `a look for a route is given up at the next place, and on the next ride unless it leads to a start left out`() {
+        val byTrain = testTrip(TravelMode.TRANSIT, walkLeg(), rideLeg(ride("L1")), walkLeg(to = "a"))
+        val onFoot = byTrain.updateAt(0, NavigationState.NAVIGATING)
+
+        assertFalse(endsLook(byTrain, onFoot.progress, onFoot))
+        assertTrue(endsLook(byTrain, onFoot.progress, byTrain.updateAt(2, NavigationState.DWELLING, reached = setOf("a"))))
+        val boarded = byTrain.updateAt(1, NavigationState.NAVIGATING).copy(hasBoarded = true)
+        assertTrue(endsLook(byTrain, onFoot.progress, boarded))
+
+        val start = PilgrimagePoint("start", "start", requireNotNull(byTrain.initialStart))
+        val fromAPlace = byTrain.copy(selectedPoints = listOf(start) + byTrain.selectedPoints, orderedPoints = listOf(start) + byTrain.orderedPoints)
+        val leftOut = onFoot.progress.copy(isStartAStop = true)
+        assertFalse(endsLook(fromAPlace, leftOut, boarded.copy(progress = boarded.progress.copy(isStartAStop = true))))
+    }
+
+    @Test
     fun `only after leaving a road route the places left may be sorted again, and not against the user`() {
         val start = PilgrimagePoint("start", "start", requireNotNull(trip.initialStart))
         val fromAPlace = trip.copy(selectedPoints = listOf(start) + trip.selectedPoints, orderedPoints = listOf(start) + trip.orderedPoints)

@@ -342,9 +342,7 @@ class NavigationService : Service() {
     private fun processUpdate(update: NavigationUpdate?, expectedGeneration: Long = navigationGeneration) {
         if (stopping || expectedGeneration != navigationGeneration || update == null) return
         val currentPlan = plan ?: return
-        // A route looked up before a place was reached, or before anybody saw where the trip began, leads
-        // through other places. And no other is asked for as long as somebody waits for that one.
-        if (update.progress.completedPointIds != lastSavedProgress?.completedPointIds) reroute?.cancel()
+        if (endsLook(currentPlan, lastSavedProgress, update)) reroute?.cancel()
         container.tourRepository.noteRuntimeProgress(update.progress)
         val sentence = navigationSentence(currentPlan, update)
         failedReroute = failedReroute?.takeIf { isStillWithoutNewRoute(currentPlan, it, update.progress) }
@@ -556,6 +554,7 @@ class NavigationService : Service() {
                 update.progress,
                 update.targetPointId,
                 nowEpochMillis = System.currentTimeMillis(),
+                boarding = update.boarding,
             )
         ) return
         val occasion = TransitRefreshPolicy.occasion(currentPlan, update.progress)

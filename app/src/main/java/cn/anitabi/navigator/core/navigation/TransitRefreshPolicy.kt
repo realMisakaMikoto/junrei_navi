@@ -36,6 +36,7 @@ object TransitRefreshPolicy {
         progress: NavigationProgress,
         targetPointId: String?,
         nowEpochMillis: Long = System.currentTimeMillis(),
+        boarding: Boarding = Boarding.UNKNOWN,
     ): Boolean {
         // After the last place only the start can be left, and the trip is taken up again to get there.
         if (plan.mode != TravelMode.TRANSIT || plan.isRouteUsedUp(progress)) return false
@@ -43,7 +44,7 @@ object TransitRefreshPolicy {
         // A stay reopened after the app was closed has no leg to its place, and the way on from
         // there was planned when it was reopened, not for when it ends.
         val completedPilgrimageStop = progress.state == NavigationState.NEXT_STOP &&
-            (targetPointId != null || progress.legIndex < 0)
+            (targetPointId != null || progress.legIndex < 0) && boarding != Boarding.ABOARD
         val cancelledLeg = progress.state == NavigationState.NAVIGATING && currentLeg?.transit?.cancelled == true
         val nextTransit = plan.legs.getOrNull(progress.legIndex + 1)?.transit
         val missedConnection = progress.state == NavigationState.NEXT_STOP &&

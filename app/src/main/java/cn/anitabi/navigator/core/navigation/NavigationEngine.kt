@@ -55,6 +55,9 @@ class NavigationEngine(
     /** How close the user has surely been to the station of the walk under way since its ride left. Memory only. */
     private var approach: Approach? = null
 
+    /** What the positions said so far about the user and the ride ahead. Kept in memory only. */
+    private var watchedRide: WatchedRide? = null
+
     /** The step whose turn was told last, which can be the one before the step under way. */
     private var toldStep: LegStep? = null
 
@@ -115,17 +118,20 @@ class NavigationEngine(
         val isPrecise = quality == LocationFixQuality.PRECISE
         if (isPrecise) lastPreciseLocation = location
         val shown = ShownFix(location, accuracyMeters)
+        val hasBoarded = isPrecise && watchRideAhead(shown, nowEpochMillis)
         if (progress.state == NavigationState.DWELLING && isPrecise) leaveWhenWalkingAway(location, nowEpochMillis)
-        if (progress.state != NavigationState.NAVIGATING) return snapshot(shown)
+        if (progress.state != NavigationState.NAVIGATING) return snapshot(shown, hasBoarded = hasBoarded)
         lookForStart(shown, isPrecise, blindMillis)
-        boardedLegIndex(shown, seenBefore, nowEpochMillis)?.let { progress = progress.copy(legIndex = it, stepIndex = 0) }
+        (rideTaken() ?: boardedLegIndex(shown, seenBefore, nowEpochMillis))
+            ?.let { progress = progress.copy(legIndex = it, stepIndex = 0) }
         val leg = currentLeg() ?: return complete(shown)
         val hasLeftRoute = isPrecise && followRoute(location, leg, nowEpochMillis)
         if (leg.isReachedAt(location, isPrecise)) {
             arrivedByTimetable = false
             progress = progress.copy(state = NavigationState.ARRIVING, offRouteSinceEpochMillis = null)
         }
-        return snapshot(shown, requestReroute = isPrecise && needsWayToStart(nowEpochMillis) || hasLeftRoute)
+        val requestReroute = isPrecise && needsWayToStart(nowEpochMillis) || hasLeftRoute
+        return snapshot(shown, requestReroute, hasBoarded)
     }
 
     /**
@@ -220,7 +226,7 @@ class NavigationEngine(
                 if (nowEpochMillis >= (progress.dwellingUntilEpochMillis ?: nowEpochMillis)) progress.withLegBehind() else progress
             }
             NavigationState.NEXT_STOP -> {
-                val nextLegIndex = progress.legIndex + 1
+                val nextLegIndex = rideTaken() ?: (progress.legIndex + 1)
                 if (nextLegIndex >= plan.legs.size) {
                     progress.copy(legIndex = plan.legs.lastIndex.coerceAtLeast(0)).withLegBehind()
                 } else {
@@ -360,6 +366,37 @@ class NavigationEngine(
         return distance - fix.accuracyMeters - closest >= LEFT_STATION_METERS
     }
 
+    /** The leg of the ride under way, or of the next one before the next place. */
+    private fun rideAhead(): Int? {
+        val first = plan.legAhead(progress).coerceAtLeast(0)
+        return plan.wayFrom(first).indexOfFirst { it.transit != null }.takeIf { it >= 0 }?.let { first + it }
+    }
+
+    /** What is known of the user and [rideAhead]; what was known of the ride before it says nothing any more. */
+    private fun watchOfRideAhead(): WatchedRide? = watchedRide?.takeIf { it.legIndex == rideAhead() }
+
+    /** Follows the user around the station of [rideAhead], also during a stay beside it. True when this [fix] puts them on the ride. */
+    private fun watchRideAhead(fix: ShownFix, nowEpochMillis: Long): Boolean {
+        val legIndex = rideAhead() ?: return false
+        val before = watchOfRideAhead()?.watch ?: StationWatch()
+        val distance = TourOptimizer.haversineMeters(fix.coordinate, plan.legs[legIndex].from)
+        val after = before.seenAt(distance, fix.accuracyMeters, isAlongRide(legIndex, fix.coordinate), nowEpochMillis)
+        watchedRide = WatchedRide(legIndex, after)
+        return after.hasLeft && !before.hasLeft
+    }
+
+    /** Whether the ride comes past [location]. Around its first station that means in the direction it leaves. */
+    private fun isAlongRide(legIndex: Int, location: GeoPoint): Boolean {
+        val place = lineOf(legIndex).locate(location) ?: return false
+        return place.offsetMeters <= minOf(place.alongMeters, STATION_RADIUS_METERS)
+    }
+
+    /** The next ride, once the user is on it while guidance is still at the stay or the walk before it. */
+    private fun rideTaken(): Int? = watchOfRideAhead()?.takeIf { it.watch.hasLeft && it.legIndex > progress.legIndex }?.legIndex
+
+    private fun boarding(): Boarding =
+        if (watchOfRideAhead()?.watch?.hasLeft == true) Boarding.ABOARD else Boarding.UNKNOWN
+
     /**
      * The walk to a ride is over once the ride leaves, if the user was last seen at its station.
      * When no position has come for a while, as underground, the timetable is all there is, and
@@ -441,7 +478,7 @@ class NavigationEngine(
     }
 
     /** [shown] is the fix this update puts on the map; without one the position stays where it was. */
-    private fun snapshot(shown: ShownFix? = null, requestReroute: Boolean = false): NavigationUpdate {
+    private fun snapshot(shown: ShownFix? = null, requestReroute: Boolean = false, hasBoarded: Boolean = false): NavigationUpdate {
         val leg = currentLeg()
         val onRoute = routePosition()
         val legLeft = leg?.let { legMetersLeft(it, onRoute) } ?: 0.0
@@ -463,6 +500,8 @@ class NavigationEngine(
             guidance = guidance,
             routePosition = onRoute,
             hasOldTimes = hasOldTimes,
+            boarding = boarding(),
+            hasBoarded = hasBoarded,
         )
     }
 
@@ -565,6 +604,8 @@ class NavigationEngine(
 
     private data class Approach(val legIndex: Int, val closestMeters: Double)
 
+    private data class WatchedRide(val legIndex: Int, val watch: StationWatch)
+
     private data class LegStep(val legIndex: Int, val stepIndex: Int)
 
     companion object {
@@ -607,6 +648,9 @@ data class NavigationUpdate(
     val routePosition: RoutePosition? = null,
     /** The rides of the route are gone and no others were found, so no clock moves the trip on. */
     val hasOldTimes: Boolean = false,
+    val boarding: Boarding = Boarding.UNKNOWN,
+    /** With this position the user turned out to be on the next ride. */
+    val hasBoarded: Boolean = false,
 )
 
 /** The next thing to do on a road. */

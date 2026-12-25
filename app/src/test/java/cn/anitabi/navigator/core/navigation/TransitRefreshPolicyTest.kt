@@ -315,6 +315,15 @@ class TransitRefreshPolicyTest {
     }
 
     @Test
+    fun `whoever is on the next ride already when the stay ends needs no new route`() {
+        val leaving = NavigationProgress(dayOut.id, legIndex = 2, state = NavigationState.NEXT_STOP, completedPointIds = setOf("shrine"))
+        fun isAskedFor(boarding: Boarding) = TransitRefreshPolicy.shouldRefresh(dayOut, leaving, targetPointId = "shrine", NOW, boarding)
+
+        assertTrue(isAskedFor(Boarding.UNKNOWN))
+        assertFalse(isAskedFor(Boarding.ABOARD))
+    }
+
+    @Test
     fun `at the end of the route there is nothing to refresh when the start is still to come`() {
         val plan = transitPlan(cancelled = false).let { plan ->
             val start = PilgrimagePoint("start", "Start", plan.legs.first().from)

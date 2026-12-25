@@ -59,6 +59,16 @@ internal fun isStillWithoutNewRoute(plan: TourPlan, failedAt: NavigationProgress
     else -> now.offRouteSinceEpochMillis != null
 }
 
+/**
+ * Whether a route that is being looked up is no longer wanted after [update]. One looked up before a
+ * place was reached, or before anybody saw where the trip began, leads through other places; one that
+ * leads to a station is no use on the ride from there, unless it leads on to a start left out. And no
+ * other is asked for as long as somebody waits for that one.
+ */
+internal fun endsLook(plan: TourPlan, before: NavigationProgress?, update: NavigationUpdate): Boolean =
+    update.progress.completedPointIds != before?.completedPointIds ||
+        update.hasBoarded && plan.startLeftOut(update.progress) == null
+
 /** The leg the user is on, or the next one once they have finished it. */
 private val NavigationProgress.partOfTheWay: Int
     get() = if (state == NavigationState.ARRIVING || state == NavigationState.NEXT_STOP) legIndex + 1 else legIndex
