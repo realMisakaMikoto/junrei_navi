@@ -4,6 +4,9 @@ import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.continueAfterVisitedStops
+import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.core.model.withVisitedStopsFirst
 
 /** Stored in one of these, a trip is taken up again by itself when the app is next opened. */
 val UNDER_WAY_STATES: Set<NavigationState> = setOf(
@@ -36,6 +39,16 @@ fun TourPlan.stoppedAt(progress: NavigationProgress): NavigationProgress = when 
             offRouteSinceEpochMillis = null,
         )
     }
+}
+
+/**
+ * The trip for a map app once its way could not be planned here, and how far it is there. It is
+ * stopped first: a stay it was in is over with that, and the next place is not taken for that one.
+ */
+fun TourPlan.continuedInMapApp(progress: NavigationProgress): Pair<TourPlan, NavigationProgress> {
+    val stopped = stoppedAt(progress)
+    val trip = withVisitedStopsFirst(stopped).forExternalMap()
+    return trip to trip.continueAfterVisitedStops(stopped)
 }
 
 /** The place the user was just told they are at. It is ticked off a moment later, when the stay begins. */

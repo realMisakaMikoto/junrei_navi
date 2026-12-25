@@ -11,11 +11,9 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.continueAfterVisitedStops
-import cn.anitabi.navigator.core.model.forExternalMap
-import cn.anitabi.navigator.core.model.withVisitedStopsFirst
 import cn.anitabi.navigator.core.navigation.ExternalTripState
 import cn.anitabi.navigator.core.navigation.UNDER_WAY_STATES
+import cn.anitabi.navigator.core.navigation.continuedInMapApp
 import cn.anitabi.navigator.core.navigation.hasWayLeft
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.routing.TourPlanner
@@ -148,8 +146,7 @@ class NavigationViewModel(
         val plan = current.plan?.takeIf { current.offersExternalMap } ?: return
         viewModelScope.launch {
             try {
-                val external = plan.withVisitedStopsFirst(progress).forExternalMap()
-                val continued = external.continueAfterVisitedStops(progress)
+                val (external, continued) = plan.continuedInMapApp(progress)
                 val kept = storingStep { repository.save(external, continued) }
                 NavigationRuntime.update { externalTripRuntime(it, kept, ExternalTripState(continued), isRunning = false) }
                 start(kept)

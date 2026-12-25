@@ -57,6 +57,27 @@ class NavigationRecoveryTest {
     }
 
     @Test
+    fun `a map app leads to the next place when the way on from a stay could not be planned`() {
+        // The app was started again during the stay at a, so no route is known, and none was found.
+        val staying = NavigationProgress(
+            "trip", completedPointIds = setOf("a"), state = NavigationState.DWELLING, dwellingUntilEpochMillis = 900L,
+        )
+        val stayIsOver = staying.copy(state = NavigationState.NEXT_STOP, dwellingUntilEpochMillis = null)
+
+        listOf(listOf("a", "b"), listOf("a", "b", "c")).forEach { places ->
+            listOf(staying, stayIsOver).forEach { reached ->
+                val (external, continued) = trip(EndPolicy.OPEN, places).continuedInMapApp(reached)
+                val engine = ExternalMapEngine(external)
+                val opened = engine.onTick(engine.start(ExternalTripState(continued)), 2_000L, 2_000L).progress
+
+                assertEquals("$places $reached", NavigationState.NAVIGATING, opened.state)
+                assertEquals("$places $reached", "b", external.legs[opened.legIndex].destinationPointId)
+                assertEquals("$places $reached", setOf("a"), opened.completedPointIds)
+            }
+        }
+    }
+
+    @Test
     fun `a place the user was just told they are at counts, although its stay has not begun`() {
         val trip = trip(EndPolicy.OPEN).copy(legs = listOf(leg(to = "a"), leg(to = "b")))
         val arriving = NavigationProgress(tourId = trip.id, legIndex = 0, state = NavigationState.ARRIVING)
@@ -111,8 +132,8 @@ class NavigationRecoveryTest {
         distanceMeters = 0.0, durationSeconds = 0.0, source = "TEST_ONLY", destinationPointId = to,
     )
 
-    private fun trip(endPolicy: EndPolicy): TourPlan {
-        val places = listOf("a", "b").map { PilgrimagePoint(it, it, GeoPoint(35.0, 139.0)) }
+    private fun trip(endPolicy: EndPolicy, ids: List<String> = listOf("a", "b")): TourPlan {
+        val places = ids.map { PilgrimagePoint(it, it, GeoPoint(35.0, 139.0)) }
         return TourPlan(
             id = "trip", anime = Anime(1, "作品"), selectedPoints = places, orderedPoints = places, legs = emptyList(),
             mode = TravelMode.WALK, objective = RouteObjective.FASTEST, endPolicy = endPolicy, estimatedDurationSeconds = 0.0,
