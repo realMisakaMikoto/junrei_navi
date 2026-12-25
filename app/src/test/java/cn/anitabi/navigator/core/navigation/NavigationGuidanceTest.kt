@@ -139,6 +139,28 @@ class NavigationGuidanceTest {
         }
     }
 
+    /** Positions stray by some metres, and right behind a corner that can be to the wrong side of it. */
+    @Test
+    fun `a turn made before the trip was changed is not told again after it`() {
+        listOf(MapProvider.GOOGLE, MapProvider.AMAP).forEach { provider ->
+            val turns = if (provider == MapProvider.GOOGLE) listOf(null, TurnKind.RIGHT, TurnKind.LEFT) else listOf(TurnKind.RIGHT, TurnKind.LEFT, null)
+            fun toldAfter(before: NavigationEngine): TurnKind? {
+                val changed = NavigationEngine(plan(provider, turns, next = point("c", GeoPoint(0.006, 0.004))), before.progress)
+                changed.takeOverFrom(before)
+                changed.onTick(2_000L)
+                return changed.onLocation(GeoPoint(0.00188, 0.0), 3_000L).guidance?.turn
+            }
+
+            val behindTheCorner = engineFor(provider, *turns.toTypedArray()).also { it.onLocation(GeoPoint(0.002, 0.00007), 1_000L) }
+            assertEquals("$provider", 1, behindTheCorner.progress.stepIndex)
+            assertEquals("$provider", TurnKind.LEFT, toldAfter(behindTheCorner))
+            val stillBefore = engineFor(provider, *turns.toTypedArray()).also { it.onLocation(GeoPoint(0.0018, 0.0), 1_000L) }
+            assertEquals("$provider", TurnKind.RIGHT, toldAfter(stillBefore))
+            val otherTurns = engineFor(provider, null, TurnKind.STRAIGHT, null).also { it.onLocation(GeoPoint(0.002, 0.00007), 1_000L) }
+            assertEquals("$provider: that was another way", TurnKind.RIGHT, toldAfter(otherTurns))
+        }
+    }
+
     @Test
     fun `without a position the last step is not told as a turn being made`() {
         val onLastStep = NavigationProgress("tour", state = NavigationState.NAVIGATING, stepIndex = 2)

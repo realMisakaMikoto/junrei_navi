@@ -191,6 +191,7 @@ class NavigationService : Service() {
         val previousCleanup = cleanupJob
         val previousLoad = loadJob
         previousLoad?.cancel()
+        val engineBefore = engine.takeIf { isSameTrip }
         val previousReroute = stopGuiding()
         plan = null
         lastSavedProgress = null
@@ -205,7 +206,7 @@ class NavigationService : Service() {
             pendingSave?.join()
             if (generation != navigationGeneration) return@launch
             putAwayOtherTrips(container.tourRepository, activeTourId)
-            loadAndStart(activeTourId, generation)
+            loadAndStart(activeTourId, generation, engineBefore)
             if (isRouteAwaited && generation == navigationGeneration) refreshTransitRoute()
         }
     }
@@ -248,7 +249,7 @@ class NavigationService : Service() {
         return isPromoted && isAllowed
     }
 
-    private suspend fun loadAndStart(tourId: String, generation: Long) {
+    private suspend fun loadAndStart(tourId: String, generation: Long, engineBefore: NavigationEngine?) {
         try {
             if (generation != navigationGeneration) return
             // How far the last run of this trip was is saved by now, and that is what it goes on from.
@@ -261,7 +262,7 @@ class NavigationService : Service() {
             val ready = container.tourRepository.readyToGuide(saved, hasOldTimes = hasOldTimes, planRest = ::planRemaining)
             if (generation != navigationGeneration) return
             if (ready == null) return showWithoutGuidance(tourId, generation)
-            beginGuidance(ready, generation)
+            beginGuidance(ready, generation, engineBefore)
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
@@ -274,12 +275,13 @@ class NavigationService : Service() {
         }
     }
 
-    private fun beginGuidance(trip: TripToGuide, generation: Long) {
+    private fun beginGuidance(trip: TripToGuide, generation: Long, engineBefore: NavigationEngine?) {
         // Without the location nobody sets out: nothing is said, and no step of the trip is saved.
         AndroidLocationProvider(this).requireLocatable()
         val progress = trip.progress
         container.tourRepository.noteRuntimeProgress(progress)
         val loadedEngine = NavigationEngine(trip.plan, progress, trip.hasOldTimes)
+        engineBefore?.let(loadedEngine::takeOverFrom)
         plan = trip.plan
         engine = loadedEngine
         val firstUpdate = if (progress.state == NavigationState.PLANNED) {

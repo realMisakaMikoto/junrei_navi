@@ -10,9 +10,6 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.routing.TourOptimizer
-import cn.anitabi.navigator.ui.copy.CommonCopy
-import cn.anitabi.navigator.ui.copy.GuidanceCopy
-import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import kotlin.math.max
 
 /**
@@ -271,6 +268,16 @@ class NavigationEngine(
     private fun NavigationProgress.withStartReachedAtTheEnd(): NavigationProgress {
         val start = plan.startLeftOut(this)?.takeIf { legIndex == plan.legs.lastIndex } ?: return this
         return withStartReached(start)
+    }
+
+    /**
+     * Takes the place of [before], after a change of the later stops. That one has seen which turn is
+     * made already, which the stored progress does not tell; it counts as long as the way is the same.
+     */
+    fun takeOverFrom(before: NavigationEngine) {
+        val stepsBefore = before.currentLeg()?.steps ?: return
+        if (stepsBefore != currentLeg()?.steps) return
+        toldStep = before.toldStep?.takeIf { it.legIndex == before.progress.legIndex }?.copy(legIndex = progress.legIndex)
     }
 
     /** The next ride has left without the user, and no other could be found. Where they are on the way stays as it is. */
@@ -542,7 +549,7 @@ class NavigationEngine(
         val remaining = legLeft + plan.legs.drop(progress.legIndex + 1).sumOf(TourLeg::distanceMeters)
         val guidance = leg?.let { guidanceFor(it, onRoute) }
         val told = toldStep?.takeIf { it.legIndex == progress.legIndex }?.stepIndex ?: progress.stepIndex
-        val nearMark = if (isNearTurn(guidance, told)) ":near" else ""
+        val nearMark = if (isNearTurn(guidance, told)) NEAR_TURN_MARK else ""
         return NavigationUpdate(
             progress = progress,
             currentLocation = shown?.coordinate,
@@ -712,59 +719,6 @@ data class NavigationUpdate(
     /** With this position the user turned out to be on the next ride. */
     val hasBoarded: Boolean = false,
 )
-
-/** The next thing to do on a road. */
-data class Guidance(
-    /** Null when the route service named no turn that is known; the words still tell it. */
-    val turn: TurnKind?,
-    val instruction: String,
-    /** How far away it is; null without a position. */
-    val distanceMeters: Double?,
-    /** What follows right after it. */
-    val then: TurnKind? = null,
-    /** False when [instruction] is about a turn the user is already making. */
-    val isInstructionAhead: Boolean = true,
-    /** How long the way is that [instruction] tells up to the turn, as AMap's words do; null when it tells the turn alone. */
-    val wayMeters: Double? = null,
-) {
-    /** The turn in the route service's own words; empty when it has none. */
-    val turnWords: String get() = instructionLines(instruction).firstOrNull().orEmpty()
-
-    /** What else there is to know, as roadworks or the side of the road the place is on. */
-    val moreWords: List<String> get() = instructionLines(instruction).drop(1)
-
-    /** What to do at the turn itself; null when there are only words for the whole way to it. [arrival] tells that the place is reached. */
-    internal fun atTurn(arrival: String): String? = when {
-        turn == TurnKind.ARRIVE -> arrival
-        wayMeters == null && turnWords.isNotEmpty() -> turnWords
-        else -> turn?.let(GuidanceCopy::turn)
-    }
-
-    /**
-     * One sentence for the voice. Words for a whole way hold its length and are right at its
-     * beginning; further on only the turn is still ahead. What else there is to know is on the
-     * screen, and only told with the last turn: then it says where to look for the place.
-     */
-    internal fun spoken(arrival: String = GuidanceCopy.turn(TurnKind.ARRIVE)): String {
-        if (!isInstructionAhead) return onOneLine(instruction)
-        val meters = distanceMeters ?: return turnWords
-        val isWholeWayAhead = wayMeters != null && meters >= wayMeters * WHOLE_WAY_SHARE
-        val what = atTurn(arrival).takeUnless { isWholeWayAhead } ?: return turnWords
-        return if (meters < MIN_ANNOUNCED_DISTANCE_METERS) what else NavigationMessageCopy.inDistance(CommonCopy.distance(meters), what)
-    }
-
-    private companion object {
-        const val MIN_ANNOUNCED_DISTANCE_METERS = 20.0
-        const val WHOLE_WAY_SHARE = 0.8
-    }
-}
-
-/** The lines of what a route service says of a step. The first is what to do; Google writes the rest below it. */
-private fun instructionLines(instruction: String): List<String> =
-    instruction.lines().map(String::trim).filter(String::isNotEmpty)
-
-/** All of what a route service says of a step, for where it stands or is heard as one sentence. */
-internal fun onOneLine(instruction: String): String = instructionLines(instruction).joinToString("，")
 
 /** A position and when it was known, on the clock the engine is driven by. */
 data class TimedLocation(val coordinate: GeoPoint, val atEpochMillis: Long)

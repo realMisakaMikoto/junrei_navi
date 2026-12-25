@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.navigation
 
 import android.os.SystemClock
+import cn.anitabi.navigator.core.navigation.NEAR_TURN_MARK
 import kotlinx.coroutines.delay
 
 /**
@@ -12,9 +13,11 @@ internal class SpokenHints {
         private set
     private var lastText: String? = null
 
+    /** A turn that has come close is told once more, unless that would be the same words again. */
     fun isDue(key: String, isOn: Boolean, text: String? = null): Boolean {
         if (!isOn || key == lastKey) return false
-        val isRepeated = lastKey == null && text != null && text == lastText
+        val isSameHint = lastKey == null || key == lastKey + NEAR_TURN_MARK
+        val isRepeated = isSameHint && text != null && text == lastText
         lastKey = key
         lastText = text
         return !isRepeated

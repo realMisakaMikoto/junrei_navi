@@ -5,6 +5,7 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.NEAR_TURN_MARK
 import cn.anitabi.navigator.core.navigation.NavigationEngine
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -45,6 +46,16 @@ class NavigationVoiceTest {
         voice.speak("已到 神社", "arriving", isNews = true)
 
         assertEquals(listOf("120 米后，右转", "40 米后，右转", "已到 神社"), speech.said)
+    }
+
+    @Test
+    fun `a turn that has come close is told again only in other words`() {
+        voice.speak("沿路步行 55 米左转", "turn 1")
+        voice.speak("沿路步行 55 米左转", "turn 1$NEAR_TURN_MARK")
+        voice.speak("沿路步行 55 米左转", "turn 2")
+        voice.speak("50 米后，左转", "turn 2$NEAR_TURN_MARK")
+
+        assertEquals(listOf("沿路步行 55 米左转", "沿路步行 55 米左转", "50 米后，左转"), speech.said)
     }
 
     @Test
