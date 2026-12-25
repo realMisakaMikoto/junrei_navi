@@ -268,20 +268,22 @@ class ExternalTripInstrumentedTest {
     /** Paused near a place there is no step to take. Going on brings it back, and the second tap must not count the place. */
     @Test
     fun theSecondOfTwoQuickTapsOnGoOnWithAMapAppChangesNothing() = runBlocking {
-        val paused = underWay(MAP_APP_TRIP)
-            .copy(state = NavigationState.ARRIVING, isPaused = true, pausedAtEpochMillis = System.currentTimeMillis())
-        repository.save(plan(MAP_APP_TRIP).copy(externalMap = ExternalMapApp.GOOGLE_MAPS), paused)
+        val atPlace = underWay(MAP_APP_TRIP).copy(state = NavigationState.ARRIVING)
+        val underWayButtons = listOf(ExternalMapCopy.PAUSE, ExternalMapCopy.END, ExternalMapCopy.CONFIRM_ARRIVAL)
+        repository.save(plan(MAP_APP_TRIP).copy(externalMap = ExternalMapApp.GOOGLE_MAPS), atPlace)
         ActivityScenario.launch(MainActivity::class.java).use {
-            await("the paused trip has no notification") { tripButtons() == listOf(ExternalMapCopy.RESUME, ExternalMapCopy.END) }
+            await("the trip is not in the notification") { tripButtons() == underWayButtons }
             delay(SECOND_TAP_MILLIS)
             pressFirstTripButton()
-            await("the trip did not go on") { tripButtons().size == 3 }
+            await("the trip is not paused") { tripButtons() == listOf(ExternalMapCopy.RESUME, ExternalMapCopy.END) }
+            delay(SECOND_TAP_MILLIS)
+            pressFirstTripButton()
+            await("the trip did not go on") { tripButtons() == underWayButtons }
             pressFirstTripButton()
             delay(1_000L)
             assertTrue("the second tap has stopped the trip again", isGuided(MAP_APP_TRIP))
             assertEquals("the second tap has counted the place", setOf(START), repository.get(MAP_APP_TRIP)?.progress?.completedPointIds)
 
-            assertEquals(listOf(ExternalMapCopy.PAUSE, ExternalMapCopy.END, ExternalMapCopy.CONFIRM_ARRIVAL), tripButtons())
             pressFirstTripButton()
             await("a tap of its own does not pause the trip") { repository.get(MAP_APP_TRIP)?.progress?.isPaused == true }
         }
