@@ -412,19 +412,32 @@ class NavigationEngineTest {
     }
 
     @Test
-    fun `with old times the next train is taken up a little after its station, and a short one at its last`() {
+    fun `with old times the next train is taken up a little after its station`() {
         val trip = tripWithWalkToTheStation()
         val longAfter = SECOND_DEPARTURE + 1_800_000L
-        fun legAfterRiding(trip: TourPlan, meters: Int): Int {
-            val engine = NavigationEngine(trip, NavigationProgress(trip.id, state = NavigationState.NAVIGATING), hasOldTimes = true)
-            engine.whileSeenAt(List(30) { northOfTheStation(60) }, longAfter)
-            assertEquals("waiting for it", 1, engine.progress.legIndex)
-            return engine.whileSeenAt(besideTheTracks(from = 60, to = meters, metersPerFix = 40), longAfter + 300_000L).last().legIndex
-        }
-        val short = trip.legs[1].copy(to = northOfTheStation(280), geometry = listOf(trip.legs[1].from, northOfTheStation(280)))
+        val engine = NavigationEngine(trip, NavigationProgress(trip.id, state = NavigationState.NAVIGATING), hasOldTimes = true)
 
-        assertEquals(1, legAfterRiding(trip, meters = 400))
-        assertEquals("off it again", 2, legAfterRiding(trip.copy(legs = listOf(trip.legs[0], short, trip.legs[2])), meters = 280))
+        // At the far end of a long platform, where nobody can tell yet that this is the station.
+        engine.whileSeenAt(List(30) { northOfTheStation(160) }, longAfter)
+        assertEquals("still on the way to it", 0, engine.progress.legIndex)
+        engine.whileSeenAt(besideTheTracks(from = 160, to = 400, metersPerFix = 40), longAfter + 300_000L)
+
+        assertEquals(1, engine.progress.legIndex)
+    }
+
+    @Test
+    fun `with old times a short ride is over at its last station`() {
+        val trip = tripWithWalkToTheStation()
+        val longAfter = SECOND_DEPARTURE + 1_800_000L
+        val short = trip.legs[1].copy(to = northOfTheStation(280), geometry = listOf(trip.legs[1].from, northOfTheStation(280)))
+        val withShortRide = trip.copy(legs = listOf(trip.legs[0], short, trip.legs[2]))
+        val engine = NavigationEngine(withShortRide, NavigationProgress(trip.id, state = NavigationState.NAVIGATING), hasOldTimes = true)
+
+        engine.whileSeenAt(List(30) { northOfTheStation(60) }, longAfter)
+        assertEquals("waiting for it", 1, engine.progress.legIndex)
+        engine.whileSeenAt(besideTheTracks(from = 60, to = 280, metersPerFix = 40), longAfter + 300_000L)
+
+        assertEquals("off it again", 2, engine.progress.legIndex)
     }
 
     @Test

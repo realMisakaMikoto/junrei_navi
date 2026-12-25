@@ -56,8 +56,11 @@ class NavigationEngine(
     /** What the positions said so far about the user and the ride ahead. Kept in memory only. */
     private var watchedRide: WatchedRide? = null
 
-    /** Where and when the user was first seen on the last walk to the next place, while guidance is still before it. Memory only. */
-    private var firstOnLastWalk: TimedLocation? = null
+    /** What the positions said about the walks behind the leg under way. Kept in memory only. */
+    private var walkWatch = WalkWatch()
+
+    /** The corner on the other side of the street that the user has come to, and when. Memory only. */
+    private var cornerAcross: Pair<LegStep, Long>? = null
 
     /** The step whose turn was told last, which can be the one before the step under way. */
     private var toldStep: LegStep? = null
@@ -124,9 +127,9 @@ class NavigationEngine(
         if (progress.state != NavigationState.NAVIGATING) return snapshot(shown, hasBoarded = hasBoarded)
         lookForStart(shown, isPrecise, blindMillis)
         val laterLeg = laterLegIndex(shown, isPrecise, seenBefore, nowEpochMillis)
-        (rideTaken() ?: laterLeg)?.let { progress = progress.copy(legIndex = it, stepIndex = 0) }
+        (rideTaken() ?: laterLeg)?.let { takeUp(it, location) }
         val leg = currentLeg() ?: return complete(shown)
-        val hasLeftRoute = isPrecise && followRoute(location, leg, nowEpochMillis)
+        val hasLeftRoute = isPrecise && followRoute(shown, leg, nowEpochMillis)
         if (leg.isReachedAt(location, isPrecise)) {
             arrivedByTimetable = false
             progress = progress.copy(state = NavigationState.ARRIVING, offRouteSinceEpochMillis = null)
@@ -166,8 +169,9 @@ class NavigationEngine(
     }
 
     /** Moves along the steps and keeps the off-route clock. True when the route should be planned again. */
-    private fun followRoute(location: GeoPoint, leg: TourLeg, nowEpochMillis: Long): Boolean {
-        val reached = advancedStepIndex(location, leg, progress.stepIndex)
+    private fun followRoute(fix: ShownFix, leg: TourLeg, nowEpochMillis: Long): Boolean {
+        val location = fix.coordinate
+        val reached = if (plan.mode == TravelMode.TRANSIT) cornerReached(fix, leg, nowEpochMillis) else advancedStepIndex(location, leg, progress.stepIndex)
         progress = progress.copy(stepIndex = passedStepIndex(leg, reached, nowEpochMillis) ?: reached)
         val isOnRoute = plan.mode == TravelMode.TRANSIT ||
             distanceFromLegMeters(progress.legIndex, location) <= plan.mode.offRouteThresholdMeters()
@@ -331,9 +335,19 @@ class NavigationEngine(
         }
     }
 
+    /** Goes on with a later leg. A walk can be taken up in its middle, with its first corners behind the user. */
+    private fun takeUp(legIndex: Int, location: GeoPoint) {
+        progress = progress.copy(legIndex = legIndex, stepIndex = 0)
+        val walk = plan.legs[legIndex].takeIf { it.transit == null } ?: return
+        val along = lineOf(legIndex).locate(location)?.alongMeters ?: return
+        val step = walk.steps.indices.lastOrNull { walk.steps[it].coordinate != null && alongOfStep(it, walk) <= along } ?: 0
+        progress = progress.copy(stepIndex = step)
+    }
+
     /**
      * The later leg the user is already on, when guidance missed the change to it because GPS is poor
-     * inside stations: a ride, or the walk behind the last one. A chosen place in between is never skipped.
+     * inside stations: a ride, or a walk behind one. A chosen place in between is never skipped, and
+     * whoever is at the next one by now is there, whichever way they came.
      */
     private fun laterLegIndex(fix: ShownFix, isPrecise: Boolean, seenBefore: GeoPoint?, nowEpochMillis: Long): Int? {
         val leg = currentLeg()?.takeIf { plan.mode == TravelMode.TRANSIT } ?: return null
@@ -341,28 +355,20 @@ class NavigationEngine(
         val isOffLeg = distanceFromLegMeters(progress.legIndex, fix.coordinate) > STATION_RADIUS_METERS
         val last = progress.legIndex + plan.wayFrom(progress.legIndex).lastIndex
         val ride = (last downTo progress.legIndex + 1).firstOrNull { isOffLeg && isRidden(it, fix.coordinate, nowEpochMillis, hasSetOff) }
-        val endsByClock = !hasOldTimes && plan.legEndsByTimetable(progress.legIndex)
-        val canBeOnFoot = isPrecise && isOffLeg && hasSetOff && ride == null && !endsByClock
-        return ride ?: walkTakenUp(last, fix, canBeOnFoot, nowEpochMillis)
+        // A rough fix neither tells that somebody is on a walk nor that they are not.
+        if (ride != null || !isPrecise) return ride
+        val endsByClock = leg.transit != null && !hasOldTimes && plan.legEndsByTimetable(progress.legIndex)
+        val isAtPlace = TourOptimizer.haversineMeters(fix.coordinate, plan.legs[last].to) <= ARRIVAL_RADIUS_METERS
+        val canBeOnFoot = isOffLeg && !endsByClock && (hasSetOff || isAtPlace)
+        val walksHere = (progress.legIndex + 1..last).filter { canBeOnFoot && isOnWalk(it, fix.coordinate) }.toSet()
+        walkWatch = walkWatch.after(WalkWatch.Seen(fix.coordinate, fix.accuracyMeters, nowEpochMillis), walksHere)
+        return walkWatch.walkUnderWay(nowEpochMillis)
     }
 
-    /**
-     * The leg at [legIndex], for whoever has got off without being seen near the station, as by an exit
-     * far from it. A ride can come by the place or run beside the way to it, so it takes some seconds
-     * there on foot. To be asked at every position, because the first one is remembered.
-     */
-    private fun walkTakenUp(legIndex: Int, fix: ShownFix, canBeThere: Boolean, nowEpochMillis: Long): Int? {
-        val walk = plan.legs[legIndex].takeIf { canBeThere && it.transit == null && legIndex > progress.legIndex }
-        val isThere = walk != null && LAST_WALK_METERS >=
-            minOf(distanceFromLegMeters(legIndex, fix.coordinate), TourOptimizer.haversineMeters(fix.coordinate, walk.to))
-        val first = firstOnLastWalk?.takeIf { fix.isWalkedToFrom(it, nowEpochMillis) } ?: TimedLocation(fix.coordinate, nowEpochMillis)
-        firstOnLastWalk = first.takeIf { isThere }
-        return legIndex.takeIf { isThere && nowEpochMillis - first.atEpochMillis >= OFF_ROUTE_CONFIRMATION_MILLIS }
+    private fun isOnWalk(legIndex: Int, location: GeoPoint): Boolean {
+        val walk = plan.legs[legIndex].takeIf { it.transit == null } ?: return false
+        return minOf(distanceFromLegMeters(legIndex, location), TourOptimizer.haversineMeters(location, walk.to)) <= BESIDE_WALK_METERS
     }
-
-    private fun ShownFix.isWalkedToFrom(first: TimedLocation, nowEpochMillis: Long): Boolean =
-        TourOptimizer.haversineMeters(first.coordinate, coordinate) - accuracyMeters <=
-            StationWatch.RUNNING_METERS_PER_SECOND * (nowEpochMillis - first.atEpochMillis) / 1_000.0
 
     /**
      * A street can follow the whole line. So being along it only puts somebody on the ride who
@@ -499,20 +505,32 @@ class NavigationEngine(
     }
 
     private fun advancedStepIndex(location: GeoPoint, leg: TourLeg, currentIndex: Int): Int {
-        fun metersTo(index: Int): Double = leg.steps.getOrNull(index)?.coordinate
-            ?.let { TourOptimizer.haversineMeters(location, it) } ?: Double.POSITIVE_INFINITY
-
         var index = currentIndex.coerceIn(0, leg.steps.lastIndex.coerceAtLeast(0))
-        if (plan.mode == TravelMode.TRANSIT) {
-            // A transit trip is not planned again off route, so one missed turn must not hold the rest back.
-            // Of corners close together each is told: the next one waits until the last is no longer nearer.
-            // One across the street can still be a long way ahead, up to a crossing and back.
-            val reach = minOf(STEP_ADVANCE_RADIUS_METERS, metersTo(index))
-            val within = (routePosition() ?: return index).alongMeters + STEP_ADVANCE_RADIUS_METERS
-            return (index + 1..leg.steps.lastIndex).firstOrNull { metersTo(it) <= reach && alongOfStep(it, leg) <= within } ?: index
-        }
-        while (index < leg.steps.lastIndex && metersTo(index + 1) <= STEP_ADVANCE_RADIUS_METERS) index += 1
+        while (index < leg.steps.lastIndex && leg.metersToStep(index + 1, location) <= STEP_ADVANCE_RADIUS_METERS) index += 1
         return index
+    }
+
+    private fun TourLeg.metersToStep(index: Int, location: GeoPoint): Double = steps.getOrNull(index)?.coordinate
+        ?.let { TourOptimizer.haversineMeters(location, it) } ?: Double.POSITIVE_INFINITY
+
+    /**
+     * The step under way on a walk of a transit trip. That trip is not planned again off route, so one
+     * missed turn must not hold the rest back. Of corners close together each is told: the next one
+     * waits until the last is no longer nearer. One across the street can still be a long way ahead, up
+     * to a crossing and back, unless the user has crossed over already: then it is for some seconds
+     * nearer than the side of the street they are taken to be on.
+     */
+    private fun cornerReached(fix: ShownFix, leg: TourLeg, nowEpochMillis: Long): Int {
+        val index = progress.stepIndex.coerceIn(0, leg.steps.lastIndex.coerceAtLeast(0))
+        val place = routePosition() ?: return index
+        val reach = minOf(STEP_ADVANCE_RADIUS_METERS, leg.metersToStep(index, fix.coordinate))
+        val near = (index + 1..leg.steps.lastIndex).filter { leg.metersToStep(it, fix.coordinate) <= reach }
+        val ahead = near.firstOrNull { alongOfStep(it, leg) <= place.alongMeters + STEP_ADVANCE_RADIUS_METERS }
+        val across = near.firstOrNull { leg.metersToStep(it, fix.coordinate) + CROSSED_ACCURACY_SHARE * fix.accuracyMeters < place.offsetMeters }
+            ?.let { LegStep(progress.legIndex, it) }?.takeIf { ahead == null }
+        val since = cornerAcross?.takeIf { it.first == across }?.second ?: nowEpochMillis
+        cornerAcross = across?.let { it to since }
+        return ahead ?: across?.stepIndex?.takeIf { nowEpochMillis - since >= CROSSED_MILLIS } ?: index
     }
 
     /**
@@ -679,8 +697,8 @@ class NavigationEngine(
         const val STATION_RADIUS_METERS = 150.0
         const val STEP_ADVANCE_RADIUS_METERS = 30.0
 
-        /** As far beside the last walk, or from the place it leads to, somebody is still taken to be on it. */
-        const val LAST_WALK_METERS = 60.0
+        /** As far beside a walk, or from where it leads to, somebody is still taken to be on it. */
+        const val BESIDE_WALK_METERS = 60.0
 
         /** On the way to a station nobody gets so much further away from it. */
         const val LEFT_STATION_METERS = 300.0
@@ -688,6 +706,10 @@ class NavigationEngine(
         /** As close to a turn as a position can tell that it is being made. */
         const val TURN_MADE_METERS = 10.0
         const val MISSED_TURN_CONFIRMATION_MILLIS = 5_000L
+
+        /** How long, and by how much of what the position can be off, a corner is nearer for whoever has crossed over to it. */
+        const val CROSSED_MILLIS = 3_000L
+        const val CROSSED_ACCURACY_SHARE = 0.75
         const val OFF_ROUTE_CONFIRMATION_MILLIS = 15_000L
         const val REROUTE_COOLDOWN_MILLIS = 60_000L
         const val START_GIVEN_UP_AFTER_MILLIS = 5 * 60_000L

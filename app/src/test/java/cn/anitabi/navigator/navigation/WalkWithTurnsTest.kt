@@ -97,6 +97,21 @@ class WalkWithTurnsTest {
     }
 
     @Test
+    fun `whoever crosses the street before the crossing is still told the corner on the other side`() {
+        val farPavement = arrayOf("向北走" to at(5_580, 100), "过马路" to at(5_580, 125), "往回走" to at(5_480, 125), "左转" to at(5_480, 500))
+        val inTheSideStreet = shrine.copy(coordinate = at(5_480, 500))
+        val guided = Guided(trip(listOf(inTheSideStreet), toStation + train + walk(at(5_280, 100), *farPavement)), now = "10:19", legIndex = 1)
+        guided.waitUntil("10:20:05")
+        val alreadyHeard = guided.heard.size
+
+        guided.walk(at(5_280, 100), at(5_360, 100), at(5_370, 125), at(5_445, 125))
+        assertEquals("not at the side street yet", emptyList<String>(), guided.heard.drop(alreadyHeard))
+        guided.walk(at(5_445, 125), at(5_475, 125))
+
+        assertEquals(listOf("左转"), guided.heard.drop(alreadyHeard))
+    }
+
+    @Test
     fun `a place reached by a parallel street is ticked off`() {
         val guided = offTheTrain()
         // Out by another exit, and never within fifty metres of a corner of the route.
