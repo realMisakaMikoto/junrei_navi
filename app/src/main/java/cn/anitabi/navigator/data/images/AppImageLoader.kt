@@ -24,6 +24,7 @@ import coil3.request.SuccessResult
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 import okhttp3.Call
 import okhttp3.Interceptor
@@ -35,7 +36,9 @@ import okio.BufferedSource
 import okio.ForwardingSource
 import okio.buffer
 
-internal fun createAppImageHttpClient(): OkHttpClient = OkHttpClient.Builder()
+internal fun createAppImageHttpClient(
+    nowMillis: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) },
+): OkHttpClient = OkHttpClient.Builder()
     .addInterceptor(createAppUserAgentInterceptor())
     .addInterceptor { chain ->
         val request = chain.request()
@@ -46,6 +49,7 @@ internal fun createAppImageHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .removeHeader("Authorization").removeHeader("Cookie")
             .removeHeader("X-Goog-Api-Key").build())
     }
+    .addInterceptor(CoverSource(nowMillis))
     .addNetworkInterceptor { chain ->
         val response = chain.proceed(chain.request())
         // Inspect each redirect before OkHttp can follow it, including redirects after a redirect.

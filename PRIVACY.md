@@ -92,7 +92,7 @@ Firebase Analytics 与 Firebase Crashlytics 是两个独立、可撤回的可选
 
 动漫搜索直接访问 Bangumi API。巡礼点 JSON 和图片由 Android 以可识别的 `AnitabiNavigator/<版本>` User-Agent、按用户操作低频访问 Anitabi 官方 API 与图片域名，不经过项目 VPS。应用不抓取 Anitabi 主站，也不打包或批量下载全站数据。
 
-从 v0.5.1 起，有一部分作品封面从另外两个图片域名读取，因为它们只放在那里：Anitabi 的 `bgm-api.anitabi.cn`（约三分之一的作品）和 Bangumi 的 `lain.bgm.tv`（主要是只在 Bangumi 上找到的作品）。只有封面要显示时才请求，请求里只有这张封面的地址和 `AnitabiNavigator/<版本>` User-Agent，不带坐标、行程、搜索词或任何账号与设备标识；对方会看到设备的 IP 地址、请求时间和是哪张封面。
+从 v0.5.1 起，有一部分作品封面从 Bangumi 的图片域名 `lain.bgm.tv` 读取，因为 Anitabi 的图片域名上没有：约三分之一的作品，还有只在 Bangumi 上找到的作品。前一种在 Bangumi 上读不到、或者连不上 Bangumi 时，改从 Anitabi 的副本 `bgm-api.anitabi.cn` 读取。只有封面要显示时才请求，请求里只有这张封面的地址和 `AnitabiNavigator/<版本>` User-Agent，不带坐标、行程、搜索词或任何账号与设备标识；对方会看到设备的 IP 地址、请求时间和是哪张封面。
 
 “地图上显示作品封面”打开时（默认打开），首页地图停下来以后会读取画面里作品的封面，一次最多 24 部，已经存在手机里的不再读取。封面所在域名的运营方因此能大致知道你在看哪一带。在地图的“图层”菜单或设置里关掉，地图就不再读取封面；列表里显示的封面仍会读取。
 

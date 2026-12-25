@@ -5,7 +5,10 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketAddress
+import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
+import kotlin.concurrent.thread
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
@@ -23,15 +26,17 @@ import org.junit.Test
 class AppImageHttpClientTest {
     private val server = MockWebServer()
     private lateinit var client: OkHttpClient
+    private val outOfReach = mutableSetOf<String>()
+    private var now = 0L
 
     @Before fun answerForEveryPictureHost() {
         val names = HeldCertificate.Builder().apply { AnitabiImageReference.hosts.forEach(::addSubjectAlternativeName) }.build()
         val tls = HandshakeCertificates.Builder().heldCertificate(names).addTrustedCertificate(names.certificate).build()
         server.useHttps(tls.sslSocketFactory(), false)
         server.start()
-        client = createAppImageHttpClient().newBuilder()
+        client = createAppImageHttpClient(nowMillis = { now }).newBuilder()
             .sslSocketFactory(tls.sslSocketFactory(), tls.trustManager)
-            .dns { listOf(InetAddress.getLoopbackAddress()) }
+            .dns { host -> if (host in outOfReach) throw UnknownHostException(host) else listOf(InetAddress.getLoopbackAddress()) }
             .socketFactory(SocketsTo(server.port))
             .build()
     }
@@ -44,22 +49,76 @@ class AppImageHttpClientTest {
             val request = Request.Builder().url(cover).header("Authorization", "TEST_ONLY").header("Cookie", "TEST_ONLY=1").build()
             client.newCall(request).execute().use { assertEquals(200, it.code) }
             val asked = server.takeRequest()
-            assertEquals(cover, asked.requestUrl.toString())
+            assertEquals("Bangumi is asked for its own covers", AT_BANGUMI, asked.requestUrl.toString())
             listOf("Authorization", "Cookie").forEach { assertNull(asked.getHeader(it)) }
         }
+    }
+
+    @Test fun whatBangumiDoesNotGiveComesFromTheCopy() {
+        repeat(2) {
+            server.enqueue(MockResponse().setResponseCode(404))
+            server.enqueue(MockResponse().setBody("SYNTHETIC"))
+
+            assertEquals(200, codeOf(ON_THE_COPY))
+            assertEquals("it did answer, so it is asked again", listOf(AT_BANGUMI, ON_THE_COPY), asked(2))
+        }
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertEquals("nothing else has the covers it names itself", 404, codeOf(AT_BANGUMI))
+    }
+
+    /** As in networks where its host is blocked: waiting for it once is enough for all covers of a list. */
+    @Test fun whereBangumiCanNotBeReachedTheCopyIsAskedAtOnceForAWhile() {
+        outOfReach += "lain.bgm.tv"
+        repeat(3) { server.enqueue(MockResponse().setBody("SYNTHETIC")) }
+        assertEquals(200, codeOf(ON_THE_COPY))
+        outOfReach.clear()
+
+        now = 9 * 60_000L
+        assertEquals(200, codeOf(ON_THE_COPY))
+        now = 11 * 60_000L
+        assertEquals(200, codeOf(ON_THE_COPY))
+        assertEquals(listOf(ON_THE_COPY, ON_THE_COPY, AT_BANGUMI), asked(3))
+    }
+
+    @Test fun beingOfflineOrRefusedByTheCopySaysNothingAboutBangumi() {
+        outOfReach += AnitabiImageReference.hosts
+        assertThrows(IOException::class.java) { codeOf(ON_THE_COPY) }
+        outOfReach -= "bgm-api.anitabi.cn"
+        server.enqueue(MockResponse().setResponseCode(429))
+        assertEquals("used up for today", 429, codeOf(ON_THE_COPY))
+        outOfReach.clear()
+        server.enqueue(MockResponse().setBody("SYNTHETIC"))
+
+        assertEquals(200, codeOf(ON_THE_COPY))
+        assertEquals(listOf(ON_THE_COPY, AT_BANGUMI), asked(2))
+    }
+
+    @Test fun aCoverNobodyWaitsForAnyMoreIsNotAskedForAtTheCopy() {
+        server.enqueue(MockResponse().setHeadersDelay(30, TimeUnit.SECONDS))
+        val call = client.newCall(Request.Builder().url(ON_THE_COPY).build())
+        val leaving = thread { server.takeRequest(); call.cancel() }
+
+        assertThrows(IOException::class.java) { call.execute() }
+        leaving.join()
+        assertEquals(1, server.requestCount)
     }
 
     @Test fun noPictureHostCanSendTheAppAnywhereElse() {
         (COVERS + "https://image.anitabi.cn/points/17/synthetic.jpg?plan=h160").forEach { picture ->
             listOf("https://denied.invalid/never.jpg", picture.replace("https://", "http://")).forEach { elsewhere ->
-                server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", elsewhere))
+                val sources = if (picture == ON_THE_COPY) 2 else 1
+                repeat(sources) { server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", elsewhere)) }
                 val before = server.requestCount
-                val refused = assertThrows(IOException::class.java) { client.newCall(Request.Builder().url(picture).build()).execute() }
+                val refused = assertThrows(IOException::class.java) { codeOf(picture) }
                 assertEquals("Image redirect is unavailable", refused.message)
-                assertEquals(1, server.requestCount - before)
+                assertEquals(sources, server.requestCount - before)
             }
         }
     }
+
+    private fun codeOf(picture: String): Int = client.newCall(Request.Builder().url(picture).build()).execute().use { it.code }
+
+    private fun asked(count: Int): List<String> = List(count) { server.takeRequest().requestUrl.toString() }
 
     /** Connects to the server of the test wherever the client wants to go. */
     private class SocketsTo(private val serverPort: Int) : SocketFactory() {
@@ -77,9 +136,8 @@ class AppImageHttpClientTest {
     }
 
     private companion object {
-        val COVERS = listOf(
-            "https://bgm-api.anitabi.cn/pic/cover/c/0a/1b/17_Synth.jpg",
-            "https://lain.bgm.tv/pic/cover/c/0a/1b/17_Synth.jpg",
-        )
+        const val ON_THE_COPY = "https://bgm-api.anitabi.cn/pic/cover/c/0a/1b/17_Synth.jpg"
+        const val AT_BANGUMI = "https://lain.bgm.tv/pic/cover/c/0a/1b/17_Synth.jpg"
+        val COVERS = listOf(ON_THE_COPY, AT_BANGUMI)
     }
 }

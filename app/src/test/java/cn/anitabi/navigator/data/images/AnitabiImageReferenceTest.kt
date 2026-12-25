@@ -67,6 +67,19 @@ class AnitabiImageReferenceTest {
         }
     }
 
+    @Test fun aCoverOnTheCopyIsKnownByItsPlaceAtBangumiToo() {
+        val name = "/0a/1b/17_Synth.jpg"
+        fun originalOf(url: String) = AnitabiImageReference.originalOf(url.toHttpUrl())?.toString()
+
+        for (root in listOf("https://bgm-api.anitabi.cn/pic/cover", "https://bgm-api.anitabi.cn/img/pic/cover")) {
+            assertEquals("https://lain.bgm.tv/pic/cover/c$name", originalOf("$root/c$name"))
+            assertEquals("https://lain.bgm.tv/pic/cover/l$name", originalOf("$root/l$name"))
+        }
+        assertNull("it is Bangumi's already", originalOf("https://lain.bgm.tv/pic/cover/c$name"))
+        assertNull(originalOf("https://image.anitabi.cn/bangumi/17.jpg?plan=h160"))
+        assertNull("not a cover", originalOf("https://bgm-api.anitabi.cn/v0/subjects/17"))
+    }
+
     @Test fun nothingButACoverIsTakenFromTheCoverHosts() {
         val invalid = listOf(
             "https://lain.bgm.tv/pic/user/l/0a/1b/17_Synth.jpg", "https://lain.bgm.tv/pic/cover/l/synthetic.jpg",

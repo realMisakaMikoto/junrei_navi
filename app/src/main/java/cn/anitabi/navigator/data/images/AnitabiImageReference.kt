@@ -3,6 +3,7 @@ package cn.anitabi.navigator.data.images
 import java.net.URI
 import java.net.URLDecoder
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** The size of a picture: [plan] on Anitabi's own picture host, [coverFolder] on the two that only have covers. */
@@ -14,6 +15,8 @@ enum class AnitabiImageVariant(val plan: String?, internal val coverFolder: Stri
 object AnitabiImageReference {
     const val RULE_VERSION = 1
     private const val HOST = "image.anitabi.cn"
+    private const val COPY_HOST = "bgm-api.anitabi.cn"
+    private const val BANGUMI_HOST = "lain.bgm.tv"
     private val knownFamilies = setOf("points", "user", "bangumi")
     private val variantQueryNames = setOf("plan", "v")
 
@@ -28,7 +31,7 @@ object AnitabiImageReference {
     )
 
     /** The hosts pictures are asked for at. */
-    internal val hosts = setOf(HOST, "bgm-api.anitabi.cn", "lain.bgm.tv")
+    internal val hosts = setOf(HOST, COPY_HOST, BANGUMI_HOST)
 
     fun normalize(value: String?): String? = coverIn(folder = null, value) ?: parse(value)?.toString()
 
@@ -40,6 +43,12 @@ object AnitabiImageReference {
         return url.newBuilder().removeAllQueryParameters("plan").apply {
             variant.plan?.let { addQueryParameter("plan", it) }
         }.build().toString()
+    }
+
+    /** Where Bangumi itself has the cover that [url] names on Anitabi's copy of its pictures; null for any other picture. */
+    internal fun originalOf(url: HttpUrl): HttpUrl? {
+        val (host, _, folder, name) = cover.matchEntire(url.toString())?.destructured ?: return null
+        return if (host == COPY_HOST) "https://$BANGUMI_HOST/pic/cover/$folder$name".toHttpUrl() else null
     }
 
     /** The [cover] that [value] names, in [folder] or else in the size it names itself. */
