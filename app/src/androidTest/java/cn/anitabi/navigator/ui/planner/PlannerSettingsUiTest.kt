@@ -207,6 +207,8 @@ class PlannerSettingsUiTest {
         }
 
         listOf(PlannerCopy.START, PlannerCopy.END).forEach { option ->
+            // The row of the end may lie where the place for the start has just been tapped.
+            composeRule.letButtonsSettle()
             composeRule.onNodeWithText(option).performClick()
             composeRule.onNodeWithText("Place 299").assertDoesNotExist()
             choose("Place 299")
