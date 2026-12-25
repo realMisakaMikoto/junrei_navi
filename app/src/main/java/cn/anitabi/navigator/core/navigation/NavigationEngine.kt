@@ -47,7 +47,7 @@ class NavigationEngine(
     /** Where on its leg each step starts, measured once too: a long drive has many of both. */
     private val stepStarts = mutableMapOf<Int, List<Double>>()
 
-    /** Where on which leg the user was last, so that a street the route uses twice is not mixed up. */
+    /** Where on which leg the user was last, and how far along it they have been: a route may use a street twice. */
     private var lastAlong: LegPlace? = null
 
     /** How close the user has surely been to the station of the walk under way since its ride left. Memory only. */
@@ -290,6 +290,7 @@ class NavigationEngine(
         val legBefore = before.currentLeg()
         if (legBefore == null || legBefore != currentLeg() || before.progress.legIndex != progress.legIndex) return
         toldStep = before.toldStep
+        lastAlong = before.lastAlong
         lastPreciseLocation = before.lastPreciseLocation
         lastUsableFix = before.lastUsableFix
         walkWatch = before.walkWatch
@@ -536,10 +537,9 @@ class NavigationEngine(
     /** Where on the leg under way the user was last seen exactly; null before that. */
     private fun routePosition(): RoutePosition? {
         val location = lastPreciseLocation?.takeIf { currentLeg() != null } ?: return null
-        val around = lastAlong?.takeIf { it.legIndex == progress.legIndex }?.alongMeters ?: beginningOf(progress.stepIndex)
-        val behind = beginningOf(stepTold())?.minus(STEP_ADVANCE_RADIUS_METERS)
-        return lineOf(progress.legIndex).locate(location, around, behind)
-            ?.also { lastAlong = LegPlace(progress.legIndex, it.alongMeters) }
+        val last = lastAlong?.takeIf { it.legIndex == progress.legIndex }
+        val found = lineOf(progress.legIndex).locate(location, last?.alongMeters ?: beginningOf(progress.stepIndex), last?.furthestMeters)
+        return found?.also { lastAlong = LegPlace(progress.legIndex, it.alongMeters, max(it.alongMeters, last?.furthestMeters ?: 0.0)) }
     }
 
     /**
@@ -734,7 +734,7 @@ class NavigationEngine(
     /** A fix exact enough to be put on the map, with how exact it is. */
     private data class ShownFix(val coordinate: GeoPoint, val accuracyMeters: Double)
 
-    private data class LegPlace(val legIndex: Int, val alongMeters: Double)
+    private data class LegPlace(val legIndex: Int, val alongMeters: Double, val furthestMeters: Double)
 
     private data class Approach(val legIndex: Int, val closestMeters: Double)
 

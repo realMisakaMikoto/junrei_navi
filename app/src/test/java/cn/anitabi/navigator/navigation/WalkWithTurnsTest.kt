@@ -124,6 +124,22 @@ class WalkWithTurnsTest {
         assertEquals(listOf("往回走", "左转"), guided.heard.drop(alreadyHeard))
     }
 
+    /** Positions stray: one of them is a little further back than the last, and nearer to the other side. */
+    @Test
+    fun `just before a crossing nothing is told that comes after it`() {
+        val upAndBack = arrayOf("向北走" to at(5_380, 100), "过马路" to at(5_380, 125), "往回走" to at(5_330, 125), "左转" to at(5_330, 500))
+        val inTheSideStreet = shrine.copy(coordinate = at(5_330, 500))
+        val guided = Guided(trip(listOf(inTheSideStreet), toStation + train + walk(at(5_280, 100), *upAndBack)), now = "10:19", legIndex = 1)
+        guided.waitUntil("10:20:05")
+        val alreadyHeard = guided.heard.size
+
+        guided.walk(at(5_280, 100), at(5_351, 100), at(5_349, 105), at(5_378, 100))
+        guided.wait(45)
+        assertEquals(listOf("过马路"), guided.heard.drop(alreadyHeard))
+        guided.walk(at(5_378, 100), at(5_380, 125), at(5_330, 125), at(5_330, 160))
+        assertEquals(listOf("过马路", "往回走", "左转"), guided.heard.drop(alreadyHeard))
+    }
+
     @Test
     fun `whoever crosses the street before the crossing is still told the corner on the other side`() {
         val farPavement = arrayOf("向北走" to at(5_580, 100), "过马路" to at(5_580, 125), "往回走" to at(5_480, 125), "左转" to at(5_480, 500))
