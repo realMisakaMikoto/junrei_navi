@@ -215,10 +215,9 @@ internal fun staleLocationNotice(plan: TourPlan, state: NavigationRuntimeState):
     val progress = state.progress ?: return null
     if (!state.isLocationStale || !state.isRunning || progress.state !in ON_THE_WAY_STATES) return null
     return when (navigationKind(plan, state)) {
-        NavigationKind.TRANSIT -> if (state.isLocationLost && plan.legEndsByTimetable(progress.legIndex) && !state.hasOldTimes) {
-            NavigationCopy.TIMETABLE_WITHOUT_LOCATION
-        } else {
-            NavigationCopy.WAITING_FOR_LOCATION
+        NavigationKind.TRANSIT -> {
+            val isByTimetable = plan.legEndsByTimetable(progress.legIndex) && !state.hasOldTimes && !state.isOnEarlierRide
+            if (state.isLocationLost && isByTimetable) NavigationCopy.TIMETABLE_WITHOUT_LOCATION else NavigationCopy.WAITING_FOR_LOCATION
         }
         NavigationKind.ROAD -> NavigationCopy.WAITING_FOR_LOCATION
         // The map app's card already says when it waits for a position.

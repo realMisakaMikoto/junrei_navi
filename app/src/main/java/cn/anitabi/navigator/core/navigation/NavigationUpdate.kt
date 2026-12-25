@@ -23,8 +23,10 @@ data class NavigationUpdate(
     val guidance: Guidance? = null,
     /** Where on the leg under way the user is; null before the first exact position. */
     val routePosition: RoutePosition? = null,
-    /** The rides of the route are gone, or the user is on another one than planned, so no clock moves the trip on. */
+    /** The rides of the route are gone, or the user is on a later one than planned, so no clock moves the trip on. */
     val hasOldTimes: Boolean = false,
+    /** The user is on a ride that left before the planned one, so that one's times tell nothing of them. */
+    val isOnEarlierRide: Boolean = false,
     val boarding: Boarding = Boarding.UNKNOWN,
     /** With this position the user turned out to be on the next ride. */
     val hasBoarded: Boolean = false,

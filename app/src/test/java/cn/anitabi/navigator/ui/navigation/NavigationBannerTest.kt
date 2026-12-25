@@ -165,6 +165,10 @@ class NavigationBannerTest {
         assertEquals("the next one can still be caught", "2 号线 · 10:27 发车", banner(plan, missedIt).figure)
         val onIt = located(plan, legIndex = 1)
         assertEquals("whoever sits in it knows it by its times", "2 号线 · 10:27 发车", banner(plan, onIt, at = "2026-12-17T10:30:10+09:00").figure)
+
+        val onTheOneBefore = banner(plan, onIt.copy(isOnEarlierRide = true))
+        assertEquals("the planned one is still to leave", "2 号线", onTheOneBefore.figure)
+        assertEquals("开往 东站，在 北站 下车", onTheOneBefore.text)
     }
 
     @Test

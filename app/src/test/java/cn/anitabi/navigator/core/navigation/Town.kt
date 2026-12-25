@@ -102,6 +102,9 @@ internal class GuidedInTown(
             }
         }.flatten()
 
+    /** What guidance says as soon as it knows of [place], before the next second begins. */
+    fun seenAt(place: GeoPoint): NavigationUpdate = engine.onLocation(place, now, accuracyMeters = 10.0)
+
     fun stand(place: GeoPoint, seconds: Int, accuracyMeters: Double = 10.0) = repeat(seconds) { seen(place, accuracyMeters) }
 
     /** The phone says where it is only every [everySeconds]. */

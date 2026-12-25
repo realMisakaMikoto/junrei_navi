@@ -181,6 +181,15 @@ class NavigationNoticeTest {
         assertEquals("the next one can still be caught", "中央线 · 10:27 发车", title(beforeTheRide))
     }
 
+    /** They get there before the times of the planned one, so those would let them sleep past their station. */
+    @Test
+    fun `whoever sits in an earlier ride is told its line and where to get off, and no time of the planned one`() {
+        fun title(now: Instant) = byTrain.noticeAt(1, now = now) { copy(isOnEarlierRide = true) }.title
+
+        assertEquals("中央线 · 在 四谷站 下车", title(beforeTheRide))
+        assertEquals("中央线 · 在 四谷站 下车", title(onTheRide))
+    }
+
     @Test
     fun `on foot to a ride that is gone it tells how far the station is`() {
         val left = 304.0 + byTrain.legs.drop(1).sumOf(TourLeg::distanceMeters)

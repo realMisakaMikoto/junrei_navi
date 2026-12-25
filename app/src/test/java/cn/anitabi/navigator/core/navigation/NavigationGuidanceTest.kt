@@ -154,6 +154,11 @@ class NavigationGuidanceTest {
             val behindTheCorner = engineFor(provider, *turns.toTypedArray()).also { it.onLocation(GeoPoint(0.002, 0.00007), 1_000L) }
             assertEquals("$provider", 1, behindTheCorner.progress.stepIndex)
             assertEquals("$provider", TurnKind.LEFT, toldAfter(behindTheCorner))
+            val wavering = engineFor(provider, *turns.toTypedArray()).also {
+                it.onLocation(GeoPoint(0.002, 0.00007), 1_000L)
+                it.onLocation(GeoPoint(0.00188, 0.0), 1_500L)
+            }
+            assertEquals("$provider, seen before the corner again", TurnKind.LEFT, toldAfter(wavering))
             val stillBefore = engineFor(provider, *turns.toTypedArray()).also { it.onLocation(GeoPoint(0.0018, 0.0), 1_000L) }
             assertEquals("$provider", TurnKind.RIGHT, toldAfter(stillBefore))
             val otherTurns = engineFor(provider, null, TurnKind.STRAIGHT, null).also { it.onLocation(GeoPoint(0.002, 0.00007), 1_000L) }

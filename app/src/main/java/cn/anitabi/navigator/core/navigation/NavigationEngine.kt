@@ -344,7 +344,7 @@ class NavigationEngine(
     /** Whoever was seen to set out long before the ride under way leaves gets there before it as well. */
     private fun isOnEarlierRide(): Boolean {
         val departure = currentLeg()?.transit?.departureTime?.let(::timetableMillisOrNull) ?: return false
-        val leftAt = watchOfRideUnderWay()?.leftAtMillis ?: return false
+        val leftAt = watchOfRideAhead()?.takeIf { it.legIndex == progress.legIndex }?.watch?.leftAtMillis ?: return false
         return departure - leftAt > TransitRefreshPolicy.MISSED_CONNECTION_GRACE_MILLIS
     }
 
@@ -622,6 +622,7 @@ class NavigationEngine(
             guidance = guidance,
             routePosition = onRoute,
             hasOldTimes = hasOldTimes,
+            isOnEarlierRide = isOnEarlierRide(),
             boarding = boarding(),
             hasBoarded = hasBoarded,
         )

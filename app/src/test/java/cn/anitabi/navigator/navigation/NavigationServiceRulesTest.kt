@@ -46,6 +46,9 @@ class NavigationServiceRulesTest {
         assertFalse(onTheWay.hasOldTimes)
         val missedItsTrain = trip.updateAt(0, NavigationState.NAVIGATING).copy(hasOldTimes = true)
         assertTrue(navigationRuntimeWhileGuiding(before, trip, missedItsTrain).hasOldTimes)
+        assertFalse(onTheWay.isOnEarlierRide)
+        val tookTheOneBefore = trip.updateAt(0, NavigationState.NAVIGATING).copy(isOnEarlierRide = true)
+        assertTrue(navigationRuntimeWhileGuiding(before, trip, tookTheOneBefore).isOnEarlierRide)
 
         val arrived = navigationRuntimeWhileGuiding(onTheWay, trip, trip.updateAt(1, NavigationState.COMPLETED))
         assertFalse(arrived.isRunning)

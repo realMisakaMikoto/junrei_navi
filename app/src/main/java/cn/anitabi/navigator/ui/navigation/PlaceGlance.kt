@@ -42,6 +42,8 @@ internal fun placeGlance(plan: TourPlan, state: NavigationRuntimeState, now: Ins
         glance == null && !state.isRunning -> null
         // Whoever has missed this ride takes a later one, and nobody knows when that gets there.
         state.hasOldTimes && way.first().isGone(now) -> null
+        // An earlier ride than planned gets there before its times say. The one after it goes at its own.
+        state.isOnEarlierRide && way.drop(1).none(TourLeg::isRide) -> null
         else -> way.secondsByTimetable(now)
     }
     if (distance == null && seconds == null) return null

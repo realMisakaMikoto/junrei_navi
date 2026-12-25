@@ -12,7 +12,6 @@ import cn.anitabi.navigator.core.navigation.isDue
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.startComingLast
 import cn.anitabi.navigator.core.navigation.wayFrom
-import cn.anitabi.navigator.core.navigation.withTimesThatHold
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
@@ -111,7 +110,7 @@ private fun titleOf(plan: TourPlan, state: NavigationRuntimeState, sentence: Nav
         leg == null || sentence.isNews || state.progress?.state !in ON_THE_WAY_STATES -> sentence.shown
         plan.mode != TravelMode.TRANSIT ->
             if (state.isRerouting) reroutingWords(plan, state.progress) else turnAhead(plan, state, way, sentence)
-        leg.isRide -> rideAhead(leg, state.hasOldTimes, clock, now)
+        leg.isRide -> rideAhead(leg, state, clock, now)
         else -> walkAhead(plan, state, way, clock, now)
     }
 }
@@ -132,7 +131,7 @@ private fun walkAhead(plan: TourPlan, state: NavigationRuntimeState, way: List<T
     val words = if (way.first().mode == TravelMode.DRIVE) GuidanceCopy.taxiTo(goal) else GuidanceCopy.walkTo(goal)
     val meters = navigationGlance(plan, state)?.distanceMeters?.takeUnless { state.isLocationStale }
     val distance = meters?.let(CommonCopy::distance)
-    val ride = way.rideToCatch()?.withTimesThatHold(state.hasOldTimes, now.toEpochMilli())
+    val ride = way.rideToCatch()?.withTimesThatHold(state, now)
     val departure = ride?.departure(clock, now)
     val figure = if (ride?.hasLeft(now.toEpochMilli()) == true) distance ?: departure else departure ?: distance
     return listOfNotNull(words, figure).joinToString(" · ")
@@ -143,8 +142,8 @@ private fun walkAhead(plan: TourPlan, state: NavigationRuntimeState, way: List<T
  * get off and when it gets there, unless it is late already. Without a time that holds, the line and
  * the station.
  */
-private fun rideAhead(leg: TourLeg, hasOldTimes: Boolean, clock: PlaceClock, now: Instant): String {
-    val ride = leg.transit?.withTimesThatHold(hasOldTimes, now.toEpochMilli())
+private fun rideAhead(leg: TourLeg, state: NavigationRuntimeState, clock: PlaceClock, now: Instant): String {
+    val ride = leg.transit?.withTimesThatHold(state, now)
     val stop = ride?.arrivalStop?.takeIf(String::isNotBlank)?.let { GuidanceCopy.ride(towards = null, length = null, stop = it) }
     val parts = if (stop != null && ride.hasLeft(now.toEpochMilli())) {
         val arrival = ride.takeUnless { it.isDue(now.toEpochMilli()) }?.times(now)?.arrival

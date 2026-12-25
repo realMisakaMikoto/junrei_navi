@@ -3,12 +3,16 @@ package cn.anitabi.navigator.navigation
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.navigation.Guidance
 import cn.anitabi.navigator.core.navigation.LocationFixQuality
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
 import cn.anitabi.navigator.core.navigation.PRECISE_FIX_ACCURACY_METERS
 import cn.anitabi.navigator.core.navigation.RoutePosition
 import cn.anitabi.navigator.core.navigation.locationFixQuality
+import cn.anitabi.navigator.core.navigation.withTimesThatHold
+import cn.anitabi.navigator.core.navigation.withoutTimes
+import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,6 +64,8 @@ data class NavigationRuntimeState(
     val needs: TripNeed? = null,
     /** The rides of the route are gone and no others were found, so no clock moves the trip on. */
     val hasOldTimes: Boolean = false,
+    /** The user is on a ride that left before the planned one, so that one's times tell nothing of them. */
+    val isOnEarlierRide: Boolean = false,
 ) {
     /** A service has the trip in hand: it leads the way, or gets ready to. */
     val isInHand: Boolean get() = isRunning || isPreparing
@@ -71,6 +77,10 @@ data class NavigationRuntimeState(
     val isLocationApproximate: Boolean
         get() = isLocationStale || (currentLocationAccuracyMeters ?: 0.0) > PRECISE_FIX_ACCURACY_METERS
 }
+
+/** This ride of the trip with no more times than hold for whoever [state] is about. */
+internal fun TransitLegDetails.withTimesThatHold(state: NavigationRuntimeState, now: Instant): TransitLegDetails =
+    if (state.isOnEarlierRide) withoutTimes() else withTimesThatHold(state.hasOldTimes, now.toEpochMilli())
 
 /** Shows a fix that at least tells the station; a coarser one leaves the shown position alone. */
 internal fun NavigationRuntimeState.withFix(coordinate: GeoPoint, accuracyMeters: Double): NavigationRuntimeState =

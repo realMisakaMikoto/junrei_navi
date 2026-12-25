@@ -23,7 +23,10 @@ internal fun TransitLegDetails.isDue(nowEpochMillis: Long): Boolean =
  * later one they wait for or sit in goes at others. One that can still be caught keeps its own.
  */
 internal fun TransitLegDetails.withTimesThatHold(hasOldTimes: Boolean, nowEpochMillis: Long): TransitLegDetails =
-    if (hasOldTimes && hasLeft(nowEpochMillis)) copy(departureTime = null, arrivalTime = null, realtime = false) else this
+    if (hasOldTimes && hasLeft(nowEpochMillis)) withoutTimes() else this
+
+/** This ride where nobody knows when it leaves and when it gets there. */
+internal fun TransitLegDetails.withoutTimes(): TransitLegDetails = copy(departureTime = null, arrivalTime = null, realtime = false)
 
 /**
  * When the ride after the leg at [legIndex] leaves, if that leg is a walk to a ride that has a

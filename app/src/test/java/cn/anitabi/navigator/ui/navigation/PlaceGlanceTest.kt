@@ -94,6 +94,24 @@ class PlaceGlanceTest {
         assertEquals("one that can still be caught holds", "15:14", glance(plan, waiting).arrival(atHome, now))
     }
 
+    /** They get there before the planned one does. What they change to after it goes at its own times. */
+    @Test
+    fun `whoever sits in an earlier ride is promised no arrival by the planned one`() {
+        val plan = tripWith(timed)
+        val aboard = onTheWay(plan, meters = 4_300.0, legIndex = 1).copy(isOnEarlierRide = true)
+        val seen = glance(plan, aboard)
+        assertNull(seen.secondsLeft)
+        assertEquals(4_300.0, requireNotNull(seen.distanceMeters), 0.1)
+
+        val later = timed.copy(departureTime = "2026-12-22T15:20:00+09:00", arrivalTime = "2026-12-22T15:40:00+09:00")
+        val withAChange = fixtures.transitPlan(fixtures.ride(timed, 4_000.0), fixtures.ride(later, 5_000.0), fixtures.walk(300.0, 240.0, to = fixtures.a))
+        val beforeTheChange = onTheWay(withAChange, meters = 9_300.0, legIndex = 0).copy(isOnEarlierRide = true)
+        assertEquals(
+            glance(withAChange, beforeTheChange.copy(isOnEarlierRide = false)).arrival(atHome, now),
+            requireNotNull(glance(withAChange, beforeTheChange).arrival(atHome, now)),
+        )
+    }
+
     @Test
     fun `without a timetable the time is only the length of the way`() {
         val plan = tripWith(TransitLegDetails(vehicleMode = "SUBWAY", line = "地铁2号线"))

@@ -294,6 +294,8 @@ class NavigationFormattingTest {
         assertEquals("the walk to a chosen place", NavigationCopy.WAITING_FOR_LOCATION, notice(4))
         assertEquals("a ride that has left without the user", NavigationCopy.WAITING_FOR_LOCATION, notice(1, hasOldTimes = true))
         assertEquals("a trip that has just gone on", NavigationCopy.WAITING_FOR_LOCATION, notice(0, isLost = false))
+        val onTheOneBefore = running(trip, NavigationState.NAVIGATING, 1).copy(isLocationStale = true, isLocationLost = true, isOnEarlierRide = true)
+        assertEquals("the timetable is not that of the ride they sit in", NavigationCopy.WAITING_FOR_LOCATION, staleLocationNotice(trip, onTheOneBefore))
     }
 
     @Test

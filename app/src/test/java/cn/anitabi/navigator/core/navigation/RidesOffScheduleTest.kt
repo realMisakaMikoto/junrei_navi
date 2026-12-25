@@ -19,6 +19,7 @@ import cn.anitabi.navigator.core.navigation.Town.trip
 import cn.anitabi.navigator.core.navigation.Town.withTimes
 import cn.anitabi.navigator.core.navigation.Town.withoutTimes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -221,11 +222,17 @@ class RidesOffScheduleTest {
         val guided = GuidedInTown(trip(withTimes, backTo(at(9_900, 90))), WALK_TO_IT, startsAt = DEPARTURE - 420_000L)
 
         guided.stand(at(0, 0), seconds = 30)
-        guided.move(TRAIN, at(0, 0), at(9_800, 0))
-        assertEquals("200 m before it", RIDE, guided.engine.progress.legIndex)
-        val underWay = guided.move(TRAIN, at(9_810, 0), at(9_940, 0)).map { it.progress }
+        val aboard = guided.move(TRAIN, at(0, 0), at(9_800, 0)).last()
+        assertEquals("200 m before it", RIDE, aboard.progress.legIndex)
+        assertTrue("the times of the planned one tell nothing of them", aboard.isOnEarlierRide)
+        assertFalse("and a later ride can still be caught", aboard.hasOldTimes)
+        val arriving = guided.seenAt(at(9_890, 0))
+        assertEquals(NavigationState.ARRIVING, arriving.progress.state)
+        assertTrue("until it ends", arriving.isOnEarlierRide)
+        val underWay = guided.move(TRAIN, at(9_890, 0), at(9_940, 0))
 
-        assertTrue("the ride ends as one, with its hint", underWay.any { it.legIndex == RIDE && it.state == NavigationState.NEXT_STOP })
+        assertTrue("the ride ends as one, with its hint", underWay.any { it.progress.legIndex == RIDE && it.progress.state == NavigationState.NEXT_STOP })
+        assertFalse("the way after it has nothing to do with that", underWay.any { it.isOnEarlierRide })
         assertEquals(LAST_WALK, guided.engine.progress.legIndex)
         assertEquals(emptySet<String>(), guided.engine.progress.completedPointIds)
     }
@@ -236,7 +243,7 @@ class RidesOffScheduleTest {
 
         guided.stand(at(0, 0), seconds = 30)
         guided.move(TRAIN, at(0, 0), at(5_000, 0))
-        guided.changeLaterPlaces()
+        assertTrue(guided.changeLaterPlaces().isOnEarlierRide)
         guided.move(TRAIN, at(5_000, 0), at(9_940, 0))
 
         assertEquals(LAST_WALK, guided.engine.progress.legIndex)
@@ -258,8 +265,9 @@ class RidesOffScheduleTest {
         val guided = GuidedInTown(trip(withTimes, backTo(at(9_900, 90))), WALK_TO_IT, startsAt = DEPARTURE - 45_000L)
 
         guided.stand(at(0, 0), seconds = 30)
-        guided.move(TRAIN, at(0, 0), at(9_940, 0))
-        assertEquals(RIDE, guided.engine.progress.legIndex)
+        val aboard = guided.move(TRAIN, at(0, 0), at(9_940, 0)).last()
+        assertEquals(RIDE, aboard.progress.legIndex)
+        assertFalse(aboard.isOnEarlierRide)
 
         assertEquals(LAST_WALK, guided.waitUntil(ARRIVAL + 5_000L).progress.legIndex)
     }

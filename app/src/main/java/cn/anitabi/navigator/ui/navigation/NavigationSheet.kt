@@ -37,9 +37,9 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.placesInOrder
 import cn.anitabi.navigator.core.model.reachedCount
 import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
-import cn.anitabi.navigator.core.navigation.withTimesThatHold
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.navigation.TripNeed
+import cn.anitabi.navigator.navigation.withTimesThatHold
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
@@ -286,7 +286,7 @@ private fun RideOfTrip(plan: TourPlan, state: NavigationRuntimeState, clock: Pla
     cardRide(plan, state)?.let { ride ->
         val now = rememberNow()
         TransitJourneyDetails(
-            ride.copy(details = ride.details.withTimesThatHold(state.hasOldTimes, now.toEpochMilli())),
+            ride.copy(details = ride.details.withTimesThatHold(state, now)),
             now,
             Modifier.padding(top = Space.l).clip(Shapes.card).background(LocalAppColors.current.surfaceMuted)
                 .padding(horizontal = Space.l),
