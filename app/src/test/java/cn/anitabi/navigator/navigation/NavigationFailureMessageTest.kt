@@ -55,6 +55,14 @@ class NavigationFailureMessageTest {
     }
 
     @Test
+    fun `a look for a route went unanswered only when nobody was reached`() {
+        assertTrue(isUnanswered(ApiException.Network(IOException("TEST_ONLY"))))
+        assertTrue(isUnanswered(ApiException.OwnServer(OwnServerProblem.UNREACHABLE)))
+        val answers = listOf(ApiException.OwnServer(OwnServerProblem.UPSTREAM), ApiException.NoRoute(), ApiException.QuotaExhausted(), IllegalStateException())
+        answers.forEach { assertFalse("$it", isUnanswered(it)) }
+    }
+
+    @Test
     fun `upstream failure is not described as missing transit coverage`() {
         assertEquals(RouteErrorCopy.UPSTREAM, navigationFailureMessage(ApiException.UpstreamUnavailable()))
         assertEquals(PlannerCopy.NO_ROUTE, navigationFailureMessage(ApiException.NoRoute()))

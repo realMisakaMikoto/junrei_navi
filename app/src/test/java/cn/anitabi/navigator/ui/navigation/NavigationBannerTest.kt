@@ -150,6 +150,23 @@ class NavigationBannerTest {
         assertTrue(note.isWarning)
     }
 
+    /** They wait for a later one, or sit in it, and the times on the sign of the station are others. */
+    @Test
+    fun `a ride that has left without the user is named without its times`() {
+        val ride = TransitLegDetails(
+            vehicleMode = "SUBWAY", line = "2 号线", direction = "东站", arrivalStop = "北站", departureTime = "2026-12-17T10:27:00+09:00",
+        )
+        val plan = transitPlan(ride)
+        val missedIt = located(plan, legIndex = 1).copy(hasOldTimes = true)
+
+        val gone = banner(plan, missedIt, at = "2026-12-17T10:30:10+09:00")
+        assertEquals("2 号线", gone.figure)
+        assertEquals("开往 东站，在 北站 下车", gone.text)
+        assertEquals("the next one can still be caught", "2 号线 · 10:27 发车", banner(plan, missedIt).figure)
+        val onIt = located(plan, legIndex = 1)
+        assertEquals("whoever sits in it knows it by its times", "2 号线 · 10:27 发车", banner(plan, onIt, at = "2026-12-17T10:30:10+09:00").figure)
+    }
+
     @Test
     fun `a walk leads to the station of the next ride and then to the place`() {
         val plan = transitPlan(TransitLegDetails(vehicleMode = "SUBWAY", departureStop = "南站"))

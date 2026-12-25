@@ -15,6 +15,13 @@ internal fun TransitLegDetails.hasLeft(nowEpochMillis: Long): Boolean =
     departureTime?.let(::timetableMillisOrNull)?.let { it <= nowEpochMillis } == true
 
 /**
+ * This ride with no more times than still hold. With old times it has left without the user, and the
+ * later one they wait for or sit in goes at others. One that can still be caught keeps its own.
+ */
+internal fun TransitLegDetails.withTimesThatHold(hasOldTimes: Boolean, nowEpochMillis: Long): TransitLegDetails =
+    if (hasOldTimes && hasLeft(nowEpochMillis)) copy(departureTime = null, arrivalTime = null, realtime = false) else this
+
+/**
  * When the ride after the leg at [legIndex] leaves, if that leg is a walk to a ride that has a
  * departure time. A walk to a chosen place is not one: it ends only where the place is, so the
  * timetable never skips a place.

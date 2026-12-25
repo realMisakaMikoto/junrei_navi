@@ -187,6 +187,8 @@ class NavigationNoticeTest {
 
         assertEquals("步行到 东京站 · 300 米", title(isOld = false))
         assertEquals("nothing else is known", "步行到 东京站 · 10:27 发车", title(isOld = true))
+        val withoutIt = byTrain.noticeAt(0, now = onTheRide) { copy(isLocationStale = true, hasOldTimes = true) }.title
+        assertEquals("a later one goes at another time", "步行到 东京站", withoutIt)
     }
 
     @Test

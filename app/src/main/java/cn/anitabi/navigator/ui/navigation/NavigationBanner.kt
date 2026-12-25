@@ -6,6 +6,7 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.navigation.Guidance
+import cn.anitabi.navigator.core.navigation.withTimesThatHold
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.navigation.reroutingWords
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -117,7 +118,7 @@ private fun transitBanner(plan: TourPlan, state: NavigationRuntimeState, now: In
     val leg = part.firstOrNull() ?: return NavigationBanner(BannerSign.Wait, null, CommonCopy.LOADING)
     if (!leg.isRide()) return walkBanner(plan, state, part)
     // Now and then a service only says that there is a ride. It is still not a walk.
-    val ride = leg.transit
+    val ride = leg.transit?.withTimesThatHold(state.hasOldTimes, now.toEpochMilli())
     val departure = ride?.times(now)?.departure?.let(GuidanceCopy::departs)
     return NavigationBanner(
         sign = BannerSign.Ride(leg.vehicle()),

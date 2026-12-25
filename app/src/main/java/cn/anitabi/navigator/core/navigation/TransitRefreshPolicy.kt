@@ -7,15 +7,6 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 
-/** What a new route is asked for, see [TransitRefreshPolicy.occasion]. */
-data class RefreshOccasion(
-    val placesReached: Int,
-    val legIndex: Int,
-    val departureTime: String? = null,
-    val isGone: Boolean = false,
-    val isCancelled: Boolean = false,
-)
-
 object TransitRefreshPolicy {
     const val MISSED_CONNECTION_GRACE_MILLIS = 2 * 60_000L
 
@@ -24,9 +15,6 @@ object TransitRefreshPolicy {
 
     /** A fix older than this no longer says where a new route should start. */
     const val ORIGIN_FIX_MAX_AGE_MILLIS = 60_000L
-
-    /** Every look is a paid query, and whoever lets more rides go by than this is staying for a while. */
-    const val MAX_LOOKS_BETWEEN_PLACES = 4
 
     /** In these states the user has finished the current leg, so they are at its end. */
     private val LEG_FINISHED_STATES = setOf(
@@ -87,10 +75,6 @@ object TransitRefreshPolicy {
         if (isUnderWay && ride?.cancelled == true) return occasion.copy(isCancelled = true)
         return occasion.copy(departureTime = ride?.departureTime, isGone = isPast(ride?.departureTime, nowEpochMillis))
     }
-
-    /** Whether to look for a new route at [occasion], after those that one was [asked] for already. */
-    fun isWorthALook(occasion: RefreshOccasion, asked: Set<RefreshOccasion>): Boolean =
-        occasion !in asked && asked.count { it.placesReached == occasion.placesReached } < MAX_LOOKS_BETWEEN_PLACES
 
     /** Whether somebody last seen at the station of [ride] at [lastThereAtMillis] was there too long after it to be on it. */
     internal fun isMissed(ride: TourLeg, lastThereAtMillis: Long?): Boolean =

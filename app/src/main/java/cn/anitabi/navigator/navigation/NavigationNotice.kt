@@ -11,6 +11,7 @@ import cn.anitabi.navigator.core.navigation.hasLeft
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.startComingLast
 import cn.anitabi.navigator.core.navigation.wayFrom
+import cn.anitabi.navigator.core.navigation.withTimesThatHold
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
@@ -130,7 +131,7 @@ private fun walkAhead(plan: TourPlan, state: NavigationRuntimeState, way: List<T
     val words = if (way.first().mode == TravelMode.DRIVE) GuidanceCopy.taxiTo(goal) else GuidanceCopy.walkTo(goal)
     val meters = navigationGlance(plan, state)?.distanceMeters?.takeUnless { state.isLocationStale }
     val distance = meters?.let(CommonCopy::distance)
-    val ride = way.rideToCatch()
+    val ride = way.rideToCatch()?.withTimesThatHold(state.hasOldTimes, now.toEpochMilli())
     val departure = ride?.departure(clock, now)
     val figure = if (ride?.hasLeft(now.toEpochMilli()) == true) distance ?: departure else departure ?: distance
     return listOfNotNull(words, figure).joinToString(" · ")
@@ -138,17 +139,15 @@ private fun walkAhead(plan: TourPlan, state: NavigationRuntimeState, way: List<T
 
 /**
  * What to get on and when it leaves, with the day where that is not today. Once it has left, where to
- * get off and when it gets there. With old times the user was not on it, so only the line and the
- * station still hold.
+ * get off and when it gets there. Without a time that holds, the line and the station.
  */
 private fun rideAhead(leg: TourLeg, hasOldTimes: Boolean, clock: PlaceClock, now: Instant): String {
-    val ride = leg.transit
+    val ride = leg.transit?.withTimesThatHold(hasOldTimes, now.toEpochMilli())
     val stop = ride?.arrivalStop?.takeIf(String::isNotBlank)?.let { GuidanceCopy.ride(towards = null, length = null, stop = it) }
-    val hasLeft = ride?.hasLeft(now.toEpochMilli()) == true
-    val parts = when {
-        hasLeft && hasOldTimes -> listOf(leg.rideName(), stop)
-        hasLeft && stop != null -> listOf(stop, ride.times(now).arrival?.let { clock.named(NavigationCopy.arrival(it), now) })
-        else -> listOf(leg.rideName(), ride?.departure(clock, now) ?: stop)
+    val parts = if (stop != null && ride.hasLeft(now.toEpochMilli())) {
+        listOf(stop, ride.times(now).arrival?.let { clock.named(NavigationCopy.arrival(it), now) })
+    } else {
+        listOf(leg.rideName(), ride?.departure(clock, now) ?: stop)
     }
     return parts.filterNotNull().joinToString(" · ")
 }

@@ -51,6 +51,18 @@ class TransitTimetableTest {
     }
 
     @Test
+    fun `a ride that left without the user keeps its line and its stops, and none of its times`() {
+        val ride = TransitLegDetails(
+            vehicleMode = "SUBWAY", line = "2", arrivalStop = "North", departureTime = departure, arrivalTime = arrival, realtime = true,
+        )
+        val withoutTimes = TransitLegDetails(vehicleMode = "SUBWAY", line = "2", arrivalStop = "North")
+
+        assertEquals(withoutTimes, ride.withTimesThatHold(hasOldTimes = true, departureMillis))
+        assertEquals("it can still be caught", ride, ride.withTimesThatHold(hasOldTimes = true, departureMillis - 1))
+        assertEquals("the user is on it", ride, ride.withTimesThatHold(hasOldTimes = false, departureMillis))
+    }
+
+    @Test
     fun `a walk to a ride without a departure time has no timetable to end by`() {
         val untimed = trip(walk(), ride(departure = null, arrival = arrival))
         val unreadable = trip(walk(), ride(departure = "10:27", arrival = "10:41"))

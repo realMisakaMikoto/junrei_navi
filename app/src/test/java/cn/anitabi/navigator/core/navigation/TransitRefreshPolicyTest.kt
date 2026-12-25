@@ -362,18 +362,6 @@ class TransitRefreshPolicyTest {
     }
 
     @Test
-    fun `whoever lets one ride after the other go by is not looked up for each of them`() {
-        fun missed(ride: Int, placesReached: Int = 1) = RefreshOccasion(placesReached, legIndex = 1, departureTime = "ride $ride", isGone = true)
-        val asked = (1..12).fold(emptySet<RefreshOccasion>()) { asked, ride ->
-            if (TransitRefreshPolicy.isWorthALook(missed(ride), asked)) asked + missed(ride) else asked
-        }
-
-        assertEquals((1..TransitRefreshPolicy.MAX_LOOKS_BETWEEN_PLACES).map { missed(it) }.toSet(), asked)
-        assertFalse("the same one twice", TransitRefreshPolicy.isWorthALook(missed(1), setOf(missed(1))))
-        assertTrue("after the next place", TransitRefreshPolicy.isWorthALook(missed(1, placesReached = 2), asked))
-    }
-
-    @Test
     fun `at the end of the route there is nothing to refresh when the start is still to come`() {
         val plan = transitPlan(cancelled = false).let { plan ->
             val start = PilgrimagePoint("start", "Start", plan.legs.first().from)

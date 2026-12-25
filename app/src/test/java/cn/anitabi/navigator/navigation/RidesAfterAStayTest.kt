@@ -13,7 +13,7 @@ import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.NavigationEngine
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
-import cn.anitabi.navigator.core.navigation.RefreshOccasion
+import cn.anitabi.navigator.core.navigation.RefreshLooks
 import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.core.navigation.stillWantsRoute
 import cn.anitabi.navigator.core.routing.TourOptimizer
@@ -139,11 +139,26 @@ class RidesAfterAStayTest {
     fun `without a network nobody is told to get off at the stop where they wait`() {
         for (atTheStopFrom in listOf(-100, 60)) {
             val town = Town(metersToStop = 160, speed = 12.0)
-            val guided = Guided(town, stayEndsAt = -250, answerAfter = 4, isOnline = false)
+            val guided = Guided(town, stayEndsAt = -250, answerAfter = 4, isOnline = { false })
 
             guided.go(until = 3_200, town.passenger(boardsAt = 1_800, atTheStopFrom))
 
             guided.assertGetsOffAtB("at the stop from $atTheStopFrom s")
+        }
+    }
+
+    @Test
+    fun `a ride missed without a network is looked up again as soon as there is one`() {
+        for ((backAt, lookedUpAt) in listOf(190 to 215, 420 to 420)) {
+            val town = Town(metersToStop = 40, speed = 9.0)
+            val guided = Guided(town, stayEndsAt = 70, answerAfter = 4, isOnline = { it >= backAt })
+
+            guided.go(until = 2_400, town.passenger(boardsAt = 600, atTheStopFrom = -100))
+
+            assertEquals("back at $backAt s", listOf(70, 181, lookedUpAt), guided.looks.map(Look::atSecond))
+            assertEquals("back at $backAt s", listOf(lookedUpAt), guided.taken.map(Look::atSecond))
+            assertEquals("back at $backAt s", "2", guided.moments.first { it.second == 700 }.line)
+            guided.assertGetsOffAtB("back at $backAt s")
         }
     }
 
@@ -154,7 +169,7 @@ class RidesAfterAStayTest {
 
         guided.go(until = 7_200) { town.place }
 
-        assertEquals(TransitRefreshPolicy.MAX_LOOKS_BETWEEN_PLACES, guided.looks.size)
+        assertEquals(RefreshLooks.MOST_BETWEEN_PLACES, guided.looks.size)
         assertEquals("nor told to get off", emptyList<Moment>(), guided.moments.filter { it.spoken == GET_OFF })
     }
 
@@ -170,7 +185,12 @@ class RidesAfterAStayTest {
     private class Look(val atSecond: Int, val askedAt: NavigationProgress, val answer: TourPlan)
 
     /** Guidance after the stay at the shrine, told each second what the phone sees, with the looks of the service. */
-    private class Guided(private val town: Town, stayEndsAt: Int, private val answerAfter: Int, private val isOnline: Boolean = true) {
+    private class Guided(
+        private val town: Town,
+        stayEndsAt: Int,
+        private val answerAfter: Int,
+        private val isOnline: (second: Int) -> Boolean = { true },
+    ) {
         private var trip = town.trip
         private var engine = NavigationEngine(
             trip,
@@ -183,7 +203,7 @@ class RidesAfterAStayTest {
         )
         private var before = engine.progress
         private var pending: Look? = null
-        private var asked = emptySet<RefreshOccasion>()
+        private var asked = RefreshLooks()
         private var lastKey: String? = null
         private var here = town.place
 
@@ -218,15 +238,16 @@ class RidesAfterAStayTest {
             val now = millisAt(second)
             if (!TransitRefreshPolicy.shouldRefresh(trip, update.progress, update.targetPointId, now, update.boarding)) return
             val occasion = TransitRefreshPolicy.occasion(trip, update.progress, now)
-            if (!TransitRefreshPolicy.isWorthALook(occasion, asked)) return
-            asked = asked + occasion
+            if (!asked.isWorthOne(occasion, now) { !isOnline(second) }) return
+            asked += occasion
             val from = checkNotNull(TransitRefreshPolicy.origin(trip, update.progress, engine.lastUsableFix, now))
             pending = Look(second, update.progress, town.routeFrom(from, second)).also(looks::add)
         }
 
         private fun comesBack(look: Look, second: Int) {
             val now = millisAt(second)
-            if (!isOnline) {
+            if (!isOnline(look.atSecond)) {
+                asked = asked.unanswered(now)
                 if (TransitRefreshPolicy.hasMissedRide(trip, look.askedAt, now)) engine.goOnWithOldTimes()
             } else if (trip.stillWantsRoute(look.askedAt, engine.progress, now)) {
                 taken += look

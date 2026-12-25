@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.navigation
 
 import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.data.network.OwnServerProblem
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.StoredRoutingError
 import cn.anitabi.navigator.ui.copy.MessageCopy
@@ -55,6 +56,10 @@ internal fun navigationFailureMessage(throwable: Throwable, isOffline: Boolean =
     // The planner calls everything it does not know a failed search for a route, which this need not be.
     else -> plannerFailureMessage(throwable).takeUnless { it == RouteErrorCopy.FAILED } ?: NavigationMessageCopy.NOT_STARTED
 }
+
+/** Whether a look for a route came to nothing because nobody could be reached, and not because there is none. */
+internal fun isUnanswered(failure: Exception): Boolean =
+    failure is ApiException.Network || failure is ApiException.OwnServer && failure.problem == OwnServerProblem.UNREACHABLE
 
 /** Why a saved trip has no map to be shown on. */
 internal fun storedRoutingErrorMessage(error: StoredRoutingError): String = when (error) {

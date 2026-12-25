@@ -14,7 +14,7 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.NavigationEngine
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
-import cn.anitabi.navigator.core.navigation.RefreshOccasion
+import cn.anitabi.navigator.core.navigation.RefreshLooks
 import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.core.navigation.isRouteUsedUp
 import cn.anitabi.navigator.core.navigation.stageOf
@@ -65,8 +65,8 @@ class NavigationService : Service() {
     private var cleanupJob: Job? = null
     private var lastSavedProgress: NavigationProgress? = null
 
-    /** What a new transit route was already asked for, see [TransitRefreshPolicy.occasion]. */
-    private var refreshOccasions = emptySet<RefreshOccasion>()
+    /** What a new transit route was already asked for. */
+    private var refreshLooks = RefreshLooks()
 
     /** How far the trip was when it was loaded, counted by the route of [plan]. What the screen shows can go by an older one. */
     private var loadedProgress: NavigationProgress? = null
@@ -196,7 +196,7 @@ class NavigationService : Service() {
         plan = null
         lastSavedProgress = null
         voice.startOver()
-        refreshOccasions = emptySet()
+        refreshLooks = RefreshLooks()
         failedReroute = null
         val pendingSave = progressSaveJob
         loadJob = serviceScope.launch {
@@ -480,8 +480,11 @@ class NavigationService : Service() {
             takeNewRoute(oldPlan, newPlan, askedAt = progress, expectedGeneration)
         } catch (exception: CancellationException) {
             throw exception
-        } catch (_: Exception) {
-            if (expectedGeneration == navigationGeneration) keepOldRoute(oldPlan, askedAt = progress)
+        } catch (exception: Exception) {
+            if (expectedGeneration == navigationGeneration) {
+                if (isUnanswered(exception)) refreshLooks = refreshLooks.unanswered(System.currentTimeMillis())
+                keepOldRoute(oldPlan, askedAt = progress)
+            }
             null
         } finally {
             if (expectedGeneration == navigationGeneration) NavigationRuntime.update { it.copy(isRerouting = false) }
@@ -556,8 +559,8 @@ class NavigationService : Service() {
         val now = System.currentTimeMillis()
         if (!TransitRefreshPolicy.shouldRefresh(currentPlan, update.progress, update.targetPointId, now, update.boarding)) return
         val occasion = TransitRefreshPolicy.occasion(currentPlan, update.progress, now)
-        if (!TransitRefreshPolicy.isWorthALook(occasion, refreshOccasions)) return
-        refreshOccasions = refreshOccasions + occasion
+        if (!refreshLooks.isWorthOne(occasion, now) { isPhoneOffline(this) }) return
+        refreshLooks += occasion
         val location = transitRefreshOrigin(currentPlan, update.progress) ?: return
         startReroute(location, update.progress, expectedGeneration)
     }
