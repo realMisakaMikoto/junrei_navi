@@ -83,6 +83,20 @@ class RouteMapContentTest {
         assertNull("a route that is not drawn stays that way", tripMapContent(foreign, linkedSetOf("b")))
     }
 
+    /** After a new route on the way only the last leg is in hand when the trip is over. */
+    @Test
+    fun whereNobodyIsLedAlongTheRouteTheFrameHoldsEveryPlace() {
+        val toTheLast = leg(MapProvider.GOOGLE, CoordinateSystem.WGS84)
+        val c = PilgrimagePoint("c", "C", GeoPoint(-3.0, 3.0))
+        val trip = plan(MapProvider.GOOGLE, CoordinateSystem.WGS84, toTheLast, TravelMode.TRANSIT)
+            .copy(selectedPoints = listOf(c, a, b), orderedPoints = listOf(b))
+        val content = requireNotNull(tripMapContent(trip, linkedSetOf("c", "a", "b")))
+        fun frameWith(ahead: IntRange) = content.overview(ahead, MapInsetsPx(0, 0, 0, 0))
+
+        assertEquals(setOf(a, b, c).map(PilgrimagePoint::coordinate).toSet(), frameWith(IntRange.EMPTY).places.toSet())
+        assertEquals("on the way it is the way ahead", toTheLast.geometry, frameWith(0..0).places)
+    }
+
     @Test
     fun whereStopsOverlapTheNextOneIsOnTopAndTheReachedOnesAreAtTheBottom() {
         assertEquals("nothing reached yet: 1 covers 2, 2 covers 3", "a b c d", fromTheTop(reached = emptySet()))

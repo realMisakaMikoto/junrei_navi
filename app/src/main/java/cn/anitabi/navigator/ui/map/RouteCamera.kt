@@ -81,13 +81,14 @@ internal sealed interface RouteAim {
 }
 
 /**
- * The legs in [ahead], or the whole route while none of its legs is among them; before there is a
- * route, its stops. The user may stand beside the way that is ahead of them, so they belong to it.
+ * The legs in [ahead]. While none of the route is among them, all there is: the route, which can lead
+ * to the last places only, and every stop. The user may stand beside the way that is ahead of them,
+ * so they belong to it.
  */
 internal fun RouteMapContent.overview(ahead: IntRange, margins: MapInsetsPx): RouteAim.Frame {
     val shown = legs.filterIndexed { index, _ -> index in ahead }
-    val places = shown.ifEmpty { legs }.flatMap { it.geometry.ifEmpty { listOf(it.from, it.to) } }
-        .ifEmpty { stops.map(PilgrimagePoint::coordinate) }
+    val way = shown.ifEmpty { legs }.flatMap { it.geometry.ifEmpty { listOf(it.from, it.to) } }
+    val places = if (shown.isEmpty()) way + stops.map(PilgrimagePoint::coordinate) else way
     return RouteAim.Frame(places.withoutConsecutiveDuplicates(), margins, withUser = shown.isNotEmpty())
 }
 
