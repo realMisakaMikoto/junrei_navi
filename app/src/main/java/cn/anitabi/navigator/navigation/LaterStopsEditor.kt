@@ -5,6 +5,7 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.namedAfterItsWorks
 import cn.anitabi.navigator.core.model.placesInOrder
 import cn.anitabi.navigator.core.navigation.LEG_BEHIND_STATES
 import cn.anitabi.navigator.core.navigation.isOver
@@ -186,6 +187,7 @@ internal class LaterStopsEditor(
 
     private suspend fun commit(plan: TourPlan, askedAt: NavigationProgress, later: List<PilgrimagePoint>) {
         val edited = editActiveTourFuture(plan, askedAt, later, planner, clock.nowAt(plan.selectedPoints)).plan
+            .namedAfterItsWorks(before = plan)
         if (edited == plan) return
         val now = NavigationRuntime.state.value
         val progress = now.progress?.takeIf { now.plan == plan && plan.stageOf(it) == plan.stageOf(askedAt) }

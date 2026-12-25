@@ -20,6 +20,33 @@ internal fun worksOf(shown: Anime, places: List<PilgrimagePoint>): List<Anime> {
 private fun workNamedBy(places: List<PilgrimagePoint>): String =
     places.firstNotNullOfOrNull { placeNameOf(it.name).work?.takeIf(String::isNotBlank) } ?: TripCopy.OTHER_WORK
 
+/** What several works chosen together are shown as. Named after the first: several trips of "2 部作品" could not be told apart. */
+internal fun jointWorkOf(works: List<Anime>): Anime = Anime(
+    subjectId = 0,
+    name = works.joinToString(" + ") { it.name },
+    nameCn = "《${works.first().let { it.nameCn ?: it.name }}》等 ${works.size} 部作品",
+    imageUrl = works.first().imageUrl,
+)
+
+/**
+ * This trip with the name it should have after its places were changed, which were those of [before]. One of several
+ * works says how many they are, and stays named after the same one for as long as it goes there.
+ */
+internal fun TourPlan.namedAfterItsWorks(before: TourPlan): TourPlan {
+    val former = worksOf(anime, before.selectedPoints)
+    val works = worksOf(anime, selectedPoints)
+    if (!anime.isJoint || former.toSet() == works.toSet()) return this
+    val namesake = works.find { anime.nameCn == jointWorkOf(listOf(it) + (former - it)).nameCn }
+    val first = namesake?.copy(imageUrl = anime.imageUrl) ?: works.first().let { it.copy(imageUrl = pictureOf(it)) }
+    val others = works.filter { it.subjectId != first.subjectId }
+    return copy(anime = if (others.isEmpty()) first else jointWorkOf(listOf(first) + others))
+}
+
+/** Nothing on the way knows the cover of a work, so one of its places stands for it. */
+private fun TourPlan.pictureOf(work: Anime): String? = selectedPoints
+    .filter { it.id.startsWith("${work.subjectId}$WORK_SEPARATOR") }
+    .firstNotNullOfOrNull(PilgrimagePoint::imageUrl)
+
 /** The [places] of a trip, each with the number of its work. The oldest trips leave it out: they have just the work [shown]. */
 internal fun placeIdsOf(shown: Anime, places: List<PilgrimagePoint>): Set<String> =
     places.mapTo(hashSetOf()) { if (WORK_SEPARATOR in it.id) it.id else "${shown.subjectId}$WORK_SEPARATOR${it.id}" }

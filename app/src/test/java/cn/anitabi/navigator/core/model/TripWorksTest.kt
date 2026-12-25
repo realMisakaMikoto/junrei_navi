@@ -57,12 +57,49 @@ class TripWorksTest {
         assertEquals(chosen, laterStopsOf(added, chosen, trip = null))
     }
 
+    @Test
+    fun `a trip of several works says how many are left when one is taken out on the way`() {
+        val all = places("1::a" to "《TEST_ONLY_A》· a", "2::b" to "《TEST_ONLY_B》· b", "3::c" to "《TEST_ONLY_C》· c")
+        val named = jointWorkOf(listOf(Anime(2, "TEST_ONLY_B", imageUrl = COVER), Anime(1, "TEST_ONLY_A"), Anime(3, "TEST_ONLY_C")))
+        val before = trip(named, all)
+        assertEquals("《TEST_ONLY_B》等 3 部作品", named.nameCn)
+
+        fun nameWith(vararg kept: Int) = before.copy(selectedPoints = kept.map(all::get)).namedAfterItsWorks(before).anime
+
+        assertEquals("nothing is taken out", named, nameWith(2, 1, 0))
+        val two = nameWith(0, 1)
+        assertEquals("it stays named after the same work", "《TEST_ONLY_B》等 2 部作品", two.nameCn)
+        assertEquals(COVER, two.imageUrl)
+        assertEquals("《TEST_ONLY_A》等 2 部作品", nameWith(0, 2).nameCn)
+        assertEquals("a place stands for a work whose cover is not known", all[0].imageUrl, nameWith(0, 2).imageUrl)
+        assertEquals("the last one left names it alone", Anime(2, "TEST_ONLY_B", imageUrl = COVER), nameWith(1))
+    }
+
+    @Test
+    fun `a stop of one more work counts, and a trip planned with one work keeps its name`() {
+        val both = places("1::a" to "《TEST_ONLY_FIRST》· a", "2::b" to "《TEST_ONLY_B》· b")
+        val more = both + places("3::c" to "《TEST_ONLY_C》· c")
+        val ofBoth = trip(jointWorkOf(listOf(planned, added)), both)
+
+        assertEquals("《TEST_ONLY_FIRST》等 3 部作品", ofBoth.copy(selectedPoints = more).namedAfterItsWorks(ofBoth).anime.nameCn)
+        val ofOne = trip(planned, both.take(1))
+        assertEquals(planned, ofOne.copy(selectedPoints = both).namedAfterItsWorks(ofOne).anime)
+        val older = ofBoth.copy(anime = joint.copy(nameCn = "2 部作品联合巡礼"))
+        assertEquals("《TEST_ONLY_FIRST》等 3 部作品", older.copy(selectedPoints = more).namedAfterItsWorks(older).anime.nameCn)
+    }
+
     private fun places(vararg named: Pair<String, String>) =
-        named.mapIndexed { index, (id, name) -> PilgrimagePoint(id, name, GeoPoint(35.0 + index / 100.0, 139.0)) }
+        named.mapIndexed { index, (id, name) ->
+            PilgrimagePoint(id, name, GeoPoint(35.0 + index / 100.0, 139.0), imageUrl = "https://image.anitabi.cn/points/$index/synthetic.jpg")
+        }
 
     private fun trip(shown: Anime, places: List<PilgrimagePoint>) = TourPlan(
         id = "TEST_ONLY_TRIP", anime = shown, selectedPoints = places, orderedPoints = places, legs = emptyList(),
         mode = TravelMode.WALK, objective = RouteObjective.FASTEST, endPolicy = EndPolicy.OPEN,
         estimatedDurationSeconds = 0.0, attribution = emptyList(),
     )
+
+    private companion object {
+        const val COVER = "https://image.anitabi.cn/bangumi/synthetic.jpg"
+    }
 }

@@ -11,6 +11,7 @@ import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.jointWorkOf
 import cn.anitabi.navigator.core.routing.TourPlanner
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.ApiHttpClient
@@ -84,6 +85,19 @@ class LaterStopsEditorTest {
         assertEquals("guidance has the new way", keptOrder(), running.plan?.orderedPoints?.map { it.id })
         assertEquals("and stays where the user is", turned, running.progress)
         assertTrue(running.isRunning)
+    }
+
+    @Test
+    fun `a trip of several works says how many are left when a place is taken out`() = runTest {
+        val works = listOf(Anime(1, "TEST_ONLY_A"), Anime(2, "TEST_ONLY_B"), Anime(3, "TEST_ONLY_C"))
+        val ofThree = places.zip(works + works.first()) { place, work -> place.copy(id = "${work.subjectId}::${place.id}", name = "《${work.name}》· ${place.name}") }
+        begin(walkTo(ofThree).copy(anime = jointWorkOf(works)))
+
+        editor.remove("2::second")
+        editor.save()
+
+        assertEquals("《TEST_ONLY_A》等 2 部作品", NavigationRuntime.state.value.plan?.anime?.nameCn)
+        assertEquals("《TEST_ONLY_A》等 2 部作品", repository.get(plan.id)?.plan?.anime?.nameCn)
     }
 
     @Test

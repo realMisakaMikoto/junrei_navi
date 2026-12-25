@@ -2,6 +2,7 @@ package cn.anitabi.navigator.data.repository
 
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.jointWorkOf
 import cn.anitabi.navigator.core.model.joinedPlaceName
 import cn.anitabi.navigator.data.network.anitabi.AnitabiLiteDto
 import cn.anitabi.navigator.data.network.anitabi.AnitabiPointDto
@@ -30,17 +31,7 @@ internal fun PilgrimageData.withEachPlaceOnce(): PilgrimageData = copy(points = 
 fun mergePilgrimageData(selections: Collection<PilgrimageData>): PilgrimageData? {
     if (selections.isEmpty()) return null
     val multipleAnime = selections.size > 1
-    val mergedAnime = if (multipleAnime) {
-        Anime(
-            subjectId = 0,
-            name = selections.joinToString(" + ") { it.anime.name },
-            // Named after the work chosen first: several trips of "2 部作品" could not be told apart.
-            nameCn = "《${selections.first().anime.let { it.nameCn ?: it.name }}》等 ${selections.size} 部作品",
-            imageUrl = selections.first().anime.imageUrl,
-        )
-    } else {
-        selections.single().anime
-    }
+    val mergedAnime = if (multipleAnime) jointWorkOf(selections.map(PilgrimageData::anime)) else selections.single().anime
     val points = selections.flatMap { data ->
         data.points.map { point ->
             point.copy(
