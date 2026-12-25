@@ -109,6 +109,9 @@ object MapCopy {
 /** Rides and the walks between them, in the route preview and while navigating. */
 object TransitCopy {
     const val TITLE = "公交路线"
+
+    /** Heads the times of a trip where the phone shows another time than its places do. */
+    const val TITLE_THERE = "公交路线 · 当地时间"
     const val WHOLE_TRIP = "步行和换乘"
     const val STOPS = "地点"
     const val RIDES = "乘车"

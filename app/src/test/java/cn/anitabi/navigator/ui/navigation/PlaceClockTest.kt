@@ -6,6 +6,7 @@ import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.ui.planner.RideTimes
 import cn.anitabi.navigator.ui.planner.times
+import cn.anitabi.navigator.ui.planner.timesTitle
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -67,6 +68,19 @@ class PlaceClockTest {
         assertNull("UTC says nothing about the place", zone(TransitLegDetails("BUS", departureTime = "2026-12-22T05:56:00Z")))
         assertNull(zone(TransitLegDetails("BUS", arrivalTimeZone = "Nowhere/At_all")))
         assertNull(placeZone(plan, fixtures.running(plan, NavigationState.NAVIGATING)) { null })
+    }
+
+    @Test
+    fun `the preview of a trip says so where the phone shows another time than its rides`() {
+        fun title(ride: TransitLegDetails, phone: ZoneId): String {
+            val trip = fixtures.transitPlan(fixtures.walk(), fixtures.ride(ride), fixtures.walk(to = fixtures.a)).withRideZones(tokyo)
+            return trip.timesTitle(moment, trip.rideClock { phone })
+        }
+        val timed = TransitLegDetails("BUS", departureTime = "2026-12-22T05:56:00Z", arrivalTime = "2026-12-22T06:10:00Z")
+
+        assertEquals("公交路线 · 当地时间", title(timed, shanghai))
+        assertEquals("公交路线", title(timed, tokyo))
+        assertEquals("no time stands under it", "公交路线", title(TransitLegDetails("BUS"), shanghai))
     }
 
     @Test

@@ -6,6 +6,8 @@ import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.TransitCopy
+import cn.anitabi.navigator.ui.navigation.PlaceClock
+import cn.anitabi.navigator.ui.navigation.rideClock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -63,6 +65,10 @@ internal fun TourPlan.times(now: Instant): RideTimes {
         arrivalTime ?: last?.arrivalTime, last?.arrivalTimeZone, now,
     )
 }
+
+/** Stands over [times] and says whose time it is, where the phone shows another. */
+internal fun TourPlan.timesTitle(now: Instant, clock: PlaceClock = rideClock()): String =
+    if (times(now).line() != null && clock.isElsewhere(now)) TransitCopy.TITLE_THERE else TransitCopy.TITLE
 
 private fun rideTimes(departure: String?, departureZone: String?, arrival: String?, arrivalZone: String?, now: Instant): RideTimes {
     val leaves = departure?.let { timeAtStopOrNull(it, departureZone) }

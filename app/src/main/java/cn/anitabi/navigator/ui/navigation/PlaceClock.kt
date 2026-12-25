@@ -45,6 +45,10 @@ internal fun placeZone(plan: TourPlan, state: NavigationRuntimeState, classify: 
     return place?.let(classify)?.localZone() ?: rides.firstNotNullOfOrNull { it.transit?.ownZone() }
 }
 
+/** The clock the rides of this trip go by, whichever of them tells it first. */
+internal fun TourPlan.rideClock(phoneZone: () -> ZoneId = ZoneId::systemDefault): PlaceClock =
+    PlaceClock(legs.firstNotNullOfOrNull { it.transit?.ownZone() }, phoneZone)
+
 private fun TransitLegDetails.ownZone(): ZoneId? =
     listOfNotNull(arrivalTimeZone, departureTimeZone).firstNotNullOfOrNull { runCatching { ZoneId.of(it) }.getOrNull() }
         ?: listOfNotNull(arrivalTime, departureTime).firstNotNullOfOrNull(::offsetOrNull)
