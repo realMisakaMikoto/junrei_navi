@@ -38,7 +38,7 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.home.layers.modeLabel
 import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.map.RouteMapContent
-import cn.anitabi.navigator.ui.map.routeMapContent
+import cn.anitabi.navigator.ui.map.tripMapContent
 import cn.anitabi.navigator.ui.navigation.RouteCredits
 import cn.anitabi.navigator.ui.navigation.TripStopList
 import cn.anitabi.navigator.ui.navigation.ends
@@ -87,7 +87,7 @@ internal fun SavedTripRoute(
     // In large text a turned phone has the buttons in another part of the card, which does not know what they had asked.
     var isAskingToDelete by rememberSaveable(tourId) { mutableStateOf(false) }
     var isAskingToReplace by rememberSaveable(tourId) { mutableStateOf(false) }
-    val content = remember(tour) { tour?.let { routeMapContent(it.plan, it.storedTour.completedPointIds) } }
+    val content = remember(tour) { tour?.let { tripMapContent(it.plan, it.storedTour.completedPointIds) } }
 
     SavedTripCard(
         map = { insets ->

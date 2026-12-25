@@ -44,6 +44,7 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.placesInOrder
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.RouteMapCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
@@ -61,7 +62,7 @@ private const val LOG_TAG = "RouteMap"
 
 /**
  * What a route map draws: numbered stops in order and, once a route exists, its legs.
- * Built only through [routeMapContent] or [stopsMapContent]; a plan whose geometry is not
+ * Built only through [routeMapContent], [tripMapContent] or [stopsMapContent]; a plan whose geometry is not
  * WGS-84 is refused, so nothing drawn is ever offset from the base map.
  */
 @Immutable
@@ -90,6 +91,13 @@ internal fun routeMapContent(plan: TourPlan, completedIds: Set<String> = emptySe
             reachedIds = completedIds,
         )
     }
+
+/**
+ * As [routeMapContent], for a trip whose list tells all its places. The ones reached before a route
+ * was planned again are in no order any more, and would otherwise be missing from the map alone.
+ */
+internal fun tripMapContent(plan: TourPlan, completedIds: Set<String>): RouteMapContent? =
+    routeMapContent(plan, completedIds)?.copy(stops = plan.placesInOrder(completedIds), firstNumber = 1)
 
 /**
  * A new route is planned only for the stops still ahead, so the reached ones drop out of the

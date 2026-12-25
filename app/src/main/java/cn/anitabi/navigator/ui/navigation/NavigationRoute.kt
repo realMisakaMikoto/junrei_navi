@@ -47,7 +47,7 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.map.RouteMap
-import cn.anitabi.navigator.ui.map.routeMapContent
+import cn.anitabi.navigator.ui.map.tripMapContent
 import cn.anitabi.navigator.ui.planner.externalTripNeed
 import cn.anitabi.navigator.ui.planner.rememberExternalTripStarter
 import cn.anitabi.navigator.ui.settings.openBackgroundSettings
@@ -225,7 +225,7 @@ private fun NavigationBackground(
         NavigationKind.RECOVER -> Box(Modifier.fillMaxSize().background(LocalAppColors.current.surfaceMuted))
         NavigationKind.ROAD, NavigationKind.TRANSIT, NavigationKind.AT_STOP, NavigationKind.EXTERNAL -> {
             val completed = state.progress?.completedPointIds.orEmpty()
-            val content = remember(plan, completed) { routeMapContent(plan, completed) }
+            val content = remember(plan, completed) { tripMapContent(plan, completed) }
             RouteMap(
                 content = content,
                 modifier = Modifier.fillMaxSize(),
