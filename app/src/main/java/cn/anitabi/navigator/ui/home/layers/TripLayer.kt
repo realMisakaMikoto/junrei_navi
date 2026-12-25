@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.namesakeId
 import cn.anitabi.navigator.data.repository.TripRecord
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -156,7 +157,9 @@ private fun TripsBody(ctx: LayerContext) {
             }
         }
         items(tripsBelow(ctx.ui.ongoing, saved.trips), key = { "saved:" + it.tour.storedTour.id }) { record ->
-            SavedTripRow(record, today, rowMotion()) { actions.onSavedTrip(record.tour.storedTour.id) }
+            // The trip keeps the cover known when it was planned. One that came later is known by its work.
+            val cover = record.tour.storedTour.run { displayAnime.imageUrl ?: namesakeId()?.let(ctx.subjects::get)?.anime?.imageUrl }
+            SavedTripRow(record, cover, today, rowMotion()) { actions.onSavedTrip(record.tour.storedTour.id) }
         }
         if (saved.unreadable > 0) item(key = "unreadable") { Notice(TripsCopy.unreadable(saved.unreadable), rowMotion()) }
         when {
@@ -172,12 +175,12 @@ private fun TripsBody(ctx: LayerContext) {
 }
 
 @Composable
-private fun SavedTripRow(record: TripRecord, today: LocalDate, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun SavedTripRow(record: TripRecord, cover: String?, today: LocalDate, modifier: Modifier = Modifier, onClick: () -> Unit) {
     ListRow(
         title = record.tour.title,
         subtitle = tripSummary(record, today, ZoneId.systemDefault()),
         onClick = onClick,
-        leading = { Thumb(record.tour.storedTour.displayAnime.imageUrl) },
+        leading = { Thumb(cover) },
         trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LocalAppColors.current.inkFaint) },
         modifier = modifier,
     )

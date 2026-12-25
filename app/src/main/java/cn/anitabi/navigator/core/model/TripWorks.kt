@@ -64,5 +64,12 @@ internal fun laterStopsOf(work: Anime, places: List<PilgrimagePoint>, trip: Tour
     return places.map { it.copy(name = joinedPlaceName(work, it.name)) }
 }
 
+/** The number of the work a trip is named after, whose cover stands for all of it. */
+internal fun StoredTourV2.namesakeId(): Long? {
+    if (!displayAnime.isJoint) return displayAnime.subjectId
+    val namesake = selectedAnimes.find { displayAnime.nameCn?.startsWith("《${it.nameCn ?: it.name}》") == true }
+    return (namesake ?: selectedAnimes.firstOrNull { !it.isJoint })?.subjectId
+}
+
 /** Several works chosen together are shown as one that has no number of its own. */
 private val Anime.isJoint: Boolean get() = subjectId == 0L

@@ -44,6 +44,18 @@ class TripWorksTest {
     }
 
     @Test
+    fun `the cover of the work a trip is named after stands for it`() {
+        val both = places("2::x" to "《TEST_ONLY_B》· Place x", "1::a" to "《TEST_ONLY_FIRST》· Place a")
+        val named = StoredTourV2.from(trip(jointWorkOf(listOf(planned, added)), both), null)
+        assertEquals("the way begins with the other work", listOf(2L, 1L), named.selectedAnimes.map { it.subjectId })
+        assertEquals(1L, named.namesakeId())
+
+        assertEquals("older trips only say how many works they are of", 2L, StoredTourV2.from(trip(joint, both), null).namesakeId())
+        assertEquals(1L, StoredTourV2.from(trip(planned, places("1::a" to "Place a")), null).namesakeId())
+        assertEquals(null, StoredTourV2.from(trip(joint, places("a" to "Place a")), null).namesakeId())
+    }
+
+    @Test
     fun `later stops say their work where the trip goes through more than that one`() {
         val chosen = places("2::x" to "Place x")
         val named = places("2::x" to "《TEST_ONLY_B》· Place x")
