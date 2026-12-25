@@ -14,7 +14,7 @@ import kotlin.math.max
 
 /**
  * Follows the user along the route of [plan]. [hasOldTimes] says that its rides are gone and no
- * others were found, or that the user is on another one than planned: it still leads there, but its
+ * others were found, or that the user is on a later one than planned: it still leads there, but its
  * timetable tells nothing any more.
  */
 class NavigationEngine(
