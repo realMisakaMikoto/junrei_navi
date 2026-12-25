@@ -38,8 +38,8 @@ class NavigationEngine(
     /** The last precise fix, so a timer tick keeps showing guidance measured from where the user is. */
     private var lastPreciseLocation: GeoPoint? = null
 
-    /** Kept in memory only: a new engine starts out trusting the position for a while. */
-    private val freshness = LocationFreshness()
+    /** Kept in memory only: the first engine of a trip starts out trusting the position for a while. */
+    private var freshness = LocationFreshness()
 
     /** The measured way of each leg, made when it is first asked for. */
     private val lines = mutableMapOf<Int, RouteLine>()
@@ -275,12 +275,18 @@ class NavigationEngine(
         return withStartReached(start)
     }
 
+    /** Takes the place of [before] on a new route. How long no position was known does not depend on the way. */
+    fun goOnFrom(before: NavigationEngine) {
+        freshness = before.freshness
+    }
+
     /**
      * Takes the place of [before], after a change of the later stops. That one has seen which turn is
      * made already, whether the user is on a ride and where they stood, which the stored progress does
      * not tell. It counts as long as the way is the same.
      */
     fun takeOverFrom(before: NavigationEngine) {
+        goOnFrom(before)
         val legBefore = before.currentLeg()
         if (legBefore == null || legBefore != currentLeg() || before.progress.legIndex != progress.legIndex) return
         toldStep = before.toldStep

@@ -525,7 +525,7 @@ class NavigationService : Service() {
     private fun goOnBy(newPlan: TourPlan, newProgress: NavigationProgress, expectedGeneration: Long) {
         container.tourRepository.noteRuntimeProgress(newProgress)
         plan = newPlan
-        engine = NavigationEngine(newPlan, newProgress)
+        engine = NavigationEngine(newPlan, newProgress).also { next -> engine?.let(next::goOnFrom) }
         hasOldTimes = false
         refusedSteps = 0
         lastSavedProgress = newProgress

@@ -113,6 +113,26 @@ class StartPlaceTest {
     }
 
     @Test
+    fun `that time goes on counting when another engine takes over`() {
+        val trip = trip(mode = TravelMode.TRANSIT)
+        val laterPlacesChanged: (NavigationEngine) -> NavigationEngine = { before ->
+            NavigationEngine(trip.copy(legs = trip.legs.dropLast(1)), before.progress).also { it.takeOverFrom(before) }
+        }
+        val newRoute: (NavigationEngine) -> NavigationEngine = { before ->
+            NavigationEngine(trip.copy(legs = listOf(leg(home, a)) + trip.legs.drop(1)), before.progress).also { it.goOnFrom(before) }
+        }
+        listOf(laterPlacesChanged, newRoute).forEach { change ->
+            val before = begin(trip)
+            (1_000L..150_000L step 1_000L).forEach(before::onTick)
+            val after = change(before)
+            (151_000L..170_000L step 1_000L).forEach(after::onTick)
+
+            assertFalse("on the train since the start", after.onLocation(northOfStart(1_850.0), 171_000L, accuracyMeters = 8.0).requestReroute)
+            assertEquals(setOf("start"), after.progress.completedPointIds)
+        }
+    }
+
+    @Test
     fun `after a long time without any position nobody can tell any more where the user set out`() {
         val engine = begin()
         (1_000L..301_000L step 1_000L).forEach(engine::onTick)
