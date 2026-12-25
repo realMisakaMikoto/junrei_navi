@@ -18,15 +18,30 @@ internal suspend fun retryVisibleImages(
     load: suspend (String) -> ImageFailure?,
 ) {
     failures.retain(wanted)
-    // Three at a time from each host, so that one that does not answer holds up no picture of the others.
-    val slots = wanted.map(::hostOf).distinct().associateWith { Semaphore(3) }
+    // Every host is asked on its own, so that one that does not answer holds up no picture of the others.
+    coroutineScope {
+        wanted.groupBy { it.toHttpUrlOrNull()?.host }.values.forEach { pictures ->
+            launch { retryFromOneHost(pictures, failures, cached, now, load) }
+        }
+    }
+}
+
+/** Three at a time, and those that failed once more when their time has come. */
+private suspend fun retryFromOneHost(
+    pictures: List<String>,
+    failures: ImageFailureBackoff,
+    cached: (String) -> Boolean,
+    now: () -> Long,
+    load: suspend (String) -> ImageFailure?,
+) {
+    val slots = Semaphore(3)
     // Successful images stay completed even if the caller's bitmap LRU evicts them.
-    val completed = wanted.filterTo(hashSetOf(), cached)
+    val completed = pictures.filterTo(hashSetOf(), cached)
     while (true) {
         coroutineScope {
-            wanted.forEach { key ->
+            pictures.forEach { key ->
                 if (key in completed || failures.remainingMillis(key, now()) > 0) return@forEach
-                launch { slots.getValue(hostOf(key)).withPermit {
+                launch { slots.withPermit {
                     val failure = load(key)
                     coroutineContext.ensureActive()
                     if (failure == null) {
@@ -36,10 +51,8 @@ internal suspend fun retryVisibleImages(
                 } }
             }
         }
-        val remaining = wanted - completed
+        val remaining = pictures - completed
         if (remaining.isEmpty()) break
         delay(remaining.minOf { failures.remainingMillis(it, now()) }.coerceAtLeast(1_000))
     }
 }
-
-private fun hostOf(picture: String): String? = picture.toHttpUrlOrNull()?.host
