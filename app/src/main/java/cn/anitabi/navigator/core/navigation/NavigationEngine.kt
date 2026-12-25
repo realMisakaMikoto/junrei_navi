@@ -48,7 +48,7 @@ class NavigationEngine(
     /** Where on its leg each step starts, measured once too: a long drive has many of both. */
     private val stepStarts = mutableMapOf<Int, List<Double>>()
 
-    /** Where on which leg the user was last, and how far along it they have been: a route may use a street twice. */
+    /** Where on which leg the user was last taken to be, and how far along it they have been: a route may use a street twice. */
     private var lastAlong: LegPlace? = null
 
     /** How close the user has surely been to the station of the walk under way since its ride left. Memory only. */
@@ -538,8 +538,8 @@ class NavigationEngine(
     /**
      * Where on the leg under way the user was last seen exactly; null before that. An engine that has not
      * seen them yet, as after a trip was ended and continued, knows that they came to the beginning of the
-     * step. Seen off the route, as at the station before the ride, or where nobody comes to so soon, they
-     * are at no place on it: remembered, that would have them further along than they ever were.
+     * step. Seen off the route, as at the station before the ride, or where nobody comes to so soon, the place
+     * found is not remembered: that would have them further along than they ever were.
      */
     private fun routePosition(): RoutePosition? {
         val leg = currentLeg() ?: return null
@@ -552,6 +552,10 @@ class NavigationEngine(
         lastAlong = LegPlace(progress.legIndex, found.alongMeters, max(found.alongMeters, last?.furthestMeters ?: 0.0), fix)
         return found
     }
+
+    /** Where on the leg under way the user is with the last exact position; null when that was not remembered. */
+    private fun believedPosition(): RoutePosition? =
+        routePosition()?.takeIf { lastAlong?.legIndex == progress.legIndex && lastAlong?.seen == lastPreciseFix }
 
     /**
      * Where on the leg the step at [index] begins. The first position is looked for around it, so that a
@@ -600,8 +604,7 @@ class NavigationEngine(
      * also be the satellites; in between no new route is asked for, so the old turn would stay.
      */
     private fun passedStepIndex(leg: TourLeg, currentIndex: Int, nowEpochMillis: Long): Int? {
-        val place = routePosition()
-            ?.takeIf { plan.mode != TravelMode.TRANSIT && it.offsetMeters <= plan.mode.offRouteThresholdMeters() }
+        val place = believedPosition()?.takeIf { plan.mode != TravelMode.TRANSIT }
         val passed = place?.let {
             (currentIndex + 1..leg.steps.lastIndex).lastOrNull { step -> it.alongMeters - alongOfStep(step, leg) > STEP_ADVANCE_RADIUS_METERS }
         }

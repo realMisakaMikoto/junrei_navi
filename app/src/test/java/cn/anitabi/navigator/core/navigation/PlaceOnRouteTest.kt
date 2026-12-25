@@ -114,22 +114,26 @@ class PlaceOnRouteTest {
         assertEquals("$service", 424.0, requireNotNull(guided.seenAt(at(244, 0)).routePosition).alongMeters, 1.5)
     }
 
-    /** As from satellites that jump for some seconds: beyond the turn back, or beside it, off the route and not yet off it. */
+    /** As from satellites that jump: off the route around the turn back, a little beside it, and in the street the route takes later. */
     @Test
     fun `positions that stray turn nobody back before the turn back`() = forEveryWayBack { service, way ->
-        listOf(way.at(600), way.at(334, 200), way.at(380, -60), way.at(334, 45)).forEach { stray ->
+        val strays = listOf(way.at(600) to 25, way.at(334, 200) to 25, way.at(380, -60) to 25, way.at(334, 45) to 2, way.at(111, -80) to 12)
+        strays.forEach { (stray, seconds) ->
             val wrong = (190..302 step 4).filter { x ->
                 val guided = way.guided(service)
                 guided.moveTo(way.at(0), way.at(x))
-                guided.stand(stray, seconds = 2)
+                guided.stand(stray, seconds)
                 val goingOn = guided.moveTo(way.at(x + 3), way.at(322))
                 goingOn.guidance?.turn != TurnKind.U_TURN_RIGHT || requireNotNull(goingOn.guidance.distanceMeters) > 14
             }
-            assertEquals("$service, $way: places before the turn back from which it was not told", emptyList<Int>(), wrong)
+            assertEquals("$service, $way: places before the turn back from which it was not told, seen ${with(Town) { stray.metres() }}", emptyList<Int>(), wrong)
         }
     }
 
-    /** The positions, or the street on the map, can be off by more than a street is wide all the time. */
+    /**
+     * The positions, or the street on the map, can be off by more than a street is wide all the time. Here to
+     * the side away from the street the route takes later: on the other side they are taken to be in that one.
+     */
     @Test
     fun `whoever is seen some way beside the street all the time is found on the way back as well`() = forEveryWayBack { service, way ->
         val guided = way.guided(service)

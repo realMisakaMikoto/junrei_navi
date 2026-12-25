@@ -251,10 +251,10 @@ class NavigationGuidanceTest {
             val engine = engineFor(provider, *turns)
             engine.onLocation(GeoPoint(0.001, 0.0), 0L)
 
-            // The satellites come back 111 m after the turn, on the street it leads into.
-            val back = engine.onLocation(GeoPoint(0.002, 0.001), 20_000L)
+            // The satellites come back three minutes later and 111 m after the turn, on the street it leads into.
+            val back = engine.onLocation(GeoPoint(0.002, 0.001), 180_000L)
             assertEquals("$provider: one position proves nothing yet", 0, back.progress.stepIndex)
-            val going = (21_000L..25_000L step 1_000L).map { now -> engine.onLocation(GeoPoint(0.002, 0.0011), now) }.last()
+            val going = (181_000L..185_000L step 1_000L).map { now -> engine.onLocation(GeoPoint(0.002, 0.0011), now) }.last()
             assertEquals("$provider", 1, going.progress.stepIndex)
             assertEquals("$provider", TurnKind.LEFT, going.guidance?.turn)
             assertEquals("$provider", 100.0, requireNotNull(going.guidance?.distanceMeters), 1.0)
