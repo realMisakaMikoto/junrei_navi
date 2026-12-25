@@ -57,7 +57,13 @@ class RouteServiceScreenTest {
                 }
             }
         }
+        awaitKeys()
         composeRule.letButtonsSettle()
+    }
+
+    /** They are read on another thread, which no test waits for by itself. */
+    private fun awaitKeys() = composeRule.waitUntil(KEYS_READ_WITHIN_MILLIS) {
+        composeRule.onAllNodesWithText(KeyCopy.READING).fetchSemanticsNodes().isEmpty()
     }
 
     private fun tap(tag: String) = composeRule.onNodeWithTag(tag).performScrollTo().performClick()
@@ -120,6 +126,7 @@ class RouteServiceScreenTest {
         desk.choose(RouteSource.OWN_SERVER)
         desk.state.value = mapOf(KeyService.OWN_SERVER to ApiKey("https://$host#${"TEST_ONLY_".repeat(4)}"))
         composeRule.setContentIn(360.dp, 720.dp) { RouteServiceScreen(desk, onBack = {}) }
+        awaitKeys()
 
         composeRule.onNodeWithText(host).performScrollTo().assertIsWhole()
         assertEquals(1, composeRule.onNodeWithText(KeyCopy.SERVER).textLayout().lineCount)
@@ -272,6 +279,7 @@ class RouteServiceScreenTest {
     }
 
     private companion object {
+        const val KEYS_READ_WITHIN_MILLIS = 5_000L
         const val KEY = "TEST_ONLY_KEY_0001"
         val AMAP = KeyService.AMAP.name
         val GOOGLE = KeyService.GOOGLE.name

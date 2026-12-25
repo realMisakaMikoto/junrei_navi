@@ -27,7 +27,7 @@ v0.5.1 起的行程门禁（在模拟器上用模拟定位走）：
 - [ ] 拒绝通知后能开始导航；拒绝定位后，每个需要定位的入口都能带到系统设置，回来后自动继续。
 - [ ] 用新规划的路线出发时，正在走的那个停下，强制停止再打开也不会自己开始；换到地图应用里的行程时同样如此。
 - [ ] 指定公交时间时，用另一个时区的手机规划日本的行程，选的时间和结果都是日本时间。
-- [ ] 要用真实地图的界面测试 `RouteMapInstrumentedTest`、`DiscoveryNativeMapInstrumentedTest`、`DiscoveryNativeTapInstrumentedTest` 和 `DiscoveryNativeAdapterInstrumentedTest` 在模拟器上通过（用本机显卡，`-gpu host`）。CI 用软件绘图，画不全地图，所以不在 CI 的清单里。
+- [ ] 要用真实地图的界面测试 `RouteMapInstrumentedTest`、`DiscoveryNativeMapInstrumentedTest`、`DiscoveryNativeTapInstrumentedTest`、`DiscoveryNativeAdapterInstrumentedTest`、`DiscoveryNativeViewportSelectionInstrumentedTest`、`DiscoveryCameraFlightNativeTest` 和 `DiscoveryUserLocationNativeInstrumentedTest` 在模拟器上通过（用本机显卡，`-gpu host`）。CI 用软件绘图，画不全地图，所以不在 CI 的清单里。
 - [ ] `PRIVACY.md` 有改动时，“最后更新”改成发布那天。
 
 v0.5.0 起的路线服务门禁：

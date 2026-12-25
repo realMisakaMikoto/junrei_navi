@@ -32,6 +32,7 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.repository.StoredRoutingError
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
+import cn.anitabi.navigator.ui.design.SECOND_TAP_MILLIS
 import java.io.FileInputStream
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -250,6 +251,8 @@ class ExternalTripInstrumentedTest {
         repository.save(plan(OWN_TRIP).copy(dwellMinutes = 10), stay)
         ActivityScenario.launch(MainActivity::class.java).use {
             await("the stay is not in the notification") { notification(NavigationService.NOTIFICATION_ID)?.actions?.size == 2 }
+            // Its buttons have just come up, and nobody finds the right one so soon.
+            delay(SECOND_TAP_MILLIS)
             val (goOn, end) = checkNotNull(notification(NavigationService.NOTIFICATION_ID)).actions
             goOn.actionIntent.send()
             end.actionIntent.send()
