@@ -28,6 +28,7 @@ class AppImageHttpClientTest {
     private val server = MockWebServer()
     private lateinit var client: OkHttpClient
     private val outOfReach = mutableSetOf<String>()
+    @Volatile private var silenceMillis = 0L
     @Volatile private var now = 0L
 
     @Before fun answerForEveryPictureHost() {
@@ -37,7 +38,7 @@ class AppImageHttpClientTest {
         server.start()
         client = createAppImageHttpClient(nowMillis = { now }).newBuilder()
             .sslSocketFactory(tls.sslSocketFactory(), tls.trustManager)
-            .dns { host -> if (host in outOfReach) throw UnknownHostException(host) else listOf(InetAddress.getLoopbackAddress()) }
+            .dns { host -> if (host in outOfReach) givenUp(host) else listOf(InetAddress.getLoopbackAddress()) }
             .socketFactory(SocketsTo(server.port))
             .build()
     }
@@ -136,6 +137,29 @@ class AppImageHttpClientTest {
         assertEquals(listOf(ON_THE_COPY), asked(1))
     }
 
+    @Test fun aHostGivenUpAfterALongSilenceIsNotWaitedForAgainEvenWhenNobodyWaitsForTheCopy() {
+        outOfReach += "lain.bgm.tv"
+        silenceMillis = 5_000
+        scrollPastACover(afterMillis = 100)
+        outOfReach.clear()
+
+        server.enqueue(MockResponse().setBody("SYNTHETIC"))
+        assertEquals(200, codeOf(ON_THE_COPY))
+        assertEquals(listOf(ON_THE_COPY), asked(1))
+    }
+
+    /** As after a tunnel: neither of them answered there, and that says nothing about who does now. */
+    @Test fun whereTheCopyGoesFirstAndCanNotBeReachedBangumiIsAskedAfterAll() {
+        outOfReach += AnitabiImageReference.hosts
+        silenceMillis = 5_000
+        assertThrows(IOException::class.java) { codeOf(ON_THE_COPY) }
+        outOfReach -= "lain.bgm.tv"
+        server.enqueue(MockResponse().setBody("SYNTHETIC"))
+
+        assertEquals(200, codeOf(ON_THE_COPY))
+        assertEquals(listOf(AT_BANGUMI), asked(1))
+    }
+
     @Test fun noPictureHostCanSendTheAppAnywhereElse() {
         (COVERS + "https://image.anitabi.cn/points/17/synthetic.jpg?plan=h160").forEach { picture ->
             listOf("https://denied.invalid/never.jpg", picture.replace("https://", "http://")).forEach { elsewhere ->
@@ -160,6 +184,11 @@ class AppImageHttpClientTest {
         }
         assertThrows(IOException::class.java) { call.execute() }
         leaving.join()
+    }
+
+    private fun givenUp(host: String): Nothing {
+        now += silenceMillis
+        throw UnknownHostException(host)
     }
 
     private fun codeOf(picture: String): Int = client.newCall(Request.Builder().url(picture).build()).execute().use { it.code }

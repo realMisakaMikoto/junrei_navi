@@ -10,7 +10,7 @@ import okhttp3.Response
  * Takes the covers that Anitabi's index names on its copy of Bangumi's pictures from Bangumi itself.
  * What that copy may hand out in a day is shared by everybody who visits Anitabi, and in the afternoon
  * it can be used up. So it is only asked for what Bangumi does not give. Where Bangumi can not be
- * reached at all, the copy goes first for a while.
+ * reached at all, the copy goes first for a while, and Bangumi is asked for what that does not give.
  */
 internal class CoverSource(private val nowMillis: () -> Long) : Interceptor {
     @Volatile private var askBangumiFrom = Long.MIN_VALUE
@@ -20,24 +20,26 @@ internal class CoverSource(private val nowMillis: () -> Long) : Interceptor {
         val original = AnitabiImageReference.originalOf(copy.url)?.let { copy.newBuilder().url(it).build() }
             ?: return chain.proceed(copy)
         if (nowMillis() < askBangumiFrom) {
-            return chain.proceed(copy).takeIfGiven()
+            return chain.answerOrNull { proceed(copy) }?.takeIfGiven()
                 ?: chain.askBangumi(original).also { if (it.isSuccessful) askBangumiFrom = Long.MIN_VALUE }
         }
-        val answer = answerOfBangumi(chain, original)
+        val askedAt = nowMillis()
+        // Whoever has waited for long in vain has done so for the next cover as well, also when they scroll on.
+        val answer = chain.answerOrNull(onFailure = { if (nowMillis() - askedAt >= LONG_WAIT_MILLIS) letTheCopyGoFirst() }) {
+            askBangumi(original)
+        }
         return answer?.takeIfGiven() ?: chain.proceed(copy).also { if (answer == null && it.isSuccessful) letTheCopyGoFirst() }
     }
 
-    /** Null when Bangumi was out of reach. Whoever scrolls on ends the call; if it had waited for long by then, the next cover need not. */
-    private fun answerOfBangumi(chain: Interceptor.Chain, original: Request): Response? {
-        val askedAt = nowMillis()
-        return try {
-            chain.askBangumi(original)
+    /** Null when the one asked by [ask] was out of reach. Whoever scrolls on ends the call, and then nobody else is asked. */
+    private inline fun Interceptor.Chain.answerOrNull(onFailure: () -> Unit = {}, ask: Interceptor.Chain.() -> Response): Response? =
+        try {
+            ask()
         } catch (failure: IOException) {
-            if (!chain.call().isCanceled()) return null
-            if (nowMillis() - askedAt >= LONG_WAIT_MILLIS) letTheCopyGoFirst()
-            throw failure
+            onFailure()
+            if (call().isCanceled()) throw failure
+            null
         }
-    }
 
     /** The picture has arrived with the answer, so one that breaks off on the way can still come from the copy. */
     private fun Interceptor.Chain.askBangumi(original: Request): Response {
