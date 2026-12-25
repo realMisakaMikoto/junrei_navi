@@ -59,6 +59,9 @@ class NavigationEngine(
     /** What the positions said so far about the user and the ride ahead. Kept in memory only. */
     private var watchedRide: WatchedRide? = null
 
+    /** Where and when the user was first seen on the last walk to the next place, while guidance is still before it. Memory only. */
+    private var firstOnLastWalk: TimedLocation? = null
+
     /** The step whose turn was told last, which can be the one before the step under way. */
     private var toldStep: LegStep? = null
 
@@ -123,8 +126,8 @@ class NavigationEngine(
         if (progress.state == NavigationState.DWELLING && isPrecise) leaveWhenWalkingAway(location, nowEpochMillis)
         if (progress.state != NavigationState.NAVIGATING) return snapshot(shown, hasBoarded = hasBoarded)
         lookForStart(shown, isPrecise, blindMillis)
-        (rideTaken() ?: boardedLegIndex(shown, seenBefore, nowEpochMillis))
-            ?.let { progress = progress.copy(legIndex = it, stepIndex = 0) }
+        val laterLeg = laterLegIndex(shown, isPrecise, seenBefore, nowEpochMillis)
+        (rideTaken() ?: laterLeg)?.let { progress = progress.copy(legIndex = it, stepIndex = 0) }
         val leg = currentLeg() ?: return complete(shown)
         val hasLeftRoute = isPrecise && followRoute(location, leg, nowEpochMillis)
         if (leg.isReachedAt(location, isPrecise)) {
@@ -200,7 +203,7 @@ class NavigationEngine(
         val leg = currentLeg()
         progress = when (progress.state) {
             NavigationState.NAVIGATING -> {
-                if (!holdsTimetable && !hasOldTimes && (hasRideArrived(nowEpochMillis) || isNextRideLeaving(nowEpochMillis))) {
+                if (!holdsTimetable && (hasRideArrived(nowEpochMillis) || isNextRideLeaving(nowEpochMillis))) {
                     arrivedByTimetable = true
                     progress.copy(state = NavigationState.ARRIVING)
                 } else {
@@ -322,18 +325,37 @@ class NavigationEngine(
     }
 
     /**
-     * The later ride the user is already on, when guidance missed the change to it because GPS is
-     * poor inside stations. A chosen place in between is never skipped.
+     * The later leg the user is already on, when guidance missed the change to it because GPS is poor
+     * inside stations: a ride, or the walk behind the last one. A chosen place in between is never skipped.
      */
-    private fun boardedLegIndex(fix: ShownFix, seenBefore: GeoPoint?, nowEpochMillis: Long): Int? {
+    private fun laterLegIndex(fix: ShownFix, isPrecise: Boolean, seenBefore: GeoPoint?, nowEpochMillis: Long): Int? {
         val leg = currentLeg()?.takeIf { plan.mode == TravelMode.TRANSIT } ?: return null
         val hasSetOff = leg.transit != null || hasLeftStation(leg, fix, seenBefore, nowEpochMillis)
-        if (distanceFromLegMeters(progress.legIndex, fix.coordinate) <= STATION_RADIUS_METERS) return null
-        val nextStop = (progress.legIndex..plan.legs.lastIndex)
-            .firstOrNull { plan.legs[it].destinationPointId != null }
-            ?: plan.legs.lastIndex
-        return (nextStop downTo progress.legIndex + 1).firstOrNull { isRidden(it, fix.coordinate, nowEpochMillis, hasSetOff) }
+        val isOffLeg = distanceFromLegMeters(progress.legIndex, fix.coordinate) > STATION_RADIUS_METERS
+        val last = progress.legIndex + plan.wayFrom(progress.legIndex).lastIndex
+        val ride = (last downTo progress.legIndex + 1).firstOrNull { isOffLeg && isRidden(it, fix.coordinate, nowEpochMillis, hasSetOff) }
+        val endsByClock = !hasOldTimes && plan.legEndsByTimetable(progress.legIndex)
+        val canBeOnFoot = isPrecise && isOffLeg && hasSetOff && ride == null && !endsByClock
+        return ride ?: walkTakenUp(last, fix, canBeOnFoot, nowEpochMillis)
     }
+
+    /**
+     * The leg at [legIndex], for whoever has got off without being seen near the station, as by an exit
+     * far from it. A ride can come by the place or run beside the way to it, so it takes some seconds
+     * there on foot. To be asked at every position, because the first one is remembered.
+     */
+    private fun walkTakenUp(legIndex: Int, fix: ShownFix, canBeThere: Boolean, nowEpochMillis: Long): Int? {
+        val walk = plan.legs[legIndex].takeIf { canBeThere && it.transit == null && legIndex > progress.legIndex }
+        val isThere = walk != null && LAST_WALK_METERS >=
+            minOf(distanceFromLegMeters(legIndex, fix.coordinate), TourOptimizer.haversineMeters(fix.coordinate, walk.to))
+        val first = firstOnLastWalk?.takeIf { fix.isWalkedToFrom(it, nowEpochMillis) } ?: TimedLocation(fix.coordinate, nowEpochMillis)
+        firstOnLastWalk = first.takeIf { isThere }
+        return legIndex.takeIf { isThere && nowEpochMillis - first.atEpochMillis >= OFF_ROUTE_CONFIRMATION_MILLIS }
+    }
+
+    private fun ShownFix.isWalkedToFrom(first: TimedLocation, nowEpochMillis: Long): Boolean =
+        TourOptimizer.haversineMeters(first.coordinate, coordinate) - accuracyMeters <=
+            StationWatch.RUNNING_METERS_PER_SECOND * (nowEpochMillis - first.atEpochMillis) / 1_000.0
 
     /**
      * A street can follow the whole line. So being along it only puts somebody on the ride who
@@ -421,7 +443,7 @@ class NavigationEngine(
 
     /** Whether the timetable has the ride under way at its last station by now. Nobody is on it who was just seen at its first. */
     private fun hasRideArrived(nowEpochMillis: Long): Boolean {
-        val ride = currentLeg()?.transit ?: return false
+        val ride = currentLeg()?.transit?.takeUnless { hasOldTimes } ?: return false
         val arrival = ride.arrivalTime?.let(::timetableMillisOrNull) ?: return false
         if (nowEpochMillis < arrival) return false
         val departure = ride.departureTime?.let(::timetableMillisOrNull) ?: return true
@@ -432,12 +454,13 @@ class NavigationEngine(
     /**
      * The walk to a ride is over once the ride leaves, if the user was last seen at its station.
      * When no position has come for a while, as underground, the timetable is all there is, and
-     * the walk is over when the ride leaves wherever the user was last seen.
+     * the walk is over when the ride leaves wherever the user was last seen. With old times only
+     * the position tells it: another ride is looked up at the station for the one that is gone.
      */
     private fun isNextRideLeaving(nowEpochMillis: Long): Boolean {
         val departure = plan.nextRideDepartureMillis(progress.legIndex) ?: return false
         if (nowEpochMillis < departure) return false
-        if (freshness.isStale) return true
+        if (freshness.isStale) return !hasOldTimes
         val station = currentLeg()?.to ?: return false
         val location = lastUsableFix?.coordinate ?: return false
         return TourOptimizer.haversineMeters(location, station) <= STATION_RADIUS_METERS
@@ -648,6 +671,9 @@ class NavigationEngine(
         /** A station is large and GPS only returns at its exit. */
         const val STATION_RADIUS_METERS = 150.0
         const val STEP_ADVANCE_RADIUS_METERS = 30.0
+
+        /** As far beside the last walk, or from the place it leads to, somebody is still taken to be on it. */
+        const val LAST_WALK_METERS = 60.0
 
         /** On the way to a station nobody gets so much further away from it. */
         const val LEFT_STATION_METERS = 300.0

@@ -67,20 +67,20 @@ internal data class StationWatch(
 
     data class Lead(val meters: Double, val atMillis: Long)
 
-    private companion object {
+    companion object {
         /** As fast as somebody gets away from a station without a ride. */
         const val RUNNING_METERS_PER_SECOND = 3.0
 
         /** A ride that stops at every light keeps ahead of this, and a position gone astray does not for long. */
-        const val WALKING_METERS_PER_SECOND = 1.0
+        private const val WALKING_METERS_PER_SECOND = 1.0
 
-        const val GAINED_METERS = 15.0
-        const val GAINING_MILLIS = 5_000L
+        private const val GAINED_METERS = 15.0
+        private const val GAINING_MILLIS = 5_000L
 
         /** The way into a large station can begin this far from it. Whoever was never so close did not board there. */
-        const val NEAR_METERS = 300.0
+        private const val NEAR_METERS = 300.0
 
         /** Whoever has got this far stays on the ride, also when its line comes back past its first station. */
-        const val FAR_METERS = 500.0
+        private const val FAR_METERS = 500.0
     }
 }

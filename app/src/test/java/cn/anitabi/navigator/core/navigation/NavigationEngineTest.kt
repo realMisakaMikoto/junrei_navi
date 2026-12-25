@@ -228,7 +228,7 @@ class NavigationEngineTest {
         assertEquals(NavigationState.ARRIVING, held.onLocation(nearStation, longAfter + 1_000L, accuracyMeters = 100.0).progress.state)
         held.onTick(longAfter + 2_000L)
         assertEquals("on foot to the next train", 1, held.onTick(longAfter + 3_000L).progress.legIndex)
-        assertEquals("that one is gone as well", NavigationState.NAVIGATING, held.onTick(longAfter + 4_000L).progress.state)
+        assertEquals("at the station of that one, which is gone as well", NavigationState.ARRIVING, held.onTick(longAfter + 4_000L).progress.state)
 
         val onTime = riding(hasOldTimes = false)
         val early = SECOND_DEPARTURE - 600_000L
@@ -418,13 +418,31 @@ class NavigationEngineTest {
         fun legAfterRiding(trip: TourPlan, meters: Int): Int {
             val engine = NavigationEngine(trip, NavigationProgress(trip.id, state = NavigationState.NAVIGATING), hasOldTimes = true)
             engine.whileSeenAt(List(30) { northOfTheStation(60) }, longAfter)
-            assertEquals("waiting for it", 0, engine.progress.legIndex)
+            assertEquals("waiting for it", 1, engine.progress.legIndex)
             return engine.whileSeenAt(besideTheTracks(from = 60, to = meters, metersPerFix = 40), longAfter + 300_000L).last().legIndex
         }
         val short = trip.legs[1].copy(to = northOfTheStation(280), geometry = listOf(trip.legs[1].from, northOfTheStation(280)))
 
         assertEquals(1, legAfterRiding(trip, meters = 400))
         assertEquals("off it again", 2, legAfterRiding(trip.copy(legs = listOf(trip.legs[0], short, trip.legs[2])), meters = 280))
+    }
+
+    @Test
+    fun `with old times another ride is asked for wherever in the station somebody waits, and not without a position`() {
+        val trip = tripWithChange(timed = true)
+        fun changing() = NavigationEngine(trip, NavigationProgress(trip.id, legIndex = 1, state = NavigationState.NAVIGATING), hasOldTimes = true)
+        val gone = SECOND_DEPARTURE + 300_000L
+        for ((meters, accuracy) in listOf(20 to 10.0, 60 to 10.0, 120 to 10.0, 20 to 60.0, 60 to 120.0)) {
+            val shortOfIt = GeoPoint(0.0522 - meters / 111_195.0, 0.0)
+
+            val moments = changing().whileSeenAt(List(6) { shortOfIt }, gone, accuracy)
+
+            val leaving = moments.filter { it.update.progress.state == NavigationState.NEXT_STOP }
+            assertEquals("$meters m short of it, exact to $accuracy m", 1, leaving.size)
+            assertTrue(leaving.single().let { TransitRefreshPolicy.shouldRefresh(trip, it.update.progress, it.update.targetPointId, it.atEpochMillis) })
+            assertEquals("the ride is what comes next", 2, moments.last().legIndex)
+        }
+        assertEquals("nobody knows where they are", 1, changing().tickEverySecond(gone, gone + 1_200_000L).progress.legIndex)
     }
 
     @Test
