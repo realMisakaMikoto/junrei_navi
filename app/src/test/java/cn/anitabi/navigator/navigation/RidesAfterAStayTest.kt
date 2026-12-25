@@ -13,6 +13,7 @@ import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.NavigationEngine
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
+import cn.anitabi.navigator.core.navigation.RefreshOccasion
 import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.core.navigation.stillWantsRoute
 import cn.anitabi.navigator.core.routing.TourOptimizer
@@ -107,6 +108,56 @@ class RidesAfterAStayTest {
         assertEquals("the timetable leads on", "1", guided.moments.last().line)
     }
 
+    @Test
+    fun `a ride missed beside the place is looked up once it is surely gone, and only once`() {
+        for (answerAfter in ANSWERS) {
+            val town = Town(metersToStop = 40, speed = 9.0)
+            // Ride 1 can still be coming when the stay ends, so what is found then is not taken.
+            val guided = Guided(town, stayEndsAt = 70, answerAfter)
+
+            guided.go(until = 2_400, town.passenger(boardsAt = 600, atTheStopFrom = -100))
+
+            assertEquals("after $answerAfter s", listOf(70, 181), guided.looks.map(Look::atSecond))
+            assertEquals("after $answerAfter s", listOf(181), guided.taken.map(Look::atSecond))
+            assertEquals("2", guided.moments.first { it.second == 700 }.line)
+            guided.assertGetsOffAtB("after $answerAfter s")
+        }
+    }
+
+    @Test
+    fun `whoever comes to the stop a minute after the ride is led to the next one`() {
+        val town = Town(metersToStop = 400, speed = 9.0)
+        val guided = Guided(town, stayEndsAt = -330, answerAfter = 4)
+
+        guided.go(until = 700, town.passenger(boardsAt = 600, atTheStopFrom = 60))
+
+        assertEquals("at the end of the stay, and at the stop", listOf(-330, 181), guided.taken.map(Look::atSecond))
+        assertEquals("2", guided.moments.last().line)
+    }
+
+    @Test
+    fun `without a network nobody is told to get off at the stop where they wait`() {
+        for (atTheStopFrom in listOf(-100, 60)) {
+            val town = Town(metersToStop = 160, speed = 12.0)
+            val guided = Guided(town, stayEndsAt = -250, answerAfter = 4, isOnline = false)
+
+            guided.go(until = 3_200, town.passenger(boardsAt = 1_800, atTheStopFrom))
+
+            guided.assertGetsOffAtB("at the stop from $atTheStopFrom s")
+        }
+    }
+
+    @Test
+    fun `whoever lets one ride after the other go by is not looked up for each of them`() {
+        val town = Town(metersToStop = 40, speed = 12.0)
+        val guided = Guided(town, stayEndsAt = 70, answerAfter = 4)
+
+        guided.go(until = 7_200) { town.place }
+
+        assertEquals(TransitRefreshPolicy.MAX_LOOKS_BETWEEN_PLACES, guided.looks.size)
+        assertEquals("nor told to get off", emptyList<Moment>(), guided.moments.filter { it.spoken == GET_OFF })
+    }
+
     private fun Guided.assertGetsOffAtB(case: String) {
         val told = moments.filter { it.spoken == GET_OFF }.map { it.metersToB }
         assertTrue("$case: told to get off $told m before it", told.size == 1 && told.single() < 170.0)
@@ -119,7 +170,7 @@ class RidesAfterAStayTest {
     private class Look(val atSecond: Int, val askedAt: NavigationProgress, val answer: TourPlan)
 
     /** Guidance after the stay at the shrine, told each second what the phone sees, with the looks of the service. */
-    private class Guided(private val town: Town, stayEndsAt: Int, private val answerAfter: Int) {
+    private class Guided(private val town: Town, stayEndsAt: Int, private val answerAfter: Int, private val isOnline: Boolean = true) {
         private var trip = town.trip
         private var engine = NavigationEngine(
             trip,
@@ -132,7 +183,7 @@ class RidesAfterAStayTest {
         )
         private var before = engine.progress
         private var pending: Look? = null
-        private var asked = emptySet<String>()
+        private var asked = emptySet<RefreshOccasion>()
         private var lastKey: String? = null
         private var here = town.place
 
@@ -166,8 +217,8 @@ class RidesAfterAStayTest {
         private fun look(update: NavigationUpdate, second: Int) {
             val now = millisAt(second)
             if (!TransitRefreshPolicy.shouldRefresh(trip, update.progress, update.targetPointId, now, update.boarding)) return
-            val occasion = TransitRefreshPolicy.occasion(trip, update.progress)
-            if (occasion in asked) return
+            val occasion = TransitRefreshPolicy.occasion(trip, update.progress, now)
+            if (!TransitRefreshPolicy.isWorthALook(occasion, asked)) return
             asked = asked + occasion
             val from = checkNotNull(TransitRefreshPolicy.origin(trip, update.progress, engine.lastUsableFix, now))
             pending = Look(second, update.progress, town.routeFrom(from, second)).also(looks::add)
@@ -175,7 +226,9 @@ class RidesAfterAStayTest {
 
         private fun comesBack(look: Look, second: Int) {
             val now = millisAt(second)
-            if (trip.stillWantsRoute(look.askedAt, engine.progress, now)) {
+            if (!isOnline) {
+                if (TransitRefreshPolicy.hasMissedRide(trip, look.askedAt, now)) engine.goOnWithOldTimes()
+            } else if (trip.stillWantsRoute(look.askedAt, engine.progress, now)) {
                 taken += look
                 trip = look.answer
                 engine = NavigationEngine(trip, engine.progress.copy(legIndex = 0, stepIndex = 0, state = NavigationState.NAVIGATING))
@@ -199,10 +252,10 @@ class RidesAfterAStayTest {
             return tripOf(wayFrom(here, ride = 1 + ceil(atTheStop / HEADWAY_SECONDS).toInt().coerceAtLeast(0)))
         }
 
-        /** Walks to the stop, waits there for a minute and goes to the harbour by the ride that leaves at [boardsAt]. */
-        fun passenger(boardsAt: Int): (Int) -> GeoPoint = { second ->
+        /** Walks to the stop, waits there and goes to the harbour by the ride that leaves at [boardsAt]. */
+        fun passenger(boardsAt: Int, atTheStopFrom: Int = boardsAt - 60): (Int) -> GeoPoint = { second ->
             when {
-                second < boardsAt -> onFoot(place, STOP_A, metersToStop - (boardsAt - 60 - second) * WALKING_METERS_PER_SECOND)
+                second < boardsAt -> onFoot(place, STOP_A, metersToStop - (atTheStopFrom - second) * WALKING_METERS_PER_SECOND)
                 second < boardsAt + rideSeconds -> at(metersMade[second - boardsAt], 0.0)
                 else -> onFoot(STOP_B, HARBOUR, (second - boardsAt - rideSeconds) * WALKING_METERS_PER_SECOND)
             }

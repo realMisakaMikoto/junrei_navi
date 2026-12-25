@@ -6,6 +6,9 @@ import kotlin.math.min
 enum class Boarding {
     UNKNOWN,
 
+    /** They are still at its station, longer after its time than a ride is late. */
+    MISSED,
+
     /** They have got away from its station faster than on foot. */
     ABOARD,
 }

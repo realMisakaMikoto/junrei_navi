@@ -200,9 +200,7 @@ class NavigationEngine(
         val leg = currentLeg()
         progress = when (progress.state) {
             NavigationState.NAVIGATING -> {
-                val scheduledArrival = leg?.transit?.arrivalTime?.let(::timetableMillisOrNull)
-                val hasArrived = scheduledArrival != null && nowEpochMillis >= scheduledArrival
-                if (!holdsTimetable && !hasOldTimes && (hasArrived || isNextRideLeaving(nowEpochMillis))) {
+                if (!holdsTimetable && !hasOldTimes && (hasRideArrived(nowEpochMillis) || isNextRideLeaving(nowEpochMillis))) {
                     arrivedByTimetable = true
                     progress.copy(state = NavigationState.ARRIVING)
                 } else {
@@ -400,8 +398,16 @@ class NavigationEngine(
     /** The next ride, once the user is on it while guidance is still at the stay or the walk before it. */
     private fun rideTaken(): Int? = watchOfRideAhead()?.takeIf { it.watch.hasLeft && it.legIndex > progress.legIndex }?.legIndex
 
-    private fun boarding(): Boarding =
-        if (watchOfRideAhead()?.watch?.hasLeft == true) Boarding.ABOARD else Boarding.UNKNOWN
+    private fun boarding(): Boarding {
+        val ride = watchOfRideAhead() ?: return Boarding.UNKNOWN
+        val lastThere = ride.watch.lastThereAtMillis
+        val isMissed = TransitRefreshPolicy.isMissed(plan.legs[ride.legIndex], lastThere)
+        return when {
+            ride.watch.hasLeft -> Boarding.ABOARD
+            isMissed && lastThere == lastUsableFix?.atEpochMillis -> Boarding.MISSED
+            else -> Boarding.UNKNOWN
+        }
+    }
 
     /** What is known of the user and the ride guidance is on. */
     private fun watchOfRideUnderWay(): StationWatch? =
@@ -411,6 +417,16 @@ class NavigationEngine(
     private fun giveUpTimesOfMissedRide() {
         val ride = currentLeg() ?: return
         if (TransitRefreshPolicy.isMissed(ride, watchOfRideUnderWay()?.lastThereAtMillis)) hasOldTimes = true
+    }
+
+    /** Whether the timetable has the ride under way at its last station by now. Nobody is on it who was just seen at its first. */
+    private fun hasRideArrived(nowEpochMillis: Long): Boolean {
+        val ride = currentLeg()?.transit ?: return false
+        val arrival = ride.arrivalTime?.let(::timetableMillisOrNull) ?: return false
+        if (nowEpochMillis < arrival) return false
+        val departure = ride.departureTime?.let(::timetableMillisOrNull) ?: return true
+        val lastThere = watchOfRideUnderWay()?.lastThereAtMillis ?: return true
+        return lastThere < departure || nowEpochMillis - lastThere > LOCATION_STALE_AFTER_MILLIS
     }
 
     /**

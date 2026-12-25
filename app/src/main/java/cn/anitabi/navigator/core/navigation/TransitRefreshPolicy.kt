@@ -7,6 +7,15 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 
+/** What a new route is asked for, see [TransitRefreshPolicy.occasion]. */
+data class RefreshOccasion(
+    val placesReached: Int,
+    val legIndex: Int,
+    val departureTime: String? = null,
+    val isGone: Boolean = false,
+    val isCancelled: Boolean = false,
+)
+
 object TransitRefreshPolicy {
     const val MISSED_CONNECTION_GRACE_MILLIS = 2 * 60_000L
 
@@ -15,6 +24,9 @@ object TransitRefreshPolicy {
 
     /** A fix older than this no longer says where a new route should start. */
     const val ORIGIN_FIX_MAX_AGE_MILLIS = 60_000L
+
+    /** Every look is a paid query, and whoever lets more rides go by than this is staying for a while. */
+    const val MAX_LOOKS_BETWEEN_PLACES = 4
 
     /** In these states the user has finished the current leg, so they are at its end. */
     private val LEG_FINISHED_STATES = setOf(
@@ -54,20 +66,31 @@ object TransitRefreshPolicy {
             targetPointId == null &&
             nextTransit?.vehicleMode != "WALK" &&
             isPast(nextTransit?.departureTime, nowEpochMillis)
-        return completedPilgrimageStop || cancelledLeg || missedConnection
+        val missedRide = progress.state == NavigationState.NAVIGATING &&
+            currentLeg?.transit != null &&
+            boarding == Boarding.MISSED
+        return completedPilgrimageStop || cancelledLeg || missedConnection || missedRide
     }
 
     /**
      * What [shouldRefresh] asks for a new route for, so that it asks once: the place just left, the
      * ride that was missed or the one that is cancelled. The next route numbers its legs from the
      * start again, so rides that were missed are told apart by when they left. Cancelled ones are
-     * not: on a closed line every new route can bring another, and each would ask for the next.
+     * not: on a closed line every new route can bring another, and each would ask for the next. A
+     * ride that could still be caught at the end of a stay is asked for again when it is missed.
      */
-    fun occasion(plan: TourPlan, progress: NavigationProgress): String {
-        val isCancelled = progress.state == NavigationState.NAVIGATING
-        val missed = plan.legs.getOrNull(progress.legIndex + 1)?.transit?.takeUnless { isCancelled }
-        return listOf(progress.completedPointIds.size, progress.legIndex, isCancelled, missed?.departureTime).joinToString("/")
+    fun occasion(plan: TourPlan, progress: NavigationProgress, nowEpochMillis: Long = System.currentTimeMillis()): RefreshOccasion {
+        val isUnderWay = progress.state == NavigationState.NAVIGATING
+        val legIndex = if (isUnderWay) progress.legIndex else progress.legIndex + 1
+        val ride = plan.legs.getOrNull(legIndex)?.transit
+        val occasion = RefreshOccasion(progress.completedPointIds.size, legIndex)
+        if (isUnderWay && ride?.cancelled == true) return occasion.copy(isCancelled = true)
+        return occasion.copy(departureTime = ride?.departureTime, isGone = isPast(ride?.departureTime, nowEpochMillis))
     }
+
+    /** Whether to look for a new route at [occasion], after those that one was [asked] for already. */
+    fun isWorthALook(occasion: RefreshOccasion, asked: Set<RefreshOccasion>): Boolean =
+        occasion !in asked && asked.count { it.placesReached == occasion.placesReached } < MAX_LOOKS_BETWEEN_PLACES
 
     /** Whether somebody last seen at the station of [ride] at [lastThereAtMillis] was there too long after it to be on it. */
     internal fun isMissed(ride: TourLeg, lastThereAtMillis: Long?): Boolean =

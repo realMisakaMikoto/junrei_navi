@@ -274,6 +274,37 @@ class NavigationEngineTest {
     }
 
     @Test
+    fun `a ride is missed by whoever is at its station, not in the streets around or on the next ride`() {
+        val engine = NavigationEngine(tripWithWalkToTheStation())
+        engine.start()
+        fun boardingAfter(seconds: Long, places: List<GeoPoint>) =
+            engine.whileSeenAt(places, SECOND_DEPARTURE + seconds * 1_000L).last().update.boarding
+
+        assertEquals(Boarding.UNKNOWN, boardingAfter(seconds = -10, listOf(northOfTheStation(20))))
+        assertEquals(Boarding.UNKNOWN, boardingAfter(seconds = 180, listOf(northOfTheStation(20))))
+        assertEquals(Boarding.MISSED, boardingAfter(seconds = 190, listOf(northOfTheStation(20))))
+        assertEquals("on foot", Boarding.UNKNOWN, boardingAfter(seconds = 330, listOf(northOfTheStation(200))))
+        assertEquals(Boarding.ABOARD, boardingAfter(seconds = 400, besideTheTracks(from = 20, to = 1_000, metersPerFix = 90)))
+    }
+
+    @Test
+    fun `the clock ends no ride while the user is seen at its first station`() {
+        val trip = tripWithWalkToTheStation().let { trip ->
+            val twoMinutes = trip.legs[1].transit?.copy(arrivalTime = Instant.ofEpochMilli(SECOND_DEPARTURE + 120_000L).toString())
+            trip.copy(legs = listOf(trip.legs[0], trip.legs[1].copy(transit = twoMinutes), trip.legs[2]))
+        }
+        val engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex = 1, state = NavigationState.NAVIGATING))
+
+        val waiting = engine.whileSeenAt(List(15) { northOfTheStation(20) }, SECOND_DEPARTURE)
+        assertEquals("the ride is late", setOf(NavigationState.NAVIGATING), waiting.map { it.update.progress.state }.toSet())
+
+        engine.tickEverySecond(SECOND_DEPARTURE + 150_000L, SECOND_DEPARTURE + 170_000L)
+        assertEquals(NavigationState.NAVIGATING, engine.progress.state)
+        engine.tickEverySecond(SECOND_DEPARTURE + 171_000L, SECOND_DEPARTURE + 173_000L)
+        assertEquals("nobody has seen them for half a minute", 2, engine.progress.legIndex)
+    }
+
+    @Test
     fun `a change ends when the next ride leaves, even if GPS never reached the platform`() {
         val trip = tripWithChange(timed = true)
         val engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex = 1, state = NavigationState.NAVIGATING))

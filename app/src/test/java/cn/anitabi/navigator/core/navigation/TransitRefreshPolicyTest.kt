@@ -324,6 +324,17 @@ class TransitRefreshPolicyTest {
     }
 
     @Test
+    fun `whoever is still at the station of a ride that is gone needs a new route`() {
+        val onTheTrain = NavigationProgress(dayOut.id, legIndex = 1, state = NavigationState.NAVIGATING)
+        fun isAskedFor(progress: NavigationProgress, boarding: Boarding) =
+            TransitRefreshPolicy.shouldRefresh(dayOut, progress, targetPointId = null, NOW, boarding)
+
+        assertTrue(isAskedFor(onTheTrain, Boarding.MISSED))
+        listOf(Boarding.ABOARD, Boarding.UNKNOWN).forEach { assertFalse("$it", isAskedFor(onTheTrain, it)) }
+        assertFalse("on foot to a place no ride is waited for", isAskedFor(onTheTrain.copy(legIndex = 2), Boarding.MISSED))
+    }
+
+    @Test
     fun `a ride counts as missed by whoever is at its station three minutes after it left`() {
         val train = dayOut.legs[1]
         fun isMissed(lastThereAt: String, ride: TourLeg = train) =
@@ -335,6 +346,31 @@ class TransitRefreshPolicyTest {
         assertFalse("nobody was seen there", TransitRefreshPolicy.isMissed(train, lastThereAtMillis = null))
         assertFalse("without a time nobody knows", isMissed("23:00:00", train.copy(transit = train.transit?.copy(departureTime = null))))
         assertFalse("a walk leaves with nobody", isMissed("23:00:00", dayOut.legs[0]))
+    }
+
+    @Test
+    fun `a ride that is gone is one reason, whether it is missed on the way to its station or there`() {
+        fun occasion(state: NavigationState, legIndex: Int, at: String) = TransitRefreshPolicy.occasion(
+            plan = dayOut,
+            progress = NavigationProgress(dayOut.id, legIndex, state = state),
+            nowEpochMillis = OffsetDateTime.parse("2026-12-24T$at+09:00").toInstant().toEpochMilli(),
+        )
+        val missed = occasion(NavigationState.NEXT_STOP, legIndex = 0, at = "10:23:10")
+
+        assertEquals(missed, occasion(NavigationState.NAVIGATING, legIndex = 1, at = "10:23:11"))
+        assertNotEquals("it could still come when the stay ended", missed, occasion(NavigationState.NEXT_STOP, legIndex = 0, at = "10:21:00"))
+    }
+
+    @Test
+    fun `whoever lets one ride after the other go by is not looked up for each of them`() {
+        fun missed(ride: Int, placesReached: Int = 1) = RefreshOccasion(placesReached, legIndex = 1, departureTime = "ride $ride", isGone = true)
+        val asked = (1..12).fold(emptySet<RefreshOccasion>()) { asked, ride ->
+            if (TransitRefreshPolicy.isWorthALook(missed(ride), asked)) asked + missed(ride) else asked
+        }
+
+        assertEquals((1..TransitRefreshPolicy.MAX_LOOKS_BETWEEN_PLACES).map { missed(it) }.toSet(), asked)
+        assertFalse("the same one twice", TransitRefreshPolicy.isWorthALook(missed(1), setOf(missed(1))))
+        assertTrue("after the next place", TransitRefreshPolicy.isWorthALook(missed(1, placesReached = 2), asked))
     }
 
     @Test

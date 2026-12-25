@@ -14,6 +14,7 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.NavigationEngine
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
+import cn.anitabi.navigator.core.navigation.RefreshOccasion
 import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.core.navigation.isRouteUsedUp
 import cn.anitabi.navigator.core.navigation.stageOf
@@ -65,7 +66,7 @@ class NavigationService : Service() {
     private var lastSavedProgress: NavigationProgress? = null
 
     /** What a new transit route was already asked for, see [TransitRefreshPolicy.occasion]. */
-    private var refreshOccasions = emptySet<String>()
+    private var refreshOccasions = emptySet<RefreshOccasion>()
 
     /** How far the trip was when it was loaded, counted by the route of [plan]. What the screen shows can go by an older one. */
     private var loadedProgress: NavigationProgress? = null
@@ -550,16 +551,10 @@ class NavigationService : Service() {
         if (expectedGeneration != navigationGeneration) return
         val currentPlan = plan ?: return
         if (currentPlan.mode != TravelMode.TRANSIT || reroute?.isActive == true) return
-        if (!TransitRefreshPolicy.shouldRefresh(
-                currentPlan,
-                update.progress,
-                update.targetPointId,
-                nowEpochMillis = System.currentTimeMillis(),
-                boarding = update.boarding,
-            )
-        ) return
-        val occasion = TransitRefreshPolicy.occasion(currentPlan, update.progress)
-        if (occasion in refreshOccasions) return
+        val now = System.currentTimeMillis()
+        if (!TransitRefreshPolicy.shouldRefresh(currentPlan, update.progress, update.targetPointId, now, update.boarding)) return
+        val occasion = TransitRefreshPolicy.occasion(currentPlan, update.progress, now)
+        if (!TransitRefreshPolicy.isWorthALook(occasion, refreshOccasions)) return
         refreshOccasions = refreshOccasions + occasion
         val location = transitRefreshOrigin(currentPlan, update.progress) ?: return
         startReroute(location, update.progress, expectedGeneration)
