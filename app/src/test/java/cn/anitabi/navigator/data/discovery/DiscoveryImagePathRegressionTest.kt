@@ -13,11 +13,22 @@ import org.junit.Test
 /** Synthetic shapes from the primary image API and pinned Swift path contract, reviewed 2026-09-21. */
 class DiscoveryImagePathRegressionTest {
     @Test fun indexCoverUsesTheImageApiResourcePath() {
+        assertEquals("https://image.anitabi.cn/bangumi/synthetic-cover.jpg", coverFromIndex("/images/bangumi/synthetic-cover.jpg"))
+    }
+
+    /** A third of the index names its covers like this, seen 2026-12-22. */
+    @Test fun indexCoverOnAnitabisCopyOfBangumisPicturesIsNotLost() {
+        assertEquals(
+            "https://bgm-api.anitabi.cn/pic/cover/l/0a/1b/17_Synth.jpg",
+            coverFromIndex("http://bgm-api.anitabi.cn/pic/cover/l/0a/1b/17_Synth.jpg"),
+        )
+    }
+
+    private fun coverFromIndex(value: String): String? {
         val root = indexFixture(count = 1) as JsonArray
         val row = (root[0] as JsonArray).single() as JsonArray
-        val updated = row.replacing(6, JsonPrimitive("/images/bangumi/synthetic-cover.jpg"))
-        val index = DiscoveryParser.index(root.replacing(0, JsonArray(listOf(updated))))
-        assertEquals("https://image.anitabi.cn/bangumi/synthetic-cover.jpg", index.subjects.single().anime.imageUrl)
+        val updated = row.replacing(6, JsonPrimitive(value))
+        return DiscoveryParser.index(root.replacing(0, JsonArray(listOf(updated)))).subjects.single().anime.imageUrl
     }
 
     @Test fun staticPageNormalizesAllKnownImageFamiliesWithoutRebuildingObjectNames() {

@@ -39,7 +39,7 @@ internal fun createAppImageHttpClient(): OkHttpClient = OkHttpClient.Builder()
     .addInterceptor(createAppUserAgentInterceptor())
     .addInterceptor { chain ->
         val request = chain.request()
-        if (request.url.host != "image.anitabi.cn") return@addInterceptor chain.proceed(request)
+        if (request.url.host !in AnitabiImageReference.hosts) return@addInterceptor chain.proceed(request)
         val canonical = AnitabiImageReference.normalize(request.url.toString())
             ?: throw IOException("Image resource is unavailable")
         chain.proceed(request.newBuilder().url(canonical)
@@ -49,7 +49,7 @@ internal fun createAppImageHttpClient(): OkHttpClient = OkHttpClient.Builder()
     .addNetworkInterceptor { chain ->
         val response = chain.proceed(chain.request())
         // Inspect each redirect before OkHttp can follow it, including redirects after a redirect.
-        if (chain.call().request().url.host == "image.anitabi.cn" && response.isRedirect) {
+        if (chain.call().request().url.host in AnitabiImageReference.hosts && response.isRedirect) {
             val target = response.header("Location")?.let { response.request.url.resolve(it) }
             if (target == null || AnitabiImageReference.normalize(target.toString()) != target.toString()) {
                 response.close()

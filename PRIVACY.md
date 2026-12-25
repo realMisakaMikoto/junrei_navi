@@ -92,6 +92,8 @@ Firebase Analytics 与 Firebase Crashlytics 是两个独立、可撤回的可选
 
 动漫搜索直接访问 Bangumi API。巡礼点 JSON 和图片由 Android 以可识别的 `AnitabiNavigator/<版本>` User-Agent、按用户操作低频访问 Anitabi 官方 API 与图片域名，不经过项目 VPS。应用不抓取 Anitabi 主站，也不打包或批量下载全站数据。
 
+从 v0.5.1 起，有一部分作品封面从另外两个图片域名读取，因为它们只放在那里：Anitabi 的 `bgm-api.anitabi.cn`（约三分之一的作品）和 Bangumi 的 `lain.bgm.tv`（主要是只在 Bangumi 上找到的作品）。只有封面要显示时才请求，请求里只有这张封面的地址和 `AnitabiNavigator/<版本>` User-Agent，不带坐标、行程、搜索词或任何账号与设备标识；对方会看到设备的 IP 地址、请求时间和是哪张封面。
+
 v0.4.3 之后的版本在你打开一部作品时，会向 Bangumi API（`api.bgm.tv`）查询它的关联条目，用来把同系列的作品一起显示在地图上。每次查询会请求这部作品的条目信息，以及最多 12 个条目的关联列表，请求里只有这部作品及其关联条目的 Bangumi 编号和 `AnitabiNavigator/<版本>` User-Agent，不带坐标、行程、搜索词或任何账号与设备标识；Bangumi 会看到设备的 IP 地址、请求时间和这些编号，也就能知道打开的是哪部作品。这些请求不经过项目后端。查到的编号只保存在应用的私有缓存里，14 天内再打开这部作品，或者同一条故事线上的作品，不再查询。在地图的“图层”菜单里关掉“同系列作品一起显示”，应用就不再查询。
 
 ## 检查更新
