@@ -5,6 +5,7 @@ import org.junit.Test
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -198,6 +199,21 @@ class ImageFailureBackoffTest {
             gate.complete(Unit)
             retry.cancelAndJoin()
         }
+    }
+
+    @Test fun aHostThatDoesNotAnswerHoldsUpNoPictureOfAnother() = runTest {
+        val silent = (1..4).map { "https://bgm-api.anitabi.cn/pic/cover/c/0a/1b/${it}_Synth.jpg" }
+        val given = "https://image.anitabi.cn/bangumi/1.jpg?plan=h160"
+        val asked = mutableListOf<String>()
+        val retry = launch {
+            retryVisibleImages((silent + given).toSet(), ImageFailureBackoff(), cached = { false }, now = { testScheduler.currentTime }) { key ->
+                asked += key
+                if (key == given) null else ImageFailure.NETWORK.also { delay(5_000) }
+            }
+        }
+        runCurrent()
+        assertEquals("three of the silent ones wait, and the other one does not wait behind them", silent.take(3) + given, asked)
+        retry.cancelAndJoin()
     }
 
     @Test fun successfulVisibleLoadsFinishWithoutRefetchingEvictedBitmapEntries() = runTest {

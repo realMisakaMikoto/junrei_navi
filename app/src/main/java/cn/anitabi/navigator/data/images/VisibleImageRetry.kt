@@ -6,6 +6,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlin.coroutines.coroutineContext
 
 /** The caller owns real fetching/decoding; null means that load completed successfully. */
@@ -17,14 +18,15 @@ internal suspend fun retryVisibleImages(
     load: suspend (String) -> ImageFailure?,
 ) {
     failures.retain(wanted)
-    val slots = Semaphore(3)
+    // Three at a time from each host, so that one that does not answer holds up no picture of the others.
+    val slots = wanted.map(::hostOf).distinct().associateWith { Semaphore(3) }
     // Successful images stay completed even if the caller's bitmap LRU evicts them.
     val completed = wanted.filterTo(hashSetOf(), cached)
     while (true) {
         coroutineScope {
             wanted.forEach { key ->
                 if (key in completed || failures.remainingMillis(key, now()) > 0) return@forEach
-                launch { slots.withPermit {
+                launch { slots.getValue(hostOf(key)).withPermit {
                     val failure = load(key)
                     coroutineContext.ensureActive()
                     if (failure == null) {
@@ -39,3 +41,5 @@ internal suspend fun retryVisibleImages(
         delay(remaining.minOf { failures.remainingMillis(it, now()) }.coerceAtLeast(1_000))
     }
 }
+
+private fun hostOf(picture: String): String? = picture.toHttpUrlOrNull()?.host
