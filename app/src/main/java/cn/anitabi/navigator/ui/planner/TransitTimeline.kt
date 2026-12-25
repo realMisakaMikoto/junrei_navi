@@ -73,11 +73,10 @@ internal fun TransitJourneySummary(plan: TourPlan, modifier: Modifier = Modifier
     val c = LocalAppColors.current
     val rides = plan.legs.filter(TourLeg::isRide)
     val largeText = LocalDensity.current.fontScale >= SUMMARY_LARGE_TEXT
-    val now = rememberNow()
     Column(modifier.fillMaxWidth().clip(Shapes.card).background(c.surfaceMuted).padding(Space.l)) {
-        Text(plan.timesTitle(now), color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
+        Text(plan.timesTitle(), color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
         Text(
-            plan.times(now).line() ?: TransitCopy.WHOLE_TRIP,
+            plan.times(rememberNow()).line() ?: TransitCopy.WHOLE_TRIP,
             color = c.ink,
             style = MaterialTheme.typography.titleLarge.merge(NumericTextStyle),
         )

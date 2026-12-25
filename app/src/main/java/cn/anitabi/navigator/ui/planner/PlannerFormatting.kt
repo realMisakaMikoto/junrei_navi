@@ -6,8 +6,6 @@ import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.TransitCopy
-import cn.anitabi.navigator.ui.navigation.PlaceClock
-import cn.anitabi.navigator.ui.navigation.rideClock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -17,11 +15,7 @@ import java.time.format.DateTimeFormatter
 
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
 
-/** The clock time of [value] in [timeZone], the zone of the stop it belongs to. */
-internal fun formatTransitTime(value: String, timeZone: String?): String =
-    timeAtStopOrNull(value, timeZone)?.format(CLOCK) ?: value
-
-/** Null for a text that is no moment, which is shown as it came. */
+/** [value] by the clock of its stop, which goes by [timeZone]. Null for a text that is no moment, which is shown as it came. */
 private fun timeAtStopOrNull(value: String, timeZone: String?): ZonedDateTime? = runCatching {
     val moment = OffsetDateTime.parse(value)
     timeZone?.let(ZoneId::of)?.let(moment::atZoneSameInstant) ?: moment.toZonedDateTime()
@@ -52,35 +46,41 @@ internal data class RideTimes(val departure: String?, val arrival: String?) {
     }
 }
 
-internal fun TransitLegDetails.times(now: Instant): RideTimes =
-    rideTimes(departureTime, departureTimeZone, arrivalTime, arrivalTimeZone, now)
+/** The same as the route service wrote it, with the zones of the two stops. */
+private class Timetable(private val departure: String?, departureZone: String?, private val arrival: String?, arrivalZone: String?) {
+    private val leaves = departure?.let { timeAtStopOrNull(it, departureZone) }
+    private val arrives = arrival?.let { timeAtStopOrNull(it, arrivalZone) }
 
-/** The times of the whole trip, by the clocks of its first and last stop; those of its rides where it names none itself. */
-internal fun TourPlan.times(now: Instant): RideTimes {
+    fun inWords(now: Instant) = RideTimes(
+        departure = leaves?.let { CLOCK.format(it).withDay(it, now) } ?: departure,
+        arrival = arrives?.let { CLOCK.format(it).withDay(it, now, usual = leaves?.toLocalDate()) } ?: arrival,
+    )
+
+    /** True where the phone shows another time at one of these moments than stands here. */
+    fun isElsewhere(phoneZone: ZoneId): Boolean =
+        listOfNotNull(leaves, arrives).any { it.offset != phoneZone.rules.getOffset(it.toInstant()) }
+}
+
+private fun TransitLegDetails.timetable() = Timetable(departureTime, departureTimeZone, arrivalTime, arrivalTimeZone)
+
+/** Of the whole trip, from its first stop to its last; by its rides where it names no times itself. */
+private fun TourPlan.timetable(): Timetable {
     val rides = legs.mapNotNull(TourLeg::transit)
     val first = rides.firstOrNull()
     val last = rides.lastOrNull()
-    return rideTimes(
+    return Timetable(
         departureTime ?: first?.departureTime, first?.departureTimeZone,
-        arrivalTime ?: last?.arrivalTime, last?.arrivalTimeZone, now,
+        arrivalTime ?: last?.arrivalTime, last?.arrivalTimeZone,
     )
 }
+
+internal fun TransitLegDetails.times(now: Instant): RideTimes = timetable().inWords(now)
+
+internal fun TourPlan.times(now: Instant): RideTimes = timetable().inWords(now)
 
 /** Stands over [times] and says whose time it is, where the phone shows another. */
-internal fun TourPlan.timesTitle(now: Instant, clock: PlaceClock = rideClock()): String =
-    if (times(now).line() != null && clock.isElsewhere(now)) TransitCopy.TITLE_THERE else TransitCopy.TITLE
-
-private fun rideTimes(departure: String?, departureZone: String?, arrival: String?, arrivalZone: String?, now: Instant): RideTimes {
-    val leaves = departure?.let { timeAtStopOrNull(it, departureZone) }
-    fun inWords(time: String, zone: String?, usual: LocalDate? = null): String {
-        val clock = formatTransitTime(time, zone)
-        return timeAtStopOrNull(time, zone)?.let { clock.withDay(it, now, usual) } ?: clock
-    }
-    return RideTimes(
-        departure = departure?.let { inWords(it, departureZone) },
-        arrival = arrival?.let { inWords(it, arrivalZone, usual = leaves?.toLocalDate()) },
-    )
-}
+internal fun TourPlan.timesTitle(phoneZone: ZoneId = ZoneId.systemDefault()): String =
+    if (timetable().isElsewhere(phoneZone)) TransitCopy.TITLE_THERE else TransitCopy.TITLE
 
 /** Departure, arrival and length of a ride; without a timetable only its length. */
 internal fun formatRideTime(transit: TransitLegDetails, durationSeconds: Double, now: Instant): String =

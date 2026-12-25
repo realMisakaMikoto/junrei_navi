@@ -13,6 +13,7 @@ import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
 import java.time.Clock
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -121,7 +122,7 @@ class PlanningClockTest {
         val firstOfRoute = fixture.routes.journeys[fixture.routes.journeys.size - requireNotNull(fixture.state.plan).legs.size]
         assertEquals(NOW_THERE, firstOfRoute.departureTime)
         assertEquals(NOW_THERE, fixture.state.plan?.departureTime)
-        assertEquals("10:00", formatTransitTime(requireNotNull(fixture.state.plan?.departureTime), timeZone = null))
+        assertEquals("10:00", fixture.state.plan?.times(OffsetDateTime.parse(NOW_THERE).toInstant())?.departure)
     }
 
     private fun TestScope.generate() {

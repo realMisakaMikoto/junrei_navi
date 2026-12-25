@@ -72,15 +72,23 @@ class PlaceClockTest {
 
     @Test
     fun `the preview of a trip says so where the phone shows another time than its rides`() {
-        fun title(ride: TransitLegDetails, phone: ZoneId): String {
-            val trip = fixtures.transitPlan(fixtures.walk(), fixtures.ride(ride), fixtures.walk(to = fixtures.a)).withRideZones(tokyo)
-            return trip.timesTitle(moment, trip.rideClock { phone })
-        }
-        val timed = TransitLegDetails("BUS", departureTime = "2026-12-22T05:56:00Z", arrivalTime = "2026-12-22T06:10:00Z")
+        fun trip(ride: TransitLegDetails) =
+            fixtures.transitPlan(fixtures.walk(), fixtures.ride(ride), fixtures.walk(to = fixtures.a)).withRideZones(tokyo)
+        val timed = trip(TransitLegDetails("BUS", departureTime = "2026-12-22T05:56:00Z", arrivalTime = "2026-12-22T06:10:00Z"))
 
-        assertEquals("公交路线 · 当地时间", title(timed, shanghai))
-        assertEquals("公交路线", title(timed, tokyo))
-        assertEquals("no time stands under it", "公交路线", title(TransitLegDetails("BUS"), shanghai))
+        assertEquals("公交路线 · 当地时间", timed.timesTitle(shanghai))
+        assertEquals("公交路线", timed.timesTitle(tokyo))
+        assertEquals("no time stands under it", "公交路线", trip(TransitLegDetails("BUS")).timesTitle(shanghai))
+    }
+
+    @Test
+    fun `the preview says so too where only the whole trip has times, not its rides`() {
+        val trip = fixtures.transitPlan(fixtures.walk(), fixtures.ride(TransitLegDetails("BUS")), fixtures.walk(to = fixtures.a))
+            .copy(departureTime = "2026-12-22T14:00:00+08:00", arrivalTime = "2026-12-22T14:24:00+08:00")
+
+        assertEquals("14:00 → 14:24", trip.times(moment).line())
+        assertEquals("公交路线 · 当地时间", trip.timesTitle(tokyo))
+        assertEquals("公交路线", trip.timesTitle(shanghai))
     }
 
     @Test

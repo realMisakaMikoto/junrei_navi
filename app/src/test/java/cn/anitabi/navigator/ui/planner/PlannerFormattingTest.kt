@@ -26,8 +26,12 @@ import org.junit.Test
 class PlannerFormattingTest {
     @Test
     fun `transit UTC timestamps use the stop time zone`() {
-        assertEquals("09:01", formatTransitTime("2026-07-30T00:01:00Z", "Asia/Tokyo"))
-        assertEquals("00:01", formatTransitTime("2026-07-30T00:01:00Z", null))
+        fun departure(time: String, zone: String?) =
+            TransitLegDetails("TRAIN", departureTime = time, departureTimeZone = zone).times(Instant.parse("2026-07-30T00:00:00Z")).departure
+
+        assertEquals("09:01", departure("2026-07-30T00:01:00Z", "Asia/Tokyo"))
+        assertEquals("00:01", departure("2026-07-30T00:01:00Z", null))
+        assertEquals("a text that is no moment is shown as it came", "soon", departure("soon", "Asia/Tokyo"))
     }
 
     @Test
