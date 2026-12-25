@@ -7,6 +7,7 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.navigation.UNDER_WAY_STATES
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import kotlinx.coroutines.CoroutineScope
@@ -204,6 +205,22 @@ class StartedTripTest {
 
         assertEquals("It is what 开始导航 leads along", found, fixture.state.plan)
         assertEquals(found, fixture.stored(planned.id).plan)
+    }
+
+    @Test
+    fun `another order of a trip that was ended before its first place has not begun`() = runTest(dispatcher) {
+        // Planned again from its record after the storage had been full, a plan still says that it is under way.
+        endedAtOnceAs(planned().copy(state = NavigationState.NAVIGATING))
+        viewModel.dropPreviewOfStartedTrip()
+
+        viewModel.moveDraft(2, 3)
+        viewModel.applyManualOrder()
+        advanceUntilIdle()
+
+        val again = requireNotNull(fixture.state.plan)
+        assertEquals(listOf("a", "b", "d", "c"), again.orderedPoints.map(PilgrimagePoint::id))
+        assertTrue(fixture.repository.isUnstarted(again.id))
+        assertNull("nothing goes on by itself", fixture.repository.getMostRecentInStates(UNDER_WAY_STATES))
     }
 
     /** As a trip is stored that was changed to [plan] on the way and ended before its first place. */
