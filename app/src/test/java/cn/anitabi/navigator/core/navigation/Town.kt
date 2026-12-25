@@ -120,7 +120,13 @@ internal class GuidedInTown(
         return engine.onTick(now)
     }
 
-    private fun seen(place: GeoPoint, accuracyMeters: Double): NavigationUpdate {
+    /** The user ends the trip and goes on with it while the app still knows the route: a new engine starts from what is stored. */
+    fun endAndContinue(): NavigationUpdate {
+        engine = NavigationEngine(trip, trip.stoppedAt(engine.progress))
+        return engine.start()
+    }
+
+    fun seen(place: GeoPoint, accuracyMeters: Double = 10.0): NavigationUpdate {
         engine.onLocation(place, now, accuracyMeters)
         now += 1_000L
         return engine.onTick(now)

@@ -12,7 +12,9 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.navigation.Town.at
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -111,6 +113,100 @@ class PlaceOnRouteTest {
         guided.changeLaterPlaces()
 
         assertEquals("$service", 424.0, requireNotNull(guided.seenAt(at(244, 0)).routePosition).alongMeters, 1.5)
+    }
+
+    /** As from satellites that jump: off the route around the turn back, a little beside it, and in the street the route takes later. */
+    @Test
+    fun `positions that stray turn nobody back before the turn back`() = forEveryWayBack { service, way ->
+        val strays = listOf(way.at(600) to 25, way.at(334, 200) to 25, way.at(380, -60) to 25, way.at(334, 45) to 2, way.at(111, -80) to 12)
+        strays.forEach { (stray, seconds) ->
+            val wrong = (190..302 step 4).filter { x ->
+                val guided = way.guided(service)
+                guided.moveTo(way.at(0), way.at(x))
+                guided.stand(stray, seconds)
+                val goingOn = guided.moveTo(way.at(x + 3), way.at(322))
+                goingOn.guidance?.turn != TurnKind.U_TURN_RIGHT || requireNotNull(goingOn.guidance.distanceMeters) > 14
+            }
+            assertEquals("$service, $way: places before the turn back from which it was not told, seen ${with(Town) { stray.metres() }}", emptyList<Int>(), wrong)
+        }
+    }
+
+    /**
+     * The positions, or the street on the map, can be off by more than a street is wide all the time. Here to
+     * the side away from the street the route takes later: on the other side they are taken to be in that one.
+     */
+    @Test
+    fun `whoever is seen some way beside the street all the time is found on the way back as well`() = forEveryWayBack { service, way ->
+        val guided = way.guided(service)
+        guided.moveTo(way.at(0, 40), way.at(334, 40))
+
+        val wrong = (300 downTo 125).filter { x -> abs(requireNotNull(guided.seen(way.at(x, 40)).routePosition).alongMeters - (668 - x)) > 5 }
+
+        assertEquals("$service, $way: places on the way back that were not found there", emptyList<Int>(), wrong)
+    }
+
+    /** The last position before was the one at the station where the ride began, and that lies in any direction. */
+    @Test
+    fun `on the walk after a ride the way back is found, and not before the turn back`() {
+        val way = listOf(Town.station, at(10_334, 0), at(10_111, 0), at(10_111, -334))
+        listOf(Town.first, at(20_000, 0), at(10_000, -10_000), at(10_000, 10_000)).forEach { seenBefore ->
+            val guided = GuidedInTown(Town.trip(Town.withTimes, way), Town.RIDE, startsAt = Town.DEPARTURE)
+            guided.stand(seenBefore, seconds = 5)
+            guided.waitUntil(Town.ARRIVAL + 1_000L)
+            assertEquals("the timetable moves the trip on", Town.LAST_WALK, guided.engine.progress.legIndex)
+
+            val goingUp = guided.move(Town.METERS_PER_SECOND_ON_FOOT, way[0], way[1]).map { requireNotNull(it.routePosition).alongMeters }
+            val goingBack = guided.move(Town.METERS_PER_SECOND_ON_FOOT, way[1], at(10_125, 0)).drop(30).map { requireNotNull(it.routePosition).alongMeters }
+
+            assertTrue("${with(Town) { seenBefore.metres() }}: on the way up $goingUp", goingUp.zipWithNext().all { (one, next) -> next in one..one + 3 })
+            assertTrue("${with(Town) { seenBefore.metres() }}: on the way back $goingBack", goingBack.zipWithNext().all { (one, next) -> next in one..one + 3 })
+            assertTrue("${with(Town) { seenBefore.metres() }}: on the way back $goingBack", goingBack.first() > 334)
+        }
+    }
+
+    /** Under the ground no position comes, and the last one is still from the station where the ride began. */
+    @Test
+    fun `until a position comes after a ride all of the walk lies ahead`() {
+        val guided = GuidedInTown(Town.trip(Town.withTimes, listOf(Town.station, at(10_334, 0), at(10_111, 0), at(10_111, -334))), Town.RIDE, startsAt = Town.DEPARTURE)
+        guided.stand(at(20_000, 0), seconds = 5)
+
+        listOf(guided.waitUntil(Town.ARRIVAL + 60_000L), guided.changeLaterPlaces()).forEach { waiting ->
+            assertEquals("the timetable moves the trip on", Town.LAST_WALK, waiting.progress.legIndex)
+            assertNull("nobody knows where on the walk the user is", waiting.routePosition)
+            assertEquals(891.0, waiting.remainingDistanceMeters, 1.0)
+        }
+        assertEquals("the first position", 881.0, guided.seen(at(10_010, 0)).remainingDistanceMeters, 1.0)
+    }
+
+    /** While the app still knows the route, only the stored step tells where the user was. */
+    @Test
+    fun `a trip ended and continued on the way back goes on there`() = forEveryWayBack { service, way ->
+        val wrong = (300 downTo 125).filter { x ->
+            val guided = way.guided(service)
+            guided.moveTo(way.at(0), way.at(334), way.backAt(x))
+            guided.endAndContinue()
+            val goingOn = guided.seenAt(way.backAt(x - 1))
+            goingOn.guidance?.turn != TurnKind.RIGHT || abs(requireNotNull(goingOn.guidance.distanceMeters) - (x - 1 - 111)) > 8
+        }
+        assertEquals("$service, $way: places on the way back from which it did not go on", emptyList<Int>(), wrong)
+    }
+
+    /** Up a street, back down it and into a side street, seen in one direction of the compass, the two ways [apart] metres apart. */
+    private inner class WayBack(private val goesEast: Boolean, private val apart: Int) {
+        /** [along] metres up the street and [beside] metres to the side of it on which the way back is. */
+        fun at(along: Int, beside: Int = 0): GeoPoint = if (goesEast) Town.at(-beside, along) else Town.at(along, beside)
+
+        fun backAt(along: Int): GeoPoint = at(along, apart)
+
+        fun guided(service: MapProvider): GuidedInTown =
+            guidedAlong(service, listOf(TurnKind.U_TURN_RIGHT, TurnKind.RIGHT), at(0), at(334), at(111, apart), at(111, apart - 334))
+
+        override fun toString(): String = "${if (goesEast) "east" else "north"}, $apart m apart"
+    }
+
+    /** One line for both ways leaves the choice between them to rounding, so one place or one direction alone proves nothing. */
+    private fun forEveryWayBack(check: (MapProvider, WayBack) -> Unit) = services.forEach { service ->
+        listOf(true, false).forEach { goesEast -> listOf(0, 3).forEach { apart -> check(service, WayBack(goesEast, apart)) } }
     }
 
     private fun GuidedInTown.moveTo(vararg way: GeoPoint): NavigationUpdate = move(Town.METERS_PER_SECOND_ON_FOOT, *way).last()

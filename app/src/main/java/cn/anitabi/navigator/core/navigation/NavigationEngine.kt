@@ -36,7 +36,8 @@ class NavigationEngine(
         private set
 
     /** The last precise fix, so a timer tick keeps showing guidance measured from where the user is. */
-    private var lastPreciseLocation: GeoPoint? = null
+    private var lastPreciseFix: TimedLocation? = null
+    private val lastPreciseLocation: GeoPoint? get() = lastPreciseFix?.coordinate
 
     /** Kept in memory only: the first engine of a trip starts out trusting the position for a while. */
     private var freshness = LocationFreshness()
@@ -47,8 +48,11 @@ class NavigationEngine(
     /** Where on its leg each step starts, measured once too: a long drive has many of both. */
     private val stepStarts = mutableMapOf<Int, List<Double>>()
 
-    /** Where on which leg the user was last, and how far along it they have been: a route may use a street twice. */
+    /** Where on which leg the user was last taken to be, and how far along it they have been: a route may use a street twice. */
     private var lastAlong: LegPlace? = null
+
+    /** The last exact position when a transit trip came to the leg under way: it tells no place on that one. Memory only. */
+    private var fixBeforeLeg: TimedLocation? = null
 
     /** How close the user has surely been to the station of the walk under way since its ride left. Memory only. */
     private var approach: Approach? = null
@@ -120,7 +124,7 @@ class NavigationEngine(
         val seenBefore = lastUsableFix?.coordinate
         lastUsableFix = TimedLocation(location, nowEpochMillis)
         val isPrecise = quality == LocationFixQuality.PRECISE
-        if (isPrecise) lastPreciseLocation = location
+        if (isPrecise) lastPreciseFix = lastUsableFix
         val shown = ShownFix(location, accuracyMeters)
         val hasBoarded = watchRideAhead(shown, isPrecise, nowEpochMillis)
         if (progress.state == NavigationState.DWELLING && isPrecise) leaveWhenWalkingAway(location, nowEpochMillis)
@@ -236,6 +240,7 @@ class NavigationEngine(
                     progress.copy(legIndex = plan.legs.lastIndex.coerceAtLeast(0)).withLegBehind()
                 } else {
                     missedTurnSinceEpochMillis = null
+                    if (plan.mode == TravelMode.TRANSIT) fixBeforeLeg = lastPreciseFix
                     progress.copy(
                         state = NavigationState.NAVIGATING,
                         legIndex = nextLegIndex,
@@ -291,7 +296,8 @@ class NavigationEngine(
         if (legBefore == null || legBefore != currentLeg() || before.progress.legIndex != progress.legIndex) return
         toldStep = before.toldStep
         lastAlong = before.lastAlong
-        lastPreciseLocation = before.lastPreciseLocation
+        lastPreciseFix = before.lastPreciseFix
+        fixBeforeLeg = before.fixBeforeLeg
         lastUsableFix = before.lastUsableFix
         walkWatch = before.walkWatch
         stayedAt = before.stayedAt
@@ -534,13 +540,27 @@ class NavigationEngine(
     private fun distanceFromLegMeters(legIndex: Int, location: GeoPoint): Double =
         lineOf(legIndex).locate(location)?.offsetMeters ?: Double.POSITIVE_INFINITY
 
-    /** Where on the leg under way the user was last seen exactly; null before that. */
+    /**
+     * Where on the leg under way the user was last seen exactly; null before that. An engine that has not
+     * seen them yet, as after a trip was ended and continued, knows that they came to the beginning of the
+     * step. Seen off the route, as at the station before the ride, or where nobody comes to so soon, the place
+     * found is not remembered: that would have them further along than they ever were.
+     */
     private fun routePosition(): RoutePosition? {
-        val location = lastPreciseLocation?.takeIf { currentLeg() != null } ?: return null
+        val leg = currentLeg() ?: return null
+        val fix = lastPreciseFix?.takeIf { it != fixBeforeLeg } ?: return null
         val last = lastAlong?.takeIf { it.legIndex == progress.legIndex }
-        val found = lineOf(progress.legIndex).locate(location, last?.alongMeters ?: beginningOf(progress.stepIndex), last?.furthestMeters)
-        return found?.also { lastAlong = LegPlace(progress.legIndex, it.alongMeters, max(it.alongMeters, last?.furthestMeters ?: 0.0)) }
+        val begun = beginningOf(progress.stepIndex)
+        val found = lineOf(progress.legIndex).locate(fix.coordinate, last?.alongMeters ?: begun, last?.furthestMeters ?: begun) ?: return null
+        val isOffRoute = found.offsetMeters > leg.mode.offRouteThresholdMeters()
+        if (isOffRoute || last != null && leg.mode.hasGoneAstray(last.seen, fix)) return found
+        lastAlong = LegPlace(progress.legIndex, found.alongMeters, max(found.alongMeters, last?.furthestMeters ?: 0.0), fix)
+        return found
     }
+
+    /** Where on the leg under way the user is with the last exact position; null when that was not remembered. */
+    private fun believedPosition(): RoutePosition? =
+        routePosition()?.takeIf { lastAlong?.legIndex == progress.legIndex && lastAlong?.seen == lastPreciseFix }
 
     /**
      * Where on the leg the step at [index] begins. The first position is looked for around it, so that a
@@ -589,8 +609,7 @@ class NavigationEngine(
      * also be the satellites; in between no new route is asked for, so the old turn would stay.
      */
     private fun passedStepIndex(leg: TourLeg, currentIndex: Int, nowEpochMillis: Long): Int? {
-        val place = routePosition()
-            ?.takeIf { plan.mode != TravelMode.TRANSIT && it.offsetMeters <= plan.mode.offRouteThresholdMeters() }
+        val place = believedPosition()?.takeIf { plan.mode != TravelMode.TRANSIT }
         val passed = place?.let {
             (currentIndex + 1..leg.steps.lastIndex).lastOrNull { step -> it.alongMeters - alongOfStep(step, leg) > STEP_ADVANCE_RADIUS_METERS }
         }
@@ -734,7 +753,7 @@ class NavigationEngine(
     /** A fix exact enough to be put on the map, with how exact it is. */
     private data class ShownFix(val coordinate: GeoPoint, val accuracyMeters: Double)
 
-    private data class LegPlace(val legIndex: Int, val alongMeters: Double, val furthestMeters: Double)
+    private data class LegPlace(val legIndex: Int, val alongMeters: Double, val furthestMeters: Double, val seen: TimedLocation)
 
     private data class Approach(val legIndex: Int, val closestMeters: Double)
 
@@ -772,29 +791,4 @@ class NavigationEngine(
         const val REROUTE_COOLDOWN_MILLIS = 60_000L
         const val START_GIVEN_UP_AFTER_MILLIS = 5 * 60_000L
     }
-}
-
-/** How far ahead of a turn it is announced a second time. */
-private fun TravelMode.preannounceMeters(): Double = when (this) {
-    TravelMode.DRIVE -> 200.0
-    TravelMode.BIKE -> 80.0
-    TravelMode.WALK -> 50.0
-    TravelMode.TRANSIT -> 0.0
-}
-
-/** Further than anyone goes to find the angle of a scene, or with a car to find a place to park. */
-private fun TravelMode.leaveRadiusMeters(): Double = when (this) {
-    TravelMode.DRIVE -> 500.0
-    TravelMode.BIKE, TravelMode.WALK, TravelMode.TRANSIT -> 80.0
-}
-
-private fun TravelMode.leaveConfirmationMillis(): Long = when (this) {
-    TravelMode.DRIVE -> 30_000L
-    TravelMode.BIKE, TravelMode.WALK, TravelMode.TRANSIT -> 10_000L
-}
-
-private fun TravelMode.offRouteThresholdMeters(): Double = when (this) {
-    TravelMode.DRIVE -> 100.0
-    TravelMode.BIKE, TravelMode.WALK -> 60.0
-    TravelMode.TRANSIT -> Double.POSITIVE_INFINITY
 }
