@@ -278,6 +278,34 @@ class StartPlaceTest {
     }
 
     @Test
+    fun `a start that was ruled out is not reached by a time without any position`() {
+        // As long as somebody needs from there to the next place, two kilometres on.
+        mapOf(TravelMode.WALK to 1_200_000L, TravelMode.DRIVE to 120_000L, TravelMode.TRANSIT to 120_000L).forEach { (mode, blindMillis) ->
+            val engine = begin(trip(mode = mode))
+            assertEquals(NavigationState.ARRIVING, engine.onLocation(a.coordinate, 1_000L).progress.state)
+            (2_000L..blindMillis step 1_000L).forEach(engine::onTick)
+            engine.leaveStop()
+            engine.onTick(blindMillis + 1_000L)
+
+            val goingOn = engine.onLocation(a.coordinate, blindMillis + 2_000L)
+
+            assertEquals("$mode", setOf("a"), goingOn.progress.completedPointIds)
+            assertTrue("$mode", goingOn.requestReroute)
+        }
+    }
+
+    @Test
+    fun `nor is it when the trip goes on and the first position comes late`() {
+        val engine = NavigationEngine(trip(mode = TravelMode.TRANSIT), NavigationProgress(TRIP, isStartAStop = true)).also { it.start() }
+        (1_000L..60_000L step 1_000L).forEach(engine::onTick)
+
+        val seen = engine.onLocation(northOfStart(1_000.0), 61_000L)
+
+        assertEquals(emptySet<String>(), seen.progress.completedPointIds)
+        assertTrue(seen.requestReroute)
+    }
+
+    @Test
     fun `the way to the start is wanted wherever on the old route the user seems to be`() {
         val trip = trip()
         val asked = begin(trip).apply { onLocation(home, 1_000L) }.progress

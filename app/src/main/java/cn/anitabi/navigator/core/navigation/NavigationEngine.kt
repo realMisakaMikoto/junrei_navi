@@ -141,11 +141,12 @@ class NavigationEngine(
     /**
      * Looks whether the user set out at the place the trip begins at; only a precise fix can deny
      * it, and none can once another place is reached. Coming by a start that was left out later on
-     * reaches it as well.
+     * reaches it as well, but only by being seen there: a time without any position tells nothing.
      */
     private fun lookForStart(fix: ShownFix, isPrecise: Boolean, blindMillis: Long) {
-        val start = plan.startUnseen(progress) ?: plan.startLeftOut(progress) ?: return
-        val unknownMillis = if (hasAskedForStart) 0L else blindMillis
+        val unseen = plan.startUnseen(progress)
+        val start = unseen ?: plan.startLeftOut(progress) ?: return
+        val unknownMillis = if (unseen == null) 0L else blindMillis
         progress = when {
             canHaveSetOutAt(start.coordinate, fix.coordinate, fix.accuracyMeters, plan.mode, unknownMillis) ->
                 progress.withStartReached(start)
