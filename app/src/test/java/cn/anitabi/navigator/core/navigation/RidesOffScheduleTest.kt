@@ -242,6 +242,17 @@ class RidesOffScheduleTest {
         assertEquals(LAST_WALK, guided.engine.progress.legIndex)
     }
 
+    /** The next position comes some seconds after the change, and the ride leaves before that. */
+    @Test
+    fun `a ride begins on time right after the later places were changed at its station`() {
+        val guided = GuidedInTown(trip(withTimes, backTo(at(9_900, 90))), WALK_TO_IT, startsAt = DEPARTURE - 20_000L)
+
+        guided.stand(at(0, 100), seconds = 15)
+        assertEquals("at another end of the station", WALK_TO_IT, guided.changeLaterPlaces().progress.legIndex)
+
+        assertEquals(RIDE, guided.waitUntil(DEPARTURE + 5_000L).progress.legIndex)
+    }
+
     @Test
     fun `whoever is on the planned train is told by the clock as before`() {
         val guided = GuidedInTown(trip(withTimes, backTo(at(9_900, 90))), WALK_TO_IT, startsAt = DEPARTURE - 45_000L)
