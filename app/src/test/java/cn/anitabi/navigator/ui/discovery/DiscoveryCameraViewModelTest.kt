@@ -86,13 +86,14 @@ class DiscoveryCameraViewModelTest {
     private suspend fun TestScope.viewModel(
         store: Store = Store(null),
         saved: SavedStateHandle = SavedStateHandle(),
+        places: DiscoverySnapshot = catalogue,
     ): DiscoveryViewModel {
         val repository = DiscoveryRepository(object : DiscoverySource {
             override suspend fun index(cacheToken: String): JsonElement = awaitCancellation()
             override suspend fun page(page: Int, cacheToken: String): JsonElement = awaitCancellation()
             override suspend fun subject(subjectId: Long): JsonElement = awaitCancellation()
         }, object : DiscoveryCache {
-            override fun read(): DiscoverySnapshot = catalogue
+            override fun read(): DiscoverySnapshot = places
             override fun write(snapshot: DiscoverySnapshot) = Unit
         }, backgroundScope, now = { 0 }, requestIntervalMillis = 0)
         val vm = DiscoveryViewModel(repository, store, object : CurrentLocationProvider {
@@ -256,6 +257,20 @@ class DiscoveryCameraViewModelTest {
         vm.openCity(DiscoveryCity("CityB", setOf("2::a", "3::b")))
         assertEquals(listOf(GeoPoint(2.0, 1.0), GeoPoint(3.0, 2.0)), (vm.command as DiscoveryCameraCommand.FitCoordinates).coordinates)
         assertEquals(PanelDetent.HALF, vm.detent)
+    }
+
+    /** The works named after a city go on to other places. With all of them on it, the map would show half the world. */
+    @Test fun aCityIsFramedWithoutWhatItsWorksShowElsewhere() = mapTest {
+        val abroad = DiscoveryPoint(3, "a", GeoPoint(51.5, 0.0))
+        val travelling = catalogue.copy(points = catalogue.points.map { if (it.id == abroad.id) abroad else it })
+        val vm = viewModel(places = travelling)
+        val city = DiscoveryCity("CityA", travelling.points.map { it.id }.toSet())
+        vm.openCity(city)
+        assertEquals(city.pointIds - abroad.id, (vm.command as DiscoveryCameraCommand.FitAll).pointIds)
+
+        vm.setPinned(listOf(1), pinned = true)
+        vm.openCity(city)
+        assertFalse(abroad.coordinate in (vm.command as DiscoveryCameraCommand.FitCoordinates).coordinates)
     }
 
     @Test fun theWorksAroundStayWhileTheMapMoves() = mapTest {

@@ -609,10 +609,10 @@ class DiscoveryViewModel(
     fun openCity(city: DiscoveryCity) {
         changePanel { it.openHomeOnTop() }
         val current = state.value
+        val places = placesInCity(city.pointIds.mapNotNull(current.pointsById::get))
         // While only some works are shown, most places of the city are not on the map to be framed.
-        if (!current.scope.isLimited) return fitAll(city.pointIds)
-        val coordinates = city.pointIds.mapNotNull { current.pointsById[it]?.coordinate }
-        if (coordinates.isNotEmpty()) frame(DiscoveryCameraCommand.FitCoordinates(++sequence, coordinates))
+        if (!current.scope.isLimited) return fitAll(places.mapTo(HashSet()) { it.id })
+        if (places.isNotEmpty()) frame(DiscoveryCameraCommand.FitCoordinates(++sequence, places.map { it.coordinate }))
     }
     fun openShown() = open(DiscoveryPanel.Shown)
     /** A new search: its list starts at the top, wherever the last one was left. */

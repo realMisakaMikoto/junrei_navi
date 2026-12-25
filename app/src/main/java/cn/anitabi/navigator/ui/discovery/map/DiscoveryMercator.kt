@@ -17,6 +17,8 @@ internal data class WorldPoint(val x: Double, val y: Double)
 
 /** Web Mercator stops here; both map SDKs clamp the same way. */
 private const val MAX_MERCATOR_LATITUDE = 85.05112878
+internal const val EARTH_RADIUS_METERS = 6_371_008.8
+private const val EARTH_GIRTH_METERS = 2 * PI * EARTH_RADIUS_METERS
 
 internal fun GeoPoint.toWorld(): WorldPoint {
     val latitude = Math.toRadians(latitude.coerceIn(-MAX_MERCATOR_LATITUDE, MAX_MERCATOR_LATITUDE))
@@ -41,6 +43,9 @@ internal fun WorldPoint.wrappedDx(other: WorldPoint): Double {
         else -> dx
     }
 }
+
+/** [meters] on the ground here, as a length on the Mercator plane. */
+internal fun WorldPoint.worldLength(meters: Double): Double = meters / (EARTH_GIRTH_METERS * cos(Math.toRadians(toGeo().latitude)))
 
 internal fun worldDistance(from: GeoPoint, to: GeoPoint): Double {
     val a = from.toWorld()

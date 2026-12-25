@@ -25,8 +25,6 @@ private const val OUTLINE_MARGIN_SHARE = 0.06
 private const val OUTLINE_VIEW_SHARE = 0.03
 private const val OUTLINE_VIEW_MARGIN_METERS = OUTLINE_GAP_METERS / 2
 private const val CORNER_VERTICES = 48
-private const val EARTH_RADIUS_METERS = 6_371_008.8
-private const val EARTH_GIRTH_METERS = 2 * PI * EARTH_RADIUS_METERS
 
 /**
  * Rounded rings around the areas [points] lie in, one for each area and none touching another.
@@ -150,9 +148,6 @@ private fun Collection<GeoPoint>.toFlat(): List<WorldPoint> {
 }
 
 private fun List<WorldPoint>.span(): Double = hypot(maxOf { it.x } - minOf { it.x }, maxOf { it.y } - minOf { it.y })
-
-/** [meters] on the ground here, as a length on the Mercator plane. */
-private fun WorldPoint.worldLength(meters: Double): Double = meters / (EARTH_GIRTH_METERS * cos(Math.toRadians(toGeo().latitude)))
 
 private fun WorldPoint.circle(radius: Double): List<WorldPoint> = List(CORNER_VERTICES) { index ->
     val angle = 2 * PI * index / CORNER_VERTICES
