@@ -6,15 +6,16 @@
 
 ## 下载
 
-- [v0.5.1](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.1)（当前版本）：全球一张 Mapbox 地图，中国境内不偏移；驾车、骑行、步行和公交都在应用里导航，包括日本的公交。本版把应用从头到尾用了一遍，修好公交时间差一小时、不给通知就不能导航等问题，也理顺了搜索、规划、导航和行程管理里别扭的地方。
+- [v0.5.2](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.2)（当前版本）：全球一张 Mapbox 地图，中国境内不偏移；驾车、骑行、步行和公交都在应用里导航，包括日本的公交。本版修好有时不提示掉头的问题，连不上 Bangumi 时其他封面也不再跟着变慢。
+- [v0.5.1](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.1)：把应用从头到尾用了一遍，修好公交时间差一小时、不给通知就不能导航等问题，也理顺了搜索、规划、导航和行程管理里别扭的地方。
 - [历史版本](https://github.com/realMisakaMikoto/junrei_navi/releases)
 - 支持 Android 8.0（API 26）及以上，需要 OpenGL ES 3.0。
 
-下载 `anitabi-v0.5.1.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.5.1 (21)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会在应用里重新规划路线。
+下载 `anitabi-v0.5.2.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.5.2 (22)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会在应用里重新规划路线。
 
 从 v0.4.2 起，应用打开时会自己检查 GitHub 上的新版本，下载并核对无误后交给系统安装，你只需在系统弹窗里点“更新”（第一次还要允许本应用安装应用）。已经装了 v0.4.2 或更高版本的手机会自己更新到这一版。v0.4.1 及更早的版本没有这个功能，需要像上面这样手动安装一次。
 
-变化与已知限制见 [v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
+变化与已知限制见 [v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
 
 ## 地图和导航
 
