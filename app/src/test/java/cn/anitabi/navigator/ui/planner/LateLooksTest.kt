@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -77,7 +78,7 @@ class LateLooksTest {
 
     @Test
     fun `the way out through a map app stays open once the names are there`() = runTest(dispatcher) {
-        observeTripLooks(fixture.drafts, fixture.repository, scope, isInHand = { false })
+        followTrips()
         fixture.position = { GeoPoint(35.0, 139.0) }
         fixture.routes.failure = ApiException.Network(IOException("TEST_ONLY"))
         viewModel.prepareReplan(fixture.store(trip(nameless)))
@@ -123,8 +124,12 @@ class LateLooksTest {
         assertEquals(kept, fixture.stored(TRIP).plan)
     }
 
+    /** Nobody sets out on any trip meanwhile. */
+    private fun followTrips() =
+        observeTripLooks(fixture.drafts, fixture.repository, scope, tripInHand = flowOf(null), isInHand = { false })
+
     private suspend fun TestScope.planAgainWhile(places: List<PilgrimagePoint>, arrive: () -> Unit) {
-        observeTripLooks(fixture.drafts, fixture.repository, scope, isInHand = { false })
+        followTrips()
         fixture.position = { GeoPoint(35.0, 139.0) }
         viewModel.prepareReplan(fixture.store(trip(places)))
         val answer = CompletableDeferred<Unit>().also { fixture.routes.gate = it }

@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -214,7 +215,7 @@ class GeneratedTripTest {
 
     @Test
     fun `names that come once the trip is stored reach the trip as well`() = runTest(dispatcher) {
-        observeTripLooks(fixture.drafts, fixture.repository, scope, isInHand = { false })
+        followTrips()
         fixture.dao.onWritten = {
             fixture.dao.onWritten = {}
             fixture.drafts.supplementPointNames(requireNotNull(fixture.state.draftId), mapOf("a" to "Shrine"))
@@ -241,7 +242,7 @@ class GeneratedTripTest {
 
     @Test
     fun `names that come after a setting was changed still reach the trip`() = runTest(dispatcher) {
-        observeTripLooks(fixture.drafts, fixture.repository, scope, isInHand = { false })
+        followTrips()
         val tripId = generateNameless(places)
 
         viewModel.clearPlan()
@@ -256,7 +257,7 @@ class GeneratedTripTest {
 
     @Test
     fun `names reach every trip that was made while they were awaited`() = runTest(dispatcher) {
-        observeTripLooks(fixture.drafts, fixture.repository, scope, isInHand = { false })
+        followTrips()
         val before = generateNameless(places.take(2))
         val after = generateNameless(places)
         assertNotEquals(before, after)
@@ -279,25 +280,65 @@ class GeneratedTripTest {
 
     @Test
     fun `a trip that somebody sets out on stays as it was begun`() = runTest(dispatcher) {
-        var inHand: String? = null
-        observeTripLooks(fixture.drafts, fixture.repository, scope, isInHand = { it == inHand })
+        followTrips()
         viewModel.configure(Anime(1, "TEST_ONLY"), places.map { it.copy(name = CommonCopy.NAME_NOT_LOADED) })
         viewModel.generate()
         advanceUntilIdle()
         val plan = requireNotNull(fixture.state.plan)
         fun nameLoaded(id: String) = fixture.drafts.supplementPointNames(requireNotNull(fixture.state.draftId), mapOf(id to "Name of $id"))
 
-        inHand = plan.id
+        inHand.value = plan.id
         nameLoaded("a")
         advanceUntilIdle()
         assertEquals("its start is being looked up", plan, fixture.stored(plan.id).plan)
 
-        inHand = null
         fixture.repository.save(plan, NavigationProgress(plan.id, state = NavigationState.NAVIGATING))
+        inHand.value = null
         nameLoaded("b")
         advanceUntilIdle()
         assertEquals("it was under way when the app ended", plan, fixture.stored(plan.id).plan)
     }
+
+    @Test
+    fun `names that come while a trip is in hand reach it once it is ended before its first place`() = runTest(dispatcher) {
+        followTrips()
+        val tripId = generateNameless(places)
+        val nameless = List(places.size) { CommonCopy.NAME_NOT_LOADED }
+
+        inHand.value = tripId
+        fixture.repository.noteRuntimeProgress(NavigationProgress(tripId, state = NavigationState.NAVIGATING))
+        namesArrive()
+        assertEquals("it is led by the names it began with", nameless, storedNames(tripId))
+
+        fixture.repository.stopTrip(tripId)
+        inHand.value = null
+        advanceUntilIdle()
+        assertEquals("the service lets it go last", places.map { it.name }, storedNames(tripId))
+    }
+
+    @Test
+    fun `so they do when the service lets it go before it is stored as stopped`() = runTest(dispatcher) {
+        followTrips()
+        val tripId = generateNameless(places)
+        val underWay = NavigationProgress(tripId, state = NavigationState.NAVIGATING)
+        inHand.value = tripId
+        fixture.repository.noteRuntimeProgress(underWay)
+        fixture.repository.save(fixture.stored(tripId).plan, underWay)
+        namesArrive()
+
+        inHand.value = null
+        advanceUntilIdle()
+        assertEquals("it may still go on", List(places.size) { CommonCopy.NAME_NOT_LOADED }, storedNames(tripId))
+        fixture.repository.stopTrip(tripId)
+        advanceUntilIdle()
+        assertEquals(places.map { it.name }, storedNames(tripId))
+    }
+
+    /** The trip that a service has in hand. */
+    private val inHand = MutableStateFlow<String?>(null)
+
+    private fun followTrips() =
+        observeTripLooks(fixture.drafts, fixture.repository, scope, tripInHand = inHand, isInHand = { it == inHand.value })
 
     /** Plans a trip through [chosen] before their names are loaded, and returns its id. */
     private fun TestScope.generateNameless(chosen: List<PilgrimagePoint>): String {

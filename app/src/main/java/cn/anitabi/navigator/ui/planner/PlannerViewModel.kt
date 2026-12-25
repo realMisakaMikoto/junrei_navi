@@ -471,7 +471,8 @@ class PlannerViewModel(
         } catch (_: Exception) {
             null // The settings hold whatever became of the trip.
         }
-        if (ahead == null) clearPlan() else mutableState.update { if (it.plan === shown) it.copy(plan = ahead) else it }
+        if (ahead == null) return clearPlan()
+        mutableState.update { if (it.plan === shown) it.copy(plan = ahead.withLooksOf(it.selectedPoints)) else it }
     }
 
     fun clearPlan() = mutableState.update { if (it.isLoading) it else it.withoutPlan() }

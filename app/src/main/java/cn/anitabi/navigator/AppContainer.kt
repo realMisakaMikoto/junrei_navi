@@ -201,9 +201,11 @@ class AppContainer internal constructor(
     init {
         val localScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         observePlannerDraftImages(plannerDraftRepository, discoveryRepository, localScope)
-        observeTripLooks(plannerDraftRepository, tourRepository, localScope, isInHand = { id ->
-            NavigationRuntime.state.value.run { isInHand && plan?.id == id }
-        })
+        observeTripLooks(
+            plannerDraftRepository, tourRepository, localScope,
+            tripInHand = NavigationRuntime.state.map { it.idInHand }.distinctUntilChanged(),
+            isInHand = { id -> NavigationRuntime.state.value.idInHand == id },
+        )
         localScope.launch {
             combine(
                 plannerDraftRepository.state.map { it.draft?.generatedTourId }.distinctUntilChanged(),

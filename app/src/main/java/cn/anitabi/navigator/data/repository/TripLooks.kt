@@ -5,6 +5,8 @@ import cn.anitabi.navigator.core.model.PlannerDraft
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.launch
@@ -13,17 +15,21 @@ import kotlinx.coroutines.launch
  * A trip is stored with the names and pictures known when its route arrives. What its places get
  * later in the draft follows here, so that nobody is led to "名字还没加载". The draft names a trip only
  * until its next change, and names can take longer than that: every trip made from it since the app
- * was opened gets them. [isInHand] tells whether somebody is setting out on a trip.
+ * was opened gets them. [isInHand] tells whether somebody is setting out on a trip. One that is ended or
+ * fails before its first place gets them then: [tripInHand] changes when it is let go, and it is written
+ * when it is stored as stopped, whichever comes last.
  */
 internal fun observeTripLooks(
     drafts: PlannerDraftRepository,
     trips: TourRepository,
     scope: CoroutineScope,
+    tripInHand: Flow<String?>,
     isInHand: (String) -> Boolean,
 ): Job = scope.launch {
-    drafts.state
+    val looks = drafts.state
         .scan(LooksOfTrips()) { known, state -> state.draft?.let(known::following) ?: known }
         .distinctUntilChanged()
+    combine(looks, tripInHand, trips.persistedChanges) { known, _, _ -> known }
         .collect { (tripIds, places) ->
             for (tripId in tripIds) {
                 try {

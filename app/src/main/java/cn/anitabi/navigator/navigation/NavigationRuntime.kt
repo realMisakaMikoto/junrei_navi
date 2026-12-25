@@ -62,6 +62,9 @@ data class NavigationRuntimeState(
     /** A service has the trip in hand: it leads the way, or gets ready to. */
     val isInHand: Boolean get() = isRunning || isPreparing
 
+    /** The trip that a service has in hand. */
+    val idInHand: String? get() = plan?.id.takeIf { isInHand }
+
     /** The map draws such a position as a rough one: it is old, or it only tells the station. */
     val isLocationApproximate: Boolean
         get() = isLocationStale || (currentLocationAccuracyMeters ?: 0.0) > PRECISE_FIX_ACCURACY_METERS
