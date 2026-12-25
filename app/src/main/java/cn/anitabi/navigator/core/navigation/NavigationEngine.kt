@@ -476,8 +476,10 @@ class NavigationEngine(
         if (plan.mode == TravelMode.TRANSIT) {
             // A transit trip is not planned again off route, so one missed turn must not hold the rest back.
             // Of corners close together each is told: the next one waits until the last is no longer nearer.
+            // One across the street can still be a long way ahead, up to a crossing and back.
             val reach = minOf(STEP_ADVANCE_RADIUS_METERS, metersTo(index))
-            return (index + 1..leg.steps.lastIndex).firstOrNull { metersTo(it) <= reach } ?: index
+            val within = (routePosition() ?: return index).alongMeters + STEP_ADVANCE_RADIUS_METERS
+            return (index + 1..leg.steps.lastIndex).firstOrNull { metersTo(it) <= reach && alongOfStep(it, leg) <= within } ?: index
         }
         while (index < leg.steps.lastIndex && metersTo(index + 1) <= STEP_ADVANCE_RADIUS_METERS) index += 1
         return index
