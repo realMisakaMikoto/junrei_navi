@@ -48,7 +48,7 @@ private fun isWalkDirection(plan: TourPlan, state: NavigationRuntimeState): Bool
  */
 internal fun positionNotice(plan: TourPlan, state: NavigationRuntimeState): String? {
     if (!state.isExactLocationMissing) return staleLocationNotice(plan, state)
-    return when (staleLocationNotice(plan, state.copy(isLocationStale = true))) {
+    return when (staleLocationNotice(plan, state.copy(isLocationStale = true, isLocationLost = true))) {
         null -> null
         NavigationCopy.TIMETABLE_WITHOUT_LOCATION -> NavigationCopy.TIMETABLE_WITHOUT_PERMISSION
         else -> NavigationCopy.ARRIVE_WITHOUT_PERMISSION

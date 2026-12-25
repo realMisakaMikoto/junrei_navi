@@ -44,8 +44,10 @@ data class NavigationRuntimeState(
     val offersExternalMap: Boolean = false,
     /** How exact [currentLocation] is, in meters; null when nobody said. */
     val currentLocationAccuracyMeters: Double? = null,
-    /** No fix that at least tells the station has come for a while, so [currentLocation] may be old. */
+    /** [currentLocation] may be old: no fix that at least tells the station has come for a while, or nobody looked for one. */
     val isLocationStale: Boolean = false,
+    /** Such a fix has been waited for in vain for so long that the trip goes on by its timetable where it can. */
+    val isLocationLost: Boolean = false,
     /** The app may only know roughly where the phone is. Guidance goes on, but no such position is exact enough for it. */
     val isExactLocationMissing: Boolean = false,
     /** The turn ahead on a road; null on rides, at places and where the route has no steps. */
@@ -75,7 +77,12 @@ internal fun NavigationRuntimeState.withFix(coordinate: GeoPoint, accuracyMeters
     if (locationFixQuality(accuracyMeters) == LocationFixQuality.UNUSABLE) {
         this
     } else {
-        copy(currentLocation = coordinate, currentLocationAccuracyMeters = accuracyMeters, isLocationStale = false)
+        copy(
+            currentLocation = coordinate,
+            currentLocationAccuracyMeters = accuracyMeters,
+            isLocationStale = false,
+            isLocationLost = false,
+        )
     }
 
 /** A message and what it asks of the user come and go together. */
@@ -91,6 +98,7 @@ internal fun NavigationRuntimeState.withPositionOf(other: NavigationRuntimeState
     currentLocation = other.currentLocation,
     currentLocationAccuracyMeters = other.currentLocationAccuracyMeters,
     isLocationStale = other.isLocationStale,
+    isLocationLost = other.isLocationLost,
 )
 
 /**
@@ -107,13 +115,18 @@ internal fun NavigationRuntimeState.asTakenOverBy(plan: TourPlan): NavigationRun
 /** Nobody looks for the position any more, so the map does not show the last one as if the user were there now. */
 internal fun NavigationRuntimeState.withPositionUnwatched(): NavigationRuntimeState = copy(isLocationStale = true)
 
-/** Takes what the engine says about the position: the fix [update] brings, if any, and whether it is old. Only a fix ends that. */
+/** Time went by without a new fix, and when [isLost] a long time. A position that was old before stays so: only a fix ends that. */
+internal fun NavigationRuntimeState.withoutNewFix(isLost: Boolean): NavigationRuntimeState =
+    copy(isLocationStale = isLocationStale || isLost, isLocationLost = isLost)
+
+/** Takes what the engine says about the position: the fix [update] brings, if any, and whether it is old. */
 internal fun NavigationRuntimeState.withPositionFrom(update: NavigationUpdate): NavigationRuntimeState {
-    val fix = update.currentLocation ?: return copy(isLocationStale = isLocationStale || update.isLocationStale)
+    val fix = update.currentLocation ?: return withoutNewFix(isLost = update.isLocationStale)
     return copy(
         currentLocation = fix,
         currentLocationAccuracyMeters = update.currentLocationAccuracyMeters,
         isLocationStale = update.isLocationStale,
+        isLocationLost = update.isLocationStale,
     )
 }
 

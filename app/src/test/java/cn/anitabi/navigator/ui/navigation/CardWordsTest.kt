@@ -2,17 +2,24 @@ package cn.anitabi.navigator.ui.navigation
 
 import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.navigation.Guidance
+import cn.anitabi.navigator.core.navigation.NavigationEngine
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.navigation.externalTripInstruction
+import cn.anitabi.navigator.navigation.navigationRuntimeWhileGuiding
+import cn.anitabi.navigator.navigation.navigationRuntimeWhilePreparing
 import cn.anitabi.navigator.navigation.navigationSentence
+import cn.anitabi.navigator.navigation.withPositionUnwatched
+import cn.anitabi.navigator.navigation.withoutNewFix
 import cn.anitabi.navigator.ui.copy.NavigationCopy
+import java.time.OffsetDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -97,14 +104,35 @@ class CardWordsTest {
 
     @Test
     fun `a missing position is told by the banner, and by the card only when the banner has worse news`() {
-        val stale = moving(trip, "", legIndex = 1).copy(isLocationStale = true)
+        val stale = moving(trip, "", legIndex = 1).withoutNewFix(isLost = true)
         assertEquals(NavigationCopy.TIMETABLE_WITHOUT_LOCATION, navigationBanner(trip, stale)?.note?.text)
         assertEquals(emptyList<String>(), cardNotices(trip, stale))
 
         val cancelled = tripWith(timed.copy(cancelled = true))
-        val both = moving(cancelled, "", legIndex = 1).copy(isLocationStale = true)
+        val both = moving(cancelled, "", legIndex = 1).withoutNewFix(isLost = true)
         assertEquals(NavigationCopy.CANCELLED, navigationBanner(cancelled, both)?.note?.text)
         assertEquals(listOf(NavigationCopy.TIMETABLE_WITHOUT_LOCATION), cardNotices(cancelled, both))
+    }
+
+    @Test
+    fun `a trip that goes on waits for a position before it blames the reception`() {
+        val begins = OffsetDateTime.parse(timed.departureTime).toInstant().toEpochMilli() - 600_000L
+        val stopped = moving(trip, "").copy(isRunning = false)
+        val stories = mapOf("ended a moment ago" to stopped, "refused without the location" to stopped.copy(currentLocation = null))
+        stories.forEach { (why, before) ->
+            val engine = NavigationEngine(trip, NavigationProgress(trip.id))
+            var shown = navigationRuntimeWhilePreparing(before.withPositionUnwatched(), trip)
+            fun noteAfter(update: NavigationUpdate): String? {
+                shown = navigationRuntimeWhileGuiding(shown, trip, update)
+                return navigationBanner(trip, shown)?.note?.text
+            }
+
+            assertEquals(why, NavigationCopy.WAITING_FOR_LOCATION, noteAfter(engine.start()))
+            assertEquals(why, NavigationCopy.WAITING_FOR_LOCATION, noteAfter(engine.onTick(begins)))
+            assertEquals(why, NavigationCopy.WAITING_FOR_LOCATION, noteAfter(engine.onTick(begins + 30_000L)))
+            assertEquals(why, NavigationCopy.TIMETABLE_WITHOUT_LOCATION, noteAfter(engine.onTick(begins + 31_000L)))
+            assertNull(why, noteAfter(engine.onLocation(GeoPoint(1.0, 1.0), begins + 32_000L)))
+        }
     }
 
     @Test

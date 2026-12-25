@@ -281,8 +281,11 @@ class NavigationFormattingTest {
             ),
             mode = TravelMode.TRANSIT,
         )
-        fun notice(legIndex: Int, hasOldTimes: Boolean = false) =
-            staleLocationNotice(trip, running(trip, NavigationState.NAVIGATING, legIndex).copy(isLocationStale = true, hasOldTimes = hasOldTimes))
+        fun notice(legIndex: Int, hasOldTimes: Boolean = false, isLost: Boolean = true) = staleLocationNotice(
+            trip,
+            running(trip, NavigationState.NAVIGATING, legIndex)
+                .copy(isLocationStale = true, isLocationLost = isLost, hasOldTimes = hasOldTimes),
+        )
 
         assertEquals("the walk to a ride with a departure time", NavigationCopy.TIMETABLE_WITHOUT_LOCATION, notice(0))
         assertEquals("a ride with an arrival time", NavigationCopy.TIMETABLE_WITHOUT_LOCATION, notice(1))
@@ -290,6 +293,7 @@ class NavigationFormattingTest {
         assertEquals("a ride without a timetable", NavigationCopy.WAITING_FOR_LOCATION, notice(3))
         assertEquals("the walk to a chosen place", NavigationCopy.WAITING_FOR_LOCATION, notice(4))
         assertEquals("a ride that has left without the user", NavigationCopy.WAITING_FOR_LOCATION, notice(1, hasOldTimes = true))
+        assertEquals("a trip that has just gone on", NavigationCopy.WAITING_FOR_LOCATION, notice(0, isLost = false))
     }
 
     @Test

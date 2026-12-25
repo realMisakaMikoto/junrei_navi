@@ -170,7 +170,7 @@ class ExternalNavigationService : Service() {
 
     private fun tick() {
         freshness.onTime(SystemClock.elapsedRealtime())
-        NavigationRuntime.update { it.copy(isLocationStale = freshness.isStale) }
+        NavigationRuntime.update { it.withoutNewFix(isLost = freshness.isStale) }
         observe { running ->
             if (!isUnderControl()) {
                 commit(running.engine.pause(running.state, System.currentTimeMillis()))
