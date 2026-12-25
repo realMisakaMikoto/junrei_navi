@@ -49,8 +49,8 @@ class DiscoverySearchIndex(
 
     /**
      * What has [query] in one of its names. A name that is the query comes first, then those that
-     * begin with it, those with a word that does, and the rest; among equals the works and cities
-     * with more places, and the places nearer to [near].
+     * begin with it, those with a word that does, and the rest; among equals the works with more
+     * places, the cities with more works, and the places nearer to [near].
      */
     fun search(query: String, near: GeoPoint? = null, checkCancellation: () -> Unit = {}): DiscoverySearchResults {
         val wanted = foldSearchText(query).text
@@ -60,7 +60,7 @@ class DiscoverySearchIndex(
             points = points.best(wanted, checkCancellation) { point ->
                 near?.let { TourOptimizer.haversineMeters(it, point.coordinate) } ?: 0.0
             },
-            cities = cities.best(wanted, checkCancellation) { -it.pointIds.size.toDouble() },
+            cities = cities.best(wanted, checkCancellation) { -it.workCount.toDouble() },
             complete = complete,
             query = query.trim(),
         )

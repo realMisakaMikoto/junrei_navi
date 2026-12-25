@@ -144,6 +144,18 @@ class DiscoverySearchIndexTest {
         assertEquals(6, cities[1].pointIds.size)
     }
 
+    /** Its row says how many works it has, so the order goes by the same number. */
+    @Test
+    fun amongEqualCitiesTheOneWithMoreWorksComesFirst() {
+        val index = DiscoverySearchIndex(works(
+            work(1, "A", places = 9, city = "青沢北"),
+            work(2, "B", places = 1, city = "青沢南"),
+            work(3, "C", places = 1, city = "青沢南"),
+        ))
+
+        assertEquals(listOf("青沢南" to 2, "青沢北" to 1), index.search("青沢").cities.map { it.name to it.workCount })
+    }
+
     @Test
     fun aCityIsOnlyFoundWhenThereIsAPlaceToShowInIt() {
         val index = DiscoverySearchIndex(works(work(1, "A", city = " 青沢市 ", places = 1), work(2, "B", city = "青浜市", places = 0)))
