@@ -6,7 +6,7 @@
 
 ## 下载
 
-- [v0.5.2](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.2)（当前版本）：全球一张 Mapbox 地图，中国境内不偏移；驾车、骑行、步行和公交都在应用里导航，包括日本的公交。本版修好有时不提示掉头的问题，连不上 Bangumi 时其他封面也不再跟着变慢。
+- [v0.5.2](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.2)（当前版本）：全球一张 Mapbox 地图，中国境内不偏移；驾车、骑行、步行和公交都在应用里导航，包括日本的公交。本版修好几种会漏提示掉头的情况，坐完车接着走时的剩余距离也不再算错；连不上 Bangumi 时，其他封面不再跟着变慢。
 - [v0.5.1](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.1)：把应用从头到尾用了一遍，修好公交时间差一小时、不给通知就不能导航等问题，也理顺了搜索、规划、导航和行程管理里别扭的地方。
 - [历史版本](https://github.com/realMisakaMikoto/junrei_navi/releases)
 - 支持 Android 8.0（API 26）及以上，需要 OpenGL ES 3.0。
