@@ -535,9 +535,9 @@ class NavigationEngineTest {
 
         (0..40).forEach { engine.onLocation(GeoPoint(it * 0.0001, 0.0006), it * 10_000L) } // about 67 m beside the route
         assertEquals(NavigationState.NAVIGATING, engine.progress.state)
-        engine.onLocation(GeoPoint(0.004, 0.0002), 410_000L)
+        listOf(410_000L, 420_000L).forEach { engine.onLocation(GeoPoint(0.004, 0.0002), it) }
 
-        assertEquals(NavigationState.DWELLING, engine.onTick(411_000L).progress.state)
+        assertEquals(NavigationState.DWELLING, engine.onTick(421_000L).progress.state)
         assertEquals(setOf("a"), engine.progress.completedPointIds)
     }
 

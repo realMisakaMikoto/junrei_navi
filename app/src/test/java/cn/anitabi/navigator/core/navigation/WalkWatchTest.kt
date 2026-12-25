@@ -2,7 +2,9 @@ package cn.anitabi.navigator.core.navigation
 
 import cn.anitabi.navigator.core.model.GeoPoint
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WalkWatchTest {
@@ -16,20 +18,30 @@ class WalkWatchTest {
     @Test
     fun `a bus that comes by a walk and waits at the lights there is still a bus`() {
         val rides = secondsOf(BUS, 20)
-        val waits = List(45) { rides.last() }
+        val waits = List(75) { rides.last() }
 
         assertEquals(setOf<Int?>(null), underWay(rides + waits).toSet())
     }
 
     @Test
-    fun `whoever gets off where they are seen is on the walk a minute later`() {
+    fun `whoever gets off where they are seen is on the walk a minute and a half later`() {
         val rides = secondsOf(BUS, 20)
-        val walks = secondsOf(ON_FOOT, 90).map { rides.last() + it }
+        val walks = secondsOf(ON_FOOT, 120).map { rides.last() + it }
 
         val underWay = underWay(rides + walks)
 
-        assertEquals(setOf<Int?>(null), underWay.take(20 + 55).toSet())
-        assertEquals(setOf<Int?>(WALK), underWay.drop(20 + 75).toSet())
+        assertEquals(setOf<Int?>(null), underWay.take(20 + 85).toSet())
+        assertEquals(setOf<Int?>(WALK), underWay.drop(20 + 105).toSet())
+    }
+
+    @Test
+    fun `whoever was seen going faster than on foot has ridden for a while`() {
+        val rides = secondsOf(BUS, 20)
+        val watch = (rides + List(20) { rides.last() }).foldIndexed(WalkWatch()) { second, watch, metres -> watch.after(seen(metres, second), emptySet()) }
+
+        assertTrue(watch.hasRidden(millis = 30_000L, nowMillis = millisAt(39)))
+        assertFalse(watch.hasRidden(millis = 5_000L, nowMillis = millisAt(39)))
+        assertFalse(secondsOf(ON_FOOT, 40).foldIndexed(WalkWatch()) { second, watch, metres -> watch.after(seen(metres, second), emptySet()) }.hasRidden(60_000L, millisAt(39)))
     }
 
     @Test

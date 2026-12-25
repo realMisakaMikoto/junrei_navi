@@ -1,19 +1,20 @@
 package cn.anitabi.navigator.core.navigation
 
-import cn.anitabi.navigator.core.model.Anime
-import cn.anitabi.navigator.core.model.EndPolicy
-import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.NavigationProgress
-import cn.anitabi.navigator.core.model.NavigationState
-import cn.anitabi.navigator.core.model.PilgrimagePoint
-import cn.anitabi.navigator.core.model.RouteObjective
-import cn.anitabi.navigator.core.model.RouteStep
-import cn.anitabi.navigator.core.model.TourLeg
-import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
-import cn.anitabi.navigator.core.routing.TourOptimizer
-import java.time.Instant
+import cn.anitabi.navigator.core.navigation.Town.ARRIVAL
+import cn.anitabi.navigator.core.navigation.Town.DEPARTURE
+import cn.anitabi.navigator.core.navigation.Town.LAST_WALK
+import cn.anitabi.navigator.core.navigation.Town.METERS_PER_SECOND_ON_FOOT
+import cn.anitabi.navigator.core.navigation.Town.RIDE
+import cn.anitabi.navigator.core.navigation.Town.WALK_TO_IT
+import cn.anitabi.navigator.core.navigation.Town.at
+import cn.anitabi.navigator.core.navigation.Town.first
+import cn.anitabi.navigator.core.navigation.Town.leg
+import cn.anitabi.navigator.core.navigation.Town.metres
+import cn.anitabi.navigator.core.navigation.Town.station
+import cn.anitabi.navigator.core.navigation.Town.trip
+import cn.anitabi.navigator.core.navigation.Town.withTimes
+import cn.anitabi.navigator.core.navigation.Town.withoutTimes
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -22,24 +23,15 @@ import org.junit.Test
  * tell. Where no clock ends the ride, whoever has got off is found on the way to the place.
  */
 class ExitFarFromTheStationTest {
-    private val first = at(0, 0)
-    private val station = at(10_000, 0)
     private val place = at(10_300, 900)
     private val lastWalk = listOf(station, at(10_300, 0), place)
     private val exits = listOf(at(10_000, 0), at(10_100, 0), at(10_000, -160), at(10_200, 0), at(10_000, 200), at(10_250, 120))
 
-    /** AMap knows no times at all. */
-    private val withoutTimes = TransitLegDetails(vehicleMode = "SUBWAY")
-    private val gone = withoutTimes.copy(
-        departureTime = Instant.ofEpochMilli(DEPARTURE).toString(),
-        arrivalTime = Instant.ofEpochMilli(DEPARTURE + 1_200_000L).toString(),
-    )
-
     @Test
     fun `whoever comes out far from the station is led to the place and seen there`() {
-        for (exit in exits) for (ride in listOf(gone, withoutTimes)) for (legUnderWay in listOf(RIDE, WALK_TO_IT)) {
+        for (exit in exits) for (ride in listOf(withTimes, withoutTimes)) for (legUnderWay in listOf(RIDE, WALK_TO_IT)) {
             val case = "exit at ${exit.metres()}, ${ride.arrivalTime ?: "no times"}, leg $legUnderWay"
-            val guided = Guided(trip(ride, lastWalk), legUnderWay, hasOldTimes = ride == gone)
+            val guided = GuidedInTown(trip(ride, lastWalk), legUnderWay, hasOldTimes = ride == withTimes)
             guided.move(METERS_PER_SECOND_ON_FOOT, at(-20, 0), first)
             guided.waitUntil(DEPARTURE + 1_300_000L)
 
@@ -53,7 +45,7 @@ class ExitFarFromTheStationTest {
 
     @Test
     fun `whoever takes another street is seen at the place at the latest`() {
-        val guided = Guided(trip(withoutTimes, lastWalk), RIDE)
+        val guided = GuidedInTown(trip(withoutTimes, lastWalk), RIDE)
 
         guided.move(METERS_PER_SECOND_ON_FOOT, at(10_000, 200), at(10_000, 700), at(10_200, 900))
         assertEquals("on a street of their own", RIDE, guided.engine.progress.legIndex)
@@ -69,7 +61,7 @@ class ExitFarFromTheStationTest {
         val byTheTracks = at(6_000, 310)
         val back = listOf(station, at(10_000, 310), byTheTracks)
         for (speed in listOf(6.0, 12.0, 25.0)) {
-            val guided = Guided(trip(withoutTimes, back), RIDE)
+            val guided = GuidedInTown(trip(withoutTimes, back), RIDE)
 
             guided.move(speed, at(3_000, 300), at(6_020, 300))
             guided.stand(at(6_020, 300), seconds = 40)
@@ -82,7 +74,7 @@ class ExitFarFromTheStationTest {
 
     @Test
     fun `positions gone astray for some seconds take nobody off the train`() {
-        val guided = Guided(trip(withoutTimes, lastWalk), RIDE)
+        val guided = GuidedInTown(trip(withoutTimes, lastWalk), RIDE)
 
         repeat(5) { round ->
             guided.stand(at(9_000 + round * 100, 0), seconds = 5)
@@ -94,7 +86,7 @@ class ExitFarFromTheStationTest {
 
     @Test
     fun `a rough position now and then holds nobody up on the way to the place`() {
-        val guided = Guided(trip(withoutTimes, lastWalk), RIDE)
+        val guided = GuidedInTown(trip(withoutTimes, lastWalk), RIDE)
 
         guided.move(METERS_PER_SECOND_ON_FOOT, at(10_200, 0), at(10_300, 200), roughEvery = 10)
 
@@ -104,7 +96,7 @@ class ExitFarFromTheStationTest {
     @Test
     fun `whoever joins the walk in its last street is told that one`() {
         val streets = listOf(station, at(10_000, 120), at(10_300, 120), place)
-        val guided = Guided(trip(withoutTimes, streets, streetNames = listOf("甲路", "乙路", "丙路")), RIDE)
+        val guided = GuidedInTown(trip(withoutTimes, streets, streetNames = listOf("甲路", "乙路", "丙路")), RIDE)
 
         val told = guided.move(METERS_PER_SECOND_ON_FOOT, at(10_300, 180), at(10_300, 400)).last()
 
@@ -118,12 +110,12 @@ class ExitFarFromTheStationTest {
         val aStreetOfTheirOwn = arrayOf(at(0, 600), at(9_000, 600), at(10_250, 900))
         for (secondsBeforeDeparture in listOf(-150, 1_200)) for (speed in listOf(METERS_PER_SECOND_ON_FOOT, 9.0)) {
             val case = "$speed m/s, $secondsBeforeDeparture s before the departure"
-            val guided = Guided(trip(gone, lastWalk), WALK_TO_IT, startsAt = DEPARTURE - secondsBeforeDeparture * 1_000L)
+            val guided = GuidedInTown(trip(withTimes, lastWalk), WALK_TO_IT, startsAt = DEPARTURE - secondsBeforeDeparture * 1_000L)
 
             guided.move(speed, *aStreetOfTheirOwn)
             assertEquals("$case: on the way", WALK_TO_IT, guided.engine.progress.legIndex)
             guided.move(METERS_PER_SECOND_ON_FOOT, at(10_250, 900), place)
-            guided.stand(place, seconds = 60)
+            guided.stand(place, seconds = 90)
 
             assertEquals(case, setOf("b"), guided.engine.progress.completedPointIds)
         }
@@ -135,7 +127,7 @@ class ExitFarFromTheStationTest {
         val change = listOf(station, at(10_000, 600))
         val ways = listOf(leg(change), leg(listOf(at(10_000, 600), at(14_000, 600))).copy(mode = TravelMode.TRANSIT, transit = withoutTimes))
         val beyond = listOf(at(14_000, 600), at(14_300, 600))
-        val guided = Guided(trip(withoutTimes, beyond, between = ways), RIDE)
+        val guided = GuidedInTown(trip(withoutTimes, beyond, between = ways), RIDE)
 
         guided.move(METERS_PER_SECOND_ON_FOOT, at(10_000, 200), at(10_000, 420))
         assertEquals("on the way to the second ride", RIDE + 1, guided.engine.progress.legIndex)
@@ -148,102 +140,21 @@ class ExitFarFromTheStationTest {
         assertEquals(setOf("b"), guided.engine.progress.completedPointIds)
     }
 
+    /** The train before the planned one, or a quicker line. */
     @Test
-    fun `a ride whose times hold is ended by the clock`() {
-        val guided = Guided(trip(gone, lastWalk), RIDE)
+    fun `whoever is out of the station before the ride should be there is on the last walk`() {
+        val guided = GuidedInTown(trip(withTimes, lastWalk), RIDE)
 
         guided.move(METERS_PER_SECOND_ON_FOOT, at(10_200, 0), at(10_300, 200))
 
-        assertEquals(RIDE, guided.engine.progress.legIndex)
-        assertEquals(LAST_WALK, guided.waitUntil(DEPARTURE + 1_205_000L).progress.legIndex)
+        assertEquals(LAST_WALK, guided.engine.progress.legIndex)
     }
 
-    /** The streets of the last way can have names, and other legs can come [between] the first ride and that way. */
-    private fun trip(
-        ride: TransitLegDetails,
-        lastWay: List<GeoPoint>,
-        streetNames: List<String> = emptyList(),
-        between: List<TourLeg> = emptyList(),
-    ): TourPlan {
-        val goal = PilgrimagePoint("b", "b", lastWay.last())
-        val streets = streetNames.mapIndexed { index, name -> RouteStep(name, 100.0, 80.0, coordinate = lastWay[index]) }
-        return TourPlan(
-            id = "tour",
-            anime = Anime(1, "TEST_ONLY"),
-            selectedPoints = listOf(goal),
-            orderedPoints = listOf(goal),
-            legs = listOf(
-                leg(listOf(at(-20, 0), first)),
-                leg(listOf(first, station)).copy(mode = TravelMode.TRANSIT, transit = ride),
-            ) + between + leg(lastWay).copy(destinationPointId = goal.id, steps = streets),
-            mode = TravelMode.TRANSIT,
-            objective = RouteObjective.FASTEST,
-            endPolicy = EndPolicy.OPEN,
-            estimatedDurationSeconds = 1.0,
-            attribution = listOf("TEST_ONLY"),
-            initialStart = at(-20, 0),
-            dwellMinutes = 15,
-        )
-    }
+    @Test
+    fun `without a position the clock ends a ride whose times hold`() {
+        val guided = GuidedInTown(trip(withTimes, lastWalk), RIDE)
 
-    private fun leg(way: List<GeoPoint>) = TourLeg(
-        from = way.first(),
-        to = way.last(),
-        mode = TravelMode.WALK,
-        geometry = way,
-        steps = emptyList(),
-        distanceMeters = way.zipWithNext(TourOptimizer::haversineMeters).sum(),
-        durationSeconds = 1.0,
-        source = "TEST_ONLY",
-        destinationPointId = null,
-    )
-
-    /** Guidance on the leg at [legIndex], as a rule some minutes after the ride has left, told every second where the user is. */
-    private class Guided(trip: TourPlan, legIndex: Int, hasOldTimes: Boolean = false, startsAt: Long = DEPARTURE + 150_000L) {
-        val engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex, state = NavigationState.NAVIGATING), hasOldTimes)
-        private var now = startsAt
-
-        fun move(metersPerSecond: Double, vararg way: GeoPoint, roughEvery: Int = Int.MAX_VALUE): List<NavigationUpdate> =
-            way.toList().zipWithNext { from, to ->
-                val seconds = (TourOptimizer.haversineMeters(from, to) / metersPerSecond).toInt()
-                (0..seconds).map { second ->
-                    seen(between(from, to, second.toDouble() / seconds), if (second % roughEvery == roughEvery - 1) 55.0 else 10.0)
-                }
-            }.flatten()
-
-        fun stand(place: GeoPoint, seconds: Int) = repeat(seconds) { seen(place, accuracyMeters = 10.0) }
-
-        private fun seen(place: GeoPoint, accuracyMeters: Double): NavigationUpdate {
-            engine.onLocation(place, now, accuracyMeters)
-            now += 1_000L
-            return engine.onTick(now)
-        }
-
-        fun waitUntil(millis: Long): NavigationUpdate {
-            while (now < millis) {
-                now += 1_000L
-                engine.onTick(now)
-            }
-            return engine.onTick(now)
-        }
-    }
-
-    private companion object {
-        const val DEPARTURE = 1_797_000_000_000L
-        const val WALK_TO_IT = 0
-        const val RIDE = 1
-        const val LAST_WALK = 2
-        const val METERS_PER_SECOND_ON_FOOT = 1.25
-        const val METERS_PER_DEGREE = 111_195.0
-
-        /** A made-up town in the sea of numbers only, in metres north and east of the first station. */
-        fun at(north: Int, east: Int) = GeoPoint(north / METERS_PER_DEGREE, east / METERS_PER_DEGREE)
-
-        fun GeoPoint.metres(): String = "${Math.round(latitude * METERS_PER_DEGREE)}, ${Math.round(longitude * METERS_PER_DEGREE)}"
-
-        fun between(from: GeoPoint, to: GeoPoint, share: Double) = GeoPoint(
-            from.latitude + (to.latitude - from.latitude) * share,
-            from.longitude + (to.longitude - from.longitude) * share,
-        )
+        assertEquals(RIDE, guided.waitUntil(ARRIVAL - 5_000L).progress.legIndex)
+        assertEquals(LAST_WALK, guided.waitUntil(ARRIVAL + 5_000L).progress.legIndex)
     }
 }

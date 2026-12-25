@@ -130,7 +130,7 @@ class NavigationEngine(
         (rideTaken() ?: laterLeg)?.let { takeUp(it, location) }
         val leg = currentLeg() ?: return complete(shown)
         val hasLeftRoute = isPrecise && followRoute(shown, leg, nowEpochMillis)
-        if (leg.isReachedAt(location, isPrecise)) {
+        if (leg.isReachedAt(location, isPrecise) && !isComingBy(leg, nowEpochMillis)) {
             arrivedByTimetable = false
             progress = progress.copy(state = NavigationState.ARRIVING, offRouteSinceEpochMillis = null)
         }
@@ -335,6 +335,10 @@ class NavigationEngine(
         }
     }
 
+    /** A bus comes by the place as well, before its stop or behind it. Nobody aboard has reached the place. */
+    private fun isComingBy(leg: TourLeg, nowEpochMillis: Long): Boolean = plan.mode == TravelMode.TRANSIT &&
+        leg.destinationPointId != null && walkWatch.hasRidden(COMING_BY_MILLIS, nowEpochMillis)
+
     /** Goes on with a later leg. A walk can be taken up in its middle, with its first corners behind the user. */
     private fun takeUp(legIndex: Int, location: GeoPoint) {
         progress = progress.copy(legIndex = legIndex, stepIndex = 0)
@@ -356,13 +360,13 @@ class NavigationEngine(
         val last = progress.legIndex + plan.wayFrom(progress.legIndex).lastIndex
         val ride = (last downTo progress.legIndex + 1).firstOrNull { isOffLeg && isRidden(it, fix.coordinate, nowEpochMillis, hasSetOff) }
         // A rough fix neither tells that somebody is on a walk nor that they are not.
-        if (ride != null || !isPrecise) return ride
-        val endsByClock = leg.transit != null && !hasOldTimes && plan.legEndsByTimetable(progress.legIndex)
+        if (!isPrecise) return ride
         val isAtPlace = TourOptimizer.haversineMeters(fix.coordinate, plan.legs[last].to) <= ARRIVAL_RADIUS_METERS
-        val canBeOnFoot = isOffLeg && !endsByClock && (hasSetOff || isAtPlace)
-        val walksHere = (progress.legIndex + 1..last).filter { canBeOnFoot && isOnWalk(it, fix.coordinate) }.toSet()
+        val walksHere = (progress.legIndex + 1..last).filter {
+            isOnWalk(it, fix.coordinate) && (isOffLeg && hasSetOff || isAtPlace && it == last)
+        }.toSet()
         walkWatch = walkWatch.after(WalkWatch.Seen(fix.coordinate, fix.accuracyMeters, nowEpochMillis), walksHere)
-        return walkWatch.walkUnderWay(nowEpochMillis)
+        return ride ?: walkWatch.walkUnderWay(nowEpochMillis)
     }
 
     private fun isOnWalk(legIndex: Int, location: GeoPoint): Boolean {
@@ -454,14 +458,26 @@ class NavigationEngine(
         if (TransitRefreshPolicy.isMissed(ride, watchOfRideUnderWay()?.lastThereAtMillis)) hasOldTimes = true
     }
 
-    /** Whether the timetable has the ride under way at its last station by now. Nobody is on it who was just seen at its first. */
+    /**
+     * Whether the ride under way is at its last station by now, as far as the timetable knows. Nobody
+     * is on it who was just seen at its first, and a late one that is still seen on its way is not there.
+     */
     private fun hasRideArrived(nowEpochMillis: Long): Boolean {
-        val ride = currentLeg()?.transit?.takeUnless { hasOldTimes } ?: return false
+        val leg = currentLeg() ?: return false
+        val ride = leg.transit?.takeUnless { hasOldTimes } ?: return false
         val arrival = ride.arrivalTime?.let(::timetableMillisOrNull) ?: return false
-        if (nowEpochMillis < arrival) return false
+        if (nowEpochMillis < arrival || isStillRiding(leg, nowEpochMillis)) return false
         val departure = ride.departureTime?.let(::timetableMillisOrNull) ?: return true
         val lastThere = watchOfRideUnderWay()?.lastThereAtMillis ?: return true
         return lastThere < departure || nowEpochMillis - lastThere > LOCATION_STALE_AFTER_MILLIS
+    }
+
+    /** Whether the user was seen riding along [leg] until just now, with more of it to go than the size of a station. */
+    private fun isStillRiding(leg: TourLeg, nowEpochMillis: Long): Boolean {
+        val location = lastPreciseLocation ?: return false
+        return !freshness.isStale && walkWatch.hasRidden(STILL_RIDING_MILLIS, nowEpochMillis) &&
+            TourOptimizer.haversineMeters(location, leg.to) > STATION_RADIUS_METERS &&
+            distanceFromLegMeters(progress.legIndex, location) <= STATION_RADIUS_METERS
     }
 
     /**
@@ -710,6 +726,12 @@ class NavigationEngine(
         /** How long, and by how much of what the position can be off, a corner is nearer for whoever has crossed over to it. */
         const val CROSSED_MILLIS = 3_000L
         const val CROSSED_ACCURACY_SHARE = 0.75
+
+        /** Whoever was seen riding so shortly ago comes by a place. A bus stop can be right beside it, so not much longer. */
+        const val COMING_BY_MILLIS = 10_000L
+
+        /** A ride stands at a stop or at the lights for so long and is still on its way. */
+        const val STILL_RIDING_MILLIS = 2 * 60_000L
         const val OFF_ROUTE_CONFIRMATION_MILLIS = 15_000L
         const val REROUTE_COOLDOWN_MILLIS = 60_000L
         const val START_GIVEN_UP_AFTER_MILLIS = 5 * 60_000L

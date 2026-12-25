@@ -35,9 +35,12 @@ internal data class WalkWatch(
         )
     }
 
+    /** Whether somebody was seen going faster than on foot in the last [millis] before [nowMillis]. */
+    fun hasRidden(millis: Long, nowMillis: Long): Boolean = rodeAtMillis != null && nowMillis - rodeAtMillis < millis
+
     /** The last walk the user is on at [nowMillis], the moment of the newest position. */
     fun walkUnderWay(nowMillis: Long): Int? {
-        val rodeAt = rodeAtMillis?.takeIf { nowMillis - it < JUST_RODE_MILLIS }
+        val rodeAt = rodeAtMillis?.takeIf { hasRidden(JUST_RODE_MILLIS, nowMillis) }
         val needed = if (rodeAt == null) ON_FOOT_MILLIS else ON_FOOT_AFTER_RIDE_MILLIS
         return walks.filterValues { walk ->
             walk.lastAtMillis == nowMillis && nowMillis - maxOf(walk.first.atMillis, rodeAt ?: 0L) >= needed
@@ -60,7 +63,7 @@ internal data class WalkWatch(
         const val ON_FOOT_MILLIS = 15_000L
 
         /** Longer than most lights stay red. */
-        const val ON_FOOT_AFTER_RIDE_MILLIS = 60_000L
+        const val ON_FOOT_AFTER_RIDE_MILLIS = 90_000L
         private const val JUST_RODE_MILLIS = 5 * 60_000L
 
         /** Over so long the way made is larger than what a position can be off. */
