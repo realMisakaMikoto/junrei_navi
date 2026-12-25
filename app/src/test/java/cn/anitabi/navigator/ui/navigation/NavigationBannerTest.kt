@@ -66,6 +66,24 @@ class NavigationBannerTest {
         assertEquals("one line has nothing below it", emptyList<String>(), banner(road, onTheRoad).more)
     }
 
+    /** AMap tells the whole way up to a turn with its length, and that is right only where the way begins. */
+    @Test
+    fun `beside the distance left the words do not hold the length of the whole way`() {
+        fun alongTheWay(words: String, meters: Double? = 30.0) =
+            banner(road, onTheRoad.copy(guidance = Guidance(TurnKind.RIGHT, words, meters, wayMeters = 474.0)))
+
+        val riding = alongTheWay("沿合成路骑行474米右转")
+        assertEquals("30 米", riding.figure)
+        assertEquals("沿合成路骑行，右转", riding.text)
+        assertEquals("30 米后沿合成路骑行，右转", riding.description)
+        assertEquals("向北步行，向右前方行走", alongTheWay("向北步行80米向右前方行走").text)
+        assertEquals("向北行驶", alongTheWay("向北行驶1.2公里").text)
+        assertEquals("with no distance it is all there is to know", "沿合成路骑行474米右转", alongTheWay("沿合成路骑行474米右转", meters = null).text)
+
+        val turnAlone = guidance(TurnKind.LEFT, "左转，行驶100米后有台阶", 120.0)
+        assertEquals("another service tells only the turn", "左转，行驶100米后有台阶", banner(road, onTheRoad.copy(guidance = turnAlone)).text)
+    }
+
     @Test
     fun `on the last way it still says on which side the place is`() {
         val banner = banner(road, onTheRoad.copy(guidance = guidance(TurnKind.ARRIVE, "右转，进入合成路\n目的地在左侧", 60.0)))

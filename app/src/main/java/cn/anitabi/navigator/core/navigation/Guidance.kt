@@ -8,6 +8,9 @@ import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 /** Ends the key of a hint once its turn is close by, see [NavigationUpdate.announcementKey]. */
 internal const val NEAR_TURN_MARK = ":near"
 
+/** The length of the whole way in the middle of AMap's words for it, as in "沿人民路步行300米右转". */
+private val LENGTH_OF_THE_WAY = Regex("(步行|骑行|行驶)[0-9.]+(米|公里|千米)")
+
 /** The next thing to do on a road. */
 data class Guidance(
     /** Null when the route service named no turn that is known; the words still tell it. */
@@ -24,6 +27,10 @@ data class Guidance(
 ) {
     /** The turn in the route service's own words; empty when it has none. */
     val turnWords: String get() = instructionLines(instruction).firstOrNull().orEmpty()
+
+    /** [turnWords] beside [distanceMeters]: that is how far it still is, so the length of the whole way is left out. */
+    val turnWordsAfterDistance: String
+        get() = if (wayMeters == null) turnWords else turnWords.replace(LENGTH_OF_THE_WAY, "$1，").removeSuffix("，")
 
     /** What else there is to know, as roadworks or the side of the road the place is on. */
     val moreWords: List<String> get() = instructionLines(instruction).drop(1)

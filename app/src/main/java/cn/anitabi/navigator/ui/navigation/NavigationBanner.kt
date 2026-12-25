@@ -101,11 +101,13 @@ private fun roadBanner(plan: TourPlan, state: NavigationRuntimeState): Navigatio
             else -> NavigationBanner(BannerSign.Turn(null), null, state.instruction.ifBlank { GuidanceCopy.headTo(place) })
         }
     }
+    // An old position no longer says how far the turn is.
+    val figure = guidance.distanceMeters?.takeUnless { state.isLocationStale }?.let(CommonCopy::distance)
+    val words = if (figure == null) guidance.turnWords else guidance.turnWordsAfterDistance
     return NavigationBanner(
         sign = BannerSign.Turn(guidance.turn),
-        // An old position no longer says how far the turn is.
-        figure = guidance.distanceMeters?.takeUnless { state.isLocationStale }?.let(CommonCopy::distance),
-        text = if (guidance.turn == TurnKind.ARRIVE) GuidanceCopy.arriveAt(place) else guidance.turnWords.ifEmpty { guidance.turnInWords() },
+        figure = figure,
+        text = if (guidance.turn == TurnKind.ARRIVE) GuidanceCopy.arriveAt(place) else words.ifEmpty { guidance.turnInWords() },
         more = guidance.moreWords,
         then = guidance.then,
     )
