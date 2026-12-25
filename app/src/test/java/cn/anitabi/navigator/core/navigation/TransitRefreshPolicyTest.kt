@@ -423,25 +423,24 @@ class TransitRefreshPolicyTest {
 
     @Test
     fun `whoever has walked to the station while its next ride was looked up takes it when the old one had left`() {
-        // The stay at the shrine is over; the bus from the stop near by leaves at 16:00.
-        val leaving = NavigationProgress(dayOut.id, legIndex = 2, state = NavigationState.NEXT_STOP, completedPointIds = setOf("shrine"))
-        val atStop = listOf(
-            leaving.copy(legIndex = 3, state = NavigationState.ARRIVING),
-            leaving.copy(legIndex = 3),
-            leaving.copy(legIndex = 4, state = NavigationState.NAVIGATING),
-        )
-        fun isWanted(current: NavigationProgress, at: String, plan: TourPlan = dayOut) =
-            plan.stillWantsRoute(leaving, current, OffsetDateTime.parse("2026-12-24T$at:00+09:00").toInstant().toEpochMilli())
-
-        atStop.forEach { current ->
-            assertTrue("$current", isWanted(current, "16:03"))
-            assertFalse("they can be on it by now: $current", isWanted(current, "16:01"))
-            assertFalse("another place is reached: $current", isWanted(current.copy(completedPointIds = setOf("shrine", "harbour")), "16:03"))
+        atTheBusStop.forEach { current ->
+            assertTrue("$current", isWanted(current, "16:03:00"))
+            assertFalse("they can be on it by now: $current", isWanted(current, "16:01:00"))
+            assertFalse("another place is reached: $current", isWanted(current.copy(completedPointIds = setOf("shrine", "harbour")), "16:03:00"))
         }
-        assertTrue("on the way there it is wanted anyway", isWanted(leaving.copy(legIndex = 3, state = NavigationState.NAVIGATING), "15:00"))
-        assertFalse("on foot to a place it would lead back", isWanted(atStop.last(), "16:03", dayOut.copy(legs = dayOut.legs.mapIndexed { index, leg ->
+        assertTrue("on the way there it is wanted anyway", isWanted(leavingShrine.copy(legIndex = 3, state = NavigationState.NAVIGATING), "15:00:00"))
+        assertFalse("on foot to a place it would lead back", isWanted(atTheBusStop.last(), "16:03:00", dayOut.copy(legs = dayOut.legs.mapIndexed { index, leg ->
             if (index == 3) leg.copy(destinationPointId = "bridge") else leg
         })))
+    }
+
+    @Test
+    fun `whoever has left a place early takes an earlier ride that was looked up, although they are at the station by now`() {
+        atTheBusStop.forEach { current ->
+            assertTrue("nobody is on the bus of 16:00 yet: $current", isWanted(current, "15:41:00"))
+            assertFalse("it may be there, and some get on: $current", isWanted(current, "15:59:30"))
+            assertFalse("another place is reached: $current", isWanted(current.copy(completedPointIds = setOf("shrine", "harbour")), "15:41:00"))
+        }
     }
 
     @Test
@@ -466,6 +465,24 @@ class TransitRefreshPolicyTest {
             TransitRefreshPolicy.origin(plan, left.copy(legIndex = 5), lastUsableFix = null, nowEpochMillis = NOW),
         )
     }
+
+    /** The stay at the shrine is over, and new times are asked for; the bus from the stop near by leaves at 16:00. */
+    private val leavingShrine by lazy {
+        NavigationProgress(dayOut.id, legIndex = 2, state = NavigationState.NEXT_STOP, completedPointIds = setOf("shrine"))
+    }
+
+    /** Where guidance can be when they have come to that stop. */
+    private val atTheBusStop by lazy {
+        listOf(
+            leavingShrine.copy(legIndex = 3, state = NavigationState.ARRIVING),
+            leavingShrine.copy(legIndex = 3),
+            leavingShrine.copy(legIndex = 4, state = NavigationState.NAVIGATING),
+        )
+    }
+
+    /** Whether what was asked for at the shrine is still wanted at [current], when it comes [at] that time. */
+    private fun isWanted(current: NavigationProgress, at: String, plan: TourPlan = dayOut): Boolean =
+        plan.stillWantsRoute(leavingShrine, current, OffsetDateTime.parse("2026-12-24T$at+09:00").toInstant().toEpochMilli())
 
     /** On foot to a train, by train, on foot to the shrine; from there on foot to a bus, and by bus to the harbour. */
     private val dayOut = testTrip(
