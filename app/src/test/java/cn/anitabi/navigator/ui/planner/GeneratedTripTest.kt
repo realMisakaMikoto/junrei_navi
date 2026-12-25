@@ -334,6 +334,28 @@ class GeneratedTripTest {
         assertEquals(places.map { it.name }, storedNames(tripId))
     }
 
+    @Test
+    fun `so they do when a map app led the way, whose service lets go of the trip last`() = runTest(dispatcher) {
+        followTrips()
+        for (isPaused in listOf(false, true)) {
+            val tripId = generateNameless(places)
+            val progress = NavigationProgress(tripId, state = NavigationState.NAVIGATING)
+            fixture.repository.noteRuntimeProgress(progress)
+            inHand.value = tripId.takeUnless { isPaused }
+            namesArrive()
+            assertEquals("it may still go on", List(places.size) { CommonCopy.NAME_NOT_LOADED }, storedNames(tripId))
+
+            fixture.repository.save(fixture.stored(tripId).plan, progress.copy(state = NavigationState.PLANNED))
+            inHand.value = null
+            advanceUntilIdle()
+            fixture.repository.clearRuntimeProgress(tripId)
+            advanceUntilIdle()
+
+            assertEquals("paused: $isPaused", places.map { it.name }, storedNames(tripId))
+            fixture.repository.delete(tripId)
+        }
+    }
+
     /** The trip that a service has in hand. */
     private val inHand = MutableStateFlow<String?>(null)
 

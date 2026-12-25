@@ -26,13 +26,15 @@ import cn.anitabi.navigator.data.local.TourPlanDao
 import cn.anitabi.navigator.data.local.TourPlanEntity
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -58,7 +60,10 @@ class TourRepository(
     val persistedChanges: StateFlow<Long> = mutablePersistedChanges.asStateFlow()
     private var wroteDuringOperation = false
     private val runtimeProgressVersion = AtomicLong()
-    private val runtimeProgress = AtomicReference<RuntimeProgressStamp?>()
+    private val runtimeProgress = MutableStateFlow<RuntimeProgressStamp?>(null)
+
+    /** The trip whose progress a service notes here; null once the service has let it go. */
+    internal val tripNoted: Flow<String?> = runtimeProgress.map { it?.tourId }.distinctUntilChanged()
 
     /** Keeps the names and pictures that only the record of the trip has by now. Returns the plan as it is kept. */
     suspend fun save(plan: TourPlan, progress: NavigationProgress? = null): TourPlan = writeAtomically {
@@ -154,7 +159,7 @@ class TourRepository(
     }
 
     private suspend fun unstartedTrip(id: String): StoredTourV2? =
-        dao.get(id)?.takeUnless { runtimeProgress.get()?.tourId == id }
+        dao.get(id)?.takeUnless { runtimeProgress.value?.tourId == id }
             ?.let { entity -> readable { entity.toStoredTour() } }?.takeIf { it.isUnstarted }
 
     /**
@@ -194,7 +199,7 @@ class TourRepository(
 
     /** Deletes a trip for good. Refused, and answered with false, while it is under way. */
     suspend fun delete(id: String): Boolean = writeAtomically {
-        if (runtimeProgress.get()?.tourId == id) return@writeAtomically false
+        if (runtimeProgress.value?.tourId == id) return@writeAtomically false
         dao.delete(id)
         wroteDuringOperation = true
         resolvedRoutes.remove(id)
@@ -209,7 +214,7 @@ class TourRepository(
     private suspend fun recordIfUnchanged(expected: SavedTour): SavedTour? {
         val id = expected.storedTour.id
         // Another trip may well be under way, and make a step at this very moment.
-        fun stamp() = runtimeProgress.get()?.takeIf { it.tourId == id }
+        fun stamp() = runtimeProgress.value?.takeIf { it.tourId == id }
         val before = stamp()
         if (before != null && before.progress != expected.progress) return null
         val current = dao.get(id)?.toSavedTour() ?: return null
@@ -230,7 +235,7 @@ class TourRepository(
         require(expectedPlan.id == updatedPlan.id && expectedProgress.tourId == updatedPlan.id)
         require(updatedProgress.tourId == updatedPlan.id)
         val expectedStage = expectedPlan.stageOf(expectedProgress)
-        val progressStampBefore = runtimeProgress.get()
+        val progressStampBefore = runtimeProgress.value
         if (
             progressStampBefore?.tourId == updatedPlan.id &&
             expectedPlan.stageOf(progressStampBefore.progress) != expectedStage &&
@@ -251,7 +256,7 @@ class TourRepository(
             return@writeAtomically false
         }
         persist(updatedPlan, updatedProgress)
-        val progressStampAfter = runtimeProgress.get()
+        val progressStampAfter = runtimeProgress.value
         val isStillThere = progressStampAfter == progressStampBefore ||
             progressStampAfter?.tourId == updatedPlan.id && expectedPlan.stageOf(progressStampAfter.progress) == expectedStage
         if (!isStillThere) {
@@ -287,7 +292,7 @@ class TourRepository(
 
     fun noteRuntimeProgress(progress: NavigationProgress) {
         while (true) {
-            val current = runtimeProgress.get()
+            val current = runtimeProgress.value
             if (current?.tourId == progress.tourId && current.progress == progress) return
             val updated = RuntimeProgressStamp(
                 tourId = progress.tourId,
@@ -300,7 +305,7 @@ class TourRepository(
 
     fun clearRuntimeProgress(tourId: String, expectedProgress: NavigationProgress? = null) {
         while (true) {
-            val current = runtimeProgress.get() ?: return
+            val current = runtimeProgress.value ?: return
             if (current.tourId != tourId || expectedProgress?.let { it != current.progress } == true) return
             if (runtimeProgress.compareAndSet(current, null)) return
         }
@@ -327,7 +332,7 @@ class TourRepository(
             return ProgressCommitResult(basePlan, updatedProgress)
         }
         // Somebody changed the way while the user went on: how far they are now is what has to be kept.
-        val reached = runtimeProgress.get()?.takeIf { it.tourId == basePlan.id && it.progress != expectedProgress }?.progress
+        val reached = runtimeProgress.value?.takeIf { it.tourId == basePlan.id && it.progress != expectedProgress }?.progress
         if (reached == null || latestProgress == null || !isSaved(changedPlan, expectedProgress)) throw ConcurrentTourUpdateException()
         // On the same way to the same place the change stays; anything else takes it back.
         val isUnderWay = basePlan.stageOf(reached) == changedPlan.stageOf(latestProgress) &&
