@@ -3,10 +3,17 @@ package cn.anitabi.navigator.ui.navigation
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.model.ExternalMapApp
+import cn.anitabi.navigator.core.navigation.stoppedAt
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.navigation.navigationRuntimeAfterFailure
+import cn.anitabi.navigator.navigation.navigationRuntimeWhilePreparing
+import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.map.GuidanceView
 import org.junit.Assert.assertEquals
@@ -38,6 +45,22 @@ class NavigationStopTest {
     }
 
     @Test
+    fun `a trip taken up again at a place shows that place at once, and that it gets ready`() {
+        val failed = navigationRuntimeAfterFailure(atFirst, plan, atFirst.progress, "TEST_ONLY problem")
+        assertEquals("the card of a trip that waits", NavigationKind.ROAD, navigationKind(plan, failed))
+
+        val preparing = navigationRuntimeWhilePreparing(failed, plan)
+        assertEquals(NavigationKind.AT_STOP, navigationKind(plan, preparing))
+        val untilTheNextFix = guidance(atFirst).copy(isApproximate = true)
+        assertEquals("the map does not move when the trip goes on", untilTheNextFix, guidance(preparing))
+        assertEquals(NavigationMessageCopy.PREPARING, cardInstruction(plan, preparing))
+        assertNull("the title says where the user is", cardInstruction(plan, atFirst.copy(instruction = "已到 Stop A")))
+
+        val withoutRoute = plan.copy(legs = emptyList())
+        assertEquals("there is nothing for a map yet", NavigationKind.RECOVER, navigationKind(withoutRoute, preparing))
+    }
+
+    @Test
     fun `the card is small on the road and open where there is something to read`() {
         assertEquals(PanelDetent.COLLAPSED, defaultDetent(NavigationKind.ROAD, isRunning = true))
         assertEquals(PanelDetent.HALF, defaultDetent(NavigationKind.ROAD, isRunning = false))
@@ -46,10 +69,43 @@ class NavigationStopTest {
     }
 
     @Test
+    fun `in a low window the card opens fully to show its buttons where no banner needs the room`() {
+        fun inLowWindow(kind: NavigationKind, isRunning: Boolean) = defaultDetent(kind, isRunning, isLow = true)
+
+        assertEquals(PanelDetent.EXPANDED, inLowWindow(NavigationKind.AT_STOP, isRunning = true))
+        listOf(true, false).forEach { assertEquals(PanelDetent.EXPANDED, inLowWindow(NavigationKind.EXTERNAL, isRunning = it)) }
+        assertEquals("a trip that waits", PanelDetent.EXPANDED, inLowWindow(NavigationKind.ROAD, isRunning = false))
+        assertEquals("a trip that waits", PanelDetent.EXPANDED, inLowWindow(NavigationKind.TRANSIT, isRunning = false))
+        assertEquals("the turn is on top", PanelDetent.COLLAPSED, inLowWindow(NavigationKind.ROAD, isRunning = true))
+        assertEquals("the ride is on top", PanelDetent.HALF, inLowWindow(NavigationKind.TRANSIT, isRunning = true))
+    }
+
+    @Test
     fun `the next place comes with the way there`() {
         assertEquals("Stop A", stayingAt(plan, atFirst))
         assertEquals(NextStop("Stop B", TravelMode.WALK, 280.0, 230.0), nextStop(plan, atFirst))
         assertNull("the last place", nextStop(plan, fixtures.running(plan, NavigationState.DWELLING, legIndex = 1)))
+    }
+
+    @Test
+    fun `at the last place a start that was left out comes next, and its way is looked up`() {
+        val fromStart = plan.copy(initialStart = fixtures.start.coordinate)
+        fun reachedBoth(state: NavigationState) = fixtures.running(fromStart, state, legIndex = 1).let {
+            it.copy(progress = it.progress?.copy(completedPointIds = setOf("a", "b"), isStartAStop = true))
+        }
+        val last = reachedBoth(NavigationState.DWELLING)
+
+        assertEquals("Stop B", stayingAt(fromStart, last))
+        assertEquals(NextStop("Start", TravelMode.WALK, meters = null, seconds = null), nextStop(fromStart, last))
+        assertEquals("start", headedForId(fromStart, last))
+        val leaving = reachedBoth(NavigationState.NEXT_STOP)
+        assertEquals("Start", navigationHeadline(fromStart, leaving))
+        assertEquals(GuidanceCopy.headTo("Start"), navigationBanner(fromStart, leaving)?.text)
+        assertEquals("one that was stopped there", "Start", navigationHeadline(fromStart, reachedBoth(NavigationState.PLANNED)))
+
+        val wasThere = last.copy(progress = last.progress?.copy(completedPointIds = setOf("start", "a", "b"), isStartAStop = false))
+        assertNull(nextStop(fromStart, wasThere))
+        assertEquals("b", headedForId(fromStart, wasThere))
     }
 
     @Test
@@ -64,11 +120,20 @@ class NavigationStopTest {
 
     @Test
     fun `a ride to the next place has no figures, because it is planned again on leaving`() {
-        val transit = plan.copy(
-            mode = TravelMode.TRANSIT,
-            legs = plan.legs.take(1) + plan.legs[1].copy(destinationPointId = null) + plan.legs[1],
-        )
-        assertEquals(NextStop("Stop B", TravelMode.TRANSIT, null, null), nextStop(transit, atFirst))
+        val bus = TransitLegDetails(vehicleMode = "BUS")
+        val transit = with(fixtures) { transitPlan(walk(to = a), walk(280.0, 230.0), ride(bus), walk(to = b)) }
+        val next = requireNotNull(nextStop(transit, atFirst))
+
+        assertEquals(TravelMode.TRANSIT, next.mode)
+        assertNull(next.meters)
+        assertNull(next.seconds)
+        assertEquals(NextRide(bus, secondsBefore = 230.0), next.ride)
+    }
+
+    @Test
+    fun `a part of a transit trip without a ride in it is a walk like any other`() {
+        val transit = with(fixtures) { transitPlan(walk(to = a), walk(280.0, 230.0), walk(120.0, 100.0, to = b)) }
+        assertEquals(NextStop("Stop B", TravelMode.WALK, 400.0, 330.0), nextStop(transit, atFirst))
     }
 
     @Test
@@ -97,14 +162,25 @@ class NavigationStopTest {
     }
 
     @Test
-    fun `the button for arriving shows near the place only`() {
-        fun isNear(meters: Double, isStale: Boolean = false, state: NavigationState = NavigationState.NAVIGATING): Boolean =
-            isNearStop(plan, fixtures.running(plan, state).copy(remainingDistanceMeters = meters + 280.0, isLocationStale = isStale))
+    fun `the button for arriving shows near the place, and all the way with a rough position`() {
+        fun shows(
+            meters: Double,
+            isStale: Boolean = false,
+            state: NavigationState = NavigationState.NAVIGATING,
+            isOnlyRough: Boolean = false,
+        ): Boolean = hasArrivalAtHand(
+            plan,
+            fixtures.running(plan, state).copy(
+                remainingDistanceMeters = meters + 280.0, isLocationStale = isStale, isExactLocationMissing = isOnlyRough,
+            ),
+        )
 
-        assertTrue(isNear(149.0))
-        assertFalse(isNear(151.0))
-        assertFalse("an old position tells nothing", isNear(50.0, isStale = true))
-        assertFalse("already there", isNear(50.0, state = NavigationState.ARRIVING))
+        assertTrue(shows(149.0))
+        assertFalse(shows(151.0))
+        assertFalse("an old position tells nothing", shows(50.0, isStale = true))
+        assertFalse("already there", shows(50.0, state = NavigationState.ARRIVING))
+        assertTrue("nobody but the user can tell", shows(900.0, isStale = true, isOnlyRough = true))
+        assertFalse("already there", shows(900.0, state = NavigationState.DWELLING, isOnlyRough = true))
     }
 
     @Test
@@ -144,6 +220,13 @@ class NavigationStopTest {
     }
 
     @Test
+    fun `the map shows a trip that was stopped at a place from there on`() {
+        val stay = requireNotNull(atFirst.progress).copy(completedPointIds = setOf("start", "a"))
+        val stopped = guidance(NavigationRuntimeState(plan = plan, progress = plan.stoppedAt(stay)))
+        assertEquals("the leg that was walked is behind", 1, stopped.legIndex)
+    }
+
+    @Test
     fun `a map app's trip keeps north up and shows all stops`() {
         val external = plan.forExternalMap(ExternalMapApp.GOOGLE_MAPS)
         val guidance = guidance(fixtures.running(external, NavigationState.NAVIGATING), external)
@@ -151,7 +234,7 @@ class NavigationStopTest {
         assertTrue(guidance.overviewLegs.isEmpty())
     }
 
-    private fun guidance(state: cn.anitabi.navigator.navigation.NavigationRuntimeState, of: TourPlan = plan) = mapGuidance(
+    private fun guidance(state: NavigationRuntimeState, of: TourPlan = plan) = mapGuidance(
         of, state.copy(currentLocation = GeoPoint(1.0, 1.0)), navigationKind(of, state), GuidanceView.FOLLOW, isHeadingUp = true,
     )
 }

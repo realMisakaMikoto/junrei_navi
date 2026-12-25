@@ -11,41 +11,43 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.navigation.NavigationControlAvailability
+import cn.anitabi.navigator.navigation.TripNeed
+import cn.anitabi.navigator.security.AppSettingsStore
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.design.DialogAction
 import cn.anitabi.navigator.ui.design.InkDialog
 
 /**
- * Asks for what a trip in a map app needs, one thing after another, and then runs the block given
- * to the returned function: a precise location to notice arrivals, and the floating window or at
- * least the notification to go on without coming back here.
+ * Asks for what the trip [tripId] needs in a map app, one thing after another: a precise location to
+ * notice arrivals, and the floating window or at least the notification to go on without coming back
+ * here. Turning the phone ends none of it, but the page is made anew, so [onStart] looks up the trip.
+ * With none left the dialog stays away and nothing starts.
  */
 @Composable
-internal fun rememberExternalTripStarter(onDenied: (String) -> Unit): (() -> Unit) -> Unit {
+internal fun rememberExternalTripStarter(tripId: String?, onStart: () -> Unit, onDenied: (String) -> Unit): () -> Unit {
     val context = LocalContext.current
-    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var isOverlayExplained by remember { mutableStateOf(false) }
+    // It belongs to this trip: the next one is not to begin with a question that was left open.
+    var isOverlayExplained by rememberSaveable(tripId) { mutableStateOf(false) }
 
-    fun finish() {
-        val start = pending ?: return
-        pending = null
+    val finish: () -> Unit = {
         isOverlayExplained = false
-        val problem = externalTripProblem(
-            hasPreciseLocation = AndroidLocationProvider.hasFineLocationPermission(context),
-            hasControl = NavigationControlAvailability.hasExternalTripControl(context),
-        )
-        if (problem == null) start() else onDenied(problem)
+        val problem = externalTripProblem(context)
+        when {
+            tripId == null -> Unit
+            problem == null -> onStart()
+            else -> onDenied(problem)
+        }
     }
-
-    fun askForOverlay() {
-        if (AndroidLocationProvider.hasFineLocationPermission(context) && !NavigationControlAvailability.canShowOverlay(context)) {
+    val askForOverlay: () -> Unit = {
+        if (AndroidLocationProvider.hasFineLocationPermission(context) && asksForOverlay(context)) {
             isOverlayExplained = true
         } else {
             finish()
@@ -53,37 +55,41 @@ internal fun rememberExternalTripStarter(onDenied: (String) -> Unit): (() -> Uni
     }
 
     val overlaySettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { finish() }
-    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { askForOverlay() }
-    if (isOverlayExplained) {
+    val askForPermissions = rememberPermissionQuestion(askForOverlay)
+    if (isOverlayExplained && tripId != null) {
         OverlayPermissionDialog(
             onOpenSettings = {
                 isOverlayExplained = false
                 runCatching { overlaySettings.launch(overlaySettingsIntent(context)) }.onFailure { finish() }
             },
-            onSkip = ::finish,
-            onDismiss = {
-                pending = null
-                isOverlayExplained = false
-            },
+            onSkip = { AppSettingsStore(context).markOverlayDeclined(); finish() }
+                .takeIf { NavigationControlAvailability.hasExternalTripControl(context) },
+            onDismiss = { isOverlayExplained = false },
         )
     }
-    return { start ->
-        pending = start
+    return {
         val missing = externalTripRuntimePermissions(
             hasPreciseLocation = AndroidLocationProvider.hasFineLocationPermission(context),
             hasNotifications = hasNotificationPermission(context),
         )
-        if (missing.isEmpty()) askForOverlay() else permissions.launch(missing.toTypedArray())
+        if (missing.isEmpty()) askForOverlay() else askForPermissions(missing)
     }
 }
 
+/** Whoever was content with the notification is not asked at every start, only once there is none either. */
+private fun asksForOverlay(context: Context): Boolean = !NavigationControlAvailability.canShowOverlay(context) &&
+    !(NavigationControlAvailability.notificationsVisible(context) && AppSettingsStore(context).hasDeclinedOverlay())
+
+/** [onSkip] starts without the floating window; it is missing where notifications are refused too. */
 @Composable
-private fun OverlayPermissionDialog(onOpenSettings: () -> Unit, onSkip: () -> Unit, onDismiss: () -> Unit) = InkDialog(
+private fun OverlayPermissionDialog(onOpenSettings: () -> Unit, onSkip: (() -> Unit)?, onDismiss: () -> Unit) = InkDialog(
     onDismissRequest = onDismiss,
     title = { Text(ExternalMapCopy.OVERLAY_TITLE) },
     text = { Text(ExternalMapCopy.OVERLAY_BODY) },
     confirmButton = { DialogAction(SettingsCopy.OPEN_SYSTEM_SETTINGS, onOpenSettings, primary = true) },
-    dismissButton = { DialogAction(ExternalMapCopy.OVERLAY_SKIP, onSkip) },
+    dismissButton = {
+        if (onSkip != null) DialogAction(ExternalMapCopy.OVERLAY_SKIP, onSkip) else DialogAction(CommonCopy.CANCEL, onDismiss)
+    },
 )
 
 @SuppressLint("InlinedApi")
@@ -95,6 +101,16 @@ internal fun externalTripRuntimePermissions(hasPreciseLocation: Boolean, hasNoti
     }
     if (!hasNotifications) add(Manifest.permission.POST_NOTIFICATIONS)
 }
+
+/** Why a trip can not start in a map app; null when it can. */
+internal fun externalTripProblem(context: Context): String? = externalTripProblem(
+    hasPreciseLocation = AndroidLocationProvider.hasFineLocationPermission(context),
+    hasControl = NavigationControlAvailability.hasExternalTripControl(context),
+)
+
+/** What the user can allow after [externalTripProblem] has said what is missing. */
+internal fun externalTripNeed(context: Context): TripNeed =
+    if (AndroidLocationProvider.hasFineLocationPermission(context)) TripNeed.CONTROL else TripNeed.EXACT_LOCATION
 
 internal fun externalTripProblem(hasPreciseLocation: Boolean, hasControl: Boolean): String? = when {
     !hasPreciseLocation -> ExternalMapCopy.NEED_PRECISE_LOCATION

@@ -61,6 +61,60 @@ class RouteMapContentTest {
         assertEquals(1, firstStopNumber(replanned, setOf("gone")))
     }
 
+    /** The list of a trip on the way or in "my trips" tells every place, so its map shows every place. */
+    @Test
+    fun theMapOfATripKeepsThePlacesReachedBeforeANewRoute() {
+        val leg = leg(MapProvider.GOOGLE, CoordinateSystem.WGS84)
+        val c = PilgrimagePoint("c", "C", GeoPoint(-3.0, 3.0))
+        val replanned = plan(MapProvider.GOOGLE, CoordinateSystem.WGS84, leg, TravelMode.TRANSIT)
+            .copy(selectedPoints = listOf(a, b, c), orderedPoints = listOf(c))
+
+        val onTheWay = requireNotNull(tripMapContent(replanned, completedIds = linkedSetOf("b", "a")))
+        assertEquals("in the order they were reached in", listOf(b, a, c), onTheWay.stops)
+        assertEquals("numbered as in the list", 1, onTheWay.firstNumber)
+        assertEquals("the way is the one still ahead", listOf(leg), onTheWay.legs)
+        assertEquals("the reached ones lie at the bottom", c, onTheWay.stops[onTheWay.stopLevels().withIndex().maxBy { it.value }.index])
+
+        val finished = requireNotNull(tripMapContent(replanned.copy(legs = emptyList()), linkedSetOf("b", "a", "c")))
+        val opening = finished.overview(ahead = IntRange.EMPTY, MapInsetsPx(0, 0, 0, 0))
+        assertEquals("opened later, with no route in hand, it shows them all", listOf(b, a, c).map(PilgrimagePoint::coordinate), opening.places)
+
+        val foreign = replanned.copy(legs = listOf(leg(MapProvider.AMAP, CoordinateSystem.WGS84)))
+        assertNull("a route that is not drawn stays that way", tripMapContent(foreign, linkedSetOf("b")))
+    }
+
+    /** After a new route on the way only the last leg is in hand when the trip is over. */
+    @Test
+    fun whereNobodyIsLedAlongTheRouteTheFrameHoldsEveryPlace() {
+        val toTheLast = leg(MapProvider.GOOGLE, CoordinateSystem.WGS84)
+        val c = PilgrimagePoint("c", "C", GeoPoint(-3.0, 3.0))
+        val trip = plan(MapProvider.GOOGLE, CoordinateSystem.WGS84, toTheLast, TravelMode.TRANSIT)
+            .copy(selectedPoints = listOf(c, a, b), orderedPoints = listOf(b))
+        val content = requireNotNull(tripMapContent(trip, linkedSetOf("c", "a", "b")))
+        fun frameWith(ahead: IntRange) = content.overview(ahead, MapInsetsPx(0, 0, 0, 0))
+
+        assertEquals(setOf(a, b, c).map(PilgrimagePoint::coordinate).toSet(), frameWith(IntRange.EMPTY).places.toSet())
+        assertEquals("on the way it is the way ahead", toTheLast.geometry, frameWith(0..0).places)
+    }
+
+    @Test
+    fun whereStopsOverlapTheNextOneIsOnTopAndTheReachedOnesAreAtTheBottom() {
+        assertEquals("nothing reached yet: 1 covers 2, 2 covers 3", "a b c d", fromTheTop(reached = emptySet()))
+        assertEquals("the next is 2, and it covers the later ones", "b c d a", fromTheTop(reached = setOf("a")))
+        assertEquals("the one reached last lies above the ones before it", "d c b a", fromTheTop(reached = setOf("a", "b", "c")))
+        assertEquals("with a map app the places can be ticked off in any order", "a c d b", fromTheTop(reached = setOf("b")))
+    }
+
+    /** The stops of a trip through a, b, c and d, the one drawn over all others first. */
+    private fun fromTheTop(reached: Set<String>): String {
+        val stops = listOf("a", "b", "c", "d").map { PilgrimagePoint(it, it, a.coordinate) }
+        val plan = plan(MapProvider.GOOGLE, CoordinateSystem.WGS84, leg(MapProvider.GOOGLE, CoordinateSystem.WGS84), TravelMode.WALK)
+            .copy(selectedPoints = stops, orderedPoints = stops)
+        val levels = requireNotNull(routeMapContent(plan, reached)).stopLevels()
+        assertEquals("no two share a level", stops.size, levels.toSet().size)
+        return stops.indices.sortedByDescending(levels::get).joinToString(" ") { stops[it].id }
+    }
+
     @Test
     fun aRouteWhoseLegsBelongToAnotherProviderIsNotDrawn() {
         val leg = leg(MapProvider.AMAP, CoordinateSystem.WGS84)

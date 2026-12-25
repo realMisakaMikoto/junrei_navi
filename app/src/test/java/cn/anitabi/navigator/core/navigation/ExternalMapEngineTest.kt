@@ -69,6 +69,21 @@ class ExternalMapEngineTest {
         assertEquals(121.0, requireNotNull(state.targetDistanceMeters), 0.01)
     }
 
+    /** The map does not show such a position either, and the arrival check never counts it. */
+    @Test
+    fun `a fix that is good for nothing tells no distance`() {
+        val plan = plan(stops = 1)
+        val engine = ExternalMapEngine(plan)
+        val started = engine.start(initial(plan))
+        assertNull(engine.near(started, metres = 3_000.0, at = 0L, accuracy = 3_500.0).targetDistanceMeters)
+
+        val measured = engine.near(started, metres = 200.0, at = 0L, accuracy = STATION_FIX_ACCURACY_METERS)
+        val later = engine.near(measured, metres = 3_000.0, at = 1_000L, accuracy = 3_500.0)
+
+        assertEquals(200.0, requireNotNull(measured.targetDistanceMeters), 0.01)
+        assertEquals(200.0, requireNotNull(later.targetDistanceMeters), 0.01)
+    }
+
     @Test
     fun `an arrival is only early while nothing suggests it and it starts the stay`() {
         val plan = plan(stops = 2, dwellMinutes = 2)
@@ -152,11 +167,75 @@ class ExternalMapEngineTest {
         assertSame(onTheWay, engine.resume(onTheWay, 0L))
         assertSame(onTheWay, engine.start(onTheWay))
 
+        val over = ExternalTripState(onTheWay.progress.copy(state = NavigationState.COMPLETED))
+        assertSame(over, engine.end(over))
+        assertSame(over, engine.confirmArrival(over, 0L))
+        assertSame(over, engine.pause(over, 0L))
         val ended = engine.end(onTheWay)
-        assertEquals(NavigationState.ENDED, ended.progress.state)
-        assertSame(ended, engine.end(ended))
         assertSame(ended, engine.confirmArrival(ended, 0L))
+        assertSame(ended, engine.startNextLeg(ended))
         assertSame(ended, engine.pause(ended, 0L))
+    }
+
+    @Test
+    fun `a trip ended on the way goes on to the same stop later`() {
+        val plan = plan(stops = 3, dwellMinutes = 1)
+        val engine = ExternalMapEngine(plan)
+        val second = engine.startNextLeg(engine.confirmArrival(engine.start(initial(plan)), nowEpochMillis = 0L))
+
+        for (state in listOf(second, engine.pause(second, nowEpochMillis = 5_000L))) {
+            val ended = engine.end(state)
+            assertEquals(NavigationState.PLANNED, ended.progress.state)
+            assertEquals(setOf("point-0"), ended.progress.completedPointIds)
+            assertEquals(1, ended.progress.legIndex)
+            assertFalse(ended.progress.isPaused)
+            assertNull(ended.progress.pausedAtEpochMillis)
+
+            val again = engine.start(ended)
+            assertEquals(NavigationState.NAVIGATING, again.progress.state)
+            assertEquals(1, again.progress.legIndex)
+        }
+    }
+
+    @Test
+    fun `a trip ended at a stop goes on to the next one later`() {
+        val plan = plan(stops = 2, dwellMinutes = 1)
+        val engine = ExternalMapEngine(plan)
+        val staying = engine.confirmArrival(engine.start(initial(plan)), nowEpochMillis = 0L)
+
+        for (state in listOf(staying, engine.onTick(staying, 60_000L, 0L), engine.pause(staying, 10_000L))) {
+            val ended = engine.end(state)
+            assertEquals(NavigationState.PLANNED, ended.progress.state)
+            assertEquals(1, ended.progress.legIndex)
+            assertNull(ended.progress.dwellingUntilEpochMillis)
+            assertEquals(setOf("point-0"), engine.start(ended).progress.completedPointIds)
+        }
+    }
+
+    @Test
+    fun `a trip ended at the last stop is finished unless the way back is left`() {
+        val oneWay = plan(stops = 1, dwellMinutes = 1)
+        val atTheEnd = ExternalMapEngine(oneWay).let { it.end(it.confirmArrival(it.start(initial(oneWay)), 0L)) }
+        assertEquals(NavigationState.COMPLETED, atTheEnd.progress.state)
+
+        val roundTrip = plan(stops = 1, dwellMinutes = 1, endPolicy = EndPolicy.RETURN_TO_START)
+        val beforeTheWayBack = ExternalMapEngine(roundTrip).let { it.end(it.confirmArrival(it.start(initial(roundTrip)), 0L)) }
+        assertEquals(NavigationState.PLANNED, beforeTheWayBack.progress.state)
+        assertEquals(1, beforeTheWayBack.progress.legIndex)
+    }
+
+    @Test
+    fun `without a stay an arrival says at once whether the trip is over`() {
+        val plan = plan(stops = 2, dwellMinutes = 0)
+        val engine = ExternalMapEngine(plan)
+
+        val first = engine.confirmArrival(engine.start(initial(plan)), nowEpochMillis = 0L)
+        assertEquals(NavigationState.NEXT_STOP, first.progress.state)
+        assertNull(first.progress.dwellingUntilEpochMillis)
+
+        val last = engine.confirmArrival(engine.startNextLeg(first), nowEpochMillis = 0L)
+        assertEquals(NavigationState.COMPLETED, last.progress.state)
+        assertEquals(setOf("point-0", "point-1"), last.progress.completedPointIds)
     }
 
     @Test

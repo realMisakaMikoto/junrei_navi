@@ -37,8 +37,8 @@ class HomeLayerViewModelTest {
 
     @Before fun setUp() = Dispatchers.setMain(main)
     @After fun tearDown() {
-        // The search index runs on Dispatchers.Default and resumes on Main. Wait for the cleared view
-        // models to finish before removing Main, or that resume fails in whichever test runs next.
+        // Work on another dispatcher resumes on Main. Wait for the cleared view models to finish
+        // before removing Main, or that resume fails in whichever test runs next.
         runTest(main) {
             stores.forEach(ViewModelStore::clear)
             jobs.joinAll()
@@ -92,12 +92,56 @@ class HomeLayerViewModelTest {
         assertFalse(vm.state.value.panel.canGoBack)
     }
 
+    @Test fun homeOpensFromItsTopHoweverItWasLeft() = runTest(main) {
+        val vm = viewModel()
+        vm.rememberPanel(PanelPresentation(PanelDetent.COLLAPSED, firstVisibleItem = 4, scrollOffset = 30))
+        vm.openTrip()
+        vm.openHome()
+        assertEquals(PanelPresentation(PanelDetent.HALF), vm.state.value.panel.presentation)
+
+        vm.setDetent(PanelDetent.COLLAPSED)
+        vm.openHome()
+        assertEquals(PanelDetent.HALF, vm.state.value.panel.presentation.detent)
+    }
+
+    @Test fun aNewSearchStartsAtTheTopButAResultComesBackToItsPlaceInTheList() = runTest(main) {
+        val vm = viewModel()
+        vm.openSearch()
+        val left = PanelPresentation(PanelDetent.EXPANDED, firstVisibleItem = 12, scrollOffset = 30)
+        vm.rememberPanel(left)
+        vm.openSubject(7)
+        vm.backPanel()
+        assertEquals(left, vm.state.value.panel.presentation)
+        vm.backPanel()
+        vm.openSearch()
+        assertEquals(PanelPresentation(PanelDetent.EXPANDED), vm.state.value.panel.presentation)
+    }
+
+    @Test fun aCityFoundInTheSearchLeadsBackToTheSearch() = runTest(main) {
+        val vm = viewModel()
+        val city = DiscoveryCity("CityA", setOf("1::a"), workCount = 1)
+        vm.openSearch()
+        val left = PanelPresentation(PanelDetent.EXPANDED, firstVisibleItem = 12, scrollOffset = 30)
+        vm.rememberPanel(left)
+        vm.openCity(city)
+        assertEquals(DiscoveryPanel.Overview, vm.state.value.panel.current)
+        vm.backPanel()
+        assertEquals(DiscoveryPanel.Search, vm.state.value.panel.current)
+        assertEquals(left, vm.state.value.panel.presentation)
+
+        vm.openCity(city)
+        vm.openHome()
+        assertFalse("Coming home from a trip is a new start", vm.state.value.panel.canGoBack)
+        vm.openCity(city)
+        assertFalse("On the home card a city is only a move of the map", vm.state.value.panel.canGoBack)
+    }
+
     @Test fun stageChangesStayWithTheirLayer() = runTest(main) {
         val vm = viewModel()
         vm.openTrips()
         vm.setDetent(PanelDetent.EXPANDED)
         assertEquals(PanelDetent.EXPANDED, vm.state.value.panel.presentation.detent)
-        vm.collapseCurrent()
+        vm.setDetent(PanelDetent.COLLAPSED)
         assertEquals(PanelDetent.COLLAPSED, vm.state.value.panel.presentation.detent)
         vm.backPanel()
         assertEquals(PanelDetent.HALF, vm.state.value.panel.presentation.detent)
@@ -108,7 +152,7 @@ class HomeLayerViewModelTest {
         val token = vm.state.value.viewportToken
         vm.setDetent(vm.state.value.panel.presentation.detent)
         assertEquals(token, vm.state.value.viewportToken)
-        vm.collapseCurrent()
+        vm.setDetent(PanelDetent.COLLAPSED)
         assertTrue(vm.state.value.viewportToken != token)
     }
 

@@ -2,6 +2,7 @@ package cn.anitabi.navigator.navigation
 
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
@@ -11,9 +12,11 @@ import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.data.repository.SavedTour
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,16 +35,91 @@ class NavigationServiceActionPolicyTest {
             instruction = "old",
             isRunning = true,
             isRerouting = true,
+            isPreparing = true,
         )
 
-        val failed = navigationRuntimeAfterForegroundPromotionFailure(previous, "blocked")
+        val failed = navigationRuntimeAfterForegroundPromotionFailure(previous, "blocked", TripNeed.LOCATION)
 
         assertFalse(failed.isRunning)
         assertFalse(failed.isRerouting)
+        assertFalse(failed.isPreparing)
+        assertEquals(TripNeed.LOCATION, failed.needs)
         assertEquals("blocked", failed.errorMessage)
-        assertEquals("导航已暂停，请打开应用重试", failed.instruction)
+        assertEquals("the message says it once", "", failed.instruction)
         assertSame(plan, failed.plan)
         assertSame(progress, failed.progress)
+    }
+
+    @Test
+    fun `a trip without the location permission is shown as it was with the reason beside it`() {
+        val plan = plan()
+        val saved = NavigationProgress(tourId = plan.id, state = NavigationState.DWELLING, completedPointIds = setOf("point"))
+
+        val afterRestart = navigationRuntimeAfterRefusedStart(
+            NavigationRuntimeState(), plan, "allow it", saved, TripNeed.LOCATION,
+        )
+        assertSame(plan, afterRestart.plan)
+        assertSame(saved, afterRestart.progress)
+        assertEquals("allow it", afterRestart.errorMessage)
+        assertEquals(TripNeed.LOCATION, afterRestart.needs)
+        assertFalse(afterRestart.isInHand)
+
+        val again = navigationRuntimeAfterRefusedStart(afterRestart, plan, "open the app")
+        assertSame("a caller that does not know how far the trip is does not lose it", saved, again.progress)
+        assertNull(again.needs)
+        val other = navigationRuntimeAfterRefusedStart(afterRestart, plan.copy(id = "other"), "open the app")
+        assertNull("another trip has reached none of these places", other.progress)
+    }
+
+    @Test
+    fun `a trip that is being started is in hand and shows nothing of what went wrong before`() {
+        val plan = plan()
+        val saved = NavigationProgress(tourId = plan.id, state = NavigationState.NAVIGATING, completedPointIds = setOf("point"))
+        val here = GeoPoint(35.1, 139.1)
+        val failed = NavigationRuntimeState(
+            plan = plan, progress = saved, currentLocation = here, errorMessage = "no position", needs = TripNeed.LOCATION,
+            offersExternalMap = true,
+        )
+
+        val preparing = navigationRuntimeWhilePreparing(failed, plan)
+
+        assertTrue(preparing.isPreparing)
+        assertTrue(preparing.isInHand)
+        assertFalse("guidance has not begun", preparing.isRunning)
+        assertNull(preparing.errorMessage)
+        assertNull(preparing.needs)
+        assertFalse(preparing.offersExternalMap)
+        assertSame(saved, preparing.progress)
+    }
+
+    @Test
+    fun `a trip begins with the position only as long as somebody watches it`() {
+        val here = GeoPoint(35.1, 139.1)
+        val plan = plan()
+        val guided = NavigationRuntimeState(plan = plan, isRunning = true).withFix(here, accuracyMeters = 12.0)
+        val next = plan.copy(id = "next")
+
+        val fromTripToTrip = navigationRuntimeWhilePreparing(guided, next)
+        assertEquals(here, fromTripToTrip.currentLocation)
+        assertFalse(navigationRuntimeWhilePreparing(fromTripToTrip, next, instruction = "more to do").isLocationStale)
+
+        val ended = guided.copy(isRunning = false)
+        val later = navigationRuntimeWhilePreparing(ended, next)
+        assertNull("the user may be in another town by now", later.currentLocation)
+        assertNull(later.currentLocationAccuracyMeters)
+        assertFalse(later.isLocationStale)
+        assertNull(externalTripBeforeItsService(ended, next.forExternalMap(ExternalMapApp.GOOGLE_MAPS)).currentLocation)
+    }
+
+    @Test
+    fun `the last position of the same trip stays on its map as an old one`() {
+        val here = GeoPoint(35.1, 139.1)
+        val ended = NavigationRuntimeState(plan = plan()).withFix(here, accuracyMeters = 12.0)
+
+        val again = navigationRuntimeWhilePreparing(ended, plan())
+
+        assertEquals(here, again.currentLocation)
+        assertTrue(again.isLocationStale)
     }
 
     @Test

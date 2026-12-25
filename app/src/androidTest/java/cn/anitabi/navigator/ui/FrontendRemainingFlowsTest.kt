@@ -13,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
@@ -25,22 +24,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import cn.anitabi.navigator.SyntheticDiscoveryFixture
-import cn.anitabi.navigator.TEST_REGION_DATA_VERSION
 import cn.anitabi.navigator.TestAnitabiApplication
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
-import cn.anitabi.navigator.core.model.RouteObjective
-import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.TravelMode
-import cn.anitabi.navigator.data.local.TourPlanDao
-import cn.anitabi.navigator.data.local.TourPlanEntity
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.navigation.ActiveNavigationStore
@@ -59,8 +51,13 @@ import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import cn.anitabi.navigator.ui.trips.SavedTripRoute
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.FutureStopsCopy
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.SavedTripCopy
+import cn.anitabi.navigator.ui.trips.MemoryTourDao
+import cn.anitabi.navigator.ui.trips.SavedTripActions
 import cn.anitabi.navigator.ui.trips.SavedTripsViewModel
+import cn.anitabi.navigator.ui.trips.memoryTourRepository
+import cn.anitabi.navigator.ui.trips.syntheticTrip
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
@@ -73,7 +70,6 @@ import coil3.request.SuccessResult
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -97,7 +93,7 @@ class FrontendRemainingFlowsTest {
         val expected = requireNotNull(repository.get(plan.id))
         var recordId by mutableStateOf<String?>(null)
         var resumed: SavedTour? = null
-        val savedTrips = SavedTripsViewModel(repository::getSavedTours)
+        val savedTrips = SavedTripsViewModel(repository::getSavedTrips)
         val owner = ViewModelStore().apply { put("saved-trips", savedTrips) }
         // The home card on its "my trips" layer; a plain box stands in for the map.
         val tripsLayer = DiscoveryUiState().let { it.copy(panel = it.panel.open(DiscoveryPanel.Trips)) }
@@ -109,8 +105,11 @@ class FrontendRemainingFlowsTest {
                     actions = HomeActions(onSavedTrip = { recordId = it }),
                     mapContent = { Box(it) },
                 ) else SavedTripRoute(
-                    repository, requireNotNull(recordId), onBack = { recordId = null },
-                    onResume = { resumed = it }, onReplan = { error("Unexpected replan") },
+                    repository, requireNotNull(recordId),
+                    SavedTripActions(
+                        onBack = { recordId = null }, onResume = { resumed = it },
+                        onReplan = { error("Unexpected replan") },
+                    ),
                     map = { _, _ -> },
                 )
             }
@@ -118,6 +117,7 @@ class FrontendRemainingFlowsTest {
         composeRule.runOnIdle { savedTrips.refresh() }
         composeRule.waitUntil(5_000) { savedTrips.state.value.loaded }
         composeRule.onNodeWithText(TripsCopy.progress(1, plan.selectedPoints.size), substring = true).assertIsDisplayed()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SyntheticDiscoveryFixture.SUBJECT_NAME).performClick()
         composeRule.onNodeWithText(CONTINUE).assertIsDisplayed().assertIsEnabled()
         composeRule.onNodeWithText(plan.orderedPoints.first().name).assertIsDisplayed()
@@ -128,6 +128,7 @@ class FrontendRemainingFlowsTest {
         )
         composeRule.onRoot().captureFrontendReview("saved-record-progress")
         composeRule.runOnIdle { assertEquals(null, resumed) }
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(CONTINUE).performClick()
         composeRule.runOnIdle { assertEquals(expected, resumed) }
         assertEquals(expected, repository.get(plan.id))
@@ -149,11 +150,19 @@ class FrontendRemainingFlowsTest {
         var backCount = 0
         composeRule.setContent {
             AnitabiTheme {
-                SavedTripRoute(repository, recordId, onBack = { backCount++ },
-                    onResume = { error("Unexpected resume") }, onReplan = { replanned = it }, map = { _, _ -> })
+                SavedTripRoute(
+                    repository, recordId,
+                    SavedTripActions(
+                        onBack = { backCount++ }, onResume = { error("Unexpected resume") },
+                        onReplan = { replanned = it },
+                    ),
+                    map = { _, _ -> },
+                )
             }
         }
-        composeRule.onNodeWithText(REPLAN).assertIsEnabled().performClick()
+        composeRule.onNodeWithText(REPLAN).assertIsEnabled()
+        composeRule.letButtonsSettle()
+        composeRule.onNodeWithText(REPLAN).performClick()
         composeRule.runOnIdle { assertEquals(expected, replanned) }
         assertEquals(expected, repository.get(plan.id))
         composeRule.runOnIdle { dao.failReads = true; recordId = "synthetic-load-failure" }
@@ -174,12 +183,17 @@ class FrontendRemainingFlowsTest {
         var replanned: SavedTour? = null
         composeRule.setContent {
             AnitabiTheme {
-                SavedTripRoute(repository, plan.id, onBack = {},
-                    onResume = { resumed = it }, onReplan = { replanned = it }, map = { _, _ -> })
+                SavedTripRoute(
+                    repository, plan.id,
+                    SavedTripActions(onBack = {}, onResume = { resumed = it }, onReplan = { replanned = it }),
+                    map = { _, _ -> },
+                )
             }
         }
         composeRule.onNodeWithText(REPLAN).assertIsDisplayed().assertIsEnabled()
-        composeRule.onNodeWithText(CONTINUE).assertIsDisplayed().assertIsEnabled().performClick()
+        composeRule.onNodeWithText(CONTINUE).assertIsDisplayed().assertIsEnabled()
+        composeRule.letButtonsSettle()
+        composeRule.onNodeWithText(CONTINUE).performClick()
         composeRule.runOnIdle { assertEquals(expected, resumed); assertEquals(null, replanned) }
         composeRule.onNodeWithText(REPLAN).performClick()
         composeRule.runOnIdle { assertEquals(expected, replanned) }
@@ -201,26 +215,16 @@ class FrontendRemainingFlowsTest {
         )
         repository.save(plan, progress)
         val expected = requireNotNull(repository.get(plan.id))
-        val previousRuntime = NavigationRuntime.state.value
-        val previousActiveId = ActiveNavigationStore.get(application)
-        val store = ViewModelStore()
-        lateinit var viewModel: NavigationViewModel
-        try {
-            composeRule.runOnIdle {
-                // Skip startup recovery, then display a stopped no-leg recovery view: no SDK is created.
-                NavigationRuntime.set(NavigationRuntimeState(plan = plan, progress = progress, isRunning = true))
-                viewModel = NavigationViewModel(application, repository, application.container.tourPlanner)
-                store.put("remaining-editor", viewModel)
-                NavigationRuntime.update { it.copy(isRunning = false) }
-            }
-            composeRule.setContent {
-                AnitabiTheme { NavigationRoute(viewModel, plan.selectedPoints, onBack = {}) }
-            }
+        withStoppedTrip(repository, plan, progress) { viewModel ->
             // The dialog is private; enter through its real public ViewModel action, not reflection.
             composeRule.runOnIdle { viewModel.openFutureEditor(plan.selectedPoints) }
             composeRule.onNodeWithText(EDITOR_TITLE).assertIsDisplayed()
-            composeRule.onAllNodes(hasText(DELETE) and isEnabled()).assertCountEquals(1)
-            composeRule.onAllNodes(hasText(DELETE) and !isEnabled()).assertCountEquals(1)
+            composeRule.letButtonsSettle()
+            // One place is behind the user, so the numbers go on from there.
+            composeRule.onNode(hasText("2") and hasText(plan.orderedPoints.first().name)).assertExists()
+            composeRule.onNode(hasText("3") and hasText(fixedEnd.name)).assertExists()
+            // The chosen end has nothing to press.
+            composeRule.onAllNodes(hasText(DELETE)).assertCountEquals(1)
             composeRule.onNode(isDialog()).captureFrontendReview("future-editor-fixed-end", nativeWindow = true)
             composeRule.onNode(hasText(DELETE) and isEnabled()).performScrollTo().performClick()
             composeRule.runOnIdle {
@@ -235,6 +239,47 @@ class FrontendRemainingFlowsTest {
             assertEquals(expected, repository.get(plan.id))
             composeRule.onNodeWithText(CANCEL).performClick()
             composeRule.runOnIdle { assertFalse(viewModel.editState.value.isOpen) }
+        }
+    }
+
+    @Test
+    fun futureEditorOfOneTripIsNotSeenOnTheNext() = runBlocking<Unit> {
+        val repository = repository()
+        val plan = fixturePlan()
+        val progress = NavigationProgress(tourId = plan.id, legIndex = -1, state = NavigationState.DWELLING)
+        repository.save(plan, progress)
+        withStoppedTrip(repository, plan, progress) { viewModel ->
+            composeRule.runOnIdle { viewModel.openFutureEditor(plan.selectedPoints) }
+            composeRule.onNodeWithText(EDITOR_TITLE).assertIsDisplayed()
+            val next = plan.copy(id = "synthetic-next")
+            composeRule.runOnIdle { NavigationRuntime.update { it.copy(plan = next, progress = progress.copy(tourId = next.id)) } }
+            composeRule.onNodeWithText(EDITOR_TITLE).assertDoesNotExist()
+        }
+    }
+
+    /** Shows the page of a trip that was stopped before it had a route: no map and no SDK is created for it. */
+    private suspend fun withStoppedTrip(
+        repository: TourRepository,
+        plan: TourPlan,
+        progress: NavigationProgress,
+        check: suspend (NavigationViewModel) -> Unit,
+    ) {
+        val previousRuntime = NavigationRuntime.state.value
+        val previousActiveId = ActiveNavigationStore.get(application)
+        val store = ViewModelStore()
+        lateinit var viewModel: NavigationViewModel
+        try {
+            composeRule.runOnIdle {
+                // A trip that seems to run keeps the model from looking for one to recover.
+                NavigationRuntime.set(NavigationRuntimeState(plan = plan, progress = progress, isRunning = true))
+                viewModel = NavigationViewModel(application, repository, application.container.tourPlanner)
+                store.put("remaining-editor", viewModel)
+                NavigationRuntime.update { it.copy(isRunning = false) }
+            }
+            composeRule.setContent {
+                AnitabiTheme { NavigationRoute(viewModel, plan.selectedPoints, onBack = {}) }
+            }
+            check(viewModel)
         } finally {
             composeRule.runOnIdle {
                 store.clear()
@@ -282,7 +327,7 @@ class FrontendRemainingFlowsTest {
             composeRule.waitUntil(5_000) { requests.get() == 1 }
             composeRule.onNodeWithContentDescription(CLOSE_IMAGE).assertIsDisplayed()
             composeRule.onNode(isDialog()).captureFrontendReview("fullscreen-image", nativeWindow = true)
-            Espresso.pressBack()
+            pressBackInDialog()
             composeRule.onNodeWithContentDescription(CLOSE_IMAGE).assertDoesNotExist()
             composeRule.onNodeWithText("Open failed fixture image").performClick()
             composeRule.waitUntil(5_000) {
@@ -298,37 +343,9 @@ class FrontendRemainingFlowsTest {
         }
     }
 
-    private fun fixturePlan(): TourPlan {
-        val snapshot = SyntheticDiscoveryFixture.snapshot()
-        val points = snapshot.points.map { it.toPilgrimagePoint() }
-        return TourPlan(
-            id = "synthetic-remaining-flows", anime = snapshot.subjects.single().anime,
-            selectedPoints = points, orderedPoints = points.reversed(), legs = emptyList(),
-            mode = TravelMode.WALK, objective = RouteObjective.SHORTEST, endPolicy = EndPolicy.OPEN,
-            estimatedDurationSeconds = 0.0, attribution = emptyList(), initialStart = points.first().coordinate,
-            regionDataVersion = TEST_REGION_DATA_VERSION,
-        )
-    }
+    private fun fixturePlan(): TourPlan = syntheticTrip("synthetic-remaining-flows")
 
-    private fun repository(dao: MemoryTourDao = MemoryTourDao()) = TourRepository(
-        dao = dao, json = Json, classifyTerritory = { TerritoryRegion.OTHER },
-        regionDataVersion = { TEST_REGION_DATA_VERSION },
-    )
-
-    private class MemoryTourDao : TourPlanDao {
-        private val entities = linkedMapOf<String, TourPlanEntity>()
-        var failReads = false
-        override suspend fun get(id: String): TourPlanEntity? {
-            check(!failReads) { "Synthetic read failure" }
-            return entities[id]
-        }
-        override suspend fun getMostRecent() = entities.values.lastOrNull()
-        override suspend fun getIdsMostRecentFirst() = entities.keys.toList().asReversed()
-        override suspend fun upsert(entity: TourPlanEntity) { entities[entity.id] = entity }
-        override suspend fun finishLegacyMigration(id: String, storedTourJson: String, updatedAtEpochMillis: Long) = Unit
-        override suspend fun recordMigrationError(id: String, message: String) = Unit
-        override suspend fun getMostRecentMigrationError(): String? = null
-    }
+    private fun repository(dao: MemoryTourDao = MemoryTourDao()) = memoryTourRepository(dao)
 
     private companion object {
         const val CONTINUE = SavedTripCopy.CONTINUE
@@ -338,7 +355,7 @@ class FrontendRemainingFlowsTest {
         const val DELETE = CommonCopy.REMOVE
         const val SAVE = FutureStopsCopy.SAVE
         const val CANCEL = CommonCopy.CANCEL
-        const val EDIT_FAILED = "\u65e0\u6cd5\u4fdd\u5b58\u540e\u7eed\u70b9\uff0c\u8bf7\u4fdd\u6301\u5df2\u5b8c\u6210\u70b9\u548c\u5f53\u524d\u70b9\u4e0d\u53d8"
+        const val EDIT_FAILED = NavigationMessageCopy.EDIT_CLOSED
         const val CLOSE_IMAGE = "\u5173\u95ed\u56fe\u7247"
         const val IMAGE_FAILED = "\u56fe\u7247\u8fde\u63a5\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u7f51\u7edc\u540e\u91cd\u8bd5"
         const val IMAGE_OK = "https://image.anitabi.cn/synthetic-frontend-image.png"

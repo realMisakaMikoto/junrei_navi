@@ -25,7 +25,6 @@ import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 /** What the buttons and handles of the floating window do. */
 internal interface NavigationOverlayActions {
     fun onStep()
-    fun onLeaveEarly()
     fun onPause()
     fun onOpenApp()
     fun onEnd()
@@ -37,7 +36,7 @@ internal interface NavigationOverlayActions {
     fun dragToResize(handle: View)
 }
 
-/** One form of the floating window: a panel with every control, or a ball with the leg number. */
+/** One form of the floating window: a panel with every control, or a ball with a word on it. */
 internal interface NavigationOverlayContent {
     fun show(text: OverlayText)
 
@@ -69,12 +68,15 @@ internal class NavigationOverlayViews(
     }
 
     private fun buildPanel(root: FrameLayout): NavigationOverlayContent {
-        root.background = roundedOverlayBackground(palette.surface, dp(16), dp(1).coerceAtLeast(1), palette.outline)
-        val panel = column()
+        root.background = roundedOverlayBackground(palette.surface, dp(20), dp(1).coerceAtLeast(1), palette.outline)
+        val panel = column().apply { setPadding(0, 0, 0, dp(4)) }
         root.addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
-        val title = label(size = 16f, color = palette.text, lines = 1, bold = true)
-        panel.addView(header(title), LinearLayout.LayoutParams(MATCH_PARENT, dp(48)))
+        val title = label(size = 16f, color = palette.text, lines = 2, strong = true).apply {
+            minimumHeight = dp(48)
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        panel.addView(header(title), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         val summary = label(size = 14f, color = palette.supportingText, lines = 2)
         val status = label(size = 14f, color = palette.supportingText, lines = 3)
@@ -90,13 +92,8 @@ internal class NavigationOverlayViews(
         }
         panel.addView(scroller, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
-        val step = button(ExternalMapCopy.OPEN_LEG, palette.onPrimary, palette.primary, actions::onStep)
-        val leaveEarly = button(ExternalMapCopy.LEAVE_EARLY, palette.onPrimary, palette.primary, actions::onLeaveEarly)
-        val steps = row().apply {
-            addView(step, share())
-            addView(leaveEarly, share().apply { leftMargin = dp(8) })
-        }
-        panel.addView(steps, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        val step = button(ExternalMapCopy.OPEN_LEG, isMain = true, actions::onStep)
+        panel.addView(step, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             leftMargin = dp(8)
             rightMargin = dp(8)
         })
@@ -109,12 +106,6 @@ internal class NavigationOverlayViews(
                 status.text = text.status
                 root.contentDescription = text.description
                 step.text = text.step
-                step.isEnabled = text.isStepEnabled
-                step.setTextColor(if (text.isStepEnabled) palette.onPrimary else palette.supportingText)
-                step.backgroundTintList = ColorStateList.valueOf(
-                    if (text.isStepEnabled) palette.primary else palette.secondarySurface,
-                )
-                leaveEarly.visibility = if (text.canLeaveEarly) View.VISIBLE else View.GONE
             }
         }
     }
@@ -124,8 +115,8 @@ internal class NavigationOverlayViews(
             isClickable = true
             contentDescription = ExternalMapCopy.OVERLAY_MOVE
             setOnClickListener { actions.onChangeCorner() }
-            addView(OverlayDragGripView(context, palette.supportingText), LinearLayout.LayoutParams(dp(24), MATCH_PARENT))
-            addView(title, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+            addView(OverlayDragGripView(context, palette.supportingText), LinearLayout.LayoutParams(dp(24), dp(48)))
+            addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
         actions.dragToMove(dragRegion)
         val collapse = ImageButton(context).apply {
@@ -137,7 +128,7 @@ internal class NavigationOverlayViews(
         }
         return row().apply {
             setPadding(dp(8), 0, 0, 0)
-            addView(dragRegion, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+            addView(dragRegion, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(collapse, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
     }
@@ -150,25 +141,28 @@ internal class NavigationOverlayViews(
         }
         actions.dragToResize(resize)
         return row().apply {
-            addView(button(ExternalMapCopy.PAUSE, palette.text, palette.secondarySurface, actions::onPause), share())
+            addView(smallButton(ExternalMapCopy.PAUSE, actions::onPause), share())
             addView(
-                button(ExternalMapCopy.APP, palette.text, palette.secondarySurface, actions::onOpenApp).apply {
-                    contentDescription = ExternalMapCopy.BACK_TO_APP
-                },
-                share(),
+                smallButton(ExternalMapCopy.APP, actions::onOpenApp).apply { contentDescription = ExternalMapCopy.BACK_TO_APP },
+                share(LONGER_LABEL),
             )
-            addView(button(ExternalMapCopy.END, palette.error, palette.errorSurface, actions::onEnd), share())
+            addView(smallButton(ExternalMapCopy.END, actions::onEnd), share())
             addView(resize, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
     }
 
+    private fun smallButton(label: String, onClick: () -> Unit): Button =
+        button(label, isMain = false, onClick).apply { maxLines = 1 }
+
     private fun buildBubble(root: FrameLayout): NavigationOverlayContent {
         val radius = dp(NavigationOverlayScreen.BUBBLE_SIZE_DP) / 2
-        root.background = ballOverlayBackground(palette.primary, radius, dockedSide = null)
+        fun background(side: NavigationOverlaySide?) =
+            ballOverlayBackground(palette.primary, radius, side, dp(2), palette.surface)
+        root.background = background(side = null)
         root.isClickable = true
         root.setOnClickListener { actions.onExpand() }
         actions.dragToMove(root)
-        val counter = label(size = 12f, color = palette.onPrimary, lines = 1, bold = true).apply {
+        val counter = label(size = 12f, color = palette.onPrimary, lines = 1, strong = true).apply {
             // The ball does not grow with the font, so neither may this; screen readers get the whole text.
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f)
             gravity = Gravity.CENTER
@@ -190,38 +184,42 @@ internal class NavigationOverlayViews(
         )
         return object : NavigationOverlayContent {
             override fun show(text: OverlayText) {
-                counter.text = text.legCounter
+                counter.text = text.ball
                 root.contentDescription = "${text.description}，${ExternalMapCopy.OVERLAY_EXPAND}"
             }
 
             override fun dock(side: NavigationOverlaySide?) {
-                root.background = ballOverlayBackground(palette.primary, radius, side)
+                root.background = background(side)
             }
         }
     }
 
-    private fun button(label: String, textColor: Int, color: Int, onClick: () -> Unit): Button = Button(context).apply {
+    /** A flat pill: ink for the main step, muted paper for the rest. */
+    private fun button(label: String, isMain: Boolean, onClick: () -> Unit): Button = Button(context).apply {
         text = label
         textSize = 14f
+        typeface = STRONG
         isAllCaps = false
         minWidth = 0
         minimumWidth = 0
         minHeight = dp(48)
         minimumHeight = dp(48)
+        stateListAnimator = null
+        val color = if (isMain) palette.primary else palette.secondarySurface
+        background = pillOverlayBackground(color, palette.pressed, screen.density)
         setPadding(0, 0, 0, 0)
-        setTextColor(textColor)
-        backgroundTintList = ColorStateList.valueOf(color)
+        setTextColor(if (isMain) palette.onPrimary else palette.text)
         setOnClickListener { onClick() }
     }
 
-    private fun label(size: Float, color: Int, lines: Int, bold: Boolean = false): TextView = TextView(context).apply {
+    private fun label(size: Float, color: Int, lines: Int, strong: Boolean = false): TextView = TextView(context).apply {
         textSize = size
         setTextColor(color)
         maxLines = lines
         ellipsize = TextUtils.TruncateAt.END
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = dp(20)
-        if (bold) setTypeface(typeface, Typeface.BOLD)
+        if (strong) typeface = STRONG
     }
 
     private fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -231,7 +229,14 @@ internal class NavigationOverlayViews(
         gravity = Gravity.CENTER_VERTICAL
     }
 
-    private fun share() = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+    private fun share(weight: Float = 1f) = LinearLayout.LayoutParams(0, WRAP_CONTENT, weight)
 
     private fun dp(value: Int) = screen.dp(value)
+
+    private companion object {
+        val STRONG: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+
+        /** The room for three characters where the others have two. */
+        const val LONGER_LABEL = 1.4f
+    }
 }

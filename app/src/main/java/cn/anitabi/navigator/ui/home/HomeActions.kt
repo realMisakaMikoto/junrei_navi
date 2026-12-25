@@ -16,8 +16,20 @@ import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.search.SearchUiState
 import cn.anitabi.navigator.ui.trips.SavedTripsState
 
-/** A trip that is being navigated right now, shown as "正在巡礼" on the card. */
-data class OngoingTrip(val title: String, val done: Int, val total: Int)
+/**
+ * The trip the app still has in hand: it leads the way, or gets ready to, or the user has paused it.
+ * One that could not go on and only has a message to read is not [isUnderWay], and [isUnstarted] when
+ * it could not even begin.
+ */
+data class OngoingTrip(
+    val tourId: String,
+    val title: String,
+    val done: Int,
+    val total: Int,
+    val isUnderWay: Boolean = true,
+    val isPaused: Boolean = false,
+    val isUnstarted: Boolean = false,
+)
 
 /** Everything the home screen draws. Built by [MapHomeRoute]; tests build it directly. */
 data class HomeUi(
@@ -25,6 +37,8 @@ data class HomeUi(
     val search: DiscoverySearchResults = DiscoverySearchResults(),
     val selection: SearchUiState = SearchUiState(),
     val saved: SavedTripsState = SavedTripsState(),
+    /** Chosen places that no saved trip has yet, offered as the plan to finish. */
+    val placesInNoTrip: Int = 0,
     val ongoing: OngoingTrip? = null,
     val imagesEnabled: Boolean = true,
     val darkTheme: Boolean = false,
@@ -57,6 +71,7 @@ class HomeActions(
     val onToggleRemotePoint: (Anime, PilgrimagePoint) -> Unit = { _, _ -> },
     val onAddAll: (Long) -> Int = { 0 },
     val onAddAllRemote: (Long) -> Int = { 0 },
+    val onRemoveAll: (Long) -> Int = { 0 },
     val onFitSubject: (Long) -> Unit = {},
     val onGroupByEpisode: (Boolean) -> Unit = {},
     val onRetryDetails: (Long) -> Unit = {},
@@ -75,6 +90,7 @@ class HomeActions(
     val onRetryMap: () -> Unit = {},
     val onRefresh: () -> Unit = {},
     val onMessageShown: () -> Unit = {},
+    val onSelectionMessageShown: () -> Unit = {},
     val onVisibleIds: (Set<String>) -> Unit = {},
     val onCameraChanged: (DiscoveryCameraPosition) -> Unit = {},
     val onManualMove: () -> Unit = {},

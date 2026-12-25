@@ -86,7 +86,7 @@ jobs:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -198,7 +198,7 @@ jobs:
           adb shell pm revoke cn.anitabi.navigator android.permission.ACCESS_COARSE_LOCATION
           adb shell am instrument -w \
             -e captureFrontendReview true \
-            -e class 'cn.anitabi.navigator.ui.home.MapHomeScreenTest,cn.anitabi.navigator.ui.discovery.DiscoveryViewportToolbarLayoutInstrumentedTest,cn.anitabi.navigator.ui.UiRedesignContractTest,cn.anitabi.navigator.ui.settings.LocationCheckScreenTest,cn.anitabi.navigator.ui.settings.RouteServiceScreenTest,cn.anitabi.navigator.security.ApiKeyStoreTest,cn.anitabi.navigator.security.AppSettingsStoreMigrationTest,cn.anitabi.navigator.ui.AppShellInstrumentedTest,cn.anitabi.navigator.ui.FrontendRemainingFlowsTest,cn.anitabi.navigator.ui.DiscoveryStartupInstrumentedTest,cn.anitabi.navigator.ui.TransitPresentationInstrumentedTest,cn.anitabi.navigator.ui.navigation.NavigationScreenTest,cn.anitabi.navigator.ui.discovery.map.DiscoveryAvatarArtworkInstrumentedTest,cn.anitabi.navigator.data.repository.PlannerDraftCompletionInstrumentedTest,cn.anitabi.navigator.data.images.AppImageLoaderTraceInstrumentedTest' \
+            -e class 'cn.anitabi.navigator.ui.home.MapHomeScreenTest,cn.anitabi.navigator.ui.home.SearchLayerUiTest,cn.anitabi.navigator.ui.home.HomeCardTest,cn.anitabi.navigator.ui.home.AmapLocationQuestionTest,cn.anitabi.navigator.ui.sheet.SheetScaffoldTest,cn.anitabi.navigator.ui.planner.StopOrderInstrumentedTest,cn.anitabi.navigator.ui.discovery.PictureInstrumentedTest,cn.anitabi.navigator.ui.design.LargeTextInstrumentedTest,cn.anitabi.navigator.ui.discovery.DiscoveryViewportToolbarLayoutInstrumentedTest,cn.anitabi.navigator.ui.UiRedesignContractTest,cn.anitabi.navigator.ui.OpenPageTest,cn.anitabi.navigator.ui.settings.LocationCheckScreenTest,cn.anitabi.navigator.ui.settings.RouteServiceScreenTest,cn.anitabi.navigator.security.ApiKeyStoreTest,cn.anitabi.navigator.security.AppSettingsStoreMigrationTest,cn.anitabi.navigator.ui.AppShellInstrumentedTest,cn.anitabi.navigator.ui.FrontendRemainingFlowsTest,cn.anitabi.navigator.ui.trips.SavedTripsUiTest,cn.anitabi.navigator.ui.planner.PlannerSettingsUiTest,cn.anitabi.navigator.ui.planner.PermissionQuestionTest,cn.anitabi.navigator.ui.planner.MissedRideUiTest,cn.anitabi.navigator.ui.planner.TimeQuestionUiTest,cn.anitabi.navigator.ui.onboarding.WelcomeQuestionTest,cn.anitabi.navigator.ui.DiscoveryStartupInstrumentedTest,cn.anitabi.navigator.ui.TransitPresentationInstrumentedTest,cn.anitabi.navigator.ui.navigation.NavigationScreenTest,cn.anitabi.navigator.ui.navigation.NavigationOverlayTest,cn.anitabi.navigator.ui.navigation.TurnBannerTest,cn.anitabi.navigator.ui.navigation.TripStopListTest,cn.anitabi.navigator.ui.navigation.ExternalTripSettingsTest,cn.anitabi.navigator.ui.navigation.FutureStopsEditorTest,cn.anitabi.navigator.ui.map.MapMessageTest,cn.anitabi.navigator.navigation.HandoffPageTest,cn.anitabi.navigator.navigation.AppIntentsInstrumentedTest,cn.anitabi.navigator.ui.discovery.map.DiscoveryAvatarArtworkInstrumentedTest,cn.anitabi.navigator.data.repository.PlannerDraftCompletionInstrumentedTest,cn.anitabi.navigator.data.local.AnitabiDatabaseMigrationTest,cn.anitabi.navigator.data.images.AppImageLoaderTraceInstrumentedTest' \
             cn.anitabi.navigator.test/cn.anitabi.navigator.TestAnitabiRunner \
             2>&1 | tee smoke-output/map-list-fallback.txt
           grep -Eq '^OK \([1-9][0-9]* tests\)' smoke-output/map-list-fallback.txt
@@ -277,7 +277,7 @@ jobs:
           grep -q "Runtime Start" smoke-output/recovery-*.xml
           grep -q "Runtime Stop A" smoke-output/recovery-*.xml
           grep -q "Runtime Stop B" smoke-output/recovery-*.xml
-          grep -q "Google Routes" smoke-output/recovery-*.xml
+          grep -q "Google Maps" smoke-output/recovery-*.xml
           adb exec-out screencap -p > smoke-output/recovery-first.png
           adb shell am force-stop cn.anitabi.navigator
           adb shell am start -W -n cn.anitabi.navigator/.MainActivity > smoke-output/recovery-restart.txt
@@ -288,7 +288,7 @@ jobs:
             grep -q "Runtime Start" smoke-output/recovery-restart.xml
             grep -q "Runtime Stop A" smoke-output/recovery-restart.xml
             grep -q "Runtime Stop B" smoke-output/recovery-restart.xml
-            grep -q "Google Routes" smoke-output/recovery-restart.xml
+            grep -q "Google Maps" smoke-output/recovery-restart.xml
           else
             grep -q "搜作品、地点、城市" smoke-output/recovery-restart.xml
           fi
@@ -309,6 +309,11 @@ jobs:
             cn.anitabi.navigator.test/cn.anitabi.navigator.TestAnitabiRunner \
             2>&1 | tee smoke-output/navigation-runtime.txt
           grep -q "OK (1 test)" smoke-output/navigation-runtime.txt
+          adb shell am instrument -w \
+            -e class 'cn.anitabi.navigator.navigation.NavigationRuntimeInstrumentedTest#tripClosedDuringItsLastStayIsShownAsFinished,cn.anitabi.navigator.navigation.ExternalTripInstrumentedTest' \
+            cn.anitabi.navigator.test/cn.anitabi.navigator.TestAnitabiRunner \
+            2>&1 | tee smoke-output/trip-endings.txt
+          grep -Eq '^OK \([1-9][0-9]* tests\)' smoke-output/trip-endings.txt
           adb logcat -d -b crash > smoke-output/runtime-crash.log
           ! grep -q "cn.anitabi.navigator" smoke-output/runtime-crash.log
       - name: Verify automatic GPS arrival while screen is off

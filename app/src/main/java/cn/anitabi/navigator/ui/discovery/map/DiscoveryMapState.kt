@@ -39,6 +39,10 @@ internal class DiscoveryMapScene(
     val fontDensity: Density,
     /** The colour of the rings around the places shown; null draws none. */
     val outlineColorArgb: Int? = null,
+    /** What the map last showed, for the moment before any command has run. */
+    val startCamera: DiscoveryCameraPosition? = null,
+    /** The card has the height [padding] speaks of; while it moves, a camera move waits for it. */
+    val isCardSettled: Boolean = true,
 ) {
     val density: Float get() = fontDensity.density
     val showsEveryWork: Boolean get() = outlineColorArgb == null
@@ -60,6 +64,9 @@ internal class DiscoveryViewportDots(
     /** The inputs this was calculated for; a newer set makes it stale for diagnostics. */
     val inputs: Any?,
 ) {
+    /** Made along with the rest, away from the main thread: there can be tens of thousands. */
+    val ids: Set<String> = visible.mapTo(HashSet(visible.size)) { it.id }
+
     companion object {
         val EMPTY = DiscoveryViewportDots(emptyList(), emptyList(), null)
     }
@@ -98,16 +105,25 @@ internal class DiscoveryWholeDots(
 
 /** State that lives exactly as long as one SDK map. */
 @Stable
-internal class DiscoveryMapSession(val map: DiscoveryMapAdapter) {
+internal class DiscoveryMapSession(val map: DiscoveryMapAdapter, clock: () -> Long = SystemClock::uptimeMillis) {
+    /** The command whose move is under way; null while the map rests or follows the user's fingers. */
     var pendingCommand by mutableStateOf<Long?>(null)
     var cameraRequestGeneration = 0
-    var initializedCamera = false
+    /** The map can be seen. It is hidden at first, so that nobody sees it jump to where it opens. */
+    var isShown by mutableStateOf(false)
+    /** Its view is set for the room it has, or the user has moved it. Before that every new room sets the first view again. */
+    var isPlaced = false
+    /** The room the map was last given. */
+    var layout: DiscoveryMapLayout? = null
+    /** New room stopped the move of [pendingCommand] half-way; it has to go on from there. */
+    var isMoveCutShort = false
+    /** The zoom the locate under way ends at. The map itself is further out while it flies. */
+    var locateZoom: Float? = null
     var userDisplayCoordinate by mutableStateOf<GeoPoint?>(null)
     val flights = DiscoveryFlightRunner()
-    var commandGeometry: DiscoveryCommandGeometry? = null
     /** Only a map that has already shown a settled camera flies; a new map jumps into place. */
     var mapSettled = false
-    val dots = DiscoveryDotLayer(map, SystemClock::uptimeMillis)
+    val dots = DiscoveryDotLayer(map, clock)
     /** Bumped whenever a dot layer is added, so the sweep that retires the old one restarts. */
     var dotRevision by mutableIntStateOf(0)
     val markers = DiscoveryMarkerSet(map)
@@ -128,6 +144,12 @@ internal class DiscoveryMapSession(val map: DiscoveryMapAdapter) {
         val settled = if (abs(measured / nominal - 1.0) < NOMINAL_SNAP_TOLERANCE) nominal else measured
         measuredWorldPixels = settled
         return settled
+    }
+
+    /** Where places are in the view of now. The map is asked once, on the main thread; the answers are worked out on any. */
+    fun flatProjector(density: Float): (GeoPoint) -> ScreenPoint {
+        val camera = map.camera()
+        return flatProjector(camera, map.project(camera.center), worldPixelsAtZoomZero(density))
     }
 
     private companion object {

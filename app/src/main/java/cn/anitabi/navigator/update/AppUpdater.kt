@@ -50,13 +50,15 @@ class AppUpdater internal constructor(
     val state: StateFlow<UpdateState> = mutableState.asStateFlow()
     private var job: Job? = null
     private var lastCheck: Long? = null
-    private var lastPrompt: Long? = null
+
+    /** The user tapped the update row and the APK was not there yet: the installer opens as soon as it is. */
+    private var isUserWaiting = false
 
     /** The app came to the foreground. */
     @MainThread
     fun onForeground() {
         if (!automatic) return
-        if (lastCheck?.let { clock() - it < CHECK_INTERVAL_MS } == true) return
+        if (lastCheck?.let { isWithin(CHECK_INTERVAL_MS, since = it) } == true) return
         start(userAsked = false)
     }
 
@@ -64,10 +66,7 @@ class AppUpdater internal constructor(
     @MainThread
     fun onUserRequest(): File? {
         val ready = state.value as? UpdateState.Ready
-        if (ready != null && ready.apk.isFile) {
-            lastPrompt = clock()
-            return ready.apk
-        }
+        if (ready != null && ready.apk.isFile) return prompt(ready)
         start(userAsked = true)
         return null
     }
@@ -76,16 +75,28 @@ class AppUpdater internal constructor(
     @MainThread
     fun apkToPrompt(navigating: Boolean): File? {
         val ready = state.value as? UpdateState.Ready ?: return null
-        if (navigating || lastPrompt?.let { clock() - it < PROMPT_INTERVAL_MS } == true) return null
+        if (navigating || (!isUserWaiting && wasJustPrompted(ready.version))) return null
         if (!ready.apk.isFile) {
             // The system cleared the cache; the next check downloads it again.
             mutableState.value = UpdateState.Idle
             lastCheck = null
             return null
         }
-        lastPrompt = clock()
+        return prompt(ready)
+    }
+
+    private fun prompt(ready: UpdateState.Ready): File {
+        isUserWaiting = false
+        store.savePrompt(InstallPrompt(ready.version, clock()))
         return ready.apk
     }
+
+    /** The pause is for the version the user has just put off. A newer one may ask at once. */
+    private fun wasJustPrompted(version: AppVersion): Boolean =
+        store.lastPrompt()?.let { it.version == version && isWithin(PROMPT_INTERVAL_MS, since = it.atMillis) } == true
+
+    /** A moment that lies ahead means the phone's clock was set back since: nothing is held up by that. */
+    private fun isWithin(intervalMillis: Long, since: Long): Boolean = clock() - since in 0 until intervalMillis
 
     /** No installer took the APK the app tried to hand over. */
     @MainThread
@@ -96,7 +107,11 @@ class AppUpdater internal constructor(
 
     private fun start(userAsked: Boolean) {
         val current = current ?: return
-        if (job?.isActive == true) return
+        if (job?.isActive == true) {
+            isUserWaiting = isUserWaiting || userAsked
+            return
+        }
+        isUserWaiting = userAsked
         lastCheck = clock()
         job = scope.launch {
             try {
@@ -184,6 +199,8 @@ class AppUpdater internal constructor(
             false
         }
         if (installable) {
+            // An earlier download of it may have been broken; this one is good.
+            store.clearRejection()
             mutableState.value = UpdateState.Ready(release.version, apk)
         } else {
             store.reject(Rejection(release.sha256, UpdateFailure.NOT_INSTALLABLE))
@@ -196,7 +213,7 @@ class AppUpdater internal constructor(
         /** Coming back to the app checks again once this much time has passed. */
         const val CHECK_INTERVAL_MS = 10 * 60 * 1000L
 
-        /** After the installer was shown and dismissed, coming back to the app shows it again after this. */
+        /** After the installer was shown and dismissed, opening or coming back to the app shows it again after this. */
         const val PROMPT_INTERVAL_MS = 30 * 60 * 1000L
         private const val PERCENT = 100
     }

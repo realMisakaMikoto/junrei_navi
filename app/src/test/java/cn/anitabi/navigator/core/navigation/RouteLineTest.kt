@@ -46,6 +46,51 @@ class RouteLineTest {
         assertEquals(180f, comingBack.bearingDegrees, 0.1f)
     }
 
+    /** A street a route turns back on is often drawn as one line, so both passages lie equally near. */
+    @Test
+    fun `behind a turn back the user is on the way back`() {
+        val upAndDown = RouteLine(listOf(GeoPoint(0.0, 0.0), GeoPoint(0.002, 0.0), GeoPoint(0.0, 0.0)))
+        val afterTheTurn = GeoPoint(0.0015, 0.0)
+
+        val comingBack = requireNotNull(upAndDown.locate(afterTheTurn, aroundMeters = 195.0, furthestMeters = 222.0))
+        assertEquals(278.0, comingBack.alongMeters, 0.5)
+        assertEquals(180f, comingBack.bearingDegrees, 0.1f)
+        val goingThere = requireNotNull(upAndDown.locate(afterTheTurn, aroundMeters = 160.0, furthestMeters = 195.0))
+        assertEquals("a position may stray, also close before the turn", 166.8, goingThere.alongMeters, 0.5)
+        val turnedEarly = requireNotNull(upAndDown.locate(afterTheTurn, aroundMeters = 170.0, furthestMeters = 200.0))
+        assertEquals("near its end many turn back", 278.0, turnedEarly.alongMeters, 0.5)
+        val wentBack = requireNotNull(upAndDown.locate(GeoPoint(0.0005, 0.0), aroundMeters = 60.0, furthestMeters = 185.0))
+        assertEquals("not that far from it", 55.6, wentBack.alongMeters, 0.5)
+    }
+
+    @Test
+    fun `whoever goes back where the route does not is found where they are`() {
+        val wentBack = requireNotNull(corner.locate(GeoPoint(0.0004, 0.0), aroundMeters = 60.0, furthestMeters = 130.0))
+        assertEquals("the route does not come by there again", 44.5, wentBack.alongMeters, 0.5)
+
+        val block = listOf(GeoPoint(0.0, 0.0), GeoPoint(0.0, 0.001), GeoPoint(0.0002, 0.001), GeoPoint(0.0002, 0.0005), GeoPoint(0.0, 0.0005), GeoPoint(0.0, 0.002))
+        val roundTheBlock = requireNotNull(RouteLine(block).locate(GeoPoint(0.0, 0.0007), aroundMeters = 90.0, furthestMeters = 180.0))
+        assertEquals("it comes by there again, but the same way", 77.8, roundTheBlock.alongMeters, 0.5)
+        // A little to the east of north the first time, a little to the west of it the second.
+        val bend = listOf(GeoPoint(0.0, 0.0), GeoPoint(0.001, 0.00002), GeoPoint(0.001, 0.0002), GeoPoint(0.0005, 0.0002), GeoPoint(0.0005, 0.00002), GeoPoint(0.002, 0.0))
+        val northAgain = requireNotNull(RouteLine(bend).locate(GeoPoint(0.0007, 0.0), aroundMeters = 90.0, furthestMeters = 180.0))
+        assertEquals("nearly the same way", 77.8, northAgain.alongMeters, 0.5)
+
+        val nextStreet = RouteLine(listOf(GeoPoint(0.0, 0.0), GeoPoint(0.002, 0.0), GeoPoint(0.002, 0.0002), GeoPoint(0.0, 0.0002)))
+        val inTheFirst = requireNotNull(nextStreet.locate(GeoPoint(0.0015, 0.00005), aroundMeters = 240.0, furthestMeters = 240.0))
+        assertEquals("the way back is another street", 166.8, inTheFirst.alongMeters, 0.5)
+    }
+
+    /** The user has been further along the way back, and is seen on it a little further up again. */
+    @Test
+    fun `whoever goes up again on the way back is not put back to the way up`() {
+        val upAndDown = RouteLine(listOf(GeoPoint(0.0, 0.0), GeoPoint(0.002, 0.0), GeoPoint(0.0, 0.0)))
+
+        val upAgain = requireNotNull(upAndDown.locate(GeoPoint(0.0015, 0.0), aroundMeters = 285.0, furthestMeters = 320.0))
+
+        assertEquals(278.0, upAgain.alongMeters, 0.5)
+    }
+
     @Test
     fun `a user who cut a corner is found where they are, not where they were`() {
         val detour = RouteLine(listOf(GeoPoint(0.0, 0.0), GeoPoint(0.01, 0.0), GeoPoint(0.01, 0.002), GeoPoint(0.0, 0.002)))

@@ -15,7 +15,9 @@ import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.backend.BackendRouteLeg
 import cn.anitabi.navigator.data.network.backend.BackendRouteResponse
 import cn.anitabi.navigator.data.network.backend.BackendRouteStep
+import cn.anitabi.navigator.data.network.backend.BackendTransitDetails
 import cn.anitabi.navigator.data.network.backend.RoutesApi
+import cn.anitabi.navigator.ui.copy.RouteTextCopy
 import java.time.OffsetDateTime
 import kotlin.math.roundToLong
 
@@ -221,10 +223,10 @@ private fun BackendRouteLeg.toRoadSegment(
 }
 
 private fun roadInstruction(travelMode: String): String = when (travelMode) {
-    "DRIVE" -> "沿路线继续行驶"
-    "BICYCLE" -> "沿路线继续骑行"
-    "TRANSIT" -> "乘坐公共交通"
-    else -> "沿路线继续步行"
+    "DRIVE" -> RouteTextCopy.DRIVE_ON
+    "BICYCLE" -> RouteTextCopy.RIDE_ON
+    "TRANSIT" -> RouteTextCopy.TAKE_TRANSIT
+    else -> RouteTextCopy.WALK_ON
 }
 
 interface TransitJourneyProvider {
@@ -323,8 +325,8 @@ class BackendTransitJourneyProvider(private val api: RoutesApi) : ProviderAwareT
                 journeyEnd = to,
                 provider = provider,
                 coordinateSystem = coordinateSystem,
-            )
-            if (provider == MapProvider.AMAP) stepLegs.joinedAmapLegs(from, to) else stepLegs
+            ).withJoinedWalks()
+            if (provider == MapProvider.AMAP) stepLegs.withAmapGapsFilled(from, to) else stepLegs
         }
         val (departureTime, arrivalTime) = resolveJourneyTimes(
             steps = routeSteps,
@@ -340,26 +342,29 @@ class BackendTransitJourneyProvider(private val api: RoutesApi) : ProviderAwareT
 }
 
 /**
- * AMap names every turn of a walk as a step of its own, so neighbouring walks are joined into one
- * leg. It also snaps the trip to the road; the legs keep the places that were asked for, because
- * arriving is judged there.
+ * A walk is one leg however many turns it has. Google and AMap give every turn a step of its own, and
+ * each of them as a leg would have to be reached by itself: one corner nobody came near would hold
+ * back the ride or the place behind it.
  */
-private fun List<TourLeg>.joinedAmapLegs(from: GeoPoint, to: GeoPoint): List<TourLeg> {
-    val joined = fold(emptyList<TourLeg>()) { legs, next ->
-        val previous = legs.lastOrNull()
-        if (previous?.mode == TravelMode.WALK && next.mode == TravelMode.WALK) {
-            legs.dropLast(1) + previous.joinedWith(next)
-        } else {
-            legs + next
-        }
+private fun List<TourLeg>.withJoinedWalks(): List<TourLeg> = fold(emptyList()) { legs, next ->
+    val previous = legs.lastOrNull()
+    if (previous?.mode == TravelMode.WALK && next.mode == TravelMode.WALK) {
+        legs.dropLast(1) + previous.joinedWith(next)
+    } else {
+        legs + next
     }
-    return joined.mapIndexed { index, leg ->
-        leg.copy(
-            from = if (index == 0) from else leg.from,
-            to = if (index == joined.lastIndex) to else leg.to,
-            durationSeconds = leg.walkingSecondsOrOwn(),
-        )
-    }
+}
+
+/**
+ * AMap snaps the trip to the road; the legs keep the places that were asked for, because arriving is
+ * judged there. Its walks get the time it leaves out.
+ */
+private fun List<TourLeg>.withAmapGapsFilled(from: GeoPoint, to: GeoPoint): List<TourLeg> = mapIndexed { index, leg ->
+    leg.copy(
+        from = if (index == 0) from else leg.from,
+        to = if (index == lastIndex) to else leg.to,
+        durationSeconds = leg.walkingSecondsOrOwn(),
+    )
 }
 
 /** AMap gives the walks inside a transit trip a length but no time, so that is worked out here. */
@@ -428,14 +433,15 @@ private fun List<BackendRouteStep>.toTransitLegs(
             ?: journeyEnd
         cursor = to
         val transit = step.transit
-        val line = transit?.lineShortName?.takeIf(String::isNotBlank)
-            ?: transit?.lineName?.takeIf(String::isNotBlank)
+        val named = transit?.lineOf(provider)
+        val line = named?.line
+        val direction = named?.direction
         val instruction = step.instruction?.takeIf(String::isNotBlank) ?: when {
-            step.travelMode == "DRIVE" -> "打车前往下一站"
-            transit == null -> "步行前往下一站"
-            line != null && !transit.headsign.isNullOrBlank() -> "$line · 开往 ${transit.headsign}"
-            line != null -> "乘坐 $line"
-            else -> "乘坐公共交通"
+            step.travelMode == "DRIVE" -> RouteTextCopy.TAXI_TO_NEXT
+            transit == null -> RouteTextCopy.WALK_TO_NEXT
+            line != null && direction != null -> RouteTextCopy.towards(line, direction)
+            line != null -> RouteTextCopy.take(line)
+            else -> RouteTextCopy.TAKE_TRANSIT
         }
         TourLeg(
             from = from,
@@ -452,7 +458,7 @@ private fun List<BackendRouteStep>.toTransitLegs(
                 TransitLegDetails(
                     vehicleMode = it.vehicleType ?: step.travelMode,
                     line = line,
-                    direction = it.headsign,
+                    direction = direction,
                     departureStop = it.departureStop,
                     arrivalStop = it.arrivalStop,
                     stopCount = it.stopCount,
@@ -464,6 +470,13 @@ private fun List<BackendRouteStep>.toTransitLegs(
             },
         )
     }
+}
+
+/** The line and the end it runs to; AMap has no field for the latter and writes it into the name. */
+private fun BackendTransitDetails.lineOf(provider: MapProvider): LineName {
+    val name = lineOnSigns(lineShortName, lineName)
+    val named = if (name != null && provider == MapProvider.AMAP) amapLineName(name) else LineName(name, null)
+    return named.copy(direction = headsign?.takeIf(String::isNotBlank) ?: named.direction)
 }
 
 private fun String.toTravelMode(): TravelMode = when (this) {
@@ -507,4 +520,4 @@ const val AMAP_WEB_SERVICE_SOURCE = "AMap Web Service"
 /** The pace of AMap's own walking routes. */
 private const val AMAP_WALKING_METERS_PER_SECOND = 1.25
 const val TRANSITOUS_SOURCE = "Transitous"
-const val TRANSITOUS_ATTRIBUTION = "公共交通数据：Transitous 及其开放数据来源 · transitous.org"
+const val TRANSITOUS_ATTRIBUTION = RouteTextCopy.TRANSITOUS_CREDIT

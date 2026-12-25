@@ -3,20 +3,27 @@ package cn.anitabi.navigator.ui.navigation
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.core.model.placesInOrder
 import cn.anitabi.navigator.core.navigation.RoutePosition
+import cn.anitabi.navigator.core.navigation.stoppedAt
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.map.firstStopNumber
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.a
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.b
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.leg
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.plan
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.running
 import cn.anitabi.navigator.ui.navigation.NavigationFixtures.start
-import java.time.LocalTime
+import cn.anitabi.navigator.ui.navigation.NavigationFixtures.transitPlan
+import cn.anitabi.navigator.ui.navigation.NavigationFixtures.walk
+import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -26,10 +33,10 @@ import org.junit.Test
 class NavigationFormattingTest {
     @Test
     fun aRideShowsTheLocalTimeAtTheStopAndItsPlatform() {
-        assertEquals(listOf("10:41", "站台 3"), transitStopDetails("2026-12-17T01:41:00Z", "Asia/Tokyo", "3"))
-        assertEquals(listOf("10:41"), transitStopDetails("2026-12-17T10:41:00+09:00", null, null))
-        assertEquals(listOf("站台 3"), transitStopDetails(null, "Asia/Tokyo", "3"))
-        assertEquals(emptyList<String>(), transitStopDetails(null, null, null))
+        assertEquals(listOf("10:41", "站台 3"), transitStopDetails("10:41", "3"))
+        assertEquals(listOf("当地时间 明天 10:41"), transitStopDetails("明天 10:41", null, isNamed = true))
+        assertEquals(listOf("站台 3"), transitStopDetails(null, "3", isNamed = true))
+        assertEquals(emptyList<String>(), transitStopDetails(null, null))
     }
 
     @Test
@@ -68,11 +75,23 @@ class NavigationFormattingTest {
             "第 1 段 · 共 ${plan.legs.size} 段 · 直线 850 米",
             navigationStatusLine(plan, state.copy(currentTargetDistanceMeters = 850.0)),
         )
-        assertEquals("路线由 Google 地图规划", navigationSource(plan))
         assertEquals(
             NavigationCopy.BACK_TO_START,
             navigationHeadline(plan, running(plan, NavigationState.NAVIGATING, legIndex = plan.legs.lastIndex)),
         )
+    }
+
+    @Test
+    fun aTripInAMapAppThatWaitsLooksForNoPosition() {
+        val plan = plan().forExternalMap(ExternalMapApp.GOOGLE_MAPS)
+        val onTheWay = running(plan, NavigationState.NAVIGATING)
+        val paused = onTheWay.copy(isRunning = false, progress = onTheWay.progress?.copy(isPaused = true))
+        val leg = "第 1 段 · 共 ${plan.legs.size} 段"
+
+        assertEquals(leg, navigationStatusLine(plan, paused))
+        assertEquals("What was measured before is old", leg, navigationStatusLine(plan, paused.copy(currentTargetDistanceMeters = 850.0)))
+        val atThePlace = running(plan, NavigationState.DWELLING)
+        assertEquals("Nothing waits for a position at a place", "停留中 · $leg", navigationStatusLine(plan, atThePlace))
     }
 
     @Test
@@ -108,6 +127,20 @@ class NavigationFormattingTest {
     }
 
     @Test
+    fun whoeverIsFurtherAwayThanTheLegIsLongNeedsLongerThanPlanned() {
+        val plan = plan(legs = listOf(leg(start, a, a.id).copy(distanceMeters = 130.0, durationSeconds = 120.0)))
+        val farFromItsStart = RoutePosition(start.coordinate, 0.0, lengthMeters = 130.0, offsetMeters = 2_600.0, segmentIndex = 0, bearingDegrees = 0f)
+
+        val glance = navigationGlance(
+            plan,
+            running(plan, NavigationState.NAVIGATING).copy(remainingDistanceMeters = 2_600.0, routePosition = farFromItsStart),
+        )
+
+        assertEquals(2_600.0, requireNotNull(glance).distanceMeters, 0.5)
+        assertEquals("at the pace of the route", 2_400.0, requireNotNull(glance.secondsLeft), 1.0)
+    }
+
+    @Test
     fun aRideHasNoGuessedArrivalAndAStopHasNoFigures() {
         val ride = leg(start, a, a.id).copy(
             distanceMeters = 5_000.0,
@@ -128,9 +161,10 @@ class NavigationFormattingTest {
 
     @Test
     fun theArrivalIsAClockTimeToTheNearestMinute() {
-        assertEquals("10:00", arrivalClock(600.0, LocalTime.of(9, 50, 20)))
-        assertEquals("10:01", arrivalClock(600.0, LocalTime.of(9, 50, 40)))
-        assertEquals("past midnight", "00:00", arrivalClock(40.0, LocalTime.of(23, 59, 30)))
+        fun at(time: String) = ZonedDateTime.parse("2026-12-17T$time+09:00")
+        assertEquals("10:00", arrivalClock(600.0, at("09:50:20")))
+        assertEquals("10:01", arrivalClock(600.0, at("09:50:40")))
+        assertEquals("past midnight", "明天 00:00", arrivalClock(40.0, at("23:59:30")))
     }
 
     @Test
@@ -144,7 +178,7 @@ class NavigationFormattingTest {
         // Before setting off there is no figure, so the line still says it.
         val notStarted = running(plan, NavigationState.PLANNED, legIndex = 1).copy(remainingDistanceMeters = 850.0)
         assertNull(navigationGlance(plan, notStarted))
-        assertTrue(requireNotNull(navigationStatusLine(plan, notStarted)).endsWith("第 2 段 · 共 2 段 · 全程还有 850 米"))
+        assertEquals("待出发 · 第 2 段 · 共 2 段 · 全程还有 850 米", navigationStatusLine(plan, notStarted))
         // Unknown distance is left out rather than shown as zero.
         assertEquals("第 1 段 · 共 2 段", navigationStatusLine(plan, navigating.copy(remainingDistanceMeters = 0.0)))
         // Dwelling before the first leg still reads as leg 1.
@@ -153,43 +187,81 @@ class NavigationFormattingTest {
     }
 
     @Test
-    fun statusLineDoesNotRepeatTheLegTheTitleAlreadyNames() {
-        // A walk to a station leads to no chosen place, so the title can only name the leg.
-        val plan = plan(mode = TravelMode.TRANSIT).let { plan -> plan.copy(legs = plan.legs.map { it.copy(destinationPointId = null) }) }
-        val state = running(plan, NavigationState.NAVIGATING).copy(remainingDistanceMeters = 850.0)
-        assertEquals("第 1 段 · 共 2 段", navigationHeadline(plan, state))
-        assertEquals("全程还有 850 米", navigationStatusLine(plan, state))
-        assertNull(navigationStatusLine(plan, state.copy(remainingDistanceMeters = 0.0)))
+    fun whereARideHasNoLengthTheWalksDoNotPassForTheWholeWay() {
+        val unknown = transitPlan(walk(300.0), NavigationFixtures.ride(null, 0.0), walk(200.0, to = a), walk(400.0, to = b))
+        fun line(legIndex: Int, meters: Double) =
+            navigationStatusLine(unknown, running(unknown, NavigationState.NAVIGATING, legIndex).copy(remainingDistanceMeters = meters))
+        assertNull(line(legIndex = 0, meters = 900.0))
+        assertNull(line(legIndex = 1, meters = 600.0))
+        assertEquals("the ride is behind", "全程还有 600 米", line(legIndex = 2, meters = 600.0))
+
+        val twoAtOneSpot = plan(listOf(walk(500.0, to = a), walk(0.0, to = b), walk(300.0, to = start)), TravelMode.DRIVE)
+        val driving = running(twoAtOneSpot, NavigationState.NAVIGATING).copy(remainingDistanceMeters = 800.0)
+        assertTrue("on a road no length is none", requireNotNull(navigationStatusLine(twoAtOneSpot, driving)).endsWith("全程还有 800 米"))
     }
 
     @Test
-    fun futureStopsAreEditableOnlyWhileStopsRemain() {
+    fun aTripStoppedAtAPlaceIsHeadedByTheNextOne() {
         val plan = plan()
-        assertTrue(canEditFutureStops(plan, running(plan, NavigationState.NAVIGATING)))
-        assertFalse(canEditFutureStops(plan, running(plan, NavigationState.PLANNED)))
-        assertFalse(canEditFutureStops(plan, running(plan, NavigationState.ENDED)))
-        val returnLeg = plan(legs = listOf(leg(start, a, a.id), leg(a, start, null)))
-        assertFalse(canEditFutureStops(returnLeg, running(returnLeg, NavigationState.NAVIGATING, legIndex = 1)))
+        val stay = NavigationProgress(plan.id, completedPointIds = setOf("start", "a"), state = NavigationState.DWELLING, dwellingUntilEpochMillis = 1L)
+        val stopped = NavigationRuntimeState(plan = plan, progress = plan.stoppedAt(stay))
+        assertEquals(NavigationState.PLANNED, stopped.progress?.state)
+        assertEquals("the leg to the place it was stopped at is saved", 0, stopped.progress?.legIndex)
+
+        assertEquals(1, activeLegIndex(plan, stopped))
+        assertEquals("Stop B", navigationHeadline(plan, stopped))
+        assertEquals("b", headedForId(plan, stopped))
+        assertEquals("it has set out already", "第 2 段 · 共 2 段", navigationStatusLine(plan, stopped))
+
+        val onTheWay = plan.stoppedAt(stay.copy(completedPointIds = setOf("start"), state = NavigationState.NAVIGATING))
+        assertEquals("stopped on the way to a", "Stop A", navigationHeadline(plan, stopped.copy(progress = onTheWay)))
+        val new = stopped.copy(progress = NavigationProgress(plan.id))
+        assertEquals("待出发 · 第 1 段 · 共 2 段", navigationStatusLine(plan, new))
+        val waiting = plan.copy(legs = emptyList())
+        assertEquals("without a route the first place that is left", "b", headedForId(waiting, stopped.copy(plan = waiting)))
     }
 
     @Test
-    fun sourceNamesTheRouteService() {
-        assertEquals(NavigationCopy.SOURCE_GOOGLE, navigationSource(plan()))
-        assertEquals(NavigationCopy.SOURCE_AMAP, navigationSource(plan(provider = MapProvider.AMAP)))
-        assertEquals(
-            NavigationCopy.SOURCE_TRANSITOUS,
-            navigationSource(plan(mode = TravelMode.TRANSIT, provider = MapProvider.TRANSITOUS)),
-        )
+    fun aWalkToAStationIsHeadedByThePlaceBehindTheRide() {
+        // The walk and the ride end at no chosen place; the walk after them does.
+        val legs = listOf(leg(start, a, null), leg(start, a, null), leg(start, a, a.id), leg(a, b, b.id))
+        val plan = plan(legs = legs, mode = TravelMode.TRANSIT)
+        val walking = running(plan, NavigationState.NAVIGATING).copy(remainingDistanceMeters = 850.0)
+        assertEquals("Stop A", navigationHeadline(plan, walking))
+        // Walks and rides are no places, so nobody is told how many there are.
+        assertEquals("全程还有 850 米", navigationStatusLine(plan, walking))
+        assertNull(navigationStatusLine(plan, walking.copy(remainingDistanceMeters = 0.0)))
+
+        // On the way to the last place the large figure says what is left.
+        val lastWalk = running(plan, NavigationState.NAVIGATING, legIndex = 3).copy(remainingDistanceMeters = 850.0)
+        assertEquals("Stop B", navigationHeadline(plan, lastWalk))
+        assertNull(navigationStatusLine(plan, lastWalk))
     }
 
     @Test
-    fun theWalkLeftOfATransitTripNamesWhoPlannedTheWalk() {
-        val walk = leg(a, b, b.id).copy(provider = MapProvider.GOOGLE)
-        val rest = plan(mode = TravelMode.TRANSIT, provider = MapProvider.TRANSITOUS).copy(legs = listOf(walk))
-        assertEquals(NavigationCopy.SOURCE_GOOGLE, navigationSource(rest))
-        // With a ride in it the trip is Transitous's, short walks included.
-        val ride = walk.copy(mode = TravelMode.TRANSIT, provider = MapProvider.TRANSITOUS)
-        assertEquals(NavigationCopy.SOURCE_TRANSITOUS, navigationSource(rest.copy(legs = listOf(walk, ride))))
+    fun aRoundTripByTransitIsHeadedByItsStartFromTheFirstWalkOnTheWayBack() {
+        val plan = plan(legs = listOf(leg(start, a, a.id), leg(a, start, null), leg(a, start, null)), mode = TravelMode.TRANSIT)
+        assertEquals("Stop A", navigationHeadline(plan, running(plan, NavigationState.NAVIGATING)))
+        assertEquals(NavigationCopy.BACK_TO_START, navigationHeadline(plan, running(plan, NavigationState.NAVIGATING, legIndex = 1)))
+    }
+
+    @Test
+    fun aTripThatWaitsForItsRouteIsHeadedByTheFirstPlaceNotReachedYet() {
+        val plan = plan(legs = emptyList())
+        val waiting = running(plan, NavigationState.NAVIGATING)
+        val afterTwo = waiting.copy(progress = waiting.progress?.copy(completedPointIds = setOf("start", "a")))
+        assertEquals("Stop B", navigationHeadline(plan, afterTwo))
+        assertEquals("b", headedForId(plan, afterTwo))
+    }
+
+    @Test
+    fun theListOfTheCardNumbersThePlacesAsTheMapDoes() {
+        // The start and the first place were reached, then the way was planned again from there.
+        val reached = linkedSetOf(start.id, a.id)
+        val plannedAgain = plan(legs = listOf(leg(a, b, b.id))).copy(orderedPoints = listOf(b))
+        val listed = plannedAgain.placesInOrder(reached)
+        assertEquals(listOf(start, a, b), listed)
+        assertEquals(firstStopNumber(plannedAgain, reached), listed.indexOf(b) + 1)
     }
 
     @Test
@@ -209,14 +281,21 @@ class NavigationFormattingTest {
             ),
             mode = TravelMode.TRANSIT,
         )
-        fun notice(legIndex: Int) =
-            staleLocationNotice(trip, running(trip, NavigationState.NAVIGATING, legIndex).copy(isLocationStale = true))
+        fun notice(legIndex: Int, hasOldTimes: Boolean = false, isLost: Boolean = true) = staleLocationNotice(
+            trip,
+            running(trip, NavigationState.NAVIGATING, legIndex)
+                .copy(isLocationStale = true, isLocationLost = isLost, hasOldTimes = hasOldTimes),
+        )
 
         assertEquals("the walk to a ride with a departure time", NavigationCopy.TIMETABLE_WITHOUT_LOCATION, notice(0))
         assertEquals("a ride with an arrival time", NavigationCopy.TIMETABLE_WITHOUT_LOCATION, notice(1))
         assertEquals("the walk to a ride without a timetable", NavigationCopy.WAITING_FOR_LOCATION, notice(2))
         assertEquals("a ride without a timetable", NavigationCopy.WAITING_FOR_LOCATION, notice(3))
         assertEquals("the walk to a chosen place", NavigationCopy.WAITING_FOR_LOCATION, notice(4))
+        assertEquals("a ride that has left without the user", NavigationCopy.WAITING_FOR_LOCATION, notice(1, hasOldTimes = true))
+        assertEquals("a trip that has just gone on", NavigationCopy.WAITING_FOR_LOCATION, notice(0, isLost = false))
+        val onTheOneBefore = running(trip, NavigationState.NAVIGATING, 1).copy(isLocationStale = true, isLocationLost = true, isOnEarlierRide = true)
+        assertEquals("the timetable is not that of the ride they sit in", NavigationCopy.WAITING_FOR_LOCATION, staleLocationNotice(trip, onTheOneBefore))
     }
 
     @Test

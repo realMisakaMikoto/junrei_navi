@@ -49,8 +49,46 @@ class AnitabiImageReferenceTest {
         invalid.forEachIndexed { i, value -> assertNull("Unsafe fixture $i", AnitabiImageReference.normalize(value)) }
     }
 
-    @Test fun existingNonAnitabiSearchCoverIsUnaffected() {
-        val source = "https://lain.bgm.tv/pic/cover/l/synthetic.jpg"
-        assertEquals(source, AnitabiImageReference.displayModel(source, AnitabiImageVariant.THUMBNAIL))
+    @Test fun coversOnTheirOwnTwoHostsAreAskedForOverHttpsAndBySizeFolder() {
+        val name = "/0a/1b/17_Synth.jpg"
+        val rootsBySource = mapOf(
+            "http://bgm-api.anitabi.cn/pic/cover/l$name" to "https://bgm-api.anitabi.cn/pic/cover",
+            "http://bgm-api.anitabi.cn/pic/cover/l$name?plan=h160" to "https://bgm-api.anitabi.cn/pic/cover",
+            "https://bgm-api.anitabi.cn/img/pic/cover/l$name" to "https://bgm-api.anitabi.cn/img/pic/cover",
+            "http://lain.bgm.tv/pic/cover/l$name" to "https://lain.bgm.tv/pic/cover",
+            "https://lain.bgm.tv/r/400/pic/cover/l$name" to "https://lain.bgm.tv/pic/cover",
+        )
+        for ((source, root) in rootsBySource) {
+            assertEquals("$root/l$name", AnitabiImageReference.normalize(source))
+            val requests = AnitabiImageVariant.entries.map { requireNotNull(AnitabiImageReference.request(source, it)) }
+            assertEquals(listOf("$root/c$name", "$root/l$name", "$root/l$name"), requests)
+            // The image client checks every address once more, and the size has to stay.
+            assertEquals(requests, requests.map(AnitabiImageReference::normalize))
+        }
+    }
+
+    @Test fun aCoverOnTheCopyIsKnownByItsPlaceAtBangumiToo() {
+        val name = "/0a/1b/17_Synth.jpg"
+        fun originalOf(url: String) = AnitabiImageReference.originalOf(url.toHttpUrl())?.toString()
+
+        for (root in listOf("https://bgm-api.anitabi.cn/pic/cover", "https://bgm-api.anitabi.cn/img/pic/cover")) {
+            assertEquals("https://lain.bgm.tv/pic/cover/c$name", originalOf("$root/c$name"))
+            assertEquals("https://lain.bgm.tv/pic/cover/l$name", originalOf("$root/l$name"))
+        }
+        assertNull("it is Bangumi's already", originalOf("https://lain.bgm.tv/pic/cover/c$name"))
+        assertNull(originalOf("https://image.anitabi.cn/bangumi/17.jpg?plan=h160"))
+        assertNull("not a cover", originalOf("https://bgm-api.anitabi.cn/v0/subjects/17"))
+    }
+
+    @Test fun nothingButACoverIsTakenFromTheCoverHosts() {
+        val invalid = listOf(
+            "https://lain.bgm.tv/pic/user/l/0a/1b/17_Synth.jpg", "https://lain.bgm.tv/pic/cover/l/synthetic.jpg",
+            "https://lain.bgm.tv/pic/cover/l/0a/1b/../17_Synth.jpg", "https://lain.bgm.tv/pic/cover/l/0a/1b/%2e%2e.jpg",
+            "https://lain.bgm.tv.evil.invalid/pic/cover/l/0a/1b/17_Synth.jpg", "https://evil.invalid/pic/cover/l/0a/1b/17_Synth.jpg",
+            "https://a@lain.bgm.tv/pic/cover/l/0a/1b/17_Synth.jpg", "https://lain.bgm.tv:444/pic/cover/l/0a/1b/17_Synth.jpg",
+            "https://lain.bgm.tv/pic/cover/l/0a/1b/17_Synth.jpg#fragment", "//lain.bgm.tv/pic/cover/l/0a/1b/17_Synth.jpg",
+            "\nhttps://lain.bgm.tv/pic/cover/l/0a/1b/17_Synth.jpg", "ftp://lain.bgm.tv/pic/cover/l/0a/1b/17_Synth.jpg",
+        )
+        invalid.forEachIndexed { i, value -> assertNull("Unsafe fixture $i", AnitabiImageReference.normalize(value)) }
     }
 }

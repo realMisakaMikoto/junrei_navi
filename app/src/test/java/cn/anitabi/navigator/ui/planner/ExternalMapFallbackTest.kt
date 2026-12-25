@@ -10,6 +10,7 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.core.routing.NoRouteException
 import cn.anitabi.navigator.core.routing.ProviderAwareRoadRoutingProvider
 import cn.anitabi.navigator.core.routing.ProviderAwareTransitJourneyProvider
@@ -32,7 +33,6 @@ import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.navigation.LocationUnavailableException
 import cn.anitabi.navigator.navigation.MissingLocationPermissionException
 import cn.anitabi.navigator.security.KeyService
-import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -75,7 +75,8 @@ class ExternalMapFallbackTest {
         advanceUntilIdle()
 
         val state = viewModel.state.value
-        assertEquals(RouteErrorCopy.QUOTA, state.errorMessage)
+        assertEquals(PlannerProblem.ROUTE_SERVICE, state.problem)
+        assertTrue(state.errorMessage, state.errorMessage.orEmpty().startsWith("路线查询次数用完了"))
         assertNull(state.plan)
         assertTrue(dao.entities.isEmpty())
         val offered = requireNotNull(state.externalMapPlan)
@@ -117,7 +118,7 @@ class ExternalMapFallbackTest {
         viewModel.generate()
         advanceUntilIdle()
 
-        assertEquals(RouteErrorCopy.QUOTA, viewModel.state.value.errorMessage)
+        assertEquals(PlannerProblem.ROUTE_SERVICE, viewModel.state.value.problem)
         val offered = requireNotNull(viewModel.state.value.externalMapPlan)
         assertEquals(ExternalMapApp.GOOGLE_MAPS, offered.externalMap)
         assertEquals(TravelMode.TRANSIT, offered.mode)
@@ -142,6 +143,7 @@ class ExternalMapFallbackTest {
         assertEquals(ExternalMapApp.AMAP, plan.externalMap)
         assertEquals(listOf("point-3", "point-1", "point-2"), plan.orderedPoints.map { it.id })
         assertEquals(plan.orderedPoints.map { it.id }, plan.legs.map { it.destinationPointId })
+        assertTrue(plan.isOrderByHand)
     }
 
     @Test
@@ -217,10 +219,35 @@ class ExternalMapFallbackTest {
     }
 
     @Test
+    fun `a trip stopped before its first place is led to its start by the map app`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        routes.failure = null
+        viewModel.generate()
+        advanceUntilIdle()
+        val plan = requireNotNull(viewModel.state.value.plan)
+        // Guidance in this app counts the start from the first moment, wherever the user is.
+        repository.save(plan, NavigationProgress(plan.id, completedPointIds = setOf("point-3"), state = NavigationState.PLANNED))
+
+        viewModel.configureSaved(requireNotNull(repository.get(plan.id)))
+        routes.failure = ApiException.UpstreamUnavailable()
+        viewModel.generate()
+        advanceUntilIdle()
+        viewModel.useExternalMap()
+        advanceUntilIdle()
+
+        val saved = requireNotNull(repository.get(plan.id))
+        assertEquals("point-3", saved.plan.legs[requireNotNull(saved.progress).legIndex].destinationPointId)
+        assertEquals(emptySet<String>(), saved.storedTour.completedPointIds)
+        assertTrue(saved.storedTour.isUnstarted)
+    }
+
+    @Test
     fun `only failures a map app can get around are offered one`() {
         val helpful = listOf(
             ApiException.QuotaExhausted(), ApiException.RateLimited(), ApiException.UpstreamUnavailable(),
             ApiException.BackendUnavailable(), ApiException.NoRoute(), ApiException.Network(IOException("TEST_ONLY")),
+            // Something between the phone and the server answered, such as a firewall.
+            ApiException.Http(status = 403),
             NoRouteException("TEST_ONLY"), TransitRideUnavailableException(),
             ApiException.KeyMissing(KeyService.AMAP), ApiException.KeyRejected(KeyService.GOOGLE, KeyProblem.INVALID),
         )
@@ -313,6 +340,7 @@ private class InMemoryTourPlanDao : TourPlanDao {
     override suspend fun upsert(entity: TourPlanEntity) {
         entities[entity.id] = entity
     }
+    override suspend fun delete(id: String) { entities.remove(id) }
     override suspend fun finishLegacyMigration(id: String, storedTourJson: String, updatedAtEpochMillis: Long) = Unit
     override suspend fun recordMigrationError(id: String, message: String) = Unit
     override suspend fun getMostRecentMigrationError(): String? = null

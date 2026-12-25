@@ -9,6 +9,7 @@ import cn.anitabi.navigator.data.series.SeriesLink
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -57,6 +58,32 @@ class BangumiRelationsTest {
         repeat(2) { answer("""{"title":"Not Found"}""", 404) }
         assertNull(BangumiSeriesSource(api).entry(7))
         assertNull(BangumiSeriesSource(api).links(7))
+    }
+
+    /** One lost request used to end the lookup of a whole series. */
+    @Test fun aRequestThatGotLostIsAskedOnceMore() = runBlocking {
+        val work = """{"id":7,"type":2,"name":"A"}"""
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        answer(work)
+        assertEquals(SeriesEntry(7, 2, listOf("A")), BangumiSeriesSource(api).entry(7))
+        answer("busy", 503)
+        answer("""[{"id":8,"type":2,"name":"B","relation":"续集"}]""")
+        assertEquals(listOf(8L), BangumiSeriesSource(api).links(7)!!.map { it.entry.id })
+        assertEquals(4, server.requestCount)
+    }
+
+    @Test fun onlyWhatMayWorkASecondTimeIsAskedAgain() {
+        fun failure(): Throwable? = runCatching { runBlocking { BangumiSeriesSource(api).links(7) } }.exceptionOrNull()
+        repeat(2) { answer("busy", 503) }
+        assertTrue(failure() is ApiException.Server)
+        assertEquals(2, server.requestCount)
+        // A refusal, a limit and an answer that makes no sense would only be the same again.
+        for ((code, body) in listOf(403 to "", 429 to "", 200 to "nonsense")) {
+            val before = server.requestCount
+            answer(body, code)
+            assertTrue(failure() is ApiException)
+            assertEquals("$code", before + 1, server.requestCount)
+        }
     }
 
     @Test fun entriesThatMakeNoSenseAreDropped() = runBlocking {

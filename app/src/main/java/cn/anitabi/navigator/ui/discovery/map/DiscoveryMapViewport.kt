@@ -135,11 +135,10 @@ private class ViewportRead(
         try {
             val read = read() ?: return
             state.viewport = read
-            val ids = read.visible.mapTo(HashSet(read.visible.size)) { it.id }
-            events.onVisibleIdsChanged(ids)
-            if (selectionToken != null && events.onViewportCalculated(selectionToken, ids)) {
-                outcome = if (ids.isEmpty()) DiscoveryLoadOutcome.EMPTY else DiscoveryLoadOutcome.OBSERVED
-                count = ids.size.toLong()
+            events.onVisibleIdsChanged(read.ids)
+            if (selectionToken != null && events.onViewportCalculated(selectionToken, read.ids)) {
+                outcome = if (read.ids.isEmpty()) DiscoveryLoadOutcome.EMPTY else DiscoveryLoadOutcome.OBSERVED
+                count = read.ids.size.toLong()
             }
         } catch (error: CancellationException) { throw error }
         catch (_: RuntimeException) { outcome = DiscoveryLoadOutcome.FAILED; events.onUnavailable() }
@@ -148,26 +147,24 @@ private class ViewportRead(
 
     /** `null` when the view changed underneath; the next settled view reads again. */
     private suspend fun read(): DiscoveryViewportDots? {
-        val map = session.map
-        val bounds = map.bounds()
-        val camera = map.camera()
+        val bounds = session.map.bounds()
+        val zoom = session.map.camera().zoom
         val content = scene.padding.content(state.width, state.height)
-        val project = map.projector()
+        val project = session.flatProjector(scene.density)
         delay(VIEWPORT_SETTLE_MILLIS)
         if (!current) return null
-        val metadata = withContext(Dispatchers.Default) { scene.points.associateBy { it.id } }
-        val candidates = withContext(Dispatchers.Default) {
+        val dots = withContext(Dispatchers.Default) {
             val worker = coroutineContext
-            index.query(bounds) { worker.ensureActive() }.filter { it.id in metadata }
+            val metadata = scene.points.associateBy { it.id }
+            val visible = index.query(bounds) { worker.ensureActive() }.mapNotNull { place ->
+                val point = metadata[place.id] ?: return@mapNotNull null
+                val screen = project(place.coordinate)
+                if (content.contains(screen)) DiscoveryVisibleDot(point.id, point.subjectId, screen) else null
+            }
+            worker.ensureActive()
+            DiscoveryViewportDots(visible, chooseAvatars(zoom, visible, metadata, content), inputs)
         }
-        val visible = ArrayList<DiscoveryVisibleDot>(candidates.size)
-        candidates.forEachCooperatively(trace) { point ->
-            if (!current) return null
-            val screen = project(point.coordinate)
-            if (content.contains(screen)) visible += DiscoveryVisibleDot(point.id, metadata.getValue(point.id).subjectId, screen)
-        }
-        val avatars = withContext(Dispatchers.Default) { chooseAvatars(camera.zoom, visible, metadata, content) }
-        return if (current) DiscoveryViewportDots(visible, avatars, inputs) else null
+        return dots.takeIf { current }
     }
 
     private fun chooseAvatars(

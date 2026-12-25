@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -41,20 +43,31 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.PopupProperties
 
 private val DIALOG_MIN_WIDTH = 280.dp
 private val DIALOG_MAX_WIDTH = 520.dp
+private val DIALOG_TEXT_LIMIT = 4_000.dp
 private const val DIALOG_START_SCALE = 0.94f
 private val MENU_MIN_WIDTH = 200.dp
 
 /**
+ * How high a menu floats above the page. It is a window of its own, with just enough room around
+ * it for the shadow of something 8 dp high. The light comes from the top edge of the screen and
+ * stretches shadows further down the page, so with more than this the shadow of a menu that opens
+ * in the lower half ends in a straight line.
+ */
+private val MENU_SHADOW = 6.dp
+
+/**
  * A question that needs an answer before anything else: a quiet sheet of paper with the title,
  * one sentence or a short list, and its actions at the bottom edge. It takes the same parts as
- * Material's alert dialog, so a caller only names what goes where.
+ * Material's alert dialog, so a caller only names what goes where. In its first moment it takes no
+ * tap: the second of two on the button that asks would answer it, or send it away, before anybody
+ * has read it.
  */
 @Composable
 fun InkDialog(
@@ -64,10 +77,12 @@ fun InkDialog(
     dismissButton: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
-    properties: DialogProperties = DialogProperties(),
+    dismissOnClickOutside: Boolean = true,
+    textScrollsItself: Boolean = false,
 ) {
     val c = LocalAppColors.current
-    Dialog(onDismissRequest = onDismissRequest, properties = properties) {
+    val isRead = hasSettledOn(Unit, comesWithPage = true)
+    Dialog(onDismissRequest, DialogProperties(dismissOnClickOutside = dismissOnClickOutside && isRead)) {
         val shown = remember { MutableTransitionState(false).apply { targetState = true } }
         AnimatedVisibility(
             visibleState = shown,
@@ -79,7 +94,7 @@ fun InkDialog(
                 color = c.surface,
                 contentColor = c.ink,
                 border = BorderStroke(1.dp, c.hairline),
-                modifier = modifier.widthIn(min = DIALOG_MIN_WIDTH, max = DIALOG_MAX_WIDTH),
+                modifier = modifier.widthIn(min = DIALOG_MIN_WIDTH, max = DIALOG_MAX_WIDTH).takingNoTapAtFirst(),
             ) {
                 Column(Modifier.padding(start = Space.xxl, end = Space.xxl, top = Space.xxl, bottom = Space.l)) {
                     if (title != null) {
@@ -89,11 +104,7 @@ fun InkDialog(
                     }
                     if (text != null) {
                         if (title != null) Spacer(Modifier.height(Space.s))
-                        CompositionLocalProvider(LocalContentColor provides c.inkMuted) {
-                            ProvideTextStyle(MaterialTheme.typography.bodyLarge) {
-                                Box(Modifier.weight(1f, fill = false)) { text() }
-                            }
-                        }
+                        DialogText(textScrollsItself, text)
                     }
                     Spacer(Modifier.height(Space.xl))
                     // Two long answers in large text go on two lines instead of squeezing each other.
@@ -113,6 +124,21 @@ fun InkDialog(
 }
 
 /**
+ * What a dialog says. Text too long for the screen scrolls between the title and the answers.
+ * Content that scrolls by itself would not bear endless room, so there is a limit far above it;
+ * a long list says that it [scrollsItself] and gets the room there is.
+ */
+@Composable
+private fun ColumnScope.DialogText(scrollsItself: Boolean, content: @Composable () -> Unit) {
+    val room = Modifier.weight(1f, fill = false)
+    CompositionLocalProvider(LocalContentColor provides LocalAppColors.current.inkMuted) {
+        ProvideTextStyle(MaterialTheme.typography.bodyLarge) {
+            Box(if (scrollsItself) room else room.verticalScroll(rememberScrollState()).heightIn(max = DIALOG_TEXT_LIMIT)) { content() }
+        }
+    }
+}
+
+/**
  * One answer of an [InkDialog]. The [primary] one is the ink capsule; a [warning] one keeps the
  * warning ink, for an answer that throws something away.
  */
@@ -127,16 +153,10 @@ fun DialogAction(
 ) {
     val c = LocalAppColors.current
     val interaction = remember { MutableInteractionSource() }
-    val ink = when {
-        !enabled -> c.inkFaint
-        primary -> c.onInk
-        warning -> c.warning
-        else -> c.ink
-    }
-    val container = when {
-        !primary -> c.surface
-        enabled -> c.ink
-        else -> c.surfaceStrong
+    val paint = when {
+        primary -> c.capsule(enabled)
+        !enabled -> FillAndInk(c.surface, c.inkFaint)
+        else -> FillAndInk(c.surface, if (warning) c.warning else c.ink)
     }
     Box(
         modifier
@@ -144,16 +164,19 @@ fun DialogAction(
             .heightIn(min = Size.touch)
             .padding(vertical = 2.dp)
             .clip(Shapes.pill)
-            .background(container)
+            .background(paint.fill)
             .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = if (primary) Space.xl else Space.m),
+            .padding(horizontal = if (primary) Space.xl else Space.m, vertical = Space.xs),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        ControlLabel(text, paint.ink)
     }
 }
 
-/** A short list of things to do, opening from the control that asked for it. */
+/**
+ * A short list of things to do, opening from the control that asked for it. The second of two taps on
+ * that control neither sends it away again nor presses what lies there: in a low window it opens over the control.
+ */
 @Composable
 fun InkMenu(
     expanded: Boolean,
@@ -166,13 +189,15 @@ fun InkMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         modifier = modifier.widthIn(min = MENU_MIN_WIDTH),
+        properties = PopupProperties(focusable = true, dismissOnClickOutside = hasSettledOn(expanded)),
         shape = Shapes.card,
         containerColor = c.surface,
         tonalElevation = 0.dp,
-        shadowElevation = 10.dp,
+        shadowElevation = MENU_SHADOW,
         border = BorderStroke(1.dp, c.hairline),
-        content = content,
-    )
+    ) {
+        Column(Modifier.takingNoTapAtFirst(), content = content)
+    }
 }
 
 @Composable
@@ -183,13 +208,13 @@ fun InkMenuItem(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = Size.touch)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = Space.l),
+            .padding(horizontal = Space.l, vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, tint = c.inkMuted, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(Space.m))
         }
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = c.ink)
     }
 }

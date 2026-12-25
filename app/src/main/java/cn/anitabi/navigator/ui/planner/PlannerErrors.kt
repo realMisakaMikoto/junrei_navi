@@ -18,6 +18,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,11 +33,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.KeyCopy
 import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.copy.RouteErrorCopy
+import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.design.DialogAction
 import cn.anitabi.navigator.ui.design.InkDialog
 import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.RowGroup
 import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.Size
@@ -42,16 +50,66 @@ import cn.anitabi.navigator.ui.theme.NumericTextStyle
 import java.util.Locale
 
 /**
- * Why no route came back, on a block of muted paper with a warning mark. When one stretch of
- * the way is to blame it offers the details, and when a map app may do better, the way there.
+ * What went wrong and what helps against it: the details of the stretch to blame, the page of the
+ * system or of this app where it can be settled, or a map app. Nothing when there is no error.
  */
+@Composable
+internal fun PlannerRouteError(
+    state: PlannerUiState,
+    onUseExternalMap: () -> Unit,
+    onOpenSettings: (PlannerProblem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val message = state.errorMessage ?: return
+    val problem = state.problem
+    var showDetails by rememberSaveable(state.unavailableRouteSegment) { mutableStateOf(false) }
+    PlannerErrorCard(
+        message = message,
+        unavailableRouteSegment = state.unavailableRouteSegment,
+        onShowDetails = { showDetails = true },
+        modifier = modifier,
+        title = problem.title(),
+        onUseExternalMap = onUseExternalMap.takeIf { state.externalMapPlan != null },
+        settingsLabel = problem.settingsLabel(),
+        onOpenSettings = { onOpenSettings(problem) },
+    )
+    val segment = state.unavailableRouteSegment
+    if (showDetails && segment != null) {
+        UnavailableRouteDetailsSheet(segment = segment, onDismiss = { showDetails = false })
+    }
+}
+
+/** The card stands above everything else, so a list left further down comes back up to show it. */
+@Composable
+internal fun ScrollToError(state: PlannerUiState, scrollToTop: suspend () -> Unit) {
+    LaunchedEffect(state.errorSerial) { if (state.errorMessage != null) scrollToTop() }
+}
+
+private fun PlannerProblem.title(): String = when (this) {
+    PlannerProblem.ROUTE, PlannerProblem.ROUTE_SERVICE -> PlannerCopy.FAILED
+    PlannerProblem.START_LOCATION, PlannerProblem.LOCATION_OFF, PlannerProblem.NO_POSITION -> PlannerCopy.NO_START
+    PlannerProblem.NAVIGATION -> PlannerCopy.NAVIGATION_FAILED
+    PlannerProblem.SAVE -> PlannerCopy.NOT_KEPT
+}
+
+/** The way to the settings that help; null when there are none. */
+private fun PlannerProblem.settingsLabel(): String? = when (this) {
+    PlannerProblem.START_LOCATION, PlannerProblem.LOCATION_OFF, PlannerProblem.NAVIGATION -> SettingsCopy.OPEN_SYSTEM_SETTINGS
+    PlannerProblem.ROUTE_SERVICE -> KeyCopy.OPEN
+    PlannerProblem.ROUTE, PlannerProblem.NO_POSITION, PlannerProblem.SAVE -> null
+}
+
+/** One failure on a block of muted paper with a warning mark. */
 @Composable
 internal fun PlannerErrorCard(
     message: String,
     unavailableRouteSegment: UnavailableRouteSegment?,
     onShowDetails: () -> Unit,
     modifier: Modifier = Modifier,
+    title: String = PlannerCopy.FAILED,
     onUseExternalMap: (() -> Unit)? = null,
+    settingsLabel: String? = null,
+    onOpenSettings: () -> Unit = {},
 ) {
     val c = LocalAppColors.current
     Column(
@@ -66,7 +124,7 @@ internal fun PlannerErrorCard(
             Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = c.warning, modifier = Modifier.size(Size.icon))
             Spacer(Modifier.width(Space.s))
             Text(
-                PlannerCopy.FAILED,
+                title,
                 color = c.ink,
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f).padding(vertical = Space.m),
@@ -81,6 +139,7 @@ internal fun PlannerErrorCard(
         }
         Column(Modifier.padding(end = Space.m)) {
             Text(message, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
+            settingsLabel?.let { OutlineButton(it, onOpenSettings, Modifier.fillMaxWidth().padding(top = Space.m)) }
             onUseExternalMap?.let { ExternalMapAction(it) }
         }
     }

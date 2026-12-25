@@ -1,5 +1,11 @@
 package cn.anitabi.navigator.ui.planner
 
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
@@ -7,27 +13,30 @@ import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.routing.TransitRideUnavailableException
 import cn.anitabi.navigator.core.routing.formatTransitDepartureTime
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import cn.anitabi.navigator.ui.copy.PermissionCopy
 
 class PlannerFormattingTest {
     @Test
     fun `transit UTC timestamps use the stop time zone`() {
-        assertEquals("09:01", formatTransitTime("2026-07-30T00:01:00Z", "Asia/Tokyo"))
-        assertEquals("00:01", formatTransitTime("2026-07-30T00:01:00Z", null))
-        assertEquals("时间未知", formatTransitTime(null, "Asia/Tokyo"))
+        fun departure(time: String, zone: String?) =
+            TransitLegDetails("TRAIN", departureTime = time, departureTimeZone = zone).times(Instant.parse("2026-07-30T00:00:00Z")).departure
+
+        assertEquals("09:01", departure("2026-07-30T00:01:00Z", "Asia/Tokyo"))
+        assertEquals("00:01", departure("2026-07-30T00:01:00Z", null))
+        assertEquals("a text that is no moment is shown as it came", "soon", departure("soon", "Asia/Tokyo"))
     }
 
     @Test
     fun `a ride without a timetable shows only how long it takes`() {
+        val now = Instant.parse("2026-07-29T23:00:00Z")
         val timed = TransitLegDetails(
             vehicleMode = "TRAIN",
             departureTime = "2026-07-30T00:01:00Z",
@@ -35,53 +44,72 @@ class PlannerFormattingTest {
             departureTimeZone = "Asia/Tokyo",
             arrivalTimeZone = "Asia/Tokyo",
         )
-        assertEquals("09:01 → 09:31 · 30m", formatRideTime(timed, 1_800.0))
-        assertEquals("09:01 → 时间未知 · 30m", formatRideTime(timed.copy(arrivalTime = null), 1_800.0))
-        assertEquals("30m", formatRideTime(TransitLegDetails(vehicleMode = "SUBWAY"), 1_800.0))
+        assertEquals("09:01 → 09:31 · 30 分", formatRideTime(timed, 1_800.0, now))
+        assertEquals("09:01 出发 · 30 分", formatRideTime(timed.copy(arrivalTime = null), 1_800.0, now))
+        assertEquals("09:31 到达 · 30 分", formatRideTime(timed.copy(departureTime = null), 1_800.0, now))
+        assertEquals("1 小时 30 分", formatRideTime(TransitLegDetails(vehicleMode = "SUBWAY"), 5_400.0, now))
     }
 
     @Test
-    fun `navigation requires both location and notification permissions`() {
-        assertNull(navigationPermissionError(hasLocation = true, hasNotifications = true))
-        assertEquals(
-            PermissionCopy.NAV_LOCATION,
-            navigationPermissionError(hasLocation = false, hasNotifications = true),
+    fun `the way by timetable lasts from leaving to arriving`() {
+        val place = PilgrimagePoint("a", "Place", GeoPoint(35.0, 139.0))
+        val plan = TourPlan(
+            id = "TEST_ONLY",
+            anime = Anime(1, "TEST_ONLY"),
+            selectedPoints = listOf(place),
+            orderedPoints = listOf(place),
+            legs = emptyList(),
+            mode = TravelMode.TRANSIT,
+            objective = RouteObjective.FASTEST,
+            endPolicy = EndPolicy.OPEN,
+            // Counts the stay at the last place as well.
+            estimatedDurationSeconds = 134 * 60.0,
+            attribution = emptyList(),
+            departureTime = "2026-12-23T10:00:00+09:00",
+            arrivalTime = "2026-12-23T11:59:00+09:00",
         )
-        assertEquals(
-            PermissionCopy.NAV_NOTIFICATIONS,
-            navigationPermissionError(hasLocation = true, hasNotifications = false),
-        )
-        assertEquals(
-            PermissionCopy.NAV_LOCATION_AND_NOTIFICATIONS,
-            navigationPermissionError(hasLocation = false, hasNotifications = false),
-        )
+        assertEquals(119, plan.wayMinutes())
+        assertEquals(134, plan.copy(arrivalTime = null).wayMinutes())
+        assertEquals(134, plan.copy(mode = TravelMode.WALK).wayMinutes())
     }
 
     @Test
-    fun `Google walking and cycling routes show beta notice`() {
-        val notice = "Google 地图的步行和骑行路线仍是测试版，请以现场道路和交通规则为准"
-
-        assertEquals(notice, googleRouteBetaNotice(TravelMode.WALK))
-        assertEquals(notice, googleRouteBetaNotice(TravelMode.BIKE))
-        assertNull(googleRouteBetaNotice(TravelMode.DRIVE))
-        assertNull(googleRouteBetaNotice(TravelMode.TRANSIT))
+    fun `only walking and cycling routes of Google are in beta`() {
+        assertEquals(setOf(TravelMode.WALK, TravelMode.BIKE), TravelMode.entries.filter(::isGoogleRouteInBeta).toSet())
     }
 
     @Test
     fun `transit schedule labels follow Google Maps time semantics`() {
         val today = LocalDate.of(2026, 7, 31)
+        val now = today.atTime(12, 36, 40)
 
         assertEquals(
             "现在出发",
-            transitScheduleLabel(TransitTimeMode.NOW, today, LocalTime.of(12, 36), today),
+            transitScheduleLabel(TransitTimeMode.NOW, today, LocalTime.of(12, 36), now),
         )
         assertEquals(
             "今天 12:36 出发",
-            transitScheduleLabel(TransitTimeMode.DEPART_AT, today, LocalTime.of(12, 36), today),
+            transitScheduleLabel(TransitTimeMode.DEPART_AT, today, LocalTime.of(12, 36), now),
         )
         assertEquals(
-            "8月1日 09:00 前到达",
-            transitScheduleLabel(TransitTimeMode.ARRIVE_BY, today.plusDays(1), LocalTime.of(9, 0), today),
+            "明天 09:00 前到达",
+            transitScheduleLabel(TransitTimeMode.ARRIVE_BY, today.plusDays(1), LocalTime.of(9, 0), now),
+        )
+        assertEquals(
+            "8月2日 09:00 前到达",
+            transitScheduleLabel(TransitTimeMode.ARRIVE_BY, today.plusDays(2), LocalTime.of(9, 0), now),
+        )
+    }
+
+    @Test
+    fun `a chosen time that has passed says so`() {
+        val today = LocalDate.of(2026, 7, 31)
+        val now = today.atTime(12, 36)
+
+        assertEquals("今天 12:35 出发 · 已过", transitScheduleLabel(TransitTimeMode.DEPART_AT, today, LocalTime.of(12, 35), now))
+        assertEquals(
+            "昨天 18:00 前到达 · 已过",
+            transitScheduleLabel(TransitTimeMode.ARRIVE_BY, today.minusDays(1), LocalTime.of(18, 0), now),
         )
     }
 

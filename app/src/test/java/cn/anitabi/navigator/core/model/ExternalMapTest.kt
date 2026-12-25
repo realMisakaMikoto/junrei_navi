@@ -68,6 +68,14 @@ class ExternalMapTest {
         assertEquals(0, external.continueAfterVisitedStops(NavigationProgress(rerouted.id)).legIndex)
     }
 
+    @Test
+    fun `the visited stops come in the order they were visited in`() {
+        val rerouted = plan().copy(orderedPoints = listOf(points[1]))
+        val progress = NavigationProgress(rerouted.id, completedPointIds = linkedSetOf("point-3", "point-1"))
+
+        assertEquals(listOf("point-3", "point-1", "point-2"), rerouted.withVisitedStopsFirst(progress).orderedPoints.map { it.id })
+    }
+
     private fun plan(start: GeoPoint = elsewhere, endPolicy: EndPolicy = EndPolicy.OPEN) = TourPlan(
         id = "tour",
         anime = Anime(1, "TEST_ONLY"),

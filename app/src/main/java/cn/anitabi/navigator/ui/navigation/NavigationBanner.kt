@@ -7,17 +7,21 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.navigation.Guidance
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.navigation.reroutingWords
+import cn.anitabi.navigator.navigation.withTimesThatHold
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
-import cn.anitabi.navigator.ui.planner.formatTransitTime
+import cn.anitabi.navigator.ui.planner.times
+import java.time.Instant
 
 /** The picture at the start of the banner. */
 internal sealed interface BannerSign {
     /** Null where the route service named no turn that is known. */
     data class Turn(val kind: TurnKind?) : BannerSign
     data object Walk : BannerSign
-    data object Ride : BannerSign
+    data object Taxi : BannerSign
+    data class Ride(val vehicle: TransitVehicle) : BannerSign
     data object Wait : BannerSign
 }
 
@@ -30,23 +34,32 @@ internal data class NavigationBanner(
     /** How far away it is, or which ride and when; null while nothing exact is known. */
     val figure: String?,
     val text: String,
+    /** What the route service adds to that, as roadworks or the side of the road the place is on. */
+    val more: List<String> = emptyList(),
     /** The turn that follows right after. */
     val then: TurnKind? = null,
     val note: BannerNote? = null,
 ) {
-    /** Everything in one sentence for a screen reader. */
-    val description: String
+    /** What there is to do, in one sentence, as "120 米后左转，然后右转". */
+    val sentence: String
         get() {
             // The sign is only worth a word where the route service's own words leave it out.
             val turn = (sign as? BannerSign.Turn)?.kind?.let(GuidanceCopy::turn)?.takeUnless { it in text }
-            val what = listOfNotNull(turn, text).joinToString("，")
-            val todo = when {
-                figure == null -> what
-                sign is BannerSign.Ride -> "$figure，$what"
-                else -> GuidanceCopy.inDistance(figure, what)
-            }
-            return listOfNotNull(todo, then?.let(GuidanceCopy::then), note?.text).joinToString("，")
+            val what = (listOfNotNull(turn, text) + more).joinToString("，")
+            return listOfNotNull(withFigure(what), then?.let(GuidanceCopy::then)).joinToString("，")
         }
+
+    /** Everything on the banner, for a screen reader. */
+    val description: String get() = listOfNotNull(sentence, note?.text).joinToString("，")
+
+    private fun withFigure(what: String): String = when {
+        figure == null -> what
+        // The picture of the vehicle is left out of what is read aloud, so its word takes its place.
+        sign is BannerSign.Ride -> listOfNotNull(sign.vehicle.wordBeside(figure), figure).joinToString(" ") + "，$what"
+        // A walk is under way already; the figure is how long it still is, not how far off it begins.
+        sign == BannerSign.Walk || sign == BannerSign.Taxi -> "$what，$figure"
+        else -> GuidanceCopy.inDistance(figure, what)
+    }
 }
 
 /** In these states the user is on the way; at a place the card says everything. */
@@ -55,22 +68,31 @@ private val BANNER_STATES = setOf(NavigationState.NAVIGATING, NavigationState.AR
 /**
  * The banner for a trip the app guides itself, or null when there is nothing to do next: at a
  * place, when the trip is over or waits, and when a map app guides. [problem] is what went wrong
- * a moment ago; the card keeps it for longer.
+ * a moment ago; the card keeps it for longer. A ride that does not leave today says its day.
  */
-internal fun navigationBanner(plan: TourPlan, state: NavigationRuntimeState, problem: String? = null): NavigationBanner? {
+internal fun navigationBanner(
+    plan: TourPlan,
+    state: NavigationRuntimeState,
+    problem: String? = null,
+    now: Instant = Instant.now(),
+): NavigationBanner? {
     if (!state.isRunning || plan.externalMap != null || state.progress?.state !in BANNER_STATES) return null
-    val isTransit = plan.mode == TravelMode.TRANSIT
-    if (state.isRerouting && !isTransit) return NavigationBanner(BannerSign.Wait, null, NavigationCopy.REROUTING)
-    val banner = if (isTransit) transitBanner(plan, state) else roadBanner(plan, state)
+    val banner = when {
+        // Until the first route has come, the state's own words say what the trip waits for.
+        plan.legs.isEmpty() -> NavigationBanner(BannerSign.Wait, null, state.instruction.ifBlank { CommonCopy.LOADING })
+        plan.mode == TravelMode.TRANSIT -> transitBanner(plan, state, now)
+        state.isRerouting -> return NavigationBanner(BannerSign.Wait, null, reroutingWords(plan, state.progress))
+        else -> roadBanner(plan, state)
+    }
     val waiting = NavigationCopy.WAITING_FOR_LOCATION.takeIf { state.currentLocation == null }
     val note = problem?.let { BannerNote(it, isWarning = true) }
         ?: banner.note
-        ?: (staleLocationNotice(plan, state) ?: waiting)?.let { BannerNote(it) }
+        ?: (positionNotice(plan, state) ?: waiting)?.takeUnless { it == banner.text }?.let { BannerNote(it) }
     return banner.copy(note = note)
 }
 
 private fun roadBanner(plan: TourPlan, state: NavigationRuntimeState): NavigationBanner {
-    val place = navigationTargetName(plan, state) ?: GuidanceCopy.START
+    val place = headedForName(plan, state) ?: GuidanceCopy.START
     val guidance = state.guidance?.takeIf { state.progress?.state == NavigationState.NAVIGATING }
     if (guidance == null) {
         return when (state.progress?.state) {
@@ -79,35 +101,43 @@ private fun roadBanner(plan: TourPlan, state: NavigationRuntimeState): Navigatio
             else -> NavigationBanner(BannerSign.Turn(null), null, state.instruction.ifBlank { GuidanceCopy.headTo(place) })
         }
     }
+    // An old position no longer says how far the turn is.
+    val figure = guidance.distanceMeters?.takeUnless { state.isLocationStale }?.let(CommonCopy::distance)
+    val words = if (figure == null) guidance.turnWords else guidance.turnWordsAfterDistance
     return NavigationBanner(
         sign = BannerSign.Turn(guidance.turn),
-        // An old position no longer says how far the turn is.
-        figure = guidance.distanceMeters?.takeUnless { state.isLocationStale }?.let(CommonCopy::distance),
-        text = if (guidance.turn == TurnKind.ARRIVE) GuidanceCopy.arriveAt(place) else guidance.words(),
+        figure = figure,
+        text = if (guidance.turn == TurnKind.ARRIVE) GuidanceCopy.arriveAt(place) else words.ifEmpty { guidance.turnInWords() },
+        more = guidance.moreWords,
         then = guidance.then,
     )
 }
 
-private fun Guidance.words(): String = instruction.ifBlank { turn?.let(GuidanceCopy::turn) ?: GuidanceCopy.UNKNOWN_TURN }
+private fun Guidance.turnInWords(): String = turn?.let(GuidanceCopy::turn) ?: GuidanceCopy.UNKNOWN_TURN
 
-private fun transitBanner(plan: TourPlan, state: NavigationRuntimeState): NavigationBanner {
-    val leg = activeLeg(plan, state) ?: return NavigationBanner(BannerSign.Wait, null, CommonCopy.LOADING)
-    val ride = leg.transit ?: return walkBanner(plan, state, leg)
-    val departure = ride.departureTime?.let { GuidanceCopy.departs(formatTransitTime(it, ride.departureTimeZone)) }
+private fun transitBanner(plan: TourPlan, state: NavigationRuntimeState, now: Instant): NavigationBanner {
+    val part = plan.legsToNextPlace(activeLegIndex(plan, state))
+    val leg = part.firstOrNull() ?: return NavigationBanner(BannerSign.Wait, null, CommonCopy.LOADING)
+    if (!leg.isRide()) return walkBanner(plan, state, part)
+    // Now and then a service only says that there is a ride. It is still not a walk.
+    val ride = leg.transit?.withTimesThatHold(state, now)
+    val departure = ride?.times(now)?.departure?.let(GuidanceCopy::departs)
     return NavigationBanner(
-        sign = BannerSign.Ride,
-        figure = listOfNotNull(ride.line ?: NavigationCopy.TRANSIT, departure).joinToString(" · "),
-        text = GuidanceCopy.alightAt(ride.arrivalStop ?: NavigationCopy.ARRIVAL_STOP, ride.stopCount),
-        note = BannerNote(NavigationCopy.CANCELLED, isWarning = true).takeIf { ride.cancelled },
+        sign = BannerSign.Ride(leg.vehicle()),
+        figure = listOfNotNull(leg.rideName(), departure).joinToString(" · "),
+        text = GuidanceCopy.ride(ride?.towards(), ride?.rideLength(), ride?.arrivalStop ?: NavigationCopy.ARRIVAL_STOP),
+        note = BannerNote(NavigationCopy.CANCELLED, isWarning = true).takeIf { ride?.cancelled == true },
     )
 }
 
-/** A walk leads to the station of the next ride, to a place, or at the end of a round trip back to its start. */
-private fun walkBanner(plan: TourPlan, state: NavigationRuntimeState, leg: TourLeg): NavigationBanner {
-    val next = plan.legs.getOrNull(activeLegIndex(plan, state) + 1)
-    val to = placeName(plan, leg.destinationPointId)
-        ?: if (next == null) GuidanceCopy.START else next.transit?.departureStop ?: NavigationCopy.DEPARTURE_STOP
+/** On foot or by taxi to where the next thing begins. [part] is the way to the next place, from here on. */
+private fun walkBanner(plan: TourPlan, state: NavigationRuntimeState, part: List<TourLeg>): NavigationBanner {
+    val goal = goalOf(plan, part)
     val meters = navigationGlance(plan, state)?.distanceMeters?.takeUnless { state.isLocationStale }
-    val text = if (leg.mode == TravelMode.DRIVE) GuidanceCopy.headTo(to) else GuidanceCopy.walkTo(to)
-    return NavigationBanner(BannerSign.Walk, meters?.let(CommonCopy::distance), text)
+    val figure = meters?.let(CommonCopy::distance)
+    return if (part.first().mode == TravelMode.DRIVE) {
+        NavigationBanner(BannerSign.Taxi, figure, GuidanceCopy.taxiTo(goal))
+    } else {
+        NavigationBanner(BannerSign.Walk, figure, GuidanceCopy.walkTo(goal))
+    }
 }

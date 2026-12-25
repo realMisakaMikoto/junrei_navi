@@ -11,7 +11,6 @@ import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import cn.anitabi.navigator.AnitabiApplication
-import cn.anitabi.navigator.MainActivity
 import cn.anitabi.navigator.R
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
@@ -25,13 +24,16 @@ import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.locationFixQuality
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -47,6 +49,11 @@ class ExternalNavigationService : Service() {
         val progress: NavigationProgress get() = state.progress
     }
 
+    /** What the notification says, and the trip whose next steps it offers. */
+    private data class ExternalNotice(val plan: TourPlan?, val progress: NavigationProgress?, val text: String) {
+        val isPaused: Boolean get() = progress?.isPaused == true
+    }
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val repository by lazy { (application as AnitabiApplication).container.tourRepository }
     private val locationUpdates by lazy { NavigationLocationUpdates(this, ::onFix) }
@@ -56,6 +63,13 @@ class ExternalNavigationService : Service() {
 
     /** One change at a time. Commands wait for their turn; fixes and ticks that come meanwhile are dropped. */
     private val lock = Mutex()
+
+    /** "暂停" and "继续" lie in the same place, and the second of two quick taps would undo the first. */
+    private val pauseRest = TapRest()
+    private val notices = NoticeBoard<ExternalNotice> { notice ->
+        pauseRest.show(notice.isPaused, SystemClock.uptimeMillis())
+        notificationManager().notify(NOTIFICATION_ID, notification(notice))
+    }
     private var trip: Trip? = null
     private var ticker: Job? = null
     private var handledStartId = 0
@@ -65,37 +79,47 @@ class ExternalNavigationService : Service() {
     override fun onCreate() {
         super.onCreate()
         NavigationControlAvailability.ensureChannel(this)
-        voice = NavigationVoice(this, (application as AnitabiApplication).container.appSettingsStore::isVoiceGuidanceOn)
+        voice = NavigationVoice(PhoneSpeech(this), isOn = (application as AnitabiApplication).container.appSettingsStore::isVoiceGuidanceOn)
         overlay = NavigationOverlayController(
             context = this,
             openHandoff = { mode, plan, progress ->
                 startActivity(ExternalMapHandoffActivity.intent(this, mode, plan.id, progress.legIndex))
             },
             pause = { startService(intent(this, ACTION_PAUSE, trip?.plan?.id)) },
-            openApp = { startActivity(appIntent()) },
+            openApp = { startActivity(openAppIntent(this)) },
         )
-        serviceScope.launch { openHandoffPages.collect { overlay.isHidden = it > 0 } }
+        serviceScope.launch { appPagesOnScreen.collect { overlay.isHidden = it > 0 } }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Judged by what lay under the finger, before anything is shown anew.
+        val isMeant = isMeant(intent)
         promote()
         val reply = HandoffReply.from(intent)
         serviceScope.launch {
             lock.withLock {
                 handledStartId = startId
                 try {
-                    carryOut(intent, reply)
+                    if (isMeant) carryOut(intent, reply)
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
                     val message = navigationFailureMessage(exception)
-                    if (reply == null) report(message) else reply.failed(message)
+                    // A page of the handoff shows the answer itself. Whoever changed the later places shows none.
+                    if (reply == null || intent?.action == ACTION_RELOAD) report(message, tripNeedOf(exception))
+                    reply?.failed(message)
+                    // Started again by Android, which had ended the app. The user is in the map app and would not notice.
+                    if (intent?.action == null) NavigationRestoreReceiver.offerWayBack(this@ExternalNavigationService)
                 }
                 if (trip == null) leave()
             }
         }
         return START_STICKY
     }
+
+    /** False for a tap on a button of the notification that said the opposite a moment ago. */
+    private fun isMeant(command: Intent?): Boolean = command?.getBooleanExtra(NavigationService.EXTRA_FROM_NOTIFICATION, false) != true ||
+        pauseRest.isOver(SystemClock.uptimeMillis())
 
     private suspend fun carryOut(intent: Intent?, reply: HandoffReply?) {
         val tourId = intent?.getStringExtra(EXTRA_TOUR_ID) ?: trip?.plan?.id ?: ActiveNavigationStore.get(this)
@@ -119,13 +143,14 @@ class ExternalNavigationService : Service() {
     }
 
     override fun onDestroy() {
-        stopWatching()
         overlay.remove()
         voice.close()
         trip?.let { running ->
-            repository.clearRuntimeProgress(running.plan.id)
             NavigationRuntime.update { if (it.plan?.id == running.plan.id) it.copy(isRunning = false) else it }
+            // Shown by the last tick, it would offer the steps of a trip that nobody follows any more.
+            if (!running.progress.isPaused) notificationManager().cancel(NOTIFICATION_ID)
         }
+        letGo()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -145,13 +170,12 @@ class ExternalNavigationService : Service() {
 
     private fun tick() {
         freshness.onTime(SystemClock.elapsedRealtime())
-        NavigationRuntime.update { it.copy(isLocationStale = freshness.isStale) }
+        NavigationRuntime.update { it.withoutNewFix(isLost = freshness.isStale) }
         observe { running ->
             if (!isUnderControl()) {
                 commit(running.engine.pause(running.state, System.currentTimeMillis()))
-                stopWatching()
-                trip = null
-                report(ExternalMapCopy.NEED_CONTROL)
+                letGo()
+                report(ExternalMapCopy.NEED_CONTROL, TripNeed.CONTROL)
             } else {
                 commit(running.engine.onTick(running.state, System.currentTimeMillis(), SystemClock.elapsedRealtime()))
             }
@@ -169,7 +193,7 @@ class ExternalNavigationService : Service() {
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                report(navigationFailureMessage(exception))
+                report(navigationFailureMessage(exception), tripNeedOf(exception))
             } finally {
                 lock.unlock()
             }
@@ -177,71 +201,126 @@ class ExternalNavigationService : Service() {
     }
 
     private suspend fun begin(tourId: String?, resume: Boolean) {
-        stopWatching()
-        trip = null
+        letGo()
         val loaded = load(tourId)
+        trip = loaded
+        try {
+            start(loaded, resume)
+        } catch (exception: CancellationException) {
+            letGo()
+            throw exception
+        } catch (exception: Exception) {
+            // Outside the app the notification is all there is of a paused trip, so it stays and says what is missing.
+            val waiting = trip?.takeIf { resume && it.progress.isPaused }
+            if (waiting == null) letGo() else keepPaused(waiting, navigationFailureMessage(exception))
+            throw exception
+        }
+    }
+
+    private fun keepPaused(paused: Trip, message: String?) {
+        stopWatching()
+        release(paused.plan.id)
+        show(paused, message)
+    }
+
+    private suspend fun start(loaded: Trip, resume: Boolean) {
         val started = loaded.engine.start(loaded.state)
         val next = if (resume) loaded.engine.resume(started, System.currentTimeMillis()) else started
         // The trip is on screen even when it cannot start, so that the user can try again.
         publish(loaded, errorMessage = null, isRunning = false)
         if (!next.progress.isPaused) {
             requireTripCanRun()
+            // A step in a notification gets here without the app, which would have stopped the other trip.
+            stopService(Intent(this, NavigationService::class.java))
+            putAwayOtherTrips(repository, loaded.plan.id)
+            requireAlive()
             freshness = LocationFreshness()
             locationUpdates.start()
         }
-        trip = loaded
-        try {
-            commit(next)
-        } catch (exception: Exception) {
-            stopWatching()
-            trip = null
-            throw exception
-        }
+        commit(next)
         ActiveNavigationStore.set(this, loaded.plan.id)
         NavigationRestoreReceiver.cancelRestoreEntry(this)
-        if (!next.progress.isPaused) startTicker()
+        if (next.progress.isPaused) release(loaded.plan.id) else startTicker()
     }
 
     private suspend fun load(tourId: String?): Trip {
-        val saved = tourId?.let { repository.get(it) } ?: throw ExternalTripException(ExternalMapCopy.NO_TRIP)
-        saved.routingError?.let { throw ExternalTripException(storedRoutingErrorMessage(it)) }
-        if (saved.plan.externalMap == null) throw ExternalTripException(ExternalMapCopy.NO_TRIP)
+        val saved = tourId?.let { repository.get(it) } ?: throw TripRefusedException(ExternalMapCopy.NO_TRIP)
+        saved.routingError?.let { throw TripRefusedException(storedRoutingErrorMessage(it)) }
+        if (saved.plan.externalMap == null) throw TripRefusedException(ExternalMapCopy.NO_TRIP)
         val progress = saved.progress ?: NavigationProgress(tourId = saved.plan.id)
-        if (progress.isOver) throw ExternalTripException(ExternalMapCopy.ENDED)
+        if (progress.isOver) throw TripRefusedException(ExternalMapCopy.ENDED)
         repository.noteRuntimeProgress(progress)
         return Trip(saved.plan, ExternalMapEngine(saved.plan), ExternalTripState(progress))
     }
 
+    /** Nothing moves a paused trip on by itself, so it may be changed or deleted meanwhile. */
     private suspend fun pause() {
         val running = trip ?: return
         commit(running.engine.pause(running.state, System.currentTimeMillis()))
         stopWatching()
+        release(running.plan.id)
     }
 
     private suspend fun end(tourId: String?) {
         // A paused trip may have been edited since; its saved state is the one to end.
         val running = trip?.takeIf { it.plan.id == tourId && !it.progress.isPaused }
+        if (running == null && endUnguidable(tourId)) return
         val ending = running ?: load(tourId)
         trip = ending
         try {
-            commit(ending.engine.end(ending.state))
+            val ended = ending.engine.end(ending.state)
+            if (ended.progress.isOver) commit(ended) else putAway(ending, ended)
         } catch (exception: Exception) {
-            if (running == null) trip = null
+            if (running == null) letGo()
             throw exception
         }
     }
 
+    /** Ended with legs left to go: the trip waits among the saved ones and can go on from there. */
+    private suspend fun putAway(ending: Trip, ended: ExternalTripState) {
+        save(ending, ended.progress)
+        showAsPutAway(ending.copy(state = ended))
+    }
+
+    /**
+     * Ends a trip that nothing can guide any more, because the service for its places is not known.
+     * It can not be loaded, and the app would offer it at every start for ever. True when it was one.
+     */
+    private suspend fun endUnguidable(tourId: String?): Boolean {
+        val saved = tourId?.let { repository.get(it) } ?: return false
+        if (saved.routingError == null || saved.plan.externalMap == null) return false
+        val ended = storingStep { repository.stopTrip(saved.plan.id) } ?: return false
+        requireAlive()
+        letGo()
+        showAsPutAway(Trip(ended.plan, ExternalMapEngine(ended.plan), ExternalTripState(ended.progress)))
+        return true
+    }
+
+    private fun showAsPutAway(ended: Trip) {
+        publish(ended, errorMessage = null, isRunning = false)
+        overlay.remove()
+        finish(ended)
+        endedExternalTrips.tryEmit(ended.plan.id)
+    }
+
+    /** What is saved is saved to the end, even when the service is gone by then. Nothing is begun or shown after that. */
+    private suspend fun requireAlive() = currentCoroutineContext().ensureActive()
+
     private suspend fun handOff(request: HandoffRequest, reply: HandoffReply) {
+        if (isAlreadyOver(request.tourId)) {
+            reply.done(isTripOver = request.mode != HandoffMode.END)
+            return
+        }
         if (request.mode == HandoffMode.END) {
             end(request.tourId)
-            reply.done()
+            reply.done(isTripOver = false)
             return
         }
         if (trip?.plan?.id != request.tourId || trip?.progress?.isPaused == true) begin(request.tourId, resume = false)
-        val current = trip ?: throw ExternalTripException(ExternalMapCopy.NO_TRIP)
-        if (current.progress.isPaused) throw ExternalTripException(ExternalMapCopy.IS_PAUSED)
+        val current = trip ?: throw TripRefusedException(ExternalMapCopy.NO_TRIP)
+        if (current.progress.isPaused) throw TripRefusedException(ExternalMapCopy.IS_PAUSED)
         if (request.legIndex != null && request.legIndex != current.progress.legIndex) {
-            throw ExternalTripException(ExternalMapCopy.CHANGED)
+            throw TripRefusedException(ExternalMapCopy.CHANGED)
         }
         val next = when (request.mode) {
             HandoffMode.NEXT -> current.engine.startNextLeg(current.state)
@@ -255,14 +334,18 @@ class ExternalNavigationService : Service() {
             HandoffMode.OPEN, HandoffMode.END -> current.state
         }
         val isPossible = if (request.mode == HandoffMode.OPEN) next.progress.state in GUIDED_STATES else next != current.state
-        if (!isPossible) throw ExternalTripException(ExternalMapCopy.NOT_NOW)
+        if (!isPossible) throw TripRefusedException(ExternalMapCopy.NOT_NOW)
         commit(next)
         if (request.mode == HandoffMode.ARRIVE || next.progress.isOver) {
-            reply.done()
+            reply.done(isTripOver = next.progress.isOver)
         } else {
             reply.open(requireNotNull(current.plan.externalMap), legUrl(current.plan, next.progress))
         }
     }
+
+    /** The last stay may run out while a question is open. What was asked for has then happened by itself. */
+    private suspend fun isAlreadyOver(tourId: String?): Boolean =
+        tourId != null && trip?.plan?.id != tourId && repository.get(tourId)?.progress?.isOver == true
 
     private fun legUrl(plan: TourPlan, progress: NavigationProgress): String {
         val leg = plan.legs[progress.legIndex]
@@ -296,19 +379,30 @@ class ExternalNavigationService : Service() {
             // The trip was edited in the app; go on with what it is now.
             repository.noteRuntimeProgress(current.progress)
             trip = load(current.plan.id)
-            throw ExternalTripException(ExternalMapCopy.CHANGED)
+            throw TripRefusedException(ExternalMapCopy.CHANGED)
         } catch (exception: Exception) {
             repository.noteRuntimeProgress(current.progress)
-            throw exception
+            throw TripRefusedException(NavigationMessageCopy.STEP_NOT_SAVED, exception)
         }
+        requireAlive()
     }
 
     private fun finish(ended: Trip) {
-        stopWatching()
         ActiveNavigationStore.clear(this, ended.plan.id)
-        repository.clearRuntimeProgress(ended.plan.id, ended.progress)
+        // After a restart of the phone a notification still offers to go on with this trip.
+        NavigationRestoreReceiver.cancelRestoreEntry(this)
+        letGo()
+    }
+
+    /** Follows no trip any more, whatever became of the last one. */
+    private fun letGo() {
+        stopWatching()
+        trip?.let { release(it.plan.id) }
         trip = null
     }
+
+    /** While a trip counts as under way, the saved one is neither replaced nor deleted. */
+    private fun release(tourId: String) = repository.clearRuntimeProgress(tourId)
 
     /** Stops the service once nothing runs, unless a newer command is already waiting. */
     private fun leave() {
@@ -317,48 +411,43 @@ class ExternalNavigationService : Service() {
             lock.withLock {
                 if (trip != null) return@withLock
                 overlay.remove()
-                if (stopSelfResult(handledStartId)) stopForeground(STOP_FOREGROUND_REMOVE)
+                if (!stopSelfResult(handledStartId)) return@withLock
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                // A service that was not allowed to the foreground showed it as an ordinary notification.
+                notificationManager().cancel(NOTIFICATION_ID)
+                notices.takeDown()
             }
         }
     }
 
     private fun show(shown: Trip, errorMessage: String?) {
         val progress = shown.progress
-        val instruction = externalTripInstruction(shown.plan, progress)
         publish(shown, errorMessage, isRunning = !progress.isPaused && !progress.isOver)
-        notificationManager().notify(NOTIFICATION_ID, notification(shown, errorMessage ?: instruction))
-        overlay.render(shown.plan, progress, shown.state.targetDistanceMeters)
+        val distance = NavigationRuntime.state.value.currentTargetDistanceMeters
+        val instruction = externalTripInstruction(shown.plan, progress, distance)
+        notices.show(ExternalNotice(shown.plan, progress, errorMessage ?: instruction))
+        overlay.render(shown.plan, progress, distance)
         if (!progress.isPaused && progress.state in SPOKEN_STATES) {
             voice.speak(instruction, "${shown.plan.id}:${progress.state}:${progress.legIndex}")
         }
     }
 
     private fun publish(shown: Trip, errorMessage: String?, isRunning: Boolean) {
-        NavigationRuntime.set(
-            NavigationRuntimeState(
-                plan = shown.plan,
-                progress = shown.progress,
-                instruction = externalTripInstruction(shown.plan, shown.progress),
-                remainingDistanceMeters = shown.state.targetDistanceMeters ?: 0.0,
-                currentTargetDistanceMeters = shown.state.targetDistanceMeters,
-                isRunning = isRunning,
-                errorMessage = errorMessage,
-            ).withPositionOf(NavigationRuntime.state.value),
-        )
+        NavigationRuntime.update { externalTripRuntime(it, shown.plan, shown.state, isRunning, errorMessage) }
     }
 
-    private fun report(message: String) {
-        NavigationRuntime.update { it.copy(isRunning = trip?.progress?.isPaused == false, errorMessage = message) }
+    private fun report(message: String, need: TripNeed?) {
+        NavigationRuntime.update { it.copy(isRunning = trip?.progress?.isPaused == false).withMessage(message, need) }
     }
 
     private fun requireTripCanRun() {
         if (!AndroidLocationProvider.hasFineLocationPermission(this)) {
-            throw ExternalTripException(ExternalMapCopy.NEED_PRECISE_LOCATION)
+            throw TripRefusedException(ExternalMapCopy.NEED_PRECISE_LOCATION, need = TripNeed.EXACT_LOCATION)
         }
         if (!NavigationControlAvailability.hasExternalTripControl(this)) {
-            throw ExternalTripException(ExternalMapCopy.NEED_CONTROL)
+            throw TripRefusedException(ExternalMapCopy.NEED_CONTROL, need = TripNeed.CONTROL)
         }
-        if (!promote()) throw ExternalTripException(ExternalMapCopy.REOPEN_APP)
+        if (!promote()) throw TripRefusedException(ExternalMapCopy.REOPEN_APP)
     }
 
     /** Without the window or the notification the user could not stop this from the map app. */
@@ -383,53 +472,59 @@ class ExternalNavigationService : Service() {
 
     private fun promote(): Boolean = AndroidLocationProvider.hasLocationPermission(this) && tryLocationForegroundPromotion(
         promote = {
-            val text = trip?.let { externalTripInstruction(it.plan, it.progress) } ?: ExternalMapCopy.READY
-            startForeground(NOTIFICATION_ID, notification(trip, text))
+            val text = trip?.let { externalTripInstruction(it.plan, it.progress, currentDistanceOf(it)) } ?: ExternalMapCopy.READY
+            val notice = ExternalNotice(trip?.plan, trip?.progress, text)
+            startForeground(NOTIFICATION_ID, notification(notice))
+            pauseRest.show(notice.isPaused, SystemClock.uptimeMillis())
+            notices.isUp(notice)
+            serviceScope.launch { notices.uncoverNewer(notice) }
         },
         onFailure = {},
     )
 
-    private fun notification(shown: Trip?, text: String): Notification {
+    /** How far the next place is, while the position it was counted from still says where the user is. */
+    private fun currentDistanceOf(shown: Trip): Double? = shown.state.targetDistanceMeters.takeUnless { freshness.isStale }
+
+    private fun notification(notice: ExternalNotice): Notification {
         val builder = NotificationCompat.Builder(this, NavigationService.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_navigation_notification)
             .setContentTitle(ExternalMapCopy.NOTIFICATION_TITLE)
-            .setContentText(text)
-            .setContentIntent(userVisibleActivityPendingIntent(this, REQUEST_APP, appIntent()))
+            .setContentText(notice.text)
+            // What to do stands at the end of a sentence, which a long name of a place pushes out of the line.
+            .setStyle(NotificationCompat.BigTextStyle().bigText(notice.text))
+            .setContentIntent(userVisibleActivityPendingIntent(this, REQUEST_APP, openAppIntent(this)))
             .setOngoing(true)
+            // It is put up once and stays for the whole way: its age would make it look forgotten.
+            .setShowWhen(false)
             .setOnlyAlertOnce(true)
             .setCategory(navigationNotificationCategory())
-        if (shown == null || shown.progress.isOver) return builder.build()
-
-        externalTripStep(shown.progress)?.let { step ->
-            builder.addAction(0, externalTripStepLabel(shown.progress), handoffPendingIntent(REQUEST_STEP, step, shown))
-        }
-        val (label, action) = if (shown.progress.isPaused) {
-            ExternalMapCopy.RESUME to ACTION_RESUME
-        } else {
-            ExternalMapCopy.PAUSE to ACTION_PAUSE
-        }
-        return builder
-            .addAction(0, label, servicePendingIntent(action, shown.plan.id))
-            .addAction(0, ExternalMapCopy.END, handoffPendingIntent(REQUEST_END, HandoffMode.END, shown))
-            .build()
+        val plan = notice.plan
+        val progress = notice.progress
+        if (plan != null && progress != null) noticeButtons(progress).forEach { addButton(builder, it, plan, progress) }
+        return builder.build()
     }
 
-    private fun handoffPendingIntent(requestCode: Int, mode: HandoffMode, shown: Trip): PendingIntent =
-        userVisibleActivityPendingIntent(
-            this,
-            requestCode,
-            ExternalMapHandoffActivity.intent(this, mode, shown.plan.id, shown.progress.legIndex),
-        )
+    private fun addButton(builder: NotificationCompat.Builder, button: NoticeButton, plan: TourPlan, progress: NavigationProgress) {
+        fun leadsTo(mode: HandoffMode, requestCode: Int) = handoffPendingIntent(requestCode, mode, plan.id, progress.legIndex)
+        when (button) {
+            NoticeButton.PAUSE -> builder.addAction(0, ExternalMapCopy.PAUSE, servicePendingIntent(ACTION_PAUSE, plan.id))
+            NoticeButton.RESUME -> builder.addAction(0, ExternalMapCopy.RESUME, servicePendingIntent(ACTION_RESUME, plan.id))
+            NoticeButton.END -> builder.addAction(0, ExternalMapCopy.END, leadsTo(HandoffMode.END, REQUEST_END))
+            NoticeButton.STEP -> externalTripStep(progress)?.let {
+                builder.addAction(0, externalTripStepLabel(plan, progress), leadsTo(it, REQUEST_STEP))
+            }
+        }
+    }
+
+    private fun handoffPendingIntent(requestCode: Int, mode: HandoffMode, tourId: String, legIndex: Int): PendingIntent =
+        userVisibleActivityPendingIntent(this, requestCode, ExternalMapHandoffActivity.intent(this, mode, tourId, legIndex))
 
     private fun servicePendingIntent(action: String, tourId: String): PendingIntent = PendingIntent.getService(
         this,
         REQUEST_PAUSE,
-        intent(this, action, tourId),
+        intent(this, action, tourId).putExtra(NavigationService.EXTRA_FROM_NOTIFICATION, true),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
-
-    private fun appIntent(): Intent = Intent(this, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
     private fun notificationManager() = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -440,7 +535,7 @@ class ExternalNavigationService : Service() {
         const val ACTION_RELOAD = "cn.anitabi.navigator.navigation.external.RELOAD"
         const val ACTION_HAND_OFF = "cn.anitabi.navigator.navigation.external.HAND_OFF"
         const val EXTRA_TOUR_ID = NavigationService.EXTRA_TOUR_ID
-        private const val NOTIFICATION_ID = 1003
+        internal const val NOTIFICATION_ID = 1003
         private const val REQUEST_APP = 0
         private const val REQUEST_STEP = 31
         private const val REQUEST_END = 32
@@ -459,6 +554,3 @@ class ExternalNavigationService : Service() {
             Intent(context, ExternalNavigationService::class.java).setAction(action).putExtra(EXTRA_TOUR_ID, tourId)
     }
 }
-
-/** Something the user should read as it is. */
-internal class ExternalTripException(message: String) : Exception(message)

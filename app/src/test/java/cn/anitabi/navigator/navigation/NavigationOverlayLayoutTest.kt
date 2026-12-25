@@ -55,6 +55,22 @@ class NavigationOverlayLayoutTest {
     }
 
     @Test
+    fun `the panel grows with the font and the ball does not`() {
+        val large = sizing.forFontScale(2f)
+        assertEquals(sizing, sizing.forFontScale(1f))
+        assertEquals("small text needs no smaller window", sizing, sizing.forFontScale(0.85f))
+        assertEquals(313 to 339, large.defaultPanelWidth to large.defaultPanelHeight)
+        assertEquals(292 to 301, large.minimumPanelWidth to large.minimumPanelHeight)
+        assertEquals(48 to 40, large.bubbleSize to large.dockedBubbleWidth)
+
+        // A window made small in normal text is high enough in large text too, and small again afterwards.
+        val small = resizeNavigationOverlay(defaultNavigationOverlayLayout(portrait, sizing), -10_000, -10_000, portrait, sizing)
+        val inLargeText = navigationOverlayFrame(small, portrait, large)
+        assertEquals(292 to 301, inLargeText.width to inLargeText.height)
+        assertEquals(NavigationOverlayFrame(160, 104, 216, 188), frame(small))
+    }
+
+    @Test
     fun `collapse and expand preserve the panel size at every corner`() {
         val panel = defaultNavigationOverlayLayout(portrait, sizing)
         listOf(

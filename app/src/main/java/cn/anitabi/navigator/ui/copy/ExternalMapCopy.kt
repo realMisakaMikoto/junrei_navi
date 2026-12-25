@@ -21,7 +21,7 @@ object ExternalMapCopy {
     const val RESUME = "继续"
     const val END = "结束"
     const val END_TRIP = "结束行程"
-    const val APP = "应用"
+    const val APP = "回应用"
     const val BACK_TO_APP = "返回巡礼手帳"
     const val OVERLAY_SETTINGS = "悬浮窗设置"
     const val NOTIFICATION_SETTINGS = "通知设置"
@@ -29,7 +29,12 @@ object ExternalMapCopy {
     const val WAITING_LOCATION = "等待定位"
     const val STAYING = "停留中"
     const val STATUS_ARRIVING = "快到了，到达后请确认"
+    const val STATUS_WAS_NEAR = "刚才到过附近，去过了请确认到达"
     const val STATUS_NEXT = "停留结束，等你开始下一段"
+    const val STATUS_REACHED = "到了，等你开始下一段"
+    const val BALL_ARRIVED = "到了"
+    const val BALL_CONFIRM = "确认"
+    const val BALL_LEAVE = "出发"
     const val OVERLAY_MOVE = "拖动移动，轻点换个角落"
     const val OVERLAY_RESIZE = "拖动调整大小，轻点切换大小"
     const val OVERLAY_COLLAPSE = "收成贴边的小球"
@@ -41,11 +46,11 @@ object ExternalMapCopy {
     const val NEED_PRECISE_LOCATION = "判断是否到达需要精确定位权限"
     const val NEED_CONTROL = "请先允许悬浮窗或通知，不然没法在地图应用里继续行程"
 
-    const val WORKING = "正在打开"
+    const val WORKING = "请稍等"
     const val EARLY_TITLE = "还没检测到你到了"
     const val EARLY_BODY = "定位还没有连续 15 秒在目标 80 米以内，仍然确认到达吗"
     const val END_TITLE = "结束这次巡礼"
-    const val END_BODY = "会停止定位、通知和悬浮窗，行程和进度会保留"
+    const val END_BODY = "定位、通知和悬浮窗都会停下，到过的地点都记着，没走完的以后可以在“${TripsCopy.TITLE}”里继续"
     const val KEEP_GOING = "继续巡礼"
     const val FAILED_TITLE = "没能完成"
     const val CHANGED = "行程状态已经变化，请返回应用查看"
@@ -82,7 +87,12 @@ object ExternalMapCopy {
 
     fun heading(target: String, app: ExternalMapApp) = "前往 $target，${plannedBy(app)}"
     fun arriving(target: String) = "快到 $target 了，到达后请确认"
+    fun wasNear(target: String) = "刚才到过 $target 附近，去过了请确认到达"
     fun staying(target: String) = "已到 $target，正在停留"
+
+    /** Where the trip stops nowhere for long, there is no stay whose end could be told. */
+    fun reached(target: String) = "已到 $target，可以开始下一段"
     fun overlayTarget(target: String) = "目标 · $target"
-    fun overlaySummary(leg: Int, count: Int, distance: String) = "第 $leg/$count 段 · $distance"
+    /** At a place there is no [distance] to tell. */
+    fun overlaySummary(leg: Int, count: Int, distance: String?) = listOfNotNull("第 $leg/$count 段", distance).joinToString(" · ")
 }

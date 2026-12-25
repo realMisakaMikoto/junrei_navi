@@ -1,5 +1,9 @@
 # Discovery loading performance: measurement contract
 
+## December 24 boundary (v0.5.1)
+
+Two parts of this contract no longer describe the app. `SEARCH_INDEX_BUILD` is not part of the start any more: the index is built when the search is first opened, off the main thread, so a cold-start trace has no such phase. And the sources in `app/src/discoveryMeasurement` have not compiled since `eab1a68` (December 13), so `ANITABI_DISCOVERY_MEASUREMENT` has to stay off until they are repaired; no build or release uses it. Results recorded below belong to the versions they name and say nothing about v0.5.1.
+
 ## October 11 current signed correctness boundary
 
 Current source `73daf2ce05db15af3dc775ddcc42bf6a662335d1` has four-green CI `38118490350` and independently verified five-APK signing `38120126815`. Current-source API37 native25 and image15 checks pass, including six public image decodes and thumbnail/fullscreen pixels. The 11 controlled image services and original eight-file/permission/display/package/PID state are verified restored. [Signed provenance and exact scopes](FRONTEND_FIX_ACCEPTANCE.md#october-11-latest-signed-runtime-checkpoint).

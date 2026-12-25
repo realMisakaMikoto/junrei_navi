@@ -5,6 +5,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -19,11 +20,13 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -64,13 +67,16 @@ import cn.anitabi.navigator.ui.copy.HomeCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.copy.PointCopy
+import cn.anitabi.navigator.ui.copy.SavedTripCopy
 import cn.anitabi.navigator.ui.copy.TripCopy
 import cn.anitabi.navigator.ui.copy.TripsCopy
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.search.SearchViewModel
+import cn.anitabi.navigator.ui.trips.syntheticTrip
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -145,6 +151,7 @@ class AppShellInstrumentedTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             awaitHome()
             openSearchedPoint(SyntheticDiscoveryFixture.FIRST_POINT_NAME)
+            composeRule.letButtonsSettle()
             composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT).performClick()
             composeRule.onNodeWithText(PointCopy.ADDED).assertIsDisplayed()
             composeRule.onNodeWithText(TripCopy.pill(1)).assertIsDisplayed()
@@ -196,6 +203,7 @@ class AppShellInstrumentedTest {
             try {
                 rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
                 openSearchedPoint(SyntheticDiscoveryFixture.FIRST_POINT_NAME)
+                composeRule.letButtonsSettle()
                 composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT).performClick()
                 composeRule.onNodeWithText(PointCopy.ADDED).assertIsDisplayed()
                 var selectedOwner: SearchViewModel? = null
@@ -239,6 +247,7 @@ class AppShellInstrumentedTest {
             assertLayer(SyntheticDiscoveryFixture.SUBJECT_NAME)
             clickResult(SyntheticDiscoveryFixture.SECOND_POINT_NAME)
             assertLayer(SyntheticDiscoveryFixture.SECOND_POINT_NAME)
+            composeRule.letButtonsSettle()
             composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT).performClick()
 
             Espresso.pressBack()
@@ -336,6 +345,65 @@ class AppShellInstrumentedTest {
         }
     }
 
+    /** A second tap on × lands while the page is still sliding away: it must not take home with it. */
+    @Test
+    fun aSecondTapOnBackLeavesHomeAndADeletedTripIsGone() {
+        val trip = syntheticTrip("synthetic-app-shell-saved-trip").let { it.copy(anime = it.anime.copy(name = "Synthetic Saved Trip", nameCn = null)) }
+        val trips = application.container.tourRepository
+        kotlinx.coroutines.runBlocking { trips.save(trip) }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                awaitHome()
+                openMenu(HomeCopy.MENU_TRIPS)
+                clickResult(trip.anime.name)
+                composeRule.onNodeWithTag(TestTags.TRIP_DELETE).assertIsDisplayed()
+                val close = requireNotNull(
+                    composeRule.onNodeWithTag(TestTags.SHEET_CLOSE).fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+                )
+                composeRule.runOnUiThread { close(); close() }
+                awaitShell()
+                assertLayer(TripsCopy.TITLE)
+
+                clickResult(trip.anime.name)
+                composeRule.onNodeWithTag(TestTags.TRIP_DELETE).performClick()
+                composeRule.letButtonsSettle()
+                composeRule.onNode(hasText(CommonCopy.DELETE) and hasAnyAncestor(isDialog())).performClick()
+                awaitShell()
+                assertLayer(TripsCopy.TITLE)
+                composeRule.waitUntil(timeoutMillis = 10_000) {
+                    composeRule.onAllNodesWithText(trip.anime.name).fetchSemanticsNodes().isEmpty()
+                }
+                assertNull(kotlinx.coroutines.runBlocking { trips.get(trip.id) })
+            }
+        } finally {
+            kotlinx.coroutines.runBlocking { trips.delete(trip.id) }
+        }
+    }
+
+    /** What "结束" leaves behind is the first thing on the card, and one tap opens the page where it goes on. */
+    @Test
+    fun aTripStoppedOnTheWayWaitsOnTheFirstCard() {
+        val trip = syntheticTrip("synthetic-app-shell-stopped-trip").let { it.copy(anime = it.anime.copy(name = "Synthetic Stopped Trip", nameCn = null)) }
+        val trips = application.container.tourRepository
+        val reached = NavigationProgress(
+            tourId = trip.id, completedPointIds = setOf(trip.orderedPoints.first().id), state = NavigationState.PLANNED,
+        )
+        kotlinx.coroutines.runBlocking { trips.save(trip, reached) }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                awaitHome()
+                composeRule.waitUntil(timeoutMillis = 10_000) {
+                    composeRule.onAllNodesWithText(TripsCopy.UNFINISHED, substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
+                composeRule.onNodeWithText(TripsCopy.progress(1, trip.selectedPoints.size), substring = true).assertIsDisplayed()
+                composeRule.onNodeWithText(trip.anime.name).performClick()
+                composeRule.onNodeWithText(SavedTripCopy.CONTINUE).assertIsDisplayed()
+            }
+        } finally {
+            kotlinx.coroutines.runBlocking { trips.delete(trip.id) }
+        }
+    }
+
     @Test
     fun aReplannedTripKeepsStopNumbersAndAStoppedOneLeavesHome() {
         assertFalse(AndroidLocationProvider.hasLocationPermission(application))
@@ -355,7 +423,10 @@ class AppShellInstrumentedTest {
                 composeRule.waitUntil(timeoutMillis = 10_000) {
                     composeRule.onAllNodes(stopNumber(2), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
                 }
-                composeRule.onAllNodes(stopNumber(1), useUnmergedTree = true).assertCountEquals(0)
+                // The place reached before that keeps its line and its number above the one that is left.
+                composeRule.onAllNodes(stopNumber(1), useUnmergedTree = true).assertCountEquals(1)
+                composeRule.onAllNodesWithText(NavigationCopy.STOP_DONE, useUnmergedTree = true).assertCountEquals(1)
+                composeRule.onAllNodes(stopNumber(2), useUnmergedTree = true).assertCountEquals(1)
 
                 // "结束" stops guidance; the trip waits in 我的行程, not on the home screen.
                 NavigationRuntime.set(stopped(running))
@@ -498,7 +569,9 @@ class AppShellInstrumentedTest {
 
     private fun openMenu(item: String) {
         composeRule.onNodeWithTag(TestTags.HOME_MENU).performClick()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(item).performClick()
+        composeRule.letButtonsSettle()
     }
 
     private fun chooseAppearance(label: String) {

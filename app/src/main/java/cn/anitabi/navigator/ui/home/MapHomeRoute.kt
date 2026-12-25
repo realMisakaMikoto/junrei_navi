@@ -1,12 +1,12 @@
 package cn.anitabi.navigator.ui.home
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -18,13 +18,10 @@ import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewModel
-import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.discovery.subjectSelection
 import cn.anitabi.navigator.ui.search.SearchViewModel
 import cn.anitabi.navigator.ui.trips.SavedTripsViewModel
 import kotlinx.coroutines.awaitCancellation
-
-/** Same page the settings screen links for AMap; opened only on the user's tap. */
 
 /** Connects the home screen to the shared view models. */
 @Composable
@@ -32,6 +29,7 @@ fun MapHomeRoute(
     viewModel: DiscoveryViewModel,
     selection: SearchViewModel,
     savedTrips: SavedTripsViewModel,
+    placesInNoTrip: Int,
     ongoing: OngoingTrip?,
     imagesEnabled: Boolean,
     darkTheme: Boolean,
@@ -47,9 +45,8 @@ fun MapHomeRoute(
     val selected by selection.state.collectAsStateWithLifecycle()
     val saved by savedTrips.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        viewModel.locate()
-    }
+    var locateHelp by rememberSaveable { mutableStateOf<LocateHelp?>(null) }
+    val locate = rememberLocateAction(onHelp = { locateHelp = it }, onLocate = { viewModel.locate() })
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner, state.listMode) {
         if (state.listMode) {
@@ -69,26 +66,39 @@ fun MapHomeRoute(
     val panel = state.panel.current
     LaunchedEffect(panel) {
         when (panel) {
-            DiscoveryPanel.Trips -> savedTrips.refresh()
+            DiscoveryPanel.Trips -> if (savedTrips.state.value.failed) savedTrips.refresh()
             // A list-only work is not kept across process death; its card has nothing to show.
             is DiscoveryPanel.RemoteWork -> if (panel.subjectId !in selection.state.value.remoteWorks) viewModel.backPanel()
             else -> Unit
         }
     }
-    LaunchedEffect(Unit) { if (!savedTrips.state.value.loaded) savedTrips.refresh() }
+    LaunchedEffect(savedTrips, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { savedTrips.follow() }
+    }
 
     val snapshot = state.data.snapshot
+    val workOnMap = workNowOnMap(panel, selected.remoteWorks, snapshot)
+    LaunchedEffect(workOnMap) {
+        if (workOnMap != null) {
+            viewModel.backPanel()
+            viewModel.openSubject(workOnMap)
+        }
+    }
     val togglePoint: (DiscoveryPoint) -> Unit = { point ->
         snapshot?.subjects?.find { it.id == point.subjectId }?.let { subject ->
             selection.toggleDiscoveryPoint(subject.anime, point.toPilgrimagePoint().copy(id = point.rawId))
         }
     }
-    val actions = remember(viewModel, selection, savedTrips, snapshot, selected, onPlan, onSavedTrip, onResumeNavigation, onSettings, onImagesEnabled) {
+    val actions = remember(
+        viewModel, selection, savedTrips, snapshot, selected, locate, onPlan, onSavedTrip, onResumeNavigation, onSettings, onImagesEnabled,
+    ) {
         HomeActions(
             onDetent = viewModel::setDetent,
-            onPanelPresentation = viewModel::rememberPanel,
+            onPanelPresentation = { key, reported ->
+                viewModel.rememberPanel(key, viewModel.state.value.panel.withListPosition(key, reported))
+            },
             onBack = viewModel::backPanel,
-            onOpenSearch = viewModel::openSearch,
+            onOpenSearch = { selection.startSearch(); viewModel.openSearch() },
             onQuery = selection::updateQuery,
             onSearchBangumi = selection::search,
             onBangumiWork = { anime ->
@@ -108,7 +118,8 @@ fun MapHomeRoute(
             onOverlap = viewModel::openOverlap,
             onCity = viewModel::openCity,
             onTogglePoint = togglePoint,
-            onRemoveSelected = selection::togglePoint,
+            // Tapped twice before the list is drawn again, the cross still takes the place out.
+            onRemoveSelected = { selection.removeSelections(setOf(it)) },
             onToggleRemotePoint = selection::toggleDiscoveryPoint,
             onAddAll = { id ->
                 val data = snapshot?.subjectSelection(id)
@@ -122,6 +133,11 @@ fun MapHomeRoute(
                 if (data != null && missing.isNotEmpty()) selection.addSelections(missing.map { data.anime to it })
                 missing.size
             },
+            onRemoveAll = { id ->
+                val chosen = chosenPointIds(id, selected.selectedPointIds)
+                if (chosen.isNotEmpty()) selection.removeSelections(chosen)
+                chosen.size
+            },
             onFitSubject = { id -> snapshot?.subjects?.find { it.id == id }?.let { viewModel.fitAll(it.pointIds.toSet()) } },
             onGroupByEpisode = viewModel::setGroupByEpisode,
             onRetryDetails = viewModel::retrySubjectDetails,
@@ -134,21 +150,15 @@ fun MapHomeRoute(
             onRetrySavedTrips = savedTrips::refresh,
             onResumeNavigation = onResumeNavigation,
             onSettings = onSettings,
-            onLocate = {
-                if (AndroidLocationProvider.hasLocationPermission(context)) viewModel.locate()
-                else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-            },
+            onLocate = locate,
             onResetBearing = viewModel::resetBearing,
             onImagesEnabled = onImagesEnabled,
             onRetryMap = viewModel::retryMap,
             onRefresh = viewModel::refresh,
             onMessageShown = viewModel::clearMessage,
+            onSelectionMessageShown = selection::clearMessage,
             onCameraChanged = viewModel::cameraChanged,
-            onManualMove = {
-                viewModel.manualMove()
-                // Dragging the map tucks the card away, as other map apps do.
-                if (viewModel.state.value.panel.presentation.detent == PanelDetent.HALF) viewModel.collapseCurrent()
-            },
+            onManualMove = viewModel::manualMove,
             onMapUnavailable = viewModel::mapUnavailable,
             onMapDetached = viewModel::mapDetached,
             onCameraCommandApplied = viewModel::cameraCommandApplied,
@@ -162,6 +172,7 @@ fun MapHomeRoute(
             search = search,
             selection = selected,
             saved = saved,
+            placesInNoTrip = placesInNoTrip,
             ongoing = ongoing,
             imagesEnabled = imagesEnabled,
             darkTheme = darkTheme,
@@ -170,4 +181,14 @@ fun MapHomeRoute(
         actions = actions,
     )
     AmapLocationConsentPrompt()
+    locateHelp?.let { help ->
+        LocateHelpPrompt(
+            help,
+            onSolved = {
+                locateHelp = null
+                locate()
+            },
+            onDismiss = { locateHelp = null },
+        )
+    }
 }

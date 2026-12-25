@@ -6,6 +6,8 @@ import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.routing.BackendTransitJourneyProvider
+import cn.anitabi.navigator.core.routing.TransitJourneyQuery
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.backend.BackendRouteResponse
 import cn.anitabi.navigator.security.KeyService
@@ -118,6 +120,25 @@ class DirectRoutesApiTest {
         assertEquals(listOf("google ride"), asked)
         ride = json("{}")
         assertThrows(ApiException.NoRoute::class.java) { transit(MapProvider.GOOGLE, MapProvider.GOOGLE, 5_000) }
+    }
+
+    @Test
+    fun `a walk with turns is one leg with the user's own key too, whatever a turn leaves out`() {
+        ride = json(
+            """{"routes":[{"legs":[{"steps":[
+            {"travelMode":"WALK","distanceMeters":60,"staticDuration":"50s","navigationInstruction":{"instructions":"向北走"}},
+            {"travelMode":"WALK","navigationInstruction":{"instructions":"右转"}},
+            {"travelMode":"WALK","distanceMeters":340,"staticDuration":"270s","navigationInstruction":{"instructions":"左转"}},
+            {"travelMode":"TRANSIT"}]}]}]}""",
+        )
+        val far = GeoPoint(ORIGIN.latitude + 0.1, ORIGIN.longitude)
+        val legs = runBlocking {
+            BackendTransitJourneyProvider(api()).journey(ORIGIN, far, TransitJourneyQuery(departureTime = "2026-08-10T01:00:00Z")).legs
+        }
+
+        assertEquals(listOf(TravelMode.WALK to 3, TravelMode.TRANSIT to 1), legs.map { it.mode to it.steps.size })
+        assertEquals(400.0 to 320.0, legs.first().distanceMeters to legs.first().durationSeconds)
+        assertEquals(listOf("向北走", "右转", "左转"), legs.first().steps.map { it.instruction })
     }
 
     @Test

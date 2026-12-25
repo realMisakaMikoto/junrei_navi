@@ -45,6 +45,10 @@ class StoredTourV2Test {
         val stored = StoredTourV2.from(replanned, NavigationProgress(replanned.id, completedPointIds = setOf("s", "a")))
 
         assertEquals(listOf("s", "a", "c", "d"), stored.toUnresolvedPlan().orderedPoints.map(PilgrimagePoint::id))
+        // They stand in the order they were reached in, not in the one they were chosen in.
+        val other = stored.copy(completedPointIds = linkedSetOf("a", "s"))
+        val reread = json.decodeFromString(StoredTourV2.serializer(), json.encodeToString(other))
+        assertEquals(listOf("a", "s", "c", "d"), reread.toUnresolvedPlan().orderedPoints.map(PilgrimagePoint::id))
     }
 
     @Test

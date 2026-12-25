@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark signs on the system bars, for as long as the theme and not the app draws them. -->
+    <bool name="window_is_light">true</bool>
+</resources>

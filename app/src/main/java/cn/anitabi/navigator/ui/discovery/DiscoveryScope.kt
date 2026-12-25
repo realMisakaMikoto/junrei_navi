@@ -41,14 +41,15 @@ internal fun openWork(stack: List<DiscoveryPanel>): Long? {
 
 /**
  * The works to show for a card [stack]: the pinned ones, the open one and its series. An open
- * place brings its own work along, so it can always be seen. [knownIds] are the works that have
- * places; one that has none, or is gone, limits nothing.
+ * place brings its own work along, so it can always be seen, and so do the [overlapIds] while their
+ * list is open. [knownIds] are the works that have places; one that has none, or is gone, limits nothing.
  */
 internal fun discoveryScope(
     stack: List<DiscoveryPanel>,
     pinned: Collection<Long>,
     series: DiscoverySeries?,
     knownIds: Set<Long>,
+    overlapIds: List<String> = emptyList(),
     subjectOfPoint: (String) -> Long?,
 ): DiscoveryScope {
     val pinnedIds = pinned.filterTo(linkedSetOf()) { it in knownIds }
@@ -56,8 +57,12 @@ internal fun discoveryScope(
     val ofSeries = series?.takeIf { it.subjectId == openId }?.members.orEmpty().filter { it in knownIds }
     val chosen = pinnedIds + listOfNotNull(openId) + ofSeries
     if (chosen.isEmpty()) return DiscoveryScope()
-    val place = (stack.lastOrNull() as? DiscoveryPanel.Point)?.let { subjectOfPoint(it.pointId) }
-    return DiscoveryScope(openId, chosen + listOfNotNull(place), pinnedIds)
+    val places = when (val top = stack.lastOrNull()) {
+        is DiscoveryPanel.Point -> listOf(top.pointId)
+        DiscoveryPanel.Overlap -> overlapIds
+        else -> emptyList()
+    }
+    return DiscoveryScope(openId, chosen + places.mapNotNull(subjectOfPoint), pinnedIds)
 }
 
 /** This state with the works to show worked out again from its card, pins and series. */
@@ -67,6 +72,7 @@ internal fun DiscoveryUiState.rescoped(): DiscoveryUiState = copy(
         pinned = pinnedSubjectIds,
         series = series,
         knownIds = data.snapshot?.placedSubjectIds().orEmpty(),
+        overlapIds = overlapIds,
         subjectOfPoint = { pointsById[it]?.subjectId },
     ),
 )

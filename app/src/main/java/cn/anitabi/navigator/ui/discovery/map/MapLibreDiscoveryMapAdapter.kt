@@ -10,6 +10,7 @@ import cn.anitabi.navigator.navigation.normalizePhoneHeading
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.map.ACCURACY_HALO_OPACITY
 import cn.anitabi.navigator.ui.map.LocalTileServer
+import cn.anitabi.navigator.ui.map.MAX_FRAME_ZOOM
 import cn.anitabi.navigator.ui.map.RingVertex
 import cn.anitabi.navigator.ui.map.accuracyHalo
 import cn.anitabi.navigator.ui.map.busiestLongitudeSpan
@@ -89,8 +90,20 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
     private var halo = HaloEntry(null, 0f, discoveryUserLocationColor(dark = false))
     private var outline: OutlineEntry? = null
     private var flushPosted = false
+    private var layout: DiscoveryMapLayout? = null
     private var contentPadding = DoubleArray(4)
     private val removeListeners = ArrayList<() -> Unit>()
+
+    /**
+     * The style while it can take changes. Between two styles, as on a theme switch, it cannot, and
+     * asking it would fail; [attach] then puts everything onto the new one.
+     */
+    private val readyStyle: Style? get() = style?.takeIf { it.isFullyLoaded }
+
+    init {
+        // This map is only ever looked at from above, and nothing on it would lay a tilted one flat again.
+        map.uiSettings.isTiltGesturesEnabled = false
+    }
 
     override val maxZoom: Float get() = map.maxZoomLevel.toFloat() + ZOOM_OFFSET
     override val minZoom: Float get() = map.minZoomLevel.toFloat() + ZOOM_OFFSET
@@ -125,7 +138,6 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
     }
 
     override fun displayCoordinate(id: String, source: GeoPoint): GeoPoint = source
-    override fun sourceCoordinate(display: GeoPoint): GeoPoint = display
     override fun trimCoordinates(ids: Set<String>) = Unit
 
     override fun project(displayCoordinate: GeoPoint): ScreenPoint =
@@ -146,14 +158,25 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
             it.bearing.toFloat(), it.tilt.toFloat())
     }
 
+    /**
+     * The camera looks at the centre of the content. When only the card has changed, that centre is
+     * another place on the same picture, so the camera is told that place along with the new padding
+     * and nothing on screen moves. A view of another size keeps the place it was looking at.
+     */
     override fun configure(dark: Boolean, padding: DiscoveryMapPadding, width: Int, height: Int) {
         val content = padding.content(width, height)
+        val sameSize = layout?.let { it.width == width && it.height == height } == true
+        val centre = if (sameSize) map.projection.fromScreenLocation(PointF(content.center.x, content.center.y)) else null
+        layout = DiscoveryMapLayout(padding, width, height)
         contentPadding = doubleArrayOf(content.left.toDouble(), content.top.toDouble(),
             (width - content.right).toDouble(), (height - content.bottom).toDouble())
-        map.moveCamera(CameraUpdateFactory.paddingTo(contentPadding))
+        map.moveCamera(CameraUpdateFactory.newCameraPosition(
+            CameraPosition.Builder(map.cameraPosition).target(centre ?: map.cameraPosition.target).padding(contentPadding).build(),
+        ))
         // Attribution stays above the card, inside the part of the map left visible.
-        map.uiSettings.setAttributionMargins(content.left.toInt() + ATTRIBUTION_MARGIN_PX, 0, 0,
-            (height - content.bottom).toInt() + ATTRIBUTION_MARGIN_PX)
+        val free = padding.free(width, height)
+        map.uiSettings.setAttributionMargins(free.left.toInt() + ATTRIBUTION_MARGIN_PX, 0, 0,
+            (height - free.bottom).toInt() + ATTRIBUTION_MARGIN_PX)
     }
 
     override fun listen(
@@ -196,10 +219,10 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
     override fun addDotOverlay(source: DiscoveryDotSource, zIndex: Float, onTile: () -> Unit): DiscoveryDotOverlay {
         val entry = DotEntry(LocalTileServer.register({ x, y, zoom -> source.tile(x, y, zoom) }, onTile), zIndex, source.strokeColor)
         dots += entry
-        style?.let { installDots(it, entry) }
+        readyStyle?.let { installDots(it, entry) }
         return DiscoveryDotOverlay {
             dots.remove(entry)
-            style?.let { loaded ->
+            readyStyle?.let { loaded ->
                 runCatching { loaded.removeLayer(dotLayerId(entry)) }
                 runCatching { loaded.removeSource(dotLayerId(entry)) }
             }
@@ -211,7 +234,7 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         val imageId = "$MARKER_IMAGE_PREFIX$id"
         if (markerImages[imageId] !== icon.bitmap) {
             markerImages[imageId] = icon.bitmap
-            style?.addImage(imageId, icon.bitmap)
+            readyStyle?.addImage(imageId, icon.bitmap)
         }
         markers[id] = MarkerEntry(coordinate, imageId, anchorOffset(icon), if (selected) 2f else 1f)
         scheduleFlush()
@@ -222,7 +245,7 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         markerImages.remove(entry.imageId)
         scheduleFlush()
         // The image goes once the source no longer names it.
-        handler.post { if (entry.imageId !in markerImages) runCatching { style?.removeImage(entry.imageId) } }
+        handler.post { if (entry.imageId !in markerImages) runCatching { readyStyle?.removeImage(entry.imageId) } }
     }
 
     override fun setUserLocation(
@@ -242,7 +265,7 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         if (userImage?.first != look) {
             val bitmap = discoveryUserLocationArtwork(look).bitmap
             userImage = look to bitmap
-            style?.addImage(USER_IMAGE, bitmap)
+            readyStyle?.addImage(USER_IMAGE, bitmap)
         }
         user = UserEntry(displayCoordinate, USER_IMAGE, heading ?: 0f)
         flushUser()
@@ -258,9 +281,10 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         flushOutline()
     }
 
+    /** A view kept from when this map could still be tilted comes back flat. */
     override fun restore(position: DiscoveryCameraPosition, onSettled: () -> Unit) {
         map.moveCamera(CameraUpdateFactory.newCameraPosition(
-            cameraAt(position.center.latLng(), position.zoom, position.bearing.toDouble(), position.tilt.toDouble()),
+            cameraAt(position.center.latLng(), position.zoom, position.bearing.toDouble(), tilt = 0.0),
         ))
         onSettled()
     }
@@ -299,9 +323,8 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
     private fun moveToFit(bounds: LatLngBounds, insets: IntArray) {
         val fitted = map.getCameraForLatLngBounds(bounds, insets, 0.0, 0.0) ?: return
         val target = fitted.target ?: return
-        map.moveCamera(CameraUpdateFactory.newCameraPosition(
-            cameraAt(target, fitted.zoom.toFloat() + ZOOM_OFFSET, bearing = 0.0, tilt = 0.0),
-        ))
+        val zoom = fitted.zoom.coerceAtMost(MAX_FRAME_ZOOM).toFloat() + ZOOM_OFFSET
+        map.moveCamera(CameraUpdateFactory.newCameraPosition(cameraAt(target, zoom, bearing = 0.0, tilt = 0.0)))
     }
 
     /** Degrees of longitude that [pixels] cover at the current zoom; a whole turn when unmeasurable. */
@@ -343,7 +366,7 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         removeListeners.clear()
         handler.removeCallbacksAndMessages(null)
         dots.forEach { LocalTileServer.unregister(it.tileId) }
-        style?.takeIf { it.isFullyLoaded }?.let { loaded ->
+        readyStyle?.let { loaded ->
             runCatching {
                 dots.forEach { loaded.removeLayer(dotLayerId(it)); loaded.removeSource(dotLayerId(it)) }
                 loaded.removeLayer(MARKER_LAYER)
@@ -422,7 +445,7 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
     }
 
     private fun flushMarkers() {
-        val source = style?.getSourceAs<GeoJsonSource>(MARKER_SOURCE) ?: return
+        val source = readyStyle?.getSourceAs<GeoJsonSource>(MARKER_SOURCE) ?: return
         source.setGeoJson(FeatureCollection.fromFeatures(markers.map { (id, entry) ->
             Feature.fromGeometry(entry.coordinate.point()).apply {
                 addStringProperty("id", id)
@@ -434,7 +457,7 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
     }
 
     private fun flushUser() {
-        val source = style?.getSourceAs<GeoJsonSource>(USER_SOURCE) ?: return
+        val source = readyStyle?.getSourceAs<GeoJsonSource>(USER_SOURCE) ?: return
         val current = user
         source.setGeoJson(FeatureCollection.fromFeatures(listOfNotNull(current?.let {
             Feature.fromGeometry(it.coordinate.point()).apply {
@@ -445,14 +468,14 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
     }
 
     private fun flushHalo() {
-        val loaded = style ?: return
+        val loaded = readyStyle ?: return
         val current = halo
         loaded.getLayerAs<FillLayer>(USER_HALO_LAYER)?.setProperties(fillColor(current.color))
         loaded.getSourceAs<GeoJsonSource>(USER_HALO_SOURCE)?.setGeoJson(accuracyHalo(current.center, current.radiusMeters))
     }
 
     private fun flushOutline() {
-        val loaded = style ?: return
+        val loaded = readyStyle ?: return
         val current = outline
         val veil = loaded.getLayerAs<FillLayer>(VEIL_LAYER)
         val casing = loaded.getLayerAs<LineLayer>(OUTLINE_CASING_LAYER)

@@ -11,11 +11,10 @@ import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExternalTripTextTest {
@@ -30,8 +29,25 @@ class ExternalTripTextTest {
         assertNull(steps[NavigationState.COMPLETED])
         assertNull(steps[NavigationState.ENDED])
         assertNull(externalTripStep(progress(NavigationState.NAVIGATING).copy(isPaused = true)))
-        assertEquals(ExternalMapCopy.LEAVE_EARLY, externalTripStepLabel(progress(NavigationState.DWELLING)))
-        assertEquals(ExternalMapCopy.NEXT_LEG, externalTripStepLabel(progress(NavigationState.NEXT_STOP)))
+        assertEquals(ExternalMapCopy.LEAVE_EARLY, externalTripStepLabel(plan(), progress(NavigationState.DWELLING)))
+        assertEquals(ExternalMapCopy.NEXT_LEG, externalTripStepLabel(plan(), progress(NavigationState.NEXT_STOP)))
+        val last = progress(NavigationState.DWELLING).copy(legIndex = plan().legs.lastIndex)
+        assertEquals(CommonCopy.DONE, externalTripStepLabel(plan(), last))
+    }
+
+    /** The shade stays open after 暂停 and 继续, and closes after every other button. */
+    @Test
+    fun `whoever pauses a trip or goes on twice quickly never meets another button of the notification`() {
+        NavigationState.entries.map(::progress).filter { externalTripStep(it) != null }.forEach { running ->
+            val buttons = noticeButtons(running)
+            val whilePaused = noticeButtons(running.copy(isPaused = true))
+
+            assertEquals("${running.state}", buttons.indexOf(NoticeButton.PAUSE), whilePaused.indexOf(NoticeButton.RESUME))
+            assertEquals("${running.state}", buttons.indexOf(NoticeButton.END), whilePaused.indexOf(NoticeButton.END))
+            assertEquals("${running.state}", NoticeButton.STEP, buttons.last())
+            assertEquals("a paused trip has no step", 2, whilePaused.size)
+        }
+        assertEquals(emptyList<NoticeButton>(), noticeButtons(progress(NavigationState.COMPLETED)))
     }
 
     @Test
@@ -41,28 +57,81 @@ class ExternalTripTextTest {
         assertEquals("目标 · 一号", text.title)
         assertEquals("第 1/3 段 · 1.2 公里", text.summary)
         assertEquals("路线由 Google 地图规划", text.status)
-        assertEquals("1/3", text.legCounter)
+        assertEquals("1/3", text.ball)
         assertEquals(ExternalMapCopy.OPEN_LEG, text.step)
-        assertTrue(text.isStepEnabled)
-        assertFalse(text.canLeaveEarly)
+    }
+
+    @Test
+    fun `whoever came near and is far away again is not told that they are almost there`() {
+        val near = progress(NavigationState.ARRIVING)
+
+        listOf(20.0, 300.0).forEach { distance ->
+            val text = overlayText(plan(), near, distance)
+            assertEquals("快到 一号 了，到达后请确认", externalTripInstruction(plan(), near, distance))
+            assertEquals(ExternalMapCopy.STATUS_ARRIVING, text.status)
+            assertEquals(ExternalMapCopy.BALL_ARRIVED, text.ball)
+        }
+        // In a train or a building no position comes in, and they may be anywhere.
+        listOf(null, 380.0).forEach { distance ->
+            val text = overlayText(plan(), near, distance)
+            assertEquals("刚才到过 一号 附近，去过了请确认到达", externalTripInstruction(plan(), near, distance))
+            assertEquals(ExternalMapCopy.STATUS_WAS_NEAR, text.status)
+            assertEquals(ExternalMapCopy.BALL_CONFIRM, text.ball)
+            assertEquals("they may well have been there", ExternalMapCopy.CONFIRM_ARRIVAL, text.step)
+        }
+        assertEquals(
+            "one who never came near is still on the way",
+            "前往 一号，路线由 Google 地图规划",
+            externalTripInstruction(plan(), progress(NavigationState.NAVIGATING), targetDistanceMeters = 380.0),
+        )
     }
 
     @Test
     fun `while staying only leaving early is possible`() {
         val text = overlayText(plan(), progress(NavigationState.DWELLING), targetDistanceMeters = null)
 
-        assertEquals("第 1/3 段 · 等待定位", text.summary)
-        assertEquals(ExternalMapCopy.STAYING, text.step)
-        assertFalse(text.isStepEnabled)
-        assertTrue(text.canLeaveEarly)
+        assertEquals("第 1/3 段", text.summary)
+        assertEquals(ExternalMapCopy.STAYING, text.status)
+        assertEquals(ExternalMapCopy.LEAVE_EARLY, text.step)
+    }
+
+    @Test
+    fun `at a place the window tells no distance and waits for no position`() {
+        listOf(NavigationState.DWELLING, NavigationState.NEXT_STOP).forEach { atPlace ->
+            assertEquals("第 1/3 段", overlayText(plan(), progress(atPlace), targetDistanceMeters = 20.0).summary)
+            assertEquals("第 1/3 段", overlayText(plan(), progress(atPlace), targetDistanceMeters = null).summary)
+        }
+        assertEquals("第 1/3 段 · 等待定位", overlayText(plan(), progress(NavigationState.NAVIGATING), targetDistanceMeters = null).summary)
+        assertEquals("第 1/3 段 · 等待定位", overlayText(plan(), progress(NavigationState.ARRIVING), targetDistanceMeters = null).summary)
+    }
+
+    @Test
+    fun `without a stay the next leg follows the arrival and not the end of a stay`() {
+        val next = progress(NavigationState.NEXT_STOP)
+        val withoutStay = plan().copy(dwellMinutes = 0)
+
+        assertEquals("已到 一号，可以开始下一段", externalTripInstruction(withoutStay, next, targetDistanceMeters = null))
+        assertEquals(ExternalMapCopy.STATUS_REACHED, overlayText(withoutStay, next, targetDistanceMeters = 20.0).status)
+        val withStay = plan().copy(dwellMinutes = 15)
+        assertEquals(ExternalMapCopy.LEAVE_NOW, externalTripInstruction(withStay, next, targetDistanceMeters = null))
+        assertEquals(ExternalMapCopy.STATUS_NEXT, overlayText(withStay, next, targetDistanceMeters = 20.0).status)
+    }
+
+    @Test
+    fun `folded into the ball the window still says when the user is needed`() {
+        val balls = NavigationState.entries.associateWith { overlayText(plan(), progress(it), targetDistanceMeters = 20.0).ball }
+
+        assertEquals(ExternalMapCopy.BALL_ARRIVED, balls[NavigationState.ARRIVING])
+        assertEquals("1/3", balls[NavigationState.DWELLING])
+        assertEquals(ExternalMapCopy.BALL_LEAVE, balls[NavigationState.NEXT_STOP])
     }
 
     @Test
     fun `the way back is named after where the trip started`() {
         val back = progress(NavigationState.NAVIGATING).copy(legIndex = 2)
 
-        assertEquals("前往 出发时的位置，路线由 Google 地图规划", externalTripInstruction(plan(), back))
-        assertEquals(ExternalMapCopy.PAUSED, externalTripInstruction(plan(), back.copy(isPaused = true)))
+        assertEquals("前往 出发时的位置，路线由 Google 地图规划", externalTripInstruction(plan(), back, targetDistanceMeters = null))
+        assertEquals(ExternalMapCopy.PAUSED, externalTripInstruction(plan(), back.copy(isPaused = true), targetDistanceMeters = null))
     }
 
     @Test

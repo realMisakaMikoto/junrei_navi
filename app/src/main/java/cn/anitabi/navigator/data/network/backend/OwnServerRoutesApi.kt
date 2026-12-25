@@ -98,10 +98,14 @@ class OwnServerRoutesApi(
 }
 
 /** Follows no redirects, so that the access code goes to the server the user named and to no other. */
-fun createOwnServerHttpClient(userAgentInterceptor: UserAgentInterceptor, json: Json): ApiHttpClient = ApiHttpClient(
-    userAgentInterceptor = userAgentInterceptor,
-    json = json,
-    clientBuilder = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false),
+fun createOwnServerHttpClient(
+    userAgentInterceptor: UserAgentInterceptor,
+    json: Json,
+    builder: OkHttpClient.Builder = OkHttpClient.Builder(),
+): ApiHttpClient = createRouteServerHttpClient(
+    userAgentInterceptor,
+    json,
+    builder.followRedirects(false).followSslRedirects(false),
 )
 
 /** Says whose trouble it is. What has to do with the trip and not with the server stays as it is. */

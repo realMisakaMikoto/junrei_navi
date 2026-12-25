@@ -2,6 +2,7 @@ package cn.anitabi.navigator.navigation
 
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
@@ -11,77 +12,109 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.KeyProblem
 import cn.anitabi.navigator.data.network.OwnServerProblem
+import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
+import cn.anitabi.navigator.data.repository.StoredRoutingError
 import cn.anitabi.navigator.security.KeyService
-import cn.anitabi.navigator.ui.copy.KeyCopy
+import cn.anitabi.navigator.ui.copy.ExternalMapCopy
+import cn.anitabi.navigator.ui.copy.MessageCopy
+import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
+import cn.anitabi.navigator.ui.copy.PermissionCopy
+import cn.anitabi.navigator.ui.copy.PlannerCopy
+import cn.anitabi.navigator.ui.copy.RouteErrorCopy
+import cn.anitabi.navigator.ui.copy.keyFailureMessage
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NavigationFailureMessageTest {
     @Test
-    fun `a used up shared quota says when it comes back and that nothing is charged`() {
-        assertEquals(
-            "大家共用的路线查询次数用完了，暂时无法开始；最晚下个月初恢复，不会产生费用",
-            navigationFailureMessage(ApiException.QuotaExhausted()),
-        )
+    fun `a used up quota, a key or an own server is told as while planning`() {
+        listOf(
+            ApiException.QuotaExhausted(),
+            ApiException.QuotaExhausted(MapProvider.GOOGLE),
+            ApiException.KeyMissing(KeyService.AMAP),
+            ApiException.KeyRejected(KeyService.GOOGLE, KeyProblem.INVALID),
+            ApiException.OwnServer(OwnServerProblem.UNREACHABLE, MapProvider.GOOGLE),
+        ).forEach { failure ->
+            assertEquals(requireNotNull(keyFailureMessage(failure)), navigationFailureMessage(failure))
+        }
     }
 
     @Test
-    fun `trouble with the user's own key or server says so`() {
-        assertEquals(KeyCopy.QUOTA_GOOGLE, navigationFailureMessage(ApiException.QuotaExhausted(MapProvider.GOOGLE)))
-        assertEquals(
-            "还没有填写高德 Key，请到设置的“路线服务”里填写",
-            navigationFailureMessage(ApiException.KeyMissing(KeyService.AMAP)),
-        )
-        assertEquals(
-            "Google Key 不对或已作废，请重新粘贴",
-            navigationFailureMessage(ApiException.KeyRejected(KeyService.GOOGLE, KeyProblem.INVALID)),
-        )
-        assertEquals(
-            "连不上你的服务器，请检查网络和服务器是否在运行",
-            navigationFailureMessage(ApiException.OwnServer(OwnServerProblem.UNREACHABLE, MapProvider.GOOGLE)),
-        )
+    fun `a network error tells a phone without network from a service out of reach`() {
+        val failure = ApiException.Network(IOException("private network detail"))
+
+        assertEquals(RouteErrorCopy.NETWORK, navigationFailureMessage(failure))
+        assertEquals(RouteErrorCopy.OFFLINE, navigationFailureMessage(failure, isOffline = true))
     }
 
     @Test
-    fun `network error does not expose the exception message`() {
-        assertEquals(
-            "无法连接路线服务，请检查网络后重试",
-            navigationFailureMessage(ApiException.Network(IOException("private network detail"))),
-        )
+    fun `a look for a route went unanswered only when nobody was reached`() {
+        assertTrue(isUnanswered(ApiException.Network(IOException("TEST_ONLY"))))
+        assertTrue(isUnanswered(ApiException.OwnServer(OwnServerProblem.UNREACHABLE)))
+        val answers = listOf(ApiException.OwnServer(OwnServerProblem.UPSTREAM), ApiException.NoRoute(), ApiException.QuotaExhausted(), IllegalStateException())
+        answers.forEach { assertFalse("$it", isUnanswered(it)) }
     }
 
     @Test
     fun `upstream failure is not described as missing transit coverage`() {
+        assertEquals(RouteErrorCopy.UPSTREAM, navigationFailureMessage(ApiException.UpstreamUnavailable()))
+        assertEquals(PlannerCopy.NO_ROUTE, navigationFailureMessage(ApiException.NoRoute()))
+    }
+
+    @Test
+    fun `trouble with the position says what helps`() {
+        assertEquals(PermissionCopy.NAV_LOCATION, navigationFailureMessage(MissingLocationPermissionException()))
+        assertEquals(MessageCopy.LOCATION_OFF, navigationFailureMessage(LocationServicesDisabledException()))
+        assertEquals(NavigationMessageCopy.NO_POSITION, navigationFailureMessage(LocationUnavailableException("no provider answered")))
+    }
+
+    @Test
+    fun `what a program error says itself is never shown`() {
+        listOf(
+            IllegalStateException("There is no trip to stop"),
+            IOException("disk I/O error"),
+            NullPointerException(),
+        ).forEach { failure ->
+            assertEquals(NavigationMessageCopy.NOT_STARTED, navigationFailureMessage(failure))
+            assertEquals(NavigationMessageCopy.NOT_STARTED, navigationFailureMessage(failure, isOffline = true))
+        }
+        assertEquals(RouteErrorCopy.CHANGED, navigationFailureMessage(ConcurrentTourUpdateException()))
+    }
+
+    @Test
+    fun `a trip that is refused says why in its own words`() {
+        val refused = TripRefusedException(NavigationMessageCopy.NO_TRIP, IOException("private detail"))
+
+        assertEquals(NavigationMessageCopy.NO_TRIP, navigationFailureMessage(refused))
+    }
+
+    @Test
+    fun `a step that a full storage does not keep says so, and one called off is no failure`() {
+        val refused = assertThrows(TripRefusedException::class.java) { storingStep { throw IOException("disk I/O error") } }
+
+        assertEquals(NavigationMessageCopy.STEP_NOT_SAVED, navigationFailureMessage(refused))
+        assertThrows(CancellationException::class.java) { storingStep { throw CancellationException() } }
+        assertEquals("kept", storingStep { "kept" })
+    }
+
+    @Test
+    fun `every reason a saved trip has no map is told in the words of the planner`() {
         assertEquals(
-            "路线服务暂时不可用，请稍后再试",
-            navigationFailureMessage(ApiException.UpstreamUnavailable()),
+            listOf(
+                RouteErrorCopy.REGION_UNKNOWN,
+                RouteErrorCopy.MIXED_MAPS,
+                RouteErrorCopy.MIXED_TRANSIT,
+                RouteErrorCopy.REGION_DATA,
+            ),
+            StoredRoutingError.entries.map(::storedRoutingErrorMessage),
         )
-    }
-
-    @Test
-    fun `failed navigation becomes resumable instead of remaining in progress`() {
-        val progress = NavigationProgress(
-            tourId = "tour",
-            legIndex = 3,
-            state = NavigationState.NAVIGATING,
-            offRouteSinceEpochMillis = 123L,
-        )
-
-        val resumable = requireNotNull(resumableProgressAfterFailure(progress))
-
-        assertEquals(NavigationState.PLANNED, resumable.state)
-        assertEquals(3, resumable.legIndex)
-        assertNull(resumable.offRouteSinceEpochMillis)
-    }
-
-    @Test
-    fun `completed navigation is never reopened after a later failure`() {
-        val progress = NavigationProgress(tourId = "tour", state = NavigationState.COMPLETED)
-
-        assertNull(resumableProgressAfterFailure(progress))
     }
 
     @Test
@@ -92,14 +125,10 @@ class NavigationFailureMessageTest {
             completedPointIds = setOf("old-stop"),
             state = NavigationState.NAVIGATING,
         )
+        val shown = NavigationRuntimeState(plan = emptyPlan("old-tour"), progress = oldProgress)
 
-        assertNull(
-            resumableProgressForTourAfterFailure(
-                tourId = "new-tour",
-                engineProgress = oldProgress,
-                runtimeProgress = oldProgress,
-            ),
-        )
+        assertNull(shown.progressOf(emptyPlan("new-tour")))
+        assertEquals(oldProgress, shown.progressOf(emptyPlan("old-tour")))
     }
 
     @Test
@@ -113,7 +142,7 @@ class NavigationFailureMessageTest {
         )
 
         val result = navigationRuntimeAfterFailure(
-            previous = NavigationRuntimeState(plan = oldPlan, progress = oldProgress, isRunning = true),
+            previous = NavigationRuntimeState(plan = oldPlan, progress = oldProgress, instruction = "turn", isRunning = true),
             currentPlan = currentPlan,
             progress = null,
             message = "failed",
@@ -122,7 +151,54 @@ class NavigationFailureMessageTest {
         assertEquals(currentPlan, result.plan)
         assertNull(result.progress)
         assertEquals("failed", result.errorMessage)
+        assertEquals("the message says it once", "", result.instruction)
         assertEquals(false, result.isRunning)
+    }
+
+    @Test
+    fun `only what the user can allow or switch on leads to the settings`() {
+        assertEquals(TripNeed.LOCATION, tripNeedOf(MissingLocationPermissionException()))
+        assertEquals(TripNeed.LOCATION_SWITCH, tripNeedOf(LocationServicesDisabledException()))
+        assertEquals(TripNeed.CONTROL, tripNeedOf(TripRefusedException(ExternalMapCopy.NEED_CONTROL, need = TripNeed.CONTROL)))
+        assertNull("no satellite in sight", tripNeedOf(LocationUnavailableException("no provider answered")))
+        assertNull(tripNeedOf(TripRefusedException(NavigationMessageCopy.NO_TRIP)))
+        assertNull(tripNeedOf(IOException("disk I/O error")))
+    }
+
+    @Test
+    fun `what the trip needs is said until it is there or something else goes wrong`() {
+        val preparing = NavigationRuntimeState(plan = emptyPlan("tour"), isPreparing = true)
+
+        val refused = navigationRuntimeAfterFailure(preparing, null, null, "switch it on", TripNeed.LOCATION_SWITCH)
+        assertEquals(TripNeed.LOCATION_SWITCH, refused.needs)
+        assertFalse("nothing is looked for any more", refused.isInHand)
+        assertNull(navigationRuntimeAfterFailure(refused, null, null, "no route").needs)
+
+        assertEquals("allowed, but still switched off", refused, refused.withNeedMet(TripNeed.LOCATION))
+        val met = refused.withNeedMet(TripNeed.LOCATION_SWITCH)
+        assertNull(met.errorMessage)
+        assertNull(met.needs)
+        assertEquals("the trip still waits for the user", refused.plan, met.plan)
+        val noRoute = navigationRuntimeAfterFailure(refused, null, null, "no route")
+        assertEquals("another message is left alone", noRoute, noRoute.withNeedMet(TripNeed.LOCATION_SWITCH))
+    }
+
+    @Test
+    fun `a position that nobody renews any more is shown as an old one`() {
+        val here = GeoPoint(35.0, 139.0)
+        val plan = emptyPlan("tour")
+        val led = NavigationRuntimeState(plan = plan, isRunning = true).withFix(here, accuracyMeters = 5.0)
+        assertFalse(led.isLocationApproximate)
+
+        listOf(
+            navigationRuntimeAfterFailure(led, null, null, "the location is off"),
+            navigationRuntimeAfterForegroundPromotionFailure(led, "not now"),
+            navigationRuntimeAfterRefusedStart(led, plan, "allow it"),
+        ).forEach { waiting ->
+            assertEquals("the map still draws where it was", here, waiting.currentLocation)
+            assertTrue("but not as if the user were there now", waiting.isLocationApproximate)
+            assertFalse("until a new one comes", waiting.withFix(here, accuracyMeters = 5.0).isLocationApproximate)
+        }
     }
 
     @Test
@@ -133,7 +209,7 @@ class NavigationFailureMessageTest {
         completeNavigationCleanup(
             expectedGeneration = 1L,
             currentGeneration = { 2L },
-            persistRollback = { persisted = true },
+            beforeLeaving = { persisted = true },
             stopService = { stopped = true },
         )
 

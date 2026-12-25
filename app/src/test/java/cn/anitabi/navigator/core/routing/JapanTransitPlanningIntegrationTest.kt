@@ -139,13 +139,11 @@ class JapanTransitPlanningIntegrationTest {
             listOf(nonJapan, japan),
             listOf(japan, japan.copy(id = "tokyo-2"), nonJapan),
         ).forEach { mixedPoints ->
-            val failure = assertThrows(MixedTransitRegionException::class.java) {
+            assertThrows(MixedTransitRegionException::class.java) {
                 runBlocking {
                     planner.planTransit(transitRequest(points = mixedPoints))
                 }
             }
-
-            assertEquals(MIXED_TRANSIT_REGION_MESSAGE, failure.message)
         }
 
         assertEquals(0, road.matrixCalls)

@@ -33,6 +33,7 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.repository.StoredRoutingError
+import cn.anitabi.navigator.ui.copy.NavigationCopy
 import java.io.FileInputStream
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -113,12 +114,18 @@ class NavigationRuntimeInstrumentedTest {
                 }
             }
             assertEquals("1", shell("settings get global airplane_mode_on").trim())
-            assertNotNull(activeNavigationNotification())
+            awaitCondition("the notification did not say what is ahead") {
+                shownPlaceLine() == placeLine("Runtime Stop A", reached = 1)
+            }
             assertEquals(plan.id, ActiveNavigationStore.get(application))
             // Opening a force-stopped app also delivers the boot broadcast on Android 15 and later.
             awaitCondition("the restore entry stayed up after the trip resumed") { !isRestoreEntryShown() }
 
             sendServiceAction(NavigationService.ACTION_MANUAL_ARRIVAL)
+            // On the way there it soon says something else: offline no new times can be had for the next ride.
+            awaitCondition("the notification did not go on to the next place") {
+                shownPlaceLine() == placeLine("Runtime Stop B", reached = 2)
+            }
             awaitCondition("navigation did not advance to the second leg") {
                 NavigationRuntime.state.value.progress?.let { progress ->
                     progress.legIndex == 1 && progress.state == NavigationState.NAVIGATING &&
@@ -144,6 +151,43 @@ class NavigationRuntimeInstrumentedTest {
             assertTrue(NavigationRuntime.state.value.errorMessage == null)
         } finally {
             if (managesAirplaneMode) setAirplaneMode(false)
+            application.stopService(Intent(application, NavigationService::class.java))
+            scenario.close()
+        }
+    }
+
+    @Test
+    fun tripClosedDuringItsLastStayIsShownAsFinished() = runBlocking {
+        prepareDevice()
+        application.stopService(Intent(application, NavigationService::class.java))
+        NavigationRuntime.set(NavigationRuntimeState())
+        // Without its legs, as after a restart: the route of a trip is never stored.
+        val plan = fixturePlan(LAST_STAY_TOUR_ID).copy(legs = emptyList())
+        application.container.tourRepository.save(
+            plan,
+            NavigationProgress(
+                tourId = plan.id,
+                legIndex = 1,
+                completedPointIds = setOf(START_ID, FIRST_STOP_ID, SECOND_STOP_ID),
+                state = NavigationState.DWELLING,
+                dwellingUntilEpochMillis = System.currentTimeMillis() + 600_000L,
+            ),
+        )
+        ActiveNavigationStore.set(application, plan.id)
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            awaitCondition("the trip was not shown as finished") {
+                NavigationRuntime.state.value.let { it.plan?.id == plan.id && it.progress?.state == NavigationState.COMPLETED }
+            }
+            NavigationRuntime.state.value.let { shown ->
+                assertEquals(NavigationCopy.FINISHED, shown.instruction)
+                assertNull(shown.errorMessage)
+                assertFalse(shown.isInHand)
+            }
+            assertEquals(NavigationState.COMPLETED, application.container.tourRepository.get(plan.id)?.progress?.state)
+            assertNull(ActiveNavigationStore.get(application))
+            awaitCondition("the notification stayed after the trip was shown as finished") { activeNavigationNotification() == null }
+        } finally {
             application.stopService(Intent(application, NavigationService::class.java))
             scenario.close()
         }
@@ -279,13 +323,15 @@ class NavigationRuntimeInstrumentedTest {
 
     private fun activeNavigationNotification(): Notification? {
         val manager = application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        return manager.activeNotifications
-            .map { it.notification }
-            .firstOrNull { notification ->
-                notification.extras.getString(Notification.EXTRA_TITLE) == "巡礼手帳 · 连续导航" &&
-                    notification.flags and Notification.FLAG_ONGOING_EVENT != 0
-            }
+        return manager.activeNotifications.firstOrNull { it.id == NavigationService.NOTIFICATION_ID }?.notification
+            ?.takeIf { it.flags and Notification.FLAG_ONGOING_EVENT != 0 }
     }
+
+    private fun shownPlaceLine(): String? =
+        activeNavigationNotification()?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+
+    /** What the notification says of the way to [next] with [reached] of the three places behind. */
+    private fun placeLine(next: String, reached: Int) = "${NavigationCopy.nextStop(next)} · ${NavigationCopy.progress(reached, 3)}"
 
     private fun isRestoreEntryShown(): Boolean {
         val manager = application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -368,6 +414,7 @@ class NavigationRuntimeInstrumentedTest {
     companion object {
         private const val RECOVERY_TOUR_ID = "runtime-recovery-fixture"
         private const val SERVICE_TOUR_ID = "runtime-service-fixture"
+        private const val LAST_STAY_TOUR_ID = "runtime-last-stay-fixture"
         private const val STALE_TERMINAL_TOUR_ID = "runtime-000-stale-terminal-fixture"
         private const val AUTOMATIC_TOUR_ID = "runtime-automatic-fixture"
         private const val START_ID = "runtime-start"

@@ -160,6 +160,8 @@ data class TourPlan(
     val regionDataVersion: String? = null,
     /** Set when a map app guides this trip leg by leg; null when the app plans and guides it. */
     val externalMap: ExternalMapApp? = null,
+    /** The user put the places in this order, so nothing sorts those that are left once more. */
+    val isOrderByHand: Boolean = false,
 )
 
 @Serializable
@@ -174,4 +176,14 @@ data class NavigationProgress(
     val lastRerouteEpochMillis: Long? = null,
     val isPaused: Boolean = false,
     val pausedAtEpochMillis: Long? = null,
+    /**
+     * The user set out somewhere else than at the place the trip begins at. The way leads there as
+     * to any other place, and it counts as reached once they get there.
+     */
+    val isStartAStop: Boolean = false,
+    /**
+     * The place the trip begins at counts as reached, but no position has told yet whether the user
+     * was there. One from far away takes it back.
+     */
+    val isStartUnseen: Boolean = false,
 )

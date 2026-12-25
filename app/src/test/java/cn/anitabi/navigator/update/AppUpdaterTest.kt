@@ -62,6 +62,7 @@ class AppUpdaterTest {
     private class MemoryStore : UpdateStore {
         var saved: Pair<AppRelease, String?>? = null
         var rejection: Rejection? = null
+        var prompt: InstallPrompt? = null
         override fun latest() = saved
         override fun saveLatest(release: AppRelease?, etag: String?) {
             saved = release?.let { it to etag }
@@ -69,6 +70,13 @@ class AppUpdaterTest {
         override fun rejected() = rejection
         override fun reject(rejection: Rejection) {
             this.rejection = rejection
+        }
+        override fun clearRejection() {
+            rejection = null
+        }
+        override fun lastPrompt() = prompt
+        override fun savePrompt(prompt: InstallPrompt) {
+            this.prompt = prompt
         }
     }
 
@@ -215,6 +223,30 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun aGoodDownloadAfterABrokenOneStaysReady() {
+        source.answer = { ReleaseCheck.Latest(release(), null) }
+        downloader.failure = UpdateFailure.BROKEN_DOWNLOAD
+        val updater = updater()
+        updater.foreground()
+        assertEquals(UpdateState.Failed(UpdateFailure.BROKEN_DOWNLOAD, AppVersion(0, 4, 3)), updater.state.value)
+
+        downloader.failure = null
+        updater.onUserRequest()
+        scope.advanceUntilIdle()
+        assertTrue(updater.state.value is UpdateState.Ready)
+
+        now += AppUpdater.CHECK_INTERVAL_MS
+        updater.foreground()
+        assertTrue("the next look at GitHub: ${updater.state.value}", updater.state.value is UpdateState.Ready)
+
+        // The next start of the app, with GitHub out of reach.
+        source.answer = { throw IOException("Synthetic network failure") }
+        val restarted = updater()
+        restarted.foreground()
+        assertTrue("without GitHub: ${restarted.state.value}", restarted.state.value is UpdateState.Ready)
+    }
+
+    @Test
     fun progressIsReportedInWholePercents() {
         source.answer = { ReleaseCheck.Latest(release(), null) }
         lateinit var updater: AppUpdater
@@ -248,6 +280,78 @@ class AppUpdaterTest {
         assertEquals(apk, updater.onUserRequest())
         now += AppUpdater.PROMPT_INTERVAL_MS
         assertEquals(apk, updater.apkToPrompt(navigating = false))
+    }
+
+    @Test
+    fun aRestartDoesNotBringTheInstallerUpAgainTooSoon() {
+        source.answer = { ReleaseCheck.Latest(release(), null) }
+        val first = updater()
+        first.foreground()
+        assertTrue(first.apkToPrompt(navigating = false)!!.isFile)
+        // The user says no and opens the app again: the APK is still there and nothing asks.
+        now += AppUpdater.PROMPT_INTERVAL_MS - 1
+        val second = updater()
+        second.foreground()
+        assertTrue(second.state.value is UpdateState.Ready)
+        assertNull(second.apkToPrompt(navigating = false))
+        // The settings row installs whenever it is tapped.
+        assertTrue(second.onUserRequest()!!.isFile)
+        now += AppUpdater.PROMPT_INTERVAL_MS
+        val third = updater()
+        third.foreground()
+        assertTrue(third.apkToPrompt(navigating = false)!!.isFile)
+    }
+
+    @Test
+    fun aNewerReleaseMayAskAtOnce() {
+        source.answer = { ReleaseCheck.Latest(release(), null) }
+        val updater = updater()
+        updater.foreground()
+        updater.apkToPrompt(navigating = false)
+        source.answer = { ReleaseCheck.Latest(release(AppVersion(0, 4, 4), "c".repeat(64)), null) }
+        now += AppUpdater.CHECK_INTERVAL_MS
+        updater.foreground()
+        assertTrue(updater.apkToPrompt(navigating = false)!!.isFile)
+        assertNull(updater.apkToPrompt(navigating = false))
+    }
+
+    @Test
+    fun aClockSetBackHoldsUpNeitherTheCheckNorTheInstaller() {
+        source.answer = { ReleaseCheck.Latest(release(), null) }
+        val updater = updater()
+        updater.foreground()
+        updater.apkToPrompt(navigating = false)
+        now -= 24 * 60 * 60 * 1000L
+        updater.foreground()
+        assertEquals(2, source.etags.size)
+        assertTrue(updater.apkToPrompt(navigating = false)!!.isFile)
+    }
+
+    @Test
+    fun anUpdateTheUserAskedForOpensAsSoonAsItIsThere() {
+        source.answer = { ReleaseCheck.Latest(release(), null) }
+        val updater = updater()
+        updater.foreground()
+        updater.apkToPrompt(navigating = false)
+        // The installer did not open. Tapping the row looks for the APK again, and then it is tried again.
+        updater.onInstallerUnavailable()
+        assertNull(updater.onUserRequest())
+        scope.advanceUntilIdle()
+        assertTrue(updater.apkToPrompt(navigating = false)!!.isFile)
+        assertNull(updater.apkToPrompt(navigating = false))
+    }
+
+    @Test
+    fun aTapDuringTheAutomaticDownloadCountsAsAsking() {
+        source.answer = { ReleaseCheck.Latest(release(), null) }
+        val earlier = updater()
+        earlier.foreground()
+        earlier.apkToPrompt(navigating = false)
+        val updater = updater()
+        updater.onForeground()
+        assertNull(updater.onUserRequest())
+        scope.advanceUntilIdle()
+        assertTrue(updater.apkToPrompt(navigating = false)!!.isFile)
     }
 
     @Test

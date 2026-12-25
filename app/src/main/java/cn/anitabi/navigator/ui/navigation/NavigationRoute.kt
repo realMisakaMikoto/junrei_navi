@@ -16,24 +16,29 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.navigation.NavigationViewModel
+import cn.anitabi.navigator.navigation.endedExternalTrips
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
@@ -42,13 +47,15 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.map.RouteMap
-import cn.anitabi.navigator.ui.settings.openBackgroundSettings
-import cn.anitabi.navigator.ui.map.routeMapContent
+import cn.anitabi.navigator.ui.map.tripMapContent
+import cn.anitabi.navigator.ui.planner.externalTripNeed
 import cn.anitabi.navigator.ui.planner.rememberExternalTripStarter
+import cn.anitabi.navigator.ui.settings.openBackgroundSettings
+import cn.anitabi.navigator.ui.sheet.SheetInsets
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
-
-private val WIDE_MIN_WIDTH = 840.dp
+import cn.anitabi.navigator.ui.sheet.isSidePanel
+import kotlinx.coroutines.delay
 
 @Composable
 fun NavigationRoute(
@@ -58,48 +65,32 @@ fun NavigationRoute(
     settings: GuidanceSettings = GuidanceSettings(),
     showBackgroundTip: Boolean = false,
     onBackgroundTipDone: () -> Unit = {},
+    classify: (GeoPoint) -> TerritoryRegion? = { null },
 ) {
-    val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val editState by viewModel.editState.collectAsStateWithLifecycle()
     val plan = state.plan
-    BackHandler { onBack(plan?.id) }
+    // The list of later places is part of this page: left open, it would lie on the page when it is next seen.
+    val leave: (String?) -> Unit = { tourId ->
+        viewModel.closeFutureEditor()
+        onBack(tourId)
+    }
+    BackHandler { leave(plan?.id) }
 
     if (plan == null) {
-        MissingNavigationState(state.errorMessage ?: NavigationCopy.NONE, onBack = { onBack(null) })
+        MissingNavigationState(state.errorMessage, onBack = { leave(null) })
         return
     }
-    val startExternalTrip = rememberExternalTripStarter(onDenied = viewModel::permissionDenied)
-    val actions = NavigationActions(
-        onBack = { onBack(plan.id) },
-        onStop = {
-            viewModel.stop()
-            onBack(plan.id)
-        },
-        onArrived = viewModel::markArrived,
-        onLeaveStop = viewModel::leaveStop,
-        onRefreshTransit = viewModel::refreshTransit,
-        onEditFuture = { viewModel.openFutureEditor(availablePoints) },
-        onUseExternalMap = { startExternalTrip(viewModel::useExternalMap) },
-        externalTrip = ExternalTripActions(
-            onStep = viewModel::handOff,
-            onPause = viewModel::pauseExternalTrip,
-            onResume = { startExternalTrip { viewModel.resume(plan) } },
-        ),
-        onOpenBackgroundSettings = {
-            onBackgroundTipDone()
-            openBackgroundSettings(context)
-            Unit
-        }.takeIf { showBackgroundTip },
-        onDismissBackgroundTip = onBackgroundTipDone,
-    )
+    // Ended in the window over the map app or in the question on top of this page, not by a button here.
+    LaunchedEffect(plan.id) { endedExternalTrips.collect { ended -> if (ended == plan.id) leave(ended) } }
+    val actions = navigationActions(viewModel, plan, state, availablePoints, { leave(plan.id) }, showBackgroundTip, onBackgroundTipDone)
     val isOnTheRoad = navigationKind(plan, state) == NavigationKind.ROAD && state.isRunning
     if (isOnTheRoad) KeepScreenOn()
-    NavigationScreen(plan, state, actions, settings = settings) { kind, padding, map ->
+    NavigationScreen(plan, state, actions, settings = settings, classify = classify) { kind, padding, map ->
         NavigationBackground(plan, state, kind, padding, map, settings.isHeadingUp)
     }
 
-    if (editState.isOpen) {
+    if (editState.isOpen && editState.tourId == plan.id) {
         FutureStopsEditor(
             state = editState,
             onDismiss = viewModel::closeFutureEditor,
@@ -109,6 +100,48 @@ fun NavigationRoute(
             onSave = viewModel::saveFuturePoints,
         )
     }
+}
+
+/** What the card can ask [viewModel] for. Ending the trip leaves the page as well. */
+@Composable
+private fun navigationActions(
+    viewModel: NavigationViewModel,
+    plan: TourPlan,
+    state: NavigationRuntimeState,
+    availablePoints: List<PilgrimagePoint>,
+    leave: () -> Unit,
+    showBackgroundTip: Boolean,
+    onBackgroundTipDone: () -> Unit,
+): NavigationActions {
+    val context = LocalContext.current
+    val sayWhatIsMissing: (String) -> Unit = { message -> viewModel.permissionDenied(message, externalTripNeed(context)) }
+    val switchToMapApp = rememberExternalTripStarter(plan.id, onStart = viewModel::useExternalMap, onDenied = sayWhatIsMissing)
+    val goOnInMapApp = rememberExternalTripStarter(plan.id, onStart = { viewModel.resume(plan) }, onDenied = sayWhatIsMissing)
+    val canEditLaterStops = remember(plan, state.progress, availablePoints) { canEditLaterStops(state, availablePoints) }
+    return NavigationActions(
+        onBack = leave,
+        onStop = {
+            viewModel.stop()
+            leave()
+        },
+        onResume = rememberGoOn(viewModel, plan, state.needs),
+        onArrived = viewModel::markArrived,
+        onLeaveStop = viewModel::leaveStop,
+        onRefreshTransit = viewModel::refreshTransit,
+        onEditFuture = { viewModel.openFutureEditor(availablePoints) }.takeIf { canEditLaterStops },
+        onUseExternalMap = switchToMapApp,
+        externalTrip = ExternalTripActions(
+            onStep = viewModel::handOff,
+            onPause = viewModel::pauseExternalTrip,
+            onResume = goOnInMapApp,
+        ),
+        onOpenBackgroundSettings = {
+            onBackgroundTipDone()
+            openBackgroundSettings(context)
+            Unit
+        }.takeIf { showBackgroundTip },
+        onDismissBackgroundTip = onBackgroundTipDone,
+    )
 }
 
 /** Nobody can tap a dark screen awake at every corner. Only while turns are told: a ride or a stay can take an hour. */
@@ -122,8 +155,9 @@ private fun KeepScreenOn() {
 }
 
 /**
- * Map with one card on top and what to do next above it. [background] draws behind them with
- * the room they take as padding; tests pass a plain box so no map is created.
+ * Map with one card on top and what to do next above it. [classify] tells in which region a place
+ * lies, so that the times are those of the places. [background] draws behind both with the room
+ * they take as padding; tests pass a plain box so no map is created.
  */
 @Composable
 internal fun NavigationScreen(
@@ -132,33 +166,46 @@ internal fun NavigationScreen(
     actions: NavigationActions,
     modifier: Modifier = Modifier,
     settings: GuidanceSettings = GuidanceSettings(),
+    classify: (GeoPoint) -> TerritoryRegion? = { null },
     background: @Composable BoxScope.(NavigationKind, PaddingValues, GuidanceMapState) -> Unit = { _, _, _ -> },
 ) {
     val kind = navigationKind(plan, state)
-    // What the user chose for the card while on the way is not meant for the news after it.
-    val detents = remember(plan.id) { mutableStateMapOf<Pair<NavigationKind, Boolean>, PanelDetent>() }
-    val detentKey = kind to state.isRunning
-    val map = remember(plan.id, kind, state.isRunning) { GuidanceMapState(initialView(kind, state.isRunning)) }
+    val detents = rememberCardDetents(plan.id)
+    val map = rememberGuidanceMap(plan.id, kind, state.isInHand)
     var bannerHeight by remember { mutableStateOf(0.dp) }
+    val zone = remember(plan, headedForId(plan, state), activeLegIndex(plan, state), classify) { placeZone(plan, state, classify) }
+    val clock = remember(zone) { PlaceClock(zone) }
+    val shown = remember(plan, zone) { plan.withRideZones(zone) }
+    val meantNow = actionsMeantNow(plan, state, actions)
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val wide = maxWidth >= WIDE_MIN_WIDTH || maxWidth > maxHeight
-        val slots = navigationSlots(plan, state, actions, showTransit = hasTransitJourney(plan))
+        val wide = isSidePanel(maxWidth, maxHeight)
+        val isInMapApp = plan.externalMap != null && !state.isTripOver
+        val isLow = isTooLowForFooter(maxHeight, LocalDensity.current.fontScale, isInMapApp)
+        val moment = cardMoment(kind, state.isInHand, isLow)
+        val detent = detents[moment] ?: defaultDetent(kind, state.isInHand, isLow)
+        val slots = navigationSlots(
+            shown, state, meantNow, showTransit = hasTransitJourney(plan), clock, cardPlace(wide, maxHeight),
+            lowHeight = maxHeight.takeIf { isLow },
+            isBannerCovered = !wide && detent == PanelDetent.EXPANDED,
+        )
         SheetScaffold(
-            detent = detents[detentKey] ?: defaultDetent(kind, state.isRunning),
-            onDetentChange = { detents[detentKey] = it },
+            detent = detent,
+            onDetentChange = { detents[moment] = it },
             mediumRatio = SheetRatios.of(kind.key),
             wide = wide,
             layerKey = kind.key,
-            background = { insets ->
-                background(kind, PaddingValues(start = insets.start, top = bannerHeight, bottom = insets.settledBottom), map)
-            },
-            overlay = { insets -> NavigationOverlay(plan, state, kind, map, settings, insets, wide) { bannerHeight = it } },
+            background = { insets -> background(kind, guidanceMapPadding(insets, bannerHeight), map) },
+            overlay = { insets -> NavigationOverlay(shown, state, kind, map, settings, insets, wide) { bannerHeight = it } },
             header = slots.header,
             body = slots.body,
             footer = slots.footer,
         )
     }
 }
+
+/** The part of the map that something covers: the card, the banner, and on its side the bars of the phone. */
+internal fun guidanceMapPadding(insets: SheetInsets, bannerHeight: Dp): PaddingValues =
+    PaddingValues(start = insets.start, top = bannerHeight, end = insets.end, bottom = insets.settledBottom)
 
 /**
  * Every tour that has a route shows it on the route map, with the card and the banner as padding
@@ -178,12 +225,12 @@ private fun NavigationBackground(
         NavigationKind.RECOVER -> Box(Modifier.fillMaxSize().background(LocalAppColors.current.surfaceMuted))
         NavigationKind.ROAD, NavigationKind.TRANSIT, NavigationKind.AT_STOP, NavigationKind.EXTERNAL -> {
             val completed = state.progress?.completedPointIds.orEmpty()
-            val content = remember(plan, completed) { routeMapContent(plan, completed) }
+            val content = remember(plan, completed) { tripMapContent(plan, completed) }
             RouteMap(
                 content = content,
                 modifier = Modifier.fillMaxSize(),
                 padding = padding,
-                guidance = mapGuidance(plan, state, kind, map.view, isHeadingUp),
+                guidance = mapGuidance(plan, state, kind, map.view, isHeadingUp, map.overviewRequest),
                 onMovedByUser = { map.view = GuidanceView.FREE },
                 onBearing = { map.bearing = it },
             )
@@ -191,9 +238,22 @@ private fun NavigationBackground(
     }
 }
 
+/** How long the page waits for the trip that was under way when the app was closed. */
+private const val TRIP_LOOKUP_MILLIS = 1_000L
+
+/**
+ * The page without a trip, and in [error] why there is none. Android may close the app behind this
+ * page and open it here again. Its trip is looked for then, and until that is done nobody should read
+ * that there is none.
+ */
 @Composable
-private fun MissingNavigationState(message: String, onBack: () -> Unit) {
+internal fun MissingNavigationState(error: String?, onBack: () -> Unit) {
     val c = LocalAppColors.current
+    var hasLooked by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(TRIP_LOOKUP_MILLIS)
+        hasLooked = true
+    }
     Column(
         Modifier
             .fillMaxSize()
@@ -204,6 +264,7 @@ private fun MissingNavigationState(message: String, onBack: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val message = error ?: NavigationCopy.NONE.takeIf { hasLooked } ?: return@Column
         Text(
             message,
             color = c.ink,

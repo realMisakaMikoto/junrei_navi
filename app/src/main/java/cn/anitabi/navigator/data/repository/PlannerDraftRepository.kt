@@ -1,7 +1,10 @@
 package cn.anitabi.navigator.data.repository
 
+import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.PlannerDraft
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.withName
+import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.data.images.samePlanningPoints
 import cn.anitabi.navigator.data.images.withMissingAnitabiImage
 import java.io.File
@@ -193,10 +196,17 @@ class PlannerDraftRepository(
     }
 
     /** Fill only matching, absent display images; all planning inputs and the formal link stay intact. */
-    fun supplementPointImages(draftId: String, imagesByPointId: Map<String, String>): Boolean = synchronized(lock) {
+    fun supplementPointImages(draftId: String, imagesByPointId: Map<String, String>): Boolean =
+        supplement(draftId) { point -> point.withMissingAnitabiImage(imagesByPointId[point.id]) }
+
+    /** Places chosen before their names were loaded get them here, just as they get their pictures. */
+    fun supplementPointNames(draftId: String, namesByPointId: Map<String, String>): Boolean =
+        supplement(draftId) { point -> namesByPointId[point.id]?.let { point.copy(name = withName(point.name, it)) } ?: point }
+
+    private fun supplement(draftId: String, transform: (PilgrimagePoint) -> PilgrimagePoint): Boolean = synchronized(lock) {
         val current = state.value.draft?.takeIf { state.value.initialized && it.draftId == draftId }
             ?: return@synchronized false
-        val points = current.selectedPoints.map { point -> point.withMissingAnitabiImage(imagesByPointId[point.id]) }
+        val points = current.selectedPoints.map(transform)
         if (points != current.selectedPoints) publish(current.copy(selectedPoints = points), imageOnly = true)
         true
     }
@@ -218,9 +228,26 @@ class PlannerDraftRepository(
         true
     }
 
+    /**
+     * A saved trip was deleted. The places it was planned from are in no trip again; a draft that
+     * was only a copy of the trip goes with it.
+     */
+    suspend fun forgetTour(tourId: String) {
+        loaded.await()
+        synchronized(lock) {
+            val draft = state.value.draft ?: return
+            when (tourId) {
+                draft.sourceTourId -> publish(null)
+                draft.generatedTourId -> publish(draft.copy(generatedTourId = null))
+                else -> return
+            }
+        }
+        flush()
+    }
+
     /** Completion affects only this draft; the formal journey and navigation progress stay intact. */
     suspend fun completeGeneratedTour(tourId: String, navigationState: NavigationState): Boolean {
-        if (navigationState != NavigationState.COMPLETED && navigationState != NavigationState.ENDED) return false
+        if (!navigationState.isOver) return false
         loaded.await()
         val ownership = synchronized(lock) {
             if (state.value.draft?.generatedTourId != tourId &&
@@ -256,10 +283,6 @@ class PlannerDraftRepository(
         return incoming.copy(generatedTourId = preserved)
     }
 
-    private fun PlannerDraft.samePlanningInputs(other: PlannerDraft): Boolean =
-        selectedPoints.samePlanningPoints(other.selectedPoints) &&
-            copy(selectedPoints = other.selectedPoints, generatedTourId = null) == other.copy(generatedTourId = null)
-
     /** Also invalidates pending restores and is written even if no draft was loaded yet. */
     fun clear(draftId: String? = null) {
         synchronized(lock) {
@@ -272,8 +295,10 @@ class PlannerDraftRepository(
     private fun publish(draft: PlannerDraft?, imageOnly: Boolean = false) {
         edited = true
         pendingCompletionTourId = null
-        mutableState.value = mutableState.value.copy(draft = draft, revision = state.value.revision + 1, problem = null)
-        if (!imageOnly) ownershipRevision = mutableState.value.revision
+        val revision = state.value.revision + 1
+        // First: whoever hears of the draft on this thread asks at once whether its inputs are the same.
+        if (!imageOnly) ownershipRevision = revision
+        mutableState.value = mutableState.value.copy(draft = draft, revision = revision, problem = null)
         wakeWriter.trySend(Unit)
     }
 
@@ -311,3 +336,14 @@ class PlannerDraftRepository(
         }
     }
 }
+
+/**
+ * Whether both drafts ask for the same trip. As long as the app finds the order, it does not matter
+ * in which one the places are listed.
+ */
+internal fun PlannerDraft.samePlanningInputs(other: PlannerDraft): Boolean =
+    selectedPoints.samePlanningPoints(other.selectedPoints) && other.copy(generatedTourId = null) == copy(
+        selectedPoints = other.selectedPoints,
+        manualOrderPointIds = if (manualOrderRequested) manualOrderPointIds else other.manualOrderPointIds,
+        generatedTourId = null,
+    )

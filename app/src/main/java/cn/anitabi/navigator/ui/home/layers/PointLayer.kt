@@ -1,6 +1,8 @@
 package cn.anitabi.navigator.ui.home.layers
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -20,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -30,7 +34,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.ui.TestTags
@@ -51,50 +54,58 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.WorkDot
 import cn.anitabi.navigator.ui.design.bleed
+import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.discovery.DiscoveryImageViewer
-import cn.anitabi.navigator.ui.home.episodeNumber
+import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
+import cn.anitabi.navigator.ui.discovery.PanelPresentation
+import cn.anitabi.navigator.ui.discovery.namesakesAmong
+import cn.anitabi.navigator.ui.home.isLoadingDetailsOf
+import cn.anitabi.navigator.ui.home.placeLine
+import cn.anitabi.navigator.ui.home.sceneBadge
 import cn.anitabi.navigator.ui.theme.NumericTextStyle
 
 internal fun pointLayer(ctx: LayerContext, pointId: String): LayerSlots {
     val point = ctx.discovery.pointsById[pointId]
     val selected = pointId in ctx.selectedIds
-    return LayerSlots(
+    return ctx.slotsWithButtons(
         header = {
             SheetHeader(
-                title = point?.displayName ?: PointCopy.UNNAMED,
+                title = point?.displayName ?: ctx.missingTitle,
                 closeLabel = CommonCopy.CLOSE,
                 onClose = ctx.actions.onBack,
             )
         },
-        body = { PointBody(ctx, point) },
-        footer = point?.let {
+        buttons = point?.let {
             {
                 val modifier = Modifier.fillMaxWidth().testTag(TestTags.DISCOVERY_POINT_SELECT)
-                val toggle = { ctx.actions.onTogglePoint(point) }
+                val isMeant = hasSettledOn(selected)
+                val toggle = { if (isMeant) ctx.actions.onTogglePoint(point) }
                 if (selected) OutlineButton(PointCopy.ADDED, toggle, modifier, icon = Icons.Rounded.Check)
                 else InkButton(PointCopy.ADD, toggle, modifier, icon = Icons.Rounded.Add)
             }
         },
+        body = { buttons -> PointBody(ctx, point, buttons) },
     )
 }
 
 @Composable
-private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?) {
+private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?, buttons: LayerButtons?) {
     val d = ctx.discovery
     val actions = ctx.actions
     val c = LocalAppColors.current
-    val uriHandler = LocalUriHandler.current
     var viewer by rememberSaveable(point?.id) { mutableStateOf(false) }
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
         if (point == null) {
-            item(key = "missing") { Notice(WorkCopy.COULD_NOT_LOAD, warning = true) }
+            missingRow(ctx)
             return@LazyColumn
         }
         val subject = ctx.subjects[point.subjectId]
-        val scene = CommonCopy.episodeBadge(episodeNumber(point.episode), point.timecodeSeconds?.toInt())
-        item(key = "screenshot") {
+        val scene = sceneBadge(point)
+        buttonsRow(buttons)
+        // Before the details of the place are there nobody knows whether it has a picture.
+        if (point.imageUrl != null || point.detailsLoaded) item(key = "screenshot") {
             if (point.imageUrl != null) Screenshot(point.imageUrl, point.displayName, rowMotion(), onClick = { viewer = true })
             else Notice(PointCopy.NO_IMAGE, rowMotion())
         }
@@ -113,7 +124,7 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?) {
             }
         }
         if (!point.detailsLoaded) item(key = "details") {
-            if (point.subjectId in d.data.loadingSubjectIds) Notice(CommonCopy.LOADING, rowMotion())
+            if (d.data.isLoadingDetailsOf(point.subjectId)) Notice(CommonCopy.LOADING, rowMotion())
             else NoticeAction(WorkCopy.COULD_NOT_LOAD, CommonCopy.RETRY, { actions.onRetryDetails(point.subjectId) }, rowMotion())
         }
         point.description?.takeIf(String::isNotBlank)?.let { text ->
@@ -124,9 +135,7 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?) {
         point.source?.takeIf(String::isNotBlank)?.let { source ->
             item(key = "source") { Notice(PointCopy.source(source), rowMotion()) }
         }
-        point.sourceUrl?.let { url ->
-            item(key = "link") { TextAction(PointCopy.OPEN_LINK, { runCatching { uriHandler.openUri(url) } }, rowMotion().bleed(SCENE_LINK_BLEED)) }
-        }
+        point.sourceUrl?.let { url -> item(key = "link") { SceneLink(url, ctx.toast, rowMotion()) } }
     }
     if (viewer && point?.imageUrl != null) DiscoveryImageViewer(point.imageUrl, onClose = { viewer = false })
 }
@@ -134,9 +143,21 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?) {
 /** How far the text link reaches left, so its words start on the card's edge line like the text above it. */
 private val SCENE_LINK_BLEED = Space.m
 
+/** The way to the page the scene is from. */
+@Composable
+private fun SceneLink(url: String, toast: (String) -> Unit, modifier: Modifier) {
+    val uriHandler = LocalUriHandler.current
+    TextAction(
+        PointCopy.OPEN_LINK,
+        // A phone without a browser, or an address no app takes.
+        { if (runCatching { uriHandler.openUri(url) }.isFailure) toast(PointCopy.LINK_FAILED) },
+        modifier.bleed(SCENE_LINK_BLEED),
+    )
+}
+
 /**
  * Which work the place is from and where in it: the work's dot and name, then "EP03 08:12" in
- * even digits. The whole row opens the work.
+ * even digits, on the next line when the name needs the first one. The whole row opens the work.
  */
 @Composable
 private fun SceneRow(work: String, color: Color, scene: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -154,29 +175,42 @@ private fun SceneRow(work: String, color: Color, scene: String?, onClick: () -> 
     ) {
         WorkDot(color)
         Spacer(Modifier.width(Space.s))
-        Text(work, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (scene != null) {
-            Spacer(Modifier.width(Space.s))
-            Text(scene, style = MaterialTheme.typography.bodyMedium.merge(NumericTextStyle), color = c.inkMuted, maxLines = 1)
+        FlowRow(
+            Modifier.weight(1f).padding(vertical = Space.xxs),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(work, Modifier.padding(end = Space.s), style = MaterialTheme.typography.bodyLarge, color = c.ink)
+            if (scene != null) Text(scene, style = MaterialTheme.typography.bodyMedium.merge(NumericTextStyle), color = c.inkMuted)
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = c.inkFaint)
     }
 }
 
+/** All spots share one card. The list of another one starts at its own top, wherever the last one was left. */
+@Composable
+internal fun rememberSpotListState(d: DiscoveryUiState, onPresentation: (String, PanelPresentation) -> Unit): LazyListState =
+    key(d.overlapIds) { rememberLayerListState(d.panel.current.key, d.panel.presentation, onPresentation) }
+
+/** The card is there again after a restart, and then nobody knows its places yet. */
+internal fun spotTitle(ctx: LayerContext, knownPlaces: Int): String =
+    if (knownPlaces == 0) ctx.missingTitle else PointCopy.overlap(knownPlaces)
+
 internal fun overlapLayer(ctx: LayerContext): LayerSlots {
     val points = ctx.discovery.overlapIds.mapNotNull(ctx.discovery.pointsById::get)
+    val namesakes = namesakesAmong(points)
     return LayerSlots(
-        header = { SheetHeader(PointCopy.overlap(points.size), closeLabel = CommonCopy.CLOSE, onClose = ctx.actions.onBack) },
+        header = { SheetHeader(spotTitle(ctx, points.size), closeLabel = CommonCopy.CLOSE, onClose = ctx.actions.onBack) },
         body = {
-            val d = ctx.discovery
-            val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, ctx.actions.onPanelPresentation)
+            val listState = rememberSpotListState(ctx.discovery, ctx.actions.onPanelPresentation)
             LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
+                if (points.isEmpty()) missingRow(ctx)
                 items(points, key = { it.id }) { point ->
                     val subject = ctx.subjects[point.subjectId]
                     SpotRow(
                         id = point.id,
                         title = point.displayName,
-                        subtitle = subject?.name,
+                        subtitle = placeLine(point, namesakes, ctx.subjects),
                         imageUrl = point.imageUrl,
                         selected = point.id in ctx.selectedIds,
                         color = workColor(subject?.color, point.subjectId),

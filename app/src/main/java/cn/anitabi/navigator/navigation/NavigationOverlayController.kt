@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -31,7 +32,7 @@ internal class NavigationOverlayController(
 ) {
     private class Trip(val plan: TourPlan, val progress: NavigationProgress, val targetDistanceMeters: Double?)
 
-    private class Window(val root: FrameLayout, val params: WindowManager.LayoutParams)
+    private class Window(val root: OverlayRoot, val params: WindowManager.LayoutParams)
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val screen = NavigationOverlayScreen(context, windowManager)
@@ -48,6 +49,12 @@ internal class NavigationOverlayController(
     private var docking: ValueAnimator? = null
     private var density = screen.density
     private var fontScale = context.resources.configuration.fontScale
+
+    /** Folded and opened, the window has something else at every spot. */
+    private val formRest = TapRest()
+
+    /** The main button offers the next step as soon as one is done, or when the user comes near a place. */
+    private val stepRest = TapRest()
 
     val isShowing: Boolean get() = window != null
 
@@ -85,7 +92,7 @@ internal class NavigationOverlayController(
 
     private fun attach(): Boolean {
         val shown = layout ?: store.restore().also { layout = it }
-        val root = FrameLayout(context).apply {
+        val root = OverlayRoot(context, formRest).apply {
             elevation = screen.dp(ELEVATION_DP).toFloat()
             clipToOutline = true
             visibility = rootVisibility()
@@ -132,6 +139,7 @@ internal class NavigationOverlayController(
         val root = window?.root ?: return
         val metricsChanged = rescaleAfterDensityChange()
         val form = layout?.form ?: return
+        formRest.show(form, SystemClock.uptimeMillis())
         val palette = overlayPalette(context, settings.appearance())
         if (metricsChanged || content == null || form != builtForm || palette != builtPalette) {
             content = NavigationOverlayViews(context, screen, palette, actions).build(form, root)
@@ -140,7 +148,12 @@ internal class NavigationOverlayController(
             shownSide = null
         }
         showSide()
-        trip?.let { content?.show(overlayText(it.plan, it.progress, it.targetDistanceMeters)) }
+        trip?.let { showTrip(it) }
+    }
+
+    private fun showTrip(shown: Trip) {
+        stepRest.show(externalTripStep(shown.progress) to shown.progress.legIndex, SystemClock.uptimeMillis())
+        content?.show(overlayText(shown.plan, shown.progress, shown.targetDistanceMeters))
     }
 
     private fun showSide() {
@@ -312,10 +325,9 @@ internal class NavigationOverlayController(
 
     private val actions = object : NavigationOverlayActions {
         override fun onStep() = withTrip { plan, progress ->
-            externalTripStep(progress)?.let { openHandoff(it, plan, progress) }
+            val step = externalTripStep(progress)
+            if (step != null && stepRest.isOver(SystemClock.uptimeMillis())) openHandoff(step, plan, progress)
         }
-
-        override fun onLeaveEarly() = withTrip { plan, progress -> openHandoff(HandoffMode.NEXT, plan, progress) }
 
         override fun onPause() {
             pause()
@@ -350,5 +362,15 @@ internal class NavigationOverlayController(
     private companion object {
         const val ELEVATION_DP = 12
         const val DOCK_MILLIS = 180L
+    }
+}
+
+/** What the floating window is made in. No finger that comes down before [rest] is over gets through. */
+private class OverlayRoot(context: Context, private val rest: TapRest) : FrameLayout(context) {
+    private var isResting = false
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) isResting = !rest.isOver(event.eventTime)
+        return isResting || super.dispatchTouchEvent(event)
     }
 }

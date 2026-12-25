@@ -55,14 +55,14 @@ class TourOptimizerTest {
     }
 
     @Test
-    fun `transit recommendation uses nearest unvisited point`() {
+    fun `an open order by straight lines goes to the nearest place first`() {
         val points = listOf(
             point("far", 35.3),
             point("near", 35.1),
             point("middle", 35.2),
         )
 
-        val ordered = optimizer.recommendTransitOrder(GeoPoint(35.0, 139.0), points)
+        val ordered = optimizer.approximateGlobalOrder(GeoPoint(35.0, 139.0), points, EndPolicy.OPEN)
 
         assertEquals(listOf("near", "middle", "far"), ordered.map(PilgrimagePoint::id))
     }

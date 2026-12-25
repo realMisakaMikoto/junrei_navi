@@ -17,6 +17,8 @@ internal data class WorldPoint(val x: Double, val y: Double)
 
 /** Web Mercator stops here; both map SDKs clamp the same way. */
 private const val MAX_MERCATOR_LATITUDE = 85.05112878
+internal const val EARTH_RADIUS_METERS = 6_371_008.8
+private const val EARTH_GIRTH_METERS = 2 * PI * EARTH_RADIUS_METERS
 
 internal fun GeoPoint.toWorld(): WorldPoint {
     val latitude = Math.toRadians(latitude.coerceIn(-MAX_MERCATOR_LATITUDE, MAX_MERCATOR_LATITUDE))
@@ -41,6 +43,9 @@ internal fun WorldPoint.wrappedDx(other: WorldPoint): Double {
         else -> dx
     }
 }
+
+/** [meters] on the ground here, as a length on the Mercator plane. */
+internal fun WorldPoint.worldLength(meters: Double): Double = meters / (EARTH_GIRTH_METERS * cos(Math.toRadians(toGeo().latitude)))
 
 internal fun worldDistance(from: GeoPoint, to: GeoPoint): Double {
     val a = from.toWorld()
@@ -70,6 +75,29 @@ internal fun measuredWorldPixelsAtZoomZero(center: GeoPoint, zoom: Float, projec
     val pixels = hypot((b.x - a.x).toDouble(), (b.y - a.y).toDouble())
     if (!pixels.isFinite() || pixels < 1.0) return null
     return pixels / (spanDegrees / 360.0) / 2.0.pow(zoom.toDouble())
+}
+
+/**
+ * Where places are on a map seen flat from above, worked out instead of asked for: the SDK answers
+ * for one place at a time and on the main thread only, and a view of the whole world holds tens of
+ * thousands of them. [middle] is where the centre of [camera] is on the screen. Any thread may ask.
+ */
+internal fun flatProjector(
+    camera: DiscoveryCameraPosition,
+    middle: ScreenPoint,
+    worldPixelsAtZoomZero: Double,
+): (GeoPoint) -> ScreenPoint {
+    val origin = camera.center.toWorld()
+    val bearing = Math.toRadians(camera.bearing.toDouble())
+    val scale = worldPixels(worldPixelsAtZoomZero, camera.zoom)
+    val across = cos(bearing) * scale
+    val along = sin(bearing) * scale
+    return { place ->
+        val world = place.toWorld()
+        val dx = origin.wrappedDx(world)
+        val dy = world.y - origin.y
+        ScreenPoint((middle.x + dx * across + dy * along).toFloat(), (middle.y - dx * along + dy * across).toFloat())
+    }
 }
 
 /**

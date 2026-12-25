@@ -1,0 +1,212 @@
+package cn.anitabi.navigator.ui.discovery
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import cn.anitabi.navigator.ui.copy.ImageCopy
+import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.annotation.DelicateCoilApi
+import coil3.asImage
+import coil3.decode.DataSource
+import coil3.intercept.Interceptor
+import coil3.request.ErrorResult
+import coil3.request.ImageResult
+import coil3.request.SuccessResult
+import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/** Pictures that fail in a long list, and looking at one closely. No picture leaves the device. */
+@OptIn(DelicateCoilApi::class)
+class PictureInstrumentedTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val context = ApplicationProvider.getApplicationContext<PlatformContext>()
+    private val asked = CopyOnWriteArrayList<String>()
+
+    @Volatile
+    private var online = true
+
+    /** Red on the left, blue on the right, in the shape of this screen so that the whole picture fills it. */
+    private lateinit var picture: Bitmap
+    private lateinit var previous: ImageLoader
+    private lateinit var loader: ImageLoader
+
+    @Before
+    fun answerFromMemory() {
+        val screen = screenshot()
+        picture = Bitmap.createBitmap(screen.width / 4, screen.height / 4, Bitmap.Config.ARGB_8888)
+        screen.recycle()
+        val half = picture.width / 2f
+        Canvas(picture).run {
+            drawRect(0f, 0f, half, picture.height.toFloat(), Paint().apply { color = LEFT })
+            drawRect(half, 0f, picture.width.toFloat(), picture.height.toFloat(), Paint().apply { color = RIGHT })
+        }
+        previous = SingletonImageLoader.get(context)
+        loader = ImageLoader.Builder(context).components {
+            add(object : Interceptor {
+                override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+                    asked += chain.request.data.toString()
+                    return if (online) SuccessResult(picture.asImage(), chain.request, DataSource.MEMORY)
+                    else ErrorResult(image = null, request = chain.request, throwable = IOException("No connection"))
+                }
+            })
+        }.build()
+        SingletonImageLoader.setUnsafe(loader)
+    }
+
+    @After
+    fun restoreLoader() {
+        SingletonImageLoader.setUnsafe(previous)
+        loader.shutdown()
+    }
+
+    @Test
+    fun failedPicturesAreNotAskedForWhileScrollingAndComeBackTogetherWithOneTap() {
+        online = false
+        compose.setContent {
+            AnitabiTheme {
+                // With a clock that stands still every row waits its full time again when it comes back.
+                CompositionLocalProvider(LocalPictureFailures provides PictureFailures { 0L }) {
+                    LazyColumn(Modifier.fillMaxSize().testTag(LIST)) {
+                        items(60) { DiscoveryThumbnail(url(it), Modifier.size(64.dp)) }
+                    }
+                }
+            }
+        }
+        compose.waitUntil(5_000) { failedOnScreen() >= 3 }
+        compose.onNodeWithTag(LIST).performScrollToIndex(59)
+        compose.waitUntil(5_000) { asked.any { url(59) in it } }
+        compose.onNodeWithTag(LIST).performScrollToIndex(0)
+        compose.waitForIdle()
+        assertEquals("the row remembers", 1, asked.count { url(1) in it })
+        assertTrue(failedOnScreen() >= 3)
+
+        online = true
+        compose.onAllNodesWithContentDescription(ImageCopy.RETRY_ICON).onFirst().performClick()
+        compose.waitUntil(5_000) { failedOnScreen() == 0 }
+        assertEquals("one tap was for all of them", 2, asked.count { url(1) in it })
+    }
+
+    @Test
+    fun aDoubleTapGoesCloseToTheSpotAndBackAndNoDragShowsBlack() {
+        openViewer()
+        waitForColors(0.05f to LEFT, 0.75f to RIGHT)
+
+        compose.onNodeWithContentDescription(ImageCopy.VIEWER).performTouchInput { doubleClick(Offset(width * 0.25f, centerY)) }
+        // The middle of the picture has moved from the middle of the screen to seven eighths of it.
+        waitForColors(0.05f to LEFT, 0.75f to LEFT, 0.95f to RIGHT)
+
+        compose.onNodeWithContentDescription(ImageCopy.VIEWER).performTouchInput {
+            swipe(Offset(width * 0.2f, centerY), Offset(width * 0.9f, centerY), durationMillis = 200)
+        }
+        waitForColors(0.02f to LEFT, 0.95f to LEFT)
+        repeat(4) {
+            compose.onNodeWithContentDescription(ImageCopy.VIEWER).performTouchInput {
+                swipe(Offset(width * 0.9f, centerY), Offset(width * 0.1f, centerY), durationMillis = 200)
+            }
+        }
+        waitForColors(0.05f to RIGHT, 0.98f to RIGHT)
+
+        compose.onNodeWithContentDescription(ImageCopy.VIEWER).performTouchInput { doubleClick(center) }
+        waitForColors(0.05f to LEFT, 0.75f to RIGHT)
+    }
+
+    @Test
+    fun twoFingersEnlargeWhatIsBetweenThem() {
+        openViewer()
+        waitForColors(0.05f to LEFT, 0.75f to RIGHT)
+        compose.onNodeWithContentDescription(ImageCopy.VIEWER).performTouchInput {
+            val y = centerY
+            pinch(
+                Offset(width * 0.20f, y), Offset(width * 0.05f, y),
+                Offset(width * 0.30f, y), Offset(width * 0.45f, y),
+            )
+        }
+        waitForColors(0.05f to LEFT, 0.75f to LEFT)
+    }
+
+    @Test
+    fun aPictureThatFailedInTheViewerCanBeAskedForAgainAndTheOriginalKeepsTheSmallOneOnScreen() {
+        online = false
+        openViewer()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(ImageCopy.RETRY).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription(ImageCopy.CLOSE_VIEWER).assertIsDisplayed()
+        online = true
+        compose.onNodeWithText(ImageCopy.RETRY).performClick()
+        waitForColors(0.05f to LEFT, 0.75f to RIGHT)
+
+        online = false
+        compose.onNodeWithText(ImageCopy.FULL).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(ImageCopy.RETRY).fetchSemanticsNodes().isNotEmpty() }
+        waitForColors(0.05f to LEFT, 0.75f to RIGHT)
+        online = true
+        compose.onNodeWithText(ImageCopy.RETRY).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(ImageCopy.RETRY).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText(ImageCopy.FULL).assertDoesNotExist()
+        assertEquals(listOf(true, true, false, false), asked.map { "plan=h360" in it })
+    }
+
+    private fun openViewer() {
+        compose.setContent { AnitabiTheme { DiscoveryImageViewer(url(0)) { } } }
+        compose.waitUntil(5_000) { asked.isNotEmpty() }
+    }
+
+    private fun failedOnScreen() = compose.onAllNodesWithContentDescription(ImageCopy.RETRY_ICON).fetchSemanticsNodes().size
+
+    /** Waits until the screen shows these colors in the middle row, each at its share of the width. */
+    private fun waitForColors(vararg expected: Pair<Float, Int>) {
+        compose.waitUntil("the picture lies as expected", 5_000) {
+            val screen = screenshot()
+            try {
+                expected.all { (share, color) -> screen.getPixel((screen.width * share).toInt(), screen.height / 2) == color }
+            } finally {
+                screen.recycle()
+            }
+        }
+    }
+
+    private fun screenshot(): Bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+
+    private fun url(index: Int) = "https://image.anitabi.cn/points/synthetic-owner/picture-$index.png"
+
+    private companion object {
+        const val LIST = "pictures"
+        val LEFT = Color.rgb(200, 40, 40)
+        val RIGHT = Color.rgb(40, 40, 200)
+    }
+}

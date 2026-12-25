@@ -2,13 +2,12 @@ package cn.anitabi.navigator.ui.map
 
 import android.content.Context
 import android.util.Log
+import android.view.View
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,11 +19,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -40,17 +39,22 @@ import cn.anitabi.navigator.ui.copy.MapCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.OutlineButton
-import cn.anitabi.navigator.ui.design.Space
+import cn.anitabi.navigator.ui.settings.MapSources
+import cn.anitabi.navigator.ui.settings.SourcesDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import org.maplibre.android.maps.AttributionDialogManager
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 
 private const val LOG_TAG = "MapLibreMapView"
+
+/** What MapLibre calls the view of the mark in the corner. */
+private const val ATTRIBUTION_TAG = "attrView"
 
 /**
  * The app's one base map: MapLibre drawing the app's own style over Mapbox vector tiles, in WGS-84
@@ -65,6 +69,10 @@ internal fun MapLibreMapView(
     modifier: Modifier = Modifier,
     onUnavailable: () -> Unit = {},
     onViewportSizeChanged: (width: Int, height: Int) -> Unit = { _, _ -> },
+    /** Whether the map has been moved to where it is meant to open; it stays hidden until then. */
+    isPlaced: Boolean = true,
+    /** What covers the map; the message in place of a map that failed keeps clear of it. */
+    messagePadding: PaddingValues = PaddingValues(),
 ) {
     val context = LocalContext.current
     val trace = LocalDiscoveryTrace.current
@@ -74,6 +82,7 @@ internal fun MapLibreMapView(
     val currentOnStyleLoaded = rememberUpdatedState(onStyleLoaded)
     val currentOnUnavailable = rememberUpdatedState(onUnavailable)
     val currentOnSize = rememberUpdatedState(onViewportSizeChanged)
+    val sources = rememberSourcesList()
     var attempt by remember { mutableIntStateOf(0) }
     var runtimeFailure by remember(attempt) { mutableStateOf(false) }
     val mapView = remember(attempt) {
@@ -93,15 +102,15 @@ internal fun MapLibreMapView(
         }
     }
     if (unavailable) {
-        MapUnavailablePanel(modifier) { attempt += 1 }
+        MapFailedMessage(messagePadding, modifier) { attempt += 1 }
         return
     }
     requireNotNull(mapView)
     var map by remember(mapView) { mutableStateOf<MapLibreMap?>(null) }
-    // An empty map is a white sheet. It stays hidden behind map-coloured paper until its style
-    // has loaded, then fades in, so a screen change never flashes.
+    // An empty map is a white sheet, and a map without a place to be shows the whole world. Both stay
+    // hidden behind map-coloured paper; the map then fades in, so a screen change never flashes.
     var styleShown by remember(mapView) { mutableStateOf(false) }
-    val mapAlpha by animateFloatAsState(if (styleShown) 1f else 0f, Motion.screen(), label = "map")
+    val mapAlpha by animateFloatAsState(if (styleShown && isPlaced) 1f else 0f, Motion.screen(), label = "map")
 
     Box(
         modifier
@@ -111,32 +120,19 @@ internal fun MapLibreMapView(
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = mapAlpha })
     }
 
-    DisposableEffect(lifecycle, mapView) {
-        var started = false
-        var resumed = false
+    if (sources.isOpen) SourcesDialog(MapCopy.SOURCES, MapSources, onClose = { sources.isOpen = false })
+    // A map without a style has no tiles to give back.
+    if (styleShown) ReleaseMapMemory(mapView)
+    val steps = remember(mapView) { MapViewSteps(mapView) }
+    DisposableEffect(steps) {
         var disposed = false
-        val observer = LifecycleEventObserver { _, event ->
-            runCatching {
-                when (event) {
-                    Lifecycle.Event.ON_START -> if (!started) { mapView.onStart(); started = true }
-                    Lifecycle.Event.ON_RESUME -> if (!resumed) { mapView.onResume(); resumed = true }
-                    Lifecycle.Event.ON_PAUSE -> if (resumed) { mapView.onPause(); resumed = false }
-                    Lifecycle.Event.ON_STOP -> if (started) { mapView.onStop(); started = false }
-                    else -> Unit
-                }
-            }.onFailure {
-                Log.w(LOG_TAG, "LIFECYCLE $event failed (${it.javaClass.name})")
-                runtimeFailure = true
-            }
-        }
-        // Adding the observer replays the events up to the current state.
-        lifecycle.addObserver(observer)
         mapView.getMapAsync { ready ->
             if (disposed) return@getMapAsync
             runCatching {
                 ready.uiSettings.setCompassEnabled(false)
                 ready.uiSettings.setLogoEnabled(false)
                 ready.uiSettings.setAttributionEnabled(true)
+                mapView.nameItsSources(ready) { sources.isOpen = true }
                 map = ready
                 trace.mark(DiscoveryLoadPhase.SDK_READY)
                 currentOnMapReady.value(ready)
@@ -147,14 +143,22 @@ internal fun MapLibreMapView(
         }
         onDispose {
             disposed = true
-            lifecycle.removeObserver(observer)
-            runCatching {
-                if (resumed) mapView.onPause()
-                if (started) mapView.onStop()
-                mapView.onDestroy()
-            }.onFailure { Log.w(LOG_TAG, "DESTROY failed (${it.javaClass.name})") }
+            runCatching { steps.destroy() }.onFailure { Log.w(LOG_TAG, "DESTROY failed (${it.javaClass.name})") }
             trace.increment(DiscoveryLoadCounter.SDK_VIEW_RELEASE_COUNT)
         }
+    }
+    // The page can get a new lifecycle while it is open. The map then goes on as it is.
+    DisposableEffect(lifecycle, steps) {
+        val follow = { event: Lifecycle.Event ->
+            runCatching { steps.follow(event) }.onFailure {
+                Log.w(LOG_TAG, "LIFECYCLE $event failed (${it.javaClass.name})")
+                runtimeFailure = true
+            }
+        }
+        val observer = LifecycleEventObserver { _, event -> follow(event) }
+        // Adding the observer replays the events up to the current state.
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(map, darkTheme, apiKeys) {
@@ -189,16 +193,24 @@ private fun createMapView(context: Context): MapView {
     return MapView(context, options).apply { onCreate(null) }
 }
 
+/**
+ * The mark in the corner leads to the app's own list, by [onOpen]. MapLibre's own box is headed by its name and lists
+ * nothing but links. What it says to screen readers is in the language of the phone, unlike the rest of the app.
+ */
+private fun MapView.nameItsSources(map: MapLibreMap, onOpen: () -> Unit) {
+    contentDescription = MapCopy.MAP
+    findViewWithTag<View>(ATTRIBUTION_TAG)?.contentDescription = MapCopy.SOURCES
+    map.uiSettings.setAttributionDialogManager(object : AttributionDialogManager(context, map) {
+        override fun onClick(view: View) = onOpen()
+    })
+}
+
 @Composable
-private fun MapUnavailablePanel(modifier: Modifier, onRetry: () -> Unit) {
+private fun MapFailedMessage(padding: PaddingValues, modifier: Modifier, onRetry: () -> Unit) {
     val c = LocalAppColors.current
-    Column(
-        modifier = modifier.background(c.surfaceMuted).fillMaxSize().padding(Space.xxl),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(MapCopy.MAP_DOWN, style = MaterialTheme.typography.titleMedium, color = c.ink)
-        Text(MapCopy.KEPT, style = MaterialTheme.typography.bodyMedium, color = c.inkMuted, modifier = Modifier.padding(top = Space.s))
-        OutlineButton(CommonCopy.RETRY, onRetry, Modifier.padding(top = Space.l))
+    MapMessage(padding, modifier) {
+        Text(MapCopy.MAP_DOWN, style = MaterialTheme.typography.titleMedium, color = c.ink, textAlign = TextAlign.Center)
+        Text(MapCopy.KEPT, style = MaterialTheme.typography.bodyMedium, color = c.inkMuted, textAlign = TextAlign.Center)
+        OutlineButton(CommonCopy.RETRY, onRetry)
     }
 }

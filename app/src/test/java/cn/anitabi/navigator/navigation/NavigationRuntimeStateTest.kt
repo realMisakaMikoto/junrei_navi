@@ -30,13 +30,14 @@ class NavigationRuntimeStateTest {
 
     @Test
     fun `a fix that at least tells the station is shown and makes the position current`() {
-        val old = NavigationRuntimeState(currentLocation = shown, currentLocationAccuracyMeters = 8.0, isLocationStale = true)
+        val old = NavigationRuntimeState(currentLocation = shown, currentLocationAccuracyMeters = 8.0).withoutNewFix(isLost = true)
 
         val updated = old.withFix(elsewhere, accuracyMeters = 120.0)
 
         assertEquals(elsewhere, updated.currentLocation)
         assertEquals(120.0, updated.currentLocationAccuracyMeters)
         assertFalse(updated.isLocationStale)
+        assertFalse(updated.isLocationLost)
         assertTrue(updated.isLocationApproximate)
     }
 
@@ -57,18 +58,38 @@ class NavigationRuntimeStateTest {
         assertEquals(shown, updated.currentLocation)
         assertEquals(8.0, updated.currentLocationAccuracyMeters)
         assertTrue(updated.isLocationStale)
+        assertTrue(updated.isLocationLost)
         assertEquals("next", updated.instruction)
+        assertFalse(old.withPositionFrom(update()).isLocationStale)
+    }
+
+    @Test
+    fun `time alone makes an old position neither newer nor lost`() {
+        val unwatched = NavigationRuntimeState(currentLocation = shown, currentLocationAccuracyMeters = 8.0).withPositionUnwatched()
+
+        val goingOn = unwatched.withPositionFrom(update())
+        assertTrue("guidance that has just begun has not seen anybody yet", goingOn.isLocationStale)
+        assertFalse("and has not waited for long either", goingOn.isLocationLost)
+        assertEquals("a trip in a map app counts the same way", goingOn, unwatched.withoutNewFix(isLost = false))
+
+        val later = goingOn.withoutNewFix(isLost = true)
+        assertTrue(later.isLocationStale && later.isLocationLost)
+        val current = later.withFix(elsewhere, accuracyMeters = 8.0).withoutNewFix(isLost = false)
+        assertFalse(current.isLocationStale || current.isLocationLost)
     }
 
     @Test
     fun `an update with a fix replaces the position and how exact it is`() {
-        val old = NavigationRuntimeState(currentLocation = shown, currentLocationAccuracyMeters = 8.0, isLocationStale = true)
+        val old = NavigationRuntimeState(currentLocation = shown, currentLocationAccuracyMeters = 8.0).withoutNewFix(isLost = true)
 
-        val updated = NavigationRuntimeState().withPositionOf(old).withPositionFrom(update(fix = elsewhere, accuracyMeters = 90.0))
+        val takenOver = NavigationRuntimeState().withPositionOf(old)
+        assertEquals("the position comes with all that is known of it", old, takenOver)
+        val updated = takenOver.withPositionFrom(update(fix = elsewhere, accuracyMeters = 90.0))
 
         assertEquals(elsewhere, updated.currentLocation)
         assertEquals(90.0, updated.currentLocationAccuracyMeters)
         assertFalse(updated.isLocationStale)
+        assertFalse(updated.isLocationLost)
     }
 
     private fun update(fix: GeoPoint? = null, accuracyMeters: Double? = null, isStale: Boolean = false) = NavigationUpdate(

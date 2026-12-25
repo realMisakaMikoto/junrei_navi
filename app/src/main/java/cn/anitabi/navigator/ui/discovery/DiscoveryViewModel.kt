@@ -19,8 +19,6 @@ import cn.anitabi.navigator.data.discovery.measure
 import cn.anitabi.navigator.data.series.SeriesLookup
 import cn.anitabi.navigator.data.series.SeriesResult
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
-import cn.anitabi.navigator.navigation.LocationServicesDisabledException
-import cn.anitabi.navigator.navigation.MissingLocationPermissionException
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraCommand
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPoint
@@ -28,8 +26,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -39,8 +35,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
@@ -65,6 +59,8 @@ data class DiscoveryUiState(
     val series: DiscoverySeries? = null,
     val viewportToken: DiscoveryViewportToken = DiscoveryViewportToken(),
     val viewportSnapshot: DiscoveryViewportSnapshot? = null,
+    /** The places in view when the map last came to rest under the home card. */
+    val lastAreaIds: Set<String> = emptySet(),
     val panel: DiscoveryPanelState = DiscoveryPanelState(),
     val overlapIds: List<String> = emptyList(),
     val listMode: Boolean = false,
@@ -94,8 +90,12 @@ data class DiscoveryUiState(
     val mapFailed: Boolean = false,
     val recentSubjectIds: List<Long> = emptyList(),
 ) {
-    val visibleIds: Set<String> get() = viewportSnapshot?.takeIf { viewportIsCurrent(it.token) }?.visibleIds.orEmpty()
+    private val currentViewport: DiscoveryViewportSnapshot? get() = viewportSnapshot?.takeIf { viewportIsCurrent(it.token) }
+    /** The places in view for certain: none from the moment something moves until the map is read again. */
+    val visibleIds: Set<String> get() = currentViewport?.visibleIds.orEmpty()
     val canSelectViewport: Boolean get() = visibleIds.isNotEmpty()
+    /** The places the home card speaks of. While the map moves they are those from before, so its works do not blink. */
+    val areaIds: Set<String> get() = currentViewport?.visibleIds ?: lastAreaIds
     val nearbyKey: DiscoveryNearbyKey? get() = (nearbyAnchor ?: location)?.takeIf { nearby && location != null }
         // Only the home card lists them, where no work is open; opening one must not sort them again.
         ?.let { DiscoveryNearbyKey(nearbyRevision, it, scope.pinnedIds) }
@@ -123,7 +123,6 @@ data class DiscoveryUiState(
 
 private const val NANOS_PER_MILLI = 1_000_000L
 
-@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class DiscoveryViewModel(
     private val repository: DiscoveryRepository,
     private val preferences: DiscoveryCameraStore,
@@ -141,27 +140,29 @@ class DiscoveryViewModel(
     private val seriesLookup: SeriesLookup = SeriesLookup.None,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(DiscoveryUiState(
-        panel = restorePanels(savedState),
+        panel = savedState.restoredPanels(),
+        overlapIds = savedState.restoredOverlapIds(),
         pinnedSubjectIds = preferences.pinnedSubjects(),
         autoSeries = preferences.autoSeries(),
         recentSubjectIds = preferences.recentSubjects(),
     ))
     val state = mutableState.asStateFlow()
-    private val query = MutableStateFlow("")
-    private val searchIndex = MutableStateFlow<Pair<DiscoverySearchIndex?, Boolean>>(null to false)
-    private val mutableSearch = MutableStateFlow(DiscoverySearchResults())
-    val searchResults = mutableSearch.asStateFlow()
+    private val search = DiscoverySearch(viewModelScope, state.map { it.data.snapshot }, trace, preparationDispatcher) {
+        state.value.camera?.center
+    }
+    val searchResults = search.results
     private var preparedData: PreparedDiscoveryData? = null
     private var preparingSnapshot: DiscoverySnapshot? = null
     private var preparation: Deferred<PreparedDiscoveryData>? = null
     private var sequence = 0L
-    private var userMovedCamera = false
     private var initialLocationAttempted = false
     private var cameraIntent = 0L
     private var foreground = true
     private var mapLocationActive = false
     private var locationTrackingEnabled = false
     private var locationGeneration = 0L
+    /** The own position is still to be shown; null once there is an answer. */
+    private var pendingLocate: PendingLocate? = null
     private var locateJob: Job? = null
     private var locationTrackingJob: Job? = null
     private var seriesJob: Job? = null
@@ -200,7 +201,6 @@ class DiscoveryViewModel(
                         next.invalidatedViewport(DiscoveryViewportInvalidation.DATA, filtersChanged = shownChanged) else next
                 }
                 followSeries()
-                searchIndex.value = prepared?.searchIndex to (snapshot?.detailsCurrent == true)
             }
         }
         viewModelScope.launch {
@@ -215,14 +215,6 @@ class DiscoveryViewModel(
                     if (current.nearbyKey == key) current.copy(nearbyResult = result) else current
                 }
             }
-        }
-        viewModelScope.launch {
-            combine(query.debounce(250), searchIndex) { text, index -> text to index }
-                .collectLatest { (text, search) ->
-                    mutableSearch.value = withContext(Dispatchers.Default) {
-                        search.first?.search(text, search.second) { coroutineContext.ensureActive() } ?: DiscoverySearchResults()
-                    }
-                }
         }
     }
 
@@ -263,19 +255,21 @@ class DiscoveryViewModel(
         if (!foreground) {
             invalidateViewport(DiscoveryViewportInvalidation.MAP_LIFECYCLE)
             stopLocationWork()
-        } else startLocationTracking()
+        } else resumeLocationWork()
         repository.setForeground(foreground)
     }
     fun refresh() = repository.refresh(force = true)
     fun retrySubjectDetails(subjectId: Long) { viewModelScope.launch { repository.ensureSubjectDetails(subjectId) } }
-    fun updateQuery(text: String) { query.value = text }
+    fun updateQuery(text: String) = search.updateQuery(text)
 
     fun initializeLocation(hasPermission: Boolean) {
         if (!hasPermission) {
             initialLocationAttempted = true
             locationTrackingEnabled = false
+            pendingLocate = null
+            // First, so that the map does not go the rest of the way to a point it may not show.
+            mutableState.update { it.withoutOwnPoint().withoutLocate() }
             stopLocationWork()
-            mutableState.update { it.withoutOwnPoint() }
             return
         }
         if (initialLocationAttempted) return
@@ -290,15 +284,16 @@ class DiscoveryViewModel(
         locateJob?.cancel()
         locationTrackingJob?.cancel()
         locationTrackingJob = null
-        val generation = ++locationGeneration
-        if (!initial) userMovedCamera = true
-        val requestedIntent = ++cameraIntent
+        // Whoever asks for the own position is done with where they had taken the map.
+        if (!initial) savedState.userMovedMap = false
+        val request = PendingLocate(initial, ++locationGeneration, ++cameraIntent)
+        pendingLocate = request
         mutableState.update { it.copy(locating = true, message = null).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA) }
         locateJob = viewModelScope.launch {
             try {
-                runLocate(initial, generation, requestedIntent)
+                runLocate(request)
             } finally {
-                if (generation == locationGeneration) {
+                if (request.generation == locationGeneration) {
                     locateJob = null
                     startLocationTracking(delayFirst = true)
                 }
@@ -310,9 +305,9 @@ class DiscoveryViewModel(
      * A cached fix moves the map at once; the fresh read then refines it or is the only read.
      * When that only read finds no signal, the last fix the system still holds is shown instead.
      */
-    private suspend fun runLocate(initial: Boolean, generation: Long, requestedIntent: Long) {
+    private suspend fun runLocate(request: PendingLocate) {
         val quick = readLocation(RECENT_LOCATION_TIMEOUT_MILLIS, missingIsFailure = false) { locationSource.recentFix() }
-        if (!applyLocate(LocatePhase.QUICK, quick, initial, generation, requestedIntent)) return
+        if (!applyLocate(LocatePhase.QUICK, quick, request)) return
         val phase = if (quick.fix != null) LocatePhase.REFINE else LocatePhase.FRESH
         val fresh = readLocation(LOCATE_TIMEOUT_MILLIS, missingIsFailure = true) { locationSource.freshFix() }
         val earlier = if (fresh.callsForEarlierFix(phase)) {
@@ -320,36 +315,33 @@ class DiscoveryViewModel(
         } else {
             null
         }
-        if (earlier?.fix != null) {
-            applyLocate(LocatePhase.EARLIER, earlier, initial, generation, requestedIntent)
-        } else {
-            applyLocate(phase, fresh, initial, generation, requestedIntent)
-        }
+        if (earlier?.fix != null) applyLocate(LocatePhase.EARLIER, earlier, request) else applyLocate(phase, fresh, request)
     }
 
     /** Publishes one read; returns whether the fresh read should follow this quick one. */
-    private suspend fun applyLocate(
-        phase: LocatePhase,
-        read: DiscoveryLocationRead,
-        initial: Boolean,
-        generation: Long,
-        requestedIntent: Long,
-    ): Boolean {
+    private suspend fun applyLocate(phase: LocatePhase, read: DiscoveryLocationRead, request: PendingLocate): Boolean {
         currentCoroutineContext().ensureActive()
-        if (generation != locationGeneration || !foreground) return false
+        if (request.generation != locationGeneration || !foreground) return false
         if (read.permissionDenied) locationTrackingEnabled = false
         val now = elapsedMillis()
         mutableState.update { current ->
-            val mayMove = requestedIntent == cameraIntent && (!initial || !userMovedCamera)
-            current.located(phase, read, initial, mayMove, now) { ++sequence }
+            val mayMove = request.intent == cameraIntent && (!request.initial || !savedState.userMovedMap)
+            current.located(phase, read, request.initial, mayMove, now) { ++sequence }
         }
+        if (!state.value.locating) pendingLocate = null
         return phase == LocatePhase.QUICK && read.failure == null
     }
 
     /** The host supplies map-mode visibility and lifecycle, including loading/empty maps. */
     fun setMapLocationActive(active: Boolean) {
         mapLocationActive = active
-        if (active) startLocationTracking() else stopLocationWork()
+        if (active) resumeLocationWork() else stopLocationWork()
+    }
+
+    /** Whoever turned the phone, or left, before the own position was found is still taken there. */
+    private fun resumeLocationWork() {
+        val waiting = pendingLocate?.takeIf { mapLocationActive && it.intent == cameraIntent }
+        if (waiting != null) locate(waiting.initial) else startLocationTracking()
     }
 
     private fun stopLocationWork() {
@@ -358,11 +350,16 @@ class DiscoveryViewModel(
         locateJob = null
         locationTrackingJob?.cancel()
         locationTrackingJob = null
+        finishLocate()
         // Keep the last local coordinate for nearby lists; it is no longer eligible for SDK display.
-        mutableState.update { it.copy(
-            locating = false, locationShown = false,
-            cameraCommand = it.cameraCommand.takeUnless { command -> command is DiscoveryCameraCommand.Locate },
-        ) }
+        mutableState.update { it.copy(locating = false, locationShown = false) }
+    }
+
+    /** A map left in the middle of a flight shows where it was going when it is back, and after a restart. */
+    private fun finishLocate() {
+        val destination = state.value.locateDestination() ?: return
+        mutableState.update { it.copy(camera = destination, cameraCommand = restore(destination)) }
+        preferences.saveCamera(destination)
     }
 
     private fun startLocationTracking(delayFirst: Boolean = false) {
@@ -406,14 +403,8 @@ class DiscoveryViewModel(
                 DiscoveryLocateFailure.UNAVAILABLE
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: MissingLocationPermissionException) {
-                DiscoveryLocateFailure.PERMISSION
-            } catch (_: SecurityException) {
-                DiscoveryLocateFailure.PERMISSION
-            } catch (_: LocationServicesDisabledException) {
-                DiscoveryLocateFailure.SERVICES_OFF
-            } catch (_: Exception) {
-                DiscoveryLocateFailure.UNAVAILABLE
+            } catch (error: Exception) {
+                locateFailureOf(error)
             }
             val read = DiscoveryLocationRead(null, failure)
             if (!applyTracked(read, generation) || read.permissionDenied) return
@@ -440,14 +431,8 @@ class DiscoveryViewModel(
         DiscoveryLocationRead(fix, DiscoveryLocateFailure.UNAVAILABLE.takeIf { fix == null && missingIsFailure })
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: MissingLocationPermissionException) {
-        DiscoveryLocationRead(null, DiscoveryLocateFailure.PERMISSION)
-    } catch (_: SecurityException) {
-        DiscoveryLocationRead(null, DiscoveryLocateFailure.PERMISSION)
-    } catch (_: LocationServicesDisabledException) {
-        DiscoveryLocationRead(null, DiscoveryLocateFailure.SERVICES_OFF)
-    } catch (_: Exception) {
-        DiscoveryLocationRead(null, DiscoveryLocateFailure.UNAVAILABLE)
+    } catch (error: Exception) {
+        DiscoveryLocationRead(null, locateFailureOf(error))
     }
 
     /** Keeps [subjectIds] on the map until they are let go of again, also after a restart. */
@@ -515,7 +500,10 @@ class DiscoveryViewModel(
     fun viewportCalculated(token: DiscoveryViewportToken, ids: Set<String>): Boolean {
         val current = state.value
         if (!current.viewportIsCurrent(token) || !validViewportMembers(current, ids)) return false
-        val accepted = mutableState.compareAndSet(current, current.copy(viewportSnapshot = DiscoveryViewportSnapshot(token, ids)))
+        val snapshot = DiscoveryViewportSnapshot(token, ids)
+        // Under the card of a work the map shows only its places, which say nothing about the area.
+        val area = if (current.panel.current == DiscoveryPanel.Overview) snapshot.visibleIds else current.lastAreaIds
+        val accepted = mutableState.compareAndSet(current, current.copy(viewportSnapshot = snapshot, lastAreaIds = area))
         if (accepted) trace.mark(DiscoveryLoadPhase.VIEWPORT_SELECTION_READY,
             if (ids.isEmpty()) DiscoveryLoadOutcome.EMPTY else DiscoveryLoadOutcome.OBSERVED, itemCount = ids.size.toLong())
         return accepted
@@ -543,13 +531,14 @@ class DiscoveryViewModel(
     }
 
     fun setListMode(enabled: Boolean) { mutableState.update {
-        it.copy(listMode = enabled, message = null).invalidatedViewport(DiscoveryViewportInvalidation.MAP_LIFECYCLE)
+        it.copy(listMode = enabled, message = null, lastAreaIds = emptySet())
+            .invalidatedViewport(DiscoveryViewportInvalidation.MAP_LIFECYCLE)
     } }
     fun setNearby(enabled: Boolean) { mutableState.update { it.copy(nearby = enabled && it.location != null) } }
     fun setGroupByEpisode(enabled: Boolean) { mutableState.update { it.copy(groupByEpisode = enabled) } }
     fun mapUnavailable() { mutableState.update {
         // The map area itself says the map failed and offers a retry.
-        it.copy(listMode = true, mapFailed = true, message = null)
+        it.copy(listMode = true, mapFailed = true, message = null, lastAreaIds = emptySet())
             .invalidatedViewport(DiscoveryViewportInvalidation.MAP_LIFECYCLE)
     } }
     fun cameraChanged(camera: DiscoveryCameraPosition) {
@@ -565,22 +554,31 @@ class DiscoveryViewModel(
         mutableState.update { it.copy(cameraCommand = null) }
     }
     fun mapDetached() {
+        finishLocate()
         invalidateViewport(DiscoveryViewportInvalidation.MAP_LIFECYCLE)
         val camera = state.value.camera ?: return
         if (state.value.cameraCommand != null) return
         mutableState.update { it.copy(cameraCommand = restore(camera)) }
     }
     fun manualMove() = moveCamera(null)
-    fun resetBearing() = moveCamera(DiscoveryCameraCommand.ResetBearing(++sequence))
-    /** Frames [pointIds], or everything shown; the map stays put when none of them is on it. */
+    /** Turns north up. A locate under way still gets where it was going, only at once. */
+    fun resetBearing() = moveCamera(state.value.locateDestination()?.let { restore(it.copy(bearing = 0f)) }
+        ?: DiscoveryCameraCommand.ResetBearing(++sequence))
+    /** Frames [pointIds], or everything shown. With none of them on the map, a move under way goes on. */
     fun fitAll(pointIds: Set<String>? = null) {
         val current = state.value
         val ids = current.mapPoints.filter { current.scope.shows(it.subjectId) && (pointIds == null || it.id in pointIds) }
             .mapTo(linkedSetOf()) { it.id }
-        moveCamera(if (ids.isEmpty()) null else DiscoveryCameraCommand.FitAll(++sequence, ids))
+        if (ids.isNotEmpty()) frame(DiscoveryCameraCommand.FitAll(++sequence, ids))
+    }
+    /** Under a card at full height there is no map to frame anything on, so that card comes down to half. */
+    private fun frame(command: DiscoveryCameraCommand) {
+        mutableState.update { it.copy(panel = it.panel.makingRoomForMap()) }
+        savedState.savePanels(state.value)
+        moveCamera(command)
     }
     private fun moveCamera(command: DiscoveryCameraCommand?) {
-        userMovedCamera = true
+        savedState.userMovedMap = true
         cameraIntent++
         mutableState.update { it.copy(cameraCommand = command).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA) }
     }
@@ -597,36 +595,45 @@ class DiscoveryViewModel(
     }
     fun openPoint(id: String, fromMap: Boolean = false) {
         val point = state.value.pointsById[id] ?: return
-        open(DiscoveryPanel.Point(id))
+        val panel = DiscoveryPanel.Point(id)
+        changePanel { if (fromMap) it.openFromMap(panel) else it.open(panel) }
         viewModelScope.launch { repository.ensureSubjectDetails(point.subjectId) }
         moveCamera(DiscoveryCameraCommand.Focus(++sequence, id, minimallyPan = fromMap))
     }
+    /** Lists the places at one spot of the map, where they cannot be told apart. */
     fun openOverlap(ids: List<String>) {
         mutableState.update { it.copy(overlapIds = ids) }
-        open(DiscoveryPanel.Overlap)
+        // Every spot has the same card, which was last left at the list of some other spot.
+        changePanel { it.forget(DiscoveryPanel.Overlap).openFromMap(DiscoveryPanel.Overlap) }
     }
     fun openCity(city: DiscoveryCity) {
-        open(DiscoveryPanel.Overview)
+        changePanel { it.openHomeOnTop() }
         val current = state.value
+        val places = placesInCity(city.pointIds.mapNotNull(current.pointsById::get), current.data.snapshot?.subjects.orEmpty())
         // While only some works are shown, most places of the city are not on the map to be framed.
-        if (!current.scope.isLimited) return fitAll(city.pointIds)
-        val coordinates = city.pointIds.mapNotNull { current.pointsById[it]?.coordinate }
-        if (coordinates.isNotEmpty()) moveCamera(DiscoveryCameraCommand.FitCoordinates(++sequence, coordinates))
+        if (!current.scope.isLimited) return fitAll(places.mapTo(HashSet()) { it.id })
+        if (places.isNotEmpty()) frame(DiscoveryCameraCommand.FitCoordinates(++sequence, places.map { it.coordinate }))
     }
     fun openShown() = open(DiscoveryPanel.Shown)
-    fun openSearch() = open(DiscoveryPanel.Search)
+    /** A new search: its list starts at the top, wherever the last one was left. */
+    fun openSearch() {
+        search.prepare()
+        changePanel { it.forget(DiscoveryPanel.Search).open(DiscoveryPanel.Search) }
+    }
     fun openTrip() = open(DiscoveryPanel.Trip)
     fun openTrips() = open(DiscoveryPanel.Trips)
     /** Card layer for a Bangumi work whose spots are not on the map. */
     fun openRemoteWorkLayer(subjectId: Long) = open(DiscoveryPanel.RemoteWork(subjectId))
-    fun openHome() = open(DiscoveryPanel.Overview)
+    /** The first card from its top, at the stage it opens with: a trip under way or left behind is said there. */
+    fun openHome() {
+        rememberPanel(DiscoveryPanel.Overview.key, PanelPresentation(defaultDetent(DiscoveryPanel.Overview)))
+        open(DiscoveryPanel.Overview)
+    }
     /** Card stage for the current layer, reported by a drag or a button. */
     fun setDetent(detent: PanelDetent) {
         val panel = state.value.panel
         if (panel.presentation.detent != detent) rememberPanel(panel.current.key, panel.presentation.copy(detent = detent))
     }
-    /** A map drag tucks the card away so the map gets the room. */
-    fun collapseCurrent() = setDetent(PanelDetent.COLLAPSED)
     /** Tries the map view again after [mapUnavailable]. */
     fun retryMap() { mutableState.update {
         it.copy(mapFailed = false, listMode = false, message = null).invalidatedViewport(DiscoveryViewportInvalidation.MAP_LIFECYCLE)
@@ -642,7 +649,7 @@ class DiscoveryViewModel(
             if (key == current.panel.current.key && current.panel.presentation.detent != presentation.detent)
                 next.invalidatedViewport(DiscoveryViewportInvalidation.LAYOUT) else next
         }
-        savePanels()
+        savedState.savePanels(state.value)
     }
     private fun open(panel: DiscoveryPanel) = changePanel { it.open(panel) }
     private fun changePanel(change: (DiscoveryPanelState) -> DiscoveryPanelState) {
@@ -651,16 +658,10 @@ class DiscoveryViewModel(
             next.invalidatedViewport(DiscoveryViewportInvalidation.LAYOUT,
                 filtersChanged = next.scope.shownIds != current.scope.shownIds)
         }
-        savePanels()
+        savedState.savePanels(state.value)
         followSeries()
     }
     private fun restore(camera: DiscoveryCameraPosition) = DiscoveryCameraCommand.Restore(++sequence, camera)
-    private fun savePanels() {
-        val panel = state.value.panel
-        savedState["panels"] = ArrayList(panel.stack.map { it.key })
-        savedState["presentationKeys"] = ArrayList(panel.presentations.keys)
-        savedState["presentations"] = panel.presentations.values.flatMap { listOf(it.detent.ordinal, it.firstVisibleItem, it.scrollOffset) }.toIntArray()
-    }
 
     private companion object {
         /** A work has to stay open this long before its series is asked for. */
@@ -681,7 +682,6 @@ internal data class PreparedDiscoveryData(
     val snapshot: DiscoverySnapshot,
     val mapPoints: List<DiscoveryMapPoint>,
     val pointsById: Map<String, DiscoveryPoint>,
-    val searchIndex: DiscoverySearchIndex,
     val membershipRevision: Long,
     val nearbyRevision: Long,
 ) {
@@ -725,25 +725,7 @@ internal fun prepareDiscoveryData(
             previous.pointsById[id]?.coordinate != point.coordinate || previous.pointsById[id]?.subjectId != point.subjectId
         }
     val nearbyRevision = (previous?.nearbyRevision ?: 0) + if (nearbyChanged) 1 else 0
-    return PreparedDiscoveryData(
-        snapshot, mapPoints, pointsById,
-        trace.measure(DiscoveryLoadPhase.SEARCH_INDEX_BUILD, snapshot.points.size.toLong()) {
-            DiscoverySearchIndex(snapshot, checkCancellation)
-        }, revision, nearbyRevision,
-    )
-}
-
-private fun restorePanels(saved: SavedStateHandle): DiscoveryPanelState {
-    val stack = saved.get<ArrayList<String>>("panels")?.mapNotNull(DiscoveryPanel::fromKey).orEmpty()
-    val keys = saved.get<ArrayList<String>>("presentationKeys").orEmpty()
-    val values = saved.get<IntArray>("presentations") ?: intArrayOf()
-    val presentations = keys.mapIndexedNotNull { index, key ->
-        val offset = index * 3
-        if (offset + 2 >= values.size) null else key to PanelPresentation(
-            PanelDetent.entries.getOrElse(values[offset]) { PanelDetent.COLLAPSED }, values[offset + 1], values[offset + 2],
-        )
-    }.toMap()
-    return DiscoveryPanelState(stack.ifEmpty { listOf(DiscoveryPanel.Overview) }, presentations)
+    return PreparedDiscoveryData(snapshot, mapPoints, pointsById, revision, nearbyRevision)
 }
 
 internal fun subjectColor(color: String?, id: Long): Int {

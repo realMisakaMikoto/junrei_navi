@@ -22,7 +22,11 @@ import cn.anitabi.navigator.ui.design.SheetHeader
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.rowMotion
+import cn.anitabi.navigator.ui.design.takingNoTapAtFirst
+import cn.anitabi.navigator.ui.home.HomeDataStatus
+import cn.anitabi.navigator.ui.home.homeDataStatus
 import cn.anitabi.navigator.ui.home.shownRows
+import cn.anitabi.navigator.ui.home.workLine
 
 /** Chooses the works that stay on the map. */
 internal fun shownLayer(ctx: LayerContext) = LayerSlots(
@@ -46,11 +50,25 @@ internal fun shownLayer(ctx: LayerContext) = LayerSlots(
 @Composable
 private fun ShownBody(ctx: LayerContext) {
     val d = ctx.discovery
-    // Worked out once on the way in: choosing a work changes its check, never the row under the finger.
-    val rows = remember(ctx.subjects) { shownRows(d, ctx.subjects) }
+    // Before the map has loaded nobody knows where it stands, and so not which works are around.
+    val isMapThere = d.camera != null || d.mapFailed
+    // The works around are those of where the map has come to rest. A drag folds the card, but beside
+    // the map it stays open, and so it does on the way to where the user is. Below the map the camera
+    // alone tells nothing: it looks at another place whenever the card gets higher or lower.
+    val area = d.camera.takeIf { ctx.isBeside }
+    val isMoving = d.cameraCommand != null
+    // Choosing a work changes its check, never the row under the finger.
+    val rows = remember(ctx.subjects, isMapThere, area, isMoving) { shownRows(d, ctx.subjects) }
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, ctx.actions.onPanelPresentation)
-    LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
-        if (rows.isEmpty) item(key = "empty") { EmptyNote(ScopeCopy.EMPTY, rowMotion()) }
+    // It comes up where the menu that opened it was, and the menu's taps are not the card's to know.
+    val list = Modifier.fillMaxSize().takingNoTapAtFirst().testTag(TestTags.SHEET_LIST)
+    LazyColumn(list, state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
+        when {
+            // Without the places no work is known, wherever the map is moved to.
+            !d.data.indexAvailable -> dataStatus(homeDataStatus(d.data), ctx.actions.onRefresh)
+            rows.isEmpty && !isMapThere -> dataStatus(HomeDataStatus.LOADING, ctx.actions.onRefresh)
+            rows.isEmpty -> item(key = "empty") { EmptyNote(ScopeCopy.EMPTY, rowMotion()) }
+        }
         val stillPinned = rows.pinned.any { it.id in d.scope.pinnedIds }
         workGroup(ctx, if (stillPinned) ScopeCopy.PINNED else ScopeCopy.UNPINNED, rows.pinned)
         workGroup(ctx, HomeCopy.AREA, rows.area)
@@ -65,7 +83,7 @@ private fun LazyListScope.workGroup(ctx: LayerContext, title: String, works: Lis
         val pinned = work.id in ctx.discovery.scope.pinnedIds
         ListRow(
             title = work.name,
-            subtitle = listOfNotNull(work.city, CommonCopy.points(work.pointIds.size)).joinToString(" · "),
+            subtitle = workLine(work),
             onClick = { ctx.actions.onSubject(work.id) },
             leading = { Thumb(work.anime.imageUrl) },
             trailing = {

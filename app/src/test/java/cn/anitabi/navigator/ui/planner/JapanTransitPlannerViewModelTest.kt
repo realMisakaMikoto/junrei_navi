@@ -7,8 +7,6 @@ import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.region.JapanRegion
 import cn.anitabi.navigator.core.region.JapanRegionDataException
-import cn.anitabi.navigator.core.routing.MIXED_TRANSIT_REGION_MESSAGE
-import cn.anitabi.navigator.core.routing.REGION_DATA_ERROR_MESSAGE
 import cn.anitabi.navigator.core.routing.RoadRoute
 import cn.anitabi.navigator.core.routing.RoadRoutingProvider
 import cn.anitabi.navigator.core.routing.TourPlanner
@@ -21,6 +19,7 @@ import cn.anitabi.navigator.data.local.TourPlanEntity
 import cn.anitabi.navigator.data.network.ApiHttpClient
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
+import cn.anitabi.navigator.ui.copy.RouteErrorCopy
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -71,7 +70,7 @@ class JapanTransitPlannerViewModelTest {
         fixture.viewModel.generate()
         advanceUntilIdle()
 
-        assertEquals(MIXED_TRANSIT_REGION_MESSAGE, fixture.viewModel.state.value.errorMessage)
+        assertEquals(RouteErrorCopy.MIXED_TRANSIT, fixture.viewModel.state.value.errorMessage)
         assertFalse(fixture.viewModel.state.value.isLoading)
         assertNull(fixture.viewModel.state.value.plan)
         assertEquals(0, fixture.location.calls)
@@ -98,8 +97,8 @@ class JapanTransitPlannerViewModelTest {
         fixture.viewModel.generate()
         advanceUntilIdle()
 
-        assertEquals(REGION_DATA_ERROR_MESSAGE, fixture.viewModel.state.value.errorMessage)
-        assertEquals(REGION_DATA_ERROR_MESSAGE, fixture.viewModel.state.value.transitRegionError)
+        assertEquals(RouteErrorCopy.REGION_DATA, fixture.viewModel.state.value.errorMessage)
+        assertEquals(RouteErrorCopy.REGION_DATA, fixture.viewModel.state.value.transitRegionError)
         assertFalse(fixture.viewModel.state.value.isLoading)
         assertNull(fixture.viewModel.state.value.plan)
         assertEquals(0, fixture.location.calls)
@@ -218,6 +217,8 @@ private class RegionGateTourPlanDao : TourPlanDao {
     override suspend fun upsert(entity: TourPlanEntity) {
         entities[entity.id] = entity
     }
+
+    override suspend fun delete(id: String) { entities.remove(id) }
 
     override suspend fun finishLegacyMigration(
         id: String,

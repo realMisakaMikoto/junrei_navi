@@ -4,7 +4,6 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import androidx.core.content.edit
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -56,15 +55,17 @@ class ApiKeyStore(context: Context) : ApiKeys {
     /** False when the phone could not encrypt or store it; what was there before is kept. */
     fun save(service: KeyService, key: ApiKey): Boolean {
         val stored = runCatching {
-            preferences.edit().putString(service.name, encryptOrStartOver(key.value)).commit()
+            preferences.writeNow(service.name, encryptOrStartOver(key.value))
         }.getOrDefault(false)
         if (stored) state.update { it + (service to key) }
         return stored
     }
 
-    fun remove(service: KeyService) {
-        preferences.edit(commit = true) { remove(service.name) }
-        state.update { it - service }
+    /** False when the phone could not write it; the key is still there then. */
+    fun remove(service: KeyService): Boolean {
+        val isRemoved = preferences.writeNow(service.name, null)
+        if (isRemoved) state.update { it - service }
+        return isRemoved
     }
 
     private fun readAll(): Map<KeyService, ApiKey> = KeyService.entries.mapNotNull { service ->

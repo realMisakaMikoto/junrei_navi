@@ -54,9 +54,12 @@ class AmapLocationGateTest {
         assertEquals(AmapGateDecision.OFF, decideAmapLocation(mainland.copy(region = null, networkCountryIso = null)))
     }
 
-    private class Store(var answer: Boolean? = null) : AmapLocationConsentStore {
+    private class Store(var answer: Boolean? = null, var hasRoom: Boolean = true) : AmapLocationConsentStore {
         override fun amapLocationConsent(): Boolean? = answer
-        override fun setAmapLocationConsent(agreed: Boolean) { answer = agreed }
+        override fun setAmapLocationConsent(agreed: Boolean): Boolean {
+            if (hasRoom) answer = agreed
+            return hasRoom
+        }
     }
 
     private class Engine : LocationEngine {
@@ -118,6 +121,61 @@ class AmapLocationGateTest {
         assertEquals(1, fixture.withdrawn)
         advanceTimeBy(120_000)
         assertFalse(fixture.amap.running)
+    }
+
+    @Test fun aNoStopsAmapEvenWhenThePhoneCouldNotKeepIt() = runTest {
+        val fixture = Fixture(this, Store(answer = true, hasRoom = false), TerritoryRegion.MAINLAND_CHINA)
+        fixture.tracker.acquire("map")
+        fixture.locate()
+        advanceTimeBy(2_001)
+        assertFalse("It has to be said that the next start knows nothing of it", fixture.controller.change(false))
+        assertEquals(false, fixture.controller.consent())
+        assertEquals(1, fixture.withdrawn)
+        advanceTimeBy(120_000)
+        assertFalse(fixture.amap.running)
+        assertFalse("It is not asked for again either", fixture.controller.consentNeeded.value)
+    }
+
+    @Test fun aYesThePhoneCouldNotKeepStartsNothing() = runTest {
+        val fixture = Fixture(this, Store(answer = false, hasRoom = false), TerritoryRegion.MAINLAND_CHINA)
+        fixture.tracker.acquire("map")
+        fixture.locate()
+        advanceTimeBy(2_001)
+        assertFalse(fixture.controller.change(true))
+        assertEquals("What goes on is what the switch shows", false, fixture.controller.consent())
+        advanceTimeBy(120_000)
+        assertFalse(fixture.amap.running)
+    }
+
+    @Test fun anAnswerThePhoneCouldNotKeepIsNotAskedForAgainWhileTheAppRuns() = listOf(true, false).forEach { agreed ->
+        runTest {
+            val fixture = Fixture(this, Store(hasRoom = false), TerritoryRegion.MAINLAND_CHINA)
+            fixture.tracker.acquire("map")
+            fixture.locate()
+            advanceTimeBy(2_001)
+            assertTrue(fixture.controller.consentNeeded.value)
+            fixture.controller.answer(agreed)
+            advanceTimeBy(120_000)
+            assertFalse(fixture.controller.consentNeeded.value)
+            assertEquals(agreed, fixture.amap.running)
+            assertEquals(agreed, fixture.controller.consent())
+        }
+    }
+
+    @Test fun aSwitchThatWasKeptReplacesAnAnswerThatWasNot() = runTest {
+        val store = Store(hasRoom = false)
+        val fixture = Fixture(this, store, TerritoryRegion.MAINLAND_CHINA)
+        fixture.tracker.acquire("map")
+        fixture.locate()
+        advanceTimeBy(2_001)
+        fixture.controller.answer(true)
+        assertTrue(fixture.amap.running)
+
+        store.hasRoom = true
+        assertTrue(fixture.controller.change(false))
+        advanceTimeBy(120_000)
+        assertFalse(fixture.amap.running)
+        assertEquals(false, fixture.controller.consent())
     }
 
     @Test fun amapStopsWhenNothingWatchesThePosition() = runTest {

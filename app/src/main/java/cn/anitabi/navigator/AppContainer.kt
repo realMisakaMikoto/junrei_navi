@@ -11,6 +11,7 @@ import cn.anitabi.navigator.data.network.backend.OwnServerRoutesApi
 import cn.anitabi.navigator.data.network.backend.RoutesApi
 import cn.anitabi.navigator.data.network.backend.SelectedRoutesApi
 import cn.anitabi.navigator.data.network.backend.createOwnServerHttpClient
+import cn.anitabi.navigator.data.network.backend.createRouteServerHttpClient
 import cn.anitabi.navigator.data.network.bangumi.BangumiApi
 import cn.anitabi.navigator.data.network.direct.AmapClient
 import cn.anitabi.navigator.data.network.direct.DirectRoutesApi
@@ -20,10 +21,14 @@ import cn.anitabi.navigator.data.network.direct.ProviderHttp
 import cn.anitabi.navigator.data.network.direct.ProviderKeyCheck
 import cn.anitabi.navigator.data.network.direct.ProviderUsageMeter
 import cn.anitabi.navigator.data.network.direct.TransitousClient
+import cn.anitabi.navigator.data.network.isPhoneOffline
 import cn.anitabi.navigator.data.repository.PilgrimageRepository
 import cn.anitabi.navigator.data.repository.TourRepository
+import cn.anitabi.navigator.data.repository.observePlannerDraftImages
+import cn.anitabi.navigator.data.repository.observeTripLooks
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.TerritoryRegion
+import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.routing.BackendRoadRoutingProvider
 import cn.anitabi.navigator.core.routing.BackendTransitJourneyProvider
 import cn.anitabi.navigator.core.routing.TourPlanner
@@ -33,6 +38,7 @@ import cn.anitabi.navigator.security.AppSettingsStore
 import cn.anitabi.navigator.telemetry.FirebaseTelemetryRuntime
 import cn.anitabi.navigator.telemetry.TelemetryConsentController
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
+import cn.anitabi.navigator.navigation.NavigationRuntime
 import cn.anitabi.navigator.data.discovery.DiscoveryRepository
 import cn.anitabi.navigator.data.discovery.DiscoveryCache
 import cn.anitabi.navigator.data.discovery.DiscoverySource
@@ -133,16 +139,11 @@ class AppContainer internal constructor(
         json = json,
         classifyTerritory = classifyTerritory,
         regionDataVersion = regionDataVersion,
+        decoding = Dispatchers.Default,
     )
     val plannerDraftRepository = plannerDraftRepositoryOverride ?: cn.anitabi.navigator.data.repository.PlannerDraftRepository(
         cn.anitabi.navigator.data.repository.FilePlannerDraftStorage(java.io.File(appContext.filesDir, "planner-draft")),
-        isTourComplete = { id ->
-            when (tourRepository.get(id)?.storedTour?.navigationState) {
-                cn.anitabi.navigator.core.model.NavigationState.COMPLETED,
-                cn.anitabi.navigator.core.model.NavigationState.ENDED -> true
-                else -> false
-            }
-        },
+        isTourComplete = { id -> tourRepository.get(id)?.storedTour?.navigationState?.isOver == true },
     )
     /** The user's own keys and the code of their own server. Most people have none of them. */
     val apiKeyStore = ApiKeyStore(appContext)
@@ -166,7 +167,7 @@ class AppContainer internal constructor(
         source = appSettingsStore::routeSource,
         official = {
             BackendApi(
-                httpClient = httpClient,
+                httpClient = createRouteServerHttpClient(createAppUserAgentInterceptor(), json),
                 tokenProvider = FirebaseAnonymousTokenProvider(),
                 json = json,
                 regionDataVersion = regionDataVersion,
@@ -194,9 +195,17 @@ class AppContainer internal constructor(
         regionDataVersion = regionDataVersion,
     )
 
+    /** Asked by view models, which live longer than the activity that makes them. */
+    fun isOffline(): Boolean = isPhoneOffline(appContext)
+
     init {
         val localScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        cn.anitabi.navigator.data.repository.observePlannerDraftImages(plannerDraftRepository, discoveryRepository, localScope)
+        observePlannerDraftImages(plannerDraftRepository, discoveryRepository, localScope)
+        observeTripLooks(
+            plannerDraftRepository, tourRepository, localScope,
+            tripInHand = NavigationRuntime.state.map { it.idInHand }.distinctUntilChanged(),
+            isInHand = { id -> NavigationRuntime.state.value.idInHand == id },
+        )
         localScope.launch {
             combine(
                 plannerDraftRepository.state.map { it.draft?.generatedTourId }.distinctUntilChanged(),

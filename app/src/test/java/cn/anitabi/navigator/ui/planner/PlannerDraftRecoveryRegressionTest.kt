@@ -34,6 +34,7 @@ import cn.anitabi.navigator.data.repository.FilePlannerDraftStorage
 import cn.anitabi.navigator.data.repository.PlannerDraftStorage
 import cn.anitabi.navigator.data.repository.PlannerDraftRead
 import cn.anitabi.navigator.data.repository.PlannerDraftEnvelope
+import cn.anitabi.navigator.data.repository.PlannerDraftProblem
 import kotlinx.coroutines.CompletableDeferred
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.ui.search.SearchViewModel
@@ -49,6 +50,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -199,7 +201,7 @@ class PlannerDraftRecoveryRegressionTest {
         val original = plannerOwner(ownerClock = clock.withZone(ZoneId.of("Asia/Tokyo")))
         original.configure(anime, points)
         original.setTransitSchedule(TransitTimeMode.DEPART_AT, LocalDate.of(2026, 10, 2), LocalTime.of(18, 15))
-        assertNotNull(original.flushDraft())
+        advanceUntilIdle()
         val restored = plannerOwner(ownerClock = clock.withZone(ZoneId.of("America/New_York")))
         restored.restoreDraft(requireNotNull(original.state.value.draftId))
         advanceUntilIdle()
@@ -217,7 +219,7 @@ class PlannerDraftRecoveryRegressionTest {
         assertEquals(TransitTimeMode.DEPART_AT, saved.plan.transitTimeMode)
         assertNull(saved.plan.transitAnchorTime)
         val original = plannerOwner()
-        val id = requireNotNull(original.prepareSavedDraft(saved))
+        val id = requireNotNull(original.prepareReplan(saved))
         val restored = plannerOwner()
         restored.restoreDraft(id)
         advanceUntilIdle()
@@ -230,13 +232,35 @@ class PlannerDraftRecoveryRegressionTest {
     }
 
     @Test
+    fun `saved tour is opened in the planner even when its draft can not be stored`() = runTest(dispatcher) {
+        saveOldTour()
+        val saved = requireNotNull(TourRepository(dao, json).getMostRecent())
+        val broken = object : PlannerDraftStorage {
+            override suspend fun read(): PlannerDraftRead = PlannerDraftRead.Unavailable(PlannerDraftProblem.MISSING)
+            override suspend fun write(envelope: PlannerDraftEnvelope) = error("Synthetic full storage")
+        }
+        val scope = CoroutineScope(SupervisorJob() + dispatcher).also(scopes::add)
+        val shared = PlannerDraftRepository(broken, scope)
+        val planner = plannerOwner(shared)
+
+        val id = requireNotNull(planner.prepareReplan(saved))
+        planner.restoreDraft(id)
+        advanceUntilIdle()
+
+        assertEquals(PlannerDraftProblem.WRITE_FAILED, shared.state.value.problem)
+        assertEquals(saved.storedTour.id, planner.state.value.restoredTourId)
+        assertNull(planner.state.value.errorMessage)
+        assertTrue(planner.state.value.canGenerate)
+    }
+
+    @Test
     fun `saved tour draft accepts image only supplement without changing formal inputs or progress`() = runTest(dispatcher) {
         saveOldTour()
         val repository = TourRepository(dao, json)
         val saved = requireNotNull(repository.getMostRecent())
         val shared = drafts()
         val original = plannerOwner(shared)
-        val id = requireNotNull(original.prepareSavedDraft(saved))
+        val id = requireNotNull(original.prepareReplan(saved))
         val before = requireNotNull(shared.state.value.draft)
         val images = before.selectedPoints.associate { it.id to "https://image.anitabi.cn/points/test-only.png?v=2" }
         assertTrue(shared.supplementPointImages(id, images))
@@ -266,7 +290,7 @@ class PlannerDraftRecoveryRegressionTest {
         val entitiesBefore = dao.entities.toMap()
         val shared = drafts()
         val requests = mutableListOf<String>()
-        val id = requireNotNull(plannerOwner(shared, recoveryRequests = requests).prepareSavedDraft(saved))
+        val id = requireNotNull(plannerOwner(shared, recoveryRequests = requests).prepareReplan(saved))
         val before = requireNotNull(shared.state.value.draft)
         val images = before.selectedPoints.associate { it.id to "https://image.anitabi.cn/points/test-only.png?v=late" }
         val started = CompletableDeferred<Unit>()
@@ -302,7 +326,7 @@ class PlannerDraftRecoveryRegressionTest {
 
     @Test
     @OptIn(kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi::class)
-    fun `same draft retry restores images published after the owned snapshot`() = runTest(dispatcher) {
+    fun `images published after the owned snapshot are shown, and the same draft can be restored again`() = runTest(dispatcher) {
         saveOldTour()
         val repository = TourRepository(dao, json)
         val initial = requireNotNull(repository.getMostRecent())
@@ -313,7 +337,7 @@ class PlannerDraftRecoveryRegressionTest {
         val entitiesBefore = dao.entities.toMap()
         val shared = drafts()
         val requests = mutableListOf<String>()
-        val id = requireNotNull(plannerOwner(shared, recoveryRequests = requests).prepareSavedDraft(saved))
+        val id = requireNotNull(plannerOwner(shared, recoveryRequests = requests).prepareReplan(saved))
         val originalState = shared.state
         val beforeState = originalState.value
         val before = requireNotNull(beforeState.draft)
@@ -362,7 +386,7 @@ class PlannerDraftRecoveryRegressionTest {
         assertTrue(restored.state.value.canGenerate)
         assertNull(restored.state.value.draftRecoveryError)
         assertFalse(restored.state.value.isRestoringDraft)
-        assertEquals(before.selectedPoints, restored.state.value.selectedPoints)
+        assertEquals(expectedPoints, restored.state.value.selectedPoints)
         assertEquals(before.copy(selectedPoints = expectedPoints), shared.state.value.draft)
         assertTrue(shared.state.value.revision > beforeState.revision)
         assertTrue(shared.flush(id))
@@ -391,7 +415,7 @@ class PlannerDraftRecoveryRegressionTest {
         for (clear in listOf(false, true)) {
             val shared = drafts()
             val requests = mutableListOf<String>()
-            val id = requireNotNull(plannerOwner(shared, recoveryRequests = requests).prepareSavedDraft(saved))
+            val id = requireNotNull(plannerOwner(shared, recoveryRequests = requests).prepareReplan(saved))
             val started = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
             dao.beforeGet = { lookupId ->
@@ -435,7 +459,7 @@ class PlannerDraftRecoveryRegressionTest {
         )
         repository.saveUnresolved(plan)
         val original = plannerOwner(ownerClock = clock.withZone(ZoneId.of("Asia/Tokyo")))
-        val id = requireNotNull(original.prepareSavedDraft(requireNotNull(repository.get(plan.id))))
+        val id = requireNotNull(original.prepareReplan(requireNotNull(repository.get(plan.id))))
         val restored = plannerOwner(ownerClock = clock.withZone(ZoneId.of("America/New_York")))
         restored.restoreDraft(id)
         advanceUntilIdle()
@@ -460,7 +484,7 @@ class PlannerDraftRecoveryRegressionTest {
         )
         repository.saveUnresolved(originalPlan)
         val original = plannerOwner()
-        val id = requireNotNull(original.prepareSavedDraft(requireNotNull(repository.get(originalPlan.id))))
+        val id = requireNotNull(original.prepareReplan(requireNotNull(repository.get(originalPlan.id))))
         repository.saveUnresolved(originalPlan.copy(transitAnchorTime = "2026-09-22T12:00:00Z"))
 
         val restored = plannerOwner()
@@ -518,7 +542,7 @@ class PlannerDraftRecoveryRegressionTest {
         original.clearPlan()
         original.setObjective(RouteObjective.SHORTEST)
         assertEquals(expected, original.state.value.draftOrder)
-        val id = requireNotNull(original.flushDraft())
+        val id = storedDraftOf(original)
         val callsBeforeRecovery = matrixCalls
         val restored = plannerOwner(roadProvider = road)
         restored.restoreDraft(id)
@@ -535,7 +559,7 @@ class PlannerDraftRecoveryRegressionTest {
     fun `late permission callback cannot strand a draft restoration in loading state`() = runTest(dispatcher) {
         val original = plannerOwner()
         original.configure(anime, points)
-        val id = requireNotNull(original.flushDraft())
+        val id = storedDraftOf(original)
         val storage = FilePlannerDraftStorage(temporary.root, dispatcher)
         val release = CompletableDeferred<Unit>()
         val delayed = object : PlannerDraftStorage {
@@ -624,7 +648,7 @@ class PlannerDraftRecoveryRegressionTest {
         val shared = drafts()
         val owner = plannerOwner(shared, roadProvider = successfulRoad())
         owner.configure(anime, points)
-        val id = requireNotNull(owner.flushDraft())
+        val id = storedDraftOf(owner)
         assertTrue(shared.supplementPointImages(id, points.associate { it.id to "https://image.anitabi.cn/points/test-only.png" }))
         val supplemented = requireNotNull(shared.state.value.draft).selectedPoints
 
@@ -634,7 +658,7 @@ class PlannerDraftRecoveryRegressionTest {
         val plan = requireNotNull(owner.state.value.plan)
         assertEquals(plan.id, shared.state.value.draft?.generatedTourId)
         assertEquals(supplemented, shared.state.value.draft?.selectedPoints)
-        assertEquals(points, plan.selectedPoints)
+        assertEquals(supplemented, plan.selectedPoints)
         assertEquals(1, dao.entities.size)
     }
 
@@ -664,6 +688,11 @@ class PlannerDraftRecoveryRegressionTest {
         assertEquals(plan.id, shared.state.value.draft?.generatedTourId)
         assertEquals(points.map { it.copy(imageUrl = "https://image.anitabi.cn/points/test-only.png") }, shared.state.value.draft?.selectedPoints)
         assertEquals(1, dao.entities.size)
+    }
+
+    private fun TestScope.storedDraftOf(owner: PlannerViewModel): String {
+        advanceUntilIdle()
+        return requireNotNull(owner.state.value.draftId)
     }
 
     private fun successfulRoad(): RoadRoutingProvider = object : RoadRoutingProvider {
@@ -753,6 +782,7 @@ private class DraftRecoveryTourDao : TourPlanDao {
     override suspend fun getMostRecent(): TourPlanEntity? = entities.values.lastOrNull()
     override suspend fun getIdsMostRecentFirst(): List<String> = entities.keys.toList().asReversed()
     override suspend fun upsert(entity: TourPlanEntity) { entities[entity.id] = entity }
+    override suspend fun delete(id: String) { entities.remove(id) }
     override suspend fun finishLegacyMigration(id: String, storedTourJson: String, updatedAtEpochMillis: Long) = Unit
     override suspend fun recordMigrationError(id: String, message: String) = Unit
     override suspend fun getMostRecentMigrationError(): String? = null

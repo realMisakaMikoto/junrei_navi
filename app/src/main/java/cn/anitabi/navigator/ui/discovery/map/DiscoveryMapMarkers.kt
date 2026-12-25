@@ -147,8 +147,7 @@ private fun markerSpecs(
             discoveryAvatarArtwork(placement.title, placement.colorArgb, cover, scene.fontDensity, scene.darkTheme)
         }
     }
-    val visibleIds = viewport.visible.mapTo(HashSet()) { it.id }
-    val highlightIds = discoveryHighlightIds(scene.focusedPointId, scene.selectedIds, visibleIds)
+    val highlightIds = discoveryHighlightIds(scene.focusedPointId, scene.selectedIds, viewport.ids)
     val byId = if (highlightIds.isEmpty()) emptyMap()
     else HashSet(highlightIds).let { wanted -> scene.points.filter { it.id in wanted }.associateBy { it.id } }
     val highlights = highlightIds.mapNotNull { id ->

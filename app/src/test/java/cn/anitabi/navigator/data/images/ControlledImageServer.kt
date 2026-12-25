@@ -73,7 +73,7 @@ object ControlledImageServer {
                         return observed(408, MockResponse())
                     }
                     val retry = path == "/points/synthetic-owner/retry.png"
-                    val status = if (path in resources || path in setOf("/points/synthetic-owner/cache.png", "/points/synthetic-owner/cancel.png", "/pic/cover/l/synthetic.png") ||
+                    val status = if (path in resources || path in setOf("/points/synthetic-owner/cache.png", "/points/synthetic-owner/cancel.png", "/pic/cover/c/0a/1b/17_synthetic.png") ||
                         retry && retryRequests.incrementAndGet() > 1) 200 else 404
                     observations += path.startsWith("/images/") to status
                     return if (status == 200) MockResponse().setHeader("Content-Type", "image/png")

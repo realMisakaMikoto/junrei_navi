@@ -8,6 +8,7 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.LEG_BEHIND_STATES
 import java.time.Instant
 import java.time.OffsetDateTime
 import kotlin.math.roundToLong
@@ -22,14 +23,15 @@ class ActiveTourEditException(message: String) : IllegalArgumentException(messag
 /**
  * Builds an updated active tour without persisting it. [orderedFuturePoints] contains only the
  * visits after the current target, so callers can save [ActiveTourEditResult] atomically after
- * this function has completed successfully.
+ * this function has completed successfully. [currentTime] is written with the offset the times of
+ * public transport are to be told in.
  */
 suspend fun editActiveTourFuture(
     currentPlan: TourPlan,
     currentProgress: NavigationProgress,
     orderedFuturePoints: List<PilgrimagePoint>,
     planner: TourPlanner,
-    transitAnchorTime: String = formatTransitDepartureTime(OffsetDateTime.now()),
+    currentTime: String,
 ): ActiveTourEditResult {
     if (currentProgress.tourId != currentPlan.id) {
         throw ActiveTourEditException("Navigation progress belongs to a different tour")
@@ -37,8 +39,7 @@ suspend fun editActiveTourFuture(
     if (currentProgress.state in TERMINAL_OR_INACTIVE_STATES) {
         throw ActiveTourEditException("Only an active tour can be edited")
     }
-    val recoveredBetweenLegs = currentProgress.legIndex == -1 &&
-        currentProgress.state in setOf(NavigationState.DWELLING, NavigationState.NEXT_STOP)
+    val recoveredBetweenLegs = currentProgress.legIndex == -1 && currentProgress.state in LEG_BEHIND_STATES
     if (!recoveredBetweenLegs && currentProgress.legIndex !in currentPlan.legs.indices) {
         throw ActiveTourEditException("Active leg is outside the current tour")
     }
@@ -96,6 +97,9 @@ suspend fun editActiveTourFuture(
     val workingPlan = currentPlan.copy(
         selectedPoints = selectedPoints,
         orderedPoints = lockedOrderedPoints + orderedFuturePoints,
+        // Taking a place out says nothing about the order of the others; moving or adding one does.
+        isOrderByHand = currentPlan.isOrderByHand ||
+            orderedFuturePoints != originalFuturePoints.filter { it in orderedFuturePoints },
     )
     if (orderedFuturePoints == originalFuturePoints) {
         return ActiveTourEditResult(plan = currentPlan, progress = currentProgress)
@@ -124,10 +128,10 @@ suspend fun editActiveTourFuture(
             progress = currentProgress,
             currentDestinationLegIndex = currentDestinationLegIndex,
             preservedThroughLegIndex = preservedThroughLegIndex,
-            fallbackAnchorTime = transitAnchorTime,
+            currentTime = currentTime,
         )
     } else {
-        transitAnchorTime
+        currentTime
     }
     val suffixFuturePoints = orderedFuturePoints.drop(unchangedFutureCount)
     val suffix = planner.rebuildActiveFutureSuffix(
@@ -170,20 +174,18 @@ private fun activeTransitSuffixAnchor(
     progress: NavigationProgress,
     currentDestinationLegIndex: Int,
     preservedThroughLegIndex: Int,
-    fallbackAnchorTime: String,
+    currentTime: String,
 ): String {
-    val fallback = OffsetDateTime.parse(fallbackAnchorTime)
+    val now = OffsetDateTime.parse(currentTime)
     val base = if (progress.state == NavigationState.DWELLING) {
         progress.dwellingUntilEpochMillis?.let { deadline ->
-            Instant.ofEpochMilli(deadline).atOffset(fallback.offset).takeIf { it.isAfter(fallback) }
-        } ?: fallback
+            Instant.ofEpochMilli(deadline).atOffset(now.offset).takeIf { it.isAfter(now) }
+        } ?: now
     } else {
-        fallback
+        now
     }
-    val firstUnaccountedLeg = when (progress.state) {
-        NavigationState.DWELLING, NavigationState.NEXT_STOP -> currentDestinationLegIndex + 1
-        else -> progress.legIndex.coerceAtLeast(0)
-    }
+    val firstUnaccountedLeg =
+        if (progress.state in LEG_BEHIND_STATES) currentDestinationLegIndex + 1 else progress.legIndex.coerceAtLeast(0)
     if (firstUnaccountedLeg > preservedThroughLegIndex) return formatTransitDepartureTime(base)
     val accountedLegs = plan.legs.subList(
         firstUnaccountedLeg.coerceAtLeast(0),

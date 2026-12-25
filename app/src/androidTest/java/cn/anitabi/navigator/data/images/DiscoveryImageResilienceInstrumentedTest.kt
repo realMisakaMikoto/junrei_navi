@@ -181,16 +181,16 @@ class DiscoveryImageResilienceInstrumentedTest {
         checks["schemeAndCredentialsBlocked"] = true
     }
 
-    @Test fun independentBangumiCoverStillUsesItsExistingHostAndRealDecoder() = runBlocking {
-        val source = "https://lain.bgm.tv/pic/cover/l/synthetic.png"
-        val model = AnitabiImageReference.displayModel(source, AnitabiImageVariant.THUMBNAIL)
-        assertEquals(source, model)
+    @Test fun aCoverOnlyBangumiHasComesFromItsHostInTheSmallSize() = runBlocking {
+        val source = "https://lain.bgm.tv/r/400/pic/cover/l/0a/1b/17_synthetic.png"
+        val model = AnitabiImageReference.request(source, AnitabiImageVariant.THUMBNAIL)
+        assertEquals("https://lain.bgm.tv/pic/cover/c/0a/1b/17_synthetic.png", model)
         success(loader().execute(ImageRequest.Builder(context).data(model).size(8, 6).allowHardware(false).build()))
         assertEquals(1, transport.responses.size)
         assertFalse(transport.responses.single().anitabi)
         assertNull(transport.responses.single().plan)
         assertEquals(listOf("lain.bgm.tv"), transport.dnsHosts.toList())
-        checks["bangumiHostAndQueryPreserved"] = true
+        checks["bangumiHostAndSmallSize"] = true
     }
 
     @Test fun lateOldFailureCannotCoverTheNewResourcesDecodedPixels() {

@@ -76,6 +76,10 @@ class ApiParsingTest {
 
         assertEquals(officialCover, AnitabiLiteDto(id = 115908, cover = officialCover).toAnime().imageUrl)
         assertEquals(
+            "https://bgm-api.anitabi.cn/pic/cover/l/0a/1b/17_Synth.jpg",
+            AnitabiLiteDto(id = 17, cover = "http://bgm-api.anitabi.cn/pic/cover/l/0a/1b/17_Synth.jpg?plan=h160").toAnime().imageUrl,
+        )
+        assertEquals(
             officialPoint,
             AnitabiPointDto(id = "safe", image = officialPoint, geo = listOf(35.0, 139.0))
                 .toPilgrimagePointOrNull()

@@ -4,9 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PlannerDraft
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.StoredTourV2
+import cn.anitabi.navigator.core.model.TerritoryRegion
+import cn.anitabi.navigator.core.region.localZoneOf
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.images.withMissingAnitabiImage
 import cn.anitabi.navigator.data.network.bangumi.BangumiApi
@@ -14,9 +17,11 @@ import cn.anitabi.navigator.data.repository.PilgrimageData
 import cn.anitabi.navigator.data.repository.PilgrimageRepository
 import cn.anitabi.navigator.data.repository.PlannerDraftRepository
 import cn.anitabi.navigator.data.repository.PlannerDraftProblem
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.UUID
 import cn.anitabi.navigator.data.repository.mergePilgrimageData
+import cn.anitabi.navigator.data.repository.scopedPilgrimagePointId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,16 +30,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import cn.anitabi.navigator.ui.copy.DraftCopy
-import cn.anitabi.navigator.ui.copy.MessageCopy
 
 class SearchViewModel(
     private val bangumiApi: BangumiApi,
     private val pilgrimageRepository: PilgrimageRepository,
     private val draftRepository: PlannerDraftRepository? = null,
+    /** Tells whose clock the chosen places keep; without it a draft keeps the zone it has. */
+    private val classify: ((GeoPoint) -> TerritoryRegion?)? = null,
+    /** Tells a phone without a network from a Bangumi that does not answer. */
+    private val isOffline: () -> Boolean = { false },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(SearchUiState())
     val state: StateFlow<SearchUiState> = mutableState.asStateFlow()
-    private val animeLoads = mutableMapOf<Long, Job>()
     private var searchJob: Job? = null
 
     init {
@@ -47,7 +54,7 @@ class SearchViewModel(
                         val error = if (saved.problem == PlannerDraftProblem.WRITE_FAILED) {
                             DraftCopy.SELECTION_SAVE_FAILED
                         } else current.errorMessage
-                        if (draft == null) current.copy(draftId = null, selectedPointIds = emptySet(), errorMessage = error)
+                        if (draft == null) current.withoutPlaces().copy(errorMessage = error)
                         else {
                             val restored = draft.toSearchSelection()
                             val data = restored.animeData.mapValues { (id, selected) ->
@@ -66,69 +73,36 @@ class SearchViewModel(
         }
     }
 
-    fun updateQuery(query: String) {
-        mutableState.update { it.copy(query = query, errorMessage = null) }
+    /** The search is opened anew: nothing is typed yet, and nobody waits for an answer to the last text. */
+    fun startSearch() {
+        searchJob?.cancel()
+        mutableState.update { it.copy(query = "", bangumi = null, searchOpening = UUID.randomUUID().toString()) }
     }
 
+    fun updateQuery(query: String) {
+        mutableState.update { it.copy(query = query) }
+    }
+
+    /** What the user was told is read; a later failure is told again. */
+    fun clearMessage() {
+        mutableState.update { it.copy(errorMessage = null) }
+    }
+
+    /** Asks Bangumi for what is typed. The answer belongs to that text, whatever is typed meanwhile. */
     fun search() {
         val keyword = state.value.query.trim()
-        if (keyword.isEmpty()) {
-            mutableState.update { it.copy(errorMessage = MessageCopy.ENTER_NAME) }
-            return
-        }
+        if (keyword.isEmpty() || state.value.bangumi == BangumiSearch(keyword)) return
         searchJob?.cancel()
+        mutableState.update { it.copy(bangumi = BangumiSearch(keyword)) }
         searchJob = viewModelScope.launch {
-            mutableState.update { it.copy(isLoading = true, errorMessage = null) }
-            runCatching { bangumiApi.searchAnime(keyword) }
-                .onSuccess { results ->
-                    mutableState.update {
-                        it.copy(searchResults = results, bangumiQuery = keyword, isLoading = false)
-                    }
-                }
-                .onFailure(::handleFailure)
-        }
-    }
-
-    fun toggleAnime(anime: Anime) {
-        val current = state.value
-        if (anime.subjectId in current.selectedAnimeData) {
-            animeLoads.remove(anime.subjectId)?.cancel()
-            mutableState.update { value ->
-                val remainingData = value.selectedAnimeData - anime.subjectId
-                val remainingPointIds = mergePilgrimageData(remainingData.values)
-                    ?.points
-                    .orEmpty()
-                    .mapTo(mutableSetOf(), PilgrimagePoint::id)
-                value.copy(
-                    selectedAnimeData = remainingData,
-                    selectedPointIds = value.selectedPointIds.intersect(remainingPointIds),
-                    loadingAnimeIds = value.loadingAnimeIds - anime.subjectId,
-                    errorMessage = null,
-                )
+            val answer = try {
+                BangumiSearch(keyword, BangumiStatus.ANSWERED, bangumiApi.searchAnime(keyword).distinctBy(Anime::subjectId))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                BangumiSearch(keyword, if (isOffline()) BangumiStatus.OFFLINE else BangumiStatus.FAILED)
             }
-            persistSelection()
-            return
-        }
-        if (anime.subjectId in current.loadingAnimeIds) return
-        animeLoads[anime.subjectId] = viewModelScope.launch {
-            mutableState.update {
-                it.copy(loadingAnimeIds = it.loadingAnimeIds + anime.subjectId, errorMessage = null)
-            }
-            runCatching { pilgrimageRepository.load(anime.subjectId) }
-                .onSuccess { data ->
-                    mutableState.update {
-                        it.copy(
-                            selectedAnimeData = it.selectedAnimeData + (anime.subjectId to mergeLoadedSubject(it.selectedAnimeData[anime.subjectId], data)),
-                            loadingAnimeIds = it.loadingAnimeIds - anime.subjectId,
-                        )
-                    }
-                    persistSelection()
-                }
-                .onFailure { throwable ->
-                    if (throwable is CancellationException) throw throwable
-                    mutableState.update { it.copy(loadingAnimeIds = it.loadingAnimeIds - anime.subjectId) }
-                    handleFailure(throwable)
-                }
+            mutableState.update { it.copy(bangumi = answer) }
         }
     }
 
@@ -146,6 +120,9 @@ class SearchViewModel(
                 RemoteWork(anime, data = pilgrimageRepository.load(anime.subjectId))
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (_: ApiException.NotFound) {
+                // The place service does not know a work nobody has added a place to.
+                RemoteWork(anime, data = PilgrimageData(anime, points = emptyList(), expectedPointCount = 0))
             } catch (_: Exception) {
                 RemoteWork(anime, failed = true)
             }
@@ -165,7 +142,7 @@ class SearchViewModel(
     }
 
     fun clearSelection() {
-        mutableState.update { it.copy(selectedPointIds = emptySet(), errorMessage = null) }
+        mutableState.update { it.withoutPlaces().copy(errorMessage = null) }
         draftRepository?.clear()
     }
 
@@ -184,15 +161,8 @@ class SearchViewModel(
         persistSelection()
     }
 
-    fun toggleDiscoveredAnime(data: PilgrimageData) {
-        if (data.anime.subjectId in state.value.selectedAnimeData) {
-            toggleAnime(data.anime)
-            return
-        }
-        mutableState.update { current -> current.copy(
-            selectedAnimeData = current.selectedAnimeData + (data.anime.subjectId to data),
-            errorMessage = null,
-        ) }
+    fun removeSelections(pointIds: Set<String>) {
+        mutableState.update { it.copy(selectedPointIds = it.selectedPointIds - pointIds, errorMessage = null) }
         persistSelection()
     }
 
@@ -210,76 +180,65 @@ class SearchViewModel(
         mutableState.update { it.copy(hiddenNavigationTourId = tourId) }
     }
 
+    /**
+     * The draft to plan with, or null when no place is chosen. A draft that could not be stored
+     * is still in memory and still planned; [SearchUiState.errorMessage] says that it was not kept.
+     */
     suspend fun preparePlanner(): String? {
         val drafts = draftRepository ?: return null
-        if (state.value.selectedPointIds.size < 2) {
-            mutableState.update { it.copy(errorMessage = MessageCopy.TWO_STOPS) }
-            return null
-        }
         val id = persistSelection() ?: return null
-        if (!drafts.flush(id)) {
-            mutableState.update { it.copy(errorMessage = DraftCopy.SAVE_FAILED) }
-            return null
-        }
-        return id
+        drafts.flush(id)
+        // The last place may have been taken away while they were stored.
+        return id.takeIf { it == drafts.state.value.draft?.draftId }
     }
 
     private fun persistSelection(): String? {
         val drafts = draftRepository ?: return null
         val current = state.value
-        val combined = current.combinedPilgrimageData ?: run { drafts.clear(); return null }
-        val points = combined.points.filter { it.id in current.selectedPointIds }
-        val previous = drafts.state.value.draft?.takeIf { it.sourceTourId == null }
-        val now = ZonedDateTime.now().withSecond(0).withNano(0)
-        val initial = previous ?: PlannerDraft(
-            draftId = UUID.randomUUID().toString(),
-            selectedAnimes = current.selectedAnimes,
-            displayAnime = combined.anime,
-            selectedPoints = points,
-            transitDate = now.toLocalDate().toString(),
-            transitTime = now.toLocalTime().toString(),
-            transitZoneId = now.zone.id,
-        )
-        val ids = points.mapTo(hashSetOf(), PilgrimagePoint::id)
-        val order = initial.manualOrderPointIds.filter { it in ids }
-        val orderedIds = order.toHashSet()
-        val draft = initial.copy(
-            selectedAnimes = current.selectedAnimes,
-            displayAnime = combined.anime,
-            selectedPoints = points,
-            manualOrderPointIds = order + points.filterNot { it.id in orderedIds }.map(PilgrimagePoint::id),
-            startPointId = if (initial.useCurrentLocation) null else initial.startPointId?.takeIf { it in ids } ?: points.firstOrNull()?.id,
-            fixedEndPointId = initial.fixedEndPointId?.takeIf { it in ids } ?: points.lastOrNull()?.id,
-        )
-        val normalized = draft.withValidEndpointOrder()
-        if (normalized != previous) drafts.replace(normalized)
+        val chosen = current.worksWithChosenPoints()
+        val combined = mergePilgrimageData(chosen) ?: run { drafts.clear(); return null }
+        val works = chosen.map(PilgrimageData::anime)
+        val places = combined.points.filter { it.id in current.selectedPointIds }
+        val zone = classify?.let { region -> localZoneOf(places.map { it.coordinate }, region) ?: ZoneId.systemDefault() }
+        val previous = drafts.state.value.draft
+        val initial = when {
+            previous == null -> newDraft(works, combined.anime, places, zone ?: ZoneId.systemDefault())
+            previous.sourceTourId != null -> previous.asNewTrip()
+            else -> previous
+        }
+        // A trip walked before may name its places otherwise. With nothing changed here its route is still the route.
+        val isUnchanged = initial === previous && initial.hasPlaces(places)
+        val chosenAnew = if (isUnchanged) initial else initial.withPlaces(works, combined.anime, places)
+        // The date and time stay as typed: they are read on the clock of the places.
+        val draft = chosenAnew.copy(transitZoneId = zone?.id ?: initial.transitZoneId)
+        if (draft != previous) drafts.replace(draft)
         mutableState.update { it.copy(draftId = draft.draftId) }
         return draft.draftId
     }
 
-    private fun handleFailure(throwable: Throwable) {
-        if (throwable is CancellationException) throw throwable
-        val message = when (throwable) {
-            is ApiException.NotFound -> MessageCopy.NO_PLACES
-            is ApiException.RateLimited -> MessageCopy.RATE_LIMITED
-            is ApiException.Forbidden -> MessageCopy.FORBIDDEN
-            is ApiException.Network -> MessageCopy.OFFLINE
-            is ApiException.Server -> MessageCopy.SERVER
-            is ApiException.InvalidResponse -> MessageCopy.BAD_DATA
-            is ApiException.Http -> MessageCopy.HTTP
-            else -> throwable.message ?: MessageCopy.FAILED
-        }
-        mutableState.update { it.copy(isLoading = false, errorMessage = message) }
+    private fun newDraft(works: List<Anime>, shown: Anime, points: List<PilgrimagePoint>, zone: ZoneId): PlannerDraft {
+        val now = ZonedDateTime.now(zone).withSecond(0).withNano(0)
+        return PlannerDraft(
+            draftId = UUID.randomUUID().toString(),
+            selectedAnimes = works,
+            displayAnime = shown,
+            selectedPoints = points,
+            transitDate = now.toLocalDate().toString(),
+            transitTime = now.toLocalTime().toString(),
+            transitZoneId = zone.id,
+        )
     }
 
     class Factory(
         private val bangumiApi: BangumiApi,
         private val pilgrimageRepository: PilgrimageRepository,
         private val draftRepository: PlannerDraftRepository,
+        private val classify: (GeoPoint) -> TerritoryRegion?,
+        private val isOffline: () -> Boolean,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return SearchViewModel(bangumiApi, pilgrimageRepository, draftRepository) as T
+            return SearchViewModel(bangumiApi, pilgrimageRepository, draftRepository, classify, isOffline) as T
         }
     }
 }
@@ -323,18 +282,12 @@ private fun PlannerDraft.toSearchSelection(): RestoredSearchSelection {
     val data = selectedAnimes.associate { anime ->
         val prefix = "${anime.subjectId}::"
         val points = selectedPoints.mapNotNull { point ->
-            val rawId = when {
-                point.id.startsWith(prefix) -> point.id.removePrefix(prefix)
-                selectedAnimes.size == 1 && "::" !in point.id -> point.id
-                else -> return@mapNotNull null
-            }
-            point.copy(id = rawId, name = point.name.removePrefix("《${anime.nameCn ?: anime.name}》· "))
+            val scopedId = scopedPointId(point.id)?.takeIf { it.startsWith(prefix) } ?: return@mapNotNull null
+            point.copy(id = scopedId.removePrefix(prefix), name = point.name.removePrefix("《${anime.nameCn ?: anime.name}》· "))
         }
         anime.subjectId to PilgrimageData(anime, points, points.size)
     }
-    return RestoredSearchSelection(data, selectedPoints.mapTo(linkedSetOf()) { point ->
-        if ("::" in point.id) point.id else "${selectedAnimes.single().subjectId}::${point.id}"
-    })
+    return RestoredSearchSelection(data, selectedPoints.mapNotNullTo(linkedSetOf()) { scopedPointId(it.id) })
 }
 
 internal fun restoreSearchSelection(
@@ -376,26 +329,38 @@ internal fun restoreSearchSelection(
 data class SearchUiState(
     val draftId: String? = null,
     val query: String = "",
-    val bangumiQuery: String? = null,
-    val searchResults: List<Anime> = emptyList(),
+    /** Tells one opening of the search from the next. Null until it is opened, also after a restart of the app. */
+    val searchOpening: String? = null,
+    /** The last question to Bangumi; the places come from the device. */
+    val bangumi: BangumiSearch? = null,
     val selectedAnimeData: Map<Long, PilgrimageData> = emptyMap(),
-    val loadingAnimeIds: Set<Long> = emptySet(),
     val selectedPointIds: Set<String> = emptySet(),
-    val isLoading: Boolean = false,
     val hiddenNavigationTourId: String? = null,
+    /** What went wrong with the chosen places, told once at the top of the home screen. */
     val errorMessage: String? = null,
     /** Bangumi works opened as list-only cards; not part of the selection. */
     val remoteWorks: Map<Long, RemoteWork> = emptyMap(),
 ) {
-    val selectedAnimes: List<Anime>
-        get() = selectedAnimeData.values.map(PilgrimageData::anime)
-
     val combinedPilgrimageData: PilgrimageData?
         get() = mergePilgrimageData(selectedAnimeData.values)
 
-    val mapContentKey: String
-        get() = selectedAnimeData.keys.sorted().joinToString(separator = ",")
+    internal fun withoutPlaces(): SearchUiState =
+        copy(draftId = null, selectedAnimeData = emptyMap(), selectedPointIds = emptySet())
+
+    /** A work whose last place was taken out again is no longer part of the trip. */
+    internal fun worksWithChosenPoints(): List<PilgrimageData> = selectedAnimeData.values.filter { data ->
+        data.points.any { scopedPilgrimagePointId(data.anime.subjectId, it.id) in selectedPointIds }
+    }
 }
+
+/** What Bangumi was asked for and how far it got. It says nothing about any other text than [query]. */
+data class BangumiSearch(
+    val query: String,
+    val status: BangumiStatus = BangumiStatus.ASKING,
+    val works: List<Anime> = emptyList(),
+)
+
+enum class BangumiStatus { ASKING, ANSWERED, FAILED, OFFLINE }
 
 /** A Bangumi work shown as a list-only card. */
 data class RemoteWork(

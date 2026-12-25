@@ -18,6 +18,7 @@ import cn.anitabi.navigator.core.region.JapanRegion
 import java.time.OffsetDateTime
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -33,7 +34,7 @@ class ActiveTourEditorTest {
 
         assertThrows(ActiveTourEditException::class.java) {
             runBlocking {
-                editActiveTourFuture(
+                edit(
                     currentPlan = plan,
                     currentProgress = progress,
                     orderedFuturePoints = listOf(points[1].copy(name = "changed"), points[2]),
@@ -43,7 +44,7 @@ class ActiveTourEditorTest {
         }
         assertThrows(ActiveTourEditException::class.java) {
             runBlocking {
-                editActiveTourFuture(
+                edit(
                     currentPlan = plan,
                     currentProgress = progress,
                     orderedFuturePoints = listOf(points[0], points[2]),
@@ -67,7 +68,7 @@ class ActiveTourEditorTest {
         val progress = progress(plan, legIndex = 0)
         val originalCurrentLeg = plan.legs.first()
 
-        val result = editActiveTourFuture(
+        val result = edit(
             currentPlan = plan,
             currentProgress = progress,
             orderedFuturePoints = listOf(points[3], inserted, points[2]),
@@ -78,6 +79,7 @@ class ActiveTourEditorTest {
         )
 
         assertEquals(listOf("current", "move", "inserted", "keep"), result.plan.orderedPoints.map { it.id })
+        assertTrue("leaving the route must not sort this again", result.plan.isOrderByHand)
         assertEquals(result.plan.orderedPoints.map { it.id }, result.plan.selectedPoints.map { it.id })
         assertEquals(plan.id, result.plan.id)
         assertEquals(progress, result.progress)
@@ -96,13 +98,28 @@ class ActiveTourEditorTest {
     }
 
     @Test
+    fun `taking a later stop out leaves it open whose order the others are in`() = runBlocking {
+        val points = listOf(point("current", 1.0), point("delete", 2.0), point("keep", 3.0), point("last", 4.0))
+        val plan = plan(points = points, mode = TravelMode.WALK)
+        suspend fun edited(current: TourPlan) = edit(
+            currentPlan = current,
+            currentProgress = progress(current, legIndex = 0),
+            orderedFuturePoints = points.drop(2),
+            planner = planner(road = RecordingRoadProvider(), classifyRegion = { JapanRegion.NON_JAPAN }),
+        ).plan
+
+        assertFalse(edited(plan).isOrderByHand)
+        assertTrue(edited(plan.copy(isOrderByHand = true)).isOrderByHand)
+    }
+
+    @Test
     fun `later stops of a trip in a map app change without asking any service`() = runBlocking {
         val road = RecordingRoadProvider()
         val points = listOf(point("done", 1.0), point("current", 2.0), point("later", 3.0), point("last", 4.0))
         val plan = plan(points = points, mode = TravelMode.WALK).forExternalMap()
         val progress = progress(plan, legIndex = 1, completedPointIds = setOf("done"))
 
-        val result = editActiveTourFuture(
+        val result = edit(
             currentPlan = plan,
             currentProgress = progress,
             orderedFuturePoints = listOf(points[3], points[2]),
@@ -136,7 +153,7 @@ class ActiveTourEditorTest {
         val plan = openPlan.copy(endPolicy = EndPolicy.RETURN_TO_START, legs = openPlan.legs + returnLeg)
         val progress = progress(plan, legIndex = plan.legs.lastIndex, completedPointIds = setOf(points.single().id))
 
-        val result = editActiveTourFuture(
+        val result = edit(
             currentPlan = plan,
             currentProgress = progress,
             orderedFuturePoints = emptyList(),
@@ -161,7 +178,7 @@ class ActiveTourEditorTest {
         )
         val progress = progress(rerouted, legIndex = 0, completedPointIds = setOf(done.id))
 
-        val result = editActiveTourFuture(
+        val result = edit(
             currentPlan = rerouted,
             currentProgress = progress,
             orderedFuturePoints = listOf(inserted),
@@ -199,7 +216,7 @@ class ActiveTourEditorTest {
             dwellingUntilEpochMillis = 10_000L,
         )
 
-        val result = editActiveTourFuture(
+        val result = edit(
             currentPlan = recovered,
             currentProgress = progress,
             orderedFuturePoints = listOf(second, inserted, first),
@@ -228,7 +245,7 @@ class ActiveTourEditorTest {
         )
         val plan = plan(points = points, mode = TravelMode.WALK)
 
-        val result = editActiveTourFuture(
+        val result = edit(
             currentPlan = plan,
             currentProgress = progress(plan, legIndex = 0),
             orderedFuturePoints = listOf(points[1], points[3], points[2], points[4], points[5]),
@@ -262,7 +279,7 @@ class ActiveTourEditorTest {
         val inserted = point("inserted", 2.5)
         val plan = plan(points = points, mode = TravelMode.WALK)
 
-        val result = editActiveTourFuture(
+        val result = edit(
             currentPlan = plan,
             currentProgress = progress(plan, legIndex = 0),
             orderedFuturePoints = listOf(points[1], inserted, points[2], points[3]),
@@ -298,7 +315,7 @@ class ActiveTourEditorTest {
         )
         val plan = openPlan.copy(endPolicy = EndPolicy.RETURN_TO_START, legs = openPlan.legs + returnLeg)
 
-        val result = editActiveTourFuture(
+        val result = edit(
             currentPlan = plan,
             currentProgress = progress(plan, legIndex = 0),
             orderedFuturePoints = listOf(points[1], inserted, points[2]),
@@ -334,9 +351,9 @@ class ActiveTourEditorTest {
             },
         )
 
-        val exception = assertThrows(MixedTransitRegionException::class.java) {
+        assertThrows(MixedTransitRegionException::class.java) {
             runBlocking {
-                editActiveTourFuture(
+                edit(
                     currentPlan = plan,
                     currentProgress = progress(plan, legIndex = 0),
                     orderedFuturePoints = listOf(nonJapan),
@@ -345,7 +362,6 @@ class ActiveTourEditorTest {
             }
         }
 
-        assertEquals(MIXED_TRANSIT_REGION_MESSAGE, exception.message)
         assertEquals(original, plan)
         assertEquals(0, road.matrixCalls)
         assertTrue(road.directionRequests.isEmpty())
@@ -365,7 +381,7 @@ class ActiveTourEditorTest {
         )
         val progress = progress(plan, legIndex = 0)
 
-        val result = editActiveTourFuture(
+        val result = edit(
             currentPlan = plan,
             currentProgress = progress,
             orderedFuturePoints = listOf(points[1], inserted),
@@ -374,7 +390,7 @@ class ActiveTourEditorTest {
                 transit = transit,
                 classifyRegion = { JapanRegion.JAPAN },
             ),
-            transitAnchorTime = "2026-08-01T09:00:00+09:00",
+            currentTime = "2026-08-01T09:00:00+09:00",
         )
 
         assertSame(plan.legs.first(), result.plan.legs.first())
@@ -415,7 +431,7 @@ class ActiveTourEditorTest {
         ).forEach { invalidFuture ->
             assertThrows(ActiveTourEditException::class.java) {
                 runBlocking {
-                    editActiveTourFuture(plan, progress, invalidFuture, planner)
+                    edit(plan, progress, invalidFuture, planner)
                 }
             }
         }
@@ -440,7 +456,7 @@ class ActiveTourEditorTest {
         )
         val progress = progress(plan, legIndex = 0)
 
-        val result = editActiveTourFuture(
+        val result = edit(
             currentPlan = plan,
             currentProgress = progress,
             orderedFuturePoints = listOf(points[1], inserted),
@@ -449,7 +465,7 @@ class ActiveTourEditorTest {
                 transit = transit,
                 classifyRegion = { JapanRegion.NON_JAPAN },
             ),
-            transitAnchorTime = "2026-08-01T09:00:00+09:00",
+            currentTime = "2026-08-01T09:00:00+09:00",
         )
 
         assertSame(plan.legs.first(), result.plan.legs.first())
@@ -464,6 +480,14 @@ class ActiveTourEditorTest {
         assertEquals(plan.id, result.plan.id)
         assertEquals(progress, result.progress)
     }
+
+    private suspend fun edit(
+        currentPlan: TourPlan,
+        currentProgress: NavigationProgress,
+        orderedFuturePoints: List<PilgrimagePoint>,
+        planner: TourPlanner,
+        currentTime: String = "2026-08-01T09:00:00+09:00",
+    ) = editActiveTourFuture(currentPlan, currentProgress, orderedFuturePoints, planner, currentTime)
 
     private fun planner(
         road: RecordingRoadProvider = RecordingRoadProvider(),

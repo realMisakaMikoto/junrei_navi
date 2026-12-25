@@ -11,9 +11,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -21,14 +24,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.security.AppSettingsStore
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
@@ -36,128 +42,87 @@ import cn.anitabi.navigator.ui.design.DialogAction
 import cn.anitabi.navigator.ui.design.InkDialog
 import cn.anitabi.navigator.ui.design.InkProgress
 import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.Shapes
+import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import cn.anitabi.navigator.ui.theme.SystemBars
 import kotlin.coroutines.resume
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The short stop between this app and a map app. The floating window, the notification and the
  * navigation page all come here: a page in front may open another app and can ask a question, which
- * a service in the background may not.
+ * a service in the background may not. It is see-through, so the map stays where it is while a step
+ * goes its quick way.
  */
 class ExternalMapHandoffActivity : ComponentActivity() {
     private val viewModel: HandoffViewModel by viewModels()
+    private val conversation get() = viewModel.conversation
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        viewModel.begin(HandoffRequest.from(intent))
+        conversation.begin(HandoffRequest.from(intent))
         val appearance = AppSettingsStore(this).appearance()
         setContent {
             AnitabiTheme(appearance = appearance) {
-                val state by viewModel.state.collectAsStateWithLifecycle()
+                SystemBars(LocalAppColors.current.isDark)
+                val state by conversation.state.collectAsStateWithLifecycle()
                 LaunchedEffect(state) { follow(state) }
-                HandoffPage(state, onConfirm = viewModel::confirm, onRetry = viewModel::retry, onClose = ::finish)
+                HandoffPage(
+                    state = state,
+                    onConfirm = conversation::confirm,
+                    onRetry = conversation::retry,
+                    onOpenApp = { finishInApp(finishedTourId = null) },
+                    onClose = ::finish,
+                )
             }
         }
-    }
-
-    override fun onStart() {
-        super.onStart()
-        openHandoffPages.update { it + 1 }
-    }
-
-    override fun onStop() {
-        openHandoffPages.update { it - 1 }
-        super.onStop()
     }
 
     /** Another button was used while this page was still open. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        viewModel.begin(HandoffRequest.from(intent), isNew = true)
+        conversation.begin(HandoffRequest.from(intent), isNew = true)
     }
 
     private fun follow(state: HandoffUiState) {
         when (state) {
             is HandoffUiState.Open -> {
-                if (openInExternalMap(this, state.app, state.url)) finish() else viewModel.fail(ExternalMapCopy.failed(state.app))
+                if (openInExternalMap(this, state.app, state.url)) finish() else conversation.fail(ExternalMapCopy.failed(state.app))
             }
-            HandoffUiState.Done -> finish()
+            is HandoffUiState.Done -> if (state.isTripOver) finishInApp(conversation.tourId) else finish()
             else -> Unit
         }
     }
 
+    private fun finishInApp(finishedTourId: String?) {
+        startActivity(openAppIntent(this, finishedTourId))
+        finish()
+    }
+
     companion object {
+        /**
+         * The user does not leave the map app for this page, which closes again at once. A map app
+         * that takes it for leaving would shrink its guidance to a small picture.
+         */
         internal fun intent(context: Context, mode: HandoffMode, tourId: String, legIndex: Int? = null): Intent =
             HandoffRequest(mode, tourId, legIndex).writeTo(Intent(context, ExternalMapHandoffActivity::class.java))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                // A button that is still on screen does what it says, also when the next step is offered already.
+                .setAction(mode.name)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_NO_USER_ACTION or Intent.FLAG_ACTIVITY_NO_ANIMATION,
+                )
     }
-}
-
-internal sealed interface HandoffUiState {
-    data object Working : HandoffUiState
-    data object AskAboutEarlyArrival : HandoffUiState
-    data object AskAboutEnding : HandoffUiState
-    data class Failed(val message: String) : HandoffUiState
-    data class Open(val app: ExternalMapApp, val url: String) : HandoffUiState
-    data object Done : HandoffUiState
 }
 
 /** Outlives a rotation, so a step that is already on its way is not asked for twice. */
 internal class HandoffViewModel(application: Application) : AndroidViewModel(application) {
-    private val mutableState = MutableStateFlow<HandoffUiState>(HandoffUiState.Working)
-    val state: StateFlow<HandoffUiState> = mutableState.asStateFlow()
-    private var request: HandoffRequest? = null
-
-    fun begin(newRequest: HandoffRequest, isNew: Boolean = false) {
-        if (request != null && !isNew) return
-        request = newRequest
-        if (newRequest.mode == HandoffMode.END) {
-            mutableState.value = HandoffUiState.AskAboutEnding
-        } else {
-            send(newRequest)
-        }
-    }
-
-    /** The user said yes to whichever question is on screen. */
-    fun confirm() {
-        val confirmed = request?.copy(isEarlyArrivalConfirmed = true) ?: return
-        request = confirmed
-        send(confirmed)
-    }
-
-    fun retry() {
-        request?.let(::send)
-    }
-
-    fun fail(message: String) {
-        mutableState.value = HandoffUiState.Failed(message)
-    }
-
-    private fun send(sent: HandoffRequest) {
-        mutableState.value = HandoffUiState.Working
-        viewModelScope.launch {
-            val result = withTimeoutOrNull(ANSWER_TIMEOUT_MILLIS) { ask(sent) }
-            if (request != sent) return@launch
-            // The step is done and saved by now; trying again only means opening the map again.
-            if (result is HandoffResult.Open) request = HandoffRequest(HandoffMode.OPEN, sent.tourId, legIndex = null)
-            mutableState.value = when (result) {
-                HandoffResult.Done -> HandoffUiState.Done
-                HandoffResult.AskAboutEarlyArrival -> HandoffUiState.AskAboutEarlyArrival
-                is HandoffResult.Open -> HandoffUiState.Open(result.app, result.url)
-                is HandoffResult.Failed -> HandoffUiState.Failed(result.message)
-                null -> HandoffUiState.Failed(ExternalMapCopy.NO_ANSWER)
-            }
-        }
-    }
+    val conversation = HandoffConversation(viewModelScope, ::ask)
 
     private suspend fun ask(sent: HandoffRequest): HandoffResult = suspendCancellableCoroutine { continuation ->
         val receiver = object : ResultReceiver(Handler(Looper.getMainLooper())) {
@@ -177,27 +142,19 @@ internal class HandoffViewModel(application: Application) : AndroidViewModel(app
             if (continuation.isActive) continuation.resume(HandoffResult.Failed(ExternalMapCopy.REOPEN_APP))
         }
     }
-
-    private companion object {
-        const val ANSWER_TIMEOUT_MILLIS = 10_000L
-    }
 }
 
+/** What there is to see over the map: a question, what went wrong, or a word when a step takes its time. */
 @Composable
-private fun HandoffPage(state: HandoffUiState, onConfirm: () -> Unit, onRetry: () -> Unit, onClose: () -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(
-            Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (state is HandoffUiState.Working) {
-                Text(ExternalMapCopy.WORKING, style = MaterialTheme.typography.bodyLarge, color = LocalAppColors.current.inkMuted)
-                InkProgress(Modifier.width(WORKING_LINE_WIDTH))
-            }
-        }
-    }
+internal fun HandoffPage(
+    state: HandoffUiState,
+    onConfirm: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenApp: () -> Unit,
+    onClose: () -> Unit,
+) {
     when (state) {
+        HandoffUiState.Working -> SlowStepNote()
         HandoffUiState.AskAboutEarlyArrival -> HandoffDialog(
             title = ExternalMapCopy.EARLY_TITLE,
             body = ExternalMapCopy.EARLY_BODY,
@@ -220,10 +177,42 @@ private fun HandoffPage(state: HandoffUiState, onConfirm: () -> Unit, onRetry: (
             confirm = CommonCopy.RETRY,
             dismiss = ExternalMapCopy.BACK_TO_APP,
             onConfirm = onRetry,
+            onDismiss = onOpenApp,
             onClose = onClose,
         )
-        is HandoffUiState.Open, HandoffUiState.Working, HandoffUiState.Done -> Unit
+        is HandoffUiState.Open, is HandoffUiState.Done -> Unit
     }
+}
+
+@Composable
+private fun SlowStepNote() {
+    var isSlow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(SLOW_STEP_MILLIS)
+        isSlow = true
+    }
+    if (!isSlow) return
+    HideFloatingWindow()
+    val c = LocalAppColors.current
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Surface(shape = Shapes.card, color = c.surface, contentColor = c.ink, border = BorderStroke(1.dp, c.hairline)) {
+            Column(
+                Modifier.padding(horizontal = Space.xxl, vertical = Space.xl),
+                verticalArrangement = Arrangement.spacedBy(Space.l),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(ExternalMapCopy.WORKING, style = MaterialTheme.typography.bodyLarge)
+                InkProgress(Modifier.width(SLOW_STEP_LINE_WIDTH))
+            }
+        }
+    }
+}
+
+/** The floating window would lie on what this page shows. It is back as soon as there is nothing left to see. */
+@Composable
+private fun HideFloatingWindow() = LifecycleStartEffect(Unit) {
+    appPagesOnScreen.update { it + 1 }
+    onStopOrDispose { appPagesOnScreen.update { it - 1 } }
 }
 
 @Composable
@@ -234,13 +223,18 @@ private fun HandoffDialog(
     dismiss: String,
     onConfirm: () -> Unit,
     onClose: () -> Unit,
-) = InkDialog(
-    onDismissRequest = onClose,
-    title = { Text(title) },
-    text = { Text(body) },
-    confirmButton = { DialogAction(confirm, onConfirm, Modifier.testTag("handoff-confirm"), primary = true) },
-    dismissButton = { DialogAction(dismiss, onClose) },
-)
+    onDismiss: () -> Unit = onClose,
+) {
+    HideFloatingWindow()
+    InkDialog(
+        onDismissRequest = onClose,
+        title = { Text(title) },
+        text = { Text(body) },
+        confirmButton = { DialogAction(confirm, onConfirm, Modifier.testTag("handoff-confirm"), primary = true) },
+        dismissButton = { DialogAction(dismiss, onDismiss) },
+    )
+}
 
-/** The line that moves under "正在打开" while the map app is being called. */
-private val WORKING_LINE_WIDTH = 120.dp
+/** A step is done sooner than this, as a rule; a word about it would only flash. */
+private const val SLOW_STEP_MILLIS = 400L
+private val SLOW_STEP_LINE_WIDTH = 120.dp

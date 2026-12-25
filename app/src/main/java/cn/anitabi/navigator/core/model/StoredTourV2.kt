@@ -38,6 +38,12 @@ data class StoredTourV2(
     val pausedAtEpochMillis: Long? = null,
     /** Set when a map app guides this trip leg by leg because no route could be planned here. */
     val externalMap: ExternalMapApp? = null,
+    /** Whether the user made the order above, which is stored for every trip. Older records do not tell. */
+    val isOrderByHand: Boolean = false,
+    /** See [NavigationProgress.isStartAStop]. Older records do not tell: they passed the start over. */
+    val isStartAStop: Boolean = false,
+    /** See [NavigationProgress.isStartUnseen]. */
+    val isStartUnseen: Boolean = false,
 ) {
     init {
         require(schemaVersion == SCHEMA_VERSION) { "Unsupported stored tour schema" }
@@ -49,8 +55,10 @@ data class StoredTourV2(
     ): TourPlan {
         val pointsById = selectedPoints.associateBy(PilgrimagePoint::id)
         val ordered = manualOrderPointIds.toSet().let { inOrder ->
-            // A route planned again on the way holds only what was left; what was reached came before it.
-            val (reached, rest) = selectedPoints.filterNot { it.id in inOrder }.partition { it.id in completedPointIds }
+            // A route planned again on the way holds only what was left. What was reached came
+            // before it, in the order it was reached in: the set keeps that.
+            val reached = completedPointIds.filterNot { it in inOrder }.mapNotNull(pointsById::get)
+            val rest = selectedPoints.filterNot { it.id in inOrder || it.id in completedPointIds }
             reached + manualOrderPointIds.mapNotNull(pointsById::get) + rest
         }
         val legacyAnchorTime = transitAnchorTime ?: departureTime
@@ -87,6 +95,7 @@ data class StoredTourV2(
             mapProvider = resolvedMapProvider,
             coordinateSystem = CoordinateSystem.WGS84,
             regionDataVersion = resolvedRegionDataVersion,
+            isOrderByHand = isOrderByHand,
         ).let { plan -> externalMap?.let(plan::forExternalMap) ?: plan }
     }
 
@@ -108,6 +117,8 @@ data class StoredTourV2(
             lastRerouteEpochMillis = lastRerouteEpochMillis,
             isPaused = isPaused,
             pausedAtEpochMillis = pausedAtEpochMillis,
+            isStartAStop = isStartAStop,
+            isStartUnseen = isStartUnseen,
         )
     }
 
@@ -117,14 +128,12 @@ data class StoredTourV2(
         fun from(plan: TourPlan, progress: NavigationProgress?): StoredTourV2 = StoredTourV2(
             id = plan.id,
             displayAnime = plan.anime,
-            selectedAnimes = inferSelectedAnimes(plan),
+            selectedAnimes = worksOf(plan.anime, plan.selectedPoints),
             selectedPoints = plan.selectedPoints,
             manualOrderPointIds = plan.orderedPoints.map(PilgrimagePoint::id),
             start = plan.initialStart ?: plan.orderedPoints.firstOrNull()?.coordinate
                 ?: plan.selectedPoints.first().coordinate,
-            startPointId = plan.orderedPoints.firstOrNull()
-                ?.takeIf { it.coordinate == plan.initialStart }
-                ?.id,
+            startPointId = plan.startPlace?.id,
             mode = plan.mode,
             objective = plan.objective,
             endPolicy = plan.endPolicy,
@@ -159,19 +168,9 @@ data class StoredTourV2(
             isPaused = progress?.isPaused ?: false,
             pausedAtEpochMillis = progress?.pausedAtEpochMillis,
             externalMap = plan.externalMap,
+            isOrderByHand = plan.isOrderByHand,
+            isStartAStop = progress?.isStartAStop ?: false,
+            isStartUnseen = progress?.isStartUnseen ?: false,
         )
-
-        private fun inferSelectedAnimes(plan: TourPlan): List<Anime> {
-            if (plan.anime.subjectId != 0L) return listOf(plan.anime)
-            return plan.selectedPoints.mapNotNull { point ->
-                val subjectId = point.id.substringBefore("::", missingDelimiterValue = "").toLongOrNull()
-                    ?: return@mapNotNull null
-                val title = point.name.substringAfter('《', missingDelimiterValue = "")
-                    .substringBefore("》·", missingDelimiterValue = "")
-                    .takeIf(String::isNotBlank)
-                    ?: "Bangumi #$subjectId"
-                Anime(subjectId = subjectId, name = title)
-            }.distinctBy(Anime::subjectId)
-        }
     }
 }

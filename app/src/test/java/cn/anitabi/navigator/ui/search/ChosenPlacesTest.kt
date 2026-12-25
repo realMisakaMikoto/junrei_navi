@@ -1,0 +1,160 @@
+package cn.anitabi.navigator.ui.search
+
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.PlannerDraft
+import cn.anitabi.navigator.data.local.PilgrimageCacheDao
+import cn.anitabi.navigator.data.local.PilgrimageCacheEntity
+import cn.anitabi.navigator.data.network.ApiHttpClient
+import cn.anitabi.navigator.data.network.UserAgentInterceptor
+import cn.anitabi.navigator.data.network.anitabi.AnitabiApi
+import cn.anitabi.navigator.data.network.bangumi.BangumiApi
+import cn.anitabi.navigator.data.repository.MemoryDraftStorage
+import cn.anitabi.navigator.data.repository.PilgrimageRepository
+import cn.anitabi.navigator.data.repository.PlannerDraftRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+
+/** What becomes of the start, the end and the user's order when places leave the trip or join it. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ChosenPlacesTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val work = Anime(1, "Synthetic")
+    private val drafts by lazy { PlannerDraftRepository(MemoryDraftStorage(), scope) }
+    private val search by lazy { searchFor(drafts) }
+
+    @Before
+    fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `an end that was taken out does not make the start the end`() = runTest(dispatcher) {
+        choose("a", "b", "c")
+        set { copy(startPointId = "1::c", fixedEndPointId = "1::b", endPolicy = EndPolicy.FIXED) }
+
+        takeOut("b")
+
+        assertEquals("1::c", draft.startPointId)
+        assertEquals("1::a", draft.fixedEndPointId)
+        assertEquals(EndPolicy.FIXED, draft.endPolicy)
+        assertEquals(listOf("1::c", "1::a"), draft.manualOrderPointIds)
+    }
+
+    @Test
+    fun `a trip down to its end and then longer again does not begin where it ends`() = runTest(dispatcher) {
+        choose("a", "b")
+        set { copy(endPolicy = EndPolicy.FIXED) }
+        assertEquals("1::b", draft.fixedEndPointId)
+
+        takeOut("a")
+        assertEquals("1::b", draft.startPointId)
+        assertNull("The only place is the start, so the end is free", draft.fixedEndPointId)
+        assertEquals(EndPolicy.OPEN, draft.endPolicy)
+
+        choose("c")
+        assertEquals("1::b", draft.startPointId)
+        assertEquals("1::c", draft.fixedEndPointId)
+        assertEquals(listOf("1::b", "1::c"), draft.manualOrderPointIds)
+    }
+
+    @Test
+    fun `the user's own order stays when its first place is taken out`() = runTest(dispatcher) {
+        choose("a", "c", "b")
+        set { copy(manualOrderPointIds = listOf("1::a", "1::b", "1::c"), manualOrderRequested = true) }
+
+        takeOut("a")
+
+        assertEquals("1::b", draft.startPointId)
+        assertEquals("1::c", draft.fixedEndPointId)
+        assertEquals(listOf("1::b", "1::c"), draft.manualOrderPointIds)
+    }
+
+    @Test
+    fun `the user's own order stays when its last place is taken out`() = runTest(dispatcher) {
+        choose("a", "b", "c", "d")
+        set {
+            copy(
+                manualOrderPointIds = listOf("1::a", "1::d", "1::b", "1::c"),
+                manualOrderRequested = true, fixedEndPointId = "1::c", endPolicy = EndPolicy.FIXED,
+            )
+        }
+
+        takeOut("c")
+
+        assertEquals("1::b", draft.fixedEndPointId)
+        assertEquals(listOf("1::a", "1::d", "1::b"), draft.manualOrderPointIds)
+    }
+
+    @Test
+    fun `another place joins before a chosen end and changes neither end of the trip`() = runTest(dispatcher) {
+        choose("a", "b", "c")
+        set { copy(startPointId = "1::b", fixedEndPointId = "1::a", endPolicy = EndPolicy.FIXED) }
+
+        choose("d")
+
+        assertEquals("1::b", draft.startPointId)
+        assertEquals("1::a", draft.fixedEndPointId)
+        assertEquals(listOf("1::b", "1::c", "1::d", "1::a"), draft.manualOrderPointIds)
+    }
+
+    @Test
+    fun `a trip from the current position keeps beginning there`() = runTest(dispatcher) {
+        choose("a", "b")
+        set { copy(startPointId = null, useCurrentLocation = true, endPolicy = EndPolicy.FIXED) }
+
+        takeOut("b")
+
+        assertNull(draft.startPointId)
+        assertEquals("1::a", draft.fixedEndPointId)
+        assertEquals(EndPolicy.FIXED, draft.endPolicy)
+    }
+
+    private val draft: PlannerDraft get() = requireNotNull(drafts.state.value.draft)
+
+    private fun TestScope.choose(vararg ids: String) {
+        search.selectDiscoveryPoints(work, ids.map { PilgrimagePoint(it, "Place $it", GeoPoint(10.0 + it[0].code / 1000.0, 20.0)) })
+        advanceUntilIdle()
+    }
+
+    private fun TestScope.takeOut(id: String) {
+        search.togglePoint("1::$id")
+        advanceUntilIdle()
+    }
+
+    /** A change in the settings of the planner. */
+    private fun set(change: PlannerDraft.() -> PlannerDraft) {
+        drafts.update(draft.draftId) { it.change().withValidEndpointOrder() }
+    }
+}
+
+/** A search whose services are never asked. */
+internal fun searchFor(drafts: PlannerDraftRepository): SearchViewModel {
+    val http = ApiHttpClient(UserAgentInterceptor("TEST_ONLY", "1", "mailto:test@example.invalid"))
+    val nothingKept = object : PilgrimageCacheDao {
+        override suspend fun get(subjectId: Long): PilgrimageCacheEntity? = null
+        override suspend fun upsert(entity: PilgrimageCacheEntity) = error("Nothing to keep")
+    }
+    return SearchViewModel(BangumiApi(http), PilgrimageRepository(AnitabiApi(http), nothingKept, ApiHttpClient.defaultJson), drafts)
+}

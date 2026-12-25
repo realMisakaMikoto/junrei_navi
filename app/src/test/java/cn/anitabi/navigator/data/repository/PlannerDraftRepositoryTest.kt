@@ -9,10 +9,12 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -82,9 +84,27 @@ class PlannerDraftRepositoryTest {
         val path = File(temporary.root, "current.json")
         path.writeText(path.readText().replace("1::point_1", "2::point_1"))
         assertEquals(PlannerDraftRead.Unavailable(PlannerDraftProblem.CORRUPT), storage.read())
-        storage.write(PlannerDraftEnvelope(revision = 2, draft = draft().copy(selectedAnimes = listOf(Anime(1, "TEST_ONLY"), Anime(2, "TEST_ONLY")))))
+        val twoWorks = draft().copy(selectedAnimes = listOf(Anime(1, "TEST_ONLY"), Anime(2, "TEST_ONLY")))
+        storage.write(PlannerDraftEnvelope(revision = 2, draft = twoWorks.copy(displayAnime = Anime(0, "TEST_ONLY + TEST_ONLY"))))
         path.writeText(path.readText().replace("1::point_1", "point_1"))
         assertEquals(PlannerDraftRead.Unavailable(PlannerDraftProblem.CORRUPT), storage.read())
+    }
+
+    @Test fun `a place without the number of its work belongs to the work the draft is shown as`() = runTest(dispatcher) {
+        val storage = fileStorage()
+        val added = PilgrimagePoint("2::added", "TEST_ONLY_ADDED", GeoPoint(1.0, 2.0))
+        val planned = draft()
+        val places = planned.selectedPoints.map { it.copy(id = it.id.substringAfter("::")) } + added
+        val written = planned.copy(
+            selectedAnimes = planned.selectedAnimes + Anime(2, "TEST_ONLY_LATER"),
+            selectedPoints = places,
+            manualOrderPointIds = places.map(PilgrimagePoint::id),
+            startPointId = "point_1",
+            fixedEndPointId = added.id,
+        )
+        storage.write(PlannerDraftEnvelope(revision = 1, draft = written))
+        assertEquals(PlannerDraftRead.Loaded(PlannerDraftEnvelope(revision = 1, draft = written)), storage.read())
+        assertEquals(listOf("1::point_1", "2::added"), listOf("point_1", added.id).map(written::scopedPointId))
     }
 
     @Test fun `new editing wins over an old read that completes late including its higher revision`() = runTest(dispatcher) {
@@ -232,6 +252,22 @@ class PlannerDraftRepositoryTest {
         repo.replace(linked.copy(selectedPoints = linked.selectedPoints.map { it.copy(coordinate = GeoPoint(3.0, 4.0)) }))
         assertNull(repo.state.value.draft?.generatedTourId)
         assertFalse(repo.completeGeneratedTour("TEST_ONLY_NEW_TOUR", NavigationState.COMPLETED))
+    }
+
+    @Test fun `whoever listens on the same thread never takes an edit for new pictures`() = runTest(dispatcher) {
+        val repo = repository(fileStorage())
+        repo.replace(draft())
+        repo.flush()
+        val known = repo.state.value.revision
+        val heard = mutableListOf<PlannerDraftState?>()
+        val listener = launch(Dispatchers.Unconfined) {
+            repo.state.drop(1).collect { heard += repo.stateForUnchangedInputs("draft", known) }
+        }
+
+        repo.update("draft") { it.copy(dwellMinutesInput = "41") }
+
+        listener.cancel()
+        assertEquals(listOf<PlannerDraftState?>(null), heard)
     }
 
     @Test fun `image only replacement retains durable formal generation association`() = runTest(dispatcher) {

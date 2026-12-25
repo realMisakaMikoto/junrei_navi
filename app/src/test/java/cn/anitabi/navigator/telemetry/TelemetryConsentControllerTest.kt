@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.telemetry
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class TelemetryConsentControllerTest {
@@ -59,17 +60,48 @@ class TelemetryConsentControllerTest {
         )
     }
 
-    private class FakeStore : TelemetryConsentStore {
-        var consent = TelemetryConsent()
+    @Test
+    fun `a yes the phone could not keep starts nothing`() {
+        val runtime = FakeRuntime()
+        val controller = TelemetryConsentController(FakeStore(hasRoom = false), runtime)
 
+        assertFalse(controller.setAnalyticsConsent(true))
+        assertFalse(controller.setCrashlyticsConsent(true))
+
+        assertEquals(TelemetryConsent(), controller.currentConsent())
+        assertEquals("What goes on is what the switches show", emptyList<String>(), runtime.calls)
+    }
+
+    @Test
+    fun `a no stops the collecting even when the phone could not keep it`() {
+        val store = FakeStore(TelemetryConsent(analyticsEnabled = true, crashlyticsEnabled = true), hasRoom = false)
+        val runtime = FakeRuntime()
+        val controller = TelemetryConsentController(store, runtime)
+
+        assertFalse("It has to be said that the next start knows nothing of it", controller.setAnalyticsConsent(false))
+        assertFalse(controller.setCrashlyticsConsent(false))
+
+        assertEquals(TelemetryConsent(), controller.currentConsent())
+        assertEquals(
+            listOf("analytics:false", "analytics:reset", "crashlytics:false", "crashlytics:delete"),
+            runtime.calls,
+        )
+    }
+
+    private class FakeStore(
+        var consent: TelemetryConsent = TelemetryConsent(),
+        private val hasRoom: Boolean = true,
+    ) : TelemetryConsentStore {
         override fun telemetryConsent(): TelemetryConsent = consent
 
-        override fun setAnalyticsConsent(enabled: Boolean) {
-            consent = consent.copy(analyticsEnabled = enabled)
+        override fun setAnalyticsConsent(enabled: Boolean): Boolean {
+            if (hasRoom || !enabled) consent = consent.copy(analyticsEnabled = enabled)
+            return hasRoom
         }
 
-        override fun setCrashlyticsConsent(enabled: Boolean) {
-            consent = consent.copy(crashlyticsEnabled = enabled)
+        override fun setCrashlyticsConsent(enabled: Boolean): Boolean {
+            if (hasRoom || !enabled) consent = consent.copy(crashlyticsEnabled = enabled)
+            return hasRoom
         }
     }
 

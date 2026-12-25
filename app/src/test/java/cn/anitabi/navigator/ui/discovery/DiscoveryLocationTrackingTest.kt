@@ -504,6 +504,117 @@ class DiscoveryLocationTrackingTest {
         assertNull(vm.state.value.location)
     }
 
+    /** What the next read of the position finds, in the tests where that changes. */
+    private var answer: suspend () -> GeoPoint = { first }
+
+    /** On the map and still looking for the own position: at the start of the app, or because it was asked for. */
+    private fun TestScope.waiting(initial: Boolean): DiscoveryViewModel {
+        val vm = owner({ answer() })
+        vm.setMapLocationActive(true)
+        answer = { if (initial) awaitForever() else throw LocationUnavailableException("No signal") }
+        vm.initializeLocation(hasPermission = true)
+        runCurrent()
+        if (!initial) {
+            answer = { awaitForever() }
+            vm.locate()
+            runCurrent()
+        }
+        assertTrue(vm.state.value.locating)
+        return vm
+    }
+
+    /** The old screen goes and the new one comes. */
+    private fun DiscoveryViewModel.turnPhone(hasPermission: Boolean = true) {
+        setForeground(false)
+        setMapLocationActive(false)
+        assertFalse(state.value.locating)
+        setForeground(true)
+        setMapLocationActive(true)
+        initializeLocation(hasPermission)
+    }
+
+    @Test fun whoTurnsThePhoneWhileWaitingIsStillTakenToTheOwnPosition() = locationTest {
+        for (initial in listOf(true, false)) {
+            val vm = waiting(initial)
+            answer = { first }
+            vm.turnPhone()
+            runCurrent()
+            assertEquals("first: $initial", first, (vm.state.value.cameraCommand as? DiscoveryCameraCommand.Locate)?.coordinate)
+            assertFalse(vm.state.value.locating)
+        }
+    }
+
+    @Test fun theMapMayBeBackBeforeTheApp() = locationTest {
+        val vm = waiting(initial = false)
+        vm.setMapLocationActive(false)
+        vm.setForeground(false)
+        answer = { first }
+        vm.setMapLocationActive(true)
+        assertFalse("Nothing is asked in the background", vm.state.value.locating)
+        vm.setForeground(true)
+        runCurrent()
+        assertEquals(first, (vm.state.value.cameraCommand as? DiscoveryCameraCommand.Locate)?.coordinate)
+    }
+
+    @Test fun whoLeavesTheHomeScreenWhileWaitingIsTakenToTheOwnPositionWhenBack() = locationTest {
+        val vm = waiting(initial = false)
+        vm.setMapLocationActive(false)
+        advanceTimeBy(60_000)
+        answer = { first }
+        vm.setMapLocationActive(true)
+        runCurrent()
+        assertEquals(first, (vm.state.value.cameraCommand as? DiscoveryCameraCommand.Locate)?.coordinate)
+    }
+
+    @Test fun whoHasMovedTheMapSinceIsNotTakenAway() = locationTest {
+        for (initial in listOf(true, false)) {
+            val vm = waiting(initial)
+            vm.manualMove()
+            answer = { first }
+            vm.turnPhone()
+            runCurrent()
+            assertNull("first: $initial", vm.state.value.cameraCommand)
+            assertEquals("The own point is there all the same", first, vm.state.value.location)
+        }
+    }
+
+    @Test fun whoGetsNoPositionAfterTurningThePhoneIsTold() = locationTest {
+        val vm = waiting(initial = false)
+        advanceTimeBy(10_000)
+        vm.turnPhone()
+        assertTrue("It goes on looking", vm.state.value.locating)
+        advanceTimeBy(20_001)
+        runCurrent()
+        assertFalse(vm.state.value.locating)
+        assertEquals(MessageCopy.NO_LOCATION, vm.state.value.message)
+    }
+
+    @Test fun aFoundPositionIsNotLookedForAgainWhenThePhoneIsTurned() = locationTest {
+        val vm = waiting(initial = false)
+        answer = { first }
+        vm.turnPhone()
+        runCurrent()
+        vm.cameraCommandApplied(vm.state.value.cameraCommand!!.sequence, DiscoveryCameraPosition(first, 15f))
+        answer = { second }
+        vm.turnPhone()
+        runCurrent()
+        assertNull(vm.state.value.cameraCommand)
+        assertEquals("Only the own point follows", second, vm.state.value.location)
+    }
+
+    @Test fun aPermissionTakenAwayMeanwhileEndsTheWait() = locationTest {
+        val vm = waiting(initial = false)
+        answer = { throw MissingLocationPermissionException() }
+        vm.turnPhone(hasPermission = false)
+        runCurrent()
+        assertFalse(vm.state.value.locating)
+        answer = { first }
+        vm.turnPhone(hasPermission = false)
+        runCurrent()
+        assertNull(vm.state.value.location)
+        assertNull(vm.state.value.cameraCommand)
+    }
+
     private suspend fun awaitForever(): Nothing = kotlinx.coroutines.awaitCancellation()
 
     private fun source(

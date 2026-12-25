@@ -40,25 +40,36 @@ internal class RouteLine(geometry: List<GeoPoint>) {
     /**
      * The place on the line nearest to [location]. A route may use a street twice; then the
      * passage nearest to [aroundMeters], where the user was before, wins unless it is clearly
-     * further away. Null for a line with no points.
+     * further away. Where the route turns back on its street both are equally near: whoever seems
+     * to have gone back from [furthestMeters], as far along as they have been, may be on the way
+     * back. Null for a line with no points.
      */
-    fun locate(location: GeoPoint, aroundMeters: Double? = null): RoutePosition? {
+    fun locate(location: GeoPoint, aroundMeters: Double? = null, furthestMeters: Double? = null): RoutePosition? {
         if (points.isEmpty()) return null
         if (points.size == 1) {
             return RoutePosition(points.single(), 0.0, 0.0, TourOptimizer.haversineMeters(location, points.single()), 0, 0f)
         }
-        var best: RoutePosition? = null
-        var bestCost = Double.POSITIVE_INFINITY
-        for (index in 0 until points.lastIndex) {
-            val found = onSegment(location, index)
-            val jump = aroundMeters?.let { abs(found.alongMeters - it) * JUMP_COST }?.coerceAtMost(MAX_JUMP_COST_METERS) ?: 0.0
-            val cost = found.offsetMeters + jump
-            if (cost < bestCost) {
-                best = found
-                bestCost = cost
-            }
-        }
-        return best
+        val passages = (0 until points.lastIndex).map { onSegment(location, it) }
+        val nearest = passages.minBy { it.costFrom(aroundMeters) }
+        if (furthestMeters == null || nearest.alongMeters >= furthestMeters - STRAY_METERS) return nearest
+        return passages.filter { it.isWayBackFrom(nearest, furthestMeters) }.minByOrNull { it.costFrom(aroundMeters) } ?: nearest
+    }
+
+    private fun RoutePosition.costFrom(aroundMeters: Double?): Double {
+        val jump = aroundMeters?.let { abs(alongMeters - it) * JUMP_COST } ?: 0.0
+        return offsetMeters + jump.coerceAtMost(MAX_JUMP_COST_METERS)
+    }
+
+    /**
+     * Whether the route comes down the street here that it goes up at [there], and the user, who has
+     * been [furthestMeters] along it, came near the place where it turns back. A route that comes by
+     * the same way once more, as after a turn round the block, does not lead back.
+     */
+    private fun RoutePosition.isWayBackFrom(there: RoutePosition, furthestMeters: Double): Boolean {
+        val turnsBackAt = (there.alongMeters + alongMeters) / 2
+        return alongMeters > furthestMeters - STRAY_METERS && turnsBackAt <= furthestMeters + STRAY_METERS &&
+            offsetMeters <= there.offsetMeters + SAME_STREET_METERS &&
+            degreesBetween(bearingDegrees, there.bearingDegrees) >= OPPOSITE_DEGREES
     }
 
     /** The line up to [position] and the line after it; both hold the place itself. */
@@ -96,6 +107,13 @@ internal class RouteLine(geometry: List<GeoPoint>) {
 
         /** A user who really is somewhere else on the route is found there all the same. */
         const val MAX_JUMP_COST_METERS = 30.0
+
+        /** Positions stray so far along a street, and so far before its end many turn back. */
+        const val STRAY_METERS = 30.0
+
+        /** Up and down a street is often drawn as one line, or as two this close together. */
+        const val SAME_STREET_METERS = 5.0
+        const val OPPOSITE_DEGREES = 135f
     }
 }
 
@@ -104,6 +122,9 @@ internal fun TourLeg.routeLine(): RouteLine = RouteLine(geometry.ifEmpty { listO
 
 /** Which way [to] lies from [from], clockwise from north. */
 internal fun bearingBetween(from: GeoPoint, to: GeoPoint): Float = bearingDegrees(eastMeters(from, to), northMeters(from, to))
+
+/** How far apart two directions are, half a turn at the most. */
+private fun degreesBetween(one: Float, other: Float): Float = abs(one - other).let { minOf(it, 360f - it) }
 
 private fun bearingDegrees(east: Double, north: Double): Float = ((atan2(east, north) * 180.0 / PI + 360.0) % 360.0).toFloat()
 

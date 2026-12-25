@@ -20,17 +20,10 @@ internal object ActiveNavigationStore {
     }
 
     @Synchronized
-    @SuppressLint("UseKtx") // Native Editor preserves the durable commit result.
-    fun clear(
-        context: Context,
-        expectedTourId: String? = null,
-        durable: Boolean = false,
-    ): Boolean {
+    fun clear(context: Context, expectedTourId: String? = null): Boolean {
         val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         if (expectedTourId != null && preferences.getString(KEY_TOUR_ID, null) != expectedTourId) return false
-        val editor = preferences.edit().remove(KEY_TOUR_ID)
-        if (durable) return editor.commit()
-        editor.apply()
+        preferences.edit { remove(KEY_TOUR_ID) }
         return true
     }
 

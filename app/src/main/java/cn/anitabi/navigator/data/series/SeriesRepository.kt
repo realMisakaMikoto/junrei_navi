@@ -5,21 +5,39 @@ import cn.anitabi.navigator.data.network.bangumi.BangumiApi
 import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Bangumi's public API as the walk reads it. */
+/**
+ * Bangumi's public API as the walk reads it. A walk asks for up to a dozen lists, and one that got
+ * lost on the way would end it, so what failed for no reason of its own is asked for once more.
+ */
 internal class BangumiSeriesSource(private val api: BangumiApi) : SeriesSource {
     override suspend fun entry(id: Long): SeriesEntry? =
-        api.subject(id)?.let { SeriesEntry(it.id, it.type, namesOf(it.name, it.nameCn)) }
+        twice { api.subject(id) }?.let { SeriesEntry(it.id, it.type, namesOf(it.name, it.nameCn)) }
 
-    override suspend fun links(id: Long): List<SeriesLink>? = api.relatedSubjects(id)?.map {
+    override suspend fun links(id: Long): List<SeriesLink>? = twice { api.relatedSubjects(id) }?.map {
         SeriesLink(SeriesEntry(it.id, it.type, namesOf(it.name, it.nameCn)), it.relation)
     }
 
+    private suspend fun <T> twice(ask: suspend () -> T): T {
+        try {
+            return ask()
+        } catch (failure: ApiException) {
+            if (failure !is ApiException.Network && failure !is ApiException.Server) throw failure
+        }
+        delay(SECOND_TRY_MILLIS)
+        return ask()
+    }
+
     private fun namesOf(name: String, nameCn: String): List<String> = listOf(name, nameCn).filter(String::isNotBlank)
+
+    private companion object {
+        const val SECOND_TRY_MILLIS = 500L
+    }
 }
 
 /**

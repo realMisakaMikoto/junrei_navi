@@ -13,13 +13,17 @@ import cn.anitabi.navigator.ui.map.followFraming
 internal fun initialView(kind: NavigationKind, isRunning: Boolean): GuidanceView =
     if (isRunning && kind != NavigationKind.AT_STOP) GuidanceView.FOLLOW else GuidanceView.OVERVIEW
 
-/** The user and the way ahead of them, for the map. */
+/**
+ * The user and the way ahead of them, for the map. The way is shown the same while the trip gets ready
+ * as once it is under way, so that the map does not move when it begins.
+ */
 internal fun mapGuidance(
     plan: TourPlan,
     state: NavigationRuntimeState,
     kind: NavigationKind,
     view: GuidanceView,
     isHeadingUp: Boolean,
+    overviewRequest: Int = 0,
 ): MapGuidance {
     val progressState = state.progress?.state
     val isAtStop = kind == NavigationKind.AT_STOP
@@ -40,7 +44,11 @@ internal fun mapGuidance(
         // Inside a vehicle the phone still tells where the user faces better than a line on the map.
         isOnFoot = plan.mode == TravelMode.WALK || plan.mode == TravelMode.TRANSIT || plan.externalMap != null,
         view = view,
-        overviewLegs = overviewLegs(plan, kind, legIndex, state.isRunning),
+        overviewLegs = overviewLegs(plan, kind, legIndex, state.isInHand),
+        overviewMargins = overviewMargins(
+            canComeBack = initialView(kind, state.isInHand) == GuidanceView.FOLLOW && state.currentLocation != null,
+        ),
+        overviewRequest = overviewRequest,
     )
 }
 
@@ -48,8 +56,8 @@ internal fun mapGuidance(
 private fun framing(plan: TourPlan, isHeadingUp: Boolean): FollowFraming =
     followFraming(if (plan.externalMap != null) TravelMode.TRANSIT else plan.mode, isHeadingUp)
 
-private fun overviewLegs(plan: TourPlan, kind: NavigationKind, legIndex: Int, isRunning: Boolean): IntRange = when {
-    !isRunning || legIndex !in plan.legs.indices -> IntRange.EMPTY
+private fun overviewLegs(plan: TourPlan, kind: NavigationKind, legIndex: Int, isInHand: Boolean): IntRange = when {
+    !isInHand || legIndex !in plan.legs.indices -> IntRange.EMPTY
     kind == NavigationKind.AT_STOP -> legIndex..(legIndex..plan.legs.lastIndex)
         .firstOrNull { plan.legs[it].destinationPointId != null }.let { it ?: plan.legs.lastIndex }
     kind == NavigationKind.EXTERNAL -> IntRange.EMPTY

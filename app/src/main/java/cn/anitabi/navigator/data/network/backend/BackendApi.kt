@@ -100,6 +100,7 @@ class BackendApi(
         serializer = BackendMatrixRequest.serializer(),
         deserializer = BackendMatrixWireResponse.serializer(),
         extraHeaders = providerHeader(expectedProvider),
+        asked = expectedProvider,
     )
 
     override suspend fun route(
@@ -150,6 +151,7 @@ class BackendApi(
             deserializer = BackendRouteWireResponse.serializer(),
             extraHeaders = providerHeader(expectedProvider) +
                 if (walkFallbackProvider == null) emptyMap() else mapOf(WALK_FALLBACK_HEADER to "1"),
+            asked = expectedProvider.takeIf { walkFallbackProvider == null || walkFallbackProvider == it },
         )
         val walkFallback = isServedWalk(response.servedMode, walkFallbackProvider)
         val metadata = resolveMetadata(
@@ -202,7 +204,7 @@ class BackendApi(
         return httpClient.execute(
             request = request,
             deserializer = BackendPolicyResponse.serializer(),
-            errorMapper = ::mapBackendError,
+            errorMapper = { status, body, retryAfter -> mapBackendError(status, body, retryAfter) },
         ).also { policy ->
             if (
                 policy.apiVersion != CONTRACT_API_VERSION ||
@@ -220,38 +222,56 @@ class BackendApi(
         serializer: SerializationStrategy<RequestBody>,
         deserializer: DeserializationStrategy<ResponseBody>,
         extraHeaders: Map<String, String> = emptyMap(),
+        asked: MapProvider? = null,
     ): ResponseBody {
-        val token = tokenProvider.idToken()
         val version = regionDataVersion()?.takeIf(String::isNotBlank)
             ?: throw ApiException.RegionDataOutdated()
         val request = Request.Builder()
             .url("${baseUrl.trimEnd('/')}/$path")
-            .header("Authorization", "Bearer $token")
             .header(REGION_DATA_VERSION_HEADER, version)
             .header(APP_VERSION_HEADER, appVersion)
             .apply { extraHeaders.forEach { (name, value) -> header(name, value) } }
             .post(json.encodeToString(serializer, body).toRequestBody(JSON_MEDIA_TYPE))
             .build()
         return postMutex.withLock {
+            // Taken when it is this request's turn, so that those who waited go on with a renewed one.
+            val token = tokenProvider.idToken()
+            try {
+                send(request, token, deserializer, asked)
+            } catch (refused: ApiException.Unauthenticated) {
+                // The server looks at the token before it counts anything, so nothing is counted twice.
+                val renewed = tokenProvider.tokenAfter(token) ?: throw refused
+                send(request, renewed, deserializer, asked)
+            }
+        }
+    }
+
+    /** Waits for the pace the server asked for, and once more when it asks for it now. */
+    private suspend fun <ResponseBody> send(
+        unsigned: Request,
+        token: String,
+        deserializer: DeserializationStrategy<ResponseBody>,
+        asked: MapProvider?,
+    ): ResponseBody {
+        val request = unsigned.newBuilder().header("Authorization", "Bearer $token").build()
+        waitForPostSlot()
+        markPostStarted()
+        return try {
+            executeOnce(request, deserializer, asked).also { scheduleNextPostIfNeeded() }
+        } catch (exception: ApiException.RateLimited) {
+            val retryAfterMillis = exception.retryAfterMillis ?: throw exception
+            pacedAfterRateLimit = true
+            nextPostAtMillis = maxOf(nextPostAtMillis, monotonicMillis() + retryAfterMillis)
             waitForPostSlot()
             markPostStarted()
             try {
-                executeOnce(request, deserializer).also { scheduleNextPostIfNeeded() }
-            } catch (exception: ApiException.RateLimited) {
-                val retryAfterMillis = exception.retryAfterMillis ?: throw exception
-                pacedAfterRateLimit = true
-                nextPostAtMillis = maxOf(nextPostAtMillis, monotonicMillis() + retryAfterMillis)
-                waitForPostSlot()
-                markPostStarted()
-                try {
-                    executeOnce(request, deserializer)
-                } finally {
-                    scheduleNextPostIfNeeded()
-                }
-            } catch (exception: Exception) {
+                executeOnce(request, deserializer, asked)
+            } finally {
                 scheduleNextPostIfNeeded()
-                throw exception
             }
+        } catch (exception: Exception) {
+            scheduleNextPostIfNeeded()
+            throw exception
         }
     }
 
@@ -280,13 +300,15 @@ class BackendApi(
     private suspend fun <ResponseBody> executeOnce(
         request: Request,
         deserializer: DeserializationStrategy<ResponseBody>,
+        asked: MapProvider?,
     ): ResponseBody = httpClient.execute(
         request = request,
         deserializer = deserializer,
-        errorMapper = ::mapBackendError,
+        errorMapper = { status, body, retryAfter -> mapBackendError(status, body, retryAfter, asked) },
     )
 
-    private fun mapBackendError(status: Int, body: String, retryAfter: String?): ApiException {
+    /** The server does not say whose limit was reached, so [asked] is all there is to go by. */
+    private fun mapBackendError(status: Int, body: String, retryAfter: String?, asked: MapProvider? = null): ApiException {
         val code = runCatching {
             json.decodeFromString(BackendErrorEnvelope.serializer(), body).error.code
         }.getOrNull()
@@ -294,7 +316,7 @@ class BackendApi(
             "UNAUTHENTICATED" -> ApiException.Unauthenticated()
             "INVALID_ARGUMENT" -> ApiException.InvalidArgument()
             "NO_ROUTE" -> ApiException.NoRoute()
-            "QUOTA_EXHAUSTED" -> ApiException.QuotaExhausted()
+            "QUOTA_EXHAUSTED" -> ApiException.QuotaExhausted(asked = asked)
             "RATE_LIMITED" -> if (status == 429) {
                 ApiException.RateLimited(retryAfter.retryAfterMillis())
             } else {
@@ -311,10 +333,10 @@ class BackendApi(
             else -> when (status) {
                 400 -> ApiException.InvalidArgument()
                 401 -> ApiException.Unauthenticated()
-                404 -> ApiException.BackendUnavailable()
                 429 -> ApiException.RateLimited()
                 426 -> ApiException.ClientUpgradeRequired()
-                503 -> ApiException.BackendUnavailable()
+                // The server names its own errors. Without a name, what stands in front of it answered.
+                404, in 500..599 -> ApiException.BackendUnavailable()
                 else -> ApiException.Http(status)
             }
         }

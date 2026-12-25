@@ -15,14 +15,23 @@ object SettingsCopy {
     const val CRASH_REPORTS = "崩溃报告"
     const val NAVIGATION = "导航"
     const val BACKGROUND_NAV = "后台导航"
+    const val BACKGROUND_ALLOWED = "已允许"
     const val OPEN_SYSTEM_SETTINGS = "去系统设置"
     const val PLACES = "地点"
     const val UPDATE_PLACES = "更新地点"
+    const val PLACES_UPDATING = "正在更新"
+    const val PLACES_UNFINISHED = "没更新完，点按继续"
+    const val PLACES_NO_NETWORK = "没连上，点按重试"
+    const val PLACES_FAILED = "没能更新，点按重试"
+    const val PLACES_NOT_KEPT = "没能存下来，请清理存储空间"
     const val ABOUT = "关于"
     const val SOURCES = "数据来源"
     const val LICENSES = "开源许可"
     const val PRIVACY_POLICY = "隐私政策"
     const val OPEN_FAILED = "没能打开系统设置"
+
+    /** Under a change the phone could not keep, beside the old state. */
+    const val NOT_KEPT = DraftCopy.SAVE_FAILED
     const val AMAP_LOCATION = "在中国大陆用高德定位"
     const val AMAP_LOCATION_TITLE = "用高德定位吗"
     const val AMAP_LOCATION_BODY = "在中国大陆，高德能让定位更快更准，你的位置和附近的 Wi-Fi、基站信息会发给高德"
@@ -36,23 +45,29 @@ object SettingsCopy {
     const val LOCATION_CHECK_COPY_FAILED = "没能复制，可以长按详情来选中"
     const val LOCATION_CHECK_DETAILS = "详情"
     const val LOCATION_CHECK_PRIVACY = "结果不含经纬度，只显示在这一页，不会上传"
-    const val LOCATION_CHECK_NO_PERMISSION = "还没有定位权限，允许定位后再检查"
-    const val LOCATION_CHECK_OFF = "系统定位已关闭，打开后再检查"
+    const val LOCATION_CHECK_NO_PERMISSION = "还没有定位权限，允许后接着检查"
+    const val LOCATION_CHECK_REFUSED = "没有得到定位权限，请在系统设置里允许定位"
+    const val LOCATION_CHECK_ALLOW = "允许定位"
+    const val LOCATION_CHECK_OFF = "系统定位已关闭，打开后接着检查"
     const val LOCATION_CHECK_NETWORK_WORKS = "这里不靠卫星也能定位"
     const val LOCATION_CHECK_APPROXIMATE = "只允许了模糊定位，卫星定位没有检查，改成精确定位后再试"
     const val LOCATION_CHECK_SATELLITE_ONLY = "这里只有卫星定位有结果，可以在系统设置里打开位置信息精确度和 Wi-Fi 扫描后再试"
     const val LOCATION_CHECK_NOTHING = "这里拿不到位置，可以在系统设置里打开位置信息精确度和 Wi-Fi 扫描后再试"
     const val SOURCES_VALUE = "anitabi · Bangumi"
-    const val SOURCE_ANITABI = "anitabi · CC BY-NC-SA 4.0"
-    const val SOURCE_BANGUMI = "Bangumi"
+    const val SOURCE_ANITABI = "anitabi 巡礼地点 · CC BY-NC-SA 4.0"
+    const val SOURCE_BANGUMI = "Bangumi 作品资料"
     const val SOURCE_MAPBOX = "© Mapbox 地图"
     const val SOURCE_OSM = "© OpenStreetMap 贡献者"
     const val SOURCE_GOOGLE = "Google 路线"
     const val SOURCE_AMAP = "高德路线"
     const val SOURCE_TRANSITOUS = "Transitous 日本公交"
-    const val SOURCE_FIREBASE = "Firebase"
+    const val SOURCE_FIREBASE = "Firebase 匿名登录和统计"
+    const val NO_WEB_APP = "没有能打开网页的应用"
 
-    /** About page only; the copy style check leaves this one out on purpose. */
+    /** [checkedAt] is a day and a time, as 今天 14:05. */
+    fun placesCurrent(checkedAt: String) = "已是最新 · $checkedAt"
+
+    /** About page only: the copy style check lets no other text say this word. */
     fun version(name: String) = "版本 $name"
 }
 
@@ -80,13 +95,10 @@ object WelcomeCopy {
     const val BODY = "在地图上找到动画里的地方，排好路线再出发"
     const val ALLOW = "允许定位并开始"
     const val SKIP = "先不用定位"
-    const val SAVE_FAILED = "没能保存设置，请清理存储空间后重试"
 }
 
 object PermissionCopy {
     const val BACKGROUND_TIP = "锁屏后也要继续导航，请在系统设置里允许后台运行"
-    const val NAV_LOCATION_AND_NOTIFICATIONS = "开始导航需要定位和通知权限"
     const val NAV_LOCATION = "开始导航需要定位权限"
-    const val NAV_NOTIFICATIONS = "锁屏后继续导航需要通知权限"
     const val NOT_NOW = "以后再说"
 }

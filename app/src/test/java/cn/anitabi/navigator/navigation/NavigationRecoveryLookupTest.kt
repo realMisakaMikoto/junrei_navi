@@ -3,12 +3,14 @@ package cn.anitabi.navigator.navigation
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.region.JapanRegion
 import cn.anitabi.navigator.data.local.TourPlanDao
 import cn.anitabi.navigator.data.local.TourPlanEntity
@@ -19,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class NavigationRecoveryLookupTest {
@@ -199,14 +202,53 @@ class NavigationRecoveryLookupTest {
     }
 
     @Test
+    fun `a trip under way goes on where it is guided, and one that was stopped or paused waits`() {
+        val plan = v022StoredTour(NavigationState.NAVIGATING).toUnresolvedPlan()
+        val onTheWay = NavigationProgress(plan.id, state = NavigationState.NAVIGATING)
+
+        for (isLocationMissing in listOf(false, true)) {
+            fun step(plan: TourPlan, progress: NavigationProgress) = recoveryStep(plan, progress, isLocationMissing)
+            assertEquals(RecoveryStep.GUIDE_HERE, step(plan, onTheWay))
+            assertEquals(RecoveryStep.USE_MAP_APP, step(plan.forExternalMap(), onTheWay))
+            assertEquals(RecoveryStep.SHOW_PAUSED, step(plan.forExternalMap(), onTheWay.copy(isPaused = true)))
+            assertEquals(RecoveryStep.NONE, step(plan, onTheWay.copy(state = NavigationState.PLANNED)))
+        }
+    }
+
+    @Test
+    fun `nobody is asked where they are when every place is reached`() {
+        val plan = v022StoredTour(NavigationState.DWELLING).toUnresolvedPlan()
+        val lastStay = NavigationProgress(plan.id, completedPointIds = setOf("point"), state = NavigationState.DWELLING)
+        val roundTrip = plan.copy(endPolicy = EndPolicy.RETURN_TO_START)
+
+        assertEquals(RecoveryStep.SHOW_FINISHED, recoveryStep(plan, lastStay, isLocationMissing = true))
+        assertEquals(RecoveryStep.SHOW_FINISHED, recoveryStep(plan.forExternalMap(), lastStay, isLocationMissing = true))
+        assertEquals("it still leads back", RecoveryStep.GUIDE_HERE, recoveryStep(roundTrip, lastStay, isLocationMissing = true))
+        assertEquals("the stay goes on", RecoveryStep.GUIDE_HERE, recoveryStep(plan, lastStay, isLocationMissing = false))
+    }
+
+    @Test
     fun `cold recovery never overwrites a running or newer runtime snapshot`() {
         val recovered = runtimeState("tour", NavigationState.DWELLING, isRunning = false)
         val running = runtimeState("tour", NavigationState.NEXT_STOP, isRunning = true)
         val newerIdle = runtimeState("tour", NavigationState.NEXT_STOP, isRunning = false)
+        val preparing = navigationRuntimeWhilePreparing(NavigationRuntimeState(), requireNotNull(newerIdle.plan))
 
         assertEquals(running, navigationRuntimeAfterColdRecovery(running, recovered))
+        assertEquals("a service is busy with it", preparing, navigationRuntimeAfterColdRecovery(preparing, recovered))
         assertEquals(newerIdle, navigationRuntimeAfterColdRecovery(newerIdle, recovered))
         assertEquals(recovered, navigationRuntimeAfterColdRecovery(NavigationRuntimeState(), recovered))
+    }
+
+    @Test
+    fun `a recovery that fails says why, but does not stop a trip that a service has taken up meanwhile`() {
+        val running = runtimeState("tour", NavigationState.NAVIGATING, isRunning = true)
+        val preparing = navigationRuntimeWhilePreparing(NavigationRuntimeState(), requireNotNull(running.plan))
+        val finished = runtimeState("tour", NavigationState.COMPLETED, isRunning = false)
+
+        assertSame(running, navigationRuntimeAfterFailedRecovery(running, "why"))
+        assertSame(preparing, navigationRuntimeAfterFailedRecovery(preparing, "why"))
+        assertEquals(finished.copy(errorMessage = "why"), navigationRuntimeAfterFailedRecovery(finished, "why"))
     }
 
     private fun v022StoredTour(
@@ -282,6 +324,8 @@ private class RecoveryLookupDao(
     }
 
     override suspend fun upsert(entity: TourPlanEntity) = error("Not used")
+
+    override suspend fun delete(id: String) = error("Not used")
 
     override suspend fun finishLegacyMigration(
         id: String,

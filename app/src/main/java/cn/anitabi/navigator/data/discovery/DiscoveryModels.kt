@@ -4,10 +4,13 @@ import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.data.images.AnitabiImageReference
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 internal const val DISCOVERY_IMAGE_METADATA_VERSION = AnitabiImageReference.RULE_VERSION
 
+/** [center] is the middle of the map that Anitabi opens for the work, mostly in the [city] it is filed under. */
 @Serializable
 data class DiscoverySubject(
     val anime: Anime,
@@ -15,6 +18,7 @@ data class DiscoverySubject(
     val color: String? = null,
     val pointIds: List<String> = emptyList(),
     val englishName: String? = null,
+    val center: GeoPoint? = null,
 ) {
     val id: Long get() = anime.subjectId
     val name: String get() = anime.nameCn ?: anime.name
@@ -40,7 +44,8 @@ data class DiscoveryPoint(
     val imageMetadataVersion: Int = 0,
 ) {
     val id: String get() = "$subjectId::$rawId"
-    val displayName: String get() = nameCn ?: name ?: "\u672a\u547d\u540d\u5730\u70b9"
+    val loadedName: String? get() = nameCn ?: name
+    val displayName: String get() = loadedName ?: if (detailsLoaded) CommonCopy.NAMELESS_PLACE else CommonCopy.NAME_NOT_LOADED
     val detailsLoaded: Boolean get() = detailsVersion != null
 
     fun toPilgrimagePoint(): PilgrimagePoint = PilgrimagePoint(
@@ -68,7 +73,14 @@ data class DiscoverySnapshot(
     val pageCount: Int get() = (subjects.size + pageSize - 1) / pageSize
     val detailsLoaded: Boolean get() = points.any(DiscoveryPoint::detailsLoaded)
     val detailsComplete: Boolean get() = points.all(DiscoveryPoint::detailsLoaded)
-    val detailsCurrent: Boolean get() = endVersionVerified &&
+
+    /**
+     * Whether every place has the details of this version. Worked out once, where the snapshot is made
+     * in the background: the home card asks on the main thread at every position and every touch of
+     * the map, and there are some fifty thousand places.
+     */
+    @Transient
+    val detailsCurrent: Boolean = endVersionVerified &&
         loadedPages.size == pageCount &&
         points.all { it.detailsVersion == version }
 
@@ -101,7 +113,16 @@ data class DiscoverySnapshot(
     }
 }
 
-enum class DiscoveryError { NETWORK, INVALID_DATA, CACHE, VERSION_CHANGED }
+enum class DiscoveryError {
+    /** No answer at all. */
+    NETWORK,
+
+    /** The other side answered, but with an error: the network is there. */
+    SERVICE,
+    INVALID_DATA,
+    CACHE,
+    VERSION_CHANGED,
+}
 
 data class DiscoveryState(
     val snapshot: DiscoverySnapshot? = null,

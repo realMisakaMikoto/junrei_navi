@@ -26,12 +26,12 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -68,6 +68,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -75,9 +76,14 @@ import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.TestTags
 
 private val SEGMENT_TRACK_PADDING = 3.dp
+private val SEGMENT_MIN_HEIGHT = Size.touch - SEGMENT_TRACK_PADDING * 2
 private val CHIP_PADDING = 14.dp
 private val WORK_DOT = 14.dp
-private val DIVIDER_WIDTH = 24.dp
+private val DIVIDER_LENGTH = 24.dp
+private val PILL_ICON = 20.dp
+
+/** What a capsule takes beside its words, and a hair more, so that rounding does not break them. */
+private val PILL_AROUND_WORDS = Space.m + PILL_ICON + Space.s + Space.l + 1.dp
 
 /** How strong the two parts of a paper shadow are: the wide soft one and the one under the edge. */
 private const val AMBIENT_SHADOW = 0.07f
@@ -153,33 +159,21 @@ private fun ChipLabel(text: String, count: Int?) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (count != null) {
         Spacer(Modifier.width(Space.xs))
-        Text(count.toString(), style = MaterialTheme.typography.bodyMedium, color = c.inkFaint)
+        Text(count.toString(), style = MaterialTheme.typography.bodyMedium, color = c.inkMuted)
     }
 }
 
-/** A capsule that is chosen or not, as one kind of vehicle among several; the chosen ones are ink. */
+/**
+ * A capsule that is chosen or not, as one kind of vehicle among several; the chosen ones are ink.
+ * A double tap counts once.
+ */
 @Composable
 fun ToggleChip(text: String, selected: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    val c = LocalAppColors.current
+    val paint = LocalAppColors.current.chip(selected, enabled)
+    val isMeant = hasSettledOn(selected)
     val interaction = remember { MutableInteractionSource() }
-    val fill by animateColorAsState(
-        when {
-            !selected -> c.surfaceMuted
-            enabled -> c.ink
-            else -> c.inkFaint
-        },
-        Motion.fade(),
-        label = "chip fill",
-    )
-    val ink by animateColorAsState(
-        when {
-            selected -> c.onInk
-            enabled -> c.ink
-            else -> c.inkFaint
-        },
-        Motion.fade(),
-        label = "chip ink",
-    )
+    val fill by animateColorAsState(paint.fill, Motion.fade(), label = "chip fill")
+    val ink by animateColorAsState(paint.ink, Motion.fade(), label = "chip ink")
     Row(
         modifier
             .minimumInteractiveComponentSize()
@@ -187,11 +181,14 @@ fun ToggleChip(text: String, selected: Boolean, onToggle: () -> Unit, modifier: 
             .heightIn(min = Size.chip)
             .clip(Shapes.pill)
             .background(fill)
-            .toggleable(selected, interaction, LocalIndication.current, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() })
+            .toggleable(
+                selected, interaction, LocalIndication.current,
+                enabled = enabled, role = Role.Checkbox, onValueChange = { if (isMeant) onToggle() },
+            )
             .padding(horizontal = CHIP_PADDING, vertical = Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        ControlLabel(text, ink, MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -233,25 +230,22 @@ fun Segmented(
                     .background(c.surface, Shapes.pill),
             )
         }
-        Row {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             options.forEachIndexed { index, label ->
                 val on = index == selected
                 val ink by animateColorAsState(if (on) c.ink else c.inkMuted, Motion.fade(), label = "segment ink")
                 Box(
                     Modifier
                         .weight(1f)
-                        .heightIn(min = Size.chip)
+                        .heightIn(min = SEGMENT_MIN_HEIGHT)
                         .clip(Shapes.pill)
                         .selectable(selected = on, enabled = enabled, role = Role.Tab, onClick = { onSelect(index) })
-                        .then(if (optionTag != null) Modifier.testTag(optionTag(index)) else Modifier),
+                        .then(if (optionTag != null) Modifier.testTag(optionTag(index)) else Modifier)
+                        .padding(horizontal = Space.xs, vertical = Space.xxs),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
-                        color = ink,
-                    )
+                    val weight = if (on) FontWeight.Medium else FontWeight.Normal
+                    ControlLabel(label, ink, MaterialTheme.typography.bodyMedium.copy(fontWeight = weight))
                 }
             }
         }
@@ -259,8 +253,9 @@ fun Segmented(
 }
 
 /**
- * Floating map controls: locate and layers in one vertical capsule. A non-null
- * [locatingDescription] shows the locate control as busy, without an endless animation.
+ * Floating map controls: locate and layers in one capsule, one above the other, or [sideBySide]
+ * where the map is too low for that. A non-null [locatingDescription] shows the locate control as
+ * busy, without an endless animation.
  */
 @Composable
 fun MapControls(
@@ -270,22 +265,33 @@ fun MapControls(
     onLayers: () -> Unit,
     modifier: Modifier = Modifier,
     locatingDescription: String? = null,
+    sideBySide: Boolean = false,
 ) {
     val c = LocalAppColors.current
-    val locateModifier = Modifier.size(Size.touch).testTag(TestTags.MAP_LOCATE).let { base ->
+    val locateModifier = Modifier.testTag(TestTags.MAP_LOCATE).let { base ->
         if (locatingDescription == null) base else base.semantics { stateDescription = locatingDescription }
     }
-    Column(
-        modifier.paperShadow(Shapes.pill, 10.dp).clip(Shapes.pill).background(c.surface),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    val locate = @Composable {
         IconAction(
             if (locatingDescription == null) Icons.Rounded.MyLocation else Icons.Rounded.LocationSearching,
             locateLabel, onLocate, locateModifier,
             tint = if (locatingDescription == null) null else c.location,
         )
-        Box(Modifier.width(DIVIDER_WIDTH).height(1.dp).background(c.hairline))
-        IconAction(Icons.Rounded.Layers, layersLabel, onLayers, Modifier.size(Size.touch).testTag(TestTags.MAP_LAYERS))
+    }
+    val layers = @Composable { IconAction(Icons.Rounded.Layers, layersLabel, onLayers, Modifier.testTag(TestTags.MAP_LAYERS)) }
+    val capsule = modifier.paperShadow(Shapes.pill, 10.dp).clip(Shapes.pill).background(c.surface)
+    if (sideBySide) {
+        Row(capsule, verticalAlignment = Alignment.CenterVertically) {
+            locate()
+            Box(Modifier.size(1.dp, DIVIDER_LENGTH).background(c.hairline))
+            layers()
+        }
+    } else {
+        Column(capsule, horizontalAlignment = Alignment.CenterHorizontally) {
+            locate()
+            Box(Modifier.size(DIVIDER_LENGTH, 1.dp).background(c.hairline))
+            layers()
+        }
     }
 }
 
@@ -321,11 +327,27 @@ fun ScopePill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) 
     FloatingPill(text, Icons.Rounded.PushPin, onClick, modifier, fill = c.surface, ink = c.ink)
 }
 
-/** A paper capsule that takes the map somewhere, as "回到我的位置". */
+/**
+ * A paper capsule that takes the map somewhere, as "回到我的位置". Where large text leaves its words
+ * no room in one line it is a round button with the same icon, like the others on the map.
+ */
 @Composable
 fun MapPill(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
-    FloatingPill(text, icon, onClick, modifier, fill = c.surface, ink = c.ink)
+    BoxWithConstraints(modifier) {
+        if (widthInOneLine(text) + PILL_AROUND_WORDS <= maxWidth) {
+            FloatingPill(text, icon, onClick, Modifier, fill = c.surface, ink = c.ink)
+        } else {
+            MapButton(text, onClick) { Icon(icon, contentDescription = null, tint = c.ink, modifier = Modifier.size(Size.icon)) }
+        }
+    }
+}
+
+/** How wide [text] is on a capsule. */
+@Composable
+private fun widthInOneLine(text: String): Dp {
+    val line = rememberTextMeasurer().measure(text, MaterialTheme.typography.labelLarge, softWrap = false, maxLines = 1)
+    return with(LocalDensity.current) { line.size.width.toDp() }
 }
 
 /**
@@ -341,19 +363,20 @@ private fun FloatingPill(text: String, icon: ImageVector, onClick: () -> Unit, m
         modifier
             .minimumInteractiveComponentSize()
             .pressScale(interaction)
-            .height(Size.pill)
+            .heightIn(min = Size.pill)
             .paperShadow(Shapes.pill, 10.dp)
             .clip(Shapes.pill)
             .background(fill)
             .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick)
-            .padding(start = Space.m, end = Space.l)
+            .padding(start = Space.m, end = Space.l, top = Space.s, bottom = Space.s)
             // One sentence for a screen reader, however many pieces draw it.
             .clearAndSetSemantics { this.text = AnnotatedString(text) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(PILL_ICON))
         Spacer(Modifier.width(Space.s))
-        Text(words, style = MaterialTheme.typography.labelLarge, color = ink)
+        // The number is measured first: words that need a second line leave it its place.
+        Text(words, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, color = ink)
         AnimatedContent(
             targetState = number,
             transitionSpec = {
@@ -389,18 +412,32 @@ fun ToastHost(text: String?, modifier: Modifier = Modifier, inset: Dp = Space.m)
     }
 }
 
-/** Short status capsule shown at the top of the map. */
+/** Status shown at the top of the map: a capsule for a few words, a small card for a whole sentence. */
 @Composable
 fun ToastCapsule(text: String, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
-    Box(modifier.paperShadow(Shapes.pill, 10.dp).clip(Shapes.pill).background(c.ink).semantics { liveRegion = LiveRegionMode.Polite }) {
+    Box(
+        modifier
+            .widthIn(max = TOAST_MAX_WIDTH)
+            .paperShadow(Shapes.card, 10.dp)
+            .clip(Shapes.card)
+            .background(c.ink)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
         Text(
             text,
             style = MaterialTheme.typography.bodyMedium,
             color = c.onInk,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
         )
     }
 }
+
+private val TOAST_MAX_WIDTH = 440.dp
+private const val TOAST_SHORT_MILLIS = 2_500L
+private const val TOAST_LONG_MILLIS = 6_000L
+private const val TOAST_MILLIS_PER_CHARACTER = 180L
+
+/** How long [text] stays: a few words go quickly, a whole sentence is there long enough to be read. */
+internal fun toastMillis(text: String): Long =
+    (text.length * TOAST_MILLIS_PER_CHARACTER).coerceIn(TOAST_SHORT_MILLIS, TOAST_LONG_MILLIS)

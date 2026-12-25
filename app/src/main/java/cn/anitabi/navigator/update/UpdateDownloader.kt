@@ -6,6 +6,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -56,7 +57,13 @@ internal interface ApkDownloader {
 internal class UpdateDownloader(private val client: OkHttpClient, private val directory: File) : ApkDownloader {
 
     override suspend fun complete(release: AppRelease): File? = withContext(Dispatchers.IO) {
-        apkFile(release).takeIf { it.isFile && it.length() == release.sizeBytes && sha256(it) == release.sha256 }
+        val target = apkFile(release)
+        when {
+            release.matches(target) -> target
+            // The app was closed after the last byte and before the check: there is nothing left to download.
+            release.matches(partialFile(release)) -> keep(release)
+            else -> null
+        }
     }
 
     override suspend fun clear() = withContext(Dispatchers.IO) {
@@ -67,11 +74,28 @@ internal class UpdateDownloader(private val client: OkHttpClient, private val di
     override suspend fun fetch(release: AppRelease, onProgress: (Long) -> Unit): File = withContext(Dispatchers.IO) {
         complete(release)?.let { return@withContext it }
         if (!directory.isDirectory && !directory.mkdirs()) throw UpdateException(UpdateFailure.NO_SPACE, "No update folder")
-        val target = apkFile(release)
-        val partial = File(directory, target.name + PARTIAL_SUFFIX)
+        val partial = partialFile(release)
         // Older releases, a stale target and stray files go; only this release's partial download stays.
         directory.listFiles()?.filter { it.name != partial.name }?.forEach { it.delete() }
         val resumeFrom = partial.length().takeIf { partial.isFile && it in 1 until release.sizeBytes } ?: 0L
+        try {
+            download(release, partial, resumeFrom, onProgress)
+        } catch (failure: UpdateException) {
+            // What had arrived earlier may be damaged, or be from an APK that was replaced under this
+            // version. Only a download in one go says something about the release itself.
+            if (resumeFrom == 0L || failure.failure != UpdateFailure.BROKEN_DOWNLOAD) throw failure
+            download(release, partial, resumeFrom = 0L, onProgress)
+        }
+        keep(release) ?: throw UpdateException(UpdateFailure.DOWNLOAD_FAILED, "Download not kept")
+    }
+
+    /** Fills [partial] from byte [resumeFrom] on, and deletes it when it is not what GitHub published. */
+    private suspend fun download(
+        release: AppRelease,
+        partial: File,
+        resumeFrom: Long,
+        onProgress: (Long) -> Unit,
+    ) = coroutineScope {
         if (resumeFrom == 0L) partial.delete()
         if (!hasRoomFor(release.sizeBytes - resumeFrom + SPACE_MARGIN_BYTES)) {
             throw UpdateException(UpdateFailure.NO_SPACE, "Not enough free storage")
@@ -89,15 +113,24 @@ internal class UpdateDownloader(private val client: OkHttpClient, private val di
             write(this, it.body.source(), partial, start, release.sizeBytes, onProgress)
         }
         if (partial.length() != release.sizeBytes) throw UpdateException(UpdateFailure.DOWNLOAD_FAILED, "Download broke off")
-        if (sha256(partial) != release.sha256) {
+        if (!release.matches(partial)) {
             partial.delete()
             throw UpdateException(UpdateFailure.BROKEN_DOWNLOAD, "SHA-256 differs from GitHub's")
         }
-        if (!partial.renameTo(target)) throw UpdateException(UpdateFailure.DOWNLOAD_FAILED, "Download not kept")
-        target
     }
 
     private fun apkFile(release: AppRelease) = File(directory, ReleaseRules.apkName(release.version))
+
+    private fun partialFile(release: AppRelease) = File(directory, ReleaseRules.apkName(release.version) + PARTIAL_SUFFIX)
+
+    private fun AppRelease.matches(file: File) = file.isFile && file.length() == sizeBytes && sha256(file) == sha256
+
+    /** Gives the checked download its final name. */
+    private fun keep(release: AppRelease): File? {
+        val target = apkFile(release)
+        target.delete()
+        return target.takeIf { partialFile(release).renameTo(it) }
+    }
 
     // Lint suggests StorageManager.allocateBytes, which may clear other apps' caches to make room. A
     // plain check keeps this class off Android APIs; when it says no, Settings asks for free space.

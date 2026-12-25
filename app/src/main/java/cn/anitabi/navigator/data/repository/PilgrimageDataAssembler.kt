@@ -2,6 +2,8 @@ package cn.anitabi.navigator.data.repository
 
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.jointWorkOf
+import cn.anitabi.navigator.core.model.joinedPlaceName
 import cn.anitabi.navigator.data.network.anitabi.AnitabiLiteDto
 import cn.anitabi.navigator.data.network.anitabi.AnitabiPointDto
 import kotlinx.serialization.Serializable
@@ -13,35 +15,28 @@ fun assemblePilgrimageData(
     val points = detailDtos.mapNotNull(AnitabiPointDto::toPilgrimagePointOrNull)
     val warnings = buildSet {
         if (points.size < detailDtos.size) add(PilgrimageWarning.INVALID_COORDINATES_SKIPPED)
-        if (points.size < lite.pointsLength) add(PilgrimageWarning.PARTIAL_DATA)
+        if (lite.pointsLength == null || points.size < lite.pointsLength) add(PilgrimageWarning.PARTIAL_DATA)
     }
     return PilgrimageData(
         anime = lite.toAnime(),
         points = points,
-        expectedPointCount = lite.pointsLength,
+        expectedPointCount = lite.pointsLength ?: points.size,
         warnings = warnings,
-    )
+    ).withEachPlaceOnce()
 }
+
+/** The service may name a place twice. The lists of the app tell places apart by their id and can not show one twice. */
+internal fun PilgrimageData.withEachPlaceOnce(): PilgrimageData = copy(points = points.distinctBy { it.id })
 
 fun mergePilgrimageData(selections: Collection<PilgrimageData>): PilgrimageData? {
     if (selections.isEmpty()) return null
     val multipleAnime = selections.size > 1
-    val mergedAnime = if (multipleAnime) {
-        Anime(
-            subjectId = 0,
-            name = selections.joinToString(" + ") { it.anime.name },
-            nameCn = "${selections.size} 部作品联合巡礼",
-            imageUrl = selections.first().anime.imageUrl,
-        )
-    } else {
-        selections.single().anime
-    }
+    val mergedAnime = if (multipleAnime) jointWorkOf(selections.map(PilgrimageData::anime)) else selections.single().anime
     val points = selections.flatMap { data ->
-        val title = data.anime.nameCn ?: data.anime.name
         data.points.map { point ->
             point.copy(
                 id = scopedPilgrimagePointId(data.anime.subjectId, point.id),
-                name = if (multipleAnime) "《$title》· ${point.name}" else point.name,
+                name = if (multipleAnime) joinedPlaceName(data.anime, point.name) else point.name,
             )
         }
     }
@@ -65,6 +60,7 @@ data class PilgrimageData(
 
 @Serializable
 enum class PilgrimageWarning {
+    /** The answer gave fewer places than it announced, or did not announce how many there are. */
     PARTIAL_DATA,
     INVALID_COORDINATES_SKIPPED,
 }

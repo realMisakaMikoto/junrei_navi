@@ -1,5 +1,8 @@
 package cn.anitabi.navigator.data.repository
 
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.PlannerDraft
+import cn.anitabi.navigator.core.model.isNameMissing
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.data.discovery.DiscoveryRepository
 import cn.anitabi.navigator.data.discovery.DISCOVERY_IMAGE_METADATA_VERSION
@@ -12,7 +15,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 
-/** Supplements display metadata only; a current source NoImage never triggers forced requests. */
+/** Supplements the pictures and names of chosen places only; a current source without one never triggers forced requests. */
 internal fun observePlannerDraftImages(
     drafts: PlannerDraftRepository,
     discovery: DiscoveryRepository,
@@ -28,33 +31,22 @@ internal fun observePlannerDraftImages(
         if (!stored.initialized || draft == null || snapshot == null) return@collect
         val currentRound = draft.draftId to snapshot.version
         if (round != currentRound) { round = currentRound; attempted.clear() }
-        val missing = draft.selectedPoints.filter { it.imageUrl == null }
-        if (missing.isEmpty()) return@collect
+        if (draft.selectedPoints.none(PilgrimagePoint::isIncomplete)) return@collect
         if (indexedPoints !== snapshot.points) {
             indexedPoints = snapshot.points
             byId = snapshot.points.associateBy(DiscoveryPoint::id)
         }
-        val subjects = linkedMapOf<Long, MutableSet<String>>()
-        val images = buildMap {
-            missing.forEach { point ->
-                val scopedId = if ("::" in point.id) point.id else
-                    draft.selectedAnimes.singleOrNull()?.let { "${it.subjectId}::${point.id}" } ?: return@forEach
-                val source = byId[scopedId] ?: return@forEach
-                val image = AnitabiImageReference.normalize(source.imageUrl)
-                if (image != null) put(point.id, image)
-                else if (source.imageMetadataVersion < DISCOVERY_IMAGE_METADATA_VERSION) {
-                    subjects.getOrPut(source.subjectId) { linkedSetOf() }.add(scopedId)
-                }
-            }
-        }
-        drafts.supplementPointImages(draft.draftId, images)
+        val looks = missingLooks(draft, byId)
+        drafts.supplementPointImages(draft.draftId, looks.images)
+        drafts.supplementPointNames(draft.draftId, looks.names)
+        val subjects = looks.unknownBySubject
         attempted.keys.retainAll(subjects.keys)
         if (data.paused) return@collect
         for ((subject, targets) in subjects) {
             if (attempted[subject] == targets) continue
             if (drafts.state.value.draft?.draftId != draft.draftId ||
                 discovery.state.value.snapshot?.version != snapshot.version || discovery.state.value.paused) break
-            attempted[subject] = targets.toSet()
+            attempted[subject] = targets
             try {
                 discovery.ensureSubjectDetails(subject)
                 if (discovery.state.value.paused) { attempted.remove(subject); break }
@@ -66,4 +58,28 @@ internal fun observePlannerDraftImages(
             }
         }
     }
+}
+
+private fun PilgrimagePoint.isIncomplete(): Boolean = imageUrl == null || isNameMissing(name)
+
+/** What is known by now of the pictures and names that chosen places lack, and the works to ask about the rest. */
+private class MissingLooks(
+    val images: Map<String, String>,
+    val names: Map<String, String>,
+    val unknownBySubject: Map<Long, Set<String>>,
+)
+
+private fun missingLooks(draft: PlannerDraft, byId: Map<String, DiscoveryPoint>): MissingLooks {
+    val sources = draft.selectedPoints.filter(PilgrimagePoint::isIncomplete).mapNotNull { point ->
+        draft.scopedPointId(point.id)?.let(byId::get)?.let { source -> point to source }
+    }
+    val images = sources.filter { (point, _) -> point.imageUrl == null }
+        .mapNotNull { (point, source) -> AnitabiImageReference.normalize(source.imageUrl)?.let { point.id to it } }.toMap()
+    val names = sources.filter { (point, _) -> isNameMissing(point.name) }
+        .mapNotNull { (point, source) -> source.loadedName?.let { point.id to it } }.toMap()
+    val unknown = sources.filter { (point, source) ->
+        source.imageMetadataVersion < DISCOVERY_IMAGE_METADATA_VERSION &&
+            (point.imageUrl == null && point.id !in images || isNameMissing(point.name) && point.id !in names)
+    }
+    return MissingLooks(images, names, unknown.groupBy({ it.second.subjectId }, { it.second.id }).mapValues { it.value.toSet() })
 }

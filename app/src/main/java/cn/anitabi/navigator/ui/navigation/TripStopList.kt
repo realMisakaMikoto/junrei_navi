@@ -12,43 +12,46 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.placeNameOf
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.StopMark
+import cn.anitabi.navigator.ui.design.TimelineEnd
 import cn.anitabi.navigator.ui.design.TimelineRow
 
 /**
  * The stops of a trip on one line, in visiting order. Reached stops are greyed and say so in
- * words, the stop being headed for is the one ink circle. Shared by the navigation card and
- * saved trips.
+ * words, the stop being headed for is the one ink circle. A name is whole here however long it is,
+ * because a header may have to end it in "…". The [ends] stand on the same line without a number,
+ * as nothing is visited there. Shared by the navigation card and saved trips.
  */
 @Composable
 internal fun TripStopList(
     points: List<PilgrimagePoint>,
     completedIds: Set<String>,
+    ends: TripEnds,
     modifier: Modifier = Modifier,
     currentId: String? = null,
-    firstNumber: Int = 1,
 ) {
     val c = LocalAppColors.current
     Column(modifier.fillMaxWidth()) {
+        ends.start?.let { TimelineEnd(it, isStart = true) }
         points.forEachIndexed { index, point ->
             val place = placeNameOf(point.name)
             val completed = point.id in completedIds
-            val current = point.id == currentId
+            // The place the user is at stays the last one headed for until there is another.
+            val current = !completed && point.id == currentId
             TimelineRow(
-                number = firstNumber + index,
+                number = index + 1,
                 mark = when {
                     completed -> StopMark.DONE
                     current -> StopMark.NEXT
                     else -> StopMark.AHEAD
                 },
-                first = index == 0,
-                last = index == points.lastIndex,
+                first = index == 0 && ends.start == null,
+                last = index == points.lastIndex && ends.back == null,
             ) {
                 Column(
                     Modifier
@@ -61,12 +64,8 @@ internal fun TripStopList(
                         color = if (completed) c.inkMuted else c.ink,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = if (current) FontWeight.Medium else FontWeight.Normal,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                     )
-                    place.work?.let { work ->
-                        Text(work, color = c.inkMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    place.work?.let { Text(it, color = c.inkMuted, style = MaterialTheme.typography.labelMedium) }
                 }
                 if (completed) {
                     Spacer(Modifier.width(Space.s))
@@ -74,5 +73,6 @@ internal fun TripStopList(
                 }
             }
         }
+        ends.back?.let { TimelineEnd(it, isStart = false) }
     }
 }

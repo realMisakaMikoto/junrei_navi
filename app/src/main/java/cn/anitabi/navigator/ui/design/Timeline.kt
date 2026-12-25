@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,8 +36,9 @@ enum class StopMark { DONE, NEXT, AHEAD }
 internal val TIMELINE_RAIL = 28.dp
 internal val TIMELINE_LINE = 1.5.dp
 private val NODE_SIZE = 26.dp
+private val END_DOT = 10.dp
 
-/** Air kept between a stop's circle and the line that leaves it. */
+/** Air kept between a circle or a dot and the line that leaves it. */
 private val NODE_GAP = Space.xxs
 
 /** Past this the rail would take the room of the names beside it. */
@@ -63,10 +66,37 @@ fun TimelineRow(
     minHeight: Dp = Size.touch,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val nodeSize = NODE_SIZE * timelineScale()
+    RailRow({ StopNode(number, mark, nodeSize) }, nodeSize, first, last, modifier, minHeight, content)
+}
+
+/**
+ * Where the way begins or ends with no stop to visit, as at the user's own position or back at
+ * the start: a dot on the same line, and in words what is there.
+ */
+@Composable
+internal fun TimelineEnd(label: String, isStart: Boolean, modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
+    val dotSize = END_DOT * timelineScale()
+    val dot: @Composable () -> Unit = { Box(Modifier.size(dotSize).background(c.inkMuted, CircleShape)) }
+    RailRow(dot, dotSize, first = isStart, last = !isStart, modifier, Size.touch) {
+        Text(label, Modifier.weight(1f).padding(vertical = Space.s), color = c.inkMuted, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** A row on the line: [node] in the rail, joined to the rows before and after it, and [content] beside it. */
+@Composable
+private fun RailRow(
+    node: @Composable () -> Unit,
+    nodeSize: Dp,
+    first: Boolean,
+    last: Boolean,
+    modifier: Modifier,
+    minHeight: Dp,
+    content: @Composable RowScope.() -> Unit,
+) {
     val line = LocalAppColors.current.hairline
-    val scale = timelineScale()
-    val railWidth = TIMELINE_RAIL * scale
-    val nodeSize = NODE_SIZE * scale
+    val railWidth = TIMELINE_RAIL * timelineScale()
     Row(
         modifier
             .fillMaxWidth()
@@ -82,7 +112,7 @@ fun TimelineRow(
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(railWidth), contentAlignment = Alignment.Center) { StopNode(number, mark, nodeSize) }
+        Box(Modifier.width(railWidth), contentAlignment = Alignment.Center) { node() }
         Spacer(Modifier.width(Space.m))
         content()
     }
@@ -121,6 +151,8 @@ private fun StopNode(number: Int, mark: StopMark, size: Dp) {
     )
     Box(
         Modifier
+            // A number of three digits is wider than the rail and reaches a little past both its sides.
+            .wrapContentWidth(unbounded = true)
             .defaultMinSize(size, size)
             .background(fill, CircleShape)
             .border(TIMELINE_LINE, edge, CircleShape)

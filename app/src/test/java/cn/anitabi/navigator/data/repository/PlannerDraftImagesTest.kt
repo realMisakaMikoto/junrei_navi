@@ -4,12 +4,15 @@ import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.PlannerDraft
+import cn.anitabi.navigator.core.model.joinedPlaceName
+import cn.anitabi.navigator.data.discovery.DISCOVERY_IMAGE_METADATA_VERSION
 import cn.anitabi.navigator.data.discovery.DiscoveryCache
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.data.discovery.DiscoveryRepository
 import cn.anitabi.navigator.data.discovery.DiscoverySnapshot
 import cn.anitabi.navigator.data.discovery.DiscoverySource
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -68,6 +71,53 @@ class PlannerDraftImagesTest {
         } finally { scope.coroutineContext[Job]!!.cancelAndJoin() }
     }
 
+    @Test fun aPlaceChosenBeforeItsNameWasLoadedGetsTheNameAndStaysTheSameInput() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val drafts = PlannerDraftRepository(ImageDraftStorage(), scope)
+        val source = ImageMetadataSource().apply {
+            document = Json.parseToJsonElement("""[{"id":"point","name":"TEST_ONLY_NAME","image":"/images/points/synthetic/image.jpg?v=2"}]""")
+        }
+        val indexOnly = snapshot(null, 0).let { loaded -> loaded.copy(points = loaded.points.map { it.copy(detailsVersion = null) }) }
+        val discovery = DiscoveryRepository(source, ImageMetadataCache(indexOnly), scope, now = { testScheduler.currentTime })
+        val chosen = indexOnly.points.single().toPilgrimagePoint()
+        try {
+            assertEquals(CommonCopy.NAME_NOT_LOADED, chosen.name)
+            drafts.awaitLoaded()
+            drafts.replace(draft(selected = chosen.copy(name = joinedPlaceName(anime, chosen.name))))
+            assertTrue(drafts.linkGeneratedTour("draft", drafts.state.value.revision, "TEST_ONLY_TOUR"))
+            observePlannerDraftImages(drafts, discovery, scope)
+            discovery.initialize()
+            awaitMetadataAttempt(discovery, source.subjectCalled)
+            drafts.state.first { it.draft?.selectedPoints?.single()?.imageUrl == image }
+            runCurrent()
+
+            assertEquals(1, source.subjectCalls)
+            assertEquals(joinedPlaceName(anime, "TEST_ONLY_NAME"), drafts.state.value.draft?.selectedPoints?.single()?.name)
+            assertEquals("The route was looked up for the same place", "TEST_ONLY_TOUR", drafts.state.value.draft?.generatedTourId)
+            val same = requireNotNull(drafts.state.value.draft)
+            drafts.replace(same.copy(selectedPoints = listOf(chosen), generatedTourId = null))
+            assertEquals("A name is no input", "TEST_ONLY_TOUR", drafts.state.value.draft?.generatedTourId)
+        } finally { scope.coroutineContext[Job]!!.cancelAndJoin() }
+    }
+
+    @Test fun aPlaceThatReallyHasNoNameIsNotAskedForAgain() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val drafts = PlannerDraftRepository(ImageDraftStorage(), scope)
+        val source = ImageMetadataSource()
+        val nameless = snapshot("/images/points/synthetic/image.jpg?v=2", DISCOVERY_IMAGE_METADATA_VERSION)
+        val discovery = DiscoveryRepository(source, ImageMetadataCache(nameless), scope, now = { testScheduler.currentTime })
+        try {
+            val chosen = nameless.points.single().toPilgrimagePoint()
+            assertEquals(CommonCopy.NAMELESS_PLACE, chosen.name)
+            drafts.awaitLoaded(); drafts.replace(draft(selected = chosen))
+            observePlannerDraftImages(drafts, discovery, scope)
+            discovery.initialize()
+            advanceUntilIdle()
+            assertEquals(0, source.subjectCalls)
+            assertEquals(chosen, drafts.state.value.draft?.selectedPoints?.single())
+        } finally { scope.coroutineContext[Job]!!.cancelAndJoin() }
+    }
+
     @Test fun legacyNullUsesOneProductionSubjectMergeAndKeepsTheSavedCoordinate() = runTest {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         val drafts = PlannerDraftRepository(ImageDraftStorage(), scope)
@@ -108,6 +158,23 @@ class PlannerDraftImagesTest {
             assertEquals(2, source.subjectCalls)
             assertEquals(image, drafts.state.value.draft?.selectedPoints?.single()?.imageUrl)
             assertTrue(discovery.isWorkQuiescent())
+        } finally { scope.coroutineContext[Job]!!.cancelAndJoin() }
+    }
+
+    @Test fun aPlaceThatDoesNotSayItsWorkGetsItsImageNextToOneThatDoes() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val drafts = PlannerDraftRepository(ImageDraftStorage(), scope)
+        val cache = ImageMetadataCache(snapshot("/images/points/synthetic/image.jpg?v=2", 1))
+        val discovery = DiscoveryRepository(ImageMetadataSource(), cache, scope, now = { testScheduler.currentTime })
+        val old = point.copy(id = "point")
+        val later = point.copy(id = "102::later", imageUrl = image)
+        try {
+            drafts.awaitLoaded()
+            drafts.replace(draft(selected = old).copy(selectedAnimes = listOf(anime, Anime(102, "TEST_ONLY_LATER")),
+                selectedPoints = listOf(old, later), manualOrderPointIds = listOf(old.id, later.id)))
+            observePlannerDraftImages(drafts, discovery, scope)
+            discovery.initialize()
+            drafts.state.first { it.draft?.selectedPoints == listOf(old.copy(imageUrl = image), later) }
         } finally { scope.coroutineContext[Job]!!.cancelAndJoin() }
     }
 

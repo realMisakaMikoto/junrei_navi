@@ -8,13 +8,19 @@ import androidx.test.platform.app.InstrumentationRegistry
 
 /**
  * Real-time platform touch injection in screen coordinates. Unlike Compose's batched `click()`,
- * each event reaches the native map view at its own time, as a finger's events do.
+ * each event reaches the native map view at its own time, as a finger's events do. A drag has to be
+ * made here: Compose's fingers press with no weight at all, and the map does not take that for a drag.
  */
 internal object NativeTouch {
     /** A straight drag from [start] to [end] in [steps] moves, [stepMillis] apart. */
     fun swipe(start: Offset, end: Offset, steps: Int, stepMillis: Long, afterEach: () -> Unit = {}) {
-        val moves = (1..steps).map { step -> start + (end - start) * (step.toFloat() / steps) to step * stepMillis }
-        send(start, moves, end, steps * stepMillis, afterEach)
+        send(start, straight(start, end, steps, stepMillis), end, steps * stepMillis, afterEach)
+    }
+
+    /** The same drag by a finger that rests at [end] before it leaves, so that nothing is flung. */
+    fun drag(start: Offset, end: Offset, steps: Int = 12, stepMillis: Long = 25L) {
+        val still = steps * stepMillis + REST_MILLIS
+        send(start, straight(start, end, steps, stepMillis) + (end to still), end, still, afterEach = {})
     }
 
     /** A real fingertip tap: it wobbles a couple of pixels inside the touch slop before lifting. */
@@ -22,6 +28,9 @@ internal object NativeTouch {
         val moves = listOf(at + Offset(2f, 2f) to 30L, at + Offset(-1f, 1f) to 60L)
         send(at, moves, at + Offset(-1f, 1f), 90L, afterEach)
     }
+
+    private fun straight(start: Offset, end: Offset, steps: Int, stepMillis: Long): List<Pair<Offset, Long>> =
+        (1..steps).map { step -> start + (end - start) * (step.toFloat() / steps) to step * stepMillis }
 
     private fun send(
         down: Offset,
@@ -52,4 +61,6 @@ internal object NativeTouch {
             throw failure
         }
     }
+
+    private const val REST_MILLIS = 300L
 }

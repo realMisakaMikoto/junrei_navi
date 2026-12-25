@@ -57,10 +57,11 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationCo
         it.name == preferences.getString(PREFERENCE_ROUTE_SOURCE, null)
     } ?: RouteSource.OFFICIAL
 
-    /** Written before it returns: a choice against the official server must not be lost with the process. */
-    fun setRouteSource(source: RouteSource) {
-        preferences.edit(commit = true) { putString(PREFERENCE_ROUTE_SOURCE, source.name) }
-    }
+    /**
+     * Written before it returns: a choice against the official server must not be lost with the process.
+     * False when the phone could not write it; the choice is the old one then.
+     */
+    fun setRouteSource(source: RouteSource): Boolean = preferences.writeNow(PREFERENCE_ROUTE_SOURCE, source.name)
 
     /** The one-time tip about letting navigation keep running in the background. */
     fun hasSeenBackgroundTip(): Boolean = preferences.getBoolean(PREFERENCE_BACKGROUND_TIP_SEEN, false)
@@ -69,26 +70,30 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationCo
         preferences.edit { putBoolean(PREFERENCE_BACKGROUND_TIP_SEEN, true) }
     }
 
+    /** The user does without the floating window over a map app; the notification there does the same. */
+    fun hasDeclinedOverlay(): Boolean = preferences.getBoolean(PREFERENCE_OVERLAY_DECLINED, false)
+
+    fun markOverlayDeclined() {
+        preferences.edit { putBoolean(PREFERENCE_OVERLAY_DECLINED, true) }
+    }
+
     /** Null until the user answered whether AMap may locate them in mainland China. */
     override fun amapLocationConsent(): Boolean? =
         if (preferences.contains(PREFERENCE_AMAP_LOCATION_CONSENT)) preferences.getBoolean(PREFERENCE_AMAP_LOCATION_CONSENT, false) else null
 
-    override fun setAmapLocationConsent(agreed: Boolean) {
-        preferences.edit(commit = true) { putBoolean(PREFERENCE_AMAP_LOCATION_CONSENT, agreed) }
-    }
+    override fun setAmapLocationConsent(agreed: Boolean): Boolean =
+        preferences.writeConsent(PREFERENCE_AMAP_LOCATION_CONSENT, agreed)
 
     override fun telemetryConsent(): TelemetryConsent = TelemetryConsent(
         analyticsEnabled = preferences.getBoolean(PREFERENCE_ANALYTICS_CONSENT, false),
         crashlyticsEnabled = preferences.getBoolean(PREFERENCE_CRASHLYTICS_CONSENT, false),
     )
 
-    override fun setAnalyticsConsent(enabled: Boolean) {
-        preferences.edit(commit = true) { putBoolean(PREFERENCE_ANALYTICS_CONSENT, enabled) }
-    }
+    override fun setAnalyticsConsent(enabled: Boolean): Boolean =
+        preferences.writeConsent(PREFERENCE_ANALYTICS_CONSENT, enabled)
 
-    override fun setCrashlyticsConsent(enabled: Boolean) {
-        preferences.edit(commit = true) { putBoolean(PREFERENCE_CRASHLYTICS_CONSENT, enabled) }
-    }
+    override fun setCrashlyticsConsent(enabled: Boolean): Boolean =
+        preferences.writeConsent(PREFERENCE_CRASHLYTICS_CONSENT, enabled)
 
     private fun migrateLegacyRoutingSettings(context: Context) {
         val legacy = context.getSharedPreferences(LEGACY_PREFERENCES_NAME, Context.MODE_PRIVATE)
@@ -125,6 +130,7 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationCo
         internal const val PREFERENCE_AMAP_LOCATION_CONSENT = "amap_location_consent"
         internal const val LEGACY_AMAP_PRIVACY_CONSENT_VERSION = "amap_privacy_consent_version"
         internal const val PREFERENCE_BACKGROUND_TIP_SEEN = "background_tip_seen"
+        internal const val PREFERENCE_OVERLAY_DECLINED = "overlay_declined"
         internal const val LEGACY_PREFERENCES_NAME = "secure_routing_settings"
         internal const val LEGACY_ORS_KEY = "ors_key_encrypted"
         internal const val LEGACY_ONBOARDING_COMPLETE = "onboarding_complete"

@@ -9,34 +9,61 @@ object HomeCopy {
     const val NEARBY = "附近"
     const val NEARBY_OFF = "开启定位，看看附近的地点"
     const val NEARBY_ON = "开启"
+    const val NEARBY_LOOKING = "正在查找"
+    const val NEARBY_NONE = "附近没有地点"
+    const val NEARBY_NONE_PINNED = "固定显示的作品在附近没有地点"
     const val RECENT = "最近看过"
     const val CITIES = "城市"
     const val TRIPS = "我的行程"
     const val ONGOING = "正在巡礼"
+    const val PAUSED = "已暂停"
     const val BACK_TO_NAV = "回到导航"
     const val PARTIAL = "还有地点在加载，结果可能不全"
-    const val OFFLINE = "没有网络，地点可能不是最新的"
+    const val OFFLINE = "没连上，地点可能不是最新的"
+    const val STALE = "没能更新，地点可能不是最新的"
     const val MAP_FAILED = "地图没加载出来"
     const val LOCATE = "定位"
     const val LOCATING = "正在定位"
+    const val LOCATION_REFUSED = "没有定位权限"
+    const val LOCATION_REFUSED_HELP = "在系统设置的权限里允许定位，就能看到自己的位置和附近的地点"
+    const val LOCATION_OFF = "系统定位已关闭"
+    const val LOCATION_OFF_HELP = "在系统设置里打开定位，就能看到自己的位置和附近的地点"
     const val LAYERS = "图层"
     const val SHOW_SCREENSHOTS = "地图上显示作品封面"
     const val COMPASS = "朝北"
 }
 
 object SearchCopy {
-    const val WORKS = "作品"
-    const val POINTS = "地点"
-    const val CITIES = "城市"
+    const val CLEAR = "清空"
+    const val OFFLINE = "没连上，结果可能不全"
+    const val INCOMPLETE = "有些地点没加载出来，结果可能不全"
     const val BANGUMI_RESULTS = "Bangumi 结果"
+    const val BANGUMI_FAILED = "Bangumi 暂时连不上"
+    const val BANGUMI_OFFLINE = "没有网络，连不上 Bangumi"
+    fun works(n: Int) = "作品 · $n"
+    fun cities(n: Int) = "城市 · $n"
+    fun points(n: Int) = "地点 · $n"
+    fun allWorks(n: Int) = "显示全部 $n 部作品"
+    fun allCities(n: Int) = "显示全部 $n 个城市"
+    fun allPoints(n: Int) = "显示全部 $n 个地点"
     fun searchBangumi(query: String) = "在 Bangumi 搜索“$query”"
     fun empty(query: String) = "没找到“$query”"
-    const val BANGUMI_FAILED = "Bangumi 暂时连不上"
+    fun bangumiWorks(n: Int) = "$BANGUMI_RESULTS · $n"
+    fun bangumiEmpty(query: String) = "Bangumi 上没找到“$query”"
+
+    /** What TalkBack says when the results are there, as "找到 2 部作品，12 个地点". */
+    fun found(works: Int, cities: Int, points: Int): String = "找到 " + listOfNotNull(
+        CommonCopy.works(works).takeIf { works > 0 },
+        "$cities 个城市".takeIf { cities > 0 },
+        "$points 个地点".takeIf { points > 0 },
+    ).joinToString("，")
+    fun bangumiFound(works: Int) = "Bangumi 找到 ${CommonCopy.works(works)}"
 }
 
 object WorkCopy {
     const val ALL_POINTS = "全部地点"
     const val ADD_ALL = "全部加入"
+    const val REMOVE_ALL = "全部移出"
     const val BY_GROUP = "按分组"
     const val BY_EPISODE = "按话数"
     const val LIST_ONLY = "这部作品的地点只在列表里显示"
@@ -44,6 +71,7 @@ object WorkCopy {
     const val UNGROUPED = "其他"
     const val COULD_NOT_LOAD = "地点没加载出来"
     fun addedAll(n: Int) = "已加入 $n 个地点"
+    fun removedAll(n: Int) = "已移出 $n 个地点"
 }
 
 /** Which works the map shows: the ones kept on it and a work's series. */
@@ -68,8 +96,9 @@ object PointCopy {
     const val ADD = "加入行程"
     const val ADDED = "已加入"
     const val OPEN_LINK = "打开链接"
+    const val LINK_FAILED = "没能打开链接"
     const val NO_IMAGE = "没有截图"
-    const val UNNAMED = "未命名地点"
+    const val VIEW_IMAGE = "看大图"
     const val STRAIGHT = "直线距离"
     fun source(name: String) = "来源：$name"
     fun overlap(n: Int) = "这里有 $n 个地点"
@@ -79,11 +108,16 @@ object TripCopy {
     const val TITLE = "行程"
     const val CLEAR = "清空"
     const val PLAN = "规划路线"
-    const val MIN_TWO = "至少选 2 个地点"
+
+    /** A single place is no order to plan, so the way leads there from where the user is. */
+    const val ONE_PLACE = "只有 1 个地点，从当前位置直接过去"
     const val MIXED_REGIONS = "中国大陆和其他地区的地点不能排进同一条路线"
     const val CLEAR_TITLE = "清空行程？"
     const val EMPTY = "还没有地点，在地图或作品里点加号加入"
     const val FIND = "去找地点"
+
+    /** Heads the places of a work that none of them names. */
+    const val OTHER_WORK = "其他作品"
     fun clearBody(n: Int) = "$n 个地点会从行程里移除"
     fun pill(n: Int) = "行程 · $n"
 }
@@ -94,6 +128,14 @@ object TripsCopy {
     const val CONTINUE = "继续"
     const val EMPTY = "还没有保存的行程"
     const val FAILED = "行程没加载出来"
-    fun meta(points: Int, mode: String) = "$points 个地点 · $mode"
+
+    /** How far a trip got: planned and never begun, walked to the end, or ended on the way. */
+    const val READY = "待出发"
+    const val FINISHED = "走完了"
+    const val ENDED = "已结束"
+
+    /** On the first card, before how far it got: stopped on the way and waiting to go on. */
+    const val UNFINISHED = "没走完"
     fun progress(done: Int, total: Int) = "已到 $done / $total"
+    fun unreadable(n: Int) = "还有 $n 个行程读不出来，记录都留着"
 }
