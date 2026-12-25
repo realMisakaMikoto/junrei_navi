@@ -97,13 +97,15 @@ class AppImageHttpClientTest {
     }
 
     @Test fun aCoverThatBreaksOffOnTheWayComesFromTheCopy() {
-        val cover = "SYNTHETIC".repeat(10_000)
-        server.enqueue(MockResponse().setBody(cover).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
-        server.enqueue(MockResponse().setBody(cover))
-
-        val arrived = client.newCall(Request.Builder().url(ON_THE_COPY).build()).execute().use { it.body.string() }
-        assertEquals(cover, arrived)
+        assertWholeAfterBreakingOff()
         assertEquals(listOf(AT_BANGUMI, ON_THE_COPY), asked(2))
+    }
+
+    @Test fun whereTheCopyGoesFirstACoverThatBreaksOffComesFromBangumi() {
+        scrollPastACover(afterMillis = 4_000)
+
+        assertWholeAfterBreakingOff()
+        assertEquals(listOf(ON_THE_COPY, AT_BANGUMI), asked(2))
     }
 
     @Test fun beingOfflineOrRefusedByTheCopySaysNothingAboutBangumi() {
@@ -171,6 +173,14 @@ class AppImageHttpClientTest {
                 assertEquals(sources, server.requestCount - before)
             }
         }
+    }
+
+    /** The first one asked loses the connection half way, and the next one has the cover as well. */
+    private fun assertWholeAfterBreakingOff() {
+        val cover = "SYNTHETIC".repeat(10_000)
+        server.enqueue(MockResponse().setBody(cover).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+        server.enqueue(MockResponse().setBody(cover))
+        assertEquals(cover, client.newCall(Request.Builder().url(ON_THE_COPY).build()).execute().use { it.body.string() })
     }
 
     /** Asks for a cover that does not come, and leaves it after [afterMillis]. */

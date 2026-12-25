@@ -20,7 +20,7 @@ internal class CoverSource(private val nowMillis: () -> Long) : Interceptor {
         val original = AnitabiImageReference.originalOf(copy.url)?.let { copy.newBuilder().url(it).build() }
             ?: return chain.proceed(copy)
         if (nowMillis() < askBangumiFrom) {
-            return chain.answerOrNull { proceed(copy) }?.takeIfGiven()
+            return chain.answerOrNull { proceed(copy).arrivedWhole() }?.takeIfGiven()
                 ?: chain.askBangumi(original).also { if (it.isSuccessful) askBangumiFrom = Long.MIN_VALUE }
         }
         val askedAt = nowMillis()
@@ -41,16 +41,17 @@ internal class CoverSource(private val nowMillis: () -> Long) : Interceptor {
             null
         }
 
-    /** The picture has arrived with the answer, so one that breaks off on the way can still come from the copy. */
-    private fun Interceptor.Chain.askBangumi(original: Request): Response {
-        val answer = withConnectTimeout(SILENCE_SECONDS, TimeUnit.SECONDS).withReadTimeout(SILENCE_SECONDS, TimeUnit.SECONDS).proceed(original)
+    private fun Interceptor.Chain.askBangumi(original: Request): Response =
+        withConnectTimeout(SILENCE_SECONDS, TimeUnit.SECONDS).withReadTimeout(SILENCE_SECONDS, TimeUnit.SECONDS).proceed(original).arrivedWhole()
+
+    /** Waits for the picture itself, so that one that breaks off on the way can still come from the other one. */
+    private fun Response.arrivedWhole(): Response = apply {
         try {
-            if (answer.isSuccessful) answer.body.source().request(WHOLE_COVER_BYTES)
+            if (isSuccessful) body.source().request(WHOLE_COVER_BYTES)
         } catch (failure: IOException) {
-            answer.close()
+            close()
             throw failure
         }
-        return answer
     }
 
     private fun Response.takeIfGiven(): Response? = if (isSuccessful) this else null.also { close() }
