@@ -8,6 +8,7 @@ import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.reachedCount
 import cn.anitabi.navigator.core.navigation.hasLeft
+import cn.anitabi.navigator.core.navigation.isDue
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.startComingLast
 import cn.anitabi.navigator.core.navigation.wayFrom
@@ -139,13 +140,15 @@ private fun walkAhead(plan: TourPlan, state: NavigationRuntimeState, way: List<T
 
 /**
  * What to get on and when it leaves, with the day where that is not today. Once it has left, where to
- * get off and when it gets there. Without a time that holds, the line and the station.
+ * get off and when it gets there, unless it is late already. Without a time that holds, the line and
+ * the station.
  */
 private fun rideAhead(leg: TourLeg, hasOldTimes: Boolean, clock: PlaceClock, now: Instant): String {
     val ride = leg.transit?.withTimesThatHold(hasOldTimes, now.toEpochMilli())
     val stop = ride?.arrivalStop?.takeIf(String::isNotBlank)?.let { GuidanceCopy.ride(towards = null, length = null, stop = it) }
     val parts = if (stop != null && ride.hasLeft(now.toEpochMilli())) {
-        listOf(stop, ride.times(now).arrival?.let { clock.named(NavigationCopy.arrival(it), now) })
+        val arrival = ride.takeUnless { it.isDue(now.toEpochMilli()) }?.times(now)?.arrival
+        listOf(stop, arrival?.let { clock.named(NavigationCopy.arrival(it), now) })
     } else {
         listOf(leg.rideName(), ride?.departure(clock, now) ?: stop)
     }

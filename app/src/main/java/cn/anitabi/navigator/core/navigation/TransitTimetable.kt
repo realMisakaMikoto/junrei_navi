@@ -14,6 +14,10 @@ internal fun timetableMillisOrNull(value: String): Long? = runCatching {
 internal fun TransitLegDetails.hasLeft(nowEpochMillis: Long): Boolean =
     departureTime?.let(::timetableMillisOrNull)?.let { it <= nowEpochMillis } == true
 
+/** Whether this ride should be at its last station by now. A late one is still on its way there. */
+internal fun TransitLegDetails.isDue(nowEpochMillis: Long): Boolean =
+    arrivalTime?.let(::timetableMillisOrNull)?.let { it <= nowEpochMillis } == true
+
 /**
  * This ride with no more times than still hold. With old times it has left without the user, and the
  * later one they wait for or sit in goes at others. One that can still be caught keeps its own.

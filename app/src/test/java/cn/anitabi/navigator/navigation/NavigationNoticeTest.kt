@@ -167,6 +167,8 @@ class NavigationNoticeTest {
         assertEquals("在 四谷站 下车 · 10:52 到达", riding.title)
         assertEquals("what it was called can still be looked up", waiting.words, riding.words)
         assertEquals("下一站 神社 · 已到 0 / 2 个地点", riding.text)
+        val late = byTrain.noticeAt(1, now = Instant.parse("2026-12-22T01:55:00Z"))
+        assertEquals("it should have been there three minutes ago", "在 四谷站 下车", late.title)
     }
 
     /** They wait for a later one, or sit in it, and nobody knows when that gets there. */
