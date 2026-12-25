@@ -36,6 +36,7 @@ class CopyStyleTest {
 
     private fun formatted(): Map<String, String> = mapOf(
         "points" to CommonCopy.points(12),
+        "works" to CommonCopy.works(3),
         "trips" to CommonCopy.trips(2),
         "episode" to CommonCopy.episode(3),
         "straight" to CommonCopy.straightDistance(1_234.0),

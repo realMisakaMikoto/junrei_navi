@@ -201,7 +201,7 @@ private fun LazyItemScope.SearchRowItem(row: SearchRow, ctx: LayerContext, askBa
         is SearchRow.NotFound -> EmptyNote(row.text, rowMotion())
         is SearchRow.Work -> WorkRow(row.subject, workLine(row.subject), rowMotion()) { actions.onSubject(row.subject.id) }
         is SearchRow.City -> ListRow(
-            row.city.name, { actions.onCity(row.city) }, rowMotion(), subtitle = CommonCopy.points(row.city.pointIds.size),
+            row.city.name, { actions.onCity(row.city) }, rowMotion(), subtitle = CommonCopy.works(row.city.workCount),
         )
         is SearchRow.CityChips -> ChipRow(rowMotion()) {
             row.cities.forEach { city -> PlainChip(city.name, { actions.onCity(city.toDiscoveryCity()) }, count = city.workCount) }

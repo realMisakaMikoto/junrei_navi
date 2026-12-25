@@ -119,7 +119,7 @@ class HomeLayerViewModelTest {
 
     @Test fun aCityFoundInTheSearchLeadsBackToTheSearch() = runTest(main) {
         val vm = viewModel()
-        val city = DiscoveryCity("CityA", setOf("1::a"))
+        val city = DiscoveryCity("CityA", setOf("1::a"), workCount = 1)
         vm.openSearch()
         val left = PanelPresentation(PanelDetent.EXPANDED, firstVisibleItem = 12, scrollOffset = 30)
         vm.rememberPanel(left)

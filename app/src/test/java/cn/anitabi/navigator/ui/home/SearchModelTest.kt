@@ -51,7 +51,7 @@ class SearchModelTest {
         val noMap = home.copy(listMode = true)
         assertEquals(listOf(HomeCopy.RECENT, "Lighthouse"), searchStartPage(noMap, subjects).texts())
 
-        val city = found("city", cities = listOf(DiscoveryCity("CityA", setOf("1::0"))))
+        val city = found("city", cities = listOf(DiscoveryCity("CityA", setOf("1::0"), workCount = 1)))
         assertEquals(listOf("城市 · 1", "CityA", ask("city")), page("city", city).texts())
         assertEquals(listOf(SearchCopy.empty("city"), ask("city")), page("city", city, noMap).texts())
     }
@@ -98,7 +98,7 @@ class SearchModelTest {
     }
 
     @Test fun whatWasFoundIsListedInGroupsWithTheirNumbers() {
-        val results = found("h", listOf(work, other), listOf(place(1, "0", "Pier")), listOf(DiscoveryCity("CityA", setOf("1::0"))))
+        val results = found("h", listOf(work, other), listOf(place(1, "0", "Pier")), listOf(DiscoveryCity("CityA", setOf("1::0"), workCount = 1)))
         val page = page("h", results)
         assertEquals(
             listOf("作品 · 2", "Harbour", "Lighthouse", "城市 · 1", "CityA", "地点 · 1", "Pier", ask("h")),
@@ -218,7 +218,7 @@ class SearchModelTest {
     @Test fun noTwoRowsHaveOneKey() {
         val works = (1L..12L).map { subject(it, "W$it") }
         val places = (1..12).map { place(1, "$it", "P") }
-        val results = found("x", works, places, listOf(DiscoveryCity("bangumi", emptySet())), complete = false)
+        val results = found("x", works, places, listOf(DiscoveryCity("bangumi", emptySet(), workCount = 1)), complete = false)
         val part = home.copy(data = DiscoveryState(snapshot(work, detailsLoaded = false), initialized = true, refreshing = true))
         listOf(null, BangumiSearch("x", BangumiStatus.ANSWERED, works.map { it.anime }), BangumiSearch("x")).forEach { bangumi ->
             val keys = page("x", results, part, bangumi).keys()

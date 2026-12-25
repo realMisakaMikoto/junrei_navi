@@ -28,6 +28,7 @@ object CommonCopy {
     const val NAME_NOT_LOADED = "名字还没加载"
 
     fun points(n: Int) = "$n 个地点"
+    fun works(n: Int) = "$n 部作品"
     fun trips(n: Int) = "$n 个行程"
     fun episode(n: Number) = "第 $n 话"
 

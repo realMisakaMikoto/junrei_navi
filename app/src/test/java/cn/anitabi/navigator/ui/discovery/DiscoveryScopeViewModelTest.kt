@@ -282,7 +282,7 @@ class DiscoveryScopeViewModelTest {
 
     @Test fun aCityIsFramedByItsPlacesWhileTheyAreHidden() = runTest(main) {
         val vm = viewModel()
-        val city = DiscoveryCity("CityA", setOf("4::a", "5::b"))
+        val city = DiscoveryCity("CityA", setOf("4::a", "5::b"), workCount = 2)
         vm.openCity(city)
         assertEquals(city.pointIds, (vm.state.value.cameraCommand as DiscoveryCameraCommand.FitAll).pointIds)
         vm.setPinned(listOf(1), pinned = true)

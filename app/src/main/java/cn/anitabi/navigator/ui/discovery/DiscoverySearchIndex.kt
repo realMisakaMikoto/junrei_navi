@@ -8,7 +8,7 @@ import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.data.repository.PilgrimageData
 import cn.anitabi.navigator.ui.home.homeCities
 
-data class DiscoveryCity(val name: String, val pointIds: Set<String>)
+data class DiscoveryCity(val name: String, val pointIds: Set<String>, val workCount: Int)
 data class DiscoverySearchResults(
     val subjects: List<DiscoverySubject> = emptyList(),
     val points: List<DiscoveryPoint> = emptyList(),

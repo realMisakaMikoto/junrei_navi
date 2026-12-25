@@ -21,6 +21,7 @@ import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.data.repository.PilgrimageData
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TripRecord
+import cn.anitabi.navigator.ui.discovery.DiscoveryCity
 import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyEntry
 import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyKey
 import cn.anitabi.navigator.ui.discovery.DiscoveryNearbyResult
@@ -142,7 +143,7 @@ class HomeModelTest {
         ))
         assertEquals(listOf("CityA" to 2, "CityB" to 1), cities.map { it.name to it.workCount })
         assertEquals(setOf("1::a", "2::b"), cities.first().pointIds)
-        assertEquals(setOf("1::a", "2::b"), cities.first().toDiscoveryCity().pointIds)
+        assertEquals(DiscoveryCity("CityA", setOf("1::a", "2::b"), workCount = 2), cities.first().toDiscoveryCity())
     }
 
     @Test fun aCityWrittenInTwoWaysIsOneCityUnderItsUsualName() {

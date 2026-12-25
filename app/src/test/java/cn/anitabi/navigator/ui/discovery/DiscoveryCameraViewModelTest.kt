@@ -226,7 +226,7 @@ class DiscoveryCameraViewModelTest {
     @Test fun framingBringsAFullHeightCardDownToHalf() = mapTest {
         val vm = viewModel()
         vm.setDetent(PanelDetent.EXPANDED)
-        vm.openCity(DiscoveryCity("CityA", setOf("1::a", "2::a")))
+        vm.openCity(DiscoveryCity("CityA", setOf("1::a", "2::a"), workCount = 2))
         assertEquals(PanelDetent.HALF, vm.detent)
         assertEquals(setOf("1::a", "2::a"), (vm.command as DiscoveryCameraCommand.FitAll).pointIds)
 
@@ -254,7 +254,7 @@ class DiscoveryCameraViewModelTest {
         val vm = viewModel()
         vm.setPinned(listOf(1), pinned = true)
         vm.setDetent(PanelDetent.EXPANDED)
-        vm.openCity(DiscoveryCity("CityB", setOf("2::a", "3::b")))
+        vm.openCity(DiscoveryCity("CityB", setOf("2::a", "3::b"), workCount = 2))
         assertEquals(listOf(GeoPoint(2.0, 1.0), GeoPoint(3.0, 2.0)), (vm.command as DiscoveryCameraCommand.FitCoordinates).coordinates)
         assertEquals(PanelDetent.HALF, vm.detent)
     }
@@ -264,7 +264,7 @@ class DiscoveryCameraViewModelTest {
         val abroad = DiscoveryPoint(3, "a", GeoPoint(51.5, 0.0))
         val travelling = catalogue.copy(points = catalogue.points.map { if (it.id == abroad.id) abroad else it })
         val vm = viewModel(places = travelling)
-        val city = DiscoveryCity("CityA", travelling.points.map { it.id }.toSet())
+        val city = DiscoveryCity("CityA", travelling.points.map { it.id }.toSet(), workCount = 1)
         vm.openCity(city)
         assertEquals(city.pointIds - abroad.id, (vm.command as DiscoveryCameraCommand.FitAll).pointIds)
 
@@ -278,7 +278,7 @@ class DiscoveryCameraViewModelTest {
         val subjects = listOf(DiscoverySubject(Anime(2, "TWO"), pointIds = listOf("2::a", "2::b", "2::c"), center = inTown))
         val elsewhere = listOf("b", "c").map { DiscoveryPoint(2, it, GeoPoint(40.0, 100.0)) }
         val vm = viewModel(places = catalogue.copy(subjects = subjects, points = listOf(DiscoveryPoint(2, "a", inTown)) + elsewhere))
-        vm.openCity(DiscoveryCity("CityA", setOf("2::a", "2::b", "2::c")))
+        vm.openCity(DiscoveryCity("CityA", setOf("2::a", "2::b", "2::c"), workCount = 1))
         assertEquals(setOf("2::a"), (vm.command as DiscoveryCameraCommand.FitAll).pointIds)
     }
 

@@ -53,11 +53,11 @@ object SearchCopy {
 
     /** What TalkBack says when the results are there, as "找到 2 部作品，12 个地点". */
     fun found(works: Int, cities: Int, points: Int): String = "找到 " + listOfNotNull(
-        "$works 部作品".takeIf { works > 0 },
+        CommonCopy.works(works).takeIf { works > 0 },
         "$cities 个城市".takeIf { cities > 0 },
         "$points 个地点".takeIf { points > 0 },
     ).joinToString("，")
-    fun bangumiFound(works: Int) = "Bangumi 找到 $works 部作品"
+    fun bangumiFound(works: Int) = "Bangumi 找到 ${CommonCopy.works(works)}"
 }
 
 object WorkCopy {

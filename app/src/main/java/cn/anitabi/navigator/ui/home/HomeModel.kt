@@ -122,7 +122,7 @@ internal fun shownRows(discovery: DiscoveryUiState, subjects: Map<Long, Discover
 }
 
 internal data class HomeCity(val name: String, val workCount: Int, val pointIds: Set<String>) {
-    fun toDiscoveryCity() = DiscoveryCity(name, pointIds)
+    fun toDiscoveryCity() = DiscoveryCity(name, pointIds, workCount)
 }
 
 /**
