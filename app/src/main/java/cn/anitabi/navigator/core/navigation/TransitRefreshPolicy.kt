@@ -10,6 +10,9 @@ import cn.anitabi.navigator.core.model.TravelMode
 object TransitRefreshPolicy {
     const val MISSED_CONNECTION_GRACE_MILLIS = 2 * 60_000L
 
+    /** How long a ride can still be seen at its station after it has left, as when it stops at the next lights. */
+    const val LEAVING_STATION_MILLIS = 60_000L
+
     /** A fix older than this no longer says where a new route should start. */
     const val ORIGIN_FIX_MAX_AGE_MILLIS = 60_000L
 
@@ -66,6 +69,10 @@ object TransitRefreshPolicy {
         return listOf(progress.completedPointIds.size, progress.legIndex, isCancelled, missed?.departureTime).joinToString("/")
     }
 
+    /** Whether somebody last seen at the station of [ride] at [lastThereAtMillis] was there too long after it to be on it. */
+    internal fun isMissed(ride: TourLeg, lastThereAtMillis: Long?): Boolean =
+        lastThereAtMillis != null && isPast(ride.transit?.departureTime, lastThereAtMillis - LEAVING_STATION_MILLIS)
+
     /**
      * Whether a trip that was stopped on the way and goes on at [progress] needs another ride than
      * it was planned with: the one it was stopped on has got there by now, or the one ahead has left.
@@ -81,7 +88,7 @@ object TransitRefreshPolicy {
     /**
      * Whether the next ride has left without the user, who asked for a new route at [askedAt] and got
      * none. From there on the timetable of [plan] is about people on that ride. Whoever asked during a
-     * ride is on it, however late it is.
+     * ride is on it, however late it is, or guidance has given its times up by itself.
      */
     fun hasMissedRide(plan: TourPlan, askedAt: NavigationProgress, nowEpochMillis: Long): Boolean {
         val isAtEndOfLeg = askedAt.state in LEG_FINISHED_STATES

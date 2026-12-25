@@ -261,6 +261,19 @@ class NavigationEngineTest {
     }
 
     @Test
+    fun `whoever is still at the station three minutes after the ride goes on with old times`() {
+        val engine = NavigationEngine(tripWithWalkToTheStation())
+        engine.start()
+        fun hasOldTimesAfter(seconds: Long) =
+            engine.whileSeenAt(listOf(northOfTheStation(20)), SECOND_DEPARTURE + seconds * 1_000L).last().update.hasOldTimes
+
+        assertFalse(hasOldTimesAfter(seconds = -10))
+        assertFalse("a late one can still come", hasOldTimesAfter(seconds = 180))
+        assertEquals("guidance is on the ride all the same", 1, engine.progress.legIndex)
+        assertTrue(hasOldTimesAfter(seconds = 190))
+    }
+
+    @Test
     fun `a change ends when the next ride leaves, even if GPS never reached the platform`() {
         val trip = tripWithChange(timed = true)
         val engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex = 1, state = NavigationState.NAVIGATING))

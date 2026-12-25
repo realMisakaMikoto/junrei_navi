@@ -343,6 +343,7 @@ class NavigationService : Service() {
         if (stopping || expectedGeneration != navigationGeneration || update == null) return
         val currentPlan = plan ?: return
         if (endsLook(currentPlan, lastSavedProgress, update)) reroute?.cancel()
+        hasOldTimes = update.hasOldTimes
         container.tourRepository.noteRuntimeProgress(update.progress)
         val sentence = navigationSentence(currentPlan, update)
         failedReroute = failedReroute?.takeIf { isStillWithoutNewRoute(currentPlan, it, update.progress) }

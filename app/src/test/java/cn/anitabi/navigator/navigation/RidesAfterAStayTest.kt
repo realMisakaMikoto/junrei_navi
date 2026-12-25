@@ -62,6 +62,22 @@ class RidesAfterAStayTest {
     }
 
     @Test
+    fun `whoever takes a later ride is not led back, and gets off by position`() {
+        for (speed in SPEEDS) for (answerAfter in ANSWERS) for (metersToStop in listOf(10, 40)) for (stayEndsAt in listOf(605, UNTIL_THEY_GO)) {
+            val case = "$speed m/s, answer after $answerAfter s, stop $metersToStop m away, stay until $stayEndsAt s"
+            // Within four or eight seconds nobody can tell yet that they are on it.
+            if (stayEndsAt == 605 && answerAfter < 15) continue
+            val town = Town(metersToStop, speed)
+            val guided = Guided(town, stayEndsAt, answerAfter)
+
+            guided.go(until = 2_600, town.passenger(boardsAt = 600))
+
+            assertEquals(case, emptyList<Look>(), guided.taken)
+            guided.assertGetsOffAtB(case)
+        }
+    }
+
+    @Test
     fun `whoever is on foot when the stay ends takes the new way`() {
         for (answerAfter in ANSWERS) {
             val farStop = Town(metersToStop = 400, speed = 9.0)
@@ -91,8 +107,14 @@ class RidesAfterAStayTest {
         assertEquals("the timetable leads on", "1", guided.moments.last().line)
     }
 
-    /** The ride guidance is on at one moment, if any. */
-    private data class Moment(val second: Int, val line: String?)
+    private fun Guided.assertGetsOffAtB(case: String) {
+        val told = moments.filter { it.spoken == GET_OFF }.map { it.metersToB }
+        assertTrue("$case: told to get off $told m before it", told.size == 1 && told.single() < 170.0)
+        assertTrue("$case: it is not over", "harbour" in placesReached)
+    }
+
+    /** What is known at one moment: the ride guidance is on, if any, what was said, and how far the other stop is. */
+    private data class Moment(val second: Int, val line: String?, val spoken: String?, val metersToB: Double)
 
     private class Look(val atSecond: Int, val askedAt: NavigationProgress, val answer: TourPlan)
 
@@ -111,6 +133,8 @@ class RidesAfterAStayTest {
         private var before = engine.progress
         private var pending: Look? = null
         private var asked = emptySet<String>()
+        private var lastKey: String? = null
+        private var here = town.place
 
         val looks = mutableListOf<Look>()
         val taken = mutableListOf<Look>()
@@ -122,15 +146,20 @@ class RidesAfterAStayTest {
                 pending = null
                 comesBack(look, second)
             }
-            whereabouts(second)?.let { here -> listen(engine.onLocation(here, millisAt(second), accuracyMeters = 10.0), second) }
+            whereabouts(second)?.let { seen ->
+                here = seen
+                listen(engine.onLocation(seen, millisAt(second), accuracyMeters = 10.0), second)
+            }
             listen(engine.onTick(millisAt(second), holdsTimetable = pending != null), second)
         }
 
         private fun listen(update: NavigationUpdate, second: Int) {
             if (endsLook(trip, before, update)) pending = null
             before = update.progress
+            val spoken = navigationSentence(trip, update).spoken.takeIf { update.announcementKey != lastKey }
+            lastKey = update.announcementKey
             val leg = trip.legs.getOrNull(update.progress.legIndex)?.takeIf { update.progress.state == NavigationState.NAVIGATING }
-            moments += Moment(second, leg?.transit?.line)
+            moments += Moment(second, leg?.transit?.line, spoken, TourOptimizer.haversineMeters(here, STOP_B))
             if (pending == null) look(update, second)
         }
 
@@ -211,6 +240,7 @@ class RidesAfterAStayTest {
 
         /** So long nobody stays: they are gone before, and the app has to notice. */
         const val UNTIL_THEY_GO = 7_200
+        const val GET_OFF = "准备在 B 下车"
 
         val SPEEDS = listOf(6.0, 9.0, 12.0, 20.0)
         val ANSWERS = listOf(4, 8, 15, 40)

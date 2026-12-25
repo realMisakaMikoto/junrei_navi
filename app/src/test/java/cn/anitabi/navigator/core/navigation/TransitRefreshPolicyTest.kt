@@ -324,6 +324,20 @@ class TransitRefreshPolicyTest {
     }
 
     @Test
+    fun `a ride counts as missed by whoever is at its station three minutes after it left`() {
+        val train = dayOut.legs[1]
+        fun isMissed(lastThereAt: String, ride: TourLeg = train) =
+            TransitRefreshPolicy.isMissed(ride, OffsetDateTime.parse("2026-12-24T$lastThereAt+09:00").toInstant().toEpochMilli())
+
+        assertFalse("before it left", isMissed("10:19:00"))
+        assertFalse("late, and still at the lights behind the station", isMissed("10:23:00"))
+        assertTrue(isMissed("10:23:01"))
+        assertFalse("nobody was seen there", TransitRefreshPolicy.isMissed(train, lastThereAtMillis = null))
+        assertFalse("without a time nobody knows", isMissed("23:00:00", train.copy(transit = train.transit?.copy(departureTime = null))))
+        assertFalse("a walk leaves with nobody", isMissed("23:00:00", dayOut.legs[0]))
+    }
+
+    @Test
     fun `at the end of the route there is nothing to refresh when the start is still to come`() {
         val plan = transitPlan(cancelled = false).let { plan ->
             val start = PilgrimagePoint("start", "Start", plan.legs.first().from)

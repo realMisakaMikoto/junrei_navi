@@ -17,6 +17,8 @@ enum class Boarding {
  * and still gains on it is on a ride; a position that is wrong for a while gains nothing.
  */
 internal data class StationWatch(
+    /** When the user was last seen at the station. */
+    val lastThereAtMillis: Long? = null,
     /** Whether a ride has taken them away from it. */
     val hasLeft: Boolean = false,
     private val isFarAway: Boolean = false,
@@ -45,12 +47,20 @@ internal data class StationWatch(
         )
     }
 
+    /** After a fix that only tells the station: it can not say how fast somebody gets away from there. */
+    fun seenRoughlyAt(distanceMeters: Double, nowMillis: Long): StationWatch =
+        if (hasLeft) this else copy(lastThereAtMillis = thereAt(distanceMeters, nowMillis))
+
     /** Nobody needs a ride to be here, so what looked like one was a position gone astray. */
     private fun withinReach(distanceMeters: Double, reach: Double, nowMillis: Long) = StationWatch(
+        lastThereAtMillis = thereAt(distanceMeters, nowMillis),
         wasNear = wasNear || distanceMeters <= NEAR_METERS,
         reachMeters = min(reach, distanceMeters),
         reachAtMillis = nowMillis,
     )
+
+    private fun thereAt(distanceMeters: Double, nowMillis: Long): Long? =
+        if (distanceMeters <= NavigationEngine.STATION_RADIUS_METERS) nowMillis else lastThereAtMillis
 
     data class Lead(val meters: Double, val atMillis: Long)
 

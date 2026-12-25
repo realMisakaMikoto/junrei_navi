@@ -1,6 +1,8 @@
 package cn.anitabi.navigator.core.navigation
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -52,6 +54,7 @@ class StationWatchTest {
         val watched = StationWatch().seenEachSecond(out + out.reversed())
 
         assertTrue(watched.last().hasLeft)
+        assertEquals("they are there again, but not to wait for the ride", watched[out.size].lastThereAtMillis, watched.last().lastThereAtMillis)
     }
 
     @Test
@@ -67,6 +70,18 @@ class StationWatchTest {
 
         assertTrue(outOfTheTunnel.take(6).last().hasLeft)
         assertFalse("nor can they have walked there", outOfTheTunnel.first().hasLeft)
+    }
+
+    @Test
+    fun `any usable position tells who is at the station, but only exact ones tell a ride`() {
+        val seen = StationWatch().seenAt(100.0, 10.0, true, 1_000L).seenRoughlyAt(140.0, 2_000L)
+        assertEquals(2_000L, seen.seenAt(160.0, 10.0, true, 3_000L).seenRoughlyAt(200.0, 4_000L).lastThereAtMillis)
+        assertNull(StationWatch().seenRoughlyAt(200.0, 1_000L).lastThereAtMillis)
+
+        val roughly = ridingAt(12.0).foldIndexed(StationWatch()) { second, watch, meters -> watch.seenRoughlyAt(meters, second * 1_000L) }
+        assertFalse(roughly.hasLeft)
+        val riding = StationWatch().seenEachSecond(ridingAt(12.0, seconds = 30)).last()
+        assertTrue("nor do they end one", riding.seenRoughlyAt(100.0, 31_000L).hasLeft)
     }
 
     /** What is known after each second of somebody who is so many metres away from the station then. */

@@ -17,7 +17,8 @@ import kotlin.math.max
 
 /**
  * Follows the user along the route of [plan]. [hasOldTimes] says that its rides are gone and no
- * others could be found: it still leads there, but its timetable tells nothing any more.
+ * others were found, or that the user is on another one than planned: it still leads there, but its
+ * timetable tells nothing any more.
  */
 class NavigationEngine(
     private val plan: TourPlan,
@@ -118,7 +119,7 @@ class NavigationEngine(
         val isPrecise = quality == LocationFixQuality.PRECISE
         if (isPrecise) lastPreciseLocation = location
         val shown = ShownFix(location, accuracyMeters)
-        val hasBoarded = isPrecise && watchRideAhead(shown, nowEpochMillis)
+        val hasBoarded = watchRideAhead(shown, isPrecise, nowEpochMillis)
         if (progress.state == NavigationState.DWELLING && isPrecise) leaveWhenWalkingAway(location, nowEpochMillis)
         if (progress.state != NavigationState.NAVIGATING) return snapshot(shown, hasBoarded = hasBoarded)
         lookForStart(shown, isPrecise, blindMillis)
@@ -195,6 +196,7 @@ class NavigationEngine(
     fun onTick(nowEpochMillis: Long, holdsTimetable: Boolean = false): NavigationUpdate {
         freshness.onTime(nowEpochMillis)
         giveUpOnStart()
+        giveUpTimesOfMissedRide()
         val leg = currentLeg()
         progress = when (progress.state) {
             NavigationState.NAVIGATING -> {
@@ -376,11 +378,15 @@ class NavigationEngine(
     private fun watchOfRideAhead(): WatchedRide? = watchedRide?.takeIf { it.legIndex == rideAhead() }
 
     /** Follows the user around the station of [rideAhead], also during a stay beside it. True when this [fix] puts them on the ride. */
-    private fun watchRideAhead(fix: ShownFix, nowEpochMillis: Long): Boolean {
+    private fun watchRideAhead(fix: ShownFix, isPrecise: Boolean, nowEpochMillis: Long): Boolean {
         val legIndex = rideAhead() ?: return false
         val before = watchOfRideAhead()?.watch ?: StationWatch()
         val distance = TourOptimizer.haversineMeters(fix.coordinate, plan.legs[legIndex].from)
-        val after = before.seenAt(distance, fix.accuracyMeters, isAlongRide(legIndex, fix.coordinate), nowEpochMillis)
+        val after = if (isPrecise) {
+            before.seenAt(distance, fix.accuracyMeters, isAlongRide(legIndex, fix.coordinate), nowEpochMillis)
+        } else {
+            before.seenRoughlyAt(distance, nowEpochMillis)
+        }
         watchedRide = WatchedRide(legIndex, after)
         return after.hasLeft && !before.hasLeft
     }
@@ -396,6 +402,16 @@ class NavigationEngine(
 
     private fun boarding(): Boarding =
         if (watchOfRideAhead()?.watch?.hasLeft == true) Boarding.ABOARD else Boarding.UNKNOWN
+
+    /** What is known of the user and the ride guidance is on. */
+    private fun watchOfRideUnderWay(): StationWatch? =
+        watchOfRideAhead()?.takeIf { progress.state == NavigationState.NAVIGATING && it.legIndex == progress.legIndex }?.watch
+
+    /** Whoever was still at the station when the ride under way was long gone is on a later one, if on any. */
+    private fun giveUpTimesOfMissedRide() {
+        val ride = currentLeg() ?: return
+        if (TransitRefreshPolicy.isMissed(ride, watchOfRideUnderWay()?.lastThereAtMillis)) hasOldTimes = true
+    }
 
     /**
      * The walk to a ride is over once the ride leaves, if the user was last seen at its station.
@@ -646,7 +662,7 @@ data class NavigationUpdate(
     val guidance: Guidance? = null,
     /** Where on the leg under way the user is; null before the first exact position. */
     val routePosition: RoutePosition? = null,
-    /** The rides of the route are gone and no others were found, so no clock moves the trip on. */
+    /** The rides of the route are gone, or the user is on another one than planned, so no clock moves the trip on. */
     val hasOldTimes: Boolean = false,
     val boarding: Boarding = Boarding.UNKNOWN,
     /** With this position the user turned out to be on the next ride. */
