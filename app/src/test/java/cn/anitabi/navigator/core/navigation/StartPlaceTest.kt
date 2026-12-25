@@ -161,8 +161,8 @@ class StartPlaceTest {
         engine.onLocation(northOfStart(20.0), 1_000L, accuracyMeters = 8.0)
         assertNotEquals(underWay, engine.progress)
 
-        assertTrue(trip.stillWantsRoute(askedAt = underWay, current = engine.progress))
-        assertTrue(trip.stillWantsRoute(askedAt = transfer, current = transfer.copy(isStartUnseen = false)))
+        assertTrue(trip.stillWantsRoute(trip, askedAt = underWay, current = engine.progress))
+        assertTrue(trip.stillWantsRoute(trip, askedAt = transfer, current = transfer.copy(isStartUnseen = false)))
         assertEquals(trip.stageOf(underWay), trip.stageOf(engine.progress))
     }
 
@@ -283,12 +283,12 @@ class StartPlaceTest {
         val asked = begin(trip).apply { onLocation(home, 1_000L) }.progress
         assertNotNull(asked.offRouteSinceEpochMillis)
 
-        assertTrue(trip.stillWantsRoute(askedAt = asked, current = asked))
-        assertTrue("back on it", trip.stillWantsRoute(asked, asked.copy(offRouteSinceEpochMillis = null)))
-        assertTrue("further on it", trip.stillWantsRoute(asked, asked.copy(legIndex = 1)))
-        assertFalse(trip.stillWantsRoute(asked, asked.copy(completedPointIds = setOf("a"))))
-        assertFalse("near the start by now", trip.stillWantsRoute(asked, asked.withStartReached(start)))
-        assertFalse("arriving", trip.stillWantsRoute(asked, asked.copy(state = NavigationState.ARRIVING, legIndex = 1)))
+        assertTrue(trip.stillWantsRoute(trip, askedAt = asked, current = asked))
+        assertTrue("back on it", trip.stillWantsRoute(trip, asked, asked.copy(offRouteSinceEpochMillis = null)))
+        assertTrue("further on it", trip.stillWantsRoute(trip, asked, asked.copy(legIndex = 1)))
+        assertFalse(trip.stillWantsRoute(trip, asked, asked.copy(completedPointIds = setOf("a"))))
+        assertFalse("near the start by now", trip.stillWantsRoute(trip, asked, asked.withStartReached(start)))
+        assertFalse("arriving", trip.stillWantsRoute(trip, asked, asked.copy(state = NavigationState.ARRIVING, legIndex = 1)))
     }
 
     @Test
@@ -298,8 +298,8 @@ class StartPlaceTest {
             TRIP, completedPointIds = setOf("start"), state = NavigationState.NAVIGATING, offRouteSinceEpochMillis = 5L,
         )
 
-        assertTrue(trip.stillWantsRoute(offRoute, offRoute))
-        assertFalse("back on the road", trip.stillWantsRoute(offRoute, offRoute.copy(offRouteSinceEpochMillis = null)))
+        assertTrue(trip.stillWantsRoute(trip, offRoute, offRoute))
+        assertFalse("back on the road", trip.stillWantsRoute(trip, offRoute, offRoute.copy(offRouteSinceEpochMillis = null)))
     }
 
     @Test

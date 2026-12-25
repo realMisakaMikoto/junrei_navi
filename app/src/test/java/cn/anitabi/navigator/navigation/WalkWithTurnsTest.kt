@@ -171,7 +171,7 @@ class WalkWithTurnsTest {
         onTheWalk.walk(at(0, 0), at(100, 0))
         val askedOnTheWalk = onTheWalk.progress
         onTheWalk.walk(at(100, 0), at(200, 0), at(200, 60))
-        assertTrue("更新班次", trip.stillWantsRoute(askedOnTheWalk, onTheWalk.progress, onTheWalk.now))
+        assertTrue("更新班次", trip.stillWantsRoute(trip, askedOnTheWalk, onTheWalk.progress, onTheWalk.now))
 
         val both = trip(listOf(harbour, shrine), walk(at(-200, 0), "向北走" to at(0, 0)), toStation + train + toShrine)
         val leaving = Guided(both, now = "09:55")
@@ -180,7 +180,7 @@ class WalkWithTurnsTest {
         val askedOnLeaving = leaving.progress
         assertEquals(NavigationState.NEXT_STOP, askedOnLeaving.state)
         leaving.walk(at(0, 0), at(200, 0), at(200, 60))
-        assertTrue("去下一站", both.stillWantsRoute(askedOnLeaving, leaving.progress, leaving.now))
+        assertTrue("去下一站", both.stillWantsRoute(both, askedOnLeaving, leaving.progress, leaving.now))
     }
 
     @Test

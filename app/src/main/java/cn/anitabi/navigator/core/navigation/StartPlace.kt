@@ -68,16 +68,17 @@ internal fun NavigationProgress.withStartAhead(start: PilgrimagePoint): Navigati
     copy(completedPointIds = completedPointIds - start.id, isStartAStop = true, isStartUnseen = false)
 
 /**
- * Whether a route looked up for [askedAt] is still wanted at [current]. One that leads to a start
- * left out is, wherever on the old route the user seems to be by now: that one never led there.
+ * Whether the route of [newPlan], looked up for [askedAt], is still wanted at [current]. One that leads
+ * to a start left out is, wherever on the old route the user seems to be by now: that one never led there.
  */
 internal fun TourPlan.stillWantsRoute(
+    newPlan: TourPlan,
     askedAt: NavigationProgress,
     current: NavigationProgress,
     nowEpochMillis: Long = System.currentTimeMillis(),
 ): Boolean =
     TransitRefreshPolicy.stillApplies(askedAt, current) ||
-        TransitRefreshPolicy.isWaitingForNewRide(this, askedAt, current, nowEpochMillis) ||
+        TransitRefreshPolicy.isWaitingForNewRide(this, newPlan, askedAt, current, nowEpochMillis) ||
         startLeftOut(askedAt) != null && current.state == NavigationState.NAVIGATING &&
         current.completedPointIds == askedAt.completedPointIds
 

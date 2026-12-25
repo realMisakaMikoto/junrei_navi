@@ -429,17 +429,27 @@ class TransitRefreshPolicyTest {
             assertFalse("another place is reached: $current", isWanted(current.copy(completedPointIds = setOf("shrine", "harbour")), "16:03:00"))
         }
         assertTrue("on the way there it is wanted anyway", isWanted(leavingShrine.copy(legIndex = 3, state = NavigationState.NAVIGATING), "15:00:00"))
-        assertFalse("on foot to a place it would lead back", isWanted(atTheBusStop.last(), "16:03:00", dayOut.copy(legs = dayOut.legs.mapIndexed { index, leg ->
-            if (index == 3) leg.copy(destinationPointId = "bridge") else leg
-        })))
+        val byWayOfTheBridge = dayOut.copy(legs = dayOut.legs.mapIndexed { index, leg -> if (index == 3) leg.copy(destinationPointId = "bridge") else leg })
+        assertFalse("on foot to a place it would lead back", isWanted(atTheBusStop.last(), "16:03:00", plan = byWayOfTheBridge))
     }
 
     @Test
     fun `whoever has left a place early takes an earlier ride that was looked up, although they are at the station by now`() {
         atTheBusStop.forEach { current ->
-            assertTrue("nobody is on the bus of 16:00 yet: $current", isWanted(current, "15:41:00"))
-            assertFalse("it may be there, and some get on: $current", isWanted(current, "15:59:30"))
-            assertFalse("another place is reached: $current", isWanted(current.copy(completedPointIds = setOf("shrine", "harbour")), "15:41:00"))
+            assertTrue("nobody is on the bus of 16:00 yet: $current", isWanted(current, "15:41:00", busOf("15:45")))
+            assertFalse("it may be there, and some get on: $current", isWanted(current, "15:59:30", busOf("15:59")))
+            assertFalse("another place is reached: $current", isWanted(current.copy(completedPointIds = setOf("shrine", "harbour")), "15:41:00", busOf("15:45")))
+        }
+    }
+
+    /** The route service reckons with a slow walker, and they stand there in time already. */
+    @Test
+    fun `nobody at the station is sent to a later ride while the old one is still to come`() {
+        atTheBusStop.forEach { current ->
+            assertFalse("$current", isWanted(current, "15:58:30", busOf("16:20")))
+            assertFalse("the same one: $current", isWanted(current, "15:58:30", busOf("16:00")))
+            assertFalse("no bus at all: $current", isWanted(current, "15:58:30", dayOut.copy(legs = listOf(walkLeg(to = "harbour")))))
+            assertTrue("it has left: $current", isWanted(current, "16:03:00", busOf("16:20")))
         }
     }
 
@@ -480,9 +490,15 @@ class TransitRefreshPolicyTest {
         )
     }
 
-    /** Whether what was asked for at the shrine is still wanted at [current], when it comes [at] that time. */
-    private fun isWanted(current: NavigationProgress, at: String, plan: TourPlan = dayOut): Boolean =
-        plan.stillWantsRoute(leavingShrine, current, OffsetDateTime.parse("2026-12-24T$at+09:00").toInstant().toEpochMilli())
+    /** Whether [answer], asked for at the shrine, is still wanted at [current], when it comes [at] that time. */
+    private fun isWanted(current: NavigationProgress, at: String, answer: TourPlan = busOf("16:20"), plan: TourPlan = dayOut): Boolean =
+        plan.stillWantsRoute(answer, leavingShrine, current, OffsetDateTime.parse("2026-12-24T$at+09:00").toInstant().toEpochMilli())
+
+    /** What is left after the shrine, with the bus at that time. */
+    private fun busOf(departure: String): TourPlan = dayOut.copy(legs = listOf(
+        walkLeg(),
+        rideLeg(ride().copy(departureTime = "2026-12-24T$departure:00+09:00", arrivalTime = null), to = "harbour"),
+    ))
 
     /** On foot to a train, by train, on foot to the shrine; from there on foot to a bus, and by bus to the harbour. */
     private val dayOut = testTrip(

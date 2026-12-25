@@ -249,7 +249,7 @@ class RidesAfterAStayTest {
             if (!isOnline(look.atSecond)) {
                 asked = asked.unanswered(now)
                 if (TransitRefreshPolicy.hasMissedRide(trip, look.askedAt, now)) engine.goOnWithOldTimes()
-            } else if (trip.stillWantsRoute(look.askedAt, engine.progress, now)) {
+            } else if (trip.stillWantsRoute(look.answer, look.askedAt, engine.progress, now)) {
                 taken += look
                 trip = look.answer
                 engine = NavigationEngine(trip, engine.progress.copy(legIndex = 0, stepIndex = 0, state = NavigationState.NAVIGATING))

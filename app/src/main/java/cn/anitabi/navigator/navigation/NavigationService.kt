@@ -504,7 +504,7 @@ class NavigationService : Service() {
         repeat(ROUTE_TRIES) {
             progressSaveJob?.join()
             // A route asked for at a stop comes back after guidance has left it for the next leg.
-            val current = guidedProgress(expectedGeneration)?.takeIf { oldPlan.stillWantsRoute(askedAt, current = it) } ?: return null
+            val current = guidedProgress(expectedGeneration)?.takeIf { oldPlan.stillWantsRoute(newPlan, askedAt, current = it) } ?: return null
             val newProgress = current.copy(
                 legIndex = 0,
                 stepIndex = 0,

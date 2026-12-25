@@ -156,18 +156,28 @@ object TransitRefreshPolicy {
     }
 
     /**
-     * Whether the user has walked to the station since [askedAt] and can not be on the ride of the old
-     * route there: it leaves only later, or had left too long before. What the new route has is the
-     * ride they wait for, after a stay that ended early often one long before the old.
+     * Whether the user has walked to the station since [askedAt] and waits there for the ride of
+     * [newPlan]: the one of [plan] had left too long before, or leaves only after it, as when a stay
+     * ended early. Whoever stands at the station already does not need a later one that was looked up
+     * for somebody slower.
      */
-    fun isWaitingForNewRide(plan: TourPlan, askedAt: NavigationProgress, current: NavigationProgress, nowEpochMillis: Long): Boolean {
+    fun isWaitingForNewRide(
+        plan: TourPlan,
+        newPlan: TourPlan,
+        askedAt: NavigationProgress,
+        current: NavigationProgress,
+        nowEpochMillis: Long,
+    ): Boolean {
         val walk = askedAt.legIndex + 1
         val isAtStation = current.legIndex == walk && current.state in LEG_FINISHED_STATES ||
             current.legIndex == walk + 1 && current.state == NavigationState.NAVIGATING
         if (askedAt.state !in LEG_FINISHED_STATES || !isAtStation) return false
-        val sinceDeparture = nowEpochMillis - (plan.nextRideDepartureMillis(walk) ?: return false)
-        val canBeAboard = sinceDeparture in -LEAVING_STATION_MILLIS..MISSED_CONNECTION_GRACE_MILLIS
-        return !canBeAboard && current.apartFromLegPosition() == askedAt.apartFromLegPosition()
+        val departure = plan.nextRideDepartureMillis(walk) ?: return false
+        val newDeparture = newPlan.wayFrom(0).firstNotNullOfOrNull(TourLeg::transit)?.departureTime?.let(::timetableMillisOrNull)
+        val isGone = nowEpochMillis - departure > MISSED_CONNECTION_GRACE_MILLIS
+        val isStillToCome = departure - nowEpochMillis > LEAVING_STATION_MILLIS
+        val isEarlier = newDeparture != null && newDeparture < departure
+        return (isGone || isStillToCome && isEarlier) && current.apartFromLegPosition() == askedAt.apartFromLegPosition()
     }
 
     /**
