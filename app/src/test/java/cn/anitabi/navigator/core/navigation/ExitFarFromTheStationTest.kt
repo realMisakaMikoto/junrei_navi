@@ -140,6 +140,21 @@ class ExitFarFromTheStationTest {
         assertEquals(setOf("b"), guided.engine.progress.completedPointIds)
     }
 
+    /** Both trains are still to leave by the plan, and the first of them came from another one under the ground. */
+    @Test
+    fun `whoever has taken an earlier train is led through the change`() {
+        val later = withTimes.copy(departureTime = "2099-01-01T00:00:00Z", arrivalTime = "2099-01-01T00:20:00Z")
+        val change = listOf(station, at(10_000, 600))
+        val ways = listOf(leg(change), leg(listOf(at(10_000, 600), at(14_000, 600))).copy(mode = TravelMode.TRANSIT, transit = later))
+        val plan = trip(withTimes, listOf(at(14_000, 600), at(14_300, 600)), between = ways)
+        val guided = GuidedInTown(plan, WALK_TO_IT, startsAt = DEPARTURE - 600_000L)
+
+        guided.stand(at(0, 0), seconds = 5)
+        guided.move(METERS_PER_SECOND_ON_FOOT, at(10_000, 200), at(10_000, 420))
+
+        assertEquals("on the way to the second train", RIDE + 1, guided.engine.progress.legIndex)
+    }
+
     /** The train before the planned one, or a quicker line. */
     @Test
     fun `whoever is out of the station before the ride should be there is on the last walk`() {

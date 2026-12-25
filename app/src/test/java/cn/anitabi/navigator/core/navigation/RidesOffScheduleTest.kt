@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.core.navigation
 
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.navigation.Town.ARRIVAL
 import cn.anitabi.navigator.core.navigation.Town.DEPARTURE
 import cn.anitabi.navigator.core.navigation.Town.LAST_WALK
@@ -112,6 +113,32 @@ class RidesOffScheduleTest {
         assertEquals(emptySet<String>(), guided.engine.progress.completedPointIds)
     }
 
+    /** They get to every station before the times of the planned one, so the clock can not tell them where to get off. */
+    @Test
+    fun `whoever takes the train before the planned one is told in time to get off`() {
+        val guided = GuidedInTown(trip(withTimes, backTo(at(9_900, 90))), WALK_TO_IT, startsAt = DEPARTURE - 420_000L)
+
+        guided.stand(at(0, 0), seconds = 30)
+        guided.move(TRAIN, at(0, 0), at(9_800, 0))
+        assertEquals("200 m before it", RIDE, guided.engine.progress.legIndex)
+        val underWay = guided.move(TRAIN, at(9_810, 0), at(9_940, 0)).map { it.progress }
+
+        assertTrue("the ride ends as one, with its hint", underWay.any { it.legIndex == RIDE && it.state == NavigationState.NEXT_STOP })
+        assertEquals(LAST_WALK, guided.engine.progress.legIndex)
+        assertEquals(emptySet<String>(), guided.engine.progress.completedPointIds)
+    }
+
+    @Test
+    fun `whoever is on the planned train is told by the clock as before`() {
+        val guided = GuidedInTown(trip(withTimes, backTo(at(9_900, 90))), WALK_TO_IT, startsAt = DEPARTURE - 45_000L)
+
+        guided.stand(at(0, 0), seconds = 30)
+        guided.move(TRAIN, at(0, 0), at(9_940, 0))
+        assertEquals(RIDE, guided.engine.progress.legIndex)
+
+        assertEquals(LAST_WALK, guided.waitUntil(ARRIVAL + 5_000L).progress.legIndex)
+    }
+
     /** From the station back along the pavement of the street the bus came by. */
     private fun backTo(place: GeoPoint): List<GeoPoint> = listOf(station, at(10_000, 12), GeoPoint(place.latitude, at(0, 12).longitude), place)
 
@@ -123,5 +150,6 @@ class RidesOffScheduleTest {
 
     private companion object {
         const val BUS = 9.0
+        const val TRAIN = 14.0
     }
 }

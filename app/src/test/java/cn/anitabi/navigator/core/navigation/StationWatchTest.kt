@@ -38,6 +38,16 @@ class StationWatchTest {
 
         assertTrue(watched[30].hasLeft)
         assertFalse(watched.last().hasLeft)
+        assertNull(watched.last().leftAtMillis)
+    }
+
+    @Test
+    fun `it stays known since when they are on their way`() {
+        val watched = StationWatch().seenEachSecond(ridingAt(9.0, seconds = 200))
+        val leftAt = watched.first { it.hasLeft }.leftAtMillis
+
+        assertEquals(watched.indexOfFirst { it.hasLeft } * 1_000L, leftAt)
+        assertEquals(leftAt, watched.last().leftAtMillis)
     }
 
     @Test

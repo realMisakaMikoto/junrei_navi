@@ -320,19 +320,26 @@ class NavigationEngine(
     }
 
     /**
-     * A ride with no timetable, or with one that no longer holds, can only end by position, so it
-     * ends around its station, and a fix that tells the station is enough for that. Every other leg
-     * ends up close, by a precise fix.
+     * A ride with no timetable, or with one that does not tell of the user, can only end by position,
+     * so it ends around its station, and a fix that tells the station is enough for that. Every other
+     * leg ends up close, by a precise fix.
      */
     private fun TourLeg.isReachedAt(location: GeoPoint, isPrecise: Boolean): Boolean {
         val distance = TourOptimizer.haversineMeters(location, to)
-        val hasTimes = transit?.arrivalTime != null && !hasOldTimes
+        val hasTimes = transit?.arrivalTime != null && !hasOldTimes && !isOnEarlierRide()
         val endsAtItsStation = transit != null && !hasTimes && destinationPointId == null
         return if (endsAtItsStation) {
             distance <= STATION_RADIUS_METERS
         } else {
             isPrecise && distance <= ARRIVAL_RADIUS_METERS
         }
+    }
+
+    /** Whoever was seen to set out long before the ride under way leaves gets there before it as well. */
+    private fun isOnEarlierRide(): Boolean {
+        val departure = currentLeg()?.transit?.departureTime?.let(::timetableMillisOrNull) ?: return false
+        val leftAt = watchOfRideUnderWay()?.leftAtMillis ?: return false
+        return departure - leftAt > TransitRefreshPolicy.MISSED_CONNECTION_GRACE_MILLIS
     }
 
     /** A bus comes by the place as well, before its stop or behind it. Nobody aboard has reached the place. */
@@ -350,8 +357,9 @@ class NavigationEngine(
 
     /**
      * The later leg the user is already on, when guidance missed the change to it because GPS is poor
-     * inside stations: a ride, or a walk behind one. A chosen place in between is never skipped, and
-     * whoever is at the next one by now, or on the walk that ends there, has come some other way.
+     * inside stations: a ride, or a walk behind one, also while the ride before it is still to leave.
+     * A chosen place in between is never skipped, and whoever is at the next one by now is there,
+     * whichever way they came.
      */
     private fun laterLegIndex(fix: ShownFix, isPrecise: Boolean, seenBefore: GeoPoint?, nowEpochMillis: Long): Int? {
         val leg = currentLeg()?.takeIf { plan.mode == TravelMode.TRANSIT } ?: return null
@@ -363,7 +371,7 @@ class NavigationEngine(
         if (!isPrecise) return ride
         val isAtPlace = TourOptimizer.haversineMeters(fix.coordinate, plan.legs[last].to) <= ARRIVAL_RADIUS_METERS
         val walksHere = (progress.legIndex + 1..last).filter {
-            isOnWalk(it, fix.coordinate) && (isOffLeg && (hasSetOff || it == last) || isAtPlace && it == last)
+            isOnWalk(it, fix.coordinate) && (isOffLeg || isAtPlace && it == last)
         }.toSet()
         walkWatch = walkWatch.after(WalkWatch.Seen(fix.coordinate, fix.accuracyMeters, nowEpochMillis), walksHere)
         return ride ?: walkWatch.walkUnderWay(nowEpochMillis)
@@ -737,35 +745,6 @@ class NavigationEngine(
         const val START_GIVEN_UP_AFTER_MILLIS = 5 * 60_000L
     }
 }
-
-data class NavigationUpdate(
-    val progress: NavigationProgress,
-    val currentLocation: GeoPoint?,
-    val target: GeoPoint?,
-    val targetPointId: String?,
-    val remainingDistanceMeters: Double,
-    /** What the route says for now, with how far it is; blank where it has no words, as on a ride. */
-    val instruction: String,
-    val requestReroute: Boolean,
-    /** Changes whenever the instruction is worth speaking again: a new step, or nearing its turn. */
-    val announcementKey: String = "${progress.state}:${progress.legIndex}:${progress.stepIndex}",
-    /** How exact [currentLocation] is; null when this update brings no position. */
-    val currentLocationAccuracyMeters: Double? = null,
-    /** No fix that at least tells the station has come for a while, so the shown position may be old. */
-    val isLocationStale: Boolean = false,
-    /** The turn ahead on a road leg; null on rides, at places and where the route has no steps. */
-    val guidance: Guidance? = null,
-    /** Where on the leg under way the user is; null before the first exact position. */
-    val routePosition: RoutePosition? = null,
-    /** The rides of the route are gone, or the user is on another one than planned, so no clock moves the trip on. */
-    val hasOldTimes: Boolean = false,
-    val boarding: Boarding = Boarding.UNKNOWN,
-    /** With this position the user turned out to be on the next ride. */
-    val hasBoarded: Boolean = false,
-)
-
-/** A position and when it was known, on the clock the engine is driven by. */
-data class TimedLocation(val coordinate: GeoPoint, val atEpochMillis: Long)
 
 /** How far ahead of a turn it is announced a second time. */
 private fun TravelMode.preannounceMeters(): Double = when (this) {

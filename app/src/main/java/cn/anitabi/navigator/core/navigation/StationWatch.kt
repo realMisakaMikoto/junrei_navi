@@ -22,8 +22,8 @@ enum class Boarding {
 internal data class StationWatch(
     /** When the user was last seen at the station. */
     val lastThereAtMillis: Long? = null,
-    /** Whether a ride has taken them away from it. */
-    val hasLeft: Boolean = false,
+    /** Since when a ride has been taking them away from it. */
+    val leftAtMillis: Long? = null,
     private val isFarAway: Boolean = false,
     private val wasNear: Boolean = false,
     private val reachMeters: Double = Double.POSITIVE_INFINITY,
@@ -31,6 +31,8 @@ internal data class StationWatch(
     /** The smallest lead on somebody on foot since the user got beyond their reach. */
     private val leastLead: Lead? = null,
 ) {
+    val hasLeft: Boolean get() = leftAtMillis != null
+
     /** After a precise fix [distanceMeters] away from the station. [isAlongRide] says that the ride comes past there. */
     fun seenAt(distanceMeters: Double, accuracyMeters: Double, isAlongRide: Boolean, nowMillis: Long): StationWatch {
         if (isFarAway) return this
@@ -42,7 +44,7 @@ internal data class StationWatch(
         val isGaining = lead - least.meters >= GAINED_METERS && nowMillis - least.atMillis >= GAINING_MILLIS
         val isOnRide = hasLeft || wasNear && isAlongRide && isGaining
         return copy(
-            hasLeft = isOnRide,
+            leftAtMillis = if (isOnRide) leftAtMillis ?: nowMillis else null,
             isFarAway = isOnRide && distanceMeters > FAR_METERS,
             reachMeters = reach,
             reachAtMillis = nowMillis,
