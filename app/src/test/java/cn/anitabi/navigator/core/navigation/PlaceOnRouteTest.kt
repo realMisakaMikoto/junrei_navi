@@ -14,6 +14,7 @@ import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.navigation.Town.at
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -161,6 +162,20 @@ class PlaceOnRouteTest {
             assertTrue("${with(Town) { seenBefore.metres() }}: on the way back $goingBack", goingBack.zipWithNext().all { (one, next) -> next in one..one + 3 })
             assertTrue("${with(Town) { seenBefore.metres() }}: on the way back $goingBack", goingBack.first() > 334)
         }
+    }
+
+    /** Under the ground no position comes, and the last one is still from the station where the ride began. */
+    @Test
+    fun `until a position comes after a ride all of the walk lies ahead`() {
+        val guided = GuidedInTown(Town.trip(Town.withTimes, listOf(Town.station, at(10_334, 0), at(10_111, 0), at(10_111, -334))), Town.RIDE, startsAt = Town.DEPARTURE)
+        guided.stand(at(20_000, 0), seconds = 5)
+
+        listOf(guided.waitUntil(Town.ARRIVAL + 60_000L), guided.changeLaterPlaces()).forEach { waiting ->
+            assertEquals("the timetable moves the trip on", Town.LAST_WALK, waiting.progress.legIndex)
+            assertNull("nobody knows where on the walk the user is", waiting.routePosition)
+            assertEquals(891.0, waiting.remainingDistanceMeters, 1.0)
+        }
+        assertEquals("the first position", 881.0, guided.seen(at(10_010, 0)).remainingDistanceMeters, 1.0)
     }
 
     /** While the app still knows the route, only the stored step tells where the user was. */

@@ -51,6 +51,9 @@ class NavigationEngine(
     /** Where on which leg the user was last taken to be, and how far along it they have been: a route may use a street twice. */
     private var lastAlong: LegPlace? = null
 
+    /** The last exact position when a transit trip came to the leg under way: it tells no place on that one. Memory only. */
+    private var fixBeforeLeg: TimedLocation? = null
+
     /** How close the user has surely been to the station of the walk under way since its ride left. Memory only. */
     private var approach: Approach? = null
 
@@ -237,6 +240,7 @@ class NavigationEngine(
                     progress.copy(legIndex = plan.legs.lastIndex.coerceAtLeast(0)).withLegBehind()
                 } else {
                     missedTurnSinceEpochMillis = null
+                    if (plan.mode == TravelMode.TRANSIT) fixBeforeLeg = lastPreciseFix
                     progress.copy(
                         state = NavigationState.NAVIGATING,
                         legIndex = nextLegIndex,
@@ -293,6 +297,7 @@ class NavigationEngine(
         toldStep = before.toldStep
         lastAlong = before.lastAlong
         lastPreciseFix = before.lastPreciseFix
+        fixBeforeLeg = before.fixBeforeLeg
         lastUsableFix = before.lastUsableFix
         walkWatch = before.walkWatch
         stayedAt = before.stayedAt
@@ -543,7 +548,7 @@ class NavigationEngine(
      */
     private fun routePosition(): RoutePosition? {
         val leg = currentLeg() ?: return null
-        val fix = lastPreciseFix ?: return null
+        val fix = lastPreciseFix?.takeIf { it != fixBeforeLeg } ?: return null
         val last = lastAlong?.takeIf { it.legIndex == progress.legIndex }
         val begun = beginningOf(progress.stepIndex)
         val found = lineOf(progress.legIndex).locate(fix.coordinate, last?.alongMeters ?: begun, last?.furthestMeters ?: begun) ?: return null
