@@ -15,6 +15,7 @@ import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -115,6 +116,37 @@ class NavigationGuidanceTest {
             val wavering = engine.onLocation(GeoPoint(0.0018, 0.0), 2_000L)
             assertEquals("$provider does not go back to it", TurnKind.LEFT, wavering.guidance?.turn)
         }
+    }
+
+    /** Later stops are often edited while waiting at a corner; the way to the next place stays as it is. */
+    @Test
+    fun `a trip changed just before a turn still tells that turn`() {
+        listOf(MapProvider.GOOGLE, MapProvider.AMAP).forEach { provider ->
+            val turns = if (provider == MapProvider.GOOGLE) arrayOf(null, TurnKind.RIGHT, TurnKind.LEFT) else arrayOf(TurnKind.RIGHT, TurnKind.LEFT, null)
+            fun changedAt(position: GeoPoint, seconds: Int): NavigationEngine {
+                val before = engineFor(provider, *turns)
+                repeat(seconds) { before.onLocation(position, it * 1_000L) }
+                assertEquals("$provider", 1, before.progress.stepIndex)
+                return NavigationEngine(plan(provider, turns.toList()), before.progress).also { it.onTick(seconds * 1_000L) }
+            }
+
+            val ahead = changedAt(GeoPoint(0.0018, 0.0), seconds = 1).onLocation(GeoPoint(0.0018, 0.0), 2_000L).guidance
+            assertEquals("$provider", TurnKind.RIGHT, ahead?.turn)
+            assertEquals("$provider", 22.2, requireNotNull(ahead?.distanceMeters), 0.5)
+
+            val behind = changedAt(GeoPoint(0.002, 0.001), seconds = 7).onLocation(GeoPoint(0.002, 0.001), 8_000L).guidance
+            assertEquals("$provider", TurnKind.LEFT, behind?.turn)
+        }
+    }
+
+    @Test
+    fun `without a position the last step is not told as a turn being made`() {
+        val onLastStep = NavigationProgress("tour", state = NavigationState.NAVIGATING, stepIndex = 2)
+        val engine = NavigationEngine(plan(MapProvider.GOOGLE, listOf(null, null, TurnKind.LEFT)), onLastStep)
+
+        assertTrue(requireNotNull(engine.onTick(0L).guidance).isInstructionAhead)
+        val behindTheTurn = requireNotNull(engine.onLocation(GeoPoint(0.003, 0.002), 1_000L).guidance)
+        assertFalse(behindTheTurn.isInstructionAhead)
     }
 
     @Test

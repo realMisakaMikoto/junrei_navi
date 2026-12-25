@@ -511,8 +511,9 @@ class NavigationEngine(
                 isLastTurn -> TurnKind.ARRIVE
                 else -> after?.turn
             },
-            // Google's last step is about a turn already being made, so no distance belongs to it.
-            isInstructionAhead = namesItsEnd || next != null,
+            // Google's last step is about a turn already being made, so no distance belongs to it. That
+            // much is only known with a position: a step under way may have begun before its turn.
+            isInstructionAhead = namesItsEnd || next != null || onRoute == null && index > 0,
             wayMeters = told.distanceMeters.takeIf { namesItsEnd },
         )
     }
@@ -520,7 +521,8 @@ class NavigationEngine(
     /**
      * The step whose turn the user is told. A step counts as begun some way before its turn, and
      * until the turn is made the user still has to see it, so the one before is told for as long
-     * as the turn lies ahead. Once made, a turn is not told again when the position wavers.
+     * as the turn lies ahead. Once made, a turn is not told again when the position wavers. Without a
+     * position nobody knows whether it is made, as when guidance takes in a change just before a turn.
      */
     private fun toldStepIndex(leg: TourLeg, onRoute: RoutePosition?): Int {
         fun isAhead(step: Int): Boolean = onRoute != null && leg.steps.getOrNull(step)?.coordinate != null &&
@@ -529,7 +531,7 @@ class NavigationEngine(
         val told = toldStep?.takeIf { it.legIndex == progress.legIndex }?.stepIndex ?: 0
         var index = progress.stepIndex
         while (index > told && isAhead(index)) index -= 1
-        toldStep = LegStep(progress.legIndex, index)
+        if (onRoute != null) toldStep = LegStep(progress.legIndex, index)
         return index
     }
 
