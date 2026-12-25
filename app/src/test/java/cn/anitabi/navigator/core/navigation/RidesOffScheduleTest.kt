@@ -99,6 +99,19 @@ class RidesOffScheduleTest {
         assertEquals(setOf("b"), guided.engine.progress.completedPointIds)
     }
 
+    /** With the train before, or in a taxi to the station. The ride they do not need is still to leave. */
+    @Test
+    fun `whoever walks to the place before the ride leaves is led there`() {
+        val guided = GuidedInTown(trip(withTimes, backTo(beforeTheStop)), WALK_TO_IT, startsAt = DEPARTURE - 600_000L)
+
+        guided.stand(station, seconds = 5)
+        assertEquals("they can still be about to take it", WALK_TO_IT, guided.engine.progress.legIndex)
+        guided.move(METERS_PER_SECOND_ON_FOOT, station, at(10_000, 12), at(9_800, 12))
+
+        assertEquals(LAST_WALK, guided.engine.progress.legIndex)
+        assertEquals(emptySet<String>(), guided.engine.progress.completedPointIds)
+    }
+
     /** From the station back along the pavement of the street the bus came by. */
     private fun backTo(place: GeoPoint): List<GeoPoint> = listOf(station, at(10_000, 12), GeoPoint(place.latitude, at(0, 12).longitude), place)
 

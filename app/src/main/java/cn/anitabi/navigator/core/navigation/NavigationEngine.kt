@@ -351,7 +351,7 @@ class NavigationEngine(
     /**
      * The later leg the user is already on, when guidance missed the change to it because GPS is poor
      * inside stations: a ride, or a walk behind one. A chosen place in between is never skipped, and
-     * whoever is at the next one by now is there, whichever way they came.
+     * whoever is at the next one by now, or on the walk that ends there, has come some other way.
      */
     private fun laterLegIndex(fix: ShownFix, isPrecise: Boolean, seenBefore: GeoPoint?, nowEpochMillis: Long): Int? {
         val leg = currentLeg()?.takeIf { plan.mode == TravelMode.TRANSIT } ?: return null
@@ -363,7 +363,7 @@ class NavigationEngine(
         if (!isPrecise) return ride
         val isAtPlace = TourOptimizer.haversineMeters(fix.coordinate, plan.legs[last].to) <= ARRIVAL_RADIUS_METERS
         val walksHere = (progress.legIndex + 1..last).filter {
-            isOnWalk(it, fix.coordinate) && (isOffLeg && hasSetOff || isAtPlace && it == last)
+            isOnWalk(it, fix.coordinate) && (isOffLeg && (hasSetOff || it == last) || isAtPlace && it == last)
         }.toSet()
         walkWatch = walkWatch.after(WalkWatch.Seen(fix.coordinate, fix.accuracyMeters, nowEpochMillis), walksHere)
         return ride ?: walkWatch.walkUnderWay(nowEpochMillis)
