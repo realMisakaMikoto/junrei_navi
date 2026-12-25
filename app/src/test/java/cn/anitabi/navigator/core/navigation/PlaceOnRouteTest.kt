@@ -12,7 +12,6 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.navigation.Town.at
-import cn.anitabi.navigator.core.routing.TourOptimizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -103,14 +102,26 @@ class PlaceOnRouteTest {
         assertEquals("$service", 133.0, requireNotNull(goesOn.guidance?.distanceMeters), 1.5)
     }
 
+    /** As between two rides: no turn that is told says which of the two passages it is. */
+    @Test
+    fun `on a way without turns the user stays on the way back while the later places are changed`() = services.forEach { service ->
+        val guided = guidedAlong(service, emptyList(), at(0, 0), at(334, 0), at(111, 0), at(111, -334))
+        guided.moveTo(at(0, 0), at(334, 0), at(245, 0))
+
+        guided.changeLaterPlaces()
+
+        assertEquals("$service", 424.0, requireNotNull(guided.seenAt(at(244, 0)).routePosition).alongMeters, 1.5)
+    }
+
     private fun GuidedInTown.moveTo(vararg way: GeoPoint): NavigationUpdate = move(Town.METERS_PER_SECOND_ON_FOOT, *way).last()
 
-    /** A walk to one place along [corners], with a turn at each of them but the first and the last. */
+    /** A walk to one place along [corners], with a turn at each of them but the first and the last, or none at all. */
     private fun guidedAlong(service: MapProvider, turns: List<TurnKind>, vararg corners: GeoPoint): GuidedInTown {
         // Google names a step by the turn at its start, AMap by the one at its end.
         val kinds = if (service == MapProvider.GOOGLE) listOf(null) + turns else turns + null
         val steps = kinds.mapIndexed { index, kind ->
-            val meters = TourOptimizer.haversineMeters(corners[index], corners[index + 1])
+            val end = if (turns.isEmpty()) corners.lastIndex else index + 1
+            val meters = RouteLine(corners.slice(index..end)).lengthMeters
             RouteStep("step $index", meters, meters, corners[index], kind)
         }
         val place = PilgrimagePoint("a", "a", corners.last())

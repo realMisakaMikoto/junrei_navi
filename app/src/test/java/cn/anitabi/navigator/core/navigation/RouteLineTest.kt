@@ -71,6 +71,10 @@ class RouteLineTest {
         val block = listOf(GeoPoint(0.0, 0.0), GeoPoint(0.0, 0.001), GeoPoint(0.0002, 0.001), GeoPoint(0.0002, 0.0005), GeoPoint(0.0, 0.0005), GeoPoint(0.0, 0.002))
         val roundTheBlock = requireNotNull(RouteLine(block).locate(GeoPoint(0.0, 0.0007), aroundMeters = 90.0, furthestMeters = 180.0))
         assertEquals("it comes by there again, but the same way", 77.8, roundTheBlock.alongMeters, 0.5)
+        // A little to the east of north the first time, a little to the west of it the second.
+        val bend = listOf(GeoPoint(0.0, 0.0), GeoPoint(0.001, 0.00002), GeoPoint(0.001, 0.0002), GeoPoint(0.0005, 0.0002), GeoPoint(0.0005, 0.00002), GeoPoint(0.002, 0.0))
+        val northAgain = requireNotNull(RouteLine(bend).locate(GeoPoint(0.0007, 0.0), aroundMeters = 90.0, furthestMeters = 180.0))
+        assertEquals("nearly the same way", 77.8, northAgain.alongMeters, 0.5)
 
         val nextStreet = RouteLine(listOf(GeoPoint(0.0, 0.0), GeoPoint(0.002, 0.0), GeoPoint(0.002, 0.0002), GeoPoint(0.0, 0.0002)))
         val inTheFirst = requireNotNull(nextStreet.locate(GeoPoint(0.0015, 0.00005), aroundMeters = 240.0, furthestMeters = 240.0))
