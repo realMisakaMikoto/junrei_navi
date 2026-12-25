@@ -1,7 +1,11 @@
 package cn.anitabi.navigator.core.navigation
 
+import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.TourLeg
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.Town.ARRIVAL
 import cn.anitabi.navigator.core.navigation.Town.DEPARTURE
 import cn.anitabi.navigator.core.navigation.Town.LAST_WALK
@@ -9,6 +13,7 @@ import cn.anitabi.navigator.core.navigation.Town.METERS_PER_SECOND_ON_FOOT
 import cn.anitabi.navigator.core.navigation.Town.RIDE
 import cn.anitabi.navigator.core.navigation.Town.WALK_TO_IT
 import cn.anitabi.navigator.core.navigation.Town.at
+import cn.anitabi.navigator.core.navigation.Town.leg
 import cn.anitabi.navigator.core.navigation.Town.station
 import cn.anitabi.navigator.core.navigation.Town.trip
 import cn.anitabi.navigator.core.navigation.Town.withTimes
@@ -86,6 +91,91 @@ class RidesOffScheduleTest {
         assertEquals(emptySet<String>(), guided.engine.progress.completedPointIds)
     }
 
+    /** Under the roof of a station, or indoors at once: the last exact positions were those of the bus rolling in. */
+    @Test
+    fun `whoever rides to the very place has been there, whatever is seen of them after that`() {
+        val place = at(9_985, 15)
+        val toItsStop = trip(withoutTimes, backTo(place))
+        val ways = mapOf(
+            "a ride without times" to toItsStop,
+            "a ride" to trip(withTimes, backTo(place)),
+            "a ride that ends there" to toItsStop.endingWith(leg(listOf(at(0, 0), place)).copy(mode = TravelMode.TRANSIT, transit = withoutTimes)),
+            "a taxi" to toItsStop.endingWith(leg(listOf(at(0, 0), place)).copy(mode = TravelMode.DRIVE)),
+        )
+        val afterwards = mapOf<String, GuidedInTown.() -> Unit>(
+            "only roughly" to { stand(station, seconds = 25, accuracyMeters = 70.0) },
+            "not at all" to { waitUntil(ARRIVAL + 25_000L) },
+            "walking on at once" to { move(METERS_PER_SECOND_ON_FOOT, station, at(10_000, 12), at(10_200, 12)) },
+        )
+        for ((case, goOn) in afterwards) for ((way, trip) in ways) {
+            val guided = GuidedInTown(trip, RIDE, startsAt = ARRIVAL - (2_000 / BUS).toLong() * 1_000L)
+
+            guided.move(BUS, at(8_000, 0), at(9_900, 0))
+            assertEquals("$way: not yet", emptySet<String>(), guided.engine.progress.completedPointIds)
+            guided.move(BUS, at(9_910, 0), station)
+            guided.goOn()
+
+            assertEquals("$way, then $case", setOf("b"), guided.engine.progress.completedPointIds)
+        }
+    }
+
+    /** The last exact position was half a kilometre before it, and those that follow only tell the station. */
+    @Test
+    fun `a ride on time is over at a station under a roof`() {
+        val guided = GuidedInTown(trip(withTimes, backTo(at(9_900, 90))), RIDE, startsAt = ARRIVAL - (2_500 / BUS).toLong() * 1_000L)
+
+        guided.move(BUS, at(7_500, 0), at(9_500, 0))
+        guided.move(BUS, at(9_500, 0), station, roughEvery = 1)
+        guided.stand(station, seconds = 8, accuracyMeters = 90.0)
+
+        assertEquals(LAST_WALK, guided.engine.progress.legIndex)
+        assertEquals(emptySet<String>(), guided.engine.progress.completedPointIds)
+    }
+
+    @Test
+    fun `a bus that stops well behind the place it passed has not brought anybody there`() {
+        val place = at(9_920, 20)
+        val guided = GuidedInTown(trip(withoutTimes, backTo(place)), RIDE)
+
+        guided.move(BUS, at(8_000, 0), station)
+        guided.stand(station, seconds = 25)
+        assertEquals(LAST_WALK, guided.engine.progress.legIndex)
+        assertEquals(emptySet<String>(), guided.engine.progress.completedPointIds)
+
+        guided.walkBackTo(place)
+        assertEquals(setOf("b"), guided.engine.progress.completedPointIds)
+    }
+
+    @Test
+    fun `a round trip whose bus passes the start before its stop is finished after the walk back`() {
+        val start = at(9_900, 20)
+        val wayBack = trip(withoutTimes, backTo(start)).let { trip ->
+            trip.copy(endPolicy = EndPolicy.RETURN_TO_START, initialStart = start, legs = trip.legs.map { it.copy(destinationPointId = null) })
+        }
+        val guided = GuidedInTown(wayBack, RIDE)
+
+        guided.move(BUS, at(8_000, 0), station)
+        assertEquals(NavigationState.NAVIGATING, guided.engine.progress.state)
+
+        guided.walkBackTo(start)
+        assertEquals(NavigationState.COMPLETED, guided.engine.progress.state)
+    }
+
+    /** Its times are past by then, so nothing but what was seen of it says that it is still on its way. */
+    @Test
+    fun `a late bus goes on when the later places are changed in it`() {
+        val guided = GuidedInTown(trip(withTimes, backTo(beforeTheStop)), RIDE, startsAt = ARRIVAL - 60_000L)
+        guided.move(BUS, at(7_000, 0), at(8_500, 0))
+        assertEquals(RIDE, guided.engine.progress.legIndex)
+
+        val changed = guided.changeLaterPlaces().progress
+        assertEquals(RIDE to NavigationState.NAVIGATING, changed.legIndex to changed.state)
+        guided.move(BUS, at(8_510, 0), at(9_840, 0))
+        assertEquals(RIDE, guided.engine.progress.legIndex)
+        guided.move(BUS, at(9_860, 0), station)
+        assertEquals(LAST_WALK, guided.engine.progress.legIndex)
+    }
+
     /** Away from the station and faster than on foot: that looks like a ride, long before the planned one leaves. */
     @Test
     fun `whoever drives to the place before the ride leaves is seen there`() {
@@ -98,6 +188,18 @@ class RidesOffScheduleTest {
 
         assertTrue("not in passing", seen.all { it.progress.completedPointIds.isEmpty() })
         assertEquals(setOf("b"), guided.engine.progress.completedPointIds)
+    }
+
+    @Test
+    fun `whoever came another way is seen at the place, also when the phone says only now and then where it is`() {
+        for (everySeconds in listOf(12, 20, 28)) {
+            val guided = GuidedInTown(trip(withoutTimes, backTo(beforeTheLastStopButOne)), WALK_TO_IT)
+
+            guided.standSeldomSeen(at(-300, 0), times = 2, everySeconds)
+            guided.standSeldomSeen(beforeTheLastStopButOne, times = 1 + 120 / everySeconds, everySeconds)
+
+            assertEquals("every $everySeconds s", setOf("b"), guided.engine.progress.completedPointIds)
+        }
     }
 
     /** With the train before, or in a taxi to the station. The ride they do not need is still to leave. */
@@ -129,6 +231,18 @@ class RidesOffScheduleTest {
     }
 
     @Test
+    fun `that holds as well when the later places are changed on the way`() {
+        val guided = GuidedInTown(trip(withTimes, backTo(at(9_900, 90))), WALK_TO_IT, startsAt = DEPARTURE - 420_000L)
+
+        guided.stand(at(0, 0), seconds = 30)
+        guided.move(TRAIN, at(0, 0), at(5_000, 0))
+        guided.changeLaterPlaces()
+        guided.move(TRAIN, at(5_000, 0), at(9_940, 0))
+
+        assertEquals(LAST_WALK, guided.engine.progress.legIndex)
+    }
+
+    @Test
     fun `whoever is on the planned train is told by the clock as before`() {
         val guided = GuidedInTown(trip(withTimes, backTo(at(9_900, 90))), WALK_TO_IT, startsAt = DEPARTURE - 45_000L)
 
@@ -141,6 +255,9 @@ class RidesOffScheduleTest {
 
     /** From the station back along the pavement of the street the bus came by. */
     private fun backTo(place: GeoPoint): List<GeoPoint> = listOf(station, at(10_000, 12), GeoPoint(place.latitude, at(0, 12).longitude), place)
+
+    /** This trip when its ride is [last] and leads to the place itself. */
+    private fun TourPlan.endingWith(last: TourLeg) = copy(legs = legs.take(RIDE) + last.copy(destinationPointId = "b"))
 
     private fun GuidedInTown.walkBackTo(place: GeoPoint) {
         stand(station, seconds = 8)

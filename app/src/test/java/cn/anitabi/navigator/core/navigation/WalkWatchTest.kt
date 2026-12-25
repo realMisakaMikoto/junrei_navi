@@ -66,6 +66,14 @@ class WalkWatchTest {
     }
 
     @Test
+    fun `positions that come seldom do not begin the walk anew either`() {
+        for (everySeconds in listOf(12, 20, 28)) {
+            val onFoot = (0..60 step everySeconds).fold(WalkWatch()) { watch, second -> watch.after(seen(second * ON_FOOT, second), setOf(WALK)) }
+            assertEquals("every $everySeconds s", WALK, onFoot.walkUnderWay(millisAt(60 / everySeconds * everySeconds)))
+        }
+    }
+
+    @Test
     fun `a position that is off by as much as it says does not turn a walk into a ride`() {
         val watch = (0..30).fold(WalkWatch()) { watch, second ->
             val isRough = second < 15

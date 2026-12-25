@@ -23,8 +23,8 @@ internal data class WalkWatch(
         if (seen.atMillis - last.atMillis > LOCATION_STALE_AFTER_MILLIS) return WalkWatch().after(seen, walksHere)
 
         val earlier = lately.lastOrNull { seen.atMillis - it.atMillis >= PACE_MILLIS }
-        // Between tall buildings a single position lies far beside the way.
-        val kept = walks.filterValues { seen.atMillis - it.lastAtMillis <= ASTRAY_MILLIS }
+        // Between tall buildings a single position lies far beside the way. How long none came at all does not matter.
+        val kept = walks.filterValues { last.atMillis - it.lastAtMillis <= ASTRAY_MILLIS }
         val here = walksHere.associateWith { leg ->
             OnWalk(first = kept[leg]?.first?.takeIf(seen::isOnFootSince) ?: seen, lastAtMillis = seen.atMillis)
         }

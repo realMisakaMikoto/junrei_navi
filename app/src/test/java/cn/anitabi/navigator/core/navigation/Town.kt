@@ -84,8 +84,14 @@ internal object Town {
 }
 
 /** Guidance on the leg at [legIndex], as a rule some minutes after the ride has left, told every second where the user is. */
-internal class GuidedInTown(trip: TourPlan, legIndex: Int, hasOldTimes: Boolean = false, startsAt: Long = Town.DEPARTURE + 150_000L) {
-    val engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex, state = NavigationState.NAVIGATING), hasOldTimes)
+internal class GuidedInTown(
+    private val trip: TourPlan,
+    legIndex: Int,
+    hasOldTimes: Boolean = false,
+    startsAt: Long = Town.DEPARTURE + 150_000L,
+) {
+    var engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex, state = NavigationState.NAVIGATING), hasOldTimes)
+        private set
     private var now = startsAt
 
     fun move(metersPerSecond: Double, vararg way: GeoPoint, roughEvery: Int = Int.MAX_VALUE): List<NavigationUpdate> =
@@ -96,7 +102,20 @@ internal class GuidedInTown(trip: TourPlan, legIndex: Int, hasOldTimes: Boolean 
             }
         }.flatten()
 
-    fun stand(place: GeoPoint, seconds: Int) = repeat(seconds) { seen(place, accuracyMeters = 10.0) }
+    fun stand(place: GeoPoint, seconds: Int, accuracyMeters: Double = 10.0) = repeat(seconds) { seen(place, accuracyMeters) }
+
+    /** The phone says where it is only every [everySeconds]. */
+    fun standSeldomSeen(place: GeoPoint, times: Int, everySeconds: Int) = repeat(times) {
+        waitUntil(now + (everySeconds - 1) * 1_000L)
+        seen(place, accuracyMeters = 10.0)
+    }
+
+    /** Another engine goes on, as after a change of the later places, and is asked at once how far the trip is. */
+    fun changeLaterPlaces(): NavigationUpdate {
+        val before = engine
+        engine = NavigationEngine(trip, before.progress).also { it.takeOverFrom(before) }
+        return engine.onTick(now)
+    }
 
     private fun seen(place: GeoPoint, accuracyMeters: Double): NavigationUpdate {
         engine.onLocation(place, now, accuracyMeters)

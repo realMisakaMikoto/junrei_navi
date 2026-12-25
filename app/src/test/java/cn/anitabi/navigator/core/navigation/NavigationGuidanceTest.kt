@@ -162,6 +162,19 @@ class NavigationGuidanceTest {
     }
 
     @Test
+    fun `whoever walks on while the later places are changed has left the place all the same`() {
+        val before = stayingAtFirst()
+        val onTheWayToTheNext = GeoPoint(0.005, 0.002) // 111 m from the place
+        before.onLocation(onTheWayToTheNext, 10_000L)
+        val changed = NavigationEngine(plan(MapProvider.GOOGLE, listOf(null, null, null), next = point("c", GeoPoint(0.006, 0.004))), before.progress)
+        changed.takeOverFrom(before)
+
+        (11_000L..21_000L step 1_000L).forEach { now -> changed.onLocation(onTheWayToTheNext, now) }
+
+        assertEquals(NavigationState.NEXT_STOP, changed.progress.state)
+    }
+
+    @Test
     fun `without a position the last step is not told as a turn being made`() {
         val onLastStep = NavigationProgress("tour", state = NavigationState.NAVIGATING, stepIndex = 2)
         val engine = NavigationEngine(plan(MapProvider.GOOGLE, listOf(null, null, TurnKind.LEFT)), onLastStep)

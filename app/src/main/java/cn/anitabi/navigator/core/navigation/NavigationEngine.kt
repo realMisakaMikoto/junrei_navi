@@ -276,12 +276,18 @@ class NavigationEngine(
 
     /**
      * Takes the place of [before], after a change of the later stops. That one has seen which turn is
-     * made already, which the stored progress does not tell; it counts as long as the way is the same.
+     * made already, whether the user is on a ride and where they stood, which the stored progress does
+     * not tell. It counts as long as the way is the same.
      */
     fun takeOverFrom(before: NavigationEngine) {
-        val stepsBefore = before.currentLeg()?.steps ?: return
-        if (stepsBefore != currentLeg()?.steps) return
-        toldStep = before.toldStep?.takeIf { it.legIndex == before.progress.legIndex }?.copy(legIndex = progress.legIndex)
+        val legBefore = before.currentLeg()
+        if (legBefore == null || legBefore != currentLeg() || before.progress.legIndex != progress.legIndex) return
+        toldStep = before.toldStep
+        lastPreciseLocation = before.lastPreciseLocation
+        lastUsableFix = before.lastUsableFix
+        walkWatch = before.walkWatch
+        stayedAt = before.stayedAt
+        watchedRide = before.watchedRide?.takeIf { before.plan.legs[it.legIndex] == plan.legs.getOrNull(it.legIndex) }
     }
 
     /** The next ride has left without the user, and no other could be found. Where they are on the way stays as it is. */
@@ -342,9 +348,15 @@ class NavigationEngine(
         return departure - leftAt > TransitRefreshPolicy.MISSED_CONNECTION_GRACE_MILLIS
     }
 
-    /** A bus comes by the place as well, before its stop or behind it. Nobody aboard has reached the place. */
-    private fun isComingBy(leg: TourLeg, nowEpochMillis: Long): Boolean = plan.mode == TravelMode.TRANSIT &&
-        leg.destinationPointId != null && walkWatch.hasRidden(COMING_BY_MILLIS, nowEpochMillis)
+    /**
+     * A bus comes by the place as well, before its stop or behind it, and nobody aboard has reached the
+     * place. Where hardly any walk is left from the stop, the place is where the bus stops.
+     */
+    private fun isComingBy(leg: TourLeg, nowEpochMillis: Long): Boolean =
+        plan.mode == TravelMode.TRANSIT && leg.mode == TravelMode.WALK &&
+            (leg.destinationPointId != null || progress.legIndex == plan.legs.lastIndex) &&
+            TourOptimizer.haversineMeters(leg.from, leg.to) > ARRIVAL_RADIUS_METERS &&
+            walkWatch.hasRidden(COMING_BY_MILLIS, nowEpochMillis)
 
     /** Goes on with a later leg. A walk can be taken up in its middle, with its first corners behind the user. */
     private fun takeUp(legIndex: Int, location: GeoPoint) {
@@ -480,11 +492,15 @@ class NavigationEngine(
         return lastThere < departure || nowEpochMillis - lastThere > LOCATION_STALE_AFTER_MILLIS
     }
 
-    /** Whether the user was seen riding along [leg] until just now, with more of it to go than the size of a station. */
+    /**
+     * Whether the user was seen riding along [leg] until just now, with more of it to go than the size
+     * of a station. A rough position, as under the roof of one, is enough to tell that they are there.
+     */
     private fun isStillRiding(leg: TourLeg, nowEpochMillis: Long): Boolean {
         val location = lastPreciseLocation ?: return false
+        val latest = lastUsableFix?.coordinate ?: location
         return !freshness.isStale && walkWatch.hasRidden(STILL_RIDING_MILLIS, nowEpochMillis) &&
-            TourOptimizer.haversineMeters(location, leg.to) > STATION_RADIUS_METERS &&
+            TourOptimizer.haversineMeters(latest, leg.to) > STATION_RADIUS_METERS &&
             distanceFromLegMeters(progress.legIndex, location) <= STATION_RADIUS_METERS
     }
 
