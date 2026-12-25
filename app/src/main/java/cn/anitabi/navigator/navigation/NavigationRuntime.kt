@@ -93,12 +93,23 @@ internal fun NavigationRuntimeState.withPositionOf(other: NavigationRuntimeState
     isLocationStale = other.isLocationStale,
 )
 
+/**
+ * What [plan] takes over of this when it begins. Unless a service watches it, the position may be hours
+ * old. That of the same trip stays as such, so that the map does not move when the trip goes on; that of
+ * another trip can be a town away.
+ */
+internal fun NavigationRuntimeState.asTakenOverBy(plan: TourPlan): NavigationRuntimeState = when {
+    isInHand -> this
+    this.plan?.id == plan.id -> withPositionUnwatched()
+    else -> withPositionOf(NavigationRuntimeState())
+}
+
 /** Nobody looks for the position any more, so the map does not show the last one as if the user were there now. */
 internal fun NavigationRuntimeState.withPositionUnwatched(): NavigationRuntimeState = copy(isLocationStale = true)
 
-/** Takes what the engine says about the position: the fix [update] brings, if any, and whether it is old. */
+/** Takes what the engine says about the position: the fix [update] brings, if any, and whether it is old. Only a fix ends that. */
 internal fun NavigationRuntimeState.withPositionFrom(update: NavigationUpdate): NavigationRuntimeState {
-    val fix = update.currentLocation ?: return copy(isLocationStale = update.isLocationStale)
+    val fix = update.currentLocation ?: return copy(isLocationStale = isLocationStale || update.isLocationStale)
     return copy(
         currentLocation = fix,
         currentLocationAccuracyMeters = update.currentLocationAccuracyMeters,

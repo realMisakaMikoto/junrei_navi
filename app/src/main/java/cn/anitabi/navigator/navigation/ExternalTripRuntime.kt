@@ -41,5 +41,5 @@ internal fun externalTripBeforeItsService(
 ): NavigationRuntimeState {
     if (previous.isInHand && previous.plan?.id == plan.id) return previous
     val known = progress ?: previous.progressOf(plan) ?: NavigationProgress(plan.id)
-    return externalTripRuntime(previous, plan, ExternalTripState(known), isRunning = false)
+    return externalTripRuntime(previous.asTakenOverBy(plan), plan, ExternalTripState(known), isRunning = false)
 }

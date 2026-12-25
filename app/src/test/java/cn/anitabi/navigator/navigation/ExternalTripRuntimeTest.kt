@@ -34,7 +34,7 @@ class ExternalTripRuntimeTest {
             assertEquals(NavigationProgress(trip.id), shown.progress)
             assertFalse("nothing leads the way yet", shown.isInHand)
             assertNull(shown.errorMessage)
-            assertEquals("where the user is does not depend on the trip", before.currentLocation, shown.currentLocation)
+            assertEquals("where the user is just now does not depend on the trip", before.currentLocation, shown.currentLocation)
         }
     }
 

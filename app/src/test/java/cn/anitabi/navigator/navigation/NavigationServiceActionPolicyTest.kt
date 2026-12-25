@@ -2,6 +2,7 @@ package cn.anitabi.navigator.navigation
 
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
@@ -11,6 +12,7 @@ import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.data.repository.SavedTour
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
@@ -88,7 +90,36 @@ class NavigationServiceActionPolicyTest {
         assertNull(preparing.needs)
         assertFalse(preparing.offersExternalMap)
         assertSame(saved, preparing.progress)
-        assertEquals("the map keeps the user", here, preparing.currentLocation)
+    }
+
+    @Test
+    fun `a trip begins with the position only as long as somebody watches it`() {
+        val here = GeoPoint(35.1, 139.1)
+        val plan = plan()
+        val guided = NavigationRuntimeState(plan = plan, isRunning = true).withFix(here, accuracyMeters = 12.0)
+        val next = plan.copy(id = "next")
+
+        val fromTripToTrip = navigationRuntimeWhilePreparing(guided, next)
+        assertEquals(here, fromTripToTrip.currentLocation)
+        assertFalse(navigationRuntimeWhilePreparing(fromTripToTrip, next, instruction = "more to do").isLocationStale)
+
+        val ended = guided.copy(isRunning = false)
+        val later = navigationRuntimeWhilePreparing(ended, next)
+        assertNull("the user may be in another town by now", later.currentLocation)
+        assertNull(later.currentLocationAccuracyMeters)
+        assertFalse(later.isLocationStale)
+        assertNull(externalTripBeforeItsService(ended, next.forExternalMap(ExternalMapApp.GOOGLE_MAPS)).currentLocation)
+    }
+
+    @Test
+    fun `the last position of the same trip stays on its map as an old one`() {
+        val here = GeoPoint(35.1, 139.1)
+        val ended = NavigationRuntimeState(plan = plan()).withFix(here, accuracyMeters = 12.0)
+
+        val again = navigationRuntimeWhilePreparing(ended, plan())
+
+        assertEquals(here, again.currentLocation)
+        assertTrue(again.isLocationStale)
     }
 
     @Test

@@ -174,7 +174,7 @@ internal fun navigationRuntimeWhilePreparing(
     progress = progress ?: previous.progressOf(plan),
     instruction = instruction,
     isPreparing = true,
-).withPositionOf(previous)
+).withPositionOf(previous.asTakenOverBy(plan))
 
 /**
  * What is shown of [plan] while guidance runs, after [update]: where the user is, how far on, and in

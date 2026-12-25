@@ -58,6 +58,8 @@ class NavigationRuntimeStateTest {
         assertEquals(8.0, updated.currentLocationAccuracyMeters)
         assertTrue(updated.isLocationStale)
         assertEquals("next", updated.instruction)
+        assertTrue("guidance that has just begun does not make it any newer", updated.withPositionFrom(update()).isLocationStale)
+        assertFalse(old.withPositionFrom(update()).isLocationStale)
     }
 
     @Test
