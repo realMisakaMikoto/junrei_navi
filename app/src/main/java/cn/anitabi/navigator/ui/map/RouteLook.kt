@@ -68,6 +68,17 @@ private val lastCameraSaver: Saver<LastCamera, Any> = listSaver<LastCamera, Doub
     },
 )
 
+/** Whether the list of who made the map is open. */
+internal class SourcesList(isOpen: Boolean = false) {
+    var isOpen by mutableStateOf(isOpen)
+}
+
+/** Turning the phone neither closes the open list nor brings back one that was closed. */
+@Composable
+internal fun rememberSourcesList(): SourcesList = rememberByName("map-sources", sourcesListSaver) { SourcesList() }
+
+private val sourcesListSaver = Saver<SourcesList, Any>(save = { it.isOpen }, restore = { SourcesList(it as Boolean) })
+
 /**
  * Remembers and saves a value like `rememberSaveable`, but finds it again by its [name]. A page has one
  * route map, and when the phone is turned that moves from behind the card to a place beside it, where

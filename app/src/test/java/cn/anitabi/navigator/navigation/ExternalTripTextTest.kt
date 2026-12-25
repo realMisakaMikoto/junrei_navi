@@ -35,6 +35,21 @@ class ExternalTripTextTest {
         assertEquals(CommonCopy.DONE, externalTripStepLabel(plan(), last))
     }
 
+    /** The shade stays open after 暂停 and 继续, and closes after every other button. */
+    @Test
+    fun `whoever pauses a trip or goes on twice quickly never meets another button of the notification`() {
+        NavigationState.entries.map(::progress).filter { externalTripStep(it) != null }.forEach { running ->
+            val buttons = noticeButtons(running)
+            val whilePaused = noticeButtons(running.copy(isPaused = true))
+
+            assertEquals("${running.state}", buttons.indexOf(NoticeButton.PAUSE), whilePaused.indexOf(NoticeButton.RESUME))
+            assertEquals("${running.state}", buttons.indexOf(NoticeButton.END), whilePaused.indexOf(NoticeButton.END))
+            assertEquals("${running.state}", NoticeButton.STEP, buttons.last())
+            assertEquals("a paused trip has no step", 2, whilePaused.size)
+        }
+        assertEquals(emptyList<NoticeButton>(), noticeButtons(progress(NavigationState.COMPLETED)))
+    }
+
     @Test
     fun `the window names the stop, the leg and the distance`() {
         val text = overlayText(plan(), progress(NavigationState.NAVIGATING), targetDistanceMeters = 1_234.0)

@@ -765,6 +765,7 @@ class MapHomeScreenTest {
         val harness = HomeHarness()
         show(harness)
         composeRule.onNodeWithTag(TestTags.MAP_LAYERS).performClick()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithTag(TestTags.LAYERS_AUTO_SERIES).assertIsOn().performClick()
         composeRule.onNodeWithTag(TestTags.LAYERS_AUTO_SERIES).assertIsOff()
         composeRule.onNodeWithTag(TestTags.LAYERS_CHOOSE).performClick()

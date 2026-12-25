@@ -111,6 +111,8 @@ class ExternalMapHandoffActivity : ComponentActivity() {
          */
         internal fun intent(context: Context, mode: HandoffMode, tourId: String, legIndex: Int? = null): Intent =
             HandoffRequest(mode, tourId, legIndex).writeTo(Intent(context, ExternalMapHandoffActivity::class.java))
+                // A button that is still on screen does what it says, also when the next step is offered already.
+                .setAction(mode.name)
                 .addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or
                         Intent.FLAG_ACTIVITY_NO_USER_ACTION or Intent.FLAG_ACTIVITY_NO_ANIMATION,

@@ -265,6 +265,32 @@ class ExternalTripInstrumentedTest {
         }
     }
 
+    /** Paused near a place there is no step to take. Going on brings it back, and the second tap must not count the place. */
+    @Test
+    fun theSecondOfTwoQuickTapsOnGoOnWithAMapAppChangesNothing() = runBlocking {
+        val paused = underWay(MAP_APP_TRIP)
+            .copy(state = NavigationState.ARRIVING, isPaused = true, pausedAtEpochMillis = System.currentTimeMillis())
+        repository.save(plan(MAP_APP_TRIP).copy(externalMap = ExternalMapApp.GOOGLE_MAPS), paused)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            await("the paused trip has no notification") { tripButtons() == listOf(ExternalMapCopy.RESUME, ExternalMapCopy.END) }
+            delay(SECOND_TAP_MILLIS)
+            pressFirstTripButton()
+            await("the trip did not go on") { tripButtons().size == 3 }
+            pressFirstTripButton()
+            delay(1_000L)
+            assertTrue("the second tap has stopped the trip again", isGuided(MAP_APP_TRIP))
+            assertEquals("the second tap has counted the place", setOf(START), repository.get(MAP_APP_TRIP)?.progress?.completedPointIds)
+
+            assertEquals(listOf(ExternalMapCopy.PAUSE, ExternalMapCopy.END, ExternalMapCopy.CONFIRM_ARRIVAL), tripButtons())
+            pressFirstTripButton()
+            await("a tap of its own does not pause the trip") { repository.get(MAP_APP_TRIP)?.progress?.isPaused == true }
+        }
+    }
+
+    private fun tripButtons(): List<String> = tripNotification()?.actions?.map { it.title.toString() }.orEmpty()
+
+    private fun pressFirstTripButton() = checkNotNull(tripNotification()).actions.first().actionIntent.send()
+
     private fun leavesAWayBack(plan: TourPlan, start: Intent) = runBlocking {
         assumeTrue("No command turns the location off here", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
         repository.save(plan, underWay(plan.id))

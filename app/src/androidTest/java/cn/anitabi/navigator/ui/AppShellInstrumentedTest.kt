@@ -569,6 +569,7 @@ class AppShellInstrumentedTest {
 
     private fun openMenu(item: String) {
         composeRule.onNodeWithTag(TestTags.HOME_MENU).performClick()
+        composeRule.letButtonsSettle()
         composeRule.onNodeWithText(item).performClick()
         composeRule.letButtonsSettle()
     }

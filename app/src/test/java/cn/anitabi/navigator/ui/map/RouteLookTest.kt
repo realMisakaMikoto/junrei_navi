@@ -11,7 +11,9 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.ui.effectsTest
 import cn.anitabi.navigator.ui.sheet.KeepingTheBackground
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
@@ -71,6 +73,33 @@ class RouteLookTest {
             assertEquals(RouteAim.Leave(whole), look.aim)
             assertEquals("The last look counts, not the last one in this position", furtherOut, last.position)
         }
+    }
+
+    @Test
+    fun theListOfTheMapsSourcesIsAsTheUserLeftItWhenThePhoneIsTurned() {
+        fun anyMap(isOnItsSide: Boolean, saved: Map<String, List<Any?>>?, use: (SourcesList) -> Unit): Map<String, List<Any?>> {
+            val registry = SaveableStateRegistry(saved) { it is Boolean }
+            lateinit var list: SourcesList
+            val map = @Composable { list = rememberSourcesList() }
+            var kept = emptyMap<String, List<Any?>>()
+            effectsTest(content = {
+                CompositionLocalProvider(LocalSaveableStateRegistry provides registry) {
+                    if (isOnItsSide) BesideTheCard(map) else BehindTheCard(map)
+                }
+            }) { frame ->
+                use(list)
+                frame()
+                kept = registry.performSave()
+            }
+            return kept
+        }
+
+        val upright = anyMap(isOnItsSide = false, saved = null) { it.isOpen = true }
+        val onItsSide = anyMap(isOnItsSide = true, saved = upright) {
+            assertTrue("the list closed when the phone was turned", it.isOpen)
+            it.isOpen = false
+        }
+        anyMap(isOnItsSide = false, saved = onItsSide) { assertFalse("the list came back by itself", it.isOpen) }
     }
 
     /** The window gets wider or narrower and the page stays, as in split screen or on a tablet. */

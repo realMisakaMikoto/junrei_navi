@@ -175,7 +175,7 @@ fun DialogAction(
 
 /**
  * A short list of things to do, opening from the control that asked for it. The second of two taps on
- * that control does not send it away again.
+ * that control neither sends it away again nor presses what lies there: in a low window it opens over the control.
  */
 @Composable
 fun InkMenu(
@@ -195,8 +195,9 @@ fun InkMenu(
         tonalElevation = 0.dp,
         shadowElevation = MENU_SHADOW,
         border = BorderStroke(1.dp, c.hairline),
-        content = content,
-    )
+    ) {
+        Column(Modifier.takingNoTapAtFirst(), content = content)
+    }
 }
 
 @Composable

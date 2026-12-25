@@ -43,6 +43,20 @@ internal fun externalTripStepLabel(plan: TourPlan, progress: NavigationProgress)
     HandoffMode.END, null -> null
 }
 
+/** What a button of the notification does. */
+internal enum class NoticeButton { PAUSE, RESUME, STEP, END }
+
+/**
+ * The buttons of the notification from the first to the last. The shade stays open when a trip is paused or goes on, so
+ * those two share one place and 结束 keeps its own: the second of two quick taps never meets the step, which could count
+ * a place as reached or end a stay. Taking the step closes the shade.
+ */
+internal fun noticeButtons(progress: NavigationProgress): List<NoticeButton> = when {
+    progress.isOver -> emptyList()
+    progress.isPaused -> listOf(NoticeButton.RESUME, NoticeButton.END)
+    else -> listOf(NoticeButton.PAUSE, NoticeButton.END, NoticeButton.STEP)
+}
+
 /** Further than this from a place they came near to, the user has left it again. */
 private const val AWAY_AGAIN_METERS = 300.0
 

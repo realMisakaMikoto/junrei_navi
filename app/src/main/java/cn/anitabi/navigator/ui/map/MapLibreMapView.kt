@@ -18,7 +18,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -83,7 +82,7 @@ internal fun MapLibreMapView(
     val currentOnStyleLoaded = rememberUpdatedState(onStyleLoaded)
     val currentOnUnavailable = rememberUpdatedState(onUnavailable)
     val currentOnSize = rememberUpdatedState(onViewportSizeChanged)
-    var showsSources by rememberSaveable { mutableStateOf(false) }
+    val sources = rememberSourcesList()
     var attempt by remember { mutableIntStateOf(0) }
     var runtimeFailure by remember(attempt) { mutableStateOf(false) }
     val mapView = remember(attempt) {
@@ -121,7 +120,7 @@ internal fun MapLibreMapView(
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = mapAlpha })
     }
 
-    if (showsSources) SourcesDialog(MapCopy.SOURCES, MapSources, onClose = { showsSources = false })
+    if (sources.isOpen) SourcesDialog(MapCopy.SOURCES, MapSources, onClose = { sources.isOpen = false })
     // A map without a style has no tiles to give back.
     if (styleShown) ReleaseMapMemory(mapView)
     val steps = remember(mapView) { MapViewSteps(mapView) }
@@ -133,7 +132,7 @@ internal fun MapLibreMapView(
                 ready.uiSettings.setCompassEnabled(false)
                 ready.uiSettings.setLogoEnabled(false)
                 ready.uiSettings.setAttributionEnabled(true)
-                mapView.nameItsSources(ready) { showsSources = true }
+                mapView.nameItsSources(ready) { sources.isOpen = true }
                 map = ready
                 trace.mark(DiscoveryLoadPhase.SDK_READY)
                 currentOnMapReady.value(ready)

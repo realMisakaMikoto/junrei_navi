@@ -283,6 +283,19 @@ class HomeCardTest {
         composeRule.onNodeWithTag(TestTags.LAYERS_AUTO_SERIES).assertDoesNotExist()
     }
 
+    /** In half a split screen there is room for the menu only over its button, where the second tap goes. */
+    @Test
+    fun aMenuTakesNoTapInItsFirstMoment() {
+        show(HomeHarness())
+        composeRule.onNodeWithTag(TestTags.MAP_LAYERS).performClick()
+        val series = composeRule.onNodeWithTag(TestTags.LAYERS_AUTO_SERIES)
+        series.assertIsOn().performClick()
+        series.assertIsOn()
+
+        composeRule.letButtonsSettle()
+        series.performClick().assertIsOff()
+    }
+
     /** The next place comes to lie where the first one was, and nothing says which one a second tap took out. */
     @Test
     fun aDoubleTapOnACrossTakesOutThatPlaceOnly() {
