@@ -46,6 +46,22 @@ class RouteLineTest {
         assertEquals(180f, comingBack.bearingDegrees, 0.1f)
     }
 
+    /** A street a route turns back on is often drawn as one line, so both passages lie equally near. */
+    @Test
+    fun `behind a turn back the user is on the way back`() {
+        val upAndDown = RouteLine(listOf(GeoPoint(0.0, 0.0), GeoPoint(0.002, 0.0), GeoPoint(0.0, 0.0)))
+        val afterTheTurn = GeoPoint(0.0015, 0.0)
+
+        val comingBack = requireNotNull(upAndDown.locate(afterTheTurn, aroundMeters = 195.0, behindMeters = 192.0))
+        assertEquals(278.0, comingBack.alongMeters, 0.5)
+        assertEquals(180f, comingBack.bearingDegrees, 0.1f)
+        val goingThere = requireNotNull(upAndDown.locate(afterTheTurn, aroundMeters = 160.0, behindMeters = -30.0))
+        assertEquals(166.8, goingThere.alongMeters, 0.5)
+
+        val wentBack = requireNotNull(corner.locate(GeoPoint(0.0004, 0.0), aroundMeters = 60.0, behindMeters = 81.0))
+        assertEquals("with no other passage near, whoever goes back is found where they are", 44.5, wentBack.alongMeters, 0.5)
+    }
+
     @Test
     fun `a user who cut a corner is found where they are, not where they were`() {
         val detour = RouteLine(listOf(GeoPoint(0.0, 0.0), GeoPoint(0.01, 0.0), GeoPoint(0.01, 0.002), GeoPoint(0.0, 0.002)))

@@ -529,19 +529,20 @@ class NavigationEngine(
     /** Where on the leg under way the user was last seen exactly; null before that. */
     private fun routePosition(): RoutePosition? {
         val location = lastPreciseLocation?.takeIf { currentLeg() != null } ?: return null
-        val around = lastAlong?.takeIf { it.legIndex == progress.legIndex }?.alongMeters ?: beginningOfStep()
-        return lineOf(progress.legIndex).locate(location, around)
+        val around = lastAlong?.takeIf { it.legIndex == progress.legIndex }?.alongMeters ?: beginningOf(progress.stepIndex)
+        val behind = beginningOf(stepTold())?.minus(STEP_ADVANCE_RADIUS_METERS)
+        return lineOf(progress.legIndex).locate(location, around, behind)
             ?.also { lastAlong = LegPlace(progress.legIndex, it.alongMeters) }
     }
 
     /**
-     * Where on the leg to look for the first position: around the step under way, so that a route
-     * coming back past its start is not taken up near its end.
+     * Where on the leg the step at [index] begins. The first position is looked for around it, so that a
+     * route coming back past its start is not taken up near its end.
      */
-    private fun beginningOfStep(): Double? {
+    private fun beginningOf(index: Int): Double? {
         val leg = currentLeg() ?: return null
-        val isPlaced = leg.steps.getOrNull(progress.stepIndex)?.coordinate != null
-        return if (isPlaced) alongOfStep(progress.stepIndex, leg) else 0.0.takeIf { progress.stepIndex == 0 }
+        val isPlaced = leg.steps.getOrNull(index)?.coordinate != null
+        return if (isPlaced) alongOfStep(index, leg) else 0.0.takeIf { index == 0 }
     }
 
     private fun advancedStepIndex(location: GeoPoint, leg: TourLeg, currentIndex: Int): Int {
@@ -606,7 +607,7 @@ class NavigationEngine(
         val legLeft = leg?.let { legMetersLeft(it, onRoute) } ?: 0.0
         val remaining = legLeft + plan.legs.drop(progress.legIndex + 1).sumOf(TourLeg::distanceMeters)
         val guidance = leg?.let { guidanceFor(it, onRoute) }
-        val told = toldStep?.takeIf { it.legIndex == progress.legIndex }?.stepIndex ?: progress.stepIndex
+        val told = stepTold()
         val nearMark = if (isNearTurn(guidance, told)) NEAR_TURN_MARK else ""
         return NavigationUpdate(
             progress = progress,
@@ -696,6 +697,9 @@ class NavigationEngine(
         if (onRoute != null) toldStep = LegStep(progress.legIndex, index)
         return index
     }
+
+    /** The step told last; where no turns are told, as on the walks of a transit trip, the one under way. */
+    private fun stepTold(): Int = toldStep?.takeIf { it.legIndex == progress.legIndex }?.stepIndex ?: progress.stepIndex
 
     /** How far the start of the step at [index], or the end of the leg after the last one, still is along the route. */
     private fun metersUntil(index: Int, leg: TourLeg, onRoute: RoutePosition?): Double? {

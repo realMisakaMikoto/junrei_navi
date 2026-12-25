@@ -166,6 +166,61 @@ class NavigationGuidanceTest {
         }
     }
 
+    /** The street up to the turn back and the way back down it are one and the same line. */
+    @Test
+    fun `where the route turns back on its street the next turn comes nearer on the way back`() {
+        val back = GeoPoint(0.003, 0.0)
+        val corner = GeoPoint(0.001, 0.0)
+        val place = GeoPoint(0.001, -0.003)
+        listOf(MapProvider.GOOGLE, MapProvider.AMAP).forEach { provider ->
+            val kinds = if (provider == MapProvider.GOOGLE) listOf(null, TurnKind.U_TURN_RIGHT, TurnKind.RIGHT) else listOf(TurnKind.U_TURN_RIGHT, TurnKind.RIGHT, null)
+            val steps = kinds.zip(listOf(start to 334.0, back to 222.0, corner to 334.0))
+                .mapIndexed { index, (kind, from) -> RouteStep("step $index", from.second, 100.0, from.first, kind) }
+            val whole = plan(provider, listOf(null, null, null))
+            val upAndDown = leg(listOf(start, back, corner, place), steps, provider, "a", 890.0)
+            val trip = whole.copy(legs = listOf(upAndDown) + whole.legs.drop(1), orderedPoints = listOf(point("a", place), second))
+            val engine = NavigationEngine(trip, NavigationProgress("tour", state = NavigationState.NAVIGATING))
+            var now = 0L
+            fun walkTo(from: Double, to: Double): NavigationUpdate {
+                val way = generateSequence(from) { it + 0.00001 * (if (to > from) 1 else -1) }.takeWhile { if (to > from) it <= to else it >= to }
+                return way.map { engine.onLocation(GeoPoint(it, 0.0), now.also { now += 1_000L }) }.last()
+            }
+
+            val goingUp = walkTo(0.0, 0.0022)
+            assertEquals("$provider", TurnKind.U_TURN_RIGHT, goingUp.guidance?.turn)
+            assertEquals("$provider", 0f, requireNotNull(goingUp.routePosition).bearingDegrees, 0.1f)
+            walkTo(0.0022, 0.003)
+
+            val onTheWayBack = walkTo(0.003, 0.0022)
+            assertEquals("$provider", TurnKind.RIGHT, onTheWayBack.guidance?.turn)
+            assertEquals("$provider", 133.4, requireNotNull(onTheWayBack.guidance?.distanceMeters), 1.5)
+            assertEquals("$provider: the map turns with the way", 180f, requireNotNull(onTheWayBack.routePosition).bearingDegrees, 0.1f)
+            assertTrue("$provider: less is left than on the way up", onTheWayBack.remainingDistanceMeters < goingUp.remainingDistanceMeters)
+            val byTheCorner = walkTo(0.0022, 0.0012)
+            assertEquals("$provider", 22.2, requireNotNull(byTheCorner.guidance?.distanceMeters), 1.5)
+            assertEquals("$provider", TurnKind.ARRIVE, walkTo(0.0012, 0.001).guidance?.turn)
+        }
+    }
+
+    /** The turn counts as begun 30 m before it, and behind a bend that is less as the crow flies. */
+    @Test
+    fun `a turn behind a bend is not lost when the position strays back a little before it`() {
+        val bend = GeoPoint(0.002, 0.0)
+        val corner = GeoPoint(0.002, 0.00016)
+        val place = GeoPoint(0.004, 0.00016)
+        val steps = listOf(RouteStep("step 0", 240.0, 180.0, start, null), RouteStep("step 1", 222.0, 170.0, corner, TurnKind.LEFT))
+        val whole = plan(MapProvider.GOOGLE, listOf(null, null, null))
+        val leg = leg(listOf(start, bend, corner, place), steps, MapProvider.GOOGLE, "a", 462.0)
+        val trip = whole.copy(legs = listOf(leg) + whole.legs.drop(1), orderedPoints = listOf(point("a", place), second))
+        val engine = NavigationEngine(trip, NavigationProgress("tour", state = NavigationState.NAVIGATING))
+
+        val near = engine.onLocation(GeoPoint(0.0019, 0.0), 0L)
+        assertEquals("begun, and still told", 1 to TurnKind.LEFT, near.progress.stepIndex to near.guidance?.turn)
+        val strayed = engine.onLocation(GeoPoint(0.00186, 0.0), 1_000L)
+        assertEquals(TurnKind.LEFT, strayed.guidance?.turn)
+        assertEquals(33.4, requireNotNull(strayed.guidance?.distanceMeters), 0.5)
+    }
+
     @Test
     fun `whoever walks on while the later places are changed has left the place all the same`() {
         val before = stayingAtFirst()

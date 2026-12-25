@@ -97,6 +97,34 @@ class WalkWithTurnsTest {
     }
 
     @Test
+    fun `a corner on the way back down the same pavement is told as well`() {
+        val upAndBack = arrayOf("向北走" to at(5_430, 100), "往回走" to at(5_330, 100), "左转" to at(5_330, 500))
+        val inTheSideStreet = shrine.copy(coordinate = at(5_330, 500))
+        val guided = Guided(trip(listOf(inTheSideStreet), toStation + train + walk(at(5_280, 100), *upAndBack)), now = "10:19", legIndex = 1)
+        guided.waitUntil("10:20:05")
+        val alreadyHeard = guided.heard.size
+
+        guided.walk(at(5_280, 100), at(5_430, 100), at(5_375, 100))
+        assertEquals("the corner was passed on the way up, and is 45 metres off again", listOf("往回走"), guided.heard.drop(alreadyHeard))
+        guided.walk(at(5_375, 100), at(5_330, 100), at(5_330, 160))
+        assertEquals(listOf("往回走", "左转"), guided.heard.drop(alreadyHeard))
+    }
+
+    @Test
+    fun `on the way up to a turn back nothing is told that comes after it`() {
+        val shortWayBack = arrayOf("向北走" to at(5_430, 100), "往回走" to at(5_385, 100), "左转" to at(5_385, 500))
+        val inTheSideStreet = shrine.copy(coordinate = at(5_385, 500))
+        val guided = Guided(trip(listOf(inTheSideStreet), toStation + train + walk(at(5_280, 100), *shortWayBack)), now = "10:19", legIndex = 1)
+        guided.waitUntil("10:20:05")
+        val alreadyHeard = guided.heard.size
+
+        guided.walk(at(5_280, 100), at(5_425, 100))
+        assertEquals(listOf("往回走"), guided.heard.drop(alreadyHeard))
+        guided.walk(at(5_425, 100), at(5_430, 100), at(5_390, 100))
+        assertEquals(listOf("往回走", "左转"), guided.heard.drop(alreadyHeard))
+    }
+
+    @Test
     fun `whoever crosses the street before the crossing is still told the corner on the other side`() {
         val farPavement = arrayOf("向北走" to at(5_580, 100), "过马路" to at(5_580, 125), "往回走" to at(5_480, 125), "左转" to at(5_480, 500))
         val inTheSideStreet = shrine.copy(coordinate = at(5_480, 500))

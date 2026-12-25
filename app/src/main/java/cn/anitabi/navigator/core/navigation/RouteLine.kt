@@ -40,9 +40,10 @@ internal class RouteLine(geometry: List<GeoPoint>) {
     /**
      * The place on the line nearest to [location]. A route may use a street twice; then the
      * passage nearest to [aroundMeters], where the user was before, wins unless it is clearly
-     * further away. Null for a line with no points.
+     * further away. Where the route turns back on its street both are equally near, and the one
+     * before [behindMeters] is over. Null for a line with no points.
      */
-    fun locate(location: GeoPoint, aroundMeters: Double? = null): RoutePosition? {
+    fun locate(location: GeoPoint, aroundMeters: Double? = null, behindMeters: Double? = null): RoutePosition? {
         if (points.isEmpty()) return null
         if (points.size == 1) {
             return RoutePosition(points.single(), 0.0, 0.0, TourOptimizer.haversineMeters(location, points.single()), 0, 0f)
@@ -52,7 +53,8 @@ internal class RouteLine(geometry: List<GeoPoint>) {
         for (index in 0 until points.lastIndex) {
             val found = onSegment(location, index)
             val jump = aroundMeters?.let { abs(found.alongMeters - it) * JUMP_COST }?.coerceAtMost(MAX_JUMP_COST_METERS) ?: 0.0
-            val cost = found.offsetMeters + jump
+            val isBehind = behindMeters != null && found.alongMeters < behindMeters
+            val cost = found.offsetMeters + jump + if (isBehind) BEHIND_COST_METERS else 0.0
             if (cost < bestCost) {
                 best = found
                 bestCost = cost
@@ -96,6 +98,9 @@ internal class RouteLine(geometry: List<GeoPoint>) {
 
         /** A user who really is somewhere else on the route is found there all the same. */
         const val MAX_JUMP_COST_METERS = 30.0
+
+        /** Whoever goes back along the route is found there too, once no other part of it is this near. */
+        const val BEHIND_COST_METERS = 30.0
     }
 }
 
