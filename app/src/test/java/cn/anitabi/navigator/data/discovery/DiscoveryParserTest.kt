@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.data.discovery
 
+import cn.anitabi.navigator.core.model.GeoPoint
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import org.junit.Assert.*
@@ -14,6 +15,17 @@ class DiscoveryParserTest {
         assertEquals(10.123456789, index.points.first().coordinate.latitude, 0.0)
         assertEquals(20.987654321, index.points.first().coordinate.longitude, 0.0)
         assertEquals("https://image.anitabi.cn/covers/test.jpg", index.subjects.first().anime.imageUrl)
+    }
+
+    @Test fun theMiddleOfAWorksMapIsReadOnlyWhereThereIsOne() {
+        fun centerOf(latitude: String, longitude: String) = DiscoveryParser.index(
+            Json.parseToJsonElement("""[[[1,"SYNTHETIC",0,0,0,0,0,0,0,$latitude,$longitude,11.3,["a",1.0,2.0,0],0,0,0,0,0]],1,100]"""),
+        ).subjects.single().center
+
+        assertEquals(GeoPoint(35.5, 135.25), centerOf("35.5", "135.25"))
+        assertNull("No map of its own", centerOf("0", "0"))
+        assertNull(centerOf("null", "null"))
+        assertNull("Nowhere on earth, which is no reason to refuse the index", centerOf("135.25", "35.5"))
     }
 
     @Test fun currentWebSlotsWinOverTheIncompatibleSwiftSlots() {

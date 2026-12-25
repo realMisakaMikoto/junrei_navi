@@ -42,9 +42,10 @@ Root: `[subjectRows, pageSize, modified]`. Subject rows have 18 fields. The adap
 | 4 | City label supplied by Anitabi |
 | 5 | Subject color |
 | 6 | Cover image |
+| 9, 10 | Latitude and longitude of the middle of the map Anitabi opens for the work, mostly in the city of field 4; zero or null when there is none |
 | 12 | Flat point tuples: `[pointId, latitude, longitude, priority]` repeated |
 
-Remaining subject fields are not needed to place discovery markers. Coordinates are parsed as `Double`, explicitly latitude before longitude. Optional zero/null sentinels are not presented as text. Structural corruption, conflicting duplicate identities, non-finite/out-of-range coordinates, missing required fields and truncated point tuples reject the new index. An invalid update never replaces the old valid index.
+Remaining subject fields are not needed to place discovery markers. The middle of a work's map places none either: it only helps to find a city that few works name. A value that is no place on earth is left out and does not reject the index. Coordinates are parsed as `Double`, explicitly latitude before longitude. Optional zero/null sentinels are not presented as text. Structural corruption, conflicting duplicate identities, non-finite/out-of-range coordinates, missing required fields and truncated point tuples reject the new index. An invalid update never replaces the old valid index.
 
 Point identity is always `subjectId::pointId`. Identical repeated point tuples are deduplicated within a subject; the same raw ID in different subjects remains two independent points. Duplicate subject rows and conflicting duplicate point tuples fail validation.
 

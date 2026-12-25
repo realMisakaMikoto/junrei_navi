@@ -53,6 +53,7 @@ internal object DiscoveryParser {
                 color = row[5].text()?.takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) },
                 pointIds = ids.toList(),
                 englishName = row[2].text(),
+                center = center(row[9].number(), row[10].number()),
             )
             if (subjects.putIfAbsent(id, subject)?.let { it != subject } == true) invalid()
         }
@@ -167,6 +168,12 @@ internal object DiscoveryParser {
     private fun allowedSource(value: String?): String? = value?.takeIf {
         val url = it.toHttpUrlOrNull()
         url != null && url.username.isEmpty() && url.password.isEmpty()
+    }
+
+    /** Zeros stand for a work without a map of its own. What cannot be a place is left out: no marker needs it. */
+    private fun center(latitude: Double?, longitude: Double?): GeoPoint? {
+        if (latitude == null || longitude == null || (latitude == 0.0 && longitude == 0.0)) return null
+        return try { GeoPoint(latitude, longitude) } catch (_: IllegalArgumentException) { null }
     }
 
     private fun JsonElement?.array(): JsonArray = this as? JsonArray ?: invalid()

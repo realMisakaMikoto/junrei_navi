@@ -273,6 +273,15 @@ class DiscoveryCameraViewModelTest {
         assertFalse(abroad.coordinate in (vm.command as DiscoveryCameraCommand.FitCoordinates).coordinates)
     }
 
+    @Test fun aCityIsLookedForWhereTheMapOfItsWorkOpens() = mapTest {
+        val inTown = GeoPoint(2.0, 1.0)
+        val subjects = listOf(DiscoverySubject(Anime(2, "TWO"), pointIds = listOf("2::a", "2::b", "2::c"), center = inTown))
+        val elsewhere = listOf("b", "c").map { DiscoveryPoint(2, it, GeoPoint(40.0, 100.0)) }
+        val vm = viewModel(places = catalogue.copy(subjects = subjects, points = listOf(DiscoveryPoint(2, "a", inTown)) + elsewhere))
+        vm.openCity(DiscoveryCity("CityA", setOf("2::a", "2::b", "2::c")))
+        assertEquals(setOf("2::a"), (vm.command as DiscoveryCameraCommand.FitAll).pointIds)
+    }
+
     @Test fun theWorksAroundStayWhileTheMapMoves() = mapTest {
         val vm = viewModel()
         assertTrue(vm.viewportCalculated(vm.state.value.viewportToken, setOf("1::a", "2::a")))

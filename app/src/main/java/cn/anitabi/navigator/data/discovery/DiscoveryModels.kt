@@ -10,6 +10,7 @@ import kotlinx.serialization.Transient
 
 internal const val DISCOVERY_IMAGE_METADATA_VERSION = AnitabiImageReference.RULE_VERSION
 
+/** [center] is the middle of the map that Anitabi opens for the work, mostly in the [city] it is filed under. */
 @Serializable
 data class DiscoverySubject(
     val anime: Anime,
@@ -17,6 +18,7 @@ data class DiscoverySubject(
     val color: String? = null,
     val pointIds: List<String> = emptyList(),
     val englishName: String? = null,
+    val center: GeoPoint? = null,
 ) {
     val id: Long get() = anime.subjectId
     val name: String get() = anime.nameCn ?: anime.name

@@ -1,7 +1,9 @@
 package cn.anitabi.navigator.ui.discovery
 
+import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
+import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -23,6 +25,27 @@ class CityAreaTest {
         val elsewhere = work(3, GeoPoint(34.0, 131.0), 300, from = 100)
 
         assertEquals(inTown.ids(), placesInCity(elsewhere + inTown).ids())
+    }
+
+    @Test
+    fun `a small town is found by the middle of the map of its only work`() {
+        val inTown = work(1, TOWN, 5)
+        val inTheCapital = work(1, GeoPoint(35.7, 139.7), 50, from = 100)
+        val all = inTheCapital + inTown
+
+        assertEquals("Nothing else tells of the town", inTheCapital.ids(), placesInCity(all).ids())
+        assertEquals(inTown.ids(), placesInCity(all, listOf(opensAt(1, TOWN))).ids())
+    }
+
+    /** The middle of a map may be anywhere: at the one spot somebody looked at last, or out at sea. */
+    @Test
+    fun `the middle of one map alone does not move a city`() {
+        val inTown = work(1, TOWN, 4) + work(2, TOWN, 1)
+        val elsewhere = work(1, GeoPoint(33.0, 129.8), 3, from = 100)
+        val all = inTown + elsewhere
+
+        assertEquals(inTown.ids(), placesInCity(all, listOf(opensAt(1, GeoPoint(33.0, 129.8)))).ids())
+        assertEquals(inTown.ids(), placesInCity(all, listOf(opensAt(1, GeoPoint(30.0, 140.0)), opensAt(2, null))).ids())
     }
 
     /** "北海道" stands among the cities as well. */
@@ -66,6 +89,8 @@ class CityAreaTest {
         val coordinate = GeoPoint(middle.latitude + index % 7 * 0.004, middle.longitude + index % 5 * 0.004)
         DiscoveryPoint(subjectId, "${from + index}", coordinate)
     }
+
+    private fun opensAt(subjectId: Long, center: GeoPoint?) = DiscoverySubject(Anime(subjectId, "Work $subjectId"), center = center)
 
     private fun List<DiscoveryPoint>.ids() = map { it.id }.toSet()
 

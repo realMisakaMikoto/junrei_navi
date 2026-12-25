@@ -609,7 +609,7 @@ class DiscoveryViewModel(
     fun openCity(city: DiscoveryCity) {
         changePanel { it.openHomeOnTop() }
         val current = state.value
-        val places = placesInCity(city.pointIds.mapNotNull(current.pointsById::get))
+        val places = placesInCity(city.pointIds.mapNotNull(current.pointsById::get), current.data.snapshot?.subjects.orEmpty())
         // While only some works are shown, most places of the city are not on the map to be framed.
         if (!current.scope.isLimited) return fitAll(places.mapTo(HashSet()) { it.id })
         if (places.isNotEmpty()) frame(DiscoveryCameraCommand.FitCoordinates(++sequence, places.map { it.coordinate }))
