@@ -13,6 +13,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.After
@@ -89,7 +90,19 @@ class AppImageHttpClientTest {
         server.enqueue(MockResponse().setResponseCode(429))
         server.enqueue(MockResponse().setBody("SYNTHETIC"))
         assertEquals("the copy is used up, and Bangumi can be reached again", 200, codeOf(ON_THE_COPY))
-        assertEquals(listOf(ON_THE_COPY, ON_THE_COPY, AT_BANGUMI), asked(3))
+        server.enqueue(MockResponse().setBody("SYNTHETIC"))
+        assertEquals(200, codeOf(ON_THE_COPY))
+        assertEquals("then it goes first again", listOf(ON_THE_COPY, ON_THE_COPY, AT_BANGUMI, AT_BANGUMI), asked(4))
+    }
+
+    @Test fun aCoverThatBreaksOffOnTheWayComesFromTheCopy() {
+        val cover = "SYNTHETIC".repeat(10_000)
+        server.enqueue(MockResponse().setBody(cover).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+        server.enqueue(MockResponse().setBody(cover))
+
+        val arrived = client.newCall(Request.Builder().url(ON_THE_COPY).build()).execute().use { it.body.string() }
+        assertEquals(cover, arrived)
+        assertEquals(listOf(AT_BANGUMI, ON_THE_COPY), asked(2))
     }
 
     @Test fun beingOfflineOrRefusedByTheCopySaysNothingAboutBangumi() {
