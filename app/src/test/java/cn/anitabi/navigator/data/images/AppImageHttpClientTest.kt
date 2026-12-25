@@ -27,7 +27,7 @@ class AppImageHttpClientTest {
     private val server = MockWebServer()
     private lateinit var client: OkHttpClient
     private val outOfReach = mutableSetOf<String>()
-    private var now = 0L
+    @Volatile private var now = 0L
 
     @Before fun answerForEveryPictureHost() {
         val names = HeldCertificate.Builder().apply { AnitabiImageReference.hosts.forEach(::addSubjectAlternativeName) }.build()
@@ -80,6 +80,18 @@ class AppImageHttpClientTest {
         assertEquals(listOf(ON_THE_COPY, ON_THE_COPY, AT_BANGUMI), asked(3))
     }
 
+    @Test fun whatTheCopyRefusesMeanwhileIsAskedForAtBangumi() {
+        outOfReach += "lain.bgm.tv"
+        server.enqueue(MockResponse().setBody("SYNTHETIC"))
+        assertEquals(200, codeOf(ON_THE_COPY))
+        outOfReach.clear()
+
+        server.enqueue(MockResponse().setResponseCode(429))
+        server.enqueue(MockResponse().setBody("SYNTHETIC"))
+        assertEquals("the copy is used up, and Bangumi can be reached again", 200, codeOf(ON_THE_COPY))
+        assertEquals(listOf(ON_THE_COPY, ON_THE_COPY, AT_BANGUMI), asked(3))
+    }
+
     @Test fun beingOfflineOrRefusedByTheCopySaysNothingAboutBangumi() {
         outOfReach += AnitabiImageReference.hosts
         assertThrows(IOException::class.java) { codeOf(ON_THE_COPY) }
@@ -94,13 +106,21 @@ class AppImageHttpClientTest {
     }
 
     @Test fun aCoverNobodyWaitsForAnyMoreIsNotAskedForAtTheCopy() {
-        server.enqueue(MockResponse().setHeadersDelay(30, TimeUnit.SECONDS))
-        val call = client.newCall(Request.Builder().url(ON_THE_COPY).build())
-        val leaving = thread { server.takeRequest(); call.cancel() }
-
-        assertThrows(IOException::class.java) { call.execute() }
-        leaving.join()
+        scrollPastACover(afterMillis = 2_000)
         assertEquals(1, server.requestCount)
+
+        server.enqueue(MockResponse().setBody("SYNTHETIC"))
+        assertEquals(200, codeOf(ON_THE_COPY))
+        assertEquals("nobody waited for long, so that says nothing", listOf(AT_BANGUMI), asked(1))
+    }
+
+    /** Nobody who scrolls through a list waits until a host is given up. */
+    @Test fun afterALongWaitInVainTheNextCoverIsAskedForAtTheCopy() {
+        scrollPastACover(afterMillis = 4_000)
+
+        server.enqueue(MockResponse().setBody("SYNTHETIC"))
+        assertEquals(200, codeOf(ON_THE_COPY))
+        assertEquals(listOf(ON_THE_COPY), asked(1))
     }
 
     @Test fun noPictureHostCanSendTheAppAnywhereElse() {
@@ -114,6 +134,19 @@ class AppImageHttpClientTest {
                 assertEquals(sources, server.requestCount - before)
             }
         }
+    }
+
+    /** Asks for a cover that does not come, and leaves it after [afterMillis]. */
+    private fun scrollPastACover(afterMillis: Long) {
+        server.enqueue(MockResponse().setHeadersDelay(30, TimeUnit.SECONDS))
+        val call = client.newCall(Request.Builder().url(ON_THE_COPY).build())
+        val leaving = thread {
+            server.takeRequest()
+            now += afterMillis
+            call.cancel()
+        }
+        assertThrows(IOException::class.java) { call.execute() }
+        leaving.join()
     }
 
     private fun codeOf(picture: String): Int = client.newCall(Request.Builder().url(picture).build()).execute().use { it.code }
