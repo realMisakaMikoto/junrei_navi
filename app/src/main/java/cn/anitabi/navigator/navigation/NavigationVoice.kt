@@ -12,14 +12,16 @@ internal class SpokenHints {
     var lastKey: String? = null
         private set
     private var lastText: String? = null
+    private var lastSaidAtMillis = 0L
 
-    /** A turn that has come close is told once more, unless that would be the same words again. */
-    fun isDue(key: String, isOn: Boolean, text: String? = null): Boolean {
+    /** A turn that has come close is told once more, unless the very same words have only just been said. */
+    fun isDue(key: String, isOn: Boolean, nowMillis: Long, text: String? = null): Boolean {
         if (!isOn || key == lastKey) return false
-        val isSameHint = lastKey == null || key == lastKey + NEAR_TURN_MARK
-        val isRepeated = isSameHint && text != null && text == lastText
+        val hasJustComeClose = key == lastKey + NEAR_TURN_MARK && nowMillis - lastSaidAtMillis < JUST_SAID_MILLIS
+        val isRepeated = (lastKey == null || hasJustComeClose) && text != null && text == lastText
         lastKey = key
         lastText = text
+        if (!isRepeated) lastSaidAtMillis = nowMillis
         return !isRepeated
     }
 
@@ -32,6 +34,10 @@ internal class SpokenHints {
     /** The hints are counted anew. One with the very words that were said last is still no news. */
     fun forgetKey() {
         lastKey = null
+    }
+
+    private companion object {
+        const val JUST_SAID_MILLIS = 30_000L
     }
 }
 
@@ -54,8 +60,8 @@ internal class NavigationVoice(
         if (!speech.isReady) return
         val isWanted = isOn()
         if (!isWanted && speech.isSpeaking) speech.stop()
-        if (text == null || !hints.isDue(key, isWanted, text)) return
         val now = clock()
+        if (text == null || !hints.isDue(key, isWanted, now, text)) return
         val isTellingNews = lastNewsAtMillis?.let { now - it < NEWS_MILLIS } == true && speech.isSpeaking
         speech.say(text, id = "navigation-$key", afterwards = isTellingNews)
         lastSpokenAtMillis = now
@@ -65,8 +71,8 @@ internal class NavigationVoice(
     /** Tells everything from the beginning: a trip starts, or it goes on by another road. */
     fun startOver() = hints.forget()
 
-    /** The trip goes on by a new timetable, which often begins with the same ride at another time. */
-    fun takeNewTimetable() = hints.forgetKey()
+    /** The trip goes on by a new timetable or to other places later on, and often with the same ride or street first. */
+    fun takeNewPlan() = hints.forgetKey()
 
     /** Waits until the sentence that was just given is heard, but not for ever. */
     suspend fun letFinish() {

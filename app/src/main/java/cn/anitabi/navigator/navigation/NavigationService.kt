@@ -195,7 +195,7 @@ class NavigationService : Service() {
         val previousReroute = stopGuiding()
         plan = null
         lastSavedProgress = null
-        voice.startOver()
+        if (isSameTrip) voice.takeNewPlan() else voice.startOver()
         refreshLooks = RefreshLooks()
         failedReroute = null
         val pendingSave = progressSaveJob
@@ -530,7 +530,7 @@ class NavigationService : Service() {
         refusedSteps = 0
         lastSavedProgress = newProgress
         // The hints are numbered from the start of a route, so this one has the numbers of the last.
-        if (newPlan.mode == TravelMode.TRANSIT) voice.takeNewTimetable() else voice.startOver()
+        if (newPlan.mode == TravelMode.TRANSIT) voice.takeNewPlan() else voice.startOver()
         processUpdate(engine?.onTick(System.currentTimeMillis()), expectedGeneration)
     }
 

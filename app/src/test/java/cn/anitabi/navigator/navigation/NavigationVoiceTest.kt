@@ -49,13 +49,24 @@ class NavigationVoiceTest {
     }
 
     @Test
-    fun `a turn that has come close is told again only in other words`() {
+    fun `a turn that has just come close is told again only in other words`() {
         voice.speak("沿路步行 55 米左转", "turn 1")
+        now += 5_000
         voice.speak("沿路步行 55 米左转", "turn 1$NEAR_TURN_MARK")
         voice.speak("沿路步行 55 米左转", "turn 2")
+        now += 5_000
         voice.speak("50 米后，左转", "turn 2$NEAR_TURN_MARK")
 
         assertEquals(listOf("沿路步行 55 米左转", "沿路步行 55 米左转", "50 米后，左转"), speech.said)
+    }
+
+    @Test
+    fun `where the words never change they are heard again close by`() {
+        voice.speak("通过人行横道", "step 1")
+        now += 120_000
+        voice.speak("通过人行横道", "step 1$NEAR_TURN_MARK")
+
+        assertEquals(listOf("通过人行横道", "通过人行横道"), speech.said)
     }
 
     @Test
@@ -108,9 +119,9 @@ class NavigationVoiceTest {
     @Test
     fun `a new timetable that begins with the same ride is not read out again`() {
         voice.speak("乘坐 1号线", "NAVIGATING:0:0")
-        voice.takeNewTimetable()
+        voice.takeNewPlan()
         voice.speak("乘坐 1号线", "NAVIGATING:0:0")
-        voice.takeNewTimetable()
+        voice.takeNewPlan()
         voice.speak("乘坐 2号线", "NAVIGATING:0:0")
         voice.speak("准备下车", "ARRIVING:0:0", isNews = true)
 
