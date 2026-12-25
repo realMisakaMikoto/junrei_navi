@@ -24,6 +24,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -159,6 +160,19 @@ class StartedTripTest {
         fixture.repository.delete(requireNotNull(fixture.state.plan).id)
         viewModel.dropPreviewOfStartedTrip()
         assertNull(fixture.state.plan)
+    }
+
+    @Test
+    fun `a preview keeps its way when the storage was too full to begin the trip`() = runTest(dispatcher) {
+        val planned = planned()
+        fixture.dao.failWrites = true
+        runCatching { fixture.repository.save(planned, NavigationProgress(planned.id, state = NavigationState.NAVIGATING)) }
+        fixture.dao.failWrites = false
+        assertTrue("the storage has no way for it any more", fixture.stored(planned.id).routeNeedsRefresh)
+
+        viewModel.dropPreviewOfStartedTrip()
+
+        assertEquals(planned, fixture.state.plan)
     }
 
     @Test

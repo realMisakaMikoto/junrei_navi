@@ -460,12 +460,14 @@ class PlannerViewModel(
 
     /**
      * Once its trip was started or deleted a kept preview is over: opened anew, the planner is for another trip.
-     * One that was ended before its first place is still ahead, along the way it has by now.
+     * One that was ended before its first place is still ahead, along the way it has by now, or along the one
+     * shown when the storage has kept none.
      */
     suspend fun dropPreviewOfStartedTrip() {
         val shown = state.value.plan ?: return
         val ahead = try {
-            repository.get(shown.id)?.takeIf { repository.isUnstarted(shown.id) }?.plan?.takeIf { it.visitsLike(shown) }
+            repository.get(shown.id)?.takeIf { repository.isUnstarted(shown.id) && it.plan.visitsLike(shown) }
+                ?.let { if (it.routeNeedsRefresh) shown else it.plan }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
