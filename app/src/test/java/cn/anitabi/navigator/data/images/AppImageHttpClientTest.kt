@@ -96,6 +96,17 @@ class AppImageHttpClientTest {
         assertEquals("then it goes first again", listOf(ON_THE_COPY, ON_THE_COPY, AT_BANGUMI, AT_BANGUMI), asked(4))
     }
 
+    /** As in a network where Bangumi is blocked, on an afternoon on which the copy is used up. */
+    @Test fun aCoverThatNeitherOfThemGivesIsRefusedWhoeverGoesFirst() {
+        outOfReach += "lain.bgm.tv"
+        silenceMillis = 5_000
+        repeat(2) { server.enqueue(MockResponse().setResponseCode(429).setBody("SYNTHETIC")) }
+
+        assertEquals("Bangumi goes first", 429, codeOf(ON_THE_COPY))
+        assertEquals("the copy goes first", 429, codeOf(ON_THE_COPY))
+        assertEquals("so a lost connection is not what they are taken for", listOf(ON_THE_COPY, ON_THE_COPY), asked(2))
+    }
+
     @Test fun aCoverThatBreaksOffOnTheWayComesFromTheCopy() {
         assertWholeAfterBreakingOff()
         assertEquals(listOf(AT_BANGUMI, ON_THE_COPY), asked(2))
