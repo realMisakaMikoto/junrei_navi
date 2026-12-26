@@ -13,13 +13,15 @@ enum class TerritoryRegion {
     OTHER,
 }
 
-/** Who planned a route. The app draws every route on its one WGS-84 map. */
+/**
+ * Who planned a route, or whose rules a trip follows. The app draws every route on its one WGS-84 map.
+ */
 @Serializable
 enum class MapProvider {
     GOOGLE,
     AMAP,
 
-    /** Japanese public transport, planned by Transitous. */
+    /** Japanese public transport. Transitous plans it, or Google where the official server asks it. */
     TRANSITOUS,
 }
 
@@ -42,9 +44,11 @@ val TerritoryRegion.mapProvider: MapProvider
 
 
 /**
- * Every leg of a trip comes from the trip's provider, except that a Transitous trip walks the
- * stretches Transitous has no ride for on Google walking routes.
+ * Every leg of a trip comes from the trip's provider, except that Google may have planned any ride or
+ * walk of a trip on Japanese public transport.
  */
 fun TourPlan.acceptsLegProvider(leg: TourLeg): Boolean =
     leg.provider == mapProvider ||
-        (mapProvider == MapProvider.TRANSITOUS && leg.provider == MapProvider.GOOGLE && leg.mode == TravelMode.WALK)
+        (mapProvider == MapProvider.TRANSITOUS && leg.provider == MapProvider.GOOGLE && leg.mode in PUBLIC_TRANSPORT_MODES)
+
+private val PUBLIC_TRANSPORT_MODES = setOf(TravelMode.TRANSIT, TravelMode.WALK)

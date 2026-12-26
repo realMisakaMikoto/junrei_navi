@@ -23,6 +23,10 @@
     {
       "hostname": "api.transitous.org",
       "purpose": "Transitous public transit plans for Japan (v3)"
+    },
+    {
+      "hostname": "www.google.com",
+      "purpose": "Google Maps web directions: Japanese transit, and roads when Google Routes cannot answer (v3)"
     }
   ]
 }

@@ -12,6 +12,17 @@ export function haversineMeters(a: Coordinate, b: Coordinate): number {
   return 2 * EARTH_RADIUS_METERS * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+/** The length of a shape, from its first point to its last. */
+export function pathMeters(points: readonly Coordinate[]): number {
+  let total = 0;
+  for (let index = 1; index < points.length; index += 1) {
+    const previous = points[index - 1];
+    const current = points[index];
+    if (previous !== undefined && current !== undefined) total += haversineMeters(previous, current);
+  }
+  return total;
+}
+
 function toRadians(degrees: number): number {
   return (degrees * Math.PI) / 180;
 }

@@ -514,7 +514,8 @@ fun MapProvider.routeAttribution(): List<String> = when (this) {
     MapProvider.TRANSITOUS -> listOf(TRANSITOUS_SOURCE, TRANSITOUS_ATTRIBUTION)
 }
 
-const val GOOGLE_ROUTES_SOURCE = "Google Routes API"
+/** The server asks Google in more than one way and does not say which, so only Google is named. */
+const val GOOGLE_ROUTES_SOURCE = "Google Maps"
 const val AMAP_WEB_SERVICE_SOURCE = "AMap Web Service"
 
 /** The pace of AMap's own walking routes. */

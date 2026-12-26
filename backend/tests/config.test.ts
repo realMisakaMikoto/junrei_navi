@@ -54,6 +54,25 @@ test("invalid release time and prerelease minimum version fail closed", () => {
   }
 });
 
+test("the web source and the estimated matrix are off unless each is switched on", () => {
+  const fixture = environmentFixture();
+  try {
+    for (const value of [undefined, "", "0", "true"]) {
+      fixture.environment["ANITABI_WEB_GOOGLE_ENABLED"] = value;
+      fixture.environment["ANITABI_MATRIX_ESTIMATE_ENABLED"] = value;
+      assert.equal(loadConfig(fixture.environment).webGoogleEnabled, false);
+      assert.equal(loadConfig(fixture.environment).matrixEstimateEnabled, false);
+    }
+    fixture.environment["ANITABI_WEB_GOOGLE_ENABLED"] = "1";
+    assert.equal(loadConfig(fixture.environment).webGoogleEnabled, true);
+    assert.equal(loadConfig(fixture.environment).matrixEstimateEnabled, false);
+    fixture.environment["ANITABI_MATRIX_ESTIMATE_ENABLED"] = "1";
+    assert.equal(loadConfig(fixture.environment).matrixEstimateEnabled, true);
+  } finally {
+    fixture.close();
+  }
+});
+
 test("Transitous is opt-in with a descriptive User-Agent and a positive daily ceiling", () => {
   const fixture = environmentFixture();
   try {

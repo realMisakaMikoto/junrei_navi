@@ -99,6 +99,16 @@ class OwnServerRoutesApiTest {
     }
 
     @Test
+    fun `only the official server is offered Japanese trips planned by Google`() {
+        server.enqueue(MockResponse().setBody(ROUTE))
+        askRoute()
+        assertNull(server.takeRequest().getHeader("X-Anitabi-Google-Transit"))
+        server.enqueue(MockResponse().setBody(ROUTE.replace("TRANSITOUS", "GOOGLE")))
+        val failure = assertThrows(ApiException.OwnServer::class.java) { askRoute() }
+        assertEquals(OwnServerProblem.NOT_WORKING, failure.problem)
+    }
+
+    @Test
     fun `the official client names no provider`() {
         server.enqueue(MockResponse().setBody(ROUTE))
         askRoute(routes = client(token = "official", declaresProvider = false))
