@@ -1,6 +1,15 @@
+import type { StandInEvent } from "./routing/v3.js";
+import type { SourceTrouble } from "./web/source-guard.js";
+
 export type SafeLogEvent = Readonly<{
   level: "info" | "warn" | "error";
-  event: "request_complete" | "startup" | "shutdown" | "google_cache_unavailable";
+  event:
+    | "request_complete"
+    | "startup"
+    | "shutdown"
+    | "google_cache_unavailable"
+    | StandInEvent
+    | `google_web_${SourceTrouble}`;
   endpoint?: string;
   statusCode?: number;
   latencyBucket?: LatencyBucket;

@@ -1,6 +1,7 @@
 import type { Coordinate, NormalizedMatrixElement, RoadMode } from "../contract.js";
 import { ApiError } from "../errors.js";
 import { haversineMeters } from "../geo/distance.js";
+import { estimatedStretch, stretchAtPace, type Stretch } from "../geo/pace.js";
 import { mapWithConcurrency } from "../upstream/http.js";
 import { formatCoordinatePair, optionalAmapNumber, requireRecord } from "./values.js";
 
@@ -10,9 +11,6 @@ const DRIVING_DISTANCE_TYPE = "1";
 const WALKING_DISTANCE_TYPE = "3";
 /** AMap measures walks up to 5 km only; the margin keeps a pair near the limit out of a failing call. */
 const MAX_MEASURED_WALK_METERS = 4_500;
-/** How much longer streets are than the straight line, where AMap gives no length. */
-const DETOUR_FACTOR = 1.3;
-const METERS_PER_SECOND = { WALK: 1.25, BICYCLE: 4.2 } as const;
 
 export type AmapGetJson = (
   endpoint: string,
@@ -21,7 +19,6 @@ export type AmapGetJson = (
 
 type OnFootMode = Exclude<RoadMode, "DRIVE">;
 type IndexedCoordinate = Readonly<{ coordinate: Coordinate; index: number }>;
-type Stretch = Readonly<{ distanceMeters: number; durationSeconds: number }>;
 
 /** One distance call per destination, because AMap measures many origins to one destination. */
 export async function drivingMatrix(
@@ -90,21 +87,11 @@ function onFootStretch(
   measured: Record<string, unknown> | undefined,
 ): Stretch {
   const measuredMeters = positiveNumber(measured?.["distance"]);
-  if (measuredMeters === undefined) {
-    const estimatedMeters = haversineMeters(origin.coordinate, destination.coordinate) * DETOUR_FACTOR;
-    return stretchAtPace(estimatedMeters, mode);
-  }
+  if (measuredMeters === undefined) return estimatedStretch(origin.coordinate, destination.coordinate, mode);
   const measuredSeconds = mode === "WALK" ? positiveNumber(measured?.["duration"]) : undefined;
   return measuredSeconds === undefined
     ? stretchAtPace(measuredMeters, mode)
     : { distanceMeters: measuredMeters, durationSeconds: measuredSeconds };
-}
-
-function stretchAtPace(meters: number, mode: OnFootMode): Stretch {
-  return {
-    distanceMeters: Math.round(meters),
-    durationSeconds: Math.round(meters / METERS_PER_SECOND[mode]),
-  };
 }
 
 /** AMap reports a pair it cannot measure in several shapes; none of them is a positive number. */

@@ -79,6 +79,18 @@ class RouteCreditTest {
     }
 
     @Test
+    fun `Transitous is not named for rides that Google planned`() {
+        val byGoogle = ride().copy(provider = MapProvider.GOOGLE)
+        val walk = fixtures.walk(to = fixtures.b).copy(provider = MapProvider.GOOGLE)
+        assertEquals(listOf(NavigationCopy.SOURCE_GOOGLE), credits(transitousTrip(byGoogle, walk)))
+        assertEquals(
+            "each planned a ride, and the order of the rides does not matter",
+            transitous + NavigationCopy.SOURCE_GOOGLE,
+            credits(transitousTrip(byGoogle, ride())),
+        )
+    }
+
+    @Test
     fun `a transit trip that is only walked names who planned the walk`() {
         val walk = fixtures.walk(to = fixtures.a).copy(provider = MapProvider.GOOGLE)
         assertEquals(listOf(NavigationCopy.SOURCE_GOOGLE), credits(transitousTrip(walk)))

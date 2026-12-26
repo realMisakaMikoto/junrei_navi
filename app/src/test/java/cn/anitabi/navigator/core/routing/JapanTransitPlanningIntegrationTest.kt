@@ -68,10 +68,26 @@ class JapanTransitPlanningIntegrationTest {
     }
 
     @Test
+    fun `rides from Google and from Transitous go together in one trip`() = runBlocking {
+        val transit = CountingTransitProvider { from, to ->
+            if (TourOptimizer.haversineMeters(from, to) < SHORT_WALK_METERS) googleRide(from, to) else null
+        }
+        val planner = TourPlanner(CountingRoadProvider(), transit, classifyRegion = ::regionByLongitude)
+        val points = listOf(point("station", 35.6762, 139.6503), point("next", 35.6790, 139.6503))
+
+        val plan = planner.planTransit(transitRequest(points = points, start = GeoPoint(35.6, 139.6917)))
+
+        assertEquals(MapProvider.TRANSITOUS, plan.mapProvider)
+        assertEquals(listOf(MapProvider.TRANSITOUS, MapProvider.GOOGLE), plan.legs.map(TourLeg::provider))
+        assertTrue(plan.legs.all { it.mode == TravelMode.TRANSIT })
+        assertTrue(plan.legs.all(plan::acceptsLegProvider))
+    }
+
+    @Test
     fun `a ride or a walk from a provider that does not belong to the trip is refused`() {
         val points = listOf(point("station", 35.6762, 139.6503), point("next", 35.6790, 139.6503))
         val answers = listOf<(GeoPoint, GeoPoint) -> TourLeg?>(
-            { from, to -> servedWalk(from, to, MapProvider.GOOGLE).copy(mode = TravelMode.TRANSIT) },
+            { from, to -> servedWalk(from, to, MapProvider.AMAP).copy(mode = TravelMode.TRANSIT) },
             { from, to -> servedWalk(from, to, MapProvider.AMAP) },
         )
         answers.forEach { answer ->
@@ -83,6 +99,9 @@ class JapanTransitPlanningIntegrationTest {
             }
         }
     }
+
+    private fun googleRide(from: GeoPoint, to: GeoPoint) =
+        servedWalk(from, to, MapProvider.GOOGLE).copy(mode = TravelMode.TRANSIT)
 
     private fun servedWalk(from: GeoPoint, to: GeoPoint, provider: MapProvider) = TourLeg(
         from = from,

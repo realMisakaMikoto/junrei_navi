@@ -765,9 +765,8 @@ class TourPlanner(
         } else {
             provider.journey(from, to, query)
         }
-        // The routes API may answer with the walk instead, which can come from another provider.
-        val isWalk = journey.legs.all { it.mode == TravelMode.WALK }
-        val acceptedContexts = listOfNotNull(routingContext, routingContext.walkingContext().takeIf { isWalk })
+        // Google may have planned the ride in Japan, or the walk that stands in for one.
+        val acceptedContexts = setOf(routingContext, routingContext.walkingContext())
         if (
             acceptedContexts.none { accepted ->
                 journey.legs.all {

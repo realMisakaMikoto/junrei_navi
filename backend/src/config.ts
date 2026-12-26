@@ -48,6 +48,10 @@ export type RuntimeConfig = Readonly<{
   googleLimits: QuotaLimits;
   /** How long a shared Google road answer is kept; 0 turns the cache off. */
   googleCacheDays: number;
+  /** Whether the interface behind the Google Maps page may be asked; off unless switched on. */
+  webGoogleEnabled: boolean;
+  /** Whether a matrix that cannot be measured is estimated; off unless switched on. */
+  matrixEstimateEnabled: boolean;
 }>;
 
 export function loadConfig(environment: NodeJS.ProcessEnv = process.env): RuntimeConfig {
@@ -104,6 +108,8 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): Runtim
     ...(transitous === undefined ? {} : { transitous }),
     googleLimits,
     googleCacheDays,
+    webGoogleEnabled: environment["ANITABI_WEB_GOOGLE_ENABLED"] === "1",
+    matrixEstimateEnabled: environment["ANITABI_MATRIX_ESTIMATE_ENABLED"] === "1",
   };
 }
 

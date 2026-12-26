@@ -94,7 +94,7 @@ class BackendApiV3Test {
     fun `v3 route refuses a provider other than the one the trip expects`() {
         server.enqueue(
             MockResponse().setBody(
-                """{"distanceMeters":1000,"durationSeconds":600,"legs":[],"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}""",
+                """{"distanceMeters":1000,"durationSeconds":600,"legs":[],"provider":"AMAP","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}""",
             ),
         )
 
@@ -285,7 +285,41 @@ class BackendApiV3Test {
         assertEquals(MapProvider.GOOGLE, walk.provider)
 
         assertInvalidTransit(routeBody(provider = "TRANSITOUS", servedMode = "WALK"), MapProvider.GOOGLE)
-        assertInvalidTransit(routeBody(provider = "GOOGLE"), MapProvider.GOOGLE)
+    }
+
+    @Test
+    fun `the official server may have Google plan a trip within Japan`() = runBlocking {
+        for (provider in listOf(MapProvider.GOOGLE, MapProvider.TRANSITOUS)) {
+            server.enqueue(MockResponse().setBody(routeBody(provider = provider.name)))
+            val answer = transitRoute(walkFallbackProvider = MapProvider.GOOGLE)
+            assertEquals(provider, answer.provider)
+            assertFalse("a ride is not a walk", answer.walkFallback)
+            assertEquals("1", server.takeRequest().getHeader(BackendApi.GOOGLE_TRANSIT_HEADER))
+        }
+        assertInvalidTransit(routeBody(provider = "AMAP"), MapProvider.GOOGLE)
+    }
+
+    @Test
+    fun `nothing else than a trip within Japan may change its provider`() {
+        val requests = listOf(
+            Triple(TravelMode.TRANSIT, MapProvider.GOOGLE, "TRANSITOUS"),
+            Triple(TravelMode.TRANSIT, MapProvider.AMAP, "GOOGLE"),
+            Triple(TravelMode.WALK, MapProvider.AMAP, "GOOGLE"),
+        )
+        requests.forEach { (mode, expected, answered) ->
+            server.enqueue(MockResponse().setBody(routeBody(provider = answered)))
+            assertThrows(ApiException.InvalidResponse::class.java) {
+                runBlocking {
+                    api.route(
+                        mode = mode,
+                        locations = points(),
+                        expectedProvider = expected,
+                        expectedCoordinateSystem = CoordinateSystem.WGS84,
+                    )
+                }
+            }
+            assertNull(server.takeRequest().getHeader(BackendApi.GOOGLE_TRANSIT_HEADER))
+        }
     }
 
     @Test

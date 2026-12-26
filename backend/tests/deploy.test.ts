@@ -27,6 +27,7 @@ test("the deployment egress inventory is an exact default-deny HTTPS host allowl
       "oauth2.googleapis.com",
       "restapi.amap.com",
       "routes.googleapis.com",
+      "www.google.com",
       "www.googleapis.com",
     ],
   );

@@ -9,7 +9,7 @@ import type {
   TransitTravelMode,
 } from "../contract.js";
 import { ApiError } from "../errors.js";
-import { haversineMeters } from "../geo/distance.js";
+import { haversineMeters, pathMeters } from "../geo/distance.js";
 import { CLIENT_POLYLINE_PRECISION, decodePolyline, encodePolyline } from "../geo/polyline.js";
 import {
   AsyncSemaphore,
@@ -17,7 +17,7 @@ import {
   readBoundedJson,
   SlidingWindowStartLimiter,
 } from "../upstream/http.js";
-import { pathMeters, stopsInsteadOfShape } from "./ride-shape.js";
+import { stopsInsteadOfShape } from "./ride-shape.js";
 
 export const TRANSITOUS_PLAN_URL = "https://api.transitous.org/api/v6/plan";
 export const TRANSITOUS_ATTRIBUTION = "Transitous · https://transitous.org";

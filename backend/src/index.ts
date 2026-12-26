@@ -18,6 +18,8 @@ import { CachedGoogleRoutes } from "./routing/google-cache.js";
 import { V2RoutingService } from "./routing/service.js";
 import { V3RoutingService } from "./routing/v3.js";
 import { TransitousClient } from "./transitous/routes.js";
+import { GoogleWebClient } from "./web/google.js";
+import { SourceGuard } from "./web/source-guard.js";
 
 const logger = new JsonSafeLogger();
 const config = loadConfig();
@@ -66,6 +68,9 @@ try {
   const v3Routing = routing === undefined ? undefined : new V3RoutingService({
     v2: routing,
     ...(transitous === undefined ? {} : { transitous }),
+    ...(config.webGoogleEnabled ? { googleWeb: createGoogleWeb() } : {}),
+    estimatesMatrix: config.matrixEstimateEnabled,
+    onStandIn: (event) => logger.write({ level: "info", event }),
   });
   const app = buildApp({
     auth: new FirebaseJwtVerifier(config.projectId),
@@ -127,6 +132,14 @@ function openAnswerStore(path: string, days: number): SqliteAnswerStore | undefi
     reportCacheUnavailable();
     return undefined;
   }
+}
+
+function createGoogleWeb(): GoogleWebClient {
+  return new GoogleWebClient({
+    guard: new SourceGuard({
+      onTrouble: (trouble) => logger.write({ level: "warn", event: `google_web_${trouble}` }),
+    }),
+  });
 }
 
 function reportCacheUnavailable(): void {

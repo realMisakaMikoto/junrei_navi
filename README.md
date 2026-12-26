@@ -6,16 +6,17 @@
 
 ## 下载
 
-- [v0.5.2](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.2)（当前版本）：全球一张 Mapbox 地图，中国境内不偏移；驾车、骑行、步行和公交都在应用里导航，包括日本的公交。本版修好几种会漏提示掉头的情况，坐完车接着走时的剩余距离也不再算错；连不上 Bangumi 时，其他封面不再跟着变慢。
+- [v0.5.3](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.3)（当前版本）：全球一张 Mapbox 地图，中国境内不偏移；驾车、骑行、步行和公交都在应用里导航，包括日本的公交。本版优化路线规划，日本的公交也可以由 Google Maps 规划。
+- [v0.5.2](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.2)：修好几种会漏提示掉头的情况，坐完车接着走时的剩余距离也不再算错；连不上 Bangumi 时，其他封面不再跟着变慢。
 - [v0.5.1](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.1)：把应用从头到尾用了一遍，修好公交时间差一小时、不给通知就不能导航等问题，也理顺了搜索、规划、导航和行程管理里别扭的地方。
 - [历史版本](https://github.com/realMisakaMikoto/junrei_navi/releases)
 - 支持 Android 8.0（API 26）及以上，需要 OpenGL ES 3.0。
 
-下载 `anitabi-v0.5.2.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.5.2 (22)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会在应用里重新规划路线。
+下载 `anitabi-v0.5.3.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.5.3 (23)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会在应用里重新规划路线。
 
 从 v0.4.2 起，应用打开时会自己检查 GitHub 上的新版本，下载并核对无误后交给系统安装，你只需在系统弹窗里点“更新”（第一次还要允许本应用安装应用）。已经装了 v0.4.2 或更高版本的手机会自己更新到这一版。v0.4.1 及更早的版本没有这个功能，需要像上面这样手动安装一次。
 
-变化与已知限制见 [v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
+变化与已知限制见 [v0.5.3](docs/RELEASE_NOTES_v0.5.3.md)、[v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
 
 ## 地图和导航
 
@@ -26,7 +27,7 @@
 | 行程地区 | 驾车、骑行、步行 | 公交 |
 | --- | --- | --- |
 | 中国大陆及中国官方地图专用区域 | 高德路线 | 高德公交 |
-| 日本 | Google Routes | Transitous |
+| 日本 | Google Routes | Transitous；用官方服务器时也可能是 Google Maps |
 | 港澳台及其他地区 | Google Routes | Google Routes |
 
 导航默认都在应用内完成，不需要跳转高德地图或 Google 地图。道路模式在屏幕顶部显示转向箭头和距离并播报，地图跟着人走，偏离路线后会自动重算；公交模式按站点、换乘和时刻显示时间线，在路上可以随时刷新后续公交。高德返回的 GCJ-02 坐标会先换算成 WGS-84 再使用。
@@ -39,7 +40,7 @@ Android 和官方后端用同一版本的地区数据判断，判不了区、数
 
 ## 路线服务
 
-“设置 → 路线服务”决定路线向谁查。三种方式用的都是上表里的提供方，功能相同。
+“设置 → 路线服务”决定路线向谁查。三种方式用的都是上表里的提供方，功能相同，只有日本的公交在后两种方式里一直由 Transitous 规划。
 
 | 选项 | 路线从哪来 | 要填什么 | 额度 |
 | --- | --- | --- | --- |
@@ -59,7 +60,7 @@ Android 和官方后端用同一版本的地区数据判断，判不了区、数
 - 调整没走完的后续地点，保存顺序、完成状态和导航进度。
 - 停下的行程可以接着走，走完的可以再走一次，不要的可以删除。
 - 应用内语音导航，锁屏和切到后台时用前台通知继续；可以静音，可以手动确认到达，到站后随时可以去下一站。
-- 某家路线服务暂时不可用时会直接报错并保留行程，不换用别家路线，也不编造路线详情；这时可以改用外部地图逐段导航。
+- 某家路线服务暂时不可用时会直接报错并保留行程，不换用别家路线，也不编造路线详情，只有日本的公交可能由 Google Maps 或 Transitous 规划，并照实标注；这时可以改用外部地图逐段导航。
 
 总行程没有产品层面的点数上限，但受单次请求限制、设备资源和项目共享额度影响。
 

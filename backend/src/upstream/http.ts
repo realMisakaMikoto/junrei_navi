@@ -4,6 +4,16 @@ const RATE_WINDOW_MILLIS = 1_000;
 
 /** Reads a JSON body without ever buffering more than `maxBytes`. */
 export async function readBoundedJson(response: Response, maxBytes: number): Promise<unknown> {
+  const text = await readBoundedText(response, maxBytes);
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new ApiError("UPSTREAM_UNAVAILABLE");
+  }
+}
+
+/** Reads a UTF-8 body without ever buffering more than `maxBytes`. */
+export async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
   const contentLength = response.headers.get("content-length");
   if (contentLength !== null) {
     if (!/^\d+$/.test(contentLength) || Number(contentLength) > maxBytes) {
@@ -32,8 +42,7 @@ export async function readBoundedJson(response: Response, maxBytes: number): Pro
       bytes.set(chunk, offset);
       offset += chunk.byteLength;
     }
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    return JSON.parse(text) as unknown;
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch (error) {
     if (error instanceof ApiError) throw error;
     throw new ApiError("UPSTREAM_UNAVAILABLE");

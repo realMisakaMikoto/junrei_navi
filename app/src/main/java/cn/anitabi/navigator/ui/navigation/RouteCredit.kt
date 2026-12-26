@@ -50,14 +50,16 @@ private val LINK_ICON = 16.dp
 internal data class RouteCredit(val text: String, val url: String? = null)
 
 /**
- * Everybody the route shown comes from, each named once. Transitous plans the rides from open
- * timetables and OpenStreetMap; Google may have planned the walks that join them.
+ * Everybody the route shown comes from, each named once, the trip's own provider first. Transitous
+ * plans rides in Japan from open timetables and OpenStreetMap; Google may have planned some of them,
+ * all of them, or only the walks that join them.
  */
 internal fun routeCredits(plan: TourPlan): List<RouteCredit> {
     plan.externalMap?.let { return listOf(RouteCredit(ExternalMapCopy.plannedBy(it))) }
     if (plan.isWalkedTransit) return creditsOf(plan.routeProvider)
-    val joinsWalks = plan.legs.any { it.provider == MapProvider.GOOGLE && it.from != it.to }
-    return (creditsOf(plan.mapProvider) + if (joinsWalks) creditsOf(MapProvider.GOOGLE) else emptyList()).distinct()
+    val planners = plan.legs.filter { it.from != it.to }.mapTo(mutableSetOf()) { it.provider }
+    if (planners.isEmpty()) return creditsOf(plan.mapProvider)
+    return planners.sortedByDescending { it == plan.mapProvider }.flatMap(::creditsOf)
 }
 
 private fun creditsOf(provider: MapProvider): List<RouteCredit> = when (provider) {

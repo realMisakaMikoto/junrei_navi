@@ -26,8 +26,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Client for the backend's v3 routing contract: every shape comes back in WGS-84 and Japanese transit
- * is planned by Transitous. The official server picks the provider from the coordinates itself. A
- * user's own server has no region data and is told instead, which is what [declaresProvider] is for.
+ * is planned by Transitous, or by Google where the official server can ask it. That server picks the
+ * provider from the coordinates itself. A user's own server has no region data and is told instead,
+ * which is what [declaresProvider] is for.
  */
 class BackendApi(
     private val httpClient: ApiHttpClient,
@@ -83,7 +84,7 @@ class BackendApi(
             provider = response.provider,
             coordinateSystem = response.coordinateSystem,
             responseRegionDataVersion = response.regionDataVersion,
-            expectedProvider = expectedProvider,
+            acceptedProviders = setOf(expectedProvider),
             expectedCoordinateSystem = expectedCoordinateSystem,
         )
         return BackendMatrixResponse(
@@ -132,6 +133,9 @@ class BackendApi(
         require(mode == TravelMode.TRANSIT || walkFallbackProvider == null) {
             "Only a transit route can be answered with a walk"
         }
+        // The official server may have Google plan a trip within Japan, and names whoever did.
+        val takesGoogleTransit = mode == TravelMode.TRANSIT &&
+            expectedProvider == MapProvider.TRANSITOUS && !declaresProvider
         val response = post(
             path = contractPath("route"),
             body = BackendRouteRequest(
@@ -150,7 +154,8 @@ class BackendApi(
             serializer = BackendRouteRequest.serializer(),
             deserializer = BackendRouteWireResponse.serializer(),
             extraHeaders = providerHeader(expectedProvider) +
-                if (walkFallbackProvider == null) emptyMap() else mapOf(WALK_FALLBACK_HEADER to "1"),
+                (if (walkFallbackProvider == null) emptyMap() else mapOf(WALK_FALLBACK_HEADER to "1")) +
+                if (takesGoogleTransit) mapOf(GOOGLE_TRANSIT_HEADER to "1") else emptyMap(),
             asked = expectedProvider.takeIf { walkFallbackProvider == null || walkFallbackProvider == it },
         )
         val walkFallback = isServedWalk(response.servedMode, walkFallbackProvider)
@@ -158,7 +163,11 @@ class BackendApi(
             provider = response.provider,
             coordinateSystem = response.coordinateSystem,
             responseRegionDataVersion = response.regionDataVersion,
-            expectedProvider = walkFallbackProvider?.takeIf { walkFallback } ?: expectedProvider,
+            acceptedProviders = when {
+                walkFallback -> setOfNotNull(walkFallbackProvider)
+                takesGoogleTransit -> setOf(expectedProvider, MapProvider.GOOGLE)
+                else -> setOf(expectedProvider)
+            },
             expectedCoordinateSystem = expectedCoordinateSystem,
         )
         return BackendRouteResponse(
@@ -355,6 +364,9 @@ class BackendApi(
         /** Asks for the walk in the same answer when there is no ride. Older servers ignore it. */
         internal const val WALK_FALLBACK_HEADER = "X-Anitabi-Walk-Fallback"
 
+        /** Says that Google may plan a trip within Japan as well. Older servers ignore it. */
+        internal const val GOOGLE_TRANSIT_HEADER = "X-Anitabi-Google-Transit"
+
         /** Names the provider for a user's own server. The official one does not read it. */
         internal const val PROVIDER_HEADER = "X-Anitabi-Provider"
         private const val SERVED_MODE_WALK = "WALK"
@@ -367,13 +379,13 @@ class BackendApi(
         provider: MapProvider?,
         coordinateSystem: CoordinateSystem?,
         responseRegionDataVersion: String?,
-        expectedProvider: MapProvider,
+        acceptedProviders: Set<MapProvider>,
         expectedCoordinateSystem: CoordinateSystem,
     ): ResolvedBackendMetadata {
         val expectedVersion = regionDataVersion()?.takeIf(String::isNotBlank)
             ?: throw ApiException.RegionDataOutdated()
         if (
-            provider != expectedProvider ||
+            provider !in acceptedProviders ||
             coordinateSystem != expectedCoordinateSystem ||
             responseRegionDataVersion != expectedVersion
         ) {
