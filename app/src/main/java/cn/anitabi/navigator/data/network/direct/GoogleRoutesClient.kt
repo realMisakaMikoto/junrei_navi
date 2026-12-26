@@ -109,6 +109,8 @@ internal class GoogleRoutesClient(
             "routes.legs.steps.transitDetails.localizedValues.arrivalTime.timeZone",
             "routes.legs.steps.transitDetails.transitLine.name",
             "routes.legs.steps.transitDetails.transitLine.nameShort",
+            "routes.legs.steps.transitDetails.transitLine.color",
+            "routes.legs.steps.transitDetails.transitLine.textColor",
             "routes.legs.steps.transitDetails.transitLine.vehicle.name.text",
             "routes.legs.steps.transitDetails.transitLine.vehicle.type",
             "routes.legs.steps.transitDetails.headsign",

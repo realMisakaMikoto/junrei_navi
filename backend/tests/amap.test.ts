@@ -379,6 +379,28 @@ test("transit reverse-geocodes cities, maps departure strategy, and merges norma
   assert.equal(JSON.stringify(route).includes("must-not-pass-through"), false);
 });
 
+test("the kind of a ride is told as far as AMap says it", async () => {
+  const kinds: [string, string | undefined][] = [
+    ["地铁线路", "SUBWAY"], ["轻轨线路", "LIGHT_RAIL"], ["磁悬浮列车", "LIGHT_RAIL"], ["有轨电车", "TRAM"],
+    ["无轨电车", undefined], ["普通公交线路", "BUS"],
+  ];
+  for (const [type, vehicleType] of kinds) {
+    const client = new AmapRoutesClient({
+      apiKey: TEST_KEY,
+      signingSecret: TEST_SECRET,
+      fetch: async (input) => {
+        const url = new URL(String(input));
+        const endpoint = fixedEndpoint(url);
+        if (endpoint === AMAP_CONVERT_URL) return conversionResponse(url);
+        if (endpoint === AMAP_REVERSE_GEOCODE_URL) return amapJson({ regeocode: { addressComponent: { adcode: "110000" } } });
+        return transitResponse(type);
+      },
+    });
+    const route = await client.route({ mode: "TRANSIT", locations: syntheticCoordinates(2) });
+    assert.equal(route.legs[0]?.steps[1]?.transit?.vehicleType, vehicleType, type);
+  }
+});
+
 test("transit NOW uses the injected clock and unsupported arrival/filter semantics fail before fetch", async () => {
   const coordinates = syntheticCoordinates(2);
   let transitUrl: URL | undefined;
@@ -593,7 +615,7 @@ function bicycleResponse(): Response {
   });
 }
 
-function transitResponse(): Response {
+function transitResponse(type = "普通公交线路"): Response {
   return amapJson({
     route: {
       transits: [{
@@ -610,7 +632,7 @@ function transitResponse(): Response {
           bus: {
             buslines: [{
               name: "Synthetic Line",
-              type: "普通公交线路",
+              type,
               distance: "900",
               cost: { duration: "480" },
               polyline: { polyline: "110.0001,30.0001;110.001,30.001" },

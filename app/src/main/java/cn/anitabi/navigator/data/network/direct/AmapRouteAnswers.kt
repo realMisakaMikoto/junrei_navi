@@ -155,7 +155,9 @@ private fun JsonElement?.stopName(): String? = objectOrNull()?.get("name").label
 
 private fun amapVehicleType(type: String): String? = when {
     "地铁" in type -> "SUBWAY"
-    "轻轨" in type -> "LIGHT_RAIL"
+    // Not 电车 alone: a 无轨电车 is a bus with wires above it.
+    "有轨电车" in type -> "TRAM"
+    "轻轨" in type || "磁悬浮" in type -> "LIGHT_RAIL"
     "铁路" in type || "火车" in type || "高铁" in type -> "TRAIN"
     "公交" in type || "巴士" in type || type.contains("bus", ignoreCase = true) -> "BUS"
     else -> null

@@ -21,15 +21,9 @@ import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,7 +50,6 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.design.rememberLast
 import cn.anitabi.navigator.ui.map.FRAME_MARGIN
-import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 import kotlinx.coroutines.delay
 
@@ -66,48 +59,6 @@ class GuidanceSettings(
     val isHeadingUp: Boolean = true,
     val onVoiceChange: (Boolean) -> Unit = {},
     val onHeadingUpChange: (Boolean) -> Unit = {},
-)
-
-/** What the map under guidance looks at, and how it is turned. */
-@Stable
-internal class GuidanceMapState(private val initial: GuidanceView, view: GuidanceView = initial) {
-    var view by mutableStateOf(view)
-    var bearing by mutableFloatStateOf(0f)
-
-    /** How often [showOverview] was asked for. */
-    var overviewRequest by mutableIntStateOf(0)
-        private set
-
-    /** The map is neither on the user nor where the screen had put it. */
-    val isAway: Boolean get() = view != GuidanceView.FOLLOW && view != initial
-
-    /** Shows the whole way, also when the map is on it already: the user may have walked out of it since. */
-    fun showOverview() {
-        view = GuidanceView.OVERVIEW
-        overviewRequest++
-    }
-}
-
-/**
- * How the map is looked at in one part of the trip. It begins as suits that part, and what the user
- * has made of it stays until the next one, also when the phone is turned.
- */
-@Composable
-internal fun rememberGuidanceMap(planId: String, kind: NavigationKind, isInHand: Boolean): GuidanceMapState {
-    val part = "$planId ${kind.key} $isInHand"
-    val initial = initialView(kind, isInHand)
-    return rememberSaveable(part, saver = guidanceMapSaver(part, initial)) { GuidanceMapState(initial) }
-}
-
-/**
- * Saves the view together with the [part] of the trip and brings it back for that part alone: the trip
- * goes on while the screen is away, and the next part may have begun in the meantime.
- */
-internal fun guidanceMapSaver(part: String, initial: GuidanceView): Saver<GuidanceMapState, Any> = listSaver(
-    save = { listOf(part, it.view.name) },
-    restore = { (savedPart, savedView) ->
-        GuidanceView.entries.firstOrNull { it.name == savedView && savedPart == part }?.let { GuidanceMapState(initial, it) }
-    },
 )
 
 /** Kept clear around floating things inside the part that moves, so their shadow moves with them. */
@@ -154,7 +105,8 @@ internal fun BoxScope.NavigationOverlay(
     onBannerHeight: (Dp) -> Unit,
 ) {
     val isAfloat = wide || !insets.expanded
-    val banner = navigationBanner(plan, state, rememberNewProblem(state.errorMessage), rememberNow())
+    val now = rememberNow()
+    val banner = navigationBanner(plan, state, rememberNewProblem(state.errorMessage), now)
     // The tallest one so far, so that in a low window the buttons do not change places at every turn.
     var tallestBanner by remember { mutableStateOf(0.dp) }
     FloatingBanner(banner, isAfloat, insets, Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter)) { height ->
@@ -179,13 +131,13 @@ internal fun BoxScope.NavigationOverlay(
         // The buttons are measured first, and the pill takes the width they leave. With less height than
         // it needs it covers what lies above it, as they do.
         Box(Modifier.weight(1f).wrapContentHeight(Alignment.Bottom, unbounded = true)) {
-            RecenterPill(isAfloat && map.isAway && state.currentLocation != null) { map.view = GuidanceView.FOLLOW }
+            RecenterPill(isAfloat && map.isAway && state.currentLocation != null, map::showUser)
         }
         GuidanceControls(
             isAfloat,
             map,
             settings,
-            canTurn = state.isRunning && kind == NavigationKind.ROAD,
+            canTurn = canTurnMap(plan, state, kind, now),
             hasVoice = state.isRunning,
         )
     }
@@ -260,7 +212,7 @@ private fun GuidanceControls(
                     turn = -map.bearing,
                 ) {
                     settings.onHeadingUpChange(!settings.isHeadingUp)
-                    map.view = GuidanceView.FOLLOW
+                    map.showUser()
                 }
             }
             if (hasVoice) {

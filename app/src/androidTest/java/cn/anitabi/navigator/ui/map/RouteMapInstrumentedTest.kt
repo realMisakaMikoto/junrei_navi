@@ -69,6 +69,7 @@ class RouteMapInstrumentedTest {
     /** Another lifecycle than that of the test's own page. */
     private var newLife by mutableStateOf<LifecycleOwner?>(null)
     private var moves = 0
+    private val touches = mutableListOf<Boolean>()
 
     /** Every zoom the camera has been at. */
     private val zooms = mutableListOf<Double>()
@@ -170,6 +171,7 @@ class RouteMapInstrumentedTest {
         drag()
         val left = composeRule.runOnIdle {
             assertEquals(GuidanceView.FREE, guidance?.view)
+            assertEquals("the finger came down and has left again", listOf(true, false), touches)
             upright.cameraPosition
         }
 
@@ -184,11 +186,12 @@ class RouteMapInstrumentedTest {
         guidance = guiding(GuidanceView.OVERVIEW)
         val map = show()
         awaitInSight(map)
-        val whole = composeRule.runOnIdle { map.cameraPosition }
+        val whole = awaitRest(map)
 
         composeRule.onNodeWithTag(MAP).performTouchInput { doubleClick(Offset(width / 2f, height / 4f)) }
         composeRule.waitUntil(5_000) { moves > 0 }
         awaitCamera(map) { it.zoom > whole.zoom + .9 }
+        awaitRest(map)
 
         composeRule.runOnIdle { guidance = guidance?.copy(view = GuidanceView.OVERVIEW, overviewRequest = 1) }
         awaitCamera(map) { it.showsTheSameAs(whole) }
@@ -257,6 +260,7 @@ class RouteMapInstrumentedTest {
             moves++
             guidance = guidance?.copy(view = GuidanceView.FREE)
         },
+        onTouch = touches::add,
     )
 
     private fun awaitMap(): MapLibreMap {
@@ -276,6 +280,19 @@ class RouteMapInstrumentedTest {
     private fun awaitCamera(map: MapLibreMap, isThere: (CameraPosition) -> Boolean) =
         composeRule.waitUntil(15_000) { composeRule.runOnIdle { isThere(map.cameraPosition) } }
 
+    /** Where the camera has come to rest: the places are in sight some time before that. */
+    private fun awaitRest(map: MapLibreMap): CameraPosition {
+        var last = composeRule.runOnIdle { map.cameraPosition }
+        var looks = 0
+        composeRule.waitUntil(15_000) {
+            val now = composeRule.runOnIdle { map.cameraPosition }
+            looks = if (now.showsTheSameAs(last)) looks + 1 else 0
+            last = now
+            looks > LOOKS_AT_REST
+        }
+        return last
+    }
+
     /** Waits until all places stand in what the card leaves of the map, and the map is close to them. */
     private fun awaitInSight(map: MapLibreMap) = awaitCamera(map) { camera ->
         val view = nativeView()
@@ -294,6 +311,7 @@ class RouteMapInstrumentedTest {
         const val MAP = "route-map"
         const val WORLD_ZOOM = 4.0
         const val CITY_ZOOM = 10.0
+        const val LOOKS_AT_REST = 10
         val CARD = 280.dp
         val LOWER_CARD = 120.dp
 

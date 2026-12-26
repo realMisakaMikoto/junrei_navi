@@ -40,11 +40,12 @@ class NavigationMapGuidanceTest {
     @Test
     fun `turning the phone leaves the map where the user has moved it, until the next part of the trip`() {
         val onTheRoad = guidanceMapSaver("road", GuidanceView.FOLLOW)
-        val moved = GuidanceMapState(GuidanceView.FOLLOW).apply { view = GuidanceView.FREE }
+        val moved = GuidanceMapState(GuidanceView.FOLLOW).apply { movedByUser() }
         val saved = requireNotNull(with(onTheRoad) { SaverScope { true }.save(moved) })
         val again = requireNotNull(onTheRoad.restore(saved))
         assertEquals(GuidanceView.FREE, again.view)
         assertTrue("The way back to the user is offered as before", again.isAway)
+        assertTrue("and it still comes back by itself", again.returnsByItself)
 
         assertNull("the trip has gone on in the meantime", guidanceMapSaver("place", GuidanceView.OVERVIEW).restore(saved))
         assertNull("saved by another version of the app", onTheRoad.restore(arrayListOf("road", "SIDEWAYS")))

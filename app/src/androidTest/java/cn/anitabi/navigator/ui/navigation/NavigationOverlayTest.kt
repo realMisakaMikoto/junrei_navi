@@ -68,7 +68,7 @@ class NavigationOverlayTest {
     fun onItsSideNothingLiesUnderTheBarsOfThePhone() {
         // The card stands at the start, three buttons at the end and a thin bar at the bottom.
         val insets = SheetInsets(liveBottom = 24.dp, settledBottom = 24.dp, start = 380.dp, expanded = false, end = 48.dp)
-        map.view = GuidanceView.FREE
+        map.movedByUser()
         show(width = 780.dp, height = 360.dp, insets, wide = true)
         val window = bounds(WINDOW)
         (buttons + TestTags.NAVIGATION_RECENTER + TestTags.NAVIGATION_BANNER).forEach { tag ->
@@ -92,14 +92,14 @@ class NavigationOverlayTest {
 
     @Test
     fun inTheUpperHalfOfTheScreenNothingLiesOnAnotherThing() {
-        map.view = GuidanceView.FREE
+        map.movedByUser()
         show(411.dp, 400.dp, SheetInsets(liveBottom = 150.dp, settledBottom = 150.dp, start = 0.dp, expanded = false), wide = false)
         assertNothingOverlaps()
     }
 
     @Test
     fun onItsSideWithLargeTextNothingLiesOnAnotherThing() {
-        map.view = GuidanceView.FREE
+        map.movedByUser()
         state = onTheWay(LONG_TURN)
         val insets = SheetInsets(liveBottom = 24.dp, settledBottom = 24.dp, start = 380.dp, expanded = false)
         show(760.dp, 360.dp, insets, wide = true, fontScale = 1.3f)
@@ -109,7 +109,7 @@ class NavigationOverlayTest {
     @Test
     fun withTheLargestTextTheWayBackToTheUserIsARoundButtonThatCanBeTapped() {
         // The turn takes all the height there is, and the words of the button would take two lines.
-        map.view = GuidanceView.OVERVIEW
+        map.showOverview()
         state = onTheWay(LONG_TURN)
         val insets = SheetInsets(liveBottom = 24.dp, settledBottom = 24.dp, start = 380.dp, expanded = false)
         show(760.dp, 360.dp, insets, wide = true, fontScale = 2f)
@@ -193,7 +193,7 @@ class NavigationOverlayTest {
                 }
             }
         }
-        composeRule.runOnIdle { shown.view = GuidanceView.FREE }
+        composeRule.runOnIdle { shown.movedByUser() }
         isOnItsSide = true
         page.emulateSavedInstanceStateRestore()
         composeRule.runOnIdle { assertEquals(GuidanceView.FREE, shown.view) }

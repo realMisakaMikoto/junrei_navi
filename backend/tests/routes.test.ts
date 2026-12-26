@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { OAuthTokenProvider } from "../src/google/oauth.js";
 import {
+  GOOGLE_ANSWER_FIELDS,
   GOOGLE_MATRIX_URL,
   GOOGLE_ROUTE_URL,
   GoogleRoutesClient,
@@ -131,6 +132,8 @@ test("transit route uses exactly one origin/destination pair and strips the Goog
         ),
         true,
       );
+      assert.ok(fieldMask.split(",").includes("routes.legs.steps.transitDetails.transitLine.color"));
+      assert.ok(fieldMask.split(",").includes("routes.legs.steps.transitDetails.transitLine.textColor"));
       assert.equal(fieldMask.includes("localizedValues.departureTime.time.text"), false);
       assert.equal(fieldMask.includes("localizedValues.arrivalTime.time.text"), false);
       capturedBody = JSON.parse(init?.body as string) as Record<string, unknown>;
@@ -170,6 +173,8 @@ test("transit route uses exactly one origin/destination pair and strips the Goog
                       transitLine: {
                         name: "Yamanote Line",
                         nameShort: "JY",
+                        color: "#80C241",
+                        textColor: "#000000",
                         vehicle: { name: { text: "Train" }, type: "HEAVY_RAIL" },
                         agencies: [{ name: "must-not-pass-through" }],
                       },
@@ -210,6 +215,8 @@ test("transit route uses exactly one origin/destination pair and strips the Goog
     arrivalTimeZone: "Asia/Tokyo",
     lineName: "Yamanote Line",
     lineShortName: "JY",
+    lineColor: "#80c241",
+    lineTextColor: "#000000",
     headsign: "Ueno",
     vehicleName: "Train",
     vehicleType: "HEAVY_RAIL",
@@ -403,3 +410,19 @@ test("non-empty success response without routes is unavailable", async () => {
 function hasCode(code: string): (error: unknown) => boolean {
   return (error) => typeof error === "object" && error !== null && "code" in error && error.code === code;
 }
+
+test("a road route is asked for without the colours of lines, so that the answers kept for it stay good", async () => {
+  let fieldMask = "";
+  const client = new GoogleRoutesClient({
+    projectId: "anitabi-test",
+    oauth,
+    fetch: async (_input, init) => {
+      fieldMask = new Headers(init?.headers).get("x-goog-fieldmask") ?? "";
+      return Response.json({ routes: [{ legs: [{}] }] });
+    },
+  });
+  const [origin, destination] = [{ latitude: 35, longitude: 139 }, { latitude: 35.1, longitude: 139.1 }];
+  await client.route({ mode: "WALK", locations: [origin, destination] });
+  assert.equal(fieldMask, GOOGLE_ANSWER_FIELDS.route);
+  assert.equal(/color/i.test(fieldMask), false);
+});

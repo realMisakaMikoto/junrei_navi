@@ -45,7 +45,6 @@ import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.PanelDetent
-import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.map.tripMapContent
 import cn.anitabi.navigator.ui.planner.externalTripNeed
@@ -172,6 +171,7 @@ internal fun NavigationScreen(
     val kind = navigationKind(plan, state)
     val detents = rememberCardDetents(plan.id)
     val map = rememberGuidanceMap(plan.id, kind, state.isInHand)
+    ReturnToUser(map, hasUser = state.currentLocation != null)
     var bannerHeight by remember { mutableStateOf(0.dp) }
     val zone = remember(plan, headedForId(plan, state), activeLegIndex(plan, state), classify) { placeZone(plan, state, classify) }
     val clock = remember(zone) { PlaceClock(zone) }
@@ -230,8 +230,9 @@ private fun NavigationBackground(
                 content = content,
                 modifier = Modifier.fillMaxSize(),
                 padding = padding,
-                guidance = mapGuidance(plan, state, kind, map.view, isHeadingUp, map.overviewRequest),
-                onMovedByUser = { map.view = GuidanceView.FREE },
+                guidance = mapGuidance(plan, state, kind, map.view, isHeadingUp, map.overviewRequest, rememberNow()),
+                onMovedByUser = map::movedByUser,
+                onTouch = map::touched,
                 onBearing = { map.bearing = it },
             )
         }

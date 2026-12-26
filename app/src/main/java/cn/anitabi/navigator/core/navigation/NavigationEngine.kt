@@ -4,6 +4,7 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteStep
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
@@ -63,6 +64,10 @@ class NavigationEngine(
     /** What the positions said about the walks behind the leg under way. Kept in memory only. */
     private var walkWatch = WalkWatch()
 
+    /** How long the user has been around the end of the leg under way, and around a later station. Kept in memory only. */
+    private var arrivals = ArrivalWatch()
+    private var laterStation = LaterStationWatch()
+
     /** The corner on the other side of the street that the user has come to, and when. Memory only. */
     private var cornerAcross: Pair<LegStep, Long>? = null
 
@@ -81,17 +86,18 @@ class NavigationEngine(
      */
     private var stayedAt: GeoPoint? = null
     private var leavingSinceEpochMillis: Long? = null
-    private var arrivedByTimetable = false
+
+    /** Where the user was seen when the leg under way ended. Null where the timetable has ended it. */
+    private var arrivedAt: GeoPoint? = null
 
     /**
      * Where a stay takes place that was under way when the app was closed. The rest of the trip was
      * planned again since then, so no leg leads to that place any more: it is the place reached
      * last. The one the trip began at was ticked off without a stay.
      */
-    private val reopenedStay: GeoPoint? by lazy {
+    private val reopenedStay: PilgrimagePoint? by lazy {
         val placesById = plan.selectedPoints.associateBy { it.id }
-        initialProgress.completedPointIds.mapNotNull { placesById[it]?.coordinate }.lastOrNull { it != plan.initialStart }
-            ?: plan.legs.firstOrNull()?.from
+        initialProgress.completedPointIds.mapNotNull(placesById::get).lastOrNull { it.coordinate != plan.initialStart }
     }
 
     /**
@@ -134,8 +140,8 @@ class NavigationEngine(
         (rideTaken() ?: laterLeg)?.let { takeUp(it, location) }
         val leg = currentLeg() ?: return complete(shown)
         val hasLeftRoute = isPrecise && followRoute(shown, leg, nowEpochMillis)
-        if (leg.isReachedAt(location, isPrecise) && !isComingBy(leg, nowEpochMillis)) {
-            arrivedByTimetable = false
+        if (isAtEndOfLeg(shown, nowEpochMillis) && !isComingBy(leg, nowEpochMillis)) {
+            arrivedAt = location
             progress = progress.copy(state = NavigationState.ARRIVING, offRouteSinceEpochMillis = null)
         }
         val requestReroute = isPrecise && needsWayToStart(nowEpochMillis) || hasLeftRoute
@@ -210,7 +216,7 @@ class NavigationEngine(
         progress = when (progress.state) {
             NavigationState.NAVIGATING -> {
                 if (!holdsTimetable && (hasRideArrived(nowEpochMillis) || isNextRideLeaving(nowEpochMillis))) {
-                    arrivedByTimetable = true
+                    arrivedAt = null
                     progress.copy(state = NavigationState.ARRIVING)
                 } else {
                     progress
@@ -221,7 +227,7 @@ class NavigationEngine(
                 if (pointId == null) {
                     progress.withStartReachedAtTheEnd().withLegBehind()
                 } else {
-                    stayedAt = lastPreciseLocation.takeUnless { arrivedByTimetable }
+                    stayedAt = arrivedAt
                     leavingSinceEpochMillis = null
                     progress.copy(
                         state = NavigationState.DWELLING,
@@ -255,7 +261,7 @@ class NavigationEngine(
 
     fun manualArrival(): NavigationUpdate {
         if (progress.state == NavigationState.NAVIGATING) {
-            arrivedByTimetable = false
+            arrivedAt = lastPreciseLocation
             progress = progress.copy(state = NavigationState.ARRIVING, offRouteSinceEpochMillis = null)
         }
         return snapshot()
@@ -300,6 +306,8 @@ class NavigationEngine(
         fixBeforeLeg = before.fixBeforeLeg
         lastUsableFix = before.lastUsableFix
         walkWatch = before.walkWatch
+        arrivals = before.arrivals
+        arrivedAt = before.arrivedAt
         stayedAt = before.stayedAt
         watchedRide = before.watchedRide?.takeIf { before.plan.legs[it.legIndex] == plan.legs.getOrNull(it.legIndex) }
     }
@@ -323,8 +331,8 @@ class NavigationEngine(
      * standing at the next one is what tells it. Nobody leaves a place before being seen there.
      */
     private fun leaveWhenWalkingAway(location: GeoPoint, nowEpochMillis: Long) {
-        val place = currentLeg()?.to ?: reopenedStay ?: return
-        val radius = plan.mode.leaveRadiusMeters()
+        val place = currentLeg()?.to ?: reopenedStay?.coordinate ?: plan.legs.firstOrNull()?.from ?: return
+        val radius = plan.leaveRadiusMeters(currentLeg()?.destinationPointId ?: reopenedStay?.id)
         val stayed = stayedAt ?: location.takeIf { TourOptimizer.haversineMeters(it, place) <= radius } ?: return
         stayedAt = stayed
         val isAway = listOf(stayed, place).all { TourOptimizer.haversineMeters(location, it) > radius }
@@ -339,20 +347,13 @@ class NavigationEngine(
         return distance <= ARRIVAL_RADIUS_METERS && distance < TourOptimizer.haversineMeters(location, place)
     }
 
-    /**
-     * A ride with no timetable, or with one that does not tell of the user, can only end by position,
-     * so it ends around its station, and a fix that tells the station is enough for that. Every other
-     * leg ends up close, by a precise fix.
-     */
-    private fun TourLeg.isReachedAt(location: GeoPoint, isPrecise: Boolean): Boolean {
-        val distance = TourOptimizer.haversineMeters(location, to)
-        val hasTimes = transit?.arrivalTime != null && !hasOldTimes && !isOnEarlierRide()
-        val endsAtItsStation = transit != null && !hasTimes && destinationPointId == null
-        return if (endsAtItsStation) {
-            distance <= STATION_RADIUS_METERS
-        } else {
-            isPrecise && distance <= ARRIVAL_RADIUS_METERS
-        }
+    /** To be asked at every position, because how long the user has been around there counts as well. */
+    private fun isAtEndOfLeg(fix: ShownFix, nowEpochMillis: Long): Boolean {
+        val seenBefore = listOfNotNull(stayedAt, fixBeforeLeg?.coordinate)
+        val end = plan.endOfLeg(progress.legIndex, timesHold = !hasOldTimes && !isOnEarlierRide(), seenBefore) ?: return false
+        val hasTurnAhead = progress.stepIndex < plan.legs[progress.legIndex].steps.lastIndex
+        arrivals = arrivals.after(end, ArrivalWatch.Fix(fix.coordinate, fix.accuracyMeters, nowEpochMillis, hasTurnAhead))
+        return arrivals.hasReached
     }
 
     /** Whoever was seen to set out long before the ride under way leaves gets there before it as well. */
@@ -392,6 +393,8 @@ class NavigationEngine(
         val hasSetOff = leg.transit != null || hasLeftStation(leg, fix, seenBefore, nowEpochMillis)
         val isOffLeg = distanceFromLegMeters(progress.legIndex, fix.coordinate) > STATION_RADIUS_METERS
         val last = progress.legIndex + plan.wayFrom(progress.legIndex).lastIndex
+        laterStation = laterStation.after(ArrivalWatch.Fix(fix.coordinate, fix.accuracyMeters, nowEpochMillis), plan.ridesIn(progress.legIndex + 1..last))
+        laterStation.rideBehind(nowEpochMillis)?.let { return minOf(it + 1, last) }
         val ride = (last downTo progress.legIndex + 1).firstOrNull { isOffLeg && isRidden(it, fix.coordinate, nowEpochMillis, hasSetOff) }
         // A rough fix neither tells that somebody is on a walk nor that they are not.
         if (!isPrecise) return ride
@@ -502,6 +505,7 @@ class NavigationEngine(
         val arrival = ride.arrivalTime?.let(::timetableMillisOrNull) ?: return false
         if (nowEpochMillis < arrival || isStillRiding(leg, nowEpochMillis)) return false
         val departure = ride.departureTime?.let(::timetableMillisOrNull) ?: return true
+        if (!freshness.isStale && lastUsableFix?.let { leg.isStillAhead(it.coordinate) } == true) return false
         val lastThere = watchOfRideUnderWay()?.lastThereAtMillis ?: return true
         return lastThere < departure || nowEpochMillis - lastThere > LOCATION_STALE_AFTER_MILLIS
     }

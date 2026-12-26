@@ -34,7 +34,7 @@ internal enum class GuidanceView {
     /** The user, as they move. */
     FOLLOW,
 
-    /** Whatever the user moved the map to; it stays there until they ask to come back. */
+    /** Whatever the user moved the map to; it stays there for a while, or until they ask to come back. */
     FREE,
 
     /** The way that is left, or at a place the way to the next one. */
@@ -61,7 +61,7 @@ internal fun followFraming(mode: TravelMode, isHeadingUp: Boolean): FollowFramin
     TravelMode.WALK -> FollowFraming(WALK_ZOOM, 0.0, isHeadingUp)
     TravelMode.BIKE -> FollowFraming(BIKE_ZOOM, if (isHeadingUp) WHEELS_TILT else 0.0, isHeadingUp)
     TravelMode.DRIVE -> FollowFraming(DRIVE_ZOOM, if (isHeadingUp) WHEELS_TILT else 0.0, isHeadingUp)
-    // Inside a train the compass is of no use, and nobody steers by the map.
+    // Inside a train the compass is of no use, and nobody steers by the map. The walks to it have their own framing.
     TravelMode.TRANSIT -> FollowFraming(RIDE_ZOOM, 0.0, isHeadingUp = false)
 }
 

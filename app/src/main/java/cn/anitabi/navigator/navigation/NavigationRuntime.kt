@@ -4,6 +4,7 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
+import cn.anitabi.navigator.core.navigation.Boarding
 import cn.anitabi.navigator.core.navigation.Guidance
 import cn.anitabi.navigator.core.navigation.LocationFixQuality
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
@@ -66,6 +67,8 @@ data class NavigationRuntimeState(
     val hasOldTimes: Boolean = false,
     /** The user is on a ride that left before the planned one, so that one's times tell nothing of them. */
     val isOnEarlierRide: Boolean = false,
+    /** What the positions say about the user and the ride under way, or the next one. */
+    val boarding: Boarding = Boarding.UNKNOWN,
 ) {
     /** A service has the trip in hand: it leads the way, or gets ready to. */
     val isInHand: Boolean get() = isRunning || isPreparing

@@ -6,6 +6,7 @@ import type {
 } from "../contract.js";
 import { pathMeters } from "../geo/distance.js";
 import { encodePolyline } from "../geo/polyline.js";
+import { lineColors } from "../line-colors.js";
 import { normalizedStep, readSegmentSteps, required, type WebRoute, type WebStep } from "./google-answer.js";
 import type { TransitTimeAnchor } from "./google-request.js";
 import { sliceByStarts } from "./path-slices.js";
@@ -19,6 +20,9 @@ const TIME_TOLERANCE_SECONDS = 300;
 
 /** The parts of the line above a ride, by the number that stands in front of each. */
 const LINE_PIECE = 5;
+/** In the text of the line, behind its name. */
+const LINE_COLOR = 2;
+const LINE_TEXT_COLOR = 3;
 const TRIP_PIECE = 6;
 const HEADSIGN_PIECE = 7;
 const SERVICE_PIECE = 15;
@@ -89,6 +93,8 @@ function readRide(header: unknown): RideStep {
   const boarding = at(header, 6, 12);
   const alighting = at(header, 6, 13);
   const start = placeAt(boarding, 4);
+  const line = linePiece(at(header, 14));
+  const { lineColor, lineTextColor } = lineColors(at(line, LINE_COLOR), at(line, LINE_TEXT_COLOR));
   const values: Record<keyof NormalizedTransitDetails, string | number | undefined> = {
     departureStop: required(textAt(header, 6, 0)),
     arrivalStop: required(textAt(header, 6, 1)),
@@ -98,6 +104,8 @@ function readRide(header: unknown): RideStep {
     arrivalTimeZone: textAt(alighting, 2, 1),
     lineName: lineName(at(header, 14)),
     lineShortName: undefined,
+    lineColor,
+    lineTextColor,
     headsign: pieceText(at(header, 14), HEADSIGN_PIECE),
     vehicleName: textAt(header, 6, 4, 0, 0),
     vehicleType: VEHICLE_TYPE_BY_CODE.get(amountAt(header, 6, 11) ?? Number.NaN),
@@ -125,6 +133,13 @@ function lineName(pieces: unknown): string | undefined {
   if (name === undefined) return service;
   const isServiceTold = service === undefined || ORDINARY_SERVICES.has(service) || name.includes(service);
   return isServiceTold ? name : `${name}（${service}）`;
+}
+
+/** The text of the line as a whole. A picture of the line comes first, under the same number. */
+function linePiece(pieces: unknown): unknown {
+  if (!Array.isArray(pieces)) return undefined;
+  const texts = pieces.filter((piece) => at(piece, 0) === LINE_PIECE).map((piece) => at(piece, 1));
+  return texts.find((text) => textAt(text, 0) !== undefined);
 }
 
 function pieceText(pieces: unknown, kind: number): string | undefined {

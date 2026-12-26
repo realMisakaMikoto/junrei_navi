@@ -2,6 +2,8 @@ package cn.anitabi.navigator.ui.navigation
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +15,7 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -67,10 +70,11 @@ internal fun NavigationHeader(
 private fun GuidedHeader(plan: TourPlan, state: NavigationRuntimeState, actions: NavigationActions, clock: PlaceClock) {
     val now = rememberNow(state.remainingDistanceMeters)
     val glance = placeGlance(plan, state, now)
+    val wait = rideWait(plan, state, now)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
             if (glance != null) {
-                GlanceFigures(glance, clock, now)
+                GlanceFigures(glance, wait, clock, now)
             } else {
                 val words = navigationStatusLine(plan, state) ?: CommonCopy.LOADING.takeIf { plan.legs.isEmpty() }
                 if (words != null) {
@@ -86,6 +90,7 @@ private fun GuidedHeader(plan: TourPlan, state: NavigationRuntimeState, actions:
         Spacer(Modifier.width(Space.m))
         OutlineButton(NavigationCopy.END_NOW, onClick = actions.onStop)
     }
+    if (wait != null) RideAhead(wait, remember(plan.legs) { TripPaints(plan.legs) }.of(wait.ride), clock, now)
     PlaceRow(
         headedForName(plan, state)?.let(NavigationCopy::nextStop) ?: NavigationCopy.BACK_TO_START,
         plan,
@@ -113,14 +118,34 @@ internal fun headerSaysStatus(plan: TourPlan, state: NavigationRuntimeState, now
 
 /** The time to the next place is what a traveller asks first; where nobody can tell it, the distance leads. */
 @Composable
-private fun GlanceFigures(glance: PlaceGlance, clock: PlaceClock, now: Instant) {
+private fun GlanceFigures(glance: PlaceGlance, wait: RideWait?, clock: PlaceClock, now: Instant) {
     val distance = glance.distanceMeters?.let(CommonCopy::distance)
     val time = glance.secondsLeft?.let { CommonCopy.duration(minutesLeft(it)) }
     Figure(time?.let { if (glance.isExact) it else NavigationCopy.about(it) } ?: distance.orEmpty())
     val arrival = glance.arrival(clock, now)
-    val details = listOfNotNull(distance.takeIf { time != null }, arrival?.let(NavigationCopy::arrival))
+    val waiting = wait?.waitingWorthTelling?.takeIf { time != null && glance.isExact }
+    val details = listOfNotNull(
+        distance.takeIf { time != null },
+        arrival?.let(NavigationCopy::arrival),
+        waiting?.let { NavigationCopy.waiting(CommonCopy.duration(it.toMinutes().toInt())) },
+    )
     if (details.isNotEmpty()) {
         Text(details.joinToString(" · "), color = LocalAppColors.current.inkMuted, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** Which ride comes next, when it leaves, and when to set out for it: also with the card closed. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RideAhead(wait: RideWait, paint: LinePaint?, clock: PlaceClock, now: Instant) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(top = Space.xs).testTag(TestTags.NAVIGATION_RIDE_AHEAD).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+        verticalArrangement = Arrangement.spacedBy(Space.xxs),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        LineBadge(wait.ride.rideName(), paint)
+        Text(wait.inWords(clock, now), color = LocalAppColors.current.ink, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

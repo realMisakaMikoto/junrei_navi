@@ -92,7 +92,7 @@ class TransitousClientTest {
                 departureStop = "Synthetic Stop A", arrivalStop = "Synthetic Stop B",
                 departureTime = "2026-12-15T01:05:00Z", arrivalTime = "2026-12-15T01:25:00Z",
                 departureTimeZone = "Asia/Tokyo", arrivalTimeZone = "Asia/Tokyo",
-                lineName = "Synthetic Line", lineShortName = "SL", headsign = "Synthetic Terminus",
+                lineName = "Synthetic Line", lineShortName = "SL", lineColor = "0072BC", lineTextColor = "FFFFFF", headsign = "Synthetic Terminus",
                 vehicleName = "Synthetic Railway", vehicleType = "RAIL", stopCount = 3,
             ),
             steps[1].transit,
@@ -307,7 +307,7 @@ class TransitousClientTest {
                 {"mode":"REGIONAL_RAIL","duration":1200,"cancelled":$cancelled,
                 "from":${place("Synthetic Stop A", "TRANSIT", ""","departure":"2026-12-15T01:05:00Z"""")},
                 "to":${place("Synthetic Stop B", "TRANSIT", ""","arrival":"2026-12-15T01:25:00Z"""")},
-                "routeLongName":"Synthetic Line","routeShortName":"SL","headsign":"Synthetic Terminus",
+                "routeLongName":"Synthetic Line","routeShortName":"SL","routeColor":"0072BC","routeTextColor":"FFFFFF","headsign":"Synthetic Terminus",
                 "agencyName":"Synthetic Railway","intermediateStops":[{},{}],"legGeometry":${shape(STOP_A, STOP_B)}},
                 {"mode":"WALK","duration":60,"distance":120,"from":${place("Synthetic Stop B", "TRANSIT")},
                 "to":${place("END", "NORMAL")},"legGeometry":${shape(STOP_B, DESTINATION)}}]}"""

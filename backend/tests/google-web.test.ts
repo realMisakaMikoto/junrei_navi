@@ -228,6 +228,24 @@ test("the train and its kind stand beside the line when they matter", async () =
   assert.equal(await nameWith([]), undefined);
 });
 
+test("a line brings the colours of its signs, and anything else in their place is no colour", async () => {
+  const headerOf = [0, 1, 0, 1, 0, 1, 1, 0, 14];
+  const coloursOf = async (pieces: unknown) => {
+    const { client } = clientFor(altered("transit-miyajima", headerOf, pieces));
+    const route = await client.japanTransit(
+      { mode: "TRANSIT", locations: [HIROSHIMA, MIYAJIMA], departureTime: TEN_IN_JAPAN },
+      CALL,
+    );
+    const ride = route.legs[0]?.steps.find((step) => step.transit !== undefined)?.transit;
+    return [ride?.lineColor, ride?.lineTextColor];
+  };
+  const picture = [5, null, [3, "jp2ltr/JC.png"]];
+  assert.deepEqual(await coloursOf([picture, [5, ["中央线", 1, "#f25210", "#000000"]]]), ["#f25210", "#000000"]);
+  assert.deepEqual(await coloursOf([picture, [5, ["中央线"]]]), [undefined, undefined]);
+  assert.deepEqual(await coloursOf([picture, [5, ["中央线", 1, 12, "#000000"]]]), [undefined, undefined]);
+  assert.deepEqual(await coloursOf([]), [undefined, undefined]);
+});
+
 test("no route is only said where Google understood the places and lists none", async () => {
   const request: WebRoadRequest = { mode: "WALK", locations: [TOKYO, PALACE] };
   await assert.rejects(road("no-route", request), hasCode("NO_ROUTE"));

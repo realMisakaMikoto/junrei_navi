@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -291,6 +292,7 @@ private fun RideOfTrip(plan: TourPlan, state: NavigationRuntimeState, clock: Pla
             Modifier.padding(top = Space.l).clip(Shapes.card).background(LocalAppColors.current.surfaceMuted)
                 .padding(horizontal = Space.l),
             saysLocalTime = rideNamesItsClock(plan, state, clock, now),
+            paint = remember(plan.legs) { TripPaints(plan.legs) }.of(ride.details),
         )
     }
     // Only guidance can look up new times, and at a place the new route would end the stay.

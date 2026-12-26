@@ -11,6 +11,7 @@ import type {
 import { ApiError } from "../errors.js";
 import { haversineMeters, pathMeters } from "../geo/distance.js";
 import { CLIENT_POLYLINE_PRECISION, decodePolyline, encodePolyline } from "../geo/polyline.js";
+import { lineColors } from "../line-colors.js";
 import {
   AsyncSemaphore,
   cancelBody,
@@ -327,6 +328,7 @@ function transitDetails(
   const shortName = optionalText(leg["routeShortName"]) ?? optionalText(leg["displayName"]);
   const lineShortName = shortName !== undefined && !LONG_NUMERIC_ID.test(shortName) ? shortName : undefined;
   const intermediate = leg["intermediateStops"];
+  const { lineColor, lineTextColor } = lineColors(leg["routeColor"], leg["routeTextColor"]);
   const values: Record<keyof NormalizedTransitDetails, string | number | undefined> = {
     departureStop: optionalText(from["name"]),
     arrivalStop: optionalText(to["name"]),
@@ -336,6 +338,8 @@ function transitDetails(
     arrivalTimeZone: optionalText(to["tz"]),
     lineName: optionalText(leg["routeLongName"]) ?? lineShortName ?? optionalText(leg["tripShortName"]),
     lineShortName,
+    lineColor,
+    lineTextColor,
     headsign: optionalText(leg["headsign"]),
     vehicleName: optionalText(leg["agencyName"]),
     vehicleType: vehicleType(leg["mode"]),

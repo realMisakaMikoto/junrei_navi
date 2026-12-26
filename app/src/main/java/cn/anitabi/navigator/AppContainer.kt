@@ -31,6 +31,7 @@ import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.routing.BackendRoadRoutingProvider
 import cn.anitabi.navigator.core.routing.BackendTransitJourneyProvider
+import cn.anitabi.navigator.core.routing.ChineseLineColors
 import cn.anitabi.navigator.core.routing.TourPlanner
 import cn.anitabi.navigator.core.region.FailClosedTerritoryClassifier
 import cn.anitabi.navigator.security.ApiKeyStore
@@ -188,9 +189,13 @@ class AppContainer internal constructor(
     )
     /** Checks GitHub for a newer release whenever the app comes to the foreground; see [cn.anitabi.navigator.update.AppUpdater]. */
     val appUpdater = cn.anitabi.navigator.update.createAppUpdater(appContext)
+    private val chineseLineColors by lazy { ChineseLineColors.load { assetPath -> appContext.assets.open(assetPath) } }
     val tourPlanner = TourPlanner(
         roadProvider = roadProviderOverride ?: BackendRoadRoutingProvider(routesApi),
-        transitProvider = transitProviderOverride ?: BackendTransitJourneyProvider(routesApi),
+        transitProvider = transitProviderOverride ?: BackendTransitJourneyProvider(
+            routesApi,
+            chineseLines = { chineseLineColors },
+        ),
         classifyTerritory = classifyTerritory,
         regionDataVersion = regionDataVersion,
     )

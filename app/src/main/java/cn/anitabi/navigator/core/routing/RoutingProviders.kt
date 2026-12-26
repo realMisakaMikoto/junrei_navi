@@ -20,6 +20,8 @@ import cn.anitabi.navigator.data.network.backend.RoutesApi
 import cn.anitabi.navigator.ui.copy.RouteTextCopy
 import java.time.OffsetDateTime
 import kotlin.math.roundToLong
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 interface RoadRoutingProvider {
     suspend fun matrix(
@@ -261,7 +263,11 @@ data class TransitJourney(
     val arrivalTime: String,
 )
 
-class BackendTransitJourneyProvider(private val api: RoutesApi) : ProviderAwareTransitJourneyProvider {
+class BackendTransitJourneyProvider(
+    private val api: RoutesApi,
+    /** Asked for only when AMap has planned a ride, since reading the table takes a moment. */
+    private val chineseLines: () -> ChineseLineColors = { ChineseLineColors.NONE },
+) : ProviderAwareTransitJourneyProvider {
     override suspend fun journey(
         from: GeoPoint,
         to: GeoPoint,
@@ -320,12 +326,16 @@ class BackendTransitJourneyProvider(private val api: RoutesApi) : ProviderAwareT
                     IllegalStateException("AMap transit geometry is required for a nontrivial route"),
                 )
             }
-            val stepLegs = routeSteps.toTransitLegs(
-                journeyStart = from,
-                journeyEnd = to,
-                provider = provider,
-                coordinateSystem = coordinateSystem,
-            ).withJoinedWalks()
+            // The caller is on the main thread, and the first look at the table reads it from the package.
+            val stepLegs = withContext(Dispatchers.Default) {
+                routeSteps.toTransitLegs(
+                    journeyStart = from,
+                    journeyEnd = to,
+                    provider = provider,
+                    coordinateSystem = coordinateSystem,
+                    chineseLines = chineseLines,
+                ).withJoinedWalks()
+            }
             if (provider == MapProvider.AMAP) stepLegs.withAmapGapsFilled(from, to) else stepLegs
         }
         val (departureTime, arrivalTime) = resolveJourneyTimes(
@@ -421,6 +431,7 @@ private fun List<BackendRouteStep>.toTransitLegs(
     journeyEnd: GeoPoint,
     provider: MapProvider,
     coordinateSystem: CoordinateSystem,
+    chineseLines: () -> ChineseLineColors,
 ): List<TourLeg> {
     val shapes = map { decodeGooglePolyline(it.encodedPolyline) }
     var cursor = journeyStart
@@ -455,9 +466,14 @@ private fun List<BackendRouteStep>.toTransitLegs(
             provider = provider,
             coordinateSystem = coordinateSystem,
             transit = transit?.let {
+                val colors = lineColorsOf(it.lineColor, it.lineTextColor)
+                    ?: line?.takeIf { _ -> provider == MapProvider.AMAP && it.isOnRails() }
+                        ?.let { name -> chineseLines().colorOf(name, from, to) }?.let { color -> LineColors(color) }
                 TransitLegDetails(
                     vehicleMode = it.vehicleType ?: step.travelMode,
                     line = line,
+                    lineColor = colors?.ground,
+                    lineTextColor = colors?.words,
                     direction = direction,
                     departureStop = it.departureStop,
                     arrivalStop = it.arrivalStop,
@@ -471,6 +487,9 @@ private fun List<BackendRouteStep>.toTransitLegs(
         )
     }
 }
+
+/** AMap's buses have numbers as well, and those say nothing of a metro line. */
+private fun BackendTransitDetails.isOnRails(): Boolean = vehicleType != null && vehicleType != "BUS"
 
 /** The line and the end it runs to; AMap has no field for the latter and writes it into the name. */
 private fun BackendTransitDetails.lineOf(provider: MapProvider): LineName {

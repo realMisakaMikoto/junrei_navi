@@ -59,6 +59,7 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.Boarding
 import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.navigation.Guidance
@@ -410,7 +411,7 @@ class NavigationScreenTest {
         show()
         composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).assertDoesNotExist()
 
-        composeRule.runOnIdle { map.view = GuidanceView.FREE }
+        composeRule.runOnIdle { map.movedByUser() }
         composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).assertIsDisplayed()
         composeRule.onNodeWithText(GuidanceCopy.RECENTER).assertIsDisplayed()
         // It is drawn lower than that; what counts is where a finger may land.
@@ -424,6 +425,16 @@ class NavigationScreenTest {
         composeRule.onNodeWithTag(TestTags.NAVIGATION_OVERVIEW).performClick()
         composeRule.runOnIdle { assertEquals(GuidanceView.OVERVIEW, map.view) }
         composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).assertIsDisplayed()
+    }
+
+    @Test
+    fun aMovedMapComesBackToTheUserByItself() {
+        show()
+        composeRule.runOnIdle { map.movedByUser() }
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).assertIsDisplayed()
+        composeRule.mainClock.advanceTimeBy(RETURN_AFTER_MILLIS + 500)
+        composeRule.runOnIdle { assertEquals(GuidanceView.FOLLOW, map.view) }
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).assertDoesNotExist()
     }
 
     @Test
@@ -471,6 +482,9 @@ class NavigationScreenTest {
             .assertContentDescriptionContains("开往 合成终点", substring = true)
         composeRule.onNodeWithTag(TestTags.NAVIGATION_CONTROL_PANEL).assertIsDisplayed()
         composeRule.onNodeWithText(NavigationCopy.ARRIVED).assertIsDisplayed()
+        // Who still looks for the platform goes on foot; in the vehicle north stays up, and there is nothing to choose.
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_ORIENTATION).assertIsDisplayed()
+        composeRule.runOnIdle { state = riding().copy(boarding = Boarding.ABOARD) }
         composeRule.onNodeWithTag(TestTags.NAVIGATION_ORIENTATION).assertDoesNotExist()
         composeRule.onRoot().captureFrontendReview("navigation-ride-light")
     }

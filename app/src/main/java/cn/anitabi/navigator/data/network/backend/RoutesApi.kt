@@ -105,6 +105,8 @@ data class BackendTransitDetails(
     val arrivalTimeZone: String? = null,
     val lineName: String? = null,
     val lineShortName: String? = null,
+    val lineColor: String? = null,
+    val lineTextColor: String? = null,
     val headsign: String? = null,
     val vehicleName: String? = null,
     val vehicleType: String? = null,
