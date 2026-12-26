@@ -6,7 +6,7 @@ v0.4 改为全球一张 Mapbox 底图，导航默认都在应用内完成，只�
 
 v0.4 新增的发布门禁：
 
-- [ ] Android 为 `versionCode=23`、`versionName=0.5.3`；后端 `ANITABI_V3_MINIMUM_APP_VERSION` 不高于该版本。
+- [ ] Android 为 `versionCode=24`、`versionName=0.5.4`；后端 `ANITABI_V3_MINIMUM_APP_VERSION` 不高于该版本。
 - [ ] Mapbox 公开令牌只有样式、字体和瓦片读取权限，已按包名限制并设置用量告警；`ANITABI_MAPBOX_PUBLIC_TOKEN` 已存入 GitHub Actions Secrets，且不在仓库或附件中。
 - [ ] 地图上可见 Mapbox 与 OpenStreetMap 署名；关于页列出 Mapbox、OpenStreetMap、Google、高德和 Transitous。
 - [ ] 不偏移核对：分别取一个中国大陆点位和一个日本点位，与 anitabi.cn 网页上的同一点对比，落在同一建筑上。
@@ -29,6 +29,13 @@ v0.5.1 起的行程门禁（在模拟器上用模拟定位走）：
 - [ ] 指定公交时间时，用另一个时区的手机规划日本的行程，选的时间和结果都是日本时间。
 - [ ] 要用真实地图的界面测试 `RouteMapInstrumentedTest`、`DiscoveryNativeMapInstrumentedTest`、`DiscoveryNativeTapInstrumentedTest`、`DiscoveryNativeAdapterInstrumentedTest`、`DiscoveryNativeViewportSelectionInstrumentedTest`、`DiscoveryCameraFlightNativeTest` 和 `DiscoveryUserLocationNativeInstrumentedTest` 在模拟器上通过（用本机显卡，`-gpu host`）。CI 用软件绘图，画不全地图，所以不在 CI 的清单里。
 - [ ] `PRIVACY.md` 有改动时，“最后更新”改成发布那天。
+
+v0.5.4 起的公交行程门禁（在模拟器上用模拟定位和模拟指南针走）：
+
+- [ ] 日本一条换乘两种铁路的行程：两条线颜色不同，和 Google 地图上的一致；中国大陆一条换乘地铁的行程，和官方标志色一致。
+- [ ] 收起的卡片写明几点发车、最晚几点动身，和当地时刻表、步行时间对得上。
+- [ ] 步行段转动指南针时箭头一直朝上；坐上车以后地图正北朝上。拖动后停住，松手 8 秒后自己回来。
+- [ ] 停在离大站坐标 100 米和 200 米处、误差 20 米和 80 米时都能算到站；还在车站旁边的酒店里时不会跳过去车站的那段路。
 
 v0.5.0 起的路线服务门禁：
 
