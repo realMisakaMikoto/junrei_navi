@@ -289,6 +289,21 @@ class ArrivalWatchTest {
         assertEquals(emptySet<String>(), guided.engine.progress.completedPointIds)
     }
 
+    /** Out of a tunnel, or straight into the station: the last exact position is from before the ride. */
+    @Test
+    fun `the way from that station is not measured from where the user was last seen exactly`() {
+        val lastWalk = trip(withTimes, listOf(station, at(10_050, 0), place), streetNames = listOf("TEST_ONLY out", "TEST_ONLY on")).legs.last()
+        val trip = toTheStation().let { it.copy(legs = it.legs.dropLast(1) + lastWalk) }
+        val guided = GuidedInTown(trip, WALK_TO_IT, startsAt = early)
+        guided.seen(at(-1_000, 0))
+        guided.stand(at(10_100, 0), seconds = 91, accuracyMeters = 80.0)
+        val update = guided.engine.onTick(early + 120_000L)
+        assertEquals(LAST_WALK, guided.engine.progress.legIndex)
+        assertEquals(600.0, update.remainingDistanceMeters, 1.0)
+        assertEquals("no corner is known to be made", 0, guided.engine.progress.stepIndex)
+        assertEquals(400.0, guided.seen(at(10_200, 0)).remainingDistanceMeters, 1.0)
+    }
+
     @Test
     fun `a chosen place before that station is not skipped`() {
         val trip = toTheStation().let { trip -> trip.copy(legs = listOf(trip.legs[0].copy(destinationPointId = "a")) + trip.legs.drop(1)) }
