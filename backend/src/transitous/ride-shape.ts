@@ -1,5 +1,5 @@
 import type { Coordinate } from "../contract.js";
-import { haversineMeters } from "../geo/distance.js";
+import { pathMeters } from "../geo/distance.js";
 
 /**
  * Transitous sometimes gives a ride a shape far longer than the line: in December 2026 a two-minute
@@ -31,16 +31,6 @@ export function stopsInsteadOfShape(
   const isFarLonger = stopsMeters > 0 && shapeMeters > stopsMeters * SUSPECT_LENGTH_RATIO;
   const isTooFast = shapeMeters > durationSeconds * WINDING_SPEED_LIMIT_METERS_PER_SECOND;
   return isFarLonger && isTooFast ? stops : undefined;
-}
-
-export function pathMeters(points: readonly Coordinate[]): number {
-  let total = 0;
-  for (let index = 1; index < points.length; index += 1) {
-    const previous = points[index - 1];
-    const current = points[index];
-    if (previous !== undefined && current !== undefined) total += haversineMeters(previous, current);
-  }
-  return total;
 }
 
 function rideStops(leg: Readonly<Record<string, unknown>>): Coordinate[] | undefined {

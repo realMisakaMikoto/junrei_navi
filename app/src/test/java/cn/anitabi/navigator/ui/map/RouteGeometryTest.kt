@@ -26,8 +26,9 @@ class RouteGeometryTest {
     }
 
     @Test
-    fun `Transitous trips accept the Google walking legs that join their rides`() {
+    fun `trips on Japanese public transport accept rides and walks planned by Google`() {
         assertNull(routeGeometryMismatch(plan(MapProvider.TRANSITOUS, leg(MapProvider.GOOGLE))))
+        assertNull(routeGeometryMismatch(plan(MapProvider.TRANSITOUS, leg(MapProvider.GOOGLE, TravelMode.TRANSIT))))
         assertNotNull(routeGeometryMismatch(plan(MapProvider.TRANSITOUS, leg(MapProvider.GOOGLE, TravelMode.DRIVE))))
     }
 

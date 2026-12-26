@@ -1,6 +1,7 @@
 import type { RouteRequest, V3Provider, V3RouteResponse } from "../contract.js";
 import { ApiError } from "../errors.js";
 import { haversineMeters } from "../geo/distance.js";
+import { within } from "./within.js";
 
 /** So close that a walk is planned without asking for a ride, unless the streets make it longer. */
 const WALK_FIRST_STRAIGHT_METERS = 400;
@@ -68,19 +69,6 @@ async function rideOr(
   } catch (error) {
     if (!(error instanceof ApiError) || error.code !== "NO_ROUTE") throw error;
     return served(await walk(error));
-  }
-}
-
-/** The walk if it is planned in time, otherwise nothing while it goes on being planned. */
-async function within(planned: Promise<WalkOutcome>, millis: number): Promise<WalkOutcome | undefined> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeUp = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), millis);
-  });
-  try {
-    return await Promise.race([planned, timeUp]);
-  } finally {
-    clearTimeout(timer);
   }
 }
 
