@@ -419,6 +419,30 @@ class RoutingProvidersTest {
     }
 
     @Test
+    fun `a line keeps the colours its service gives, and AMap's gets the one of its city`() = runBlocking {
+        fun ride(provider: String, transit: String) =
+            """{"distanceMeters":1000,"durationSeconds":600,"legs":[{"distanceMeters":1000,"durationSeconds":600,"steps":[{"travelMode":"TRANSIT","distanceMeters":1000,"durationSeconds":600,"encodedPolyline":"_p~iF~ps|U_ulLnnqC","transit":$transit}]}],"provider":"$provider","coordinateSystem":"WGS84","regionDataVersion":"TEST_ONLY-v1"}"""
+        val here = ChineseLineColors(listOf(ChineseLineColors.Line("2", "", "#00629b", 38.0, -121.0, 41.0, -120.0)))
+        suspend fun colorsOf(context: RoutingProviderContext, transit: String): Pair<String?, String?>? {
+            server.enqueue(MockResponse().setBody(ride(context.provider.name, transit)))
+            return BackendTransitJourneyProvider(api) { here }.journey(
+                from = GeoPoint(38.5, -120.2),
+                to = GeoPoint(40.7, -120.95),
+                query = TransitJourneyQuery(departureTime = "2026-08-10T09:00:00+08:00"),
+                context = context,
+            ).legs.single().transit?.let { it.lineColor to it.lineTextColor }
+        }
+        val google = RoutingProviderContext.GOOGLE
+        val amap = RoutingProviderContext.AMAP
+
+        assertEquals("#f25210" to "#000000", colorsOf(google, """{"lineName":"中央线","lineColor":"#F25210","lineTextColor":"000000"}"""))
+        assertEquals("no colour is made up", null to null, colorsOf(google, """{"lineName":"地铁2号线","vehicleType":"SUBWAY"}"""))
+        assertEquals("nor taken from nonsense", null to null, colorsOf(google, """{"lineColor":"red","lineTextColor":"#000000"}"""))
+        assertEquals("#00629b" to null, colorsOf(amap, """{"lineName":"地铁2号线(东站--西站)","vehicleType":"SUBWAY"}"""))
+        assertEquals("a bus has the number, not the line", null to null, colorsOf(amap, """{"lineName":"2号线(东站--西站)","vehicleType":"BUS"}"""))
+    }
+
+    @Test
     fun `AMap transit keeps the stop endpoints and draws the backend's WGS84 shape`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(

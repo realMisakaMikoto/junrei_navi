@@ -65,6 +65,10 @@ object NavigationCopy {
     fun nextStop(name: String) = "下一站 $name"
     fun arrival(clock: String) = "$clock 到达"
 
+    /** The part of the time to the next place that is spent waiting for its rides. */
+    fun waiting(duration: String) = "含等车 $duration"
+    fun setOutBy(clock: String) = "最晚 $clock 动身"
+
     /** A time by the clock of the places, on a phone that shows another one. */
     fun localTime(clock: String) = "当地时间 $clock"
 

@@ -96,7 +96,7 @@ class GoogleRoutesClientTest {
                 departureStop = "Tokyo", arrivalStop = "Ueno",
                 departureTime = "2026-07-30T01:00:00Z", arrivalTime = "2026-07-30T01:13:00Z",
                 departureTimeZone = "Asia/Tokyo", arrivalTimeZone = "Asia/Tokyo",
-                lineName = "Yamanote Line", lineShortName = "JY", headsign = "Ueno",
+                lineName = "Yamanote Line", lineShortName = "JY", lineColor = "#80C241", lineTextColor = "#000000", headsign = "Ueno",
                 vehicleName = "Train", vehicleType = "HEAVY_RAIL", stopCount = 5,
             ),
             route.legs.single().steps.single().transit,
@@ -217,7 +217,7 @@ class GoogleRoutesClientTest {
             "staticDuration":"800s","transitDetails":{"stopDetails":{"departureStop":{"name":"Tokyo"},
             "arrivalStop":{"name":"Ueno"},"departureTime":"2026-07-30T01:00:00Z","arrivalTime":"2026-07-30T01:13:00Z"},
             "localizedValues":{"departureTime":{"timeZone":"Asia/Tokyo"},"arrivalTime":{"timeZone":"Asia/Tokyo"}},
-            "transitLine":{"name":"Yamanote Line","nameShort":"JY","vehicle":{"name":{"text":"Train"},"type":"HEAVY_RAIL"}},
+            "transitLine":{"name":"Yamanote Line","nameShort":"JY","color":"#80C241","textColor":"#000000","vehicle":{"name":{"text":"Train"},"type":"HEAVY_RAIL"}},
             "headsign":"Ueno","stopCount":5}}]}]}]}"""
     }
 }

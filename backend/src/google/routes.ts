@@ -12,6 +12,7 @@ import type {
   TravelMode,
 } from "../contract.js";
 import { ApiError } from "../errors.js";
+import { lineColors } from "../line-colors.js";
 import type { OAuthTokenProvider } from "./oauth.js";
 
 export const GOOGLE_MATRIX_URL =
@@ -42,6 +43,12 @@ const ROUTE_FIELD_MASK = [
   "routes.legs.steps.transitDetails.transitLine.vehicle.type",
   "routes.legs.steps.transitDetails.headsign",
   "routes.legs.steps.transitDetails.stopCount",
+].join(",");
+/** Only rides have colours. Asked for on their own, they leave the keys of the cached roads as they are. */
+const TRANSIT_FIELD_MASK = [
+  ROUTE_FIELD_MASK,
+  "routes.legs.steps.transitDetails.transitLine.color",
+  "routes.legs.steps.transitDetails.transitLine.textColor",
 ].join(",");
 
 /**
@@ -190,7 +197,8 @@ export class GoogleRoutesClient implements RoutesProvider, MatrixGridProvider {
       }
     }
 
-    const payload = await this.postJson(GOOGLE_ROUTE_URL, ROUTE_FIELD_MASK, body);
+    const fieldMask = request.mode === "TRANSIT" ? TRANSIT_FIELD_MASK : ROUTE_FIELD_MASK;
+    const payload = await this.postJson(GOOGLE_ROUTE_URL, fieldMask, body);
     const response = getRecord(payload);
     const routes = response["routes"];
     // ProtoJSON omits empty repeated fields. Google therefore represents some
@@ -354,6 +362,7 @@ function normalizeTransit(record: Record<string, unknown>): NormalizedTransitDet
     arrivalTimeZone: optionalString(localizedArrivalTime?.["timeZone"]),
     lineName: optionalString(line?.["name"]),
     lineShortName: optionalString(line?.["nameShort"]),
+    ...lineColors(line?.["color"], line?.["textColor"]),
     headsign: optionalString(record["headsign"]),
     vehicleName: optionalString(vehicleName?.["text"]),
     vehicleType: optionalString(vehicle?.["type"]),

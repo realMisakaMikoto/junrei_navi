@@ -16,10 +16,14 @@ object WorkColors {
     private const val MAX_STEPS = 12
 
     fun resolveArgb(color: String?, id: Long, dark: Boolean): Int {
-        val base = subjectColor(color, id)
+        return legible(subjectColor(color, id), dark)
+    }
+
+    /** [argb] nudged as described above; also for what is drawn on the map, whose ground is close to the card's. */
+    fun legible(argb: Int, dark: Boolean): Int {
         val surface = if (dark) DARK_SURFACE else LIGHT_SURFACE
         val target = if (dark) WHITE else BLACK
-        var current = base
+        var current = argb
         repeat(MAX_STEPS) {
             if (contrast(current, surface) >= MIN_CONTRAST) return current
             current = blend(current, target, STEP * (it + 1))

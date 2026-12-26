@@ -594,7 +594,9 @@ function normalizeVehicleType(value: unknown): string | undefined {
   const type = optionalSafeString(value, 128);
   if (type === undefined) return undefined;
   if (type.includes("地铁")) return "SUBWAY";
-  if (type.includes("轻轨")) return "LIGHT_RAIL";
+  // Not 电车 alone: a 无轨电车 is a bus with wires above it.
+  if (type.includes("有轨电车")) return "TRAM";
+  if (type.includes("轻轨") || type.includes("磁悬浮")) return "LIGHT_RAIL";
   if (type.includes("铁路") || type.includes("火车") || type.includes("高铁")) return "TRAIN";
   if (type.includes("公交") || type.includes("巴士") || /bus/i.test(type)) return "BUS";
   return undefined;

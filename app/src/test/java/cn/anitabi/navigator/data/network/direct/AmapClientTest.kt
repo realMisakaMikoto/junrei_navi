@@ -290,13 +290,26 @@ class AmapClientTest {
         return assertThrows(ApiException::class.java) { runBlocking { client().convert(syntheticPlaces(1)) } }
     }
 
-    private fun amapTransitAnswers(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
+    @Test
+    fun `the kind of a ride is told as far as AMap says it`() = runBlocking {
+        val kinds = listOf(
+            "地铁线路" to "SUBWAY", "轻轨线路" to "LIGHT_RAIL", "磁悬浮列车" to "LIGHT_RAIL", "有轨电车" to "TRAM",
+            "无轨电车" to null, "普通公交线路" to "BUS",
+        )
+        kinds.forEach { (type, vehicle) ->
+            provider.answer = { amapTransitAnswers(it, type) }
+            val route = client().route(RouteQuery(TravelMode.TRANSIT, syntheticPlaces(2)))
+            assertEquals(type, vehicle, route.legs.single().steps[1].transit?.vehicleType)
+        }
+    }
+
+    private fun amapTransitAnswers(request: RecordedRequest, type: String = "普通公交线路"): MockResponse = when (request.requestUrl?.encodedPath) {
         CONVERT -> amapConversion(request)
         GEOCODE -> amap(""""regeocode":{"addressComponent":{"citycode":"010","adcode":"110000"}}""")
         else -> amap(
             """"route":{"transits":[{"distance":"1000","cost":{"duration":"600"},"segments":[{
             "walking":{"steps":[{"instruction":"Walk","distance":"100","polyline":{"polyline":"110,30;110.0001,30.0001"}}]},
-            "bus":{"buslines":[{"name":"Synthetic Line","type":"普通公交线路","distance":"900","cost":{"duration":"480"},
+            "bus":{"buslines":[{"name":"Synthetic Line","type":"$type","distance":"900","cost":{"duration":"480"},
             "polyline":{"polyline":"110.0001,30.0001;110.001,30.001"},"departure_stop":{"name":"Synthetic Start"},
             "arrival_stop":{"name":"Synthetic End"}}]},
             "taxi":{"distance":"50","duration":"30","polyline":"110.001,30.001;110.0011,30.0011"}}]}]}""",

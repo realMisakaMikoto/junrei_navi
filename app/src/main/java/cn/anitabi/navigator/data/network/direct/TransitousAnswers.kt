@@ -102,6 +102,8 @@ private fun readRide(leg: JsonObject, from: JsonObject, to: JsonObject): Backend
         arrivalTimeZone = to["tz"].labelOrNull(),
         lineName = leg["routeLongName"].labelOrNull() ?: shortName ?: leg["tripShortName"].labelOrNull(),
         lineShortName = shortName,
+        lineColor = leg["routeColor"].labelOrNull(),
+        lineTextColor = leg["routeTextColor"].labelOrNull(),
         headsign = leg["headsign"].labelOrNull(),
         vehicleName = leg["agencyName"].labelOrNull(),
         vehicleType = leg["mode"].stringOrNull()?.let(::motisVehicleType),

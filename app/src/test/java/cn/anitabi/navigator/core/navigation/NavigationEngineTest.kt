@@ -400,7 +400,7 @@ class NavigationEngineTest {
         val engine = NavigationEngine(trip)
         engine.start()
         // At the far end of a long platform, from where it leaves half a minute before its time.
-        engine.whileSeenAt(List(30) { northOfTheStation(160) }, SECOND_DEPARTURE - 330_000L)
+        engine.whileSeenAt(List(12) { northOfTheStation(160) }, SECOND_DEPARTURE - 150_000L)
         val ride = besideTheTracks(from = 160, to = 600, metersPerFix = 110) + List(12) { northOfTheStation(600) } +
             besideTheTracks(from = 600, to = 2_000, metersPerFix = 150)
 
@@ -417,10 +417,10 @@ class NavigationEngineTest {
         val longAfter = SECOND_DEPARTURE + 1_800_000L
         val engine = NavigationEngine(trip, NavigationProgress(trip.id, state = NavigationState.NAVIGATING), hasOldTimes = true)
 
-        // At the far end of a long platform, where nobody can tell yet that this is the station.
-        engine.whileSeenAt(List(30) { northOfTheStation(160) }, longAfter)
+        // At the far end of a long platform, where nobody can tell so soon that this is the station.
+        engine.whileSeenAt(List(12) { northOfTheStation(160) }, longAfter)
         assertEquals("still on the way to it", 0, engine.progress.legIndex)
-        engine.whileSeenAt(besideTheTracks(from = 160, to = 400, metersPerFix = 40), longAfter + 300_000L)
+        engine.whileSeenAt(besideTheTracks(from = 160, to = 400, metersPerFix = 40), longAfter + 120_000L)
 
         assertEquals(1, engine.progress.legIndex)
     }
@@ -722,11 +722,11 @@ class NavigationEngineTest {
     fun `a fix that tells the station lets the timetable end a change`() {
         val trip = tripWithChange(timed = true)
         val engine = NavigationEngine(trip, NavigationProgress(trip.id, legIndex = 1, state = NavigationState.NAVIGATING))
-        val nearPlatform = GeoPoint(0.0516, 0.0) // about 67 m short of it
+        val nearPlatform = GeoPoint(0.0509, 0.0) // about 145 m short of it, and 100 m from where the change began
 
-        val rough = engine.onLocation(nearPlatform, SECOND_DEPARTURE - 20_000L, accuracyMeters = 100.0)
+        val rough = engine.onLocation(nearPlatform, SECOND_DEPARTURE - 20_000L, accuracyMeters = 45.0)
 
-        assertEquals("67 m is not close enough to end a walk", NavigationState.NAVIGATING, rough.progress.state)
+        assertEquals("one position from there is not enough to end a walk", NavigationState.NAVIGATING, rough.progress.state)
         assertEquals(NavigationState.NAVIGATING, engine.onTick(SECOND_DEPARTURE - 1_000L).progress.state)
         assertEquals(NavigationState.ARRIVING, engine.onTick(SECOND_DEPARTURE).progress.state)
     }

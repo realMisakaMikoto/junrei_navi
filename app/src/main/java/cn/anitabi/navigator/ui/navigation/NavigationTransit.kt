@@ -44,13 +44,19 @@ private val PASSED_DOT = 7.dp
  * has said so.
  */
 @Composable
-internal fun TransitJourneyDetails(ride: CardRide, now: Instant, modifier: Modifier = Modifier, saysLocalTime: Boolean = false) {
+internal fun TransitJourneyDetails(
+    ride: CardRide,
+    now: Instant,
+    modifier: Modifier = Modifier,
+    saysLocalTime: Boolean = false,
+    paint: LinePaint? = null,
+) {
     val details = ride.details
     val times = details.times(now)
     val c = LocalAppColors.current
     Column(modifier.fillMaxWidth().padding(vertical = Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
         if (!ride.isUnderWay) Text(NavigationCopy.NEXT_RIDE, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
-        RideTitle(details)
+        RideTitle(details, paint)
         TransitStop(
             label = NavigationCopy.BOARD,
             name = details.departureStop ?: NavigationCopy.DEPARTURE_STOP,
@@ -68,15 +74,15 @@ internal fun TransitJourneyDetails(ride: CardRide, now: Instant, modifier: Modif
 
 /** The picture is part of what is read aloud: it tells a tram from a bus where the line does not. */
 @Composable
-private fun RideTitle(details: TransitLegDetails) {
+private fun RideTitle(details: TransitLegDetails, paint: LinePaint?) {
     val c = LocalAppColors.current
     val vehicle = transitVehicle(details.vehicleMode)
     val name = details.rideName()
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
         Icon(vehicle.picture(), contentDescription = vehicle.wordBeside(name), tint = c.ink, modifier = Modifier.size(MARK_WIDTH))
         Spacer(Modifier.width(Space.m))
-        Column(Modifier.weight(1f)) {
-            Text(name, color = c.ink, style = MaterialTheme.typography.titleMedium)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+            LineBadge(name, paint, style = MaterialTheme.typography.titleMedium)
             details.towards()?.let { Text(it, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium) }
         }
     }

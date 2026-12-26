@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.core.navigation
 
+import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.routing.TourOptimizer
 
@@ -16,6 +17,13 @@ internal fun TravelMode.leaveRadiusMeters(): Double = when (this) {
     TravelMode.DRIVE -> 500.0
     TravelMode.BIKE, TravelMode.WALK, TravelMode.TRANSIT -> 80.0
 }
+
+/** In a station somebody still walks about at the place, and their position jumps further than elsewhere. */
+private const val LEAVE_STATION_METERS = 200.0
+
+/** How far somebody goes from the place with this id before they have left it. */
+internal fun TourPlan.leaveRadiusMeters(pointId: String?): Double =
+    if (isStation(pointId)) maxOf(LEAVE_STATION_METERS, mode.leaveRadiusMeters()) else mode.leaveRadiusMeters()
 
 internal fun TravelMode.leaveConfirmationMillis(): Long = when (this) {
     TravelMode.DRIVE -> 30_000L

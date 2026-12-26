@@ -52,6 +52,7 @@ import cn.anitabi.navigator.ui.design.MapPill
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.map.discoveryUserLocationColor
+import cn.anitabi.navigator.ui.navigation.TripPaints
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.gestures.MoveGestureDetector
 import org.maplibre.android.gestures.StandardScaleGestureDetector
@@ -76,7 +77,10 @@ internal data class RouteMapContent(
     val firstNumber: Int = 1,
     /** The places already reached. They matter least on the map, so where stops overlap they lie at the bottom. */
     val reachedIds: Set<String> = emptySet(),
-)
+) {
+    /** The colours of the rides, worked out once and not on every step of the user. */
+    val paints: TripPaints by lazy { TripPaints(legs) }
+}
 
 /** A planned route, or null when its legs or coordinate system do not match the map. */
 internal fun routeMapContent(plan: TourPlan, completedIds: Set<String> = emptySet()): RouteMapContent? =
@@ -172,7 +176,7 @@ private class LiveRouteMap {
  *
  * [guidance] adds the user and turns the map into one that guides: it follows the user until
  * they move it themselves, which [onMovedByUser] reports, and the caller has the buttons.
- * [onBearing] tells how the map is turned.
+ * [onTouch] tells whether a finger is on the map, and [onBearing] how it is turned.
  */
 @Composable
 internal fun RouteMap(
@@ -181,6 +185,7 @@ internal fun RouteMap(
     padding: PaddingValues = PaddingValues(),
     guidance: MapGuidance? = null,
     onMovedByUser: () -> Unit = {},
+    onTouch: (Boolean) -> Unit = {},
     onBearing: (Float) -> Unit = {},
 ) {
     if (content == null) {
@@ -199,7 +204,7 @@ internal fun RouteMap(
     Box(modifier) {
         MapLibreMapView(
             darkTheme = LocalAppColors.current.isDark,
-            modifier = Modifier.fillMaxSize().onSecondFinger(onMoved),
+            modifier = Modifier.fillMaxSize().onFingers(onTouch, onMoved),
             onMapReady = live::start,
             onStyleLoaded = { _, loaded -> live.style = loaded },
             onUnavailable = live::stop,
@@ -284,10 +289,11 @@ private fun GuidedUser(
 ) {
     val dark = LocalAppColors.current.isDark
     val density = LocalDensity.current.density
+    val colors = routeColors()
     val haloMeters = rememberAccuracyHaloMeters(guidance.accuracyMeters.takeIf { guidance.location != null })
-    LaunchedEffect(style, content, guidance.legIndex, guidance.position) {
+    LaunchedEffect(style, content, colors, guidance.legIndex, guidance.position) {
         val loaded = style?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
-        runCatching { drawLegUnderWay(loaded, content, guidance.legIndex, guidance.position) }
+        runCatching { drawLegUnderWay(loaded, content, colors, guidance.legIndex, guidance.position) }
             .onFailure { Log.w(LOG_TAG, "DRAW failed (${it.javaClass.name})") }
     }
     LaunchedEffect(style, guidance.isApproximate, dark, density) {
@@ -304,19 +310,32 @@ private fun GuidedUser(
 }
 
 /**
- * Tells when a second finger comes down on the map: a tap with two fingers zooms out without a drag
- * or a pinch. The map's own word for it gets lost while the camera follows, see [MapMoves].
+ * Tells in [onTouch] when the first finger comes down on the map and when the last one has left it, and
+ * when a [second one][onSecond] comes down: a tap with two fingers zooms out without a drag or a pinch.
+ * The map's own word for that gets lost while the camera follows, see [MapMoves].
  */
 @Composable
-private fun Modifier.onSecondFinger(action: () -> Unit): Modifier {
-    val latest by rememberUpdatedState(action)
+private fun Modifier.onFingers(onTouch: (Boolean) -> Unit, onSecond: () -> Unit): Modifier {
+    val touched by rememberUpdatedState(onTouch)
+    val second by rememberUpdatedState(onSecond)
     return pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) {
-                // Looked at on its way to the map, which gets it all the same.
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (event.type == PointerEventType.Press && event.changes.count { it.pressed } > 1) latest()
+        var isTouched = false
+        try {
+            awaitPointerEventScope {
+                while (true) {
+                    // Looked at on its way to the map, which gets it all the same.
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val fingers = event.changes.count { it.pressed }
+                    if (isTouched != fingers > 0) {
+                        isTouched = fingers > 0
+                        touched(isTouched)
+                    }
+                    if (event.type == PointerEventType.Press && fingers > 1) second()
+                }
             }
+        } finally {
+            // Nobody would tell of the finger leaving any more.
+            if (isTouched) touched(false)
         }
     }
 }

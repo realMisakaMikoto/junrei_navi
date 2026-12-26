@@ -119,6 +119,9 @@ data class TourLeg(
 data class TransitLegDetails(
     val vehicleMode: String,
     val line: String? = null,
+    /** The colours on the signs of the line, as `#rrggbb`; null where nobody knows them. */
+    val lineColor: String? = null,
+    val lineTextColor: String? = null,
     val direction: String? = null,
     val departureStop: String? = null,
     val arrivalStop: String? = null,

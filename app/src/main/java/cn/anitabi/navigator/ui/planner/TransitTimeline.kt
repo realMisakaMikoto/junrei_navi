@@ -49,6 +49,9 @@ import cn.anitabi.navigator.ui.design.TimelineRow
 import cn.anitabi.navigator.ui.design.bleed
 import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.design.timelineScale
+import cn.anitabi.navigator.ui.navigation.LineBadge
+import cn.anitabi.navigator.ui.navigation.LinePaint
+import cn.anitabi.navigator.ui.navigation.TripPaints
 import cn.anitabi.navigator.ui.navigation.isRide
 import cn.anitabi.navigator.ui.navigation.picture
 import cn.anitabi.navigator.ui.navigation.rememberNow
@@ -97,14 +100,14 @@ internal fun TransitJourneySummary(plan: TourPlan, modifier: Modifier = Modifier
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(top = Space.m),
         )
-        if (rides.isNotEmpty()) SummaryRides(rides, Modifier.padding(top = Space.s))
+        if (rides.isNotEmpty()) SummaryRides(rides, rememberPaints(plan), Modifier.padding(top = Space.s))
     }
 }
 
 /** The rides in their order, each by the picture of its vehicle and its line. A long trip names only the first. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SummaryRides(rides: List<TourLeg>, modifier: Modifier = Modifier) {
+private fun SummaryRides(rides: List<TourLeg>, paints: TripPaints, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
     FlowRow(
         modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
@@ -114,18 +117,17 @@ private fun SummaryRides(rides: List<TourLeg>, modifier: Modifier = Modifier) {
         rides.take(SUMMARY_RIDES_SHOWN).forEach { ride ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 VehicleIcon(ride, tint = c.ink)
-                Text(
-                    ride.rideName(),
-                    color = c.ink,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(start = Space.xs),
-                )
+                LineBadge(ride.rideName(), ride.transit?.let(paints::of), Modifier.padding(start = Space.xs))
             }
         }
         val more = rides.size - SUMMARY_RIDES_SHOWN
         if (more > 0) Text(TransitCopy.moreRides(more), color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
     }
 }
+
+/** The colours of the lines of this trip, the same as on its map. */
+@Composable
+private fun rememberPaints(plan: TourPlan): TripPaints = remember(plan.legs) { TripPaints(plan.legs) }
 
 /** What carries the user along [leg]. A screen reader says it where the words beside it leave it out. */
 @Composable
@@ -147,6 +149,7 @@ internal fun TransitJourneyTimeline(
 ) {
     val c = LocalAppColors.current
     val now = rememberNow()
+    val paints = rememberPaints(plan)
     Column(modifier.fillMaxWidth()) {
         sections.forEachIndexed { index, section ->
             val rows = remember(plan, section) { section.rows(plan) }
@@ -173,6 +176,7 @@ internal fun TransitJourneyTimeline(
             rows.forEachIndexed { number, row ->
                 TransitTimelineLegRow(
                     row,
+                    paint = row.leg.transit?.let(paints::of),
                     rideTime = row.leg.transit?.let { formatRideTime(it, row.leg.durationSeconds, now) },
                     showConnector = !(index == sections.lastIndex && number == rows.lastIndex),
                 )
@@ -183,7 +187,7 @@ internal fun TransitJourneyTimeline(
 
 /** One walk or ride on the line; [rideTime] for a ride. [showConnector] is false for the last one, where the line ends. */
 @Composable
-private fun TransitTimelineLegRow(row: JourneyRow, rideTime: String?, showConnector: Boolean) {
+private fun TransitTimelineLegRow(row: JourneyRow, paint: LinePaint?, rideTime: String?, showConnector: Boolean) {
     val c = LocalAppColors.current
     // The timeline is one item of a list, and that forgets what has been scrolled out of sight.
     var expanded by rememberSaveable(row) { mutableStateOf(false) }
@@ -207,7 +211,11 @@ private fun TransitTimelineLegRow(row: JourneyRow, rideTime: String?, showConnec
             }
         }
         Column(Modifier.weight(1f).padding(start = Space.m, top = Space.xxs, bottom = Space.l)) {
-            Text(row.title, color = c.ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            if (row.leg.isRide()) {
+                LineBadge(row.title, paint, style = MaterialTheme.typography.bodyLarge)
+            } else {
+                Text(row.title, color = c.ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            }
             LegDetails(row, rideTime, expanded)
             if (row.hasMore) {
                 TextAction(

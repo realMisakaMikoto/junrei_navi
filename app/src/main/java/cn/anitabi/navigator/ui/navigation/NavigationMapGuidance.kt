@@ -8,6 +8,7 @@ import cn.anitabi.navigator.ui.map.FollowFraming
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.map.MapGuidance
 import cn.anitabi.navigator.ui.map.followFraming
+import java.time.Instant
 
 /** On the way the map stays with the user; at a place it shows the way to the next one, and otherwise the whole route. */
 internal fun initialView(kind: NavigationKind, isRunning: Boolean): GuidanceView =
@@ -24,6 +25,7 @@ internal fun mapGuidance(
     view: GuidanceView,
     isHeadingUp: Boolean,
     overviewRequest: Int = 0,
+    now: Instant = Instant.now(),
 ): MapGuidance {
     val progressState = state.progress?.state
     val isAtStop = kind == NavigationKind.AT_STOP
@@ -35,7 +37,7 @@ internal fun mapGuidance(
     val isUnderWay = state.isRunning && !isAtStop && progressState != NavigationState.NEXT_STOP
     return MapGuidance(
         location = state.currentLocation,
-        framing = framing(plan, isHeadingUp),
+        framing = framing(plan, isHeadingUp, isOnFoot(plan, state, now)),
         legIndex = legIndex,
         position = state.routePosition.takeIf { isUnderWay },
         isApproximate = state.isLocationApproximate,
@@ -52,9 +54,19 @@ internal fun mapGuidance(
     )
 }
 
-/** A map app guides by its own map; this one only shows where the stops are, so north stays up. */
-private fun framing(plan: TourPlan, isHeadingUp: Boolean): FollowFraming =
-    followFraming(if (plan.externalMap != null) TravelMode.TRANSIT else plan.mode, isHeadingUp)
+/**
+ * A map app guides by its own map; this one only shows where the stops are, so north stays up. So it does
+ * in a vehicle, while the walks of a transit trip are followed as every other walk.
+ */
+private fun framing(plan: TourPlan, isHeadingUp: Boolean, isOnFoot: Boolean): FollowFraming = when {
+    plan.externalMap != null -> followFraming(TravelMode.TRANSIT, isHeadingUp)
+    plan.mode == TravelMode.TRANSIT && isOnFoot -> followFraming(TravelMode.WALK, isHeadingUp)
+    else -> followFraming(plan.mode, isHeadingUp)
+}
+
+/** Whether the map can go round with the user, and the button for it is there. */
+internal fun canTurnMap(plan: TourPlan, state: NavigationRuntimeState, kind: NavigationKind, now: Instant): Boolean =
+    state.isRunning && (kind == NavigationKind.ROAD || kind == NavigationKind.TRANSIT && isOnFoot(plan, state, now))
 
 private fun overviewLegs(plan: TourPlan, kind: NavigationKind, legIndex: Int, isInHand: Boolean): IntRange = when {
     !isInHand || legIndex !in plan.legs.indices -> IntRange.EMPTY

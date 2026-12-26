@@ -70,6 +70,8 @@ private fun readTransit(details: JsonObject): BackendTransitDetails {
         arrivalTimeZone = localTimes.inner("arrivalTime", "timeZone"),
         lineName = line?.get("name").textOrNull(),
         lineShortName = line?.get("nameShort").textOrNull(),
+        lineColor = line?.get("color").textOrNull(),
+        lineTextColor = line?.get("textColor").textOrNull(),
         headsign = details["headsign"].textOrNull(),
         vehicleName = vehicle.inner("name", "text"),
         vehicleType = vehicle?.get("type").textOrNull(),

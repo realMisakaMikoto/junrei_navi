@@ -9,6 +9,7 @@ import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,6 +44,44 @@ class RouteMapContentTest {
         assertEquals(listOf(leg), content.legs)
         assertTrue(content.numbered)
         assertTrue(content.transit)
+    }
+
+    /** Walk, ride, walk to a place, and the same again to the next one. */
+    private val twoParts = listOf(null, "a", null, "b").mapIndexed { index, place ->
+        leg(MapProvider.GOOGLE, CoordinateSystem.WGS84).copy(
+            mode = if (index % 2 == 0) TravelMode.WALK else TravelMode.TRANSIT,
+            transit = TransitLegDetails("RAIL", "线路$index", lineColor = "#d61572").takeIf { index % 2 == 1 },
+            destinationPointId = place,
+        )
+    }
+    private val colors = RouteColors(way = 1, quiet = 2, stopFill = 3, stopText = 4, isDark = false)
+
+    @Test
+    fun onlyTheWayToTheNextPlaceCountsAndTheRestStepsBack() {
+        val content = RouteMapContent(listOf(a, b), twoParts, transit = true)
+
+        assertEquals(List(4) { RoutePart.PLAIN }, content.parts(legUnderWay = null))
+        assertEquals(listOf(RoutePart.AHEAD, RoutePart.NEXT, RoutePart.LATER, RoutePart.LATER), content.parts(0))
+        assertEquals(listOf(RoutePart.PASSED, RoutePart.PASSED, RoutePart.PASSED, RoutePart.AHEAD), content.parts(3))
+        assertEquals("all is done", List(4) { RoutePart.PASSED }, content.parts(4))
+        val home = content.copy(legs = twoParts.map { it.copy(destinationPointId = null) })
+        assertEquals("the way home has no place", listOf(RoutePart.AHEAD) + List(3) { RoutePart.NEXT }, home.parts(0))
+    }
+
+    @Test
+    fun aRideHasTheColourOfItsLineAndTheWayIsBlue() {
+        val content = RouteMapContent(listOf(a, b), twoParts, transit = true)
+        val (walk, ride) = twoParts
+
+        listOf(RoutePart.PLAIN, RoutePart.AHEAD, RoutePart.NEXT).forEach { part ->
+            assertEquals(colors.way, content.colorOf(walk, part, colors))
+            assertEquals(0xFFD61572.toInt(), content.colorOf(ride, part, colors))
+        }
+        listOf(RoutePart.PASSED, RoutePart.LATER).forEach { part ->
+            assertEquals(listOf(colors.quiet, colors.quiet), listOf(walk, ride).map { content.colorOf(it, part, colors) })
+        }
+        val bus = ride.copy(transit = TransitLegDetails("BUS", "12路"))
+        assertEquals(colors.way, content.copy(legs = listOf(bus)).colorOf(bus, RoutePart.PLAIN, colors))
     }
 
     @Test

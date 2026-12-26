@@ -49,6 +49,7 @@ object TestTags {
     const val NAVIGATION_CONTROL_PANEL = "navigation-control-panel"
     const val NAVIGATION_BANNER = "navigation-banner"
     const val NAVIGATION_HEADER = "navigation-header"
+    const val NAVIGATION_RIDE_AHEAD = "navigation-ride-ahead"
     const val NAVIGATION_RECENTER = "navigation-recenter"
     const val NAVIGATION_OVERVIEW = "navigation-overview"
     const val NAVIGATION_VOICE = "navigation-voice"

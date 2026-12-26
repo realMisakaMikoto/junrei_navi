@@ -107,6 +107,9 @@ export type NormalizedTransitDetails = Readonly<{
   arrivalTimeZone?: string;
   lineName?: string;
   lineShortName?: string;
+  /** The colours on the signs of the line, as `#rrggbb`. */
+  lineColor?: string;
+  lineTextColor?: string;
   headsign?: string;
   vehicleName?: string;
   vehicleType?: string;
