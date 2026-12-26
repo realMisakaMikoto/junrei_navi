@@ -376,7 +376,10 @@ class NavigationEngine(
     /** Goes on with a later leg. A walk can be taken up in its middle, with its first corners behind the user. */
     private fun takeUp(legIndex: Int, location: GeoPoint) {
         progress = progress.copy(legIndex = legIndex, stepIndex = 0)
-        val walk = plan.legs[legIndex].takeIf { it.transit == null } ?: return
+        // After a rough position the last exact one can be from far away, before this leg, and no corner is known to be made.
+        val isFromFarAway = lastPreciseLocation?.let { TourOptimizer.haversineMeters(it, location) > STATION_RADIUS_METERS } == true
+        if (isFromFarAway) fixBeforeLeg = lastPreciseFix
+        val walk = plan.legs[legIndex].takeIf { it.transit == null && lastPreciseFix == lastUsableFix } ?: return
         val along = lineOf(legIndex).locate(location)?.alongMeters ?: return
         val step = walk.steps.indices.lastOrNull { walk.steps[it].coordinate != null && alongOfStep(it, walk) <= along } ?: 0
         progress = progress.copy(stepIndex = step)
@@ -756,13 +759,9 @@ class NavigationEngine(
 
     /** A fix exact enough to be put on the map, with how exact it is. */
     private data class ShownFix(val coordinate: GeoPoint, val accuracyMeters: Double)
-
     private data class LegPlace(val legIndex: Int, val alongMeters: Double, val furthestMeters: Double, val seen: TimedLocation)
-
     private data class Approach(val legIndex: Int, val closestMeters: Double)
-
     private data class WatchedRide(val legIndex: Int, val watch: StationWatch)
-
     private data class LegStep(val legIndex: Int, val stepIndex: Int)
 
     companion object {
