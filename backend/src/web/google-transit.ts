@@ -96,8 +96,9 @@ function readRide(header: unknown): RideStep {
   const line = linePiece(at(header, 14));
   const { lineColor, lineTextColor } = lineColors(at(line, LINE_COLOR), at(line, LINE_TEXT_COLOR));
   const values: Record<keyof NormalizedTransitDetails, string | number | undefined> = {
-    departureStop: required(textAt(header, 6, 0)),
-    arrivalStop: required(textAt(header, 6, 1)),
+    // Where the next train leaves from the same platform, the name only stands with the stop itself.
+    departureStop: required(textAt(header, 6, 0) ?? textAt(boarding, 0)),
+    arrivalStop: required(textAt(header, 6, 1) ?? textAt(alighting, 0)),
     departureTime: instantAt(boarding, 3, 0),
     arrivalTime: instantAt(alighting, 2, 0),
     departureTimeZone: textAt(boarding, 3, 1),

@@ -54,6 +54,18 @@ test("a new start with only the first point as an origin asks for its one row", 
   assert.deepEqual(answer, { elements: expected });
 });
 
+test("one place against several others costs one element each, and only once", async () => {
+  const fixture = createFixture();
+  const answer = await fixture.cache.fromFirst("DRIVE", [X, B, C, D], fixture.reserve);
+  assert.deepEqual(fixture.google.grids, [{ mode: "DRIVE", origins: [X], destinations: [B, C, D] }]);
+  assert.deepEqual(answer.map(({ originIndex, destinationIndex }) => [originIndex, destinationIndex]), [[0, 1], [0, 2], [0, 3]]);
+  assert.deepEqual(await fixture.cache.fromFirst("DRIVE", [X, C, B], fixture.reserve), [
+    { ...answer[1], destinationIndex: 1 },
+    { ...answer[0], destinationIndex: 2 },
+  ]);
+  assert.deepEqual(fixture.reserved, [3]);
+});
+
 test("an old app's new start costs its row and column, not the whole square again", async () => {
   const fixture = createFixture();
   await fixture.cache.matrix(matrix([A, B, C, D]), fixture.reserve);

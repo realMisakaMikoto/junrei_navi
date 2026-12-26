@@ -23,6 +23,30 @@ export function pathMeters(points: readonly Coordinate[]): number {
   return total;
 }
 
+/** How far a place is from a shape, whose points can be far apart where it is straight. */
+export function metersToPath(place: Coordinate, path: readonly Coordinate[]): number {
+  const [first] = path;
+  if (first === undefined) return Number.POSITIVE_INFINITY;
+  return path.reduce((least, point, index) => {
+    const next = path[index + 1] ?? point;
+    return Math.min(least, haversineMeters(place, nearestOnSegment(place, point, next)));
+  }, Number.POSITIVE_INFINITY);
+}
+
+/** On a stretch as short as one between two points of a shape, the ground is as good as flat. */
+function nearestOnSegment(place: Coordinate, from: Coordinate, to: Coordinate): Coordinate {
+  const narrowing = Math.cos(toRadians(place.latitude));
+  const [east, north] = [(to.longitude - from.longitude) * narrowing, to.latitude - from.latitude];
+  const lengthSquared = east ** 2 + north ** 2;
+  if (lengthSquared === 0) return from;
+  const along = ((place.longitude - from.longitude) * narrowing * east + (place.latitude - from.latitude) * north) / lengthSquared;
+  const share = Math.min(1, Math.max(0, along));
+  return {
+    latitude: from.latitude + (to.latitude - from.latitude) * share,
+    longitude: from.longitude + (to.longitude - from.longitude) * share,
+  };
+}
+
 function toRadians(degrees: number): number {
   return (degrees * Math.PI) / 180;
 }
