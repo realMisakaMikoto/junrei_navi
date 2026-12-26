@@ -43,21 +43,9 @@ A v3 matrix body may carry `firstIsOriginOnly: true`: the caller never needs tra
 
 Google WALK, BICYCLE and DRIVE answers (whole routes, and matrix elements one pair at a time) are kept for `ANITABI_GOOGLE_CACHE_DAYS` (default 30, at most 30, `0` switches it off) in `google-answer-cache.sqlite`, a SQLite file of its own beside the ledger, shared by every caller. Keeping it apart leaves the ledger's backups, startup integrity check and health independent of it. Keys are HMACs of exactly what is sent to Google (fields asked for, mode settings and coordinates) under a key derived from the IP HMAC key; no coordinate is stored as a key, and the caller is not recorded. Only elements Google reports as reachable are kept. A matrix with some pairs cached asks Google for the missing pairs only, as one rectangle of origins × destinations or, when that costs fewer elements, whole missing rows or columns plus a rectangle for the rest, and reserves exactly what it asks. If one of those requests fails, what the others brought back is still kept. A request answered entirely from the cache reserves nothing, so it is served even while billing is switched off or the ledger is unavailable; Google is not asked. Transit and AMap are never cached. Expired rows, and the rows closest to expiry past 20,000 routes or 500,000 matrix elements, are deleted at startup and every hour, with `secure_delete` on. If the cache fails, the process stops using it until restart, logs `google_cache_unavailable` once and asks Google directly. Backups copy only the ledger, so they never hold cached answers.
 
-## Google's web page as a second source
+## Matrix estimates
 
-Two switches, both off by default and only for the official server's v3 API. With both off, nothing below happens.
-
-`ANITABI_WEB_GOOGLE_ENABLED=1` lets the server read routes from the interface behind the Google Maps page (`www.google.com/maps/preview/directions`, sources in `src/web/`). It is not a published interface: it may change or be closed at any time, so it always stands beside another source.
-
-- WALK, BICYCLE and DRIVE in Google's area still go to Google Routes first. Only `QUOTA_EXHAUSTED`, `RATE_LIMITED` and `UPSTREAM_UNAVAILABLE` make the server ask the web page, or no answer within 4.5 seconds; it gets at most 4 seconds and the whole request 9. If it cannot help, whatever Google Routes comes to is returned. `NO_ROUTE`, refused requests and `BACKEND_UNAVAILABLE` (a disabled billing flag, a broken ledger) are never made up for.
-- Japanese transit, for apps that send `X-Anitabi-Google-Transit: 1`, goes to the web page first for at most 2.5 seconds and to Transitous when that brings no ride. Requests with a routing preference or a choice of vehicles go straight to Transitous.
-- Requests carry no key, cookie or account and do not claim to come from a browser. A redirect, a 403 or 429, or anything but the expected JSON counts as being blocked: the source is then left alone for 30 minutes, and twice as long each further time, up to a day. No check is ever solved or worked around. Three failures in a row pause it for 5 minutes.
-- At most 3 requests at a time, 2 starts a second, 2,000 a day for everybody and 200 a day per device, counted in memory. They do not touch the Google ledger, and their answers are not cached.
-- The place names, train names and instructions are Google's Chinese ones. Times are the usual ones without traffic, as from Google Routes.
-
-`ANITABI_MATRIX_ESTIMATE_ENABLED=1` answers a matrix that cannot be measured, for the same three errors, with estimates from straight lines, in AMap's area too. The app only uses a matrix to put stops in order, and the web page has no matrix. A matrix is either measured or estimated as a whole.
-
-The log names what happened without saying anything about the request: `web_road_used`, `web_transit_used`, `matrix_estimated`, `google_web_blocked`, `google_web_changed`, `google_web_paused`. `node scripts/web-live-smoke.mjs` asks the web page for a few trips between public landmarks and checks that it can still be read.
+`ANITABI_MATRIX_ESTIMATE_ENABLED=1` (off by default, only for the official server's v3 API) answers a matrix that cannot be measured, for `QUOTA_EXHAUSTED`, `RATE_LIMITED` and `UPSTREAM_UNAVAILABLE`, with estimates from straight lines, in AMap's area too. The app only uses a matrix to put stops in order. A matrix is either measured or estimated as a whole. The log names it as `matrix_estimated`.
 
 ## Reservations and restores
 
