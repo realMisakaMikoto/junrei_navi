@@ -218,7 +218,7 @@ test("every real road GET counts against the guard rate and daily/device quotas"
   const route = await rate.client.road(request, CALL);
   assert.equal(route.legs.length, 2);
   assert.equal(rate.calls.length, 2);
-  assert.deepEqual(rate.calls.map((call) => call.at), [0, 1_000], "one start per second across GETs");
+  assert.equal(rate.calls.at(-1)?.at, 1_000, "one start per second across GETs");
 
   const quota = createClient(byMode, {
     limits: { ...BAIDU_WEB_LIMITS, startsPerSecond: 1_000, daily: 2 },
@@ -239,6 +239,30 @@ test("every real road GET counts against the guard rate and daily/device quotas"
   assert.equal(device.calls.length, 2, "every GET counts, and a trip that cannot be finished is not begun");
 });
 
+test("two pairs are asked about at once, their legs stay in order, and a lost one ends the trip", async () => {
+  const answers = [Promise.withResolvers<Response>(), Promise.withResolvers<Response>()];
+  const { client, calls } = createClient((_url, call) => answers[call - 1]?.promise ?? jsonAnswer(walkFixture));
+  const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
+  const request = { mode: "WALK" as const, locations: [ORIGIN, MIDDLE, DESTINATION, ORIGIN] };
+  const planned = client.road(request, CALL);
+  await settle();
+  assert.equal(calls.length, 2);
+  const longer = structuredClone(walkFixture);
+  longer.content.routes[0].legs[0].duration += 10;
+  answers[1]?.resolve(jsonAnswer(walkFixture));
+  await settle();
+  answers[0]?.resolve(jsonAnswer(longer));
+  const route = await planned;
+  assert.deepEqual(route.legs.map((leg) => leg.durationSeconds), [4_591, 4_581, 4_581]);
+
+  const silent = Promise.withResolvers<Response>();
+  const lost = createClient((_url, call) => call === 1 ? jsonAnswer("{}", 502) : silent.promise);
+  await assert.rejects(lost.client.road(request, CALL), hasCode("UPSTREAM_UNAVAILABLE"));
+  silent.resolve(jsonAnswer(walkFixture));
+  await settle();
+  assert.equal(lost.calls.length, 2, "the third pair is not asked about");
+});
+
 test("a trip with too many places for its time is refused before anything is asked", async () => {
   const places = (count: number) => Array.from({ length: count }, (_, index) => index % 2 === 0 ? ORIGIN : DESTINATION);
   for (const count of [8, 12]) {
@@ -255,6 +279,11 @@ test("a trip with too many places for its time is refused before anything is ask
   const route = await client.road({ mode: "WALK", locations: places(7) }, CALL);
   assert.equal(route.legs.length, 6);
   assert.equal(calls.length, 6);
+
+  const longest = createClient(byMode, { limits: BAIDU_WEB_LIMITS });
+  const all = await longest.client.road({ mode: "WALK", locations: places(12) }, { timeoutMillis: 6_500 });
+  assert.equal(all.legs.length, 11);
+  assert.equal(longest.calls.at(-1)?.at, 5_000, "two a second, however long the trip");
 });
 
 test("routes that can no longer be read pause the source, although their envelope is fine", async () => {
@@ -283,15 +312,15 @@ test("a concurrent block stops the next internal GET before it is sent", async (
   const started = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const fixture = createClient(async (_url, call) => {
-    if (call === 1) {
-      started.resolve();
+    if (call <= 2) {
+      if (call === 2) started.resolve();
       await release.promise;
       return jsonAnswer(walkFixture);
     }
-    if (call === 2) return jsonAnswer("<html>百度安全验证</html>", 200, "text/html");
+    if (call === 3) return jsonAnswer("<html>百度安全验证</html>", 200, "text/html");
     return jsonAnswer(walkFixture);
   }, { limits: { ...BAIDU_WEB_LIMITS, startsPerSecond: 1_000 } });
-  const request = { mode: "WALK" as const, locations: [ORIGIN, MIDDLE, DESTINATION] };
+  const request = { mode: "WALK" as const, locations: [ORIGIN, MIDDLE, DESTINATION, ORIGIN] };
   const first = fixture.client.road(request, CALL);
   await started.promise;
   await assert.rejects(
@@ -299,10 +328,10 @@ test("a concurrent block stops the next internal GET before it is sent", async (
     hasCode("UPSTREAM_UNAVAILABLE"),
   );
   assert.equal(fixture.client.available, false);
-  assert.equal(fixture.calls.length, 2);
+  assert.equal(fixture.calls.length, 3);
   release.resolve();
   await assert.rejects(first, hasCode("UPSTREAM_UNAVAILABLE"));
-  assert.equal(fixture.calls.length, 2, "the first request's second GET never went out");
+  assert.equal(fixture.calls.length, 3, "the first request's third GET never went out");
 });
 
 test("a distance mismatch, NaN or invalid coordinate drops the road route instead of keeping a half answer", async () => {

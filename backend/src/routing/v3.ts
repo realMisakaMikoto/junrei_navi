@@ -27,6 +27,7 @@ import { routeWithTaxi } from "./taxi-connection.js";
 import type { Way } from "./taxi-trip.js";
 import { routeRideOrWalk, type TransitRouteRequest } from "./walk-fallback.js";
 import {
+  baiduRoadBudgetMillis,
   canBeMadeUpFor,
   MEASURE_PATIENCE_MILLIS,
   OFFICIAL_PATIENCE_MILLIS,
@@ -336,7 +337,9 @@ export class V3RoutingService {
       return undefined;
     }
     const kind = request.mode === "TRANSIT" ? "transit" : "road";
-    const timeoutMillis = webBudgetMillis(kind, this.elapsed(context));
+    const timeoutMillis = kind === "transit"
+      ? webBudgetMillis(kind, this.elapsed(context))
+      : baiduRoadBudgetMillis(request.locations.length, this.elapsed(context));
     if (timeoutMillis === undefined) return undefined;
     try {
       const call = { timeoutMillis, ...context.caller };

@@ -341,6 +341,26 @@ test("a silent Baidu call times out inside its web budget and falls back to AMap
   }
 });
 
+test("only a road trip of many places gives Baidu more time, and AMap still has its turn", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const places = (count: number) => Array.from({ length: count }, (_, index) => CHINA[index % 2]!);
+  for (const [count, budget] of [[7, 4_000], [8, 6_500], [12, 6_500]] as const) {
+    const { routing, asked, calls } = routingFor({
+      baiduSilence: new Promise(() => undefined),
+      baiduMillis: 0,
+      officialMillis: 0,
+    });
+    const answer = routing.route({ mode: "WALK", locations: places(count) }, { baiduWeb: true });
+    await settle();
+    assert.equal(calls[0]?.timeoutMillis, budget);
+    t.mock.timers.tick(budget - 1);
+    await settle();
+    assert.deepEqual(asked, ["baidu road"]);
+    t.mock.timers.tick(1);
+    assert.equal((await answer).provider, "AMAP");
+  }
+});
+
 test("AMap fallback waits only for what remains of the 9 second request budget", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const fixture = routingFor({

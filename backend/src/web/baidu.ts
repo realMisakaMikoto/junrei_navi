@@ -1,6 +1,7 @@
 import { performance } from "node:perf_hooks";
-import type { NormalizedRoute, RoadMode, RouteRequest } from "../contract.js";
+import type { NormalizedRoute, RouteRequest } from "../contract.js";
 import { ApiError } from "../errors.js";
+import { mapWithConcurrency } from "../upstream/http.js";
 import { isCoordinate } from "./baidu-geometry.js";
 import {
   baiduWebRoadUrl,
@@ -15,6 +16,9 @@ import { SourceFault, type SourceCall, type SourceGuard, type SourceLimits } fro
 
 /** The Baidu web source has its own courtesy budget, independent from the Google web source. */
 export const BAIDU_WEB_LIMITS: SourceLimits = { startsPerSecond: 2, daily: 2_000, deviceDaily: 300 };
+
+/** Answers can take a second, so one pair at a time would not keep up with two starts a second. */
+const PAIRS_AT_ONCE = 2;
 
 export type BaiduRoadRequest = Exclude<RouteRequest, { mode: "TRANSIT" }>;
 export type BaiduTransitRequest = Extract<RouteRequest, { mode: "TRANSIT" }>;
@@ -59,23 +63,23 @@ export class BaiduWebClient implements BaiduWebRoutesProvider {
     ) {
       throw new ApiError("INVALID_ARGUMENT");
     }
-    // Every pair of places is a request of its own: a trip with too many is left to AMap at once.
-    this.options.guard.assertRoomFor(call, locations.length - 1);
+    // Every pair of places is a request of its own: a trip that cannot be finished in time is not begun.
+    const pairs = locations.slice(1).map((destination, index) => [locations[index] ?? destination, destination] as const);
+    this.options.guard.assertRoomFor(call, pairs.length);
     const deadline = performance.now() + call.timeoutMillis;
     return this.judged(async () => {
-      const routes: NormalizedRoute[] = [];
-      for (let index = 0; index + 1 < locations.length; index += 1) {
-        const origin = locations[index];
-        const destination = locations[index + 1];
-        if (origin === undefined || destination === undefined) throw new ApiError("INVALID_ARGUMENT");
-        const answer = await this.getJson(
-          baiduWebRoadUrl(mode as RoadMode, origin, destination),
-          call,
-          deadline,
-        );
-        const route = normalizeBaiduRoad(answer, mode as RoadMode);
-        routes.push(route);
-      }
+      let hasFailed = false;
+      const routes = await mapWithConcurrency(pairs, PAIRS_AT_ONCE, async ([origin, destination]) => {
+        // The trip is lost once one pair is, so the others are not asked about any more.
+        if (hasFailed) throw new ApiError("UPSTREAM_UNAVAILABLE");
+        try {
+          const url = baiduWebRoadUrl(mode, origin, destination);
+          return normalizeBaiduRoad(await this.getJson(url, call, deadline), mode);
+        } catch (error) {
+          hasFailed = true;
+          throw error;
+        }
+      });
       return combineBaiduRoadRoutes(routes);
     });
   }

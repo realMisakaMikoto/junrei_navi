@@ -13,6 +13,13 @@ const MADE_UP_FOR: ReadonlySet<ApiErrorCode> = new Set([
 /** The app gives up after 10 seconds, so everything together has to be done before that. */
 export const REQUEST_BUDGET_MILLIS = 9_000;
 const ROAD_BUDGET_MILLIS = 4_000;
+/**
+ * Baidu is asked pair by pair, two a second, so the last of 12 places is only asked about after five
+ * seconds. What is left after this is still enough for AMap to answer most of the time.
+ */
+const LONG_ROAD_BUDGET_MILLIS = 6_500;
+/** With fewer places every pair can be asked about within the usual time. */
+const LONG_ROAD_PLACES = 8;
 /** An official interface that is silent for this long is not waited for alone: the web source needs time too. */
 export const OFFICIAL_PATIENCE_MILLIS = 4_500;
 /** Transitous still has to have its turn after this. Answers usually take about one second. */
@@ -44,9 +51,17 @@ export function taxiRideMillis(elapsedMillis: number): number | undefined {
 
 /** How long the web source may take now, or nothing when it would only answer too late. */
 export function webBudgetMillis(kind: "road" | "transit", elapsedMillis: number): number | undefined {
+  return budgetMillis(kind === "road" ? ROAD_BUDGET_MILLIS : TRANSIT_BUDGET_MILLIS, elapsedMillis);
+}
+
+/** The same for a road trip that Baidu is asked for, which needs more time for many places. */
+export function baiduRoadBudgetMillis(places: number, elapsedMillis: number): number | undefined {
+  return budgetMillis(places >= LONG_ROAD_PLACES ? LONG_ROAD_BUDGET_MILLIS : ROAD_BUDGET_MILLIS, elapsedMillis);
+}
+
+function budgetMillis(most: number, elapsedMillis: number): number | undefined {
   const left = REQUEST_BUDGET_MILLIS - elapsedMillis;
-  if (left < MIN_USEFUL_MILLIS) return undefined;
-  return Math.min(left, kind === "road" ? ROAD_BUDGET_MILLIS : TRANSIT_BUDGET_MILLIS);
+  return left < MIN_USEFUL_MILLIS ? undefined : Math.min(left, most);
 }
 
 /** What is left of the whole request budget for a last wait, or zero once it is spent. */
