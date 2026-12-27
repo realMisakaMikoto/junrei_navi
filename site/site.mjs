@@ -68,7 +68,9 @@ async function build() {
   console.log('dist/ 已生成');
 }
 
-async function readBody(request) {
+export async function readBody(request) {
+  // Decode UTF-8 across chunk boundaries; Chinese or emoji can span chunks.
+  request.setEncoding('utf8');
   let body = '';
   for await (const chunk of request) {
     body += chunk;
