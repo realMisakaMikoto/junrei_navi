@@ -32,9 +32,11 @@ internal fun BackendTransitDetails.toRide(line: LineName, colors: LineColors?, v
     notices = notices.filter { it.title.isNotBlank() }.map(BackendTransitNotice::toNotice),
     laterDepartures = laterDepartures,
     realtime = realtime,
+    firstDeparture = firstDeparture?.takeIf(String::isNotBlank),
+    lastDeparture = lastDeparture?.takeIf(String::isNotBlank),
 )
 
 private fun BackendTransitStop.toStop() =
     RideStop(name, arrivalTime, departureTime, scheduledArrivalTime, scheduledDepartureTime, platform?.takeIf(String::isNotBlank))
 
-private fun BackendTransitNotice.toNotice() = RideNotice(title, text?.takeIf(String::isNotBlank), updatedAt)
+private fun BackendTransitNotice.toNotice() = RideNotice(title, text?.takeIf(String::isNotBlank), updatedAt, affectsRide)

@@ -134,6 +134,7 @@ class AmapClientTest {
         assertEquals(places.map { Gcj02.fromWgs84(it).amapPair() }.toSet(), provider.urls(GEOCODE).map { it.query("location") }.toSet())
         val asked = provider.urls(TRANSIT).first()
         assertEquals(listOf("010", "010"), listOf(asked.query("city1"), asked.query("city2")))
+        assertEquals("trains have their stops only with it", "all", asked.query("extensions"))
         assertEquals("2026-08-09" to "08:30", asked.query("date") to asked.query("time"))
         assertEquals("3", asked.query("strategy"))
         assertEquals(listOf("WALK", "TRANSIT", "DRIVE"), route.legs.single().steps.map { it.travelMode })
@@ -303,6 +304,38 @@ class AmapClientTest {
         }
     }
 
+    @Test
+    fun `within a city the older interface tells what is wrong on the lines, and nobody waits long for it`() = runBlocking {
+        val closed = """"route":{"transits":[{"emergency":{"linetype":"1","ldescription":"Line closed","busname":"Synthetic Line"}}]}"""
+        fun answering(notices: () -> MockResponse): (RecordedRequest) -> MockResponse =
+            { request -> if (request.requestUrl?.encodedPath == LINE_NOTICES) notices() else amapTransitAnswers(request) }
+        suspend fun notices() = client().route(RouteQuery(TravelMode.TRANSIT, syntheticPlaces(2))).legs.single().steps[1].transit?.notices
+
+        provider.answer = answering { amap(closed) }
+        assertEquals(listOf("Line closed"), notices()?.map { it.title })
+        val asked = provider.urls(LINE_NOTICES).single()
+        assertEquals(listOf("010", "010", "all"), listOf(asked.query("city"), asked.query("cityd"), asked.query("extensions")))
+
+        provider.answer = answering { MockResponse().setResponseCode(503) }
+        assertEquals("a refusal costs no route", emptyList<Any>(), notices())
+        provider.answer = answering { amap(closed).setHeadersDelay(3, TimeUnit.SECONDS) }
+        assertEquals("nor does silence", emptyList<Any>(), notices())
+    }
+
+    @Test
+    fun `between two cities nobody asks the older interface`() = runBlocking {
+        val cities = AtomicInteger()
+        provider.answer = { request ->
+            if (request.requestUrl?.encodedPath == GEOCODE) {
+                amap(""""regeocode":{"addressComponent":{"citycode":"01${cities.getAndIncrement()}","adcode":"110000"}}""")
+            } else {
+                amapTransitAnswers(request)
+            }
+        }
+        client().route(RouteQuery(TravelMode.TRANSIT, syntheticPlaces(2)))
+        assertEquals(1 to 0, provider.urls(TRANSIT).size to provider.urls(LINE_NOTICES).size)
+    }
+
     private fun amapTransitAnswers(request: RecordedRequest, type: String = "普通公交线路"): MockResponse = when (request.requestUrl?.encodedPath) {
         CONVERT -> amapConversion(request)
         GEOCODE -> amap(""""regeocode":{"addressComponent":{"citycode":"010","adcode":"110000"}}""")
@@ -320,6 +353,7 @@ class AmapClientTest {
         const val CONVERT = "/v3/assistant/coordinate/convert"
         const val GEOCODE = "/v3/geocode/regeo"
         const val TRANSIT = "/v5/direction/transit/integrated"
+        const val LINE_NOTICES = "/v3/direction/transit/integrated"
     }
 }
 

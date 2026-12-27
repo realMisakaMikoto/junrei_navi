@@ -182,6 +182,8 @@ internal data class RideSetting(
     val durationSeconds: Double? = null,
     /** How long the user waits for it at the stop. */
     val waitSeconds: Double? = null,
+    /** About when it is at its stops, where it has no timetable. */
+    val estimate: RideEstimate? = null,
     val isOnBoard: Boolean = false,
     /** Says whose time the first time is, where nothing above has. */
     val saysLocalTime: Boolean = false,
@@ -203,13 +205,14 @@ internal fun RideRows(
     modifier: Modifier = Modifier,
     setting: RideSetting = RideSetting(),
 ) {
-    val times = ride.times(now)
+    val times = ride.timesAtStops(now)
+    val estimated = setting.estimate?.inWords(now)
     val line = rideLine(paint)
     val wait = setting.waitSeconds?.let { TransitCopy.waitAtMost(CommonCopy.travelTime(it)) }
     Column(modifier.fillMaxWidth()) {
         StopRow(
             ride.departureStop ?: NavigationCopy.DEPARTURE_STOP,
-            times.departure?.let { if (setting.saysLocalTime) NavigationCopy.localTime(it) else it },
+            times.departure?.let { if (setting.saysLocalTime) NavigationCopy.localTime(it) else it } ?: estimated?.departure,
             above, below = line, ring = line.color, isStation = true,
             details = listOfNotNull(
                 ride.departurePlatform?.let(NavigationCopy::platform),
@@ -220,7 +223,7 @@ internal fun RideRows(
         RideOnTheWay(ride, now, paint, line, setting)
         StopRow(
             ride.arrivalStop ?: NavigationCopy.ARRIVAL_STOP,
-            times.arrival?.let { if (setting.saysLocalTime && times.departure == null) NavigationCopy.localTime(it) else it },
+            times.arrival?.let { if (setting.saysLocalTime && times.departure == null) NavigationCopy.localTime(it) else it } ?: estimated?.arrival,
             above = line, below, ring = line.color, isStation = true,
             details = listOfNotNull(
                 ride.arrivalPlatform?.let(NavigationCopy::platform),
@@ -232,7 +235,7 @@ internal fun RideRows(
 
 @Composable
 private fun RideOnTheWay(ride: TransitLegDetails, now: Instant, paint: LinePaint?, line: RailLine, setting: RideSetting) {
-    val stops = ride.passedStops(now)
+    val stops = ride.passedStops(now, setting.estimate)
     // The timeline is one item of a list, and that forgets what has been scrolled out of sight.
     var isOpen by rememberSaveable(ride.departureStop, ride.line, ride.arrivalStop, setting.isOnBoard) { mutableStateOf(setting.isOnBoard) }
     val isMeant = hasSettledOn(isOpen)
@@ -253,6 +256,8 @@ private fun RideOnTheWay(ride: TransitLegDetails, now: Instant, paint: LinePaint
                 RideHead(ride, paint)
                 StandingLine(ride, now, setting)
                 ride.laterInWords(now)?.let { MutedLine(it) }
+                ride.hoursInWords()?.let { MutedLine(it) }
+                if (ride.isExample) MutedLine(TransitCopy.EXAMPLE_TRAIN)
             }
             ride.notices.forEach { NoticeOfLine(it, ride.departureTimeZone, now) }
             // Last, so that the stops unfold right below what was tapped.
@@ -285,7 +290,10 @@ private fun RideHead(ride: TransitLegDetails, paint: LinePaint?) {
     ride.towards()?.let { MutedLine(it) }
 }
 
-/** Whether it runs, and whether on time. Said by itself when it changes while the user looks on. */
+/**
+ * Whether it runs, and whether on time. Said by itself when it changes while the user looks on, and
+ * alone: merged into what is tapped here, all of the ride would be read again.
+ */
 @Composable
 private fun StandingLine(ride: TransitLegDetails, now: Instant, setting: RideSetting) {
     val c = LocalAppColors.current
@@ -296,7 +304,7 @@ private fun StandingLine(ride: TransitLegDetails, now: Instant, setting: RideSet
     } ?: return
     Text(
         standing.words,
-        Modifier.semantics { liveRegion = if (ride.cancelled) LiveRegionMode.Assertive else LiveRegionMode.Polite },
+        Modifier.semantics(mergeDescendants = true) { liveRegion = if (ride.cancelled) LiveRegionMode.Assertive else LiveRegionMode.Polite },
         color = if (standing.isTrouble) c.warning else c.ink,
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.Medium,
@@ -344,7 +352,7 @@ private fun PassedStopRow(stop: PassedStop, line: RailLine) {
 @Composable
 private fun NoticeOfLine(notice: RideNotice, zone: String?, now: Instant) {
     val text = notice.text
-    if (text == null) return Notice(notice.title, warning = true)
+    if (text == null) return Notice(notice.title, warning = notice.affectsRide)
     var isOpen by rememberSaveable(notice.title) { mutableStateOf(false) }
     val isMeant = hasSettledOn(isOpen)
     Column(Modifier.fillMaxWidth()) {
@@ -360,7 +368,7 @@ private fun NoticeOfLine(notice: RideNotice, zone: String?, now: Instant) {
                 .heightIn(min = Size.touch),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Notice(notice.title, Modifier.weight(1f), warning = true)
+            Notice(notice.title, Modifier.weight(1f), warning = notice.affectsRide)
             FoldArrow(folded = !isOpen)
         }
         if (isOpen) {

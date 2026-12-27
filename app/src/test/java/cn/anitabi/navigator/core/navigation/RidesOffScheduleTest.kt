@@ -18,6 +18,7 @@ import cn.anitabi.navigator.core.navigation.Town.station
 import cn.anitabi.navigator.core.navigation.Town.trip
 import cn.anitabi.navigator.core.navigation.Town.withTimes
 import cn.anitabi.navigator.core.navigation.Town.withoutTimes
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -258,6 +259,36 @@ class RidesOffScheduleTest {
         assertEquals("at another end of the station", WALK_TO_IT, guided.changeLaterPlaces().progress.legIndex)
 
         assertEquals(RIDE, guided.waitUntil(DEPARTURE + 5_000L).progress.legIndex)
+    }
+
+    @Test
+    fun `a late train that makes up time is still the planned one`() {
+        val late = withTimes.copy(
+            departureTime = Instant.ofEpochMilli(DEPARTURE + 300_000L).toString(),
+            scheduledDepartureTime = Instant.ofEpochMilli(DEPARTURE).toString(),
+            realtime = true,
+        )
+        val guided = GuidedInTown(trip(late, backTo(at(9_900, 90))), WALK_TO_IT, startsAt = DEPARTURE + 5_000L)
+
+        guided.stand(at(0, 0), seconds = 30)
+        val aboard = guided.move(TRAIN, at(0, 0), at(5_000, 0)).last()
+
+        assertEquals(RIDE, aboard.progress.legIndex)
+        assertFalse(aboard.isOnEarlierRide)
+    }
+
+    /** AMap names one train of the day, whenever the user goes. */
+    @Test
+    fun `nobody is on an earlier train than one that is only an example`() {
+        val example = withoutTimes.copy(
+            scheduledDepartureTime = Instant.ofEpochMilli(DEPARTURE + 6 * 3_600_000L).toString(),
+            scheduledArrivalTime = Instant.ofEpochMilli(ARRIVAL + 6 * 3_600_000L).toString(),
+        )
+        val guided = GuidedInTown(trip(example, backTo(at(9_900, 90))), RIDE)
+
+        assertFalse(guided.move(TRAIN, at(0, 0), at(5_000, 0)).any { it.isOnEarlierRide || it.hasOldTimes })
+        guided.move(TRAIN, at(5_000, 0), station)
+        assertEquals("it ends where the user is", LAST_WALK, guided.engine.progress.legIndex)
     }
 
     @Test

@@ -157,6 +157,16 @@ object TransitCopy {
     fun lateBy(minutes: Int) = "晚 $minutes 分"
     fun earlyBy(minutes: Int) = "早 $minutes 分"
 
+    /** Heads a trip with times that the app has worked out itself. */
+    const val ESTIMATED = "带“约”的是估算时间，没算等车"
+
+    /** Mainland trains are booked, and the route service names just one of them. */
+    const val EXAMPLE_TRAIN = "这是参考车次，班次请以 12306 为准"
+
+    fun roughly(clock: String) = "约 $clock"
+    fun firstRide(clock: String) = "首班 $clock"
+    fun lastRide(clock: String) = "末班 $clock"
+
     /** The next rides of the same line. */
     fun later(clocks: String) = "之后还有 $clocks"
     fun waitAtMost(duration: String) = "最多等 $duration"

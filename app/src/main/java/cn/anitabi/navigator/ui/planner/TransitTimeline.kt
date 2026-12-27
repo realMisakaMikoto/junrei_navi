@@ -55,6 +55,7 @@ import cn.anitabi.navigator.ui.navigation.vehicle
 import cn.anitabi.navigator.ui.navigation.wordBeside
 import cn.anitabi.navigator.ui.theme.NumericTextStyle
 import java.time.Instant
+import java.time.ZonedDateTime
 
 /** With text this large the numbers of the summary sit two to a row. */
 private const val SUMMARY_LARGE_TEXT = 1.5f
@@ -163,11 +164,13 @@ internal fun TransitJourneyTimeline(
 ) {
     val now = rememberNow()
     val paints = rememberPaints(plan)
+    val starts = remember(plan, sections) { plan.estimatedStarts(sections) }
     Column(modifier.fillMaxWidth()) {
+        if (starts.any { it != null }) MutedLine(TransitCopy.ESTIMATED, Modifier.padding(bottom = Space.s))
         sections.forEachIndexed { index, section ->
             val rows = remember(plan, section) { section.rows(plan) }
             SectionHead(section, plan, number = firstNumber + plan.placeOf(section), isFirst = index == 0, isLast = rows.isEmpty())
-            SectionWay(section, rows, plan, paints, now, isLast = index == sections.lastIndex)
+            SectionWay(section, rows, plan, paints, now, begins = starts[index], isLast = index == sections.lastIndex)
         }
     }
 }
@@ -192,7 +195,7 @@ private fun SectionHead(section: TransitJourneySection, plan: TourPlan, number: 
     }
 }
 
-/** From where the user sets out to where they arrive. Without a timetable the head says all there is about both. */
+/** From where the user sets out to where they arrive. Where nobody knows when, the head says all there is about both. */
 @Composable
 private fun SectionWay(
     section: TransitJourneySection,
@@ -200,9 +203,11 @@ private fun SectionWay(
     plan: TourPlan,
     paints: TripPaints,
     now: Instant,
+    begins: ZonedDateTime?,
     isLast: Boolean,
 ) {
-    val times = remember(section, now) { section.times(now) }
+    val times = remember(section, begins, now) { section.times(now, begins) }
+    val estimates = remember(rows, begins) { rows.estimates(begins) }
     val plain = plainLine()
     val afterSection = plain.takeUnless { isLast }
     times.departure?.let { StopRow(section.startName(plan), it, above = plain, below = plain) }
@@ -212,7 +217,7 @@ private fun SectionWay(
         if (ride == null) {
             WayRow(row, below)
         } else {
-            val setting = RideSetting(row.leg.durationSeconds, row.waitSeconds)
+            val setting = RideSetting(row.leg.durationSeconds, row.waitSeconds, estimates[index])
             RideRows(ride, now, paints.of(ride), above = plain, below, setting = setting)
         }
     }

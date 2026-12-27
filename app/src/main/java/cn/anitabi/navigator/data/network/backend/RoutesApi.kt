@@ -122,6 +122,8 @@ data class BackendTransitDetails(
     val stops: List<BackendTransitStop> = emptyList(),
     val notices: List<BackendTransitNotice> = emptyList(),
     val laterDepartures: List<String> = emptyList(),
+    val firstDeparture: String? = null,
+    val lastDeparture: String? = null,
 )
 
 @Serializable
@@ -135,4 +137,9 @@ data class BackendTransitStop(
 )
 
 @Serializable
-data class BackendTransitNotice(val title: String, val text: String? = null, val updatedAt: String? = null)
+data class BackendTransitNotice(
+    val title: String,
+    val text: String? = null,
+    val updatedAt: String? = null,
+    val affectsRide: Boolean = true,
+)

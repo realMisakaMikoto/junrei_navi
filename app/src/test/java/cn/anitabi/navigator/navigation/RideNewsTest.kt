@@ -13,8 +13,10 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.LiveLooks
 import cn.anitabi.navigator.core.navigation.NavigationEngine
 import cn.anitabi.navigator.core.navigation.RideToFollow
+import cn.anitabi.navigator.core.navigation.isSameWayAs
 import cn.anitabi.navigator.core.navigation.rideToFollow
 import cn.anitabi.navigator.core.navigation.withNewsOf
+import cn.anitabi.navigator.core.navigation.withNewsSince
 import cn.anitabi.navigator.core.routing.ProviderAwareTransitJourneyProvider
 import cn.anitabi.navigator.core.routing.RoadRoute
 import cn.anitabi.navigator.core.routing.RoadRoutingProvider
@@ -79,6 +81,8 @@ class RideNewsTest {
         assertTrue("nobody answered yet", asked.isWorthOne(ride, LiveLooks.INTERVAL_MILLIS))
         assertFalse(asked.answered(isFollowed = false).isWorthOne(ride, LiveLooks.INTERVAL_MILLIS))
         assertTrue("the next one is another", asked.answered(isFollowed = false).isWorthOne(ride.copy(legIndex = 3), 1))
+        assertFalse("on board only the arrival can change", asked.isWorthOne(ride, LiveLooks.INTERVAL_MILLIS, isUnderWay = true))
+        assertTrue(asked.isWorthOne(ride, LiveLooks.INTERVAL_UNDER_WAY_MILLIS, isUnderWay = true))
         val often = (1 until LiveLooks.MOST_FOR_A_RIDE).fold(asked) { looks, _ -> looks.answered(isFollowed = true).asked(ride, 0) }
         assertFalse(often.isWorthOne(ride, Long.MAX_VALUE))
     }
@@ -101,6 +105,37 @@ class RideNewsTest {
         val next = lateTrain.copy(scheduledDepartureTime = at("08:52"), notices = listOf(RideNotice("合成线晚点")))
         assertEquals(train.copy(notices = listOf(RideNotice("合成线晚点"))), trip.withNewsOf(legs(next), 1).legs[1].transit)
         assertEquals(trip, trip.withNewsOf(emptyList(), 1))
+    }
+
+    @Test
+    fun `a train nobody sees for a moment stays as late as it was`() {
+        val late = trip.withRide(1) { lateTrain }
+        val unseen = lateTrain.copy(
+            departureTime = at("08:37"), arrivalTime = at("08:55"), realtime = false,
+            notices = listOf(RideNotice("合成线晚点")), laterDepartures = listOf(at("08:57")),
+        )
+        val expected = lateTrain.copy(notices = listOf(RideNotice("合成线晚点")), laterDepartures = listOf(at("08:57")))
+        assertEquals(expected, late.withNewsOf(legs(unseen), 1).legs[1].transit)
+        val cancelled = late.withNewsOf(legs(unseen.copy(cancelled = true)), 1).legs[1].transit
+        assertEquals("but that it does not run is news", true, cancelled?.cancelled)
+    }
+
+    @Test
+    fun `a trip with news is still the same way, and another one can take them over`() {
+        val late = trip.withRide(1) { lateTrain }
+        assertTrue(late.isSameWayAs(trip))
+        assertFalse("another train", trip.withRide(1) { it.copy(departureTime = at("08:47")) }.isSameWayAs(trip))
+        val edited = trip.copy(attribution = listOf("edited"), legs = trip.legs.take(5))
+        val upToDate = edited.withNewsSince(trip, late)
+        assertEquals(lateTrain, upToDate.legs[1].transit)
+        assertEquals(edited, upToDate.withRide(1) { train })
+        assertEquals("nothing is new", edited, edited.withNewsSince(trip, trip))
+    }
+
+    @Test
+    fun `good news of the line is not told aloud`() {
+        val longer = trip.withRide(1) { it.copy(notices = listOf(RideNotice("合成线延时运营", affectsRide = false))) }
+        assertNull(rideNews(trip, longer, progress(0), Instant.ofEpochMilli(millis("08:30"))))
     }
 
     @Test

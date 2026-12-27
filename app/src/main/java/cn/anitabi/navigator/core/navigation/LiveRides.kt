@@ -34,7 +34,13 @@ internal fun TourPlan.rideToFollow(progress: NavigationProgress, nowEpochMillis:
     return RideToFollow(legIndex, progress.completedPointIds.size, departure)
 }
 
-internal fun TransitLegDetails.plannedDepartureMillis(): Long? = (scheduledDepartureTime ?: departureTime)?.let(::timetableMillisOrNull)
+/** Null for a train that is only an example: nobody has to be on it. */
+internal fun TransitLegDetails.plannedDepartureMillis(): Long? =
+    (scheduledDepartureTime ?: departureTime)?.takeUnless { isExample }?.let(::timetableMillisOrNull)
+
+/** Whoever leaves before this is on another train. A late one can make up time, but never leaves before the timetable says. */
+internal fun TransitLegDetails.earliestDepartureMillis(): Long? =
+    listOfNotNull(departureTime?.let(::timetableMillisOrNull), plannedDepartureMillis()).minOrNull()
 
 /**
  * How often the ride ahead was asked about. Once is enough where nobody follows it; one that is
@@ -46,12 +52,18 @@ internal data class LiveLooks(
     private val lastAtMillis: Long = 0L,
     private val isFollowed: Boolean = true,
 ) {
-    fun isWorthOne(next: RideToFollow, nowEpochMillis: Long): Boolean =
-        next != ride || isFollowed && count < MOST_FOR_A_RIDE && nowEpochMillis - lastAtMillis >= INTERVAL_MILLIS
+    /** On board, where only the arrival can change, less often: so there is something left for all of a long ride. */
+    fun isWorthOne(next: RideToFollow, nowEpochMillis: Long, isUnderWay: Boolean = false): Boolean {
+        if (next != ride) return true
+        val interval = if (isUnderWay) INTERVAL_UNDER_WAY_MILLIS else INTERVAL_MILLIS
+        return isFollowed && count < MOST_FOR_A_RIDE && nowEpochMillis - lastAtMillis >= interval
+    }
 
     /** The ride of [plan] that is worth a look now, or null. */
     fun rideToAskAbout(plan: TourPlan, progress: NavigationProgress, nowEpochMillis: Long): RideToFollow? =
-        plan.rideToFollow(progress, nowEpochMillis)?.takeIf { isWorthOne(it, nowEpochMillis) }
+        plan.rideToFollow(progress, nowEpochMillis)?.takeIf {
+            isWorthOne(it, nowEpochMillis, isUnderWay = plan.legs[it.legIndex].transit?.hasLeft(nowEpochMillis) == true)
+        }
 
     fun asked(next: RideToFollow, nowEpochMillis: Long): LiveLooks =
         LiveLooks(next, if (next == ride) count + 1 else 1, nowEpochMillis)
@@ -62,9 +74,10 @@ internal data class LiveLooks(
     companion object {
         const val BEFORE_DEPARTURE_MILLIS = 20 * 60_000L
         const val INTERVAL_MILLIS = 5 * 60_000L
+        const val INTERVAL_UNDER_WAY_MILLIS = 10 * 60_000L
 
         /** Every look is a query, and all users share how many there are in a day. */
-        const val MOST_FOR_A_RIDE = 6
+        const val MOST_FOR_A_RIDE = 10
     }
 }
 
@@ -89,6 +102,8 @@ private fun TransitLegDetails.withNewsOf(rides: List<TransitLegDetails>): Transi
     val planned = plannedDepartureMillis() ?: return this
     val same = sameWay.firstOrNull { it.plannedDepartureMillis() == planned }
         ?: return copy(notices = sameWay.firstOrNull()?.notices ?: notices)
+    // Nobody knows for the moment where it is. It is no more on time for that than it was before.
+    if (realtime && !same.realtime && !same.cancelled) return copy(notices = same.notices, laterDepartures = same.laterDepartures)
     return copy(
         departureTime = same.departureTime,
         arrivalTime = same.arrivalTime,
@@ -103,3 +118,28 @@ private fun TransitLegDetails.withNewsOf(rides: List<TransitLegDetails>): Transi
         laterDepartures = same.laterDepartures,
     )
 }
+
+/** Whether both lead the same way by the same rides, whatever is known by now about how those run. */
+internal fun TourPlan.isSameWayAs(other: TourPlan): Boolean =
+    this == other || copy(legs = legs.withoutNews()) == other.copy(legs = other.legs.withoutNews())
+
+/** These legs without all that [withNewsOf] can change. A ride is still told from the next one of its line. */
+internal fun List<TourLeg>.withoutNews(): List<TourLeg> = map { leg -> leg.copy(transit = leg.transit?.withoutNews()) }
+
+private fun TransitLegDetails.withoutNews() = copy(
+    departureTime = plannedDepartureMillis()?.toString(),
+    arrivalTime = null,
+    scheduledDepartureTime = null,
+    scheduledArrivalTime = null,
+    realtime = false,
+    cancelled = false,
+    departurePlatform = null,
+    arrivalPlatform = null,
+    intermediateStops = emptyList(),
+    notices = emptyList(),
+    laterDepartures = emptyList(),
+)
+
+/** This plan, made from [asked], with what [now], the same way a little later, knows about the legs both still have. */
+internal fun TourPlan.withNewsSince(asked: TourPlan, now: TourPlan): TourPlan =
+    copy(legs = legs.mapIndexed { index, leg -> if (leg == asked.legs.getOrNull(index)) now.legs[index] else leg })

@@ -1,6 +1,10 @@
 package cn.anitabi.navigator.core.model
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonTransformingSerializer
 
 @Serializable
 enum class TravelMode {
@@ -126,9 +130,21 @@ data class RideStop(
     val platform: String? = null,
 )
 
+/** Trips of v0.2.0 and before were stored with the names of the stops alone. */
+internal object RideStopOrName : JsonTransformingSerializer<RideStop>(RideStop.serializer()) {
+    override fun transformDeserialize(element: JsonElement): JsonElement =
+        if (element is JsonPrimitive) JsonObject(mapOf("name" to element)) else element
+}
+
 /** What the railway says about its line at the moment, such as that a part of it does not run. */
 @Serializable
-data class RideNotice(val title: String, val text: String? = null, val updatedAt: String? = null)
+data class RideNotice(
+    val title: String,
+    val text: String? = null,
+    val updatedAt: String? = null,
+    /** False where it is somewhere else on the line, or good news. */
+    val affectsRide: Boolean = true,
+)
 
 @Serializable
 data class TransitLegDetails(
@@ -145,7 +161,10 @@ data class TransitLegDetails(
     val stopCount: Int? = null,
     val departureTime: String? = null,
     val arrivalTime: String? = null,
-    /** By the timetable; [departureTime] and [arrivalTime] are when the ride is expected. */
+    /**
+     * By the timetable; [departureTime] and [arrivalTime] are when the ride is expected. Without
+     * those it [isExample]: nobody has to take that train, so guidance does not go by it.
+     */
     val scheduledDepartureTime: String? = null,
     val scheduledArrivalTime: String? = null,
     val departureTimeZone: String? = null,
@@ -155,14 +174,20 @@ data class TransitLegDetails(
     /** The entrance to go in by, and the exit to come out of. */
     val departureEntrance: String? = null,
     val arrivalExit: String? = null,
-    val intermediateStops: List<RideStop> = emptyList(),
+    val intermediateStops: List<@Serializable(with = RideStopOrName::class) RideStop> = emptyList(),
     val notices: List<RideNotice> = emptyList(),
     /** When the next rides of the same line leave, for somebody who misses this one. */
     val laterDepartures: List<String> = emptyList(),
     /** Somebody follows the ride on its way, so its times say whether it is late. */
     val realtime: Boolean = false,
     val cancelled: Boolean = false,
-)
+    /** When the first and the last ride of a day leave the first stop, as "05:12". */
+    val firstDeparture: String? = null,
+    val lastDeparture: String? = null,
+) {
+    /** One train out of many for the same way, which the user chooses and books for themselves. */
+    val isExample: Boolean get() = departureTime == null && scheduledDepartureTime != null
+}
 
 @Serializable
 data class TourPlan(

@@ -64,6 +64,7 @@ private const val MAX_WORD_LINES = 5
 
 /** What comes with the turn is worth a look, but not the room of the map that is ahead. */
 private const val MAX_MORE_LINES = 2
+private const val NOTE_LINES = 3
 
 /** Ink by day, so it stands out from any map; by night a pale plate would blind, so it is dark paper. */
 private data class BannerColors(val plate: Color, val ink: Color, val quiet: Color)
@@ -114,6 +115,9 @@ internal fun TurnBanner(banner: NavigationBanner, modifier: Modifier = Modifier)
                 note.text,
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (note.isWarning) colors.ink else colors.quiet,
+                // What a railway announces can be long; the card below has all of it.
+                maxLines = NOTE_LINES,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = Space.s),
             )
         }

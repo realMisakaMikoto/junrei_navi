@@ -578,10 +578,10 @@ class NavigationService : Service() {
         startReroute(location, update.progress, expectedGeneration)
     }
 
-    /** The way stays as it is, so nobody has to wait for the answer or hear that there was none. */
+    /** The way stays as it is, so nobody has to wait for the answer. On an earlier train nobody needs to hear of the planned one. */
     private fun askHowRideRuns(update: NavigationUpdate, expectedGeneration: Long) {
         val currentPlan = plan ?: return
-        if (hasOldTimes || reroute?.isActive == true || liveLook?.isActive == true) return
+        if (hasOldTimes || update.isOnEarlierRide || reroute?.isActive == true || liveLook?.isActive == true) return
         val now = System.currentTimeMillis()
         val ride = liveLooks.rideToAskAbout(currentPlan, update.progress, now)?.takeUnless { isPhoneOffline(this) } ?: return
         liveLooks = liveLooks.asked(ride, now)
@@ -596,12 +596,13 @@ class NavigationService : Service() {
     private suspend fun takeNewTimes(oldPlan: TourPlan, newPlan: TourPlan, expectedGeneration: Long) = withContext(NonCancellable) {
         progressSaveJob?.join()
         val current = guidedProgress(expectedGeneration)?.takeIf { plan === oldPlan && reroute?.isActive != true } ?: return@withContext
-        val edit = runCatching { container.tourRepository.saveActiveEditIfCurrent(oldPlan, current, newPlan, current) }
-        if (!edit.getOrDefault(false) || guidedProgress(expectedGeneration) == null || plan !== oldPlan) return@withContext
+        val reached = container.tourRepository.storeNews(oldPlan, newPlan, current) { guidedProgress(expectedGeneration) }
+        if (reached == null || plan !== oldPlan) return@withContext
         plan = newPlan
         engine?.takeNewTimes(newPlan)
-        rideNews(oldPlan, newPlan, current)?.let(voice::tell)
-        processUpdate(engine?.onTick(System.currentTimeMillis()), expectedGeneration)
+        val update = engine?.onTick(System.currentTimeMillis())
+        if (update?.isOnEarlierRide == false) rideNews(oldPlan, newPlan, reached)?.let(voice::tell)
+        processUpdate(update, expectedGeneration)
     }
 
     private fun refreshTransitRoute() {

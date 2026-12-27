@@ -55,11 +55,16 @@ private fun minutesLate(planned: String?, expected: String?): Int? {
 /** A stop on the way as the list of stops shows it. */
 internal data class PassedStop(val name: String, val time: String?, val details: String?, val isOffPlan: Boolean)
 
-/** The stops between the first and the last, each with its time by the clock of the first. */
-internal fun TransitLegDetails.passedStops(now: Instant): List<PassedStop> {
+/** The stops between the first and the last, each with its time by the clock of the first, or about when by [estimate]. */
+internal fun TransitLegDetails.passedStops(now: Instant, estimate: RideEstimate? = null): List<PassedStop> {
     val zone = departureTimeZone ?: arrivalTimeZone
-    val leaves = departureTime?.let { timeAtStopOrNull(it, zone) }
-    return intermediateStops.filter { it.name.isNotBlank() }.map { it.shown(zone, now, leaves, isFollowed = realtime) }
+    val leaves = (if (isExample) scheduledDepartureTime else departureTime)?.let { timeAtStopOrNull(it, zone) }
+    val stops = intermediateStops.filter { it.name.isNotBlank() }
+    return stops.mapIndexed { index, stop ->
+        val shown = stop.shown(zone, now, leaves, isFollowed = realtime)
+        if (estimate == null || shown.time != null) return@mapIndexed shown
+        shown.copy(time = roughly(estimate.atStop(index, stops.size), now, usual = estimate.leaves))
+    }
 }
 
 private fun RideStop.shown(zone: String?, now: Instant, leaves: ZonedDateTime?, isFollowed: Boolean): PassedStop {
@@ -67,7 +72,7 @@ private fun RideStop.shown(zone: String?, now: Instant, leaves: ZonedDateTime?, 
     val standing = late?.takeIf { it != 0 }?.let { if (it > 0) TransitCopy.lateBy(it) else TransitCopy.earlyBy(-it) }
     return PassedStop(
         name = name,
-        time = (departureTime ?: arrivalTime)?.let { clockAt(it, zone, now, usual = leaves) },
+        time = (departureTime ?: arrivalTime ?: scheduledArrivalTime)?.let { clockAt(it, zone, now, usual = leaves) },
         details = listOfNotNull(standing, platform?.let(NavigationCopy::platform)).joinToString(" · ").ifEmpty { null },
         isOffPlan = standing != null,
     )
@@ -87,7 +92,7 @@ internal fun RideNotice.updatedInWords(zone: String?, now: Instant): String? =
 private fun clockAt(value: String, zone: String?, now: Instant, usual: ZonedDateTime?): String =
     timeAtStopOrNull(value, zone)?.let { clockAt(it, now, usual) } ?: value
 
-private fun clockAt(moment: ZonedDateTime, now: Instant, usual: ZonedDateTime?): String =
+internal fun clockAt(moment: ZonedDateTime, now: Instant, usual: ZonedDateTime?): String =
     CLOCK.format(moment).withDay(moment, now, usual?.toLocalDate())
 
 /**

@@ -6,8 +6,10 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.navigation.RideToFollow
 import cn.anitabi.navigator.core.navigation.hasLeft
 import cn.anitabi.navigator.core.navigation.rideToFollow
+import cn.anitabi.navigator.core.navigation.stageOf
 import cn.anitabi.navigator.core.navigation.withNewsOf
 import cn.anitabi.navigator.core.routing.TourPlanner
+import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.navigation.rideName
 import cn.anitabi.navigator.ui.planner.minutesLate
 import cn.anitabi.navigator.ui.planner.standing
@@ -29,6 +31,20 @@ internal suspend fun TourPlanner.planWithNewsOf(plan: TourPlan, ride: RideToFoll
 }
 
 /**
+ * Stores [after] in place of [before] and tells how far the user is by then, as [progress] has it.
+ * Null when it was not stored, or a new stage has begun meanwhile: that one is saved on [before].
+ */
+internal suspend fun TourRepository.storeNews(
+    before: TourPlan,
+    after: TourPlan,
+    current: NavigationProgress,
+    progress: () -> NavigationProgress?,
+): NavigationProgress? {
+    val edit = runCatching { saveActiveEditIfCurrent(before, current, after, current) }
+    return progress()?.takeIf { edit.getOrDefault(false) && before.stageOf(it) == before.stageOf(current) }
+}
+
+/**
  * What to say aloud of the ride ahead after its times have changed from [before] to [after]: that
  * it is late now, or later than before, and what the railway has announced since. Null for no news.
  */
@@ -39,7 +55,7 @@ internal fun rideNews(before: TourPlan, after: TourPlan, progress: NavigationPro
     val isOnBoard = progress.state == NavigationState.NAVIGATING && progress.legIndex == legIndex && new.hasLeft(now.toEpochMilli())
     val change = abs((new.minutesLate(isOnBoard) ?: 0) - (old.minutesLate(isOnBoard) ?: 0))
     val standing = new.standing(now, isOnBoard)?.takeIf { change >= LEAST_MINUTES_TO_SAY }?.words
-    val announced = new.notices.map { it.title }.filterNot { title -> old.notices.any { it.title == title } }.firstOrNull()
+    val announced = new.notices.filter { it.affectsRide }.map { it.title }.filterNot { title -> old.notices.any { it.title == title } }.firstOrNull()
     val news = listOfNotNull(standing?.let { "${new.rideName()} $it" }, announced)
     return news.joinToString("，").ifEmpty { null }
 }

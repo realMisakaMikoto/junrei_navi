@@ -128,6 +128,31 @@ class TransitPresentationInstrumentedTest {
         inPreview("Synthetic arrival").assertTextContains("09:01")
     }
 
+    /** What AMap leaves out is worked out, and says that it is. Good news of the line is no warning. */
+    @Test
+    fun aRideWithoutATimetableSaysAboutWhenItGetsThereAndWhenTheLineRuns() {
+        val plan = plan(MapProvider.AMAP).withRide {
+            it.copy(
+                departureTime = null, arrivalTime = null, departurePlatform = null, firstDeparture = "05:12", lastDeparture = "23:48",
+                notices = listOf(RideNotice("Synthetic longer hours", affectsRide = false)),
+            )
+        }
+        val day = LocalDate.now(ZoneId.of("Asia/Shanghai"))
+        val timed = plan.copy(
+            legs = plan.legs.dropLast(1) + plan.legs.last().copy(durationSeconds = 1_200.0),
+            departureTime = "${day}T10:30:00+08:00", arrivalTime = "${day}T10:50:00+08:00",
+        )
+        composeRule.setContent { AnitabiTheme { Preview(timed, "Asia/Shanghai") } }
+
+        inPreview(TransitCopy.ESTIMATED).assertIsDisplayed()
+        inPreview("Synthetic departure").assertTextContains(TransitCopy.roughly("10:30"))
+        inPreview("首班 05:12 · 末班 23:48").assertIsDisplayed()
+        inPreview("Synthetic longer hours").assertIsDisplayed()
+        inPreview("Synthetic arrival").assertTextContains(TransitCopy.roughly("10:50"))
+        inPreview(LENGTH, substring = true).performClick()
+        inPreview("Synthetic transfer").assertTextContains(TransitCopy.roughly("10:40"))
+    }
+
     /** Turning the phone and scrolling the timeline out of sight both take it apart. */
     @Test
     fun aTapOnARideShowsEveryStopWithItsTimeAndTheyStay() {

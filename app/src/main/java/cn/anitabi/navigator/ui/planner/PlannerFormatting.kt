@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.planner
 
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
@@ -70,18 +71,30 @@ private fun TourPlan.timetable(): Timetable {
     val rides = legs.mapNotNull(TourLeg::transit)
     val first = rides.firstOrNull()
     val last = rides.lastOrNull()
+    val zone = AMAP_ZONE.id.takeIf { mapProvider == MapProvider.AMAP }
     return Timetable(
-        departureTime ?: first?.departureTime, first?.departureTimeZone,
-        arrivalTime ?: last?.arrivalTime, last?.arrivalTimeZone,
+        departureTime ?: first?.departureTime, first?.departureTimeZone ?: zone,
+        arrivalTime ?: last?.arrivalTime, last?.arrivalTimeZone ?: zone,
     )
 }
 
 internal fun TransitLegDetails.times(now: Instant): RideTimes = timetable().inWords(now)
 
+/** The same where it stands beside its stops: there an [example][TransitLegDetails.isExample] has its times too. */
+internal fun TransitLegDetails.timesAtStops(now: Instant): RideTimes =
+    if (!isExample) times(now)
+    else Timetable(scheduledDepartureTime, departureTimeZone, scheduledArrivalTime, arrivalTimeZone).inWords(now)
+
 internal fun TourPlan.times(now: Instant): RideTimes = timetable().inWords(now)
 
-/** When this part of the trip begins and ends: its rides with the walks and taxis before and after them. */
-internal fun TransitJourneySection.times(now: Instant): RideTimes {
+/**
+ * When this part of the trip begins and ends: its rides with the walks and taxis before and after
+ * them, and without a timetable about when if it [begins] then.
+ */
+internal fun TransitJourneySection.times(now: Instant, begins: ZonedDateTime? = null): RideTimes {
+    if (begins != null) {
+        return RideTimes(roughly(begins, now, usual = null), estimatedEnd(begins)?.let { roughly(it, now, usual = begins) })
+    }
     val first = legs.indexOfFirst(TourLeg::isRide)
     val last = legs.indexOfLast(TourLeg::isRide)
     val leaves = legs.getOrNull(first)?.transit
