@@ -209,6 +209,22 @@ test("a trip can be asked for by its arrival", async () => {
   assert.equal(ride?.arrivalTime, "2026-12-27T00:58:00Z");
 });
 
+test("where a change is on the same platform, the name left out is read from the stop itself", async () => {
+  const rideOf = [0, 1, 0, 1, 0, 1, 1, 0, 6];
+  const namesWithout = async (position: number): Promise<unknown[]> => {
+    const { client, faults } = clientFor(altered("transit-miyajima", [...rideOf, position], null));
+    const route = await client.japanTransit(
+      { mode: "TRANSIT", locations: [HIROSHIMA, MIYAJIMA], departureTime: TEN_IN_JAPAN },
+      CALL,
+    );
+    const ride = route.legs[0]?.steps.find((step) => step.transit !== undefined)?.transit;
+    return [ride?.departureStop, ride?.arrivalStop, ...faults];
+  };
+  const names = ["广岛", "宫岛口"];
+  assert.deepEqual(await namesWithout(0), names);
+  assert.deepEqual(await namesWithout(1), names);
+});
+
 test("the train and its kind stand beside the line when they matter", async () => {
   const headerOf = [0, 1, 0, 1, 0, 1, 1, 0, 14];
   const nameWith = async (pieces: unknown): Promise<string | undefined> => {

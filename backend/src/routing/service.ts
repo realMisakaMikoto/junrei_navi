@@ -2,6 +2,7 @@ import type {
   Coordinate,
   MatrixRequest,
   NormalizedMatrix,
+  NormalizedMatrixElement,
   NormalizedRoute,
   RouteRequest,
   V2MatrixResponse,
@@ -72,6 +73,23 @@ export class V2RoutingService {
     const amap = this.requireAmap();
     this.dependencies.upstreamQuota.reserveAmap(amap.usageForMatrix(request));
     return this.withMetadata(await amap.matrix(request), "AMAP", "GCJ02");
+  }
+
+  /**
+   * How far each of `places` is by car from `from`, in their order and without a shape. It is only for
+   * comparing places in the regions that Google answers for, and only where its answers are shared.
+   */
+  async drivesFrom(
+    from: Coordinate,
+    places: readonly Coordinate[],
+    caller: RoutingCaller = {},
+  ): Promise<Array<NormalizedMatrixElement | undefined>> {
+    const cache = this.dependencies.googleCache;
+    if (cache === undefined) throw new ApiError("UPSTREAM_UNAVAILABLE");
+    if (places.length === 0) return [];
+    const elements = await cache.fromFirst("DRIVE", [from, ...places], this.googleReserver("matrix", caller));
+    const byPlace = new Map(elements.map((element) => [element.destinationIndex, element]));
+    return places.map((_, index) => byPlace.get(index + 1));
   }
 
   async route(request: RouteRequest, caller: RoutingCaller = {}): Promise<V2RouteResponse> {

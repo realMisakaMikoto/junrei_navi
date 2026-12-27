@@ -14,7 +14,7 @@ const MAX_QUEUE = 16;
 const MIN_REQUEST_MILLIS = 1_000;
 /** A request that had less time than this and failed says nothing about the source. */
 const FAIR_REQUEST_MILLIS = 2_000;
-const DEFAULT_LIMITS: SourceLimits = { startsPerSecond: 2, daily: 2_000, deviceDaily: 200 };
+const DEFAULT_LIMITS: SourceLimits = { startsPerSecond: 2, daily: 2_000, deviceDaily: 300 };
 
 /**
  * Why a web page's own interface could not be used:
