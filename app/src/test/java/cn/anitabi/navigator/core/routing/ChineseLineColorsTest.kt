@@ -35,6 +35,15 @@ class ChineseLineColorsTest {
     }
 
     @Test
+    fun `line 1 is red in Shanghai and blue in Nanjing on the same trip`() {
+        fun color(name: String, from: GeoPoint, to: GeoPoint) = table.colorOf(name, from, to)
+
+        assertEquals("#e4002b", color("地铁1号线", GeoPoint(31.233, 121.473), GeoPoint(31.249, 121.456)))
+        assertEquals("#00a2df", color("地铁1号线", GeoPoint(32.087, 118.797), GeoPoint(32.061, 118.783)))
+        assertEquals("#a513c0", color("地铁4号线", GeoPoint(32.061, 118.783), GeoPoint(32.060, 118.795)))
+    }
+
+    @Test
     fun `what the table does not know has no colour`() {
         val tokyo = GeoPoint(35.68, 139.77)
         assertNull(table.colorOf("地铁2号线", tokyo, tokyo))
