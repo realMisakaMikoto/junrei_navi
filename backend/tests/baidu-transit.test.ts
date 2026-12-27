@@ -146,8 +146,9 @@ test("a city transit plan keeps real ride and walk polylines, bsl stops and reco
       vehicleType: "SUBWAY",
       stopCount: 3,
       headsign: "环球度假区",
-      firstDeparture: "05:09",
-      lastDeparture: "22:47",
+      // Those of 天安门东; the line itself runs from 05:09 to 22:47 where it begins.
+      firstDeparture: "05:21",
+      lastDeparture: "00:05",
     },
   );
   assert.deepEqual(firstRide.stops?.map((stop) => stop.name), ["王府井", "东单"]);
@@ -157,6 +158,42 @@ test("a city transit plan keeps real ride and walk polylines, bsl stops and reco
   assert.equal(secondRide.arrivalStop, "北京站");
   assert.equal(secondRide.stopCount, 1);
   assert.equal(secondRide.stops, undefined);
+});
+
+test("the hours of the line stand in where the ride has none", async () => {
+  const value = structuredClone(transitFixture);
+  delete value.content[0].lines[0][0].startTime;
+  delete value.content[0].lines[0][0].endTime;
+  const { client } = createClient((url) => byTransitUrl(url, value));
+  const ride = (await client.transit(request(), CALL)).legs[0]!.steps[1]!.transit!;
+  assert.deepEqual([ride.firstDeparture, ride.lastDeparture], ["05:09", "22:47"]);
+});
+
+test("a place without public transport is NO_ROUTE and never pauses the source", async () => {
+  const none = { current_city: {}, result: { type: 14, error: 6 }, content: {} };
+  const { client, guard, calls, troubles } = createClient(() => jsonAnswer(none));
+  for (let count = 0; count < 5; count += 1) {
+    await assert.rejects(client.transit(request(), CALL), hasCode("NO_ROUTE"));
+  }
+  assert.equal(calls.length, 5);
+  assert.equal(guard.available, true);
+  assert.deepEqual(troubles, []);
+
+  const other = createClient(() => jsonAnswer({ ...none, result: { type: 14, error: 5 } }));
+  await assert.rejects(other.client.transit(request(), CALL), hasCode("UPSTREAM_UNAVAILABLE"));
+  assert.deepEqual(other.troubles, ["changed"], "an error of unknown meaning stays a fault");
+});
+
+test("bus plans that can no longer be read pause the source, although details still come", async () => {
+  const altered = structuredClone(transitFixture);
+  altered.content[0].exts[0].time = "3480";
+  altered.content = altered.content.slice(0, 1);
+  const { client, troubles } = createClient((url) => byTransitUrl(url, altered));
+  for (let count = 0; count < 3; count += 1) {
+    await assert.rejects(client.transit(request(), CALL), hasCode("UPSTREAM_UNAVAILABLE"));
+  }
+  assert.equal(client.available, false);
+  assert.deepEqual(troubles, ["changed", "changed", "changed", "paused"]);
 });
 
 test("Baidu vehicle types use the line name without its endpoint pair", async () => {

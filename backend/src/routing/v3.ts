@@ -27,10 +27,11 @@ import { routeWithTaxi } from "./taxi-connection.js";
 import type { Way } from "./taxi-trip.js";
 import { routeRideOrWalk, type TransitRouteRequest } from "./walk-fallback.js";
 import {
+  amapStandInMillis,
+  baiduBudgetMillis,
   canBeMadeUpFor,
   MEASURE_PATIENCE_MILLIS,
   OFFICIAL_PATIENCE_MILLIS,
-  remainingRequestBudgetMillis,
   taxiMillisLeft,
   taxiRideMillis,
   webBudgetMillis,
@@ -129,8 +130,10 @@ export class V3RoutingService {
       startedAt: this.clock(),
     };
     if (request.mode !== "TRANSIT" || options.walkFallback !== true) return this.routeOnce(request, context);
+    const provider = this.providerFor(request);
     return routeRideOrWalk(request, {
-      provider: this.providerFor(request),
+      provider,
+      isPatient: provider === "AMAP" && context.baiduWeb,
       routeOnce: (single) => this.routeOnce(single, context),
       clock: () => this.clock(),
     });
@@ -147,7 +150,7 @@ export class V3RoutingService {
       context.baiduWeb &&
       this.dependencies.baiduWeb?.available === true
     ) {
-      return this.officialOrBaidu(request, context);
+      return this.baiduOrOfficial(request, context);
     }
     if (provider !== "GOOGLE" || request.mode === "TRANSIT" || this.dependencies.googleWeb?.available !== true) {
       return this.officialRoute(request, context.caller);
@@ -250,33 +253,15 @@ export class V3RoutingService {
     return standIn ?? official;
   }
 
-  /** AMap wins in time; only quota, rate, outage or silence bring in the Baidu web source. */
-  private async officialOrBaidu(request: RouteRequest, context: RouteContext): Promise<V3RouteResponse> {
-    const official = this.officialRoute(request, context.caller);
-    let officialFailure: ApiError | undefined;
-    let officialHasFailed = false;
-    try {
-      const prompt = await within(official, OFFICIAL_PATIENCE_MILLIS);
-      if (prompt !== undefined) return prompt;
-    } catch (error) {
-      if (!canBeMadeUpFor(error)) throw error;
-      if (!(error instanceof ApiError)) throw error;
-      officialFailure = error;
-      officialHasFailed = true;
-    }
+  /** Baidu is tried first for opted-in mainland routes; AMap then has time of its own. */
+  private async baiduOrOfficial(request: RouteRequest, context: RouteContext): Promise<V3RouteResponse> {
     const standIn = await this.fromBaidu(request, context);
     if (standIn !== undefined) return standIn;
-    if (officialHasFailed) throw officialFailure ?? new ApiError("UPSTREAM_UNAVAILABLE");
-    const left = remainingRequestBudgetMillis(this.elapsed(context));
-    if (left > 0) {
-      try {
-        const late = await within(official, left);
-        if (late !== undefined) return late;
-      } catch (error) {
-        if (error instanceof ApiError) throw error;
-        throw error;
-      }
-    }
+    const left = amapStandInMillis(this.elapsed(context));
+    if (left <= 0) throw new ApiError("UPSTREAM_UNAVAILABLE");
+    const official = this.officialRoute(request, context.caller);
+    const answer = await within(official, left);
+    if (answer !== undefined) return answer;
     throw new ApiError("UPSTREAM_UNAVAILABLE");
   }
 
@@ -337,7 +322,7 @@ export class V3RoutingService {
     }
   }
 
-  /** Nothing when Baidu is off, has no budget, or fails: the original AMap error then stands. */
+  /** Nothing when Baidu is off, has no budget, or fails: AMap then has its turn. */
   private async fromBaidu(
     request: RouteRequest,
     context: RouteContext,
@@ -354,13 +339,15 @@ export class V3RoutingService {
       return undefined;
     }
     const kind = request.mode === "TRANSIT" ? "transit" : "road";
-    const timeoutMillis = webBudgetMillis(kind, this.elapsed(context));
+    const timeoutMillis = baiduBudgetMillis(kind, request.locations.length, this.elapsed(context));
     if (timeoutMillis === undefined) return undefined;
     try {
       const call = { timeoutMillis, ...context.caller };
-      const route = request.mode === "TRANSIT"
-        ? await web.transit(request as BaiduTransitRequest, call)
-        : await web.road(request as BaiduRoadRequest, call);
+      const planned = request.mode === "TRANSIT"
+        ? web.transit(request as BaiduTransitRequest, call)
+        : web.road(request as BaiduRoadRequest, call);
+      const route = await within(planned, timeoutMillis);
+      if (route === undefined) return undefined;
       this.dependencies.onStandIn?.(kind === "transit" ? "baidu_transit_used" : "baidu_road_used");
       return {
         ...route,
@@ -369,7 +356,10 @@ export class V3RoutingService {
         regionDataVersion: this.regionDataVersion,
       };
     } catch (error) {
-      if (error instanceof ApiError) return undefined;
+      if (error instanceof ApiError) {
+        if (error.code === "INVALID_ARGUMENT") throw error;
+        return undefined;
+      }
       throw error;
     }
   }
