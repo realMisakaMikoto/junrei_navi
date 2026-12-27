@@ -272,6 +272,27 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun `without a stored copy a place keeps its position until the list leaves it out`() = runTest(dispatcher) {
+        var places = PARTIAL_PLACES
+        val search = search(drafts(), reply = { path -> 200 to if (path.endsWith("/lite")) WORK else places })
+        fun shown() = search.state.value.remoteWorks.getValue(1).data?.points?.map { it.id to it.coordinate }
+
+        search.openRemoteWork(first)
+        advanceUntilIdle()
+        assertEquals(listOf("p" to near.coordinate), shown())
+
+        places = """[{"id":"p","geo":[10,null]},{"id":"q","geo":[11,21]}]"""
+        search.openRemoteWork(first)
+        advanceUntilIdle()
+        assertEquals(listOf("q" to far.coordinate, "p" to near.coordinate), shown())
+
+        places = """[{"id":"q","geo":[11,21]},{"id":"r","geo":[12,22]}]"""
+        search.openRemoteWork(first)
+        advanceUntilIdle()
+        assertEquals(listOf("q" to far.coordinate, "r" to GeoPoint(12.0, 22.0)), shown())
+    }
+
+    @Test
     fun `a failed refresh keeps the places already shown unless the work is gone`() = runTest(dispatcher) {
         var status = 200
         val search = search(drafts(), reply = { path ->
