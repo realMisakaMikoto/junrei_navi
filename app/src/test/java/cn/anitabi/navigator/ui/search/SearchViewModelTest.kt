@@ -248,6 +248,75 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun `reopening a work asks again until all its places have positions`() = runTest(dispatcher) {
+        var places = PARTIAL_PLACES
+        val search = search(drafts(), reply = { path -> 200 to if (path.endsWith("/lite")) WORK else places })
+        fun shown() = search.state.value.remoteWorks.getValue(1).data?.points?.map { it.id }
+
+        search.openRemoteWork(first)
+        advanceUntilIdle()
+        assertEquals(listOf("p"), shown())
+
+        places = """[{"id":"p","geo":[10,20]},{"id":"q","geo":[11,21]}]"""
+        search.openRemoteWork(first)
+        assertTrue(search.state.value.remoteWorks.getValue(1).loading)
+        assertEquals("What is known stays while the rest is asked for", listOf("p"), shown())
+        search.openRemoteWork(first)
+        advanceUntilIdle()
+        assertEquals(listOf("p", "q"), shown())
+        assertEquals("One request for the work and one for its places each time", 4, asked.size)
+
+        search.openRemoteWork(first)
+        advanceUntilIdle()
+        assertEquals("The complete answer is reused", 4, asked.size)
+    }
+
+    @Test
+    fun `without a stored copy a place keeps its position until the list leaves it out`() = runTest(dispatcher) {
+        var places = PARTIAL_PLACES
+        val search = search(drafts(), reply = { path -> 200 to if (path.endsWith("/lite")) WORK else places })
+        fun shown() = search.state.value.remoteWorks.getValue(1).data?.points?.map { it.id to it.coordinate }
+
+        search.openRemoteWork(first)
+        advanceUntilIdle()
+        assertEquals(listOf("p" to near.coordinate), shown())
+
+        places = """[{"id":"p","geo":[10,null]},{"id":"q","geo":[11,21]}]"""
+        search.openRemoteWork(first)
+        advanceUntilIdle()
+        assertEquals(listOf("q" to far.coordinate, "p" to near.coordinate), shown())
+
+        places = """[{"id":"q","geo":[11,21]},{"id":"r","geo":[12,22]}]"""
+        search.openRemoteWork(first)
+        advanceUntilIdle()
+        assertEquals(listOf("q" to far.coordinate, "r" to GeoPoint(12.0, 22.0)), shown())
+    }
+
+    @Test
+    fun `a failed refresh keeps the places already shown unless the work is gone`() = runTest(dispatcher) {
+        var status = 200
+        val search = search(drafts(), reply = { path ->
+            if (path.endsWith("/lite")) status to WORK else 200 to PARTIAL_PLACES
+        })
+        search.openRemoteWork(first)
+        advanceUntilIdle()
+
+        status = 503
+        search.openRemoteWork(first)
+        advanceUntilIdle()
+        val kept = search.state.value.remoteWorks.getValue(1)
+        assertEquals(2, asked.count { it.endsWith("/lite") })
+        assertFalse(kept.loading)
+        assertFalse(kept.failed)
+        assertEquals(listOf("p"), kept.data?.points?.map { it.id })
+
+        status = 404
+        search.openRemoteWork(first)
+        advanceUntilIdle()
+        assertEquals(0, search.state.value.remoteWorks.getValue(1).data?.points?.size)
+    }
+
+    @Test
     fun `a failed Bangumi search says nothing about the chosen places`() = runTest(dispatcher) {
         val search = search(drafts(), status = 503)
         search.updateQuery("anything")
@@ -371,12 +440,15 @@ class SearchViewModelTest {
         status: Int = 404,
         body: String = "{}",
         isOffline: () -> Boolean = { false },
+        reply: (String) -> Pair<Int, String> = { status to body },
         classify: ((GeoPoint) -> TerritoryRegion?)? = null,
     ): SearchViewModel {
         val answer = Interceptor { chain ->
-            asked += chain.request().url.encodedPath
+            val path = chain.request().url.encodedPath
+            asked += path
+            val (code, text) = reply(path)
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
-                .code(status).message("Synthetic").body(body.toResponseBody()).build()
+                .code(code).message("Synthetic").body(text.toResponseBody()).build()
         }
         val http = ApiHttpClient(
             UserAgentInterceptor("TEST_ONLY", "1", "mailto:test@example.invalid"),
@@ -387,6 +459,8 @@ class SearchViewModelTest {
     }
 
     private companion object {
+        const val WORK = """{"id":1,"pointsLength":2}"""
+        const val PARTIAL_PLACES = """[{"id":"p","geo":[10,20]},{"id":"q","geo":[null,21]}]"""
         const val NO_WORKS = """{"total":0,"data":[]}"""
         const val TWO_WORKS_ONE_OF_THEM_TWICE =
             """{"total":3,"data":[{"id":1,"name":"Synthetic A"},{"id":2,"name":"Synthetic B"},{"id":1,"name":"Synthetic A"}]}"""

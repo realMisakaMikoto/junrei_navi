@@ -8,16 +8,19 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import okhttp3.Request
 
 class AnitabiApi(private val httpClient: ApiHttpClient) {
@@ -50,6 +53,7 @@ data class AnitabiLiteDto(
     val city: String? = null,
     @Serializable(with = LenientNullableStringSerializer::class)
     val cover: String? = null,
+    @Serializable(with = LenientGeoSerializer::class)
     val geo: List<Double> = emptyList(),
     val zoom: Double? = null,
     val modified: Long? = null,
@@ -73,6 +77,7 @@ data class AnitabiPointDto(
     val cn: String? = null,
     @Serializable(with = LenientNullableStringSerializer::class)
     val image: String? = null,
+    @Serializable(with = LenientGeoSerializer::class)
     val geo: List<Double> = emptyList(),
     @Serializable(with = LenientNullableStringSerializer::class)
     val origin: String? = null,
@@ -100,6 +105,17 @@ private fun String.isSafeWebUrl(): Boolean =
 
 private fun String?.toAllowedAnitabiImageUrlOrNull(): String? =
     cn.anitabi.navigator.data.images.AnitabiImageReference.normalize(this)
+
+private val geoValues = ListSerializer(Double.serializer())
+
+/** Keep the place id for the old copy. Dropping one bad value could shift longitude into latitude. */
+private object LenientGeoSerializer : KSerializer<List<Double>> by geoValues {
+    override fun deserialize(decoder: Decoder): List<Double> {
+        if (decoder !is JsonDecoder) return geoValues.deserialize(decoder)
+        val geo = decoder.decodeJsonElement() as? JsonArray ?: return emptyList()
+        return geo.map { (it as? JsonPrimitive)?.doubleOrNull?.takeIf(Double::isFinite) ?: return emptyList() }
+    }
+}
 
 @OptIn(ExperimentalSerializationApi::class)
 private object LenientNullableStringSerializer : KSerializer<String?> {

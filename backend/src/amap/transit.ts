@@ -19,7 +19,6 @@ import { type LineNotices, NO_NOTICES, noticeOf } from "./line-notices.js";
 import {
   optionalAmapNumber,
   optionalRecord,
-  optionalSafeString,
   readableText,
   requireAmapNumber,
   requireRecord,
@@ -129,7 +128,7 @@ function normalizeTransitBus(value: unknown, lineNotices: LineNotices, isTimeKno
       arrivalStop: stopName(line["arrival_stop"] ?? line["end_stop"]),
       departureEntrance: gateName(line["departure_stop"], "entrance"),
       arrivalExit: gateName(line["arrival_stop"], "exit"),
-      lineName: optionalSafeString(line["name"], MAX_NAME_LENGTH),
+      lineName: readableText(line["name"], MAX_NAME_LENGTH),
       vehicleType: normalizeVehicleType(line["type"]),
       stopCount: rideLength(line["via_num"], stops),
       stops,
@@ -155,7 +154,7 @@ function normalizeTransitRailway(value: unknown, departure: ChinaDeparture): Ste
   return rideStep(value, durationSeconds, {
     departureStop: stopName(value["departure_stop"]),
     arrivalStop: stopName(value["arrival_stop"]),
-    lineName: optionalSafeString(value["trip"], MAX_NAME_LENGTH),
+    lineName: readableText(value["trip"], MAX_NAME_LENGTH),
     vehicleType: "TRAIN",
     service: /字头的(.{1,8}?)(?:火车)?$/.exec(readableText(value["type"]) ?? "")?.[1],
     headsign: /-([^()（）-]+)[)）]$/.exec(readableText(value["name"]) ?? "")?.[1],
@@ -234,8 +233,7 @@ function gateName(stop: unknown, kind: "entrance" | "exit"): string | undefined 
 }
 
 function stopName(value: unknown): string | undefined {
-  const stop = optionalRecord(value);
-  return stop === undefined ? undefined : optionalSafeString(stop["name"], MAX_NAME_LENGTH);
+  return readableText(optionalRecord(value)?.["name"], MAX_NAME_LENGTH);
 }
 
 /** "0512" as "05:12". */
@@ -263,7 +261,7 @@ function isFilled(value: unknown): value is Record<string, unknown> {
 }
 
 function normalizeVehicleType(value: unknown): string | undefined {
-  const type = optionalSafeString(value, 128);
+  const type = readableText(value, 128);
   if (type === undefined) return undefined;
   if (type.includes("地铁")) return "SUBWAY";
   // Not 电车 alone: a 无轨电车 is a bus with wires above it.

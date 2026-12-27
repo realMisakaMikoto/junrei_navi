@@ -22,12 +22,15 @@ class PilgrimageRepository(
      * Places are added and taken away, so a copy is used for a day, and one that lacks some of them
      * not even for that long. After that it only stands in when the service does not answer, or not
      * before the user would rather see the old one. One without places never does: the work may have
-     * got some since.
+     * got some since. The partial answer [shown] for this work may be newer than the one that
+     * could be kept on disk.
      */
-    suspend fun load(subjectId: Long): PilgrimageData {
+    suspend fun load(subjectId: Long, shown: PilgrimageData? = null): PilgrimageData {
         val copy = keptCopy(subjectId)
         if (copy != null && isUpToDate(copy)) return copy.data
-        val older = copy?.data?.takeIf { it.points.isNotEmpty() }
+        val older = shown?.takeIf {
+            it.anime.subjectId == subjectId && PilgrimageWarning.PARTIAL_DATA in it.warnings && it.points.isNotEmpty()
+        } ?: copy?.data?.takeIf { it.points.isNotEmpty() }
             ?: return request(subjectId, older = null).also { keep(subjectId, it) }
         return newer(subjectId, older)?.also { keep(subjectId, it) } ?: older
     }

@@ -33,6 +33,79 @@ class RouteLineTest {
     }
 
     @Test
+    fun `a street crosses the date line the short way in either direction`() {
+        for (sign in listOf(1.0, -1.0)) {
+            val start = GeoPoint(0.0, sign * 179.999)
+            val end = GeoPoint(0.0, -sign * 179.999)
+            val beside = GeoPoint(0.0001, -sign * 179.9995)
+            val found = requireNotNull(RouteLine(listOf(start, end)).locate(beside))
+            val bearing = if (sign > 0) 90f else 270f
+
+            assertEquals(166.8, found.alongMeters, 0.1)
+            assertEquals(55.6, found.leftMeters, 0.1)
+            assertEquals(11.1, found.offsetMeters, 0.1)
+            assertEquals(beside.longitude, found.point.longitude, 1e-9)
+            assertEquals(bearing, found.bearingDegrees, 0.1f)
+            assertEquals(bearing, bearingBetween(start, end), 0.1f)
+        }
+    }
+
+    @Test
+    fun `a street never goes through a position on the other side of the earth`() {
+        val acrossDateLine = RouteLine(listOf(GeoPoint(0.0, 179.999), GeoPoint(0.0, -179.999)))
+        val acrossGreenwich = RouteLine(listOf(GeoPoint(0.0, -0.001), GeoPoint(0.0, 0.001)))
+        assertTrue(requireNotNull(acrossDateLine.locate(GeoPoint(0.0, 0.0))).offsetMeters > 19_000_000.0)
+        assertTrue(requireNotNull(acrossGreenwich.locate(GeoPoint(0.0, 180.0))).offsetMeters > 19_000_000.0)
+    }
+
+    @Test
+    fun `both names of the date line at the same place give no extra direction`() {
+        val street = RouteLine(listOf(GeoPoint(0.0, 180.0), GeoPoint(0.0, -180.0), GeoPoint(0.0, -179.999)))
+        assertEquals(2, street.points.size)
+        assertEquals(90f, requireNotNull(street.locate(GeoPoint(0.0, -180.0))).bearingDegrees, 0.1f)
+    }
+
+    @Test
+    fun `splitting a street at its end on the date line keeps the longitude of that end`() {
+        for (sign in listOf(1.0, -1.0)) {
+            val start = GeoPoint(0.0, sign * 179.9990234375)
+            val end = GeoPoint(0.0, -sign * 180.0)
+            val street = RouteLine(listOf(start, end))
+            val (passed, ahead) = street.splitAt(requireNotNull(street.locate(end)))
+
+            assertEquals(end, passed.last())
+            assertEquals(listOf(end), ahead.distinct())
+        }
+    }
+
+    @Test
+    fun `projecting from the other name of the date line leaves only the street end ahead`() {
+        for (sign in listOf(1.0, -1.0)) {
+            val start = GeoPoint(0.0, sign * 179.9988)
+            val end = GeoPoint(0.0, -sign * 180.0)
+            val street = RouteLine(listOf(start, end))
+            for ((latitude, offset) in listOf(0.0 to 0.0, 0.0001 to 11.1)) {
+                val found = requireNotNull(street.locate(GeoPoint(latitude, -end.longitude)))
+                val (passed, ahead) = street.splitAt(found)
+
+                assertEquals(offset, found.offsetMeters, 0.1)
+                assertEquals(end, passed.last())
+                assertEquals(listOf(end), ahead.distinct())
+            }
+        }
+    }
+
+    @Test
+    fun `a street near either pole is still short across the date line`() {
+        for (latitude in listOf(89.9, -89.9)) {
+            val street = RouteLine(listOf(GeoPoint(latitude, 179.9), GeoPoint(latitude, -179.9)))
+            val found = requireNotNull(street.locate(GeoPoint(latitude, 180.0)))
+            assertEquals(19.4, found.alongMeters, 0.1)
+            assertEquals(0.0, found.offsetMeters, 0.1)
+        }
+    }
+
+    @Test
     fun `a street used there and back keeps the user on the passage they are on`() {
         val thereAndBack = RouteLine(listOf(GeoPoint(0.0, 0.0), GeoPoint(0.002, 0.0), GeoPoint(0.002, 0.00002), GeoPoint(0.0, 0.00002)))
         val halfWay = GeoPoint(0.001, 0.00001)

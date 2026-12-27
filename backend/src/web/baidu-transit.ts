@@ -477,7 +477,7 @@ function transitDetails(
   const stopsOnTheWay = intermediateStops(ride, line);
   const headsign = ride.lastStation ?? line?.stations.at(-1)?.name;
   const lineName = line?.name ?? ride.name;
-  const vehicleType = vehicleTypeOf(ride);
+  const vehicleType = vehicleTypeOf(ride, line);
   const details: { -readonly [Name in keyof NormalizedTransitDetails]?: NormalizedTransitDetails[Name] | undefined } = {
     departureStop: boarding,
     arrivalStop: alighting,
@@ -503,8 +503,23 @@ function intermediateStops(ride: RideRaw, line: LineInfo | undefined): TransitSt
   return stops.length === 0 ? undefined : stops;
 }
 
-function vehicleTypeOf(ride: RideRaw): string {
-  const name = ride.name ?? "";
+// As in the app's chineseLineName, the last pair of brackets can contain stops
+// with brackets of their own, e.g. 12路(北门(东侧)--南门(地铁站)).
+function withoutLineEnds(name: string): string {
+  if (!/[）)]$/.test(name)) return name;
+  let depth = 0;
+  for (let index = name.length - 1; index > 0; index--) {
+    const char = name[index];
+    if (char === ")" || char === "）") depth++;
+    if (char === "(" || char === "（") depth--;
+    if (depth === 0) return /[-—]/.test(name.slice(index)) ? name.slice(0, index) : name;
+  }
+  return name;
+}
+
+function vehicleTypeOf(ride: RideRaw, line: LineInfo | undefined): string {
+  const name = withoutLineEnds(ride.name ?? line?.name ?? "");
+  if (ride.type !== 1 && /^地铁(?:公交)?接驳/.test(name)) return "BUS";
   if (ride.type === 1 || /地铁|轻轨|磁浮|磁悬浮|有轨电车/.test(name)) {
     return /有轨电车/.test(name) ? "TRAM" : /轻轨|磁悬浮|磁浮/.test(name) ? "LIGHT_RAIL" : "SUBWAY";
   }

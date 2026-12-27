@@ -15,6 +15,7 @@ import cn.anitabi.navigator.data.images.withMissingAnitabiImage
 import cn.anitabi.navigator.data.network.bangumi.BangumiApi
 import cn.anitabi.navigator.data.repository.PilgrimageData
 import cn.anitabi.navigator.data.repository.PilgrimageRepository
+import cn.anitabi.navigator.data.repository.PilgrimageWarning
 import cn.anitabi.navigator.data.repository.PlannerDraftRepository
 import cn.anitabi.navigator.data.repository.PlannerDraftProblem
 import java.time.ZoneId
@@ -112,12 +113,15 @@ class SearchViewModel(
      */
     fun openRemoteWork(anime: Anime, retry: Boolean = false) {
         val current = state.value.remoteWorks[anime.subjectId]
-        if (current != null && (current.loading || current.data != null) && !retry) return
         if (current?.loading == true) return
-        mutableState.update { it.copy(remoteWorks = it.remoteWorks + (anime.subjectId to RemoteWork(anime, loading = true))) }
+        val previous = current?.data
+        if (!retry && previous != null && PilgrimageWarning.PARTIAL_DATA !in previous.warnings) return
+        // What is known stays on screen meanwhile.
+        val shown = previous?.takeIf { it.points.isNotEmpty() }
+        mutableState.update { it.copy(remoteWorks = it.remoteWorks + (anime.subjectId to RemoteWork(anime, data = shown, loading = true))) }
         viewModelScope.launch {
             val result = try {
-                RemoteWork(anime, data = pilgrimageRepository.load(anime.subjectId))
+                RemoteWork(anime, data = pilgrimageRepository.load(anime.subjectId, shown))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: ApiException.NotFound) {

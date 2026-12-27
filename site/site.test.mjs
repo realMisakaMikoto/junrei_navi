@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { render, replaceValue } from './site.mjs';
+import { Readable } from 'node:stream';
+import { render, replaceValue, readBody } from './site.mjs';
 
 const read = (name) => readFile(new URL(name, import.meta.url), 'utf8');
 
@@ -28,4 +29,17 @@ test('saving changes one value and leaves the rest of the file alone', () => {
     '{\n  "a.b": "新 $& \\"y\\"\\n行",\n\n  "aXb": "same"\n}\n');
   assert.throws(() => replaceValue(source, 'c', 'x'));
   assert.throws(() => replaceValue(source, 'a.b', '  '));
+});
+
+test('reading an edit body preserves Chinese and emoji across arbitrary byte chunks', async () => {
+  const edit = { key: 'hero.title', value: '巡礼手帳 🦊' };
+  const bytes = Buffer.from(JSON.stringify(edit), 'utf8');
+  // An HTTP request can deliver a UTF-8 character over more than one chunk.
+  const chunks = Array.from(bytes, (_, index) => bytes.subarray(index, index + 1));
+  assert.deepEqual(await readBody(Readable.from(chunks)), edit);
+});
+
+test('reading an edit body still rejects oversized text', async () => {
+  const bytes = Buffer.from(JSON.stringify({ key: 'hero.title', value: '巡'.repeat(20_001) }), 'utf8');
+  await assert.rejects(readBody(Readable.from([bytes])), /文案太长/);
 });

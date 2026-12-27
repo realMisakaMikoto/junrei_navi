@@ -86,6 +86,27 @@ test("odd or missing details cost no route", () => {
   });
 });
 
+test("empty lists in optional AMap labels do not cost the ride", () => {
+  const line = {
+    ...METRO,
+    name: [],
+    type: [],
+    departure_stop: { name: [] },
+    arrival_stop: { name: " 公园 " },
+  };
+  const train = { ...TRAIN, trip: [], arrival_stop: { name: [] } };
+  const [metro, railway] = stepsOf([{ bus: { buslines: [line] } }, { railway: train }]);
+  assert.equal(metro?.transit?.lineName, undefined);
+  assert.equal(metro?.transit?.vehicleType, undefined);
+  assert.equal(metro?.transit?.departureStop, undefined);
+  assert.equal(metro?.transit?.arrivalStop, "公园");
+  assert.equal(metro?.transit?.stopCount, 3);
+  assert.equal(railway?.transit?.lineName, undefined);
+  assert.equal(railway?.transit?.arrivalStop, undefined);
+  assert.equal(railway?.transit?.departureStop, "上海");
+  assert.equal(railway?.transit?.vehicleType, "TRAIN");
+});
+
 test("AMap says when the last ride may have left", () => {
   const tip = "可能错过末班车，钟楼下1辆（明日）05:12发车";
   const titles = (line: object) => stepsOf([{ bus: { buslines: [{ ...METRO, ...line }] } }])[0]?.transit?.notices;

@@ -31,7 +31,9 @@ data class RoutePosition(
 /** The line of one leg, measured once, on which positions are found. */
 internal class RouteLine(geometry: List<GeoPoint>) {
     /** Without points that repeat the one before: between those the route goes no way at all. */
-    val points: List<GeoPoint> = geometry.filterIndexed { index, point -> index == 0 || point != geometry[index - 1] }
+    val points: List<GeoPoint> = geometry.filterIndexed { index, point ->
+        index == 0 || point.latitude != geometry[index - 1].latitude || point.longitudeTo(geometry[index - 1]) != 0.0
+    }
 
     private val alongs: List<Double> = points.zipWithNext()
         .runningFold(0.0) { sum, (from, to) -> sum + TourOptimizer.haversineMeters(from, to) }
@@ -83,17 +85,24 @@ internal class RouteLine(geometry: List<GeoPoint>) {
     private fun onSegment(location: GeoPoint, index: Int): RoutePosition {
         val start = points[index]
         val end = points[index + 1]
-        val startX = eastMeters(location, start)
+        // Keep the ends together even when the user is on the other side of the world.
+        val span = start.longitudeTo(end)
+        val east = eastMetersPerDegree(location)
+        val startX = location.longitudeTo(start) * east
         val startY = northMeters(location, start)
-        val deltaX = eastMeters(location, end) - startX
+        val deltaX = span * east
         val deltaY = northMeters(location, end) - startY
         val lengthSquared = deltaX * deltaX + deltaY * deltaY
         val share = if (lengthSquared == 0.0) 0.0 else (-(startX * deltaX + startY * deltaY) / lengthSquared).coerceIn(0.0, 1.0)
         return RoutePosition(
-            point = GeoPoint(
-                start.latitude + (end.latitude - start.latitude) * share,
-                start.longitude + (end.longitude - start.longitude) * share,
-            ),
+            point = when {
+                share == 0.0 -> start
+                share == 1.0 -> end
+                else -> GeoPoint(
+                    start.latitude + (end.latitude - start.latitude) * share,
+                    (start.longitude + span * share).wrappedLongitude(),
+                )
+            },
             alongMeters = alongs[index] + (alongs[index + 1] - alongs[index]) * share,
             lengthMeters = lengthMeters,
             offsetMeters = hypot(startX + share * deltaX, startY + share * deltaY),
@@ -122,7 +131,8 @@ internal class RouteLine(geometry: List<GeoPoint>) {
 internal fun TourLeg.routeLine(): RouteLine = RouteLine(geometry.ifEmpty { listOf(from, to) })
 
 /** Which way [to] lies from [from], clockwise from north. */
-internal fun bearingBetween(from: GeoPoint, to: GeoPoint): Float = bearingDegrees(eastMeters(from, to), northMeters(from, to))
+internal fun bearingBetween(from: GeoPoint, to: GeoPoint): Float =
+    bearingDegrees(from.longitudeTo(to) * eastMetersPerDegree(from), northMeters(from, to))
 
 /** How far apart two directions are, half a turn at the most. */
 private fun degreesBetween(one: Float, other: Float): Float = abs(one - other).let { minOf(it, 360f - it) }
@@ -130,8 +140,7 @@ private fun degreesBetween(one: Float, other: Float): Float = abs(one - other).l
 private fun bearingDegrees(east: Double, north: Double): Float = ((atan2(east, north) * 180.0 / PI + 360.0) % 360.0).toFloat()
 
 /** Meters on the plane that touches the earth at [origin]; exact enough for the streets around a user. */
-private fun eastMeters(origin: GeoPoint, point: GeoPoint): Double =
-    Math.toRadians(point.longitude - origin.longitude) * cos(Math.toRadians(origin.latitude)) * EARTH_RADIUS_METERS
+private fun eastMetersPerDegree(origin: GeoPoint): Double = Math.toRadians(1.0) * cos(Math.toRadians(origin.latitude)) * EARTH_RADIUS_METERS
 
 private fun northMeters(origin: GeoPoint, point: GeoPoint): Double =
     Math.toRadians(point.latitude - origin.latitude) * EARTH_RADIUS_METERS

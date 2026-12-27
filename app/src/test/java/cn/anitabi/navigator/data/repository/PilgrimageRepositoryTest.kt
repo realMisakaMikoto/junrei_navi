@@ -172,6 +172,51 @@ class PilgrimageRepositoryTest {
     }
 
     @Test
+    fun `a malformed position does not hide the other places or shift their coordinates`() = runTest {
+        service.announced = 3
+        service.details = """[
+            {"id":"a","geo":[null,35.0,135.0]},
+            {"id":"b","geo":{"lat":35.0,"lon":135.0}},
+            {"id":"c","geo":[36.0,136.0]}
+        ]"""
+
+        val data = repository.load(WORK)
+        assertEquals(listOf("c"), data.points.map { it.id })
+        assertEquals(listOf(136.0, 36.0), data.points.single().coordinate.toGeoJsonPosition())
+        assertTrue(PilgrimageWarning.INVALID_COORDINATES_SKIPPED in data.warnings)
+        assertTrue(PilgrimageWarning.PARTIAL_DATA in data.warnings)
+
+        service.details = null
+        service.places = listOf("a", "b", "c")
+        assertEquals("The next opening asks again", service.places, namesOfPlaces())
+    }
+
+    @Test
+    fun `a malformed position keeps the old place without hiding a new one`() = runTest {
+        service.places = listOf("station", "gone")
+        val station = repository.load(WORK).points.first()
+        clock += DAY
+
+        service.details = """[
+            {"id":"station","geo":[35.0,"unknown"]},
+            {"id":"new","geo":[36.0,136.0]}
+        ]"""
+        val data = repository.load(WORK)
+        assertEquals(listOf("new", "station"), data.points.map { it.id })
+        assertEquals(station.coordinate, data.points.last().coordinate)
+    }
+
+    @Test
+    fun `no usable positions or a missing place id still make the answer invalid`() = runTest {
+        service.announced = 1
+        service.details = """[{"id":"a","geo":[35.0,null]}]"""
+        assertCannotBeShown("no usable position")
+        service.details = """[{"id":"a","geo":[35.0,135.0]},{"geo":[36.0,136.0]}]"""
+        assertCannotBeShown("missing id")
+        assertTrue(copies.held.isEmpty())
+    }
+
+    @Test
     fun `a list that is shorter than announced takes no place away`() = runTest {
         service.places = listOf("a", "b", "c")
         namesOfPlaces()
@@ -292,6 +337,7 @@ class PilgrimageRepositoryTest {
     /** Answers in place, so a test never waits for another thread; or not at all. */
     private class PlaceService {
         var places = emptyList<String>()
+        var details: String? = null
 
         /** Those of [places] that are listed without a position. */
         var unplaced = emptySet<String>()
@@ -330,7 +376,7 @@ class PilgrimageRepositoryTest {
             requests++
             failure?.let { throw it }
             val isWork = chain.request().url.encodedPath.endsWith("/lite")
-            val body = if (isWork) work() else places.joinToString(",", "[", "]", transform = ::row)
+            val body = if (isWork) work() else details ?: places.joinToString(",", "[", "]", transform = ::row)
             return Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
                 .code(listStatus.takeUnless { isWork } ?: status).message("Synthetic").body(body.toResponseBody()).build()
         }
