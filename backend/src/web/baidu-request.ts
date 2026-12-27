@@ -8,7 +8,8 @@ import { SourceFault } from "./source-guard.js";
 export const BAIDU_WEB_ORIGIN = "https://map.baidu.com";
 /** `0` is the page's all-country city context; the server still resolves coordinates' city. */
 export const BAIDU_WEB_AUTO_CITY = "0";
-export const BAIDU_WEB_MAX_RESPONSE_BYTES = 4_194_304;
+/** A walk of 2,000 km is over 3 MB. */
+export const BAIDU_WEB_MAX_RESPONSE_BYTES = 8_388_608;
 
 const PREFIX =
   "https://map.baidu.com/?newmap=1&reqflag=pcmap&biz=1&from=webmap&da_par=direct&pcevaname=pc4.1&qt=";

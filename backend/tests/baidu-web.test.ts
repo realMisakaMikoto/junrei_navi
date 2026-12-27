@@ -390,10 +390,65 @@ test("an empty route list is NO_ROUTE, while 606 type 11 and verification pages 
   assert.deepEqual(htmlAsScript.troubles, ["blocked"]);
 });
 
+/** A walk of `count` steps, each as in the page's `spath`, of `points` points about 30 m apart. */
+function longWalk(count: number, points: number): unknown {
+  const steps = Array.from({ length: count }, (_, index) => {
+    const x = 12_958_066 + index * (points - 1) * 30;
+    const deltas = Array.from({ length: points - 1 }, (_unused, at) => [30, at % 2 === 0 ? 1 : -1]).flat();
+    const end = x + (points - 1) * 30;
+    return {
+      distance: (points - 1) * 23,
+      duration: (points - 1) * 20,
+      instructions: "直行",
+      spath: [x, 4_825_989, end, 4_825_990, 2, x, 4_825_989, ...deltas],
+      turn_type: 1,
+      type: 5,
+    };
+  });
+  const total = (key: "distance" | "duration") => steps.reduce((sum, step) => sum + step[key], 0);
+  return {
+    result: { type: 31, error: 0, total: 1 },
+    content: { routes: [{ legs: [{ distance: total("distance"), duration: total("duration"), steps }] }] },
+  };
+}
+
+test("a walk across the country is read, and its shape is thinned to what the app can take", async () => {
+  const { client, troubles } = createClient(() => jsonAnswer(longWalk(1_457, 56)));
+  const walk = await client.road({ mode: "WALK", locations: [ORIGIN, DESTINATION] }, CALL);
+  assert.equal(walk.legs[0]?.steps.length, 1_457);
+  assert.equal(walk.distanceMeters, 1_457 * 55 * 23);
+  assert.ok(decodePolyline(walk.encodedPolyline ?? "").length <= 50_000);
+  assert.ok(walk.legs[0]!.steps.every((step) => decodePolyline(step.encodedPolyline ?? "").length >= 2));
+  assert.deepEqual(troubles, []);
+
+  const several = await client.road({ mode: "WALK", locations: [ORIGIN, MIDDLE, DESTINATION] }, CALL);
+  assert.equal(several.legs.length, 2);
+  assert.ok(decodePolyline(several.encodedPolyline ?? "").length <= 50_000, "all pairs share the limit");
+
+  const misread = createClient(() => jsonAnswer(longWalk(5_001, 2)));
+  await assert.rejects(misread.client.road({ mode: "WALK", locations: [ORIGIN, DESTINATION] }, CALL), hasCode("UPSTREAM_UNAVAILABLE"));
+  assert.deepEqual(misread.troubles, ["changed"]);
+});
+
+test("too far to walk is NO_ROUTE and does not pause the source", async () => {
+  const nothing = { result: { type: 31, error: 0 }, statistic: null };
+  for (const [mode, answer] of [["WALK", driveFixture], ["BICYCLE", driveFixture], ["WALK", nothing]] as const) {
+    const { client, guard, troubles } = createClient(() => jsonAnswer(answer));
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      await assert.rejects(client.road({ mode, locations: [ORIGIN, DESTINATION] }, CALL), hasCode("NO_ROUTE"));
+    }
+    assert.equal(guard.available, true);
+    assert.deepEqual(troubles, []);
+  }
+  const drive = createClient(() => jsonAnswer(walkFixture));
+  await assert.rejects(drive.client.road({ mode: "DRIVE", locations: [ORIGIN, DESTINATION] }, CALL), hasCode("UPSTREAM_UNAVAILABLE"));
+  assert.deepEqual(drive.troubles, ["changed"]);
+});
+
 test("a changed layout, bad content type, redirect, refusal and outage map to the right faults", async () => {
   const answers: Array<readonly [string, Response | (() => Promise<Response>), string[]]> = [
     ["malformed JSON", jsonAnswer("[", 200), ["changed"]],
-    ["wrong result type", jsonAnswer({ ...walkFixture, result: { ...walkFixture.result, type: 20 } }), ["changed"]],
+    ["wrong result type", jsonAnswer({ ...walkFixture, result: { ...walkFixture.result, type: 32 } }), ["changed"]],
     ["HTML content type", jsonAnswer(walkFixture, 200, "text/html"), ["blocked"]],
     ["redirect", new Response(null, { status: 302, headers: { location: "https://map.baidu.com/verify" } }), ["blocked"]],
     ["forbidden", jsonAnswer("{}", 403), ["blocked"]],

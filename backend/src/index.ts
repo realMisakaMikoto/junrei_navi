@@ -73,6 +73,7 @@ try {
     ...(config.webBaiduEnabled ? { baiduWeb: createBaiduWeb() } : {}),
     estimatesMatrix: config.matrixEstimateEnabled,
     onStandIn: (event) => logger.write({ level: "info", event }),
+    onBaiduMiss: (miss) => logger.write({ level: "warn", event: "baidu_missed", ...miss }),
   });
   const app = buildApp({
     auth: new FirebaseJwtVerifier(config.projectId),

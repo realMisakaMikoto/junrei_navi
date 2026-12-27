@@ -12,7 +12,8 @@ import { TokenBucketLimiter } from "../src/rate-limit.js";
 import { V2RoutingService, type AmapRoutesProvider } from "../src/routing/service.js";
 import { V3RoutingService, type StandInEvent } from "../src/routing/v3.js";
 import { BAIDU_WEB_LIMITS, BaiduWebClient } from "../src/web/baidu.js";
-import { SourceGuard, type SourceCall } from "../src/web/source-guard.js";
+import { baiduMissReason, distanceBucket, type BaiduMiss } from "../src/web/baidu-trouble.js";
+import { SourceFault, SourceGuard, type SourceCall } from "../src/web/source-guard.js";
 import { syntheticRegionClassifier } from "./region-fixture.js";
 
 const CHINA: Coordinate[] = [
@@ -61,6 +62,7 @@ function routingFor(scenario: Scenario) {
   const asked: string[] = [];
   const calls: SourceCall[] = [];
   const events: StandInEvent[] = [];
+  const misses: BaiduMiss[] = [];
   const amap = {
     matrix: async (_request: MatrixRequest) => {
       asked.push("amap matrix");
@@ -129,6 +131,7 @@ function routingFor(scenario: Scenario) {
         }),
     ...(scenario.estimatesMatrix === undefined ? {} : { estimatesMatrix: scenario.estimatesMatrix }),
     onStandIn: (event) => events.push(event),
+    onBaiduMiss: (miss) => misses.push(miss),
     clock: () => millis,
     now: () => NOW,
   });
@@ -140,6 +143,7 @@ function routingFor(scenario: Scenario) {
     asked,
     calls,
     events,
+    misses,
     advanceMillis: (millisToAdd: number) => {
       millis += millisToAdd;
     },
@@ -359,6 +363,63 @@ test("only a road trip of many places gives Baidu more time, and AMap still has 
     t.mock.timers.tick(1);
     assert.equal((await answer).provider, "AMAP");
   }
+});
+
+test("a very long way on foot or by bicycle gives Baidu more time, but not a drive or a short way", async () => {
+  const far: Coordinate[] = [{ latitude: 15, longitude: -55 }, { latitude: 18.5, longitude: -55 }];
+  for (const [mode, locations, expected] of [
+    ["WALK", far, 6_500],
+    ["BICYCLE", far, 6_500],
+    ["DRIVE", far, 4_000],
+    ["WALK", CHINA, 4_000],
+  ] as const) {
+    const fixture = routingFor({});
+    await fixture.routing.route({ mode, locations }, { baiduWeb: true });
+    assert.equal(fixture.calls[0]?.timeoutMillis, expected, mode);
+  }
+});
+
+test("why Baidu had no route is told with the mode and a rough distance, and nothing about the places", async (t) => {
+  const timeout = new DOMException("late", "TimeoutError");
+  const upstream = (cause?: unknown) => new ApiError("UPSTREAM_UNAVAILABLE", cause === undefined ? undefined : { cause });
+  for (const [error, reason] of [
+    [new ApiError("NO_ROUTE"), "no_route"],
+    [new ApiError("QUOTA_EXHAUSTED"), "quota"],
+    [upstream(), "not_asked"],
+    [upstream(new SourceFault("changed")), "changed"],
+    [upstream(new SourceFault("blocked")), "blocked"],
+    [upstream(new SourceFault("failed")), "failed"],
+    [upstream(new SourceFault("failed", { cause: timeout })), "timeout"],
+  ] as const) {
+    assert.equal(baiduMissReason(error), reason);
+  }
+
+  for (const [kilometers, bucket] of [
+    [9, "lt_10km"], [10, "10_99km"], [100, "100_499km"], [500, "500_1999km"], [2_000, "gte_2000km"],
+  ] as const) {
+    assert.equal(distanceBucket(kilometers * 1_000), bucket);
+  }
+
+  const refused = routingFor({ baidu: "NO_ROUTE" });
+  await refused.routing.route({ mode: "WALK", locations: CHINA }, { baiduWeb: true });
+  assert.deepEqual(refused.misses, [{ reason: "no_route", mode: "WALK", distanceBucket: "10_99km" }]);
+
+  const paused = routingFor({ baidu: "PAUSED" });
+  await paused.routing.route({ mode: "DRIVE", locations: CHINA }, { baiduWeb: true });
+  assert.deepEqual(paused.misses.map(({ reason }) => reason), ["paused"]);
+
+  for (const quiet of [routingFor({}), routingFor({ baidu: "OFF" })]) {
+    await quiet.routing.route({ mode: "WALK", locations: CHINA }, { baiduWeb: true });
+    assert.deepEqual(quiet.misses, []);
+  }
+
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const silent = routingFor({ baiduSilence: new Promise(() => undefined) });
+  const answer = silent.routing.route({ mode: "WALK", locations: CHINA }, { baiduWeb: true });
+  await settle();
+  t.mock.timers.tick(4_000);
+  await answer;
+  assert.deepEqual(silent.misses.map(({ reason }) => reason), ["timeout"]);
 });
 
 test("AMap has 8 seconds of its own, however long Baidu took, until the app is about to give up", async (t) => {

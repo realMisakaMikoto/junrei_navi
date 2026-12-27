@@ -36,6 +36,7 @@ import {
   taxiRideMillis,
   webBudgetMillis,
 } from "./web-fallback.js";
+import { baiduMiss, baiduMissReason, type BaiduMiss, type BaiduMissReason } from "../web/baidu-trouble.js";
 import { within } from "./within.js";
 
 /** Told when an answer did not come from the usual source, and nothing about the request. */
@@ -57,6 +58,8 @@ export type V3RoutingDependencies = Readonly<{
   /** Whether a matrix that cannot be measured is estimated instead of refused. */
   estimatesMatrix?: boolean;
   onStandIn?: (event: StandInEvent) => void;
+  /** Told why AMap has to answer in place of Baidu. */
+  onBaiduMiss?: (miss: BaiduMiss) => void;
   /** Where one can change to a taxi; the stations of Japan unless a test has its own. */
   stationsAround?: typeof stationsAround;
   now?: () => Date;
@@ -148,7 +151,7 @@ export class V3RoutingService {
     if (
       provider === "AMAP" &&
       context.baiduWeb &&
-      this.dependencies.baiduWeb?.available === true
+      this.dependencies.baiduWeb !== undefined
     ) {
       return this.baiduOrOfficial(request, context);
     }
@@ -328,7 +331,12 @@ export class V3RoutingService {
     context: RouteContext,
   ): Promise<V3RouteResponse | undefined> {
     const web = this.dependencies.baiduWeb;
-    if (web === undefined || !web.available) return undefined;
+    if (web === undefined) return undefined;
+    const missed = (reason: BaiduMissReason): undefined => {
+      this.dependencies.onBaiduMiss?.(baiduMiss(request, reason));
+      return undefined;
+    };
+    if (!web.available) return missed("paused");
     // A transit wish the page cannot express is not silently dropped or sent to Baidu.
     if (
       request.mode === "TRANSIT" &&
@@ -339,7 +347,7 @@ export class V3RoutingService {
       return undefined;
     }
     const kind = request.mode === "TRANSIT" ? "transit" : "road";
-    const timeoutMillis = baiduBudgetMillis(kind, request.locations.length, this.elapsed(context));
+    const timeoutMillis = baiduBudgetMillis(request, this.elapsed(context));
     if (timeoutMillis === undefined) return undefined;
     try {
       const call = { timeoutMillis, ...context.caller };
@@ -347,7 +355,7 @@ export class V3RoutingService {
         ? web.transit(request as BaiduTransitRequest, call)
         : web.road(request as BaiduRoadRequest, call);
       const route = await within(planned, timeoutMillis);
-      if (route === undefined) return undefined;
+      if (route === undefined) return missed("timeout");
       this.dependencies.onStandIn?.(kind === "transit" ? "baidu_transit_used" : "baidu_road_used");
       return {
         ...route,
@@ -358,7 +366,7 @@ export class V3RoutingService {
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.code === "INVALID_ARGUMENT") throw error;
-        return undefined;
+        return missed(baiduMissReason(error));
       }
       throw error;
     }
