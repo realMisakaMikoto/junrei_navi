@@ -361,44 +361,54 @@ test("only a road trip of many places gives Baidu more time, and AMap still has 
   }
 });
 
-test("AMap fallback waits only for what remains of the 9 second request budget", async (t) => {
+test("AMap has 8 seconds of its own, however long Baidu took, until the app is about to give up", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const fixture = routingFor({
-    baidu: "UPSTREAM_UNAVAILABLE",
-    baiduMillis: 6_000,
-    officialMillis: 0,
-    officialSilence: new Promise(() => undefined),
-  });
-  let settled = false;
-  let failure: unknown;
-  const answer = fixture.routing.route({ mode: "WALK", locations: CHINA }, { baiduWeb: true })
-    .catch((error: unknown) => {
-      failure = error;
-    })
-    .finally(() => {
-      settled = true;
+  for (const [baiduMillis, amapMillis] of [[100, 8_000], [6_500, 8_000], [12_000, 6_000]] as const) {
+    const fixture = routingFor({
+      baidu: "UPSTREAM_UNAVAILABLE",
+      baiduMillis,
+      officialMillis: 0,
+      officialSilence: new Promise(() => undefined),
     });
-  await settle();
-  assert.deepEqual(fixture.asked, ["baidu road", "amap WALK"]);
-  assert.equal(settled, false);
-  t.mock.timers.tick(2_999);
-  await settle();
-  assert.equal(settled, false, "only 3000 ms remain after Baidu spent 6000 ms");
-  t.mock.timers.tick(1);
-  await answer;
-  assert.equal(settled, true);
-  assert.ok(failure instanceof ApiError && failure.code === "UPSTREAM_UNAVAILABLE");
+    let failure: unknown;
+    const answer = fixture.routing.route({ mode: "WALK", locations: CHINA }, { baiduWeb: true })
+      .catch((error: unknown) => {
+        failure = error;
+      });
+    await settle();
+    assert.deepEqual(fixture.asked, ["baidu road", "amap WALK"]);
+    t.mock.timers.tick(amapMillis - 1);
+    await settle();
+    assert.equal(failure, undefined, `AMap still has time after ${baiduMillis} ms of Baidu`);
+    t.mock.timers.tick(1);
+    await answer;
+    assert.ok(failure instanceof ApiError && failure.code === "UPSTREAM_UNAVAILABLE");
+  }
 
-  const exhausted = routingFor({
-    baidu: "UPSTREAM_UNAVAILABLE",
-    baiduMillis: 9_000,
-    officialMillis: 0,
-  });
+  const exhausted = routingFor({ baidu: "UPSTREAM_UNAVAILABLE", baiduMillis: 18_000, officialMillis: 0 });
   await assert.rejects(
     exhausted.routing.route({ mode: "WALK", locations: CHINA }, { baiduWeb: true }),
     hasCode("UPSTREAM_UNAVAILABLE"),
   );
   assert.deepEqual(exhausted.asked, ["baidu road"]);
+});
+
+test("a walk still stands in after a slow search for a ride, but only for apps that wait for it", async () => {
+  const slow = { baiduTransit: "NO_ROUTE", amapTransit: "NO_ROUTE", baiduMillis: 2_500, officialMillis: 7_500 } as const;
+  const patient = routingFor(slow);
+  const answer = await patient.routing.route(
+    { mode: "TRANSIT", locations: FAR_CHINA },
+    { baiduWeb: true, walkFallback: true },
+  );
+  assert.equal(answer.servedMode, "WALK");
+  assert.deepEqual(patient.asked, ["baidu transit", "amap TRANSIT", "baidu road"]);
+
+  const old = routingFor(slow);
+  await assert.rejects(
+    old.routing.route({ mode: "TRANSIT", locations: FAR_CHINA }, { walkFallback: true }),
+    hasCode("NO_ROUTE"),
+  );
+  assert.deepEqual(old.asked, ["amap TRANSIT"], "an app without Baidu gives up after 10 seconds");
 });
 
 test("Baidu INVALID_ARGUMENT is a request error and is not hidden by AMap", async () => {

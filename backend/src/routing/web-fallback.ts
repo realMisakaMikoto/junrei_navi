@@ -10,12 +10,16 @@ const MADE_UP_FOR: ReadonlySet<ApiErrorCode> = new Set([
   "UPSTREAM_UNAVAILABLE",
 ]);
 
-/** The app gives up after 10 seconds, so everything together has to be done before that. */
+/** Apps up to v0.5.0 give up after 10 seconds, so everything together has to be done before that. */
 export const REQUEST_BUDGET_MILLIS = 9_000;
+/** Apps wait for 20 seconds since v0.5.1, and only those from v0.5.7 on ask for Baidu. */
+export const PATIENT_REQUEST_BUDGET_MILLIS = 18_000;
+/** AMap has this for itself when it stands in for Baidu, however long Baidu took. */
+const AMAP_BUDGET_MILLIS = 8_000;
 const ROAD_BUDGET_MILLIS = 4_000;
 /**
  * Baidu is asked pair by pair, two a second, so the last of 12 places is only asked about after five
- * seconds. What is left after this is still enough for AMap to answer most of the time.
+ * seconds.
  */
 const LONG_ROAD_BUDGET_MILLIS = 6_500;
 /** With fewer places every pair can be asked about within the usual time. */
@@ -51,20 +55,20 @@ export function taxiRideMillis(elapsedMillis: number): number | undefined {
 
 /** How long the web source may take now, or nothing when it would only answer too late. */
 export function webBudgetMillis(kind: "road" | "transit", elapsedMillis: number): number | undefined {
-  return budgetMillis(kind === "road" ? ROAD_BUDGET_MILLIS : TRANSIT_BUDGET_MILLIS, elapsedMillis);
+  return budgetMillis(kind === "road" ? ROAD_BUDGET_MILLIS : TRANSIT_BUDGET_MILLIS, REQUEST_BUDGET_MILLIS - elapsedMillis);
 }
 
-/** The same for a road trip that Baidu is asked for, which needs more time for many places. */
-export function baiduRoadBudgetMillis(places: number, elapsedMillis: number): number | undefined {
-  return budgetMillis(places >= LONG_ROAD_PLACES ? LONG_ROAD_BUDGET_MILLIS : ROAD_BUDGET_MILLIS, elapsedMillis);
+/** The same for Baidu, which needs more time for a road trip of many places. */
+export function baiduBudgetMillis(kind: "road" | "transit", places: number, elapsedMillis: number): number | undefined {
+  const roadMillis = places >= LONG_ROAD_PLACES ? LONG_ROAD_BUDGET_MILLIS : ROAD_BUDGET_MILLIS;
+  return budgetMillis(kind === "road" ? roadMillis : TRANSIT_BUDGET_MILLIS, PATIENT_REQUEST_BUDGET_MILLIS - elapsedMillis);
 }
 
-function budgetMillis(most: number, elapsedMillis: number): number | undefined {
-  const left = REQUEST_BUDGET_MILLIS - elapsedMillis;
+function budgetMillis(most: number, left: number): number | undefined {
   return left < MIN_USEFUL_MILLIS ? undefined : Math.min(left, most);
 }
 
-/** What is left of the whole request budget for a last wait, or zero once it is spent. */
-export function remainingRequestBudgetMillis(elapsedMillis: number): number {
-  return Math.max(0, REQUEST_BUDGET_MILLIS - elapsedMillis);
+/** How long AMap may take in place of Baidu, or zero once the app is about to give up. */
+export function amapStandInMillis(elapsedMillis: number): number {
+  return Math.min(AMAP_BUDGET_MILLIS, Math.max(0, PATIENT_REQUEST_BUDGET_MILLIS - elapsedMillis));
 }

@@ -27,11 +27,11 @@ import { routeWithTaxi } from "./taxi-connection.js";
 import type { Way } from "./taxi-trip.js";
 import { routeRideOrWalk, type TransitRouteRequest } from "./walk-fallback.js";
 import {
-  baiduRoadBudgetMillis,
+  amapStandInMillis,
+  baiduBudgetMillis,
   canBeMadeUpFor,
   MEASURE_PATIENCE_MILLIS,
   OFFICIAL_PATIENCE_MILLIS,
-  remainingRequestBudgetMillis,
   taxiMillisLeft,
   taxiRideMillis,
   webBudgetMillis,
@@ -130,8 +130,10 @@ export class V3RoutingService {
       startedAt: this.clock(),
     };
     if (request.mode !== "TRANSIT" || options.walkFallback !== true) return this.routeOnce(request, context);
+    const provider = this.providerFor(request);
     return routeRideOrWalk(request, {
-      provider: this.providerFor(request),
+      provider,
+      isPatient: provider === "AMAP" && context.baiduWeb,
       routeOnce: (single) => this.routeOnce(single, context),
       clock: () => this.clock(),
     });
@@ -251,11 +253,11 @@ export class V3RoutingService {
     return standIn ?? official;
   }
 
-  /** Baidu is tried first for opted-in mainland routes; AMap stands in within the shared budget. */
+  /** Baidu is tried first for opted-in mainland routes; AMap then has time of its own. */
   private async baiduOrOfficial(request: RouteRequest, context: RouteContext): Promise<V3RouteResponse> {
     const standIn = await this.fromBaidu(request, context);
     if (standIn !== undefined) return standIn;
-    const left = remainingRequestBudgetMillis(this.elapsed(context));
+    const left = amapStandInMillis(this.elapsed(context));
     if (left <= 0) throw new ApiError("UPSTREAM_UNAVAILABLE");
     const official = this.officialRoute(request, context.caller);
     const answer = await within(official, left);
@@ -337,9 +339,7 @@ export class V3RoutingService {
       return undefined;
     }
     const kind = request.mode === "TRANSIT" ? "transit" : "road";
-    const timeoutMillis = kind === "transit"
-      ? webBudgetMillis(kind, this.elapsed(context))
-      : baiduRoadBudgetMillis(request.locations.length, this.elapsed(context));
+    const timeoutMillis = baiduBudgetMillis(kind, request.locations.length, this.elapsed(context));
     if (timeoutMillis === undefined) return undefined;
     try {
       const call = { timeoutMillis, ...context.caller };
