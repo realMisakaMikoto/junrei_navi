@@ -53,12 +53,31 @@ export class CachedGoogleRoutes {
   constructor(private readonly dependencies: CachedGoogleRoutesDependencies) {}
 
   async matrix(request: MatrixRequest, reserve: ReserveUnits): Promise<NormalizedMatrix> {
-    const ids = request.coordinates.map(placeId);
-    const coordinates = new Map(ids.map((id, index) => [id, at(request.coordinates, index)]));
-    const settings = googleMatrixSettings(request.mode);
+    const elements = await this.elements(request.mode, request.coordinates, matrixPairs(request), reserve);
+    requireSomeRoute(elements);
+    return { elements };
+  }
+
+  /** Only from the first place to each of the others, for one element each. Index 0 is that place. */
+  async fromFirst(
+    mode: RoadMode,
+    places: readonly Coordinate[],
+    reserve: ReserveUnits,
+  ): Promise<NormalizedMatrixElement[]> {
+    return this.elements(mode, places, places.slice(1).map((_, index) => [0, index + 1] as const), reserve);
+  }
+
+  private async elements(
+    mode: RoadMode,
+    places: readonly Coordinate[],
+    indexPairs: ReadonlyArray<readonly [number, number]>,
+    reserve: ReserveUnits,
+  ): Promise<NormalizedMatrixElement[]> {
+    const ids = places.map(placeId);
+    const coordinates = new Map(ids.map((id, index) => [id, at(places, index)]));
+    const settings = googleMatrixSettings(mode);
     const keyOf: ElementKey = (pair) =>
       this.digest({ kind: "matrix", fields: GOOGLE_ANSWER_FIELDS.matrix, settings, ...pair });
-    const indexPairs = matrixPairs(request);
     const pairAt = ([origin, destination]: readonly [number, number]): PlacePair =>
       ({ origin: at(ids, origin), destination: at(ids, destination) });
     const needed = distinctPairs(indexPairs.map(pairAt));
@@ -66,15 +85,13 @@ export class CachedGoogleRoutes {
     const keyAt = (pair: PlacePair): string => present(keys.get(pairId(pair)));
     const cached = this.readMatrix([...keys.values()]);
     const missing = needed.filter((pair) => !cached.has(keyAt(pair)));
-    const fresh = await this.askMissing(request.mode, planRectangles(missing, needed), coordinates, keyOf, reserve);
-    const elements = indexPairs.flatMap((indices): NormalizedMatrixElement[] => {
+    const fresh = await this.askMissing(mode, planRectangles(missing, needed), coordinates, keyOf, reserve);
+    return indexPairs.flatMap((indices): NormalizedMatrixElement[] => {
       const key = keyAt(pairAt(indices));
       const answer = fresh.get(key) ?? cached.get(key);
       if (answer === undefined) return [];
       return [{ originIndex: indices[0], destinationIndex: indices[1], ...answer }];
     });
-    requireSomeRoute(elements);
-    return { elements };
   }
 
   async route(request: RoadRouteRequest, reserve: ReserveUnits): Promise<NormalizedRoute> {

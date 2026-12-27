@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildApp } from "../src/app.js";
-import type { MatrixRequest, NormalizedRoute, RouteRequest } from "../src/contract.js";
+import type { Coordinate, MatrixRequest, NormalizedRoute, RouteRequest } from "../src/contract.js";
 import { ApiError, type ApiErrorCode } from "../src/errors.js";
+import { encodePolyline } from "../src/geo/polyline.js";
 import { TokenBucketLimiter } from "../src/rate-limit.js";
 import { V2RoutingService } from "../src/routing/service.js";
 import { V3RoutingService, type StandInEvent } from "../src/routing/v3.js";
@@ -21,12 +22,36 @@ type Scenario = Readonly<{
   /** The official route is only answered once this is over. */
   officialSilence?: Promise<void>;
   web?: Outcome | "PAUSED" | "OFF";
+  /** What the web page says to ways by road, where that is something else. */
+  road?: Outcome;
   webMillis?: number;
   transitous?: Outcome;
+  /** Transitous only answers once this is over. */
+  transitousSilence?: Promise<void>;
   estimatesMatrix?: boolean;
+  /** Where Google has a ride to although it has none all the way; nothing is near a station without it. */
+  station?: Coordinate;
 }>;
 
 const route = (distanceMeters: number): NormalizedRoute => ({ distanceMeters, durationSeconds: 60, legs: [] });
+const drive = (distanceMeters: number): NormalizedRoute =>
+  ({ ...route(distanceMeters), encodedPolyline: encodePolyline([STATION, JAPAN[1] ?? STATION]) });
+const NOW = new Date("2026-12-28T00:00:00Z");
+/** Eleven kilometres from the end of the trip. */
+const STATION: Coordinate = { latitude: 15.1, longitude: 45 };
+const rideTo = (station: Coordinate): NormalizedRoute => ({
+  ...route(4),
+  legs: [{
+    ...route(4),
+    steps: [{
+      travelMode: "TRANSIT",
+      distanceMeters: 4,
+      durationSeconds: 60,
+      encodedPolyline: encodePolyline([JAPAN[0] ?? station, station]),
+      transit: { departureTime: "2026-12-28T00:10:00Z", arrivalTime: "2026-12-28T00:30:00Z" },
+    }],
+  }],
+});
 const OFFICIAL_METERS = 1;
 const WEB_METERS = 2;
 const TRANSITOUS_METERS = 3;
@@ -50,7 +75,9 @@ function routingFor(scenario: Scenario) {
       asked.push(`${name} ${request.mode}`);
       millis += scenario.officialMillis ?? 100;
       await scenario.officialSilence;
-      return answerOf(scenario.official ?? "ANSWER", route(OFFICIAL_METERS));
+      const isAllTheWay = request.locations[0] === JAPAN[0];
+      const answer = scenario.station === undefined ? route(OFFICIAL_METERS) : drive(OFFICIAL_METERS);
+      return answerOf(scenario.official ?? "ANSWER", isAllTheWay ? { ...answer, durationSeconds: 3_000 } : answer);
     },
   });
   const ledger = {
@@ -60,10 +87,14 @@ function routingFor(scenario: Scenario) {
     amapHealth: () => ({ healthy: true, configured: true, billingEnabled: true }),
     close: () => undefined,
   };
-  const askWeb = (mode: string) => async (_request: unknown, call: SourceCall) => {
+  const askWeb = (mode: string) => async (request: RouteRequest, call: SourceCall) => {
     asked.push(`web ${mode}`);
     calls.push(call);
     millis += scenario.webMillis ?? 100;
+    if (scenario.station !== undefined && request.locations[1] === scenario.station) return rideTo(scenario.station);
+    if (mode === "road" && scenario.road !== undefined) {
+      return answerOf(scenario.road, { ...drive(WEB_METERS), ...(request.locations[0] === JAPAN[0] ? { durationSeconds: 3_000 } : {}) });
+    }
     return answerOf(scenario.web === "PAUSED" || scenario.web === "OFF" ? "ANSWER" : scenario.web ?? "ANSWER", route(WEB_METERS));
   };
   const routing = new V3RoutingService({
@@ -77,6 +108,7 @@ function routingFor(scenario: Scenario) {
     transitous: {
       route: async () => {
         asked.push("transitous");
+        await scenario.transitousSilence;
         return answerOf(scenario.transitous ?? "ANSWER", route(TRANSITOUS_METERS));
       },
     },
@@ -89,6 +121,14 @@ function routingFor(scenario: Scenario) {
     }),
     ...(scenario.estimatesMatrix === undefined ? {} : { estimatesMatrix: scenario.estimatesMatrix }),
     onStandIn: (event) => events.push(event),
+    // Places without a station of their own are what a taxi is for; the others are at one.
+    stationsAround: (place, farthestMeters) => {
+      if (scenario.station === undefined) return [place];
+      const isAtHand = farthestMeters < 5_000;
+      if (isAtHand) return place === JAPAN[1] ? [] : [place];
+      return [scenario.station];
+    },
+    now: () => NOW,
     clock: () => millis,
   });
   return { routing, asked, calls, events, ledger, google: official("google") };
@@ -208,6 +248,64 @@ test("Transitous takes over whenever Google has no ride, and says so", async () 
     assert.equal(asked.at(-1), "transitous");
     assert.deepEqual(events, []);
   }
+});
+
+test("where neither source has a ride, a taxi goes on from the station", async () => {
+  const { routing, asked, events, calls } = routingFor({ web: "NO_ROUTE", transitous: "NO_ROUTE", station: STATION });
+  const answer = await routing.route(
+    { mode: "TRANSIT", locations: JAPAN },
+    { googleTransit: true, walkFallback: true, caller: { device: "opaque" } },
+  );
+  assert.equal(answer.provider, "GOOGLE");
+  assert.equal(answer.servedMode, undefined);
+  assert.deepEqual(answer.legs[0]?.steps.map((step) => step.travelMode), ["TRANSIT", "DRIVE"]);
+  assert.deepEqual(events, ["taxi_used"]);
+  assert.equal(asked.includes("google WALK"), false);
+  assert.ok(calls.every((call) => call.device === "opaque" && call.timeoutMillis <= 2_500));
+});
+
+test("a ride that Transitous knows of is taken rather than a taxi", async () => {
+  const { routing, events } = routingFor({ web: "NO_ROUTE", station: STATION });
+  const answer = await routing.route({ mode: "TRANSIT", locations: JAPAN }, { googleTransit: true });
+  assert.equal(answer.provider, "TRANSITOUS");
+  assert.deepEqual(events, []);
+});
+
+test("a trip with a taxi waits for the ride that Transitous may still know of, but not for ever", async () => {
+  const late = routingFor({ web: "NO_ROUTE", station: STATION, transitousSilence: new Promise((resolve) => setTimeout(resolve, 60)) });
+  const ride = await late.routing.route({ mode: "TRANSIT", locations: JAPAN }, { googleTransit: true });
+  assert.equal(ride.provider, "TRANSITOUS");
+  assert.deepEqual(late.events, []);
+  // Every question takes so long here that there is no time left to wait once the taxi is found.
+  const never = routingFor({ web: "NO_ROUTE", station: STATION, webMillis: 2_700, officialMillis: 1_500, transitousSilence: new Promise(() => undefined) });
+  const taxi = await never.routing.route({ mode: "TRANSIT", locations: JAPAN }, { googleTransit: true });
+  assert.equal(taxi.provider, "GOOGLE");
+  assert.deepEqual(never.events, ["taxi_used"]);
+});
+
+test("a taxi is only looked for where Google said that it has no ride, and for apps that take its answers", async () => {
+  for (const [web, googleTransit] of [["UPSTREAM_UNAVAILABLE", true], ["PAUSED", true], ["NO_ROUTE", false]] as const) {
+    const { routing, events } = routingFor({ web, transitous: "NO_ROUTE", station: STATION });
+    await assert.rejects(routing.route({ mode: "TRANSIT", locations: JAPAN }, { googleTransit }), hasCode("NO_ROUTE"));
+    assert.deepEqual(events, []);
+  }
+});
+
+test("without a trip by taxi, what Transitous says is what counts", async () => {
+  for (const transitous of ["NO_ROUTE", "UPSTREAM_UNAVAILABLE"] as const) {
+    const { routing } = routingFor({ web: "NO_ROUTE", transitous });
+    await assert.rejects(routing.route({ mode: "TRANSIT", locations: JAPAN }, { googleTransit: true }), hasCode(transitous));
+  }
+});
+
+test("with the official quota used up, the way of the taxi comes from the web page", async () => {
+  const { routing, asked, events } = routingFor({
+    official: "QUOTA_EXHAUSTED", web: "NO_ROUTE", transitous: "NO_ROUTE", station: STATION, road: "ANSWER",
+  });
+  const answer = await routing.route({ mode: "TRANSIT", locations: JAPAN }, { googleTransit: true });
+  assert.deepEqual(answer.legs[0]?.steps.map((step) => step.travelMode), ["TRANSIT", "DRIVE"]);
+  assert.ok(asked.includes("web road"));
+  assert.deepEqual(events, ["web_road_used", "web_road_used", "taxi_used"]);
 });
 
 test("wishes about walking, transfers or vehicles go to Transitous, which knows them", async () => {

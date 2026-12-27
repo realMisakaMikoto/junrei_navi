@@ -177,6 +177,22 @@ test("every billable endpoint counts against the device's day exactly what it re
   }
 });
 
+test("comparing places by car takes one unit of the matrix for each, and none where answers are not shared", async () => {
+  const shared = createOfficialApp({ cached: true });
+  const alone = createOfficialApp({ cached: false });
+  try {
+    const drives = await shared.v2.drivesFrom(P0, [P1, P2], { device: deviceQuotaKey(SECRET)("uid-1") });
+    assert.deepEqual(drives.map((drive) => [drive?.originIndex, drive?.destinationIndex, drive?.status]), [[0, 1, "OK"], [0, 2, "OK"]]);
+    assert.deepEqual([shared.used("matrix"), shared.used("route"), shared.google.length], [2, 0, 1]);
+    assert.deepEqual(await shared.v2.drivesFrom(P0, []), []);
+    await assert.rejects(alone.v2.drivesFrom(P0, [P1]), (error) => error instanceof ApiError && error.code === "UPSTREAM_UNAVAILABLE");
+    assert.equal(alone.google.length, 0);
+  } finally {
+    await shared.close();
+    await alone.close();
+  }
+});
+
 test("a device key is a keyed digest of the uid", () => {
   const key = deviceQuotaKey(SECRET);
   assert.match(key("uid-1"), /^[0-9a-f]{64}$/);
@@ -234,6 +250,7 @@ function createOfficialApp(options: { cached: boolean; limits?: QuotaLimits; dev
   });
   return {
     app,
+    v2,
     google,
     ledgerDatabase,
     used: (bucket: string): number => {

@@ -18,9 +18,28 @@ export const OFFICIAL_PATIENCE_MILLIS = 4_500;
 /** Transitous still has to have its turn after this. Answers usually take about one second. */
 const TRANSIT_BUDGET_MILLIS = 2_500;
 const MIN_USEFUL_MILLIS = 1_500;
+/** The search for a trip with a taxi asks many questions, and its answer has to be put together after them. */
+const TAXI_SEARCH_MILLIS = 8_500;
+/** What the last part of that search needs, in which the way of the taxi is looked up. */
+const TAXI_DRIVE_MILLIS = 1_800;
+/** The web source itself refuses to begin with less. */
+const MIN_RIDE_MILLIS = 1_000;
+/** How long to wait for the ways by car with which stations are only compared. */
+export const MEASURE_PATIENCE_MILLIS = 1_500;
 
 export function canBeMadeUpFor(error: unknown): boolean {
   return error instanceof ApiError && MADE_UP_FOR.has(error.code);
+}
+
+/** What is left for the search for a trip with a taxi. */
+export function taxiMillisLeft(elapsedMillis: number): number {
+  return Math.max(0, TAXI_SEARCH_MILLIS - elapsedMillis);
+}
+
+/** How long one ride may take within that search, or nothing when it would only answer too late. */
+export function taxiRideMillis(elapsedMillis: number): number | undefined {
+  const left = taxiMillisLeft(elapsedMillis) - TAXI_DRIVE_MILLIS;
+  return left < MIN_RIDE_MILLIS ? undefined : Math.min(left, TRANSIT_BUDGET_MILLIS);
 }
 
 /** How long the web source may take now, or nothing when it would only answer too late. */
