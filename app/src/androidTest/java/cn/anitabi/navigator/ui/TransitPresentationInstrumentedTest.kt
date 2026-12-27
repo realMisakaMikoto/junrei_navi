@@ -117,7 +117,8 @@ class TransitPresentationInstrumentedTest {
     fun aRideTellsItsPlatformItsDelayAndWhatIsWrongOnItsLine() {
         composeRule.setContent { AnitabiTheme { Preview(plan(MapProvider.GOOGLE).withRide { lateRide(it) }) } }
 
-        inPreview("Synthetic departure").assertTextContains("08:42").assertTextContains("${NavigationCopy.platform("A")} · ${TransitCopy.entrance("North")}")
+        inPreview("Synthetic departure").assertTextContains("08:42", substring = true)
+            .assertTextContains("${NavigationCopy.platform("A")} · ${TransitCopy.entrance("North")}")
         inPreview(TransitCopy.towards("Synthetic direction")).assertIsDisplayed()
         inPreview(TransitCopy.late(5, "08:37")).assertIsDisplayed()
         inPreview(TransitCopy.later("08:52")).assertIsDisplayed()
@@ -184,7 +185,9 @@ class TransitPresentationInstrumentedTest {
     }
 
     private fun lateRide(ride: TransitLegDetails): TransitLegDetails {
-        fun at(clock: String) = "2026-12-28T$clock:00+09:00"
+        // Some days ahead at any time the test runs: only the first time says which day that is.
+        val day = LocalDate.now(ZoneId.of("Asia/Tokyo")).plusDays(3)
+        fun at(clock: String) = "${day}T$clock:00+09:00"
         return ride.copy(
             realtime = true, departureTime = at("08:42"), scheduledDepartureTime = at("08:37"),
             arrivalTime = at("09:01"), scheduledArrivalTime = at("08:58"),
