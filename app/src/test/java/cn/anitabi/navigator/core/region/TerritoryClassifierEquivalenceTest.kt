@@ -25,7 +25,7 @@ import org.junit.Test
  * Compares the indexed classifier with a frozen copy of the linear-scan classifier it replaced (v0.2.6), on synthetic
  * TEST_ONLY geometry only. Points cover interiors, exteriors, exact vertices, edge interpolations, offsets around the
  * 1e-10 boundary tolerance, rays through vertex latitudes, holes, many small islands and overlapping features.
- * The rule for places off the Japanese coast comes after the polygons and is tested in [NearshoreJapanTest].
+ * The rules for places off a coast come after the polygons and are tested in [NearshoreTest].
  */
 class TerritoryClassifierEquivalenceTest {
     @Test
