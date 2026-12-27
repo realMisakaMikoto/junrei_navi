@@ -1,9 +1,11 @@
 package cn.anitabi.navigator.ui.navigation
 
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.Boarding
 import cn.anitabi.navigator.core.navigation.legAhead
 import cn.anitabi.navigator.core.navigation.startComingLast
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
@@ -86,6 +88,21 @@ internal fun cardRide(plan: TourPlan, state: NavigationRuntimeState): CardRide? 
     val ride = ahead.firstNotNullOfOrNull(TourLeg::transit) ?: return null
     return CardRide(ride, isUnderWay = state.isRunning && ahead.first().transit != null)
 }
+
+/**
+ * The bus in China the user walks to or waits for. AMap plans the way there and gives no times for
+ * it, only its own app knows when the bus comes. Null once they sit in it.
+ */
+internal fun busToWaitFor(plan: TourPlan, state: NavigationRuntimeState): TourLeg? {
+    if (plan.mapProvider != MapProvider.AMAP || !isGuided(state) || cardRide(plan, state) == null) return null
+    val ahead = legsAhead(plan, state)
+    val bus = ahead.firstOrNull { it.transit != null }?.takeIf { it.vehicle() in BUSES } ?: return null
+    val isAboard = ahead.first() === bus && (state.isOnEarlierRide || state.boarding == Boarding.ABOARD)
+    return bus.takeUnless { isAboard }
+}
+
+/** A kind nobody knows counts as one: rails are always named, and a trolleybus once was not. */
+private val BUSES = setOf(TransitVehicle.BUS, TransitVehicle.COACH, TransitVehicle.OTHER)
 
 /** What the open card is about. Its list starts at the top again when this changes, and only then. */
 internal data class CardPart(val placeId: String?, val ride: String?, val isRiding: Boolean)

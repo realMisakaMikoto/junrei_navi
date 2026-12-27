@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import cn.anitabi.navigator.navigation.location.AmapAnswer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -208,7 +209,7 @@ class LocationCheckTest {
 
         assertFalse("高德" in plain.details())
         val details = plain.copy(
-            services = LocationServicesCheck(googleAvailable = true, amap = AmapLocationCheck.Running(errorCode = 0)),
+            services = LocationServicesCheck(googleAvailable = true, amap = AmapLocationCheck.Running(AmapAnswer(errorCode = 0, type = 5, accuracyMeters = 35.0, isRepeated = false))),
         ).details()
         assertTrue(details, "Google 融合定位：可用" in details)
         assertTrue(details, "高德定位：运行中，拿到位置" in details)
@@ -220,8 +221,8 @@ class LocationCheckTest {
             .copy(services = LocationServicesCheck(googleAvailable = false, amap = state))
             .details().lines().single { it.startsWith("高德定位：") }
 
-        assertEquals("高德定位：运行中，出错 7", amapLine(AmapLocationCheck.Running(errorCode = 7)))
-        assertEquals("高德定位：运行中，还没有结果", amapLine(AmapLocationCheck.Running(errorCode = null)))
+        assertEquals("高德定位：运行中，出错 7", amapLine(AmapLocationCheck.Running(AmapAnswer(errorCode = 7, type = 0, accuracyMeters = null, isRepeated = false))))
+        assertEquals("高德定位：运行中，还没有结果", amapLine(AmapLocationCheck.Running(last = null)))
         assertEquals("高德定位：这个安装包没有带", amapLine(AmapLocationCheck.NoKey))
         assertEquals("高德定位：还没有问过是否使用", amapLine(AmapLocationCheck.NotAsked))
         assertEquals("高德定位：已选择不用", amapLine(AmapLocationCheck.Declined))

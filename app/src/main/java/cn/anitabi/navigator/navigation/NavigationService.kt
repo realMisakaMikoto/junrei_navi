@@ -138,6 +138,7 @@ class NavigationService : Service() {
             NavigationRuntime.update { it.withFix(fix.coordinate, fix.accuracyMeters) }
             return
         }
+        container.liveLocation.trace.guided(isUsed = update.currentLocation != null)
         val generation = navigationGeneration
         processUpdate(update, generation)
         if (update.requestReroute) startReroute(fix.coordinate, update.progress, generation)

@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
  *
  * @param engines the sources that always run, in the order they are started
  * @param optional a source that only runs while [setOptionalEnabled] allows it
+ * @param onHeard told of every sample as its source sent it, before they are fused
  * @param conditions what the engines were started under; a change restarts them on the next [acquire]
  */
 class LiveLocationTracker(
@@ -29,6 +30,7 @@ class LiveLocationTracker(
     private val elapsedMillis: () -> Long,
     private val conditions: () -> Any = {},
     private val lingerMillis: Long = LINGER_MILLIS,
+    private val onHeard: (LiveFix) -> Unit = {},
 ) {
     private val mutableFixes = MutableStateFlow<FusedFix?>(null)
     private val mutableRunning = MutableStateFlow(false)
@@ -126,6 +128,7 @@ class LiveLocationTracker(
 
     private fun onSample(sample: LiveFix) {
         if (!active) return
+        onHeard(sample)
         val next = LocationFusion.fuse(state, sample, elapsedMillis())
         if (next === state) return
         state = next

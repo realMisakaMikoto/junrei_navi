@@ -67,6 +67,8 @@ object NavigationCopy {
 
     /** The part of the time to the next place that is spent waiting for its rides. */
     fun waiting(duration: String) = "含等车 $duration"
+    const val BUS_ARRIVALS = "在高德地图看几分钟到站"
+    fun leavesIn(minutes: Long) = if (minutes < 1) "还有不到 1 分钟" else "还有 $minutes 分钟"
     fun setOutBy(clock: String) = "最晚 $clock 动身"
 
     /** A time by the clock of the places, on a phone that shows another one. */

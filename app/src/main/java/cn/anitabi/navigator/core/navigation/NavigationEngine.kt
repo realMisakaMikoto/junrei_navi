@@ -42,6 +42,12 @@ class NavigationEngine(
     /** Kept in memory only: the first engine of a trip starts out trusting the position for a while. */
     private var freshness = LocationFreshness()
 
+    /** When the shown position was last renewed. On a ride also a rough fix does that, which decides nothing. */
+    private var shownFreshness = LocationFreshness()
+
+    /** Where the ride under way was seen since the last exact position. Kept in memory only. */
+    private var rideSight: RideSight? = null
+
     /** The measured way of each leg, made when it is first asked for. */
     private val lines = mutableMapOf<Int, RouteLine>()
 
@@ -118,18 +124,23 @@ class NavigationEngine(
     /**
      * [accuracyMeters] says how far the fix is trusted. A precise one drives everything. One that
      * only tells the station moves the shown position and the decisions made at the size of a
-     * station. A coarser one changes nothing. A caller that passes none is taken at its word.
+     * station. A coarser one only moves the shown position along a ride, see [RideSight], and
+     * otherwise changes nothing. A caller that passes none is taken at its word.
      */
     fun onLocation(location: GeoPoint, nowEpochMillis: Long, accuracyMeters: Double = 0.0): NavigationUpdate {
-        freshness.onTime(nowEpochMillis)
+        noteTime(nowEpochMillis)
         val quality = locationFixQuality(accuracyMeters)
-        if (quality == LocationFixQuality.UNUSABLE) return snapshot()
+        if (quality == LocationFixQuality.UNUSABLE) return snapshot(seenOnRide(location, accuracyMeters, nowEpochMillis))
         val blindMillis = freshness.unknownForMillis
         freshness.onUsableFix(nowEpochMillis)
+        shownFreshness.onUsableFix(nowEpochMillis)
         val seenBefore = lastUsableFix?.coordinate
         lastUsableFix = TimedLocation(location, nowEpochMillis)
         val isPrecise = quality == LocationFixQuality.PRECISE
-        if (isPrecise) lastPreciseFix = lastUsableFix
+        if (isPrecise) {
+            lastPreciseFix = lastUsableFix
+            rideSight = null
+        }
         val shown = ShownFix(location, accuracyMeters)
         val hasBoarded = watchRideAhead(shown, isPrecise, nowEpochMillis)
         if (progress.state == NavigationState.DWELLING && isPrecise) leaveWhenWalkingAway(location, nowEpochMillis)
@@ -144,7 +155,42 @@ class NavigationEngine(
             progress = progress.copy(state = NavigationState.ARRIVING, offRouteSinceEpochMillis = null)
         }
         val requestReroute = isPrecise && needsWayToStart(nowEpochMillis) || hasLeftRoute
-        return snapshot(shown, requestReroute, hasBoarded)
+        val onRide = if (isPrecise) null else seenOnRide(location, accuracyMeters, nowEpochMillis)
+        return snapshot(onRide ?: shown, requestReroute, hasBoarded)
+    }
+
+    /** Whoever was last seen exactly before the ride got on where it begins, and can not have come any distance since. */
+    private fun boardingSight(line: RouteLine): RideSight? {
+        val before = fixBeforeLeg ?: return null
+        val start = line.points.firstOrNull() ?: return null
+        return sightOn(progress.legIndex, line, start, STATION_FIX_ACCURACY_METERS, before.atEpochMillis, aroundMeters = 0.0)
+    }
+
+    private fun noteTime(nowEpochMillis: Long) {
+        freshness.onTime(nowEpochMillis)
+        shownFreshness.onTime(nowEpochMillis)
+    }
+
+    /** Where to show the user on the ride under way for a fix that is not exact; null when it says nothing about one. */
+    private fun seenOnRide(location: GeoPoint, accuracyMeters: Double, nowEpochMillis: Long): ShownFix? {
+        val leg = currentLeg()?.takeIf { progress.state == NavigationState.NAVIGATING } ?: return null
+        if (leg.transit == null && leg.mode != TravelMode.TRANSIT) return null
+        val line = lineOf(progress.legIndex)
+        val before = rideSight?.takeIf { it.legIndex == progress.legIndex } ?: lastExactSight(line) ?: boardingSight(line)
+        val sight = if (before != null) {
+            before.after(line, location, accuracyMeters, nowEpochMillis)
+        } else {
+            sightOn(progress.legIndex, line, location, accuracyMeters, nowEpochMillis, beginningOf(progress.stepIndex))
+        } ?: return null
+        rideSight = sight
+        shownFreshness.onUsableFix(nowEpochMillis)
+        return ShownFix(sight.position.point, accuracyMeters)
+    }
+
+    /** Where on the ride under way the last exact position was, for the rough ones that follow it. */
+    private fun lastExactSight(line: RouteLine): RideSight? {
+        val last = lastAlong?.takeIf { it.legIndex == progress.legIndex } ?: return null
+        return sightOn(progress.legIndex, line, last.seen.coordinate, PRECISE_FIX_ACCURACY_METERS, last.seen.atEpochMillis, last.alongMeters)
     }
 
     /**
@@ -208,7 +254,7 @@ class NavigationEngine(
      * lead back; and with old times the user is not where the timetable has them.
      */
     fun onTick(nowEpochMillis: Long, holdsTimetable: Boolean = false): NavigationUpdate {
-        freshness.onTime(nowEpochMillis)
+        noteTime(nowEpochMillis)
         giveUpOnStart()
         giveUpTimesOfMissedRide()
         val leg = currentLeg()
@@ -288,6 +334,7 @@ class NavigationEngine(
     /** Takes the place of [before] on a new route. How long no position was known does not depend on the way. */
     fun goOnFrom(before: NavigationEngine) {
         freshness = before.freshness
+        shownFreshness = before.shownFreshness
     }
 
     /**
@@ -303,6 +350,7 @@ class NavigationEngine(
         lastAlong = before.lastAlong
         lastPreciseFix = before.lastPreciseFix
         fixBeforeLeg = before.fixBeforeLeg
+        rideSight = before.rideSight
         lastUsableFix = before.lastUsableFix
         walkWatch = before.walkWatch
         arrivals = before.arrivals
@@ -641,8 +689,11 @@ class NavigationEngine(
     /** [shown] is the fix this update puts on the map; without one the position stays where it was. */
     private fun snapshot(shown: ShownFix? = null, requestReroute: Boolean = false, hasBoarded: Boolean = false): NavigationUpdate {
         val leg = currentLeg()
-        val onRoute = routePosition()
-        val legLeft = leg?.let { legMetersLeft(it, onRoute) } ?: 0.0
+        val onRide = rideSight?.takeIf { it.legIndex == progress.legIndex }?.position
+        val onRoute = onRide ?: routePosition()
+        // So rough a position never tells that the last station is any closer than the size of one.
+        val rideLeft = onRide?.let { it.leftMeters.coerceAtLeast(minOf(STATION_RADIUS_METERS, it.lengthMeters)) }
+        val legLeft = rideLeft ?: leg?.let { legMetersLeft(it, onRoute) } ?: 0.0
         val remaining = legLeft + plan.legs.drop(progress.legIndex + 1).sumOf(TourLeg::distanceMeters)
         val guidance = leg?.let { guidanceFor(it, onRoute) }
         val told = stepTold()
@@ -651,7 +702,8 @@ class NavigationEngine(
             progress = progress,
             currentLocation = shown?.coordinate,
             currentLocationAccuracyMeters = shown?.accuracyMeters,
-            isLocationStale = freshness.isStale,
+            isLocationStale = shownFreshness.isStale,
+            isLocationLost = freshness.isStale,
             target = leg?.to,
             targetPointId = leg?.destinationPointId,
             remainingDistanceMeters = remaining,

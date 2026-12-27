@@ -3,11 +3,13 @@ package cn.anitabi.navigator.ui.navigation
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.saveable.SaverScope
 import cn.anitabi.navigator.core.model.ExternalMapApp
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.core.navigation.Boarding
 import cn.anitabi.navigator.core.navigation.stoppedAt
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import org.junit.Assert.assertEquals
@@ -46,6 +48,24 @@ class TransitWayTest {
         assertNull("a walk to the next place has no ride", ride(legIndex = 5))
         assertNull("at a place the card says what comes next", ride(legIndex = 4, state = NavigationState.DWELLING))
         assertNull("the trip is over", ride(legIndex = 5, state = NavigationState.COMPLETED))
+    }
+
+    @Test
+    fun `AMap is asked about a bus in China until the user sits in it`() {
+        val inChina = with(fixtures) { transitPlan(walk(), ride(bus), walk(), ride(subway), walk(to = a)) }.copy(mapProvider = MapProvider.AMAP)
+        fun waitedFor(legIndex: Int, plan: TourPlan = inChina, change: NavigationRuntimeState.() -> NavigationRuntimeState = { this }) =
+            busToWaitFor(plan, fixtures.running(plan, NavigationState.NAVIGATING, legIndex).change())?.transit
+        assertEquals("on the walk to it", bus, waitedFor(0))
+        assertEquals("at its stop", bus, waitedFor(1))
+        assertNull("aboard", waitedFor(1) { copy(boarding = Boarding.ABOARD) })
+        assertNull("still in the one before", waitedFor(1) { copy(isOnEarlierRide = true) })
+        assertNull("the metro", waitedFor(2))
+        val trolleybus = bus.copy(vehicleMode = "TRANSIT")
+        val unknown = with(fixtures) { transitPlan(ride(trolleybus), walk(to = a)) }.copy(mapProvider = MapProvider.AMAP)
+        assertEquals("a kind the server does not know, as line 20 in Shanghai", trolleybus, waitedFor(0, unknown))
+        assertNull("the last walk", waitedFor(4))
+        assertNull("the trip was stopped", waitedFor(0) { copy(isRunning = false) })
+        assertNull("another country", waitedFor(0, inChina.copy(mapProvider = MapProvider.GOOGLE)))
     }
 
     @Test

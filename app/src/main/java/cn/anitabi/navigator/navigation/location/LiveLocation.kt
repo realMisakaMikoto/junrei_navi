@@ -10,10 +10,12 @@ import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.navigation.AndroidPlatformLocationSource
 import cn.anitabi.navigator.navigation.AmapLocationCheck
 import cn.anitabi.navigator.navigation.LocationServicesCheck
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -30,8 +32,11 @@ internal class LiveLocation(
     private val google = GoogleFusedLocationEngine(appContext)
     private val platform = PlatformLocationEngine(appContext, skipFused = { google.isRunning })
 
+    /** How the sources did in the last hours, for the location check. */
+    val trace = LocationTrace(File(appContext.noBackupFilesDir, TRACE_FILE), scope)
+
     /** Null on a build without the AMap key; such a build never loads the AMap SDK. */
-    val amapEngine: AmapLocationEngine? = if (BuildConfig.AMAP_API_KEY_CONFIGURED) AmapLocationEngine(appContext) else null
+    val amapEngine: AmapLocationEngine? = if (BuildConfig.AMAP_API_KEY_CONFIGURED) AmapLocationEngine(appContext, trace::amapAnswered) else null
 
     val tracker = LiveLocationTracker(
         // Google first: once it runs, the system's fused provider would only repeat it.
@@ -40,6 +45,7 @@ internal class LiveLocation(
         scope = scope,
         elapsedMillis = SystemClock::elapsedRealtime,
         conditions = ::conditions,
+        onHeard = trace::heard,
     )
 
     val amap = AmapLocationController(
@@ -52,6 +58,10 @@ internal class LiveLocation(
         onWithdrawn = { AmapLocationEngine.withdrawConsent(appContext) },
         scope = scope,
     )
+
+    init {
+        scope.launch { tracker.running.collect { isRunning -> if (!isRunning) trace.stoppedListening() } }
+    }
 
     /**
      * What the location check reports about Google and AMap; it holds no position. The check page
@@ -72,7 +82,7 @@ internal class LiveLocation(
             return LocationServicesCheck(googleAvailable, when {
                 engine.startFailed -> AmapLocationCheck.StartFailed
                 !engine.isRunning -> AmapLocationCheck.Idle
-                else -> AmapLocationCheck.Running(engine.lastErrorCode)
+                else -> AmapLocationCheck.Running(engine.lastAnswer)
             })
         } finally {
             tracker.release(holder)
@@ -82,7 +92,7 @@ internal class LiveLocation(
     /** Returns once AMap answered or failed to start, or once it is clear that it is not wanted here. */
     private suspend fun awaitAmapAnswer(engine: AmapLocationEngine) {
         var waited = 0L
-        while (engine.lastErrorCode == null && !engine.startFailed) {
+        while (engine.lastAnswer == null && !engine.startFailed) {
             if (waited >= AMAP_DECISION_MILLIS && amap.lastDecision != AmapGateDecision.RUN) return
             delay(AMAP_CHECK_STEP_MILLIS)
             waited += AMAP_CHECK_STEP_MILLIS
@@ -100,6 +110,8 @@ internal class LiveLocation(
     }
 
     private companion object {
+        const val TRACE_FILE = "location_trace.json"
+
         /** AMap answers within a few seconds when it answers at all. */
         const val AMAP_CHECK_MILLIS = 10_000L
 
