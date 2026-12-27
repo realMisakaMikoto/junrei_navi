@@ -1,6 +1,7 @@
 import { performance } from "node:perf_hooks";
 import type { NormalizedRoute, RouteRequest } from "../contract.js";
 import { ApiError } from "../errors.js";
+import { MAX_POLYLINE_POINTS } from "../geo/polyline.js";
 import { mapWithConcurrency } from "../upstream/http.js";
 import { isCoordinate } from "./baidu-geometry.js";
 import {
@@ -66,6 +67,7 @@ export class BaiduWebClient implements BaiduWebRoutesProvider {
     // Every pair of places is a request of its own: a trip that cannot be finished in time is not begun.
     const pairs = locations.slice(1).map((destination, index) => [locations[index] ?? destination, destination] as const);
     this.options.guard.assertRoomFor(call, pairs.length);
+    const maxPoints = Math.floor(MAX_POLYLINE_POINTS / pairs.length);
     const deadline = performance.now() + call.timeoutMillis;
     return this.judged(async () => {
       let hasFailed = false;
@@ -74,7 +76,7 @@ export class BaiduWebClient implements BaiduWebRoutesProvider {
         if (hasFailed) throw new ApiError("UPSTREAM_UNAVAILABLE");
         try {
           const url = baiduWebRoadUrl(mode, origin, destination);
-          return normalizeBaiduRoad(await this.getJson(url, call, deadline), mode);
+          return normalizeBaiduRoad(await this.getJson(url, call, deadline), mode, maxPoints);
         } catch (error) {
           hasFailed = true;
           throw error;

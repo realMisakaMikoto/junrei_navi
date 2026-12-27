@@ -6,7 +6,13 @@ import type {
   RoadMode,
 } from "../contract.js";
 import { ApiError } from "../errors.js";
-import { CLIENT_POLYLINE_PRECISION, decodePolyline, encodePolyline } from "../geo/polyline.js";
+import {
+  CLIENT_POLYLINE_PRECISION,
+  decodePolyline,
+  encodePolyline,
+  MAX_POLYLINE_POINTS,
+} from "../geo/polyline.js";
+import { thinShapes } from "../geo/thin.js";
 import {
   assertShapeMatchesDistance,
   mergeShapes,
@@ -21,16 +27,32 @@ import {
 import type { BaiduEnvelope } from "./baidu-request.js";
 import { SourceFault } from "./source-guard.js";
 
-const MAX_STEPS = 500;
+/** On foot across the country takes about 1,500 steps; more than this is a misread. */
+const MAX_STEPS = 5_000;
 const MAX_LEGS = 100;
 const MAX_TEXT_LENGTH = 512;
 
 type RecordValue = Readonly<Record<string, unknown>>;
 
-/** Reads the recommended road route from a validated Baidu envelope. */
-export function normalizeBaiduRoad(answer: BaiduEnvelope, mode: RoadMode): NormalizedRoute {
-  const expectedType = mode === "DRIVE" ? 20 : mode === "BICYCLE" ? 32 : 31;
-  if (answer.result["type"] !== expectedType) throw changed();
+const DRIVE_ANSWER_TYPE = 20;
+const WALK_ANSWER_TYPE = 31;
+const BICYCLE_ANSWER_TYPE = 32;
+
+/**
+ * Reads the recommended road route from a validated Baidu envelope. A shape of more than `maxPoints`
+ * is thinned, as one across the country has up to 90,000.
+ */
+export function normalizeBaiduRoad(
+  answer: BaiduEnvelope,
+  mode: RoadMode,
+  maxPoints: number = MAX_POLYLINE_POINTS,
+): NormalizedRoute {
+  const type = answer.result["type"];
+  const expectedType = mode === "DRIVE" ? DRIVE_ANSWER_TYPE : mode === "BICYCLE" ? BICYCLE_ANSWER_TYPE : WALK_ANSWER_TYPE;
+  // Where it is too far to walk or ride, the page offers a drive instead, or says nothing at all.
+  if (mode !== "DRIVE" && type === DRIVE_ANSWER_TYPE) throw new ApiError("NO_ROUTE");
+  if (type !== expectedType) throw changed();
+  if (mode !== "DRIVE" && answer.content === undefined) throw new ApiError("NO_ROUTE");
   const total = optionalNumber(answer.result["total"]);
   if (total === 0) throw new ApiError("NO_ROUTE");
   const content = requiredRecord(answer.content);
@@ -40,8 +62,8 @@ export function normalizeBaiduRoad(answer: BaiduEnvelope, mode: RoadMode): Norma
   if (routes.length === 0) throw new ApiError("NO_ROUTE");
   const route = requiredRecord(routes[0]);
   const legs = mode === "DRIVE"
-    ? driveLegs(route, content)
-    : onFootOrBikeLegs(route, mode);
+    ? driveLegs(route, content, maxPoints)
+    : onFootOrBikeLegs(route, mode, maxPoints);
   return combineLegs(legs);
 }
 
@@ -65,7 +87,7 @@ export function combineBaiduRoadRoutes(routes: readonly NormalizedRoute[]): Norm
   };
 }
 
-function onFootOrBikeLegs(route: RecordValue, mode: RoadMode): NormalizedRouteLeg[] {
+function onFootOrBikeLegs(route: RecordValue, mode: RoadMode, maxPoints: number): NormalizedRouteLeg[] {
   const rawLegs = requiredArray(route["legs"]);
   if (rawLegs.length === 0 || rawLegs.length > MAX_LEGS) throw changed();
   return rawLegs.map((value) => {
@@ -74,7 +96,7 @@ function onFootOrBikeLegs(route: RecordValue, mode: RoadMode): NormalizedRouteLe
     const durationSeconds = requiredAmount(leg["duration"]);
     const rawSteps = requiredArray(leg["steps"]);
     if (rawSteps.length === 0 || rawSteps.length > MAX_STEPS) throw changed();
-    const read = rawSteps.map((stepValue) => readSimpleStep(stepValue, mode));
+    const read = withThinShapes(rawSteps.map((stepValue) => readSimpleStep(stepValue, mode)), maxPoints / rawLegs.length);
     const stepDistance = sum(read.map((step) => step.distanceMeters));
     if (Math.abs(stepDistance - distanceMeters) > Math.max(5, distanceMeters * 0.02) + 1e-9) {
       throw changed();
@@ -124,7 +146,7 @@ function readSimpleStep(value: unknown, mode: RoadMode): ReadStep {
   return { distanceMeters, durationSeconds, shape, instruction, maneuver };
 }
 
-function driveLegs(route: RecordValue, content: RecordValue): NormalizedRouteLeg[] {
+function driveLegs(route: RecordValue, content: RecordValue, maxPoints: number): NormalizedRouteLeg[] {
   const rawLegs = requiredArray(route["legs"]);
   const allSteps = requiredArray(content["steps"]);
   if (rawLegs.length === 0 || rawLegs.length > MAX_LEGS) throw changed();
@@ -147,7 +169,7 @@ function driveLegs(route: RecordValue, content: RecordValue): NormalizedRouteLeg
       if (to > allSteps.length || rawSteps.length + (count as number) > MAX_STEPS) throw changed();
       rawSteps.push(...allSteps.slice(from, to));
     }
-    const read = rawSteps.map(readDriveStep);
+    const read = withThinShapes(rawSteps.map(readDriveStep), maxPoints / rawLegs.length);
     const stepDistance = sum(read.map((step) => step.distanceMeters));
     if (Math.abs(stepDistance - distanceMeters) > Math.max(5, distanceMeters * 0.02) + 1e-9) {
       throw changed();
@@ -224,10 +246,15 @@ function combineLegs(legs: readonly NormalizedRouteLeg[]): NormalizedRoute {
 type ReadStep = Readonly<{
   distanceMeters: number;
   durationSeconds: number;
-  shape: Coordinate[];
+  shape: readonly Coordinate[];
   instruction: string | undefined;
   maneuver: string | undefined;
 }>;
+
+function withThinShapes(steps: readonly ReadStep[], maxPoints: number): ReadStep[] {
+  const shapes = thinShapes(steps.map((step) => step.shape), maxPoints);
+  return steps.map((step, index) => ({ ...step, shape: shapes[index] ?? step.shape }));
+}
 
 /** The app reads the precision-5 polyline, so geometric turns are taken from that same shape. */
 function quantizedShape(shape: readonly Coordinate[]): Coordinate[] {

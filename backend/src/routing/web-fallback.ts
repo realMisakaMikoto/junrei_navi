@@ -1,4 +1,6 @@
+import type { RouteRequest } from "../contract.js";
 import { ApiError, type ApiErrorCode } from "../errors.js";
+import { pathMeters } from "../geo/distance.js";
 
 /**
  * What another source can make up for. "No route" and a refused request are answers, and
@@ -22,6 +24,8 @@ const ROAD_BUDGET_MILLIS = 4_000;
  * seconds.
  */
 const LONG_ROAD_BUDGET_MILLIS = 6_500;
+/** So far on foot or by bicycle, one answer alone takes about three seconds to come and be read. */
+const LONG_TRIP_METERS = 300_000;
 /** With fewer places every pair can be asked about within the usual time. */
 const LONG_ROAD_PLACES = 8;
 /** An official interface that is silent for this long is not waited for alone: the web source needs time too. */
@@ -58,10 +62,12 @@ export function webBudgetMillis(kind: "road" | "transit", elapsedMillis: number)
   return budgetMillis(kind === "road" ? ROAD_BUDGET_MILLIS : TRANSIT_BUDGET_MILLIS, REQUEST_BUDGET_MILLIS - elapsedMillis);
 }
 
-/** The same for Baidu, which needs more time for a road trip of many places. */
-export function baiduBudgetMillis(kind: "road" | "transit", places: number, elapsedMillis: number): number | undefined {
-  const roadMillis = places >= LONG_ROAD_PLACES ? LONG_ROAD_BUDGET_MILLIS : ROAD_BUDGET_MILLIS;
-  return budgetMillis(kind === "road" ? roadMillis : TRANSIT_BUDGET_MILLIS, PATIENT_REQUEST_BUDGET_MILLIS - elapsedMillis);
+/** The same for Baidu, which needs more time for a road trip of many places or a very long way. */
+export function baiduBudgetMillis({ mode, locations }: RouteRequest, elapsedMillis: number): number | undefined {
+  const isLong = locations.length >= LONG_ROAD_PLACES ||
+    (mode !== "DRIVE" && pathMeters(locations) >= LONG_TRIP_METERS);
+  const roadMillis = isLong ? LONG_ROAD_BUDGET_MILLIS : ROAD_BUDGET_MILLIS;
+  return budgetMillis(mode === "TRANSIT" ? TRANSIT_BUDGET_MILLIS : roadMillis, PATIENT_REQUEST_BUDGET_MILLIS - elapsedMillis);
 }
 
 function budgetMillis(most: number, left: number): number | undefined {
