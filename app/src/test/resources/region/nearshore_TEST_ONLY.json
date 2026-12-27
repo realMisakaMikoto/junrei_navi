@@ -1,0 +1,50 @@
+{
+  "document": {
+    "schemaVersion": 1,
+    "regionDataVersion": "TEST_ONLY-nearshore",
+    "source": {"name":"TEST_ONLY synthetic rectangles","url":"https://example.test/territory-source"},
+    "license": {"name":"TEST_ONLY","url":"https://example.test/territory-license"},
+    "review": {"authority":"TEST_ONLY reviewer","approvalId":"TEST_ONLY-approval","reviewedAt":"2026-01-01T00:00:00Z","approved":true},
+    "checksumSha256": "33a90f78f4ed7a116234354d828c466c8a86ec04035486ddf6680991d7b15e4f",
+    "features": [
+      {"region":"MAINLAND_CHINA","geometry":{"type":"Polygon","coordinates":[[[120,30],[121,30],[121,31],[120,31],[120,30]]]}},
+      {"region":"MAINLAND_CHINA","geometry":{"type":"Polygon","coordinates":[[[86,28],[87,28],[87,29],[86,29],[86,28]]]}},
+      {"region":"MAINLAND_CHINA","geometry":{"type":"Polygon","coordinates":[[[114,23.03],[115,23.03],[115,23.5],[114,23.5],[114,23.03]]]}},
+      {"region":"CHINA_OFFICIAL_MAP_ONLY","geometry":{"type":"Polygon","coordinates":[[[123.5,25.7],[123.6,25.7],[123.6,25.8],[123.5,25.8],[123.5,25.7]]]}},
+      {"region":"HONG_KONG_SAR","geometry":{"type":"Polygon","coordinates":[[[114,22],[115,22],[115,23],[114,23],[114,22]]]}},
+      {"region":"MACAO_SAR","geometry":{"type":"Polygon","coordinates":[[[113,22],[113.5,22],[113.5,22.5],[113,22.5],[113,22]]]}},
+      {"region":"CHINA_TAIWAN","geometry":{"type":"Polygon","coordinates":[[[121,23],[122,23],[122,25],[121,25],[121,23]]]}},
+      {"region":"JAPAN","geometry":{"type":"Polygon","coordinates":[[[138,35],[139,35],[139,36],[138,36],[138,35]],[[138.4,35.4],[138.6,35.4],[138.6,35.6],[138.4,35.6],[138.4,35.4]]]}},
+      {"region":"JAPAN","geometry":{"type":"Polygon","coordinates":[[[123.55,25.75],[123.65,25.75],[123.65,25.85],[123.55,25.85],[123.55,25.75]]]}},
+      {"region":"JAPAN","geometry":{"type":"Polygon","coordinates":[[[121.3,30.4],[121.4,30.4],[121.4,30.5],[121.3,30.5],[121.3,30.4]]]}}
+    ]
+  },
+  "points": [
+    {"name":"on land in Japan","latitude":35.2,"longitude":138.2,"expected":"JAPAN"},
+    {"name":"pier 180 m east of the coast","latitude":35.5,"longitude":139.002,"expected":"JAPAN"},
+    {"name":"pier off a corner of the coast","latitude":36.002,"longitude":139.002,"expected":"JAPAN"},
+    {"name":"bridge 4.9 km east of the coast","latitude":35.5,"longitude":139.054,"expected":"JAPAN"},
+    {"name":"sea 5.1 km east of the coast","latitude":35.5,"longitude":139.0565,"expected":"OTHER"},
+    {"name":"bridge 4.9 km south of the coast","latitude":34.956,"longitude":138.5,"expected":"JAPAN"},
+    {"name":"sea 5.1 km south of the coast","latitude":34.954,"longitude":138.5,"expected":"OTHER"},
+    {"name":"open sea","latitude":33,"longitude":140,"expected":"OTHER"},
+    {"name":"lake shore inside Japan","latitude":35.5,"longitude":138.402,"expected":"JAPAN"},
+    {"name":"middle of a wide lake inside Japan","latitude":35.5,"longitude":138.5,"expected":"OTHER"},
+    {"name":"on the coastline of Japan","latitude":35.5,"longitude":139,"expected":null},
+    {"name":"on land in mainland China","latitude":30.5,"longitude":120.5,"expected":"MAINLAND_CHINA"},
+    {"name":"on the border of mainland China","latitude":30.5,"longitude":121,"expected":null},
+    {"name":"island 190 m off mainland China","latitude":30.5,"longitude":121.002,"expected":"MAINLAND_CHINA"},
+    {"name":"island 1.9 km off mainland China","latitude":30.5,"longitude":121.0198,"expected":"MAINLAND_CHINA"},
+    {"name":"sea 2.1 km off mainland China","latitude":30.5,"longitude":121.0219,"expected":"OTHER"},
+    {"name":"abroad, 110 m across a land border of mainland China","latitude":27.999,"longitude":86.5,"expected":"OTHER"},
+    {"name":"water between mainland China and Hong Kong","latitude":23.02,"longitude":114.5,"expected":"OTHER"},
+    {"name":"sea 200 m off Hong Kong","latitude":21.998,"longitude":114.5,"expected":"OTHER"},
+    {"name":"sea 200 m off Taiwan","latitude":24,"longitude":120.998,"expected":"OTHER"},
+    {"name":"sea 190 m off Japan and 28 km off mainland China","latitude":30.45,"longitude":121.298,"expected":"OTHER"},
+    {"name":"on the official map islands","latitude":25.72,"longitude":123.52,"expected":"CHINA_OFFICIAL_MAP_ONLY"},
+    {"name":"where Japan overlaps the official map islands","latitude":25.77,"longitude":123.57,"expected":null},
+    {"name":"on the edge of the official map islands","latitude":25.72,"longitude":123.5,"expected":null},
+    {"name":"sea 200 m off the official map islands","latitude":25.72,"longitude":123.498,"expected":"OTHER"},
+    {"name":"sea 200 m off Japan beside the official map islands","latitude":25.82,"longitude":123.652,"expected":"OTHER"}
+  ]
+}
