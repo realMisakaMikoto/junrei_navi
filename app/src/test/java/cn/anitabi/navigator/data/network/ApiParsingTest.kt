@@ -52,6 +52,18 @@ class ApiParsingTest {
     }
 
     @Test
+    fun `Anitabi work details survive a malformed map center`() {
+        val work = json.decodeFromString(
+            AnitabiLiteDto.serializer(),
+            """{"id":1,"title":"Station","geo":[35.0,null],"pointsLength":2}""",
+        )
+
+        assertEquals("Station", work.toAnime().name)
+        assertEquals(2, work.pointsLength)
+        assertTrue(work.geo.isEmpty())
+    }
+
+    @Test
     fun `Anitabi invalid coordinate is skipped`() {
         val point = AnitabiPointDto(id = "bad", geo = listOf(200.0))
 
