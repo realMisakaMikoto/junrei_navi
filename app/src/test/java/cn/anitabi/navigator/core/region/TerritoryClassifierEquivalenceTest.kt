@@ -25,6 +25,7 @@ import org.junit.Test
  * Compares the indexed classifier with a frozen copy of the linear-scan classifier it replaced (v0.2.6), on synthetic
  * TEST_ONLY geometry only. Points cover interiors, exteriors, exact vertices, edge interpolations, offsets around the
  * 1e-10 boundary tolerance, rays through vertex latitudes, holes, many small islands and overlapping features.
+ * The rule for places off the Japanese coast comes after the polygons and is tested in [NearshoreJapanTest].
  */
 class TerritoryClassifierEquivalenceTest {
     @Test
@@ -45,7 +46,7 @@ class TerritoryClassifierEquivalenceTest {
         val mismatches = points.mapNotNull { point ->
             val expected = reference.classify(point)
             outcomes.merge(expected.label, 1, Int::plus)
-            val actual = indexed.classify(point)
+            val actual = indexed.classifyByPolygons(point)
             if (actual == expected.region) null else "$point expected=${expected.label} actual=$actual"
         }
 

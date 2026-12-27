@@ -59,6 +59,29 @@ test("shared Android/backend vectors fix canonical number checksums and classifi
   assert.equal(classifier.classify({ latitude: 0, longitude: 0 }), "OTHER");
 });
 
+test("places off a coast match the vectors shared with Android", () => {
+  const { document, points } = JSON.parse(readFileSync(join(
+    dirname(fileURLToPath(import.meta.url)),
+    "../../app/src/test/resources/region/nearshore_TEST_ONLY.json",
+  ), "utf8")) as {
+    document: unknown;
+    points: ReadonlyArray<{ name: string; latitude: number; longitude: number; expected: string | null }>;
+  };
+  const classifier = TerritoryRegionClassifier.fromDocument(document);
+  assert.ok(points.length > 0);
+  for (const { name, latitude, longitude, expected } of points) {
+    assert.equal(classifier.classify({ latitude, longitude }) ?? null, expected, name);
+  }
+
+  const town = { latitude: 35.2, longitude: 138.2 };
+  const pier = { latitude: 35.5, longitude: 139.002 };
+  assert.deepEqual(classifier.classifyJourney([town, pier], "TRANSIT").regions, new Set(["JAPAN"]));
+  assert.throws(
+    () => classifier.classifyJourney([town, { latitude: 33, longitude: 140 }], "TRANSIT"),
+    hasCode("MIXED_TRANSIT_REGIONS"),
+  );
+});
+
 test("polygon boundaries, hole boundaries, and overlapping regions fail closed", () => {
   const features = [
     square("MAINLAND_CHINA", -60),

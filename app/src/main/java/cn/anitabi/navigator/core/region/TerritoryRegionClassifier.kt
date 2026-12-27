@@ -9,7 +9,10 @@ import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.time.Instant
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sqrt
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -50,7 +53,25 @@ class ApprovedTerritoryClassifier private constructor(
     override val metadata: TerritoryRegionMetadata,
     private val features: List<RegionFeature>,
 ) : TerritoryClassifier {
+    private val japan = features.filter { it.region == TerritoryRegion.JAPAN }
+    private val outsideJapan = features.filter { it.region != TerritoryRegion.JAPAN }
+
     override fun classify(point: GeoPoint): TerritoryRegion? {
+        val region = classifyByPolygons(point)
+        if (region != TerritoryRegion.OTHER) return region
+        return if (isOffJapaneseCoast(TerritoryCoordinate(point.longitude, point.latitude))) TerritoryRegion.JAPAN else region
+    }
+
+    /**
+     * Piers, bridges and reclaimed land lie outside the coastline of the region data, so a place just off the Japanese
+     * coast is still in Japan. The sea around any other territory keeps the answer of the polygons alone. The backend
+     * applies the same rule with the same distances.
+     */
+    private fun isOffJapaneseCoast(point: TerritoryCoordinate): Boolean =
+        japan.any { it.hasCoastWithin(point, NEARSHORE_METERS) } &&
+            outsideJapan.none { it.hasBoundsWithin(point, FOREIGN_TERRITORY_CLEARANCE_METERS) }
+
+    internal fun classifyByPolygons(point: GeoPoint): TerritoryRegion? {
         if (
             !point.latitude.isFinite() || point.latitude !in -90.0..90.0 ||
             !point.longitude.isFinite() || point.longitude !in -180.0..180.0
@@ -413,6 +434,12 @@ private class RegionFeature(
         }
         return if (inside) TerritoryPointRelation.INSIDE else TerritoryPointRelation.OUTSIDE
     }
+
+    fun hasBoundsWithin(point: TerritoryCoordinate, meters: Double): Boolean =
+        bounds.metersFrom(point) <= meters && polygons.any { it.outer.bounds.metersFrom(point) <= meters }
+
+    fun hasCoastWithin(point: TerritoryCoordinate, meters: Double): Boolean =
+        bounds.metersFrom(point) <= meters && polygons.any { it.hasCoastWithin(point, meters) }
 }
 
 private data class TerritoryPolygon(val outer: TerritoryRing, val holes: List<TerritoryRing>) {
@@ -432,6 +459,9 @@ private data class TerritoryPolygon(val outer: TerritoryRing, val holes: List<Te
         }
         return TerritoryPointRelation.INSIDE
     }
+
+    fun hasCoastWithin(point: TerritoryCoordinate, meters: Double): Boolean =
+        outer.hasCoastWithin(point, meters) || holes.any { it.hasCoastWithin(point, meters) }
 }
 
 private class TerritoryRing(positions: List<TerritoryCoordinate>) {
@@ -474,6 +504,19 @@ private class TerritoryRing(positions: List<TerritoryCoordinate>) {
         }
         return if (inside) TerritoryPointRelation.INSIDE else TerritoryPointRelation.OUTSIDE
     }
+
+    fun hasCoastWithin(point: TerritoryCoordinate, meters: Double): Boolean {
+        if (bounds.metersFrom(point) > meters) return false
+        val metersPerLongitude = metersPerDegreeOfLongitude(point.latitude)
+        return (1 until longitudes.size).any { to ->
+            metersToSegment(
+                fromEast = (longitudes[to - 1] - point.longitude) * metersPerLongitude,
+                fromNorth = (latitudes[to - 1] - point.latitude) * METERS_PER_DEGREE,
+                toEast = (longitudes[to] - point.longitude) * metersPerLongitude,
+                toNorth = (latitudes[to] - point.latitude) * METERS_PER_DEGREE,
+            ) <= meters
+        }
+    }
 }
 
 private data class TerritoryCoordinate(val longitude: Double, val latitude: Double)
@@ -489,6 +532,15 @@ private data class TerritoryBounds(
             point.longitude <= maximumLongitude + EPSILON &&
             point.latitude >= minimumLatitude - EPSILON &&
             point.latitude <= maximumLatitude + EPSILON
+
+    fun metersFrom(point: TerritoryCoordinate): Double {
+        val degreesEast = maxOf(minimumLongitude - point.longitude, 0.0, point.longitude - maximumLongitude)
+        val degreesNorth = maxOf(minimumLatitude - point.latitude, 0.0, point.latitude - maximumLatitude)
+        return planeDistance(
+            degreesEast * metersPerDegreeOfLongitude(point.latitude),
+            degreesNorth * METERS_PER_DEGREE,
+        )
+    }
 
     companion object {
         fun enclosing(points: List<TerritoryCoordinate>) = TerritoryBounds(
@@ -535,5 +587,27 @@ private fun onSegment(
         latitude >= minOf(fromLatitude, toLatitude) - EPSILON &&
         latitude <= maxOf(fromLatitude, toLatitude) + EPSILON
 }
+
+/** How far the origin is from a segment of a flat plane, which is exact enough over a few kilometres. */
+private fun metersToSegment(fromEast: Double, fromNorth: Double, toEast: Double, toNorth: Double): Double {
+    val east = toEast - fromEast
+    val north = toNorth - fromNorth
+    val squaredLength = east * east + north * north
+    val along = if (squaredLength == 0.0) 0.0 else -(fromEast * east + fromNorth * north) / squaredLength
+    val nearest = along.coerceIn(0.0, 1.0)
+    return planeDistance(fromEast + nearest * east, fromNorth + nearest * north)
+}
+
+private fun planeDistance(east: Double, north: Double): Double = sqrt(east * east + north * north)
+
+private fun metersPerDegreeOfLongitude(latitude: Double): Double = METERS_PER_DEGREE * cos(latitude * PI / 180.0)
+
+private const val METERS_PER_DEGREE = 111_320.0
+
+/** Reaches the rest area in the middle of Tokyo Bay, 4.7 km out, and stays well short of any foreign land. */
+private const val NEARSHORE_METERS = 5_000.0
+
+/** The sea around the islands that only Chinese official maps may show must not become Japan. */
+private const val FOREIGN_TERRITORY_CLEARANCE_METERS = 50_000.0
 
 private const val EPSILON = 1e-10

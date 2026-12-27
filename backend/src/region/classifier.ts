@@ -125,6 +125,24 @@ export class TerritoryRegionClassifier implements RegionClassifier {
   }
 
   classify(coordinate: Coordinate): TerritoryRegion | undefined {
+    const region = this.classifyByPolygons(coordinate);
+    if (region !== "OTHER") return region;
+    return this.isOffJapaneseCoast([coordinate.longitude, coordinate.latitude]) ? "JAPAN" : region;
+  }
+
+  /**
+   * Piers, bridges and reclaimed land lie outside the coastline of the region data, so a place just off the
+   * Japanese coast is still in Japan. The sea around any other territory keeps the answer of the polygons
+   * alone. The app applies the same rule with the same distances.
+   */
+  private isOffJapaneseCoast(point: Position): boolean {
+    return this.features.some((feature) =>
+      feature.region === "JAPAN" && feature.hasCoastWithin(point, NEARSHORE_METERS)) &&
+      !this.features.some((feature) =>
+        feature.region !== "JAPAN" && feature.hasBoundsWithin(point, FOREIGN_TERRITORY_CLEARANCE_METERS));
+  }
+
+  private classifyByPolygons(coordinate: Coordinate): TerritoryRegion | undefined {
     if (!validCoordinate(coordinate)) return undefined;
     const point: Position = [coordinate.longitude, coordinate.latitude];
     const matches = new Set<TerritoryRegion>();
@@ -178,10 +196,18 @@ class RegionFeature {
     }
     return inside ? "INSIDE" : "OUTSIDE";
   }
+
+  hasBoundsWithin(point: Position, meters: number): boolean {
+    return this.polygons.some((polygon) => polygon.bounds.metersFrom(point) <= meters);
+  }
+
+  hasCoastWithin(point: Position, meters: number): boolean {
+    return this.polygons.some((polygon) => polygon.hasCoastWithin(point, meters));
+  }
 }
 
 class Polygon {
-  private readonly bounds: Bounds;
+  readonly bounds: Bounds;
 
   constructor(
     private readonly outer: Ring,
@@ -200,6 +226,10 @@ class Polygon {
       if (relation === "INSIDE") return "OUTSIDE";
     }
     return "INSIDE";
+  }
+
+  hasCoastWithin(point: Position, meters: number): boolean {
+    return this.outer.hasCoastWithin(point, meters) || this.holes.some((hole) => hole.hasCoastWithin(point, meters));
   }
 }
 
@@ -225,6 +255,19 @@ class Ring {
       }
     }
     return inside ? "INSIDE" : "OUTSIDE";
+  }
+
+  hasCoastWithin(point: Position, meters: number): boolean {
+    if (this.bounds.metersFrom(point) > meters) return false;
+    const metersPerLongitude = metersPerDegreeOfLongitude(point[1]);
+    const onPlane = (position: Position): PlanePoint => [
+      (position[0] - point[0]) * metersPerLongitude,
+      (position[1] - point[1]) * METERS_PER_DEGREE,
+    ];
+    return this.positions.some((to, index) => {
+      const from = this.positions[index - 1];
+      return from !== undefined && metersToSegment(onPlane(from), onPlane(to)) <= meters;
+    });
   }
 }
 
@@ -261,7 +304,15 @@ class Bounds {
       point[1] >= this.minimumLatitude - EPSILON &&
       point[1] <= this.maximumLatitude + EPSILON;
   }
+
+  metersFrom(point: Position): number {
+    const degreesEast = Math.max(this.minimumLongitude - point[0], 0, point[0] - this.maximumLongitude);
+    const degreesNorth = Math.max(this.minimumLatitude - point[1], 0, point[1] - this.maximumLatitude);
+    return planeDistance(degreesEast * metersPerDegreeOfLongitude(point[1]), degreesNorth * METERS_PER_DEGREE);
+  }
 }
+
+type PlanePoint = readonly [metersEast: number, metersNorth: number];
 
 type PointRelation = "OUTSIDE" | "BOUNDARY" | "INSIDE";
 
@@ -456,6 +507,24 @@ function onSegment(point: Position, from: Position, to: Position): boolean {
     point[1] <= Math.max(from[1], to[1]) + EPSILON;
 }
 
+/** How far the origin is from a segment of a flat plane, which is exact enough over a few kilometres. */
+function metersToSegment(from: PlanePoint, to: PlanePoint): number {
+  const east = to[0] - from[0];
+  const north = to[1] - from[1];
+  const squaredLength = east * east + north * north;
+  const along = squaredLength === 0 ? 0 : -(from[0] * east + from[1] * north) / squaredLength;
+  const nearest = Math.min(Math.max(along, 0), 1);
+  return planeDistance(from[0] + nearest * east, from[1] + nearest * north);
+}
+
+function planeDistance(east: number, north: number): number {
+  return Math.sqrt(east * east + north * north);
+}
+
+function metersPerDegreeOfLongitude(latitude: number): number {
+  return METERS_PER_DEGREE * Math.cos((latitude * Math.PI) / 180);
+}
+
 function requireRecord(value: unknown, name: string): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new RegionDataError(`${name} must be an object`);
@@ -500,6 +569,11 @@ function stableJson(value: unknown): string {
 
 const EPSILON = 1e-10;
 const AREA_EPSILON = 1e-14;
+const METERS_PER_DEGREE = 111_320;
+/** Reaches the rest area in the middle of Tokyo Bay, 4.7 km out, and stays well short of any foreign land. */
+const NEARSHORE_METERS = 5_000;
+/** The sea around the islands that only Chinese official maps may show must not become Japan. */
+const FOREIGN_TERRITORY_CLEARANCE_METERS = 50_000;
 const MAX_POLYGONS = 10_000;
 const MAX_RINGS = 5_000;
 const MAX_POSITIONS_PER_RING = 1_000_000;
