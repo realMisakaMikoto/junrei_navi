@@ -119,16 +119,14 @@ class SearchViewModel(
         mutableState.update { it.copy(remoteWorks = it.remoteWorks + (anime.subjectId to RemoteWork(anime, loading = true))) }
         viewModelScope.launch {
             val result = try {
-                RemoteWork(anime, data = pilgrimageRepository.load(anime.subjectId))
+                RemoteWork(anime, data = pilgrimageRepository.load(anime.subjectId, shown = previous))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: ApiException.NotFound) {
                 // The place service does not know a work nobody has added a place to.
                 RemoteWork(anime, data = PilgrimageData(anime, points = emptyList(), expectedPointCount = 0))
             } catch (_: Exception) {
-                // The copy on screen may be the only one if the repository could not keep it.
-                val kept = previous?.takeIf { it.points.isNotEmpty() }
-                RemoteWork(anime, data = kept, failed = kept == null)
+                RemoteWork(anime, failed = true)
             }
             mutableState.update { it.copy(remoteWorks = it.remoteWorks + (anime.subjectId to result)) }
         }
