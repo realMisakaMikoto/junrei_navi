@@ -9,7 +9,9 @@ import cn.anitabi.navigator.core.model.namedAfterItsWorks
 import cn.anitabi.navigator.core.model.placesInOrder
 import cn.anitabi.navigator.core.navigation.LEG_BEHIND_STATES
 import cn.anitabi.navigator.core.navigation.isOver
+import cn.anitabi.navigator.core.navigation.isSameWayAs
 import cn.anitabi.navigator.core.navigation.stageOf
+import cn.anitabi.navigator.core.navigation.withNewsSince
 import cn.anitabi.navigator.core.routing.ActiveTourEditException
 import cn.anitabi.navigator.core.routing.TourPlanner
 import cn.anitabi.navigator.core.routing.editActiveTourFuture
@@ -190,16 +192,21 @@ internal class LaterStopsEditor(
             .namedAfterItsWorks(before = plan)
         if (edited == plan) return
         val now = NavigationRuntime.state.value
-        val progress = now.progress?.takeIf { now.plan == plan && plan.stageOf(it) == plan.stageOf(askedAt) }
-            ?: throw ActiveTourEditException("The trip went on while the way to its later places was looked up")
-        if (!store(plan, edited, progress)) {
+        val progress = now.progress?.takeIf { now.plan?.isSameWayAs(plan) == true && plan.stageOf(it) == plan.stageOf(askedAt) }
+        val current = now.plan
+        if (progress == null || current == null) {
+            throw ActiveTourEditException("The trip went on while the way to its later places was looked up")
+        }
+        // The next train may be known to be late by now, which has nothing to do with the later places.
+        val upToDate = edited.withNewsSince(plan, current)
+        if (!store(current, upToDate, progress)) {
             throw ActiveTourEditException("The trip went on while its later places were saved")
         }
         if (now.isRunning) {
-            handOver(plan, edited, progress)
+            handOver(current, upToDate, progress)
         } else {
             NavigationRuntime.update {
-                it.copy(plan = edited, progress = progress, isRunning = false, isRerouting = false).withMessage(null)
+                it.copy(plan = upToDate, progress = progress, isRunning = false, isRerouting = false).withMessage(null)
             }
         }
     }

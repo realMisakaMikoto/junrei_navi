@@ -7,7 +7,6 @@ import cn.anitabi.navigator.core.routing.PolylineDecoder
 import cn.anitabi.navigator.core.routing.PolylineEncoder
 import cn.anitabi.navigator.data.network.backend.BackendRouteLeg
 import cn.anitabi.navigator.data.network.backend.BackendRouteStep
-import cn.anitabi.navigator.data.network.backend.BackendTransitDetails
 import java.time.Instant
 import java.time.OffsetDateTime
 import kotlin.math.roundToLong
@@ -24,16 +23,21 @@ internal data class Itinerary(
     val walkingSeconds: Double,
     val start: Instant,
     val end: Instant,
+    /** The rides of everything else that was suggested; some leave later on the same way. */
+    val otherRides: List<JsonObject> = emptyList(),
 )
 
 /**
  * One itinerary that really uses public transport and runs as scheduled, or null when there is
  * none. A plan to walk all the way is never passed off as a ride.
  */
-internal fun chooseItinerary(answer: JsonObject, query: RouteQuery): Itinerary? =
-    answer["itineraries"].requireArray().map(::itinerary)
+internal fun chooseItinerary(answer: JsonObject, query: RouteQuery): Itinerary? {
+    val running = answer["itineraries"].requireArray().map(::itinerary)
         .filter { plan -> plan.legs.any { !it.isOnStreet() } && plan.legs.none { it.isCancelled() } }
-        .minWithOrNull(query.itineraryOrder())
+    val chosen = running.minWithOrNull(query.itineraryOrder()) ?: return null
+    val others = running.filter { it !== chosen }.flatMap(Itinerary::legs).filterNot { it.isOnStreet() }
+    return chosen.copy(otherRides = others)
+}
 
 private fun RouteQuery.itineraryOrder(): Comparator<Itinerary> {
     val preferred: Comparator<Itinerary> = when (routingPreference) {
@@ -60,7 +64,7 @@ private fun itinerary(value: JsonElement): Itinerary {
 }
 
 internal fun readItinerary(itinerary: Itinerary): ProviderRoute {
-    val shaped = itinerary.legs.map(::readLeg)
+    val shaped = itinerary.legs.map { readLeg(it, itinerary.otherRides) }
     val steps = shaped.map { (step, _) -> step }
     val shape = shaped.flatMap { (_, points) -> points }.encodedOrNull()
     val distance = steps.sumOf(BackendRouteStep::distanceMeters)
@@ -72,7 +76,7 @@ internal fun readItinerary(itinerary: Itinerary): ProviderRoute {
     )
 }
 
-private fun readLeg(leg: JsonObject): Pair<BackendRouteStep, List<GeoPoint>> {
+private fun readLeg(leg: JsonObject, otherRides: List<JsonObject>): Pair<BackendRouteStep, List<GeoPoint>> {
     val shape = leg["legGeometry"].requireObject().points()
     val destination = leg["to"].requireObject()
     val durationSeconds = leg["duration"].requireAmount()
@@ -85,45 +89,9 @@ private fun readLeg(leg: JsonObject): Pair<BackendRouteStep, List<GeoPoint>> {
         durationSeconds = durationSeconds,
         encodedPolyline = points.encodedOrNull(),
         instruction = if (onStreet) destination.stopNameOrNull()?.let { "步行至$it" } else null,
-        transit = if (onStreet) null else readRide(leg, leg["from"].requireObject(), destination),
+        transit = if (onStreet) null else readRide(leg, otherRides),
     )
     return step to points
-}
-
-private fun readRide(leg: JsonObject, from: JsonObject, to: JsonObject): BackendTransitDetails {
-    val shortName = (leg["routeShortName"].labelOrNull() ?: leg["displayName"].labelOrNull())
-        ?.takeUnless(LONG_NUMERIC_ID::matches)
-    return BackendTransitDetails(
-        departureStop = from["name"].labelOrNull(),
-        arrivalStop = to["name"].labelOrNull(),
-        departureTime = from["departure"].timeTextOrNull(),
-        arrivalTime = to["arrival"].timeTextOrNull(),
-        departureTimeZone = from["tz"].labelOrNull(),
-        arrivalTimeZone = to["tz"].labelOrNull(),
-        lineName = leg["routeLongName"].labelOrNull() ?: shortName ?: leg["tripShortName"].labelOrNull(),
-        lineShortName = shortName,
-        lineColor = leg["routeColor"].labelOrNull(),
-        lineTextColor = leg["routeTextColor"].labelOrNull(),
-        headsign = leg["headsign"].labelOrNull(),
-        vehicleName = leg["agencyName"].labelOrNull(),
-        vehicleType = leg["mode"].stringOrNull()?.let(::motisVehicleType),
-        stopCount = (leg["intermediateStops"] as? JsonArray).orEmpty().size + 1,
-    )
-}
-
-/** Some lines carry a database number where their short name should be. */
-private val LONG_NUMERIC_ID = Regex("""\d{5,}""")
-
-private fun motisVehicleType(mode: String): String? = when (mode) {
-    "SUBWAY", "METRO" -> "SUBWAY"
-    "TRAM" -> "TRAM"
-    "BUS", "COACH" -> "BUS"
-    "FERRY" -> "FERRY"
-    "HIGHSPEED_RAIL" -> "HIGH_SPEED_TRAIN"
-    "LONG_DISTANCE", "NIGHT_RAIL", "REGIONAL_FAST_RAIL", "REGIONAL_RAIL", "SUBURBAN", "RAIL" -> "RAIL"
-    "FUNICULAR" -> "FUNICULAR"
-    "AERIAL_LIFT" -> "GONDOLA_LIFT"
-    else -> null
 }
 
 private val STREET_MODES = setOf("WALK", "BIKE", "CAR", "RENTAL", "FLEX")
@@ -147,7 +115,5 @@ private fun JsonObject.points(): List<GeoPoint> {
 private fun List<GeoPoint>.lengthMeters(): Double = pathMeters().roundToLong().toDouble()
 
 private fun List<GeoPoint>.encodedOrNull(): String? = takeIf { it.size >= 2 }?.let { PolylineEncoder.encode(it) }
-
-private fun JsonElement?.timeTextOrNull(): String? = stringOrNull()?.takeIf { it.toInstantOrNull() != null }
 
 internal fun String.toInstantOrNull(): Instant? = runCatching { OffsetDateTime.parse(this).toInstant() }.getOrNull()

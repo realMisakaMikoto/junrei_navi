@@ -12,6 +12,7 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.LiveLooks
 import cn.anitabi.navigator.core.navigation.NavigationEngine
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
 import cn.anitabi.navigator.core.navigation.RefreshLooks
@@ -35,11 +36,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class NavigationService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -61,12 +65,16 @@ class NavigationService : Service() {
     private var ticker: Job? = null
     private var loadJob: Job? = null
     private var reroute: Job? = null
+    private var liveLook: Job? = null
     private var progressSaveJob: Job? = null
     private var cleanupJob: Job? = null
     private var lastSavedProgress: NavigationProgress? = null
 
     /** What a new transit route was already asked for. */
     private var refreshLooks = RefreshLooks()
+
+    /** How often the ride ahead was asked about, to know whether it is late. */
+    private var liveLooks = LiveLooks()
 
     /** How far the trip was when it was loaded, counted by the route of [plan]. What the screen shows can go by an older one. */
     private var loadedProgress: NavigationProgress? = null
@@ -141,6 +149,8 @@ class NavigationService : Service() {
         if (previous?.isActive == true) return
         reroute = serviceScope.launch {
             previous?.join()
+            // Times that are just being stored would make this route one for a trip that has changed.
+            liveLook?.cancelAndJoin()
             rerouteFrom(location, progress, generation)
         }
     }
@@ -197,6 +207,7 @@ class NavigationService : Service() {
         lastSavedProgress = null
         if (isSameTrip) voice.takeNewPlan() else voice.startOver()
         refreshLooks = RefreshLooks()
+        liveLooks = LiveLooks()
         failedReroute = null
         val pendingSave = progressSaveJob
         loadJob = serviceScope.launch {
@@ -220,6 +231,7 @@ class NavigationService : Service() {
         ticker?.cancel()
         ticker = null
         engine = null
+        liveLook?.cancel()
         val pendingReroute = reroute
         pendingReroute?.cancel()
         reroute = null
@@ -369,6 +381,7 @@ class NavigationService : Service() {
             voice.speak(sentence.spoken, update.announcementKey, sentence.isNews)
         }
         refreshTransitWhenNeeded(update, expectedGeneration)
+        askHowRideRuns(update, expectedGeneration)
     }
 
     /** Saves that [currentPlan] went on [from] one step [to] the next, once the steps before are saved. */
@@ -563,6 +576,33 @@ class NavigationService : Service() {
         refreshLooks += occasion
         val location = transitRefreshOrigin(currentPlan, update.progress) ?: return
         startReroute(location, update.progress, expectedGeneration)
+    }
+
+    /** The way stays as it is, so nobody has to wait for the answer. On an earlier train nobody needs to hear of the planned one. */
+    private fun askHowRideRuns(update: NavigationUpdate, expectedGeneration: Long) {
+        val currentPlan = plan ?: return
+        if (hasOldTimes || update.isOnEarlierRide || reroute?.isActive == true || liveLook?.isActive == true) return
+        val now = System.currentTimeMillis()
+        val ride = liveLooks.rideToAskAbout(currentPlan, update.progress, now)?.takeUnless { isPhoneOffline(this) } ?: return
+        liveLooks = liveLooks.asked(ride, now)
+        liveLook = serviceScope.launch {
+            val newPlan = container.tourPlanner.planWithNewsOf(currentPlan, ride) ?: return@launch
+            liveLooks = liveLooks.answered(isFollowed = newPlan.legs[ride.legIndex].transit?.realtime == true)
+            if (newPlan != currentPlan) takeNewTimes(currentPlan, newPlan, expectedGeneration)
+        }
+    }
+
+    /** Stores them as well: a step is only saved on the very plan that is stored. When that fails, the old times stay. */
+    private suspend fun takeNewTimes(oldPlan: TourPlan, newPlan: TourPlan, expectedGeneration: Long) = withContext(NonCancellable) {
+        progressSaveJob?.join()
+        val current = guidedProgress(expectedGeneration)?.takeIf { plan === oldPlan && reroute?.isActive != true } ?: return@withContext
+        val reached = container.tourRepository.storeNews(oldPlan, newPlan, current) { guidedProgress(expectedGeneration) }
+        if (reached == null || plan !== oldPlan) return@withContext
+        plan = newPlan
+        engine?.takeNewTimes(newPlan)
+        val update = engine?.onTick(System.currentTimeMillis())
+        if (update?.isOnEarlierRide == false) rideNews(oldPlan, newPlan, reached)?.let(voice::tell)
+        processUpdate(update, expectedGeneration)
     }
 
     private fun refreshTransitRoute() {

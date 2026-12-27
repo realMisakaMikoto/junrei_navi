@@ -1,28 +1,23 @@
 package cn.anitabi.navigator.ui.home.layers
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.design.FoldArrow
 import cn.anitabi.navigator.ui.design.LocalAppColors
-import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.ROW_BLEED
 import cn.anitabi.navigator.ui.design.bleed
 import cn.anitabi.navigator.ui.design.hasSettledOn
@@ -79,13 +74,6 @@ private fun FoldingHeading(text: String, isFolded: Boolean, onFold: () -> Unit, 
             .padding(horizontal = ROW_BLEED)
             .semantics { stateDescription = if (isFolded) CommonCopy.FOLDED else CommonCopy.UNFOLDED },
     )
-}
-
-/** The arrow of a group that folds: it turns half a circle instead of being swapped for another. */
-@Composable
-private fun FoldArrow(folded: Boolean) {
-    val turn by animateFloatAsState(if (folded) 0f else 180f, Motion.control(), label = "fold")
-    Icon(Icons.Rounded.ExpandMore, contentDescription = null, tint = LocalAppColors.current.inkFaint, modifier = Modifier.rotate(turn))
 }
 
 /**

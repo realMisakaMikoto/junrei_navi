@@ -67,6 +67,12 @@ export function optionalSafeString(value: unknown, maximumLength: number): strin
   return text;
 }
 
+/** For what a route can do without: AMap writes nothing as "" or as an empty list. */
+export function readableText(value: unknown, maximumLength = 256): string | undefined {
+  if (typeof value !== "string" || value.length > maximumLength || /[\u0000-\u001f\u007f]/.test(value)) return undefined;
+  return value.trim() === "" ? undefined : value.trim();
+}
+
 export function requireRecord(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new ApiError("UPSTREAM_UNAVAILABLE");

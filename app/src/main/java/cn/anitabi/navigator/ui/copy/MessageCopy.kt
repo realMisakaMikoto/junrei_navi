@@ -119,6 +119,9 @@ object TransitCopy {
     const val BACK_TO_START = "回到起点"
     const val WALK = "步行"
     const val REALTIME = "实时"
+
+    /** Said only of a ride that is followed on its way. */
+    const val ON_TIME = "准点"
     const val TRANSIT = "公共交通"
     const val TAXI = "打车"
     const val CANCELLED = "这班车取消了，请重新查询"
@@ -136,8 +139,8 @@ object TransitCopy {
     const val FERRY = "轮渡"
     const val CABLE_CAR = "缆车"
 
-    /** Heads the stops a ride only passes. */
-    const val PASSING = "途经"
+    /** Stands over the stops of a ride where nobody says how many they are. */
+    const val STOPS_ON_THE_WAY = "途经各站"
 
     fun leaves(clock: String) = "$clock 出发"
     fun count(n: Int) = "$n 个"
@@ -149,7 +152,27 @@ object TransitCopy {
 
     /** The stop to get off at is one of them, as the route services count. */
     fun rideStops(n: Int) = "坐 $n 站"
-    fun boardPlatform(platform: String) = "上车站台 $platform"
-    fun alightPlatform(platform: String) = "下车站台 $platform"
-    fun passing(stops: String) = "$PASSING $stops"
+    fun late(minutes: Int, planned: String) = "晚点 $minutes 分，原定 $planned"
+    fun early(minutes: Int, planned: String) = "提早 $minutes 分，原定 $planned"
+    fun lateBy(minutes: Int) = "晚 $minutes 分"
+    fun earlyBy(minutes: Int) = "早 $minutes 分"
+
+    /** Heads a trip with times that the app has worked out itself. */
+    const val ESTIMATED = "带“约”的是估算时间，没算等车"
+
+    /** Mainland trains are booked, and the route service names just one of them. */
+    const val EXAMPLE_TRAIN = "这是参考车次，班次请以 12306 为准"
+
+    fun roughly(clock: String) = "约 $clock"
+    fun firstRide(clock: String) = "首班 $clock"
+    fun lastRide(clock: String) = "末班 $clock"
+
+    /** The next rides of the same line. */
+    fun later(clocks: String) = "之后还有 $clocks"
+    fun waitAtMost(duration: String) = "最多等 $duration"
+    fun entrance(name: String) = "从 $name 进站"
+    fun exit(name: String) = "从 $name 出站"
+
+    /** When the railway last changed what it says about a disruption. */
+    fun updated(clock: String) = "$clock 更新"
 }

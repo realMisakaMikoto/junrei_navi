@@ -13,6 +13,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
@@ -31,6 +32,8 @@ import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.RideNotice
+import cn.anitabi.navigator.core.model.RideStop
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
@@ -103,33 +106,75 @@ class TransitPresentationInstrumentedTest {
         val plan = plan(MapProvider.GOOGLE).withRide { it.copy(departureTime = atNight(12), arrivalTime = atNight(50)) }
         composeRule.setContent { AnitabiTheme { Preview(plan, tokyo.id) } }
 
-        val times = "${CommonCopy.day(today.plusDays(3), today)} 00:12 → 00:50"
-        composeRule.onNodeWithText(times).assertIsDisplayed()
-        inPreview("$times · ", substring = true).assertIsDisplayed()
+        val leaves = "${CommonCopy.day(today.plusDays(3), today)} 00:12"
+        composeRule.onNodeWithText("$leaves → 00:50").assertIsDisplayed()
+        inPreview("Synthetic departure").assertTextContains(leaves)
+        inPreview("Synthetic arrival").assertTextContains("00:50")
+    }
+
+    /** Platform, direction and delay are what the user looks for at the station, so none of it waits for a tap. */
+    @Test
+    fun aRideTellsItsPlatformItsDelayAndWhatIsWrongOnItsLine() {
+        composeRule.setContent { AnitabiTheme { Preview(plan(MapProvider.GOOGLE).withRide { lateRide(it) }) } }
+
+        inPreview("Synthetic departure").assertTextContains("08:42", substring = true)
+            .assertTextContains("${NavigationCopy.platform("A")} · ${TransitCopy.entrance("North")}")
+        inPreview(TransitCopy.towards("Synthetic direction")).assertIsDisplayed()
+        inPreview(TransitCopy.late(5, "08:37")).assertIsDisplayed()
+        inPreview(TransitCopy.later("08:52")).assertIsDisplayed()
+        composeRule.onNodeWithText("Synthetic words of the railway").assertDoesNotExist()
+        inPreview("Synthetic disruption").performClick()
+        inPreview("Synthetic words of the railway").assertIsDisplayed()
+        inPreview("Synthetic arrival").assertTextContains("09:01")
+    }
+
+    /** What AMap leaves out is worked out, and says that it is. Good news of the line is no warning. */
+    @Test
+    fun aRideWithoutATimetableSaysAboutWhenItGetsThereAndWhenTheLineRuns() {
+        val plan = plan(MapProvider.AMAP).withRide {
+            it.copy(
+                departureTime = null, arrivalTime = null, departurePlatform = null, firstDeparture = "05:12", lastDeparture = "23:48",
+                notices = listOf(RideNotice("Synthetic longer hours", affectsRide = false)),
+            )
+        }
+        val day = LocalDate.now(ZoneId.of("Asia/Shanghai"))
+        val timed = plan.copy(
+            legs = plan.legs.dropLast(1) + plan.legs.last().copy(durationSeconds = 1_200.0),
+            departureTime = "${day}T10:30:00+08:00", arrivalTime = "${day}T10:50:00+08:00",
+        )
+        composeRule.setContent { AnitabiTheme { Preview(timed, "Asia/Shanghai") } }
+
+        inPreview(TransitCopy.ESTIMATED).assertIsDisplayed()
+        inPreview("Synthetic departure").assertTextContains(TransitCopy.roughly("10:30"))
+        inPreview("首班 05:12 · 末班 23:48").assertIsDisplayed()
+        inPreview("Synthetic longer hours").assertIsDisplayed()
+        inPreview("Synthetic arrival").assertTextContains(TransitCopy.roughly("10:50"))
+        inPreview(LENGTH, substring = true).performClick()
+        inPreview("Synthetic transfer").assertTextContains(TransitCopy.roughly("10:40"))
     }
 
     /** Turning the phone and scrolling the timeline out of sight both take it apart. */
     @Test
-    fun theOpenedDetailsOfARideStayOpen() {
+    fun aTapOnARideShowsEveryStopWithItsTimeAndTheyStay() {
         val page = StateRestorationTester(composeRule)
-        page.setContent { AnitabiTheme { Preview(plan(MapProvider.GOOGLE)) } }
-        inPreview(TransitCopy.SHOW_DETAILS).performClick()
-        inPreview(TransitCopy.boardPlatform("A")).assertIsDisplayed()
+        page.setContent { AnitabiTheme { Preview(plan(MapProvider.GOOGLE).withRide { lateRide(it) }) } }
+        composeRule.onNodeWithText("Synthetic transfer").assertDoesNotExist()
+        inPreview(LENGTH, substring = true).performClick()
+        inPreview("Synthetic transfer").assertTextContains("08:50").assertTextContains("${TransitCopy.lateBy(4)} · ${NavigationCopy.platform("2")}")
 
         page.emulateSavedInstanceStateRestore()
-        inPreview(TransitCopy.boardPlatform("A")).assertIsDisplayed()
-        inPreview(TransitCopy.HIDE_DETAILS).performClick()
-        composeRule.onNodeWithText(TransitCopy.boardPlatform("A")).assertDoesNotExist()
+        inPreview("Synthetic transfer").assertIsDisplayed()
+        inPreview(LENGTH, substring = true).performClick()
+        composeRule.onNodeWithText("Synthetic transfer").assertDoesNotExist()
     }
 
-    /** With one line more the button is still under the finger. */
+    /** With a few lines more the button is still under the finger. */
     @Test
-    fun aDoubleTapOpensTheDetailsOfARideAndDoesNotCloseThemAgain() {
-        val plan = plan(MapProvider.GOOGLE).withRide { it.copy(intermediateStops = emptyList()) }
-        composeRule.setContent { AnitabiTheme { Preview(plan) } }
+    fun aDoubleTapOpensTheStopsOfARideAndDoesNotCloseThemAgain() {
+        composeRule.setContent { AnitabiTheme { Preview(plan(MapProvider.GOOGLE)) } }
 
-        inPreview(TransitCopy.SHOW_DETAILS).performTouchInput { doubleClick(bottomCenter) }
-        inPreview(TransitCopy.boardPlatform("A")).assertIsDisplayed()
+        inPreview(LENGTH, substring = true).performTouchInput { doubleClick(center) }
+        inPreview("Synthetic transfer").assertIsDisplayed()
     }
 
     /** What two lines cut off was the stop to get off at, and nothing opened the row. */
@@ -145,9 +190,9 @@ class TransitPresentationInstrumentedTest {
             Preview(plan.copy(selectedPoints = plan.selectedPoints.dropLast(1) + place, orderedPoints = listOf(place)))
         }
 
-        inPreview("$board → $alight").assertIsWhole()
+        inPreview(board).assertIsWhole()
+        inPreview(alight).assertIsWhole()
         inPreview(TransitCopy.goTo(place.name)).assertIsWhole()
-        composeRule.onNodeWithText(TransitCopy.SHOW_DETAILS).assertDoesNotExist()
     }
 
     @Composable
@@ -162,6 +207,22 @@ class TransitPresentationInstrumentedTest {
     private fun inPreview(text: String, substring: Boolean = false): SemanticsNodeInteraction {
         composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text, substring))
         return composeRule.onNodeWithText(text, substring).performScrollTo()
+    }
+
+    private fun lateRide(ride: TransitLegDetails): TransitLegDetails {
+        // Some days ahead at any time the test runs: only the first time says which day that is.
+        val day = LocalDate.now(ZoneId.of("Asia/Tokyo")).plusDays(3)
+        fun at(clock: String) = "${day}T$clock:00+09:00"
+        return ride.copy(
+            realtime = true, departureTime = at("08:42"), scheduledDepartureTime = at("08:37"),
+            arrivalTime = at("09:01"), scheduledArrivalTime = at("08:58"),
+            departureTimeZone = "Asia/Tokyo", arrivalTimeZone = "Asia/Tokyo", departureEntrance = "North",
+            intermediateStops = listOf(
+                RideStop("Synthetic transfer", departureTime = at("08:50"), scheduledDepartureTime = at("08:46"), platform = "2"),
+            ),
+            notices = listOf(RideNotice("Synthetic disruption", "Synthetic words of the railway")),
+            laterDepartures = listOf(at("08:52")),
+        )
     }
 
     private fun TourPlan.withRide(change: (TransitLegDetails) -> TransitLegDetails): TourPlan =
@@ -222,7 +283,7 @@ class TransitPresentationInstrumentedTest {
                 vehicleMode = "BUS", line = "Synthetic line", direction = "Synthetic direction",
                 departureStop = "Synthetic departure", arrivalStop = "Synthetic arrival", stopCount = 3,
                 departureTime = "09:00", arrivalTime = "09:20", departurePlatform = "A",
-                intermediateStops = listOf("Synthetic transfer"),
+                intermediateStops = listOf(RideStop("Synthetic transfer")),
             ),
         )
         return TourPlan(
@@ -239,6 +300,7 @@ class TransitPresentationInstrumentedTest {
         const val NEXT_INSTRUCTION = "Synthetic next transit action"
         const val REFRESH_FAILURE = "Synthetic refresh failed; previous segment retained"
         const val CURRENT_LEG = "Synthetic line"
+        const val LENGTH = "坐 3 站"
         const val REFRESH = NavigationCopy.REFRESH_TRANSIT
         const val REROUTING = NavigationCopy.REPLANNING
         const val ARRIVED = NavigationCopy.ARRIVED

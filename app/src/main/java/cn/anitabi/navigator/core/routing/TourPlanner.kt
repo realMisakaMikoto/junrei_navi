@@ -14,6 +14,7 @@ import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.wayFrom
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.externalMapLegs
 import cn.anitabi.navigator.core.model.forExternalMap
@@ -23,9 +24,11 @@ import cn.anitabi.navigator.core.region.JourneyProviderResolutionException
 import cn.anitabi.navigator.core.region.resolveJourneyProvider
 import cn.anitabi.navigator.data.network.ApiException
 import java.time.Duration
+import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeFormatterBuilder
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.UUID
 
@@ -752,6 +755,21 @@ class TourPlanner(
         return ranges
     }
 
+    /**
+     * Asks once more for the way from the ride at [legIndex] of [plan] to the next place, as the
+     * timetable had it, to see how its rides are running now. The plan itself stays as it is.
+     */
+    suspend fun wayAsItRuns(plan: TourPlan, legIndex: Int, plannedDepartureMillis: Long): List<TourLeg> {
+        val way = plan.wayFrom(legIndex)
+        val leavesAt = Instant.ofEpochMilli(plannedDepartureMillis) - TIME_TO_THE_PLATFORM
+        val query = TransitJourneyQuery(
+            departureTime = leavesAt.truncatedTo(ChronoUnit.SECONDS).toString(),
+            routingPreference = plan.transitRoutingPreference,
+            transitTravelModes = plan.transitTravelModes,
+        )
+        return transitJourney(way.first().from, way.last().to, query, plan.routingContext()).legs
+    }
+
     private suspend fun transitJourney(
         from: GeoPoint,
         to: GeoPoint,
@@ -863,6 +881,9 @@ class TourPlanner(
     }
 
 }
+
+/** Route services count a few minutes from the street to the train, also for somebody who starts at the station. */
+private val TIME_TO_THE_PLATFORM: Duration = Duration.ofMinutes(5)
 
 private fun ResolvedJourneyProvider.routingContext(): RoutingProviderContext = RoutingProviderContext(provider)
 

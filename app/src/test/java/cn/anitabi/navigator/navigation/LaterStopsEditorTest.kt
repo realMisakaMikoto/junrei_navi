@@ -10,6 +10,7 @@ import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.jointWorkOf
 import cn.anitabi.navigator.core.routing.TourPlanner
@@ -85,6 +86,29 @@ class LaterStopsEditorTest {
         assertEquals("guidance has the new way", keptOrder(), running.plan?.orderedPoints?.map { it.id })
         assertEquals("and stays where the user is", turned, running.progress)
         assertTrue(running.isRunning)
+    }
+
+    @Test
+    fun `a train that turns out to be late meanwhile does not refuse the change`() = runTest {
+        fun at(minute: Int) = "2026-12-22T10:%02d:00+09:00".format(minute)
+        fun byTrain(late: Int) = plan.copy(
+            legs = plan.legs.mapIndexed { index, leg ->
+                val train = TransitLegDetails("TRAIN", scheduledDepartureTime = at(10), departureTime = at(10 + late), arrivalTime = at(30 + late))
+                if (index == 0) leg.copy(mode = TravelMode.TRANSIT, transit = train) else leg
+            },
+        )
+        begin(byTrain(late = 0))
+        editor.move(index = 2, delta = -2)
+
+        saveWhile {
+            val late = byTrain(late = 5)
+            assertTrue(repository.saveActiveEditIfCurrent(byTrain(late = 0), onTheWay, late, onTheWay))
+            NavigationRuntime.update { it.copy(plan = late) }
+        }
+
+        assertFalse(editor.state.value.isOpen)
+        assertEquals(listOf("first", "fourth", "second", "third"), keptOrder())
+        assertEquals(at(15), NavigationRuntime.state.value.plan?.legs?.first()?.transit?.departureTime)
     }
 
     @Test

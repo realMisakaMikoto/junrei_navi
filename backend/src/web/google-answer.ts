@@ -23,6 +23,8 @@ export type WebRoute = Readonly<{
   durationSeconds: number;
   path: readonly Coordinate[];
   legs: readonly unknown[];
+  /** What else Google suggests, as it came. */
+  others: readonly unknown[];
 }>;
 
 export type WebStep = Readonly<{
@@ -35,7 +37,7 @@ export type WebStep = Readonly<{
 
 /**
  * The first route of an answer that is of the wanted kind; Google lists the one it recommends first.
- * The others are not read, so that nothing odd about them can spoil it. `NO_ROUTE` is only said where
+ * The others are only handed on, so that nothing odd about them can spoil it. `NO_ROUTE` is only said where
  * Google understood every place and still lists none; anything that does not look like an answer to
  * the question is a `SourceFault`.
  */
@@ -52,9 +54,11 @@ export function readWebRoute(
   if (!isUnderstood) throw new SourceFault("changed");
   const routes: unknown = directions[1];
   if (routes !== null && !Array.isArray(routes)) throw new SourceFault("changed");
-  const index = (routes ?? []).findIndex(isWanted);
+  const listed: readonly unknown[] = routes ?? [];
+  const index = listed.findIndex(isWanted);
   if (index < 0) throw new ApiError("NO_ROUTE");
-  return readRoute(at(routes, index), at(directions, 7, index), locationCount - 1);
+  const route = readRoute(listed[index], at(directions, 7, index), locationCount - 1);
+  return { ...route, others: listed.toSpliced(index, 1) };
 }
 
 /** A route by road, with a leg for each pair of places. */
@@ -150,7 +154,7 @@ function parseGuarded(text: string): unknown {
   }
 }
 
-function readRoute(route: unknown, shape: unknown, legCount: number): WebRoute {
+function readRoute(route: unknown, shape: unknown, legCount: number): Omit<WebRoute, "others"> {
   const legs = required(listAt(route, 1));
   if (legs.length !== legCount) throw new SourceFault("changed");
   const distanceMeters = required(amountAt(route, 0, 2, 0));

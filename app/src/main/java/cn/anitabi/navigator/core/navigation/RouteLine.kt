@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.core.navigation
 
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.RouteStep
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.routing.TourOptimizer
 import kotlin.math.PI
@@ -136,3 +137,13 @@ private fun northMeters(origin: GeoPoint, point: GeoPoint): Double =
     Math.toRadians(point.latitude - origin.latitude) * EARTH_RADIUS_METERS
 
 private const val EARTH_RADIUS_METERS = 6_371_000.0
+
+/** How far along the line each step begins, looked for around the length of the steps before it. */
+internal fun RouteLine.startsOfSteps(steps: List<RouteStep>): List<Double> {
+    val whole = steps.sumOf(RouteStep::distanceMeters)
+    val before = steps.runningFold(0.0) { sum, step -> sum + step.distanceMeters }
+    return steps.mapIndexed { index, step ->
+        val expected = if (whole > 0.0) lengthMeters * (before[index] / whole) else 0.0
+        if (step.coordinate == null) lengthMeters else locate(step.coordinate, expected)?.alongMeters ?: expected
+    }
+}

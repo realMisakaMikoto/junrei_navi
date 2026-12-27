@@ -9,14 +9,17 @@ import cn.anitabi.navigator.data.network.backend.BackendMatrixElement
 import cn.anitabi.navigator.security.ApiKeys
 import cn.anitabi.navigator.security.KeyService
 import java.time.Instant
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -29,6 +32,7 @@ internal data class AmapOptions(
     val startsPerSecond: Int = 3,
     /** Above the start limit on purpose: the number of starts per second is what AMap counts. */
     val atOnce: Int = 4,
+    val noticesWaitMillis: Long = 1_000L,
     val now: () -> Instant = Instant::now,
     val pause: suspend (Long) -> Unit = { delay(it) },
 )
@@ -90,15 +94,35 @@ internal class AmapClient(
             val parameters = mapOf(
                 "origin" to from.first.amapPair(),
                 "destination" to to.first.amapPair(),
-                "city1" to from.second,
-                "city2" to to.second,
                 "date" to departure.format(DateTimeFormatter.ISO_LOCAL_DATE),
                 "time" to departure.format(HOUR_AND_MINUTE),
                 "strategy" to query.routingPreference.amapStrategy(),
-                "show_fields" to "cost,polyline",
+                // Not documented for v5, but only with it does a train have its stops.
+                "extensions" to "all",
             )
-            readAmapTransit(call("v5/direction/transit/integrated", parameters))
+            transitLeg(parameters, from.second, to.second, departure.toLocalDate())
         }
+    }
+
+    /** The older interface leaves out taxis and some last walks, but it alone tells what is wrong on a line. */
+    private suspend fun transitLeg(question: Map<String, String>, from: String, to: String, day: LocalDate): ShapedLeg = coroutineScope {
+        val cities = mapOf("city1" to from, "city2" to to, "show_fields" to "cost,polyline")
+        val route = async { call("v5/direction/transit/integrated", question + cities) }
+        val notices = async { if (from == to) lineNotices(question + mapOf("city" to from, "cityd" to to)) else emptyMap() }
+        val answer = route.await()
+        // A route that is there already does not wait longer for what is wrong on its lines.
+        val known = withTimeoutOrNull(options.noticesWaitMillis) { notices.await() }.orEmpty()
+        notices.cancel()
+        readAmapTransit(answer, day, known)
+    }
+
+    /** Nobody misses a route because this could not be asked. */
+    private suspend fun lineNotices(question: Map<String, String>): LineNotices = try {
+        readLineNotices(call("v3/direction/transit/integrated", question))
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (_: Exception) {
+        emptyMap()
     }
 
     /**

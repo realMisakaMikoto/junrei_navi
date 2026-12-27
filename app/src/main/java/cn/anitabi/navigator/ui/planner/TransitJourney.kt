@@ -8,6 +8,7 @@ import cn.anitabi.navigator.core.navigation.timetableMillisOrNull
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.TransitCopy
+import cn.anitabi.navigator.ui.navigation.endsOnTheWay
 import cn.anitabi.navigator.ui.navigation.goalOf
 import cn.anitabi.navigator.ui.navigation.isRide
 import cn.anitabi.navigator.ui.navigation.lengthIfKnown
@@ -59,7 +60,7 @@ internal fun TransitJourneySection.travelSeconds(): Double {
     return (onFoot + (arrival - departure) / MILLIS_PER_SECOND).coerceAtLeast(underWay)
 }
 
-private const val MILLIS_PER_SECOND = 1_000.0
+internal const val MILLIS_PER_SECOND = 1_000.0
 
 /** How long this part takes, and how far it goes, as far as that is known. */
 internal fun TransitJourneySection.lengthInWords(): String {
@@ -84,27 +85,36 @@ internal data class JourneyRow(
     val title: String,
     /** The turns of a walk, as far as the route service names any. */
     val directions: List<String> = emptyList(),
-) {
-    /** The stops where a ride begins and ends. */
-    val stops: String?
-        get() = leg.transit?.let { listOfNotNull(it.departureStop, it.arrivalStop).joinToString(" → ") }?.takeIf(String::isNotBlank)
+    /** How long the user waits for a ride at its stop, where the ride before it says so. */
+    val waitSeconds: Double? = null,
+)
 
-    /** True where the row has more to say than it shows at first. */
-    val hasMore: Boolean
-        get() = directions.size > 1 ||
-            leg.transit?.run { departurePlatform != null || arrivalPlatform != null || intermediateStops.isNotEmpty() } == true
-}
+/** Where this part begins: at the place before it, and the first one where the whole trip does. */
+internal fun TransitJourneySection.startName(plan: TourPlan): String =
+    plan.orderedPoints.getOrNull(plan.placeOf(this) - 1)?.let { placeName(plan, it.id) }
+        ?: plan.endsOnTheWay().start
+        ?: GuidanceCopy.START
+
+/** Where it ends, on the way back at the start. */
+internal fun TransitJourneySection.endName(plan: TourPlan): String =
+    placeName(plan, destinationPointId) ?: if (destinationPointId == null) GuidanceCopy.START else TransitCopy.NEXT_STOP
 
 /** The walks and rides of this part in their order. A walk is one row however many turns it has. */
 internal fun TransitJourneySection.rows(plan: TourPlan): List<JourneyRow> {
     val steps = legs.withJoinedWalks().withoutEmptyWalks()
     return steps.mapIndexed { index, leg ->
-        if (leg.isRide()) return@mapIndexed JourneyRow(leg, leg.rideName())
+        if (leg.isRide()) return@mapIndexed JourneyRow(leg, leg.rideName(), waitSeconds = steps.waitBefore(index))
         val goal = goalOf(plan, steps.drop(index))
         if (leg.mode == TravelMode.DRIVE) return@mapIndexed JourneyRow(leg, GuidanceCopy.taxiTo(goal))
         JourneyRow(leg, GuidanceCopy.walkTo(goal), leg.turns())
     }
 }
+
+/** The whole trip in short: its rides and taxis, and the walks that take a minute or more. */
+internal fun TourPlan.wayInShort(): List<TourLeg> =
+    legs.withJoinedWalks().filter { it.mode != TravelMode.WALK || it.durationSeconds >= LEAST_WALK_SECONDS }
+
+private const val LEAST_WALK_SECONDS = 60.0
 
 private fun TourLeg.turns(): List<String> =
     steps.map(RouteStep::instruction).filterNot { it.isBlank() || namesOnlyTheGoal(it) }

@@ -11,13 +11,14 @@ import type {
 import { ApiError } from "../errors.js";
 import { haversineMeters, pathMeters } from "../geo/distance.js";
 import { CLIENT_POLYLINE_PRECISION, decodePolyline, encodePolyline } from "../geo/polyline.js";
-import { lineColors } from "../line-colors.js";
+import { withLaterDepartures } from "../transit-details.js";
 import {
   AsyncSemaphore,
   cancelBody,
   readBoundedJson,
   SlidingWindowStartLimiter,
 } from "../upstream/http.js";
+import { optionalInstantText, optionalText, transitDetails } from "./ride-details.js";
 import { stopsInsteadOfShape } from "./ride-shape.js";
 
 export const TRANSITOUS_PLAN_URL = "https://api.transitous.org/api/v6/plan";
@@ -29,14 +30,12 @@ const DEFAULT_REQUEST_STARTS_PER_SECOND = 2;
 const DEFAULT_DAILY_LIMIT = 2_000;
 const MAX_CONCURRENCY = 2;
 const MAX_QUEUE = 16;
-const MAX_TEXT_LENGTH = 256;
 /** Transitous walks at most 15 minutes to or from a stop unless asked for more. */
 const LONGER_WALK_SECONDS = 2_400;
 /** Closer than this, a ride found only by walking further to a stop is no help. */
 const LONGER_WALK_MIN_TRIP_METERS = 1_000;
 /** Keeps both queries together within the app's 10-second wait in the usual case. */
 const LONGER_WALK_TIMEOUT_MILLIS = 5_000;
-const LONG_NUMERIC_ID = /^\d{5,}$/;
 
 type TransitRouteRequest = Extract<RouteRequest, { mode: "TRANSIT" }>;
 
@@ -107,7 +106,7 @@ export class TransitousClient implements TransitousRoutesProvider {
     request: TransitRouteRequest,
     origin: Coordinate,
     destination: Coordinate,
-  ): Promise<Itinerary | undefined> {
+  ): Promise<ChosenItinerary | undefined> {
     if (haversineMeters(origin, destination) < LONGER_WALK_MIN_TRIP_METERS) return undefined;
     try {
       this.reserveDailyUnit();
@@ -224,17 +223,21 @@ type Itinerary = Readonly<{
   endMillis: number;
 }>;
 
+/** An itinerary with the rides of those that were not chosen. */
+type ChosenItinerary = Itinerary & Readonly<{ others: readonly NormalizedTransitDetails[] }>;
+
 /**
  * Picks one itinerary that really uses transit and runs as scheduled; walking-only
  * plans are never presented as transit. `undefined` when there is none.
  */
-function chooseItinerary(value: unknown, request: TransitRouteRequest): Itinerary | undefined {
+function chooseItinerary(value: unknown, request: TransitRouteRequest): ChosenItinerary | undefined {
   if (!Array.isArray(value)) throw new ApiError("UPSTREAM_UNAVAILABLE");
   const candidates = value.map(toItinerary).filter((itinerary) =>
     itinerary.legs.some((leg) => !isStreetMode(leg["mode"])) &&
     !itinerary.legs.some((leg) => leg["cancelled"] === true),
   );
-  return [...candidates].sort(itineraryComparator(request))[0];
+  const [chosen, ...others] = candidates.toSorted(itineraryComparator(request));
+  return chosen === undefined ? undefined : { ...chosen, others: others.flatMap(ridesOf) };
 }
 
 function itineraryComparator(request: TransitRouteRequest): (a: Itinerary, b: Itinerary) => number {
@@ -270,8 +273,8 @@ function toItinerary(value: unknown): Itinerary {
   };
 }
 
-function normalizeItinerary(itinerary: Itinerary): NormalizedRoute {
-  const shaped = itinerary.legs.map(normalizeLeg);
+function normalizeItinerary(itinerary: ChosenItinerary): NormalizedRoute {
+  const shaped = itinerary.legs.map((leg) => normalizeLeg(leg, itinerary.others));
   const points = shaped.flatMap((entry) => entry.points);
   const steps = shaped.map((entry) => entry.step);
   const distanceMeters = steps.reduce((total, step) => total + step.distanceMeters, 0);
@@ -285,7 +288,14 @@ function normalizeItinerary(itinerary: Itinerary): NormalizedRoute {
     : { ...base, encodedPolyline, legs: [leg] };
 }
 
-function normalizeLeg(leg: Record<string, unknown>): Readonly<{ step: NormalizedRouteStep; points: Coordinate[] }> {
+function ridesOf(itinerary: Itinerary): NormalizedTransitDetails[] {
+  return itinerary.legs.filter((leg) => !isStreetMode(leg["mode"])).map((leg) => transitDetails(leg));
+}
+
+function normalizeLeg(
+  leg: Record<string, unknown>,
+  others: readonly NormalizedTransitDetails[],
+): Readonly<{ step: NormalizedRouteStep; points: Coordinate[] }> {
   const shape = legPoints(leg["legGeometry"]);
   const durationSeconds = requireNonNegativeNumber(leg["duration"]);
   const stops = isStreetMode(leg["mode"]) ? undefined : stopsInsteadOfShape(leg, shape, durationSeconds);
@@ -306,7 +316,7 @@ function normalizeLeg(leg: Record<string, unknown>): Readonly<{ step: Normalized
         travelMode: "TRANSIT",
         distanceMeters,
         durationSeconds,
-        transit: transitDetails(leg, requireRecord(leg["from"]), to),
+        transit: withLaterDepartures(transitDetails(leg), others),
       };
   return {
     step: encodedPolyline === undefined ? base : { ...base, encodedPolyline },
@@ -318,66 +328,6 @@ function walkingInstruction(to: Record<string, unknown>): { instruction?: string
   const name = optionalText(to["name"]);
   if (name === undefined || name === "END" || to["vertexType"] !== "TRANSIT") return {};
   return { instruction: `步行至${name}` };
-}
-
-function transitDetails(
-  leg: Record<string, unknown>,
-  from: Record<string, unknown>,
-  to: Record<string, unknown>,
-): NormalizedTransitDetails {
-  const shortName = optionalText(leg["routeShortName"]) ?? optionalText(leg["displayName"]);
-  const lineShortName = shortName !== undefined && !LONG_NUMERIC_ID.test(shortName) ? shortName : undefined;
-  const intermediate = leg["intermediateStops"];
-  const { lineColor, lineTextColor } = lineColors(leg["routeColor"], leg["routeTextColor"]);
-  const values: Record<keyof NormalizedTransitDetails, string | number | undefined> = {
-    departureStop: optionalText(from["name"]),
-    arrivalStop: optionalText(to["name"]),
-    departureTime: optionalInstantText(from["departure"]),
-    arrivalTime: optionalInstantText(to["arrival"]),
-    departureTimeZone: optionalText(from["tz"]),
-    arrivalTimeZone: optionalText(to["tz"]),
-    lineName: optionalText(leg["routeLongName"]) ?? lineShortName ?? optionalText(leg["tripShortName"]),
-    lineShortName,
-    lineColor,
-    lineTextColor,
-    headsign: optionalText(leg["headsign"]),
-    vehicleName: optionalText(leg["agencyName"]),
-    vehicleType: vehicleType(leg["mode"]),
-    stopCount: (Array.isArray(intermediate) ? intermediate.length : 0) + 1,
-  };
-  return Object.fromEntries(
-    Object.entries(values).filter(([, entry]) => entry !== undefined),
-  ) as NormalizedTransitDetails;
-}
-
-function vehicleType(mode: unknown): string | undefined {
-  switch (mode) {
-    case "SUBWAY":
-    case "METRO":
-      return "SUBWAY";
-    case "TRAM":
-      return "TRAM";
-    case "BUS":
-    case "COACH":
-      return "BUS";
-    case "FERRY":
-      return "FERRY";
-    case "HIGHSPEED_RAIL":
-      return "HIGH_SPEED_TRAIN";
-    case "LONG_DISTANCE":
-    case "NIGHT_RAIL":
-    case "REGIONAL_FAST_RAIL":
-    case "REGIONAL_RAIL":
-    case "SUBURBAN":
-    case "RAIL":
-      return "RAIL";
-    case "FUNICULAR":
-      return "FUNICULAR";
-    case "AERIAL_LIFT":
-      return "GONDOLA_LIFT";
-    default:
-      return undefined;
-  }
 }
 
 function isStreetMode(mode: unknown): boolean {
@@ -400,19 +350,6 @@ function requireInstant(value: unknown): number {
   const text = optionalInstantText(value);
   if (text === undefined) throw new ApiError("UPSTREAM_UNAVAILABLE");
   return Date.parse(text);
-}
-
-function optionalInstantText(value: unknown): string | undefined {
-  if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) return undefined;
-  return value;
-}
-
-function optionalText(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  if (trimmed.length === 0 || trimmed.length > MAX_TEXT_LENGTH) return undefined;
-  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return undefined;
-  return trimmed;
 }
 
 function requireNonNegativeNumber(value: unknown): number {

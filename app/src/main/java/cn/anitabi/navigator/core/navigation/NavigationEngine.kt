@@ -5,7 +5,6 @@ import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
-import cn.anitabi.navigator.core.model.RouteStep
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
@@ -19,7 +18,7 @@ import kotlin.math.max
  * timetable tells nothing any more.
  */
 class NavigationEngine(
-    private val plan: TourPlan,
+    private var plan: TourPlan,
     initialProgress: NavigationProgress = NavigationProgress(tourId = plan.id),
     private var hasOldTimes: Boolean = false,
 ) {
@@ -312,6 +311,12 @@ class NavigationEngine(
         watchedRide = before.watchedRide?.takeIf { before.plan.legs[it.legIndex] == plan.legs.getOrNull(it.legIndex) }
     }
 
+    /** Goes on by [newPlan], which leads the same way at other times. Everything seen so far still counts. */
+    fun takeNewTimes(newPlan: TourPlan) {
+        require(newPlan.legs.map { it.copy(transit = null) } == plan.legs.map { it.copy(transit = null) }) { "Only times may change" }
+        plan = newPlan
+    }
+
     /** The next ride has left without the user, and no other could be found. Where they are on the way stays as it is. */
     fun goOnWithOldTimes() {
         hasOldTimes = true
@@ -358,7 +363,7 @@ class NavigationEngine(
 
     /** Whoever was seen to set out long before the ride under way leaves gets there before it as well. */
     private fun isOnEarlierRide(): Boolean {
-        val departure = currentLeg()?.transit?.departureTime?.let(::timetableMillisOrNull) ?: return false
+        val departure = currentLeg()?.transit?.earliestDepartureMillis() ?: return false
         val leftAt = watchOfRideAhead()?.takeIf { it.legIndex == progress.legIndex }?.watch?.leftAtMillis ?: return false
         return departure - leftAt > TransitRefreshPolicy.MISSED_CONNECTION_GRACE_MILLIS
     }
@@ -744,18 +749,8 @@ class NavigationEngine(
 
     /** Where on the line the step at [index] starts; the end of the line after the last step, or without a place. */
     private fun alongOfStep(index: Int, leg: TourLeg): Double =
-        stepStarts.getOrPut(progress.legIndex) { startsOfSteps(leg, lineOf(progress.legIndex)) }.getOrNull(index)
+        stepStarts.getOrPut(progress.legIndex) { lineOf(progress.legIndex).startsOfSteps(leg.steps) }.getOrNull(index)
             ?: lineOf(progress.legIndex).lengthMeters
-
-    /** The place of each step, looked for around the length of the steps before it. */
-    private fun startsOfSteps(leg: TourLeg, line: RouteLine): List<Double> {
-        val whole = leg.steps.sumOf(RouteStep::distanceMeters)
-        val before = leg.steps.runningFold(0.0) { sum, step -> sum + step.distanceMeters }
-        return leg.steps.mapIndexed { index, step ->
-            val expected = if (whole > 0.0) line.lengthMeters * (before[index] / whole) else 0.0
-            if (step.coordinate == null) line.lengthMeters else line.locate(step.coordinate, expected)?.alongMeters ?: expected
-        }
-    }
 
     /** A fix exact enough to be put on the map, with how exact it is. */
     private data class ShownFix(val coordinate: GeoPoint, val accuracyMeters: Double)

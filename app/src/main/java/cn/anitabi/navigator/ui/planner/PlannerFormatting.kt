@@ -1,22 +1,25 @@
 package cn.anitabi.navigator.ui.planner
 
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.TransitCopy
+import cn.anitabi.navigator.ui.navigation.isRide
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToLong
 
-private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
+internal val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 /** [value] by the clock of its stop, which goes by [timeZone]. Null for a text that is no moment, which is shown as it came. */
-private fun timeAtStopOrNull(value: String, timeZone: String?): ZonedDateTime? = runCatching {
+internal fun timeAtStopOrNull(value: String, timeZone: String?): ZonedDateTime? = runCatching {
     val moment = OffsetDateTime.parse(value)
     timeZone?.let(ZoneId::of)?.let(moment::atZoneSameInstant) ?: moment.toZonedDateTime()
 }.getOrNull()
@@ -68,20 +71,44 @@ private fun TourPlan.timetable(): Timetable {
     val rides = legs.mapNotNull(TourLeg::transit)
     val first = rides.firstOrNull()
     val last = rides.lastOrNull()
+    val zone = AMAP_ZONE.id.takeIf { mapProvider == MapProvider.AMAP }
     return Timetable(
-        departureTime ?: first?.departureTime, first?.departureTimeZone,
-        arrivalTime ?: last?.arrivalTime, last?.arrivalTimeZone,
+        departureTime ?: first?.departureTime, first?.departureTimeZone ?: zone,
+        arrivalTime ?: last?.arrivalTime, last?.arrivalTimeZone ?: zone,
     )
 }
 
 internal fun TransitLegDetails.times(now: Instant): RideTimes = timetable().inWords(now)
 
+/** The same where it stands beside its stops: there an [example][TransitLegDetails.isExample] has its times too. */
+internal fun TransitLegDetails.timesAtStops(now: Instant): RideTimes =
+    if (!isExample) times(now)
+    else Timetable(scheduledDepartureTime, departureTimeZone, scheduledArrivalTime, arrivalTimeZone).inWords(now)
+
 internal fun TourPlan.times(now: Instant): RideTimes = timetable().inWords(now)
+
+/**
+ * When this part of the trip begins and ends: its rides with the walks and taxis before and after
+ * them, and without a timetable about when if it [begins] then.
+ */
+internal fun TransitJourneySection.times(now: Instant, begins: ZonedDateTime? = null): RideTimes {
+    if (begins != null) {
+        return RideTimes(roughly(begins, now, usual = null), estimatedEnd(begins)?.let { roughly(it, now, usual = begins) })
+    }
+    val first = legs.indexOfFirst(TourLeg::isRide)
+    val last = legs.indexOfLast(TourLeg::isRide)
+    val leaves = legs.getOrNull(first)?.transit
+    val arrives = legs.getOrNull(last)?.transit
+    return Timetable(
+        leaves?.departureTime?.shiftedBy(-legs.take(first.coerceAtLeast(0)).sumOf(TourLeg::durationSeconds)), leaves?.departureTimeZone,
+        arrives?.arrivalTime?.shiftedBy(legs.drop(last + 1).sumOf(TourLeg::durationSeconds)), arrives?.arrivalTimeZone,
+    ).inWords(now)
+}
+
+/** Null where the text is no moment, because then nobody can say what is before or after it. */
+private fun String.shiftedBy(seconds: Double): String? =
+    runCatching { OffsetDateTime.parse(this).plusSeconds(seconds.roundToLong()).toString() }.getOrNull()
 
 /** Stands over [times] and says whose time it is, where the phone shows another. */
 internal fun TourPlan.timesTitle(phoneZone: ZoneId = ZoneId.systemDefault()): String =
     if (timetable().isElsewhere(phoneZone)) TransitCopy.TITLE_THERE else TransitCopy.TITLE
-
-/** Departure, arrival and length of a ride; without a timetable only its length. */
-internal fun formatRideTime(transit: TransitLegDetails, durationSeconds: Double, now: Instant): String =
-    listOfNotNull(transit.times(now).line(), CommonCopy.travelTime(durationSeconds)).joinToString(" · ")

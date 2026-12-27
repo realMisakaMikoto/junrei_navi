@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.navigation
 import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.RideNotice
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TurnKind
@@ -166,6 +167,25 @@ class NavigationBannerTest {
         val note = requireNotNull(banner(cancelled, located(cancelled, legIndex = 1)).note)
         assertEquals(NavigationCopy.CANCELLED, note.text)
         assertTrue(note.isWarning)
+    }
+
+    @Test
+    fun `a late train and a disruption are told on the way to it and on it`() {
+        fun at(clock: String) = "2026-12-17T$clock:00+09:00"
+        val late = TransitLegDetails(
+            vehicleMode = "TRAIN", line = "合成线", departureStop = "南站", arrivalStop = "北站", realtime = true,
+            departureTime = at("10:31"), scheduledDepartureTime = at("10:27"), arrivalTime = at("10:50"), scheduledArrivalTime = at("10:48"),
+        )
+        val plan = transitPlan(late)
+        assertEquals(BannerNote("晚点 4 分，原定 10:27", isWarning = true), banner(plan, located(plan)).note)
+        assertEquals(BannerNote("晚点 4 分，原定 10:27", isWarning = true), banner(plan, located(plan, legIndex = 1)).note)
+        val underWay = banner(plan, located(plan, legIndex = 1), at = at("10:40"))
+        assertEquals("from then on the arrival counts", BannerNote("晚点 2 分，原定 10:48", isWarning = true), underWay.note)
+
+        val onTime = late.copy(departureTime = at("10:27"))
+        assertNull(banner(transitPlan(onTime), located(transitPlan(onTime))).note)
+        val disrupted = transitPlan(onTime.copy(notices = listOf(RideNotice("合成线部分停运"))))
+        assertEquals(BannerNote("合成线部分停运", isWarning = true), banner(disrupted, located(disrupted)).note)
     }
 
     /** They wait for a later one, or sit in it, and the times on the sign of the station are others. */

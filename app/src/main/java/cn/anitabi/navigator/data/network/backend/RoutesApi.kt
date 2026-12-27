@@ -111,4 +111,35 @@ data class BackendTransitDetails(
     val vehicleName: String? = null,
     val vehicleType: String? = null,
     val stopCount: Int? = null,
+    val scheduledDepartureTime: String? = null,
+    val scheduledArrivalTime: String? = null,
+    val realtime: Boolean = false,
+    val departurePlatform: String? = null,
+    val arrivalPlatform: String? = null,
+    val departureEntrance: String? = null,
+    val arrivalExit: String? = null,
+    val service: String? = null,
+    val stops: List<BackendTransitStop> = emptyList(),
+    val notices: List<BackendTransitNotice> = emptyList(),
+    val laterDepartures: List<String> = emptyList(),
+    val firstDeparture: String? = null,
+    val lastDeparture: String? = null,
+)
+
+@Serializable
+data class BackendTransitStop(
+    val name: String,
+    val arrivalTime: String? = null,
+    val departureTime: String? = null,
+    val scheduledArrivalTime: String? = null,
+    val scheduledDepartureTime: String? = null,
+    val platform: String? = null,
+)
+
+@Serializable
+data class BackendTransitNotice(
+    val title: String,
+    val text: String? = null,
+    val updatedAt: String? = null,
+    val affectsRide: Boolean = true,
 )

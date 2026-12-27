@@ -9,6 +9,7 @@ import {
   AMAP_TRANSIT_URL,
   AmapRoutesClient,
 } from "../src/amap/routes.js";
+import { AMAP_LINE_NOTICES_URL } from "../src/amap/line-notices.js";
 import type { Coordinate, RouteRequest } from "../src/contract.js";
 
 const PLACE_A = { latitude: 30.123456, longitude: 110.654321 };
@@ -142,6 +143,7 @@ function transitClient(cityCodes?: CityCodeCache, options: { failFirstGeocode?: 
         if (options.failFirstGeocode === true && geocodeCalls === 1) return new Response(null, { status: 503 });
         return amapJson({ regeocode: { addressComponent: { citycode: "0717", adcode: "420500" } } });
       }
+      if (endpoint === AMAP_LINE_NOTICES_URL) return amapJson({ route: { transits: [] } });
       assert.equal(endpoint, AMAP_TRANSIT_URL);
       assert.equal(url.searchParams.get("city1"), "0717");
       assert.equal(url.searchParams.get("city2"), "0717");

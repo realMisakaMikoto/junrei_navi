@@ -52,6 +52,14 @@ class StoredTourV2Test {
     }
 
     @Test
+    fun `a ride stored with the names of its stops alone can still be read`() {
+        val stored = """{"vehicleMode":"BUS","intermediateStops":["一站",{"name":"二站","platform":"2"}]}"""
+        val ride = json.decodeFromString(TransitLegDetails.serializer(), stored)
+        assertEquals(listOf(RideStop("一站"), RideStop("二站", platform = "2")), ride.intermediateStops)
+        assertEquals(ride, json.decodeFromString(TransitLegDetails.serializer(), json.encodeToString(TransitLegDetails.serializer(), ride)))
+    }
+
+    @Test
     fun `stored tour conversion is idempotent`() {
         val first = StoredTourV2.from(legacyPlan(), null)
         val decoded = json.decodeFromString(StoredTourV2.serializer(), json.encodeToString(first))

@@ -98,11 +98,43 @@ export type NormalizedMatrix = Readonly<{
   elements: NormalizedMatrixElement[];
 }>;
 
+/** A stop on the way of a ride, between those where the user gets on and off. */
+export type TransitStop = Readonly<{
+  name: string;
+  arrivalTime?: string;
+  departureTime?: string;
+  scheduledArrivalTime?: string;
+  scheduledDepartureTime?: string;
+  platform?: string;
+}>;
+
+/** What a railway or bus company says about its line, such as that part of it does not run. */
+export type TransitNotice = Readonly<{
+  title: string;
+  text?: string;
+  updatedAt?: string;
+  /** False where it is somewhere else on the line, or good news. */
+  affectsRide?: boolean;
+}>;
+
 export type NormalizedTransitDetails = Readonly<{
   departureStop?: string;
   arrivalStop?: string;
+  /** When the ride is expected; by the timetable where nobody follows it on its way. */
   departureTime?: string;
   arrivalTime?: string;
+  /**
+   * What the timetable says, for a ride that is followed. Without [departureTime] it is a train
+   * that only serves as an example: which one the user takes is for them to choose.
+   */
+  scheduledDepartureTime?: string;
+  scheduledArrivalTime?: string;
+  realtime?: boolean;
+  departurePlatform?: string;
+  arrivalPlatform?: string;
+  /** What the signs call the entrance to go in by, and the exit to come out of. */
+  departureEntrance?: string;
+  arrivalExit?: string;
   departureTimeZone?: string;
   arrivalTimeZone?: string;
   lineName?: string;
@@ -110,10 +142,19 @@ export type NormalizedTransitDetails = Readonly<{
   /** The colours on the signs of the line, as `#rrggbb`. */
   lineColor?: string;
   lineTextColor?: string;
+  /** The kind of train, as "快速". */
+  service?: string;
   headsign?: string;
   vehicleName?: string;
   vehicleType?: string;
   stopCount?: number;
+  stops?: readonly TransitStop[];
+  notices?: readonly TransitNotice[];
+  /** When the next ones leave that go the same way. */
+  laterDepartures?: readonly string[];
+  /** When the first and the last one of a day leave the stop to get on at, as "05:12". */
+  firstDeparture?: string;
+  lastDeparture?: string;
 }>;
 
 export type NormalizedRouteStep = Readonly<{

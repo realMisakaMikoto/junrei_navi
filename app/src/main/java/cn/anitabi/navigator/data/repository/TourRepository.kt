@@ -18,6 +18,7 @@ import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.stageOf
 import cn.anitabi.navigator.core.navigation.stoppedAt
 import cn.anitabi.navigator.core.navigation.wayAhead
+import cn.anitabi.navigator.core.navigation.withoutNews
 import cn.anitabi.navigator.core.region.JapanRegion
 import cn.anitabi.navigator.core.region.JourneyProviderResolutionException
 import cn.anitabi.navigator.core.region.resolveJourneyProvider
@@ -337,7 +338,7 @@ class TourRepository(
         if (reached == null || latestProgress == null || !isSaved(changedPlan, expectedProgress)) throw ConcurrentTourUpdateException()
         // On the same way to the same place the change stays; anything else takes it back.
         val isUnderWay = basePlan.stageOf(reached) == changedPlan.stageOf(latestProgress) &&
-            basePlan.wayAhead(reached) == changedPlan.wayAhead(reached)
+            basePlan.wayAhead(reached).withoutNews() == changedPlan.wayAhead(reached).withoutNews()
         val committedPlan = if (isUnderWay) changedPlan else basePlan
         persist(committedPlan, reached)
         publishResolved(committedPlan, reached)

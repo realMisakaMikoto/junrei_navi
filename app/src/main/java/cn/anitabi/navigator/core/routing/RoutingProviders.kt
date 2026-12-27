@@ -6,7 +6,6 @@ import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.RouteStep
 import cn.anitabi.navigator.core.model.TourLeg
-import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
@@ -469,20 +468,7 @@ private fun List<BackendRouteStep>.toTransitLegs(
                 val colors = lineColorsOf(it.lineColor, it.lineTextColor)
                     ?: line?.takeIf { _ -> provider == MapProvider.AMAP && it.isOnRails() }
                         ?.let { name -> chineseLines().colorOf(name, from, to) }?.let { color -> LineColors(color) }
-                TransitLegDetails(
-                    vehicleMode = it.vehicleType ?: step.travelMode,
-                    line = line,
-                    lineColor = colors?.ground,
-                    lineTextColor = colors?.words,
-                    direction = direction,
-                    departureStop = it.departureStop,
-                    arrivalStop = it.arrivalStop,
-                    stopCount = it.stopCount,
-                    departureTime = it.departureTime,
-                    arrivalTime = it.arrivalTime,
-                    departureTimeZone = it.departureTimeZone,
-                    arrivalTimeZone = it.arrivalTimeZone,
-                )
+                it.toRide(LineName(line, direction), colors, vehicleMode = it.vehicleType ?: step.travelMode)
             },
         )
     }

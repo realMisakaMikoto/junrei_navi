@@ -10,6 +10,7 @@ import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.local.TourPlanDao
 import cn.anitabi.navigator.data.local.TourPlanEntity
@@ -98,6 +99,29 @@ class ActiveTripSaveTest {
             assertEquals(what, edited.attribution, restored.plan.attribution)
             assertEquals(what, current, restored.progress)
         }
+    }
+
+    @Test
+    fun `new times of a train outlive the turns made before guidance takes them over`() = runBlocking {
+        fun at(minute: Int) = "2026-12-22T09:%02d:00+09:00".format(minute)
+        fun byTrain(late: Int) = plan.copy(
+            legs = plan.legs.mapIndexed { index, leg ->
+                val train = TransitLegDetails("TRAIN", scheduledDepartureTime = at(10), departureTime = at(10 + late), arrivalTime = at(30 + late))
+                if (index == 1) leg.copy(transit = train.copy(realtime = late > 0)) else leg
+            },
+        )
+        val onTime = byTrain(late = 0)
+        val delayed = byTrain(late = 5)
+        val turned = onTheWay.copy(stepIndex = 2)
+        repository.save(onTime, onTheWay)
+        repository.noteRuntimeProgress(onTheWay)
+        assertTrue(repository.saveActiveEditIfCurrent(onTime, onTheWay, delayed, onTheWay))
+
+        repository.noteRuntimeProgress(turned)
+        val committed = repository.saveProgressResultOnLatestPlan(onTime, onTheWay, turned)
+
+        assertEquals(delayed, committed.plan)
+        assertEquals(turned, committed.progress)
     }
 
     @Test
