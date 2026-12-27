@@ -15,6 +15,7 @@ import {
   usageForMatrix,
   usageForRoute,
 } from "../src/amap/routes.js";
+import { AMAP_LINE_NOTICES_URL } from "../src/amap/line-notices.js";
 
 const TEST_KEY = "00000000000000000000000000000000";
 const TEST_SECRET = "11111111111111111111111111111111";
@@ -203,7 +204,7 @@ test("usage estimators exactly account for conversion, distance, geocode, and ro
   );
   assert.deepEqual(
     usageForRoute({ mode: "TRANSIT", locations: three }),
-    { conversion: 1, geocode: 3, distance: 0, route: 2 },
+    { conversion: 1, geocode: 3, distance: 0, route: 4 },
   );
   assert.deepEqual(
     client.usageForMatrix({ mode: "DRIVE", coordinates: three, objective: "FASTEST" }),
@@ -217,7 +218,7 @@ test("usage estimators exactly account for conversion, distance, geocode, and ro
     [
       { bucket: "conversion", units: 1 },
       { bucket: "geocode", units: 3 },
-      { bucket: "route", units: 2 },
+      { bucket: "route", units: 4 },
     ],
   );
 });
@@ -330,6 +331,7 @@ test("transit reverse-geocodes cities, maps departure strategy, and merges norma
           },
         });
       }
+      if (endpoint === AMAP_LINE_NOTICES_URL) return amapJson({ route: { transits: [] } });
       assert.equal(endpoint, AMAP_TRANSIT_URL);
       transitCalls += 1;
       transitUrls.push(url);
@@ -369,6 +371,7 @@ test("transit reverse-geocodes cities, maps departure strategy, and merges norma
     assert.equal(url.searchParams.get("date"), "2026-08-09");
     assert.equal(url.searchParams.get("time"), "08:30");
     assert.equal(url.searchParams.get("strategy"), "3");
+    assert.equal(url.searchParams.get("extensions"), "all");
   }
   assert.deepEqual(route.legs[0]?.steps[1]?.transit, {
     departureStop: "Synthetic Start",

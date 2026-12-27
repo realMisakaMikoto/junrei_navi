@@ -113,6 +113,8 @@ export type TransitNotice = Readonly<{
   title: string;
   text?: string;
   updatedAt?: string;
+  /** False where it is somewhere else on the line, or good news. */
+  affectsRide?: boolean;
 }>;
 
 export type NormalizedTransitDetails = Readonly<{
@@ -121,7 +123,10 @@ export type NormalizedTransitDetails = Readonly<{
   /** When the ride is expected; by the timetable where nobody follows it on its way. */
   departureTime?: string;
   arrivalTime?: string;
-  /** What the timetable says, only for a ride that is followed. */
+  /**
+   * What the timetable says, for a ride that is followed. Without [departureTime] it is a train
+   * that only serves as an example: which one the user takes is for them to choose.
+   */
   scheduledDepartureTime?: string;
   scheduledArrivalTime?: string;
   realtime?: boolean;
@@ -147,6 +152,9 @@ export type NormalizedTransitDetails = Readonly<{
   notices?: readonly TransitNotice[];
   /** When the next ones leave that go the same way. */
   laterDepartures?: readonly string[];
+  /** When the first and the last one of a day leave the stop to get on at, as "05:12". */
+  firstDeparture?: string;
+  lastDeparture?: string;
 }>;
 
 export type NormalizedRouteStep = Readonly<{

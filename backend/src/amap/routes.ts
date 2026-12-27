@@ -7,15 +7,12 @@ import type {
   NormalizedMatrix,
   NormalizedRoute,
   NormalizedRouteLeg,
-  NormalizedRouteStep,
-  NormalizedTransitDetails,
   RoadMode,
   RouteRequest,
   TransitRoutingPreference,
 } from "../contract.js";
 import { ApiError } from "../errors.js";
 import { wgs84ToGcj02 } from "../geo/gcj02.js";
-import { encodePolyline, MAX_POLYLINE_POINTS } from "../geo/polyline.js";
 import type { UpstreamReservation } from "../quota/ledger.js";
 import {
   AsyncSemaphore,
@@ -25,12 +22,18 @@ import {
   SlidingWindowStartLimiter,
 } from "../upstream/http.js";
 import { CityCodeCache } from "./city-cache.js";
+import {
+  type LegWithGeometry,
+  mergeGeometry,
+  normalizeRoadStep,
+  requireGeometryForNontrivialLeg,
+  withEncodedPolyline,
+} from "./legs.js";
 import { drivingMatrix, onFootMatrix, type AmapGetJson } from "./matrix.js";
+import { AMAP_LINE_NOTICES_URL, type LineNotices, NO_NOTICES, readLineNotices, withinReason } from "./line-notices.js";
+import { type ChinaDeparture, chinaDateAndTime, normalizeTransitLeg } from "./transit.js";
 import {
   formatCoordinatePair,
-  optionalAmapNumber,
-  optionalRecord,
-  optionalSafeString,
   parseCoordinatePair,
   requireAmapNumber,
   requireRecord,
@@ -88,15 +91,9 @@ type TransitRouteRequest = Extract<RouteRequest, { mode: "TRANSIT" }>;
 
 type KnownCityCode = string | undefined;
 
-type StepWithGeometry = Readonly<{
-  step: NormalizedRouteStep;
-  points: Coordinate[];
-}>;
-
-type LegWithGeometry = Readonly<{
-  leg: NormalizedRouteLeg;
-  points: Coordinate[];
-}>;
+function leadsToAnotherCity(from: KnownCityCode, to: KnownCityCode): boolean {
+  return from !== undefined && to !== undefined && from !== to;
+}
 
 /** The most calls a matrix can take; walks and rides are measured once for both directions. */
 export function usageForMatrix(request: MatrixRequest): AmapUsage {
@@ -118,7 +115,8 @@ export function usageForRoute(request: RouteRequest): AmapUsage {
     conversion: conversionCalls(count),
     geocode: request.mode === "TRANSIT" ? count : 0,
     distance: 0,
-    route: count - 1,
+    // Within a city AMap is asked as well what is wrong on the lines.
+    route: request.mode === "TRANSIT" ? (count - 1) * 2 : count - 1,
   };
 }
 
@@ -182,6 +180,7 @@ export class AmapRoutesClient {
     return toUpstreamReservations({
       ...usage,
       geocode: known.filter((cityCode) => cityCode === undefined).length,
+      route: known.slice(1).reduce((calls, city, index) => calls + (leadsToAnotherCity(known[index], city) ? 1 : 2), 0),
     });
   }
 
@@ -316,20 +315,31 @@ export class AmapRoutesClient {
     destination: Coordinate,
     city1: string,
     city2: string,
-    departure: Readonly<{ date: string; time: string }>,
+    departure: ChinaDeparture,
     strategy: string,
   ): Promise<LegWithGeometry> {
-    const payload = await this.getJson(AMAP_TRANSIT_URL, {
-      city1,
-      city2,
+    const question = {
       date: departure.date,
       destination: formatCoordinatePair(destination),
+      // Not documented for v5, but only with it does a train have its stops.
+      extensions: "all",
       origin: formatCoordinatePair(origin),
-      show_fields: "cost,polyline",
       strategy,
       time: departure.time,
-    });
-    return normalizeTransitLeg(payload);
+    };
+    const route = this.getJson(AMAP_TRANSIT_URL, { ...question, city1, city2, show_fields: "cost,polyline" });
+    const notices = city1 === city2 ? this.lineNotices({ ...question, city: city1, cityd: city2 }) : undefined;
+    const payload = await route;
+    return normalizeTransitLeg(payload, departure, notices === undefined ? NO_NOTICES : await withinReason(notices));
+  }
+
+  /** What is wrong on the lines around there. Nobody misses a route because this could not be asked. */
+  private async lineNotices(question: Readonly<Record<string, string>>): Promise<LineNotices> {
+    try {
+      return readLineNotices(await this.getJson(AMAP_LINE_NOTICES_URL, question));
+    } catch {
+      return NO_NOTICES;
+    }
   }
 
   private async getJson(endpoint: string, parameters: Readonly<Record<string, string>>): Promise<Record<string, unknown>> {
@@ -415,154 +425,6 @@ function toUpstreamReservations(usage: AmapUsage): readonly UpstreamReservation[
   return buckets.flatMap((bucket) => usage[bucket] === 0 ? [] : [{ bucket, units: usage[bucket] }]);
 }
 
-function normalizeRoadStep(value: unknown, mode: RoadMode, nestedPolyline = false): StepWithGeometry {
-  const record = requireRecord(value);
-  const cost = optionalRecord(record["cost"]);
-  const distanceMeters = optionalAmapNumber(record["step_distance"] ?? record["distance"]) ?? 0;
-  const durationSeconds = optionalAmapNumber(cost?.["duration"] ?? record["duration"]) ?? 0;
-  const points = nestedPolyline
-    ? optionalTransitPolyline(record["polyline"])
-    : optionalPolyline(record["polyline"]);
-  const instruction = optionalSafeString(record["instruction"], 512);
-  const navi = optionalRecord(record["navi"]);
-  const maneuver = optionalSafeString(
-    record["action"] ?? record["assistant_action"] ?? navi?.["action"] ?? navi?.["assistant_action"],
-    128,
-  );
-  const base: NormalizedRouteStep = {
-    travelMode: mode,
-    distanceMeters,
-    durationSeconds,
-  };
-  return {
-    step: {
-      ...withEncodedPolyline(base, points),
-      ...(instruction === undefined ? {} : { instruction }),
-      ...(maneuver === undefined ? {} : { maneuver }),
-    },
-    points,
-  };
-}
-
-function normalizeTransitLeg(payload: Record<string, unknown>): LegWithGeometry {
-  const route = requireRecord(payload["route"]);
-  const transits = route["transits"];
-  if (!Array.isArray(transits)) throw new ApiError("UPSTREAM_UNAVAILABLE");
-  if (transits.length === 0) throw new ApiError("NO_ROUTE");
-  const transit = requireRecord(transits[0]);
-  const cost = requireRecord(transit["cost"]);
-  const distanceMeters = requireAmapNumber(transit["distance"]);
-  const durationSeconds = requireAmapNumber(cost["duration"]);
-  const segments = transit["segments"];
-  if (!Array.isArray(segments)) throw new ApiError("UPSTREAM_UNAVAILABLE");
-
-  const normalizedSteps: StepWithGeometry[] = [];
-  for (const value of segments) {
-    const segment = requireRecord(value);
-    normalizedSteps.push(...normalizeTransitWalking(segment["walking"]));
-    normalizedSteps.push(...normalizeTransitBus(segment["bus"]));
-    const railway = normalizeTransitRailway(segment["railway"]);
-    if (railway !== undefined) normalizedSteps.push(railway);
-    const taxi = normalizeTransitTaxi(segment["taxi"]);
-    if (taxi !== undefined) normalizedSteps.push(taxi);
-  }
-  if (!normalizedSteps.some(({ step }) => step.travelMode === "TRANSIT")) {
-    throw new ApiError("NO_ROUTE");
-  }
-  const points = mergeGeometry(normalizedSteps.map(({ points: stepPoints }) => stepPoints));
-  requireGeometryForNontrivialLeg(distanceMeters, durationSeconds, points);
-  const legBase: NormalizedRouteLeg = {
-    distanceMeters,
-    durationSeconds,
-    steps: normalizedSteps.map(({ step }) => step),
-  };
-  return {
-    leg: withEncodedPolyline(legBase, points),
-    points,
-  };
-}
-
-function normalizeTransitWalking(value: unknown): StepWithGeometry[] {
-  const walking = optionalRecord(value);
-  if (walking === undefined || Object.keys(walking).length === 0) return [];
-  const steps = walking["steps"];
-  if (Array.isArray(steps) && steps.length > 0) {
-    return steps.map((step) => normalizeRoadStep(step, "WALK", true));
-  }
-  const distanceMeters = optionalAmapNumber(walking["distance"]) ?? 0;
-  const durationSeconds = optionalAmapNumber(walking["duration"] ?? optionalRecord(walking["cost"])?.["duration"]) ?? 0;
-  if (distanceMeters === 0 && durationSeconds === 0) return [];
-  return [{ step: { travelMode: "WALK", distanceMeters, durationSeconds }, points: [] }];
-}
-
-function normalizeTransitBus(value: unknown): StepWithGeometry[] {
-  const bus = optionalRecord(value);
-  if (bus === undefined || Object.keys(bus).length === 0) return [];
-  const buslines = bus["buslines"];
-  if (!Array.isArray(buslines)) throw new ApiError("UPSTREAM_UNAVAILABLE");
-  return buslines.map((lineValue) => {
-    const line = requireRecord(lineValue);
-    const distanceMeters = optionalAmapNumber(line["distance"]) ?? 0;
-    const durationSeconds = optionalAmapNumber(line["duration"] ?? optionalRecord(line["cost"])?.["duration"]) ?? 0;
-    const points = optionalTransitPolyline(line["polyline"]);
-    const departureStop = stopName(line["departure_stop"] ?? line["start_stop"]);
-    const arrivalStop = stopName(line["arrival_stop"] ?? line["end_stop"]);
-    const lineName = optionalSafeString(line["name"], 256);
-    const vehicleType = normalizeVehicleType(line["type"]);
-    const transit: NormalizedTransitDetails = compactTransitDetails({
-      departureStop,
-      arrivalStop,
-      lineName,
-      vehicleType,
-    });
-    const base: NormalizedRouteStep = {
-      travelMode: "TRANSIT",
-      distanceMeters,
-      durationSeconds,
-      ...(Object.keys(transit).length === 0 ? {} : { transit }),
-    };
-    return { step: withEncodedPolyline(base, points), points };
-  });
-}
-
-function normalizeTransitRailway(value: unknown): StepWithGeometry | undefined {
-  const railway = optionalRecord(value);
-  if (railway === undefined || Object.keys(railway).length === 0) return undefined;
-  const cost = optionalRecord(railway["cost"]);
-  const distanceMeters = optionalAmapNumber(railway["distance"]) ?? 0;
-  const durationSeconds = optionalAmapNumber(railway["duration"] ?? cost?.["duration"] ?? railway["time"]) ?? 0;
-  const points = optionalTransitPolyline(railway["polyline"]);
-  const transit = compactTransitDetails({
-    departureStop: stopName(railway["departure_stop"]),
-    arrivalStop: stopName(railway["arrival_stop"]),
-    lineName: optionalSafeString(railway["trip"], 256),
-    vehicleType: "TRAIN",
-  });
-  const base: NormalizedRouteStep = {
-    travelMode: "TRANSIT",
-    distanceMeters,
-    durationSeconds,
-    transit,
-  };
-  return { step: withEncodedPolyline(base, points), points };
-}
-
-function normalizeTransitTaxi(value: unknown): StepWithGeometry | undefined {
-  const taxi = optionalRecord(value);
-  if (taxi === undefined || Object.keys(taxi).length === 0) return undefined;
-  const cost = optionalRecord(taxi["cost"]);
-  const distanceMeters = optionalAmapNumber(taxi["distance"]) ?? 0;
-  const durationSeconds = optionalAmapNumber(taxi["duration"] ?? cost?.["duration"]) ?? 0;
-  const points = optionalTransitPolyline(taxi["polyline"]);
-  return {
-    step: withEncodedPolyline(
-      { travelMode: "DRIVE", distanceMeters, durationSeconds },
-      points,
-    ),
-    points,
-  };
-}
-
 function combineLegs(legs: readonly LegWithGeometry[]): NormalizedRoute {
   if (legs.length === 0) throw new ApiError("NO_ROUTE");
   const distanceMeters = sumFinite(legs.map(({ leg }) => leg.distanceMeters));
@@ -576,32 +438,6 @@ function combineLegs(legs: readonly LegWithGeometry[]): NormalizedRoute {
   return withEncodedPolyline(base, points);
 }
 
-function compactTransitDetails(values: {
-  departureStop: string | undefined;
-  arrivalStop: string | undefined;
-  lineName: string | undefined;
-  vehicleType: string | undefined;
-}): NormalizedTransitDetails {
-  return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as NormalizedTransitDetails;
-}
-
-function stopName(value: unknown): string | undefined {
-  const stop = optionalRecord(value);
-  return stop === undefined ? undefined : optionalSafeString(stop["name"], 256);
-}
-
-function normalizeVehicleType(value: unknown): string | undefined {
-  const type = optionalSafeString(value, 128);
-  if (type === undefined) return undefined;
-  if (type.includes("地铁")) return "SUBWAY";
-  // Not 电车 alone: a 无轨电车 is a bus with wires above it.
-  if (type.includes("有轨电车")) return "TRAM";
-  if (type.includes("轻轨") || type.includes("磁悬浮")) return "LIGHT_RAIL";
-  if (type.includes("铁路") || type.includes("火车") || type.includes("高铁")) return "TRAIN";
-  if (type.includes("公交") || type.includes("巴士") || /bus/i.test(type)) return "BUS";
-  return undefined;
-}
-
 function roadUrl(mode: RoadMode): string {
   if (mode === "DRIVE") return AMAP_DRIVING_URL;
   if (mode === "WALK") return AMAP_WALKING_URL;
@@ -612,17 +448,6 @@ function transitStrategy(preference: TransitRoutingPreference | undefined): stri
   if (preference === "LESS_WALKING") return "3";
   if (preference === "FEWER_TRANSFERS") return "2";
   return "0";
-}
-
-function chinaDateAndTime(
-  departureTime: string | undefined,
-  now: () => Date,
-): Readonly<{ date: string; time: string }> {
-  const instant = departureTime === undefined ? now() : new Date(departureTime);
-  const milliseconds = instant.getTime();
-  if (!Number.isFinite(milliseconds)) throw new ApiError("INVALID_ARGUMENT");
-  const chinaTime = new Date(milliseconds + 8 * 60 * 60 * 1_000).toISOString();
-  return { date: chinaTime.slice(0, 10), time: chinaTime.slice(11, 16) };
 }
 
 function adjacentPairs<T>(values: readonly T[]): Array<readonly [T, T]> {
@@ -664,37 +489,6 @@ function amapApiError(value: unknown): ApiError {
   }
   if (["20800", "20801", "20802", "20803"].includes(value)) return new ApiError("NO_ROUTE");
   return new ApiError("UPSTREAM_UNAVAILABLE");
-}
-
-function optionalPolyline(value: unknown): Coordinate[] {
-  if (value === undefined || value === "") return [];
-  const polyline = requireString(value, 1, 512_000);
-  const pairs = polyline.split(";");
-  if (pairs.length > MAX_POLYLINE_POINTS) throw new ApiError("UPSTREAM_UNAVAILABLE");
-  return pairs.map(parseCoordinatePair);
-}
-
-function optionalTransitPolyline(value: unknown): Coordinate[] {
-  const nested = optionalRecord(value);
-  return optionalPolyline(nested === undefined ? value : nested["polyline"]);
-}
-
-function mergeGeometry(groups: readonly (readonly Coordinate[])[]): Coordinate[] {
-  const merged: Coordinate[] = [];
-  for (const group of groups) {
-    for (const point of group) {
-      const previous = merged.at(-1);
-      if (previous?.latitude === point.latitude && previous.longitude === point.longitude) continue;
-      merged.push(point);
-      if (merged.length > MAX_POLYLINE_POINTS) throw new ApiError("UPSTREAM_UNAVAILABLE");
-    }
-  }
-  return merged;
-}
-
-function withEncodedPolyline<T extends object>(base: T, points: readonly Coordinate[]): T & { encodedPolyline?: string } {
-  if (points.length === 0) return base;
-  return { ...base, encodedPolyline: encodePolyline(points) };
 }
 
 function validateMatrixRequest(request: MatrixRequest): void {
@@ -752,16 +546,6 @@ function validateCoordinates(coordinates: readonly Coordinate[], minimum: number
 function isRfc3339(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
     Number.isFinite(Date.parse(value));
-}
-
-function requireGeometryForNontrivialLeg(
-  distanceMeters: number,
-  durationSeconds: number,
-  points: readonly Coordinate[],
-): void {
-  if ((distanceMeters > 0 || durationSeconds > 0) && points.length < 2) {
-    throw new ApiError("UPSTREAM_UNAVAILABLE");
-  }
 }
 
 function isSafeCredential(value: string): boolean {
