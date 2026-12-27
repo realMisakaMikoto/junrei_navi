@@ -18,7 +18,6 @@ import cn.anitabi.navigator.core.navigation.NavigationUpdate
 import cn.anitabi.navigator.core.navigation.RefreshLooks
 import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.core.navigation.isRouteUsedUp
-import cn.anitabi.navigator.core.navigation.rideToFollow
 import cn.anitabi.navigator.core.navigation.stageOf
 import cn.anitabi.navigator.core.navigation.stillWantsRoute
 import cn.anitabi.navigator.core.navigation.withUnseenStartOf
@@ -233,7 +232,6 @@ class NavigationService : Service() {
         ticker = null
         engine = null
         liveLook?.cancel()
-        liveLook = null
         val pendingReroute = reroute
         pendingReroute?.cancel()
         reroute = null
@@ -585,8 +583,7 @@ class NavigationService : Service() {
         val currentPlan = plan ?: return
         if (hasOldTimes || reroute?.isActive == true || liveLook?.isActive == true) return
         val now = System.currentTimeMillis()
-        val ride = currentPlan.rideToFollow(update.progress, now) ?: return
-        if (!liveLooks.isWorthOne(ride, now) || isPhoneOffline(this)) return
+        val ride = liveLooks.rideToAskAbout(currentPlan, update.progress, now)?.takeUnless { isPhoneOffline(this) } ?: return
         liveLooks = liveLooks.asked(ride, now)
         liveLook = serviceScope.launch {
             val newPlan = container.tourPlanner.planWithNewsOf(currentPlan, ride) ?: return@launch
@@ -595,13 +592,12 @@ class NavigationService : Service() {
         }
     }
 
-    /** Stores them as well: a step is only saved on the very plan that is stored. */
+    /** Stores them as well: a step is only saved on the very plan that is stored. When that fails, the old times stay. */
     private suspend fun takeNewTimes(oldPlan: TourPlan, newPlan: TourPlan, expectedGeneration: Long) = withContext(NonCancellable) {
         progressSaveJob?.join()
         val current = guidedProgress(expectedGeneration)?.takeIf { plan === oldPlan && reroute?.isActive != true } ?: return@withContext
-        val isStored = runCatching { container.tourRepository.saveActiveEditIfCurrent(oldPlan, current, newPlan, current) }
-        if (isStored.getOrDefault(false).not()) return@withContext
-        if (guidedProgress(expectedGeneration) == null || plan !== oldPlan) return@withContext
+        val edit = runCatching { container.tourRepository.saveActiveEditIfCurrent(oldPlan, current, newPlan, current) }
+        if (!edit.getOrDefault(false) || guidedProgress(expectedGeneration) == null || plan !== oldPlan) return@withContext
         plan = newPlan
         engine?.takeNewTimes(newPlan)
         rideNews(oldPlan, newPlan, current)?.let(voice::tell)

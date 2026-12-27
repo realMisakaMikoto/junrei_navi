@@ -49,6 +49,10 @@ internal data class LiveLooks(
     fun isWorthOne(next: RideToFollow, nowEpochMillis: Long): Boolean =
         next != ride || isFollowed && count < MOST_FOR_A_RIDE && nowEpochMillis - lastAtMillis >= INTERVAL_MILLIS
 
+    /** The ride of [plan] that is worth a look now, or null. */
+    fun rideToAskAbout(plan: TourPlan, progress: NavigationProgress, nowEpochMillis: Long): RideToFollow? =
+        plan.rideToFollow(progress, nowEpochMillis)?.takeIf { isWorthOne(it, nowEpochMillis) }
+
     fun asked(next: RideToFollow, nowEpochMillis: Long): LiveLooks =
         LiveLooks(next, if (next == ride) count + 1 else 1, nowEpochMillis)
 

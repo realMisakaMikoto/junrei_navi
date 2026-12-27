@@ -78,7 +78,8 @@ private const val STACKED_TEXT = 1.5f
 private val RIDE_LINE = 5.dp
 private val STOP_DOT = 14.dp
 private val STOP_RING = 3.dp
-private val PASSED_DOT = 8.dp
+private val PASSED_DOT = 10.dp
+private val PASSED_RING = 2.dp
 private val VEHICLE_ICON = 20.dp
 
 /** One piece of the line that runs down beside the rows. */
@@ -251,10 +252,13 @@ private fun RideOnTheWay(ride: TransitLegDetails, now: Instant, paint: LinePaint
             ) {
                 RideHead(ride, paint)
                 StandingLine(ride, now, setting)
+                ride.laterInWords(now)?.let { MutedLine(it) }
+            }
+            ride.notices.forEach { NoticeOfLine(it, ride.departureTimeZone, now) }
+            // Last, so that the stops unfold right below what was tapped.
+            Box(Modifier.fillMaxWidth().clip(Shapes.badge).then(foldable)) {
                 RideLength(ride, setting.durationSeconds, isOpen.takeIf { stops.isNotEmpty() })
             }
-            ride.laterInWords(now)?.let { MutedLine(it) }
-            ride.notices.forEach { NoticeOfLine(it, ride.departureTimeZone, now) }
         }
     }
     if (isOpen) stops.forEach { PassedStopRow(it, line) }
@@ -285,8 +289,11 @@ private fun RideHead(ride: TransitLegDetails, paint: LinePaint?) {
 @Composable
 private fun StandingLine(ride: TransitLegDetails, now: Instant, setting: RideSetting) {
     val c = LocalAppColors.current
-    val standing = if (ride.cancelled) setting.cancelledWords?.let { RideStanding(it, isTrouble = true) } else ride.standing(now, setting.isOnBoard && ride.hasLeft(now.toEpochMilli()))
-    standing ?: return
+    val standing = if (ride.cancelled) {
+        setting.cancelledWords?.let { RideStanding(it, isTrouble = true) }
+    } else {
+        ride.standing(now, setting.isOnBoard && ride.hasLeft(now.toEpochMilli()))
+    } ?: return
     Text(
         standing.words,
         Modifier.semantics { liveRegion = if (ride.cancelled) LiveRegionMode.Assertive else LiveRegionMode.Polite },
@@ -322,7 +329,7 @@ private fun PassedStopRow(stop: PassedStop, line: RailLine) {
     val drop = Space.s + dot / 2
     RailRow(
         line, line, drop, Modifier.semantics(mergeDescendants = true) {},
-        mark = { Box(Modifier.padding(top = Space.s).size(dot).background(c.surface, CircleShape)) },
+        mark = { Box(Modifier.padding(top = Space.s).size(dot).background(c.surface, CircleShape).border(PASSED_RING, line.color, CircleShape)) },
     ) {
         Column(Modifier.padding(vertical = Space.xs)) {
             NameAndTime(stop.name, stop.time, FontWeight.Normal, MaterialTheme.typography.bodyMedium)
