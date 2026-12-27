@@ -20,6 +20,8 @@ const HIROSHIMA: Coordinate = { latitude: 34.397667, longitude: 132.475379 };
 const MIYAJIMA: Coordinate = { latitude: 34.295972, longitude: 132.319822 };
 const KYOTO: Coordinate = { latitude: 34.985849, longitude: 135.758767 };
 const KINKAKUJI: Coordinate = { latitude: 35.03937, longitude: 135.729243 };
+const SHINJUKU: Coordinate = { latitude: 35.6896, longitude: 139.7006 };
+const ASAKUSA_STATION: Coordinate = { latitude: 35.7119, longitude: 139.7983 };
 const TEN_IN_JAPAN = "2026-12-27T01:00:00Z";
 const CALL = { timeoutMillis: 4_000 };
 
@@ -167,11 +169,14 @@ test("a trip by train and ferry has its lines, stops, times and walks", async ()
   assert.deepEqual(train?.transit, {
     departureStop: "广岛",
     arrivalStop: "宫岛口",
+    departureEntrance: "South Exit",
+    arrivalExit: "出入口",
     departureTime: "2026-12-27T01:15:00Z",
     arrivalTime: "2026-12-27T01:42:00Z",
     departureTimeZone: "Asia/Tokyo",
     arrivalTimeZone: "Asia/Tokyo",
     lineName: "山阳线",
+    service: "普通",
     headsign: "大野浦",
     vehicleName: "West Japan Railway Company",
     vehicleType: "RAIL",
@@ -207,6 +212,70 @@ test("a trip can be asked for by its arrival", async () => {
   });
   const ride = route.legs[0]?.steps.find((step) => step.transit !== undefined)?.transit;
   assert.equal(ride?.arrivalTime, "2026-12-27T00:58:00Z");
+});
+
+test("a ride tells its platforms, gates, stops and what is wrong with its line", async () => {
+  const route = await transit("transit-disruption", {
+    mode: "TRANSIT",
+    locations: [SHINJUKU, ASAKUSA_STATION],
+    departureTime: "2026-12-26T23:27:00Z",
+  });
+  const [first, second] = route.legs.flatMap((leg) => leg.steps).flatMap((step) => step.transit ?? []);
+  assert.deepEqual(
+    [first?.departurePlatform, first?.arrivalPlatform, first?.lineShortName, first?.service],
+    ["13", "2", "JB", "各站停车"],
+  );
+  assert.equal(first?.stops?.length, 9);
+  assert.deepEqual(first?.stops?.[1], {
+    name: "千驮谷",
+    arrivalTime: "2026-12-26T23:35:00Z",
+    departureTime: "2026-12-26T23:35:00Z",
+    scheduledArrivalTime: "2026-12-26T23:35:00Z",
+    scheduledDepartureTime: "2026-12-26T23:35:00Z",
+    platform: "2",
+  });
+  assert.equal(first?.notices, undefined);
+  assert.deepEqual([first?.departureEntrance, first?.arrivalExit], ["South Exit", undefined], "the change is inside");
+  assert.deepEqual([second?.departureEntrance, second?.arrivalExit], [undefined, "A5"]);
+  assert.deepEqual(second?.notices?.map((notice) => notice.title), ["京成线：暂停运行", "京成线：暂停运营"]);
+  const [newest] = second?.notices ?? [];
+  assert.equal(newest?.updatedAt, "2026-12-24T19:01:00Z");
+  assert.match(newest?.text ?? "", /^线路: 京成线\n受影响的区间: .*\n方向: 上下行线\n原因: 脱轨事故\n/);
+});
+
+test("a late ride has the time it is expected at and the one of the timetable", async () => {
+  const stopOf = [0, 1, 0, 1, 0, 1, 1, 0, 6, 13];
+  const text = altered("transit-disruption", [...stopOf, 2], [1_798_329_324, "Asia/Tokyo"]);
+  const { client } = clientFor(text);
+  const route = await client.japanTransit(
+    { mode: "TRANSIT", locations: [SHINJUKU, ASAKUSA_STATION], departureTime: "2026-12-26T23:27:00Z" },
+    CALL,
+  );
+  const ride = route.legs[0]?.steps.find((step) => step.transit !== undefined)?.transit;
+  assert.deepEqual(
+    [ride?.realtime, ride?.scheduledArrivalTime, ride?.arrivalTime],
+    [true, "2026-12-26T23:52:00Z", "2026-12-26T23:55:24Z"],
+  );
+});
+
+test("later departures come from what else is suggested, and an odd suggestion spoils nothing", async () => {
+  const request: WebTransitRequest = { mode: "TRANSIT", locations: [TOKYO, SHIBUYA], arrivalTime: TEN_IN_JAPAN };
+  const text = sample("transit-arrive");
+  const answer = JSON.parse(text.slice(text.indexOf("\n"))) as [[unknown, unknown[]]];
+  const [chosen] = answer[0][1];
+  const at = (seconds: number): unknown => {
+    const copy = structuredClone(chosen) as unknown[][][][][][];
+    const boarding = copy[1]?.[0]?.[1]?.[1]?.[0]?.[6] as unknown as unknown[][];
+    (boarding[12] ?? [])[3] = [seconds, "Asia/Tokyo"];
+    return copy;
+  };
+  const leaves = 1_798_331_580;
+  answer[0][1] = [chosen, at(leaves + 600), at(leaves - 300), at(leaves + 240), at(leaves + 240), [null, [[[], "odd"]]]];
+  const { client, faults } = clientFor(`)]}'\n${JSON.stringify(answer)}`);
+  const route = await client.japanTransit(request, CALL);
+  const ride = route.legs[0]?.steps.find((step) => step.transit !== undefined)?.transit;
+  assert.deepEqual(ride?.laterDepartures, ["2026-12-27T00:37:00Z", "2026-12-27T00:43:00Z"]);
+  assert.deepEqual(faults, []);
 });
 
 test("where a change is on the same platform, the name left out is read from the stop itself", async () => {

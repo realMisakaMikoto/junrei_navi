@@ -1,16 +1,12 @@
-import type {
-  Coordinate,
-  NormalizedRoute,
-  NormalizedRouteStep,
-  NormalizedTransitDetails,
-} from "../contract.js";
+import type { Coordinate, NormalizedRoute, NormalizedRouteStep, NormalizedTransitDetails } from "../contract.js";
 import { pathMeters } from "../geo/distance.js";
 import { encodePolyline } from "../geo/polyline.js";
-import { lineColors } from "../line-colors.js";
+import { withLaterDepartures } from "../transit-details.js";
 import { normalizedStep, readSegmentSteps, required, type WebRoute, type WebStep } from "./google-answer.js";
 import type { TransitTimeAnchor } from "./google-request.js";
+import { readRide, type RideStep } from "./google-ride.js";
 import { sliceByStarts } from "./path-slices.js";
-import { amountAt, at, listAt, placeAt, textAt } from "./positional.js";
+import { amountAt, at, listAt } from "./positional.js";
 import { SourceFault } from "./source-guard.js";
 
 const WALK_SEGMENT = 2;
@@ -18,27 +14,11 @@ const RIDE_SEGMENT = 3;
 /** Further off the asked time than this, the time in the request was not read the way it was meant. */
 const TIME_TOLERANCE_SECONDS = 300;
 
-/** The parts of the line above a ride, by the number that stands in front of each. */
-const LINE_PIECE = 5;
-/** In the text of the line, behind its name. */
-const LINE_COLOR = 2;
-const LINE_TEXT_COLOR = 3;
-const TRIP_PIECE = 6;
-const HEADSIGN_PIECE = 7;
-const SERVICE_PIECE = 15;
-/** Trains that stop everywhere are what a user expects of a line, so that is not said. */
-const ORDINARY_SERVICES = new Set(["普通", "各站停车"]);
+/** What the directions say about the gates of a station; they are always asked for in Chinese. */
+const ENTRANCE = /^从(.+)进站$/;
+const EXIT = /^从(.+)出站$/;
 
-const VEHICLE_TYPE_BY_CODE: ReadonlyMap<number, string> = new Map([
-  [2, "BUS"],
-  [3, "FERRY"],
-  [18, "RAIL"],
-  [273, "SUBWAY"],
-  [274, "TRAM"],
-  [290, "HIGH_SPEED_TRAIN"],
-]);
-
-type RideStep = Readonly<{ start?: Coordinate; durationSeconds: number; transit: NormalizedTransitDetails }>;
+type Gates = Pick<NormalizedTransitDetails, "departureEntrance" | "arrivalExit">;
 type TransitPart = Readonly<{ walk: WebStep }> | Readonly<{ ride: RideStep }>;
 
 export function normalizeTransitRoute(route: WebRoute, anchor: TransitTimeAnchor): NormalizedRoute {
@@ -50,7 +30,8 @@ export function normalizeTransitRoute(route: WebRoute, anchor: TransitTimeAnchor
     durationSeconds: route.durationSeconds,
     encodedPolyline: encodePolyline(route.path),
   };
-  const steps = parts.map((part, index) => transitStep(part, shapes[index] ?? []));
+  const others = route.others.flatMap(ridesOf);
+  const steps = parts.map((part, index) => transitStep(part, shapes[index] ?? [], others, gatesOf(parts, index)));
   return { ...total, legs: [{ ...total, steps }] };
 }
 
@@ -78,90 +59,69 @@ function readPart(segment: unknown): TransitPart[] {
   }));
 }
 
-function transitStep(part: TransitPart, shape: readonly Coordinate[]): NormalizedRouteStep {
+/** The rides of another suggestion. It is only looked at for more departures, so an odd one is left out. */
+function ridesOf(route: unknown): NormalizedTransitDetails[] {
+  try {
+    return segmentsOf(at(route, 1))
+      .filter((segment) => at(segment, 0, 0) === RIDE_SEGMENT)
+      .map((segment) => readRide(at(segment, 0)).transit);
+  } catch (error) {
+    if (error instanceof SourceFault) return [];
+    throw error;
+  }
+}
+
+/**
+ * The entrance to go in by and the exit to come out of, as the walks before and after a ride name
+ * them. Google also lists a gate with the stop, but on a change that is the one of the next station.
+ */
+function gatesOf(parts: readonly TransitPart[], index: number): Gates {
+  const departureEntrance = gateIn(walksUntilRide(parts.slice(0, index).toReversed()), ENTRANCE);
+  const arrivalExit = gateIn(walksUntilRide(parts.slice(index + 1)), EXIT);
+  return {
+    ...(departureEntrance === undefined ? {} : { departureEntrance }),
+    ...(arrivalExit === undefined ? {} : { arrivalExit }),
+  };
+}
+
+function walksUntilRide(parts: readonly TransitPart[]): WebStep[] {
+  const end = parts.findIndex((part) => "ride" in part);
+  return parts.slice(0, end < 0 ? parts.length : end).flatMap((part) => ("walk" in part ? [part.walk] : []));
+}
+
+function gateIn(walks: readonly WebStep[], sentence: RegExp): string | undefined {
+  return walks
+    .flatMap((walk) => walk.instruction?.split(" · ") ?? [])
+    .map((said) => sentence.exec(said)?.[1])
+    .find((gate) => gate !== undefined);
+}
+
+function transitStep(
+  part: TransitPart,
+  shape: readonly Coordinate[],
+  others: readonly NormalizedTransitDetails[],
+  gates: Gates,
+): NormalizedRouteStep {
   if ("walk" in part) return normalizedStep(part.walk, "WALK", shape);
   return {
     travelMode: "TRANSIT",
     distanceMeters: Math.round(pathMeters(shape)),
     durationSeconds: part.ride.durationSeconds,
     ...(shape.length === 0 ? {} : { encodedPolyline: encodePolyline(shape) }),
-    transit: part.ride.transit,
+    transit: { ...withLaterDepartures(part.ride.transit, others), ...gates },
   };
-}
-
-function readRide(header: unknown): RideStep {
-  const boarding = at(header, 6, 12);
-  const alighting = at(header, 6, 13);
-  const start = placeAt(boarding, 4);
-  const line = linePiece(at(header, 14));
-  const { lineColor, lineTextColor } = lineColors(at(line, LINE_COLOR), at(line, LINE_TEXT_COLOR));
-  const values: Record<keyof NormalizedTransitDetails, string | number | undefined> = {
-    // Where the next train leaves from the same platform, the name only stands with the stop itself.
-    departureStop: required(textAt(header, 6, 0) ?? textAt(boarding, 0)),
-    arrivalStop: required(textAt(header, 6, 1) ?? textAt(alighting, 0)),
-    departureTime: instantAt(boarding, 3, 0),
-    arrivalTime: instantAt(alighting, 2, 0),
-    departureTimeZone: textAt(boarding, 3, 1),
-    arrivalTimeZone: textAt(alighting, 2, 1),
-    lineName: lineName(at(header, 14)),
-    lineShortName: undefined,
-    lineColor,
-    lineTextColor,
-    headsign: pieceText(at(header, 14), HEADSIGN_PIECE),
-    vehicleName: textAt(header, 6, 4, 0, 0),
-    vehicleType: VEHICLE_TYPE_BY_CODE.get(amountAt(header, 6, 11) ?? Number.NaN),
-    stopCount: amountAt(header, 6, 2),
-  };
-  return {
-    ...(start === undefined ? {} : { start }),
-    durationSeconds: required(amountAt(header, 3, 0)),
-    transit: Object.fromEntries(
-      Object.entries(values).filter(([, value]) => value !== undefined),
-    ) as NormalizedTransitDetails,
-  };
-}
-
-/**
- * What to look for on the platform: "东海道新干线 希望 23", "舞女 5（特急）" or "嵯峨野线（快速）".
- * The kind of train matters, because a fast one does not stop everywhere on its line.
- */
-function lineName(pieces: unknown): string | undefined {
-  const line = pieceText(pieces, LINE_PIECE);
-  const trip = pieceText(pieces, TRIP_PIECE);
-  const service = pieceText(pieces, SERVICE_PIECE);
-  const isTripEnough = line === undefined || trip?.startsWith(line) === true;
-  const name = isTripEnough ? trip : [line, trip].filter((part) => part !== undefined).join(" ");
-  if (name === undefined) return service;
-  const isServiceTold = service === undefined || ORDINARY_SERVICES.has(service) || name.includes(service);
-  return isServiceTold ? name : `${name}（${service}）`;
-}
-
-/** The text of the line as a whole. A picture of the line comes first, under the same number. */
-function linePiece(pieces: unknown): unknown {
-  if (!Array.isArray(pieces)) return undefined;
-  const texts = pieces.filter((piece) => at(piece, 0) === LINE_PIECE).map((piece) => at(piece, 1));
-  return texts.find((text) => textAt(text, 0) !== undefined);
-}
-
-function pieceText(pieces: unknown, kind: number): string | undefined {
-  if (!Array.isArray(pieces)) return undefined;
-  return pieces
-    .filter((piece) => at(piece, 0) === kind)
-    .map((piece) => textAt(piece, 1, 0))
-    .find((text) => text !== undefined);
-}
-
-function instantAt(value: unknown, ...path: readonly number[]): string | undefined {
-  const seconds = amountAt(value, ...path);
-  if (seconds === undefined) return undefined;
-  const instant = new Date(seconds * 1_000);
-  return Number.isNaN(instant.getTime()) ? undefined : `${instant.toISOString().slice(0, 19)}Z`;
 }
 
 function isOnTime(parts: readonly TransitPart[], anchor: TransitTimeAnchor): boolean {
   const rides = parts.flatMap((part) => ("ride" in part ? [part.ride.transit] : []));
-  const told = anchor.isArrival ? rides.at(-1)?.arrivalTime : rides[0]?.departureTime;
-  if (told === undefined) return true;
-  const lateSeconds = (Date.parse(told) - anchor.time.getTime()) / 1_000;
-  return anchor.isArrival ? lateSeconds <= TIME_TOLERANCE_SECONDS : lateSeconds >= -TIME_TOLERANCE_SECONDS;
+  const last = rides.at(-1);
+  // A late ride fits the time that was asked for by what the timetable says, or by when it really goes.
+  const told = anchor.isArrival
+    ? [last?.scheduledArrivalTime, last?.arrivalTime]
+    : [rides[0]?.scheduledDepartureTime, rides[0]?.departureTime];
+  const lateSeconds = told.flatMap((time) => time === undefined ? [] : (Date.parse(time) - anchor.time.getTime()) / 1_000);
+  if (lateSeconds.length === 0) return true;
+  return anchor.isArrival
+    ? Math.min(...lateSeconds) <= TIME_TOLERANCE_SECONDS
+    : Math.max(...lateSeconds) >= -TIME_TOLERANCE_SECONDS;
 }

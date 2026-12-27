@@ -124,6 +124,7 @@ test("an itinerary normalizes to walk and transit steps with WGS-84 precision-5 
     vehicleName: "Synthetic Railway",
     vehicleType: "RAIL",
     stopCount: 3,
+    stops: [{ name: "Mid 1" }, { name: "Mid 2" }],
   });
   assert.ok((steps[1]?.distanceMeters ?? 0) > 6_000, "a transit leg without distance uses its shape length");
 
@@ -131,6 +132,49 @@ test("an itinerary normalizes to walk and transit steps with WGS-84 precision-5 
   assert.deepEqual(shape[0], ORIGIN);
   assert.deepEqual(shape.at(-1), DESTINATION);
   assert.deepEqual(decodePolyline(steps[1]?.encodedPolyline ?? ""), [STOP_A, STOP_B]);
+});
+
+test("a ride that is followed has its platforms, its delay, the times of its stops and what is wrong", async () => {
+  const usual = transitItinerary();
+  const legs = usual.legs.map((leg, index) => index !== 1 ? leg : {
+    ...leg,
+    realTime: true,
+    from: { ...(leg["from"] as object), scheduledDeparture: "2026-12-15T01:03:00Z", track: "4", scheduledTrack: "3" },
+    to: { ...(leg["to"] as object), scheduledArrival: "2026-12-15T01:24:00Z", scheduledTrack: "1" },
+    intermediateStops: [{
+      ...place("Mid 1", STOP_A, "TRANSIT"),
+      arrival: "2026-12-15T01:10:00Z",
+      departure: "2026-12-15T01:11:00Z",
+      scheduledArrival: "2026-12-15T01:09:00Z",
+      track: "2",
+    }, "odd"],
+    alerts: [
+      { headerText: "Synthetic delay", descriptionText: "First line\r\n\r\n\r\n  second   line " },
+      { headerText: "Only a title", descriptionText: "Only a title" },
+      { descriptionText: "no title" },
+    ],
+  });
+  const later = transitItinerary({ id: "later", endTime: "2026-12-15T02:00:00Z" });
+  const laterLegs = later.legs.map((leg, index) => index !== 1 ? leg : { ...leg, from: { ...(leg["from"] as object), departure: "2026-12-15T01:35:00Z" } });
+  const route = await fixedClient(planPayload([{ ...later, legs: laterLegs }, { ...usual, legs }])).route(request());
+  const ride = route.legs[0]?.steps[1]?.transit;
+  assert.deepEqual(
+    [ride?.realtime, ride?.departureTime, ride?.scheduledDepartureTime, ride?.scheduledArrivalTime],
+    [true, "2026-12-15T01:05:00Z", "2026-12-15T01:03:00Z", "2026-12-15T01:24:00Z"],
+  );
+  assert.deepEqual([ride?.departurePlatform, ride?.arrivalPlatform], ["4", "1"]);
+  assert.deepEqual(ride?.stops, [{
+    name: "Mid 1",
+    arrivalTime: "2026-12-15T01:10:00Z",
+    departureTime: "2026-12-15T01:11:00Z",
+    scheduledArrivalTime: "2026-12-15T01:09:00Z",
+    platform: "2",
+  }]);
+  assert.deepEqual(ride?.notices, [
+    { title: "Synthetic delay", text: "First line\n\nsecond line" },
+    { title: "Only a title" },
+  ]);
+  assert.deepEqual(ride?.laterDepartures, ["2026-12-15T01:35:00Z"]);
 });
 
 test("a ride whose shape it could not cover in its time is drawn and measured stop to stop", async () => {
