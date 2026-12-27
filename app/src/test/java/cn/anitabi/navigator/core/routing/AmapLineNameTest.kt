@@ -5,6 +5,12 @@ import org.junit.Test
 
 class AmapLineNameTest {
     @Test
+    fun BaiduLineNamesUseTheSharedMainlandParser() {
+        assertEquals(LineName("地铁1号线", "莘庄"), chineseLineName("地铁1号线(富锦路-莘庄)"))
+        assertEquals(LineName("71路", "外滩"), chineseLineName("71路（人民广场--外滩）"))
+    }
+
+    @Test
     fun theEndsOfTheLineAreNoPartOfItsName() {
         assertEquals(LineName("地铁2号线", "西站"), amapLineName("地铁2号线(东站--西站)"))
         assertEquals(LineName("71路", "滨海路 外滩"), amapLineName(" 71路（东枢纽站--滨海路 外滩） "))

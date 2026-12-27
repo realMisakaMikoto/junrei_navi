@@ -50,7 +50,7 @@ object RouteErrorCopy {
     internal fun quota(asked: MapProvider?, resets: QuotaResets): String {
         val back = when (asked) {
             MapProvider.GOOGLE -> resets.either("这台手机每天的次数", "大家每月共用的次数")
-            MapProvider.AMAP -> resets.either("大家每天共用的次数", "每月共用的次数")
+            MapProvider.AMAP, MapProvider.BAIDU -> resets.either("大家每天共用的次数", "每月共用的次数")
             else -> resets.either("每天的次数", "每月的次数")
         }
         return "路线查询次数用完了，$back；也可以改用自己的 Key"

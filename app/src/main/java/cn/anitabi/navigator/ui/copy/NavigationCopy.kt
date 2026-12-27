@@ -37,6 +37,7 @@ object NavigationCopy {
     /** Google wants its name written just like this wherever its routes are shown: whole and untranslated. */
     const val SOURCE_GOOGLE = "路线来自 Google Maps"
     const val SOURCE_AMAP = "路线来自高德地图"
+    const val SOURCE_BAIDU = "路线来自百度地图"
     const val SOURCE_TRANSITOUS = TRANSITOUS_ATTRIBUTION
     const val RECOVER_TITLE = "上次的导航还没结束"
     const val FINISHED = "全部地点都到了"

@@ -47,11 +47,23 @@ class TourRepositoryTest {
     }
 
     @Test
-    fun `an AMap route stays resolved only while every leg is from AMap`() = runBlocking {
+    fun `an AMap route stays resolved with AMap or Baidu legs while every other source still refreshes`() = runBlocking {
         val acceptedRepository = mainlandRepository(FakeTourPlanDao())
         val routed = amapRoutedPlan()
         acceptedRepository.save(routed)
         assertFalse(requireNotNull(acceptedRepository.get(routed.id)).routeNeedsRefresh)
+
+        val mixedRepository = mainlandRepository(FakeTourPlanDao())
+        val mixed = routed.copy(
+            legs = listOf(
+                routed.legs.single().copy(provider = MapProvider.AMAP),
+                routed.legs.single().copy(provider = MapProvider.BAIDU, to = routed.legs.single().from),
+            ),
+        )
+        mixedRepository.save(mixed)
+        val mixedRestored = requireNotNull(mixedRepository.get(mixed.id))
+        assertFalse(mixedRestored.routeNeedsRefresh)
+        assertEquals(mixed.legs, mixedRestored.plan.legs)
 
         val invalidRepository = mainlandRepository(FakeTourPlanDao())
         val mislabeled = routed.copy(legs = routed.legs.map { it.copy(provider = MapProvider.GOOGLE) })

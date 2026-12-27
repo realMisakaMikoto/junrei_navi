@@ -33,6 +33,16 @@ class RouteGeometryTest {
     }
 
     @Test
+    fun `an AMap trip accepts Baidu legs in every mode, and nobody else gets that exception`() {
+        TravelMode.entries.forEach { mode ->
+            assertNull(routeGeometryMismatch(plan(MapProvider.AMAP, leg(MapProvider.BAIDU, mode))))
+            assertNotNull(routeGeometryMismatch(plan(MapProvider.GOOGLE, leg(MapProvider.BAIDU, mode))))
+            assertNotNull(routeGeometryMismatch(plan(MapProvider.TRANSITOUS, leg(MapProvider.BAIDU, mode))))
+        }
+        assertNotNull(routeGeometryMismatch(plan(MapProvider.BAIDU, leg(MapProvider.AMAP))))
+    }
+
+    @Test
     fun `a leg from another provider is refused`() {
         assertNotNull(routeGeometryMismatch(plan(MapProvider.GOOGLE, leg(MapProvider.AMAP))))
         assertNotNull(routeGeometryMismatch(plan(MapProvider.AMAP, leg(MapProvider.GOOGLE))))

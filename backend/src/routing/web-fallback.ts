@@ -11,7 +11,7 @@ const MADE_UP_FOR: ReadonlySet<ApiErrorCode> = new Set([
 ]);
 
 /** The app gives up after 10 seconds, so everything together has to be done before that. */
-const REQUEST_BUDGET_MILLIS = 9_000;
+export const REQUEST_BUDGET_MILLIS = 9_000;
 const ROAD_BUDGET_MILLIS = 4_000;
 /** An official interface that is silent for this long is not waited for alone: the web source needs time too. */
 export const OFFICIAL_PATIENCE_MILLIS = 4_500;
@@ -47,4 +47,9 @@ export function webBudgetMillis(kind: "road" | "transit", elapsedMillis: number)
   const left = REQUEST_BUDGET_MILLIS - elapsedMillis;
   if (left < MIN_USEFUL_MILLIS) return undefined;
   return Math.min(left, kind === "road" ? ROAD_BUDGET_MILLIS : TRANSIT_BUDGET_MILLIS);
+}
+
+/** What is left of the whole request budget for a last wait, or zero once it is spent. */
+export function remainingRequestBudgetMillis(elapsedMillis: number): number {
+  return Math.max(0, REQUEST_BUDGET_MILLIS - elapsedMillis);
 }

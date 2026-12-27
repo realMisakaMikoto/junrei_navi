@@ -9,7 +9,8 @@ export type SafeLogEvent = Readonly<{
     | "shutdown"
     | "google_cache_unavailable"
     | StandInEvent
-    | `google_web_${SourceTrouble}`;
+    | `google_web_${SourceTrouble}`
+    | `baidu_web_${SourceTrouble}`;
   endpoint?: string;
   statusCode?: number;
   latencyBucket?: LatencyBucket;

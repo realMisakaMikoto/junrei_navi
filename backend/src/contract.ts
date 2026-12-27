@@ -182,7 +182,7 @@ export type NormalizedRoute = Readonly<{
 }>;
 
 // v3: one Mapbox base map everywhere, so every shape the client receives is WGS-84.
-export type V3Provider = "GOOGLE" | "AMAP" | "TRANSITOUS";
+export type V3Provider = "GOOGLE" | "AMAP" | "TRANSITOUS" | "BAIDU";
 
 export type V3ProviderMetadata = Readonly<{
   provider: V3Provider;

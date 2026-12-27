@@ -21,6 +21,9 @@ enum class MapProvider {
     GOOGLE,
     AMAP,
 
+    /** Mainland road and transit legs the official server answered from Baidu in place of AMap. */
+    BAIDU,
+
     /** Japanese public transport. Transitous plans it, or Google where the official server asks it. */
     TRANSITOUS,
 }
@@ -44,11 +47,18 @@ val TerritoryRegion.mapProvider: MapProvider
 
 
 /**
- * Every leg of a trip comes from the trip's provider, except that Google may have planned any ride or
- * walk of a trip on Japanese public transport.
+ * Every leg of a trip comes from the trip's provider, except that Baidu may have planned any leg
+ * where AMap is expected, and Google may have planned a ride or walk of Japanese public transport.
  */
-fun TourPlan.acceptsLegProvider(leg: TourLeg): Boolean =
-    leg.provider == mapProvider ||
-        (mapProvider == MapProvider.TRANSITOUS && leg.provider == MapProvider.GOOGLE && leg.mode in PUBLIC_TRANSPORT_MODES)
+fun TourPlan.acceptsLegProvider(leg: TourLeg): Boolean = mapProvider.acceptsLegProvider(leg.provider, leg.mode)
+
+/**
+ * Whether a leg planned by [provider] in [mode] may belong to a trip expected from this provider.
+ * Baidu is only ever a leg source for a mainland trip whose provider remains AMap.
+ */
+internal fun MapProvider.acceptsLegProvider(provider: MapProvider, mode: TravelMode): Boolean =
+    provider == this ||
+        (this == MapProvider.AMAP && provider == MapProvider.BAIDU) ||
+        (this == MapProvider.TRANSITOUS && provider == MapProvider.GOOGLE && mode in PUBLIC_TRANSPORT_MODES)
 
 private val PUBLIC_TRANSPORT_MODES = setOf(TravelMode.TRANSIT, TravelMode.WALK)

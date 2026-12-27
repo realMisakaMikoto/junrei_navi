@@ -4,11 +4,11 @@ package cn.anitabi.navigator.core.routing
 internal data class LineName(val line: String?, val direction: String?)
 
 /**
- * AMap puts both ends of a line into its name, in the direction of the ride: "地铁2号线(东站--西站)".
- * The user looks for the line and for the end it runs to, so the two are told apart. Words in
- * brackets that are no pair of ends belong to the name.
+ * AMap and Baidu put both ends of a line into its name, in the direction of the ride:
+ * "地铁2号线(东站--西站)". The user looks for the line and for the end it runs to, so the two are
+ * told apart. Words in brackets that are no pair of ends belong to the name.
  */
-internal fun amapLineName(name: String): LineName {
+internal fun chineseLineName(name: String): LineName {
     val text = name.trim()
     val opening = openingOfLastBrackets(text) ?: return LineName(text, null)
     val ends = text.substring(opening + 1, text.length - 1).split(LINE_ENDS_SEPARATOR).map(String::trim)
@@ -18,6 +18,9 @@ internal fun amapLineName(name: String): LineName {
     val direction = ends.last().takeIf { it.isNotEmpty() && it != ends.first() }
     return LineName(line, direction)
 }
+
+/** The AMap entry point kept for callers of the shared mainland line-name parser. */
+internal fun amapLineName(name: String): LineName = chineseLineName(name)
 
 /** Where the brackets open that close the text. The name of a stop can have brackets of its own. */
 private fun openingOfLastBrackets(text: String): Int? {
@@ -33,6 +36,7 @@ private fun openingOfLastBrackets(text: String): Int? {
     return null
 }
 
-private const val LINE_ENDS_SEPARATOR = "--"
+/** AMap separates both ends with `--`, while Baidu also writes `富锦路-莘庄`. */
+private val LINE_ENDS_SEPARATOR = Regex("--|-")
 private val OPENING_BRACKETS = setOf('(', '（')
 private val CLOSING_BRACKETS = setOf(')', '）')

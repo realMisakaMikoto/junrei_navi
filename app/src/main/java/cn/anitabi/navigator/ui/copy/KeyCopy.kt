@@ -82,6 +82,7 @@ object KeyCopy {
     fun name(provider: MapProvider): String = when (provider) {
         MapProvider.GOOGLE -> "Google"
         MapProvider.AMAP -> "高德"
+        MapProvider.BAIDU -> "百度地图"
         MapProvider.TRANSITOUS -> TRANSITOUS
     }
 
@@ -151,7 +152,9 @@ object KeyCopy {
 
     /** What the test of a server says: which routes it can plan and which it has no key for. */
     fun serverWorks(offers: Set<MapProvider>): String {
-        val (on, off) = MapProvider.entries.partition(offers::contains).toList().map { part -> part.joinToString("、") { name(it) } }
+        // Baidu is an official-server fallback, not a provider a user's own server or key can offer.
+        val ownServerProviders = MapProvider.entries.filterNot { it == MapProvider.BAIDU }
+        val (on, off) = ownServerProviders.partition(offers::contains).toList().map { part -> part.joinToString("、") { name(it) } }
         return when {
             off.isEmpty() -> "连上了，$on 都能用"
             on.isEmpty() -> "连上了，但服务器上还没有填任何 Key"
@@ -171,7 +174,7 @@ object KeyCopy {
     private fun named(provider: MapProvider?): String = when (provider) {
         null -> "地图服务"
         MapProvider.AMAP -> name(provider)
-        else -> " ${name(provider)} "
+        MapProvider.GOOGLE, MapProvider.BAIDU, MapProvider.TRANSITOUS -> " ${name(provider)} "
     }
 }
 
@@ -191,6 +194,7 @@ private fun quotaMessage(failure: ApiException.QuotaExhausted, resets: QuotaRese
     failure.provider == MapProvider.TRANSITOUS -> KeyCopy.transitousDayUsed(resets.day)
     failure.stop == QuotaStop.OWN_COUNT -> KeyCopy.googleMonthUsed(resets.googleMonth)
     failure.provider == MapProvider.GOOGLE -> KeyCopy.QUOTA_GOOGLE
+    failure.provider == MapProvider.BAIDU -> KeyCopy.QUOTA_AMAP
     else -> KeyCopy.QUOTA_AMAP
 }
 

@@ -65,6 +65,7 @@ internal fun routeCredits(plan: TourPlan): List<RouteCredit> {
 private fun creditsOf(provider: MapProvider): List<RouteCredit> = when (provider) {
     MapProvider.GOOGLE -> listOf(RouteCredit(NavigationCopy.SOURCE_GOOGLE))
     MapProvider.AMAP -> listOf(RouteCredit(NavigationCopy.SOURCE_AMAP))
+    MapProvider.BAIDU -> listOf(RouteCredit(NavigationCopy.SOURCE_BAIDU))
     MapProvider.TRANSITOUS -> listOf(
         RouteCredit(NavigationCopy.SOURCE_TRANSITOUS, TRANSITOUS_SOURCES_URL),
         RouteCredit(SettingsCopy.SOURCE_OSM, OSM_COPYRIGHT_URL),

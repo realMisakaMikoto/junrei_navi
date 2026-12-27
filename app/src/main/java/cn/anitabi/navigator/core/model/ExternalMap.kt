@@ -12,7 +12,7 @@ enum class ExternalMapApp {
 /** The map app that knows the same places as this provider. */
 val MapProvider.externalMapApp: ExternalMapApp
     get() = when (this) {
-        MapProvider.AMAP -> ExternalMapApp.AMAP
+        MapProvider.AMAP, MapProvider.BAIDU -> ExternalMapApp.AMAP
         MapProvider.GOOGLE, MapProvider.TRANSITOUS -> ExternalMapApp.GOOGLE_MAPS
     }
 

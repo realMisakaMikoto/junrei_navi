@@ -27,6 +27,10 @@
     {
       "hostname": "www.google.com",
       "purpose": "Google Maps web directions: Japanese transit, and roads when Google Routes cannot answer (v3)"
+    },
+    {
+      "hostname": "map.baidu.com",
+      "purpose": "Baidu Maps web routes when AMap cannot answer (v3)"
     }
   ]
 }
