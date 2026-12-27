@@ -19,14 +19,18 @@ import com.amap.api.location.AMapLocationClientOption
  *
  * AMap answers in GCJ-02 inside China; every sample leaves here as WGS-84 like all the others.
  */
-internal class AmapLocationEngine(private val context: Context) : LocationEngine {
+internal class AmapLocationEngine(
+    private val context: Context,
+    /** Told of every answer, also of those that bring no new position. */
+    private val onAnswer: (AmapAnswer) -> Unit = {},
+) : LocationEngine {
     private val main = Handler(Looper.getMainLooper())
     private var client: AMapLocationClient? = null
 
     val isRunning: Boolean get() = client != null
 
-    /** The error code of the last answer, 0 for a position; null before the first answer. */
-    var lastErrorCode: Int? = null
+    /** The last answer without its position; null before the first. */
+    var lastAnswer: AmapAnswer? = null
         private set
 
     /** The last [start] could not bring the SDK up at all. */
@@ -64,7 +68,7 @@ internal class AmapLocationEngine(private val context: Context) : LocationEngine
         startFailed = false
         val stopped = client ?: return
         client = null
-        lastErrorCode = null
+        lastAnswer = null
         runCatching {
             stopped.stopLocation()
             stopped.onDestroy()
@@ -80,8 +84,15 @@ internal class AmapLocationEngine(private val context: Context) : LocationEngine
 
     private fun deliver(location: AMapLocation?, onSample: (LiveFix) -> Unit) {
         location ?: return
-        lastErrorCode = location.errorCode
-        if (location.errorCode != AMapLocation.LOCATION_SUCCESS || location.locationType in REPEATED_TYPES) return
+        val answer = AmapAnswer(
+            errorCode = location.errorCode,
+            type = location.locationType,
+            accuracyMeters = if (location.hasAccuracy()) location.accuracy.toDouble() else null,
+            isRepeated = location.locationType in REPEATED_TYPES,
+        )
+        lastAnswer = answer
+        onAnswer(answer)
+        if (answer.errorCode != AMapLocation.LOCATION_SUCCESS || answer.isRepeated) return
         val reported = try {
             GeoPoint(location.latitude, location.longitude)
         } catch (_: IllegalArgumentException) {
@@ -89,7 +100,7 @@ internal class AmapLocationEngine(private val context: Context) : LocationEngine
         }
         onSample(LiveFix(
             coordinate = if (location.coordType == AMapLocation.COORD_TYPE_GCJ02) Gcj02.toWgs84(reported) else reported,
-            accuracyMeters = if (location.hasAccuracy()) location.accuracy.toDouble() else Double.POSITIVE_INFINITY,
+            accuracyMeters = answer.accuracyMeters ?: Double.POSITIVE_INFINITY,
             // AMap stamps network answers with its server's clock, so the arrival is the only time that can be trusted.
             elapsedRealtimeMillis = SystemClock.elapsedRealtime(),
             origin = LocationOrigin.AMAP,

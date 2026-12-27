@@ -49,15 +49,15 @@ data class NavigationRuntimeState(
     val offersExternalMap: Boolean = false,
     /** How exact [currentLocation] is, in meters; null when nobody said. */
     val currentLocationAccuracyMeters: Double? = null,
-    /** [currentLocation] may be old: no fix that at least tells the station has come for a while, or nobody looked for one. */
+    /** [currentLocation] may be old: no fix has renewed it for a while, or nobody looked for one. */
     val isLocationStale: Boolean = false,
-    /** Such a fix has been waited for in vain for so long that the trip goes on by its timetable where it can. */
+    /** A fix that at least tells the station has been waited for in vain for so long that the trip goes on by its timetable where it can. */
     val isLocationLost: Boolean = false,
     /** The app may only know roughly where the phone is. Guidance goes on, but no such position is exact enough for it. */
     val isExactLocationMissing: Boolean = false,
     /** The turn ahead on a road; null on rides, at places and where the route has no steps. */
     val guidance: Guidance? = null,
-    /** Where on the leg under way the user is; null before the first exact position. */
+    /** Where on the leg under way the user is; null before the first position that tells it. */
     val routePosition: RoutePosition? = null,
     /** The app looks for the position or plans the way: nothing moves yet, and nothing is wrong. */
     val isPreparing: Boolean = false,
@@ -134,12 +134,15 @@ internal fun NavigationRuntimeState.withoutNewFix(isLost: Boolean): NavigationRu
 
 /** Takes what the engine says about the position: the fix [update] brings, if any, and whether it is old. */
 internal fun NavigationRuntimeState.withPositionFrom(update: NavigationUpdate): NavigationRuntimeState {
-    val fix = update.currentLocation ?: return withoutNewFix(isLost = update.isLocationStale)
+    val fix = update.currentLocation ?: return copy(
+        isLocationStale = isLocationStale || update.isLocationStale,
+        isLocationLost = update.isLocationLost,
+    )
     return copy(
         currentLocation = fix,
         currentLocationAccuracyMeters = update.currentLocationAccuracyMeters,
         isLocationStale = update.isLocationStale,
-        isLocationLost = update.isLocationStale,
+        isLocationLost = update.isLocationLost,
     )
 }
 

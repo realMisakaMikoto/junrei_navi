@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.core.net.toUri
 import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TravelMode
 import java.net.URLEncoder
 import java.util.Locale
@@ -47,6 +48,22 @@ internal fun externalMapUrl(
         "t" to mode.amapRouteType,
     )
 }
+
+/**
+ * One ride in AMap, from the stop to get on at to the one to get off at. AMap says there in how many
+ * minutes the bus comes, which it gives to no other app.
+ */
+internal fun amapRideUrl(ride: TourLeg, sourceApplication: String): String = "amapuri://route/plan/?" + query(
+    "sourceApplication" to sourceApplication,
+    "slat" to ride.from.latitude.toDegrees(),
+    "slon" to ride.from.longitude.toDegrees(),
+    "sname" to ride.transit?.departureStop?.toPlainName(),
+    "dlat" to ride.to.latitude.toDegrees(),
+    "dlon" to ride.to.longitude.toDegrees(),
+    "dname" to ride.transit?.arrivalStop?.toPlainName(),
+    "dev" to "1",
+    "t" to TravelMode.TRANSIT.amapRouteType,
+)
 
 private fun Context.view(url: String, packageName: String?): Boolean {
     val intent = Intent(Intent.ACTION_VIEW, url.toUri())

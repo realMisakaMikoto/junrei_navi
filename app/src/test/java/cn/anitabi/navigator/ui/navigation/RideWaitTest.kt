@@ -48,7 +48,9 @@ class RideWaitTest {
     fun `without time to spare only the departure is told`() {
         val late = Instant.parse("2026-12-26T20:31:00Z") // 05:31
         val wait = requireNotNull(rideWait(toKyoto, onTheWay(), late))
-        assertEquals("05:52 发车", wait.inWords(atHome, late))
+        assertEquals("05:52 发车，还有 21 分钟", wait.inWords(atHome, late))
+        assertEquals("05:52 发车，还有不到 1 分钟", wait.inWords(atHome, Instant.parse("2026-12-26T20:51:30Z")))
+        assertEquals("an hour ahead the clock is enough", "05:52 发车", wait.inWords(atHome, Instant.parse("2026-12-26T19:52:00Z")))
         val direct = fixtures.transitPlan(fixtures.walk(1_000.0, 1_020.0), fixtures.ride(ohmi, 8_000.0), fixtures.walk(to = fixtures.a))
         assertNull("four minutes at the platform are no news", requireNotNull(rideWait(direct, onTheWay(direct), late)).waitingWorthTelling)
     }

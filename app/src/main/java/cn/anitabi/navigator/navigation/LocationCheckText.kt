@@ -1,5 +1,7 @@
 package cn.anitabi.navigator.navigation
 
+import cn.anitabi.navigator.navigation.location.AmapAnswer
+import cn.anitabi.navigator.navigation.location.traceText
 import java.util.Locale
 
 /**
@@ -56,6 +58,11 @@ internal fun LocationCheckReport.details(): String = buildList {
         add("Google 融合定位：${if (extra.googleAvailable) "可用" else "这台手机没有"}")
         add("高德定位：${extra.amap.text()}")
     }
+    if (trace.isNotEmpty()) {
+        add("")
+        add("最近的定位记录（每分钟一行）")
+        add(trace.traceText())
+    }
 }.joinToString("\n")
 
 /** AMap's own error codes are kept as numbers; 7 means the key does not match this package's signature. */
@@ -65,12 +72,15 @@ private fun AmapLocationCheck.text(): String = when (this) {
     AmapLocationCheck.Declined -> "已选择不用"
     AmapLocationCheck.Idle -> "已同意，只在中国大陆运行，现在没有运行"
     AmapLocationCheck.StartFailed -> "已同意，没能启动"
-    is AmapLocationCheck.Running -> when (errorCode) {
-        null -> "运行中，还没有结果"
-        0 -> "运行中，拿到位置"
-        else -> "运行中，出错 $errorCode"
+    is AmapLocationCheck.Running -> when {
+        last == null -> "运行中，还没有结果"
+        last.errorCode != 0 -> "运行中，出错 ${last.errorCode}"
+        last.isRepeated -> "运行中，只有重复的旧位置，${last.text()}"
+        else -> "运行中，拿到位置，${last.text()}"
     }
 }
+
+private fun AmapAnswer.text(): String = "${accuracy(accuracyMeters ?: Double.POSITIVE_INFINITY)}，类型 $type"
 
 private fun LocationPermissionState.label(): String = when {
     precise -> "精确"

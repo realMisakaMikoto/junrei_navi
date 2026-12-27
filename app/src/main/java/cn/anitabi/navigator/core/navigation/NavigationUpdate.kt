@@ -17,11 +17,13 @@ data class NavigationUpdate(
     val announcementKey: String = "${progress.state}:${progress.legIndex}:${progress.stepIndex}",
     /** How exact [currentLocation] is; null when this update brings no position. */
     val currentLocationAccuracyMeters: Double? = null,
-    /** No fix that at least tells the station has come for a while, so the shown position may be old. */
+    /** The shown position has not been renewed for a while, so it may be old. */
     val isLocationStale: Boolean = false,
+    /** No fix that at least tells the station has come for a while. On a ride a rougher one may still renew what is shown. */
+    val isLocationLost: Boolean = isLocationStale,
     /** The turn ahead on a road leg; null on rides, at places and where the route has no steps. */
     val guidance: Guidance? = null,
-    /** Where on the leg under way the user is; null before the first exact position. */
+    /** Where on the leg under way the user is; null before the first position that tells it. */
     val routePosition: RoutePosition? = null,
     /** The rides of the route are gone, or the user is on a later one than planned, so no clock moves the trip on. */
     val hasOldTimes: Boolean = false,

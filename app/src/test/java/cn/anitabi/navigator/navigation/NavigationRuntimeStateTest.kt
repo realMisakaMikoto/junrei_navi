@@ -64,6 +64,18 @@ class NavigationRuntimeStateTest {
     }
 
     @Test
+    fun `a rough position aboard is current while the trip has lost the exact ones`() {
+        val aboard = update(fix = elsewhere, accuracyMeters = 178.0).copy(isLocationLost = true)
+
+        val shownNow = NavigationRuntimeState(currentLocation = shown, isLocationStale = true).withPositionFrom(aboard)
+
+        assertEquals(elsewhere, shownNow.currentLocation)
+        assertFalse(shownNow.isLocationStale)
+        assertTrue(shownNow.isLocationLost && shownNow.isLocationApproximate)
+        assertTrue(shownNow.withPositionFrom(update().copy(isLocationLost = true)).isLocationLost)
+    }
+
+    @Test
     fun `time alone makes an old position neither newer nor lost`() {
         val unwatched = NavigationRuntimeState(currentLocation = shown, currentLocationAccuracyMeters = 8.0).withPositionUnwatched()
 

@@ -213,13 +213,15 @@ private fun straightDistanceAhead(state: NavigationRuntimeState): String? =
  */
 internal fun staleLocationNotice(plan: TourPlan, state: NavigationRuntimeState): String? {
     val progress = state.progress ?: return null
-    if (!state.isLocationStale || !state.isRunning || progress.state !in ON_THE_WAY_STATES) return null
+    if (!state.isRunning || progress.state !in ON_THE_WAY_STATES) return null
+    val waiting = NavigationCopy.WAITING_FOR_LOCATION.takeIf { state.isLocationStale }
     return when (navigationKind(plan, state)) {
         NavigationKind.TRANSIT -> {
             val isByTimetable = plan.legEndsByTimetable(progress.legIndex) && !state.hasOldTimes && !state.isOnEarlierRide
-            if (state.isLocationLost && isByTimetable) NavigationCopy.TIMETABLE_WITHOUT_LOCATION else NavigationCopy.WAITING_FOR_LOCATION
+            // Aboard, rough positions can still move the user on the map while the clock ends the ride.
+            if (state.isLocationLost && isByTimetable) NavigationCopy.TIMETABLE_WITHOUT_LOCATION else waiting
         }
-        NavigationKind.ROAD -> NavigationCopy.WAITING_FOR_LOCATION
+        NavigationKind.ROAD -> waiting
         // The map app's card already says when it waits for a position.
         NavigationKind.EXTERNAL, NavigationKind.RECOVER, NavigationKind.AT_STOP -> null
     }
