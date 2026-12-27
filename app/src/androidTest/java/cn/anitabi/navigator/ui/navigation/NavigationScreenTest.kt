@@ -490,6 +490,22 @@ class NavigationScreenTest {
     }
 
     @Test
+    fun aBusInChinaOffersToSeeInAMapWhenItComes() {
+        val onFoot = riding().let { riding ->
+            val plan = requireNotNull(riding.plan)
+            val bus = plan.legs[0].let { it.copy(transit = it.transit?.copy(vehicleMode = "BUS", departureTime = null, arrivalTime = null)) }
+            riding.copy(plan = plan.copy(mapProvider = MapProvider.AMAP, legs = listOf(bus, plan.legs[1])))
+        }
+        state = onFoot
+        show()
+        composeRule.onNodeWithText(NavigationCopy.BUS_ARRIVALS).performScrollTo().assertIsDisplayed()
+        composeRule.onRoot().captureFrontendReview("navigation-bus-arrivals-light")
+
+        composeRule.runOnIdle { state = onFoot.copy(boarding = Boarding.ABOARD) }
+        composeRule.onNodeWithText(NavigationCopy.BUS_ARRIVALS).assertDoesNotExist()
+    }
+
+    @Test
     fun onlyATripUnderWayCanLookUpNewTimes() {
         state = riding()
         show()

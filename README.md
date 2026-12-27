@@ -6,7 +6,7 @@
 
 ## 下载
 
-- [v0.5.6](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.6)（当前版本）：全球一张 Mapbox 地图，中国境内不偏移；驾车、骑行、步行和公交都在应用里导航，包括日本的公交。本版坐地铁时，只有粗略定位也会沿线路移动你的位置。
+- [v0.5.6](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.6)（当前版本）：全球一张 Mapbox 地图，中国境内不偏移；驾车、骑行、步行和公交都在应用里导航，包括日本的公交。本版坐地铁时，只有粗略定位也会沿线路移动你的位置；等公交时可以到高德地图看几分钟到站。
 - [v0.5.5](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.5)：公交行程写到每一站：站台、进出站口、各站时刻、晚点和线路通知，国内也写途经站、首末班时间和火车车次。
 - [v0.5.4](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.4)：给每条铁路画上自己的颜色，写明几点发车、最晚几点动身，走路时地图跟着朝向转，大车站也更容易算到。
 - [v0.5.3](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.3)：优化路线规划，日本的公交也可以由 Google Maps 规划。
