@@ -295,6 +295,7 @@ private fun RideOfTrip(plan: TourPlan, state: NavigationRuntimeState, clock: Pla
             paint = remember(plan.legs) { TripPaints(plan.legs) }.of(ride.details),
         )
     }
+    busToWaitFor(plan, state)?.let { BusArrivals(it) }
     // Only guidance can look up new times, and at a place the new route would end the stay.
     if (isGuided(state) && TransitRefreshPolicy.canBeAskedFor(plan, state.progress?.state)) {
         OutlineButton(

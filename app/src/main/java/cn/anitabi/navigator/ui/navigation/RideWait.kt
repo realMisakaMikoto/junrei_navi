@@ -20,6 +20,9 @@ private val WAY_TO_PLATFORM: Duration = Duration.ofMinutes(5)
 /** A shorter wait belongs to every ride and explains nothing. */
 private val LEAST_WAIT: Duration = Duration.ofMinutes(10)
 
+/** Further ahead the clock says more than a number of minutes. */
+private const val COUNTED_MINUTES = 60L
+
 /** The ride the user is on the way to, or waits for. */
 internal data class RideWait(
     val ride: TransitLegDetails,
@@ -60,7 +63,8 @@ internal fun RideWait.inWords(clock: PlaceClock, now: Instant): String {
     val departs = GuidanceCopy.departs(leaves.format(CLOCK_TIME).withDay(leaves, now))
     // The day stands before the departure already, and is said again only where it is another one.
     val latest = latestStart?.let(clock::timeAt)?.let { it.format(CLOCK_TIME).withDay(it, now, usual = leaves.toLocalDate()) }
-    return listOfNotNull(departs, latest?.let(NavigationCopy::setOutBy)).joinToString("，")
+    val minutes = Duration.between(now, departure).toMinutes().takeIf { it < COUNTED_MINUTES }
+    return listOfNotNull(departs, minutes?.let(NavigationCopy::leavesIn), latest?.let(NavigationCopy::setOutBy)).joinToString("，")
 }
 
 private val CLOCK_TIME = DateTimeFormatter.ofPattern("HH:mm")
