@@ -159,6 +159,53 @@ test("a city transit plan keeps real ride and walk polylines, bsl stops and reco
   assert.equal(secondRide.stops, undefined);
 });
 
+test("Baidu vehicle types use the line name without its endpoint pair", async () => {
+  const cases: Array<[string, number | undefined, string]> = [
+    ["12路(北门(东侧)--南门(地铁站))", 0, "BUS"],
+    ["42路(公交总站-城南地铁站)", 0, "BUS"],
+    ["28路（火车站—高铁站）", undefined, "BUS"],
+    ["12路(东门-轮渡码头)", 0, "BUS"],
+    ["地铁接驳专线(东门-西门)", 0, "BUS"],
+    ["地铁接驳专线(东门-西门)", 1, "SUBWAY"],
+    ["地铁公交接驳线(东门-西门)", undefined, "BUS"],
+    ["机场线(东门-有轨电车站)", 1, "SUBWAY"],
+    ["地铁2号线(东门-西门)", undefined, "SUBWAY"],
+    ["T1（有轨电车）(东门-西门)", 1, "TRAM"],
+    ["轻轨1号线(东门-西门)", 1, "LIGHT_RAIL"],
+    ["城际铁路(东门-地铁站)", undefined, "TRAIN"],
+    ["公交轮渡(东门-火车站)", undefined, "FERRY"],
+  ];
+  for (const [name, type, vehicleType] of cases) {
+    const bt = structuredClone(transitFixture);
+    Object.assign(bt.content[0].lines[0][0], { name, type });
+    const { client } = createClient((url) =>
+      url.searchParams.get("uid") === LINE_1_UID
+        ? jsonAnswer({ result: bslLine1.result, content: [] })
+        : byTransitUrl(url, bt));
+    const route = await client.transit(request(), CALL);
+    const ride = route.legs[0]!.steps[1]!.transit!;
+    assert.equal(ride.lineName, name);
+    assert.equal(ride.vehicleType, vehicleType, name);
+  }
+});
+
+test("the bsl line name can identify a ride missing its bt name and type", async () => {
+  const bt = structuredClone(transitFixture);
+  for (const ride of bt.content[0].lines[0].slice(0, 2)) {
+    delete ride.name;
+    delete ride.type;
+  }
+  const bus = structuredClone(bslLine2);
+  bus.content[0].name = "42路(公交总站-城南地铁站)";
+  const { client } = createClient((url) =>
+    url.searchParams.get("uid") === LINE_2_UID ? jsonAnswer(bus) : byTransitUrl(url, bt));
+  const route = await client.transit(request(), CALL);
+  assert.equal(route.legs[0]!.steps[1]!.transit!.vehicleType, "SUBWAY");
+  const secondRide = route.legs[0]!.steps[3]!.transit!;
+  assert.equal(secondRide.lineName, bus.content[0].name);
+  assert.equal(secondRide.vehicleType, "BUS");
+});
+
 test("missing ride or walk geometry is filled by blg, and a scheme with no real line is dropped", async () => {
   const broken = structuredClone(transitFixture);
   const originalWalkGeo = broken.content[0].stops[0][0].walk.geo;
