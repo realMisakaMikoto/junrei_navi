@@ -129,6 +129,17 @@ export class SlidingWindowStartLimiter {
     return next;
   }
 
+  /** How long the last of `count` starts would have to wait if all of them were asked for now. */
+  waitMillisFor(count: number): number {
+    const now = this.clock();
+    const planned = this.starts.filter((start) => now - start < RATE_WINDOW_MILLIS);
+    for (let index = 0; index < count; index += 1) {
+      const blocking = planned[planned.length - this.maximumStarts];
+      planned.push(blocking === undefined ? now : Math.max(now, blocking + RATE_WINDOW_MILLIS));
+    }
+    return Math.max(0, (planned.at(-1) ?? now) - now);
+  }
+
   private async waitForSlot(): Promise<void> {
     while (true) {
       const now = this.clock();

@@ -103,10 +103,11 @@ test("three failures in a row pause the source for five minutes", async () => {
 });
 
 test("failing for want of time says nothing about the source, but other faults still do", async () => {
-  const { guard, faults } = guardWithClock();
+  const { guard, faults, advance } = guardWithClock();
   const hurried = { timeoutMillis: 1_900 };
   for (let count = 0; count < 5; count += 1) {
     await assert.rejects(guard.run(hurried, failWith("failed")), hasCode("UPSTREAM_UNAVAILABLE"));
+    advance(1_000);
   }
   assert.equal(guard.available, true);
   assert.deepEqual(faults, []);
@@ -169,4 +170,88 @@ test("waiting in line takes from the time of a request, and too little left is n
   await assert.rejects(ask(1_500), hasCode("UPSTREAM_UNAVAILABLE"));
   assert.deepEqual(times, [4_000, 3_000]);
   assert.equal(guard.available, true);
+});
+
+test("a used-up quota is refused at once, without waiting in line or taking a start", async () => {
+  const sleeps: number[] = [];
+  const { guard } = guardWithClock({
+    limits: { startsPerSecond: 1, daily: 1, deviceDaily: 1 },
+    sleep: async (wait) => {
+      sleeps.push(wait);
+    },
+  });
+  await guard.run(CALL, async () => "answer");
+  for (let count = 0; count < 10; count += 1) {
+    await assert.rejects(guard.run(CALL, async () => "answer"), hasCode("QUOTA_EXHAUSTED"));
+  }
+  assert.deepEqual(sleeps, []);
+});
+
+test("in a crowd, those whose turn would come too late are refused at once", async () => {
+  const { guard, advance } = guardWithClock({ sleep: () => new Promise(() => undefined) });
+  let started = 0;
+  let refused = 0;
+  for (let count = 0; count < 12; count += 1) {
+    void guard.run(CALL, async () => {
+      started += 1;
+    }).catch((error: unknown) => {
+      if (hasCode("UPSTREAM_UNAVAILABLE")(error)) refused += 1;
+    });
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+  // Two start in each of the seconds 0, 1 and 2; a start after 3 seconds leaves too little time.
+  assert.equal(started, 2);
+  assert.equal(refused, 6);
+  advance(3_000);
+  assert.equal(guard.available, true);
+});
+
+test("those who come later do not push out a request that was let in before them", async () => {
+  // The first three hold all the places, and the fourth waits for one of them.
+  const sleepers: Array<() => void> = [];
+  const { guard, advance } = guardWithClock({
+    limits: { startsPerSecond: 4, daily: 100, deviceDaily: 100 },
+    sleep: () => new Promise((resolve) => sleepers.push(resolve)),
+  });
+  const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+  const under = Array.from({ length: 3 }, () => Promise.withResolvers<string>());
+  const running = under.map((answer) => guard.run(CALL, () => answer.promise));
+  const fourth = guard.run({ timeoutMillis: 2_500 }, async () => "fourth");
+  await settle();
+  const later = Array.from({ length: 8 }, () => guard.run({ timeoutMillis: 9_000 }, async () => "later"));
+  advance(900);
+  under[0]?.resolve("first");
+  assert.equal(await fourth, "fourth");
+  under.slice(1).forEach((answer) => answer.resolve("done"));
+  await Promise.all(running);
+  while (sleepers.length > 0 || await Promise.race([Promise.all(later).then(() => false), settle().then(() => true)])) {
+    advance(1_000);
+    sleepers.splice(0).forEach((wake) => wake());
+    await settle();
+  }
+  assert.deepEqual(await Promise.all(later), Array.from({ length: 8 }, () => "later"));
+});
+
+test("a request that only just has its time is still let in when nobody is before it", async () => {
+  const { guard } = guardWithClock();
+  assert.equal(await guard.run({ timeoutMillis: 1_000 }, async () => "answer"), "answer");
+});
+
+test("parts of an answer say nothing about the source until the caller does", async () => {
+  const { guard } = guardWithClock({ limits: { startsPerSecond: 100, daily: 100, deviceDaily: 100 } });
+  const part = (): Promise<string> => guard.run(CALL, async () => "part", { isWholeAnswer: false });
+  for (let count = 0; count < 2; count += 1) {
+    await part();
+    guard.noteFault("changed");
+  }
+  await part();
+  guard.noteAnswer();
+  for (let count = 0; count < 2; count += 1) {
+    await part();
+    guard.noteFault("changed");
+  }
+  assert.equal(guard.available, true);
+  await part();
+  guard.noteFault("changed");
+  assert.equal(guard.available, false);
 });

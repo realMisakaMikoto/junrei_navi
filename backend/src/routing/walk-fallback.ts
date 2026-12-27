@@ -1,6 +1,7 @@
 import type { RouteRequest, V3Provider, V3RouteResponse } from "../contract.js";
 import { ApiError } from "../errors.js";
 import { haversineMeters } from "../geo/distance.js";
+import { PATIENT_REQUEST_BUDGET_MILLIS, REQUEST_BUDGET_MILLIS } from "./web-fallback.js";
 import { within } from "./within.js";
 
 /** So close that a walk is planned without asking for a ride, unless the streets make it longer. */
@@ -8,14 +9,15 @@ const WALK_FIRST_STRAIGHT_METERS = 400;
 const WALK_FIRST_ROUTE_METERS = 600;
 /** A walk that takes longer than this to plan no longer holds up the search for a ride. */
 const WALK_HEAD_START_MILLIS = 2_000;
-/** The app gives up on an answer after 10 seconds, so a late walk is not started or waited for. */
-const WALK_START_BUDGET_MILLIS = 7_000;
-const WALK_FINISH_BUDGET_MILLIS = 9_000;
+/** The app gives up on an answer at some time, so a walk is not started with less than this left. */
+const MIN_WALK_MILLIS = 2_000;
 
 export type TransitRouteRequest = Extract<RouteRequest, { mode: "TRANSIT" }>;
 
 export type WalkFallbackDependencies = Readonly<{
   provider: V3Provider;
+  /** Whether the app is one that waits longer, as those do that ask for Baidu. */
+  isPatient?: boolean;
   routeOnce: (request: RouteRequest) => Promise<V3RouteResponse>;
   clock: () => number;
 }>;
@@ -32,6 +34,7 @@ export async function routeRideOrWalk(
 ): Promise<V3RouteResponse> {
   const { provider, routeOnce, clock } = dependencies;
   const startedAt = clock();
+  const budgetMillis = dependencies.isPatient === true ? PATIENT_REQUEST_BUDGET_MILLIS : REQUEST_BUDGET_MILLIS;
   const ride = (): Promise<V3RouteResponse> => routeOnce(request);
   const walk = (): Promise<WalkOutcome> => settled(routeOnce({ mode: "WALK", locations: request.locations }));
 
@@ -42,9 +45,9 @@ export async function routeRideOrWalk(
     return shortWalkOrRide(walk(), ride);
   }
   return rideOr(ride, async (noRide) => {
-    const elapsed = clock() - startedAt;
-    if (elapsed >= WALK_START_BUDGET_MILLIS) return { failure: noRide };
-    return (await within(walk(), WALK_FINISH_BUDGET_MILLIS - elapsed)) ?? { failure: noRide };
+    const left = budgetMillis - (clock() - startedAt);
+    if (left <= MIN_WALK_MILLIS) return { failure: noRide };
+    return (await within(walk(), left)) ?? { failure: noRide };
   });
 }
 

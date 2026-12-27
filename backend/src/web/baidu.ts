@@ -1,6 +1,7 @@
 import { performance } from "node:perf_hooks";
-import type { NormalizedRoute, RoadMode, RouteRequest } from "../contract.js";
+import type { NormalizedRoute, RouteRequest } from "../contract.js";
 import { ApiError } from "../errors.js";
+import { mapWithConcurrency } from "../upstream/http.js";
 import { isCoordinate } from "./baidu-geometry.js";
 import {
   baiduWebRoadUrl,
@@ -15,6 +16,9 @@ import { SourceFault, type SourceCall, type SourceGuard, type SourceLimits } fro
 
 /** The Baidu web source has its own courtesy budget, independent from the Google web source. */
 export const BAIDU_WEB_LIMITS: SourceLimits = { startsPerSecond: 2, daily: 2_000, deviceDaily: 300 };
+
+/** Answers can take a second, so one pair at a time would not keep up with two starts a second. */
+const PAIRS_AT_ONCE = 2;
 
 export type BaiduRoadRequest = Exclude<RouteRequest, { mode: "TRANSIT" }>;
 export type BaiduTransitRequest = Extract<RouteRequest, { mode: "TRANSIT" }>;
@@ -59,25 +63,25 @@ export class BaiduWebClient implements BaiduWebRoutesProvider {
     ) {
       throw new ApiError("INVALID_ARGUMENT");
     }
+    // Every pair of places is a request of its own: a trip that cannot be finished in time is not begun.
+    const pairs = locations.slice(1).map((destination, index) => [locations[index] ?? destination, destination] as const);
+    this.options.guard.assertRoomFor(call, pairs.length);
     const deadline = performance.now() + call.timeoutMillis;
-    try {
-      const routes: NormalizedRoute[] = [];
-      for (let index = 0; index + 1 < locations.length; index += 1) {
-        const origin = locations[index];
-        const destination = locations[index + 1];
-        if (origin === undefined || destination === undefined) throw new ApiError("INVALID_ARGUMENT");
-        const answer = await this.getJson(
-          baiduWebRoadUrl(mode as RoadMode, origin, destination),
-          call,
-          deadline,
-        );
-        const route = normalizeBaiduRoad(answer, mode as RoadMode);
-        routes.push(route);
-      }
+    return this.judged(async () => {
+      let hasFailed = false;
+      const routes = await mapWithConcurrency(pairs, PAIRS_AT_ONCE, async ([origin, destination]) => {
+        // The trip is lost once one pair is, so the others are not asked about any more.
+        if (hasFailed) throw new ApiError("UPSTREAM_UNAVAILABLE");
+        try {
+          const url = baiduWebRoadUrl(mode, origin, destination);
+          return normalizeBaiduRoad(await this.getJson(url, call, deadline), mode);
+        } catch (error) {
+          hasFailed = true;
+          throw error;
+        }
+      });
       return combineBaiduRoadRoutes(routes);
-    } catch (error) {
-      throw this.normalizationError(error);
-    }
+    });
   }
 
   async transit(request: BaiduTransitRequest, call: SourceCall): Promise<NormalizedRoute> {
@@ -97,18 +101,13 @@ export class BaiduWebClient implements BaiduWebRoutesProvider {
     if (origin === undefined || destination === undefined) throw new ApiError("INVALID_ARGUMENT");
     const deadline = performance.now() + call.timeoutMillis;
     const url = baiduWebTransitUrl(origin, destination, request.departureTime, this.now);
-    const answer = await this.getJson(url, call, deadline);
-    try {
-      return await normalizeBaiduTransit(answer, {
-        origin,
-        destination,
-        getJson: (next) => this.getJson(next, call, deadline),
-        remainingMillis: () => Math.floor(deadline - performance.now()),
-        available: () => this.options.guard.available,
-      });
-    } catch (error) {
-      throw this.normalizationError(error);
-    }
+    return this.judged(async () => normalizeBaiduTransit(await this.getJson(url, call, deadline), {
+      origin,
+      destination,
+      getJson: (next) => this.getJson(next, call, deadline),
+      remainingMillis: () => Math.floor(deadline - performance.now()),
+      available: () => this.options.guard.available,
+    }));
   }
 
   private async getJson(
@@ -121,12 +120,20 @@ export class BaiduWebClient implements BaiduWebRoutesProvider {
     return this.options.guard.run({ ...call, timeoutMillis: remaining }, async (timeoutMillis) => {
       const text = await requestBaiduText(this.fetchImplementation, url, timeoutMillis);
       return parseBaiduEnvelope(text);
-    });
+    }, { isWholeAnswer: false });
   }
 
-  private normalizationError(error: unknown): unknown {
-    if (!(error instanceof SourceFault)) return error;
-    this.options.guard.noteFault(error.kind);
-    return new ApiError("UPSTREAM_UNAVAILABLE", { cause: error });
+  /** Only a route that could be read shows that the source is well; an envelope alone does not. */
+  private async judged(plan: () => Promise<NormalizedRoute>): Promise<NormalizedRoute> {
+    try {
+      const route = await plan();
+      this.options.guard.noteAnswer();
+      return route;
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "NO_ROUTE") this.options.guard.noteAnswer();
+      if (!(error instanceof SourceFault)) throw error;
+      this.options.guard.noteFault(error.kind);
+      throw new ApiError("UPSTREAM_UNAVAILABLE", { cause: error });
+    }
   }
 }

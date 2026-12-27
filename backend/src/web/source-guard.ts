@@ -71,6 +71,9 @@ export class SourceGuard {
   private usageDay = "";
   private usedToday = 0;
   private usedByDevice: ReadonlyMap<string, number> = new Map();
+  /** Requests that were let in and wait for one under way to end, or for their start. */
+  private waitingForPlace = 0;
+  private waitingForStart = 0;
 
   constructor(private readonly options: SourceGuardOptions = {}) {
     this.limits = options.limits ?? DEFAULT_LIMITS;
@@ -92,31 +95,84 @@ export class SourceGuard {
     this.record(kind);
   }
 
+  /** A caller could use what several requests, run without `isWholeAnswer`, came to. */
+  noteAnswer(): void {
+    this.recover();
+  }
+
+  /**
+   * Refuses at once what would only be refused, or be too late, after waiting in line: the caller
+   * has another source to ask, and needs the time for it.
+   */
+  assertRoomFor(call: SourceCall, requests = 1): void {
+    if (this.available) this.assertQuota(call.device, requests);
+    this.assertStart(call, this.waitingForPlace + this.waitingForStart + requests);
+  }
+
+  /** `turn` counts the starts up to and including the last one that is needed. */
+  private assertStart(call: SourceCall, turn: number): void {
+    if (!this.available) throw new ApiError("UPSTREAM_UNAVAILABLE");
+    const wait = this.starts.waitMillisFor(turn);
+    const spare = call.timeoutMillis - MIN_REQUEST_MILLIS - wait;
+    // A wait that leaves exactly the least time is too long in practice, as no timer is that exact.
+    if (spare < 0 || (wait > 0 && spare === 0)) throw new ApiError("UPSTREAM_UNAVAILABLE");
+  }
+
   /**
    * Runs one request, which gets the time that is left of `timeoutMillis`. Every way in which the
    * source lets us down comes out as `UPSTREAM_UNAVAILABLE`; an `ApiError` of the request itself,
-   * such as `NO_ROUTE`, is an answer and passes through.
+   * such as `NO_ROUTE`, is an answer and passes through. Without `isWholeAnswer` a success says
+   * nothing yet about the source, and the caller reports with `noteAnswer` or `noteFault`.
    */
-  async run<T>(call: SourceCall, request: (timeoutMillis: number) => Promise<T>): Promise<T> {
-    if (!this.available) throw new ApiError("UPSTREAM_UNAVAILABLE");
+  async run<T>(
+    call: SourceCall,
+    request: (timeoutMillis: number) => Promise<T>,
+    { isWholeAnswer = true }: Readonly<{ isWholeAnswer?: boolean }> = {},
+  ): Promise<T> {
+    this.assertRoomFor(call);
     const deadline = this.clock() + call.timeoutMillis;
-    const release = await this.semaphore.acquire(call.timeoutMillis);
+    const release = await this.freePlace(call.timeoutMillis);
     try {
-      await this.starts.acquire();
+      // The wait for a place may have used up the time, and then the start is left to somebody else.
+      // Those still waiting for a place come later, so only those ahead count.
+      this.assertStart({ ...call, timeoutMillis: deadline - this.clock() }, this.waitingForStart + 1);
+      await this.nextStart();
       const left = Math.floor(deadline - this.clock());
       // It may have been paused by another request while this one waited.
       if (left < MIN_REQUEST_MILLIS || !this.available) throw new ApiError("UPSTREAM_UNAVAILABLE");
       this.count(call.device);
-      return await this.watch(left, request);
+      return await this.watch(left, request, isWholeAnswer);
     } finally {
       release();
     }
   }
 
-  private async watch<T>(timeoutMillis: number, request: (timeoutMillis: number) => Promise<T>): Promise<T> {
+  private async freePlace(timeoutMillis: number): Promise<() => void> {
+    this.waitingForPlace += 1;
+    try {
+      return await this.semaphore.acquire(timeoutMillis);
+    } finally {
+      this.waitingForPlace -= 1;
+    }
+  }
+
+  private async nextStart(): Promise<void> {
+    this.waitingForStart += 1;
+    try {
+      await this.starts.acquire();
+    } finally {
+      this.waitingForStart -= 1;
+    }
+  }
+
+  private async watch<T>(
+    timeoutMillis: number,
+    request: (timeoutMillis: number) => Promise<T>,
+    isWholeAnswer: boolean,
+  ): Promise<T> {
     try {
       const answer = await request(timeoutMillis);
-      this.recover();
+      if (isWholeAnswer) this.recover();
       return answer;
     } catch (error) {
       if (error instanceof ApiError) {
@@ -154,17 +210,26 @@ export class SourceGuard {
   }
 
   private count(device: string | undefined): void {
-    const day = this.now().toISOString().slice(0, 10);
-    if (day !== this.usageDay) {
-      this.usageDay = day;
-      this.usedToday = 0;
-      this.usedByDevice = new Map();
+    this.assertQuota(device, 1);
+    this.usedToday += 1;
+    if (device !== undefined) {
+      this.usedByDevice = new Map([...this.usedByDevice, [device, (this.usedByDevice.get(device) ?? 0) + 1]]);
     }
+  }
+
+  private assertQuota(device: string | undefined, requests: number): void {
+    this.beginDay();
     const usedByDevice = device === undefined ? 0 : this.usedByDevice.get(device) ?? 0;
-    if (this.usedToday >= this.limits.daily || usedByDevice >= this.limits.deviceDaily) {
+    if (this.usedToday + requests > this.limits.daily || usedByDevice + requests > this.limits.deviceDaily) {
       throw new ApiError("QUOTA_EXHAUSTED");
     }
-    this.usedToday += 1;
-    if (device !== undefined) this.usedByDevice = new Map([...this.usedByDevice, [device, usedByDevice + 1]]);
+  }
+
+  private beginDay(): void {
+    const day = this.now().toISOString().slice(0, 10);
+    if (day === this.usageDay) return;
+    this.usageDay = day;
+    this.usedToday = 0;
+    this.usedByDevice = new Map();
   }
 }
