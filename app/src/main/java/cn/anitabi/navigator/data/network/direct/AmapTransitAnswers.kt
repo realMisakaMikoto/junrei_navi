@@ -199,6 +199,6 @@ private fun amapVehicleType(type: String): String? = when {
     "有轨电车" in type -> "TRAM"
     "轻轨" in type || "磁悬浮" in type -> "LIGHT_RAIL"
     "铁路" in type || "火车" in type || "高铁" in type -> "TRAIN"
-    "公交" in type || "巴士" in type || type.contains("bus", ignoreCase = true) -> "BUS"
+    "公交" in type || "巴士" in type || "无轨电车" in type || type.contains("bus", ignoreCase = true) -> "BUS"
     else -> null
 }

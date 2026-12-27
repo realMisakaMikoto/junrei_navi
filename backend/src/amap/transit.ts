@@ -270,6 +270,6 @@ function normalizeVehicleType(value: unknown): string | undefined {
   if (type.includes("有轨电车")) return "TRAM";
   if (type.includes("轻轨") || type.includes("磁悬浮")) return "LIGHT_RAIL";
   if (type.includes("铁路") || type.includes("火车") || type.includes("高铁")) return "TRAIN";
-  if (type.includes("公交") || type.includes("巴士") || /bus/i.test(type)) return "BUS";
+  if (type.includes("公交") || type.includes("巴士") || type.includes("无轨电车") || /bus/i.test(type)) return "BUS";
   return undefined;
 }

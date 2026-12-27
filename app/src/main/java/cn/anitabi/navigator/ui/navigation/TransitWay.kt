@@ -96,12 +96,13 @@ internal fun cardRide(plan: TourPlan, state: NavigationRuntimeState): CardRide? 
 internal fun busToWaitFor(plan: TourPlan, state: NavigationRuntimeState): TourLeg? {
     if (plan.mapProvider != MapProvider.AMAP || !isGuided(state) || cardRide(plan, state) == null) return null
     val ahead = legsAhead(plan, state)
-    val bus = ahead.firstOrNull { it.transit != null }?.takeIf { it.transit?.vehicleMode == BUS } ?: return null
+    val bus = ahead.firstOrNull { it.transit != null }?.takeIf { it.vehicle() in BUSES } ?: return null
     val isAboard = ahead.first() === bus && (state.isOnEarlierRide || state.boarding == Boarding.ABOARD)
     return bus.takeUnless { isAboard }
 }
 
-private const val BUS = "BUS"
+/** A kind nobody knows counts as one: rails are always named, and a trolleybus once was not. */
+private val BUSES = setOf(TransitVehicle.BUS, TransitVehicle.COACH, TransitVehicle.OTHER)
 
 /** What the open card is about. Its list starts at the top again when this changes, and only then. */
 internal data class CardPart(val placeId: String?, val ride: String?, val isRiding: Boolean)
