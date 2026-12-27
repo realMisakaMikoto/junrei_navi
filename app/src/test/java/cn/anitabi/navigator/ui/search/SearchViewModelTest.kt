@@ -259,6 +259,8 @@ class SearchViewModelTest {
 
         places = """[{"id":"p","geo":[10,20]},{"id":"q","geo":[11,21]}]"""
         search.openRemoteWork(first)
+        assertTrue(search.state.value.remoteWorks.getValue(1).loading)
+        assertEquals("What is known stays while the rest is asked for", listOf("p"), shown())
         search.openRemoteWork(first)
         advanceUntilIdle()
         assertEquals(listOf("p", "q"), shown())

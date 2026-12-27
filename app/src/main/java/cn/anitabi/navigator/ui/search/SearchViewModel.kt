@@ -116,7 +116,9 @@ class SearchViewModel(
         if (current?.loading == true) return
         val previous = current?.data
         if (!retry && previous != null && PilgrimageWarning.PARTIAL_DATA !in previous.warnings) return
-        mutableState.update { it.copy(remoteWorks = it.remoteWorks + (anime.subjectId to RemoteWork(anime, loading = true))) }
+        // What is known stays on screen meanwhile. It may also be the only copy, if the repository could not keep it.
+        val shown = previous?.takeIf { it.points.isNotEmpty() }
+        mutableState.update { it.copy(remoteWorks = it.remoteWorks + (anime.subjectId to RemoteWork(anime, data = shown, loading = true))) }
         viewModelScope.launch {
             val result = try {
                 RemoteWork(anime, data = pilgrimageRepository.load(anime.subjectId))
@@ -126,9 +128,7 @@ class SearchViewModel(
                 // The place service does not know a work nobody has added a place to.
                 RemoteWork(anime, data = PilgrimageData(anime, points = emptyList(), expectedPointCount = 0))
             } catch (_: Exception) {
-                // The copy on screen may be the only one if the repository could not keep it.
-                val kept = previous?.takeIf { it.points.isNotEmpty() }
-                RemoteWork(anime, data = kept, failed = kept == null)
+                RemoteWork(anime, data = shown, failed = shown == null)
             }
             mutableState.update { it.copy(remoteWorks = it.remoteWorks + (anime.subjectId to result)) }
         }

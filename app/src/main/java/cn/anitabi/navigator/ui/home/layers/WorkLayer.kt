@@ -175,7 +175,7 @@ private fun RemoteWorkBody(ctx: LayerContext, subjectId: Long, buttons: LayerBut
         if (points.isNotEmpty()) item(key = "list-only") { Notice(WorkCopy.LIST_ONLY, rowMotion()) }
         when {
             work == null -> item(key = "status") { Notice(WorkCopy.COULD_NOT_LOAD, rowMotion(), warning = true) }
-            work.loading -> item(key = "status") { Notice(CommonCopy.LOADING, rowMotion()) }
+            work.loading && points.isEmpty() -> item(key = "status") { Notice(CommonCopy.LOADING, rowMotion()) }
             work.failed || work.data == null -> item(key = "status") {
                 NoticeAction(WorkCopy.COULD_NOT_LOAD, CommonCopy.RETRY, { actions.onRetryRemote(work.anime) }, rowMotion(), warning = true)
             }
