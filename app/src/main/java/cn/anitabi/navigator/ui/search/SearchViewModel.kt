@@ -15,6 +15,7 @@ import cn.anitabi.navigator.data.images.withMissingAnitabiImage
 import cn.anitabi.navigator.data.network.bangumi.BangumiApi
 import cn.anitabi.navigator.data.repository.PilgrimageData
 import cn.anitabi.navigator.data.repository.PilgrimageRepository
+import cn.anitabi.navigator.data.repository.PilgrimageWarning
 import cn.anitabi.navigator.data.repository.PlannerDraftRepository
 import cn.anitabi.navigator.data.repository.PlannerDraftProblem
 import java.time.ZoneId
@@ -112,8 +113,9 @@ class SearchViewModel(
      */
     fun openRemoteWork(anime: Anime, retry: Boolean = false) {
         val current = state.value.remoteWorks[anime.subjectId]
-        if (current != null && (current.loading || current.data != null) && !retry) return
         if (current?.loading == true) return
+        val previous = current?.data
+        if (!retry && previous != null && PilgrimageWarning.PARTIAL_DATA !in previous.warnings) return
         mutableState.update { it.copy(remoteWorks = it.remoteWorks + (anime.subjectId to RemoteWork(anime, loading = true))) }
         viewModelScope.launch {
             val result = try {
@@ -124,7 +126,9 @@ class SearchViewModel(
                 // The place service does not know a work nobody has added a place to.
                 RemoteWork(anime, data = PilgrimageData(anime, points = emptyList(), expectedPointCount = 0))
             } catch (_: Exception) {
-                RemoteWork(anime, failed = true)
+                // The copy on screen may be the only one if the repository could not keep it.
+                val kept = previous?.takeIf { it.points.isNotEmpty() }
+                RemoteWork(anime, data = kept, failed = kept == null)
             }
             mutableState.update { it.copy(remoteWorks = it.remoteWorks + (anime.subjectId to result)) }
         }
