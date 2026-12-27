@@ -18,6 +18,7 @@ import { CachedGoogleRoutes } from "./routing/google-cache.js";
 import { V2RoutingService } from "./routing/service.js";
 import { V3RoutingService } from "./routing/v3.js";
 import { TransitousClient } from "./transitous/routes.js";
+import { BAIDU_WEB_LIMITS, BaiduWebClient } from "./web/baidu.js";
 import { GoogleWebClient } from "./web/google.js";
 import { SourceGuard } from "./web/source-guard.js";
 
@@ -69,6 +70,7 @@ try {
     v2: routing,
     ...(transitous === undefined ? {} : { transitous }),
     ...(config.webGoogleEnabled ? { googleWeb: createGoogleWeb() } : {}),
+    ...(config.webBaiduEnabled ? { baiduWeb: createBaiduWeb() } : {}),
     estimatesMatrix: config.matrixEstimateEnabled,
     onStandIn: (event) => logger.write({ level: "info", event }),
   });
@@ -138,6 +140,15 @@ function createGoogleWeb(): GoogleWebClient {
   return new GoogleWebClient({
     guard: new SourceGuard({
       onTrouble: (trouble) => logger.write({ level: "warn", event: `google_web_${trouble}` }),
+    }),
+  });
+}
+
+function createBaiduWeb(): BaiduWebClient {
+  return new BaiduWebClient({
+    guard: new SourceGuard({
+      limits: BAIDU_WEB_LIMITS,
+      onTrouble: (trouble) => logger.write({ level: "warn", event: `baidu_web_${trouble}` }),
     }),
   });
 }

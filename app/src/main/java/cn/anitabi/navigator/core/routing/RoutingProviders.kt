@@ -203,9 +203,13 @@ private fun BackendRouteLeg.toRoadSegment(
 ): RoadRouteSegment {
     val geometry = decodeGooglePolyline(encodedPolyline)
         .ifEmpty { steps.flatMap { decodeGooglePolyline(it.encodedPolyline) }.withoutConsecutiveDuplicates() }
-        .ifEmpty { listOf(from, to) }
+    if (provider == MapProvider.BAIDU && (distanceMeters > 0.0 || durationSeconds > 0.0) && geometry.size < 2) {
+        throw ApiException.InvalidResponse(
+            IllegalStateException("Baidu road geometry is required for a nontrivial route"),
+        )
+    }
     return RoadRouteSegment(
-        geometry = geometry,
+        geometry = geometry.ifEmpty { if (provider == MapProvider.BAIDU) emptyList() else listOf(from, to) },
         steps = steps.map { step ->
             val stepGeometry = decodeGooglePolyline(step.encodedPolyline)
             RouteStep(
@@ -264,7 +268,7 @@ data class TransitJourney(
 
 class BackendTransitJourneyProvider(
     private val api: RoutesApi,
-    /** Asked for only when AMap has planned a ride, since reading the table takes a moment. */
+    /** Asked for only when a Chinese map service has planned a rail ride, since reading the table takes a moment. */
     private val chineseLines: () -> ChineseLineColors = { ChineseLineColors.NONE },
 ) : ProviderAwareTransitJourneyProvider {
     override suspend fun journey(
@@ -310,7 +314,9 @@ class BackendTransitJourneyProvider(
                     from = from,
                     to = to,
                     mode = TravelMode.WALK,
-                    geometry = decodeGooglePolyline(response.encodedPolyline).ifEmpty { listOf(from, to) },
+                    geometry = decodeGooglePolyline(response.encodedPolyline).ifEmpty {
+                        if (provider == MapProvider.BAIDU) emptyList() else listOf(from, to)
+                    },
                     steps = emptyList(),
                     distanceMeters = response.distanceMeters,
                     durationSeconds = response.durationSeconds,
@@ -335,7 +341,7 @@ class BackendTransitJourneyProvider(
                     chineseLines = chineseLines,
                 ).withJoinedWalks()
             }
-            if (provider == MapProvider.AMAP) stepLegs.withAmapGapsFilled(from, to) else stepLegs
+            if (provider.fillsJourneyGaps()) stepLegs.withJourneyGapsFilled(from, to) else stepLegs
         }
         val (departureTime, arrivalTime) = resolveJourneyTimes(
             steps = routeSteps,
@@ -365,15 +371,20 @@ private fun List<TourLeg>.withJoinedWalks(): List<TourLeg> = fold(emptyList()) {
 }
 
 /**
- * AMap snaps the trip to the road; the legs keep the places that were asked for, because arriving is
- * judged there. Its walks get the time it leaves out.
+ * AMap and Baidu snap the trip to the road; the legs keep the places that were asked for, because
+ * arriving is judged there. AMap also leaves out the time of its walks.
  */
-private fun List<TourLeg>.withAmapGapsFilled(from: GeoPoint, to: GeoPoint): List<TourLeg> = mapIndexed { index, leg ->
+private fun List<TourLeg>.withJourneyGapsFilled(from: GeoPoint, to: GeoPoint): List<TourLeg> = mapIndexed { index, leg ->
     leg.copy(
         from = if (index == 0) from else leg.from,
         to = if (index == lastIndex) to else leg.to,
         durationSeconds = leg.walkingSecondsOrOwn(),
     )
+}
+
+private fun MapProvider.fillsJourneyGaps(): Boolean = when (this) {
+    MapProvider.AMAP, MapProvider.BAIDU -> true
+    MapProvider.GOOGLE, MapProvider.TRANSITOUS -> false
 }
 
 /** AMap gives the walks inside a transit trip a length but no time, so that is worked out here. */
@@ -436,6 +447,15 @@ private fun List<BackendRouteStep>.toTransitLegs(
     var cursor = journeyStart
     return mapIndexed { index, step ->
         val decoded = shapes[index]
+        val needsRealGeometry = provider == MapProvider.BAIDU && (
+            step.travelMode == "TRANSIT" ||
+                step.travelMode == "WALK" && (step.distanceMeters > 0.0 || step.durationSeconds > 0.0)
+            )
+        if (needsRealGeometry && decoded.size < 2) {
+            throw ApiException.InvalidResponse(
+                IllegalStateException("Baidu transit and nontrivial walk steps require real geometry"),
+            )
+        }
         val from = decoded.firstOrNull() ?: cursor
         // A step without a shape runs to where the next one begins.
         val to = decoded.lastOrNull()
@@ -457,7 +477,9 @@ private fun List<BackendRouteStep>.toTransitLegs(
             from = from,
             to = to,
             mode = step.travelMode.toTravelMode(),
-            geometry = decoded.ifEmpty { listOf(from, to).withoutConsecutiveDuplicates() },
+            geometry = decoded.ifEmpty {
+                if (provider == MapProvider.BAIDU) emptyList() else listOf(from, to).withoutConsecutiveDuplicates()
+            },
             steps = listOf(RouteStep(instruction, step.distanceMeters, step.durationSeconds, from)),
             distanceMeters = step.distanceMeters,
             durationSeconds = step.durationSeconds,
@@ -465,22 +487,28 @@ private fun List<BackendRouteStep>.toTransitLegs(
             provider = provider,
             coordinateSystem = coordinateSystem,
             transit = transit?.let {
-                val colors = lineColorsOf(it.lineColor, it.lineTextColor)
-                    ?: line?.takeIf { _ -> provider == MapProvider.AMAP && it.isOnRails() }
-                        ?.let { name -> chineseLines().colorOf(name, from, to) }?.let { color -> LineColors(color) }
+                val colors = lineColorsOf(it.lineColor, it.lineTextColor) ?: when (provider) {
+                    MapProvider.AMAP, MapProvider.BAIDU -> line?.takeIf { _ -> it.isOnRails() }
+                        ?.let { name -> chineseLines().colorOf(name, from, to) }
+                        ?.let(::LineColors)
+                    MapProvider.GOOGLE, MapProvider.TRANSITOUS -> null
+                }
                 it.toRide(LineName(line, direction), colors, vehicleMode = it.vehicleType ?: step.travelMode)
             },
         )
     }
 }
 
-/** AMap's buses have numbers as well, and those say nothing of a metro line. */
+/** AMap's and Baidu's buses have numbers as well, and those say nothing of a metro line. */
 private fun BackendTransitDetails.isOnRails(): Boolean = vehicleType != null && vehicleType != "BUS"
 
-/** The line and the end it runs to; AMap has no field for the latter and writes it into the name. */
+/** The line and the end it runs to; mainland map services write both ends into the name. */
 private fun BackendTransitDetails.lineOf(provider: MapProvider): LineName {
     val name = lineOnSigns(lineShortName, lineName)
-    val named = if (name != null && provider == MapProvider.AMAP) amapLineName(name) else LineName(name, null)
+    val named = if (name == null) LineName(null, null) else when (provider) {
+        MapProvider.AMAP, MapProvider.BAIDU -> chineseLineName(name)
+        MapProvider.GOOGLE, MapProvider.TRANSITOUS -> LineName(name, null)
+    }
     return named.copy(direction = headsign?.takeIf(String::isNotBlank) ?: named.direction)
 }
 
@@ -509,6 +537,7 @@ private fun List<GeoPoint>.withoutConsecutiveDuplicates(): List<GeoPoint> = buil
 fun MapProvider.routeSource(): String = when (this) {
     MapProvider.GOOGLE -> GOOGLE_ROUTES_SOURCE
     MapProvider.AMAP -> AMAP_WEB_SERVICE_SOURCE
+    MapProvider.BAIDU -> BAIDU_SOURCE
     MapProvider.TRANSITOUS -> TRANSITOUS_SOURCE
 }
 
@@ -516,12 +545,20 @@ fun MapProvider.routeSource(): String = when (this) {
 fun MapProvider.routeAttribution(): List<String> = when (this) {
     MapProvider.GOOGLE -> listOf(GOOGLE_ROUTES_SOURCE, "Google")
     MapProvider.AMAP -> listOf(AMAP_WEB_SERVICE_SOURCE, "AMap")
+    MapProvider.BAIDU -> listOf(BAIDU_SOURCE, "百度地图")
     MapProvider.TRANSITOUS -> listOf(TRANSITOUS_SOURCE, TRANSITOUS_ATTRIBUTION)
+}
+
+/** Credits for the sources that really planned [this] list of legs, or for [fallback] when there are none. */
+internal fun Iterable<MapProvider>.routeAttribution(fallback: MapProvider): List<String> {
+    val planners = distinct().ifEmpty { listOf(fallback) }
+    return planners.sortedByDescending { it == fallback }.flatMap { it.routeAttribution() }
 }
 
 /** The server asks Google in more than one way and does not say which, so only Google is named. */
 const val GOOGLE_ROUTES_SOURCE = "Google Maps"
 const val AMAP_WEB_SERVICE_SOURCE = "AMap Web Service"
+const val BAIDU_SOURCE = "Baidu Maps Web"
 
 /** The pace of AMap's own walking routes. */
 private const val AMAP_WALKING_METERS_PER_SECOND = 1.25

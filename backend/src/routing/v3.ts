@@ -13,6 +13,11 @@ import { ApiError } from "../errors.js";
 import { routeGcj02ToWgs84 } from "../geo/gcj02.js";
 import { estimatedCountryDrive } from "../geo/pace.js";
 import { TRANSITOUS_ATTRIBUTION, type TransitousRoutesProvider } from "../transitous/routes.js";
+import type {
+  BaiduRoadRequest,
+  BaiduTransitRequest,
+  BaiduWebRoutesProvider,
+} from "../web/baidu.js";
 import type { GoogleWebRoutesProvider, WebRoadRequest } from "../web/google.js";
 import type { SourceCall } from "../web/source-guard.js";
 import { estimateMatrix } from "./matrix-estimate.js";
@@ -25,6 +30,7 @@ import {
   canBeMadeUpFor,
   MEASURE_PATIENCE_MILLIS,
   OFFICIAL_PATIENCE_MILLIS,
+  remainingRequestBudgetMillis,
   taxiMillisLeft,
   taxiRideMillis,
   webBudgetMillis,
@@ -32,13 +38,21 @@ import {
 import { within } from "./within.js";
 
 /** Told when an answer did not come from the usual source, and nothing about the request. */
-export type StandInEvent = "web_road_used" | "web_transit_used" | "matrix_estimated" | "taxi_used";
+export type StandInEvent =
+  | "web_road_used"
+  | "web_transit_used"
+  | "baidu_road_used"
+  | "baidu_transit_used"
+  | "matrix_estimated"
+  | "taxi_used";
 
 export type V3RoutingDependencies = Readonly<{
   v2: V2RoutingService;
   transitous?: TransitousRoutesProvider;
   /** The interface behind the Google Maps page, which stands in for Google's official one. */
   googleWeb?: GoogleWebRoutesProvider;
+  /** The Baidu Maps page, which only stands in for AMap on the official server in v3. */
+  baiduWeb?: BaiduWebRoutesProvider;
   /** Whether a matrix that cannot be measured is estimated instead of refused. */
   estimatesMatrix?: boolean;
   onStandIn?: (event: StandInEvent) => void;
@@ -53,10 +67,17 @@ export type V3RouteOptions = Readonly<{
   walkFallback?: boolean;
   /** Whether the client can take a trip within Japan from Google as well as from Transitous. */
   googleTransit?: boolean;
+  /** Whether the client explicitly accepts BAIDU as a road or transit provider. */
+  baiduWeb?: boolean;
   caller?: RoutingCaller;
 }>;
 
-type RouteContext = Readonly<{ caller: RoutingCaller; googleTransit: boolean; startedAt: number }>;
+type RouteContext = Readonly<{
+  caller: RoutingCaller;
+  googleTransit: boolean;
+  baiduWeb: boolean;
+  startedAt: number;
+}>;
 
 /**
  * v3 keeps v2's region split and quota rules but returns only WGS-84 shapes, and plans Japanese
@@ -104,6 +125,7 @@ export class V3RoutingService {
     const context: RouteContext = {
       caller: options.caller ?? {},
       googleTransit: options.googleTransit === true,
+      baiduWeb: options.baiduWeb === true,
       startedAt: this.clock(),
     };
     if (request.mode !== "TRANSIT" || options.walkFallback !== true) return this.routeOnce(request, context);
@@ -119,6 +141,13 @@ export class V3RoutingService {
     if (provider === "TRANSITOUS") {
       if (request.mode !== "TRANSIT") throw new ApiError("INVALID_ARGUMENT");
       return this.japaneseRide(request, context);
+    }
+    if (
+      provider === "AMAP" &&
+      context.baiduWeb &&
+      this.dependencies.baiduWeb?.available === true
+    ) {
+      return this.officialOrBaidu(request, context);
     }
     if (provider !== "GOOGLE" || request.mode === "TRANSIT" || this.dependencies.googleWeb?.available !== true) {
       return this.officialRoute(request, context.caller);
@@ -221,6 +250,36 @@ export class V3RoutingService {
     return standIn ?? official;
   }
 
+  /** AMap wins in time; only quota, rate, outage or silence bring in the Baidu web source. */
+  private async officialOrBaidu(request: RouteRequest, context: RouteContext): Promise<V3RouteResponse> {
+    const official = this.officialRoute(request, context.caller);
+    let officialFailure: ApiError | undefined;
+    let officialHasFailed = false;
+    try {
+      const prompt = await within(official, OFFICIAL_PATIENCE_MILLIS);
+      if (prompt !== undefined) return prompt;
+    } catch (error) {
+      if (!canBeMadeUpFor(error)) throw error;
+      if (!(error instanceof ApiError)) throw error;
+      officialFailure = error;
+      officialHasFailed = true;
+    }
+    const standIn = await this.fromBaidu(request, context);
+    if (standIn !== undefined) return standIn;
+    if (officialHasFailed) throw officialFailure ?? new ApiError("UPSTREAM_UNAVAILABLE");
+    const left = remainingRequestBudgetMillis(this.elapsed(context));
+    if (left > 0) {
+      try {
+        const late = await within(official, left);
+        if (late !== undefined) return late;
+      } catch (error) {
+        if (error instanceof ApiError) throw error;
+        throw error;
+      }
+    }
+    throw new ApiError("UPSTREAM_UNAVAILABLE");
+  }
+
   private async transitousRoute(request: TransitRouteRequest): Promise<V3RouteResponse> {
     const transitous = this.dependencies.transitous;
     if (transitous === undefined) throw new ApiError("BACKEND_UNAVAILABLE");
@@ -272,6 +331,43 @@ export class V3RoutingService {
       const route = await ask(web, { timeoutMillis, ...context.caller });
       this.dependencies.onStandIn?.(kind === "road" ? "web_road_used" : "web_transit_used");
       return this.asGoogle(route);
+    } catch (error) {
+      if (error instanceof ApiError) return undefined;
+      throw error;
+    }
+  }
+
+  /** Nothing when Baidu is off, has no budget, or fails: the original AMap error then stands. */
+  private async fromBaidu(
+    request: RouteRequest,
+    context: RouteContext,
+  ): Promise<V3RouteResponse | undefined> {
+    const web = this.dependencies.baiduWeb;
+    if (web === undefined || !web.available) return undefined;
+    // A transit wish the page cannot express is not silently dropped or sent to Baidu.
+    if (
+      request.mode === "TRANSIT" &&
+      (request.arrivalTime !== undefined ||
+        request.transitRoutingPreference !== undefined ||
+        request.transitTravelModes !== undefined)
+    ) {
+      return undefined;
+    }
+    const kind = request.mode === "TRANSIT" ? "transit" : "road";
+    const timeoutMillis = webBudgetMillis(kind, this.elapsed(context));
+    if (timeoutMillis === undefined) return undefined;
+    try {
+      const call = { timeoutMillis, ...context.caller };
+      const route = request.mode === "TRANSIT"
+        ? await web.transit(request as BaiduTransitRequest, call)
+        : await web.road(request as BaiduRoadRequest, call);
+      this.dependencies.onStandIn?.(kind === "transit" ? "baidu_transit_used" : "baidu_road_used");
+      return {
+        ...route,
+        provider: "BAIDU",
+        coordinateSystem: "WGS84",
+        regionDataVersion: this.regionDataVersion,
+      };
     } catch (error) {
       if (error instanceof ApiError) return undefined;
       throw error;

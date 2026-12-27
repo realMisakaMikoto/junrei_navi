@@ -227,6 +227,8 @@ class CopyStyleTest {
     fun theServerTestReadsNaturally() {
         assertEquals("连上了，Google、高德、Transitous 都能用", KeyCopy.serverWorks(MapProvider.entries.toSet()))
         assertEquals("连上了，能用：高德；没开通：Google、Transitous", KeyCopy.serverWorks(setOf(MapProvider.AMAP)))
+        assertEquals("连上了，能用：高德；没开通：Google、Transitous", KeyCopy.serverWorks(setOf(MapProvider.AMAP, MapProvider.BAIDU)))
+        assertEquals("百度地图", KeyCopy.name(MapProvider.BAIDU))
         for ((key, text) in routeService()) {
             assertTrue("$key has a space before a mark: $text", !Regex(" [，；：、]").containsMatchIn(text))
         }

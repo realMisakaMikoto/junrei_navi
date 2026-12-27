@@ -741,16 +741,21 @@ class NavigationEngine(
 
     /**
      * The turn ahead on a road leg. Google names a step by the maneuver at its start, so the next
-     * step tells the turn ahead, and on the last step the user is already making its turn; AMap
-     * names a step by the maneuver at its end, so the current step tells the turn ahead. After the
-     * last turn the place itself is what is ahead. Transit legs are followed by stop, not by turn.
+     * step tells the turn ahead, and on the last step the user is already making its turn; AMap and
+     * Baidu name a step by the maneuver at its end, so the current step tells the turn ahead. The
+     * maneuver's normalized words or turn kind are used; the address road is not searched for it.
+     * After the last turn the place itself is what is ahead. Transit legs are followed by stop,
+     * not by turn.
      */
     private fun guidanceFor(leg: TourLeg, onRoute: RoutePosition?): Guidance? {
         if (plan.mode == TravelMode.TRANSIT || progress.state != NavigationState.NAVIGATING) return null
         val index = toldStepIndex(leg, onRoute)
         val current = leg.steps.getOrNull(index) ?: return null
         val next = leg.steps.getOrNull(index + 1)
-        val namesItsEnd = leg.provider != MapProvider.GOOGLE
+        val namesItsEnd = when (leg.provider) {
+            MapProvider.GOOGLE -> false
+            MapProvider.AMAP, MapProvider.BAIDU, MapProvider.TRANSITOUS -> true
+        }
         val told = if (namesItsEnd || next == null) current else next
         // What AMap says of its last step is that the place is reached, whatever words it uses.
         val isLastTurn = index + 1 == leg.steps.lastIndex

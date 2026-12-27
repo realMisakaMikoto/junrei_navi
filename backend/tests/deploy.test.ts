@@ -24,6 +24,7 @@ test("the deployment egress inventory is an exact default-deny HTTPS host allowl
     inventory.hosts.map(({ hostname }) => hostname).sort(),
     [
       "api.transitous.org",
+      "map.baidu.com",
       "oauth2.googleapis.com",
       "restapi.amap.com",
       "routes.googleapis.com",
@@ -83,4 +84,18 @@ test("the v3 runbook tries a candidate and a real Transitous trip before switchi
   assert.ok(candidateSmoke > 0 && candidateSmoke < backup && backup < switchLive);
   assert.match(runbook, /old_stack -p "\$LIVE" up -d --no-build/);
   assert.doesNotMatch(runbook, /admin\.js restore/);
+});
+
+test("compose carries the Baidu web switch and the root live smoke stays bounded and AMap-free", () => {
+  const testsDirectory = dirname(fileURLToPath(import.meta.url));
+  const backendDirectory = join(testsDirectory, "..");
+  const compose = readFileSync(join(backendDirectory, "compose.yaml"), "utf8");
+  assert.match(compose, /ANITABI_WEB_BAIDU_ENABLED: "\$\{ANITABI_WEB_BAIDU_ENABLED:-0\}"/);
+  const smoke = readFileSync(join(backendDirectory, "..", "scripts", "baidu-live-smoke.mjs"), "utf8");
+  assert.match(smoke, /new BaiduWebClient/);
+  assert.match(smoke, /process\.exitCode = 1/);
+  assert.doesNotMatch(smoke, /Amap|amap|ANITABI_AMAP/);
+  for (const mode of ["WALK", "BICYCLE", "DRIVE", "TRANSIT"]) {
+    assert.match(smoke, new RegExp(`"${mode}"`));
+  }
 });

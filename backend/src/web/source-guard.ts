@@ -87,6 +87,11 @@ export class SourceGuard {
     return this.clock() >= this.pausedUntil;
   }
 
+  /** A caller found a changed/blocked/failed answer after the transport call; count it the same way. */
+  noteFault(kind: SourceFaultKind): void {
+    this.record(kind);
+  }
+
   /**
    * Runs one request, which gets the time that is left of `timeoutMillis`. Every way in which the
    * source lets us down comes out as `UPSTREAM_UNAVAILABLE`; an `ApiError` of the request itself,

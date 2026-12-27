@@ -1,11 +1,16 @@
-import type { V3Policy, V3Provider } from "../contract.js";
 import { ApiError } from "../errors.js";
 import type { RoutesProvider } from "../google/routes.js";
 import type { LedgerHealth, QuotaLedger, UpstreamUsageLedger } from "../quota/ledger.js";
 import { type AmapRoutesProvider, V2RoutingService } from "../routing/service.js";
 import { V3RoutingService } from "../routing/v3.js";
 import type { TransitousRoutesProvider } from "../transitous/routes.js";
-import { DeclaredRegion } from "./declared-region.js";
+import { type OwnProvider, DeclaredRegion } from "./declared-region.js";
+
+type OwnProviders = Readonly<{
+  google: "enabled" | "disabled";
+  amap: "enabled" | "disabled";
+  transitous: "enabled" | "disabled";
+}>;
 
 export type OwnRoutingDependencies = Readonly<{
   google?: RoutesProvider;
@@ -19,7 +24,7 @@ export type OwnRoutingDependencies = Readonly<{
 export class OwnRouting {
   constructor(private readonly dependencies: OwnRoutingDependencies) {}
 
-  get providers(): V3Policy["providers"] {
+  get providers(): OwnProviders {
     const { google, amap, transitous, quota } = this.dependencies;
     const health = quota.health();
     const amapHealth = quota.amapHealth();
@@ -31,7 +36,7 @@ export class OwnRouting {
   }
 
   /** Refuses right away what there is no key for, before anything is counted. */
-  forProvider(provider: V3Provider, regionDataVersion: string): V3RoutingService {
+  forProvider(provider: OwnProvider, regionDataVersion: string): V3RoutingService {
     if (this.providers[PROVIDER_STATE[provider]] !== "enabled") throw new ApiError("PROVIDER_DISABLED");
     const { google, amap, transitous, quota, clock } = this.dependencies;
     return new V3RoutingService({
@@ -48,12 +53,16 @@ export class OwnRouting {
   }
 
   /** Walks come from AMap in mainland China and from Google elsewhere, also in place of a ride. */
-  canWalk(provider: V3Provider): boolean {
+  canWalk(provider: OwnProvider): boolean {
     return this.providers[provider === "AMAP" ? "amap" : "google"] === "enabled";
   }
 }
 
-const PROVIDER_STATE = { GOOGLE: "google", AMAP: "amap", TRANSITOUS: "transitous" } as const;
+const PROVIDER_STATE: Readonly<Record<OwnProvider, keyof OwnProviders>> = {
+  GOOGLE: "google",
+  AMAP: "amap",
+  TRANSITOUS: "transitous",
+};
 
 function state(enabled: boolean): "enabled" | "disabled" {
   return enabled ? "enabled" : "disabled";

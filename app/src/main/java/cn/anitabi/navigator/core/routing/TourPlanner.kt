@@ -106,7 +106,7 @@ class TourPlanner(
             objective = request.objective,
             endPolicy = request.endPolicy,
             estimatedDurationSeconds = route.segments.sumOf { it.durationSeconds },
-            attribution = routingContext.attribution(),
+            attribution = route.segments.map { it.provider }.routeAttribution(routingContext.provider),
             dwellMinutes = request.dwellMinutes,
             initialStart = request.start,
             state = NavigationState.PLANNED,
@@ -185,7 +185,7 @@ class TourPlanner(
             estimatedDurationSeconds = itinerary.estimatedDurationSeconds(
                 finalDwellMinutes = if (request.endPolicy == EndPolicy.RETURN_TO_START) 0 else request.dwellMinutes,
             ),
-            attribution = routingContext.attribution(),
+            attribution = itinerary.legs.map(TourLeg::provider).routeAttribution(routingContext.provider),
             departureTime = itinerary.departureTime,
             arrivalTime = itinerary.arrivalTime,
             transitTimeMode = request.timeMode,
@@ -257,6 +257,7 @@ class TourPlanner(
                 legs = returnLegs,
                 estimatedDurationSeconds = returnItinerary?.estimatedDurationSeconds() ?:
                     returnLegs.sumOf(TourLeg::durationSeconds),
+                attribution = returnLegs.map(TourLeg::provider).routeAttribution(routingContext.provider),
                 departureTime = returnItinerary?.departureTime ?: plan.departureTime,
                 arrivalTime = returnItinerary?.arrivalTime ?: plan.arrivalTime,
                 transitTimeMode = if (plan.mode == TravelMode.TRANSIT) TransitTimeMode.NOW else plan.transitTimeMode,
@@ -318,6 +319,7 @@ class TourPlanner(
             estimatedDurationSeconds = transitItinerary?.estimatedDurationSeconds(
                 finalDwellMinutes = if (plan.endPolicy == EndPolicy.RETURN_TO_START) 0 else plan.dwellMinutes,
             ) ?: legs.sumOf(TourLeg::durationSeconds),
+            attribution = legs.map(TourLeg::provider).routeAttribution(routingContext.provider),
             departureTime = transitItinerary?.departureTime ?: plan.departureTime,
             arrivalTime = transitItinerary?.arrivalTime ?: plan.arrivalTime,
             transitTimeMode = if (plan.mode == TravelMode.TRANSIT) TransitTimeMode.NOW else plan.transitTimeMode,
@@ -376,6 +378,7 @@ class TourPlanner(
             estimatedDurationSeconds = transitItinerary?.estimatedDurationSeconds(
                 finalDwellMinutes = if (plan.endPolicy == EndPolicy.RETURN_TO_START) 0 else plan.dwellMinutes,
             ) ?: legs.sumOf(TourLeg::durationSeconds),
+            attribution = legs.map(TourLeg::provider).routeAttribution(routingContext.provider),
             departureTime = transitItinerary?.departureTime ?: plan.departureTime,
             arrivalTime = transitItinerary?.arrivalTime ?: plan.arrivalTime,
             mapProvider = routingContext.provider,
@@ -671,12 +674,7 @@ class TourPlanner(
         val segments = TourRequestBatcher.routeBatches(locations).flatMap { batch ->
             roadDirectionsProvider(mode, batch, routingContext).segments
         }
-        if (
-            segments.any {
-                it.provider != routingContext.provider ||
-                    it.coordinateSystem != routingContext.responseCoordinateSystem
-            }
-        ) {
+        if (segments.any { !routingContext.accepts(it.provider, it.coordinateSystem) }) {
             throw ApiException.InvalidResponse(
                 IllegalStateException("Route segments mix providers or coordinate systems"),
             )
@@ -696,8 +694,7 @@ class TourPlanner(
             val reusableIndex = plan.legs.indices.firstOrNull { candidateIndex ->
                 candidateIndex !in usedLegIndexes && plan.legs[candidateIndex].let { candidate ->
                     candidate.mode == plan.mode &&
-                        candidate.provider == routingContext.provider &&
-                        candidate.coordinateSystem == routingContext.responseCoordinateSystem &&
+                        routingContext.accepts(candidate.provider, candidate.coordinateSystem) &&
                         candidate.from == coordinates[index] &&
                         candidate.to == coordinates[index + 1] &&
                         candidate.destinationPointId == destinationPointIds.getOrNull(index)
@@ -717,6 +714,11 @@ class TourPlanner(
             val requestPoints = coordinates.slice(range.first..range.last + 1)
             val segments = roadDirectionsProvider(plan.mode, requestPoints, routingContext).segments
             check(segments.size == range.count()) { "Route leg count does not match changed locations" }
+            if (segments.any { !routingContext.accepts(it.provider, it.coordinateSystem) }) {
+                throw ApiException.InvalidResponse(
+                    IllegalStateException("Route segments mix providers or coordinate systems"),
+                )
+            }
             segments.forEachIndexed { offset, segment ->
                 val index = range.first + offset
                 refreshed[index] = TourLeg(
@@ -785,13 +787,7 @@ class TourPlanner(
         }
         // Google may have planned the ride in Japan, or the walk that stands in for one.
         val acceptedContexts = setOf(routingContext, routingContext.walkingContext())
-        if (
-            acceptedContexts.none { accepted ->
-                journey.legs.all {
-                    it.provider == accepted.provider && it.coordinateSystem == accepted.responseCoordinateSystem
-                }
-            }
-        ) {
+        if (acceptedContexts.none { accepted -> journey.legs.all { accepted.accepts(it.provider, it.coordinateSystem) } }) {
             throw ApiException.InvalidResponse(
                 IllegalStateException("Transit legs mix providers or coordinate systems"),
             )
@@ -892,7 +888,10 @@ private fun TourPlan.routingContext(): RoutingProviderContext {
     return RoutingProviderContext(mapProvider)
 }
 
-private fun RoutingProviderContext.attribution(): List<String> = provider.routeAttribution()
+/** AMap may hand a road or transit leg to Baidu; every other source stays exactly as requested. */
+private fun RoutingProviderContext.accepts(provider: MapProvider, coordinateSystem: CoordinateSystem): Boolean =
+    coordinateSystem == responseCoordinateSystem &&
+        (provider == this.provider || (this.provider == MapProvider.AMAP && provider == MapProvider.BAIDU))
 
 /** Whole seconds only: Transitous takes the microseconds of an Android clock for another day. */
 private val transitDepartureTimeFormatter = DateTimeFormatterBuilder()

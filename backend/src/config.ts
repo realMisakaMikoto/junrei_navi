@@ -50,6 +50,8 @@ export type RuntimeConfig = Readonly<{
   googleCacheDays: number;
   /** Whether the interface behind the Google Maps page may be asked; off unless switched on. */
   webGoogleEnabled: boolean;
+  /** Whether the Baidu Maps web source may stand in for AMap in v3; off unless switched on. */
+  webBaiduEnabled: boolean;
   /** Whether a matrix that cannot be measured is estimated; off unless switched on. */
   matrixEstimateEnabled: boolean;
 }>;
@@ -109,6 +111,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): Runtim
     googleLimits,
     googleCacheDays,
     webGoogleEnabled: environment["ANITABI_WEB_GOOGLE_ENABLED"] === "1",
+    webBaiduEnabled: environment["ANITABI_WEB_BAIDU_ENABLED"] === "1",
     matrixEstimateEnabled: environment["ANITABI_MATRIX_ESTIMATE_ENABLED"] === "1",
   };
 }

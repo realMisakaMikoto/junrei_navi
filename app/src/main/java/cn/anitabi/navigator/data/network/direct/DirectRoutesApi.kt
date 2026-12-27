@@ -45,7 +45,7 @@ internal class DirectRoutesApi(
             val elements = when (expectedProvider) {
                 MapProvider.GOOGLE -> google.matrix(mode, coordinates)
                 MapProvider.AMAP -> amap.matrix(mode, coordinates)
-                MapProvider.TRANSITOUS -> throw ApiException.InvalidArgument()
+                MapProvider.BAIDU, MapProvider.TRANSITOUS -> throw ApiException.InvalidArgument()
             }
             BackendMatrixResponse(elements, expectedProvider, expectedCoordinateSystem, regions)
         }
@@ -113,6 +113,7 @@ internal class DirectRoutesApi(
     private suspend fun plan(query: RouteQuery, provider: MapProvider): ProviderRoute = when (provider) {
         MapProvider.GOOGLE -> google.route(query)
         MapProvider.AMAP -> amap.route(query)
+        MapProvider.BAIDU -> throw ApiException.InvalidArgument()
         MapProvider.TRANSITOUS ->
             if (query.mode == TravelMode.TRANSIT) transitous.route(query) else throw ApiException.InvalidArgument()
     }

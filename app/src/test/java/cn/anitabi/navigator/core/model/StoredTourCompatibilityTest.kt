@@ -4,6 +4,7 @@ import cn.anitabi.navigator.data.network.ApiHttpClient
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -12,7 +13,40 @@ class StoredTourCompatibilityTest {
     fun `route provider names stay stable for saved trips`() {
         assertEquals("\"GOOGLE\"", Json.encodeToString(MapProvider.GOOGLE))
         assertEquals("\"AMAP\"", Json.encodeToString(MapProvider.AMAP))
+        assertEquals("\"BAIDU\"", Json.encodeToString(MapProvider.BAIDU))
         assertEquals("\"TRANSITOUS\"", Json.encodeToString(MapProvider.TRANSITOUS))
+    }
+
+    @Test
+    fun `an AMap stored tour from before Baidu still loads as AMap`() {
+        val stored = storedTour().copy(mapProvider = MapProvider.AMAP, regionDataVersion = "TEST_ONLY-old")
+        val encoded = ApiHttpClient.defaultJson.encodeToString(stored)
+
+        assertFalse(encoded.contains("BAIDU"))
+        val restored = ApiHttpClient.defaultJson.decodeFromString<StoredTourV2>(encoded)
+
+        assertEquals(stored, restored)
+        assertEquals(MapProvider.AMAP, restored.toUnresolvedPlan().mapProvider)
+    }
+
+    @Test
+    fun `a trip leg planned by Baidu serializes and resolves with the new provider name`() {
+        val leg = TourLeg(
+            from = GeoPoint(1.0, 1.0),
+            to = GeoPoint(2.0, 2.0),
+            mode = TravelMode.WALK,
+            geometry = listOf(GeoPoint(1.0, 1.0), GeoPoint(2.0, 2.0)),
+            steps = emptyList(),
+            distanceMeters = 100.0,
+            durationSeconds = 60.0,
+            source = "Baidu Maps Web",
+            provider = MapProvider.BAIDU,
+        )
+
+        val restored = Json.decodeFromString<TourLeg>(Json.encodeToString(leg))
+
+        assertEquals(leg, restored)
+        assertEquals(MapProvider.BAIDU, restored.provider)
     }
 
     @Test
