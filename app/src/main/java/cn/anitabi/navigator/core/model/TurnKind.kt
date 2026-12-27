@@ -20,11 +20,16 @@ enum class TurnKind {
  * searched, because street names hold 左 and 右 too.
  *
  * Google sends one of the names listed for its Routes API. AMap sends Chinese words and publishes
- * no list of them, so those are told apart by the words they are made of.
+ * no list of them, so those are told apart by the words they are made of. The official server also
+ * normalizes Baidu maneuvers into either those words or the [TurnKind] names themselves.
  */
 internal fun turnKindOf(maneuver: String?): TurnKind? {
     val word = maneuver?.trim().orEmpty()
-    return if (word.isEmpty()) null else GOOGLE_TURNS[word] ?: chineseTurn(word)
+    return if (word.isEmpty()) {
+        null
+    } else {
+        GOOGLE_TURNS[word] ?: TurnKind.entries.firstOrNull { it.name == word } ?: chineseTurn(word)
+    }
 }
 
 private val GOOGLE_TURNS = mapOf(

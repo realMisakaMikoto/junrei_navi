@@ -3,7 +3,8 @@ import { ApiError } from "../errors.js";
 
 /** The Android client decodes every route shape at this precision. */
 export const CLIENT_POLYLINE_PRECISION = 5;
-export const MAX_POLYLINE_POINTS = 20_000;
+/** Also the upper bound for Baidu web shapes, so internal route joins never reject a valid line. */
+export const MAX_POLYLINE_POINTS = 50_000;
 
 const MIN_PRECISION = 1;
 const MAX_PRECISION = 7;

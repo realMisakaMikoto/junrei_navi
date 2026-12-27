@@ -9,6 +9,7 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.routing.BackendTransitJourneyProvider
 import cn.anitabi.navigator.core.routing.TransitJourneyQuery
 import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.data.network.backend.BackendApi
 import cn.anitabi.navigator.data.network.backend.BackendRouteResponse
 import cn.anitabi.navigator.security.KeyService
 import java.util.concurrent.TimeUnit
@@ -40,6 +41,29 @@ class DirectRoutesApiTest {
             else -> path
         }
     }.filterNot { it.startsWith("/") }
+
+    @Test
+    fun `a user's own keys never send the Baidu header or accept a Baidu provider`() {
+        walk = amapWalk(600)
+        assertEquals(MapProvider.AMAP, transit(MapProvider.AMAP, MapProvider.AMAP, 390).provider)
+        assertTrue(provider.requests.isNotEmpty())
+        assertTrue(provider.requests.none { it.getHeader(BackendApi.BAIDU_HEADER) != null })
+
+        provider.requests.clear()
+        assertThrows(ApiException.InvalidArgument::class.java) { transit(MapProvider.BAIDU, null, 5_000) }
+        assertThrows(ApiException.InvalidArgument::class.java) {
+            runBlocking {
+                api().matrix(
+                    mode = TravelMode.WALK,
+                    coordinates = listOf(ORIGIN, GeoPoint(ORIGIN.latitude + 0.01, ORIGIN.longitude)),
+                    objective = RouteObjective.FASTEST,
+                    expectedProvider = MapProvider.BAIDU,
+                    expectedCoordinateSystem = CoordinateSystem.WGS84,
+                )
+            }
+        }
+        assertTrue("Baidu is never called with a user's own keys", provider.requests.isEmpty())
+    }
 
     private fun api(keys: FakeKeys = FakeKeys.all(), regions: String? = "TEST_ONLY-v1"): DirectRoutesApi {
         provider.answer = { request ->

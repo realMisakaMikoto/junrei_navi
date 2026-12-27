@@ -37,6 +37,20 @@ class RouteCreditTest {
     }
 
     @Test
+    fun `a route from Baidu says so, and mixed AMap and Baidu legs name both once`() {
+        val byAmap = fixtures.plan(provider = MapProvider.AMAP)
+        val amapLegs = byAmap.legs.map { it.copy(provider = MapProvider.AMAP) }
+        val baiduLegs = amapLegs.map { it.copy(provider = MapProvider.BAIDU) }
+
+        assertEquals("路线来自百度地图", NavigationCopy.SOURCE_BAIDU)
+        assertEquals(listOf(NavigationCopy.SOURCE_BAIDU), credits(byAmap.copy(legs = baiduLegs)))
+        assertEquals(
+            listOf(NavigationCopy.SOURCE_AMAP, NavigationCopy.SOURCE_BAIDU),
+            credits(byAmap.copy(legs = listOf(amapLegs.first(), baiduLegs.last()))),
+        )
+    }
+
+    @Test
     fun `Google is named as it asks to be`() {
         val credit = NavigationCopy.SOURCE_GOOGLE
         assertTrue("its name is written out and not translated: $credit", credit.endsWith(" Google Maps"))

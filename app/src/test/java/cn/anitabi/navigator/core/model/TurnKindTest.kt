@@ -55,6 +55,27 @@ class TurnKindTest {
     }
 
     @Test
+    fun `Baidu maneuvers keep the shared vocabulary and the server's normalized turn names`() {
+        val expected = mapOf(
+            "左前方转弯" to TurnKind.SLIGHT_LEFT,
+            "右前方转弯" to TurnKind.SLIGHT_RIGHT,
+            "左后方转弯" to TurnKind.SHARP_LEFT,
+            "右后方转弯" to TurnKind.SHARP_RIGHT,
+            "向左转弯" to TurnKind.LEFT,
+            "向右转弯" to TurnKind.RIGHT,
+            "朝左掉头" to TurnKind.U_TURN_LEFT,
+            "直行通过路口" to TurnKind.STRAIGHT,
+            "LEFT" to TurnKind.LEFT,
+            "SLIGHT_RIGHT" to TurnKind.SLIGHT_RIGHT,
+            "U_TURN_LEFT" to TurnKind.U_TURN_LEFT,
+            "KEEP_RIGHT" to TurnKind.KEEP_RIGHT,
+            "ROUNDABOUT" to TurnKind.ROUNDABOUT,
+            "ARRIVE" to TurnKind.ARRIVE,
+        )
+        expected.forEach { (maneuver, turn) -> assertEquals(maneuver, turn, turnKindOf(maneuver)) }
+    }
+
+    @Test
     fun `a word that is not known gets no arrow instead of a guessed one`() {
         listOf(null, "", "  ", "通过人行横道", "减速行驶", "左转后右转", "左", "SOMETHING_NEW").forEach { maneuver ->
             assertNull("$maneuver", turnKindOf(maneuver))

@@ -72,6 +72,38 @@ class NavigationGuidanceTest {
     }
 
     @Test
+    fun `Baidu's arrow and words belong to the step under way, explicitly not Google's next step`() {
+        val legacy = plan(MapProvider.BAIDU, listOf(TurnKind.RIGHT, TurnKind.LEFT, null))
+        val words = listOf("右转进入人民路", "左转进入公园路", "到达目的地")
+        val steps = legacy.legs.first().steps.mapIndexed { index, step -> step.copy(instruction = words[index]) }
+        val trip = legacy.copy(legs = listOf(legacy.legs.first().copy(steps = steps)) + legacy.legs.drop(1))
+        val engine = NavigationEngine(trip, NavigationProgress("tour", state = NavigationState.NAVIGATING))
+
+        val before = requireNotNull(engine.onLocation(GeoPoint(0.001, 0.0), 0L).guidance)
+        assertEquals(TurnKind.RIGHT, before.turn)
+        assertEquals(TurnKind.LEFT, before.then)
+        assertEquals("右转进入人民路", before.instruction)
+        assertEquals(111.2, requireNotNull(before.distanceMeters), 0.5)
+        assertTrue(before.isInstructionAhead)
+        assertEquals("110 米后，右转", before.spoken())
+
+        val google = requireNotNull(engineFor(MapProvider.GOOGLE, TurnKind.RIGHT, TurnKind.LEFT, null).onLocation(start, 0L).guidance)
+        assertEquals("the same steps read from the next turn only for Google", TurnKind.LEFT, google.turn)
+
+        engine.onLocation(turn, 1L)
+        val afterTurn = requireNotNull(engine.onLocation(GeoPoint(0.002, 0.001), 2L).guidance)
+        assertEquals(TurnKind.LEFT, afterTurn.turn)
+        assertEquals(TurnKind.ARRIVE, afterTurn.then)
+        assertEquals("左转进入公园路", afterTurn.instruction)
+
+        engine.onLocation(secondTurn, 3L)
+        val last = requireNotNull(engine.onLocation(GeoPoint(0.003, 0.002), 4L).guidance)
+        assertEquals(TurnKind.ARRIVE, last.turn)
+        assertEquals("到达目的地", last.instruction)
+        assertNull(last.then)
+    }
+
+    @Test
     fun `words that tell a whole way are not joined with the distance of its end`() {
         val way = "沿某路向北步行200米右转"
         fun spokenAt(turn: TurnKind?, meters: Double?) = Guidance(turn, way, meters, wayMeters = 200.0).spoken(arrival = "到达 神社")
@@ -100,9 +132,9 @@ class NavigationGuidanceTest {
     }
 
     @Test
-    fun `a turn is told until it is made, for both services`() {
-        listOf(MapProvider.GOOGLE, MapProvider.AMAP).forEach { provider ->
-            // Google names a step by the turn at its start, AMap by the one at its end.
+    fun `a turn is told until it is made, for every service`() {
+        listOf(MapProvider.GOOGLE, MapProvider.AMAP, MapProvider.BAIDU).forEach { provider ->
+            // Google names a step by the turn at its start, AMap and Baidu by the one at its end.
             val turns = if (provider == MapProvider.GOOGLE) arrayOf(null, TurnKind.RIGHT, TurnKind.LEFT) else arrayOf(TurnKind.RIGHT, TurnKind.LEFT, null)
             val engine = engineFor(provider, *turns)
 

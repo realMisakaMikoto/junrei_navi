@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import type { MatrixRequest, RouteRequest, V3Provider } from "../contract.js";
+import type { MatrixRequest, RouteRequest } from "../contract.js";
 import { ApiError } from "../errors.js";
 import {
   createHttpServer,
@@ -9,6 +9,7 @@ import {
   type HttpServerOptions,
 } from "../http-server.js";
 import { routeBodySchema, v3MatrixBodySchema } from "../schemas.js";
+import type { OwnProvider } from "./declared-region.js";
 import type { OwnRouting } from "./routing.js";
 
 export type OwnAppDependencies = Omit<
@@ -20,7 +21,7 @@ export type OwnAppDependencies = Omit<
   nowMillis?: () => number;
 }>;
 
-const PROVIDERS: readonly string[] = ["GOOGLE", "AMAP", "TRANSITOUS"] satisfies readonly V3Provider[];
+const PROVIDERS: readonly string[] = ["GOOGLE", "AMAP", "TRANSITOUS"] satisfies readonly OwnProvider[];
 const REGION_DATA_VERSION = /^[\x21-\x7e]{1,128}$/;
 const accessBodySchema = { type: "object", additionalProperties: false } as const;
 
@@ -71,16 +72,16 @@ export function buildOwnApp(dependencies: OwnAppDependencies): FastifyInstance {
   return app;
 }
 
-function requirePlannable(request: RouteRequest, provider: V3Provider): void {
+function requirePlannable(request: RouteRequest, provider: OwnProvider): void {
   if (request.mode === "TRANSIT" ? request.locations.length !== 2 : provider === "TRANSITOUS") {
     throw new ApiError("INVALID_ARGUMENT");
   }
 }
 
-function declaredProvider(request: FastifyRequest): V3Provider {
+function declaredProvider(request: FastifyRequest): OwnProvider {
   const provider = request.headers["x-anitabi-provider"];
   if (typeof provider !== "string" || !PROVIDERS.includes(provider)) throw new ApiError("INVALID_ARGUMENT");
-  return provider as V3Provider;
+  return provider as OwnProvider;
 }
 
 function regionDataVersion(request: FastifyRequest): string {

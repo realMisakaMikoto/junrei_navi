@@ -28,13 +28,15 @@ enum class UsageCounter(val limit: Int, val provider: MapProvider) {
 
     internal fun period(now: Instant): String = when (provider) {
         MapProvider.GOOGLE -> googleMonth(now).toString()
-        else -> now.atOffset(ZoneOffset.UTC).toLocalDate().toString()
+        MapProvider.AMAP, MapProvider.BAIDU, MapProvider.TRANSITOUS ->
+            now.atOffset(ZoneOffset.UTC).toLocalDate().toString()
     }
 
     /** When the period [now] is in ends and the count starts from nothing. */
     internal fun startsOver(now: Instant): Instant = when (provider) {
         MapProvider.GOOGLE -> googleMonth(now).plusMonths(1).atDay(1).atStartOfDay(GOOGLE_BILLING_ZONE).toInstant()
-        else -> now.atOffset(ZoneOffset.UTC).toLocalDate().plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()
+        MapProvider.AMAP, MapProvider.BAIDU, MapProvider.TRANSITOUS ->
+            now.atOffset(ZoneOffset.UTC).toLocalDate().plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()
     }
 
     private fun googleMonth(now: Instant): YearMonth = YearMonth.from(now.atZone(GOOGLE_BILLING_ZONE))

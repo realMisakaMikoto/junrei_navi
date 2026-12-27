@@ -336,6 +336,7 @@ function registerV3Routes(
       return routing.route(request.body, {
         walkFallback: request.headers["x-anitabi-walk-fallback"] === "1",
         googleTransit: request.headers["x-anitabi-google-transit"] === "1",
+        baiduWeb: request.headers["x-anitabi-baidu"] === "1",
         caller: callerOf(request),
       });
     },

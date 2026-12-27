@@ -1,7 +1,9 @@
 import type { JourneyRegion, RegionClassifier } from "../region/classifier.js";
 import type { TerritoryRegion, V3Provider } from "../contract.js";
 
-const JOURNEYS: Readonly<Record<V3Provider, JourneyRegion>> = {
+export type OwnProvider = Exclude<V3Provider, "BAIDU">;
+
+const JOURNEYS: Readonly<Record<OwnProvider, JourneyRegion>> = {
   GOOGLE: { provider: "GOOGLE", regions: new Set<TerritoryRegion>(["OTHER"]) },
   AMAP: { provider: "AMAP", regions: new Set<TerritoryRegion>(["MAINLAND_CHINA"]) },
   TRANSITOUS: { provider: "GOOGLE", regions: new Set<TerritoryRegion>(["JAPAN"]) },
@@ -16,7 +18,7 @@ export class DeclaredRegion implements RegionClassifier {
   readonly metadata: Readonly<{ version: string }>;
   private readonly journey: JourneyRegion;
 
-  constructor(provider: V3Provider, regionDataVersion: string) {
+  constructor(provider: OwnProvider, regionDataVersion: string) {
     this.metadata = { version: regionDataVersion };
     this.journey = JOURNEYS[provider];
   }
