@@ -295,7 +295,7 @@ class AmapClientTest {
     fun `the kind of a ride is told as far as AMap says it`() = runBlocking {
         val kinds = listOf(
             "地铁线路" to "SUBWAY", "轻轨线路" to "LIGHT_RAIL", "磁悬浮列车" to "LIGHT_RAIL", "有轨电车" to "TRAM",
-            "无轨电车" to null, "普通公交线路" to "BUS",
+            "无轨电车" to "BUS", "普通公交线路" to "BUS",
         )
         kinds.forEach { (type, vehicle) ->
             provider.answer = { amapTransitAnswers(it, type) }

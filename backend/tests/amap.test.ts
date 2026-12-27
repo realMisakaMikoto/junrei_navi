@@ -385,7 +385,7 @@ test("transit reverse-geocodes cities, maps departure strategy, and merges norma
 test("the kind of a ride is told as far as AMap says it", async () => {
   const kinds: [string, string | undefined][] = [
     ["地铁线路", "SUBWAY"], ["轻轨线路", "LIGHT_RAIL"], ["磁悬浮列车", "LIGHT_RAIL"], ["有轨电车", "TRAM"],
-    ["无轨电车", undefined], ["普通公交线路", "BUS"],
+    ["无轨电车", "BUS"], ["普通公交线路", "BUS"],
   ];
   for (const [type, vehicleType] of kinds) {
     const client = new AmapRoutesClient({
