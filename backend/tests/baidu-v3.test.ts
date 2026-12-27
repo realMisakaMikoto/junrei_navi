@@ -41,6 +41,7 @@ type Scenario = Readonly<{
   baiduRoad?: Outcome;
   baiduTransit?: Outcome;
   baiduMillis?: number;
+  baiduSilence?: Promise<void>;
   estimatesMatrix?: boolean;
 }>;
 
@@ -100,6 +101,7 @@ function routingFor(scenario: Scenario) {
     asked.push(`baidu ${kind}`);
     calls.push(call);
     millis += scenario.baiduMillis ?? 100;
+    await scenario.baiduSilence;
     const outcome = kind === "road"
       ? scenario.baiduRoad ?? (scenario.baidu === "PAUSED" || scenario.baidu === "OFF" ? "ANSWER" : scenario.baidu ?? "ANSWER")
       : scenario.baiduTransit ?? (scenario.baidu === "PAUSED" || scenario.baidu === "OFF" ? "ANSWER" : scenario.baidu ?? "ANSWER");
@@ -144,90 +146,78 @@ function routingFor(scenario: Scenario) {
   };
 }
 
-test("while AMap answers in time, Baidu is never called and the answer stays AMAP", async () => {
-  const { routing, asked, events } = routingFor({});
+test("Baidu answers all four opted-in modes first and AMap is never called", async () => {
+  const { routing, asked, calls, events } = routingFor({});
   for (const mode of ["WALK", "BICYCLE", "DRIVE", "TRANSIT"] as const) {
-    const answer = await routing.route({ mode, locations: CHINA }, { baiduWeb: true, caller: { device: "opaque" } });
-    assert.equal(answer.provider, "AMAP");
-    assert.equal(answer.distanceMeters, OFFICIAL_METERS);
+    const answer = await routing.route(
+      { mode, locations: CHINA },
+      { baiduWeb: true, caller: { device: "opaque" } },
+    );
+    assert.equal(answer.provider, "BAIDU");
     assert.equal(answer.coordinateSystem, "WGS84");
+    assert.equal(answer.regionDataVersion, "synthetic-v1");
+    assert.equal(answer.distanceMeters, BAIDU_METERS);
   }
-  assert.deepEqual(asked, ["amap WALK", "amap BICYCLE", "amap DRIVE", "amap TRANSIT"]);
-  assert.deepEqual(events, []);
+  assert.deepEqual(asked, ["baidu road", "baidu road", "baidu road", "baidu transit"]);
+  assert.equal(asked.some((entry) => entry.startsWith("amap ")), false);
+  assert.deepEqual(calls, [
+    { timeoutMillis: 4_000, device: "opaque" },
+    { timeoutMillis: 4_000, device: "opaque" },
+    { timeoutMillis: 4_000, device: "opaque" },
+    { timeoutMillis: 2_500, device: "opaque" },
+  ]);
+  assert.deepEqual(events, [
+    "baidu_road_used",
+    "baidu_road_used",
+    "baidu_road_used",
+    "baidu_transit_used",
+  ]);
 });
 
-test("AMap quota, rate limit and outage fall back to Baidu for all four modes", async () => {
-  for (const official of ["QUOTA_EXHAUSTED", "RATE_LIMITED", "UPSTREAM_UNAVAILABLE"] as const) {
+test("Baidu failures and NO_ROUTE fall back to AMap for all four modes", async () => {
+  for (const baidu of ["UPSTREAM_UNAVAILABLE", "NO_ROUTE", "QUOTA_EXHAUSTED"] as const) {
     for (const mode of ["WALK", "BICYCLE", "DRIVE", "TRANSIT"] as const) {
-      const { routing, asked, calls, events } = routingFor({ official });
+      const { routing, asked, events } = routingFor({ baidu });
       const answer = await routing.route(
         { mode, locations: CHINA },
         { baiduWeb: true, caller: { device: "opaque" } },
       );
-      assert.equal(answer.provider, "BAIDU");
+      assert.equal(answer.provider, "AMAP");
       assert.equal(answer.coordinateSystem, "WGS84");
       assert.equal(answer.regionDataVersion, "synthetic-v1");
-      assert.equal(answer.distanceMeters, BAIDU_METERS);
-      assert.deepEqual(asked, [`amap ${mode}`, `baidu ${mode === "TRANSIT" ? "transit" : "road"}`]);
-      assert.deepEqual(calls, [{
-        timeoutMillis: mode === "TRANSIT" ? 2_500 : 4_000,
-        device: "opaque",
-      }]);
-      assert.deepEqual(events, [mode === "TRANSIT" ? "baidu_transit_used" : "baidu_road_used"]);
-    }
-  }
-});
-
-test("AMap answers, refusals and the billing switch never call Baidu", async () => {
-  for (const official of ["NO_ROUTE", "INVALID_ARGUMENT", "BACKEND_UNAVAILABLE"] as const) {
-    for (const mode of ["WALK", "TRANSIT"] as const) {
-      const { routing, asked, events } = routingFor({ official });
-      await assert.rejects(
-        routing.route({ mode, locations: CHINA }, { baiduWeb: true }),
-        hasCode(official),
-      );
-      assert.deepEqual(asked, [`amap ${mode}`]);
+      assert.equal(answer.distanceMeters, OFFICIAL_METERS);
+      assert.deepEqual(asked, [
+        `baidu ${mode === "TRANSIT" ? "transit" : "road"}`,
+        `amap ${mode}`,
+      ]);
       assert.deepEqual(events, []);
     }
   }
 });
 
-test("when Baidu fails, the original AMap error is the one reported", async () => {
-  for (const baidu of ["UPSTREAM_UNAVAILABLE", "NO_ROUTE", "QUOTA_EXHAUSTED"] as const) {
-    const { routing, asked, events } = routingFor({ official: "QUOTA_EXHAUSTED", baidu });
-    await assert.rejects(
-      routing.route({ mode: "WALK", locations: CHINA }, { baiduWeb: true }),
-      hasCode("QUOTA_EXHAUSTED"),
-    );
-    assert.deepEqual(asked, ["amap WALK", "baidu road"]);
-    assert.deepEqual(events, []);
-  }
+test("paused or unconfigured Baidu goes straight to AMap", async () => {
   for (const baidu of ["PAUSED", "OFF"] as const) {
-    const { routing, asked, events } = routingFor({ official: "QUOTA_EXHAUSTED", baidu });
-    await assert.rejects(
-      routing.route({ mode: "WALK", locations: CHINA }, { baiduWeb: true }),
-      hasCode("QUOTA_EXHAUSTED"),
+    const { routing, asked, calls, events } = routingFor({ baidu });
+    const answer = await routing.route(
+      { mode: "WALK", locations: CHINA },
+      { baiduWeb: true },
     );
+    assert.equal(answer.provider, "AMAP");
+    assert.equal(answer.distanceMeters, OFFICIAL_METERS);
     assert.deepEqual(asked, ["amap WALK"]);
+    assert.deepEqual(calls, []);
     assert.deepEqual(events, []);
   }
 });
 
-test("only an explicit app opt-in gets BAIDU; old apps and a switched-off server stay unchanged", async () => {
-  const directOld = routingFor({ official: "QUOTA_EXHAUSTED" });
-  await assert.rejects(
-    directOld.routing.route({ mode: "WALK", locations: CHINA }),
-    hasCode("QUOTA_EXHAUSTED"),
-  );
-  assert.deepEqual(directOld.asked, ["amap WALK"]);
-  const directOff = routingFor({ official: "QUOTA_EXHAUSTED", baidu: "OFF" });
-  await assert.rejects(
-    directOff.routing.route({ mode: "WALK", locations: CHINA }, { baiduWeb: true }),
-    hasCode("QUOTA_EXHAUSTED"),
-  );
-  assert.deepEqual(directOff.asked, ["amap WALK"]);
+test("without the opt-in header an old app stays on AMap; header 1 switches the app to Baidu", async () => {
+  const oldApp = routingFor({});
+  const oldAnswer = await oldApp.routing.route({ mode: "WALK", locations: CHINA });
+  assert.equal(oldAnswer.provider, "AMAP");
+  assert.deepEqual(oldApp.asked, ["amap WALK"]);
+  assert.deepEqual(oldApp.events, []);
 
-  const { routing, ledger, google, asked, events } = routingFor({ official: "QUOTA_EXHAUSTED" });
+  const { routing, ledger, google, asked, events } = routingFor({});
   const app = buildApp({
     auth: { verify: async () => "anonymous-uid" },
     routes: google as never,
@@ -243,7 +233,7 @@ test("only an explicit app opt-in gets BAIDU; old apps and a switched-off server
   });
   try {
     const statuses: number[] = [];
-    const providers: Array<string | undefined> = [];
+    const providers: string[] = [];
     for (const header of [undefined, "0", "true", "1"]) {
       const response = await app.inject({
         method: "POST",
@@ -257,17 +247,18 @@ test("only an explicit app opt-in gets BAIDU; old apps and a switched-off server
         },
       });
       statuses.push(response.statusCode);
-      providers.push(response.json().provider ?? response.json().error?.code);
+      providers.push(response.json().provider);
     }
-    assert.deepEqual(statuses, [429, 429, 429, 200]);
-    assert.deepEqual(providers, ["QUOTA_EXHAUSTED", "QUOTA_EXHAUSTED", "QUOTA_EXHAUSTED", "BAIDU"]);
+    assert.deepEqual(statuses, [200, 200, 200, 200]);
+    assert.deepEqual(providers, ["AMAP", "AMAP", "AMAP", "BAIDU"]);
+    assert.equal(asked.filter((entry) => entry === "amap WALK").length, 3);
     assert.equal(asked.filter((entry) => entry === "baidu road").length, 1);
     assert.deepEqual(events, ["baidu_road_used"]);
   } finally {
     await app.close();
   }
 
-  const off = routingFor({ official: "QUOTA_EXHAUSTED", baidu: "OFF" });
+  const off = routingFor({ baidu: "OFF" });
   const offApp = buildApp({
     auth: { verify: async () => "anonymous-uid" },
     routes: off.google as never,
@@ -293,51 +284,69 @@ test("only an explicit app opt-in gets BAIDU; old apps and a switched-off server
         "x-anitabi-baidu": "1",
       },
     });
-    assert.equal(response.statusCode, 429);
-    assert.equal(response.json().error.code, "QUOTA_EXHAUSTED");
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().provider, "AMAP");
     assert.deepEqual(off.asked, ["amap WALK"]);
   } finally {
     await offApp.close();
   }
 });
 
-test("Baidu is only asked after 4.5 seconds of official silence, and otherwise gets the remaining budget", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  for (const baidu of ["ANSWER", "UPSTREAM_UNAVAILABLE"] as const) {
-    const silence = Promise.withResolvers<void>();
-    const { routing, asked } = routingFor({ baidu, officialSilence: silence.promise });
-    const answer = routing.route({ mode: "WALK", locations: CHINA }, { baiduWeb: true });
-    await settle();
-    t.mock.timers.tick(4_499);
-    await settle();
-    assert.deepEqual(asked, ["amap WALK"]);
-    t.mock.timers.tick(1);
-    await settle();
-    assert.deepEqual(asked, ["amap WALK", "baidu road"]);
-    silence.resolve();
-    const result = await answer;
-    assert.equal(result.distanceMeters, baidu === "ANSWER" ? BAIDU_METERS : OFFICIAL_METERS);
-    assert.equal(result.provider, baidu === "ANSWER" ? "BAIDU" : "AMAP");
+test("transit wishes skip Baidu and go directly to AMap", async () => {
+  for (const wish of [
+    { arrivalTime: "2026-12-28T02:00:00Z" },
+    { transitTravelModes: ["BUS" as const] },
+  ]) {
+    const { routing, asked, events } = routingFor({});
+    await assert.rejects(
+      routing.route({ mode: "TRANSIT", locations: CHINA, ...wish }, { baiduWeb: true }),
+      hasCode("INVALID_ARGUMENT"),
+    );
+    assert.deepEqual(asked, []);
+    assert.deepEqual(events, []);
   }
-
-  const late = routingFor({ official: "UPSTREAM_UNAVAILABLE", officialMillis: 6_000 });
-  await late.routing.route({ mode: "WALK", locations: CHINA }, { baiduWeb: true });
-  assert.deepEqual(late.calls, [{ timeoutMillis: 3_000 }]);
-  const tooLate = routingFor({ official: "UPSTREAM_UNAVAILABLE", officialMillis: 7_501 });
-  await assert.rejects(
-    tooLate.routing.route({ mode: "WALK", locations: CHINA }, { baiduWeb: true }),
-    hasCode("UPSTREAM_UNAVAILABLE"),
+  const preference = routingFor({});
+  const answer = await preference.routing.route(
+    { mode: "TRANSIT", locations: CHINA, transitRoutingPreference: "LESS_WALKING" },
+    { baiduWeb: true },
   );
-  assert.deepEqual(tooLate.calls, []);
+  assert.equal(answer.provider, "AMAP");
+  assert.deepEqual(preference.asked, ["amap TRANSIT"]);
+  assert.deepEqual(preference.events, []);
 });
 
-test("when Baidu fails and AMap never answers, the request ends inside the 9 second budget", async (t) => {
+test("a silent Baidu call times out inside its web budget and falls back to AMap", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const [mode, budget] of [["WALK", 4_000], ["TRANSIT", 2_500]] as const) {
+    const kind = mode === "TRANSIT" ? "transit" : "road";
+    const { routing, asked, events } = routingFor({
+      baidu: "ANSWER",
+      baiduSilence: new Promise(() => undefined),
+      baiduMillis: 0,
+      officialMillis: 0,
+    });
+    const answer = routing.route({ mode, locations: CHINA }, { baiduWeb: true });
+    await settle();
+    assert.deepEqual(asked, [`baidu ${kind}`]);
+    t.mock.timers.tick(budget - 1);
+    await settle();
+    assert.deepEqual(asked, [`baidu ${kind}`]);
+    t.mock.timers.tick(1);
+    await settle();
+    assert.deepEqual(asked, [`baidu ${kind}`, `amap ${mode}`]);
+    const result = await answer;
+    assert.equal(result.provider, "AMAP");
+    assert.equal(result.distanceMeters, OFFICIAL_METERS);
+    assert.deepEqual(events, []);
+  }
+});
+
+test("AMap fallback waits only for what remains of the 9 second request budget", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const fixture = routingFor({
-    official: "UPSTREAM_UNAVAILABLE",
     baidu: "UPSTREAM_UNAVAILABLE",
+    baiduMillis: 6_000,
     officialMillis: 0,
-    baiduMillis: 0,
     officialSilence: new Promise(() => undefined),
   });
   let settled = false;
@@ -350,20 +359,97 @@ test("when Baidu fails and AMap never answers, the request ends inside the 9 sec
       settled = true;
     });
   await settle();
-  t.mock.timers.tick(4_500);
-  fixture.advanceMillis(4_500);
-  await settle();
-  assert.deepEqual(fixture.asked, ["amap WALK", "baidu road"]);
+  assert.deepEqual(fixture.asked, ["baidu road", "amap WALK"]);
   assert.equal(settled, false);
-  t.mock.timers.tick(4_499);
-  fixture.advanceMillis(4_499);
+  t.mock.timers.tick(2_999);
   await settle();
-  assert.equal(settled, false, "the last wait is capped by the remaining request budget");
+  assert.equal(settled, false, "only 3000 ms remain after Baidu spent 6000 ms");
   t.mock.timers.tick(1);
-  fixture.advanceMillis(1);
   await answer;
   assert.equal(settled, true);
   assert.ok(failure instanceof ApiError && failure.code === "UPSTREAM_UNAVAILABLE");
+
+  const exhausted = routingFor({
+    baidu: "UPSTREAM_UNAVAILABLE",
+    baiduMillis: 9_000,
+    officialMillis: 0,
+  });
+  await assert.rejects(
+    exhausted.routing.route({ mode: "WALK", locations: CHINA }, { baiduWeb: true }),
+    hasCode("UPSTREAM_UNAVAILABLE"),
+  );
+  assert.deepEqual(exhausted.asked, ["baidu road"]);
+});
+
+test("Baidu INVALID_ARGUMENT is a request error and is not hidden by AMap", async () => {
+  for (const mode of ["WALK", "TRANSIT"] as const) {
+    const { routing, asked, events } = routingFor({ baidu: "INVALID_ARGUMENT" });
+    await assert.rejects(
+      routing.route({ mode, locations: CHINA }, { baiduWeb: true }),
+      hasCode("INVALID_ARGUMENT"),
+    );
+    assert.deepEqual(asked, [`baidu ${mode === "TRANSIT" ? "transit" : "road"}`]);
+    assert.deepEqual(events, []);
+  }
+});
+
+test("walkFallback still works with Baidu first and can land on a Baidu or AMap walk", async () => {
+  const baiduWalk = routingFor({
+    baiduTransit: "NO_ROUTE",
+    baiduRoad: "ANSWER",
+    amapTransit: "NO_ROUTE",
+  });
+  const first = await baiduWalk.routing.route(
+    { mode: "TRANSIT", locations: FAR_CHINA },
+    { baiduWeb: true, walkFallback: true },
+  );
+  assert.equal(first.provider, "BAIDU");
+  assert.equal(first.servedMode, "WALK");
+  assert.equal(first.distanceMeters, BAIDU_METERS);
+  assert.deepEqual(baiduWalk.asked, ["baidu transit", "amap TRANSIT", "baidu road"]);
+  assert.deepEqual(baiduWalk.events, ["baidu_road_used"]);
+
+  const amapWalk = routingFor({
+    baiduTransit: "NO_ROUTE",
+    baiduRoad: "NO_ROUTE",
+    amapTransit: "NO_ROUTE",
+  });
+  const second = await amapWalk.routing.route(
+    { mode: "TRANSIT", locations: FAR_CHINA },
+    { baiduWeb: true, walkFallback: true },
+  );
+  assert.equal(second.provider, "AMAP");
+  assert.equal(second.servedMode, "WALK");
+  assert.equal(second.distanceMeters, OFFICIAL_METERS);
+  assert.deepEqual(amapWalk.asked, [
+    "baidu transit",
+    "amap TRANSIT",
+    "baidu road",
+    "amap WALK",
+  ]);
+  assert.deepEqual(amapWalk.events, []);
+});
+
+test("Baidu is neither a matrix source nor cached between route requests", async () => {
+  const matrix = routingFor({ matrix: "QUOTA_EXHAUSTED" });
+  await assert.rejects(
+    matrix.routing.matrix({ mode: "DRIVE", coordinates: CHINA, objective: "FASTEST" }),
+    hasCode("QUOTA_EXHAUSTED"),
+  );
+  assert.deepEqual(matrix.asked, ["amap matrix"]);
+  assert.deepEqual(matrix.events, []);
+  const estimated = routingFor({ matrix: "QUOTA_EXHAUSTED", estimatesMatrix: true });
+  const answer = await estimated.routing.matrix({ mode: "DRIVE", coordinates: CHINA, objective: "FASTEST" });
+  assert.equal(answer.provider, "AMAP");
+  assert.deepEqual(estimated.asked, ["amap matrix"]);
+  assert.deepEqual(estimated.events, ["matrix_estimated"]);
+
+  const twice = routingFor({ baidu: "ANSWER" });
+  const request = { mode: "WALK" as const, locations: CHINA };
+  await twice.routing.route(request, { baiduWeb: true });
+  await twice.routing.route(request, { baiduWeb: true });
+  assert.deepEqual(twice.asked, ["baidu road", "baidu road"]);
+  assert.deepEqual(twice.events, ["baidu_road_used", "baidu_road_used"]);
 });
 
 test("a configured Baidu source never changes the legacy v3 policy or health shape", async () => {
@@ -398,69 +484,6 @@ test("a configured Baidu source never changes the legacy v3 policy or health sha
   }
 });
 
-test("transit wishes stay with AMap semantics and are never sent to Baidu", async () => {
-  for (const wish of [
-    { arrivalTime: "2026-12-28T02:00:00Z" },
-    { transitTravelModes: ["BUS" as const] },
-  ]) {
-    const { routing, asked, events } = routingFor({ official: "QUOTA_EXHAUSTED" });
-    await assert.rejects(
-      routing.route({ mode: "TRANSIT", locations: CHINA, ...wish }, { baiduWeb: true }),
-      hasCode("INVALID_ARGUMENT"),
-    );
-    assert.deepEqual(asked, []);
-    assert.deepEqual(events, []);
-  }
-  const preference = routingFor({ official: "QUOTA_EXHAUSTED" });
-  await assert.rejects(
-    preference.routing.route(
-      { mode: "TRANSIT", locations: CHINA, transitRoutingPreference: "LESS_WALKING" },
-      { baiduWeb: true },
-    ),
-    hasCode("QUOTA_EXHAUSTED"),
-  );
-  assert.deepEqual(preference.asked, ["amap TRANSIT"]);
-  assert.deepEqual(preference.events, []);
-});
-
-test("a no-ride transit can use the existing walk fallback and land on a Baidu walk", async () => {
-  const { routing, asked, events } = routingFor({
-    amapTransit: "NO_ROUTE",
-    amapWalk: "QUOTA_EXHAUSTED",
-  });
-  const answer = await routing.route(
-    { mode: "TRANSIT", locations: FAR_CHINA },
-    { baiduWeb: true, walkFallback: true },
-  );
-  assert.equal(answer.provider, "BAIDU");
-  assert.equal(answer.servedMode, "WALK");
-  assert.equal(answer.distanceMeters, BAIDU_METERS);
-  assert.deepEqual(asked, ["amap TRANSIT", "amap WALK", "baidu road"]);
-  assert.deepEqual(events, ["baidu_road_used"]);
-});
-
-test("Baidu is neither a matrix source nor cached between route requests", async () => {
-  const matrix = routingFor({ matrix: "QUOTA_EXHAUSTED" });
-  await assert.rejects(
-    matrix.routing.matrix({ mode: "DRIVE", coordinates: CHINA, objective: "FASTEST" }),
-    hasCode("QUOTA_EXHAUSTED"),
-  );
-  assert.deepEqual(matrix.asked, ["amap matrix"]);
-  assert.deepEqual(matrix.events, []);
-  const estimated = routingFor({ matrix: "QUOTA_EXHAUSTED", estimatesMatrix: true });
-  const answer = await estimated.routing.matrix({ mode: "DRIVE", coordinates: CHINA, objective: "FASTEST" });
-  assert.equal(answer.provider, "AMAP");
-  assert.deepEqual(estimated.asked, ["amap matrix"]);
-  assert.deepEqual(estimated.events, ["matrix_estimated"]);
-
-  const twice = routingFor({ official: "QUOTA_EXHAUSTED", baidu: "ANSWER" });
-  const request = { mode: "WALK" as const, locations: CHINA };
-  await twice.routing.route(request, { baiduWeb: true });
-  await twice.routing.route(request, { baiduWeb: true });
-  assert.deepEqual(twice.asked, ["amap WALK", "baidu road", "amap WALK", "baidu road"]);
-  assert.deepEqual(twice.events, ["baidu_road_used", "baidu_road_used"]);
-});
-
 test("stand-in and guard logs contain source status events and no coordinates", async () => {
   const logs: string[] = [];
   let millis = 0;
@@ -485,7 +508,7 @@ test("stand-in and guard logs contain source status events and no coordinates", 
     client.road({ mode: "WALK", locations: FAR_CHINA }, { timeoutMillis: 4_000 }),
     hasCode("UPSTREAM_UNAVAILABLE"),
   );
-  const fallback = routingFor({ official: "QUOTA_EXHAUSTED", baidu: "ANSWER" });
+  const fallback = routingFor({ baidu: "ANSWER" });
   await fallback.routing.route(
     { mode: "WALK", locations: FAR_CHINA },
     { baiduWeb: true },
