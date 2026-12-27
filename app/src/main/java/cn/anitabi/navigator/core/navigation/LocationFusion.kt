@@ -223,7 +223,7 @@ object LocationFusion {
 
     /** East and north of [from], in metres; exact enough over the few hundred metres it is used for. */
     internal fun offsetMeters(from: GeoPoint, to: GeoPoint): Pair<Double, Double> {
-        val dLon = (to.longitude - from.longitude).wrappedLongitude()
+        val dLon = from.longitudeTo(to)
         val east = dLon * METERS_PER_DEGREE * cos(Math.toRadians(from.latitude))
         val north = (to.latitude - from.latitude) * METERS_PER_DEGREE
         return east to north
@@ -237,7 +237,20 @@ object LocationFusion {
     }
 }
 
-/** A longitude on either side of the date line, or the shorter difference between two longitudes. */
+/**
+ * Measure from the date line on each side so that +180 and -180 give exactly the same
+ * distance, even for a very short street.
+ */
+internal fun GeoPoint.longitudeTo(point: GeoPoint): Double {
+    val delta = point.longitude - longitude
+    return when {
+        delta > 180 -> (point.longitude - 180) - (longitude + 180)
+        delta < -180 -> (point.longitude + 180) - (longitude - 180)
+        else -> delta
+    }
+}
+
+/** A longitude on either side of the date line. */
 internal fun Double.wrappedLongitude(): Double = when {
     this > 180 -> this - 360
     this < -180 -> this + 360

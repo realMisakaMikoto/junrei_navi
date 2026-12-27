@@ -139,8 +139,6 @@ private fun degreesBetween(one: Float, other: Float): Float = abs(one - other).l
 
 private fun bearingDegrees(east: Double, north: Double): Float = ((atan2(east, north) * 180.0 / PI + 360.0) % 360.0).toFloat()
 
-private fun GeoPoint.longitudeTo(point: GeoPoint): Double = (point.longitude - longitude).wrappedLongitude()
-
 /** Meters on the plane that touches the earth at [origin]; exact enough for the streets around a user. */
 private fun eastMetersPerDegree(origin: GeoPoint): Double = Math.toRadians(1.0) * cos(Math.toRadians(origin.latitude)) * EARTH_RADIUS_METERS
 

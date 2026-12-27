@@ -79,6 +79,23 @@ class RouteLineTest {
     }
 
     @Test
+    fun `projecting from the other name of the date line leaves only the street end ahead`() {
+        for (sign in listOf(1.0, -1.0)) {
+            val start = GeoPoint(0.0, sign * 179.9988)
+            val end = GeoPoint(0.0, -sign * 180.0)
+            val street = RouteLine(listOf(start, end))
+            for ((latitude, offset) in listOf(0.0 to 0.0, 0.0001 to 11.1)) {
+                val found = requireNotNull(street.locate(GeoPoint(latitude, -end.longitude)))
+                val (passed, ahead) = street.splitAt(found)
+
+                assertEquals(offset, found.offsetMeters, 0.1)
+                assertEquals(end, passed.last())
+                assertEquals(listOf(end), ahead.distinct())
+            }
+        }
+    }
+
+    @Test
     fun `a street near either pole is still short across the date line`() {
         for (latitude in listOf(89.9, -89.9)) {
             val street = RouteLine(listOf(GeoPoint(latitude, 179.9), GeoPoint(latitude, -179.9)))
