@@ -1,0 +1,161 @@
+/* Colors are the app's own (DESIGN.md); the sea is sampled from the map picture. */
+:root {
+  --paper: #fff;
+  --muted: #f2f2f0;
+  --ink: #242426;
+  --ink-soft: #5e5e63;
+  --hairline: #e2e2df;
+  --on-ink: #fff;
+  --sea: #bcd7e7;
+  --yamanote: #72bf1f;
+  --keikyu: #2fbde3;
+  --shonan: #e21f25;
+  --shadow: 0 1px 2px rgb(0 0 0 / .14), 0 18px 48px rgb(0 0 0 / .1);
+  --marker: "LXGW Marker Gothic", system-ui, sans-serif;
+  --rail: 88px;
+  --edge: max(24px, calc((100vw - 1240px) / 2));
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #1e1e20;
+    --muted: #2a2a2d;
+    --ink: #f3f1ee;
+    --ink-soft: #b4b4b9;
+    --hairline: #38383b;
+    --on-ink: #1e1e20;
+    --sea: #263a4a;
+    --shadow: 0 1px 2px rgb(0 0 0 / .5), 0 18px 48px rgb(0 0 0 / .4);
+  }
+}
+* { box-sizing: border-box; margin: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 1.0625rem/1.85 system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  overflow-x: clip;
+}
+img { display: block; max-width: 100%; height: auto; }
+h1, h2 { font-family: var(--marker); font-weight: 400; text-wrap: balance; }
+h2 { font-size: clamp(1.85rem, 3.5vw, 3rem); line-height: 1.3; }
+a { color: inherit; text-underline-offset: .25em; text-decoration-thickness: 1px; }
+a:focus-visible { outline: 3px solid var(--keikyu); outline-offset: 4px; border-radius: 4px; }
+.button {
+  display: inline-block;
+  padding: .85em 1.9em;
+  border-radius: 99px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 500;
+  line-height: 1.4;
+  text-decoration: none;
+  transition: transform .18s;
+}
+.button:focus-visible { border-radius: 99px; }
+.button:active { transform: scale(.97); }
+.credit { font-size: .8125rem; line-height: 1.5; color: var(--ink-soft); }
+
+/* First screen: the title lies on the sea of the app's own map. */
+.hero { position: relative; min-height: min(100svh, 1000px); background: var(--sea); display: flex; align-items: center; }
+.hero-map { position: absolute; inset: 0; }
+.hero-map img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 38%; }
+.hero-card { position: relative; padding: 40px 24px 40px var(--edge); }
+.hero-sock { display: none; }
+h1 { font-size: clamp(3.5rem, 7.4vw, 7rem); line-height: 1.1; }
+.lead { margin-top: .9em; font-size: clamp(1.125rem, 1.6vw, 1.45rem); line-height: 1.7; }
+.actions { margin-top: 1.9em; display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; }
+.note { margin-top: 1.2em; font-size: .9375rem; }
+.hero > .credit {
+  position: absolute; right: 16px; bottom: 16px; padding: .3em .9em;
+  border-radius: 99px; background: var(--paper); box-shadow: var(--shadow);
+}
+
+/* The trip: one rail through four stops, colored like the lines of the trip in stop 3. */
+.trip { position: relative; padding: 120px 0 40px var(--edge); }
+.walker { position: absolute; z-index: 2; top: 120px; bottom: 60px; left: var(--edge); width: 44px; pointer-events: none; }
+.walker img { position: sticky; top: 46vh; margin: 64px 0 0 2px; }
+.stop { position: relative; padding: 0 var(--edge) 150px var(--rail); }
+.stop::before { content: ""; position: absolute; left: 18px; top: 8px; bottom: -8px; width: 8px; background: var(--line); }
+.stop:last-child::before { bottom: 60px; border-radius: 0 0 8px 8px; }
+.stop-no {
+  position: absolute; left: 0; top: 4px; width: 44px; height: 44px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--ink); color: var(--on-ink);
+  font: 500 1.25rem/1 system-ui, sans-serif; box-shadow: 0 0 0 5px var(--paper);
+}
+.stop-find { --line: var(--yamanote); }
+.stop-pick { --line: var(--keikyu); }
+.stop-plan { --line: var(--shonan); }
+.stop-go { --line: #2b6fd6; }
+.words { max-width: 27em; }
+.words p { margin-top: 1.2em; color: var(--ink-soft); }
+.lines { display: flex; flex-wrap: wrap; gap: 8px; }
+.lines b { padding: .15em .65em; border-radius: 8px; font-weight: 600; font-size: 1rem; color: #111; }
+.jy { background: var(--yamanote); }
+.kk { background: var(--keikyu); }
+.lines .js { background: var(--shonan); color: #fff; }
+
+.stop-find .words { max-width: 36em; }
+.band { margin: 48px calc(var(--edge) * -1) 0 0; }
+.band img { width: 100%; height: min(72vh, 720px); object-fit: cover; object-position: 50% 40%; border-radius: 28px 0 0 28px; }
+.band .credit { margin-top: 12px; }
+
+.phones { display: flex; justify-content: center; align-items: flex-start; gap: 28px; }
+.phone { width: min(100%, 320px); border-radius: 22px; box-shadow: var(--shadow); outline: 1px solid var(--hairline); outline-offset: -1px; }
+@media (min-width: 961px) {
+  .stop:not(.stop-find) { display: grid; grid-template-columns: minmax(300px, 5fr) 7fr; gap: 56px; align-items: center; }
+  .stop:not(.stop-find) .words { align-self: start; position: sticky; top: 14vh; }
+  .phone { flex: 0 1 320px; min-width: 0; }
+  .phone-low { margin-top: 88px; }
+}
+
+.facts { padding: 100px var(--edge); background: var(--muted); }
+.facts dl { margin-top: 40px; }
+.facts dl div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr); gap: 8px 40px; padding: 20px 0; }
+.facts dt { font-weight: 600; }
+.facts dd { max-width: 38em; color: var(--ink-soft); }
+
+.end { padding: 120px 24px; background: var(--sea); text-align: center; }
+.end img { margin: 0 auto 32px; }
+.end p { max-width: 30em; margin: 1em auto 2em; }
+
+footer { padding: 48px var(--edge) 64px; font-size: .875rem; color: var(--ink-soft); }
+footer p + p { margin-top: .4em; }
+
+@media (max-width: 960px) {
+  .stop { padding-bottom: 104px; }
+  .phones { margin-top: 44px; }
+}
+
+/* On a phone the first screen is the app's own layout: map above, card below. */
+@media (max-width: 760px) {
+  :root { --rail: 52px; --edge: 20px; }
+  .hero { display: block; min-height: 0; background: none; }
+  .hero-map { position: static; }
+  .hero-map img { height: 56svh; object-position: 30% 50%; }
+  .hero-card { margin-top: -32px; padding: 28px 24px 8px; border-radius: 28px 28px 0 0; background: var(--paper); box-shadow: 0 -12px 32px rgb(0 0 0 / .07); }
+  .hero-sock { display: block; width: 48px; margin-bottom: 14px; }
+  h1 { font-size: 3.5rem; }
+  h2 { font-size: min(1.75rem, 6.1vw); }
+  .note { color: var(--ink-soft); }
+  .hero > .credit { position: static; padding: 12px 24px 0; background: none; box-shadow: none; }
+  .trip { padding-top: 80px; }
+  .walker { top: 80px; width: 32px; }
+  .walker img { width: 32px; margin-left: 0; }
+  .stop::before { left: 13px; width: 6px; }
+  .stop-no { width: 32px; height: 32px; font-size: 1rem; }
+  .band img { height: 60vh; }
+  /* Pictures side by side that can be swiped. */
+  .phones { justify-content: flex-start; gap: 14px; margin-right: calc(var(--edge) * -1); padding: 4px var(--edge) 40px 0; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; }
+  .phone { flex: 0 0 auto; width: 248px; border-radius: 20px; scroll-snap-align: start; }
+  .facts { padding-block: 72px; }
+  .facts dl div { grid-template-columns: 1fr; }
+  .end { padding-block: 88px; }
+}
+
+/* The walking sock steps from side to side while the page is scrolled. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll()) {
+    .walker img { animation: step 1s steps(2, jump-none) 60 alternate; animation-timeline: scroll(); }
+  }
+}
+@keyframes step { from { transform: rotate(-9deg); } to { transform: rotate(9deg) translateY(-3px); } }

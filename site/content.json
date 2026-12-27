@@ -1,0 +1,55 @@
+{
+  "page.title": "巡礼手帳：在地图上找到动画里的地方",
+  "page.description": "查动画巡礼地点、排路线、一路导航过去的 Android 应用。",
+
+  "hero.title": "巡礼手帳",
+  "hero.lead": "在地图上找到动漫取景地，\n妈妈再也不用担心重复规划路线麻烦的一批了。",
+  "hero.download": "下载 Android 版",
+  "hero.source": "在 GitHub 上看源码",
+  "hero.note": "免费无广告，Android 8.0 及以上",
+  "hero.caption": "骏河湾一带，《LoveLive! Sunshine!!》的巡礼地点",
+
+  "find.title": "每个彩点，\n都是虚拟与现实的交汇之地",
+  "find.text": "每个作品有单独的颜色标识，点开就能看到虚拟与现实的一次交汇。可以搜作品、地点和城市，也可以直接在地图上逛。",
+  "find.caption": "应用里的新宿",
+
+  "pick.title": "首先，先选择想去的地点",
+  "pick.text": "想去就加进行程，还支持多地点同时巡礼哦！",
+  "pick.more": "打开一部作品，同系列的地点也会一起显示，不用来回切换。妈妈再也不用担心我看点位看得眼花缭乱了！",
+
+  "plan.title": "信息非常的多，非常的醒目（笑）",
+  "plan.text": "示例：在这张图中，用户从新宿出发，去两个地点，坐四段车，2 小时 44 分。先后顺序会自动排好，也可以自己拖。",
+  "plan.more": "站台、进站口和途中每一站的时刻都在时间线上，带给你与Google Map相似的体验。\n当然，步行骑行和驾车也都可以哦。",
+
+  "go.title": "一站式地图，\n不需要在应用间\n手忙脚乱的切来切去",
+  "go.text": "转弯、换乘、下车都在应用里提醒，锁屏后也会继续。走偏了会重新规划，到了一处再带你去下一处。",
+  "go.more": "（其实这也算是打出差异化的一部分www，支持多地点公交地铁导航，再也不用焦头烂额查交通多绕路了www）",
+
+  "facts.title": "出发前想知道的",
+  "facts.cost.name": "要花钱吗",
+  "facts.cost.text": "不用，也不用注册或申请 Key。路线额度由所有人共用，用完时可以交给高德地图或 Google 地图继续带路。",
+  "facts.offline.name": "没网能用吗",
+  "facts.offline.text": "加载过的地点、保存好的行程和进度都能看。查新路线、看没打开过的地图需要联网。",
+  "facts.privacy.name": "会收集什么",
+  "facts.privacy.text": "不要邮箱、姓名和密码，行程只存在手机里。规划路线时，起终点坐标会发给路线服务。",
+  "facts.privacy.link": "完整的隐私说明",
+  "facts.own.name": "能用自己的服务器吗",
+  "facts.own.text": "可以。在设置里换成自己的 Key，或者自己搭的路线服务器。",
+  "facts.own.link": "怎么搭建",
+  "facts.update.name": "怎么更新",
+  "facts.update.text": "应用打开时会检查新版本，下载好以后点一下就能更新。",
+
+  "end.title": "穿好袜子，出发",
+  "end.text": "从 GitHub 下载最新的 APK",
+  "end.download": "下载 Android 版",
+
+  "footer.about": "巡礼手帳是第三方应用，和 Anitabi 官方没有隶属关系。以 GPL-3.0-or-later 许可证开源。",
+  "footer.credits": "巡礼地点和画面来自 Anitabi 与 Bangumi，动画画面的权利归各权利人所有。",
+  "footer.home": "作者的主页",
+
+  "link.download": "https://github.com/realMisakaMikoto/junrei_navi/releases/latest",
+  "link.source": "https://github.com/realMisakaMikoto/junrei_navi",
+  "link.privacy": "https://github.com/realMisakaMikoto/junrei_navi/blob/main/PRIVACY.md",
+  "link.selfhost": "https://github.com/realMisakaMikoto/junrei_navi/blob/main/docs/SELF_HOST.md",
+  "link.home": "https://afunnypersonlol0.site/"
+}

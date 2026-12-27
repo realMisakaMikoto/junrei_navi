@@ -1,0 +1,14 @@
+{
+  "name": "junrei-site",
+  "private": true,
+  "type": "module",
+  "description": "巡礼手帳的介绍页",
+  "scripts": {
+    "edit": "node site.mjs edit",
+    "build": "node site.mjs build",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@fontsource/lxgw-marker-gothic": "6.0.0"
+  }
+}
