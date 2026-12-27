@@ -44,7 +44,7 @@ object SettingsCopy {
     const val LOCATION_CHECK_COPY = "复制详情"
     const val LOCATION_CHECK_COPY_FAILED = "没能复制，可以长按详情来选中"
     const val LOCATION_CHECK_DETAILS = "详情"
-    const val LOCATION_CHECK_PRIVACY = "结果不含经纬度，只显示在这一页，不会上传"
+    const val LOCATION_CHECK_PRIVACY = "结果和最近 3 小时的定位记录都不含经纬度，不会上传"
     const val LOCATION_CHECK_NO_PERMISSION = "还没有定位权限，允许后接着检查"
     const val LOCATION_CHECK_REFUSED = "没有得到定位权限，请在系统设置里允许定位"
     const val LOCATION_CHECK_ALLOW = "允许定位"

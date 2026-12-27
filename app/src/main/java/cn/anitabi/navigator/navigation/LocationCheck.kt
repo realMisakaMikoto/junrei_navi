@@ -1,5 +1,7 @@
 package cn.anitabi.navigator.navigation
 
+import cn.anitabi.navigator.navigation.location.AmapAnswer
+import cn.anitabi.navigator.navigation.location.TraceMinute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -57,6 +59,8 @@ internal data class LocationCheckReport(
     val sources: List<LocationSourceCheck>,
     /** The location services beside the system's own; empty where the caller did not look. */
     val services: LocationServicesCheck? = null,
+    /** How the sources did in the last hours. */
+    val trace: List<TraceMinute> = emptyList(),
 )
 
 /** Whether AMap location may run and what it last said. No variant can hold a coordinate. */
@@ -72,8 +76,8 @@ internal sealed interface AmapLocationCheck {
     /** Agreed and wanted here, but the service could not be brought up on this phone. */
     data object StartFailed : AmapLocationCheck
 
-    /** Running; [errorCode] is AMap's code of the last answer, 0 for a position, null before the first. */
-    data class Running(val errorCode: Int?) : AmapLocationCheck
+    /** Running; [last] is what AMap answered last, null before the first time. */
+    data class Running(val last: AmapAnswer?) : AmapLocationCheck
 }
 
 internal data class LocationServicesCheck(val googleAvailable: Boolean, val amap: AmapLocationCheck)

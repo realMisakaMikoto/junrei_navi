@@ -50,8 +50,8 @@ import kotlinx.coroutines.launch
 /**
  * Asks every system location provider once and says what came back: one plain sentence, the one
  * thing that helps, then details to copy. The check starts when the page opens and is cancelled
- * when the page leaves. Nothing is logged, stored or sent; the result is only on this page and in
- * what the user copies.
+ * when the page leaves. The result is only on this page and in what the user copies. It ends with how
+ * the sources did in the last hours, which the phone keeps without any position.
  */
 @Composable
 internal fun LocationCheckScreen(
@@ -190,8 +190,11 @@ private fun rememberPlatformLocationCheck(): suspend () -> LocationCheckReport {
         {
             // Both at once: the system providers take up to twenty seconds, AMap up to ten.
             coroutineScope {
-                val services = async { (context as? AnitabiApplication)?.container?.liveLocation?.servicesCheck() }
-                AndroidLocationProvider(context).checkLocation().copy(services = services.await())
+                val live = (context as? AnitabiApplication)?.container?.liveLocation
+                // Read first: the check itself makes the sources answer once more.
+                val trace = live?.trace?.recent().orEmpty()
+                val services = async { live?.servicesCheck() }
+                AndroidLocationProvider(context).checkLocation().copy(services = services.await(), trace = trace)
             }
         }
     }
