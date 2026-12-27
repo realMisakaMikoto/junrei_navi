@@ -19,7 +19,7 @@ import kotlin.math.max
  * timetable tells nothing any more.
  */
 class NavigationEngine(
-    private val plan: TourPlan,
+    private var plan: TourPlan,
     initialProgress: NavigationProgress = NavigationProgress(tourId = plan.id),
     private var hasOldTimes: Boolean = false,
 ) {
@@ -310,6 +310,12 @@ class NavigationEngine(
         arrivedAt = before.arrivedAt
         stayedAt = before.stayedAt
         watchedRide = before.watchedRide?.takeIf { before.plan.legs[it.legIndex] == plan.legs.getOrNull(it.legIndex) }
+    }
+
+    /** Goes on by [newPlan], which leads the same way at other times. Everything seen so far still counts. */
+    fun takeNewTimes(newPlan: TourPlan) {
+        require(newPlan.legs.map { it.copy(transit = null) } == plan.legs.map { it.copy(transit = null) }) { "Only times may change" }
+        plan = newPlan
     }
 
     /** The next ride has left without the user, and no other could be found. Where they are on the way stays as it is. */

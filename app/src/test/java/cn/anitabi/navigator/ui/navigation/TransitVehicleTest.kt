@@ -72,13 +72,4 @@ class TransitVehicleTest {
         assertNull("nobody says how many", TransitLegDetails("BUS", stopCount = 0).rideLength())
         assertNull(TransitLegDetails("BUS").rideLength())
     }
-
-    @Test
-    fun `the stops that are only passed are headed once`() {
-        val passed = listOf("一站", "二站")
-        assertEquals("坐 3 站 · 途经", TransitLegDetails("BUS", stopCount = 3, intermediateStops = passed).stopsHeading())
-        assertEquals("坐 3 站", TransitLegDetails("BUS", stopCount = 3).stopsHeading())
-        assertEquals("途经", TransitLegDetails("BUS", intermediateStops = passed).stopsHeading())
-        assertNull("a name that is empty tells nothing", TransitLegDetails("BUS", intermediateStops = listOf("")).stopsHeading())
-    }
 }

@@ -19,6 +19,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,7 +36,7 @@ class PlannerFormattingTest {
     }
 
     @Test
-    fun `a ride without a timetable shows only how long it takes`() {
+    fun `a ride shows as much of its timetable as there is`() {
         val now = Instant.parse("2026-07-29T23:00:00Z")
         val timed = TransitLegDetails(
             vehicleMode = "TRAIN",
@@ -44,10 +45,10 @@ class PlannerFormattingTest {
             departureTimeZone = "Asia/Tokyo",
             arrivalTimeZone = "Asia/Tokyo",
         )
-        assertEquals("09:01 → 09:31 · 30 分", formatRideTime(timed, 1_800.0, now))
-        assertEquals("09:01 出发 · 30 分", formatRideTime(timed.copy(arrivalTime = null), 1_800.0, now))
-        assertEquals("09:31 到达 · 30 分", formatRideTime(timed.copy(departureTime = null), 1_800.0, now))
-        assertEquals("1 小时 30 分", formatRideTime(TransitLegDetails(vehicleMode = "SUBWAY"), 5_400.0, now))
+        assertEquals("09:01 → 09:31", timed.times(now).line())
+        assertEquals("09:01 出发", timed.copy(arrivalTime = null).times(now).line())
+        assertEquals("09:31 到达", timed.copy(departureTime = null).times(now).line())
+        assertNull(TransitLegDetails(vehicleMode = "SUBWAY").times(now).line())
     }
 
     @Test

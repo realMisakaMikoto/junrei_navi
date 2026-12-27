@@ -71,20 +71,11 @@ class TransitJourneyTest {
     }
 
     @Test
-    fun `a row can only be opened where it holds something back`() {
-        val oneTurn = fixtures.transitPlan(walk(100.0, 80.0, "向北走"), subway)
-        assertEquals(listOf(false, false), rows(oneTurn).map(JourneyRow::hasMore))
-        val twoTurns = fixtures.transitPlan(walk(100.0, 80.0, "向北走"), walk(120.0, 160.0, "在便利店左转"), subway)
-        assertEquals(listOf(true, false), rows(twoTurns).map(JourneyRow::hasMore))
-        val withPlatform = fixtures.ride(requireNotNull(subway.transit).copy(departurePlatform = "2"))
-        assertEquals(listOf(true), rows(fixtures.transitPlan(withPlatform)).map(JourneyRow::hasMore))
-    }
-
-    @Test
-    fun `long names of stops and a long direction are there without opening the row`() {
-        val far = TransitLegDetails("BUS", departureStop = "合成国际空港南航站楼前".repeat(3), arrivalStop = "合成新站前地下街入口".repeat(3))
-        val trip = fixtures.transitPlan(walk(100.0, 80.0, "沿合成大街向北走到第二个路口再右转".repeat(4)), fixtures.ride(far))
-        assertEquals(listOf(false, false), rows(trip).map(JourneyRow::hasMore))
+    fun `a ride says how long one waits for it at its stop`() {
+        val first = fixtures.ride(TransitLegDetails("BUS", arrivalTime = "2026-12-22T14:10:00+09:00"))
+        val second = fixtures.ride(TransitLegDetails("BUS", departureTime = "2026-12-22T14:25:00+09:00"))
+        val trip = fixtures.transitPlan(fixtures.walk(), first, fixtures.walk(1.0, 60.0), second, fixtures.walk(to = fixtures.a))
+        assertEquals(listOf(null, null, null, 14 * 60.0, null), rows(trip).map(JourneyRow::waitSeconds))
     }
 
     @Test
@@ -119,6 +110,8 @@ class TransitJourneyTest {
 
         assertEquals(listOf("前往 合成展望台", "前往 Stop B", "回到起点"), sections.map { it.title(trip) })
         assertEquals("the start is the first", listOf(1, 2, 3), sections.map(trip::placeOf))
+        assertEquals("each begins where the one before it ends", listOf("Start", "合成展望台", "Stop B"), sections.map { it.startName(trip) })
+        assertEquals(listOf("合成展望台", "Stop B", "起点"), sections.map { it.endName(trip) })
         assertEquals("步行到 合成展望台", sections[0].rows(trip).single().title)
         assertEquals("步行到 起点", sections[2].rows(trip).last().title)
     }

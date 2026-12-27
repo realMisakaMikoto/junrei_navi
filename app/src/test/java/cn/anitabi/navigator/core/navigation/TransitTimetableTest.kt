@@ -4,6 +4,7 @@ import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.RideStop
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
@@ -54,8 +55,12 @@ class TransitTimetableTest {
     fun `a ride that left without the user keeps its line and its stops, and none of its times`() {
         val ride = TransitLegDetails(
             vehicleMode = "SUBWAY", line = "2", arrivalStop = "North", departureTime = departure, arrivalTime = arrival, realtime = true,
+            scheduledDepartureTime = departure, scheduledArrivalTime = arrival, laterDepartures = listOf(arrival),
+            intermediateStops = listOf(RideStop("Middle", arrivalTime = departure, platform = "2")),
         )
-        val withoutTimes = TransitLegDetails(vehicleMode = "SUBWAY", line = "2", arrivalStop = "North")
+        val withoutTimes = TransitLegDetails(
+            vehicleMode = "SUBWAY", line = "2", arrivalStop = "North", intermediateStops = listOf(RideStop("Middle")),
+        )
 
         assertEquals(withoutTimes, ride.withTimesThatHold(hasOldTimes = true, departureMillis))
         assertEquals("it can still be caught", ride, ride.withTimesThatHold(hasOldTimes = true, departureMillis - 1))

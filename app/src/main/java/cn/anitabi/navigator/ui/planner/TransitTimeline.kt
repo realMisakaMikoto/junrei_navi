@@ -11,8 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,42 +26,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.TransitCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.StopMark
-import cn.anitabi.navigator.ui.design.TIMELINE_LINE
-import cn.anitabi.navigator.ui.design.TIMELINE_RAIL
 import cn.anitabi.navigator.ui.design.TextAction
 import cn.anitabi.navigator.ui.design.TimelineRow
 import cn.anitabi.navigator.ui.design.bleed
 import cn.anitabi.navigator.ui.design.hasSettledOn
-import cn.anitabi.navigator.ui.design.timelineScale
 import cn.anitabi.navigator.ui.navigation.LineBadge
-import cn.anitabi.navigator.ui.navigation.LinePaint
 import cn.anitabi.navigator.ui.navigation.TripPaints
 import cn.anitabi.navigator.ui.navigation.isRide
 import cn.anitabi.navigator.ui.navigation.picture
 import cn.anitabi.navigator.ui.navigation.rememberNow
-import cn.anitabi.navigator.ui.navigation.rideLength
 import cn.anitabi.navigator.ui.navigation.rideName
-import cn.anitabi.navigator.ui.navigation.towards
 import cn.anitabi.navigator.ui.navigation.vehicle
 import cn.anitabi.navigator.ui.navigation.wordBeside
 import cn.anitabi.navigator.ui.theme.NumericTextStyle
+import java.time.Instant
 
 /** With text this large the numbers of the summary sit two to a row. */
 private const val SUMMARY_LARGE_TEXT = 1.5f
@@ -100,29 +94,49 @@ internal fun TransitJourneySummary(plan: TourPlan, modifier: Modifier = Modifier
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(top = Space.m),
         )
-        if (rides.isNotEmpty()) SummaryRides(rides, rememberPaints(plan), Modifier.padding(top = Space.s))
+        if (rides.isNotEmpty()) SummaryWay(remember(plan.legs) { plan.wayInShort() }, rememberPaints(plan), Modifier.padding(top = Space.s))
     }
 }
 
-/** The rides in their order, each by the picture of its vehicle and its line. A long trip names only the first. */
+/**
+ * The way in short, as a row of signs: how long each walk and taxi takes, and the line of each ride.
+ * A long trip shows only its beginning.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SummaryRides(rides: List<TourLeg>, paints: TripPaints, modifier: Modifier = Modifier) {
+private fun SummaryWay(way: List<TourLeg>, paints: TripPaints, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
+    val shown = way.upToRide(SUMMARY_RIDES_SHOWN)
     FlowRow(
         modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-        horizontalArrangement = Arrangement.spacedBy(Space.m),
+        horizontalArrangement = Arrangement.spacedBy(Space.xxs),
         verticalArrangement = Arrangement.spacedBy(Space.xs),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        rides.take(SUMMARY_RIDES_SHOWN).forEach { ride ->
+        shown.forEachIndexed { index, leg ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                VehicleIcon(ride, tint = c.ink)
-                LineBadge(ride.rideName(), ride.transit?.let(paints::of), Modifier.padding(start = Space.xs))
+                if (index > 0) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(VEHICLE_ICON), c.inkFaint)
+                VehicleIcon(leg, tint = c.ink)
+                if (leg.isRide()) {
+                    LineBadge(leg.rideName(), leg.transit?.let(paints::of), Modifier.padding(start = Space.xxs))
+                } else {
+                    Text(
+                        CommonCopy.travelTime(leg.durationSeconds),
+                        color = c.ink,
+                        style = MaterialTheme.typography.bodyMedium.merge(NumericTextStyle),
+                    )
+                }
             }
         }
-        val more = rides.size - SUMMARY_RIDES_SHOWN
+        val more = way.count(TourLeg::isRide) - SUMMARY_RIDES_SHOWN
         if (more > 0) Text(TransitCopy.moreRides(more), color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
     }
+}
+
+/** These legs up to the ride with this [number], and all of them where there are no more rides. */
+private fun List<TourLeg>.upToRide(number: Int): List<TourLeg> {
+    val last = withIndex().filter { it.value.isRide() }.getOrNull(number - 1)?.index
+    return if (last == null || count(TourLeg::isRide) == number) this else take(last + 1)
 }
 
 /** The colours of the lines of this trip, the same as on its map. */
@@ -137,8 +151,8 @@ private fun VehicleIcon(leg: TourLeg, tint: Color, title: String = leg.rideName(
 }
 
 /**
- * The trip stop by stop on one line: each place to reach with its number, and under it the walks
- * and rides that lead there.
+ * The trip stop by stop on one line: each place to reach with its number, and under it the way there
+ * from the place before, with the time of every stop where the user gets on or off.
  */
 @Composable
 internal fun TransitJourneyTimeline(
@@ -147,77 +161,87 @@ internal fun TransitJourneyTimeline(
     modifier: Modifier = Modifier,
     firstNumber: Int = 1,
 ) {
-    val c = LocalAppColors.current
     val now = rememberNow()
     val paints = rememberPaints(plan)
     Column(modifier.fillMaxWidth()) {
         sections.forEachIndexed { index, section ->
             val rows = remember(plan, section) { section.rows(plan) }
-            TimelineRow(
-                number = firstNumber + plan.placeOf(section),
-                mark = StopMark.NEXT,
-                first = index == 0,
-                last = rows.isEmpty(),
-            ) {
-                Column(Modifier.weight(1f).padding(vertical = Space.s)) {
-                    Text(
-                        section.title(plan),
-                        color = c.ink,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        section.lengthInWords(),
-                        color = c.inkMuted,
-                        style = MaterialTheme.typography.bodyMedium.merge(NumericTextStyle),
-                    )
-                }
-            }
-            rows.forEachIndexed { number, row ->
-                TransitTimelineLegRow(
-                    row,
-                    paint = row.leg.transit?.let(paints::of),
-                    rideTime = row.leg.transit?.let { formatRideTime(it, row.leg.durationSeconds, now) },
-                    showConnector = !(index == sections.lastIndex && number == rows.lastIndex),
-                )
-            }
+            SectionHead(section, plan, number = firstNumber + plan.placeOf(section), isFirst = index == 0, isLast = rows.isEmpty())
+            SectionWay(section, rows, plan, paints, now, isLast = index == sections.lastIndex)
         }
     }
 }
 
-/** One walk or ride on the line; [rideTime] for a ride. [showConnector] is false for the last one, where the line ends. */
 @Composable
-private fun TransitTimelineLegRow(row: JourneyRow, paint: LinePaint?, rideTime: String?, showConnector: Boolean) {
+private fun SectionHead(section: TransitJourneySection, plan: TourPlan, number: Int, isFirst: Boolean, isLast: Boolean) {
+    val c = LocalAppColors.current
+    TimelineRow(number = number, mark = StopMark.NEXT, first = isFirst, last = isLast) {
+        Column(Modifier.weight(1f).padding(vertical = Space.s)) {
+            Text(
+                section.title(plan),
+                color = c.ink,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                section.lengthInWords(),
+                color = c.inkMuted,
+                style = MaterialTheme.typography.bodyMedium.merge(NumericTextStyle),
+            )
+        }
+    }
+}
+
+/** From where the user sets out to where they arrive. Without a timetable the head says all there is about both. */
+@Composable
+private fun SectionWay(
+    section: TransitJourneySection,
+    rows: List<JourneyRow>,
+    plan: TourPlan,
+    paints: TripPaints,
+    now: Instant,
+    isLast: Boolean,
+) {
+    val times = remember(section, now) { section.times(now) }
+    val plain = plainLine()
+    val afterSection = plain.takeUnless { isLast }
+    times.departure?.let { StopRow(section.startName(plan), it, above = plain, below = plain) }
+    rows.forEachIndexed { index, row ->
+        val below = if (index == rows.lastIndex && times.arrival == null) afterSection else plain
+        val ride = row.leg.transit
+        if (ride == null) {
+            WayRow(row, below)
+        } else {
+            val setting = RideSetting(row.leg.durationSeconds, row.waitSeconds)
+            RideRows(ride, now, paints.of(ride), above = plain, below, setting = setting)
+        }
+    }
+    times.arrival?.let { StopRow(section.endName(plan), it, above = plain, below = afterSection) }
+}
+
+/** A walk or a taxi on the line, or a ride of which nothing is known but that it is one. */
+@Composable
+private fun WayRow(row: JourneyRow, below: RailLine?) {
     val c = LocalAppColors.current
     // The timeline is one item of a list, and that forgets what has been scrolled out of sight.
     var expanded by rememberSaveable(row) { mutableStateOf(false) }
     // One line more moves the button too little to take it away from under the finger.
     val isMeant = hasSettledOn(expanded)
-    val line = c.hairline
-    // The same rail as the numbered stops above and below, which widens with large text.
-    val railWidth = TIMELINE_RAIL * timelineScale()
-    Row(
-        Modifier.fillMaxWidth().drawBehind {
-            val rail = railWidth.toPx() / 2
-            val x = if (layoutDirection == LayoutDirection.Rtl) size.width - rail else rail
-            val end = if (showConnector) size.height else LEG_ICON.toPx() / 2
-            drawLine(line, Offset(x, 0f), Offset(x, end), TIMELINE_LINE.toPx())
-        },
-        verticalAlignment = Alignment.Top,
-    ) {
-        Box(Modifier.width(railWidth), contentAlignment = Alignment.TopCenter) {
+    val hasMore = row.directions.size > 1
+    RailRow(
+        above = plainLine(), below, markDrop = LEG_ICON / 2,
+        mark = {
             Box(Modifier.size(LEG_ICON).background(c.surfaceMuted, CircleShape), contentAlignment = Alignment.Center) {
                 VehicleIcon(row.leg, tint = if (row.leg.mode == TravelMode.WALK) c.inkMuted else c.ink, title = row.title)
             }
-        }
-        Column(Modifier.weight(1f).padding(start = Space.m, top = Space.xxs, bottom = Space.l)) {
-            if (row.leg.isRide()) {
-                LineBadge(row.title, paint, style = MaterialTheme.typography.bodyLarge)
-            } else {
-                Text(row.title, color = c.ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            }
-            LegDetails(row, rideTime, expanded)
-            if (row.hasMore) {
+        },
+    ) {
+        Column(Modifier.fillMaxWidth().padding(top = Space.xxs, bottom = Space.m)) {
+            Text(row.title, color = c.ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            MutedLine(row.leg.lengthInWords())
+            // The turns of a longer walk are only worth their room when they are asked for.
+            if (expanded || !hasMore) row.directions.forEach { MutedLine(it) }
+            if (hasMore) {
                 TextAction(
                     if (expanded) TransitCopy.HIDE_DETAILS else TransitCopy.SHOW_DETAILS,
                     { if (isMeant) expanded = !expanded },
@@ -225,51 +249,6 @@ private fun TransitTimelineLegRow(row: JourneyRow, paint: LinePaint?, rideTime: 
                 )
             }
         }
-    }
-}
-
-/** What is known about a leg under its name: times, direction and stops of a ride, length of a walk. */
-@Composable
-private fun LegDetails(row: JourneyRow, rideTime: String?, expanded: Boolean) {
-    val transit = row.leg.transit
-    when {
-        transit != null -> {
-            rideTime?.let { LegLine(it) }
-            transit.towards()?.let { LegLine(it) }
-            row.stops?.let { LegLine(it) }
-            transit.rideLength()?.let { LegLine(it) }
-            if (expanded) {
-                transit.departurePlatform?.let { LegLine(TransitCopy.boardPlatform(it)) }
-                transit.arrivalPlatform?.let { LegLine(TransitCopy.alightPlatform(it)) }
-                transit.intermediateStops.takeIf { it.isNotEmpty() }?.let { LegLine(TransitCopy.passing(it.joinToString(" → "))) }
-            }
-            RideStatus(cancelled = transit.cancelled, realtime = transit.realtime)
-        }
-        else -> {
-            LegLine(row.leg.lengthInWords())
-            // The turns of a longer walk are only worth their room when they are asked for.
-            if (expanded || row.directions.size == 1) row.directions.forEach { LegLine(it) }
-        }
-    }
-}
-
-/** Never cut: at the end of the line with the stops stands the one to get off at. */
-@Composable
-private fun LegLine(text: String) {
-    Text(text, color = LocalAppColors.current.inkMuted, style = MaterialTheme.typography.bodyMedium)
-}
-
-@Composable
-private fun RideStatus(cancelled: Boolean, realtime: Boolean) {
-    val c = LocalAppColors.current
-    when {
-        cancelled -> Text(
-            TransitCopy.CANCELLED,
-            color = c.warning,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-        )
-        realtime -> Text(TransitCopy.REALTIME, color = c.ink, style = MaterialTheme.typography.labelMedium)
     }
 }
 

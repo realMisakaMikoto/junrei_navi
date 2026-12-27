@@ -8,6 +8,8 @@ import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
+import cn.anitabi.navigator.core.model.RideNotice
+import cn.anitabi.navigator.core.model.RideStop
 import cn.anitabi.navigator.data.auth.IdTokenProvider
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.ApiHttpClient
@@ -129,6 +131,32 @@ class RoutingProvidersTest {
         assertNull(transit.departurePlatform)
         assertTrue(transit.intermediateStops.isEmpty())
         assertTrue(journey.legs.all { it.source == GOOGLE_ROUTES_SOURCE })
+    }
+
+    @Test
+    fun `the stops, the delay and the notices of a ride come along`() = runBlocking {
+        val transit = """{"departureStop":"A","arrivalStop":"C","departureTime":"2026-07-29T00:03:00Z","scheduledDepartureTime":"2026-07-29T00:00:00Z",""" +
+            """"arrivalTime":"2026-07-29T00:17:00Z","scheduledArrivalTime":"2026-07-29T00:17:00Z","realtime":true,"lineShortName":"T","service":"快速",""" +
+            """"departurePlatform":"4","arrivalPlatform":" ","departureEntrance":"North","arrivalExit":"South","stopCount":2,""" +
+            """"stops":[{"name":"B","departureTime":"2026-07-29T00:10:00Z","platform":"2"},{"name":" "}],""" +
+            """"notices":[{"title":"Slow","text":"Slow today","updatedAt":"2026-07-28T23:00:00Z"}],"laterDepartures":["2026-07-29T00:18:00Z"]}"""
+        server.enqueue(
+            MockResponse().setBody(
+                """{"distanceMeters":5000,"durationSeconds":840,"legs":[{"distanceMeters":5000,"durationSeconds":840,"steps":[{"travelMode":"TRANSIT","distanceMeters":5000,"durationSeconds":840,"encodedPolyline":"_ulLnnqC_mqNvxq`@","transit":$transit}]}],"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"TEST_ONLY-v1"}""",
+            ),
+        )
+        val journey = BackendTransitJourneyProvider(api).journey(GeoPoint(38.5, -120.2), GeoPoint(43.252, -126.453), TransitJourneyQuery(departureTime = "2026-07-29T08:50:00+09:00"))
+        val ride = journey.legs.single().transit!!
+
+        assertEquals("快速", ride.service)
+        assertTrue(ride.realtime)
+        assertEquals("2026-07-29T00:00:00Z" to "2026-07-29T00:17:00Z", ride.scheduledDepartureTime to ride.scheduledArrivalTime)
+        assertEquals("4", ride.departurePlatform)
+        assertNull("an empty platform is none", ride.arrivalPlatform)
+        assertEquals("North" to "South", ride.departureEntrance to ride.arrivalExit)
+        assertEquals(listOf(RideStop("B", departureTime = "2026-07-29T00:10:00Z", platform = "2")), ride.intermediateStops)
+        assertEquals(listOf(RideNotice("Slow", "Slow today", "2026-07-28T23:00:00Z")), ride.notices)
+        assertEquals(listOf("2026-07-29T00:18:00Z"), ride.laterDepartures)
     }
 
     @Test

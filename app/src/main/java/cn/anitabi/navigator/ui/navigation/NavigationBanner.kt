@@ -3,15 +3,18 @@ package cn.anitabi.navigator.ui.navigation
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.navigation.Guidance
+import cn.anitabi.navigator.core.navigation.hasLeft
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.navigation.reroutingWords
 import cn.anitabi.navigator.navigation.withTimesThatHold
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.ui.planner.standing
 import cn.anitabi.navigator.ui.planner.times
 import java.time.Instant
 
@@ -118,7 +121,7 @@ private fun Guidance.turnInWords(): String = turn?.let(GuidanceCopy::turn) ?: Gu
 private fun transitBanner(plan: TourPlan, state: NavigationRuntimeState, now: Instant): NavigationBanner {
     val part = plan.legsToNextPlace(activeLegIndex(plan, state))
     val leg = part.firstOrNull() ?: return NavigationBanner(BannerSign.Wait, null, CommonCopy.LOADING)
-    if (!leg.isRide()) return walkBanner(plan, state, part)
+    if (!leg.isRide()) return walkBanner(plan, state, part, now)
     // Now and then a service only says that there is a ride. It is still not a walk.
     val ride = leg.transit?.withTimesThatHold(state, now)
     val departure = ride?.times(now)?.departure?.let(GuidanceCopy::departs)
@@ -126,18 +129,29 @@ private fun transitBanner(plan: TourPlan, state: NavigationRuntimeState, now: In
         sign = BannerSign.Ride(leg.vehicle()),
         figure = listOfNotNull(leg.rideName(), departure).joinToString(" · "),
         text = GuidanceCopy.ride(ride?.towards(), ride?.rideLength(), ride?.arrivalStop ?: NavigationCopy.ARRIVAL_STOP),
-        note = BannerNote(NavigationCopy.CANCELLED, isWarning = true).takeIf { ride?.cancelled == true },
+        note = ride?.let { if (it.cancelled) BannerNote(NavigationCopy.CANCELLED, isWarning = true) else it.trouble(now, isOnBoard = isOnBoard(it, now)) },
     )
 }
 
+/** Before it leaves only the departure counts, and from then on when it gets there. */
+private fun isOnBoard(ride: TransitLegDetails, now: Instant): Boolean = ride.hasLeft(now.toEpochMilli())
+
+/** What is wrong with a ride that runs: that it is late, and otherwise what the railway says about its line. */
+private fun TransitLegDetails.trouble(now: Instant, isOnBoard: Boolean): BannerNote? {
+    val words = standing(now, isOnBoard)?.takeIf { it.isTrouble }?.words ?: notices.firstOrNull()?.title
+    return words?.let { BannerNote(it, isWarning = true) }
+}
+
 /** On foot or by taxi to where the next thing begins. [part] is the way to the next place, from here on. */
-private fun walkBanner(plan: TourPlan, state: NavigationRuntimeState, part: List<TourLeg>): NavigationBanner {
+private fun walkBanner(plan: TourPlan, state: NavigationRuntimeState, part: List<TourLeg>, now: Instant): NavigationBanner {
     val goal = goalOf(plan, part)
     val meters = navigationGlance(plan, state)?.distanceMeters?.takeUnless { state.isLocationStale }
     val figure = meters?.let(CommonCopy::distance)
+    // Whoever hurries to a train wants to know that it is late.
+    val note = part.firstNotNullOfOrNull(TourLeg::transit)?.withTimesThatHold(state, now)?.trouble(now, isOnBoard = false)
     return if (part.first().mode == TravelMode.DRIVE) {
-        NavigationBanner(BannerSign.Taxi, figure, GuidanceCopy.taxiTo(goal))
+        NavigationBanner(BannerSign.Taxi, figure, GuidanceCopy.taxiTo(goal), note = note)
     } else {
-        NavigationBanner(BannerSign.Walk, figure, GuidanceCopy.walkTo(goal))
+        NavigationBanner(BannerSign.Walk, figure, GuidanceCopy.walkTo(goal), note = note)
     }
 }

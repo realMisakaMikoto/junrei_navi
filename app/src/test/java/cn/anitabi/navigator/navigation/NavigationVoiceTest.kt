@@ -38,6 +38,18 @@ class NavigationVoiceTest {
     }
 
     @Test
+    fun `news of a train do not make the voice repeat the way`() {
+        voice.speak("步行到 南站", "walk")
+        now += 60_000
+        voice.tell("合成线 晚点 5 分")
+        voice.speak("步行到 南站", "walk")
+        isOn = false
+        voice.tell("合成线停运")
+
+        assertEquals(listOf("步行到 南站", "+合成线 晚点 5 分"), speech.said)
+    }
+
+    @Test
     fun `a direction gives way to a newer one and to news`() {
         voice.speak("120 米后，右转", "turn")
         now += 1_000

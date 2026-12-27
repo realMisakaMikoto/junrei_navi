@@ -68,6 +68,14 @@ internal class NavigationVoice(
         if (isNews) lastNewsAtMillis = now
     }
 
+    /** Tells news from outside, as that a train is late. The hints of the way go on where they were. */
+    fun tell(news: String) {
+        if (!speech.isReady || !isOn()) return
+        speech.say(news, id = "navigation-news", afterwards = speech.isSpeaking)
+        lastSpokenAtMillis = clock()
+        lastNewsAtMillis = lastSpokenAtMillis
+    }
+
     /** Tells everything from the beginning: a trip starts, or it goes on by another road. */
     fun startOver() = hints.forget()
 

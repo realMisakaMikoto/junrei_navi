@@ -32,14 +32,6 @@ import org.junit.Test
 
 class NavigationFormattingTest {
     @Test
-    fun aRideShowsTheLocalTimeAtTheStopAndItsPlatform() {
-        assertEquals(listOf("10:41", "站台 3"), transitStopDetails("10:41", "3"))
-        assertEquals(listOf("当地时间 明天 10:41"), transitStopDetails("明天 10:41", null, isNamed = true))
-        assertEquals(listOf("站台 3"), transitStopDetails(null, "3", isNamed = true))
-        assertEquals(emptyList<String>(), transitStopDetails(null, null))
-    }
-
-    @Test
     fun aSavedTourWithoutItsRouteOpensTheRecoveryCardWithoutAMap() {
         val plan = plan(legs = emptyList())
         val state = running(plan, NavigationState.NAVIGATING).copy(isRunning = false)

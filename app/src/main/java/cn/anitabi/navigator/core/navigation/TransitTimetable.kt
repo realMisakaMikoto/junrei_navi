@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.core.navigation
 
+import cn.anitabi.navigator.core.model.RideStop
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TravelMode
@@ -26,7 +27,15 @@ internal fun TransitLegDetails.withTimesThatHold(hasOldTimes: Boolean, nowEpochM
     if (hasOldTimes && hasLeft(nowEpochMillis)) withoutTimes() else this
 
 /** This ride where nobody knows when it leaves and when it gets there. */
-internal fun TransitLegDetails.withoutTimes(): TransitLegDetails = copy(departureTime = null, arrivalTime = null, realtime = false)
+internal fun TransitLegDetails.withoutTimes(): TransitLegDetails = copy(
+    departureTime = null,
+    arrivalTime = null,
+    scheduledDepartureTime = null,
+    scheduledArrivalTime = null,
+    intermediateStops = intermediateStops.map { RideStop(it.name) },
+    laterDepartures = emptyList(),
+    realtime = false,
+)
 
 /**
  * When the ride after the leg at [legIndex] leaves, if that leg is a walk to a ride that has a

@@ -115,6 +115,21 @@ data class TourLeg(
     val destinationPointId: String? = null,
 )
 
+/** A stop where a ride only halts on its way. Its times are the expected ones, the planned ones stand beside them. */
+@Serializable
+data class RideStop(
+    val name: String,
+    val arrivalTime: String? = null,
+    val departureTime: String? = null,
+    val scheduledArrivalTime: String? = null,
+    val scheduledDepartureTime: String? = null,
+    val platform: String? = null,
+)
+
+/** What the railway says about its line at the moment, such as that a part of it does not run. */
+@Serializable
+data class RideNotice(val title: String, val text: String? = null, val updatedAt: String? = null)
+
 @Serializable
 data class TransitLegDetails(
     val vehicleMode: String,
@@ -123,16 +138,28 @@ data class TransitLegDetails(
     val lineColor: String? = null,
     val lineTextColor: String? = null,
     val direction: String? = null,
+    /** The kind of train, as 新快速: on the same line some stop where others do not. */
+    val service: String? = null,
     val departureStop: String? = null,
     val arrivalStop: String? = null,
     val stopCount: Int? = null,
     val departureTime: String? = null,
     val arrivalTime: String? = null,
+    /** By the timetable; [departureTime] and [arrivalTime] are when the ride is expected. */
+    val scheduledDepartureTime: String? = null,
+    val scheduledArrivalTime: String? = null,
     val departureTimeZone: String? = null,
     val arrivalTimeZone: String? = null,
     val departurePlatform: String? = null,
     val arrivalPlatform: String? = null,
-    val intermediateStops: List<String> = emptyList(),
+    /** The entrance to go in by, and the exit to come out of. */
+    val departureEntrance: String? = null,
+    val arrivalExit: String? = null,
+    val intermediateStops: List<RideStop> = emptyList(),
+    val notices: List<RideNotice> = emptyList(),
+    /** When the next rides of the same line leave, for somebody who misses this one. */
+    val laterDepartures: List<String> = emptyList(),
+    /** Somebody follows the ride on its way, so its times say whether it is late. */
     val realtime: Boolean = false,
     val cancelled: Boolean = false,
 )
