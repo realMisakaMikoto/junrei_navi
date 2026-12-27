@@ -251,56 +251,15 @@ curl -sS http://127.0.0.1:8789/v2/policy | diff - "$STATE/policy.before" && echo
 - 改 `compose.internal.yaml` 之后要用 `new_stack` 重建容器才生效。重建前先备份账本和这个文件，重建后核对健康检查、挂载和容器里的 `ANITABI_` 设置只变了预期的几项。
 - `scripts/amap-live-smoke.mjs` 可以实测高德四种出行方式、步行排序矩阵，以及公开算法与高德官方换算的差值（随海拔增大：低海拔城市超过 1 米、拉萨超过 10 米算失败；发给高德规划的点都用官方换算），并打印每项耗时。每跑一次会用掉 5 次路线、2 次距离测量、2 次逆地理编码和 7 次坐标转换，而且不记入本地账本。只在需要时运行。
 - 服务器在有人规划路线之后的几十秒内，会对高德保持最多 4 条空闲连接。要关掉，在 `compose.internal.yaml` 的 `environment` 里加 `ANITABI_AMAP_PRECONNECT: "0"`，再用 `new_stack` 重建容器。
-- Google 地图网页来源和排序估算各有一个开关，默认都关：在 `compose.v3.yaml` 的 `environment` 里加 `ANITABI_WEB_GOOGLE_ENABLED: "1"` 或 `ANITABI_MATRIX_ESTIMATE_ENABLED: "1"`，再用 `new_stack` 重建容器。打开网页来源之前，先在服务器上用新镜像运行 `scripts/web-live-smoke.mjs`，五项都要是 OK；报 `blocked` 就不要打开。日志里出现 `google_web_blocked` 表示 Google 要求验证或拒绝了请求，服务器会自己停用这个来源一段时间，不用处理；一直出现就把开关关掉。要回到原来的样子，去掉这两行再重建。
+- Google 地图的补充路线来源和排序估算各有一个开关，默认都关：在 `compose.v3.yaml` 的 `environment` 里加 `ANITABI_WEB_GOOGLE_ENABLED: "1"` 或 `ANITABI_MATRIX_ESTIMATE_ENABLED: "1"`，再用 `new_stack` 重建容器。打开补充路线来源之前，先在服务器上用新镜像运行 `scripts/web-live-smoke.mjs`，五项都要是 OK；报 `blocked` 就不要打开。日志里出现 `google_web_blocked` 表示 Google 要求验证或拒绝了请求，服务器会自己停用这个来源一段时间，不用处理；一直出现就把开关关掉。要回到原来的样子，去掉这两行再重建。
 - 记录提交、标签、备份文件名、切换时间和检查结果。不要记录服务器地址、坐标、密钥或响应正文。
 
 签名测试包在构建前会检查 `/v3/policy` 和 `/v3/health`。除了部署好 v3，还需要 App 版本不低于 0.4.0，并在 GitHub 里存入 `ANITABI_MAPBOX_PUBLIC_TOKEN`。
 
-## 六、百度地图网页来源（v0.5.7 起，默认关闭）
+## 六、路线规划体验优化（v0.5.7 起）
 
-从 v0.5.7 起，官方服务器的 v3 对带 `X-Anitabi-Baidu: 1` 的中国大陆路线请求先问百度地图网页所用的接口；百度未配置或已暂停、请求失败、超时，或者百度回答没有路线时，再由高德在剩余请求预算内兜底。它只在下面四个条件同时成立时生效：
+v0.5.7 起，官方服务器会为部分路线请求在多个地图路线服务之间切换，以提升路线规划的成功率与使用体验；路线实际来源会在应用内照实标注。用自己的 Key、自建服务器与旧版 App 的行为不变，既有接口形状与额度账本不变。
 
-- 是官方服务器，且 v3 正在提供；
-- 容器里设置了 `ANITABI_WEB_BAIDU_ENABLED=1`（默认 `0`，只有值恰好是 `"1"` 才打开）；
-- 请求带有新版 App 发来的 `X-Anitabi-Baidu: 1`；
-- 这一行程按地区应使用高德（`expectedProvider` 为 `AMAP`），出行方式为步行、骑行、驾车或市内公交。
-
-带有到达时间、车种或路线偏好等百度不支持条件的公交请求直接按原高德规则处理；路线矩阵和跨城公交不经过百度。用自己的 Key、自己的服务器和旧版 App 的行为不变。
-
-### 出站清单
-
-`backend/deploy/egress-hosts.json` 已加入 `map.baidu.com:443`。出站防火墙或代理要按这份清单放行这一个主机；清单本身不是防火墙，仍要在部署层实际执行。百度来源只发匿名 GET，不带项目密钥、账号或 Cookie，也不跟随重定向。
-
-### 打开开关
-
-先按第 6 步备份账本。然后在 `compose.v3.yaml` 的 `api.environment` 里加一行，再用 `new_stack` 重建容器：
-
-```yaml
-      ANITABI_WEB_BAIDU_ENABLED: "1"
-```
-
-```sh
-new_stack -p "$LIVE" up -d --no-build
-sleep 15
-curl -sS http://127.0.0.1:8789/v3/health; echo
-curl -sS http://127.0.0.1:8789/v3/policy; echo
-```
-
-为保持旧版合同与候选对比脚本兼容，`/v3/health` 和 `/v3/policy` 的响应形状不变，不增加 `baidu` 字段；开关是否打开只影响带 `X-Anitabi-Baidu: 1` 的路线请求。`/v3/route` 响应里的 `provider` 按实际来源为 `BAIDU`（百度回答）或 `AMAP`（高德回答，含兜底）。
-
-### 线上冒烟
-
-冒烟脚本在仓库根目录的 `scripts/baidu-live-smoke.mjs`，只直接查询 `map.baidu.com`，不经过项目接口，也不调用高德、不需要任何 Key。在服务器上（或任意能访问百度这台主机的机器上）的仓库根目录，先构建后端，再运行：
-
-```sh
-cd backend && npm run build && cd ..
-node scripts/baidu-live-smoke.mjs
-```
-
-它用北京的两个公共地点依次查询步行、骑行、驾车和公交各一次，每项打印距离、用时、步骤数和耗时；四项都通过时最后一行是 `Baidu live provider smoke: PASS`。这项冒烟只证明当时这台机器能连上并读懂百度网页接口；正式门槛和实测数据见 [百度网页路线可行性报告](../../docs/BAIDU_WEB_PROXY_FEASIBILITY_v0.5.4.md)。
-
-### 观察与回滚
-
-- 百度回答路线时日志只有 `baidu_road_used` 或 `baidu_transit_used` 事件，不含坐标，也不含百度返回的内容；回退到高德时不记录百度内容。百度要求验证或拒绝时记 `baidu_web_blocked`，服务器会自己停用这个来源一段时间，这期间带标记的请求直接按原高德规则处理；一直出现就把开关去掉。
-- 去掉开关重建容器即回到原样：从 `compose.v3.yaml` 删掉 `ANITABI_WEB_BAIDU_ENABLED` 一行（或改成 `"0"`），备份账本后执行 `new_stack -p "$LIVE" up -d --no-build`。进程不会创建百度来源，内存里的计数和停用状态随之清零，百度请求为零。也可以按第 8 步切回旧镜像。
-- 不要恢复或替换 SQLite；重建容器和切换镜像都不会改动账本里的额度记录。
+- 该优化由服务端控制，默认关闭；启用或关闭时，按第 6 步备份账本，再用 `new_stack -p "$LIVE" up -d --no-build` 重建容器使其生效。
+- 回滚到原状：关闭该优化并重建容器，或按第 8 步切回旧镜像。不要恢复或替换 SQLite。
+- 上线前在服务器上做一次常规冒烟，确认路线服务可达；只记录提交、备份文件名、切换时间和检查结果，不要记录服务器地址、坐标、密钥或响应正文。
