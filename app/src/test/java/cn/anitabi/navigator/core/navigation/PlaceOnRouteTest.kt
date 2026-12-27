@@ -14,6 +14,7 @@ import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.navigation.Town.at
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,6 +22,29 @@ import org.junit.Test
 /** Where on the route the user is taken to be, when it uses a street twice, its corners lie close together or somebody goes back. */
 class PlaceOnRouteTest {
     private val services = listOf(MapProvider.GOOGLE, MapProvider.AMAP)
+
+    @Test
+    fun `stopping on the date line midway along a street does not ask for another route`() = services.forEach { service ->
+        val guided = guidedAlong(service, emptyList(), GeoPoint(0.0, 179.999), GeoPoint(0.0, -179.999))
+        val middle = GeoPoint(0.0, 180.0)
+        guided.stand(middle, seconds = 15)
+        val update = guided.seenAt(middle)
+
+        assertFalse("$service", update.requestReroute)
+        assertNull("$service", update.progress.offRouteSinceEpochMillis)
+        assertEquals("$service", 111.2, update.remainingDistanceMeters, 0.1)
+    }
+
+    @Test
+    fun `a walker well off the street at the date line still needs another route`() = services.forEach { service ->
+        val guided = guidedAlong(service, emptyList(), GeoPoint(0.0, -179.999), GeoPoint(0.0, 179.999))
+        val beside = GeoPoint(0.0006, -180.0)
+        guided.stand(beside, seconds = 15)
+        val update = guided.seenAt(beside)
+
+        assertTrue("$service", update.requestReroute)
+        assertEquals("$service", 66.7, requireNotNull(update.routePosition).offsetMeters, 0.1)
+    }
 
     /** The street up to the turn back and the way back down it are one and the same line. */
     @Test
