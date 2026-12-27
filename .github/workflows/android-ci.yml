@@ -4,8 +4,7 @@ on:
   push:
     branches: [main]
     paths-ignore:
-      - "AGENT.md"
-      - "README.md"
+      - "**.md"
       - "docs/**"
       - ".github/workflows/release-smoke.yml"
   pull_request:
@@ -18,7 +17,52 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.areas.outputs.app }}
+      backend: ${{ steps.areas.outputs.backend }}
+      site: ${{ steps.areas.outputs.site }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # A pull request is checked out merged into its base, which is the first parent.
+          fetch-depth: 2
+      - name: Audit tracked source for credentials
+        run: bash .github/scripts/audit-source-secrets.sh
+      - name: Test which changes need which checks
+        run: python3 .github/scripts/test-changed-areas.py
+      - name: Find out what has to be tested
+        id: areas
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -o pipefail
+          if [ "$EVENT_NAME" = pull_request ]; then
+            git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD | bash .github/scripts/changed-areas.sh | tee -a "$GITHUB_OUTPUT"
+          else
+            # A later push cancels the run of the one before, so each has to test everything.
+            printf 'app=true\nbackend=true\nsite=true\n' | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  site:
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Test introduction page
+        working-directory: site
+        run: npm test
+
   backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -43,6 +87,8 @@ jobs:
         run: docker build --tag anitabi-api:ci .
 
   verify:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -55,8 +101,6 @@ jobs:
       - uses: android-actions/setup-android@v4
       - name: Install Android SDK 37
         run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
-      - name: Audit tracked source for credentials
-        run: bash .github/scripts/audit-source-secrets.sh
       - name: Test internal APK backend compatibility checks
         run: python3 scripts/check-backend-compatibility-test.py
       - name: Test Discovery artifact and measurement evidence guards
@@ -356,3 +400,22 @@ jobs:
           name: anitabi-emulator-smoke-${{ matrix.label }}
           path: smoke-output
           if-no-files-found: warn
+
+  # The one check to require for main: what a change does not need is skipped, and a skipped check has no result.
+  ci:
+    name: CI
+    if: always()
+    needs: [changes, site, backend, verify, emulator-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check that everything that had to run has passed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          test "$CHANGES" = success
+          for result in $RESULTS; do
+            case "$result" in success | skipped) ;; *) exit 1 ;; esac
+          done
