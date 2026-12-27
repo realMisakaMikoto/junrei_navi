@@ -127,7 +127,9 @@ export class TerritoryRegionClassifier implements RegionClassifier {
   classify(coordinate: Coordinate): TerritoryRegion | undefined {
     const region = this.classifyByPolygons(coordinate);
     if (region !== "OTHER") return region;
-    return this.isOffJapaneseCoast([coordinate.longitude, coordinate.latitude]) ? "JAPAN" : region;
+    const point: Position = [coordinate.longitude, coordinate.latitude];
+    if (this.isOffJapaneseCoast(point)) return "JAPAN";
+    return this.isOffMainlandCoast(point) ? "MAINLAND_CHINA" : region;
   }
 
   /**
@@ -140,6 +142,18 @@ export class TerritoryRegionClassifier implements RegionClassifier {
       feature.region === "JAPAN" && feature.hasCoastWithin(point, NEARSHORE_METERS)) &&
       !this.features.some((feature) =>
         feature.region !== "JAPAN" && feature.hasBoundsWithin(point, FOREIGN_TERRITORY_CLEARANCE_METERS));
+  }
+
+  /**
+   * The region data has no polygon for some islands close to the mainland, such as Gulangyu. Only the sea
+   * coast is widened: across a land border a place near the mainland is abroad. The app applies the same rule.
+   */
+  private isOffMainlandCoast(point: Position): boolean {
+    return MAINLAND_SEA_COAST.contains(point) &&
+      this.features.some((feature) =>
+        feature.region === "MAINLAND_CHINA" && feature.hasCoastWithin(point, MAINLAND_NEARSHORE_METERS)) &&
+      !this.features.some((feature) =>
+        feature.region !== "MAINLAND_CHINA" && feature.hasCoastWithin(point, MAINLAND_NEIGHBOUR_CLEARANCE_METERS));
   }
 
   private classifyByPolygons(coordinate: Coordinate): TerritoryRegion | undefined {
@@ -574,6 +588,11 @@ const METERS_PER_DEGREE = 111_320;
 const NEARSHORE_METERS = 5_000;
 /** The sea around the islands that only Chinese official maps may show must not become Japan. */
 const FOREIGN_TERRITORY_CLEARANCE_METERS = 50_000;
+const MAINLAND_NEARSHORE_METERS = 2_000;
+/** Keeps the waters of Hong Kong and Macao out of the mainland. */
+const MAINLAND_NEIGHBOUR_CLEARANCE_METERS = 5_000;
+/** From east of the Vietnamese border to west of the Korean one, and south of every land border in the north. */
+const MAINLAND_SEA_COAST = Bounds.enclosing([[108.2, 18], [123.9, 41]]);
 const MAX_POLYGONS = 10_000;
 const MAX_RINGS = 5_000;
 const MAX_POSITIONS_PER_RING = 1_000_000;

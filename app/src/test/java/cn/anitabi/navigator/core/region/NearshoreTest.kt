@@ -19,7 +19,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-class NearshoreJapanTest {
+class NearshoreTest {
     @Test
     fun `places off a coast match the vectors shared with the backend`() {
         val fixture = fixture()
@@ -67,7 +67,26 @@ class NearshoreJapanTest {
         assertEquals(TerritoryRegion.CHINA_OFFICIAL_MAP_ONLY, classifier.classify(GeoPoint(25.73, 123.55)))
         assertEquals(TerritoryRegion.OTHER, classifier.classify(GeoPoint(25.77, 123.44)))
         assertEquals(TerritoryRegion.OTHER, classifier.classify(GeoPoint(25.915, 123.682)))
-        assertEquals("sea off Xiamen", TerritoryRegion.OTHER, classifier.classify(GeoPoint(24.492758, 118.070923)))
+    }
+
+    @Test
+    fun `real islands off the mainland are told from its neighbours when the production regions are supplied`() {
+        val asset = productionAssetPath()
+        assumeTrue("Production region asset is not present in this checkout", asset != null)
+        val classifier = ApprovedTerritoryClassifier.load { Files.newInputStream(requireNotNull(asset)) }
+
+        val xiamenTrip = resolveJourneyProvider(
+            start = GeoPoint(24.48, 118.11),
+            destinations = listOf(GeoPoint(24.448388, 118.066476), GeoPoint(24.44212, 118.061848)),
+            mode = TravelMode.TRANSIT,
+            classify = classifier::classify,
+        )
+        assertEquals(MapProvider.AMAP, xiamenTrip.provider)
+        assertEquals("Everest, Nepal", TerritoryRegion.OTHER, classifier.classify(GeoPoint(27.988121, 86.924975)))
+        assertEquals("Yalu", TerritoryRegion.OTHER, classifier.classify(GeoPoint(40.197718, 124.531258)))
+        assertEquals("off Macao", TerritoryRegion.OTHER, classifier.classify(GeoPoint(22.170007, 113.547659)))
+        assertEquals("Victoria Harbour", TerritoryRegion.OTHER, classifier.classify(GeoPoint(22.293203, 114.171253)))
+        assertEquals("off Keelung", TerritoryRegion.OTHER, classifier.classify(GeoPoint(25.153781, 121.769756)))
     }
 
     private fun classifier(fixture: JsonObject) =

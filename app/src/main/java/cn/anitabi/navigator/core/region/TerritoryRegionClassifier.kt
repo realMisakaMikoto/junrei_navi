@@ -55,11 +55,18 @@ class ApprovedTerritoryClassifier private constructor(
 ) : TerritoryClassifier {
     private val japan = features.filter { it.region == TerritoryRegion.JAPAN }
     private val outsideJapan = features.filter { it.region != TerritoryRegion.JAPAN }
+    private val mainland = features.filter { it.region == TerritoryRegion.MAINLAND_CHINA }
+    private val outsideMainland = features.filter { it.region != TerritoryRegion.MAINLAND_CHINA }
 
     override fun classify(point: GeoPoint): TerritoryRegion? {
         val region = classifyByPolygons(point)
         if (region != TerritoryRegion.OTHER) return region
-        return if (isOffJapaneseCoast(TerritoryCoordinate(point.longitude, point.latitude))) TerritoryRegion.JAPAN else region
+        val coordinate = TerritoryCoordinate(point.longitude, point.latitude)
+        return when {
+            isOffJapaneseCoast(coordinate) -> TerritoryRegion.JAPAN
+            isOffMainlandCoast(coordinate) -> TerritoryRegion.MAINLAND_CHINA
+            else -> region
+        }
     }
 
     /**
@@ -70,6 +77,15 @@ class ApprovedTerritoryClassifier private constructor(
     private fun isOffJapaneseCoast(point: TerritoryCoordinate): Boolean =
         japan.any { it.hasCoastWithin(point, NEARSHORE_METERS) } &&
             outsideJapan.none { it.hasBoundsWithin(point, FOREIGN_TERRITORY_CLEARANCE_METERS) }
+
+    /**
+     * The region data has no polygon for some islands close to the mainland, such as Gulangyu. Only the sea coast is
+     * widened: across a land border a place near the mainland is abroad. The backend applies the same rule.
+     */
+    private fun isOffMainlandCoast(point: TerritoryCoordinate): Boolean =
+        MAINLAND_SEA_COAST.contains(point) &&
+            mainland.any { it.hasCoastWithin(point, MAINLAND_NEARSHORE_METERS) } &&
+            outsideMainland.none { it.hasCoastWithin(point, MAINLAND_NEIGHBOUR_CLEARANCE_METERS) }
 
     internal fun classifyByPolygons(point: GeoPoint): TerritoryRegion? {
         if (
@@ -609,5 +625,18 @@ private const val NEARSHORE_METERS = 5_000.0
 
 /** The sea around the islands that only Chinese official maps may show must not become Japan. */
 private const val FOREIGN_TERRITORY_CLEARANCE_METERS = 50_000.0
+
+private const val MAINLAND_NEARSHORE_METERS = 2_000.0
+
+/** Keeps the waters of Hong Kong and Macao out of the mainland. */
+private const val MAINLAND_NEIGHBOUR_CLEARANCE_METERS = 5_000.0
+
+/** From east of the Vietnamese border to west of the Korean one, and south of every land border in the north. */
+private val MAINLAND_SEA_COAST = TerritoryBounds(
+    minimumLongitude = 108.2,
+    minimumLatitude = 18.0,
+    maximumLongitude = 123.9,
+    maximumLatitude = 41.0,
+)
 
 private const val EPSILON = 1e-10

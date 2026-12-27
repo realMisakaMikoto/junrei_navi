@@ -38,7 +38,7 @@ v0.2.5 的 Android 与后端必须从同一份经授权、经审核的 WGS84 数
 - `CHINA_TAIWAN`
 - `JAPAN`
 
-未进入上述任何多边形的确定点为 `OTHER`，日本近岸的点除外，见[日本近岸](#日本近岸)。feature 的 `geometry` 只允许 GeoJSON `Polygon` 或 `MultiPolygon`；坐标顺序为 `[longitude, latitude]`，坐标系固定为 WGS84。环必须闭合、至少有三个不同顶点且面积非零；孔洞使用 GeoJSON 环顺序表达。
+未进入上述任何多边形的确定点为 `OTHER`，日本和大陆近岸的点除外，见[日本近岸](#日本近岸)和[大陆近岸](#大陆近岸)。feature 的 `geometry` 只允许 GeoJSON `Polygon` 或 `MultiPolygon`；坐标顺序为 `[longitude, latitude]`，坐标系固定为 WGS84。环必须闭合、至少有三个不同顶点且面积非零；孔洞使用 GeoJSON 环顺序表达。
 
 每个 feature 使用紧凑对象 `{ "region": "...", "geometry": { ... } }`。它不是完整 GeoJSON `Feature`，没有 `properties` 或额外的 `type: "Feature"` 包装。
 
@@ -68,9 +68,19 @@ Android 与后端必须独立复算校验值，并分别验证 schema、元数�
 - 距任一日本多边形的边界（含孔洞）不超过 5,000 米；
 - 距其他任何地区每个多边形的外接矩形都超过 50,000 米。
 
-第二条使 `CHINA_OFFICIAL_MAP_ONLY` 等区域周围的海面保持原来的判定。这条规则只会把 `OTHER` 变成 `JAPAN`：落在多边形内、边界上或同时命中两个地区的点，结果都不变；中国各地区的边界没有容差。
+第二条使 `CHINA_OFFICIAL_MAP_ONLY` 等区域周围的海面保持原来的判定。这条规则只会把 `OTHER` 变成 `JAPAN`：落在多边形内、边界上或同时命中两个地区的点，结果都不变。
 
 距离按该点所在纬度的平面近似计算，每度 111,320 米。Android 与后端使用相同的数值和算法，共用 `app/src/test/resources/region/nearshore_TEST_ONLY.json` 核对。这是判定规则，不改动数据文件，`regionDataVersion` 因而不变。修改规则时先部署后端，再发布 App：新 App 配旧后端时，同时含有近岸点和陆上点的公交路段会被后端以 `MIXED_TRANSIT_REGIONS` 拒绝。
+
+## 大陆近岸
+
+数据缺少鼓浪屿等离岸很近的岛，岸边的栈桥也可能落在多边形之外。日本近岸规则没有改判的 `OTHER` 点，同时满足下面三条时改判为 `MAINLAND_CHINA`：
+
+- 在东经 108.2–123.9 度、北纬 18–41 度之内。大陆与邻国的陆地边界都在这个范围之外，边界另一侧的点不受影响；
+- 距任一大陆多边形的边界不超过 2,000 米；
+- 距其他任何地区多边形的边界都超过 5,000 米，香港、澳门周围的水域因此保持原判。
+
+这条规则同样只会改变 `OTHER`，距离算法、共用点位和部署顺序与日本近岸相同。
 
 ## 更新流程
 
