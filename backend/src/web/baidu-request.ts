@@ -22,6 +22,9 @@ const ALLOWED_CONTENT_TYPES = new Set([
   "application/x-javascript",
   "application/json",
 ]);
+/** A city bus answer (`type` 14) with this error says that there is no public transport. */
+const TRANSIT_ANSWER_TYPE = 14;
+const NO_TRANSIT_ERROR = 6;
 const VERIFICATION_PAGE = /百度安全验证|安全验证|验证码|wappass|captcha|jigsaw|vcode|verify/i;
 
 export type BaiduEnvelope = Readonly<{
@@ -142,6 +145,7 @@ export function parseBaiduEnvelope(text: string): BaiduEnvelope {
   }
   if (result["type"] === undefined || result["type"] === null) throw new SourceFault("changed");
   const error = result["error"];
+  if (result["type"] === TRANSIT_ANSWER_TYPE && Number(error) === NO_TRANSIT_ERROR) throw new ApiError("NO_ROUTE");
   if (error !== undefined && error !== 0 && error !== "0") throw new SourceFault("changed");
   return { result, content: parsed["content"], currentCity: parsed["current_city"] };
 }

@@ -229,13 +229,54 @@ test("every real road GET counts against the guard rate and daily/device quotas"
   assert.equal(quota.calls.length, 2, "the next real GET is refused before fetch");
 
   const device = createClient(byMode, {
-    limits: { ...BAIDU_WEB_LIMITS, startsPerSecond: 1_000, deviceDaily: 1 },
+    limits: { ...BAIDU_WEB_LIMITS, startsPerSecond: 1_000, deviceDaily: 3 },
   });
+  await device.client.road(request, { ...CALL, device: "device-a" });
   await assert.rejects(
     device.client.road(request, { ...CALL, device: "device-a" }),
     hasCode("QUOTA_EXHAUSTED"),
   );
-  assert.equal(device.calls.length, 1, "the second GET of one logical request counts separately");
+  assert.equal(device.calls.length, 2, "every GET counts, and a trip that cannot be finished is not begun");
+});
+
+test("a trip with too many places for its time is refused before anything is asked", async () => {
+  const places = (count: number) => Array.from({ length: count }, (_, index) => index % 2 === 0 ? ORIGIN : DESTINATION);
+  for (const count of [8, 12]) {
+    const { client, calls, guard, troubles } = createClient(byMode, { limits: BAIDU_WEB_LIMITS });
+    await assert.rejects(
+      client.road({ mode: "WALK", locations: places(count) }, CALL),
+      hasCode("UPSTREAM_UNAVAILABLE"),
+    );
+    assert.equal(calls.length, 0);
+    assert.equal(guard.available, true);
+    assert.deepEqual(troubles, []);
+  }
+  const { client, calls } = createClient(byMode, { limits: BAIDU_WEB_LIMITS });
+  const route = await client.road({ mode: "WALK", locations: places(7) }, CALL);
+  assert.equal(route.legs.length, 6);
+  assert.equal(calls.length, 6);
+});
+
+test("routes that can no longer be read pause the source, although their envelope is fine", async () => {
+  const altered = structuredClone(walkFixture);
+  altered.content.routes[0].legs[0].distance = "5076";
+  let isChanged = true;
+  const { client, calls, troubles } = createClient(() => jsonAnswer(isChanged ? altered : walkFixture));
+  const request = { mode: "WALK" as const, locations: [ORIGIN, DESTINATION] };
+  const ask = () => client.road(request, CALL);
+  await assert.rejects(ask(), hasCode("UPSTREAM_UNAVAILABLE"));
+  await assert.rejects(ask(), hasCode("UPSTREAM_UNAVAILABLE"));
+  isChanged = false;
+  await ask();
+  isChanged = true;
+  await assert.rejects(ask(), hasCode("UPSTREAM_UNAVAILABLE"));
+  await assert.rejects(ask(), hasCode("UPSTREAM_UNAVAILABLE"));
+  assert.equal(client.available, true, "a good route in between starts the count over");
+  await assert.rejects(ask(), hasCode("UPSTREAM_UNAVAILABLE"));
+  assert.equal(client.available, false);
+  assert.deepEqual(troubles, ["changed", "changed", "changed", "changed", "changed", "paused"]);
+  await assert.rejects(ask(), hasCode("UPSTREAM_UNAVAILABLE"));
+  assert.equal(calls.length, 6, "nothing is asked during the pause");
 });
 
 test("a concurrent block stops the next internal GET before it is sent", async () => {

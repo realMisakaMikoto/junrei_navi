@@ -469,9 +469,10 @@ function transitDetails(
 ): NormalizedTransitDetails {
   const color = [line?.lineColor, ride.lineColor]
     .find((value): value is string => value !== undefined && HEX_COLOR.test(value));
-  const firstDeparture = [line?.startTime, ride.startTime]
+  // The ride has the times of the stop to get on at, the line only those of where it begins.
+  const firstDeparture = [ride.startTime, line?.startTime]
     .find((value): value is string => value !== undefined && CLOCK.test(value));
-  const lastDeparture = [line?.endTime, ride.endTime]
+  const lastDeparture = [ride.endTime, line?.endTime]
     .find((value): value is string => value !== undefined && CLOCK.test(value));
   const stopsOnTheWay = intermediateStops(ride, line);
   const headsign = ride.lastStation ?? line?.stations.at(-1)?.name;
