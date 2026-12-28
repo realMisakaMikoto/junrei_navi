@@ -6,15 +6,15 @@
 
 ## 下载
 
-- [v0.5.8](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.8)（当前版本）在导航候车卡上显示车来了预计到站时间，支持官方服务器上高德、百度规划的中国大陆公交段。也改进了长距离路线规划和巡礼点加载。
+- [v0.5.9](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.9)（当前版本）更新公交路线时间线和发车时刻表。应用内四种出行模式都支持偏航重算，赶不上车时优先查找原线路可衔接的下一班。
 - [历史版本](https://github.com/realMisakaMikoto/junrei_navi/releases)
 - 支持 Android 8.0（API 26）及以上，需要 OpenGL ES 3.0。
 
-下载 `anitabi-v0.5.8.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.5.8 (28)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会在应用里重新规划路线。
+下载 `anitabi-v0.5.9.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.5.9 (29)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会在应用里重新规划路线。
 
 从 v0.4.2 起，应用打开时会自己检查 GitHub 上的新版本，下载并核对无误后交给系统安装，你只需在系统弹窗里点“更新”（第一次还要允许本应用安装应用）。已经装了 v0.4.2 或更高版本的手机会自己更新到这一版。v0.4.1 及更早的版本没有这个功能，需要像上面这样手动安装一次。
 
-变化与已知限制见 [v0.5.8](docs/RELEASE_NOTES_v0.5.8.md)、[v0.5.7](docs/RELEASE_NOTES_v0.5.7.md)、[v0.5.6](docs/RELEASE_NOTES_v0.5.6.md)、[v0.5.5](docs/RELEASE_NOTES_v0.5.5.md)、[v0.5.4](docs/RELEASE_NOTES_v0.5.4.md)、[v0.5.3](docs/RELEASE_NOTES_v0.5.3.md)、[v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
+变化与已知限制见 [v0.5.9](docs/RELEASE_NOTES_v0.5.9.md)、[v0.5.8](docs/RELEASE_NOTES_v0.5.8.md)、[v0.5.7](docs/RELEASE_NOTES_v0.5.7.md)、[v0.5.6](docs/RELEASE_NOTES_v0.5.6.md)、[v0.5.5](docs/RELEASE_NOTES_v0.5.5.md)、[v0.5.4](docs/RELEASE_NOTES_v0.5.4.md)、[v0.5.3](docs/RELEASE_NOTES_v0.5.3.md)、[v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
 
 ## 地图和导航
 
@@ -91,7 +91,7 @@ Android 和官方后端用同一版本的地区数据判断，判不了区、数
 - Transitous：免费服务，后端自限每日 2,000 次查询，所有用户共享。
 - 路线规划优化：官方服务器可能为部分路线请求额外使用其他地图路线服务，不用填 Key；这些请求不占用上面几家的额度，结果不保存、不缓存，也不进入排序矩阵；改用原有地图服务时仍按上面的规则计额度。
 
-一次多点行程可能吃掉多次调用：含起点共 12 个点的步行行程要 11 次高德距离测量和 11 次路线调用，多段公交每段也各算一次路线，国内同一个城市里的公交每段算两次，另一次用来查线路通知。导航中偏离路线后的重算同样消耗路线额度。额度有限，不承诺不限量或长期可用。
+一次多点行程可能吃掉多次调用：含起点共 12 个点的步行行程要 11 次高德距离测量和 11 次路线调用，多段公交每段也各算一次路线，国内同一个城市里的公交每段算两次，另一次用来查线路通知。偏航重算、误车后查找可衔接班次及手动补查时刻表同样消耗路线额度。额度有限，不承诺不限量或长期可用。
 
 底图瓦片由应用直接向 Mapbox 请求，不经过后端，也不占上面的路线额度。
 

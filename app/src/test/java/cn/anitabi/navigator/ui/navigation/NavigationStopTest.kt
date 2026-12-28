@@ -66,6 +66,7 @@ class NavigationStopTest {
         assertEquals(PanelDetent.HALF, defaultDetent(NavigationKind.ROAD, isRunning = false))
         assertEquals(PanelDetent.HALF, defaultDetent(NavigationKind.AT_STOP, isRunning = true))
         assertEquals(PanelDetent.HALF, defaultDetent(NavigationKind.TRANSIT, isRunning = true))
+        assertEquals(PanelDetent.HALF, defaultDetent(NavigationKind.TRANSIT, isRunning = false))
     }
 
     @Test

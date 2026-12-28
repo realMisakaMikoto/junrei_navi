@@ -930,6 +930,85 @@ class NavigationEngineTest {
         }
     }
 
+    @Test
+    fun `all four modes reroute on a sustained detour but not a brief positioning error`() {
+        val away = GeoPoint(0.001, 0.003)
+        for (mode in TravelMode.entries) {
+            val base = planWithTwoStops(0)
+            val trip = base.copy(mode = mode, legs = base.legs.map {
+                it.copy(mode = if (mode == TravelMode.TRANSIT) TravelMode.WALK else mode)
+            })
+            val engine = NavigationEngine(trip)
+            engine.start()
+            assertFalse(engine.onLocation(away, 0).requestReroute)
+            assertFalse(engine.onLocation(trip.legs.first().from, 5_000).requestReroute)
+            assertFalse(engine.onLocation(away, 10_000).requestReroute)
+            assertTrue(mode.name, engine.onLocation(away, 25_000).requestReroute)
+            assertFalse(engine.onLocation(away, 30_000).requestReroute)
+        }
+    }
+
+    @Test
+    fun `a train detour needs a precise stop away from the track before routing on foot`() {
+        val line = List(12) { GeoPoint(it * 0.001, 0.0) }
+        val train = leg(line.first(), line.last(), null).copy(
+            geometry = line, transit = TransitLegDetails("TRAIN"), mode = TravelMode.TRANSIT,
+        )
+        val engine = NavigationEngine(plan(emptyList(), listOf(train), 0))
+        engine.start()
+        val away = GeoPoint(0.004, 0.005)
+        assertFalse(engine.onLocation(away, 0).requestReroute)
+        assertFalse(engine.onLocation(GeoPoint(0.005, 0.005), 16_000).requestReroute)
+        assertFalse(engine.onLocation(away, 30_000, 300.0).requestReroute)
+        assertFalse(engine.onLocation(away, 40_000).requestReroute)
+        assertFalse(engine.onLocation(away, 55_000).requestReroute)
+        assertTrue(engine.onLocation(away, 70_000).requestReroute)
+    }
+
+    @Test
+    fun `delayed bus clears the pending missed connection`() {
+        val walk = leg(GeoPoint(0.0, 0.0), GeoPoint(0.01, 0.0), null).copy(distanceMeters = 1100.0, durationSeconds = 900.0)
+        val ride = leg(walk.to, GeoPoint(0.1, 0.0), "a").copy(
+            mode = TravelMode.TRANSIT, transit = TransitLegDetails("BUS", departureTime = "2026-01-01T10:03:00Z"),
+        )
+        val trip = plan(listOf(point("a", 0.1)), listOf(walk, ride), 0).copy(mode = TravelMode.TRANSIT)
+        val now = Instant.parse("2026-01-01T10:00:00Z").toEpochMilli()
+        val engine = NavigationEngine(trip)
+        engine.start()
+        val update = engine.onLocation(walk.from, now)
+        val risk = ConnectionRisk()
+        assertNull(risk.check(trip, update, now))
+        assertTrue(risk.warning)
+        val delayed = ride.copy(transit = ride.transit!!.copy(departureTime = "2026-01-01T10:30:00Z", realtime = true))
+        assertNull(risk.check(trip.copy(legs = listOf(walk, delayed)), update, now + 15_000))
+        assertFalse(risk.warning)
+        assertNull(risk.check(trip, update, now + 20_000))
+        assertEquals(ride.transit, risk.check(trip, update, now + 35_000)?.ride)
+        assertNull(risk.check(trip, update.copy(boarding = Boarding.ABOARD), now + 36_000))
+        assertNull(risk.check(trip, update.copy(isLocationLost = true), now + 37_000))
+    }
+
+    @Test
+    fun `replanning a missed transfer begins at the interchange and keeps the current train`() {
+        val now = Instant.parse("2026-01-01T10:00:00Z").toEpochMilli()
+        val current = leg(GeoPoint(0.0, 0.0), GeoPoint(0.2, 0.0), null).copy(
+            mode = TravelMode.TRANSIT, transit = TransitLegDetails("TRAIN", arrivalTime = "2026-01-01T10:10:00Z"),
+        )
+        val walk = leg(current.to, GeoPoint(0.201, 0.0), null).copy(durationSeconds = 240.0)
+        val next = leg(walk.to, GeoPoint(0.3, 0.0), "a").copy(
+            mode = TravelMode.TRANSIT, transit = TransitLegDetails("BUS", departureTime = "2026-01-01T10:11:00Z"),
+        )
+        val trip = plan(listOf(point("a", 0.3)), listOf(current, walk, next), 0)
+        val update = NavigationEngine(trip).start().copy(boarding = Boarding.ABOARD)
+        val risk = ConnectionRisk()
+        assertNull(risk.check(trip, update, now))
+        val change = requireNotNull(risk.check(trip, update, now + 15_000))
+        assertEquals(current, change.keepRide)
+        assertEquals(current.to, change.origin)
+        assertEquals(now + 600_000, change.startMillis)
+        assertEquals(next.transit, change.ride)
+    }
+
     private fun planWithTwoStops(dwellMinutes: Int): TourPlan {
         val start = GeoPoint(0.0, 0.0)
         val first = point("a", 0.001)

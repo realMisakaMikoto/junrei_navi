@@ -11,11 +11,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -38,6 +43,7 @@ import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.design.Figure
 import cn.anitabi.navigator.ui.design.IconAction
 import cn.anitabi.navigator.ui.design.InkButton
+import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.SheetHeader
@@ -70,6 +76,13 @@ private fun rememberTimed(plan: TourPlan, zoneId: String): TourPlan =
 
 @Composable
 private fun PreviewHeader(plan: TourPlan, onClose: () -> Unit) {
+    if (plan.shownMode == TravelMode.TRANSIT && plan.externalMap == null) {
+        Row(Modifier.fillMaxWidth().padding(bottom = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+            TransitStrip(plan, Modifier.weight(1f))
+            IconAction(Icons.Rounded.Close, CommonCopy.BACK, onClose, Modifier.testTag(TestTags.SHEET_CLOSE))
+        }
+        return
+    }
     val hasEstimate = plan.externalMap == null && plannerTransitPresentation(plan.mode).showRouteEstimateSummary
     val distance = plan.legs.sumOf { it.distanceMeters }
     val details = listOfNotNull(
@@ -140,10 +153,11 @@ internal fun RoutePreviewDetails(state: PlannerUiState, plan: TourPlan, actions:
                 TransitJourneyTimeline(
                     transitSections,
                     plan,
-                    rowMotion().padding(top = Space.l),
+                    rowMotion().padding(top = Space.xs),
                     firstNumber = firstStopNumber(plan, state.completedPointIds),
                 )
             }
+            item(key = "preview:breakdown") { TransitBreakdown(plan) }
         }
         item(key = "preview:order") { SectionTitle(if (canReorder) PreviewCopy.ORDER else NavigationCopy.STOPS, rowMotion()) }
         if (state.isSavedTrip) {
@@ -182,6 +196,20 @@ private fun PreviewAction(state: PlannerUiState, plan: TourPlan, actions: Planne
             overLabel != null -> InkButton(overLabel, onClick = {}, modifier = wide, enabled = false)
             state.orderChanged -> InkButton(PreviewCopy.REGENERATE, actions.onApplyOrder, wide, icon = Icons.Rounded.Route)
             missed != null -> InkButton(PreviewCopy.GENERATE_AGAIN, { if (isMeant) actions.onGenerateAgain() }, wide, icon = Icons.Rounded.Route)
+            plan.shownMode == TravelMode.TRANSIT && plan.externalMap == null -> {
+                val c = LocalAppColors.current
+                Row(wide, verticalAlignment = Alignment.CenterVertically) {
+                    val fill = if (c.isDark) Color(0xFF86DAD5) else Color(0xFF006B67)
+                    CompositionLocalProvider(LocalAppColors provides c.copy(ink = fill, onInk = c.surface)) {
+                        InkButton(PreviewCopy.START, { if (isMeant) actions.onStartNavigation() },
+                            Modifier.weight(1f), icon = Icons.Rounded.Navigation)
+                    }
+                    Column(Modifier.weight(1f).padding(start = Space.m), horizontalAlignment = Alignment.End) {
+                        Text(CommonCopy.duration(plan.wayMinutes()), color = c.ink, style = MaterialTheme.typography.titleMedium)
+                        plan.times(now).arrival?.let { MutedLine("预计 $it 到达") }
+                    }
+                }
+            }
             else -> InkButton(PreviewCopy.START, { if (isMeant) actions.onStartNavigation() }, wide)
         }
     }

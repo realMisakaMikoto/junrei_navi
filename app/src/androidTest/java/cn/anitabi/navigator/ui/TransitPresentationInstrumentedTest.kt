@@ -17,8 +17,10 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -151,6 +153,21 @@ class TransitPresentationInstrumentedTest {
         inPreview("Synthetic arrival").assertTextContains(TransitCopy.roughly("10:50"))
         inPreview(LENGTH, substring = true).performClick()
         inPreview("Synthetic transfer").assertTextContains(TransitCopy.roughly("10:40"))
+    }
+
+    @Test
+    fun departureBoardIsReadOnlyAndKeepsExpandedStops() {
+        composeRule.setContent { AnitabiTheme { Preview(plan(MapProvider.GOOGLE).withRide { lateRide(it) }) } }
+        inPreview(LENGTH, substring = true).performClick()
+        inPreview("Synthetic transfer").assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.ROUTE_PREVIEW_DETAILS).captureFrontendReview("transit-expanded")
+        inPreview("发车时刻表").performClick()
+        composeRule.onNode(isDialog()).captureFrontendReview("transit-departures", nativeWindow = true)
+        composeRule.onNodeWithText("已知班次", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("08:52").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(CommonCopy.BACK).performClick()
+        inPreview("Synthetic transfer").assertTextContains("08:50")
+        inPreview("Synthetic departure").assertTextContains("08:42", substring = true)
     }
 
     /** Turning the phone and scrolling the timeline out of sight both take it apart. */

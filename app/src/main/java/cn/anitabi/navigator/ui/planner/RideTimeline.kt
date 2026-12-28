@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.planner
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +30,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -42,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.RideNotice
+import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.navigation.hasLeft
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -60,6 +64,7 @@ import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.design.timelineScale
 import cn.anitabi.navigator.ui.navigation.LineBadge
 import cn.anitabi.navigator.ui.navigation.LinePaint
+import cn.anitabi.navigator.ui.navigation.defaultTransitBlue
 import cn.anitabi.navigator.ui.navigation.picture
 import cn.anitabi.navigator.ui.navigation.rideLength
 import cn.anitabi.navigator.ui.navigation.rideName
@@ -75,7 +80,7 @@ private const val LEAST_LINE_CONTRAST = 1.6
 /** With text this large the time of a stop stands above its name, so that neither is squeezed. */
 private const val STACKED_TEXT = 1.5f
 
-private val RIDE_LINE = 5.dp
+private val RIDE_LINE = 7.dp
 private val STOP_DOT = 14.dp
 private val STOP_RING = 3.dp
 private val PASSED_DOT = 10.dp
@@ -83,18 +88,18 @@ private val PASSED_RING = 2.dp
 private val VEHICLE_ICON = 20.dp
 
 /** One piece of the line that runs down beside the rows. */
-internal data class RailLine(val color: Color, val width: Dp)
+internal data class RailLine(val color: Color, val width: Dp, val dotted: Boolean = false)
 
 /** The thin line beside walks and between places. */
 @Composable
-internal fun plainLine() = RailLine(LocalAppColors.current.hairline, TIMELINE_LINE)
+internal fun plainLine() = RailLine(LocalAppColors.current.inkMuted, TIMELINE_LINE, dotted = true)
 
 /** The thick line beside a ride, in the colour that the line has on the map. */
 @Composable
 internal fun rideLine(paint: LinePaint?): RailLine {
     val c = LocalAppColors.current
     val ground = paint?.ground?.takeIf { WorkColors.contrast(it, c.surface.toArgb()) >= LEAST_LINE_CONTRAST }
-    return RailLine(ground?.let(::Color) ?: c.inkMuted, RIDE_LINE)
+    return RailLine(ground?.let(::Color) ?: defaultTransitBlue, RIDE_LINE)
 }
 
 /**
@@ -116,8 +121,14 @@ internal fun RailRow(
             val rail = railWidth.toPx() / 2
             val x = if (layoutDirection == LayoutDirection.Rtl) size.width - rail else rail
             val middle = markDrop.toPx().coerceAtMost(size.height)
-            above?.let { drawLine(it.color, Offset(x, 0f), Offset(x, middle), it.width.toPx()) }
-            below?.let { drawLine(it.color, Offset(x, middle), Offset(x, size.height), it.width.toPx()) }
+            fun segment(line: RailLine, start: Float, end: Float) {
+                if (end <= start) return
+                val dots = if (line.dotted) PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 7.dp.toPx())) else null
+                drawLine(line.color, Offset(x, start), Offset(x, end), line.width.toPx(),
+                    cap = if (line.dotted) StrokeCap.Round else StrokeCap.Butt, pathEffect = dots)
+            }
+            above?.let { segment(it, 0f, middle) }
+            below?.let { segment(it, middle, size.height) }
         },
         verticalAlignment = Alignment.Top,
     ) {
@@ -204,6 +215,7 @@ internal fun RideRows(
     below: RailLine?,
     modifier: Modifier = Modifier,
     setting: RideSetting = RideSetting(),
+    plan: TourPlan? = null,
 ) {
     val times = ride.timesAtStops(now)
     val estimated = setting.estimate?.inWords(now)
@@ -220,7 +232,7 @@ internal fun RideRows(
                 wait,
             ),
         )
-        RideOnTheWay(ride, now, paint, line, setting)
+        RideOnTheWay(ride, now, paint, line, setting, plan)
         StopRow(
             ride.arrivalStop ?: NavigationCopy.ARRIVAL_STOP,
             times.arrival?.let { if (setting.saysLocalTime && times.departure == null) NavigationCopy.localTime(it) else it } ?: estimated?.arrival,
@@ -234,7 +246,7 @@ internal fun RideRows(
 }
 
 @Composable
-private fun RideOnTheWay(ride: TransitLegDetails, now: Instant, paint: LinePaint?, line: RailLine, setting: RideSetting) {
+private fun RideOnTheWay(ride: TransitLegDetails, now: Instant, paint: LinePaint?, line: RailLine, setting: RideSetting, plan: TourPlan?) {
     val stops = ride.passedStops(now, setting.estimate)
     // The timeline is one item of a list, and that forgets what has been scrolled out of sight.
     var isOpen by rememberSaveable(ride.departureStop, ride.line, ride.arrivalStop, setting.isOnBoard) { mutableStateOf(setting.isOnBoard) }
@@ -255,10 +267,10 @@ private fun RideOnTheWay(ride: TransitLegDetails, now: Instant, paint: LinePaint
             ) {
                 RideHead(ride, paint)
                 StandingLine(ride, now, setting)
-                ride.laterInWords(now)?.let { MutedLine(it) }
                 ride.hoursInWords()?.let { MutedLine(it) }
                 if (ride.isExample) MutedLine(TransitCopy.EXAMPLE_TRAIN)
             }
+            DepartureLink(ride, paint, now, plan)
             ride.notices.forEach { NoticeOfLine(it, ride.departureTimeZone, now) }
             // Last, so that the stops unfold right below what was tapped.
             Box(Modifier.fillMaxWidth().clip(Shapes.badge).then(foldable)) {
@@ -266,7 +278,9 @@ private fun RideOnTheWay(ride: TransitLegDetails, now: Instant, paint: LinePaint
             }
         }
     }
-    if (isOpen) stops.forEach { PassedStopRow(it, line) }
+    AnimatedVisibility(visible = isOpen) {
+        Column { stops.forEach { PassedStopRow(it, line) } }
+    }
 }
 
 /** What to look for at the platform. The picture is read aloud where the line does not say what kind of vehicle it is. */

@@ -1,26 +1,28 @@
 package cn.anitabi.navigator.core.routing
 
 import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.CoordinateSystem
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.CoordinateSystem
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
-import cn.anitabi.navigator.core.navigation.wayFrom
-import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.externalMapLegs
 import cn.anitabi.navigator.core.model.forExternalMap
+import cn.anitabi.navigator.core.navigation.timetableMillisOrNull
+import cn.anitabi.navigator.core.navigation.wayFrom
 import cn.anitabi.navigator.core.region.JapanRegion
-import cn.anitabi.navigator.core.region.ResolvedJourneyProvider
 import cn.anitabi.navigator.core.region.JourneyProviderResolutionException
+import cn.anitabi.navigator.core.region.ResolvedJourneyProvider
 import cn.anitabi.navigator.core.region.resolveJourneyProvider
 import cn.anitabi.navigator.data.network.ApiException
 import java.time.Duration
@@ -216,6 +218,8 @@ class TourPlanner(
         completedPointIds: Set<String>,
         currentTime: String,
         keepOrder: Boolean = plan.isOrderByHand,
+        missedRide: TransitLegDetails? = null,
+        accessSeconds: Double = 0.0,
     ): TourPlan {
         val remaining = plan.orderedPoints.filterNot { it.id in completedPointIds }
         val originalStart = plan.initialStart ?: plan.legs.firstOrNull()?.from ?: currentLocation
@@ -230,6 +234,8 @@ class TourPlanner(
                     orderedStops = emptyList(),
                     timeMode = TransitTimeMode.NOW,
                     anchorTime = currentTime,
+                    accessSeconds = accessSeconds,
+                    missedRide = missedRide,
                     routingPreference = plan.transitRoutingPreference,
                     transitTravelModes = plan.transitTravelModes,
                     dwellMinutes = plan.dwellMinutes,
@@ -285,6 +291,8 @@ class TourPlanner(
                 orderedStops = orderedRemaining,
                 timeMode = TransitTimeMode.NOW,
                 anchorTime = currentTime,
+                accessSeconds = accessSeconds,
+                missedRide = missedRide,
                 routingPreference = plan.transitRoutingPreference,
                 transitTravelModes = plan.transitTravelModes,
                 dwellMinutes = plan.dwellMinutes,
@@ -458,6 +466,8 @@ class TourPlanner(
         dwellMinutes: Int,
         returnToStart: Boolean,
         returnDestination: GeoPoint = start,
+        accessSeconds: Double = 0.0,
+        missedRide: TransitLegDetails? = null,
         routingContext: RoutingProviderContext,
         onProgress: (completedSegments: Int, segmentCount: Int) -> Unit = { _, _ -> },
     ): BuiltTransitItinerary {
@@ -485,6 +495,8 @@ class TourPlanner(
                 destinations = destinations,
                 orderedStops = orderedStops,
                 departureTime = normalizedAnchor,
+                accessSeconds = accessSeconds,
+                missedRide = missedRide,
                 routingPreference = routingPreference,
                 transitTravelModes = transitTravelModes,
                 dwellMinutes = dwellMinutes,
@@ -501,6 +513,8 @@ class TourPlanner(
         destinations: List<GeoPoint>,
         orderedStops: List<PilgrimagePoint>,
         departureTime: String,
+        missedRide: TransitLegDetails?,
+        accessSeconds: Double,
         routingPreference: TransitRoutingPreference,
         transitTravelModes: Set<TransitTravelMode>,
         dwellMinutes: Int,
@@ -513,11 +527,11 @@ class TourPlanner(
         var actualDeparture = departureTime
         var actualArrival = departureTime
         destinations.forEachIndexed { index, destination ->
-            val journey = transitJourneyOrWalk(
+            suspend fun lookup(time: String) = transitJourneyOrWalk(
                 from = from,
                 to = destination,
                 query = TransitJourneyQuery(
-                    departureTime = nextDeparture,
+                    departureTime = time,
                     routingPreference = routingPreference,
                     transitTravelModes = transitTravelModes,
                 ),
@@ -525,6 +539,9 @@ class TourPlanner(
                 segmentCount = destinations.size,
                 routingContext = routingContext,
             )
+            val journey = if (index == 0 && missedRide != null) {
+                nextJourney(missedRide, OffsetDateTime.parse(nextDeparture).toInstant(), accessSeconds) { lookup(it.toString()) }
+            } else lookup(nextDeparture)
             if (index == 0) {
                 actualDeparture = formatTransitDepartureTime(OffsetDateTime.parse(journey.departureTime))
             }
@@ -770,6 +787,23 @@ class TourPlanner(
             transitTravelModes = plan.transitTravelModes,
         )
         return transitJourney(way.first().from, way.last().to, query, plan.routingContext()).legs
+    }
+
+    /** Read-only departure board. Only the chosen stop pair is sent, never the phone position. */
+    internal suspend fun departuresFrom(plan: TourPlan, index: Int, after: Instant): List<String> {
+        val leg = plan.legs.getOrNull(index) ?: return emptyList()
+        val ride = leg.transit ?: return emptyList()
+        val query = TransitJourneyQuery(
+            departureTime = after.truncatedTo(ChronoUnit.SECONDS).toString(),
+            routingPreference = plan.transitRoutingPreference,
+            transitTravelModes = plan.transitTravelModes,
+        )
+        val journey = transitJourney(leg.from, leg.to, query, plan.routingContext())
+        val same = journey.legs.firstNotNullOfOrNull(TourLeg::transit)
+            ?.takeIf { it.sameServiceAs(ride) && !it.cancelled && it.arrivalStop == ride.arrivalStop } ?: return emptyList()
+        return (listOfNotNull(same.departureTime) + same.laterDepartures).filter {
+            (timetableMillisOrNull(it) ?: Long.MIN_VALUE) >= after.toEpochMilli()
+        }
     }
 
     private suspend fun transitJourney(

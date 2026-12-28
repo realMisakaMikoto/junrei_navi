@@ -216,7 +216,8 @@ internal fun NavigationScreen(
         SheetScaffold(
             detent = detent,
             onDetentChange = { detents[moment] = it },
-            mediumRatio = SheetRatios.of(kind.key),
+            // Keep the map in view without hiding arrival controls or live bus times.
+            mediumRatio = if (kind == NavigationKind.TRANSIT && state.isInHand && !isLow) 0.32f else SheetRatios.of(kind.key),
             wide = wide,
             layerKey = kind.key,
             background = { insets -> background(kind, guidanceMapPadding(insets, bannerHeight), map) },

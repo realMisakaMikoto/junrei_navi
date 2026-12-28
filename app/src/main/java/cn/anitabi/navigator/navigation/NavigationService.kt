@@ -12,16 +12,23 @@ import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.Boarding
+import cn.anitabi.navigator.core.navigation.ConnectionChange
+import cn.anitabi.navigator.core.navigation.ConnectionRisk
 import cn.anitabi.navigator.core.navigation.LiveLooks
 import cn.anitabi.navigator.core.navigation.NavigationEngine
 import cn.anitabi.navigator.core.navigation.NavigationUpdate
 import cn.anitabi.navigator.core.navigation.RefreshLooks
+import cn.anitabi.navigator.core.navigation.RefreshOccasion
 import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
+import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.isRouteUsedUp
 import cn.anitabi.navigator.core.navigation.stageOf
 import cn.anitabi.navigator.core.navigation.stillWantsRoute
+import cn.anitabi.navigator.core.navigation.wayFrom
 import cn.anitabi.navigator.core.navigation.withUnseenStartOf
 import cn.anitabi.navigator.core.routing.isExternalMapFailure
+import cn.anitabi.navigator.core.routing.sameServiceAs
 import cn.anitabi.navigator.data.network.isPhoneOffline
 import cn.anitabi.navigator.data.repository.ProgressCommitResult
 import cn.anitabi.navigator.data.repository.progressWithStart
@@ -32,6 +39,7 @@ import cn.anitabi.navigator.ui.navigation.placeZone
 import cn.anitabi.navigator.ui.navigation.withRideZones
 import cn.anitabi.navigator.ui.planner.PlanningClock
 import java.time.Clock
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +80,9 @@ class NavigationService : Service() {
 
     /** What a new transit route was already asked for. */
     private var refreshLooks = RefreshLooks()
+    private var connectionRisk = ConnectionRisk()
+    private var connectionNotice: String? = null
+    private var noticeUntil = 0L
 
     /** How often the ride ahead was asked about, to know whether it is late. */
     private var liveLooks = LiveLooks()
@@ -145,14 +156,19 @@ class NavigationService : Service() {
     }
 
     /** Looks for another route from [location]; one at a time. */
-    private fun startReroute(location: GeoPoint, progress: NavigationProgress, generation: Long) {
+    private fun startReroute(
+        location: GeoPoint,
+        progress: NavigationProgress,
+        generation: Long,
+        change: ConnectionChange? = null,
+    ) {
         val previous = reroute
         if (previous?.isActive == true) return
         reroute = serviceScope.launch {
             previous?.join()
             // Times that are just being stored would make this route one for a trip that has changed.
             liveLook?.cancelAndJoin()
-            rerouteFrom(location, progress, generation)
+            rerouteFrom(location, progress, generation, change)
         }
     }
 
@@ -208,6 +224,8 @@ class NavigationService : Service() {
         lastSavedProgress = null
         if (isSameTrip) voice.takeNewPlan() else voice.startOver()
         refreshLooks = RefreshLooks()
+        connectionRisk = ConnectionRisk()
+        connectionNotice = null
         liveLooks = LiveLooks()
         failedReroute = null
         val pendingSave = progressSaveJob
@@ -364,6 +382,13 @@ class NavigationService : Service() {
         val sentence = navigationSentence(currentPlan, update)
         failedReroute = failedReroute?.takeIf { isStillWithoutNewRoute(currentPlan, it, update.progress) }
         val isRerouting = reroute?.isActive == true
+        val now = System.currentTimeMillis()
+        val predicted = if (currentPlan.mode == TravelMode.TRANSIT &&
+            (update.currentLocation != null || update.isLocationLost || update.boarding == Boarding.ABOARD ||
+                update.progress.state != NavigationState.NAVIGATING)
+        ) {
+            connectionRisk.check(currentPlan, update, now)
+        } else null
         val state = navigationRuntimeWhileGuiding(
             previous = NavigationRuntime.state.value,
             plan = currentPlan,
@@ -372,7 +397,12 @@ class NavigationService : Service() {
             isRerouting = isRerouting,
             problem = failedReroute?.let { rerouteFailedWords(currentPlan, it) },
             isExactLocationMissing = !AndroidLocationProvider.hasFineLocationPermission(this),
-        )
+        ).copy(connectionNotice = when {
+            update.progress.isOver || currentPlan.mode != TravelMode.TRANSIT -> null
+            now < noticeUntil -> connectionNotice
+            connectionRisk.warning -> "可能赶不上这班车，请留意发车时间"
+            else -> null
+        })
         NavigationRuntime.set(state)
         if (update.progress != lastSavedProgress) {
             saveStep(currentPlan, from = lastSavedProgress ?: return, to = update.progress, expectedGeneration)
@@ -381,7 +411,7 @@ class NavigationService : Service() {
         if (isWorthSaying(currentPlan, sentence, isRerouting || update.requestReroute)) {
             voice.speak(sentence.spoken, update.announcementKey, sentence.isNews)
         }
-        refreshTransitWhenNeeded(update, expectedGeneration)
+        refreshTransitWhenNeeded(update, expectedGeneration, predicted)
         askHowRideRuns(update, expectedGeneration)
     }
 
@@ -477,21 +507,38 @@ class NavigationService : Service() {
         }
     }
 
-    private suspend fun rerouteFrom(location: GeoPoint, progress: NavigationProgress, expectedGeneration: Long) {
+    private suspend fun rerouteFrom(
+        location: GeoPoint,
+        progress: NavigationProgress,
+        expectedGeneration: Long,
+        change: ConnectionChange?,
+    ) {
         progressSaveJob?.join()
         if (expectedGeneration != navigationGeneration) return
         val oldPlan = plan ?: return
         failedReroute = null
         NavigationRuntime.update { it.copy(isRerouting = true).withMessage(null) }
         val taken = try {
-            val newPlan = container.tourPlanner.replanRemaining(
+            val remaining = container.tourPlanner.replanRemaining(
                 plan = oldPlan,
                 currentLocation = location,
                 completedPointIds = progress.completedPointIds,
-                currentTime = planningClock.nowAt(oldPlan.selectedPoints),
+                currentTime = change?.keepRide?.let { Instant.ofEpochMilli(change.startMillis).toString() }
+                    ?: planningClock.nowAt(oldPlan.selectedPoints),
+                missedRide = change?.ride,
+                accessSeconds = change?.accessSeconds ?: 0.0,
                 keepOrder = keepsOrder(oldPlan, progress),
             ).withUnseenStartOf(oldPlan, progress)
-            takeNewRoute(oldPlan, newPlan, askedAt = progress, expectedGeneration)
+            val newPlan = change?.keepRide?.let { ride ->
+                remaining.copy(
+                    legs = listOf(ride) + remaining.legs,
+                    departureTime = ride.transit?.departureTime,
+                    estimatedDurationSeconds = remaining.estimatedDurationSeconds + ride.durationSeconds,
+                )
+            } ?: remaining
+            if (change != null && change.keepRide == null && NavigationRuntime.state.value.boarding == Boarding.ABOARD) return
+            if (change != null && change.accessSeconds > 0 && !connectionRisk.warning) return
+            takeNewRoute(oldPlan, newPlan, askedAt = progress, expectedGeneration, change)
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
@@ -513,6 +560,7 @@ class NavigationService : Service() {
         newPlan: TourPlan,
         askedAt: NavigationProgress,
         expectedGeneration: Long,
+        change: ConnectionChange?,
     ): ProgressCommitResult? {
         // A step made while the route is written refuses it, as in the seconds after reaching a station.
         repeat(ROUTE_TRIES) {
@@ -529,17 +577,29 @@ class NavigationService : Service() {
                 // The user may have made a turn on the old route while this was written, but reached no place.
                 val now = guidedProgress(expectedGeneration) ?: return null
                 if (oldPlan.stageOf(now) != oldPlan.stageOf(current)) return null
-                goOnBy(newPlan, newProgress, expectedGeneration)
+                if (change != null) {
+                    val next = newPlan.legs.drop(if (change.keepRide == null) 0 else 1).firstNotNullOfOrNull { it.transit }
+                    connectionNotice = if (next?.sameServiceAs(change.ride) == true) {
+                        "已改乘原线路的后续班次，换乘时间已更新"
+                    } else {
+                        "未找到可衔接的同线班次，已改乘${next?.line ?: "其他线路"}"
+                    }
+                    noticeUntil = System.currentTimeMillis() + 30_000
+                }
+                goOnBy(newPlan, newProgress, expectedGeneration, change?.keepRide != null)
                 return ProgressCommitResult(newPlan, newProgress)
             }
         }
         return null
     }
 
-    private fun goOnBy(newPlan: TourPlan, newProgress: NavigationProgress, expectedGeneration: Long) {
+    private fun goOnBy(newPlan: TourPlan, newProgress: NavigationProgress, expectedGeneration: Long, keepRide: Boolean) {
         container.tourRepository.noteRuntimeProgress(newProgress)
         plan = newPlan
-        engine = NavigationEngine(newPlan, newProgress).also { next -> engine?.let(next::goOnFrom) }
+        connectionRisk = ConnectionRisk()
+        engine = NavigationEngine(newPlan, newProgress).also { next ->
+            engine?.let { if (keepRide) next.continueRideFrom(it) else next.goOnFrom(it) }
+        }
         hasOldTimes = false
         refusedSteps = 0
         lastSavedProgress = newProgress
@@ -566,17 +626,32 @@ class NavigationService : Service() {
         NavigationRuntime.update { it.withMessage(problem) }
     }
 
-    private fun refreshTransitWhenNeeded(update: NavigationUpdate, expectedGeneration: Long) {
+    private fun refreshTransitWhenNeeded(
+        update: NavigationUpdate,
+        expectedGeneration: Long,
+        predicted: ConnectionChange?,
+    ) {
         if (expectedGeneration != navigationGeneration) return
         val currentPlan = plan ?: return
         if (currentPlan.mode != TravelMode.TRANSIT || reroute?.isActive == true) return
         val now = System.currentTimeMillis()
-        if (!TransitRefreshPolicy.shouldRefresh(currentPlan, update.progress, update.targetPointId, now, update.boarding)) return
-        val occasion = TransitRefreshPolicy.occasion(currentPlan, update.progress, now)
+        val progress = update.progress
+        val refresh = TransitRefreshPolicy.shouldRefresh(currentPlan, progress, update.targetPointId, now, update.boarding)
+        if (!refresh && predicted == null) return
+        val occasion = if (refresh) TransitRefreshPolicy.occasion(currentPlan, progress, now)
+        else RefreshOccasion(progress.completedPointIds.size, progress.legIndex, predicted?.ride?.departureTime)
         if (!refreshLooks.isWorthOne(occasion, now) { isPhoneOffline(this) }) return
         refreshLooks += occasion
-        val location = transitRefreshOrigin(currentPlan, update.progress) ?: return
-        startReroute(location, update.progress, expectedGeneration)
+        val location = transitRefreshOrigin(currentPlan, progress) ?: return
+        val change = when {
+            !refresh -> predicted
+            occasion.isGone || occasion.isCancelled || update.boarding == Boarding.MISSED -> {
+                val index = if (progress.state == NavigationState.NAVIGATING) progress.legIndex else progress.legIndex + 1
+                currentPlan.wayFrom(index).firstNotNullOfOrNull { it.transit }?.let { ConnectionChange(it, location, now) }
+            }
+            else -> null
+        }
+        startReroute(change?.origin ?: location, progress, expectedGeneration, change)
     }
 
     /** The way stays as it is, so nobody has to wait for the answer. On an earlier train nobody needs to hear of the planned one. */

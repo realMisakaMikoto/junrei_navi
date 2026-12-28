@@ -201,6 +201,9 @@ object TransitRefreshPolicy {
         stepIndex = 0,
         state = NavigationState.PLANNED,
         dwellingUntilEpochMillis = null,
+        // A detour on the next walk must not discard a new route requested as the stay ended.
+        offRouteSinceEpochMillis = null,
+        lastRerouteEpochMillis = null,
         isStartUnseen = false,
     )
 }

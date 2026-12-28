@@ -39,6 +39,7 @@ import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.nameLines
+import cn.anitabi.navigator.ui.planner.TransitStrip
 import java.time.Instant
 
 /** A place can have a long name, and with large text little of it fits a line. */
@@ -71,6 +72,10 @@ private fun GuidedHeader(plan: TourPlan, state: NavigationRuntimeState, actions:
     val now = rememberNow(state.remainingDistanceMeters)
     val glance = placeGlance(plan, state, now)
     val wait = rideWait(plan, state, now)
+    if (navigationKind(plan, state) == NavigationKind.TRANSIT) {
+        TransitStrip(plan, Modifier.padding(bottom = Space.s), state.progress?.legIndex ?: 0)
+        state.connectionNotice?.let { Text(it, color = LocalAppColors.current.ink, style = MaterialTheme.typography.bodyMedium) }
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
             if (glance != null) {
