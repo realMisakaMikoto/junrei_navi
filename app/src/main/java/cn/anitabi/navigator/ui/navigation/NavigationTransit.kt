@@ -28,6 +28,7 @@ internal fun TransitJourneyDetails(
     saysLocalTime: Boolean = false,
     paint: LinePaint? = null,
     plan: TourPlan? = null,
+    boardArrival: (@Composable () -> Unit)? = null,
 ) {
     Column(modifier.fillMaxWidth().padding(vertical = Space.m)) {
         if (!ride.isUnderWay) {
@@ -38,6 +39,7 @@ internal fun TransitJourneyDetails(
             plan = plan,
             setting = RideSetting(
                 isOnBoard = ride.isUnderWay,
+                boardArrival = boardArrival,
                 saysLocalTime = saysLocalTime,
                 // The banner says that the ride under way does not run; of one that is still ahead only the card can.
                 cancelledWords = NavigationCopy.CANCELLED.takeUnless { ride.isUnderWay },

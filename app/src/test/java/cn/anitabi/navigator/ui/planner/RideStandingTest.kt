@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.planner
 
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.RideNotice
 import cn.anitabi.navigator.core.model.RideStop
 import cn.anitabi.navigator.core.model.TransitLegDetails
@@ -122,6 +123,19 @@ class RideStandingTest {
         val board = example.departures()
         assertEquals(listOf("23:55", "23:56", "00:12"), board.map { CLOCK.format(it) })
         assertEquals(29, board.last().dayOfMonth)
+    }
+
+    @Test
+    fun `an untimed mainland bus queries from the station day without turning service hours into departures`() {
+        val bus = TransitLegDetails("BUS", line = "805路", departureStop = "九江路浙江中路", arrivalStop = "新北门",
+            firstDeparture = "07:30", lastDeparture = "19:00")
+        assertTrue(bus.canQueryDepartures())
+        assertFalse(bus.copy(arrivalStop = null).canQueryDepartures())
+        assertTrue(bus.departures().isEmpty())
+        val midnight = Instant.parse("2026-12-28T16:01:00Z")
+        listOf(MapProvider.AMAP, MapProvider.BAIDU).forEach {
+            assertEquals(29, bus.boardDay(midnight, it).dayOfMonth)
+        }
     }
 
     private fun at(clock: String) = "2026-12-28T$clock:00+09:00"
