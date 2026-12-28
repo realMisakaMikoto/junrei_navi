@@ -1,0 +1,175 @@
+package cn.anitabi.navigator.ui.journal
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cn.anitabi.navigator.data.journal.*
+import cn.anitabi.navigator.ui.design.*
+import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraCommand
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryMap
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPoint
+import cn.anitabi.navigator.ui.discovery.subjectColor
+import cn.anitabi.navigator.ui.home.HomeUi
+import cn.anitabi.navigator.ui.home.homeMapPadding
+import cn.anitabi.navigator.ui.sheet.SheetScaffold
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** A temporary map selection. Home's filters, camera, visible IDs and planner selection stay untouched. */
+@Composable
+internal fun PickSheet(
+    book: Book, journal: Journal, page: Page.Pick, ui: HomeUi, wide: Boolean,
+    mapContent: (@Composable (Modifier) -> Unit)?, error: String?,
+) {
+    val d = ui.discovery
+    val downloads by book.app.offlineLibrary.checks.collectAsStateWithLifecycle()
+    val extra = remember(downloads, d.pointsById) {
+        downloads.flatMap { it.bundle.scenes }.filterNot { it.id in d.pointsById }.associateBy { it.id }
+    }
+    val points = remember(d.mapPoints, extra) {
+        if (extra.isEmpty()) d.mapPoints else d.mapPoints + extra.values.map { site ->
+            val work = site.work?.subjectId ?: -1L
+            DiscoveryMapPoint(site.id, work, site.point.coordinate, site.name, subjectColor(site.color, work),
+                site.point.imageUrl, site.work?.imageUrl, site.workName)
+        }
+    }
+    val works = remember(d.data.snapshot?.subjects) { d.data.snapshot?.subjects.orEmpty().associateBy { it.id } }
+    val day = page.dayId?.let(journal::day)
+    val existing = remember(day) { day?.stops.orEmpty().mapTo(hashSetOf()) { it.scene.id } }
+    val chosen = remember(page.chosen) { page.chosen.mapTo(linkedSetOf()) { it.id } }
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    var detent by rememberSaveable(page.key) { mutableStateOf(PanelDetent.HALF) }
+    var query by rememberSaveable(page.key) { mutableStateOf("") }
+    var visible by remember { mutableStateOf(emptySet<String>()) }
+    var hits by remember { mutableStateOf(emptyList<String>()) }
+    var failed by remember { mutableStateOf(false) }
+    var showSelected by remember { mutableStateOf(false) }
+    var command by remember { mutableStateOf<DiscoveryCameraCommand?>(null) }
+    val search = query.trim()
+    val matches by produceState<List<String>>(emptyList(), search, points, works) {
+        value = if (search.isEmpty()) emptyList() else withContext(Dispatchers.Default) {
+            points.asSequence().filter { p ->
+                val work = works[p.subjectId]
+                p.title.contains(search, true) || p.subjectTitle?.contains(search, true) == true ||
+                    work?.city?.contains(search, true) == true || work?.anime?.name?.contains(search, true) == true
+            }.map { it.id }.toList()
+        }
+    }
+    val results = remember(showSelected, chosen, hits, search, matches, visible, points) {
+        when {
+            showSelected -> chosen.toList()
+            hits.isNotEmpty() -> hits
+            search.isNotBlank() -> matches
+            visible.isNotEmpty() -> visible.toList()
+            else -> points.take(50).map { it.id }
+        }
+    }
+    fun highlight(ids: List<String>) {
+        focus.clearFocus()
+        showSelected = false
+        hits = ids
+        detent = PanelDetent.HALF
+    }
+    fun lookup(id: String): Scene? = extra[id] ?: d.pointsById[id]?.let { it.asScene(works[it.subjectId]) }
+    val selected = page.chosen.map { lookup(it.id) ?: it }
+    SheetScaffold(
+        detent = detent, onDetentChange = { detent = it }, mediumRatio = .59f, wide = wide, layerKey = page.key,
+        modifier = Modifier.testTag("journal_picker"),
+        background = { insets ->
+            val density = LocalDensity.current
+            val padding = homeMapPadding(insets, WindowInsets.statusBars.getTop(density), density)
+            val modifier = Modifier.fillMaxSize().testTag("journal_pick_map")
+            if (mapContent != null) mapContent(modifier)
+            else if (!failed) DiscoveryMap(
+                dataVersion = "pick:${d.mapDataVersion}:${extra.hashCode()}",
+                points = points, selectedIds = chosen, focusedPointId = hits.singleOrNull(),
+                imagesEnabled = ui.imagesEnabled, darkTheme = ui.darkTheme,
+                scenePreviews = ui.scenePreviews, padding = padding,
+                startCamera = d.camera, cameraCommand = command,
+                onCameraCommandApplied = { sequence, _ -> if (command?.sequence == sequence) command = null },
+                onVisibleIdsChanged = { visible = it },
+                onPointClick = { highlight(listOf(it)) }, onOverlapClick = ::highlight,
+                onSubjectClick = { id ->
+                    val ids = points.filter { it.subjectId == id }.map { it.id }
+                    highlight(ids)
+                    command = DiscoveryCameraCommand.FitAll(System.nanoTime(), ids.toSet())
+                    scope.launch { book.app.discoveryRepository.ensureSubjectDetails(id) }
+                },
+                onNeedDetails = { id -> scope.launch { book.app.discoveryRepository.ensureSubjectDetails(id) } },
+                onCameraChanged = {}, onManualMove = { command = null; hits = emptyList(); focus.clearFocus() },
+                onUnavailable = { failed = true; detent = PanelDetent.EXPANDED }, modifier = modifier,
+            )
+        },
+        header = {
+            JournalHeader(when {
+                page.recording -> "选择记录地点"
+                day != null -> "添加到 ${day.date}"
+                else -> page.label
+            }, book)
+        },
+        body = {
+            error?.let { Notice(it, warning = true) }
+            if (failed) NoticeAction("地图暂时不可用，仍可搜索地点", "重试", { failed = false })
+            PaperField("搜索地点", query, {
+                query = it
+                hits = emptyList()
+                showSelected = false
+            }, "作品、地点或城市")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(when {
+                    showSelected -> "已选地点"
+                    hits.isNotEmpty() -> "地图选中 · ${hits.size} 个地点"
+                    search.isNotEmpty() -> "搜索结果 · ${results.size} 个地点"
+                    else -> "点地图或从列表选择"
+                }, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = LocalAppColors.current.inkMuted)
+                if (showSelected || hits.isNotEmpty() || search.isNotBlank()) {
+                    TextAction("显示全部", { showSelected = false; hits = emptyList(); query = "" })
+                } else if (chosen.isNotEmpty()) TextAction("已选 ${chosen.size}", { showSelected = true })
+            }
+            Box(Modifier.weight(1f)) {
+                key(hits, search, showSelected) {
+                    BookList {
+                        if (results.isEmpty()) item { Notice(if (search.isNotEmpty()) "没有匹配的地点" else "暂时没有地点，请换个区域") }
+                        items(results, key = { it }) { id ->
+                            val scene = lookup(id) ?: selected.find { it.id == id } ?: return@items
+                            LaunchedEffect(scene.work?.subjectId) {
+                                if (!scene.detailsLoaded) scene.work?.let { book.app.discoveryRepository.ensureSubjectDetails(it.subjectId) }
+                            }
+                            val on = id in chosen
+                            fun toggle() {
+                                page.chosen = if (on) page.chosen.filterNot { it.id == id } else page.chosen + scene
+                                if (page.chosen.isEmpty()) showSelected = false
+                            }
+                            SceneRow(scene, {
+                                focus.clearFocus()
+                                if (page.recording || page.dayId == null) book.open(Page.View(scene))
+                                else if (id !in existing) toggle()
+                            }, scene.city, trailing = if (page.recording) null else ({
+                                if (id in existing) TextAction("已添加", {}, enabled = false)
+                                else TextAction(if (on) "已选" else "选取", ::toggle)
+                            }))
+                        }
+                    }
+                }
+            }
+        },
+        footer = if (selected.isEmpty()) null else ({
+            InkButton(if (day != null) "添加 ${selected.size} 个地点到 ${day.date}" else "安排 ${selected.size} 个地点", {
+                if (day != null) book.addToDay(day.id, selected, book::back)
+                else book.open(Page.Add(selected))
+            }, Modifier.fillMaxWidth().testTag("journal_pick_done"))
+        }),
+    )
+}

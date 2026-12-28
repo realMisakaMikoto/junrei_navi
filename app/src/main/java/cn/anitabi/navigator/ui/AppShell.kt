@@ -306,6 +306,6 @@ fun AppShell(
             RouteServiceScreen(desk, onBack = { controller.leave(AppRoutes.ROUTE_SERVICE) })
         }
     }
-    BookOverlay(book)
+    BookOverlay(book, onHome = route == AppRoutes.HOME)
     }
 }

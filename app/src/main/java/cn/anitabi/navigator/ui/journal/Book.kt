@@ -33,13 +33,23 @@ internal enum class Placement { START, STOP, STATION }
 
 internal sealed class Page(val label: String) {
     val key = newId()
-    class Home : Page("我的巡礼手帳")
-    class Favorites : Page("收藏和愿望清单")
-    class NewTrip(val sites: List<Scene>) : Page("安排巡礼")
-    class Trip(val id: String) : Page("多日行程")
-    class Day(val id: String) : Page("当天安排")
+    class Home : Page("巡礼手账")
+    class Plans : Page("安排行程")
+    class Record : Page("拍照或记一笔")
+    class Favorites(val dayId: String? = null, val recording: Boolean = false) : Page("收藏的地点")
+    class NewTrip(val sites: List<Scene>) : Page("新建行程")
+    class Trip(val id: String) : Page("按天安排")
+    class Day(initialDay: String, batch: List<Scene> = emptyList()) : Page("当天安排") {
+        var id by mutableStateOf(initialDay)
+        var remaining by mutableStateOf(batch.distinctBy { it.id })
+        var distributing by mutableStateOf(remaining.isNotEmpty())
+    }
+    class Pick(val dayId: String? = null, val recording: Boolean = false) : Page("从地图选地点") {
+        var chosen by mutableStateOf(emptyList<Scene>())
+    }
+    class Overlap(val scenes: List<Scene>, val dayId: String) : Page("选择机位")
     class DaySetup(val id: String) : Page("出发和返程")
-    class Add(val scenes: List<Scene>) : Page("加入哪一天")
+    class Add(val scenes: List<Scene>) : Page("安排到哪一天")
     class Pin(val day: String, val role: Placement) : Page(when (role) {
         Placement.START -> "选择出发地"
         Placement.STATION -> "选择返程车站"
@@ -99,6 +109,8 @@ internal class Book(
 ) {
     val store get() = app.journal
     val active get() = pages.stack.lastOrNull()
+    val mapPage get() = if (pages.pinning) null else pages.stack.lastOrNull { it is Page.Day || it is Page.Pick }
+    val inJournal get() = pages.stack.any { it is Page.Home || it is Page.Day || it is Page.View }
     val at get() = discovery.state.value.camera?.center
     val here get() = discovery.state.value.location.takeUnless { discovery.state.value.isLocationStale }
 
@@ -146,6 +158,14 @@ internal class Book(
     }
 
     fun edit(change: (Journal) -> Journal) = store.change(change)
+
+    fun addToDay(dayId: String, scenes: List<Scene>, after: () -> Unit) {
+        if (dayIsGuided(dayId)) {
+            pages.message = "正在导航，请在导航中调整这一天"
+            return
+        }
+        commit({ it.editDay(dayId) { day -> day.add(scenes) } }, after)
+    }
 
     fun commit(edit: (Journal) -> Journal, then: () -> Unit = ::back) {
         val origin = active

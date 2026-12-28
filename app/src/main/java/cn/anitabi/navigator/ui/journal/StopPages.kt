@@ -75,6 +75,10 @@ internal fun StopPage(book: Book, journal: Journal, page: Page.Stop) {
     val time = minutes.toIntOrNull()
     val pending = stop.status == StopStatus.PLANNED
     fun confirm(move: Int = 0, skip: Boolean = false, other: String? = null) {
+        if (dayIsGuided(day.id) || other != null && dayIsGuided(other)) {
+            book.pages.message = "正在导航，请在导航中调整这一天"
+            return
+        }
         book.commit({ current ->
             val latest = current.journey(day.id) ?: return@commit current
             val updated = latest.edit(day.id) { source ->
@@ -115,8 +119,12 @@ internal fun StopPage(book: Book, journal: Journal, page: Page.Stop) {
         }
         if (pending) items(trip.days.filterNot { it.id == day.id }, key = { it.id }) { target ->
             val exists = target.stops.any { it.scene.id == stop.scene.id }
-            ChoiceRow(target.date, false, { confirm(other = target.id) }, subtitle = if (exists) "已有这个地点" else "移到当天末尾",
-                enabled = !exists && time != null)
+            val guiding = dayIsGuided(target.id)
+            ChoiceRow(target.date, false, { confirm(other = target.id) }, subtitle = when {
+                guiding -> "正在导航"
+                exists -> "已有这个地点"
+                else -> "移到当天末尾"
+            }, enabled = !exists && !guiding && time != null)
         }
     }
 }

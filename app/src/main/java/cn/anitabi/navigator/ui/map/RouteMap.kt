@@ -54,6 +54,7 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.map.discoveryUserLocationColor
 import cn.anitabi.navigator.ui.navigation.TripPaints
 import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.gestures.MoveGestureDetector
 import org.maplibre.android.gestures.StandardScaleGestureDetector
 import org.maplibre.android.maps.MapLibreMap
@@ -187,12 +188,15 @@ internal fun RouteMap(
     onMovedByUser: () -> Unit = {},
     onTouch: (Boolean) -> Unit = {},
     onBearing: (Float) -> Unit = {},
+    emptyCenter: GeoPoint? = null,
+    onStopsTap: ((List<String>) -> Unit)? = null,
 ) {
     if (content == null) {
         UndrawableMessage(padding, modifier)
         return
     }
-    val overview = rememberOverview(content, guidance)
+    val frame = rememberOverview(content, guidance)
+    val overview = if (frame.places.isEmpty() && emptyCenter != null) frame.copy(places = listOf(emptyCenter)) else frame
     val look = rememberFreeLook(overview)
     val aim = guidance?.aim(overview) ?: look.aim
     val onMoved = if (guidance == null) look::moved else onMovedByUser
@@ -215,6 +219,7 @@ internal fun RouteMap(
         if (guidance == null && session?.isPlaced == true) ShowAllPill(look, hasRoute = content.legs.isNotEmpty(), room, padding)
     }
     DrawnRoute(live.style, content, guidance?.legIndex)
+    if (onStopsTap != null) StopTaps(live.map, content.stops, onStopsTap)
     MapMoves(live.map, onMoved) { camera ->
         onBearing(camera.bearing.toFloat())
         if (session?.isPlaced == true) last.position = camera
@@ -226,6 +231,29 @@ internal fun RouteMap(
         val heading = rememberUserHeading(guidance)
         GuidedUser(live.style, content, guidance, location, heading)
         RouteCameraEffects(session, room, aim, location, heading)
+    }
+}
+
+/** Only a journal day opts into taps. Hit-test the current day's stops, never a previous map frame. */
+@Composable
+private fun StopTaps(map: MapLibreMap?, stops: List<PilgrimagePoint>, onTap: (List<String>) -> Unit) {
+    val current by rememberUpdatedState(onTap)
+    val radius = with(LocalDensity.current) { 24.dp.toPx() }
+    DisposableEffect(map, stops, radius) {
+        val listener = MapLibreMap.OnMapClickListener { tap ->
+            val projection = map?.projection ?: return@OnMapClickListener false
+            val at = projection.toScreenLocation(tap)
+            val hits = stops.mapNotNull { stop ->
+                val point = stop.coordinate
+                val p = projection.toScreenLocation(LatLng(point.latitude, point.longitude))
+                val distance = kotlin.math.hypot(at.x - p.x, at.y - p.y)
+                if (distance <= radius) stop.id to distance else null
+            }.sortedBy { it.second }.map { it.first }
+            if (hits.isNotEmpty()) current(hits)
+            hits.isNotEmpty()
+        }
+        map?.addOnMapClickListener(listener)
+        onDispose { map?.removeOnMapClickListener(listener) }
     }
 }
 

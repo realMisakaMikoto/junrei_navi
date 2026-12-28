@@ -23,19 +23,27 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+internal fun List<Visit>.retakeIds(): Set<String> = asSequence()
+    .filterNot { it.shared }.sortedByDescending { it.dateMillis }.distinctBy { it.scene.id }
+    .filter { it.status == Shooting.RETAKE }.map { it.scene.id }.toSet()
+
 @Composable
 internal fun HistoryPage(book: Book, journal: Journal, page: Page.History) {
     var retakes by rememberSaveable { mutableStateOf(false) }
     val entries = journal.visits.sortedByDescending { it.dateMillis }
-    val latest = entries.filterNot { it.shared }.distinctBy { it.scene.id }
-    val outstanding = latest.filter { it.status == Shooting.RETAKE }.map { it.scene.id }.toSet()
+    val outstanding = remember(journal.visits) { journal.visits.retakeIds() }
     val filtered = (if (retakes) entries.filter { it.scene.id in outstanding } else entries)
         .filter { page.work == null || it.scene.work?.subjectId == page.work }
     val works = filtered.groupBy { it.scene.work?.subjectId }
     BookList {
         item {
-            SwitchRow("只看待补拍 · ${outstanding.size}", retakes, { retakes = it })
-            if (filtered.isEmpty()) Notice(if (retakes) "没有待补拍的镜头。" else "到达机位、拍照或记笔记后，可以在这里回看。")
+            if (entries.isEmpty()) {
+                EmptyNote("还没有巡礼记录，选个地点记下第一次到访", action = "拍照或记一笔", onAction = { book.open(Page.Record()) })
+            } else {
+                if (outstanding.isNotEmpty() || retakes) SwitchRow("只看待补拍 · ${outstanding.size}", retakes, { retakes = it })
+                if (filtered.isEmpty()) NoticeAction("没有待补拍的镜头", "显示全部", { retakes = false })
+                TextAction("再记一笔", { book.open(Page.Record()) })
+            }
         }
         works.forEach { (work, visits) ->
             val own = visits.filterNot { it.shared }
@@ -92,7 +100,11 @@ internal fun WritePage(book: Book, journal: Journal, page: Page.Write) {
                 val instant = Instant.ofEpochMilli(base.dateMillis).atZone(ZoneId.of(zone)).with(LocalDate.parse(date)).toInstant()
                 val visit = base.copy(status = state, dateMillis = instant.toEpochMilli(), note = note.trim(), tip = tip.trim(),
                     source = origin.trim().takeIf { tip.isNotBlank() }.orEmpty())
-                book.commit({ it.record(visit) })
+                val review = old == null && book.inJournal
+                book.commit({ it.record(visit) }) {
+                    book.back()
+                    if (review) book.open(Page.Review(visit.id))
+                }
             }, Modifier.fillMaxWidth(), enabled = tip.isBlank() || origin.isNotBlank())
         }
     }

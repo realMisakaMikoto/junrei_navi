@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +37,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.TestTags
@@ -87,7 +92,18 @@ private fun HomeHeader(actions: HomeActions) {
     val book = cn.anitabi.navigator.ui.journal.LocalBook.current
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-        SearchCapsule(HomeCopy.SEARCH_HINT, actions.onOpenSearch, Modifier.weight(1f).testTag(TestTags.HOME_SEARCH))
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val measured = rememberTextMeasurer().measure(HomeCopy.SEARCH_HINT, MaterialTheme.typography.bodyLarge, softWrap = false)
+            val room = maxWidth - Space.l * 2 - Space.s - 20.dp
+            val full = with(LocalDensity.current) { measured.size.width.toDp() } <= room
+            SearchCapsule(if (full) HomeCopy.SEARCH_HINT else "搜索", actions.onOpenSearch,
+                Modifier.fillMaxWidth().testTag(TestTags.HOME_SEARCH))
+        }
+        if (book != null) {
+            Spacer(Modifier.width(Space.xs))
+            TextAction("手账", { book.open(cn.anitabi.navigator.ui.journal.Page.Home()) },
+                Modifier.testTag("home_journal"))
+        }
         Spacer(Modifier.width(Space.xs))
         Box {
             IconAction(Icons.Rounded.MoreHoriz, CommonCopy.MORE, { menu = true }, Modifier.testTag(TestTags.HOME_MENU))
@@ -117,7 +133,8 @@ internal fun SearchCapsule(hint: String, onClick: () -> Unit, modifier: Modifier
     ) {
         Icon(Icons.Rounded.Search, contentDescription = null, tint = c.inkMuted, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(Space.s))
-        Text(hint, Modifier.padding(vertical = Space.xs), style = MaterialTheme.typography.bodyLarge, color = c.inkMuted)
+        val label = if (hint == "搜索") Modifier.clearAndSetSemantics { contentDescription = HomeCopy.SEARCH_HINT } else Modifier
+        Text(hint, label.padding(vertical = Space.xs), style = MaterialTheme.typography.bodyLarge, color = c.inkMuted)
     }
 }
 

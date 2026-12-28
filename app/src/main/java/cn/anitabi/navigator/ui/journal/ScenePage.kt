@@ -85,7 +85,7 @@ internal fun ScenePage(book: Book, journal: Journal, page: Page.View) {
                 if (!scene.personal) TextAction(if (favorite == null) "收藏想去" else "取消收藏", {
                     book.edit { it.favorite(scene, if (favorite == null) true else null) }
                 })
-                TextAction("加入行程", { book.open(Page.Add(listOf(scene))) })
+                TextAction("安排到某一天", { book.open(Page.Add(listOf(scene))) })
             }
             if (favorite != null) SwitchRow("愿望清单", favorite.wish, { on -> book.edit { it.favorite(scene, on) } })
             ButtonRow {
