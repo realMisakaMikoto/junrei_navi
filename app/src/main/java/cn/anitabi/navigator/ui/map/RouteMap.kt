@@ -187,12 +187,15 @@ internal fun RouteMap(
     onMovedByUser: () -> Unit = {},
     onTouch: (Boolean) -> Unit = {},
     onBearing: (Float) -> Unit = {},
+    emptyCenter: GeoPoint? = null,
+    stopOverlay: (@Composable BoxScope.(MapLibreMap) -> Unit)? = null,
 ) {
     if (content == null) {
         UndrawableMessage(padding, modifier)
         return
     }
-    val overview = rememberOverview(content, guidance)
+    val frame = rememberOverview(content, guidance)
+    val overview = if (frame.places.isEmpty() && emptyCenter != null) frame.copy(places = listOf(emptyCenter)) else frame
     val look = rememberFreeLook(overview)
     val aim = guidance?.aim(overview) ?: look.aim
     val onMoved = if (guidance == null) look::moved else onMovedByUser
@@ -212,9 +215,10 @@ internal fun RouteMap(
             isPlaced = session?.isPlaced == true,
             messagePadding = padding,
         )
+        if (session?.isPlaced == true && live.style != null && stopOverlay != null) live.map?.let { stopOverlay(it) }
         if (guidance == null && session?.isPlaced == true) ShowAllPill(look, hasRoute = content.legs.isNotEmpty(), room, padding)
     }
-    DrawnRoute(live.style, content, guidance?.legIndex)
+    if (stopOverlay == null) DrawnRoute(live.style, content, guidance?.legIndex)
     MapMoves(live.map, onMoved) { camera ->
         onBearing(camera.bearing.toFloat())
         if (session?.isPlaced == true) last.position = camera

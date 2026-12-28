@@ -30,7 +30,7 @@ import cn.anitabi.navigator.data.journal.Journal
 import cn.anitabi.navigator.ui.design.*
 
 @Composable
-internal fun BookOverlay(book: Book) {
+internal fun BookOverlay(book: Book, onHome: Boolean = true) {
     val pages = book.pages
     val page = book.active
     val c = LocalAppColors.current
@@ -58,7 +58,7 @@ internal fun BookOverlay(book: Book) {
         }
         return
     }
-    if (page == null) return
+    if (page == null || onHome && (page is Page.Day || page is Page.Pick)) return
     val journal by book.store.state.collectAsStateWithLifecycle()
     val error by book.store.error.collectAsStateWithLifecycle()
     val ready by book.store.ready.collectAsStateWithLifecycle()
@@ -85,10 +85,14 @@ internal fun BookOverlay(book: Book) {
                 AnimatedContent(targetState = page, transitionSpec = { Motion.layerChange(density, pages.goingForward) }, label = "手帳") { open ->
                     saved.SaveableStateProvider(open.key) {
                         Column(Modifier.fillMaxSize().padding(horizontal = Space.l).padding(top = Space.m)) {
-                            SheetHeader(open.label, closeLabel = "返回", onClose = book::back,
-                                actions = { if (pages.stack.size > 1) TextAction("收起", book::close) })
+                            if (book.inJournal && open !is Page.Adjust) {
+                                JournalHeader(open.label, book)
+                            } else {
+                                SheetHeader(open.label, closeLabel = "返回", onClose = book::back,
+                                    actions = { if (pages.stack.size > 1) TextAction("收起", book::close) })
+                            }
                             (error ?: pages.message)?.let { Notice(it, warning = true) }
-                            if (ready) BookBody(book, open, journal) else if (error == null) Notice("正在打开手帳…")
+                            if (ready) BookBody(book, open, journal, onHome) else if (error == null) Notice("正在打开手账…")
                         }
                     }
                 }
@@ -98,10 +102,19 @@ internal fun BookOverlay(book: Book) {
 }
 
 @Composable
-private fun BookBody(book: Book, page: Page, journal: Journal) {
+private fun BookBody(book: Book, page: Page, journal: Journal, onHome: Boolean) {
     when (page) {
         is Page.Home -> LibraryPage(book, journal)
-        is Page.Favorites -> FavoritesPage(book, journal)
+        is Page.Plans -> PlansPage(book, journal)
+        is Page.Record -> RecordPage(book, journal)
+        is Page.Favorites -> FavoritesPage(book, journal, page, onHome)
+        is Page.Overlap -> BookList {
+            items(page.scenes.size) { index ->
+                val site = page.scenes[index]
+                SceneRow(site, { book.back(); book.open(Page.View(site, page.dayId)) })
+            }
+        }
+        is Page.Pick -> Unit // Handled in the home map slot.
         is Page.Add -> AddPage(book, journal, page)
         is Page.NewTrip -> NewTripPage(book, page)
         is Page.Trip -> TripPage(book, journal, page)

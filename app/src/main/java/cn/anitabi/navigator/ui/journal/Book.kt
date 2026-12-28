@@ -25,6 +25,7 @@ import cn.anitabi.navigator.data.journal.newId
 import cn.anitabi.navigator.data.journal.resolveScenes
 import cn.anitabi.navigator.data.journal.sceneOf
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewModel
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.search.SearchViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -33,13 +34,27 @@ internal enum class Placement { START, STOP, STATION }
 
 internal sealed class Page(val label: String) {
     val key = newId()
-    class Home : Page("我的巡礼手帳")
-    class Favorites : Page("收藏和愿望清单")
-    class NewTrip(val sites: List<Scene>) : Page("安排巡礼")
-    class Trip(val id: String) : Page("多日行程")
-    class Day(val id: String) : Page("当天安排")
+    class Home : Page("巡礼手账")
+    class Plans : Page("安排行程")
+    class Record : Page("拍照或记一笔")
+    class Favorites(val dayId: String? = null, val recording: Boolean = false) : Page("收藏的地点") {
+        var ids by mutableStateOf(emptyList<String>())
+    }
+    class NewTrip(val sites: List<Scene>) : Page("新建行程")
+    class Trip(val id: String, val choosingFor: Day? = null) : Page(if (choosingFor == null) "按天安排" else "选择日期")
+    class Day(initialDay: String, batch: List<Scene> = emptyList()) : Page("当天安排") {
+        var id by mutableStateOf(initialDay)
+        var remaining by mutableStateOf(batch.distinctBy { it.id })
+        var chosenIds by mutableStateOf(emptySet<String>())
+        var distributing by mutableStateOf(remaining.isNotEmpty())
+    }
+    class Pick(val dayId: String? = null, val recording: Boolean = false) : Page("从地图选地点") {
+        var chosen by mutableStateOf(emptyList<Scene>())
+        var camera: DiscoveryCameraPosition? = null
+    }
+    class Overlap(val scenes: List<Scene>, val dayId: String) : Page("选择机位")
     class DaySetup(val id: String) : Page("出发和返程")
-    class Add(val scenes: List<Scene>) : Page("加入哪一天")
+    class Add(val scenes: List<Scene>) : Page("安排到哪一天")
     class Pin(val day: String, val role: Placement) : Page(when (role) {
         Placement.START -> "选择出发地"
         Placement.STATION -> "选择返程车站"
@@ -47,7 +62,7 @@ internal sealed class Page(val label: String) {
     })
     class Stop(val day: String, val id: String) : Page("调整停靠")
     class History(val work: Long? = null) : Page("巡礼记录")
-    class View(val site: Scene, val day: String? = null) : Page("镜头手帳")
+    class View(val site: Scene, val day: String? = null) : Page("地点详情")
     class Write(val site: Scene, val day: String?, val visit: Visit? = null) : Page("记录这次巡礼")
     class Camera(val site: Scene, val day: String?) : Page("对照拍摄") {
         var leaving by mutableStateOf(false)
@@ -78,11 +93,13 @@ internal sealed class Page(val label: String) {
 internal class BookPages : ViewModel() {
     val work get() = viewModelScope
     val stack = mutableStateListOf<Page>()
+    val pending = mutableMapOf<String, Page.Day>()
     var pinning by mutableStateOf(false)
     var pin by mutableStateOf<GeoPoint?>(null)
     var onMap by mutableStateOf<Scene?>(null)
     var goingForward by mutableStateOf(true)
     var message by mutableStateOf<String?>(null)
+    var saving: Page? = null
 }
 
 internal val LocalBook = staticCompositionLocalOf<Book?> { null }
@@ -99,6 +116,9 @@ internal class Book(
 ) {
     val store get() = app.journal
     val active get() = pages.stack.lastOrNull()
+    val mapPage get() = pages.stack.lastOrNull { it is Page.Day || it is Page.Pick }
+    val inJournal get() = pages.stack.any { it is Page.Home || it is Page.Day || it is Page.View ||
+        it is Page.Add || it is Page.NewTrip || it is Page.Trip }
     val at get() = discovery.state.value.camera?.center
     val here get() = discovery.state.value.location.takeUnless { discovery.state.value.isLocationStale }
 
@@ -119,6 +139,14 @@ internal class Book(
 
     fun open(page: Page) {
         if (page is Page.Pin) pages.pin = null
+        if (page is Page.Day) {
+            val trip = store.state.value.journey(page.id)
+            val prior = trip?.let { pages.pending.remove(it.id) }
+            if (prior != null && prior !== page) {
+                page.remaining = (page.remaining + prior.remaining).distinctBy { it.id }
+                page.chosenIds = prior.chosenIds
+            }
+        }
         pages.message = null
         pages.goingForward = true
         pages.stack.add(page)
@@ -127,7 +155,21 @@ internal class Book(
     fun back() {
         pages.message = null
         pages.goingForward = false
-        if (pages.stack.isNotEmpty()) discard(pages.stack.removeAt(pages.stack.lastIndex))
+        if (pages.stack.isEmpty()) return
+        val leaving = pages.stack.removeAt(pages.stack.lastIndex)
+        if (leaving is Page.Day && leaving.remaining.isNotEmpty()) {
+            store.state.value.journey(leaving.id)?.let { pages.pending[it.id] = leaving }
+        }
+        if (pages.stack.isEmpty()) pages.pending.clear()
+        discard(leaving)
+    }
+
+    /** Only a completed assignment consumes the temporary picker. Back from the form keeps its checks. */
+    fun finishSelection() {
+        if (active is Page.Add) {
+            back()
+            if (active is Page.Pick || active is Page.Favorites) back()
+        }
     }
 
     private fun discard(page: Page) {
@@ -142,14 +184,31 @@ internal class Book(
         pages.message = null
         pages.stack.forEach(::discard)
         pages.stack.clear()
+        pages.pending.clear()
         pages.pinning = false
     }
 
     fun edit(change: (Journal) -> Journal) = store.change(change)
 
+    fun addToDay(dayId: String, scenes: List<Scene>, after: () -> Unit) {
+        if (dayIsGuided(dayId)) {
+            pages.message = "正在导航，请在导航中调整这一天"
+            return
+        }
+        commit({ it.editDay(dayId) { day -> day.add(scenes) } }, after)
+    }
+
     fun commit(edit: (Journal) -> Journal, then: () -> Unit = ::back) {
-        val origin = active
-        scope.launch { if (store.update(edit) && active === origin) then() }
+        val origin = active ?: return
+        if (pages.saving === origin) return
+        pages.saving = origin
+        pages.work.launch {
+            try {
+                if (store.update(edit) && active === origin) then()
+            } finally {
+                if (pages.saving === origin) pages.saving = null
+            }
+        }
     }
 
     fun plan(day: JournalDay, title: String) {
@@ -162,7 +221,7 @@ internal class Book(
 
     fun pickOnMap() {
         goHome()
-        discovery.openHome()
+        pages.message = null
         pages.pinning = true
     }
 

@@ -70,6 +70,8 @@ internal fun ScenePage(book: Book, journal: Journal, page: Page.View) {
     val scene = shots.first()
     val favorite = journal.favorites.find { it.scene.id == scene.id }
     val entries = journal.visits.filter { it.scene.id == scene.id }
+    val source = book.pages.stack.getOrNull(book.pages.stack.indexOf(page) - 1)
+    val day = page.day?.let(journal::day)?.takeIf { date -> date.stops.any { it.scene.id == scene.id } }
     val uriHandler = LocalUriHandler.current
     var enlarged by remember { mutableStateOf(false) }
     BookList {
@@ -79,24 +81,33 @@ internal fun ScenePage(book: Book, journal: Journal, page: Page.View) {
             if (subtitle.isNotBlank()) Notice(subtitle)
             if (scene.point.imageUrl != null) Screenshot(scene.point.imageUrl, scene.name, onClick = { enlarged = true })
             else if (!scene.personal) Notice("暂无参考图，可以拍摄实景并记录机位。")
+            val choosing = when (source) {
+                is Page.Pick -> !source.recording
+                is Page.Favorites -> !source.recording
+                is Page.Day -> source.distributing
+                else -> false
+            }
+            if (choosing) SelectScene(book, journal, source, scene)
+            if (day != null) Notice("${journal.journey(day.id)?.title} · ${day.date} · ${day.stops.first { it.scene.id == scene.id }.statusLabel}")
+            else if (!choosing) Notice("单独记录到访，保存后可在「回看记录」找到")
+            ButtonRow {
+                InkButton("对照拍摄", { book.open(Page.Camera(scene, day?.id)) })
+                OutlineButton("记一笔", { book.open(Page.Write(scene, day?.id)) })
+            }
             Compass(scene, book)
             ButtonRow {
-                TextAction("地图上看", { book.showOnMap(scene) })
+                if (book.mapPage == null) TextAction("地图上看", { book.showOnMap(scene) })
                 if (!scene.personal) TextAction(if (favorite == null) "收藏想去" else "取消收藏", {
                     book.edit { it.favorite(scene, if (favorite == null) true else null) }
                 })
-                TextAction("加入行程", { book.open(Page.Add(listOf(scene))) })
+                if (!choosing) TextAction("安排到某一天", { book.open(Page.Add(listOf(scene))) })
             }
             if (favorite != null) SwitchRow("愿望清单", favorite.wish, { on -> book.edit { it.favorite(scene, on) } })
-            ButtonRow {
-                InkButton("对照拍摄", { book.open(Page.Camera(scene, page.day)) })
-                OutlineButton("记一笔", { book.open(Page.Write(scene, page.day)) })
-            }
         }
         if (shots.size > 1) {
             item { SectionTitle("同地与附近镜头 · ${shots.size}") }
             items(shots.drop(1), key = { "shot-" + it.id }) { other ->
-                ListRow(other.name, { book.open(Page.View(other, page.day)) }, subtitle = other.badge,
+                ListRow(other.name, { book.open(Page.View(other)) }, subtitle = other.badge,
                     leading = { SceneThumbnail(other) })
             }
         }
@@ -116,6 +127,30 @@ internal fun ScenePage(book: Book, journal: Journal, page: Page.View) {
         items(entries, key = { it.id }) { visit -> EntryRow(book, visit) }
     }
     if (enlarged) scene.point.imageUrl?.let { DiscoveryImageViewer(it, scene.name) { enlarged = false } }
+}
+
+@Composable
+private fun SelectScene(book: Book, journal: Journal, source: Page?, scene: Scene) {
+    val (target, selected) = when (source) {
+        is Page.Pick -> source.dayId to source.chosen.any { it.id == scene.id }
+        is Page.Favorites -> source.dayId to (scene.id in source.ids)
+        is Page.Day -> source.id to (scene.id in source.chosenIds)
+        else -> return
+    }
+    val day = target?.let(journal::day)
+    if (day?.stops?.any { it.scene.id == scene.id } == true) {
+        Notice("${day.date} 已有这个地点")
+        return
+    }
+    val label = if (selected) "取消选取" else "选取这个地点"
+    InkButton(if (day == null) label else "$label · ${day.date}", {
+        when (source) {
+            is Page.Pick -> source.chosen = if (selected) source.chosen.filterNot { it.id == scene.id } else source.chosen + scene
+            is Page.Favorites -> source.ids = if (selected) source.ids - scene.id else source.ids + scene.id
+            is Page.Day -> source.chosenIds = if (selected) source.chosenIds - scene.id else source.chosenIds + scene.id
+        }
+        book.back()
+    }, Modifier.fillMaxWidth().padding(bottom = Space.s))
 }
 
 @Composable

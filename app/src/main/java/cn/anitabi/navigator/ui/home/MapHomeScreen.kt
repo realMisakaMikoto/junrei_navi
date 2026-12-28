@@ -35,6 +35,8 @@ import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.isTooLowForButtons
 import cn.anitabi.navigator.ui.home.layers.layerSlots
 import cn.anitabi.navigator.ui.home.layers.withTripRow
+import cn.anitabi.navigator.ui.journal.JournalMap
+import cn.anitabi.navigator.ui.journal.LocalBook
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
 import cn.anitabi.navigator.ui.sheet.isSidePanel
@@ -61,6 +63,12 @@ fun MapHomeScreen(
     BoxWithConstraints(modifier.fillMaxSize().testTag(TestTags.HOME).tracingTheStart()) {
         val height = maxHeight
         val wide = isSidePanel(maxWidth, height)
+        val book = LocalBook.current
+        val page = book?.mapPage
+        if (book != null && page != null) {
+            JournalMap(book, page, ui, wide, mapContent)
+            return@BoxWithConstraints
+        }
         BackHandler(isLoweredByBack(d.panel, wide)) { actions.onDetent(PanelDetent.HALF) }
         OpenForTyping(isTyping = panel == DiscoveryPanel.Search && !wide && isKeyboardUp(), actions.onDetent)
         val isLow = isTooLowForButtons(height, wide, LocalDensity.current.fontScale)
