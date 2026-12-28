@@ -200,6 +200,7 @@ internal data class RideSetting(
     val saysLocalTime: Boolean = false,
     /** What to say of a ride that does not run; null where something else says it already. */
     val cancelledWords: String? = TransitCopy.CANCELLED,
+    val boardArrival: (@Composable () -> Unit)? = null,
 )
 
 /**
@@ -270,7 +271,7 @@ private fun RideOnTheWay(ride: TransitLegDetails, now: Instant, paint: LinePaint
                 ride.hoursInWords()?.let { MutedLine(it) }
                 if (ride.isExample) MutedLine(TransitCopy.EXAMPLE_TRAIN)
             }
-            DepartureLink(ride, paint, now, plan)
+            DepartureLink(ride, paint, now, plan, setting.boardArrival)
             ride.notices.forEach { NoticeOfLine(it, ride.departureTimeZone, now) }
             // Last, so that the stops unfold right below what was tapped.
             Box(Modifier.fillMaxWidth().clip(Shapes.badge).then(foldable)) {

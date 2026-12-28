@@ -494,6 +494,20 @@ class NavigationScreenTest {
     }
 
     @Test
+    fun liveArrivalsStayVisibleInsideTheUntimedDepartureBoard() {
+        state = waitingForBus(MapProvider.AMAP, MapProvider.BAIDU)
+        liveBusArrival = arrivalFor(state, etaSeconds = 170)
+        show(regionOfThePlaces = TerritoryRegion.MAINLAND_CHINA)
+        composeRule.onNodeWithText("发车时刻表").performScrollTo().performClick()
+        composeRule.onNodeWithText("暂未查到本站的具体发车时间").assertIsDisplayed()
+        composeRule.onNode(hasText("约 3 分钟到 · 车来了") and
+            androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).assertIsDisplayed()
+        composeRule.runOnIdle { liveBusArrival = null }
+        composeRule.onNode(hasText("暂无实时到站预测") and
+            androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).assertIsDisplayed()
+    }
+
+    @Test
     fun aBusInChinaOffersToSeeInAMapWhenItComes() {
         val onFoot = waitingForBus(MapProvider.AMAP, MapProvider.AMAP)
         state = onFoot

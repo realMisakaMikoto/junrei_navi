@@ -40,6 +40,8 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun BusArrivals(bus: TourLeg, live: LiveBusArrivalUi? = null, clock: PlaceClock = PlaceClock()) {
     if (live != null) LiveBusArrival(live, clock)
+    else Text("暂无实时到站预测", Modifier.padding(top = Space.m), color = LocalAppColors.current.inkMuted,
+        style = MaterialTheme.typography.bodyMedium)
     val context = LocalContext.current
     var hasFailed by remember(bus) { mutableStateOf(false) }
     OutlineButton(

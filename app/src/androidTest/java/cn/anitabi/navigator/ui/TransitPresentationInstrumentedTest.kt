@@ -192,6 +192,24 @@ class TransitPresentationInstrumentedTest {
         inPreview("Synthetic departure").assertTextContains("08:42", substring = true)
     }
 
+    @Test
+    fun untimedLoopShowsServiceHoursAndCanQueryBothDays() {
+        val trip = plan(MapProvider.AMAP).withRide {
+            it.copy(
+                line = "805路", departureStop = "九江路浙江中路", arrivalStop = "新北门", direction = "中山东二路新开河路",
+                firstDeparture = "07:30", lastDeparture = "19:00", departureTime = null, arrivalTime = null,
+            )
+        }
+        composeRule.setContent { AnitabiTheme(appearance = AppAppearance.DARK) { Preview(trip, "Asia/Shanghai") } }
+        inPreview("发车时刻表").performClick()
+        composeRule.onNodeWithText("始发站 · 首班 07:30 · 末班 19:00").assertIsDisplayed()
+        composeRule.onNodeWithText("暂未查到本站的具体发车时间").assertIsDisplayed()
+        composeRule.onNodeWithText("查询后续班次").performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithText("查询次日班次").performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithContentDescription(CommonCopy.BACK).performClick()
+        inPreview("新北门").assertIsDisplayed()
+    }
+
     /** Turning the phone and scrolling the timeline out of sight both take it apart. */
     @Test
     fun aTapOnARideShowsEveryStopWithItsTimeAndTheyStay() {

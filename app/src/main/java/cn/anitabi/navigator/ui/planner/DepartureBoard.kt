@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cn.anitabi.navigator.AnitabiApplication
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -48,6 +49,7 @@ import cn.anitabi.navigator.ui.navigation.rideName
 import cn.anitabi.navigator.ui.navigation.towards
 import cn.anitabi.navigator.ui.theme.NumericTextStyle
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -59,9 +61,27 @@ internal fun TransitLegDetails.departures(extra: List<String> = emptyList()): Li
     return (listOfNotNull(current) + later).distinctBy { it.toInstant() }.sortedBy { it.toInstant() }
 }
 
+internal fun TransitLegDetails.canQueryDepartures(): Boolean =
+    !line.isNullOrBlank() && !departureStop.isNullOrBlank() && !arrivalStop.isNullOrBlank()
+
+/** An untimed bus can still be looked up. Its service hours refer to the first stop only. */
+internal fun TransitLegDetails.boardDay(now: Instant, provider: MapProvider?): ZonedDateTime {
+    val zone = departureTimeZone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: when (provider) {
+        MapProvider.AMAP, MapProvider.BAIDU -> ZoneId.of("Asia/Shanghai")
+        else -> ZoneId.systemDefault()
+    }
+    return departures().firstOrNull() ?: now.atZone(zone)
+}
+
 @Composable
-internal fun DepartureLink(ride: TransitLegDetails, paint: LinePaint?, now: Instant, plan: TourPlan?) {
-    if (ride.departures().isEmpty()) return
+internal fun DepartureLink(
+    ride: TransitLegDetails,
+    paint: LinePaint?,
+    now: Instant,
+    plan: TourPlan?,
+    arrival: (@Composable () -> Unit)?,
+) {
+    if (ride.departures().isEmpty() && ride.hoursInWords() == null && !ride.canQueryDepartures() && arrival == null) return
     var open by rememberSaveable(ride.line, ride.departureStop, ride.arrivalStop) { mutableStateOf(false) }
     val c = LocalAppColors.current
     Row(
@@ -78,7 +98,7 @@ internal fun DepartureLink(ride: TransitLegDetails, paint: LinePaint?, now: Inst
     if (open) {
         val close = { open = false }
         Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            DepartureBoard(ride, paint, now, plan, close)
+            DepartureBoard(ride, paint, now, plan, arrival, close)
         }
     }
 }
@@ -89,6 +109,7 @@ private fun DepartureBoard(
     paint: LinePaint?,
     now: Instant,
     plan: TourPlan?,
+    arrival: (@Composable () -> Unit)?,
     close: () -> Unit,
 ) {
     val c = LocalAppColors.current
@@ -100,16 +121,27 @@ private fun DepartureBoard(
     var result by remember(ride) { mutableStateOf<String?>(null) }
     var requested by remember(ride) { mutableStateOf(emptySet<Boolean>()) }
     val departures = ride.departures(extra)
+    val firstDay = remember(ride, plan?.mapProvider) { ride.boardDay(now, plan?.mapProvider) }
     val current = ride.departureTime?.let { timeAtStopOrNull(it, ride.departureTimeZone) }
     Column(Modifier.fillMaxSize().background(c.surface).safeDrawingPadding().padding(horizontal = Space.xl)) {
         Row(Modifier.fillMaxWidth().padding(vertical = Space.m), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("出发", style = MaterialTheme.typography.headlineSmall, color = c.ink)
-                MutedLine(listOfNotNull(ride.departureStop, "已知班次 · 车站当地时间").joinToString("  "))
+                val caption = if (departures.isEmpty()) "车站当地时间" else "已知班次 · 车站当地时间"
+                MutedLine(listOfNotNull(ride.departureStop, caption).joinToString("  "))
             }
             IconAction(Icons.Rounded.Close, CommonCopy.BACK, close)
         }
         LazyColumn(Modifier.weight(1f)) {
+            if (arrival != null) item { arrival() }
+            if (current == null) item {
+                Column(Modifier.fillMaxWidth().padding(vertical = Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                    LineBadge(ride.rideName(), paint)
+                    ride.towards()?.let { MutedLine(it) }
+                    ride.hoursInWords()?.let { MutedLine("始发站 · $it") }
+                    if (departures.isEmpty()) MutedLine("暂未查到本站的具体发车时间")
+                }
+            }
             departures.groupBy { it.toLocalDate() }.forEach { (day, rows) ->
                 item {
                     Text(CommonCopy.day(day, now.atZone(rows.first().zone).toLocalDate()),
@@ -136,10 +168,7 @@ private fun DepartureBoard(
             }
             item {
                 result?.let { MutedLine(it, Modifier.padding(vertical = Space.m)) }
-                if (app != null && plan != null && index >= 0 && !ride.line.isNullOrBlank() &&
-                    !ride.departureStop.isNullOrBlank() && !ride.arrivalStop.isNullOrBlank()
-                ) {
-                    val firstDay = departures.first()
+                if (app != null && plan != null && index >= 0 && ride.canQueryDepartures()) {
                     val tomorrow = firstDay.toLocalDate().plusDays(1).atStartOfDay(firstDay.zone)
                     listOf(false, true).filterNot { it in requested }.forEach { nextDay ->
                         val label = if (nextDay) "查询次日班次" else "查询后续班次"
@@ -148,15 +177,17 @@ private fun DepartureBoard(
                             result = "正在查询…"
                             scope.launch {
                                 try {
-                                    val after = if (nextDay) tomorrow else departures.last { it.isBefore(tomorrow) }.plusSeconds(1)
-                                    val more = app.container.tourPlanner.departuresFrom(plan, index, after.toInstant())
+                                    val after = if (nextDay) tomorrow.toInstant() else {
+                                        departures.lastOrNull { it.isBefore(tomorrow) }?.plusSeconds(1)?.toInstant() ?: now
+                                    }
+                                    val more = app.container.tourPlanner.departuresFrom(plan, index, after)
                                     extra = extra + more
                                     requested = requested + nextDay
                                     result = if (ride.departures(extra).size > departures.size) "已更新可查班次" else "没有查到更多同方向班次"
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (_: Exception) {
-                                    result = "暂时无法查询，已保留原有班次"
+                                    result = "暂时无法查询，请稍后重试"
                                 } finally {
                                     busy = false
                                 }
