@@ -86,6 +86,46 @@ jobs:
       - name: Build backend container image
         run: docker build --tag anitabi-api:ci .
 
+  build-apks:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: android-actions/setup-android@v4
+      - name: Install Android SDK 37
+        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Restore Firebase Android configuration
+        env:
+          ANITABI_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.ANITABI_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: bash .github/scripts/restore-google-services.sh
+      # Both APKs must share the same runner's debug signing key.
+      - name: Build app and instrumentation APKs together
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' --stacktrace
+      - name: Audit debug APK contents
+        run: bash .github/scripts/audit-apk.sh app/build/outputs/apk/debug/app-debug.apk
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: anitabi-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          compression-level: 0
+      - name: Upload matching instrumentation APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: anitabi-debug-tests
+          path: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+
   verify:
     needs: changes
     if: needs.changes.outputs.app == 'true'
@@ -112,51 +152,38 @@ jobs:
         env:
           ANITABI_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.ANITABI_GOOGLE_SERVICES_JSON_BASE64 }}
         run: bash .github/scripts/restore-google-services.sh
-      - name: Test, lint and build debug APK
-        # Same heap as the signing build: packaging the debug APK after lint ran out of the default 2 GB.
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' --stacktrace
+      - name: Run unit tests and lint
+        run: ./gradlew testDebugUnitTest lintDebug '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' --stacktrace
       - name: Verify the release build shrinks with R8
         run: ./gradlew :app:minifyReleaseWithR8 -x :app:uploadCrashlyticsMappingFileRelease '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' --stacktrace
-      - name: Audit debug APK contents
-        run: bash .github/scripts/audit-apk.sh app/build/outputs/apk/debug/app-debug.apk
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: anitabi-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
 
   emulator-smoke:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
-    needs: verify
+    needs: build-apks
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        include:
+        suite: [ui, navigation]
+        device:
           - label: android-8-api-26
             image: system-images;android-26;google_apis;x86_64
           - label: android-17-api-37
             image: system-images;android-37.0;google_apis;x86_64
+    name: emulator-smoke (${{ matrix.device.label }}, ${{ matrix.suite }})
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: gradle/actions/setup-gradle@v6
       - uses: android-actions/setup-android@v4
       - uses: actions/download-artifact@v8
         with:
           name: anitabi-debug
           path: apk
-      - name: Restore Firebase Android configuration
-        env:
-          ANITABI_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.ANITABI_GOOGLE_SERVICES_JSON_BASE64 }}
-        run: bash .github/scripts/restore-google-services.sh
+      - uses: actions/download-artifact@v8
+        with:
+          name: anitabi-debug-tests
+          path: apk
       - name: Install emulator system image
-        run: sdkmanager "platform-tools" "emulator" "${{ matrix.image }}"
+        run: sdkmanager "platform-tools" "emulator" "${{ matrix.device.image }}"
       - name: Create and boot emulator
         env:
           ANDROID_AVD_HOME: ${{ runner.temp }}/avd
@@ -164,7 +191,7 @@ jobs:
           sudo chmod 666 /dev/kvm
           mkdir -p "$ANDROID_AVD_HOME" smoke-output
           # Without GLESDynamicVersion the API 26 image offers OpenGL ES 2.0 only, and the map needs 3.0.
-          echo no | avdmanager create avd --force --name anitabi-smoke --device pixel_2 --package "${{ matrix.image }}"
+          echo no | avdmanager create avd --force --name anitabi-smoke --device pixel_2 --package "${{ matrix.device.image }}"
           "$ANDROID_HOME/emulator/emulator" -list-avds
           "$ANDROID_HOME/emulator/emulator" -avd anitabi-smoke -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -feature GLESDynamicVersion -camera-back none -camera-front none > smoke-output/emulator.log 2>&1 &
           timeout 180 adb wait-for-device || { cat smoke-output/emulator.log; exit 1; }
@@ -201,14 +228,13 @@ jobs:
           grep -q "初次使用设置" smoke-output/window.xml
           adb logcat -d -b crash > smoke-output/crash.log
           ! grep -q "cn.anitabi.navigator" smoke-output/crash.log
-      - name: Build runtime instrumentation APK
-        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
       - name: Verify onboarding continues with optional notifications denied
+        if: matrix.suite == 'navigation'
         run: |
           set -o pipefail
           adb uninstall cn.anitabi.navigator
-          adb install -r app/build/outputs/apk/debug/app-debug.apk
-          adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb install -r apk/app-debug.apk
+          adb install -r apk/app-debug-androidTest.apk
           adb shell am force-stop cn.anitabi.navigator
           trap 'adb shell pm revoke cn.anitabi.navigator android.permission.ACCESS_FINE_LOCATION; adb shell pm revoke cn.anitabi.navigator android.permission.ACCESS_COARSE_LOCATION' EXIT
           adb shell pm grant cn.anitabi.navigator android.permission.ACCESS_COARSE_LOCATION
@@ -224,8 +250,8 @@ jobs:
           set -o pipefail
           adb uninstall cn.anitabi.navigator.test || true
           adb uninstall cn.anitabi.navigator || true
-          adb install app/build/outputs/apk/debug/app-debug.apk
-          adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb install apk/app-debug.apk
+          adb install -r apk/app-debug-androidTest.apk
           adb shell pm clear cn.anitabi.navigator
           adb shell am instrument -w \
             -e class 'cn.anitabi.navigator.ui.onboarding.OnboardingInstrumentedTest#completesPermissionsServiceAndRestartFlow' \
@@ -235,18 +261,72 @@ jobs:
           grep -q "ONBOARDING_WELCOME_SHOWN" smoke-output/onboarding-smoke.txt
           grep -q "ONBOARDING_COMPLETED_TO_DISCOVERY" smoke-output/onboarding-smoke.txt
           grep -q "ONBOARDING_RESTARTED_IN_DISCOVERY" smoke-output/onboarding-smoke.txt
-      - name: Verify discovery, shared navigation and existing UI contracts
+      # Keep the navigation group shorter: that runner also exercises offline recovery and GPS.
+      - name: Verify UI contracts
+        env:
+          SUITE: ${{ matrix.suite }}
+          UI_TESTS: |
+            cn.anitabi.navigator.ui.home.MapHomeScreenTest
+            cn.anitabi.navigator.ui.home.SearchLayerUiTest
+            cn.anitabi.navigator.ui.home.HomeCardTest
+            cn.anitabi.navigator.ui.home.AmapLocationQuestionTest
+            cn.anitabi.navigator.ui.sheet.SheetScaffoldTest
+            cn.anitabi.navigator.ui.planner.StopOrderInstrumentedTest
+            cn.anitabi.navigator.ui.discovery.PictureInstrumentedTest
+            cn.anitabi.navigator.ui.design.LargeTextInstrumentedTest
+            cn.anitabi.navigator.ui.discovery.DiscoveryViewportToolbarLayoutInstrumentedTest
+            cn.anitabi.navigator.ui.UiRedesignContractTest
+            cn.anitabi.navigator.ui.OpenPageTest
+            cn.anitabi.navigator.ui.settings.LocationCheckScreenTest
+            cn.anitabi.navigator.ui.settings.RouteServiceScreenTest
+            cn.anitabi.navigator.security.ApiKeyStoreTest
+            cn.anitabi.navigator.security.AppSettingsStoreMigrationTest
+            cn.anitabi.navigator.ui.AppShellInstrumentedTest
+            cn.anitabi.navigator.ui.FrontendRemainingFlowsTest
+            cn.anitabi.navigator.ui.trips.SavedTripsUiTest
+          NAVIGATION_TESTS: |
+            cn.anitabi.navigator.ui.planner.PlannerSettingsUiTest
+            cn.anitabi.navigator.ui.planner.PermissionQuestionTest
+            cn.anitabi.navigator.ui.planner.MissedRideUiTest
+            cn.anitabi.navigator.ui.planner.TimeQuestionUiTest
+            cn.anitabi.navigator.ui.onboarding.WelcomeQuestionTest
+            cn.anitabi.navigator.ui.DiscoveryStartupInstrumentedTest
+            cn.anitabi.navigator.ui.TransitPresentationInstrumentedTest
+            cn.anitabi.navigator.ui.navigation.NavigationScreenTest
+            cn.anitabi.navigator.ui.navigation.NavigationOverlayTest
+            cn.anitabi.navigator.ui.navigation.TurnBannerTest
+            cn.anitabi.navigator.ui.navigation.TripStopListTest
+            cn.anitabi.navigator.ui.navigation.ExternalTripSettingsTest
+            cn.anitabi.navigator.ui.navigation.FutureStopsEditorTest
+            cn.anitabi.navigator.ui.map.MapMessageTest
+            cn.anitabi.navigator.navigation.HandoffPageTest
+            cn.anitabi.navigator.navigation.AppIntentsInstrumentedTest
+            cn.anitabi.navigator.ui.discovery.map.DiscoveryAvatarArtworkInstrumentedTest
+            cn.anitabi.navigator.data.repository.PlannerDraftCompletionInstrumentedTest
+            cn.anitabi.navigator.data.local.AnitabiDatabaseMigrationTest
+            cn.anitabi.navigator.data.images.AppImageLoaderTraceInstrumentedTest
         run: |
           set -o pipefail
+          case "$SUITE" in
+            ui) tests="$UI_TESTS" ;;
+            navigation) tests="$NAVIGATION_TESTS" ;;
+            *) exit 1 ;;
+          esac
+          classes="$(printf '%s' "$tests" | paste -sd, -)"
+          test -n "$classes"
           adb shell pm revoke cn.anitabi.navigator android.permission.ACCESS_FINE_LOCATION
           adb shell pm revoke cn.anitabi.navigator android.permission.ACCESS_COARSE_LOCATION
           adb shell am instrument -w \
             -e captureFrontendReview true \
-            -e class 'cn.anitabi.navigator.ui.home.MapHomeScreenTest,cn.anitabi.navigator.ui.home.SearchLayerUiTest,cn.anitabi.navigator.ui.home.HomeCardTest,cn.anitabi.navigator.ui.home.AmapLocationQuestionTest,cn.anitabi.navigator.ui.sheet.SheetScaffoldTest,cn.anitabi.navigator.ui.planner.StopOrderInstrumentedTest,cn.anitabi.navigator.ui.discovery.PictureInstrumentedTest,cn.anitabi.navigator.ui.design.LargeTextInstrumentedTest,cn.anitabi.navigator.ui.discovery.DiscoveryViewportToolbarLayoutInstrumentedTest,cn.anitabi.navigator.ui.UiRedesignContractTest,cn.anitabi.navigator.ui.OpenPageTest,cn.anitabi.navigator.ui.settings.LocationCheckScreenTest,cn.anitabi.navigator.ui.settings.RouteServiceScreenTest,cn.anitabi.navigator.security.ApiKeyStoreTest,cn.anitabi.navigator.security.AppSettingsStoreMigrationTest,cn.anitabi.navigator.ui.AppShellInstrumentedTest,cn.anitabi.navigator.ui.FrontendRemainingFlowsTest,cn.anitabi.navigator.ui.trips.SavedTripsUiTest,cn.anitabi.navigator.ui.planner.PlannerSettingsUiTest,cn.anitabi.navigator.ui.planner.PermissionQuestionTest,cn.anitabi.navigator.ui.planner.MissedRideUiTest,cn.anitabi.navigator.ui.planner.TimeQuestionUiTest,cn.anitabi.navigator.ui.onboarding.WelcomeQuestionTest,cn.anitabi.navigator.ui.DiscoveryStartupInstrumentedTest,cn.anitabi.navigator.ui.TransitPresentationInstrumentedTest,cn.anitabi.navigator.ui.navigation.NavigationScreenTest,cn.anitabi.navigator.ui.navigation.NavigationOverlayTest,cn.anitabi.navigator.ui.navigation.TurnBannerTest,cn.anitabi.navigator.ui.navigation.TripStopListTest,cn.anitabi.navigator.ui.navigation.ExternalTripSettingsTest,cn.anitabi.navigator.ui.navigation.FutureStopsEditorTest,cn.anitabi.navigator.ui.map.MapMessageTest,cn.anitabi.navigator.navigation.HandoffPageTest,cn.anitabi.navigator.navigation.AppIntentsInstrumentedTest,cn.anitabi.navigator.ui.discovery.map.DiscoveryAvatarArtworkInstrumentedTest,cn.anitabi.navigator.data.repository.PlannerDraftCompletionInstrumentedTest,cn.anitabi.navigator.data.local.AnitabiDatabaseMigrationTest,cn.anitabi.navigator.data.images.AppImageLoaderTraceInstrumentedTest' \
+            -e class "$classes" \
             cn.anitabi.navigator.test/cn.anitabi.navigator.TestAnitabiRunner \
             2>&1 | tee smoke-output/map-list-fallback.txt
           grep -Eq '^OK \([1-9][0-9]* tests\)' smoke-output/map-list-fallback.txt
           adb pull /sdcard/Android/data/cn.anitabi.navigator/files/frontend-review smoke-output/frontend-review
+      - name: Check planner recovery evidence and location artwork
+        if: matrix.suite == 'navigation'
+        run: |
+          set -o pipefail
           mkdir -p smoke-output/repair
           for name in committedTerminalRecordsClearLinkedDraftDurablyWithoutRemovingFormalTours oldAndUnrelatedTerminalSavesPreserveTheNewerLinkedOrUnlinkedDraft; do
             adb pull "/sdcard/Android/data/cn.anitabi.navigator/files/frontend-fix-v2/planner-draft-completion-$name.json" smoke-output/repair/
@@ -257,7 +337,7 @@ jobs:
             2>&1 | tee smoke-output/own-location-artwork.txt
           grep -Eq '^OK \([1-9][0-9]* tests\)' smoke-output/own-location-artwork.txt
       - name: Reset Android 8 after permission-system smoke
-        if: matrix.label == 'android-8-api-26'
+        if: matrix.suite == 'navigation' && matrix.device.label == 'android-8-api-26'
         run: |
           adb reboot
           timeout 180 adb wait-for-device
@@ -266,12 +346,13 @@ jobs:
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
       - name: Verify offline process recovery
+        if: matrix.suite == 'navigation'
         run: |
           set -o pipefail
           adb uninstall cn.anitabi.navigator.test || true
           adb uninstall cn.anitabi.navigator || true
-          adb install app/build/outputs/apk/debug/app-debug.apk
-          adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb install apk/app-debug.apk
+          adb install -r apk/app-debug-androidTest.apk
           recovery_stage=appops_app
           trap 'recovery_status=$?; trap - ERR; printf "RECOVERY_PREP stage=%s exit=%s\n" "$recovery_stage" "$recovery_status" | tee smoke-output/recovery-preparation.txt || :; exit "$recovery_status"' ERR
           adb shell appops set cn.anitabi.navigator android:mock_location allow
@@ -345,6 +426,7 @@ jobs:
           grep -q "OK (1 test)" smoke-output/recovery-state.txt
           test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = "1"
       - name: Verify foreground navigation completion
+        if: matrix.suite == 'navigation'
         run: |
           set -o pipefail
           adb shell am force-stop cn.anitabi.navigator
@@ -361,6 +443,7 @@ jobs:
           adb logcat -d -b crash > smoke-output/runtime-crash.log
           ! grep -q "cn.anitabi.navigator" smoke-output/runtime-crash.log
       - name: Verify automatic GPS arrival while screen is off
+        if: matrix.suite == 'navigation'
         run: |
           set -o pipefail
           adb shell am force-stop cn.anitabi.navigator
@@ -374,7 +457,7 @@ jobs:
           adb logcat -d -b crash > smoke-output/automatic-gps-crash.log
           ! grep -q "cn.anitabi.navigator" smoke-output/automatic-gps-crash.log
       - name: Restore emulator networking
-        if: always()
+        if: always() && matrix.suite == 'navigation'
         run: |
           sdk="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
           if [ "$sdk" -ge 28 ]; then
@@ -397,7 +480,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: anitabi-emulator-smoke-${{ matrix.label }}
+          name: anitabi-emulator-smoke-${{ matrix.device.label }}-${{ matrix.suite }}
           path: smoke-output
           if-no-files-found: warn
 
@@ -405,7 +488,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, site, backend, verify, emulator-smoke]
+    needs: [changes, site, backend, verify, build-apks, emulator-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
