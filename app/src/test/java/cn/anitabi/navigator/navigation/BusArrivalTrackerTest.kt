@@ -62,10 +62,11 @@ class BusArrivalTrackerTest {
         assertEquals(LiveBusArrivalUi(key("7路"), 200, 0, OBSERVED_AT), tracker.arrival.value)
         advanceTimeBy(HALF_A_MINUTE - 1)
         assertEquals(1, asked.size)
-        answer = { BackendTransitLiveResponse(etaSeconds = 160) }
+        answer = { BackendTransitLiveResponse(etaSeconds = 160, stopsAway = 3) }
         advanceTimeBy(2)
         assertEquals(2, asked.size)
         assertEquals(160L, tracker.arrival.value?.etaSeconds)
+        assertEquals(3, tracker.arrival.value?.stopsAway)
         assertEquals(HALF_A_MINUTE, tracker.arrival.value?.receivedAtElapsedRealtime)
     }
 

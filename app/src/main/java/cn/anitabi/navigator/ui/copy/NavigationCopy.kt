@@ -75,10 +75,13 @@ object NavigationCopy {
     const val BUS_ARRIVAL_SOURCE = "车来了"
     const val BUS_ARRIVAL_UPDATED = "更新于 %s"
 
-    /** When the next bus comes and who says so; null [minutes] is one that is as good as there. */
-    fun busArrival(minutes: Int?): String {
-        val time = if (minutes == null) BUS_ARRIVAL_SOON else BUS_ARRIVAL_MINUTES.format(Locale.ROOT, minutes)
-        return "$time · $BUS_ARRIVAL_SOURCE"
+    const val NEXT_BUS = "下一辆"
+    const val NO_BUS_FORECAST = "暂无实时到站预测"
+
+    fun busArrival(minutes: Int?, stopsAway: Int? = null): String {
+        if (minutes == null) return BUS_ARRIVAL_SOON
+        val time = BUS_ARRIVAL_MINUTES.format(Locale.ROOT, minutes)
+        return if (stopsAway != null && stopsAway > 0) "$time · $stopsAway 站" else time
     }
     fun updatedAt(clock: String) = BUS_ARRIVAL_UPDATED.format(Locale.ROOT, clock)
     fun leavesIn(minutes: Long) = if (minutes < 1) "还有不到 1 分钟" else "还有 $minutes 分钟"

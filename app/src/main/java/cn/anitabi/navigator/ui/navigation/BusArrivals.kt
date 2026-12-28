@@ -1,7 +1,11 @@
 package cn.anitabi.navigator.ui.navigation
 
 import android.os.SystemClock
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -12,7 +16,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -28,20 +34,15 @@ import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.OutlineButton
+import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.planner.CLOCK
 import java.time.Instant
 import kotlinx.coroutines.delay
 
-/**
- * In how many minutes the [bus] comes, where [live] tells, and the way to see it in AMap, which stays
- * for all other cases. The trip here goes on meanwhile.
- */
+/** Keep the external map action available, independently of the forecast. */
 @Composable
-internal fun BusArrivals(bus: TourLeg, live: LiveBusArrivalUi? = null, clock: PlaceClock = PlaceClock()) {
-    if (live != null) LiveBusArrival(live, clock)
-    else Text("暂无实时到站预测", Modifier.padding(top = Space.m), color = LocalAppColors.current.inkMuted,
-        style = MaterialTheme.typography.bodyMedium)
+internal fun BusArrivalAction(bus: TourLeg) {
     val context = LocalContext.current
     var hasFailed by remember(bus) { mutableStateOf(false) }
     OutlineButton(
@@ -52,9 +53,17 @@ internal fun BusArrivals(bus: TourLeg, live: LiveBusArrivalUi? = null, clock: Pl
     if (hasFailed) Notice(ExternalMapCopy.failed(ExternalMapApp.AMAP), warning = true)
 }
 
-/** No live region: it changes every half a minute, and TalkBack would talk over everything else. */
+/** The countdown is read on demand so that updates do not interrupt TalkBack. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LiveBusArrival(live: LiveBusArrivalUi, clock: PlaceClock) {
+internal fun BusForecast(live: LiveBusArrivalUi?, clock: PlaceClock) {
+    val colors = LocalAppColors.current
+    val box = Modifier.fillMaxWidth().background(colors.surfaceStrong, Shapes.row)
+        .padding(horizontal = Space.m, vertical = Space.s)
+    if (live == null) {
+        Text(NavigationCopy.NO_BUS_FORECAST, box, color = colors.inkMuted, style = MaterialTheme.typography.bodyMedium)
+        return
+    }
     fun minutesLeft() = minutesUntilBus(live.secondsLeft(SystemClock.elapsedRealtime()))
     val minutes by produceState(minutesLeft(), live) {
         value = minutesLeft()
@@ -64,17 +73,23 @@ private fun LiveBusArrival(live: LiveBusArrivalUi, clock: PlaceClock) {
         }
     }
     val updatedAt = remember(live, clock) { live.observedAt?.let { observedTime(it, clock) } }
-    Column(
-        Modifier.fillMaxWidth().padding(top = Space.m).testTag(TestTags.NAVIGATION_BUS_ARRIVAL_LIVE)
-            .semantics(mergeDescendants = true) {},
-    ) {
-        Text(
-            NavigationCopy.busArrival(minutes),
-            color = LocalAppColors.current.ink,
-            style = MaterialTheme.typography.titleMedium,
-        )
-        updatedAt?.let {
-            Text(NavigationCopy.updatedAt(it), color = LocalAppColors.current.inkMuted, style = MaterialTheme.typography.bodyMedium)
+    Column(box.testTag(TestTags.NAVIGATION_BUS_ARRIVAL_LIVE).semantics(mergeDescendants = true) {}) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(NavigationCopy.NEXT_BUS, color = colors.inkMuted, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                NavigationCopy.busArrival(minutes, live.stopsAway),
+                color = if (colors.isDark) Color(0xFF86DAD5) else Color(0xFF006B67),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            Text(NavigationCopy.BUS_ARRIVAL_SOURCE, color = colors.inkMuted, style = MaterialTheme.typography.bodySmall)
+            updatedAt?.let {
+                Text(NavigationCopy.updatedAt(it), color = colors.inkMuted, style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }

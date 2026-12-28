@@ -36,6 +36,7 @@ internal data class LiveBusArrivalUi(
     val receivedAtElapsedRealtime: Long,
     /** When the server looked it up, in UTC. */
     val observedAt: String?,
+    val stopsAway: Int? = null,
 ) {
     fun ageMillis(elapsedRealtime: Long): Long = (elapsedRealtime - receivedAtElapsedRealtime).coerceAtLeast(0)
 
@@ -125,7 +126,7 @@ internal class BusArrivalTracker(
             // A stale server cache hit is still the same observation. Don't extend its lifetime.
             if (answer.etaSeconds != null && answer.observedAt != null && answer.observedAt == latest.value?.observedAt) return
             latest.value = answer.etaSeconds?.takeIf { it >= 0 }?.let { eta ->
-                LiveBusArrivalUi(bus, eta, elapsedRealtime(), answer.observedAt)
+                LiveBusArrivalUi(bus, eta, elapsedRealtime(), answer.observedAt, answer.stopsAway?.takeIf { it >= 0 })
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

@@ -36,6 +36,8 @@ data class BackendTransitLiveResponse(
     val etaSeconds: Long? = null,
     /** When the server asked its source, in UTC. */
     val observedAt: String? = null,
+    /** Remaining stops to the boarding point, not the length of the passenger's trip. */
+    val stopsAway: Int? = null,
 )
 
 /** Only the official server knows when buses come. Whoever picked another source has nothing sent to it. */
