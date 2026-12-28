@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -128,6 +129,27 @@ class TransitPresentationInstrumentedTest {
         inPreview("Synthetic disruption").performClick()
         inPreview("Synthetic words of the railway").assertIsDisplayed()
         inPreview("Synthetic arrival").assertTextContains("09:01")
+    }
+
+    @Test
+    fun baiduSubwayGatesAppearUnderTheirStopsWithoutExpandingTheRide() {
+        val plan = plan(MapProvider.BAIDU).withRide {
+            it.copy(
+                vehicleMode = "SUBWAY", line = "地铁8号线", direction = "沈杜公路", lineColor = "#6396CE",
+                departureStop = "示例北站", arrivalStop = "示例广场",
+                departureTime = null, arrivalTime = null, departurePlatform = null,
+                departureEntrance = "3号口", arrivalExit = "A1口",
+            )
+        }
+        composeRule.setContent {
+            AnitabiTheme(appearance = AppAppearance.DARK) {
+                Surface { Preview(plan, "Asia/Shanghai") }
+            }
+        }
+
+        inPreview("示例北站").assertTextContains("从 3号口 进站")
+        inPreview("示例广场").assertTextContains("从 A1口 出站")
+        composeRule.onNodeWithTag(TestTags.ROUTE_PREVIEW_DETAILS).captureFrontendReview("transit-subway-gates")
     }
 
     /** What AMap leaves out is worked out, and says that it is. Good news of the line is no warning. */

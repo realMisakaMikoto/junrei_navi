@@ -61,6 +61,8 @@ type WalkRaw = Readonly<{
   distance: number;
   time: number;
   geo?: string;
+  exit?: string;
+  entrance?: string;
 }>;
 
 type StopEntry = Readonly<{
@@ -182,9 +184,9 @@ async function buildPlan(
       });
     }
     const shape = rideShapes[index];
-    const boarding = plan.stops[index]?.getOn.name;
-    const alighting = plan.stops[index + 1]?.getOff.name;
-    if (shape === undefined || boarding === undefined || alighting === undefined) throw changed();
+    const boarding = plan.stops[index];
+    const alighting = plan.stops[index + 1];
+    if (shape === undefined || boarding?.getOn.name === undefined || alighting?.getOff.name === undefined) throw changed();
     const line = lines[index];
     rawSteps.push({
       step: {
@@ -289,11 +291,25 @@ function readWalk(value: unknown): WalkRaw {
   if (value === undefined || value === null) return { distance: 0, time: 0 };
   const walk = requiredRecord(value);
   const geo = optionalString(walk["geo"]);
+  // A transfer walk starts at the previous ride's exit and ends at the next ride's entrance.
+  const exit = gateName(walk["sname"]);
+  const entrance = gateName(walk["ename"]);
   return {
     distance: requiredAmount(walk["distance"] ?? 0),
     time: requiredAmount(walk["time"] ?? 0),
     ...(geo === undefined ? {} : { geo }),
+    ...(exit === undefined ? {} : { exit }),
+    ...(entrance === undefined ? {} : { entrance }),
   };
+}
+
+/** The app supplies the direction, so “B东北入口” and “C东南口出” need only the sign names. */
+function gateName(value: unknown): string | undefined {
+  const label = cleanText(value, 64);
+  if (!label || /^(?:出入|出|入)?口$/.test(label)) return undefined;
+  const gate = label.replace(/口[入出]$/, "口").replace(/(?<!出)入口$/, "口").replace(/\s+口$/, "口");
+  if (gate.length < 2 || !gate.endsWith("口")) return undefined;
+  return gate.replace(/^(\d+)口$/, "$1号口");
 }
 
 function readRide(value: RecordValue): RideRaw {
@@ -463,8 +479,8 @@ function readLineInfo(content: unknown): LineInfo | undefined {
 
 function transitDetails(
   ride: RideRaw,
-  boarding: string,
-  alighting: string,
+  boarding: StopEntry,
+  alighting: StopEntry,
   line: LineInfo | undefined,
 ): NormalizedTransitDetails {
   const color = [line?.lineColor, ride.lineColor]
@@ -478,9 +494,12 @@ function transitDetails(
   const headsign = ride.lastStation ?? line?.stations.at(-1)?.name;
   const lineName = line?.name ?? ride.name;
   const vehicleType = vehicleTypeOf(ride, line);
+  const hasGates = vehicleType === "SUBWAY" || vehicleType === "LIGHT_RAIL";
   const details: { -readonly [Name in keyof NormalizedTransitDetails]?: NormalizedTransitDetails[Name] | undefined } = {
-    departureStop: boarding,
-    arrivalStop: alighting,
+    departureStop: boarding.getOn.name,
+    arrivalStop: alighting.getOff.name,
+    departureEntrance: hasGates ? boarding.walk.entrance : undefined,
+    arrivalExit: hasGates ? alighting.walk.exit : undefined,
     lineName,
     lineColor: color,
     headsign,

@@ -158,6 +158,42 @@ test("a city transit plan keeps real ride and walk polylines, bsl stops and reco
   assert.equal(secondRide.arrivalStop, "北京站");
   assert.equal(secondRide.stopCount, 1);
   assert.equal(secondRide.stops, undefined);
+  assert.equal(firstRide.departureEntrance, "B东北口");
+  assert.equal(firstRide.arrivalExit, undefined);
+  assert.equal(secondRide.departureEntrance, undefined);
+  assert.equal(secondRide.arrivalExit, "C东南口");
+});
+
+test("a transfer walk names the exit of the previous ride and the entrance of the next", async () => {
+  const bt = structuredClone(transitFixture);
+  const stops = bt.content[0].stops[0];
+  stops[0].walk.ename = " 3入口";
+  Object.assign(stops[1].walk, { sname: " 2号口出", ename: " <b>A1</b>入口" });
+  stops[2].walk.sname = " 5口出";
+  const { client, calls } = createClient((url) => byTransitUrl(url, bt));
+  const steps = (await client.transit(request(), CALL)).legs[0]!.steps;
+  assert.deepEqual(
+    steps.flatMap(({ transit }) => transit ? [[transit.departureEntrance, transit.arrivalExit]] : []),
+    [["3号口", "2号口"], ["A1口", "5号口"]],
+  );
+  assert.equal(calls.length, 3);
+});
+
+test("unusable gate labels never reject the route or put an entrance on a bus", async () => {
+  const bt = structuredClone(transitFixture);
+  const stops = bt.content[0].stops[0];
+  stops[0].walk.ename = { name: "A口" };
+  stops[1].walk.sname = "出口";
+  stops[1].walk.ename = "B入口";
+  stops[2].walk.sname = "公园路口";
+  Object.assign(bt.content[0].lines[0][1], { name: "42路", type: 0 });
+  const { client } = createClient((url) => byTransitUrl(url, bt));
+  const steps = (await client.transit(request(), CALL)).legs[0]!.steps;
+  assert.equal(steps[3]!.transit!.vehicleType, "BUS");
+  for (const { transit } of steps) {
+    assert.equal(transit?.departureEntrance, undefined);
+    assert.equal(transit?.arrivalExit, undefined);
+  }
 });
 
 test("Baidu vehicle types use the line name without its endpoint pair", async () => {
