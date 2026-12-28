@@ -49,6 +49,15 @@ class JournalActionsTest {
         assertTrue(listOf(retake, done).retakeIds().isEmpty())
     }
 
+    @Test fun opensMapAtThisDayOrTheNearestScheduledDayWithoutBorrowingItsStops() {
+        val last = first.copy(id = newId(), date = "2027-01-03").add(listOf(scene))
+        val trip = Journey("Three days", listOf(first, second, last))
+        assertEquals(scene.point.coordinate, trip.pickCenter(second))
+        assertEquals(scene.point.coordinate, trip.pickCenter(last))
+        assertTrue(second.stops.isEmpty())
+        assertNull(Journey("Empty", listOf(first)).pickCenter(first))
+    }
+
     @Test fun latePictureEnrichesOnlyTheSameShotAndKeepsTheSavedPosition() {
         val point = DiscoveryPoint(52, "1", GeoPoint(36.0, 141.0), nameCn = "车站南口",
             imageUrl = "https://example.org/scene.jpg", episode = "2", timecodeSeconds = 61.0, detailsVersion = "v2")

@@ -75,6 +75,7 @@ internal fun StopPage(book: Book, journal: Journal, page: Page.Stop) {
     val time = minutes.toIntOrNull()
     val pending = stop.status == StopStatus.PLANNED
     var changingDate by rememberSaveable { mutableStateOf(false) }
+    val dateButtonReady = hasSettledOn(changingDate)
     fun confirm(move: Int = 0, skip: Boolean = false, other: String? = null) {
         if (dayIsGuided(day.id) || other != null && dayIsGuided(other)) {
             book.pages.message = "正在导航，请在导航中调整这一天"
@@ -104,8 +105,9 @@ internal fun StopPage(book: Book, journal: Journal, page: Page.Stop) {
         item {
             SceneRow(stop.scene, { book.open(Page.View(stop.scene, day.id)) }, day.date, index + 1)
             if (pending && trip.days.size > 1) {
-                OutlineButton(if (changingDate) "取消改期" else "改到另一天", { changingDate = !changingDate },
-                    Modifier.fillMaxWidth(), enabled = time != null)
+                OutlineButton(if (changingDate) "取消改期" else "改到另一天", {
+                    if (dateButtonReady) changingDate = !changingDate
+                }, Modifier.fillMaxWidth(), enabled = time != null)
             }
         }
         if (pending && changingDate) items(trip.days.filterNot { it.id == day.id }, key = { it.id }) { target ->

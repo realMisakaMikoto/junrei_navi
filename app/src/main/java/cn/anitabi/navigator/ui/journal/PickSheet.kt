@@ -17,6 +17,7 @@ import cn.anitabi.navigator.data.journal.*
 import cn.anitabi.navigator.ui.design.*
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraCommand
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMap
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPoint
 import cn.anitabi.navigator.ui.discovery.subjectColor
@@ -49,6 +50,10 @@ internal fun PickSheet(
     }
     val works = remember(d.data.snapshot?.subjects) { d.data.snapshot?.subjects.orEmpty().associateBy { it.id } }
     val day = page.dayId?.let(journal::day)
+    val start = remember(page.key) {
+        val nearby = day?.let { journal.journey(it.id)?.pickCenter(it) }
+        page.camera ?: nearby?.let { DiscoveryCameraPosition(it, 15f) } ?: d.camera
+    }
     val existing = remember(day) { day?.stops.orEmpty().mapTo(hashSetOf()) { it.scene.id } }
     val chosen = remember(page.chosen) { page.chosen.mapTo(linkedSetOf()) { it.id } }
     val scope = rememberCoroutineScope()
@@ -106,7 +111,7 @@ internal fun PickSheet(
                 points = points, selectedIds = chosen, focusedPointId = hits.singleOrNull(),
                 imagesEnabled = ui.imagesEnabled, darkTheme = ui.darkTheme,
                 scenePreviews = ui.scenePreviews, padding = padding,
-                startCamera = d.camera, cameraCommand = command,
+                startCamera = start, cameraCommand = command,
                 onCameraCommandApplied = { sequence, _ -> if (command?.sequence == sequence) command = null },
                 onVisibleIdsChanged = { visible = it },
                 onPointClick = { highlight(listOf(it)) }, onOverlapClick = { highlight(it) },
@@ -117,7 +122,8 @@ internal fun PickSheet(
                     scope.launch { book.app.discoveryRepository.ensureSubjectDetails(id) }
                 },
                 onNeedDetails = { id -> scope.launch { book.app.discoveryRepository.ensureSubjectDetails(id) } },
-                onCameraChanged = {}, onManualMove = { command = null; hits = emptyList(); focus.clearFocus() },
+                onCameraChanged = { page.camera = it },
+                onManualMove = { command = null; hits = emptyList(); focus.clearFocus() },
                 onUnavailable = { failed = true; detent = PanelDetent.EXPANDED }, modifier = modifier,
             )
         },
@@ -157,7 +163,9 @@ internal fun PickSheet(
                         items(results, key = { it }) { id ->
                             val scene = lookup(id) ?: selected.find { it.id == id } ?: return@items
                             val on = id in chosen
+                            val ready = hasSettledOn(on)
                             fun toggle() {
+                                if (!ready) return
                                 focus.clearFocus()
                                 page.chosen = if (on) page.chosen.filterNot { it.id == id } else page.chosen + scene
                                 if (!on && search.isNotEmpty()) command = DiscoveryCameraCommand.Focus(System.nanoTime(), id)

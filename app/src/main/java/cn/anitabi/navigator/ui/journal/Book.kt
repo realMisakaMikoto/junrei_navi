@@ -25,6 +25,7 @@ import cn.anitabi.navigator.data.journal.newId
 import cn.anitabi.navigator.data.journal.resolveScenes
 import cn.anitabi.navigator.data.journal.sceneOf
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewModel
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.search.SearchViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -49,6 +50,7 @@ internal sealed class Page(val label: String) {
     }
     class Pick(val dayId: String? = null, val recording: Boolean = false) : Page("从地图选地点") {
         var chosen by mutableStateOf(emptyList<Scene>())
+        var camera: DiscoveryCameraPosition? = null
     }
     class Overlap(val scenes: List<Scene>, val dayId: String) : Page("选择机位")
     class DaySetup(val id: String) : Page("出发和返程")

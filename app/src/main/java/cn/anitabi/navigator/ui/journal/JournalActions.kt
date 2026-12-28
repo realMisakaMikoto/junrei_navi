@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.journal
 
+import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.data.journal.Journal
 import cn.anitabi.navigator.data.journal.JournalDay
 import cn.anitabi.navigator.data.journal.Journey
@@ -14,6 +15,18 @@ internal fun dayIsGuided(id: String): Boolean {
 }
 
 internal data class ScheduledDay(val trip: Journey, val day: JournalDay, val number: Int)
+
+/** Opening a picker must not move the main map. Start near this day's stops, or a nearby day if empty. */
+internal fun Journey.pickCenter(day: JournalDay): GeoPoint? {
+    fun anchor(d: JournalDay) = (d.stops.firstOrNull()?.scene ?: d.start ?: d.station)?.point?.coordinate
+    anchor(day)?.let { return it }
+    val index = days.indexOfFirst { it.id == day.id }
+    for (distance in 1..days.lastIndex) {
+        days.getOrNull(index - distance)?.let { anchor(it) }?.let { return it }
+        days.getOrNull(index + distance)?.let { anchor(it) }?.let { return it }
+    }
+    return null
+}
 
 internal fun Journal.today(now: Instant): List<ScheduledDay> =
     journeys.flatMap { trip ->

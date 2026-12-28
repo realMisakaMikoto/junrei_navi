@@ -16,6 +16,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -66,11 +68,16 @@ internal fun JournalMap(
     }
     if (book.pages.pinning) {
         // Only this temporary map moves while the user chooses a hotel, station or starting point.
-        val center = book.pages.pin ?: day.start?.point?.coordinate ?: day.stops.firstOrNull()?.scene?.point?.coordinate
+        val center = book.pages.pin ?: trip.pickCenter(day)
+        val density = LocalDensity.current
+        val direction = LocalLayoutDirection.current
+        val bars = WindowInsets.safeDrawing
+        val safe = DiscoveryMapPadding(bars.getLeft(density, direction), bars.getTop(density),
+            bars.getRight(density, direction), bars.getBottom(density))
         val modifier = Modifier.fillMaxSize().testTag("journal_pin_map")
         if (mapContent != null) mapContent(modifier) else DiscoveryMap(
             dataVersion = "pin", points = emptyList(), selectedIds = emptySet(), focusedPointId = null,
-            imagesEnabled = false, darkTheme = ui.darkTheme, padding = DiscoveryMapPadding(),
+            imagesEnabled = false, darkTheme = ui.darkTheme, padding = safe,
             startCamera = center?.let { DiscoveryCameraPosition(it, 15f) } ?: ui.discovery.camera,
             cameraCommand = null, onCameraChanged = {}, onManualMove = {},
             onVisibleIdsChanged = {}, onPointClick = {}, onOverlapClick = {},
@@ -85,8 +92,7 @@ internal fun JournalMap(
     val stops = remember(day.stops) { day.stops.map { it.scene.point } }
     val content = remember(stops) { RouteMapContent(stops) }
     val center = if (stops.isEmpty()) {
-        day.start?.point?.coordinate ?: dayPage.remaining.firstOrNull()?.point?.coordinate
-            ?: trip.days.firstNotNullOfOrNull { it.stops.firstOrNull()?.scene?.point?.coordinate }
+        day.start?.point?.coordinate ?: dayPage.remaining.firstOrNull()?.point?.coordinate ?: trip.pickCenter(day)
             ?: ui.discovery.camera?.center
     } else null
     LaunchedEffect(day.id, dayPage.distributing) {
@@ -182,13 +188,15 @@ internal fun DistributePage(book: Book, page: Page.Day, day: JournalDay, trip: J
                 items(page.remaining, key = { it.id }) { site ->
                     val available = site in choices
                     val selected = available && site.id in ids
-                    fun toggle() { if (available) page.chosenIds = if (selected) ids - site.id else ids + site.id }
+                    val ready = hasSettledOn(selected)
                     SceneRow(site, { book.open(Page.View(site)) }, trailing = {
                         TextAction(when {
                             !available -> "已添加"
                             selected -> "已选"
                             else -> "选取"
-                        }, { toggle() }, Modifier.testTag("journal_check_${site.id}"), enabled = available)
+                        }, {
+                            if (available && ready) page.chosenIds = if (selected) ids - site.id else ids + site.id
+                        }, Modifier.testTag("journal_check_${site.id}"), enabled = available)
                     })
                 }
                 item { TextAction("稍后再分配", { page.distributing = false }, Modifier.fillMaxWidth()) }
