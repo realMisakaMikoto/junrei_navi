@@ -36,9 +36,14 @@ internal fun SceneActions(scene: Scene, modifier: Modifier = Modifier) {
 @Composable
 internal fun TripActions() {
     val book = LocalBook.current ?: return
-    ButtonRow {
-        TextAction("安排多日", { book.open(Page.Add(book.selected())) })
-        TextAction("离线准备", { book.open(Page.Offline(book.selected())) })
+    // A separate row would push the first place and its remove button behind the planner footer.
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextAction("手帳", { open = true }, Modifier.testTag("trip_journal_menu"))
+        InkMenu(expanded = open, onDismissRequest = { open = false }) {
+            InkMenuItem("安排多日", { open = false; book.open(Page.Add(book.selected())) })
+            InkMenuItem("离线准备", { open = false; book.open(Page.Offline(book.selected())) })
+        }
     }
 }
 

@@ -71,7 +71,6 @@ internal fun tripLayer(ctx: LayerContext): LayerSlots {
             LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
                 if (check.count == 0) item(key = "empty") { EmptyNote(TripCopy.EMPTY, rowMotion(), TripCopy.FIND, ctx.actions.onOpenSearch) }
                 buttonsRow(buttons)
-                if (check.count > 0) item(key = "journal") { cn.anitabi.navigator.ui.journal.TripActions() }
                 groups.forEach { group ->
                     val subject = ctx.subjects[group.subjectId]
                     item(key = "group:${group.subjectId}") {
@@ -118,7 +117,12 @@ private fun TripHeader(ctx: LayerContext, count: Int) {
         subtitle = count.takeIf { it > 0 }?.let(CommonCopy::points),
         closeLabel = CommonCopy.CLOSE,
         onClose = ctx.actions.onBack,
-        actions = { if (count > 0) TextAction(TripCopy.CLEAR, { confirm = true }, Modifier.testTag(TestTags.TRIP_CLEAR)) },
+        actions = {
+            if (count > 0) {
+                cn.anitabi.navigator.ui.journal.TripActions()
+                TextAction(TripCopy.CLEAR, { confirm = true }, Modifier.testTag(TestTags.TRIP_CLEAR))
+            }
+        },
     )
     if (confirm) InkDialog(
         onDismissRequest = { confirm = false },

@@ -174,6 +174,35 @@ class AppShellInstrumentedTest {
     }
 
     @Test
+    fun tripHeaderOpensDayPlanningAndOfflinePreparationWithCurrentSelection() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitHome()
+            openSearchedPoint(SyntheticDiscoveryFixture.FIRST_POINT_NAME)
+            composeRule.letButtonsSettle()
+            composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT).performClick()
+            composeRule.onNodeWithText(PointCopy.ADDED).assertIsDisplayed()
+            Espresso.pressBack()
+            Espresso.pressBack()
+            composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertIsDisplayed().performClick()
+
+            fun openJournalAction(action: String) {
+                assertLayer(TripCopy.TITLE)
+                composeRule.letButtonsSettle()
+                composeRule.onNodeWithTag("trip_journal_menu").assertIsDisplayed().performClick()
+                composeRule.letButtonsSettle()
+                composeRule.onNodeWithText(action).assertIsDisplayed().performClick()
+                composeRule.onNodeWithTag("journal_card").assertIsDisplayed()
+            }
+
+            openJournalAction("安排多日")
+            composeRule.onNodeWithText("已选 1 个地点", substring = true).assertIsDisplayed()
+            Espresso.pressBack()
+            openJournalAction("离线准备")
+            composeRule.onNodeWithText("以 ${SyntheticDiscoveryFixture.FIRST_POINT_NAME} 为中心", substring = true).assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun selectedSourceCoordinatesSurviveRotationAndLateSameIdDiscoveryUpdate() {
         assertFalse(AndroidLocationProvider.hasLocationPermission(application))
         val fixture = SyntheticDiscoveryFixture.snapshot()
