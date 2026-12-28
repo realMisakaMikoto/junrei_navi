@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.ui.copy
 
 import cn.anitabi.navigator.core.routing.TRANSITOUS_ATTRIBUTION
+import java.util.Locale
 
 /** Navigation card, transit legs and saved trips. */
 object NavigationCopy {
@@ -69,6 +70,17 @@ object NavigationCopy {
     /** The part of the time to the next place that is spent waiting for its rides. */
     fun waiting(duration: String) = "含等车 $duration"
     const val BUS_ARRIVALS = "在高德地图看几分钟到站"
+    const val BUS_ARRIVAL_SOON = "即将到站"
+    const val BUS_ARRIVAL_MINUTES = "约 %d 分钟到"
+    const val BUS_ARRIVAL_SOURCE = "车来了"
+    const val BUS_ARRIVAL_UPDATED = "更新于 %s"
+
+    /** When the next bus comes and who says so; null [minutes] is one that is as good as there. */
+    fun busArrival(minutes: Int?): String {
+        val time = if (minutes == null) BUS_ARRIVAL_SOON else BUS_ARRIVAL_MINUTES.format(Locale.ROOT, minutes)
+        return "$time · $BUS_ARRIVAL_SOURCE"
+    }
+    fun updatedAt(clock: String) = BUS_ARRIVAL_UPDATED.format(Locale.ROOT, clock)
     fun leavesIn(minutes: Long) = if (minutes < 1) "还有不到 1 分钟" else "还有 $minutes 分钟"
     fun setOutBy(clock: String) = "最晚 $clock 动身"
 

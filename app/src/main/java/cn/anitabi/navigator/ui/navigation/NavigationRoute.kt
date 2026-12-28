@@ -31,11 +31,15 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.navigation.LiveBusArrivalUi
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.navigation.NavigationViewModel
 import cn.anitabi.navigator.navigation.endedExternalTrips
@@ -54,6 +58,7 @@ import cn.anitabi.navigator.ui.sheet.SheetInsets
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
 import cn.anitabi.navigator.ui.sheet.isSidePanel
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 
 @Composable
@@ -68,6 +73,8 @@ fun NavigationRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val editState by viewModel.editState.collectAsStateWithLifecycle()
+    val busArrival by viewModel.busArrival.collectAsStateWithLifecycle()
+    LooksUpBusArrivals(viewModel)
     val plan = state.plan
     // The list of later places is part of this page: left open, it would lie on the page when it is next seen.
     val leave: (String?) -> Unit = { tourId ->
@@ -85,7 +92,7 @@ fun NavigationRoute(
     val actions = navigationActions(viewModel, plan, state, availablePoints, { leave(plan.id) }, showBackgroundTip, onBackgroundTipDone)
     val isOnTheRoad = navigationKind(plan, state) == NavigationKind.ROAD && state.isRunning
     if (isOnTheRoad) KeepScreenOn()
-    NavigationScreen(plan, state, actions, settings = settings, classify = classify) { kind, padding, map ->
+    NavigationScreen(plan, state, actions, settings = settings, classify = classify, liveBusArrival = busArrival) { kind, padding, map ->
         NavigationBackground(plan, state, kind, padding, map, settings.isHeadingUp)
     }
 
@@ -143,6 +150,22 @@ private fun navigationActions(
     )
 }
 
+/** Only while this page is in front: one who is in another app, or on another page, sees no minutes. */
+@Composable
+private fun LooksUpBusArrivals(viewModel: NavigationViewModel) {
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner, viewModel) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                viewModel.setBusArrivalVisible(true)
+                awaitCancellation()
+            } finally {
+                viewModel.setBusArrivalVisible(false)
+            }
+        }
+    }
+}
+
 /** Nobody can tap a dark screen awake at every corner. Only while turns are told: a ride or a stay can take an hour. */
 @Composable
 private fun KeepScreenOn() {
@@ -166,6 +189,7 @@ internal fun NavigationScreen(
     modifier: Modifier = Modifier,
     settings: GuidanceSettings = GuidanceSettings(),
     classify: (GeoPoint) -> TerritoryRegion? = { null },
+    liveBusArrival: LiveBusArrivalUi? = null,
     background: @Composable BoxScope.(NavigationKind, PaddingValues, GuidanceMapState) -> Unit = { _, _, _ -> },
 ) {
     val kind = navigationKind(plan, state)
@@ -187,6 +211,7 @@ internal fun NavigationScreen(
             shown, state, meantNow, showTransit = hasTransitJourney(plan), clock, cardPlace(wide, maxHeight),
             lowHeight = maxHeight.takeIf { isLow },
             isBannerCovered = !wide && detent == PanelDetent.EXPANDED,
+            liveBusArrival = liveBusArrival,
         )
         SheetScaffold(
             detent = detent,

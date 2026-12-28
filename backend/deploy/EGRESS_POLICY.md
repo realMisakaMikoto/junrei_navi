@@ -4,7 +4,7 @@
 
 This inventory is **not enforcement**. Docker Compose does not provide a portable FQDN egress allowlist, and these providers may rotate addresses. Do not translate the file into permanent static-IP firewall rules. Production release remains blocked until the actual host/container network topology is inventoried and a DNS-aware host, proxy, or network policy enforces:
 
-- TCP 443 only to the exact hostnames in the inventory (`api.transitous.org` is reached only when `ANITABI_TRANSITOUS_ENABLED=1`, `www.google.com` only when `ANITABI_WEB_GOOGLE_ENABLED=1`; leave optional hosts out where their switch is off);
+- TCP 443 only to the exact hostnames in the inventory (`api.transitous.org` is reached only when `ANITABI_TRANSITOUS_ENABLED=1`, `www.google.com` only when `ANITABI_WEB_GOOGLE_ENABLED=1`, `web.chelaile.net.cn` only when `ANITABI_TRANSIT_LIVE_ENABLED=1`; leave optional hosts out where their switch is off);
 - DNS only to the operator-approved resolver required by that enforcement mechanism;
 - default-deny application-container egress to every other destination;
 - no transparent HTTP proxy that records URLs, query strings, credentials, or coordinates;

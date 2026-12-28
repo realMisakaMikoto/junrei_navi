@@ -1,0 +1,12 @@
+{
+  "jsonr": {
+    "status": "00",
+    "data": {
+      "localCity": {
+        "cityId": "066",
+        "cityName": "长沙",
+        "gpstype": "wgs"
+      }
+    }
+  }
+}

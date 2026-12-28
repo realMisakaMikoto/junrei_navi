@@ -17,6 +17,8 @@ import { TerritoryRegionClassifier } from "./region/classifier.js";
 import { CachedGoogleRoutes } from "./routing/google-cache.js";
 import { V2RoutingService } from "./routing/service.js";
 import { V3RoutingService } from "./routing/v3.js";
+import { CHELAILE_H5_LIMITS, ChelaileH5Client } from "./transit-live/h5-client.js";
+import { TransitLiveService } from "./transit-live/service.js";
 import { TransitousClient } from "./transitous/routes.js";
 import { BAIDU_WEB_LIMITS, BaiduWebClient } from "./web/baidu.js";
 import { GoogleWebClient } from "./web/google.js";
@@ -99,6 +101,7 @@ try {
       googleAvailable: true,
       amapAvailable: amap !== undefined,
     },
+    ...(config.transitLiveEnabled && regions ? { transitLive: createTransitLive(regions) } : {}),
   });
   await app.listen({ host: config.host, port: config.port });
   logger.write({ level: "info", event: "startup" });
@@ -152,6 +155,14 @@ function createBaiduWeb(): BaiduWebClient {
       onTrouble: (trouble) => logger.write({ level: "warn", event: `baidu_web_${trouble}` }),
     }),
   });
+}
+
+function createTransitLive(regions: TerritoryRegionClassifier): TransitLiveService {
+  const guard = new SourceGuard({
+    limits: CHELAILE_H5_LIMITS,
+    onTrouble: (trouble) => logger.write({ level: "warn", event: `transit_live_${trouble}` }),
+  });
+  return new TransitLiveService({ source: new ChelaileH5Client({ guard }), regions });
 }
 
 function reportCacheUnavailable(): void {

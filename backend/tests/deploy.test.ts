@@ -28,6 +28,7 @@ test("the deployment egress inventory is an exact default-deny HTTPS host allowl
       "oauth2.googleapis.com",
       "restapi.amap.com",
       "routes.googleapis.com",
+      "web.chelaile.net.cn",
       "www.google.com",
       "www.googleapis.com",
     ],
@@ -84,6 +85,19 @@ test("the v3 runbook tries a candidate and a real Transitous trip before switchi
   assert.ok(candidateSmoke > 0 && candidateSmoke < backup && backup < switchLive);
   assert.match(runbook, /old_stack -p "\$LIVE" up -d --no-build/);
   assert.doesNotMatch(runbook, /admin\.js restore/);
+});
+
+test("live bus arrivals are off by default in compose, and the runbook and a smoke cover them", () => {
+  const testsDirectory = dirname(fileURLToPath(import.meta.url));
+  const backendDirectory = join(testsDirectory, "..");
+  const compose = readFileSync(join(backendDirectory, "compose.yaml"), "utf8");
+  assert.match(compose, /ANITABI_TRANSIT_LIVE_ENABLED: "\$\{ANITABI_TRANSIT_LIVE_ENABLED:-0\}"/);
+  const smoke = readFileSync(join(backendDirectory, "scripts", "transit-live-smoke.mjs"), "utf8");
+  assert.match(smoke, /new ChelaileH5Client/);
+  assert.match(smoke, /process\.exitCode = 1/);
+  const runbook = readFileSync(join(backendDirectory, "deploy", "DEPLOY_V3.md"), "utf8");
+  assert.match(runbook, /node scripts\/transit-live-smoke\.mjs/);
+  assert.match(runbook, /ANITABI_TRANSIT_LIVE_ENABLED=0/);
 });
 
 test("compose carries the Baidu web switch and the root live smoke stays bounded and AMap-free", () => {

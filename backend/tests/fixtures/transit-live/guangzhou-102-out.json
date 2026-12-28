@@ -1,0 +1,157 @@
+{
+  "jsonr": {
+    "data": {
+      "buses": [
+        {
+          "order": 5,
+          "rType": 0,
+          "state": 1,
+          "travels": [
+            {
+              "order": 6,
+              "travelTime": 126,
+              "arrivalTime": 1798419624785
+            }
+          ]
+        },
+        {
+          "order": 11,
+          "rType": 0,
+          "state": 1,
+          "travels": []
+        },
+        {
+          "order": 15,
+          "rType": 0,
+          "state": 1,
+          "travels": []
+        },
+        {
+          "order": 18,
+          "rType": 0,
+          "state": 1,
+          "travels": []
+        },
+        {
+          "order": 22,
+          "rType": 0,
+          "state": 1,
+          "travels": []
+        }
+      ],
+      "line": {
+        "destinationName": "广钢新城（崇文二路）总站",
+        "direction": 0,
+        "endSn": "广钢新城（崇文二路）总站",
+        "lineId": "020-01020-0",
+        "lineNo": "01020",
+        "name": "102",
+        "state": 0
+      },
+      "stations": [
+        {
+          "order": 1,
+          "sn": "东山总站"
+        },
+        {
+          "order": 2,
+          "sn": "东山口"
+        },
+        {
+          "order": 3,
+          "sn": "中山医①"
+        },
+        {
+          "order": 4,
+          "sn": "烈士陵园"
+        },
+        {
+          "order": 5,
+          "sn": "大东门（中山三路）"
+        },
+        {
+          "order": 6,
+          "sn": "农讲所②"
+        },
+        {
+          "order": 7,
+          "sn": "财厅"
+        },
+        {
+          "order": 8,
+          "sn": "中山六路"
+        },
+        {
+          "order": 9,
+          "sn": "西门口（中山六路）"
+        },
+        {
+          "order": 10,
+          "sn": "人民中路"
+        },
+        {
+          "order": 11,
+          "sn": "东升医院②"
+        },
+        {
+          "order": 12,
+          "sn": "大新路口②"
+        },
+        {
+          "order": 13,
+          "sn": "人民南路②"
+        },
+        {
+          "order": 14,
+          "sn": "文化公园"
+        },
+        {
+          "order": 15,
+          "sn": "洪德路①"
+        },
+        {
+          "order": 16,
+          "sn": "下芳村②"
+        },
+        {
+          "order": 17,
+          "sn": "大冲口"
+        },
+        {
+          "order": 18,
+          "sn": "鹤洞新村"
+        },
+        {
+          "order": 19,
+          "sn": "广中码头"
+        },
+        {
+          "order": 20,
+          "sn": "真光中学（福盛花园）"
+        },
+        {
+          "order": 21,
+          "sn": "广州市培英中学"
+        },
+        {
+          "order": 22,
+          "sn": "崇文四路北"
+        },
+        {
+          "order": 23,
+          "sn": "荔勤北路中"
+        },
+        {
+          "order": 24,
+          "sn": "崇文二路（荔勤北路口）"
+        },
+        {
+          "order": 25,
+          "sn": "广钢新城（崇文二路）总站"
+        }
+      ],
+      "targetOrder": 6
+    },
+    "status": "00"
+  }
+}

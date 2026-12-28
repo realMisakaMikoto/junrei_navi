@@ -252,6 +252,13 @@ curl -sS http://127.0.0.1:8789/v2/policy | diff - "$STATE/policy.before" && echo
 - `scripts/amap-live-smoke.mjs` 可以实测高德四种出行方式、步行排序矩阵，以及公开算法与高德官方换算的差值（随海拔增大：低海拔城市超过 1 米、拉萨超过 10 米算失败；发给高德规划的点都用官方换算），并打印每项耗时。每跑一次会用掉 5 次路线、2 次距离测量、2 次逆地理编码和 7 次坐标转换，而且不记入本地账本。只在需要时运行。
 - 服务器在有人规划路线之后的几十秒内，会对高德保持最多 4 条空闲连接。要关掉，在 `compose.internal.yaml` 的 `environment` 里加 `ANITABI_AMAP_PRECONNECT: "0"`，再用 `new_stack` 重建容器。
 - Google 地图的补充路线来源和排序估算各有一个开关，默认都关：在 `compose.v3.yaml` 的 `environment` 里加 `ANITABI_WEB_GOOGLE_ENABLED: "1"` 或 `ANITABI_MATRIX_ESTIMATE_ENABLED: "1"`，再用 `new_stack` 重建容器。打开补充路线来源之前，先在服务器上用新镜像运行 `scripts/web-live-smoke.mjs`，五项都要是 OK；报 `blocked` 就不要打开。日志里出现 `google_web_blocked` 表示 Google 要求验证或拒绝了请求，服务器会自己停用这个来源一段时间，不用处理；一直出现就把开关关掉。要回到原来的样子，去掉这两行再重建。
+- 车来了公交实时到站默认关闭，开关是 `ANITABI_TRANSIT_LIVE_ENABLED`。这项功能独立于路线规划，只用于导航页上高德和百度的中国大陆公交候车卡。
+  - 确认服务器允许通过 HTTPS 访问 `web.chelaile.net.cn` 后，在候选容器中运行 `node scripts/transit-live-smoke.mjs`。这条手动命令会直接访问车来了，即使服务开关关闭也会查询广州、长沙两个公开样本。最后一行应为 `Transit live smoke: PASS`。匹配成功但暂无班车也算协议通过。正式启用前应在运营时间至少看到一次有效预测。遇到 `blocked` 就停止验收并保持关闭。
+  - 在 `compose.v3.yaml` 的 `environment` 中添加 `ANITABI_TRANSIT_LIVE_ENABLED: "1"`，用 `new_stack` 重建容器。使用同版本的仓库 Compose 文件时也可直接设置环境变量。
+  - 带上匿名令牌和两个 v3 版本头，向 `POST /v3/transit/live` 发送同一个候车段。关闭时应收到 503 和 `BACKEND_UNAVAILABLE`，打开且匹配到实时车辆时应收到 `provider: "CHELAILE"` 和 `etaSeconds`。约 30 秒后再次查询，检查 `observedAt` 和到站预测是否更新。未匹配或没有预测时，200 响应只包含来源。
+  - 在模拟器上分别检查高德、百度兜底公交段的分钟数和高德按钮。上车或退出导航后应停止查询。改用自己的 Key 或自己的服务器后，日志里不应再出现来自该测试设备的请求。请在独立测试实例上核对请求次数，避免记录设备标识、站名、车牌、坐标或响应正文。
+  - 回滚时设置 `ANITABI_TRANSIT_LIVE_ENABLED=0`，移除或覆盖 Compose 中显式开启的值并重建容器。上游调用随即停止，无需迁移数据库或清理存档。应用收到 `BACKEND_UNAVAILABLE` 或 404 后只保留高德按钮，重启应用后可重新查询。暂时的 `UPSTREAM_UNAVAILABLE` 不会停用整个会话。
+  - 日志中的 `transit_live_blocked`、`transit_live_changed`、`transit_live_paused` 分别表示被拒绝、响应格式变化、连续失败后暂停。它们不影响路线规划。
 - 记录提交、标签、备份文件名、切换时间和检查结果。不要记录服务器地址、坐标、密钥或响应正文。
 
 签名测试包在构建前会检查 `/v3/policy` 和 `/v3/health`。除了部署好 v3，还需要 App 版本不低于 0.4.0，并在 GitHub 里存入 `ANITABI_MAPBOX_PUBLIC_TOKEN`。

@@ -107,3 +107,19 @@ export const v2NavigationReservationBodySchema = {
     },
   },
 } as const;
+
+const transitNameSchema = { type: "string", minLength: 1, maxLength: 80, pattern: "\\S" } as const;
+
+export const transitLiveBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["lineName", "departureStop", "arrivalStop", "boarding", "alighting"],
+  properties: {
+    lineName: transitNameSchema,
+    direction: transitNameSchema,
+    departureStop: transitNameSchema,
+    arrivalStop: transitNameSchema,
+    boarding: coordinateSchema,
+    alighting: coordinateSchema,
+  },
+} as const;

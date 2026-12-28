@@ -218,7 +218,7 @@ class BackendApi(
         return httpClient.execute(
             request = request,
             deserializer = BackendPolicyResponse.serializer(),
-            errorMapper = { status, body, retryAfter -> mapBackendError(status, body, retryAfter) },
+            errorMapper = { status, body, retryAfter -> json.backendError(status, body, retryAfter) },
         ).also { policy ->
             if (
                 policy.apiVersion != CONTRACT_API_VERSION ||
@@ -318,43 +318,8 @@ class BackendApi(
     ): ResponseBody = httpClient.execute(
         request = request,
         deserializer = deserializer,
-        errorMapper = { status, body, retryAfter -> mapBackendError(status, body, retryAfter, asked) },
+        errorMapper = { status, body, retryAfter -> json.backendError(status, body, retryAfter, asked) },
     )
-
-    /** The server does not say whose limit was reached, so [asked] is all there is to go by. */
-    private fun mapBackendError(status: Int, body: String, retryAfter: String?, asked: MapProvider? = null): ApiException {
-        val code = runCatching {
-            json.decodeFromString(BackendErrorEnvelope.serializer(), body).error.code
-        }.getOrNull()
-        return when (code) {
-            "UNAUTHENTICATED" -> ApiException.Unauthenticated()
-            "INVALID_ARGUMENT" -> ApiException.InvalidArgument()
-            "NO_ROUTE" -> ApiException.NoRoute()
-            "QUOTA_EXHAUSTED" -> ApiException.QuotaExhausted(asked = asked)
-            "RATE_LIMITED" -> if (status == 429) {
-                ApiException.RateLimited(retryAfter.retryAfterMillis())
-            } else {
-                ApiException.InvalidResponse(IllegalStateException("RATE_LIMITED requires HTTP 429"))
-            }
-            "UPSTREAM_UNAVAILABLE" -> ApiException.UpstreamUnavailable()
-            "BACKEND_UNAVAILABLE" -> ApiException.BackendUnavailable()
-            "PROVIDER_DISABLED" -> ApiException.ProviderDisabled()
-            "MIXED_MAP_PROVIDERS" -> ApiException.MixedMapProviders()
-            "MIXED_TRANSIT_REGIONS" -> ApiException.MixedTransitRegions()
-            "REGION_UNRESOLVED" -> ApiException.RegionUnresolved()
-            "REGION_DATA_OUTDATED" -> ApiException.RegionDataOutdated()
-            "CLIENT_UPGRADE_REQUIRED" -> ApiException.ClientUpgradeRequired()
-            else -> when (status) {
-                400 -> ApiException.InvalidArgument()
-                401 -> ApiException.Unauthenticated()
-                429 -> ApiException.RateLimited()
-                426 -> ApiException.ClientUpgradeRequired()
-                // The server names its own errors. Without a name, what stands in front of it answered.
-                404, in 500..599 -> ApiException.BackendUnavailable()
-                else -> ApiException.Http(status)
-            }
-        }
-    }
 
     companion object {
         internal const val PRODUCTION_BASE_URL = "https://api.anitabi.afunnypersonlol0.site"
@@ -414,11 +379,6 @@ private data class ResolvedBackendMetadata(
     val coordinateSystem: CoordinateSystem,
     val regionDataVersion: String,
 )
-
-private fun String?.retryAfterMillis(): Long? = this
-    ?.toLongOrNull()
-    ?.takeIf { it in 1..60 }
-    ?.times(1_000L)
 
 private fun TravelMode.backendName(): String = when (this) {
     TravelMode.DRIVE -> "DRIVE"
@@ -504,9 +464,3 @@ enum class BackendProviderStatus {
     @SerialName("disabled")
     DISABLED,
 }
-
-@Serializable
-private data class BackendErrorEnvelope(val error: BackendError)
-
-@Serializable
-private data class BackendError(val code: String)

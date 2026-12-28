@@ -61,9 +61,11 @@ test("the web sources and the estimated matrix are off unless each is switched o
       fixture.environment["ANITABI_WEB_GOOGLE_ENABLED"] = value;
       fixture.environment["ANITABI_WEB_BAIDU_ENABLED"] = value;
       fixture.environment["ANITABI_MATRIX_ESTIMATE_ENABLED"] = value;
+      fixture.environment["ANITABI_TRANSIT_LIVE_ENABLED"] = value;
       assert.equal(loadConfig(fixture.environment).webGoogleEnabled, false);
       assert.equal(loadConfig(fixture.environment).webBaiduEnabled, false);
       assert.equal(loadConfig(fixture.environment).matrixEstimateEnabled, false);
+      assert.equal(loadConfig(fixture.environment).transitLiveEnabled, false);
     }
     fixture.environment["ANITABI_WEB_GOOGLE_ENABLED"] = "1";
     assert.equal(loadConfig(fixture.environment).webGoogleEnabled, true);
@@ -73,6 +75,9 @@ test("the web sources and the estimated matrix are off unless each is switched o
     assert.equal(loadConfig(fixture.environment).webBaiduEnabled, true);
     fixture.environment["ANITABI_MATRIX_ESTIMATE_ENABLED"] = "1";
     assert.equal(loadConfig(fixture.environment).matrixEstimateEnabled, true);
+    assert.equal(loadConfig(fixture.environment).transitLiveEnabled, false);
+    fixture.environment["ANITABI_TRANSIT_LIVE_ENABLED"] = "1";
+    assert.equal(loadConfig(fixture.environment).transitLiveEnabled, true);
   } finally {
     fixture.close();
   }

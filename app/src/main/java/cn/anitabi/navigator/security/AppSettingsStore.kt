@@ -7,6 +7,8 @@ import androidx.core.content.edit
 import cn.anitabi.navigator.telemetry.TelemetryConsent
 import cn.anitabi.navigator.telemetry.TelemetryConsentStore
 import java.security.KeyStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 enum class AppAppearance { SYSTEM, LIGHT, DARK }
 
@@ -57,11 +59,18 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationCo
         it.name == preferences.getString(PREFERENCE_ROUTE_SOURCE, null)
     } ?: RouteSource.OFFICIAL
 
+    private val selectedSource = MutableStateFlow(routeSource())
+    val routeSourceChanges = selectedSource.asStateFlow()
+
     /**
      * Written before it returns: a choice against the official server must not be lost with the process.
      * False when the phone could not write it; the choice is the old one then.
      */
-    fun setRouteSource(source: RouteSource): Boolean = preferences.writeNow(PREFERENCE_ROUTE_SOURCE, source.name)
+    fun setRouteSource(source: RouteSource): Boolean {
+        val saved = preferences.writeNow(PREFERENCE_ROUTE_SOURCE, source.name)
+        selectedSource.value = routeSource()
+        return saved
+    }
 
     /** The one-time tip about letting navigation keep running in the background. */
     fun hasSeenBackgroundTip(): Boolean = preferences.getBoolean(PREFERENCE_BACKGROUND_TIP_SEEN, false)

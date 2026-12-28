@@ -1,6 +1,5 @@
 package cn.anitabi.navigator.ui.navigation
 
-import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
@@ -9,6 +8,7 @@ import cn.anitabi.navigator.core.navigation.Boarding
 import cn.anitabi.navigator.core.navigation.legAhead
 import cn.anitabi.navigator.core.navigation.startComingLast
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.navigation.supportsBusArrivals
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 
@@ -90,15 +90,16 @@ internal fun cardRide(plan: TourPlan, state: NavigationRuntimeState): CardRide? 
 }
 
 /**
- * The bus in China the user walks to or waits for. AMap plans the way there and gives no times for
- * it, only its own app knows when the bus comes. Null once they sit in it.
+ * The bus in China the user walks to or waits for. AMap and Baidu plan the way there and give no
+ * times for it. Null once they sit in it.
  */
-internal fun busToWaitFor(plan: TourPlan, state: NavigationRuntimeState): TourLeg? {
-    if (plan.mapProvider != MapProvider.AMAP || !isGuided(state) || cardRide(plan, state) == null) return null
+internal fun waitingBusLeg(plan: TourPlan, state: NavigationRuntimeState): TourLeg? {
+    if (plan.mode != TravelMode.TRANSIT || !plan.mapProvider.supportsBusArrivals) return null
+    if (!isGuided(state) || !isOnTheWay(plan, state)) return null
+    if (state.isOnEarlierRide || state.boarding == Boarding.ABOARD) return null
     val ahead = legsAhead(plan, state)
-    val bus = ahead.firstOrNull { it.transit != null }?.takeIf { it.vehicle() in BUSES } ?: return null
-    val isAboard = ahead.first() === bus && (state.isOnEarlierRide || state.boarding == Boarding.ABOARD)
-    return bus.takeUnless { isAboard }
+    val bus = ahead.firstOrNull { it.mode != TravelMode.WALK || it.transit != null } ?: return null
+    return bus.takeIf { it.provider.supportsBusArrivals && it.transit?.cancelled == false && it.vehicle() in BUSES }
 }
 
 /** A kind nobody knows counts as one: rails are always named, and a trolleybus once was not. */

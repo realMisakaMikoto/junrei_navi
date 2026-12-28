@@ -29,6 +29,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import cn.anitabi.navigator.SyntheticDiscoveryFixture
 import cn.anitabi.navigator.TestAnitabiApplication
+import cn.anitabi.navigator.data.network.backend.BackendTransitLiveResponse
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
@@ -272,7 +273,7 @@ class FrontendRemainingFlowsTest {
             composeRule.runOnIdle {
                 // A trip that seems to run keeps the model from looking for one to recover.
                 NavigationRuntime.set(NavigationRuntimeState(plan = plan, progress = progress, isRunning = true))
-                viewModel = NavigationViewModel(application, repository, application.container.tourPlanner)
+                viewModel = NavigationViewModel(application, repository, application.container.tourPlanner) { BackendTransitLiveResponse() }
                 store.put("remaining-editor", viewModel)
                 NavigationRuntime.update { it.copy(isRunning = false) }
             }

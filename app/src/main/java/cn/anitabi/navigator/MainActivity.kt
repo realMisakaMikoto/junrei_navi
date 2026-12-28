@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
         )
     }
     private val navigationViewModel by viewModels<NavigationViewModel> {
-        NavigationViewModel.Factory(application, container.tourRepository, container.tourPlanner)
+        NavigationViewModel.Factory(application, container.tourRepository, container.tourPlanner, container.transitLiveApi)
     }
     private val discoveryViewModel by viewModels<DiscoveryViewModel> {
         viewModelFactory {

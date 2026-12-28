@@ -3,6 +3,7 @@ import type {
   MatrixRequest,
   NavigationReservationRequest,
   RouteRequest,
+  TransitLiveRequest,
   V2NavigationReservationRequest,
   V2Policy,
   V3Policy,
@@ -21,10 +22,12 @@ import type { QuotaLedger } from "./quota/ledger.js";
 import type { TokenBucketLimiter } from "./rate-limit.js";
 import type { RoutingCaller, V2RoutingService } from "./routing/service.js";
 import type { V3RoutingService } from "./routing/v3.js";
+import type { TransitLiveProvider } from "./transit-live/types.js";
 import {
   matrixBodySchema,
   navigationReservationBodySchema,
   routeBodySchema,
+  transitLiveBodySchema,
   v2NavigationReservationBodySchema,
   v3MatrixBodySchema,
 } from "./schemas.js";
@@ -59,6 +62,8 @@ export type AppDependencies = Readonly<{
   deviceKey?: (uid: string) => string;
   v2?: V2AppDependencies;
   v3?: V3AppDependencies;
+  /** Knows when buses come; missing unless it is switched on. */
+  transitLive?: TransitLiveProvider;
 }>;
 
 export function buildApp(dependencies: AppDependencies): FastifyInstance {
@@ -339,6 +344,16 @@ function registerV3Routes(
         baiduWeb: request.headers["x-anitabi-baidu"] === "1",
         caller: callerOf(request),
       });
+    },
+  );
+
+  app.post<{ Body: TransitLiveRequest }>(
+    "/v3/transit/live",
+    { schema: { body: transitLiveBodySchema } },
+    async (request) => {
+      const { transitLive } = dependencies;
+      if (transitLive === undefined) throw new ApiError("BACKEND_UNAVAILABLE");
+      return transitLive.arrival(request.body, callerOf(request));
     },
   );
 }
