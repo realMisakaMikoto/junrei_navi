@@ -41,7 +41,7 @@ internal fun TourPlan.estimatedStarts(sections: List<TransitJourneySection>): Li
     val start = departureTime?.let { timeAtStopOrNull(it, AMAP_ZONE.id) } ?: return nothing
     if (!addsUp(sections)) return nothing
     return sections.runningFold(start as ZonedDateTime?) { begins, section ->
-        begins?.takeUnless { section.hasTrain() }?.plusSeconds(section.secondsOfLegs())?.plusMinutes(dwellMinutes.toLong())
+        begins?.takeUnless { section.hasTrain() }?.plusSeconds(section.secondsOfLegs())?.plusMinutes(stayAt(section.destinationPointId).toLong())
     }.dropLast(1)
 }
 
@@ -49,7 +49,7 @@ internal fun TourPlan.estimatedStarts(sections: List<TransitJourneySection>): Li
 private fun TourPlan.addsUp(sections: List<TransitJourneySection>): Boolean {
     val from = departureTime?.let(::timetableMillisOrNull) ?: return false
     val to = arrivalTime?.let(::timetableMillisOrNull) ?: return false
-    val stays = (sections.size - 1).coerceAtLeast(0) * dwellMinutes * SECONDS_PER_MINUTE
+    val stays = sections.dropLast(1).sumOf { stayAt(it.destinationPointId) } * SECONDS_PER_MINUTE
     val left = (to - from) / MILLIS_PER_SECOND - stays - sections.sumOf { it.secondsOfLegs() }
     return abs(left) <= MOST_DEVIATION_SECONDS || (left > 0.0 && sections.any { it.hasTrain() })
 }

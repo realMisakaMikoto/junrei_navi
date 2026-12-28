@@ -37,6 +37,7 @@ internal data class NavigationNotice(
     /** The label of the button that leads on from a place; null on the way. */
     val goOnLabel: String? = null,
     val canEnd: Boolean = false,
+    val glance: GlanceGuidance? = null,
 ) {
     /** The buttons, in their order. They stand close together, so each lies somewhere else once one of them comes or goes. */
     val buttons: List<String> get() = listOfNotNull(goOnLabel, NavigationCopy.END_NOW.takeIf { canEnd })

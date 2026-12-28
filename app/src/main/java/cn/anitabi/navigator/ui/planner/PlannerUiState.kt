@@ -64,6 +64,7 @@ data class PlannerUiState(
     val transitProvider: MapProvider? = null,
     val transitRegionError: String? = null,
     val dwellMinutesInput: String = "15",
+    val schedule: cn.anitabi.navigator.core.model.DaySchedule? = null,
     val plan: TourPlan? = null,
     /** The saved trip this planner was opened from, whose places and settings stay as they are. */
     val restoredTourId: String? = null,

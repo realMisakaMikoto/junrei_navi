@@ -1,6 +1,8 @@
 package cn.anitabi.navigator.ui.map
 
 import android.content.Context
+import cn.anitabi.navigator.data.offline.offlineLibrary
+import kotlinx.coroutines.flow.combine
 import android.util.Log
 import android.view.View
 import androidx.compose.animation.core.animateFloatAsState
@@ -73,6 +75,7 @@ internal fun MapLibreMapView(
     isPlaced: Boolean = true,
     /** What covers the map; the message in place of a map that failed keeps clear of it. */
     messagePadding: PaddingValues = PaddingValues(),
+    coveredNames: List<android.graphics.RectF> = emptyList(),
 ) {
     val context = LocalContext.current
     val trace = LocalDiscoveryTrace.current
@@ -123,6 +126,9 @@ internal fun MapLibreMapView(
     if (sources.isOpen) SourcesDialog(MapCopy.SOURCES, MapSources, onClose = { sources.isOpen = false })
     // A map without a style has no tiles to give back.
     if (styleShown) ReleaseMapMemory(mapView)
+    val labels = remember(mapView) { arrayOfNulls<StreetNames>(1) }
+    val covered = rememberUpdatedState(coveredNames)
+    androidx.compose.runtime.SideEffect { labels[0]?.blocked = coveredNames }
     val steps = remember(mapView) { MapViewSteps(mapView) }
     DisposableEffect(steps) {
         var disposed = false
@@ -143,6 +149,8 @@ internal fun MapLibreMapView(
         }
         onDispose {
             disposed = true
+            labels[0]?.release()
+            labels[0] = null
             runCatching { steps.destroy() }.onFailure { Log.w(LOG_TAG, "DESTROY failed (${it.javaClass.name})") }
             trace.increment(DiscoveryLoadCounter.SDK_VIEW_RELEASE_COUNT)
         }
@@ -165,11 +173,15 @@ internal fun MapLibreMapView(
         val ready = map ?: return@LaunchedEffect
         // The first read decrypts the keys, which is too slow for the main thread.
         val tokens = withContext(Dispatchers.IO) { apiKeys.keys }.map { it[KeyService.MAPBOX] }.distinctUntilChanged()
-        tokens.collect { token ->
+        tokens.combine(context.offlineLibrary.revision) { token, _ -> token }.collect { token ->
             runCatching {
                 ready.setStyle(Style.Builder().fromJson(MapLibreRuntime.styleJson(context, darkTheme, token))) { style ->
                     trace.mark(DiscoveryLoadPhase.BASEMAP_RENDER_OBSERVED)
                     styleShown = true
+                    labels[0]?.release()
+                    labels[0] = if (style.getLayer("road-names") != null) {
+                        StreetNames(mapView, ready, darkTheme).also { it.blocked = covered.value }
+                    } else null
                     runCatching { currentOnStyleLoaded.value(ready, style) }
                         .onFailure { Log.w(LOG_TAG, "STYLE_CALLBACK failed (${it.javaClass.name})") }
                 }
@@ -187,6 +199,8 @@ private fun createMapView(context: Context): MapView {
     val options = MapLibreMapOptions.createFromAttributes(context)
         // A texture view composes with the cards and sheets drawn over the map.
         .textureMode(true)
+        .localIdeographFontFamilyEnabled(true)
+        .localIdeographFontFamily("sans-serif")
         .compassEnabled(false)
         .logoEnabled(false)
         .attributionEnabled(true)

@@ -184,6 +184,7 @@ private fun LayersMenu(ui: HomeUi, actions: HomeActions, close: () -> Unit) {
     Column(Modifier.width(280.dp).padding(vertical = Space.xs)) {
         Column(Modifier.padding(horizontal = Space.l)) {
             SwitchRow(HomeCopy.SHOW_SCREENSHOTS, ui.imagesEnabled, actions.onImagesEnabled)
+            SwitchRow("放大地图显示地点截图", ui.scenePreviews, actions.onScenePreviews)
             SwitchRow(ScopeCopy.AUTO_SERIES, ui.discovery.autoSeries, actions.onAutoSeries, Modifier.testTag(TestTags.LAYERS_AUTO_SERIES))
         }
         if (leadsToChoice) InkMenuItem(ScopeCopy.CHOOSE, { close(); actions.onOpenShown() }, Modifier.testTag(TestTags.LAYERS_CHOOSE))

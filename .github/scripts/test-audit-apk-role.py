@@ -82,6 +82,19 @@ class ApkRoleAuditTest(unittest.TestCase):
         self.audit(self.apk("ordinary"), [], 1)
         self.audit(self.apk("ordinary"), [REGION_SHA], 1)
 
+    def test_offline_map_origin_only_in_the_app_dex(self):
+        origin = b"https://tiles.openfreemap.org"
+
+        def entry(address):
+            return b"dex\n" + bytes([len(address)]) + address + b"\0"
+
+        for suffix in (b"", b"/", b"/planet"):
+            self.audit(self.apk("ordinary", marker=BACKEND, extra={"classes2.dex": entry(origin + suffix)}), [])
+        for other in (b"http://tiles.openfreemap.org", origin + b"/styles/liberty", origin + b".example",
+                      b"tiles.openfreemap.org", b"https://api.heigit.org"):
+            self.audit(self.apk("ordinary", marker=BACKEND, extra={"classes2.dex": entry(other)}), [], 1)
+        self.audit(self.apk("ordinary", marker=BACKEND, extra={"assets/tiles.txt": entry(origin)}), [], 1)
+
     def test_only_the_amap_location_sdk_may_ship(self):
         allowed = ("Lcom/amap/api/location/AMapLocationClient;", "Lcom/amap/api/fence/GeoFence;",
             "Lcom/amap/location/support/handler/AmapLooper;", "Lcom/autonavi/aps/amapapi/model/AMapLocationServer;",

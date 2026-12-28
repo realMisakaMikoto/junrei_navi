@@ -480,7 +480,7 @@ private fun List<BackendRouteStep>.toTransitLegs(
             geometry = decoded.ifEmpty {
                 if (provider == MapProvider.BAIDU) emptyList() else listOf(from, to).withoutConsecutiveDuplicates()
             },
-            steps = listOf(RouteStep(instruction, step.distanceMeters, step.durationSeconds, from)),
+            steps = listOf(RouteStep(instruction, step.distanceMeters, step.durationSeconds, from, turnKindOf(step.maneuver))),
             distanceMeters = step.distanceMeters,
             durationSeconds = step.durationSeconds,
             source = provider.routeSource(),

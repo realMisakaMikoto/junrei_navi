@@ -134,6 +134,8 @@ private fun navigationActions(
         onArrived = viewModel::markArrived,
         onLeaveStop = viewModel::leaveStop,
         onRefreshTransit = viewModel::refreshTransit,
+        onConfirmRide = viewModel::confirmRide,
+        onRepeat = viewModel::repeatGuidance,
         onEditFuture = { viewModel.openFutureEditor(availablePoints) }.takeIf { canEditLaterStops },
         onUseExternalMap = switchToMapApp,
         externalTrip = ExternalTripActions(
@@ -217,7 +219,7 @@ internal fun NavigationScreen(
             detent = detent,
             onDetentChange = { detents[moment] = it },
             // Keep the map in view without hiding arrival controls or live bus times.
-            mediumRatio = if (kind == NavigationKind.TRANSIT && state.isInHand && !isLow) 0.32f else SheetRatios.of(kind.key),
+            mediumRatio = if (kind == NavigationKind.TRANSIT && state.isInHand && !isLow) 0.52f else SheetRatios.of(kind.key),
             wide = wide,
             layerKey = kind.key,
             background = { insets -> background(kind, guidanceMapPadding(insets, bannerHeight), map) },

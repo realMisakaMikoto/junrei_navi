@@ -35,6 +35,7 @@ internal fun PlannerUiState.roadRequest(anime: Anime, start: GeoPoint) = RoadPla
     fixedEndPointId = fixedEndPointId,
     manualOrderPointIds = manualOrderIds(),
     dwellMinutes = stayMinutes(),
+    schedule = schedule,
 )
 
 internal fun PlannerUiState.transitRequest(anime: Anime, start: GeoPoint, clock: Clock): TransitPlanRequest {
@@ -58,6 +59,7 @@ internal fun PlannerUiState.transitRequest(anime: Anime, start: GeoPoint, clock:
         routingPreference = transitRoutingPreference,
         transitTravelModes = asked.transitTravelModes,
         dwellMinutes = stayMinutes(),
+        schedule = schedule,
     )
 }
 

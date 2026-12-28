@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
                     trace = container.discoveryTrace,
                     elapsedMillis = SystemClock::elapsedRealtime,
                     seriesLookup = container.seriesLookup,
+                    offlineIndex = container.offlineLibrary.fallback,
                 )
             }
         }

@@ -13,6 +13,7 @@ data class DiscoveryMapPoint(
     val subjectImageUrl: String? = null,
     /** The work's name, shown under its cover on the map. */
     val subjectTitle: String? = null,
+    val detailsLoaded: Boolean = true,
 )
 
 /** What the card and the system bars cover on each side of the map. */

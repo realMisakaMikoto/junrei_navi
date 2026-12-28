@@ -37,6 +37,6 @@ internal fun BackendTransitDetails.toRide(line: LineName, colors: LineColors?, v
 )
 
 private fun BackendTransitStop.toStop() =
-    RideStop(name, arrivalTime, departureTime, scheduledArrivalTime, scheduledDepartureTime, platform?.takeIf(String::isNotBlank))
+    RideStop(name, arrivalTime, departureTime, scheduledArrivalTime, scheduledDepartureTime, platform?.takeIf(String::isNotBlank), coordinate)
 
 private fun BackendTransitNotice.toNotice() = RideNotice(title, text?.takeIf(String::isNotBlank), updatedAt, affectsRide)

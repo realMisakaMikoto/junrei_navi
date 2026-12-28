@@ -45,6 +45,8 @@ fun MapHomeRoute(
     val selected by selection.state.collectAsStateWithLifecycle()
     val saved by savedTrips.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val previewPrefs = remember(context) { context.getSharedPreferences("map_layers", android.content.Context.MODE_PRIVATE) }
+    var previews by remember { mutableStateOf(previewPrefs.getBoolean("scene_previews", true)) }
     var locateHelp by rememberSaveable { mutableStateOf<LocateHelp?>(null) }
     val locate = rememberLocateAction(onHelp = { locateHelp = it }, onLocate = { viewModel.locate() })
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -153,6 +155,10 @@ fun MapHomeRoute(
             onLocate = locate,
             onResetBearing = viewModel::resetBearing,
             onImagesEnabled = onImagesEnabled,
+            onScenePreviews = {
+                previews = it
+                previewPrefs.edit().putBoolean("scene_previews", it).apply()
+            },
             onRetryMap = viewModel::retryMap,
             onRefresh = viewModel::refresh,
             onMessageShown = viewModel::clearMessage,
@@ -175,6 +181,7 @@ fun MapHomeRoute(
             placesInNoTrip = placesInNoTrip,
             ongoing = ongoing,
             imagesEnabled = imagesEnabled,
+            scenePreviews = previews,
             darkTheme = darkTheme,
             classify = classify,
         ),

@@ -83,7 +83,10 @@ internal fun navigationBanner(
     val banner = when {
         // Until the first route has come, the state's own words say what the trip waits for.
         plan.legs.isEmpty() -> NavigationBanner(BannerSign.Wait, null, state.instruction.ifBlank { CommonCopy.LOADING })
-        plan.mode == TravelMode.TRANSIT -> transitBanner(plan, state, now)
+        plan.mode == TravelMode.TRANSIT && state.guidance != null -> roadBanner(plan, state)
+        plan.mode == TravelMode.TRANSIT -> transitBanner(plan, state, now).let { banner ->
+            state.rideProgress?.takeIf { it.onBoard }?.let { banner.copy(text = it.label) } ?: banner
+        }
         state.isRerouting -> return NavigationBanner(BannerSign.Wait, null, reroutingWords(plan, state.progress))
         else -> roadBanner(plan, state)
     }
@@ -146,7 +149,7 @@ private fun TransitLegDetails.trouble(now: Instant, isOnBoard: Boolean): BannerN
 private fun walkBanner(plan: TourPlan, state: NavigationRuntimeState, part: List<TourLeg>, now: Instant): NavigationBanner {
     val goal = goalOf(plan, part)
     val meters = navigationGlance(plan, state)?.distanceMeters?.takeUnless { state.isLocationStale }
-    val figure = meters?.let(CommonCopy::distance)
+    val figure = meters?.let(CommonCopy::walkingDistance)
     // Whoever hurries to a train wants to know that it is late.
     val note = part.firstNotNullOfOrNull(TourLeg::transit)?.withTimesThatHold(state, now)?.trouble(now, isOnBoard = false)
     return if (part.first().mode == TravelMode.DRIVE) {

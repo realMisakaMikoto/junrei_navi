@@ -71,6 +71,9 @@ fun DiscoveryMap(
     startCamera: DiscoveryCameraPosition? = null,
     /** Whether [padding] is that of a card at rest. A new camera move waits for one that is moving. */
     isCardSettled: Boolean = true,
+    scenePreviews: Boolean = imagesEnabled,
+    onNeedDetails: (Long) -> Unit = {},
+    onPickCoordinate: ((GeoPoint) -> Unit)? = null,
 ) {
     val fontDensity = LocalDensity.current
     val events = rememberUpdatedState(DiscoveryMapEvents(onVisibleIdsChanged, onPointClick, onOverlapClick, onSubjectClick,
@@ -79,7 +82,7 @@ fun DiscoveryMap(
     val state = remember { DiscoveryMapState() }
     val session = remember(state.adapter) { state.adapter?.let { DiscoveryMapSession(it) } }
     val scene = DiscoveryMapScene(dataVersion, points, selectedIds, focusedPointId, imagesEnabled, darkTheme,
-        padding, viewportToken, fontDensity, outlineColorArgb, startCamera, isCardSettled)
+        padding, viewportToken, fontDensity, outlineColorArgb, startCamera, isCardSettled, scenePreviews)
 
     DiscoveryUserLocationEffects(session, scene, userLocation, userHeading, userLocationApproximate, userAccuracyMeters)
     DisposableEffect(padding, state.width, state.height, fontDensity, imagesEnabled) {
@@ -87,8 +90,11 @@ fun DiscoveryMap(
         events.value.onViewportInvalidated(DiscoveryViewportInvalidation.LAYOUT)
         onDispose { }
     }
-    DiscoveryMapView(state, session, darkTheme, modifier, events)
-    DiscoveryMapListeners(state, session, scene.density, currentCommand, events)
+    androidx.compose.foundation.layout.Box(modifier) {
+        DiscoveryMapView(state, session, darkTheme, Modifier.matchParentSize(), events, padding)
+        if (scenePreviews) ScenePictures(state, onNeedDetails, onPointClick)
+    }
+    DiscoveryMapListeners(state, session, scene.density, currentCommand, events, onPickCoordinate)
     DiscoveryIndexEffect(state, session, scene, events)
     DiscoveryLayoutEffect(state, session, scene, currentCommand, events)
     DiscoveryCommandEffect(state, session, scene, cameraCommand, motion, events)
@@ -105,9 +111,26 @@ private fun DiscoveryMapView(
     darkTheme: Boolean,
     modifier: Modifier,
     events: State<DiscoveryMapEvents>,
+    padding: DiscoveryMapPadding,
 ) {
+    val density = LocalDensity.current.density
+    val hidden = remember(state.viewport, padding, state.width, state.height, density) {
+        val free = padding.free(state.width, state.height)
+        buildList {
+            add(android.graphics.RectF(0f, 0f, state.width.toFloat(), free.top))
+            add(android.graphics.RectF(free.right - 66 * density, free.bottom - 150 * density, free.right, free.bottom))
+            for (row in state.viewport.pictures) with(row.bounds) {
+                add(android.graphics.RectF(left, top, right, bottom))
+            }
+            for (point in state.viewport.visible.take(60)) with(point.screen) {
+                val radius = 7 * density
+                add(android.graphics.RectF(x - radius, y - radius, x + radius, y + radius))
+            }
+        }
+    }
     MapLibreMapView(
         darkTheme = darkTheme,
+        coveredNames = hidden,
         modifier = modifier,
         onMapReady = { state.adapter = MapLibreDiscoveryMapAdapter(it) },
         onStyleLoaded = { _, style -> (state.adapter as? MapLibreDiscoveryMapAdapter)?.attach(style) },
@@ -163,7 +186,9 @@ private fun DiscoveryMapListeners(
     density: Float,
     currentCommand: State<DiscoveryCameraCommand?>,
     events: State<DiscoveryMapEvents>,
+    onPickCoordinate: ((GeoPoint) -> Unit)?,
 ) {
+    val pick = rememberUpdatedState(onPickCoordinate)
     val context = LocalContext.current
     val currentDensity = rememberUpdatedState(density)
     DisposableEffect(session) {
@@ -187,7 +212,11 @@ private fun DiscoveryMapListeners(
                 events.value.onManualMove()
             },
             onMarker = { id -> active.openMarker(id, state.displayPoints, currentDensity.value, events.value) },
-            onMapTap = { screen -> active.openTap(screen, state.displayPoints, currentDensity.value, events.value) },
+            onMapTap = { screen ->
+                val picking = pick.value
+                if (picking == null) active.openTap(screen, state.displayPoints, currentDensity.value, events.value)
+                else map.fromScreen(screen)?.let(picking)
+            },
         )
         onDispose {
             active.flights.cancel()

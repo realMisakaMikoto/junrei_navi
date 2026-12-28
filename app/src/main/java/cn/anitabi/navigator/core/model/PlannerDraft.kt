@@ -32,6 +32,7 @@ data class PlannerDraft(
     val sourceTourId: String? = null,
     /** Set only after a matching generation is saved; ordinary input edits invalidate this link. */
     val generatedTourId: String? = null,
+    val schedule: DaySchedule? = null,
 ) {
     fun withValidEndpointOrder(): PlannerDraft {
         val start = startPointId?.takeUnless { useCurrentLocation }
@@ -68,5 +69,11 @@ data class PlannerDraft(
         LocalDate.parse(transitDate)
         LocalTime.parse(transitTime)
         ZoneId.of(transitZoneId)
+        schedule?.let { day ->
+            day.start
+            day.deadline
+            require(day.returnPointId == null || day.returnPointId in ids && endPolicy == EndPolicy.FIXED && fixedEndPointId == day.returnPointId)
+            require(day.returnBy == null || day.returnPointId != null)
+        }
     }
 }

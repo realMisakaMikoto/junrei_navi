@@ -99,6 +99,8 @@ class NavigationService : Service() {
     /** Whether the rides of the trip are gone, and no others were found so far. */
     private var hasOldTimes = false
     private lateinit var voice: NavigationVoice
+    private val feedback by lazy { TripFeedback(this) }
+    private val surfaces by lazy { GuidanceSurfaces(this, serviceScope) }
     private var stopping = false
     private var navigationGeneration = 0L
 
@@ -110,7 +112,9 @@ class NavigationService : Service() {
     override fun onCreate() {
         super.onCreate()
         NavigationControlAvailability.ensureChannel(this)
-        voice = NavigationVoice(PhoneSpeech(this), isOn = container.appSettingsStore::isVoiceGuidanceOn)
+        val haptics = NavigationHaptics(this)
+        voice = NavigationVoice(PhoneSpeech(this), vibrate = haptics::play, stopPulse = haptics::stop,
+            isOn = container.appSettingsStore::isVoiceGuidanceOn)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -127,6 +131,15 @@ class NavigationService : Service() {
             ACTION_MANUAL_ARRIVAL -> processUpdate(engine?.manualArrival())
             ACTION_LEAVE_STOP -> processUpdate(engine?.leaveStop())
             ACTION_REFRESH_TRANSIT -> refreshTransitRoute()
+            ACTION_CONFIRM_RIDE -> if (!stopping && engine != null) {
+                val key = command.getStringExtra(EXTRA_RIDE) ?: return
+                if (feedback.confirm(key, command.getIntExtra(EXTRA_STOP_INDEX, -1))) {
+                    val time = System.currentTimeMillis()
+                    engine?.confirmCurrentRide(time)
+                    processUpdate(engine?.onTick(time, holdsTimetable = true))
+                }
+            }
+            ACTION_REPEAT -> if (!stopping && engine != null) voice.replay(NavigationRuntime.state.value.instruction)
             ACTION_START -> startNavigation(command.getStringExtra(EXTRA_TOUR_ID))
             ACTION_RELOAD_TOUR -> reloadNavigation(command)
             else -> ActiveNavigationStore.get(this)?.let(::startNavigation)
@@ -170,6 +183,11 @@ class NavigationService : Service() {
             liveLook?.cancelAndJoin()
             rerouteFrom(location, progress, generation, change)
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        surfaces.reflow()
     }
 
     override fun onDestroy() {
@@ -222,7 +240,10 @@ class NavigationService : Service() {
         val previousReroute = stopGuiding()
         plan = null
         lastSavedProgress = null
-        if (isSameTrip) voice.takeNewPlan() else voice.startOver()
+        if (isSameTrip) voice.takeNewPlan() else {
+            feedback.reset()
+            voice.startOver()
+        }
         refreshLooks = RefreshLooks()
         connectionRisk = ConnectionRisk()
         connectionNotice = null
@@ -246,6 +267,7 @@ class NavigationService : Service() {
      * Returns the look for a route that was still under way, for whoever has to wait for its end.
      */
     private fun stopGuiding(): Job? {
+        surfaces.clear()
         locationUpdates.stop()
         ticker?.cancel()
         ticker = null
@@ -373,16 +395,21 @@ class NavigationService : Service() {
         }
     }
 
-    private fun processUpdate(update: NavigationUpdate?, expectedGeneration: Long = navigationGeneration) {
-        if (stopping || expectedGeneration != navigationGeneration || update == null) return
+    private fun processUpdate(raw: NavigationUpdate?, expectedGeneration: Long = navigationGeneration) {
+        if (stopping || expectedGeneration != navigationGeneration || raw == null) return
         val currentPlan = plan ?: return
+        val now = System.currentTimeMillis()
+        val prompt = feedback.read(currentPlan, raw, now)
+        val update = if (prompt.ride?.position?.onBoard == true && raw.boarding != Boarding.ABOARD) {
+            engine?.confirmCurrentRide(now)
+            raw.copy(boarding = Boarding.ABOARD)
+        } else raw
         if (endsLook(currentPlan, lastSavedProgress, update)) reroute?.cancel()
         hasOldTimes = update.hasOldTimes
         container.tourRepository.noteRuntimeProgress(update.progress)
-        val sentence = navigationSentence(currentPlan, update)
+        val sentence = prompt.sentence
         failedReroute = failedReroute?.takeIf { isStillWithoutNewRoute(currentPlan, it, update.progress) }
         val isRerouting = reroute?.isActive == true
-        val now = System.currentTimeMillis()
         val predicted = if (currentPlan.mode == TravelMode.TRANSIT &&
             (update.currentLocation != null || update.isLocationLost || update.boarding == Boarding.ABOARD ||
                 update.progress.state != NavigationState.NAVIGATING)
@@ -397,7 +424,11 @@ class NavigationService : Service() {
             isRerouting = isRerouting,
             problem = failedReroute?.let { rerouteFailedWords(currentPlan, it) },
             isExactLocationMissing = !AndroidLocationProvider.hasFineLocationPermission(this),
-        ).copy(connectionNotice = when {
+        ).copy(
+            rideProgress = prompt.ride?.position,
+            rideKey = prompt.ride?.key,
+            guidance = prompt.change?.guidance ?: update.guidance,
+            connectionNotice = when {
             update.progress.isOver || currentPlan.mode != TravelMode.TRANSIT -> null
             now < noticeUntil -> connectionNotice
             connectionRisk.warning -> "可能赶不上这班车，请留意发车时间"
@@ -409,7 +440,7 @@ class NavigationService : Service() {
         }
         showNotice(currentPlan, state, sentence)
         if (isWorthSaying(currentPlan, sentence, isRerouting || update.requestReroute)) {
-            voice.speak(sentence.spoken, update.announcementKey, sentence.isNews)
+            prompt.deliver(voice, currentPlan, update)
         }
         refreshTransitWhenNeeded(update, expectedGeneration, predicted)
         askHowRideRuns(update, expectedGeneration)
@@ -440,6 +471,7 @@ class NavigationService : Service() {
                 return@launch
             }
             refusedSteps = 0
+            if (from.completedPointIds != to.completedPointIds) container.journal.arrived(committed.plan, from, to)
             if (committed.plan != currentPlan) {
                 takeUpAgain(currentPlan, expectedGeneration)
                 return@launch
@@ -451,8 +483,13 @@ class NavigationService : Service() {
 
     /** Puts what is ahead into the notification. A ride goes by the clock of the places, as on the screen. */
     private fun showNotice(plan: TourPlan, state: NavigationRuntimeState, sentence: NavigationSentence) {
-        val zone = if (plan.mode == TravelMode.TRANSIT) placeZone(plan, state, container.territoryClassifier::classify) else null
-        notices.show(navigationNotice(plan.withRideZones(zone), state, sentence, PlaceClock(zone)))
+        val zone = placeZone(plan, state, container.territoryClassifier::classify)
+        val clock = PlaceClock(zone)
+        val local = plan.withRideZones(zone)
+        val notice = navigationNotice(local, state, sentence, clock)
+        val glance = glanceGuidance(local, state, notice.title, clock)
+        notices.show(notice.copy(glance = glance))
+        surfaces.show(state, glance)
     }
 
     /**
@@ -604,6 +641,10 @@ class NavigationService : Service() {
         refusedSteps = 0
         lastSavedProgress = newProgress
         // The hints are numbered from the start of a route, so this one has the numbers of the last.
+        if (!keepRide) {
+            feedback.reset()
+            voice.cancelQueued()
+        }
         if (newPlan.mode == TravelMode.TRANSIT) voice.takeNewPlan() else voice.startOver()
         processUpdate(engine?.onTick(System.currentTimeMillis()), expectedGeneration)
     }
@@ -711,6 +752,8 @@ class NavigationService : Service() {
     }
 
     private fun stopNavigation() {
+        feedback.reset(clearRide = true)
+        voice.cancelQueued()
         supersedePendingReload()
         val tourId = tripToStop(heldTourId, NavigationRuntime.state.value.plan, ActiveNavigationStore.get(this)) ?: return
         heldTourId = tourId
@@ -858,6 +901,10 @@ class NavigationService : Service() {
         const val ACTION_MANUAL_ARRIVAL = "cn.anitabi.navigator.navigation.MANUAL_ARRIVAL"
         const val ACTION_LEAVE_STOP = "cn.anitabi.navigator.navigation.LEAVE_STOP"
         const val ACTION_REFRESH_TRANSIT = "cn.anitabi.navigator.navigation.REFRESH_TRANSIT"
+        const val ACTION_CONFIRM_RIDE = "cn.anitabi.navigator.navigation.CONFIRM_RIDE"
+        const val ACTION_REPEAT = "cn.anitabi.navigator.navigation.REPEAT"
+        const val EXTRA_RIDE = "ride"
+        const val EXTRA_STOP_INDEX = "stopIndex"
         const val ACTION_RELOAD_TOUR = "cn.anitabi.navigator.navigation.RELOAD_TOUR"
         const val EXTRA_TOUR_ID = "tour_id"
         const val EXTRA_RESULT_RECEIVER = "result_receiver"

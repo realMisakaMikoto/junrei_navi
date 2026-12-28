@@ -40,6 +40,8 @@ import cn.anitabi.navigator.ui.design.Space
 /** Whose map the app shows, with the page that says so. */
 internal val MapSources = listOf(
     SettingsCopy.SOURCE_MAPBOX to "https://www.mapbox.com/about/maps/",
+    "OpenFreeMap · 离线街道" to "https://openfreemap.org/",
+    "© OpenMapTiles" to "https://openmaptiles.org/",
     SettingsCopy.SOURCE_OSM to "https://www.openstreetmap.org/copyright",
 )
 

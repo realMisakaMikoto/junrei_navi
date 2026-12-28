@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.PilgrimagePoint
@@ -35,6 +36,8 @@ import cn.anitabi.navigator.ui.copy.PlannerCopy
 import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.design.ChoiceRow
 import cn.anitabi.navigator.ui.design.InkButton
+import cn.anitabi.navigator.ui.journal.LocalBook
+import cn.anitabi.navigator.ui.journal.Page
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.RowGroup
 import cn.anitabi.navigator.ui.design.SectionTitle
@@ -87,7 +90,9 @@ internal fun settingsLayers(
         header = { OptionHeader(PlannerCopy.ORDER, back) },
         body = { OrderChoices(state, actions, back) },
     )
-    PlannerLayer.STAY -> optionLayer(PlannerCopy.STAY_QUESTION, back) { StayChoices(state, actions, back) }
+    PlannerLayer.STAY -> if (state.schedule != null) {
+        optionLayer("当天停留安排", back) { DayChoices(state) }
+    } else optionLayer(PlannerCopy.STAY_QUESTION, back) { StayChoices(state, actions, back) }
     PlannerLayer.TIME -> optionLayer(PlannerCopy.TIME, back) { TimeChoices(state, actions, askTime, back) }
     PlannerLayer.PREFS -> optionLayer(PlannerCopy.PREFS, back) { PreferenceChoices(state, actions, back) }
 }
@@ -122,15 +127,27 @@ private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, place: 
             optionTag = { TestTags.plannerMode(MODES[it].name) },
         )
         if (isGoogleRouteInBeta(state.mode)) Notice(PlannerCopy.BETA)
+        val schedule = state.schedule
+        if (schedule != null) SectionTitle("${schedule.date} · ${schedule.title}")
         RowGroup(Modifier.padding(top = Space.m)) {
-            SettingRow(PlannerCopy.START, { open(PlannerLayer.START) }, value = startLabel(state))
-            SettingRow(PlannerCopy.END, { open(PlannerLayer.END) }, value = endLabel(state))
+            if (schedule == null) {
+                SettingRow(PlannerCopy.START, { open(PlannerLayer.START) }, value = startLabel(state))
+                SettingRow(PlannerCopy.END, { open(PlannerLayer.END) }, value = endLabel(state))
+            } else {
+                // A station and deadline are a pair. Change them together in the day's editor.
+                val viewDay = { open(PlannerLayer.STAY) }
+                val time = if (presentation.showTransitSchedule) "" else "${schedule.startsAt} · "
+                SettingRow(PlannerCopy.START, viewDay, value = time + startLabel(state))
+                SettingRow(PlannerCopy.END, viewDay, value = listOfNotNull(
+                    schedule.returnBy?.let { "$it 前" }, endLabel(state),
+                ).joinToString(" · "))
+            }
             // The app puts the places in order by itself, so this row appears once the user has done it.
             if (state.manualOrderRequested && state.selectedPoints.size > 1) {
                 SettingRow(PlannerCopy.ORDER, { open(PlannerLayer.ORDER) }, value = PlannerCopy.ORDER_MINE)
             }
             // However the user travels, the guidance goes on by itself once this time is over.
-            SettingRow(PlannerCopy.STAY, { open(PlannerLayer.STAY) }, value = PlannerCopy.stay(state.dwellMinutesInput.toIntOrNull() ?: 0))
+            SettingRow(PlannerCopy.STAY, { open(PlannerLayer.STAY) }, value = state.stayLabel())
             if (presentation.showTransitSchedule) {
                 val now = LocalDateTime.now(zone)
                 SettingRow(
@@ -221,6 +238,39 @@ private fun LazyListScope.endChoices(state: PlannerUiState, actions: PlannerActi
     val places = state.selectedPoints.filterNot { it.id == state.startPointId }
     val chosenId = state.fixedEndPointId.takeIf { state.endPolicy == EndPolicy.FIXED }
     placeChoices(places, chosenId, enabled) { actions.onFixedEndChange(it); back() }
+}
+
+internal fun PlannerUiState.stayLabel(): String {
+    val fallback = dwellMinutesInput.toIntOrNull() ?: 0
+    val day = schedule ?: return PlannerCopy.stay(fallback)
+    val minutes = selectedPoints.filterNot { it.id == startPoint?.id || it.id in completedPointIds }
+        .sumOf { day.stay(it.id, fallback) }
+    return if (minutes == 0) "不停留" else "逐点安排 · 共 ${CommonCopy.duration(minutes)}"
+}
+
+@Composable
+private fun DayChoices(state: PlannerUiState) {
+    val day = state.schedule ?: return
+    val book = LocalBook.current
+    SectionTitle("${day.date} · ${day.startsAt} 出发")
+    Notice("从${startLabel(state)}出发 · ${day.zone}")
+    for (point in state.draftOrder.ifEmpty { state.selectedPoints }) {
+        if (point.id == state.startPoint?.id || point.id in state.completedPointIds) continue
+        val rule = day.rules[point.id]
+        val name = placeNameOf(point.name).name
+        if (point.id == day.returnPointId) {
+            Notice(listOfNotNull(day.returnBy?.let { "$it 前" }, "回到 $name").joinToString(" "))
+        } else {
+            val minutes = day.stay(point.id, state.dwellMinutesInput.toIntOrNull() ?: 0)
+            val stay = if (minutes == 0) "不停留" else CommonCopy.duration(minutes)
+            val priority = if (rule?.required == false) "可选" else "必去"
+            Notice("$name · $priority · $stay")
+        }
+    }
+    if (book != null && book.store.state.collectAsStateWithLifecycle().value.day(day.dayId) != null) {
+        Notice("调整后，在当天安排里重新规划即可使用新的时间和地点。")
+        InkButton("调整当天安排", { book.open(Page.Day(day.dayId)) }, Modifier.fillMaxWidth())
+    }
 }
 
 @Composable

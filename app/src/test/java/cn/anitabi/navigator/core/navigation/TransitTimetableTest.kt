@@ -53,13 +53,15 @@ class TransitTimetableTest {
 
     @Test
     fun `a ride that left without the user keeps its line and its stops, and none of its times`() {
+        val middle = GeoPoint(31.25, 121.47)
         val ride = TransitLegDetails(
             vehicleMode = "SUBWAY", line = "2", arrivalStop = "North", departureTime = departure, arrivalTime = arrival, realtime = true,
             scheduledDepartureTime = departure, scheduledArrivalTime = arrival, laterDepartures = listOf(arrival),
-            intermediateStops = listOf(RideStop("Middle", arrivalTime = departure, platform = "2")),
+            intermediateStops = listOf(RideStop("Middle", arrivalTime = departure, platform = "2", coordinate = middle)),
         )
         val withoutTimes = TransitLegDetails(
-            vehicleMode = "SUBWAY", line = "2", arrivalStop = "North", intermediateStops = listOf(RideStop("Middle")),
+            vehicleMode = "SUBWAY", line = "2", arrivalStop = "North",
+            intermediateStops = listOf(RideStop("Middle", coordinate = middle)),
         )
 
         assertEquals(withoutTimes, ride.withTimesThatHold(hasOldTimes = true, departureMillis))

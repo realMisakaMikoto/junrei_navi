@@ -45,9 +45,13 @@ internal class SpokenHints {
 internal class NavigationVoice(
     private val speech: Speech,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
+    private val vibrate: (Pulse) -> Unit = {},
+    private val stopPulse: () -> Unit = {},
     private val isOn: () -> Boolean,
 ) {
     private val hints = SpokenHints()
+    private val pulses = SpokenHints()
+    private var lastPrompt: Pair<String, Pulse>? = null
     private var lastSpokenAtMillis = 0L
     private var lastNewsAtMillis: Long? = null
 
@@ -56,31 +60,61 @@ internal class NavigationVoice(
      * it is heard to the end, and what is due a second later waits for it. A direction does not
      * wait and is not waited for, because the newer one is the one to follow.
      */
-    fun speak(text: String?, key: String, isNews: Boolean = false) {
-        if (!speech.isReady) return
+    fun speak(text: String?, key: String, isNews: Boolean = false, pulse: Pulse = Pulse.SHORT) {
         val isWanted = isOn()
         if (!isWanted && speech.isSpeaking) speech.stop()
         val now = clock()
-        if (text == null || !hints.isDue(key, isWanted, now, text)) return
+        if (text.isNullOrBlank()) return
+        val shouldVibrate = pulses.isDue(key, true, now, text)
+        if (shouldVibrate) lastPrompt = text to pulse
+        if ((!speech.isReady && !speech.isStarting) || !hints.isDue(key, isWanted, now, text)) {
+            if (shouldVibrate) vibrate(pulse)
+            return
+        }
         val isTellingNews = lastNewsAtMillis?.let { now - it < NEWS_MILLIS } == true && speech.isSpeaking
-        speech.say(text, id = "navigation-$key", afterwards = isTellingNews)
+        speech.sayWithCue(text, id = "navigation-$key", afterwards = isTellingNews) {
+            if (shouldVibrate) vibrate(pulse)
+        }
         lastSpokenAtMillis = now
         if (isNews) lastNewsAtMillis = now
     }
 
     /** Tells news from outside, as that a train is late. The hints of the way go on where they were. */
-    fun tell(news: String) {
-        if (!speech.isReady || !isOn()) return
-        speech.say(news, id = "navigation-news", afterwards = speech.isSpeaking)
+    fun tell(news: String, pulse: Pulse = Pulse.SHORT) {
+        lastPrompt = news to pulse
+        if ((!speech.isReady && !speech.isStarting) || !isOn()) {
+            vibrate(pulse)
+            return
+        }
+        speech.sayWithCue(news, id = "navigation-news", afterwards = speech.isSpeaking) { vibrate(pulse) }
         lastSpokenAtMillis = clock()
         lastNewsAtMillis = lastSpokenAtMillis
     }
 
     /** Tells everything from the beginning: a trip starts, or it goes on by another road. */
-    fun startOver() = hints.forget()
+    fun replay(fallback: String) {
+        val prompt = lastPrompt
+        if (prompt != null) tell(prompt.first, prompt.second) else if (fallback.isNotBlank()) tell(fallback)
+    }
+
+    fun cancelQueued() {
+        speech.stop()
+        stopPulse()
+        lastPrompt = null
+        lastNewsAtMillis = null
+    }
+
+    fun startOver() {
+        cancelQueued()
+        hints.forget()
+        pulses.forget()
+    }
 
     /** The trip goes on by a new timetable or to other places later on, and often with the same ride or street first. */
-    fun takeNewPlan() = hints.forgetKey()
+    fun takeNewPlan() {
+        hints.forgetKey()
+        pulses.forgetKey()
+    }
 
     /** Waits until the sentence that was just given is heard, but not for ever. */
     suspend fun letFinish() {
@@ -90,7 +124,10 @@ internal class NavigationVoice(
         while (speech.isSpeaking && clock() - lastSpokenAtMillis < LONGEST_SENTENCE_MILLIS) delay(CHECK_MILLIS)
     }
 
-    fun close() = speech.close()
+    fun close() {
+        stopPulse()
+        speech.close()
+    }
 
     private companion object {
         /** After this long the news is over, or something else is being said. */

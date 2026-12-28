@@ -33,6 +33,13 @@ internal data class StationWatch(
 ) {
     val hasLeft: Boolean get() = leftAtMillis != null
 
+    /** The traveller has explicitly boarded. A poor fix near the entrance must not undo that. */
+    fun confirmed(nowMillis: Long) = copy(
+        leftAtMillis = leftAtMillis ?: nowMillis,
+        lastThereAtMillis = null,
+        isFarAway = true,
+    )
+
     /** After a precise fix [distanceMeters] away from the station. [isAlongRide] says that the ride comes past there. */
     fun seenAt(distanceMeters: Double, accuracyMeters: Double, isAlongRide: Boolean, nowMillis: Long): StationWatch {
         if (isFarAway) return this

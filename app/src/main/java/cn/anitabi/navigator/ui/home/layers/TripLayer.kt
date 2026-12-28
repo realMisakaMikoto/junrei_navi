@@ -71,6 +71,7 @@ internal fun tripLayer(ctx: LayerContext): LayerSlots {
             LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
                 if (check.count == 0) item(key = "empty") { EmptyNote(TripCopy.EMPTY, rowMotion(), TripCopy.FIND, ctx.actions.onOpenSearch) }
                 buttonsRow(buttons)
+                if (check.count > 0) item(key = "journal") { cn.anitabi.navigator.ui.journal.TripActions() }
                 groups.forEach { group ->
                     val subject = ctx.subjects[group.subjectId]
                     item(key = "group:${group.subjectId}") {

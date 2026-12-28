@@ -7,6 +7,7 @@ import cn.anitabi.navigator.core.model.placeNameOf
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
+import cn.anitabi.navigator.ui.copy.TransitCopy
 
 /** Somebody else drives; all that is known of the ride may be that it is one. */
 internal val TourLeg.isRide: Boolean get() = transit != null || mode == TravelMode.TRANSIT
@@ -29,4 +30,19 @@ internal fun TourPlan.walkGoalOf(way: List<TourLeg>): String {
     if (first.mode == TravelMode.WALK && next.mode == TravelMode.DRIVE) return NavigationMessageCopy.PICK_UP
     val ride = way.firstOrNull(TourLeg::isRide) ?: return goalOf(way)
     return ride.transit?.departureStop?.takeIf(String::isNotBlank) ?: NavigationCopy.DEPARTURE_STOP
+}
+
+/** Use only gates belonging to the rides directly adjacent to this walk, never across a visit. */
+internal fun TourPlan.walkGates(index: Int): List<String> {
+    if (legs.getOrNull(index)?.mode != TravelMode.WALK || mode != TravelMode.TRANSIT) return emptyList()
+    var from = index - 1
+    while (from >= 0 && legs[from].mode == TravelMode.WALK && legs[from].destinationPointId == null) from--
+    val exit = legs.getOrNull(from)?.takeIf { it.destinationPointId == null }?.transit?.arrivalExit
+    var to = index
+    while (to < legs.size && legs[to].mode == TravelMode.WALK && legs[to].destinationPointId == null) to++
+    val entrance = legs.getOrNull(to)?.transit?.departureEntrance
+    return listOfNotNull(
+        exit?.takeIf(String::isNotBlank)?.let(TransitCopy::exit),
+        entrance?.takeIf(String::isNotBlank)?.let(TransitCopy::entrance),
+    )
 }

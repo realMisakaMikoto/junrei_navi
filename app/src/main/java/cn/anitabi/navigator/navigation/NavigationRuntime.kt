@@ -70,6 +70,8 @@ data class NavigationRuntimeState(
     val isOnEarlierRide: Boolean = false,
     /** What the positions say about the user and the ride under way, or the next one. */
     val boarding: Boarding = Boarding.UNKNOWN,
+    val rideProgress: cn.anitabi.navigator.core.navigation.RideProgress? = null,
+    val rideKey: String? = null,
 ) {
     /** A service has the trip in hand: it leads the way, or gets ready to. */
     val isInHand: Boolean get() = isRunning || isPreparing

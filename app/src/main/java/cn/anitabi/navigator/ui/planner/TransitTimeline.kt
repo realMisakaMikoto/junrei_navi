@@ -109,13 +109,13 @@ internal fun TransitBreakdown(plan: TourPlan) {
  * A long trip scrolls independently of the vertical timeline.
  */
 @Composable
-internal fun TransitStrip(plan: TourPlan, modifier: Modifier = Modifier, from: Int = 0) {
+internal fun TransitStrip(plan: TourPlan, modifier: Modifier = Modifier, from: Int = 0, showCurrent: Boolean = false) {
     val c = LocalAppColors.current
     val paints = rememberPaints(plan)
-    val way = remember(plan.legs, from) { plan.wayInShort(from) }
+    val way = remember(plan.legs, from, showCurrent) { plan.wayInShort(from, showCurrent) }
     Row(
         modifier.horizontalScroll(rememberScrollState()).clearAndSetSemantics {
-            contentDescription = way.joinToString("，") { leg ->
+            contentDescription = (if (showCurrent) "当前行程，" else "") + way.joinToString("，") { leg ->
                 if (leg.isRide()) leg.rideName() else leg.rideName() + CommonCopy.travelTime(leg.durationSeconds)
             }
         },
@@ -125,7 +125,8 @@ internal fun TransitStrip(plan: TourPlan, modifier: Modifier = Modifier, from: I
         way.forEachIndexed { index, leg ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (index > 0) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(VEHICLE_ICON), c.inkFaint)
-                VehicleIcon(leg, tint = c.ink)
+                if (showCurrent && index == 0) Text("▶ ", color = c.location, style = MaterialTheme.typography.bodyMedium)
+                VehicleIcon(leg, tint = if (showCurrent && index == 0) c.location else c.ink)
                 if (leg.isRide()) {
                     LineBadge(leg.rideName(), leg.transit?.let(paints::of), Modifier.padding(start = Space.xxs))
                 } else {

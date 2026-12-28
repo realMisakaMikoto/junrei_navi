@@ -134,6 +134,7 @@ data class BackendTransitStop(
     val scheduledArrivalTime: String? = null,
     val scheduledDepartureTime: String? = null,
     val platform: String? = null,
+    val coordinate: GeoPoint? = null,
 )
 
 @Serializable

@@ -102,7 +102,7 @@ internal fun DiscoveryViewportEffect(
 ) {
     val trace = LocalDiscoveryTrace.current
     val inputs = remember(session, scene.dataVersion, state.cameraRevision, scene.points, scene.selectedIds,
-        scene.focusedPointId, scene.padding, scene.imagesEnabled, state.width, state.height, scene.fontDensity,
+        scene.focusedPointId, scene.padding, scene.imagesEnabled, scene.scenePreviews, state.width, state.height, scene.fontDensity,
         scene.viewportToken) { Any() }
     SideEffect { state.currentInputs = inputs }
     LaunchedEffect(state.index, inputs, state.cameraMoving, session?.pendingCommand) {
@@ -149,6 +149,8 @@ private class ViewportRead(
     private suspend fun read(): DiscoveryViewportDots? {
         val bounds = session.map.bounds()
         val zoom = session.map.camera().zoom
+        val revision = state.cameraRevision
+        val free = scene.padding.free(state.width, state.height)
         val content = scene.padding.content(state.width, state.height)
         val project = session.flatProjector(scene.density)
         delay(VIEWPORT_SETTLE_MILLIS)
@@ -162,7 +164,13 @@ private class ViewportRead(
                 if (content.contains(screen)) DiscoveryVisibleDot(point.id, point.subjectId, screen) else null
             }
             worker.ensureActive()
-            DiscoveryViewportDots(visible, chooseAvatars(zoom, visible, metadata, content), inputs)
+            val previews = scene.scenePreviews && zoom >= DISCOVERY_AVATAR_MAX_ZOOM
+            val pictures = if (previews) arrangeScenePictures(
+                visible, metadata, free, scene.density, scene.focusedPointId, scene.selectedIds,
+            ) else emptyList()
+            val load = if (previews) visible.asSequence().filter { metadata[it.id]?.detailsLoaded == false }
+                .map { it.subjectId }.distinct().take(8).toSet() else emptySet()
+            DiscoveryViewportDots(visible, chooseAvatars(zoom, visible, metadata, content), inputs, pictures, load, revision)
         }
         return dots.takeIf { current }
     }

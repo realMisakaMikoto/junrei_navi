@@ -15,6 +15,8 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.RideProgress
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,13 +75,13 @@ private fun GuidedHeader(plan: TourPlan, state: NavigationRuntimeState, actions:
     val glance = placeGlance(plan, state, now)
     val wait = rideWait(plan, state, now)
     if (navigationKind(plan, state) == NavigationKind.TRANSIT) {
-        TransitStrip(plan, Modifier.padding(bottom = Space.s), state.progress?.legIndex ?: 0)
+        TransitStrip(plan, Modifier.padding(bottom = Space.s), state.progress?.legIndex ?: 0, showCurrent = state.isRunning)
         state.connectionNotice?.let { Text(it, color = LocalAppColors.current.ink, style = MaterialTheme.typography.bodyMedium) }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
             if (glance != null) {
-                GlanceFigures(glance, wait, clock, now)
+            GlanceFigures(glance, wait, clock, now, shortWalk = plan.mode == TravelMode.TRANSIT)
             } else {
                 val words = navigationStatusLine(plan, state) ?: CommonCopy.LOADING.takeIf { plan.legs.isEmpty() }
                 if (words != null) {
@@ -96,12 +98,19 @@ private fun GuidedHeader(plan: TourPlan, state: NavigationRuntimeState, actions:
         OutlineButton(NavigationCopy.END_NOW, onClick = actions.onStop)
     }
     if (wait != null) RideAhead(wait, remember(plan.legs) { TripPaints(plan.legs) }.of(wait.ride), clock, now)
+    val ride = state.rideProgress?.takeIf { it.legIndex == state.progress?.legIndex }
+    val place = when {
+        ride != null -> ride.heading()
+        cardRide(plan, state)?.isUnderWay == false -> cardRide(plan, state)?.details?.departureStop?.let { "上车站 $it" }
+        else -> null
+    }
     PlaceRow(
-        headedForName(plan, state)?.let(NavigationCopy::nextStop) ?: NavigationCopy.BACK_TO_START,
+        place ?: headedForName(plan, state)?.let(NavigationCopy::nextStop) ?: NavigationCopy.BACK_TO_START,
         plan,
         state,
         MaterialTheme.typography.titleMedium,
         Modifier.padding(top = Space.xs),
+        onVehicle = ride,
     )
     // The card of a ride has the button at its foot all the time: it is open anyway.
     if (navigationKind(plan, state) == NavigationKind.ROAD && hasArrivalAtHand(plan, state)) {
@@ -123,8 +132,8 @@ internal fun headerSaysStatus(plan: TourPlan, state: NavigationRuntimeState, now
 
 /** The time to the next place is what a traveller asks first; where nobody can tell it, the distance leads. */
 @Composable
-private fun GlanceFigures(glance: PlaceGlance, wait: RideWait?, clock: PlaceClock, now: Instant) {
-    val distance = glance.distanceMeters?.let(CommonCopy::distance)
+private fun GlanceFigures(glance: PlaceGlance, wait: RideWait?, clock: PlaceClock, now: Instant, shortWalk: Boolean) {
+    val distance = glance.distanceMeters?.let { if (shortWalk) CommonCopy.walkingDistance(it) else CommonCopy.distance(it) }
     val time = glance.secondsLeft?.let { CommonCopy.duration(minutesLeft(it)) }
     Figure(time?.let { if (glance.isExact) it else NavigationCopy.about(it) } ?: distance.orEmpty())
     val arrival = glance.arrival(clock, now)
@@ -185,7 +194,10 @@ private fun StopHeader(plan: TourPlan, state: NavigationRuntimeState, clock: Pla
 
 /** A place with how many of the trip's places are done. */
 @Composable
-private fun PlaceRow(text: String, plan: TourPlan, state: NavigationRuntimeState, style: TextStyle, modifier: Modifier = Modifier) {
+private fun PlaceRow(
+    text: String, plan: TourPlan, state: NavigationRuntimeState, style: TextStyle, modifier: Modifier = Modifier,
+    onVehicle: RideProgress? = null,
+) {
     val c = LocalAppColors.current
     val total = plan.selectedPoints.size
     val done = plan.reachedCount(state.progress)
@@ -198,10 +210,17 @@ private fun PlaceRow(text: String, plan: TourPlan, state: NavigationRuntimeState
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).alignByBaseline().semantics {
                 heading()
-                liveRegion = LiveRegionMode.Polite
+                if (onVehicle == null) liveRegion = LiveRegionMode.Polite
             },
         )
-        if (total > 0) {
+        if (onVehicle != null) {
+            onVehicle.remaining?.let { n ->
+                Text(
+                    if (n == 0) "请下车" else "还剩 $n 站",
+                    color = c.location, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.alignByBaseline(),
+                )
+            }
+        } else if (total > 0) {
             Text(
                 NavigationCopy.done(done, total),
                 color = c.inkMuted,

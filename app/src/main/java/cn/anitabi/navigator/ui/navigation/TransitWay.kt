@@ -96,7 +96,7 @@ internal fun cardRide(plan: TourPlan, state: NavigationRuntimeState): CardRide? 
 internal fun waitingBusLeg(plan: TourPlan, state: NavigationRuntimeState): TourLeg? {
     if (plan.mode != TravelMode.TRANSIT || !plan.mapProvider.supportsBusArrivals) return null
     if (!isGuided(state) || !isOnTheWay(plan, state)) return null
-    if (state.isOnEarlierRide || state.boarding == Boarding.ABOARD) return null
+    if (state.isOnEarlierRide || state.boarding == Boarding.ABOARD || state.rideProgress?.onBoard == true) return null
     val ahead = legsAhead(plan, state)
     val bus = ahead.firstOrNull { it.mode != TravelMode.WALK || it.transit != null } ?: return null
     return bus.takeIf { it.provider.supportsBusArrivals && it.transit?.cancelled == false && it.vehicle() in BUSES }

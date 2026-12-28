@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.core.routing
 
+import cn.anitabi.navigator.core.model.DaySchedule
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.CoordinateSystem
 import cn.anitabi.navigator.core.model.EndPolicy
@@ -110,6 +111,7 @@ class TourPlanner(
             estimatedDurationSeconds = route.segments.sumOf { it.durationSeconds },
             attribution = route.segments.map { it.provider }.routeAttribution(routingContext.provider),
             dwellMinutes = request.dwellMinutes,
+            schedule = request.schedule,
             initialStart = request.start,
             state = NavigationState.PLANNED,
             mapProvider = routingContext.provider,
@@ -171,6 +173,7 @@ class TourPlanner(
             routingPreference = request.routingPreference,
             transitTravelModes = request.transitTravelModes,
             dwellMinutes = request.dwellMinutes,
+            schedule = request.schedule,
             returnToStart = request.endPolicy == EndPolicy.RETURN_TO_START,
             routingContext = routingContext,
             onProgress = onProgress,
@@ -185,7 +188,8 @@ class TourPlanner(
             objective = RouteObjective.FASTEST,
             endPolicy = request.endPolicy,
             estimatedDurationSeconds = itinerary.estimatedDurationSeconds(
-                finalDwellMinutes = if (request.endPolicy == EndPolicy.RETURN_TO_START) 0 else request.dwellMinutes,
+                finalDwellMinutes = if (request.endPolicy == EndPolicy.RETURN_TO_START) 0 else
+                    request.schedule?.stay(orderedStops.lastOrNull()?.id, request.dwellMinutes) ?: request.dwellMinutes,
             ),
             attribution = itinerary.legs.map(TourLeg::provider).routeAttribution(routingContext.provider),
             departureTime = itinerary.departureTime,
@@ -199,6 +203,7 @@ class TourPlanner(
             transitRoutingPreference = request.routingPreference,
             transitTravelModes = request.transitTravelModes,
             dwellMinutes = request.dwellMinutes,
+            schedule = request.schedule,
             initialStart = request.start,
             state = NavigationState.PLANNED,
             mapProvider = routingContext.provider,
@@ -239,6 +244,7 @@ class TourPlanner(
                     routingPreference = plan.transitRoutingPreference,
                     transitTravelModes = plan.transitTravelModes,
                     dwellMinutes = plan.dwellMinutes,
+                    schedule = plan.schedule,
                     returnToStart = true,
                     returnDestination = originalStart,
                     routingContext = routingContext,
@@ -296,6 +302,7 @@ class TourPlanner(
                 routingPreference = plan.transitRoutingPreference,
                 transitTravelModes = plan.transitTravelModes,
                 dwellMinutes = plan.dwellMinutes,
+                schedule = plan.schedule,
                 returnToStart = plan.endPolicy == EndPolicy.RETURN_TO_START,
                 returnDestination = originalStart,
                 routingContext = routingContext,
@@ -325,7 +332,7 @@ class TourPlanner(
             orderedPoints = orderedRemaining,
             legs = legs,
             estimatedDurationSeconds = transitItinerary?.estimatedDurationSeconds(
-                finalDwellMinutes = if (plan.endPolicy == EndPolicy.RETURN_TO_START) 0 else plan.dwellMinutes,
+                finalDwellMinutes = if (plan.endPolicy == EndPolicy.RETURN_TO_START) 0 else plan.stayAt(orderedRemaining.lastOrNull()?.id),
             ) ?: legs.sumOf(TourLeg::durationSeconds),
             attribution = legs.map(TourLeg::provider).routeAttribution(routingContext.provider),
             departureTime = transitItinerary?.departureTime ?: plan.departureTime,
@@ -366,6 +373,7 @@ class TourPlanner(
                 routingPreference = plan.transitRoutingPreference,
                 transitTravelModes = plan.transitTravelModes,
                 dwellMinutes = plan.dwellMinutes,
+                schedule = plan.schedule,
                 returnToStart = plan.endPolicy == EndPolicy.RETURN_TO_START,
                 routingContext = routingContext,
             )
@@ -384,7 +392,7 @@ class TourPlanner(
             orderedPoints = orderedPoints,
             legs = legs,
             estimatedDurationSeconds = transitItinerary?.estimatedDurationSeconds(
-                finalDwellMinutes = if (plan.endPolicy == EndPolicy.RETURN_TO_START) 0 else plan.dwellMinutes,
+                finalDwellMinutes = if (plan.endPolicy == EndPolicy.RETURN_TO_START) 0 else plan.stayAt(visits.lastOrNull()?.id),
             ) ?: legs.sumOf(TourLeg::durationSeconds),
             attribution = legs.map(TourLeg::provider).routeAttribution(routingContext.provider),
             departureTime = transitItinerary?.departureTime ?: plan.departureTime,
@@ -419,6 +427,7 @@ class TourPlanner(
                 routingPreference = plan.transitRoutingPreference,
                 transitTravelModes = plan.transitTravelModes,
                 dwellMinutes = plan.dwellMinutes,
+                schedule = plan.schedule,
                 returnToStart = plan.endPolicy == EndPolicy.RETURN_TO_START,
                 returnDestination = originalStart,
                 routingContext = routingContext,
@@ -429,7 +438,7 @@ class TourPlanner(
                     finalDwellMinutes = if (plan.endPolicy == EndPolicy.RETURN_TO_START) {
                         0
                     } else {
-                        plan.dwellMinutes
+                        plan.stayAt(orderedFuturePoints.lastOrNull()?.id)
                     },
                 ),
                 arrivalTime = itinerary.arrivalTime,
@@ -464,6 +473,7 @@ class TourPlanner(
         routingPreference: TransitRoutingPreference,
         transitTravelModes: Set<TransitTravelMode>,
         dwellMinutes: Int,
+        schedule: DaySchedule?,
         returnToStart: Boolean,
         returnDestination: GeoPoint = start,
         accessSeconds: Double = 0.0,
@@ -486,6 +496,7 @@ class TourPlanner(
                 routingPreference = routingPreference,
                 transitTravelModes = transitTravelModes,
                 dwellMinutes = dwellMinutes,
+                schedule = schedule,
                 routingContext = routingContext,
                 onProgress = onProgress,
             )
@@ -500,6 +511,7 @@ class TourPlanner(
                 routingPreference = routingPreference,
                 transitTravelModes = transitTravelModes,
                 dwellMinutes = dwellMinutes,
+                schedule = schedule,
                 routingContext = routingContext,
                 onProgress = onProgress,
             )
@@ -518,6 +530,7 @@ class TourPlanner(
         routingPreference: TransitRoutingPreference,
         transitTravelModes: Set<TransitTravelMode>,
         dwellMinutes: Int,
+        schedule: DaySchedule?,
         routingContext: RoutingProviderContext,
         onProgress: (completedSegments: Int, segmentCount: Int) -> Unit,
     ): BuiltTransitItinerary {
@@ -550,7 +563,9 @@ class TourPlanner(
             onProgress(index + 1, destinations.size)
             if (index < destinations.lastIndex) {
                 nextDeparture = formatTransitDepartureTime(
-                    OffsetDateTime.parse(journey.arrivalTime).plusMinutes(dwellMinutes.toLong()),
+                    OffsetDateTime.parse(journey.arrivalTime).plusMinutes(
+                        (schedule?.stay(orderedStops.getOrNull(index)?.id, dwellMinutes) ?: dwellMinutes).toLong(),
+                    ),
                 )
             }
             from = destination
@@ -566,6 +581,7 @@ class TourPlanner(
         routingPreference: TransitRoutingPreference,
         transitTravelModes: Set<TransitTravelMode>,
         dwellMinutes: Int,
+        schedule: DaySchedule?,
         routingContext: RoutingProviderContext,
         onProgress: (completedSegments: Int, segmentCount: Int) -> Unit,
     ): BuiltTransitItinerary {
@@ -597,7 +613,9 @@ class TourPlanner(
             onProgress(completedSegments, destinations.size)
             if (index > 0) {
                 previousArrivalDeadline = formatTransitDepartureTime(
-                    OffsetDateTime.parse(journey.departureTime).minusMinutes(dwellMinutes.toLong()),
+                    OffsetDateTime.parse(journey.departureTime).minusMinutes(
+                        (schedule?.stay(orderedStops.getOrNull(index - 1)?.id, dwellMinutes) ?: dwellMinutes).toLong(),
+                    ),
                 )
             }
         }
@@ -950,6 +968,7 @@ data class RoadPlanRequest(
     val manualOrderPointIds: List<String>? = null,
     /** The stay at each place. The route is the same with any, but guidance waits that long before it goes on. */
     val dwellMinutes: Int = 15,
+    val schedule: DaySchedule? = null,
 )
 
 /** About twenty minutes on foot: closer than this, nobody waits for a ride. */
@@ -975,6 +994,7 @@ data class TransitPlanRequest(
     val routingPreference: TransitRoutingPreference = TransitRoutingPreference.RECOMMENDED,
     val transitTravelModes: Set<TransitTravelMode> = emptySet(),
     val dwellMinutes: Int = 15,
+    val schedule: DaySchedule? = null,
 )
 
 private data class BuiltTransitItinerary(

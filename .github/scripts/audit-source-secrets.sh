@@ -26,4 +26,11 @@ if git grep -I -q -E 'restapi\.amap\.com|/v[345]/direction/|/v3/assistant/coordi
   exit 1
 fi
 
+# Only the offline map client may contact this tile provider. Routes still use the selected service.
+if git grep -I -i -F -q 'tiles.openfreemap.org' -- app/src/main \
+  ':(exclude)app/src/main/java/cn/anitabi/navigator/data/offline/OpenMapTiles.kt'; then
+  echo "Only data/offline/OpenMapTiles.kt may request the OpenFreeMap tile host" >&2
+  exit 1
+fi
+
 echo "Tracked-source credential audit passed"
