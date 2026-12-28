@@ -31,7 +31,9 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -54,6 +56,7 @@ import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.RideStop
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.model.TourLeg
@@ -494,17 +497,39 @@ class NavigationScreenTest {
     }
 
     @Test
+    fun theNextBusSitsBetweenTheTimetableAndTheRideLength() {
+        val waiting = waitingForBus(MapProvider.AMAP, MapProvider.AMAP)
+        val plan = requireNotNull(waiting.plan)
+        val ride = requireNotNull(plan.legs.first().transit).copy(
+            line = "805路/805路旅游观光环线", direction = "新北门", departureStop = "河南中路延安东路",
+            arrivalStop = "中山东二路新开河路", stopCount = 2, intermediateStops = listOf(RideStop("新北门")),
+            firstDeparture = "07:30", lastDeparture = "19:00",
+        )
+        val bus = plan.legs.first().copy(transit = ride, durationSeconds = 420.0)
+        state = waiting.copy(plan = plan.copy(legs = listOf(bus, plan.legs[1])), instruction = "805路 · 开往 新北门")
+        liveBusArrival = arrivalFor(state, etaSeconds = 1850).copy(stopsAway = 10)
+        show(regionOfThePlaces = TerritoryRegion.MAINLAND_CHINA)
+        composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
+        val forecast = composeRule.onNodeWithText("约 31 分钟到 · 10 站").performScrollTo().assertIsDisplayed()
+        val link = composeRule.onNodeWithText("发车时刻表").getUnclippedBoundsInRoot()
+        val stops = composeRule.onNodeWithText("坐 2 站 · 7 分").getUnclippedBoundsInRoot()
+        val row = forecast.getUnclippedBoundsInRoot()
+        assertTrue("Timetable $link, forecast $row, ride length $stops", link.bottom <= row.top && row.bottom <= stops.top)
+        composeRule.onRoot().captureFrontendReview("navigation-inline-arrival")
+    }
+
+    @Test
     fun liveArrivalsStayVisibleInsideTheUntimedDepartureBoard() {
         state = waitingForBus(MapProvider.AMAP, MapProvider.BAIDU)
         liveBusArrival = arrivalFor(state, etaSeconds = 170)
         show(regionOfThePlaces = TerritoryRegion.MAINLAND_CHINA)
         composeRule.onNodeWithText("发车时刻表").performScrollTo().performClick()
         composeRule.onNodeWithText("暂未查到本站的具体发车时间").assertIsDisplayed()
-        composeRule.onNode(hasText("约 3 分钟到 · 车来了") and
-            androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).assertIsDisplayed()
+        val inTimetable = hasAnyAncestor(isDialog())
+        composeRule.onNode(hasText("约 3 分钟到") and inTimetable).assertIsDisplayed()
         composeRule.runOnIdle { liveBusArrival = null }
-        composeRule.onNode(hasText("暂无实时到站预测") and
-            androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).assertIsDisplayed()
+        composeRule.onNode(hasText(NavigationCopy.NO_BUS_FORECAST) and inTimetable).assertIsDisplayed()
+        composeRule.onNode(hasText(NavigationCopy.BUS_ARRIVALS) and inTimetable).assertIsDisplayed()
     }
 
     @Test
@@ -533,23 +558,24 @@ class NavigationScreenTest {
                 state = waitingForBus(plan, bus)
                 liveBusArrival = arrivalFor(state, etaSeconds = 170)
             }
-            composeRule.onNodeWithText("约 3 分钟到 · 车来了").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("约 3 分钟到").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText("更新于 09:04").assertIsDisplayed()
             composeRule.onNodeWithText(NavigationCopy.BUS_ARRIVALS).performScrollTo().assertIsDisplayed()
         }
         composeRule.onRoot().captureFrontendReview("navigation-bus-arrival-live-light")
 
         composeRule.runOnIdle { liveBusArrival = arrivalFor(state, etaSeconds = 20).copy(observedAt = "invalid") }
-        composeRule.onNodeWithText("即将到站 · 车来了").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("即将到站").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("更新于", substring = true).assertDoesNotExist()
     }
 
     @Test
-    fun withoutMinutesForThisVeryBusOnlyTheButtonIsThere() {
+    fun withoutMinutesForThisVeryBusTheForecastIsUnavailable() {
         state = waitingForBus(MapProvider.AMAP, MapProvider.BAIDU)
         show()
         composeRule.onNodeWithText(NavigationCopy.BUS_ARRIVALS).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.NAVIGATION_BUS_ARRIVAL_LIVE).assertDoesNotExist()
+        composeRule.onNodeWithText(NavigationCopy.NO_BUS_FORECAST).performScrollTo().assertIsDisplayed()
 
         composeRule.runOnIdle { liveBusArrival = arrivalFor(waitingForBus(MapProvider.AMAP, MapProvider.AMAP), etaSeconds = 170) }
         composeRule.onNodeWithTag(TestTags.NAVIGATION_BUS_ARRIVAL_LIVE).assertDoesNotExist()
@@ -564,10 +590,11 @@ class NavigationScreenTest {
     fun largeTextStillLetsTheMinutesAndTheButtonBeReached() {
         state = waitingForBus(MapProvider.BAIDU, MapProvider.BAIDU)
         liveBusArrival = arrivalFor(state, etaSeconds = 170)
-        show(fontScale = 2f, size = DpSize(360.dp, 760.dp))
+        show(AppAppearance.DARK, fontScale = 2f, size = DpSize(360.dp, 760.dp))
+        composeRule.onNodeWithTag(TestTags.SHEET_HANDLE).performClick()
         composeRule.onNodeWithTag(TestTags.NAVIGATION_BUS_ARRIVAL_LIVE).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(NavigationCopy.BUS_ARRIVALS).performScrollTo().assertIsDisplayed()
         composeRule.onRoot().captureFrontendReview("navigation-bus-arrival-live-large-text")
+        composeRule.onNodeWithText(NavigationCopy.BUS_ARRIVALS).performScrollTo().assertIsDisplayed()
     }
 
     private fun waitingForBus(planProvider: MapProvider, busProvider: MapProvider): NavigationRuntimeState = riding().let { riding ->

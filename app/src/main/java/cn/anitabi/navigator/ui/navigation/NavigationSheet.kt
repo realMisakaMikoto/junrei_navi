@@ -298,20 +298,25 @@ private fun RideOfTrip(
     val live = liveBusArrival?.takeIf { waiting?.liveBusKey() == it.legKey }
     cardRide(plan, state)?.let { ride ->
         val now = rememberNow()
+        val nextBus = waiting?.takeIf { it.transit == ride.details }
         TransitJourneyDetails(
             ride.copy(details = ride.details.withTimesThatHold(state, now)),
             now,
             Modifier.padding(top = Space.l).clip(Shapes.card).background(LocalAppColors.current.surfaceMuted)
                 .padding(horizontal = Space.l),
             plan = plan,
-            boardArrival = if (waiting != null && waiting.transit == ride.details) {
-                { BusArrivals(waiting, live, clock) }
-            } else null,
+            durationSeconds = nextBus?.durationSeconds?.takeIf { it.isFinite() && it > 0 },
+            forecast = nextBus?.let { bus ->
+                { inTimetable ->
+                    BusForecast(live, clock)
+                    if (inTimetable) BusArrivalAction(bus)
+                }
+            },
             saysLocalTime = rideNamesItsClock(plan, state, clock, now),
             paint = remember(plan.legs) { TripPaints(plan.legs) }.of(ride.details),
         )
     }
-    if (waiting != null) BusArrivals(waiting, live, clock)
+    if (waiting != null) BusArrivalAction(waiting)
     // Only guidance can look up new times, and at a place the new route would end the stay.
     if (isGuided(state) && TransitRefreshPolicy.canBeAskedFor(plan, state.progress?.state)) {
         OutlineButton(

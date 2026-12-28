@@ -55,9 +55,9 @@ class TransitLiveApiTest {
         MockResponse().setResponseCode(status).setBody("""{"error":{"code":"$code","message":"no"}}""")
 
     @Test
-    fun `the ride is sent signed in and with the versions, and only the time is taken from the answer`() = runBlocking {
+    fun `the ride is sent signed in and with the versions, and the arrival time and stop distance are read`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"provider":"CHELAILE","etaSeconds":120,"nextEtaSeconds":600,"stopsAway":2,"observedAt":"then"}"""))
-        assertEquals(BackendTransitLiveResponse(120, "then"), api().arrival(RIDE))
+        assertEquals(BackendTransitLiveResponse(120, "then", stopsAway = 2), api().arrival(RIDE))
         val request = server.takeRequest()
         assertEquals("POST /v3/transit/live HTTP/1.1", request.requestLine)
         assertEquals("Bearer token", request.getHeader("Authorization"))
