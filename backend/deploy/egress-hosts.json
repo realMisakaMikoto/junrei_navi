@@ -31,6 +31,10 @@
     {
       "hostname": "map.baidu.com",
       "purpose": "Baidu Maps web routes when AMap cannot answer (v3)"
+    },
+    {
+      "hostname": "web.chelaile.net.cn",
+      "purpose": "Live bus arrivals in mainland China from the 车来了 web interface (v3, off by default)"
     }
   ]
 }

@@ -6,15 +6,15 @@
 
 ## 下载
 
-- [v0.5.7](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.7)（当前版本）：优化路线规划体验，提升路线服务的可用性，必要时在多个地图路线服务之间切换；路线实际来源会在路线下方照实标注。用自己的 Key、自建服务器与旧版 App 行为不变。
+- [v0.5.8](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.5.8)（当前版本）在导航候车卡上显示车来了预计到站时间，支持官方服务器上高德、百度规划的中国大陆公交段。也改进了长距离路线规划和巡礼点加载。
 - [历史版本](https://github.com/realMisakaMikoto/junrei_navi/releases)
 - 支持 Android 8.0（API 26）及以上，需要 OpenGL ES 3.0。
 
-下载 `anitabi-v0.5.7.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.5.7 (27)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会在应用里重新规划路线。
+下载 `anitabi-v0.5.8.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.5.8 (28)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会在应用里重新规划路线。
 
 从 v0.4.2 起，应用打开时会自己检查 GitHub 上的新版本，下载并核对无误后交给系统安装，你只需在系统弹窗里点“更新”（第一次还要允许本应用安装应用）。已经装了 v0.4.2 或更高版本的手机会自己更新到这一版。v0.4.1 及更早的版本没有这个功能，需要像上面这样手动安装一次。
 
-变化与已知限制见 [v0.5.7](docs/RELEASE_NOTES_v0.5.7.md)、[v0.5.6](docs/RELEASE_NOTES_v0.5.6.md)、[v0.5.5](docs/RELEASE_NOTES_v0.5.5.md)、[v0.5.4](docs/RELEASE_NOTES_v0.5.4.md)、[v0.5.3](docs/RELEASE_NOTES_v0.5.3.md)、[v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
+变化与已知限制见 [v0.5.8](docs/RELEASE_NOTES_v0.5.8.md)、[v0.5.7](docs/RELEASE_NOTES_v0.5.7.md)、[v0.5.6](docs/RELEASE_NOTES_v0.5.6.md)、[v0.5.5](docs/RELEASE_NOTES_v0.5.5.md)、[v0.5.4](docs/RELEASE_NOTES_v0.5.4.md)、[v0.5.3](docs/RELEASE_NOTES_v0.5.3.md)、[v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
 
 ## 地图和导航
 

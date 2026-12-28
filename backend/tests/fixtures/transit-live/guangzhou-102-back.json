@@ -1,0 +1,185 @@
+{
+  "jsonr": {
+    "data": {
+      "buses": [
+        {
+          "order": 9,
+          "rType": 0,
+          "state": 0,
+          "travels": [
+            {
+              "order": 21,
+              "travelTime": 2744,
+              "arrivalTime": 1798422242828
+            }
+          ]
+        },
+        {
+          "order": 13,
+          "rType": 0,
+          "state": 0,
+          "travels": [
+            {
+              "order": 21,
+              "travelTime": 1930,
+              "arrivalTime": 1798421428828
+            }
+          ]
+        },
+        {
+          "order": 18,
+          "rType": 0,
+          "state": 0,
+          "travels": [
+            {
+              "order": 21,
+              "travelTime": 910,
+              "arrivalTime": 1798420408828
+            }
+          ]
+        },
+        {
+          "order": 21,
+          "rType": 0,
+          "state": 1,
+          "travels": [
+            {
+              "order": 21,
+              "travelTime": 0,
+              "arrivalTime": 1798419498828
+            }
+          ]
+        },
+        {
+          "order": 24,
+          "rType": 0,
+          "state": 0,
+          "travels": []
+        },
+        {
+          "order": 26,
+          "rType": 0,
+          "state": 0,
+          "travels": []
+        }
+      ],
+      "line": {
+        "destinationName": "东山总站",
+        "direction": 1,
+        "endSn": "东山总站",
+        "lineId": "020-01020-1",
+        "lineNo": "01020",
+        "name": "102",
+        "state": 0
+      },
+      "stations": [
+        {
+          "order": 1,
+          "sn": "广钢新城（崇文二路）总站"
+        },
+        {
+          "order": 2,
+          "sn": "崇文二路（荔勤北路口）"
+        },
+        {
+          "order": 3,
+          "sn": "荔勤北路中"
+        },
+        {
+          "order": 4,
+          "sn": "崇文四路北"
+        },
+        {
+          "order": 5,
+          "sn": "白鹤洞"
+        },
+        {
+          "order": 6,
+          "sn": "广州市培英中学②"
+        },
+        {
+          "order": 7,
+          "sn": "真光中学（福盛花园）"
+        },
+        {
+          "order": 8,
+          "sn": "广中码头"
+        },
+        {
+          "order": 9,
+          "sn": "鹤洞新村"
+        },
+        {
+          "order": 10,
+          "sn": "大冲口"
+        },
+        {
+          "order": 11,
+          "sn": "革新路口"
+        },
+        {
+          "order": 12,
+          "sn": "洪德路①"
+        },
+        {
+          "order": 13,
+          "sn": "南方大厦①"
+        },
+        {
+          "order": 14,
+          "sn": "人民南路②"
+        },
+        {
+          "order": 15,
+          "sn": "大新路口②"
+        },
+        {
+          "order": 16,
+          "sn": "东升医院"
+        },
+        {
+          "order": 17,
+          "sn": "人民中路"
+        },
+        {
+          "order": 18,
+          "sn": "西门口（中山六路）"
+        },
+        {
+          "order": 19,
+          "sn": "中山六路②"
+        },
+        {
+          "order": 20,
+          "sn": "中山五路②"
+        },
+        {
+          "order": 21,
+          "sn": "农讲所①"
+        },
+        {
+          "order": 22,
+          "sn": "大东门（中山三路）②"
+        },
+        {
+          "order": 23,
+          "sn": "烈士陵园"
+        },
+        {
+          "order": 24,
+          "sn": "中山医②"
+        },
+        {
+          "order": 25,
+          "sn": "东山口①"
+        },
+        {
+          "order": 26,
+          "sn": "东山总站"
+        }
+      ],
+      "targetOrder": 21
+    },
+    "status": "00"
+  }
+}

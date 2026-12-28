@@ -51,19 +51,26 @@ class TransitWayTest {
     }
 
     @Test
-    fun `AMap is asked about a bus in China until the user sits in it`() {
-        val inChina = with(fixtures) { transitPlan(walk(), ride(bus), walk(), ride(subway), walk(to = a)) }.copy(mapProvider = MapProvider.AMAP)
+    fun `a bus in China is waited for until the user sits in it`() {
+        val inChina = with(fixtures) {
+            transitPlan(walk(), ride(bus).copy(provider = MapProvider.AMAP), walk(), ride(subway), walk(to = a))
+        }.copy(mapProvider = MapProvider.AMAP)
         fun waitedFor(legIndex: Int, plan: TourPlan = inChina, change: NavigationRuntimeState.() -> NavigationRuntimeState = { this }) =
-            busToWaitFor(plan, fixtures.running(plan, NavigationState.NAVIGATING, legIndex).change())?.transit
+            waitingBusLeg(plan, fixtures.running(plan, NavigationState.NAVIGATING, legIndex).change())?.transit
         assertEquals("on the walk to it", bus, waitedFor(0))
         assertEquals("at its stop", bus, waitedFor(1))
         assertNull("aboard", waitedFor(1) { copy(boarding = Boarding.ABOARD) })
+        assertNull("boarded before the walking leg changed", waitedFor(0) { copy(boarding = Boarding.ABOARD) })
+        assertNull("not guiding a trip yet", waitedFor(0) { copy(progress = null) })
         assertNull("still in the one before", waitedFor(1) { copy(isOnEarlierRide = true) })
         assertNull("the metro", waitedFor(2))
         val trolleybus = bus.copy(vehicleMode = "TRANSIT")
-        val unknown = with(fixtures) { transitPlan(ride(trolleybus), walk(to = a)) }.copy(mapProvider = MapProvider.AMAP)
+        val unknown = with(fixtures) {
+            transitPlan(ride(trolleybus).copy(provider = MapProvider.AMAP), walk(to = a))
+        }.copy(mapProvider = MapProvider.AMAP)
         assertEquals("a kind the server does not know, as line 20 in Shanghai", trolleybus, waitedFor(0, unknown))
         assertNull("the last walk", waitedFor(4))
+        assertEquals("planned by Baidu", bus, waitedFor(0, inChina.copy(mapProvider = MapProvider.BAIDU)))
         assertNull("the trip was stopped", waitedFor(0) { copy(isRunning = false) })
         assertNull("another country", waitedFor(0, inChina.copy(mapProvider = MapProvider.GOOGLE)))
     }

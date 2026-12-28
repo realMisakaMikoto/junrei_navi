@@ -13,7 +13,8 @@ export type SafeLogEvent = Readonly<{
     | StandInEvent
     | `google_web_${SourceTrouble}`
     | "baidu_missed"
-    | `baidu_web_${SourceTrouble}`;
+    | `baidu_web_${SourceTrouble}`
+    | `transit_live_${SourceTrouble}`;
   endpoint?: string;
   statusCode?: number;
   latencyBucket?: LatencyBucket;

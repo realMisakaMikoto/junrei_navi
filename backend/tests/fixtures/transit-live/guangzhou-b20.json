@@ -1,0 +1,23 @@
+{
+  "jsonr": {
+    "status": "00",
+    "data": {
+      "result": {
+        "lines": [
+          {
+            "lineId": "020-80200-0",
+            "direction": 0,
+            "name": "B20",
+            "lineNo": "80200"
+          },
+          {
+            "lineId": "020-80200-1",
+            "direction": 1,
+            "name": "B20",
+            "lineNo": "80200"
+          }
+        ]
+      }
+    }
+  }
+}

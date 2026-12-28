@@ -38,8 +38,10 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.placesInOrder
 import cn.anitabi.navigator.core.model.reachedCount
 import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
+import cn.anitabi.navigator.navigation.LiveBusArrivalUi
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.navigation.TripNeed
+import cn.anitabi.navigator.navigation.liveBusKey
 import cn.anitabi.navigator.navigation.withTimesThatHold
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
@@ -113,6 +115,7 @@ internal fun navigationSlots(
     place: CardPlace = CardPlace.BELOW_MAP,
     lowHeight: Dp? = null,
     isBannerCovered: Boolean = false,
+    liveBusArrival: LiveBusArrivalUi? = null,
 ): LayerSlots {
     val hasButtons = hasFooter(plan, state)
     val part = cardPart(plan, state)
@@ -142,7 +145,7 @@ internal fun navigationSlots(
                     val top = if (scrollsHeader) Space.xs else 0.dp
                     Column(Modifier.padding(top = top, bottom = Space.m)) { NavigationFooter(plan, state, actions) }
                 }
-                NavigationBody(plan, state, actions, showTransit, clock, place, isBannerCovered)
+                NavigationBody(plan, state, actions, showTransit, clock, place, isBannerCovered, liveBusArrival)
             }
         },
         footer = if (hasButtons && lowHeight == null) ({ NavigationFooter(plan, state, actions) }) else null,
@@ -217,6 +220,7 @@ private fun NavigationBody(
     clock: PlaceClock,
     place: CardPlace,
     isBannerCovered: Boolean = false,
+    liveBusArrival: LiveBusArrivalUi? = null,
 ) {
     val kind = navigationKind(plan, state)
     val isGuided = isGuided(state)
@@ -234,7 +238,7 @@ private fun NavigationBody(
     if (saysHowToControl(plan, state)) ExternalTripSettings()
     // At a place the user has seen it on the way there.
     if (!showsTipInHeader(plan, state, place) && kind != NavigationKind.AT_STOP) BackgroundTip(state, actions)
-    if (showTransit) RideOfTrip(plan, state, clock, actions.onRefreshTransit)
+    if (showTransit) RideOfTrip(plan, state, clock, liveBusArrival, actions.onRefreshTransit)
     PlacesOfTrip(plan, state, actions.onEditFuture)
     if (!showsHeaderOnly(plan, state, place)) RouteCredits(plan, Modifier.padding(top = Space.l, bottom = Space.m))
     val leave = actions.onBack
@@ -283,7 +287,13 @@ private fun WhatToDo(words: String, modifier: Modifier) =
 
 /** The ride ahead or under way with its timetable, and the way to new times. */
 @Composable
-private fun RideOfTrip(plan: TourPlan, state: NavigationRuntimeState, clock: PlaceClock, onRefresh: () -> Unit) {
+private fun RideOfTrip(
+    plan: TourPlan,
+    state: NavigationRuntimeState,
+    clock: PlaceClock,
+    liveBusArrival: LiveBusArrivalUi?,
+    onRefresh: () -> Unit,
+) {
     cardRide(plan, state)?.let { ride ->
         val now = rememberNow()
         TransitJourneyDetails(
@@ -295,7 +305,10 @@ private fun RideOfTrip(plan: TourPlan, state: NavigationRuntimeState, clock: Pla
             paint = remember(plan.legs) { TripPaints(plan.legs) }.of(ride.details),
         )
     }
-    busToWaitFor(plan, state)?.let { BusArrivals(it) }
+    waitingBusLeg(plan, state)?.let { bus ->
+        // What is known may still be about the bus before this one.
+        BusArrivals(bus, liveBusArrival?.takeIf { it.legKey == bus.liveBusKey() }, clock)
+    }
     // Only guidance can look up new times, and at a place the new route would end the stay.
     if (isGuided(state) && TransitRefreshPolicy.canBeAskedFor(plan, state.progress?.state)) {
         OutlineButton(

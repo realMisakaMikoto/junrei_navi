@@ -1,0 +1,28 @@
+{
+  "jsonr": {
+    "data": {
+      "result": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "direction": 0,
+            "endSn": "洋湖水街首末站",
+            "lineId": "73176594256",
+            "lineNo": "旅游一线",
+            "name": "156",
+            "startSn": "长沙简牍博物馆"
+          },
+          {
+            "direction": 1,
+            "endSn": "长沙简牍博物馆",
+            "lineId": "73176594257",
+            "lineNo": "旅游一线",
+            "name": "156",
+            "startSn": "洋湖水街首末站"
+          }
+        ]
+      }
+    },
+    "status": "00"
+  }
+}

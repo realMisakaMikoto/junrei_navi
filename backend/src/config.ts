@@ -54,6 +54,8 @@ export type RuntimeConfig = Readonly<{
   webBaiduEnabled: boolean;
   /** Whether a matrix that cannot be measured is estimated; off unless switched on. */
   matrixEstimateEnabled: boolean;
+  /** Whether 车来了 may be asked when a bus comes; off unless switched on. */
+  transitLiveEnabled: boolean;
 }>;
 
 export function loadConfig(environment: NodeJS.ProcessEnv = process.env): RuntimeConfig {
@@ -113,6 +115,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): Runtim
     webGoogleEnabled: environment["ANITABI_WEB_GOOGLE_ENABLED"] === "1",
     webBaiduEnabled: environment["ANITABI_WEB_BAIDU_ENABLED"] === "1",
     matrixEstimateEnabled: environment["ANITABI_MATRIX_ESTIMATE_ENABLED"] === "1",
+    transitLiveEnabled: environment["ANITABI_TRANSIT_LIVE_ENABLED"] === "1",
   };
 }
 

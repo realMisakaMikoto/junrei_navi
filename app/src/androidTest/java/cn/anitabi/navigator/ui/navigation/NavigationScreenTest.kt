@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.navigation
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -64,8 +65,10 @@ import cn.anitabi.navigator.core.model.TurnKind
 import cn.anitabi.navigator.core.model.forExternalMap
 import cn.anitabi.navigator.core.navigation.Guidance
 import cn.anitabi.navigator.core.region.localZone
+import cn.anitabi.navigator.navigation.LiveBusArrivalUi
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.navigation.TripNeed
+import cn.anitabi.navigator.navigation.liveBusKey
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.NoWebApp
 import cn.anitabi.navigator.ui.TestTags
@@ -99,6 +102,7 @@ class NavigationScreenTest {
 
     private val done = mutableListOf<String>()
     private var state by mutableStateOf(onTheWay())
+    private var liveBusArrival by mutableStateOf<LiveBusArrivalUi?>(null)
 
     /** The size of the window, where it is not that of the test device. */
     private var window by mutableStateOf<DpSize?>(null)
@@ -491,11 +495,7 @@ class NavigationScreenTest {
 
     @Test
     fun aBusInChinaOffersToSeeInAMapWhenItComes() {
-        val onFoot = riding().let { riding ->
-            val plan = requireNotNull(riding.plan)
-            val bus = plan.legs[0].let { it.copy(transit = it.transit?.copy(vehicleMode = "BUS", departureTime = null, arrivalTime = null)) }
-            riding.copy(plan = plan.copy(mapProvider = MapProvider.AMAP, legs = listOf(bus, plan.legs[1])))
-        }
+        val onFoot = waitingForBus(MapProvider.AMAP, MapProvider.AMAP)
         state = onFoot
         show()
         composeRule.onNodeWithText(NavigationCopy.BUS_ARRIVALS).performScrollTo().assertIsDisplayed()
@@ -504,6 +504,72 @@ class NavigationScreenTest {
         composeRule.runOnIdle { state = onFoot.copy(boarding = Boarding.ABOARD) }
         composeRule.onNodeWithText(NavigationCopy.BUS_ARRIVALS).assertDoesNotExist()
     }
+
+    @Test
+    fun theMinutesUntilABusStandAboveTheButtonWhoeverPlannedIt() {
+        val planned = listOf(
+            MapProvider.AMAP to MapProvider.AMAP,
+            MapProvider.AMAP to MapProvider.BAIDU,
+            MapProvider.BAIDU to MapProvider.BAIDU,
+        )
+        state = waitingForBus(MapProvider.AMAP, MapProvider.AMAP)
+        show(regionOfThePlaces = TerritoryRegion.MAINLAND_CHINA)
+        planned.forEach { (plan, bus) ->
+            composeRule.runOnIdle {
+                state = waitingForBus(plan, bus)
+                liveBusArrival = arrivalFor(state, etaSeconds = 170)
+            }
+            composeRule.onNodeWithText("约 3 分钟到 · 车来了").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("更新于 09:04").assertIsDisplayed()
+            composeRule.onNodeWithText(NavigationCopy.BUS_ARRIVALS).performScrollTo().assertIsDisplayed()
+        }
+        composeRule.onRoot().captureFrontendReview("navigation-bus-arrival-live-light")
+
+        composeRule.runOnIdle { liveBusArrival = arrivalFor(state, etaSeconds = 20).copy(observedAt = "invalid") }
+        composeRule.onNodeWithText("即将到站 · 车来了").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("更新于", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun withoutMinutesForThisVeryBusOnlyTheButtonIsThere() {
+        state = waitingForBus(MapProvider.AMAP, MapProvider.BAIDU)
+        show()
+        composeRule.onNodeWithText(NavigationCopy.BUS_ARRIVALS).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_BUS_ARRIVAL_LIVE).assertDoesNotExist()
+
+        composeRule.runOnIdle { liveBusArrival = arrivalFor(waitingForBus(MapProvider.AMAP, MapProvider.AMAP), etaSeconds = 170) }
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_BUS_ARRIVAL_LIVE).assertDoesNotExist()
+
+        composeRule.runOnIdle { liveBusArrival = arrivalFor(state, etaSeconds = 170) }
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_BUS_ARRIVAL_LIVE).performScrollTo().assertIsDisplayed()
+        composeRule.runOnIdle { state = state.copy(boarding = Boarding.ABOARD) }
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_BUS_ARRIVAL_LIVE).assertDoesNotExist()
+    }
+
+    @Test
+    fun largeTextStillLetsTheMinutesAndTheButtonBeReached() {
+        state = waitingForBus(MapProvider.BAIDU, MapProvider.BAIDU)
+        liveBusArrival = arrivalFor(state, etaSeconds = 170)
+        show(fontScale = 2f, size = DpSize(360.dp, 760.dp))
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_BUS_ARRIVAL_LIVE).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(NavigationCopy.BUS_ARRIVALS).performScrollTo().assertIsDisplayed()
+        composeRule.onRoot().captureFrontendReview("navigation-bus-arrival-live-large-text")
+    }
+
+    private fun waitingForBus(planProvider: MapProvider, busProvider: MapProvider): NavigationRuntimeState = riding().let { riding ->
+        val plan = requireNotNull(riding.plan)
+        val bus = plan.legs[0].let {
+            it.copy(provider = busProvider, transit = it.transit?.copy(vehicleMode = "BUS", departureTime = null, arrivalTime = null))
+        }
+        riding.copy(plan = plan.copy(mapProvider = planProvider, legs = listOf(bus, plan.legs[1])))
+    }
+
+    private fun arrivalFor(state: NavigationRuntimeState, etaSeconds: Long) = LiveBusArrivalUi(
+        legKey = requireNotNull(requireNotNull(state.plan).legs[0].liveBusKey()),
+        etaSeconds = etaSeconds,
+        receivedAtElapsedRealtime = SystemClock.elapsedRealtime(),
+        observedAt = "2026-12-28T01:04:00.000Z",
+    )
 
     @Test
     fun onlyATripUnderWayCanLookUpNewTimes() {
@@ -737,6 +803,7 @@ class NavigationScreenTest {
                                 onHeadingUpChange = { isHeadingUp = it; done += "heading $it" },
                             ),
                             classify = { regionOfThePlaces },
+                            liveBusArrival = liveBusArrival,
                         ) { _, _, guided ->
                             map = guided
                             Box(Modifier.fillMaxSize().background(LocalAppColors.current.surfaceMuted))

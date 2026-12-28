@@ -207,3 +207,23 @@ export type V3Policy = Readonly<{
     transitous: "enabled" | "disabled";
   }>;
 }>;
+
+/** One bus ride of a planned route, with no more than it takes to find it. Coordinates are WGS-84. */
+export type TransitLiveRequest = Readonly<{
+  lineName: string;
+  direction?: string;
+  departureStop: string;
+  arrivalStop: string;
+  boarding: Coordinate;
+  alighting: Coordinate;
+}>;
+
+export type TransitLiveResponse = Readonly<{
+  provider: "CHELAILE";
+  /** Only where the ride was found and a bus is on its way to it. */
+  etaSeconds?: number;
+  nextEtaSeconds?: number;
+  stopsAway?: number;
+  /** When the source was asked, in UTC; only together with `etaSeconds`. */
+  observedAt?: string;
+}>;

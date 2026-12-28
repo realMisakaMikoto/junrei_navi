@@ -2,6 +2,7 @@ package cn.anitabi.navigator.navigation
 
 import android.app.Application
 import android.content.Intent
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -17,31 +18,44 @@ import cn.anitabi.navigator.core.navigation.continuedInMapApp
 import cn.anitabi.navigator.core.navigation.hasWayLeft
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.routing.TourPlanner
+import cn.anitabi.navigator.data.network.backend.TransitLiveApi
 import cn.anitabi.navigator.data.network.isPhoneOffline
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.data.repository.TourRepository
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.NavigationMessageCopy
 import cn.anitabi.navigator.ui.copy.PermissionCopy
+import cn.anitabi.navigator.ui.navigation.waitingBusLeg
 import cn.anitabi.navigator.ui.planner.PlanningClock
 import java.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class NavigationViewModel(
     application: Application,
     private val repository: TourRepository,
     planner: TourPlanner,
+    transitLive: TransitLiveApi,
 ) : AndroidViewModel(application) {
     val state: StateFlow<NavigationRuntimeState> = NavigationRuntime.state
+    private val container = (application as AnitabiApplication).container
     private val laterStops = LaterStopsEditor(
         repository = repository,
         planner = planner,
         guidance = ServiceGuidance(application),
-        clock = PlanningClock(Clock.systemDefaultZone(), (application as AnitabiApplication).container.territoryClassifier::classify),
+        clock = PlanningClock(Clock.systemDefaultZone(), container.territoryClassifier::classify),
     ) { isPhoneOffline(application) }
     val editState: StateFlow<ActiveTourEditUiState> = laterStops.state
+    private val busArrivals = BusArrivalTracker(
+        scope = viewModelScope,
+        api = transitLive,
+        buses = state.map { now -> now.plan?.let { waitingBusLeg(it, now) }?.liveBusKey() },
+        source = container.appSettingsStore.routeSourceChanges,
+        elapsedRealtime = SystemClock::elapsedRealtime,
+    )
+    internal val busArrival: StateFlow<LiveBusArrivalUi?> = busArrivals.arrival
 
     init {
         viewModelScope.launch {
@@ -211,6 +225,7 @@ class NavigationViewModel(
     }
 
     fun stop() {
+        setBusArrivalVisible(false)
         getApplication<Application>().startService(
             Intent(getApplication(), NavigationService::class.java).setAction(NavigationService.ACTION_STOP),
         )
@@ -241,6 +256,9 @@ class NavigationViewModel(
         viewModelScope.launch { laterStops.open(availablePoints) }
     }
 
+    /** Nobody is asked when the bus comes while the page that says so is not in front. */
+    fun setBusArrivalVisible(visible: Boolean) = busArrivals.setVisible(visible)
+
     fun closeFutureEditor() = laterStops.close()
 
     fun addFuturePoint(pointId: String) = laterStops.add(pointId)
@@ -257,10 +275,11 @@ class NavigationViewModel(
         private val application: Application,
         private val repository: TourRepository,
         private val planner: TourPlanner,
+        private val transitLive: TransitLiveApi,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            NavigationViewModel(application, repository, planner) as T
+            NavigationViewModel(application, repository, planner, transitLive) as T
     }
 }
 

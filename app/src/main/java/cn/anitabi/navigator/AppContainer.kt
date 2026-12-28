@@ -7,11 +7,15 @@ import cn.anitabi.navigator.data.network.ApiHttpClient
 import cn.anitabi.navigator.data.network.UserAgentInterceptor
 import cn.anitabi.navigator.data.network.anitabi.AnitabiApi
 import cn.anitabi.navigator.data.network.backend.BackendApi
+import cn.anitabi.navigator.data.network.backend.OfficialTransitLiveApi
 import cn.anitabi.navigator.data.network.backend.OwnServerRoutesApi
 import cn.anitabi.navigator.data.network.backend.RoutesApi
 import cn.anitabi.navigator.data.network.backend.SelectedRoutesApi
+import cn.anitabi.navigator.data.network.backend.SelectedTransitLiveApi
+import cn.anitabi.navigator.data.network.backend.TransitLiveApi
 import cn.anitabi.navigator.data.network.backend.createOwnServerHttpClient
 import cn.anitabi.navigator.data.network.backend.createRouteServerHttpClient
+import cn.anitabi.navigator.data.network.backend.createTransitLiveHttpClient
 import cn.anitabi.navigator.data.network.bangumi.BangumiApi
 import cn.anitabi.navigator.data.network.direct.AmapClient
 import cn.anitabi.navigator.data.network.direct.DirectRoutesApi
@@ -164,12 +168,14 @@ class AppContainer internal constructor(
             declaresProvider = true,
         )
     }
+    /** One for everything the official server is asked, so that the phone signs in only once. */
+    private val officialTokenProvider by lazy { FirebaseAnonymousTokenProvider() }
     private val routesApi: RoutesApi = SelectedRoutesApi(
         source = appSettingsStore::routeSource,
         official = {
             BackendApi(
                 httpClient = createRouteServerHttpClient(createAppUserAgentInterceptor(), json),
-                tokenProvider = FirebaseAnonymousTokenProvider(),
+                tokenProvider = officialTokenProvider,
                 json = json,
                 regionDataVersion = regionDataVersion,
             )
@@ -178,6 +184,17 @@ class AppContainer internal constructor(
             DirectRoutesApi(googleRoutes, amapRoutes, TransitousClient(providerHttp, providerUsage), regionDataVersion)
         },
         ownServer = { ownServerRoutes },
+    )
+    val transitLiveApi: TransitLiveApi = SelectedTransitLiveApi(
+        source = appSettingsStore::routeSource,
+        official = {
+            OfficialTransitLiveApi(
+                httpClient = createTransitLiveHttpClient(createAppUserAgentInterceptor(), json),
+                tokenProvider = officialTokenProvider,
+                json = json,
+                regionDataVersion = regionDataVersion,
+            )
+        },
     )
     /** Everything the page for the route service can do. */
     val keyDesk: KeyDesk = StoredKeyDesk(

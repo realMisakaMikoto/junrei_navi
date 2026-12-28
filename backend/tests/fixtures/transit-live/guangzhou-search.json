@@ -1,0 +1,60 @@
+{
+  "jsonr": {
+    "data": {
+      "result": {
+        "lineCount": 3,
+        "lines": [
+          {
+            "direction": 0,
+            "endSn": "广钢新城（崇文二路）总站",
+            "lineId": "020-01020-0",
+            "lineNo": "01020",
+            "name": "102",
+            "startSn": "东山总站"
+          },
+          {
+            "direction": 1,
+            "endSn": "东山总站",
+            "lineId": "020-01020-1",
+            "lineNo": "01020",
+            "name": "102",
+            "startSn": "广钢新城（崇文二路）总站"
+          },
+          {
+            "direction": 0,
+            "endSn": "广东培正学院",
+            "lineId": "00040318207998731",
+            "lineNo": "ra5743",
+            "name": "花102",
+            "startSn": "飞鹅岭地铁口总站"
+          },
+          {
+            "direction": 1,
+            "endSn": "飞鹅岭地铁口总站",
+            "lineId": "00040318208084757",
+            "lineNo": "ra5743",
+            "name": "花102",
+            "startSn": "广东培正学院"
+          },
+          {
+            "direction": 0,
+            "endSn": "东山（东华北路）总站",
+            "lineId": "002031512162",
+            "lineNo": "01021",
+            "name": "夜102",
+            "startSn": "广州南站总站"
+          },
+          {
+            "direction": 1,
+            "endSn": "广州南站总站",
+            "lineId": "002031513223",
+            "lineNo": "01021",
+            "name": "夜102",
+            "startSn": "东山（东华北路）总站"
+          }
+        ]
+      }
+    },
+    "status": "00"
+  }
+}
