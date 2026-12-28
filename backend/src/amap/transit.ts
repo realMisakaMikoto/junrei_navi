@@ -6,6 +6,7 @@ import type {
   TransitStop,
 } from "../contract.js";
 import { ApiError } from "../errors.js";
+import { gcj02ToWgs84 } from "../geo/gcj02.js";
 import {
   type LegWithGeometry,
   mergeGeometry,
@@ -19,6 +20,7 @@ import { type LineNotices, NO_NOTICES, noticeOf } from "./line-notices.js";
 import {
   optionalAmapNumber,
   optionalRecord,
+  parseCoordinatePair,
   readableText,
   requireAmapNumber,
   requireRecord,
@@ -211,11 +213,22 @@ function stopsOf(value: unknown, trainLeaves?: number, departure?: ChinaDepartur
     const name = readableText(optionalRecord(stop)?.["name"]);
     if (name === undefined) return [];
     const time = departure === undefined ? undefined : trainTime(optionalRecord(stop)?.["time"], departure);
-    if (time === undefined || trainLeaves === undefined) return [{ name }];
-    return [{ name, scheduledArrivalTime: chinaTime(time < trainLeaves ? time + DAY_MILLIS : time) }];
+    const station = { name, ...stationLocation(optionalRecord(stop)?.["location"]) };
+    if (time === undefined || trainLeaves === undefined) return [station];
+    return [{ ...station, scheduledArrivalTime: chinaTime(time < trainLeaves ? time + DAY_MILLIS : time) }];
   });
   // With one of them missing the others would be counted wrongly.
   return stops.length === value.length ? stops : undefined;
+}
+
+function stationLocation(location: unknown): Pick<TransitStop, "coordinate"> {
+  if (typeof location !== "string") return {};
+  try {
+    return { coordinate: gcj02ToWgs84(parseCoordinatePair(location)) };
+  } catch {
+    // Some stations only have a name. An invalid optional coordinate must not discard the ride.
+    return {};
+  }
 }
 
 /** How many stops the user stays on for, the one to get off at included. */

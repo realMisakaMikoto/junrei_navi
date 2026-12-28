@@ -243,6 +243,21 @@ test("a ride tells its platforms, gates, stops and what is wrong with its line",
   assert.match(newest?.text ?? "", /^线路: 京成线\n受影响的区间: .*\n方向: 上下行线\n原因: 脱轨事故\n/);
 });
 
+test("Google intermediate stops keep valid positions and ignore a bad optional pair", async () => {
+  for (const [lat, expected] of [[35.681, { latitude: 35.681, longitude: 139.71 }], [120, undefined]] as const) {
+    const location = [0, 1, 0, 1, 0, 1, 1, 0, 6, 14, 1, 4];
+    const { client } = clientFor(altered("transit-disruption", location, [null, null, lat, 139.71]));
+    const answer = await client.japanTransit(
+      { mode: "TRANSIT", locations: [SHINJUKU, ASAKUSA_STATION], departureTime: "2026-12-26T23:27:00Z" },
+      CALL,
+    );
+    const first = answer.legs.flatMap((leg) => leg.steps).find((step) => step.transit !== undefined)?.transit;
+    assert.equal(first?.stops?.length, 9);
+    assert.equal(first?.stops?.[1]?.name, "千驮谷");
+    assert.deepEqual(first?.stops?.[1]?.coordinate, expected);
+  }
+});
+
 test("a late ride has the time it is expected at and the one of the timetable", async () => {
   const stopOf = [0, 1, 0, 1, 0, 1, 1, 0, 6, 13];
   const text = altered("transit-disruption", [...stopOf, 2], [1_798_329_324, "Asia/Tokyo"]);

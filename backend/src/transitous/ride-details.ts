@@ -1,6 +1,7 @@
 import type { NormalizedTransitDetails, TransitNotice, TransitStop } from "../contract.js";
 import { lineColors } from "../line-colors.js";
 import { tidyLines, withoutGaps } from "../transit-details.js";
+import { stopPlace } from "./ride-shape.js";
 
 const MAX_TEXT_LENGTH = 256;
 const MAX_STOPS = 150;
@@ -48,6 +49,7 @@ function stopsOf(between: readonly Fields[], isFollowed: boolean): TransitStop[]
     const name = optionalText(stop["name"]);
     return name === undefined ? [] : [withoutGaps<TransitStop>({
       name,
+      coordinate: stopPlace(stop),
       arrivalTime: optionalInstantText(stop["arrival"]),
       departureTime: optionalInstantText(stop["departure"]),
       scheduledArrivalTime: isFollowed ? optionalInstantText(stop["scheduledArrival"]) : undefined,

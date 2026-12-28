@@ -101,6 +101,8 @@ export type NormalizedMatrix = Readonly<{
 /** A stop on the way of a ride, between those where the user gets on and off. */
 export type TransitStop = Readonly<{
   name: string;
+  /** Optional physical halt, normalized to the same WGS-84 reference as the client route. */
+  coordinate?: Coordinate;
   arrivalTime?: string;
   departureTime?: string;
   scheduledArrivalTime?: string;
