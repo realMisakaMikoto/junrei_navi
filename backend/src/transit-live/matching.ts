@@ -30,9 +30,11 @@ export function linesNamed(lines: readonly LiveLine[], lineName: string): readon
 /** Where the ride begins and ends on this line. Undefined unless it is clear, and in this order. */
 export function stopsOfRide(stations: readonly LiveStation[], request: TransitLiveRequest): StopPair | undefined {
   const departure = uniqueStop(stations, request.departureStop);
-  const arrival = uniqueStop(stations, request.arrivalStop);
-  if (!departure || !arrival || departure.order >= arrival.order) return undefined;
-  return { departure, arrival };
+  if (!departure) return undefined;
+  // A loop may visit the same stop on both sides of the boarding point (Shanghai 805).
+  const ahead = stations.filter((station) => station.order > departure.order);
+  const arrival = uniqueStop(ahead, request.arrivalStop);
+  return arrival && { departure, arrival };
 }
 
 export function goesTo(detail: LiveLineDetail, direction: string | undefined): boolean {
