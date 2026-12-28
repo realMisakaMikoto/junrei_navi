@@ -6,6 +6,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.data.journal.Journal
@@ -13,6 +14,10 @@ import cn.anitabi.navigator.data.journal.Scene
 import cn.anitabi.navigator.data.offline.*
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.design.*
+import coil3.SingletonImageLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun OfflinePage(book: Book, journal: Journal, page: Page.Offline) {
@@ -117,6 +122,7 @@ internal fun OfflinePage(book: Book, journal: Journal, page: Page.Offline) {
                     leading = { SceneThumbnail(scene) })
             }
         }
+        item(key = "browsing-images") { BrowsingImages() }
     }
     deleting?.let { check ->
         InkDialog(
@@ -126,4 +132,35 @@ internal fun OfflinePage(book: Book, journal: Journal, page: Page.Offline) {
             dismissButton = { DialogAction("取消", { deleting = null }) },
         )
     }
+}
+
+@Composable
+private fun BrowsingImages() {
+    val context = LocalContext.current
+    val loader = remember(context) { SingletonImageLoader.get(context) }
+    val scope = rememberCoroutineScope()
+    var info by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    suspend fun refresh(clear: Boolean) {
+        busy = true
+        try {
+            info = withContext(Dispatchers.IO) {
+                val disk = loader.diskCache ?: return@withContext null
+                if (clear) {
+                    disk.clear()
+                    loader.memoryCache?.clear()
+                }
+                "占用 ${fileSizeText(disk.size)} · 最多 ${fileSizeText(disk.maxSize)}"
+            }
+        } catch (_: java.io.IOException) {
+            info = "暂时读不到图片占用的空间"
+        } finally { busy = false }
+    }
+    LaunchedEffect(loader) { refresh(clear = false) }
+    SectionTitle("最近浏览的图片")
+    info?.let { Notice(it) }
+    Notice("再次查看时优先用手机里的图片，空间不足时自动清理")
+    TextAction("清理浏览图片", { scope.launch { refresh(clear = true) } },
+        Modifier.fillMaxWidth().testTag("clear_browsing_images"), enabled = !busy)
+    Notice("离线资料、实拍和手帳记录会保留")
 }

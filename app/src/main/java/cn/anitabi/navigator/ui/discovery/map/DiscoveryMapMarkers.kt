@@ -29,6 +29,7 @@ import cn.anitabi.navigator.diagnostics.DiscoveryVisualDot
 import cn.anitabi.navigator.diagnostics.DiscoveryVisualFrame
 import cn.anitabi.navigator.diagnostics.DiscoveryVisualMarker
 import cn.anitabi.navigator.diagnostics.LocalDiscoveryTrace
+import cn.anitabi.navigator.ui.discovery.LocalCoverSheet
 import coil3.SingletonImageLoader
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
@@ -101,8 +102,19 @@ private fun DiscoveryCoverLoader(covers: DiscoveryCovers, viewport: DiscoveryVie
         else viewport.avatars.mapNotNull { AnitabiImageReference.request(it.coverUrl, AnitabiImageVariant.THUMBNAIL) }.toSet()
     }
     var appliedRetry by remember { mutableIntStateOf(retryRevision) }
-    LaunchedEffect(wanted, retryRevision, scene.imagesEnabled) {
+    val sheet = LocalCoverSheet.current
+    LaunchedEffect(wanted, retryRevision, scene.imagesEnabled, sheet) {
         if (!scene.imagesEnabled) return@LaunchedEffect covers.failures.retain(emptySet())
+        if (sheet != null) {
+            var changed = false
+            for (url in wanted) {
+                if (covers.images.get(url) != null) continue
+                val icon = sheet.icon(url) ?: continue
+                covers.images.put(url, icon)
+                changed = true
+            }
+            if (changed) covers.revision++
+        }
         if (appliedRetry != retryRevision) {
             covers.failures.retry(wanted)
             appliedRetry = retryRevision

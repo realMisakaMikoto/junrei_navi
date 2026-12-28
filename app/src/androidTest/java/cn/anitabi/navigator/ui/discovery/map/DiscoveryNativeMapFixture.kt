@@ -117,6 +117,7 @@ abstract class DiscoveryNativeMapFixture {
                     dataVersion = "synthetic-native", points = harness.points,
                     selectedIds = harness.selected, focusedPointId = harness.focused,
                     imagesEnabled = harness.imagesEnabled, darkTheme = harness.dark,
+                    controlAreas = harness.controls,
                     padding = harness.padding, cameraCommand = harness.cameraCommand,
                     onVisibleIdsChanged = {
                         harness.visible = it; harness.visibleRevision = presentationRevision
@@ -156,10 +157,19 @@ abstract class DiscoveryNativeMapFixture {
     }
 
     protected fun awaitTheme(harness: Harness, view: View, dark: Boolean) {
-        val map = sdkOf(harness, view)
+        awaitMapTheme(sdkOf(harness, view), dark)
+    }
+
+    protected fun awaitMapTheme(map: MapLibreMap, dark: Boolean) {
+        // Both OpenMapTiles styles share a name. Check the active background paint directly.
+        val paper = Color.parseColor(if (dark) "#20242A" else "#F2EFE9")
         val name = if (dark) DARK_STYLE_NAME else LIGHT_STYLE_NAME
         composeRule.waitUntil(10_000) {
-            composeRule.runOnIdle { map.style?.takeIf { it.isFullyLoaded }?.json?.contains(name) == true }
+            composeRule.runOnIdle {
+                val style = map.style?.takeIf { it.isFullyLoaded } ?: return@runOnIdle false
+                val layer = style.getLayerAs<org.maplibre.android.style.layers.BackgroundLayer>("paper")
+                if (layer != null) layer.backgroundColorAsInt == paper else style.json.contains(name)
+            }
         }
     }
 
@@ -305,6 +315,7 @@ abstract class DiscoveryNativeMapFixture {
         var selected by mutableStateOf(emptySet<String>())
         var focused by mutableStateOf<String?>(null)
         var imagesEnabled by mutableStateOf(true)
+        var controls by mutableStateOf(emptyList<ScreenRect>())
         var dark by mutableStateOf(false)
         var fontScale by mutableStateOf(1f)
         var showMap by mutableStateOf(true)

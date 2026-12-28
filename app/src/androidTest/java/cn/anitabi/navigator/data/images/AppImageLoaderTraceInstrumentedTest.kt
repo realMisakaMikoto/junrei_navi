@@ -23,10 +23,12 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -141,6 +143,88 @@ class AppImageLoaderTraceInstrumentedTest {
             val http = state.requests.single { it.endpoint == DiscoveryLoadEndpoint.IMAGE }
             assertEquals(mapOf(DiscoveryLoadOutcome.CANCELLED to 1L), http.outcomes)
             assertTrue(state.pendingSpans.isEmpty())
+        } finally {
+            release.countDown()
+            loader.shutdown()
+        }
+    }
+
+    @Test fun identicalColdLoadsShareOneDownloadAndAnotherLoaderReadsTheSavedBytes() = runBlocking {
+        val bytes = png()
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val calls = AtomicInteger()
+        val http = createAppImageHttpClient().newBuilder().addInterceptor { chain ->
+            calls.incrementAndGet()
+            entered.complete(Unit)
+            if (!release.await(10, TimeUnit.SECONDS)) throw IOException("Test did not release image")
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
+                .message("Synthetic image").body(bytes.toResponseBody("image/png".toMediaType())).build()
+        }.build()
+        val dir = File(context.cacheDir, "browsing-${UUID.randomUUID()}")
+        fun cache() = DiskCache.Builder().directory(dir.toOkioPath()).maxSizeBytes(BROWSING_IMAGE_BYTES).build()
+        val request = ImageRequest.Builder(context).data("https://image.anitabi.cn/points/test/same.jpg?plan=h160")
+            .allowHardware(false).size(8, 6).build()
+        val disk = cache()
+        val first = createAppImageLoader(context, http).newBuilder().diskCache(disk).build()
+        try {
+            val loads = List(10) { async { first.execute(request) } }
+            withTimeout(10_000) { entered.await() }
+            release.countDown()
+            val results = withTimeout(10_000) { loads.awaitAll() }
+            assertTrue(results.all { it is SuccessResult })
+            assertEquals(1, calls.get())
+            assertEquals(DataSource.MEMORY_CACHE, (first.execute(request) as SuccessResult).dataSource)
+        } finally {
+            release.countDown()
+            first.shutdown()
+            disk.shutdown()
+        }
+        val reopened = cache()
+        val second = createAppImageLoader(context, http).newBuilder().diskCache(reopened).build()
+        try {
+            val saved = second.execute(request) as SuccessResult
+            assertEquals(DataSource.DISK, saved.dataSource)
+            assertEquals(0xff1f71b3.toInt(), saved.image.toBitmap().getPixel(0, 0))
+            assertEquals(1, calls.get())
+        } finally {
+            second.shutdown()
+            reopened.shutdown()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun openingADetailDoesNotWaitForAQueueOfMapThumbnails() = runBlocking {
+        val bytes = png()
+        val thumbs = AtomicInteger()
+        val full = AtomicInteger()
+        val busy = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val http = createAppImageHttpClient().newBuilder().addInterceptor { chain ->
+            when (chain.request().url.queryParameter("plan")) {
+                "h160" -> {
+                    if (thumbs.incrementAndGet() == 6) busy.complete(Unit)
+                    if (!release.await(15, TimeUnit.SECONDS)) throw IOException("Thumbnails blocked the detail")
+                }
+                "h360" -> full.incrementAndGet()
+                else -> throw IOException("Unexpected full-size request")
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
+                .message("Synthetic image").body(bytes.toResponseBody("image/png".toMediaType())).build()
+        }.build()
+        val loader = createAppImageLoader(context, http)
+        fun request(id: Int, plan: String) = ImageRequest.Builder(context)
+            .data("https://image.anitabi.cn/points/test/$id.jpg?plan=$plan")
+            .diskCachePolicy(CachePolicy.DISABLED).memoryCachePolicy(CachePolicy.DISABLED).build()
+        try {
+            val queue = List(16) { async { loader.execute(request(it, "h160")) } }
+            withTimeout(10_000) { busy.await() }
+            val detail = withTimeout(10_000) { loader.execute(request(0, "h360")) }
+            assertTrue(detail is SuccessResult)
+            assertEquals(1, full.get())
+            assertEquals(6, thumbs.get())
+            release.countDown()
+            assertTrue(withTimeout(10_000) { queue.awaitAll() }.all { it is SuccessResult })
         } finally {
             release.countDown()
             loader.shutdown()

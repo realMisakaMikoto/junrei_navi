@@ -1,5 +1,21 @@
 # 图片加载诊断与修复验收
 
+## 2026-12-28 地图与列表同时加载
+
+在 Android 17 的独立模拟器上，先用同一张合成 JPEG 预热解码器，再用空的临时图片目录和未请求过的地址分别测试。测试拦截图片请求，每次固定等待 270 毫秒。表内时间从发起一组请求算到最后一个 Coil 结果返回，包括排队和解码。
+
+| 场景 | v0.6.0 请求次数 | 本次请求次数 | v0.6.0 耗时 | 本次耗时 |
+| --- | ---: | ---: | ---: | ---: |
+| 10 处同时显示同一张图 | 10 | 1 | 561 ms | 286 ms |
+| 地图和列表各显示相同的 6 张图 | 12 | 6 | 824 ms | 296 ms |
+| 清空内存后重读这 6 张图 | 0 | 0 | 6 ms | 6 ms |
+
+另一次有 24 张小图排队时，点开的 h360 请求用时 279 ms。联网实查一张 9,485 字节的缩略图，两次独立冷读分别用时 2,327 ms 和 762 ms，网络耗时分别为 2,323 ms 和 758 ms。后一次热读用时 1 ms。公网条件会变化，以上单次测量不能推算所有手机的提速比例，也没有计入首次绘制或整页启动。
+
+参考用户提供的 Anitabi 0.1.8 APK 的目录结构，应用使用公开图集和版本清单。实查的图集为 460,996 字节，包含 411 个作品图标。用新的读取器从磁盘加载并解码用时 34 ms。地点截图仍按地址和尺寸分别加载。没有将 APK 里的素材、目录数据或实测图片放进项目。
+
+自动检查覆盖请求合并、详情优先、重开缓存、图集校验与回退、预览占位、重叠翻页、浮动控件避让和地图拖动。模拟器断网后重启应用还能显示浏览过的地点截图，清理浏览图片后界面从 2.2 MB 变为 0 KB。临时缓存可能被系统回收，出行前仍建议主动保存离线包。
+
 ## October 11 current signed API37 image acceptance
 
 Source `73daf2ce05db15af3dc775ddcc42bf6a662335d1`, signing `38120126815`, current Debug `bb7752ef...f365` and Test `4dcf83a8...67f6` pass all 15 image cases on the dedicated API37 ARM64 installation. Ten controlled HTTPS semantic reports, controlled Search JUnit-only, three injected trace JUnit-only and public semantic evidence are kept separate. The public production Parser/ImageLoader sample covers four subjects and six distinct images: two source HTTP requests and seven image HTTP requests, real decoding, thumbnail pixels and h360 fullscreen pixels. Original images are not requested; the ending index is not rechecked. This sample does not prove every public resource or the user's phone.

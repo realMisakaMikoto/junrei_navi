@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -78,7 +79,9 @@ internal fun roomFor(height: Dp, count: Int = 1): Dp = height + FLOAT_INSET * (c
  * Each keeps [FLOAT_INSET] clear around itself inside the part that fades, so its shadow fades with it.
  */
 @Composable
-internal fun BoxScope.HomeOverlay(ui: HomeUi, actions: HomeActions, insets: SheetInsets, wide: Boolean, height: Dp, bearing: Float) {
+internal fun BoxScope.HomeOverlay(
+    ui: HomeUi, actions: HomeActions, insets: SheetInsets, wide: Boolean, height: Dp, bearing: Float, areas: MapControlAreas,
+) {
     val density = LocalDensity.current
     val bottom = insets.liveBottom + (if (wide) Space.l else Space.m) - FLOAT_INSET
     val statusBar = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
@@ -97,14 +100,15 @@ internal fun BoxScope.HomeOverlay(ui: HomeUi, actions: HomeActions, insets: Shee
         verticalAlignment = Alignment.Bottom,
     ) {
         // The controls are measured first, and the words of the pills take what they leave.
-        Pills(ui, actions, free, Modifier.weight(1f))
-        LocateAndLayers(ui, actions, isShown = roomFor(controls) <= free, sideBySide)
+        Pills(ui, actions, free, Modifier.weight(1f), areas)
+        LocateAndLayers(ui, actions, isShown = roomFor(controls) <= free, sideBySide, areas)
     }
     Compass(
         bearing,
         isShown = !ui.discovery.listMode && roomFor(controls + Size.touch, count = 2) <= free,
         actions.onResetBearing,
         Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = insets.end),
+        areas,
     )
 }
 
@@ -113,7 +117,7 @@ internal fun BoxScope.HomeOverlay(ui: HomeUi, actions: HomeActions, insets: Shee
  * where only one fits the other gives way to it: the layers lead to what is shown as well.
  */
 @Composable
-private fun Pills(ui: HomeUi, actions: HomeActions, free: Dp, modifier: Modifier) {
+private fun Pills(ui: HomeUi, actions: HomeActions, free: Dp, modifier: Modifier, areas: MapControlAreas) {
     val panel = ui.discovery.panel.current
     val places = ui.selection.selectedPointIds.size
     val trip = pillHeight(lines = 1)
@@ -124,10 +128,12 @@ private fun Pills(ui: HomeUi, actions: HomeActions, free: Dp, modifier: Modifier
     Column(modifier, verticalArrangement = Arrangement.spacedBy(-FLOAT_INSET)) {
         val room = Modifier.padding(start = PILL_START, top = FLOAT_INSET, end = FLOAT_INSET, bottom = FLOAT_INSET)
         CountPill(ui.discovery.scope.pinnedIds.size, panel != DiscoveryPanel.Shown && roomWithScope <= free) { shown ->
-            ScopePill(ScopeCopy.pill(shown), actions.onOpenShown, room.testTag(TestTags.SCOPE_PILL))
+            ScopePill(ScopeCopy.pill(shown), actions.onOpenShown,
+                room.testTag(TestTags.SCOPE_PILL).onGloballyPositioned(areas.reserve(TestTags.SCOPE_PILL)))
         }
         CountPill(places, isTripShown) { shown ->
-            TripPill(TripCopy.pill(shown), actions.onOpenTrip, room.testTag(TestTags.TRIP_PILL))
+            TripPill(TripCopy.pill(shown), actions.onOpenTrip,
+                room.testTag(TestTags.TRIP_PILL).onGloballyPositioned(areas.reserve(TestTags.TRIP_PILL)))
         }
     }
 }
@@ -147,13 +153,14 @@ private fun CountPill(count: Int, visible: Boolean, pill: @Composable (Int) -> U
 }
 
 @Composable
-private fun LocateAndLayers(ui: HomeUi, actions: HomeActions, isShown: Boolean, sideBySide: Boolean) {
+private fun LocateAndLayers(ui: HomeUi, actions: HomeActions, isShown: Boolean, sideBySide: Boolean, areas: MapControlAreas) {
     AnimatedVisibility(isShown, enter = Motion.popIn, exit = Motion.popOut) {
         Box(Modifier.padding(FLOAT_INSET)) {
             var layers by remember { mutableStateOf(false) }
             MapControls(
                 HomeCopy.LOCATE, HomeCopy.LAYERS, actions.onLocate, { layers = true },
                 locatingDescription = HomeCopy.LOCATING.takeIf { ui.discovery.locating },
+                modifier = Modifier.onGloballyPositioned(areas.reserve(TestTags.MAP_LOCATE)),
                 sideBySide = sideBySide,
             )
             InkMenu(expanded = layers, onDismissRequest = { layers = false }) { LayersMenu(ui, actions, close = { layers = false }) }
@@ -163,12 +170,13 @@ private fun LocateAndLayers(ui: HomeUi, actions: HomeActions, isShown: Boolean, 
 
 /** Turns the map north again; there while [bearing] says that it is not. */
 @Composable
-private fun Compass(bearing: Float, isShown: Boolean, onReset: () -> Unit, modifier: Modifier) {
+private fun Compass(bearing: Float, isShown: Boolean, onReset: () -> Unit, modifier: Modifier, areas: MapControlAreas) {
     val isTurned = bearing.mod(360f).let { it > 1f && it < 359f }
     AnimatedVisibility(isShown && isTurned, modifier, enter = Motion.popIn, exit = Motion.popOut) {
         MapButton(
             HomeCopy.COMPASS, onReset,
-            Modifier.padding(start = FLOAT_INSET, top = Space.s, end = FLOAT_INSET, bottom = FLOAT_INSET).testTag(TestTags.MAP_COMPASS),
+            Modifier.padding(start = FLOAT_INSET, top = Space.s, end = FLOAT_INSET, bottom = FLOAT_INSET)
+                .testTag(TestTags.MAP_COMPASS).onGloballyPositioned(areas.reserve(TestTags.MAP_COMPASS)),
         ) {
             // The needle points to north on screen.
             Icon(Icons.Rounded.Navigation, null, Modifier.size(20.dp).rotate(-bearing), tint = LocalAppColors.current.ink)

@@ -51,6 +51,7 @@ internal fun HomeMap(
     onBearing: (Float) -> Unit,
     onDrag: () -> Unit,
     mapContent: (@Composable (Modifier) -> Unit)?,
+    controls: MapControlAreas,
 ) {
     val d = ui.discovery
     val book = LocalBook.current
@@ -90,7 +91,7 @@ internal fun HomeMap(
             mapAvailable -> {
                 val detached by rememberUpdatedState(actions.onMapDetached)
                 DisposableEffect(Unit) { onDispose { detached() } }
-                val mapModifier = Modifier.fillMaxSize().testTag(TestTags.DISCOVERY_MAP)
+                val mapModifier = Modifier.fillMaxSize().testTag(TestTags.DISCOVERY_MAP).then(controls.mapOrigin)
                 if (mapContent != null) mapContent(mapModifier) else DiscoveryMap(
                     dataVersion = "${d.mapDataVersion}:${shownIds.sorted()}:${extra.hashCode()}",
                     points = points,
@@ -98,6 +99,7 @@ internal fun HomeMap(
                     focusedPointId = (d.panel.current as? cn.anitabi.navigator.ui.discovery.DiscoveryPanel.Point)?.pointId,
                     imagesEnabled = ui.imagesEnabled,
                     scenePreviews = ui.scenePreviews && !picking,
+                    controlAreas = controls.onMap(),
                     onPickCoordinate = if (picking) ({ coordinate ->
                         book.pages.pin = coordinate
                         book.pages.pinning = false

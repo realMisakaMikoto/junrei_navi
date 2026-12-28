@@ -308,6 +308,7 @@ jobs:
             cn.anitabi.navigator.data.repository.PlannerDraftCompletionInstrumentedTest
             cn.anitabi.navigator.data.local.AnitabiDatabaseMigrationTest
             cn.anitabi.navigator.data.images.AppImageLoaderTraceInstrumentedTest
+            cn.anitabi.navigator.data.images.CoverSheetInstrumentedTest
         run: |
           set -o pipefail
           case "$SUITE" in

@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.ui.home
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,12 +13,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import cn.anitabi.navigator.AnitabiApplication
+import cn.anitabi.navigator.data.images.CoverSheet
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewModel
+import cn.anitabi.navigator.ui.discovery.LocalCoverSheet
 import cn.anitabi.navigator.ui.discovery.subjectSelection
 import cn.anitabi.navigator.ui.search.SearchViewModel
 import cn.anitabi.navigator.ui.trips.SavedTripsViewModel
@@ -172,21 +176,33 @@ fun MapHomeRoute(
             onViewportCalculated = { token, ids -> viewModel.viewportCalculated(token, ids) },
         )
     }
-    MapHomeScreen(
-        ui = HomeUi(
-            discovery = state,
-            search = search,
-            selection = selected,
-            saved = saved,
-            placesInNoTrip = placesInNoTrip,
-            ongoing = ongoing,
-            imagesEnabled = imagesEnabled,
-            scenePreviews = previews,
-            darkTheme = darkTheme,
-            classify = classify,
-        ),
-        actions = actions,
-    )
+    val sheets = (context.applicationContext as? AnitabiApplication)?.container?.coverSheets
+    val showIcons = imagesEnabled && snapshot != null
+    var icons by remember(sheets, showIcons) { mutableStateOf<CoverSheet?>(null) }
+    LaunchedEffect(lifecycleOwner, sheets, showIcons) {
+        if (sheets == null || !showIcons) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val network = context.getSystemService(android.net.ConnectivityManager::class.java)
+            sheets.sheets(allowDownload = network?.isActiveNetworkMetered == false).collect { icons = it }
+        }
+    }
+    CompositionLocalProvider(LocalCoverSheet provides icons) {
+        MapHomeScreen(
+            ui = HomeUi(
+                discovery = state,
+                search = search,
+                selection = selected,
+                saved = saved,
+                placesInNoTrip = placesInNoTrip,
+                ongoing = ongoing,
+                imagesEnabled = imagesEnabled,
+                scenePreviews = previews,
+                darkTheme = darkTheme,
+                classify = classify,
+            ),
+            actions = actions,
+        )
+    }
     AmapLocationConsentPrompt()
     locateHelp?.let { help ->
         LocateHelpPrompt(

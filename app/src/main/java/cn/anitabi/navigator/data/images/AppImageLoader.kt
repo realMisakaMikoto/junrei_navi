@@ -15,9 +15,17 @@ import coil3.ImageLoader
 import coil3.decode.DataSource
 import coil3.decode.DecodeResult
 import coil3.decode.Decoder
+import coil3.disk.DiskCache
+import coil3.memory.MemoryCache
+import coil3.network.DeDupeConcurrentRequestStrategy
 import coil3.network.HttpException
-import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.network.NetworkClient
+import coil3.network.NetworkFetcher
+import coil3.network.NetworkRequest
+import coil3.network.NetworkResponse
+import coil3.network.okhttp.asNetworkClient
 import coil3.request.ErrorResult
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.Options
 import coil3.request.SuccessResult
@@ -26,7 +34,11 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.Call
+import okhttp3.Dispatcher
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -35,10 +47,21 @@ import okio.Buffer
 import okio.BufferedSource
 import okio.ForwardingSource
 import okio.buffer
+import okio.Path.Companion.toOkioPath
+
+private const val THUMBNAIL_SLOTS = 6
+internal const val BROWSING_IMAGE_BYTES = 128_000_000L
+
+/** Reuse Coil's existing directory on upgrade. It belongs to Android's evictable cache, never the journal. */
+internal fun browsingImageCache(context: Context): DiskCache = DiskCache.Builder()
+    .directory(context.cacheDir.resolve("coil3_disk_cache").toOkioPath())
+    .maxSizeBytes(BROWSING_IMAGE_BYTES)
+    .build()
 
 internal fun createAppImageHttpClient(
     nowMillis: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) },
 ): OkHttpClient = OkHttpClient.Builder()
+    .dispatcher(Dispatcher().apply { maxRequestsPerHost = THUMBNAIL_SLOTS + 2 })
     .addInterceptor(createAppUserAgentInterceptor())
     .addInterceptor { chain ->
         val request = chain.request()
@@ -64,16 +87,44 @@ internal fun createAppImageHttpClient(
     }
     .build()
 
+/** Apply backpressure only to network misses. A just-opened picture needn't queue behind a dense map. */
+private class PictureNetwork(private val client: NetworkClient) : NetworkClient {
+    private val thumbnails = Semaphore(THUMBNAIL_SLOTS)
+
+    override suspend fun <T> executeRequest(request: NetworkRequest, block: suspend (NetworkResponse) -> T): T {
+        if (request.url.toHttpUrlOrNull()?.queryParameter("plan") != AnitabiImageVariant.THUMBNAIL.plan) {
+            return client.executeRequest(request, block)
+        }
+        return thumbnails.withPermit { client.executeRequest(request, block) }
+    }
+}
+
 /** Shared production network/decoder setup; tests may replace only the HTTP transport. */
+@OptIn(coil3.annotation.ExperimentalCoilApi::class)
 internal fun createAppImageLoader(
     context: Context,
     httpClient: OkHttpClient = createAppImageHttpClient(),
     trace: DiscoveryLoadTrace = (context.applicationContext as? AnitabiApplication)?.discoveryDiagnostics?.trace
         ?: DiscoveryLoadTrace(),
 ): ImageLoader = ImageLoader.Builder(context)
+    .memoryCache {
+        MemoryCache.Builder().maxSizeBytes(minOf(Runtime.getRuntime().maxMemory() / 5, 64L * 1024 * 1024)).build()
+    }
+    .memoryCachePolicy(CachePolicy.ENABLED)
+    .diskCachePolicy(CachePolicy.ENABLED)
+    .apply {
+        val app = context.applicationContext as? AnitabiApplication
+        if (app != null) diskCache { app.browsingImages }
+    }
     .components {
         val saved = httpClient.newBuilder().addInterceptor(cn.anitabi.navigator.data.offline.savedImages(context)).build()
-        add(OkHttpNetworkFetcherFactory(saved.withImageTrace(trace)))
+        // A map pin and a row can ask for the same resource before either has populated Coil's
+        // cache. Share only identical fetch keys. Each consumer still decodes for its own size.
+        val transport = saved.withImageTrace(trace)
+        add(NetworkFetcher.Factory(
+            networkClient = { PictureNetwork(transport.asNetworkClient()) },
+            concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() },
+        ))
     }
     .apply { if (trace.enabled) eventListenerFactory { CoilImageTraceListener(trace) } }
     .build()

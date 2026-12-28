@@ -80,7 +80,7 @@ object Motion {
     const val SCREEN_MILLIS = 220
 
     /** How long a picture takes to appear once it has loaded. */
-    const val IMAGE_MILLIS = 200
+    const val IMAGE_MILLIS = 90
 
     /** One piece of a staggered entrance, and the wait before the next piece starts. */
     const val ENTRANCE_MILLIS = 420

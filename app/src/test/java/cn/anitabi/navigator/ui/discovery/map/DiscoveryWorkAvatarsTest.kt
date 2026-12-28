@@ -50,6 +50,13 @@ class DiscoveryWorkAvatarsTest {
         assertEquals(3L, chooseDiscoveryWorkAvatars(request(crowd, previous = setOf(2), preferred = setOf(3))).single().subjectId)
     }
 
+    @Test fun coverAndItsLabelStayClearOfTheTripPill() {
+        val visible = listOf(dot("pill", 1, 200f, 700f), dot("clear", 2, 650f, 700f))
+        val pill = ScreenRect(100f, 741f, 360f, 798f)
+        val chosen = chooseDiscoveryWorkAvatars(request(visible).copy(controls = listOf(pill)))
+        assertEquals("clear", chosen.single().anchorId)
+    }
+
     @Test fun coversMustFitInsideTheContentAndAreCapped() {
         assertTrue(chooseDiscoveryWorkAvatars(request(listOf(dot("edge", 1, 10f, 500f)))).isEmpty())
         val grid = List(100) { dot("p$it", it.toLong(), 50f + (it % 10) * 95f, 50f + (it / 10) * 95f) }

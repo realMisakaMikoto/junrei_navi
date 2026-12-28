@@ -73,7 +73,10 @@ import org.maplibre.geojson.Point
  * The map may change style at any time (a theme switch), which drops everything added at runtime,
  * so this adapter keeps its own markers and dot layers and reinstalls them in [attach].
  */
-internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : DiscoveryMapAdapter {
+internal class MapLibreDiscoveryMapAdapter(
+    private val map: MapLibreMap,
+    private val pictureTap: (ScreenPoint, Boolean) -> Boolean = { _, _ -> false },
+) : DiscoveryMapAdapter {
     private class MarkerEntry(val coordinate: GeoPoint, val imageId: String, val offset: FloatArray, val z: Float)
     private class DotEntry(val tileId: String, val zIndex: Float, val strokeColor: Int)
     private class UserEntry(val coordinate: GeoPoint, val imageId: String, val rotation: Float)
@@ -194,20 +197,27 @@ internal class MapLibreDiscoveryMapAdapter(private val map: MapLibreMap) : Disco
         val moving = MapLibreMap.OnCameraMoveListener { onMove() }
         val click = MapLibreMap.OnMapClickListener { latLng ->
             val screen = map.projection.toScreenLocation(latLng)
+            if (pictureTap(ScreenPoint(screen.x, screen.y), false)) return@OnMapClickListener true
             val hit = runCatching { map.queryRenderedFeatures(screen, MARKER_LAYER) }.getOrNull()
                 ?.firstNotNullOfOrNull { it.getStringProperty("id") }
             if (hit != null) onMarker(hit) else onMapTap(ScreenPoint(screen.x, screen.y))
             true
         }
+        val longClick = MapLibreMap.OnMapLongClickListener { latLng ->
+            val screen = map.projection.toScreenLocation(latLng)
+            pictureTap(ScreenPoint(screen.x, screen.y), true)
+        }
         map.addOnCameraIdleListener(idle)
         map.addOnCameraMoveStartedListener(started)
         map.addOnCameraMoveListener(moving)
         map.addOnMapClickListener(click)
+        map.addOnMapLongClickListener(longClick)
         removeListeners += {
             map.removeOnCameraIdleListener(idle)
             map.removeOnCameraMoveStartedListener(started)
             map.removeOnCameraMoveListener(moving)
             map.removeOnMapClickListener(click)
+            map.removeOnMapLongClickListener(longClick)
         }
     }
 
