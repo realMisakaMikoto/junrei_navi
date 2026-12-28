@@ -111,8 +111,8 @@ internal fun TransitJourneySection.rows(plan: TourPlan): List<JourneyRow> {
 }
 
 /** The whole trip in short: its rides and taxis, and the walks that take a minute or more. */
-internal fun TourPlan.wayInShort(): List<TourLeg> =
-    legs.withJoinedWalks().filter { it.mode != TravelMode.WALK || it.durationSeconds >= LEAST_WALK_SECONDS }
+internal fun TourPlan.wayInShort(from: Int = 0): List<TourLeg> =
+    legs.drop(from.coerceAtLeast(0)).withJoinedWalks().filter { it.mode != TravelMode.WALK || it.durationSeconds >= LEAST_WALK_SECONDS }
 
 private const val LEAST_WALK_SECONDS = 60.0
 

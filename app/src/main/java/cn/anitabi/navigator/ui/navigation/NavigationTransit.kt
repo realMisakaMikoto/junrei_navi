@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Space
@@ -26,6 +27,7 @@ internal fun TransitJourneyDetails(
     modifier: Modifier = Modifier,
     saysLocalTime: Boolean = false,
     paint: LinePaint? = null,
+    plan: TourPlan? = null,
 ) {
     Column(modifier.fillMaxWidth().padding(vertical = Space.m)) {
         if (!ride.isUnderWay) {
@@ -33,6 +35,7 @@ internal fun TransitJourneyDetails(
         }
         RideRows(
             ride.details, now, paint, above = null, below = null,
+            plan = plan,
             setting = RideSetting(
                 isOnBoard = ride.isUnderWay,
                 saysLocalTime = saysLocalTime,

@@ -114,5 +114,15 @@ class RideStandingTest {
         assertFalse(trip.wayInShort().any { it.durationSeconds == 0.0 })
     }
 
+    @Test
+    fun `departures are sorted and deduplicated across midnight in station time`() {
+        val example = ride.copy(departureTime = at("23:55"), laterDepartures = listOf(
+            "2026-12-28T15:12:00Z", "invalid", at("23:56"), at("22:00"), "2026-12-29T00:12:00+09:00",
+        ))
+        val board = example.departures()
+        assertEquals(listOf("23:55", "23:56", "00:12"), board.map { CLOCK.format(it) })
+        assertEquals(29, board.last().dayOfMonth)
+    }
+
     private fun at(clock: String) = "2026-12-28T$clock:00+09:00"
 }

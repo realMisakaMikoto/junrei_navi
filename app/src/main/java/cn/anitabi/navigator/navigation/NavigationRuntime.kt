@@ -44,6 +44,7 @@ data class NavigationRuntimeState(
     val currentTargetDistanceMeters: Double? = null,
     val isRunning: Boolean = false,
     val isRerouting: Boolean = false,
+    val connectionNotice: String? = null,
     val errorMessage: String? = null,
     /** The rest of the route could not be planned here, and a map app may do better. */
     val offersExternalMap: Boolean = false,

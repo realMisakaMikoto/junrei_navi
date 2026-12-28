@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import cn.anitabi.navigator.ui.planner.TransitStrip
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +72,10 @@ private fun GuidedHeader(plan: TourPlan, state: NavigationRuntimeState, actions:
     val now = rememberNow(state.remainingDistanceMeters)
     val glance = placeGlance(plan, state, now)
     val wait = rideWait(plan, state, now)
+    if (navigationKind(plan, state) == NavigationKind.TRANSIT) {
+        TransitStrip(plan, Modifier.padding(bottom = Space.s), state.progress?.legIndex ?: 0)
+        state.connectionNotice?.let { Text(it, color = LocalAppColors.current.ink, style = MaterialTheme.typography.bodyMedium) }
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
             if (glance != null) {

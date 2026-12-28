@@ -301,6 +301,7 @@ private fun RideOfTrip(
             now,
             Modifier.padding(top = Space.l).clip(Shapes.card).background(LocalAppColors.current.surfaceMuted)
                 .padding(horizontal = Space.l),
+            plan = plan,
             saysLocalTime = rideNamesItsClock(plan, state, clock, now),
             paint = remember(plan.legs) { TripPaints(plan.legs) }.of(ride.details),
         )

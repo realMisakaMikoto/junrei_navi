@@ -36,6 +36,7 @@ class NavigationEngine(
         private set
 
     /** The last precise fix, so a timer tick keeps showing guidance measured from where the user is. */
+    private val deviation = TransitDeviation()
     private var lastPreciseFix: TimedLocation? = null
     private val lastPreciseLocation: GeoPoint? get() = lastPreciseFix?.coordinate
 
@@ -130,6 +131,12 @@ class NavigationEngine(
     fun onLocation(location: GeoPoint, nowEpochMillis: Long, accuracyMeters: Double = 0.0): NavigationUpdate {
         noteTime(nowEpochMillis)
         val quality = locationFixQuality(accuracyMeters)
+        if (plan.mode == TravelMode.TRANSIT &&
+            (quality != LocationFixQuality.PRECISE || lastPreciseFix?.let { nowEpochMillis - it.atEpochMillis > LOCATION_STALE_AFTER_MILLIS } == true)
+        ) {
+            deviation.reset()
+            if (progress.offRouteSinceEpochMillis != null) progress = progress.copy(offRouteSinceEpochMillis = null)
+        }
         if (quality == LocationFixQuality.UNUSABLE) return snapshot(seenOnRide(location, accuracyMeters, nowEpochMillis))
         val blindMillis = freshness.unknownForMillis
         freshness.onUsableFix(nowEpochMillis)
@@ -229,8 +236,12 @@ class NavigationEngine(
         val location = fix.coordinate
         val reached = if (plan.mode == TravelMode.TRANSIT) cornerReached(fix, leg, nowEpochMillis) else advancedStepIndex(location, leg, progress.stepIndex)
         progress = progress.copy(stepIndex = passedStepIndex(leg, reached, nowEpochMillis) ?: reached)
-        val isOnRoute = plan.mode == TravelMode.TRANSIT ||
-            distanceFromLegMeters(progress.legIndex, location) <= plan.mode.offRouteThresholdMeters()
+        val offset = distanceFromLegMeters(progress.legIndex, location)
+        val isOnRoute = if (plan.mode == TravelMode.TRANSIT) {
+            plan.startLeftOut(progress) != null || !deviation.isOffRoute(leg, offset, TimedLocation(location, nowEpochMillis))
+        } else {
+            offset <= plan.mode.offRouteThresholdMeters()
+        }
         if (isOnRoute) {
             progress = progress.copy(offRouteSinceEpochMillis = null)
             return false
@@ -240,7 +251,8 @@ class NavigationEngine(
         val cooledDown = progress.lastRerouteEpochMillis?.let {
             nowEpochMillis - it >= REROUTE_COOLDOWN_MILLIS
         } ?: true
-        val requestReroute = sustained && cooledDown
+        val requestReroute = sustained && cooledDown &&
+            (plan.mode != TravelMode.TRANSIT || deviation.canStartHere(leg))
         progress = progress.copy(
             offRouteSinceEpochMillis = offRouteSince,
             lastRerouteEpochMillis = if (requestReroute) nowEpochMillis else progress.lastRerouteEpochMillis,
@@ -295,6 +307,7 @@ class NavigationEngine(
                     progress.copy(
                         state = NavigationState.NAVIGATING,
                         legIndex = nextLegIndex,
+                        offRouteSinceEpochMillis = null,
                         stepIndex = 0,
                     )
                 }
@@ -357,6 +370,16 @@ class NavigationEngine(
         arrivedAt = before.arrivedAt
         stayedAt = before.stayedAt
         watchedRide = before.watchedRide?.takeIf { before.plan.legs[it.legIndex] == plan.legs.getOrNull(it.legIndex) }
+    }
+
+    /** A transfer changed downstream. The current ride is now the first leg of the remaining route. */
+    internal fun continueRideFrom(before: NavigationEngine) {
+        goOnFrom(before)
+        if (currentLeg() != before.currentLeg()) return
+        lastPreciseFix = before.lastPreciseFix
+        lastUsableFix = before.lastUsableFix
+        fixBeforeLeg = before.fixBeforeLeg
+        watchedRide = before.watchOfRideUnderWay()?.let { WatchedRide(progress.legIndex, it) }
     }
 
     /** Goes on by [newPlan], which leads the same way at other times. Everything seen so far still counts. */
@@ -428,7 +451,7 @@ class NavigationEngine(
 
     /** Goes on with a later leg. A walk can be taken up in its middle, with its first corners behind the user. */
     private fun takeUp(legIndex: Int, location: GeoPoint) {
-        progress = progress.copy(legIndex = legIndex, stepIndex = 0)
+        progress = progress.copy(legIndex = legIndex, stepIndex = 0, offRouteSinceEpochMillis = null)
         // After a rough position the last exact one can be from far away, before this leg, and no corner is known to be made.
         val isFromFarAway = lastPreciseLocation?.let { TourOptimizer.haversineMeters(it, location) > STATION_RADIUS_METERS } == true
         if (isFromFarAway) fixBeforeLeg = lastPreciseFix
@@ -642,7 +665,7 @@ class NavigationEngine(
         ?.let { TourOptimizer.haversineMeters(location, it) } ?: Double.POSITIVE_INFINITY
 
     /**
-     * The step under way on a walk of a transit trip. That trip is not planned again off route, so one
+     * The step under way on a walk of a transit trip. While a detour is being confirmed, one
      * missed turn must not hold the rest back. Of corners close together each is told: the next one
      * waits until the last is no longer nearer. One across the street can still be a long way ahead, up
      * to a crossing and back, unless the user has crossed over already: then it is for some seconds
