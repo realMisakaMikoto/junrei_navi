@@ -232,6 +232,35 @@ test("platform numbers are normalized by width and longer line names do not matc
   assert.deepEqual(new Set(asked("lineDetail.action").map((url) => url.searchParams.get("lineId"))), new Set(["020-01020-0", "020-01020-1"]));
 });
 
+test("Shanghai 805 passes Xinbeimen twice, but only the second visit follows the boarding stop", async () => {
+  const ride = {
+    ...RIDE, lineName: "805路", direction: "中山东二路新开河路",
+    departureStop: "九江路浙江中路", arrivalStop: "新北门",
+  };
+  const { service, pass } = setUp((url) => {
+    if (url.pathname.endsWith("localCity")) return CHANGSHA(url);
+    if (url.pathname.endsWith("nSearch.action")) {
+      return wrapped({ jsonr: { status: "00", data: { result: { lines: [{ lineId: "805", name: "805", direction: 0 }] } } } });
+    }
+    const detail = fixture("changsha-156-out");
+    Object.assign(detail.jsonr.data, {
+      line: { endSn: ride.direction },
+      targetOrder: 11,
+      stations: [
+        { order: 1, sn: ride.direction }, { order: 2, sn: "新北门" },
+        { order: 11, sn: ride.departureStop }, { order: 12, sn: "九江路山东中路" },
+        { order: 13, sn: "河南中路南京东路" }, { order: 14, sn: "河南中路延安东路" },
+        { order: 15, sn: "新北门" }, { order: 16, sn: ride.direction },
+      ],
+      buses: [bus(10, [{ order: 11, travelTime: 180 }])],
+    });
+    return wrapped(detail);
+  });
+  assert.equal((await service.arrival(ride, DEVICE)).etaSeconds, 180);
+  pass(30 * SECOND);
+  assert.equal((await service.arrival(ride, DEVICE)).etaSeconds, 180);
+});
+
 test("a ride that is not clear gets no time and is not looked for at every poll", async () => {
   const twins: Answer = (url) => url.searchParams.has("lineId") ? wrapped(fixture("changsha-156-out")) : CHANGSHA(url);
   const cases: ReadonlyArray<readonly [Answer, Partial<TransitLiveRequest>]> = [
@@ -243,6 +272,7 @@ test("a ride that is not clear gets no time and is not looked for at every poll"
     [CHANGSHA, { departureStop: "洋湖水街首末站", arrivalStop: "洋湖水街首末站" }],
     [twins, {}],
     [changsha((data) => { data.stations.push({ order: 26, sn: RIDE.departureStop }); }), {}],
+    [changsha((data) => { data.stations.push({ order: 26, sn: RIDE.arrivalStop }); }), {}],
     [(url) => url.searchParams.has("lineId") ? wrapped(fixture("line-gone")) : CHANGSHA(url), {}],
     [(url) => url.pathname.endsWith("localCity") ? wrapped({ jsonr: { status: "00", data: { localCity: { cityId: "-1" } } } }) : CHANGSHA(url), {}],
   ];
