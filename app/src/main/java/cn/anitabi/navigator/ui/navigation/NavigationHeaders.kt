@@ -15,7 +15,6 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import cn.anitabi.navigator.ui.planner.TransitStrip
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +39,7 @@ import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.nameLines
+import cn.anitabi.navigator.ui.planner.TransitStrip
 import java.time.Instant
 
 /** A place can have a long name, and with large text little of it fits a line. */

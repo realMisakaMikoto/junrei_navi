@@ -46,8 +46,11 @@ internal suspend fun nextJourney(
         }
         return !first
     }
-    val normal = lookup(start)
-    val fallback = normal.takeIf { it.usable() }
+    val fallback = try {
+        lookup(start).takeIf { it.usable() }
+    } catch (_: TransitSegmentUnavailableException) {
+        null
+    }
     val first = fallback?.firstRide()
     if (first != null && first.sameServiceAs(previous) &&
         (next == null || (first.departureTime?.let(::timetableMillisOrNull) ?: Long.MAX_VALUE) <= next)
@@ -60,15 +63,16 @@ internal suspend fun nextJourney(
         } catch (failure: ApiException) {
             if (fallback == null) throw failure
             null
+        } catch (_: TransitSegmentUnavailableException) {
+            null
         }
         if (alternative != null) {
             val choice = alternative.firstRide()
             if (fallback == null) return alternative
             if (choice?.sameServiceAs(previous) == true) {
-                val earlier = first?.departureTime?.let(::timetableMillisOrNull) ?: Long.MAX_VALUE
-                if (first?.sameServiceAs(previous) != true || (choice.departureTime?.let(::timetableMillisOrNull) ?: Long.MAX_VALUE) < earlier) {
-                    return alternative
-                }
+                val originalTime = first?.departureTime?.let(::timetableMillisOrNull) ?: Long.MAX_VALUE
+                val alternativeTime = choice.departureTime?.let(::timetableMillisOrNull) ?: Long.MAX_VALUE
+                if (first?.sameServiceAs(previous) != true || alternativeTime < originalTime) return alternative
             }
         }
     }

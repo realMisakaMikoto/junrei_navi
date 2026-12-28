@@ -21,7 +21,7 @@ import cn.anitabi.navigator.ui.design.WorkColors
 /** A sign closer to the card than this has an edge drawn around it, or nobody would see where it ends. */
 private const val PLAIN_EDGE_CONTRAST = 1.6
 
-/** The same blue as the route when the operator supplies no sign colour. */
+/** A legible blue for the sign and timeline when the operator supplies no colour. */
 internal val defaultTransitBlue = Color(0xFF1765B5)
 private val EDGE = 1.dp
 private val ROOM_ABOVE_WORDS = 2.dp

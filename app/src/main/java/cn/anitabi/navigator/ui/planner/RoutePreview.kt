@@ -9,19 +9,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Navigation
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.graphics.Color
-import cn.anitabi.navigator.ui.design.LocalAppColors
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Route
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -44,6 +43,7 @@ import cn.anitabi.navigator.ui.copy.PreviewCopy
 import cn.anitabi.navigator.ui.design.Figure
 import cn.anitabi.navigator.ui.design.IconAction
 import cn.anitabi.navigator.ui.design.InkButton
+import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.SheetHeader
@@ -204,7 +204,7 @@ private fun PreviewAction(state: PlannerUiState, plan: TourPlan, actions: Planne
                         InkButton(PreviewCopy.START, { if (isMeant) actions.onStartNavigation() },
                             Modifier.weight(1f), icon = Icons.Rounded.Navigation)
                     }
-                    Column(Modifier.padding(start = Space.m), horizontalAlignment = Alignment.End) {
+                    Column(Modifier.weight(1f).padding(start = Space.m), horizontalAlignment = Alignment.End) {
                         Text(CommonCopy.duration(plan.wayMinutes()), color = c.ink, style = MaterialTheme.typography.titleMedium)
                         plan.times(now).arrival?.let { MutedLine("预计 $it 到达") }
                     }

@@ -65,7 +65,6 @@ internal fun defaultDetent(kind: NavigationKind, isRunning: Boolean, isLow: Bool
     return when {
         isLow && !hasBanner -> PanelDetent.EXPANDED
         kind == NavigationKind.ROAD && !isRunning -> PanelDetent.HALF
-        kind == NavigationKind.TRANSIT && isRunning && !isLow -> PanelDetent.COLLAPSED
         else -> kind.defaultDetent
     }
 }

@@ -988,6 +988,27 @@ class NavigationEngineTest {
         assertNull(risk.check(trip, update.copy(isLocationLost = true), now + 37_000))
     }
 
+    @Test
+    fun `replanning a missed transfer begins at the interchange and keeps the current train`() {
+        val now = Instant.parse("2026-01-01T10:00:00Z").toEpochMilli()
+        val current = leg(GeoPoint(0.0, 0.0), GeoPoint(0.2, 0.0), null).copy(
+            mode = TravelMode.TRANSIT, transit = TransitLegDetails("TRAIN", arrivalTime = "2026-01-01T10:10:00Z"),
+        )
+        val walk = leg(current.to, GeoPoint(0.201, 0.0), null).copy(durationSeconds = 240.0)
+        val next = leg(walk.to, GeoPoint(0.3, 0.0), "a").copy(
+            mode = TravelMode.TRANSIT, transit = TransitLegDetails("BUS", departureTime = "2026-01-01T10:11:00Z"),
+        )
+        val trip = plan(listOf(point("a", 0.3)), listOf(current, walk, next), 0)
+        val update = NavigationEngine(trip).start().copy(boarding = Boarding.ABOARD)
+        val risk = ConnectionRisk()
+        assertNull(risk.check(trip, update, now))
+        val change = requireNotNull(risk.check(trip, update, now + 15_000))
+        assertEquals(current, change.keepRide)
+        assertEquals(current.to, change.origin)
+        assertEquals(now + 600_000, change.startMillis)
+        assertEquals(next.transit, change.ride)
+    }
+
     private fun planWithTwoStops(dwellMinutes: Int): TourPlan {
         val start = GeoPoint(0.0, 0.0)
         val first = point("a", 0.001)

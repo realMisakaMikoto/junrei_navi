@@ -55,6 +55,15 @@ class NextDepartureTest {
     }
 
     @Test
+    fun `an empty timetable lookup does not discard an available alternative`() = runBlocking {
+        val result = nextJourney(missed, start) {
+            if (it == start) journey(other)
+            else throw TransitSegmentUnavailableException(1, 1, GeoPoint(0.0, 0.0), GeoPoint(0.01, 0.0))
+        }
+        assertEquals(journey(other), result)
+    }
+
+    @Test
     fun `a cancelled last bus does not become a valid trip`() = runBlocking {
         val failure = runCatching { nextJourney(missed, start) { journey(next.copy(cancelled = true)) } }
         assertTrue(failure.exceptionOrNull() is TransitRideUnavailableException)
