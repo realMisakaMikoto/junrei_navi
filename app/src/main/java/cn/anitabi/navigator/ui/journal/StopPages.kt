@@ -74,6 +74,7 @@ internal fun StopPage(book: Book, journal: Journal, page: Page.Stop) {
     var hidden by rememberSaveable { mutableStateOf(stop.hidden) }
     val time = minutes.toIntOrNull()
     val pending = stop.status == StopStatus.PLANNED
+    var changingDate by rememberSaveable { mutableStateOf(false) }
     fun confirm(move: Int = 0, skip: Boolean = false, other: String? = null) {
         if (dayIsGuided(day.id) || other != null && dayIsGuided(other)) {
             book.pages.message = "正在导航，请在导航中调整这一天"
@@ -93,11 +94,30 @@ internal fun StopPage(book: Book, journal: Journal, page: Page.Stop) {
                 source.copy(stops = order)
             }
             current.save(if (other == null) updated else updated.moveStop(stop.id, other))
-        })
+        }) {
+            book.back()
+            val parent = book.active as? Page.Day
+            if (other != null && parent?.id == day.id) parent.id = other
+        }
     }
     BookList {
         item {
-            SectionTitle(stop.scene.name)
+            SceneRow(stop.scene, { book.open(Page.View(stop.scene, day.id)) }, day.date, index + 1)
+            if (pending && trip.days.size > 1) {
+                OutlineButton(if (changingDate) "取消改期" else "改到另一天", { changingDate = !changingDate },
+                    Modifier.fillMaxWidth(), enabled = time != null)
+            }
+        }
+        if (pending && changingDate) items(trip.days.filterNot { it.id == day.id }, key = { it.id }) { target ->
+            val exists = target.stops.any { it.scene.id == stop.scene.id }
+            val guiding = dayIsGuided(target.id)
+            ChoiceRow(target.date, false, { confirm(other = target.id) }, subtitle = when {
+                guiding -> "正在导航"
+                exists -> "已有这个地点"
+                else -> "移到当天末尾"
+            }, enabled = !exists && !guiding && time != null)
+        }
+        item {
             PaperField("停留分钟", minutes, { minutes = it }, "0 至 999", numbers = true, limit = 3)
             ButtonRow {
                 TextAction("不停留", { minutes = "0" })
@@ -114,17 +134,7 @@ internal fun StopPage(book: Book, journal: Journal, page: Page.Stop) {
                     TextAction("下移一位", { confirm(move = 1) }, enabled = index < day.stops.lastIndex && day.stops[index + 1].status != StopStatus.REACHED)
                 }
                 TextAction("当天跳过，保留记录", { confirm(skip = true) }, Modifier.fillMaxWidth())
-                if (trip.days.size > 1) SectionTitle("改到另一天")
             }
-        }
-        if (pending) items(trip.days.filterNot { it.id == day.id }, key = { it.id }) { target ->
-            val exists = target.stops.any { it.scene.id == stop.scene.id }
-            val guiding = dayIsGuided(target.id)
-            ChoiceRow(target.date, false, { confirm(other = target.id) }, subtitle = when {
-                guiding -> "正在导航"
-                exists -> "已有这个地点"
-                else -> "移到当天末尾"
-            }, enabled = !exists && !guiding && time != null)
         }
     }
 }

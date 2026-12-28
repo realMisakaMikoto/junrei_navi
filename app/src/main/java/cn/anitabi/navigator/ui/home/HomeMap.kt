@@ -56,7 +56,6 @@ internal fun HomeMap(
     val d = ui.discovery
     val book = LocalBook.current
     val target = book?.pages?.onMap
-    val picking = book?.pages?.pinning == true
     val offline = book?.app?.offlineLibrary?.checks?.collectAsStateWithLifecycle()?.value.orEmpty()
     val extra = remember(offline, target, d.pointsById, d.scope.shownIds) {
         val saved = offline.flatMap { it.bundle.scenes }.filter { place ->
@@ -77,7 +76,7 @@ internal fun HomeMap(
     val ownLocation = d.location.takeIf { d.locationShown }
     // A rough position has no direction worth drawing, so the compass is left alone for it.
     val ownLocationApproximate = d.isLocationApproximate
-    val mapAvailable = d.mapAvailable() || !d.listMode && (extra.isNotEmpty() || offline.isNotEmpty() || picking)
+    val mapAvailable = d.mapAvailable() || !d.listMode && (extra.isNotEmpty() || offline.isNotEmpty())
 
     val heading by rememberPhoneHeading(ownLocation, enabled = !ownLocationApproximate && mapAvailable)
 
@@ -98,12 +97,8 @@ internal fun HomeMap(
                     selectedIds = ui.selection.selectedPointIds,
                     focusedPointId = (d.panel.current as? cn.anitabi.navigator.ui.discovery.DiscoveryPanel.Point)?.pointId,
                     imagesEnabled = ui.imagesEnabled,
-                    scenePreviews = ui.scenePreviews && !picking,
+                    scenePreviews = ui.scenePreviews,
                     controlAreas = controls.onMap(),
-                    onPickCoordinate = if (picking) ({ coordinate ->
-                        book.pages.pin = coordinate
-                        book.pages.pinning = false
-                    }) else null,
                     onNeedDetails = actions.onRetryDetails,
                     darkTheme = ui.darkTheme,
                     padding = padding,
@@ -111,10 +106,7 @@ internal fun HomeMap(
                     onVisibleIdsChanged = actions.onVisibleIds,
                     onPointClick = { id ->
                         val site = extra[id]
-                        if (picking) {
-                            book.pages.pin = site?.point?.coordinate ?: d.pointsById[id]?.coordinate
-                            book.pages.pinning = false
-                        } else if (site != null && book != null) book.open(Page.View(site))
+                        if (site != null && book != null) book.open(Page.View(site))
                         else actions.onPoint(id, true)
                     },
                     onOverlapClick = actions.onOverlap,

@@ -97,7 +97,7 @@ private fun HomeHeader(actions: HomeActions) {
             val room = maxWidth - Space.l * 2 - Space.s - 20.dp
             val full = with(LocalDensity.current) { measured.size.width.toDp() } <= room
             SearchCapsule(if (full) HomeCopy.SEARCH_HINT else "搜索", actions.onOpenSearch,
-                Modifier.fillMaxWidth().testTag(TestTags.HOME_SEARCH))
+                Modifier.fillMaxWidth().testTag(TestTags.HOME_SEARCH), description = HomeCopy.SEARCH_HINT)
         }
         if (book != null) {
             Spacer(Modifier.width(Space.xs))
@@ -118,7 +118,7 @@ private fun HomeHeader(actions: HomeActions) {
 
 /** Tappable search field look-alike; the real field lives in the search layer. */
 @Composable
-internal fun SearchCapsule(hint: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SearchCapsule(hint: String, onClick: () -> Unit, modifier: Modifier = Modifier, description: String = hint) {
     val c = LocalAppColors.current
     val interaction = remember { MutableInteractionSource() }
     Row(
@@ -133,7 +133,7 @@ internal fun SearchCapsule(hint: String, onClick: () -> Unit, modifier: Modifier
     ) {
         Icon(Icons.Rounded.Search, contentDescription = null, tint = c.inkMuted, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(Space.s))
-        val label = if (hint == "搜索") Modifier.clearAndSetSemantics { contentDescription = HomeCopy.SEARCH_HINT } else Modifier
+        val label = if (hint != description) Modifier.clearAndSetSemantics { contentDescription = description } else Modifier
         Text(hint, label.padding(vertical = Space.xs), style = MaterialTheme.typography.bodyLarge, color = c.inkMuted)
     }
 }

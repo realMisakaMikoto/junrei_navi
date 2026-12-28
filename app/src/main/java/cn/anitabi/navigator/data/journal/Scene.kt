@@ -23,7 +23,7 @@ internal data class Scene(
 ) {
     val id get() = point.id
     val name get() = point.name
-    val workName get() = work?.let { it.nameCn ?: it.name }
+    val workName get() = work?.let { it.nameCn?.takeIf(String::isNotBlank) ?: it.name }
     val isScene get() = !personal && work != null
 }
 
@@ -45,24 +45,29 @@ internal fun DiscoverySnapshot?.resolveScenes(scenes: List<Scene>): List<Scene> 
     val ids = scenes.mapTo(hashSetOf()) { it.id }
     val points = index.points.filter { it.id in ids }.associateBy { it.id }
     val works = index.subjects.associateBy { it.id }
-    return scenes.map { original ->
-        val loaded = points[original.id]?.takeIf { !original.personal && it.detailsLoaded }
-            ?: return@map original
-        val details = loaded.asScene(works[loaded.subjectId])
-        details.copy(
-            point = details.point.copy(
-                name = loaded.loadedName ?: original.name,
-                coordinate = original.point.coordinate,
-                imageUrl = details.point.imageUrl ?: original.point.imageUrl,
-                origin = details.point.origin ?: original.point.origin,
-                originUrl = details.point.originUrl ?: original.point.originUrl,
-            ),
-            work = details.work ?: original.work,
-            city = details.city ?: original.city,
-            color = details.color ?: original.color,
-            episode = details.episode ?: original.episode,
-            timecodeSeconds = details.timecodeSeconds ?: original.timecodeSeconds,
-            description = details.description ?: original.description,
-        )
+    return scenes.map { scene ->
+        val loaded = points[scene.id] ?: return@map scene
+        scene.withDetails(loaded, works[loaded.subjectId])
     }
+}
+
+/** A newer index may supply a frame and a title, but cannot move a saved stop. */
+internal fun Scene.withDetails(loaded: DiscoveryPoint, subject: DiscoverySubject?): Scene {
+    if (personal || !loaded.detailsLoaded || loaded.id != id) return this
+    val details = loaded.asScene(subject)
+    return details.copy(
+        point = details.point.copy(
+            name = loaded.loadedName ?: name,
+            coordinate = point.coordinate,
+            imageUrl = details.point.imageUrl ?: point.imageUrl,
+            origin = details.point.origin ?: point.origin,
+            originUrl = details.point.originUrl ?: point.originUrl,
+        ),
+        work = details.work ?: work,
+        city = details.city ?: city,
+        color = details.color ?: color,
+        episode = details.episode ?: episode,
+        timecodeSeconds = details.timecodeSeconds ?: timecodeSeconds,
+        description = details.description ?: description,
+    )
 }

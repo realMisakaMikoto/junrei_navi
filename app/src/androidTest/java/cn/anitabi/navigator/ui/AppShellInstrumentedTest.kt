@@ -56,6 +56,11 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.routing.AMAP_WEB_SERVICE_SOURCE
+import cn.anitabi.navigator.data.journal.Favorite
+import cn.anitabi.navigator.data.journal.Journal
+import cn.anitabi.navigator.data.journal.JournalDay
+import cn.anitabi.navigator.data.journal.Journey
+import cn.anitabi.navigator.data.journal.asScene
 import cn.anitabi.navigator.navigation.ActiveNavigationStore
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.navigation.NavigationRuntime
@@ -199,6 +204,179 @@ class AppShellInstrumentedTest {
             Espresso.pressBack()
             openJournalAction("离线准备")
             composeRule.onNodeWithText("以 ${SyntheticDiscoveryFixture.FIRST_POINT_NAME} 为中心", substring = true).assertIsDisplayed()
+        }
+    }
+
+    private fun withJournal(initial: Journal, test: (ActivityScenario<MainActivity>) -> Unit) {
+        val store = application.container.journal
+        composeRule.waitUntil(10_000) { store.ready.value }
+        val previous = store.state.value
+        try {
+            kotlinx.coroutines.runBlocking { check(store.update { initial }) }
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                awaitHome()
+                tapJournal("home_journal")
+                test(scenario)
+            }
+        } finally {
+            kotlinx.coroutines.runBlocking { check(store.update { previous }) }
+        }
+    }
+
+    private fun tapJournal(tag: String) {
+        composeRule.letButtonsSettle()
+        composeRule.onNodeWithTag(tag).performClick()
+    }
+
+    @Test
+    fun journalSwitchesDaysAndAddsFavoritesToTheDateThatOpenedThem() {
+        val source = SyntheticDiscoveryFixture.snapshot()
+        val (first, second) = source.points.map { it.asScene(source.subjects.single()) }
+        val journey = Journey("分天巡礼", listOf(
+            JournalDay("2040-01-08").add(listOf(first)), JournalDay("2040-01-09"),
+        ))
+        val store = application.container.journal
+        withJournal(Journal(favorites = listOf(Favorite(second)), journeys = listOf(journey))) { scenario ->
+            tapJournal("journal_plans")
+            composeRule.onNodeWithText(journey.title).performClick()
+            composeRule.onNodeWithText("第 1 天 · 2040-01-08").performClick()
+            composeRule.onNodeWithTag("journal_day_map").assertIsDisplayed()
+            composeRule.onNodeWithText(first.name).assertIsDisplayed()
+            composeRule.onNodeWithText(SyntheticDiscoveryFixture.SUBJECT_NAME).assertIsDisplayed()
+            tapJournal("journal_date_1")
+            composeRule.onNodeWithText(first.name).assertDoesNotExist()
+            composeRule.onNodeWithText("这一天还没有安排地点").assertIsDisplayed()
+            tapJournal("journal_day_map_add")
+            composeRule.onNodeWithTag("journal_picker").assertIsDisplayed()
+            Espresso.pressBack()
+            composeRule.onNodeWithTag("journal_date_1").assertIsSelected()
+            tapJournal("journal_day_favorites")
+            composeRule.onNodeWithText("选取").performClick()
+            composeRule.onNodeWithText("添加 1 个地点到 2040-01-09").performClick()
+            composeRule.waitUntil(10_000) {
+                store.state.value.day(journey.days.last().id)?.stops?.size == 1 &&
+                    composeRule.onAllNodesWithText("添加 1 个地点到 2040-01-09").fetchSemanticsNodes().isEmpty()
+            }
+            scenario.recreate()
+            composeRule.onNodeWithTag("journal_date_1").assertIsSelected()
+            composeRule.onNodeWithText(second.name).assertIsDisplayed()
+            tapJournal("journal_date_0")
+            composeRule.onNodeWithText(first.name).assertIsDisplayed()
+            composeRule.onNodeWithText(second.name).assertDoesNotExist()
+            composeRule.onNodeWithContentDescription("收起手账").performClick()
+            awaitHome()
+            assertEquals(journey.days.first(), store.state.value.day(journey.days.first().id))
+            assertEquals(second.id, store.state.value.day(journey.days.last().id)?.stops?.single()?.scene?.id)
+            composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun journalSplitsMapPicksAcrossDaysThenMovesOneWithoutChangingRoutePicks() {
+        val (first, second) = SyntheticDiscoveryFixture.snapshot().points
+        val store = application.container.journal
+        withJournal(Journal()) {
+            composeRule.onNodeWithText("去地图选地点").performClick()
+            composeRule.onNodeWithContentDescription("搜索地点").performTextReplacement(SyntheticDiscoveryFixture.SUBJECT_NAME)
+            Espresso.closeSoftKeyboard()
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithTag("journal_pick_${first.id}").fetchSemanticsNodes().isNotEmpty()
+            }
+            tapJournal("journal_pick_${first.id}")
+            composeRule.onNodeWithTag("journal_list").performScrollToNode(hasTestTag("journal_pick_${second.id}"))
+            tapJournal("journal_pick_${second.id}")
+            tapJournal("journal_pick_done")
+            composeRule.onNodeWithText("创建新行程").performClick()
+            tapJournal("create_journey")
+            composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("journal_assign").fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(store.state.value.journeys.single().days.all { it.stops.isEmpty() })
+            tapJournal("journal_check_${first.id}")
+            tapJournal("journal_date_1")
+            tapJournal("journal_assign")
+            composeRule.waitUntil(10_000) { store.state.value.journeys.single().days.last().stops.isNotEmpty() }
+            tapJournal("journal_date_0")
+            tapJournal("journal_distribute")
+            tapJournal("journal_check_${second.id}")
+            tapJournal("journal_assign")
+            composeRule.waitUntil(10_000) { store.state.value.journeys.single().days.first().stops.isNotEmpty() }
+            val days = store.state.value.journeys.single().days
+            assertEquals(listOf(second.id, first.id), days.map { it.stops.single().scene.id })
+            composeRule.onNodeWithText("调整").performClick()
+            composeRule.onNodeWithText("改到另一天").performClick()
+            composeRule.onNodeWithText(days.last().date).performClick()
+            composeRule.waitUntil(10_000) { store.state.value.day(days.first().id)?.stops?.isEmpty() == true }
+            composeRule.onNodeWithTag("journal_date_1").assertIsSelected()
+            assertEquals(listOf(first.id, second.id), store.state.value.day(days.last().id)?.stops?.map { it.scene.id })
+            Espresso.pressBack()
+            Espresso.pressBack()
+            composeRule.onNodeWithTag("journal_picker").assertDoesNotExist()
+            composeRule.onNodeWithTag("journal_plans").assertIsDisplayed()
+            Espresso.pressBack()
+            awaitHome()
+            composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun journalRecordsTheChosenOccurrenceAndCanJumpToTheLastDay() {
+        val source = SyntheticDiscoveryFixture.snapshot()
+        val site = source.points.first().asScene(source.subjects.single())
+        val days = List(12) { index ->
+            val date = java.time.LocalDate.of(2040, 5, 1).plusDays(index.toLong()).toString()
+            JournalDay(date).add(if (index == 0 || index == 11) listOf(site) else emptyList())
+        }
+        val trip = Journey("跨日重访", days)
+        val store = application.container.journal
+        withJournal(Journal(journeys = listOf(trip))) {
+            tapJournal("journal_plans")
+            composeRule.onNodeWithText(trip.title).performClick()
+            composeRule.onNodeWithText("第 1 天 · 2040-05-01").performClick()
+            composeRule.onNodeWithContentDescription("选择日期").performClick()
+            composeRule.onNodeWithContentDescription("查找日期").performTextReplacement("05-12")
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithText("第 12 天 · 2040-05-12").performClick()
+            composeRule.onNodeWithTag("journal_date_11").assertIsSelected().assertIsDisplayed()
+            composeRule.onNodeWithText(site.name).performClick()
+            composeRule.onNodeWithText("记一笔").performClick()
+            tapJournal("journal_save")
+            composeRule.waitUntil(10_000) { composeRule.onAllNodesWithText("巡礼回顾").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(days.last().stops.single().id, store.state.value.visits.single().stopId)
+            assertEquals(days.first(), store.state.value.day(days.first().id))
+            assertEquals(1, store.state.value.day(days.last().id)?.finished)
+            composeRule.onNodeWithText("查看当天安排", substring = true).performClick()
+            composeRule.onNodeWithTag("journal_date_11").assertIsSelected()
+            composeRule.onNodeWithText("已到访", substring = true).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun journalSavesAndFindsAStandaloneNoteWithoutMarkingAPlannedStop() {
+        val source = SyntheticDiscoveryFixture.snapshot()
+        val site = source.points.first().asScene(source.subjects.single())
+        val day = JournalDay("2040-05-06").add(listOf(site))
+        val initial = Journal(favorites = listOf(Favorite(site)), journeys = listOf(Journey("以后去", listOf(day))))
+        val store = application.container.journal
+        withJournal(initial) {
+            tapJournal("journal_record")
+            composeRule.onNodeWithText("从收藏选地点").performClick()
+            composeRule.onNodeWithText(site.name).performClick()
+            composeRule.onNodeWithText("记一笔").performClick()
+            composeRule.onNodeWithText("待补拍").performClick()
+            composeRule.onNodeWithTag("journal_list").performScrollToNode(hasContentDescription("个人笔记"))
+            composeRule.onNodeWithContentDescription("个人笔记").performTextReplacement("Light after rain")
+            Espresso.closeSoftKeyboard()
+            tapJournal("journal_save")
+            composeRule.waitUntil(10_000) { composeRule.onAllNodesWithText("巡礼回顾").fetchSemanticsNodes().isNotEmpty() }
+            composeRule.onNodeWithText("Light after rain").assertIsDisplayed()
+            assertEquals(day, store.state.value.day(day.id))
+            assertNull(store.state.value.visits.single().dayId)
+            composeRule.onNodeWithContentDescription("收起手账").performClick()
+            awaitHome()
+            tapJournal("home_journal")
+            tapJournal("journal_history")
+            composeRule.onNodeWithText("只看待补拍 · 1").performClick()
+            composeRule.onNodeWithText(site.name).performClick()
+            composeRule.onNodeWithText("Light after rain").assertIsDisplayed()
         }
     }
 
@@ -347,7 +525,15 @@ class AppShellInstrumentedTest {
             composeRule.onNodeWithTag(TestTags.HOME).assertDoesNotExist()
             assertRuntimePreserved()
         }
+        val journal = application.container.journal
+        composeRule.waitUntil(10_000) { journal.ready.value }
+        val previousJournal = journal.state.value
+        val future = JournalDay("2041-03-14")
+        val site = fixture.points.last().asScene(fixture.subjects.single())
         try {
+            kotlinx.coroutines.runBlocking {
+                check(journal.update { Journal(favorites = listOf(Favorite(site)), journeys = listOf(Journey("下次再来", listOf(future)))) })
+            }
             NavigationRuntime.set(runtime)
             ActivityScenario.launch(MainActivity::class.java).use {
                 assertNavigationVisible()
@@ -357,6 +543,20 @@ class AppShellInstrumentedTest {
                 assertRuntimePreserved()
 
                 // The home card offers a way back; so does "my trips" in the menu.
+                composeRule.onNodeWithTag("home_journal").performClick()
+                tapJournal("journal_plans")
+                composeRule.onNodeWithText("下次再来").performClick()
+                composeRule.onNodeWithText("第 1 天 · 2041-03-14").performClick()
+                tapJournal("journal_day_favorites")
+                composeRule.onNodeWithText("选取").performClick()
+                composeRule.onNodeWithText("添加 1 个地点到 2041-03-14").performClick()
+                composeRule.waitUntil(10_000) {
+                    journal.state.value.day(future.id)?.stops?.singleOrNull()?.scene?.id == site.id &&
+                        composeRule.onAllNodesWithText("添加 1 个地点到 2041-03-14").fetchSemanticsNodes().isEmpty()
+                }
+                composeRule.onNodeWithContentDescription("收起手账").performClick()
+                awaitHome()
+                assertRuntimePreserved()
                 composeRule.onNodeWithText(TripsCopy.progress(1, 2), substring = true).assertIsDisplayed()
                 composeRule.onNodeWithText(HomeCopy.BACK_TO_NAV).performClick()
                 assertNavigationVisible()
@@ -371,6 +571,7 @@ class AppShellInstrumentedTest {
             NavigationRuntime.set(originalRuntime)
             if (originalActiveTourId == null) ActiveNavigationStore.clear(application)
             else ActiveNavigationStore.set(application, originalActiveTourId)
+            kotlinx.coroutines.runBlocking { check(journal.update { previousJournal }) }
         }
     }
 

@@ -198,13 +198,13 @@ internal fun SceneThumbnail(scene: Scene) {
 }
 
 @Composable
-internal fun FavoritesPage(book: Book, journal: Journal, page: Page.Favorites) {
+internal fun FavoritesPage(book: Book, journal: Journal, page: Page.Favorites, onHome: Boolean) {
     val day = page.dayId?.let(journal::day)
     val existing = remember(day) { day?.stops.orEmpty().mapTo(hashSetOf()) { it.scene.id } }
     var query by rememberSaveable { mutableStateOf("") }
     var cities by rememberSaveable { mutableStateOf(false) }
     var wish by rememberSaveable { mutableStateOf(false) }
-    var ids by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val ids = page.ids
     val filtersReady = hasSettledOn(cities to wish)
     val selectionReady = hasSettledOn(ids)
     val groups = remember(journal.favorites, query, wish, cities) {
@@ -227,7 +227,8 @@ internal fun FavoritesPage(book: Book, journal: Journal, page: Page.Favorites) {
                     }
                 }
                 if (groups.isEmpty()) item {
-                    if (journal.favorites.isEmpty()) NoticeAction("还没有收藏的地点", "去地图选地点", {
+                    if (journal.favorites.isEmpty() && !onHome) Notice("还没有收藏的地点，可以从首页手账添加")
+                    else if (journal.favorites.isEmpty()) NoticeAction("还没有收藏的地点", "去地图选地点", {
                         book.back()
                         book.open(Page.Pick(page.dayId, page.recording))
                     }) else NoticeAction("没有匹配的收藏", "显示全部", { query = ""; wish = false })
@@ -239,7 +240,7 @@ internal fun FavoritesPage(book: Book, journal: Journal, page: Page.Favorites) {
                             val members = group.map { it.scene.id }.filterNot { it in existing }
                             val all = ids.containsAll(members)
                             if (!page.recording && members.isNotEmpty()) TextAction(if (all) "取消全选" else "全选",
-                                { if (selectionReady) ids = if (all) ids - members.toSet() else (ids + members).distinct() })
+                                { if (selectionReady) page.ids = if (all) ids - members.toSet() else (ids + members).distinct() })
                         }
                     }
                     items(group, key = { it.scene.id }) { chosen ->
@@ -248,7 +249,7 @@ internal fun FavoritesPage(book: Book, journal: Journal, page: Page.Favorites) {
                             listOfNotNull(site.city, "想去".takeIf { chosen.wish }).joinToString(" · "), trailing = if (page.recording) null else ({
                                 val on = site.id in ids
                                 if (site.id in existing) TextAction("已添加", {}, enabled = false)
-                                else TextAction(if (on) "已选" else "选取", { if (selectionReady) ids = if (on) ids - site.id else ids + site.id })
+                                else TextAction(if (on) "已选" else "选取", { if (selectionReady) page.ids = if (on) ids - site.id else ids + site.id })
                             }))
                     }
                 }

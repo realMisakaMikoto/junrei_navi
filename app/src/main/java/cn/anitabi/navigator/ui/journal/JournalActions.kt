@@ -35,6 +35,7 @@ internal val JournalDay.progress: String
 internal fun Page.Day.assigned(sites: List<Scene>) {
     val added = sites.mapTo(hashSetOf()) { it.id }
     remaining = remaining.filterNot { it.id in added }
+    chosenIds = emptySet()
     distributing = false
 }
 

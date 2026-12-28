@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.data.journal.*
 import cn.anitabi.navigator.ui.design.*
@@ -20,7 +21,9 @@ import cn.anitabi.navigator.ui.discovery.map.DiscoveryMap
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPoint
 import cn.anitabi.navigator.ui.discovery.subjectColor
 import cn.anitabi.navigator.ui.home.HomeUi
+import cn.anitabi.navigator.ui.home.OpenForTyping
 import cn.anitabi.navigator.ui.home.homeMapPadding
+import cn.anitabi.navigator.ui.home.isKeyboardUp
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -52,18 +55,20 @@ internal fun PickSheet(
     val focus = LocalFocusManager.current
     var detent by rememberSaveable(page.key) { mutableStateOf(PanelDetent.HALF) }
     var query by rememberSaveable(page.key) { mutableStateOf("") }
-    var visible by remember { mutableStateOf(emptySet<String>()) }
+    var visible by remember { mutableStateOf<Set<String>?>(null) }
     var hits by remember { mutableStateOf(emptyList<String>()) }
     var failed by remember { mutableStateOf(false) }
     var showSelected by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf<DiscoveryCameraCommand?>(null) }
     val search = query.trim()
-    val matches by produceState<List<String>>(emptyList(), search, points, works) {
-        value = if (search.isEmpty()) emptyList() else withContext(Dispatchers.Default) {
+    val matches by produceState<List<String>?>(null, search, points, works) {
+        value = null
+        if (search.isNotEmpty()) value = withContext(Dispatchers.Default) {
             points.asSequence().filter { p ->
                 val work = works[p.subjectId]
                 p.title.contains(search, true) || p.subjectTitle?.contains(search, true) == true ||
-                    work?.city?.contains(search, true) == true || work?.anime?.name?.contains(search, true) == true
+                    work?.city?.contains(search, true) == true || work?.anime?.name?.contains(search, true) == true ||
+                    work?.englishName?.contains(search, true) == true
             }.map { it.id }.toList()
         }
     }
@@ -71,8 +76,8 @@ internal fun PickSheet(
         when {
             showSelected -> chosen.toList()
             hits.isNotEmpty() -> hits
-            search.isNotBlank() -> matches
-            visible.isNotEmpty() -> visible.toList()
+            search.isNotBlank() -> matches.orEmpty()
+            visible != null -> visible.orEmpty().toList()
             else -> points.take(50).map { it.id }
         }
     }
@@ -83,10 +88,14 @@ internal fun PickSheet(
         detent = PanelDetent.HALF
     }
     fun lookup(id: String): Scene? = extra[id] ?: d.pointsById[id]?.let { it.asScene(works[it.subjectId]) }
-    val selected = page.chosen.map { lookup(it.id) ?: it }
+    val selected = page.chosen.map { site ->
+        val point = d.pointsById[site.id]
+        if (point == null) site else site.withDetails(point, works[point.subjectId])
+    }
+    OpenForTyping(isTyping = !wide && isKeyboardUp(), onDetent = { detent = it })
     SheetScaffold(
         detent = detent, onDetentChange = { detent = it }, mediumRatio = .59f, wide = wide, layerKey = page.key,
-        modifier = Modifier.testTag("journal_picker"),
+        modifier = Modifier.testTag("journal_picker"), leastBody = if (isLargeText()) 276.dp else 216.dp,
         background = { insets ->
             val density = LocalDensity.current
             val padding = homeMapPadding(insets, WindowInsets.statusBars.getTop(density), density)
@@ -100,7 +109,7 @@ internal fun PickSheet(
                 startCamera = d.camera, cameraCommand = command,
                 onCameraCommandApplied = { sequence, _ -> if (command?.sequence == sequence) command = null },
                 onVisibleIdsChanged = { visible = it },
-                onPointClick = { highlight(listOf(it)) }, onOverlapClick = ::highlight,
+                onPointClick = { highlight(listOf(it)) }, onOverlapClick = { highlight(it) },
                 onSubjectClick = { id ->
                     val ids = points.filter { it.subjectId == id }.map { it.id }
                     highlight(ids)
@@ -131,6 +140,7 @@ internal fun PickSheet(
                 Text(when {
                     showSelected -> "已选地点"
                     hits.isNotEmpty() -> "地图选中 · ${hits.size} 个地点"
+                    search.isNotEmpty() && matches == null -> "正在搜索…"
                     search.isNotEmpty() -> "搜索结果 · ${results.size} 个地点"
                     else -> "点地图或从列表选择"
                 }, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = LocalAppColors.current.inkMuted)
@@ -141,24 +151,24 @@ internal fun PickSheet(
             Box(Modifier.weight(1f)) {
                 key(hits, search, showSelected) {
                     BookList {
-                        if (results.isEmpty()) item { Notice(if (search.isNotEmpty()) "没有匹配的地点" else "暂时没有地点，请换个区域") }
+                        if (results.isEmpty() && (search.isEmpty() || matches != null)) item {
+                            Notice(if (search.isNotEmpty()) "没有匹配的地点" else "这里没有地点，试试搜索作品或移动地图")
+                        }
                         items(results, key = { it }) { id ->
                             val scene = lookup(id) ?: selected.find { it.id == id } ?: return@items
-                            LaunchedEffect(scene.work?.subjectId) {
-                                if (!scene.detailsLoaded) scene.work?.let { book.app.discoveryRepository.ensureSubjectDetails(it.subjectId) }
-                            }
                             val on = id in chosen
                             fun toggle() {
+                                focus.clearFocus()
                                 page.chosen = if (on) page.chosen.filterNot { it.id == id } else page.chosen + scene
+                                if (!on && search.isNotEmpty()) command = DiscoveryCameraCommand.Focus(System.nanoTime(), id)
                                 if (page.chosen.isEmpty()) showSelected = false
                             }
                             SceneRow(scene, {
                                 focus.clearFocus()
-                                if (page.recording || page.dayId == null) book.open(Page.View(scene))
-                                else if (id !in existing) toggle()
+                                book.open(Page.View(scene))
                             }, scene.city, trailing = if (page.recording) null else ({
                                 if (id in existing) TextAction("已添加", {}, enabled = false)
-                                else TextAction(if (on) "已选" else "选取", ::toggle)
+                                else TextAction(if (on) "已选" else "选取", { toggle() }, Modifier.testTag("journal_pick_$id"))
                             }))
                         }
                     }

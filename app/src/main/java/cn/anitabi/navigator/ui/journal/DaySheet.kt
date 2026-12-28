@@ -18,11 +18,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.data.journal.*
 import cn.anitabi.navigator.ui.design.*
 import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryMap
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPadding
 import cn.anitabi.navigator.ui.home.HomeUi
 import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.map.RouteMapContent
@@ -59,39 +64,56 @@ internal fun JournalMap(
         LaunchedEffect(page) { if (book.active === page) book.back() }
         return
     }
+    if (book.pages.pinning) {
+        // Only this temporary map moves while the user chooses a hotel, station or starting point.
+        val center = book.pages.pin ?: day.start?.point?.coordinate ?: day.stops.firstOrNull()?.scene?.point?.coordinate
+        val modifier = Modifier.fillMaxSize().testTag("journal_pin_map")
+        if (mapContent != null) mapContent(modifier) else DiscoveryMap(
+            dataVersion = "pin", points = emptyList(), selectedIds = emptySet(), focusedPointId = null,
+            imagesEnabled = false, darkTheme = ui.darkTheme, padding = DiscoveryMapPadding(),
+            startCamera = center?.let { DiscoveryCameraPosition(it, 15f) } ?: ui.discovery.camera,
+            cameraCommand = null, onCameraChanged = {}, onManualMove = {},
+            onVisibleIdsChanged = {}, onPointClick = {}, onOverlapClick = {},
+            onPickCoordinate = { book.pages.pin = it; book.pages.pinning = false },
+            onUnavailable = {
+                book.pages.pinning = false
+                book.pages.message = "地图暂时不可用，可以填写经纬度或重试"
+            }, modifier = modifier,
+        )
+        return
+    }
     val stops = remember(day.stops) { day.stops.map { it.scene.point } }
     val content = remember(stops) { RouteMapContent(stops) }
     val center = if (stops.isEmpty()) {
-        day.start?.point?.coordinate ?: trip.days.firstNotNullOfOrNull { it.stops.firstOrNull()?.scene?.point?.coordinate }
+        day.start?.point?.coordinate ?: dayPage.remaining.firstOrNull()?.point?.coordinate
+            ?: trip.days.firstNotNullOfOrNull { it.stops.firstOrNull()?.scene?.point?.coordinate }
             ?: ui.discovery.camera?.center
     } else null
     LaunchedEffect(day.id, dayPage.distributing) {
-        if (detent == PanelDetent.COLLAPSED) detent = PanelDetent.HALF
+        if (detent == PanelDetent.COLLAPSED || !dayPage.distributing) detent = PanelDetent.HALF
     }
     SheetScaffold(
         detent = detent,
         onDetentChange = { detent = it },
-        mediumRatio = .58f, wide = wide,
+        mediumRatio = .58f, wide = wide, leastBody = if (dayPage.distributing) 196.dp else 104.dp,
         modifier = Modifier.testTag("journal_card"),
         layerKey = dayPage.key,
         background = { insets ->
             val modifier = Modifier.fillMaxSize().testTag("journal_day_map")
             if (mapContent != null) mapContent(modifier) else RouteMap(
                 content = content, modifier = modifier, padding = insets.mapPadding, emptyCenter = center,
-                onStopsTap = { ids ->
-                    if (book.active === dayPage && dayPage.id == day.id) {
-                        val scenes = day.stops.filter { it.scene.id in ids }.map { it.scene }
-                        when (scenes.size) {
-                            0 -> Unit
-                            1 -> book.open(Page.View(scenes.first(), day.id))
-                            else -> book.open(Page.Overlap(scenes, day.id))
+                stopOverlay = { map ->
+                    DayMarkers(map, day.stops) { scenes ->
+                        if (book.active === dayPage && dayPage.id == day.id) {
+                            book.open(if (scenes.size == 1) Page.View(scenes.first(), day.id) else Page.Overlap(scenes, day.id))
                         }
                     }
                 },
             )
         },
         header = {
-            JournalHeader(if (dayPage.distributing) "分配地点" else trip.title, book, ::back)
+            JournalHeader(if (dayPage.distributing && !dayIsGuided(day.id)) "分配地点" else trip.title, book,
+                dates = if (trip.days.size <= 3) null else ({ book.open(Page.Trip(trip.id, dayPage)) })) { back() }
             DayChooser(dayPage, trip)
         },
         body = {
@@ -113,8 +135,10 @@ internal fun DayChooser(page: Page.Day, trip: Journey) {
     }
     val c = LocalAppColors.current
     val large = isLargeText()
+    val repeated = remember(trip.days) { trip.days.groupingBy { it.date }.eachCount().filterValues { it > 1 }.keys }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = Space.s)) {
-        val width = ((maxWidth - Space.s * 2) / 3).coerceAtLeast(if (large) 152.dp else 96.dp)
+        val count = if (trip.days.size == 2) 2 else 3
+        val width = ((maxWidth - Space.s * (count - 1)) / count).coerceAtLeast(if (large) 152.dp else 96.dp)
         LazyRow(Modifier.selectableGroup().testTag("journal_dates"), state = position,
             horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             itemsIndexed(trip.days, key = { _, d -> d.id }) { index, d ->
@@ -124,12 +148,14 @@ internal fun DayChooser(page: Page.Day, trip: Journey) {
                     Modifier.width(width).heightIn(min = Size.touch).clip(Shapes.row)
                         .background(if (selected) c.ink else c.surfaceMuted)
                         .selectable(selected, role = Role.Tab) { page.id = d.id }
+                        .semantics { contentDescription = "第 ${index + 1} 天，${d.date}，${d.stops.size} 个地点" }
                         .testTag("journal_date_$index").padding(vertical = Space.xs),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text("${date.monthValue} 月 ${date.dayOfMonth} 日", color = if (selected) c.onInk else c.ink,
                         style = MaterialTheme.typography.labelLarge)
-                    Text("${d.stops.size} 个地点", color = if (selected) c.onInk else c.inkMuted,
+                    val countLabel = if (d.date in repeated) "第 ${index + 1} 天 · ${d.stops.size} 处" else "${d.stops.size} 个地点"
+                    Text(countLabel, color = if (selected) c.onInk else c.inkMuted,
                         style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -140,7 +166,7 @@ internal fun DayChooser(page: Page.Day, trip: Journey) {
 @Composable
 internal fun DistributePage(book: Book, page: Page.Day, day: JournalDay, trip: Journey, onMap: Boolean) {
     val choices = remember(day.stops, page.remaining) { day.unassigned(page.remaining) }
-    var ids by rememberSaveable(day.id) { mutableStateOf(emptyList<String>()) }
+    val ids = page.chosenIds
     val selection = choices.filter { it.id in ids }
     val all = choices.isNotEmpty() && selection.size == choices.size
     Column {
@@ -148,21 +174,21 @@ internal fun DistributePage(book: Book, page: Page.Day, day: JournalDay, trip: J
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("${page.remaining.size} 个待安排", Modifier.weight(1f),
                 style = MaterialTheme.typography.titleSmall, color = LocalAppColors.current.ink)
-            TextAction(if (all) "取消全选" else "全选", { ids = if (all) emptyList() else choices.map { it.id } },
+            TextAction(if (all) "取消全选" else "全选", { page.chosenIds = if (all) emptySet() else choices.map { it.id }.toSet() },
                 enabled = choices.isNotEmpty())
         }
         Box(Modifier.weight(1f)) {
             BookList {
                 items(page.remaining, key = { it.id }) { site ->
                     val available = site in choices
-                    val selected = site.id in ids
-                    fun toggle() { if (available) ids = if (selected) ids - site.id else ids + site.id }
-                    SceneRow(site, ::toggle, trailing = {
+                    val selected = available && site.id in ids
+                    fun toggle() { if (available) page.chosenIds = if (selected) ids - site.id else ids + site.id }
+                    SceneRow(site, { book.open(Page.View(site)) }, trailing = {
                         TextAction(when {
                             !available -> "已添加"
                             selected -> "已选"
                             else -> "选取"
-                        }, ::toggle, enabled = available)
+                        }, { toggle() }, Modifier.testTag("journal_check_${site.id}"), enabled = available)
                     })
                 }
                 item { TextAction("稍后再分配", { page.distributing = false }, Modifier.fillMaxWidth()) }

@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui.journal
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberDatePickerState
@@ -37,16 +38,17 @@ internal fun AddPage(book: Book, journal: Journal, page: Page.Add) {
         if (page.scenes.size > 3) item { Notice("还有 ${page.scenes.size - 3} 个地点，分配时可以逐个选择") }
         journal.journeys.forEach { trip ->
             item { SectionTitle(trip.title) }
-            items(trip.days, key = { it.id }) { day ->
+            itemsIndexed(trip.days, key = { _, day -> day.id }) { index, day ->
                 val additions = day.unassigned(page.scenes)
                 val guiding = active.isInHand && active.plan?.schedule?.dayId == day.id
                 val batch = page.scenes.size > 1
-                ListRow(day.date, {
+                ListRow("第 ${index + 1} 天 · ${day.date}", {
                     if (guiding || batch || additions.isEmpty()) {
-                        book.back()
+                        book.finishSelection()
+                        if (batch && !guiding) book.open(Page.Trip(trip.id))
                         book.open(Page.Day(day.id, if (batch && !guiding) page.scenes else emptyList()))
                     } else book.addToDay(day.id, additions) {
-                        book.back()
+                        book.finishSelection()
                         val current = book.active
                         if (current is Page.Day) current.id = day.id else book.open(Page.Day(day.id))
                     }
@@ -84,7 +86,7 @@ internal fun NewTripPage(book: Book, page: Page.NewTrip) {
                 val trip = Journey(name.trim().ifBlank { "$date 巡礼" }, parts)
                 book.commit({ it.save(trip) }) {
                     book.back()
-                    if (book.active is Page.Add) book.back()
+                    book.finishSelection()
                     book.open(Page.Trip(trip.id))
                     book.open(Page.Day(parts.first().id, if (days == 1) emptyList() else page.sites))
                 }
@@ -96,18 +98,41 @@ internal fun NewTripPage(book: Book, page: Page.NewTrip) {
 @Composable
 internal fun TripPage(book: Book, journal: Journal, page: Page.Trip) {
     val trip = journal.journeys.find { it.id == page.id } ?: return
+    val target = page.choosingFor
+    val pending = book.pages.pending[trip.id]
+    var query by rememberSaveable { mutableStateOf("") }
+    val dates = remember(trip.days, query) {
+        trip.days.withIndex().filter { (index, day) ->
+            query.isBlank() || day.date.contains(query.trim()) || (index + 1).toString() == query.trim()
+        }
+    }
     BookList {
         item {
             SectionTitle(trip.title)
             Notice(trip.summary())
+            if (pending != null) InkButton("继续分配 ${pending.remaining.size} 个地点", {
+                pending.distributing = true
+                book.open(pending)
+            }, Modifier.fillMaxWidth())
+            if (trip.days.size > 7) PaperField("查找日期", query, { query = it }, "输入日期或第几天")
+            if (dates.isEmpty()) NoticeAction("没有匹配的日期", "显示全部", { query = "" })
         }
-        items(trip.days, key = { it.id }) { day ->
+        items(dates, key = { it.value.id }) { (index, day) ->
             val time = listOfNotNull(day.startsAt + " 出发", day.returnBy?.plus(" 回站")).joinToString(" · ")
             val visits = if (day.stops.isEmpty()) "还没有地点 · 点此添加" else day.progress
-            ListRow("第 ${trip.days.indexOf(day) + 1} 天 · ${day.date}", { book.open(Page.Day(day.id)) },
+            ListRow("第 ${index + 1} 天 · ${day.date}", {
+                if (target != null) {
+                    target.id = day.id
+                    book.back()
+                } else {
+                    val open = pending ?: Page.Day(day.id)
+                    open.id = day.id
+                    book.open(open)
+                }
+            },
                 subtitle = "$time\n$visits")
         }
-        item {
+        if (target == null) item {
             TextAction("再加一天", { book.edit { current -> current.save(current.journeys.first { it.id == trip.id }.addDay()) } },
                 Modifier.fillMaxWidth())
             SectionTitle("出发准备")
@@ -140,10 +165,9 @@ internal fun DayPage(book: Book, journal: Journal, page: Page.Day, onMap: Boolea
         if (day.stops.isEmpty()) item {
             Notice("这一天还没有安排地点")
         }
-        items(day.stops, key = { it.id }) { stop ->
-            val number = day.stops.indexOf(stop) + 1
+        itemsIndexed(day.stops, key = { _, stop -> stop.id }) { index, stop ->
             SceneRow(stop.scene, { book.open(Page.View(stop.scene, day.id)) },
-                "${stop.statusLabel} · ${stop.minutes} 分", number, trailing =
+                "${stop.statusLabel} · ${stop.minutes} 分", index + 1, trailing =
                     if (guiding || stop.status == StopStatus.REACHED) null else ({
                         TextAction(if (stop.status == StopStatus.SKIPPED) "恢复" else "调整",
                             { book.open(Page.Stop(day.id, stop.id)) })

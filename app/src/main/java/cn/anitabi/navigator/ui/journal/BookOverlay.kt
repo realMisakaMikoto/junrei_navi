@@ -92,7 +92,7 @@ internal fun BookOverlay(book: Book, onHome: Boolean = true) {
                                     actions = { if (pages.stack.size > 1) TextAction("收起", book::close) })
                             }
                             (error ?: pages.message)?.let { Notice(it, warning = true) }
-                            if (ready) BookBody(book, open, journal) else if (error == null) Notice("正在打开手帳…")
+                            if (ready) BookBody(book, open, journal, onHome) else if (error == null) Notice("正在打开手账…")
                         }
                     }
                 }
@@ -102,19 +102,19 @@ internal fun BookOverlay(book: Book, onHome: Boolean = true) {
 }
 
 @Composable
-private fun BookBody(book: Book, page: Page, journal: Journal) {
+private fun BookBody(book: Book, page: Page, journal: Journal, onHome: Boolean) {
     when (page) {
         is Page.Home -> LibraryPage(book, journal)
         is Page.Plans -> PlansPage(book, journal)
         is Page.Record -> RecordPage(book, journal)
-        is Page.Favorites -> FavoritesPage(book, journal, page)
+        is Page.Favorites -> FavoritesPage(book, journal, page, onHome)
         is Page.Overlap -> BookList {
             items(page.scenes.size) { index ->
                 val site = page.scenes[index]
                 SceneRow(site, { book.back(); book.open(Page.View(site, page.dayId)) })
             }
         }
-        is Page.Pick -> TextAction("返回地图", book::back)
+        is Page.Pick -> Unit // Handled in the home map slot.
         is Page.Add -> AddPage(book, journal, page)
         is Page.NewTrip -> NewTripPage(book, page)
         is Page.Trip -> TripPage(book, journal, page)
