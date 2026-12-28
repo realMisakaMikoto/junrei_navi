@@ -38,6 +38,7 @@ jobs:
       - name: Check the emulator test groups
         id: suites
         run: |
+          python3 .github/scripts/test-android-ci.py
           matrix=$(python3 .github/scripts/emulator_suites.py)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
       - name: Find out what has to be tested
@@ -94,6 +95,8 @@ jobs:
         run: docker build --tag anitabi-api:ci .
 
   build-apks:
+    outputs:
+      pair: ${{ steps.app.outputs.artifact-id }},${{ steps.tests.outputs.artifact-id }}
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
@@ -118,6 +121,7 @@ jobs:
       - name: Audit debug APK contents
         run: bash .github/scripts/audit-apk.sh app/build/outputs/apk/debug/app-debug.apk
       - name: Upload debug APK
+        id: app
         uses: actions/upload-artifact@v7
         with:
           name: anitabi-debug
@@ -125,6 +129,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
       - name: Upload matching instrumentation APK
+        id: tests
         uses: actions/upload-artifact@v7
         with:
           name: anitabi-debug-tests
@@ -173,7 +178,18 @@ jobs:
         run: ./gradlew :app:minifyReleaseWithR8 -x :app:uploadCrashlyticsMappingFileRelease '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' --stacktrace
 
   emulator-smoke:
-    needs: [changes, build-apks]
+    # Install the image and boot while build-apks runs. Wait only before installing.
+    needs: changes
+    permissions:
+      contents: read
+      actions: read
+    # Matrix outputs must use unique names, including on partial reruns.
+    outputs:
+      android-8-api-26-ui: ${{ steps.apks.outputs.android-8-api-26-ui }}
+      android-8-api-26-navigation: ${{ steps.apks.outputs.android-8-api-26-navigation }}
+      android-17-api-37-ui: ${{ steps.apks.outputs.android-17-api-37-ui }}
+      android-17-api-37-flows: ${{ steps.apks.outputs.android-17-api-37-flows }}
+      android-17-api-37-navigation: ${{ steps.apks.outputs.android-17-api-37-navigation }}
     if: needs.changes.outputs.emulator == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -182,15 +198,12 @@ jobs:
       matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
     name: emulator-smoke (${{ matrix.device }}, ${{ matrix.suite }})
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/wait_for_apks.py
+          sparse-checkout-cone-mode: false
       - uses: android-actions/setup-android@v4
-      - uses: actions/download-artifact@v8
-        with:
-          name: anitabi-debug
-          path: apk
-      - uses: actions/download-artifact@v8
-        with:
-          name: anitabi-debug-tests
-          path: apk
       - name: Install emulator system image
         env:
           IMAGE: ${{ matrix.image }}
@@ -211,10 +224,33 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
+      - name: Wait for the audited APK pair
+        id: apks
+        timeout-minutes: 30
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GROUP: ${{ matrix.device }}-${{ matrix.suite }}
+        run: |
+          pair=$(python3 .github/scripts/wait_for_apks.py)
+          echo "ids=$pair" >> "$GITHUB_OUTPUT"
+          echo "$GROUP=$pair" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ steps.apks.outputs.ids }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: apk
       - name: Install and cold-launch app
         run: |
+          test -s apk/app-debug.apk && test -s apk/app-debug-androidTest.apk || {
+            echo "::error::Incomplete APK pair. Re-run all jobs."
+            exit 1
+          }
           mkdir -p smoke-output
           adb install -r apk/app-debug.apk
+          # The emulator may have gone to sleep while waiting for the APKs.
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
           adb shell am force-stop cn.anitabi.navigator
           adb logcat -c || true
           adb shell am start -n cn.anitabi.navigator/.MainActivity | tee smoke-output/activity-start.txt
@@ -485,3 +521,14 @@ jobs:
           check build-apks "$APP" "${{ needs.build-apks.result }}"
           check verify "$APP" "${{ needs.verify.result }}"
           check emulator-smoke "$EMULATOR" "${{ needs.emulator-smoke.result }}"
+      - name: Check every emulator used the build that passed
+        if: needs.changes.outputs.emulator == 'true'
+        env:
+          BUILT: ${{ needs.build-apks.outputs.pair }}
+          TESTED: ${{ toJSON(needs.emulator-smoke.outputs) }}
+        run: |
+          # Rebuilding just the APKs must not reuse test results for the previous pair.
+          if ! jq -e --arg pair "$BUILT" 'length == 5 and all(.[]; . == $pair)' <<< "$TESTED"; then
+            echo "::error::Not all five emulator groups tested this APK pair. Re-run all jobs."
+            exit 1
+          fi
