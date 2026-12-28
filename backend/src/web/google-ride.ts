@@ -102,6 +102,7 @@ function stopsOnTheWay(header: unknown): TransitStop[] | undefined {
     const name = textAt(stop, STOP.name);
     return name === undefined ? [] : [withoutGaps<TransitStop>({
       name,
+      coordinate: placeAt(stop, STOP.place),
       arrivalTime: instantAt(stop, STOP.arrival, 0),
       departureTime: instantAt(stop, STOP.departure, 0),
       scheduledArrivalTime: instantAt(stop, STOP.plannedArrival, 0),

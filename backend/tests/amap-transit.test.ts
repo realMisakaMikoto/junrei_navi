@@ -67,6 +67,14 @@ test("a metro ride has its stops, gates and hours", () => {
   });
 });
 
+test("physical stops are in WGS-84, and a bad coordinate leaves its stop in sequence", () => {
+  const line = { ...METRO, via_stops: [{ name: "一站", location: "121.480000,31.235000" }, { name: "二站", location: "x" }] };
+  const stops = stepsOf([{ bus: { buslines: [line] } }])[0]?.transit?.stops;
+  const point = stops?.[0]?.coordinate;
+  assert.ok(point && point.longitude > 121.474 && point.longitude < 121.477);
+  assert.deepEqual(stops?.[1], { name: "二站" });
+});
+
 test("odd or missing details cost no route", () => {
   const odd = {
     ...METRO,

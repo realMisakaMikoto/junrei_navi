@@ -124,7 +124,7 @@ test("an itinerary normalizes to walk and transit steps with WGS-84 precision-5 
     vehicleName: "Synthetic Railway",
     vehicleType: "RAIL",
     stopCount: 3,
-    stops: [{ name: "Mid 1" }, { name: "Mid 2" }],
+    stops: [{ name: "Mid 1", coordinate: STOP_A }, { name: "Mid 2", coordinate: STOP_B }],
   });
   assert.ok((steps[1]?.distanceMeters ?? 0) > 6_000, "a transit leg without distance uses its shape length");
 
@@ -165,6 +165,7 @@ test("a ride that is followed has its platforms, its delay, the times of its sto
   assert.deepEqual([ride?.departurePlatform, ride?.arrivalPlatform], ["4", "1"]);
   assert.deepEqual(ride?.stops, [{
     name: "Mid 1",
+    coordinate: STOP_A,
     arrivalTime: "2026-12-15T01:10:00Z",
     departureTime: "2026-12-15T01:11:00Z",
     scheduledArrivalTime: "2026-12-15T01:09:00Z",

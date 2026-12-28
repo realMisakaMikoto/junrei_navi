@@ -7,10 +7,11 @@ import type {
   TransitStop,
 } from "../contract.js";
 import { ApiError } from "../errors.js";
-import { wgs84ToBd09Mc } from "../geo/bd09.js";
+import { bd09McToWgs84, wgs84ToBd09Mc } from "../geo/bd09.js";
 import { encodePolyline } from "../geo/polyline.js";
 import {
   assertShapeMatchesDistance,
+  decodeLegacyGeo,
   decodeOptionalLine,
   decodeOptionalWalk,
   mergeShapes,
@@ -98,7 +99,7 @@ type LineInfo = Readonly<{
   lineColor?: string;
   startTime?: string;
   endTime?: string;
-  stations: readonly Readonly<{ uid: string; name: string }>[];
+  stations: readonly (TransitStop & Readonly<{ uid: string }>)[];
 }>;
 
 /**
@@ -465,7 +466,7 @@ function readLineInfo(content: unknown): LineInfo | undefined {
     const station = value as RecordValue;
     const uid = optionalString(station["uid"]);
     const stationName = cleanText(station["name"], MAX_TEXT_LENGTH);
-    return uid === undefined || stationName === undefined ? [] : [{ uid, name: stationName }];
+    return uid === undefined || stationName === undefined ? [] : [{ uid, name: stationName, ...stationLocation(station["geo"]) }];
   });
   if (name === undefined && stations.length === 0) return undefined;
   return {
@@ -475,6 +476,18 @@ function readLineInfo(content: unknown): LineInfo | undefined {
     ...(endTime === undefined ? {} : { endTime }),
     stations,
   };
+}
+
+function stationLocation(geo: unknown): Pick<TransitStop, "coordinate"> {
+  if (typeof geo !== "string" || geo.length > 1024) return {};
+  try {
+    const point = geo.startsWith("1|") ? decodeLegacyGeo(geo)[0] : readCompressedPoint(geo);
+    if (!point || (point.x === 0 && point.y === 0)) return {};
+    const coordinate = bd09McToWgs84(point);
+    return Math.abs(coordinate.latitude) <= 90 && Math.abs(coordinate.longitude) <= 180 ? { coordinate } : {};
+  } catch {
+    return {};
+  }
 }
 
 function transitDetails(
@@ -514,11 +527,14 @@ function transitDetails(
 
 function intermediateStops(ride: RideRaw, line: LineInfo | undefined): TransitStop[] | undefined {
   if (line === undefined || line.stations.length === 0) return undefined;
-  const boardIndex = line.stations.findIndex((station) => station.uid === ride.stUid);
-  const alightIndex = line.stations.findIndex((station) => station.uid === ride.edUid);
-  if (boardIndex < 0 || alightIndex <= boardIndex) return undefined;
-  if (alightIndex - boardIndex !== ride.stationNum) return undefined;
-  const stops = line.stations.slice(boardIndex + 1, alightIndex).map((station) => ({ name: station.name }));
+  // A circular line can call at the same station twice. Match the ordered pair, not the first name.
+  const origins = line.stations.flatMap((station, index) =>
+    station.uid === ride.stUid && line.stations[index + ride.stationNum]?.uid === ride.edUid ? [index] : [],
+  );
+  const boardIndex = origins[0];
+  if (boardIndex === undefined || origins.length !== 1) return undefined;
+  const stops = line.stations.slice(boardIndex + 1, boardIndex + ride.stationNum)
+    .map(({ uid: _privateId, ...stop }) => stop);
   return stops.length === 0 ? undefined : stops;
 }
 

@@ -152,6 +152,11 @@ test("a city transit plan keeps real ride and walk polylines, bsl stops and reco
     },
   );
   assert.deepEqual(firstRide.stops?.map((stop) => stop.name), ["王府井", "东单"]);
+  for (const stop of firstRide.stops!) {
+    assert.ok(stop.coordinate && Math.abs(stop.coordinate.latitude - 39.905) < 0.03);
+    assert.ok(Math.abs(stop.coordinate.longitude - 116.42) < 0.04);
+    assert.equal("uid" in stop, false);
+  }
   const secondRide = steps[3]!.transit!;
   assert.equal(secondRide.lineName, "地铁2号线内环(积水潭-积水潭)");
   assert.equal(secondRide.departureStop, "建国门");
@@ -162,6 +167,29 @@ test("a city transit plan keeps real ride and walk polylines, bsl stops and reco
   assert.equal(firstRide.arrivalExit, undefined);
   assert.equal(secondRide.departureEntrance, undefined);
   assert.equal(secondRide.arrivalExit, "C东南口");
+});
+
+test("a loop uses the matching arrival after boarding, and skips ambiguous station lists", async () => {
+  const departure = transitFixture.content[0].lines[0][0].st_uid;
+  const source = bslLine1.content[0].stations;
+  const index = source.findIndex((s: { uid: string }) => s.uid === departure);
+  assert.ok(index >= 0);
+  const calls = source.slice(index, index + 4);
+  const lookup = async (stations: unknown[]) => {
+    const line = structuredClone(bslLine1);
+    line.content[0].stations = stations;
+    const { client } = createClient((url) =>
+      url.searchParams.get("uid") === LINE_1_UID ? jsonAnswer(line) : byTransitUrl(url));
+    return (await client.transit(request(), CALL)).legs[0]?.steps[1]?.transit;
+  };
+  const trip = await lookup([calls[3], calls[0], { ...calls[1], geo: "bad" }, calls[2], calls[3]]);
+  assert.deepEqual(trip?.stops?.[0], { name: "王府井" });
+  assert.ok(trip?.stops?.[1]?.coordinate);
+  assert.equal(trip?.stops?.[1]?.name, "东单");
+  assert.equal("uid" in trip.stops[1], false);
+  const ambiguous = await lookup([...calls, ...calls]);
+  assert.equal(ambiguous?.stops, undefined);
+  assert.equal(ambiguous?.stopCount, 3);
 });
 
 test("a transfer walk names the exit of the previous ride and the entrance of the next", async () => {

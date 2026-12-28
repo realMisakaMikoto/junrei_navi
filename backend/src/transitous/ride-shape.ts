@@ -40,7 +40,7 @@ function rideStops(leg: Readonly<Record<string, unknown>>): Coordinate[] | undef
   return stops.every((stop) => stop !== undefined) ? stops : undefined;
 }
 
-function stopPlace(value: unknown): Coordinate | undefined {
+export function stopPlace(value: unknown): Coordinate | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const { lat, lon } = value as Record<string, unknown>;
   if (!isDegrees(lat, 90) || !isDegrees(lon, 180)) return undefined;
