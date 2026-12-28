@@ -24,6 +24,8 @@ jobs:
       app: ${{ steps.areas.outputs.app }}
       backend: ${{ steps.areas.outputs.backend }}
       site: ${{ steps.areas.outputs.site }}
+      emulator: ${{ steps.areas.outputs.app == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
+      matrix: ${{ steps.suites.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,6 +35,11 @@ jobs:
         run: bash .github/scripts/audit-source-secrets.sh
       - name: Test which changes need which checks
         run: python3 .github/scripts/test-changed-areas.py
+      - name: Check the emulator test groups
+        id: suites
+        run: |
+          matrix=$(python3 .github/scripts/emulator_suites.py)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
       - name: Find out what has to be tested
         id: areas
         env:
@@ -127,6 +134,10 @@ jobs:
           compression-level: 0
 
   verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [tests, r8]
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
@@ -142,8 +153,10 @@ jobs:
       - name: Install Android SDK 37
         run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
       - name: Test internal APK backend compatibility checks
+        if: matrix.task == 'tests'
         run: python3 scripts/check-backend-compatibility-test.py
       - name: Test Discovery artifact and measurement evidence guards
+        if: matrix.task == 'tests'
         run: |
           python3 .github/scripts/test-audit-discovery-build.py
           python3 .github/scripts/test-audit-apk-role.py
@@ -153,25 +166,21 @@ jobs:
           ANITABI_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.ANITABI_GOOGLE_SERVICES_JSON_BASE64 }}
         run: bash .github/scripts/restore-google-services.sh
       - name: Run unit tests and lint
+        if: matrix.task == 'tests'
         run: ./gradlew testDebugUnitTest lintDebug '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' --stacktrace
       - name: Verify the release build shrinks with R8
+        if: matrix.task == 'r8'
         run: ./gradlew :app:minifyReleaseWithR8 -x :app:uploadCrashlyticsMappingFileRelease '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' --stacktrace
 
   emulator-smoke:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
-    needs: build-apks
+    needs: [changes, build-apks]
+    if: needs.changes.outputs.emulator == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix:
-        suite: [ui, navigation]
-        device:
-          - label: android-8-api-26
-            image: system-images;android-26;google_apis;x86_64
-          - label: android-17-api-37
-            image: system-images;android-37.0;google_apis;x86_64
-    name: emulator-smoke (${{ matrix.device.label }}, ${{ matrix.suite }})
+      matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
+    name: emulator-smoke (${{ matrix.device }}, ${{ matrix.suite }})
     steps:
       - uses: android-actions/setup-android@v4
       - uses: actions/download-artifact@v8
@@ -183,15 +192,18 @@ jobs:
           name: anitabi-debug-tests
           path: apk
       - name: Install emulator system image
-        run: sdkmanager "platform-tools" "emulator" "${{ matrix.device.image }}"
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: sdkmanager "platform-tools" "emulator" "$IMAGE"
       - name: Create and boot emulator
         env:
           ANDROID_AVD_HOME: ${{ runner.temp }}/avd
+          IMAGE: ${{ matrix.image }}
         run: |
           sudo chmod 666 /dev/kvm
           mkdir -p "$ANDROID_AVD_HOME" smoke-output
           # Without GLESDynamicVersion the API 26 image offers OpenGL ES 2.0 only, and the map needs 3.0.
-          echo no | avdmanager create avd --force --name anitabi-smoke --device pixel_2 --package "${{ matrix.device.image }}"
+          echo no | avdmanager create avd --force --name anitabi-smoke --device pixel_2 --package "$IMAGE"
           "$ANDROID_HOME/emulator/emulator" -list-avds
           "$ANDROID_HOME/emulator/emulator" -avd anitabi-smoke -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -feature GLESDynamicVersion -camera-back none -camera-front none > smoke-output/emulator.log 2>&1 &
           timeout 180 adb wait-for-device || { cat smoke-output/emulator.log; exit 1; }
@@ -261,71 +273,27 @@ jobs:
           grep -q "ONBOARDING_WELCOME_SHOWN" smoke-output/onboarding-smoke.txt
           grep -q "ONBOARDING_COMPLETED_TO_DISCOVERY" smoke-output/onboarding-smoke.txt
           grep -q "ONBOARDING_RESTARTED_IN_DISCOVERY" smoke-output/onboarding-smoke.txt
-      # Keep the navigation group shorter: that runner also exercises offline recovery and GPS.
       - name: Verify UI contracts
         env:
-          SUITE: ${{ matrix.suite }}
-          UI_TESTS: |
-            cn.anitabi.navigator.ui.home.MapHomeScreenTest
-            cn.anitabi.navigator.ui.home.SearchLayerUiTest
-            cn.anitabi.navigator.ui.home.HomeCardTest
-            cn.anitabi.navigator.ui.home.AmapLocationQuestionTest
-            cn.anitabi.navigator.ui.sheet.SheetScaffoldTest
-            cn.anitabi.navigator.ui.planner.StopOrderInstrumentedTest
-            cn.anitabi.navigator.ui.discovery.PictureInstrumentedTest
-            cn.anitabi.navigator.ui.design.LargeTextInstrumentedTest
-            cn.anitabi.navigator.ui.discovery.DiscoveryViewportToolbarLayoutInstrumentedTest
-            cn.anitabi.navigator.ui.UiRedesignContractTest
-            cn.anitabi.navigator.ui.OpenPageTest
-            cn.anitabi.navigator.ui.settings.LocationCheckScreenTest
-            cn.anitabi.navigator.ui.settings.RouteServiceScreenTest
-            cn.anitabi.navigator.security.ApiKeyStoreTest
-            cn.anitabi.navigator.security.AppSettingsStoreMigrationTest
-            cn.anitabi.navigator.ui.AppShellInstrumentedTest
-            cn.anitabi.navigator.ui.FrontendRemainingFlowsTest
-            cn.anitabi.navigator.ui.trips.SavedTripsUiTest
-            cn.anitabi.navigator.data.journal.FieldJournalInstrumentedTest
-            cn.anitabi.navigator.ui.navigation.TransitProgressInstrumentedTest
-          NAVIGATION_TESTS: |
-            cn.anitabi.navigator.ui.planner.PlannerSettingsUiTest
-            cn.anitabi.navigator.ui.planner.PermissionQuestionTest
-            cn.anitabi.navigator.ui.planner.MissedRideUiTest
-            cn.anitabi.navigator.ui.planner.TimeQuestionUiTest
-            cn.anitabi.navigator.ui.onboarding.WelcomeQuestionTest
-            cn.anitabi.navigator.ui.DiscoveryStartupInstrumentedTest
-            cn.anitabi.navigator.ui.TransitPresentationInstrumentedTest
-            cn.anitabi.navigator.ui.navigation.NavigationScreenTest
-            cn.anitabi.navigator.ui.navigation.NavigationOverlayTest
-            cn.anitabi.navigator.navigation.FloatingGuidanceInstrumentedTest#guidanceRequestsACompactLiveNotificationOnSupportedSystems
-            cn.anitabi.navigator.ui.navigation.TurnBannerTest
-            cn.anitabi.navigator.ui.navigation.TripStopListTest
-            cn.anitabi.navigator.ui.navigation.ExternalTripSettingsTest
-            cn.anitabi.navigator.ui.navigation.FutureStopsEditorTest
-            cn.anitabi.navigator.ui.map.MapMessageTest
-            cn.anitabi.navigator.navigation.HandoffPageTest
-            cn.anitabi.navigator.navigation.AppIntentsInstrumentedTest
-            cn.anitabi.navigator.ui.discovery.map.DiscoveryAvatarArtworkInstrumentedTest
-            cn.anitabi.navigator.data.repository.PlannerDraftCompletionInstrumentedTest
-            cn.anitabi.navigator.data.local.AnitabiDatabaseMigrationTest
-            cn.anitabi.navigator.data.images.AppImageLoaderTraceInstrumentedTest
-            cn.anitabi.navigator.data.images.CoverSheetInstrumentedTest
+          CLASSES: ${{ matrix.classes }}
         run: |
           set -o pipefail
-          case "$SUITE" in
-            ui) tests="$UI_TESTS" ;;
-            navigation) tests="$NAVIGATION_TESTS" ;;
-            *) exit 1 ;;
-          esac
-          classes="$(printf '%s' "$tests" | paste -sd, -)"
-          test -n "$classes"
           adb shell pm revoke cn.anitabi.navigator android.permission.ACCESS_FINE_LOCATION
           adb shell pm revoke cn.anitabi.navigator android.permission.ACCESS_COARSE_LOCATION
           adb shell am instrument -w \
             -e captureFrontendReview true \
-            -e class "$classes" \
+            -e class "$CLASSES" \
             cn.anitabi.navigator.test/cn.anitabi.navigator.TestAnitabiRunner \
             2>&1 | tee smoke-output/map-list-fallback.txt
           grep -Eq '^OK \([1-9][0-9]* tests\)' smoke-output/map-list-fallback.txt
+          # A nonempty OK result alone doesn't prove every requested class ran.
+          IFS=',' read -ra selectors <<< "$CLASSES"
+          for selector in "${selectors[@]}"; do
+            grep -Fq "${selector%%#*}:" smoke-output/map-list-fallback.txt || {
+              echo "::error::Missing instrumentation result for $selector"
+              exit 1
+            }
+          done
           adb pull /sdcard/Android/data/cn.anitabi.navigator/files/frontend-review smoke-output/frontend-review
       - name: Check planner recovery evidence and location artwork
         if: matrix.suite == 'navigation'
@@ -341,7 +309,7 @@ jobs:
             2>&1 | tee smoke-output/own-location-artwork.txt
           grep -Eq '^OK \([1-9][0-9]* tests\)' smoke-output/own-location-artwork.txt
       - name: Reset Android 8 after permission-system smoke
-        if: matrix.suite == 'navigation' && matrix.device.label == 'android-8-api-26'
+        if: matrix.suite == 'navigation' && matrix.device == 'android-8-api-26'
         run: |
           adb reboot
           timeout 180 adb wait-for-device
@@ -484,7 +452,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: anitabi-emulator-smoke-${{ matrix.device.label }}-${{ matrix.suite }}
+          name: anitabi-emulator-smoke-${{ matrix.device }}-${{ matrix.suite }}
           path: smoke-output
           if-no-files-found: warn
 
@@ -499,10 +467,21 @@ jobs:
       - name: Check that everything that had to run has passed
         env:
           CHANGES: ${{ needs.changes.result }}
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          APP: ${{ needs.changes.outputs.app }}
+          BACKEND: ${{ needs.changes.outputs.backend }}
+          SITE: ${{ needs.changes.outputs.site }}
+          EMULATOR: ${{ needs.changes.outputs.emulator }}
         run: |
-          echo "$RESULTS"
           test "$CHANGES" = success
-          for result in $RESULTS; do
-            case "$result" in success | skipped) ;; *) exit 1 ;; esac
-          done
+          check() {
+            echo "$1: $3 (required: $2)"
+            case "$2/$3" in
+              true/success|false/skipped) ;;
+              *) exit 1 ;;
+            esac
+          }
+          check site "$SITE" "${{ needs.site.result }}"
+          check backend "$BACKEND" "${{ needs.backend.result }}"
+          check build-apks "$APP" "${{ needs.build-apks.result }}"
+          check verify "$APP" "${{ needs.verify.result }}"
+          check emulator-smoke "$EMULATOR" "${{ needs.emulator-smoke.result }}"
