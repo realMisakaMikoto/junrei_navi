@@ -87,7 +87,11 @@ internal data class DiscoveryAvatarRequest(
     /** Artwork extent around its anchor, for collision checks. */
     val extent: (Long) -> ScreenRect,
     val content: ScreenRect,
+    val controls: List<ScreenRect> = emptyList(),
 )
+
+internal fun ScreenRect.at(anchor: ScreenPoint) =
+    ScreenRect(anchor.x + left, anchor.y + top, anchor.x + right, anchor.y + bottom)
 
 internal fun chooseDiscoveryWorkAvatars(request: DiscoveryAvatarRequest): List<DiscoveryWorkAvatar> {
     if (request.zoom < DISCOVERY_AVATAR_MIN_ZOOM || request.zoom >= DISCOVERY_AVATAR_MAX_ZOOM) return emptyList()
@@ -103,10 +107,8 @@ internal fun chooseDiscoveryWorkAvatars(request: DiscoveryAvatarRequest): List<D
     for ((subjectId, members) in ordered) {
         if (chosen.size == DISCOVERY_AVATAR_LIMIT) break
         val anchor = anchorFor(subjectId, members, request)
-        val box = request.extent(subjectId).let {
-            ScreenRect(anchor.screen.x + it.left, anchor.screen.y + it.top, anchor.screen.x + it.right, anchor.screen.y + it.bottom)
-        }
-        if (!request.content.containsRect(box) || placed.any { it.intersects(box) }) continue
+        val box = request.extent(subjectId).at(anchor.screen)
+        if (!request.content.containsRect(box) || request.controls.any(box::intersects) || placed.any(box::intersects)) continue
         placed += box
         chosen += DiscoveryWorkAvatar(subjectId, anchor.id, anchor.screen)
     }

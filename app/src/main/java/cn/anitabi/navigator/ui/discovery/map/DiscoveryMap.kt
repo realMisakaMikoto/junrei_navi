@@ -74,6 +74,7 @@ fun DiscoveryMap(
     scenePreviews: Boolean = imagesEnabled,
     onNeedDetails: (Long) -> Unit = {},
     onPickCoordinate: ((GeoPoint) -> Unit)? = null,
+    controlAreas: List<ScreenRect> = emptyList(),
 ) {
     val fontDensity = LocalDensity.current
     val events = rememberUpdatedState(DiscoveryMapEvents(onVisibleIdsChanged, onPointClick, onOverlapClick, onSubjectClick,
@@ -82,7 +83,7 @@ fun DiscoveryMap(
     val state = remember { DiscoveryMapState() }
     val session = remember(state.adapter) { state.adapter?.let { DiscoveryMapSession(it) } }
     val scene = DiscoveryMapScene(dataVersion, points, selectedIds, focusedPointId, imagesEnabled, darkTheme,
-        padding, viewportToken, fontDensity, outlineColorArgb, startCamera, isCardSettled, scenePreviews)
+        padding, viewportToken, fontDensity, outlineColorArgb, startCamera, isCardSettled, scenePreviews, controlAreas)
 
     DiscoveryUserLocationEffects(session, scene, userLocation, userHeading, userLocationApproximate, userAccuracyMeters)
     DisposableEffect(padding, state.width, state.height, fontDensity, imagesEnabled) {
@@ -92,7 +93,7 @@ fun DiscoveryMap(
     }
     androidx.compose.foundation.layout.Box(modifier) {
         DiscoveryMapView(state, session, darkTheme, Modifier.matchParentSize(), events, padding)
-        if (scenePreviews) ScenePictures(state, onNeedDetails, onPointClick)
+        if (scenePreviews) ScenePictures(state, controlAreas, onNeedDetails, onPointClick)
     }
     DiscoveryMapListeners(state, session, scene.density, currentCommand, events, onPickCoordinate)
     DiscoveryIndexEffect(state, session, scene, events)
@@ -119,7 +120,10 @@ private fun DiscoveryMapView(
         buildList {
             add(android.graphics.RectF(0f, 0f, state.width.toFloat(), free.top))
             add(android.graphics.RectF(free.right - 66 * density, free.bottom - 150 * density, free.right, free.bottom))
-            for (row in state.viewport.pictures) with(row.bounds) {
+            for (cover in state.viewport.avatars) with(cover.bounds) {
+                add(android.graphics.RectF(left, top, right, bottom))
+            }
+            for (picture in state.viewport.exposed) with(picture.bounds) {
                 add(android.graphics.RectF(left, top, right, bottom))
             }
             for (point in state.viewport.visible.take(60)) with(point.screen) {
@@ -132,7 +136,7 @@ private fun DiscoveryMapView(
         darkTheme = darkTheme,
         coveredNames = hidden,
         modifier = modifier,
-        onMapReady = { state.adapter = MapLibreDiscoveryMapAdapter(it) },
+        onMapReady = { state.adapter = MapLibreDiscoveryMapAdapter(it) { at, long -> state.pictureTap?.invoke(at, long) == true } },
         onStyleLoaded = { _, style -> (state.adapter as? MapLibreDiscoveryMapAdapter)?.attach(style) },
         onUnavailable = { events.value.onUnavailable() },
         onViewportSizeChanged = { w, h ->

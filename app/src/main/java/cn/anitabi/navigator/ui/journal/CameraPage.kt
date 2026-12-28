@@ -133,7 +133,8 @@ internal fun CameraPage(book: Book, page: Page.Camera) {
                 else -> Text("相机未开启", color = Color.White)
             }
             if (url != null) key(url) {
-                AsyncImage(url, "动画参考图", Modifier.fillMaxSize().alpha(opacity), contentScale = ContentScale.Crop,
+                AsyncImage(cn.anitabi.navigator.ui.discovery.previewRequest(url), "动画参考图",
+                    Modifier.fillMaxSize().alpha(opacity), contentScale = ContentScale.Crop,
                     onError = { error = "参考图不可用，可先保留实拍。" })
             }
         }

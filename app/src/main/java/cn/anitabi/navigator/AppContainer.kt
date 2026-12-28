@@ -83,6 +83,11 @@ class AppContainer internal constructor(
     )
 
     private val appContext = context.applicationContext
+    internal val coverSheets by lazy {
+        if (discoverySourceOverride == null && appContext is AnitabiApplication) {
+            cn.anitabi.navigator.data.images.CoverSheetStore({ appContext.browsingImages })
+        } else null
+    }
     val discoveryTrace = (appContext as? AnitabiApplication)?.discoveryDiagnostics?.trace
         ?: cn.anitabi.navigator.data.discovery.DiscoveryLoadTrace()
     private val containerSpan = discoveryTrace.begin(cn.anitabi.navigator.data.discovery.DiscoveryLoadPhase.APP_CONTAINER_INIT)

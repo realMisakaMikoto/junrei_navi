@@ -75,6 +75,35 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
     fun projectionAndBitmapAnchorSurvivePresentationChanges() = verifyMap()
 
     @Test
+    fun aSceneMovesOutOfTheWayOfAControlAndLetsADragReachTheNativeMap() {
+        val harness = Harness()
+        harness.points = fixturePoints().map { it.copy(title = "Test shot", imageUrl = SYNTHETIC_IMAGE_URL) }
+        show(harness)
+        awaitPoint(harness)
+        val view = nativeView(harness)
+        val scale = view.resources.displayMetrics.density
+        val anchor = PADDING.content(view.width, view.height).center
+        val above = anchor.copy(y = anchor.y - 28 * scale)
+        val below = anchor.copy(y = anchor.y + 28 * scale)
+        awaitColor(harness, view, above, IMAGE_COLOR, "thumbnail-above")
+        val location = IntArray(2)
+        composeRule.runOnIdle {
+            view.getLocationOnScreen(location)
+            harness.controls = listOf(ScreenRect(anchor.x - 58 * scale, anchor.y - 56 * scale,
+                anchor.x + 58 * scale, anchor.y - 6 * scale))
+            harness.presentationRevision++
+        }
+        awaitPresentation(harness)
+        awaitColor(harness, view, below, IMAGE_COLOR, "thumbnail-below")
+        awaitColor(harness, view, above, IMAGE_COLOR, "pill-clear", matches = false)
+        val start = Offset(location[0] + below.x, location[1] + below.y)
+        NativeTouch.drag(start, start + Offset(70 * scale, 0f))
+        composeRule.waitUntil(5_000) { harness.manualMoves > 0 && harness.visibleIdleCount > harness.idleAtLastManualMove }
+        assertTrue(harness.clicks.isEmpty())
+        assertTrue(harness.subjectClicks.isEmpty())
+    }
+
+    @Test
     fun readyViewportSpanRequiresAcceptedCurrentTokenAndIncludesDebounce() {
         // Compose schedules LaunchedEffect delays in virtual time; this tests span placement, not device speed.
         val trace = DiscoveryLoadTrace(DiscoveryLoadTraceConfig(enabled = true),
@@ -397,12 +426,11 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
             sdk != null
         }
         val view = composeRule.runOnIdle { nativeViews(requireNotNull(root)).single() }
-        fun styleIs(name: String) = composeRule.runOnIdle { sdk!!.style?.takeIf { it.isFullyLoaded }?.json?.contains(name) == true }
-        composeRule.waitUntil(10_000) { styleIs(LIGHT_STYLE_NAME) }
+        awaitMapTheme(requireNotNull(sdk), dark = false)
         composeRule.runOnIdle { dark = true }
-        composeRule.waitUntil(10_000) { styleIs(DARK_STYLE_NAME) }
+        awaitMapTheme(requireNotNull(sdk), dark = true)
         composeRule.runOnIdle { dark = false }
-        composeRule.waitUntil(10_000) { styleIs(LIGHT_STYLE_NAME) }
+        awaitMapTheme(requireNotNull(sdk), dark = false)
         composeRule.runOnIdle {
             assertSame("Appearance changes must retain the active browsing view", view, nativeViews(requireNotNull(root)).single())
         }

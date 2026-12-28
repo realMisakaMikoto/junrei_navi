@@ -57,6 +57,7 @@ fun MapHomeScreen(
     val message = shownMessage(ui, actions, toast)
     var bearing by remember { mutableFloatStateOf(0f) }
     val holder = rememberSaveableStateHolder()
+    val controls = remember { MapControlAreas() }
     BoxWithConstraints(modifier.fillMaxSize().testTag(TestTags.HOME).tracingTheStart()) {
         val height = maxHeight
         val wide = isSidePanel(maxWidth, height)
@@ -74,12 +75,12 @@ fun MapHomeScreen(
             wide = wide,
             layerKey = panel.key,
             layerDepth = d.panel.stack.size,
-            background = { insets -> HomeMap(ui, actions, insets, { bearing = it }, onDrag, mapContent) },
+            background = { insets -> HomeMap(ui, actions, insets, { bearing = it }, onDrag, mapContent, controls) },
             header = slots.header,
             body = slots.body,
             footer = slots.footer,
             leastBody = slots.leastBody,
-            overlay = { insets -> HomeOverlay(ui, actions, insets, wide, height, bearing) },
+            overlay = { insets -> HomeOverlay(ui, actions, insets, wide, height, bearing, controls) },
             message = { insets ->
                 val free = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(start = insets.start, end = insets.end)
                 ToastHost(message, free, inset = Space.s)

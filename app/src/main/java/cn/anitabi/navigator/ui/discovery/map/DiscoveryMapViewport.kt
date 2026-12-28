@@ -20,7 +20,8 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 
-/** The view is read once the camera has rested this long. */
+/** Coalesce adjacent camera-idle callbacks without delaying a settled thumbnail by a third of a second. */
+private const val PREVIEW_SETTLE_MILLIS = 48L
 private const val VIEWPORT_SETTLE_MILLIS = 300L
 /** Dot tiles are rebuilt once their inputs have rested this long. */
 private const val DOT_LAYER_SETTLE_MILLIS = 250L
@@ -103,7 +104,7 @@ internal fun DiscoveryViewportEffect(
     val trace = LocalDiscoveryTrace.current
     val inputs = remember(session, scene.dataVersion, state.cameraRevision, scene.points, scene.selectedIds,
         scene.focusedPointId, scene.padding, scene.imagesEnabled, scene.scenePreviews, state.width, state.height, scene.fontDensity,
-        scene.viewportToken) { Any() }
+        scene.viewportToken, scene.controlAreas) { Any() }
     SideEffect { state.currentInputs = inputs }
     LaunchedEffect(state.index, inputs, state.cameraMoving, session?.pendingCommand) {
         val active = session ?: return@LaunchedEffect
@@ -135,6 +136,9 @@ private class ViewportRead(
         try {
             val read = read() ?: return
             state.viewport = read
+            // Artwork can start early. A list or a selection must still wait for a stable camera.
+            delay(VIEWPORT_SETTLE_MILLIS - PREVIEW_SETTLE_MILLIS)
+            if (!current) return
             events.onVisibleIdsChanged(read.ids)
             if (selectionToken != null && events.onViewportCalculated(selectionToken, read.ids)) {
                 outcome = if (read.ids.isEmpty()) DiscoveryLoadOutcome.EMPTY else DiscoveryLoadOutcome.OBSERVED
@@ -153,11 +157,14 @@ private class ViewportRead(
         val free = scene.padding.free(state.width, state.height)
         val content = scene.padding.content(state.width, state.height)
         val project = session.flatProjector(scene.density)
-        delay(VIEWPORT_SETTLE_MILLIS)
+        delay(PREVIEW_SETTLE_MILLIS)
         if (!current) return null
+        // Metadata can change without the coordinate index changing. Rebuild for a new list only.
+        val lookup = state.metadata?.takeIf { it.items === scene.points }
+            ?: withContext(Dispatchers.Default) { DiscoveryPointLookup(scene.points) }.also { state.metadata = it }
         val dots = withContext(Dispatchers.Default) {
             val worker = coroutineContext
-            val metadata = scene.points.associateBy { it.id }
+            val metadata = lookup.byId
             val visible = index.query(bounds) { worker.ensureActive() }.mapNotNull { place ->
                 val point = metadata[place.id] ?: return@mapNotNull null
                 val screen = project(place.coordinate)
@@ -166,11 +173,13 @@ private class ViewportRead(
             worker.ensureActive()
             val previews = scene.scenePreviews && zoom >= DISCOVERY_AVATAR_MAX_ZOOM
             val pictures = if (previews) arrangeScenePictures(
-                visible, metadata, free, scene.density, scene.focusedPointId, scene.selectedIds,
+                visible, metadata, free, scene.density, scene.focusedPointId, scene.selectedIds, scene.controlAreas,
             ) else emptyList()
             val load = if (previews) visible.asSequence().filter { metadata[it.id]?.detailsLoaded == false }
                 .map { it.subjectId }.distinct().take(8).toSet() else emptySet()
-            DiscoveryViewportDots(visible, chooseAvatars(zoom, visible, metadata, content), inputs, pictures, load, revision)
+            val exposed = exposedPictures(pictures, scene.density)
+            worker.ensureActive()
+            DiscoveryViewportDots(visible, chooseAvatars(zoom, visible, metadata, content), inputs, pictures, load, revision, exposed)
         }
         return dots.takeIf { current }
     }
@@ -196,10 +205,12 @@ private class ViewportRead(
                 discoveryAvatarLayout(bySubject.getValue(subjectId).workTitle, scene.fontDensity, scene.darkTheme).bounds
             } },
             content = content,
+            controls = scene.controlAreas,
         ))
         return chosen.map { avatar ->
             val point = bySubject.getValue(avatar.subjectId)
-            DiscoveryAvatarPlacement(avatar, point.workTitle, point.colorArgb, point.subjectImageUrl)
+            DiscoveryAvatarPlacement(avatar, point.workTitle, point.colorArgb, point.subjectImageUrl,
+                extents.getValue(avatar.subjectId).at(avatar.screen))
         }
     }
 }

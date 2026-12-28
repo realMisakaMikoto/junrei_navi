@@ -6,13 +6,17 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -72,7 +76,14 @@ private const val LOADING_PAUSE_MILLIS = 300
  * double tap bring it closer, one finger moves it. Back and the cross close it.
  */
 @Composable
-internal fun DiscoveryImageViewer(url: String, description: String = ImageCopy.VIEWER, onClose: () -> Unit) {
+internal fun DiscoveryImageViewer(
+    url: String,
+    description: String = ImageCopy.VIEWER,
+    index: Int = 0,
+    count: Int = 1,
+    onSelect: (Int) -> Unit = {},
+    onClose: () -> Unit,
+) {
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, windowTitle = description),
@@ -80,6 +91,14 @@ internal fun DiscoveryImageViewer(url: String, description: String = ImageCopy.V
         LightBarIcons()
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             key(url) { ViewerPictures(url, description) }
+            if (count > 1) Row(
+                Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(Space.s).background(VEIL, Shapes.pill),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconAction(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "上一张", { onSelect((index - 1).mod(count)) }, tint = Color.White)
+                Text("${index + 1} / $count", color = Color.White)
+                IconAction(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "下一张", { onSelect((index + 1) % count) }, tint = Color.White)
+            }
             IconAction(
                 Icons.Rounded.Close, ImageCopy.CLOSE_VIEWER, onClose,
                 Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(Space.s).background(VEIL, CircleShape),
@@ -160,9 +179,9 @@ private fun ZoomedPicture(picture: Size?, description: String, content: @Composa
 private fun PictureLayer(picture: ViewerPicture, modifier: Modifier, wholeSize: Boolean = false) {
     if (picture.request == null || picture.failure != null) return
     val context = LocalContext.current
-    val model = remember(picture, wholeSize) {
-        if (wholeSize) ImageRequest.Builder(context).data(picture.request).size(PictureSize.ORIGINAL).build() else picture.request
-    }
+    val model = if (wholeSize) remember(context, picture) {
+        ImageRequest.Builder(context).data(picture.request).size(PictureSize.ORIGINAL).build()
+    } else previewRequest(picture.request)
     val failures = LocalPictureFailures.current
     FetchedPicture(
         model, null, ContentScale.Fit, modifier,

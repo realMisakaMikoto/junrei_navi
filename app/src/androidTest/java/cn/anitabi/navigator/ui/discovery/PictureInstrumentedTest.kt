@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
@@ -37,11 +38,13 @@ import coil3.annotation.DelicateCoilApi
 import coil3.asImage
 import coil3.decode.DataSource
 import coil3.intercept.Interceptor
+import coil3.memory.MemoryCache
 import coil3.request.ErrorResult
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -60,6 +63,9 @@ class PictureInstrumentedTest {
 
     @Volatile
     private var online = true
+
+    @Volatile
+    private var pending: CompletableDeferred<Unit>? = null
 
     /** Red on the left, blue on the right, in the shape of this screen so that the whole picture fills it. */
     private lateinit var picture: Bitmap
@@ -81,6 +87,7 @@ class PictureInstrumentedTest {
             add(object : Interceptor {
                 override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
                     asked += chain.request.data.toString()
+                    pending?.await()
                     return if (online) SuccessResult(picture.asImage(), chain.request, DataSource.MEMORY)
                     else ErrorResult(image = null, request = chain.request, throwable = IOException("No connection"))
                 }
@@ -179,6 +186,43 @@ class PictureInstrumentedTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText(ImageCopy.RETRY).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText(ImageCopy.FULL).assertDoesNotExist()
         assertEquals(listOf(true, true, false, false), asked.map { "plan=h360" in it })
+    }
+
+    @Test
+    fun cachedMapThumbnailIsVisibleWhileTheLargerPictureIsStillPending() {
+        val gate = CompletableDeferred<Unit>()
+        pending = gate
+        val preview = Bitmap.createBitmap(picture.width, picture.height, Bitmap.Config.ARGB_8888)
+        preview.eraseColor(Color.GREEN)
+        val key = MemoryCache.Key(url(0) + "?plan=h160")
+        requireNotNull(loader.memoryCache)[key] = MemoryCache.Value(preview.asImage())
+        try {
+            openViewer()
+            waitForColors(0.25f to Color.GREEN, 0.75f to Color.GREEN)
+            assertEquals(listOf(url(0) + "?plan=h360"), asked.toList())
+        } finally {
+            gate.complete(Unit)
+        }
+        waitForColors(0.25f to LEFT, 0.75f to RIGHT)
+    }
+
+    @Test
+    fun overlappingPicturesCanBePagedInBothDirectionsWithoutRequestingOriginals() {
+        val index = mutableIntStateOf(0)
+        compose.setContent {
+            AnitabiTheme {
+                DiscoveryImageViewer(url(index.intValue), index = index.intValue, count = 3,
+                    onSelect = { index.intValue = it }, onClose = {})
+            }
+        }
+        compose.waitUntil(5_000) { asked.size == 1 }
+        compose.onNodeWithContentDescription("上一张").performClick()
+        compose.waitUntil(5_000) { asked.size == 2 }
+        compose.onNodeWithText("3 / 3").assertIsDisplayed()
+        compose.onNodeWithContentDescription("下一张").performClick()
+        compose.waitUntil(5_000) { asked.size == 3 }
+        compose.onNodeWithText("1 / 3").assertIsDisplayed()
+        assertEquals(listOf(0, 2, 0).map { url(it) + "?plan=h360" }, asked.toList())
     }
 
     private fun openViewer() {

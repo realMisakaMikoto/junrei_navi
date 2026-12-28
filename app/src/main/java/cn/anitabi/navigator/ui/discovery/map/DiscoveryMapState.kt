@@ -44,6 +44,7 @@ internal class DiscoveryMapScene(
     /** The card has the height [padding] speaks of; while it moves, a camera move waits for it. */
     val isCardSettled: Boolean = true,
     val scenePreviews: Boolean = true,
+    val controlAreas: List<ScreenRect> = emptyList(),
 ) {
     val density: Float get() = fontDensity.density
     val showsEveryWork: Boolean get() = outlineColorArgb == null
@@ -56,6 +57,7 @@ internal data class DiscoveryAvatarPlacement(
     val title: String,
     val colorArgb: Int,
     val coverUrl: String?,
+    val bounds: ScreenRect,
 )
 
 /** The settled view: which dots are in it and which works show a cover. */
@@ -64,9 +66,10 @@ internal class DiscoveryViewportDots(
     val avatars: List<DiscoveryAvatarPlacement>,
     /** The inputs this was calculated for; a newer set makes it stale for diagnostics. */
     val inputs: Any?,
-    val pictures: List<ScenePictureRow> = emptyList(),
+    val pictures: List<ScenePicture> = emptyList(),
     val unfinished: Set<Long> = emptySet(),
     val cameraRevision: Int = -1,
+    val exposed: List<ScenePicture> = pictures.asReversed(),
 ) {
     /** Made along with the rest, away from the main thread: there can be tens of thousands. */
     val ids: Set<String> = visible.mapTo(HashSet(visible.size)) { it.id }
@@ -79,6 +82,8 @@ internal class DiscoveryViewportDots(
 /** What one discovery map knows, for the life of its view. */
 @Stable
 internal class DiscoveryMapState {
+    var pictureTap: ((ScreenPoint, Boolean) -> Boolean)? = null
+    var metadata: DiscoveryPointLookup? = null
     var adapter by mutableStateOf<DiscoveryMapAdapter?>(null)
     var width by mutableIntStateOf(0)
     var height by mutableIntStateOf(0)
@@ -94,6 +99,10 @@ internal class DiscoveryMapState {
 }
 
 /** Where the places of every work are on this map. */
+internal class DiscoveryPointLookup(val items: List<DiscoveryMapPoint>) {
+    val byId = items.associateBy { it.id }
+}
+
 internal class DiscoveryWholeIndex(val index: DiscoverySpatialIndex, val displayPoints: Map<String, GeoPoint>)
 
 /** The dots of every work, and the lists they were made from. */
