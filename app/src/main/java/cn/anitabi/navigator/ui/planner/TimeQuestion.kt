@@ -89,7 +89,7 @@ private fun DayDialog(state: PlannerUiState, today: LocalDate, onChoose: (LocalD
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ClockDialog(title: String, begin: LocalTime, onChoose: (LocalTime) -> Unit, onDismiss: () -> Unit) {
+internal fun ClockDialog(title: String, begin: LocalTime, onChoose: (LocalTime) -> Unit, onDismiss: () -> Unit) {
     val clock = rememberTimePickerState(begin.hour, begin.minute, DateFormat.is24HourFormat(LocalContext.current))
     InkDialog(
         onDismissRequest = onDismiss,

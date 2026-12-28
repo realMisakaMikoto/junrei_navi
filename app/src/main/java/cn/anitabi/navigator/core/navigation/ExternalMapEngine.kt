@@ -95,11 +95,11 @@ class ExternalMapEngine(private val plan: TourPlan) {
             progress.copy(
                 completedPointIds = progress.completedPointIds + reachedPointId,
                 state = NavigationState.DWELLING,
-                dwellingUntilEpochMillis = nowEpochMillis + plan.dwellMinutes * MILLIS_PER_MINUTE,
+                dwellingUntilEpochMillis = nowEpochMillis + plan.stayAt(reachedPointId) * MILLIS_PER_MINUTE,
             ),
         )
         // Whoever confirms an arrival is told at once whether the trip is over with it.
-        return if (plan.dwellMinutes == 0) afterDwelling(staying) else staying
+        return if (plan.stayAt(reachedPointId) == 0) afterDwelling(staying) else staying
     }
 
     /** Leaves the current stop, also before its dwell time is over. */

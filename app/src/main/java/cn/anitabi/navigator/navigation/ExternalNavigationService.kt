@@ -79,7 +79,9 @@ class ExternalNavigationService : Service() {
     override fun onCreate() {
         super.onCreate()
         NavigationControlAvailability.ensureChannel(this)
-        voice = NavigationVoice(PhoneSpeech(this), isOn = (application as AnitabiApplication).container.appSettingsStore::isVoiceGuidanceOn)
+        val haptics = NavigationHaptics(this)
+        voice = NavigationVoice(PhoneSpeech(this), vibrate = haptics::play, stopPulse = haptics::stop,
+            isOn = (application as AnitabiApplication).container.appSettingsStore::isVoiceGuidanceOn)
         overlay = NavigationOverlayController(
             context = this,
             openHandoff = { mode, plan, progress ->
@@ -373,6 +375,9 @@ class ExternalNavigationService : Service() {
         repository.noteRuntimeProgress(progress)
         try {
             repository.saveProgressOnLatestPlan(current.plan, current.progress, progress)
+            if (progress.completedPointIds != current.progress.completedPointIds) {
+                (application as AnitabiApplication).container.journal.arrived(current.plan, current.progress, progress)
+            }
         } catch (exception: CancellationException) {
             throw exception
         } catch (_: ConcurrentTourUpdateException) {

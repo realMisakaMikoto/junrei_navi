@@ -87,6 +87,8 @@ internal class NavigationActions(
     val onDismissBackgroundTip: () -> Unit = {},
     /** Goes on with a trip that waits. */
     val onResume: () -> Unit = {},
+    val onConfirmRide: ((String, Int) -> Unit)? = null,
+    val onRepeat: (() -> Unit)? = null,
 ) {
     /** The same without everything that ends the trip or moves it on. */
     fun withoutSteps() = NavigationActions(
@@ -225,6 +227,7 @@ private fun NavigationBody(
     val kind = navigationKind(plan, state)
     val isGuided = isGuided(state)
     CardNews(plan, state, if (isBannerCovered) navigationBanner(plan, state) else null)
+    if (isGuided && kind != NavigationKind.TRANSIT) cn.anitabi.navigator.ui.journal.NavigationDayTools(plan, state)
     if (state.offersExternalMap) ExternalMapAction(actions.onUseExternalMap)
     if (kind == NavigationKind.ROAD && isGuided && !hasArrivalAtHand(plan, state)) {
         OutlineButton(
@@ -238,8 +241,13 @@ private fun NavigationBody(
     if (saysHowToControl(plan, state)) ExternalTripSettings()
     // At a place the user has seen it on the way there.
     if (!showsTipInHeader(plan, state, place) && kind != NavigationKind.AT_STOP) BackgroundTip(state, actions)
-    if (showTransit) RideOfTrip(plan, state, clock, liveBusArrival, actions.onRefreshTransit)
-    PlacesOfTrip(plan, state, actions.onEditFuture)
+    if (showTransit) RideOfTrip(plan, state, clock, liveBusArrival, actions)
+    if (isGuided && kind == NavigationKind.TRANSIT) cn.anitabi.navigator.ui.journal.NavigationDayTools(plan, state)
+    if (isGuided && plan.externalMap == null && actions.onRepeat != null) {
+        TextAction("重听导航提示", actions.onRepeat, Modifier.fillMaxWidth())
+        GuidanceBallSetting()
+    }
+    PlacesOfTrip(plan, state, actions.onEditFuture.takeIf { plan.schedule == null })
     if (!showsHeaderOnly(plan, state, place)) RouteCredits(plan, Modifier.padding(top = Space.l, bottom = Space.m))
     val leave = actions.onBack
     if (leave != null && isGuided && plan.externalMap == null) TextAction(NavigationCopy.KEEP_RUNNING, leave)
@@ -292,11 +300,17 @@ private fun RideOfTrip(
     state: NavigationRuntimeState,
     clock: PlaceClock,
     liveBusArrival: LiveBusArrivalUi?,
-    onRefresh: () -> Unit,
+    actions: NavigationActions,
 ) {
     val waiting = waitingBusLeg(plan, state)
     val live = liveBusArrival?.takeIf { waiting?.liveBusKey() == it.legKey }
-    cardRide(plan, state)?.let { ride ->
+    val card = cardRide(plan, state)
+    val part = if (state.isRunning && state.progress?.state == NavigationState.NAVIGATING)
+        plan.legsToNextPlace(state.progress.legIndex) else emptyList()
+    if (card == null && part.firstOrNull()?.mode == cn.anitabi.navigator.core.model.TravelMode.WALK) {
+        WalkTimeline(part.sameWalk(), state, Modifier.padding(top = Space.m))
+    }
+    card?.let { ride ->
         val now = rememberNow()
         val nextBus = waiting?.takeIf { it.transit == ride.details }
         TransitJourneyDetails(
@@ -305,6 +319,9 @@ private fun RideOfTrip(
             Modifier.padding(top = Space.l).clip(Shapes.card).background(LocalAppColors.current.surfaceMuted)
                 .padding(horizontal = Space.l),
             plan = plan,
+            current = state,
+            ahead = part,
+            onConfirm = actions.onConfirmRide,
             durationSeconds = nextBus?.durationSeconds?.takeIf { it.isFinite() && it > 0 },
             forecast = nextBus?.let { bus ->
                 { inTimetable ->
@@ -321,7 +338,7 @@ private fun RideOfTrip(
     if (isGuided(state) && TransitRefreshPolicy.canBeAskedFor(plan, state.progress?.state)) {
         OutlineButton(
             NavigationCopy.REFRESH_TRANSIT,
-            onClick = onRefresh,
+            onClick = actions.onRefreshTransit,
             enabled = !state.isRerouting,
             modifier = Modifier.fillMaxWidth().padding(top = Space.s),
         )

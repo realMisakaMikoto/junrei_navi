@@ -57,6 +57,8 @@ import cn.anitabi.navigator.ui.design.bleed
 import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.discovery.DiscoveryImageViewer
+import cn.anitabi.navigator.data.journal.asScene
+import cn.anitabi.navigator.ui.journal.SceneActions
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.PanelPresentation
 import cn.anitabi.navigator.ui.discovery.namesakesAmong
@@ -108,6 +110,9 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?, buttons: LayerB
         if (point.imageUrl != null || point.detailsLoaded) item(key = "screenshot") {
             if (point.imageUrl != null) Screenshot(point.imageUrl, point.displayName, rowMotion(), onClick = { viewer = true })
             else Notice(PointCopy.NO_IMAGE, rowMotion())
+        }
+        if (subject != null) item(key = "journal") {
+            SceneActions(point.asScene(subject), rowMotion())
         }
         if (subject != null) item(key = "work") {
             SceneRow(subject.name, workColor(subject.color, subject.id), scene, { actions.onSubject(subject.id) }, rowMotion().testTag(TestTags.workChip(subject.id)))

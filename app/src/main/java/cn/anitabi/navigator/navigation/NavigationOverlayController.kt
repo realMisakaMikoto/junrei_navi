@@ -29,6 +29,7 @@ internal class NavigationOverlayController(
     private val openHandoff: (HandoffMode, plan: TourPlan, progress: NavigationProgress) -> Unit,
     private val pause: () -> Unit,
     private val openApp: () -> Unit,
+    private val guided: Boolean = false,
 ) {
     private class Trip(val plan: TourPlan, val progress: NavigationProgress, val targetDistanceMeters: Double?)
 
@@ -36,7 +37,8 @@ internal class NavigationOverlayController(
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val screen = NavigationOverlayScreen(context, windowManager)
-    private val store = NavigationOverlayStore(context, screen)
+    private val store = NavigationOverlayStore(context, screen, guided)
+    private var guidance: Pair<NavigationRuntimeState, GlanceGuidance>? = null
     private val settings = AppSettingsStore(context)
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var window: Window? = null
@@ -66,6 +68,11 @@ internal class NavigationOverlayController(
         }
 
     /** Shows the trip, or nothing while it is paused or over or the permission is missing. */
+    fun renderGuidance(state: NavigationRuntimeState, glance: GlanceGuidance) {
+        guidance = state to glance
+        render(state.plan ?: return, state.progress ?: return, state.currentTargetDistanceMeters)
+    }
+
     fun render(plan: TourPlan, progress: NavigationProgress, targetDistanceMeters: Double?) {
         if (!NavigationControlAvailability.canShowOverlay(context) || progress.isPaused || progress.isOver) {
             remove()
@@ -83,6 +90,8 @@ internal class NavigationOverlayController(
     }
 
     fun remove() {
+        guidance = null
+        trip = null
         val attached = window ?: return
         saveLayout()
         detach(attached)
@@ -91,7 +100,9 @@ internal class NavigationOverlayController(
     private fun rootVisibility() = if (isHidden) View.GONE else View.VISIBLE
 
     private fun attach(): Boolean {
-        val shown = layout ?: store.restore().also { layout = it }
+        val saved = layout ?: store.restore()
+        val shown = if (guided) dockNavigationOverlay(saved.copy(form = NavigationOverlayForm.BUBBLE)) else saved
+        layout = shown
         val root = OverlayRoot(context, formRest).apply {
             elevation = screen.dp(ELEVATION_DP).toFloat()
             clipToOutline = true
@@ -142,7 +153,8 @@ internal class NavigationOverlayController(
         formRest.show(form, SystemClock.uptimeMillis())
         val palette = overlayPalette(context, settings.appearance())
         if (metricsChanged || content == null || form != builtForm || palette != builtPalette) {
-            content = NavigationOverlayViews(context, screen, palette, actions).build(form, root)
+            content?.release()
+            content = NavigationOverlayViews(context, screen, palette, actions).build(form, root, guided)
             builtForm = form
             builtPalette = palette
             shownSide = null
@@ -152,6 +164,10 @@ internal class NavigationOverlayController(
     }
 
     private fun showTrip(shown: Trip) {
+        guidance?.let { (state, glance) ->
+            content?.guide(state, glance)
+            return
+        }
         stepRest.show(externalTripStep(shown.progress) to shown.progress.legIndex, SystemClock.uptimeMillis())
         content?.show(overlayText(shown.plan, shown.progress, shown.targetDistanceMeters))
     }
@@ -218,6 +234,7 @@ internal class NavigationOverlayController(
         window = null
         docking?.cancel()
         docking = null
+        content?.release()
         content = null
         builtForm = null
         builtPalette = null

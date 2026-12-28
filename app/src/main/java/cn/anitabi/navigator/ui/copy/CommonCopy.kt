@@ -67,6 +67,9 @@ object CommonCopy {
 
     fun straightDistance(meters: Double) = "直线 ${distance(meters)}"
 
+    /** A 15 m transfer and a 20 m transfer can be on different sides of an exit. */
+    fun walkingDistance(meters: Double) = if (meters in 0.0..<100.0) "${meters.roundToInt()} 米" else distance(meters)
+
     /** How long a way takes that was given in [seconds]. */
     fun travelTime(seconds: Double) = duration((seconds / 60).roundToInt())
 

@@ -16,6 +16,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPoint
+import cn.anitabi.navigator.ui.journal.LocalBook
+import cn.anitabi.navigator.ui.journal.Page
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -49,15 +53,30 @@ internal fun HomeMap(
     mapContent: (@Composable (Modifier) -> Unit)?,
 ) {
     val d = ui.discovery
+    val book = LocalBook.current
+    val target = book?.pages?.onMap
+    val picking = book?.pages?.pinning == true
+    val offline = book?.app?.offlineLibrary?.checks?.collectAsStateWithLifecycle()?.value.orEmpty()
+    val extra = remember(offline, target, d.pointsById, d.scope.shownIds) {
+        val saved = offline.flatMap { it.bundle.scenes }.filter { place ->
+            place.id !in d.pointsById && (d.scope.shownIds.isEmpty() || place.work?.subjectId in d.scope.shownIds)
+        }
+        (saved + listOfNotNull(target)).associateBy { it.id }
+    }
     val density = LocalDensity.current
     val shownIds = d.scope.shownIds
-    val points = remember(d.mapPoints, shownIds) {
-        if (shownIds.isEmpty()) d.mapPoints else d.mapPoints.filter { it.subjectId in shownIds }
+    val points = remember(d.mapPoints, shownIds, extra) {
+        val visible = if (shownIds.isEmpty()) d.mapPoints else d.mapPoints.filter { it.subjectId in shownIds }
+        if (extra.isEmpty()) visible else visible.filterNot { it.id in extra } + extra.values.map { site ->
+            val work = site.work?.subjectId ?: -1L
+            DiscoveryMapPoint(site.id, work, site.point.coordinate, site.name, subjectColor(site.color, work),
+                site.point.imageUrl, site.work?.imageUrl, site.workName)
+        }
     }
     val ownLocation = d.location.takeIf { d.locationShown }
     // A rough position has no direction worth drawing, so the compass is left alone for it.
     val ownLocationApproximate = d.isLocationApproximate
-    val mapAvailable = d.mapAvailable()
+    val mapAvailable = d.mapAvailable() || !d.listMode && (extra.isNotEmpty() || offline.isNotEmpty() || picking)
 
     val heading by rememberPhoneHeading(ownLocation, enabled = !ownLocationApproximate && mapAvailable)
 
@@ -73,16 +92,29 @@ internal fun HomeMap(
                 DisposableEffect(Unit) { onDispose { detached() } }
                 val mapModifier = Modifier.fillMaxSize().testTag(TestTags.DISCOVERY_MAP)
                 if (mapContent != null) mapContent(mapModifier) else DiscoveryMap(
-                    dataVersion = "${d.mapDataVersion}:${shownIds.sorted()}",
+                    dataVersion = "${d.mapDataVersion}:${shownIds.sorted()}:${extra.hashCode()}",
                     points = points,
                     selectedIds = ui.selection.selectedPointIds,
                     focusedPointId = (d.panel.current as? cn.anitabi.navigator.ui.discovery.DiscoveryPanel.Point)?.pointId,
                     imagesEnabled = ui.imagesEnabled,
+                    scenePreviews = ui.scenePreviews && !picking,
+                    onPickCoordinate = if (picking) ({ coordinate ->
+                        book.pages.pin = coordinate
+                        book.pages.pinning = false
+                    }) else null,
+                    onNeedDetails = actions.onRetryDetails,
                     darkTheme = ui.darkTheme,
                     padding = padding,
                     cameraCommand = d.cameraCommand,
                     onVisibleIdsChanged = actions.onVisibleIds,
-                    onPointClick = { id -> actions.onPoint(id, true) },
+                    onPointClick = { id ->
+                        val site = extra[id]
+                        if (picking) {
+                            book.pages.pin = site?.point?.coordinate ?: d.pointsById[id]?.coordinate
+                            book.pages.pinning = false
+                        } else if (site != null && book != null) book.open(Page.View(site))
+                        else actions.onPoint(id, true)
+                    },
                     onOverlapClick = actions.onOverlap,
                     onCameraChanged = { onBearing(it.bearing); actions.onCameraChanged(it) },
                     onManualMove = onDrag,

@@ -38,7 +38,9 @@ internal interface NavigationOverlayActions {
 
 /** One form of the floating window: a panel with every control, or a ball with a word on it. */
 internal interface NavigationOverlayContent {
-    fun show(text: OverlayText)
+    fun show(text: OverlayText) = Unit
+    fun guide(state: NavigationRuntimeState, glance: GlanceGuidance) = Unit
+    fun release() = Unit
 
     /** The ball came to an edge of the screen or left it. */
     fun dock(side: NavigationOverlaySide?) = Unit
@@ -51,7 +53,7 @@ internal class NavigationOverlayViews(
     private val palette: OverlayPalette,
     private val actions: NavigationOverlayActions,
 ) {
-    fun build(form: NavigationOverlayForm, root: FrameLayout): NavigationOverlayContent {
+    fun build(form: NavigationOverlayForm, root: FrameLayout, guided: Boolean = false): NavigationOverlayContent {
         root.removeAllViews()
         root.setOnClickListener(null)
         root.setOnTouchListener(null)
@@ -61,6 +63,7 @@ internal class NavigationOverlayViews(
             val ball = Rect(0, 0, dp(NavigationOverlayScreen.BUBBLE_SIZE_DP), dp(NavigationOverlayScreen.BUBBLE_SIZE_DP))
             root.systemGestureExclusionRects = if (form == NavigationOverlayForm.BUBBLE) listOf(ball) else emptyList()
         }
+        if (guided) return GlanceWindow(context, screen, palette, actions).build(form, root)
         return when (form) {
             NavigationOverlayForm.PANEL -> buildPanel(root)
             NavigationOverlayForm.BUBBLE -> buildBubble(root)

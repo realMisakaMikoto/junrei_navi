@@ -4,7 +4,8 @@
 
 ## 地图
 
-- 底图：[Mapbox](https://www.mapbox.com/) 矢量瓦片 `mapbox-streets-v8`，以及 Mapbox 的字体与图标服务。地图上始终显示「© Mapbox © OpenStreetMap」署名，内容遵守 Mapbox 服务条款。
+- 在线底图使用 [Mapbox](https://www.mapbox.com/) 矢量瓦片 `mapbox-streets-v8` 和相应字体与图标。
+- v0.6.0 的街道和离线地图使用 [OpenFreeMap](https://openfreemap.org/) 提供的矢量瓦片与字体。数据署名为 [OpenFreeMap](https://openfreemap.org/) © [OpenMapTiles](https://openmaptiles.org/) © [OpenStreetMap](https://www.openstreetmap.org/copyright) 贡献者。
 - 地图数据：© [OpenStreetMap](https://www.openstreetmap.org/copyright) 贡献者，ODbL 许可，经 Mapbox 处理后提供。
 - 中国大陆地铁和轻轨的线路颜色：© OpenStreetMap 贡献者，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。整理后的表随应用携带，就是仓库里的 `app/src/main/assets/transit/line_colors_cn.tsv`，生成方法见 `backend/tools/build-line-colors.mjs`。
 - 渲染：[MapLibre Native for Android](https://github.com/maplibre/maplibre-native)，BSD 2-Clause 许可。

@@ -43,6 +43,7 @@ internal class DiscoveryMapScene(
     val startCamera: DiscoveryCameraPosition? = null,
     /** The card has the height [padding] speaks of; while it moves, a camera move waits for it. */
     val isCardSettled: Boolean = true,
+    val scenePreviews: Boolean = true,
 ) {
     val density: Float get() = fontDensity.density
     val showsEveryWork: Boolean get() = outlineColorArgb == null
@@ -63,6 +64,9 @@ internal class DiscoveryViewportDots(
     val avatars: List<DiscoveryAvatarPlacement>,
     /** The inputs this was calculated for; a newer set makes it stale for diagnostics. */
     val inputs: Any?,
+    val pictures: List<ScenePictureRow> = emptyList(),
+    val unfinished: Set<Long> = emptySet(),
+    val cameraRevision: Int = -1,
 ) {
     /** Made along with the rest, away from the main thread: there can be tens of thousands. */
     val ids: Set<String> = visible.mapTo(HashSet(visible.size)) { it.id }

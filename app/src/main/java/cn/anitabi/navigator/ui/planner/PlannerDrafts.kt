@@ -29,6 +29,7 @@ internal fun PlannerUiState.toDraft(previous: PlannerDraft): PlannerDraft = prev
     manualOrderPointIds = (draftOrder.ifEmpty { selectedPoints }).map(PilgrimagePoint::id),
     manualOrderRequested = manualOrderRequested,
     dwellMinutesInput = dwellMinutesInput,
+    schedule = schedule,
     transitTimeMode = transitTimeMode,
     transitDate = transitDate.toString(),
     transitTime = transitTime.toString(),
@@ -66,6 +67,7 @@ internal fun PlannerDraft.toUiState(saved: SavedTour?): PlannerUiState {
         useCurrentLocation = useCurrentLocation,
         fixedEndPointId = fixedEndPointId,
         dwellMinutesInput = dwellMinutesInput,
+        schedule = schedule,
         transitTimeMode = transitTimeMode,
         transitDate = LocalDate.parse(transitDate),
         transitTime = LocalTime.parse(transitTime),
@@ -116,6 +118,7 @@ internal fun SavedTour.toUiState(zone: ZoneId, clock: Clock): PlannerUiState {
         transitTravelModes = storedTour.transitTravelModes,
         transitProvider = plan.mapProvider.takeIf { storedTour.mode == TravelMode.TRANSIT },
         dwellMinutesInput = storedTour.dwellMinutes.toString(),
+        schedule = storedTour.schedule,
         draftOrder = trip.orderedPoints,
         manualOrderRequested = storedTour.isOrderByHand,
     )
@@ -193,7 +196,7 @@ private fun PlannerDraft.matchesSavedInputs(saved: SavedTour): Boolean {
         selectedPoints.samePlanningPoints(stored.selectedPoints) && manualOrderPointIds == stored.wholeOrder() &&
         savedStart == stored.start && startPointId == stored.startPointId && mode == stored.mode &&
         objective == stored.objective && endPolicy == stored.endPolicy && fixedEndPointId == stored.fixedEndPointId &&
-        dwellMinutesInput == stored.dwellMinutes.toString() && scheduleMatches &&
+        dwellMinutesInput == stored.dwellMinutes.toString() && schedule == stored.schedule && scheduleMatches &&
         transitRoutingPreference == stored.transitRoutingPreference && transitTravelModes == stored.transitTravelModes
 }
 

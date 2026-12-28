@@ -284,6 +284,8 @@ jobs:
             cn.anitabi.navigator.ui.AppShellInstrumentedTest
             cn.anitabi.navigator.ui.FrontendRemainingFlowsTest
             cn.anitabi.navigator.ui.trips.SavedTripsUiTest
+            cn.anitabi.navigator.data.journal.FieldJournalInstrumentedTest
+            cn.anitabi.navigator.ui.navigation.TransitProgressInstrumentedTest
           NAVIGATION_TESTS: |
             cn.anitabi.navigator.ui.planner.PlannerSettingsUiTest
             cn.anitabi.navigator.ui.planner.PermissionQuestionTest
@@ -294,6 +296,7 @@ jobs:
             cn.anitabi.navigator.ui.TransitPresentationInstrumentedTest
             cn.anitabi.navigator.ui.navigation.NavigationScreenTest
             cn.anitabi.navigator.ui.navigation.NavigationOverlayTest
+            cn.anitabi.navigator.navigation.FloatingGuidanceInstrumentedTest#guidanceRequestsACompactLiveNotificationOnSupportedSystems
             cn.anitabi.navigator.ui.navigation.TurnBannerTest
             cn.anitabi.navigator.ui.navigation.TripStopListTest
             cn.anitabi.navigator.ui.navigation.ExternalTripSettingsTest

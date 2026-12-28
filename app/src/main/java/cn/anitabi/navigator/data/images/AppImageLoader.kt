@@ -71,7 +71,10 @@ internal fun createAppImageLoader(
     trace: DiscoveryLoadTrace = (context.applicationContext as? AnitabiApplication)?.discoveryDiagnostics?.trace
         ?: DiscoveryLoadTrace(),
 ): ImageLoader = ImageLoader.Builder(context)
-    .components { add(OkHttpNetworkFetcherFactory(httpClient.withImageTrace(trace))) }
+    .components {
+        val saved = httpClient.newBuilder().addInterceptor(cn.anitabi.navigator.data.offline.savedImages(context)).build()
+        add(OkHttpNetworkFetcherFactory(saved.withImageTrace(trace)))
+    }
     .apply { if (trace.enabled) eventListenerFactory { CoilImageTraceListener(trace) } }
     .build()
 

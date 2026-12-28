@@ -244,6 +244,20 @@ class NavigationViewModel(
         )
     }
 
+    fun confirmRide(key: String, index: Int) {
+        val app = getApplication<Application>()
+        if (state.value.rideKey != key || !state.value.isRunning) return
+        app.startService(Intent(app, NavigationService::class.java).setAction(NavigationService.ACTION_CONFIRM_RIDE)
+            .putExtra(NavigationService.EXTRA_RIDE, key).putExtra(NavigationService.EXTRA_STOP_INDEX, index))
+    }
+
+    fun repeatGuidance() {
+        val app = getApplication<Application>()
+        if (state.value.isRunning && state.value.plan?.externalMap == null) {
+            app.startService(Intent(app, NavigationService::class.java).setAction(NavigationService.ACTION_REPEAT))
+        }
+    }
+
     fun refreshTransit() {
         getApplication<Application>().startService(
             Intent(getApplication(), NavigationService::class.java).setAction(

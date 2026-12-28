@@ -52,6 +52,7 @@ private fun JsonObject.stopOrNull(isFollowed: Boolean): BackendTransitStop? {
     val name = get("name").labelOrNull() ?: return null
     return BackendTransitStop(
         name = name,
+        coordinate = stopPlaceOrNull(),
         arrivalTime = get("arrival").timeTextOrNull(),
         departureTime = get("departure").timeTextOrNull(),
         scheduledArrivalTime = get("scheduledArrival").timeTextOrNull().takeIf { isFollowed },

@@ -27,6 +27,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import cn.anitabi.navigator.AppContainer
+import cn.anitabi.navigator.ui.journal.Book
+import cn.anitabi.navigator.ui.journal.BookPages
+import cn.anitabi.navigator.ui.journal.BookOverlay
+import cn.anitabi.navigator.ui.journal.LocalBook
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.laterStopsOf
 import cn.anitabi.navigator.core.navigation.isOver
@@ -186,7 +190,26 @@ fun AppShell(
 
     val density = LocalDensity.current
     val sheetMotion = remember { SheetMotion() }
-    CompositionLocalProvider(LocalSheetMotion provides sheetMotion) {
+    val pages: BookPages = viewModel()
+    val book = remember(container, controller, pages) {
+        Book(container, pages, scope, discoveryViewModel, searchViewModel,
+            openPlanner = { input ->
+                plannerViewModel.dropPreviewOfStartedTrip()
+                val drafts = container.plannerDraftRepository
+                drafts.awaitLoaded()
+                val id = drafts.replace(input)
+                drafts.flush(id).also { saved ->
+                    if (saved) {
+                        controller.popBackStack(AppRoutes.HOME, inclusive = false)
+                        controller.open(AppRoutes.planner(id))
+                    }
+                }
+            },
+            goHome = { controller.popBackStack(AppRoutes.HOME, inclusive = false) },
+            openSaved = { id -> controller.open(AppRoutes.trip(id)) },
+        )
+    }
+    CompositionLocalProvider(LocalSheetMotion provides sheetMotion, LocalBook provides book) {
     NavHost(
         navController = controller, startDestination = AppRoutes.HOME, modifier = Modifier.fillMaxSize(),
         enterTransition = { if (targetState.isPage()) Motion.pageEnter(density, forward = true) else Motion.screenFadeIn },
@@ -283,5 +306,6 @@ fun AppShell(
             RouteServiceScreen(desk, onBack = { controller.leave(AppRoutes.ROUTE_SERVICE) })
         }
     }
+    BookOverlay(book)
     }
 }

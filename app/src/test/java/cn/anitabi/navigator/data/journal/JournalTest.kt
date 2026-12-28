@@ -1,0 +1,150 @@
+package cn.anitabi.navigator.data.journal
+
+import cn.anitabi.navigator.core.model.*
+import cn.anitabi.navigator.ui.planner.stayLabel
+import cn.anitabi.navigator.ui.planner.toUiState
+import cn.anitabi.navigator.ui.search.withPlaces
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.file.Files
+import java.time.Instant
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import org.junit.Assert.*
+import org.junit.Test
+
+class JournalTest {
+    private val point = GeoPoint(35.065, 136.691)
+    private val work = Anime(811, "夏の庭")
+    private val site = Scene(PilgrimagePoint("811::hall", "走廊", point), work, "桑名", episode = "03")
+    private val hotel = personalPlace("秘密住宿", GeoPoint(34.51, 135.121212))
+    private val station = personalPlace("桑名站", point)
+    private val stop = DayStop(site, 25, required = false)
+    private val day = JournalDay("2026-12-29", listOf(stop, DayStop(hotel)), station = station, returnBy = "18:30",
+        zone = "Asia/Tokyo", start = personalPlace("私人起点", GeoPoint(34.52, 135.141414)))
+    private val trip = Journey("两天", listOf(day)).addDay()
+    private val original = FrameFile(newId() + ".jpg", 4)
+    private val pair = FrameFile(newId() + ".jpg", 2)
+    private val visit = Visit(site, Shooting.SHOT, note = "私人随笔", tip = "南侧施工", source = "现场",
+        photo = original, comparison = pair, dayId = day.id, stopId = stop.id)
+    private val journal = Journal(listOf(Favorite(site)), listOf(trip), listOf(visit))
+
+    @Test fun plannerShowsTheScheduledStayAndNeverCarriesItsDeadlineIntoADifferentSelection() {
+        val draft = day.draft("两天")
+        val ui = draft.toUiState(null)
+        assertEquals("逐点安排 · 共 25 分", ui.stayLabel())
+        assertEquals("不停留", ui.copy(completedPointIds = setOf(site.id)).stayLabel())
+        assertEquals(station.id, ui.fixedEndPointId)
+        assertEquals("18:30", ui.schedule?.returnBy)
+        val changed = draft.withPlaces(listOf(work), work, listOf(site.point))
+        assertNull(changed.schedule)
+        changed.validate()
+    }
+
+    @Test fun preciseSharingNeverIncludesCompanionInputsOrPrivatePlaces() {
+        val empty = companion(trip, journal)
+        val plain = empty.manifest().decodeToString()
+        assertFalse("秘密住宿" in plain || "私人起点" in plain || "135.141414" in plain)
+        assertFalse("私人随笔" in plain || "南侧施工" in plain)
+        assertTrue(empty.files.isEmpty() && empty.journal.visits.isEmpty())
+        assertTrue(empty.journal.favorites.isEmpty() && empty.routes.isEmpty())
+        val share = companion(trip, journal, setOf(Item(visit.id, Attachment.PAIR), Item(visit.id, Attachment.TIP)))
+        val text = share.manifest().decodeToString()
+        assertEquals(listOf(pair), share.files)
+        assertTrue("南侧施工" in text)
+        assertFalse(original.name in text || "私人随笔" in text)
+        assertEquals(0, companion(trip, journal).files.size)
+    }
+
+    @Test fun backupsRoundTripWithoutAnAlbumAndKeepTwoVisits() = runBlocking {
+        val old = visit.copy(dateMillis = visit.dateMillis - 86_400_000, id = newId(), photo = pair, comparison = null)
+        val two = journal.copy(visits = listOf(visit, old))
+        val payload = Transfer(FileKind.BACKUP, two, draft = day.draft("巡礼"))
+        val directory = Files.createTempDirectory("journal").toFile()
+        try {
+            val store = JournalStore(directory)
+            listOf(original, pair).forEach { source ->
+                val file = store.media(source)
+                file.parentFile!!.mkdirs()
+                file.writeBytes(ByteArray(source.bytes.toInt()) { (it + 1).toByte() })
+            }
+            val saved = ByteArrayOutputStream()
+            payload.writeArchive(saved, store::media)
+            val staged = File(directory, "received").also { it.mkdir() }
+            val unpacked = readArchive(saved.toByteArray().inputStream(), staged, FileKind.BACKUP) {}
+            assertEquals(payload, unpacked)
+            assertArrayEquals(byteArrayOf(1, 2, 3, 4), File(staged, original.name).readBytes())
+            val copy = unpacked.rekeyed()
+            assertEquals(copy.journal.journeys.single().days.first().id, copy.journal.visits.first().dayId)
+            assertEquals(copy.journal.journeys.single().days.first().stops.first().id, copy.journal.visits.first().stopId)
+            assertEquals(copy.journal.visits.last().photo, copy.journal.visits.first().comparison)
+            assertNotEquals(visit.photo, copy.journal.visits.first().photo)
+            assertEquals(2, journal.plusCopy(copy).journeys.size)
+            assertTrue(store.update { two })
+            val reopened = JournalStore(directory)
+            assertTrue(reopened.update { it })
+            assertEquals(two, reopened.state.value)
+        } finally { directory.deleteRecursively() }
+        Unit
+    }
+
+    @Test fun aMissingFileOrUnlistedArchiveEntryCannotClaimSuccess() {
+        fun archive(path: String?): ByteArray {
+            val out = ByteArrayOutputStream()
+            ZipOutputStream(out).use {
+                it.putNextEntry(ZipEntry("journal.json"))
+                it.write(Transfer(FileKind.BACKUP, journal).manifest())
+                if (path != null) {
+                    it.putNextEntry(ZipEntry(path))
+                    it.write(3)
+                }
+            }
+            return out.toByteArray()
+        }
+        val folder = Files.createTempDirectory("reject").toFile()
+        try {
+            for (path in listOf(null, "../the-album", "photos/" + original.name)) {
+                assertTrue(runCatching { readArchive(archive(path).inputStream(), folder, FileKind.BACKUP) {} }.isFailure)
+            }
+        } finally { folder.deleteRecursively() }
+    }
+
+    @Test fun movedAndSkippedStopsSurviveReopeningAndCannotEraseRealHistory() {
+        val next = trip.days.last().id
+        val moved = trip.moveStop(stop.id, next)
+        assertEquals(stop.id, moved.days.last().stops.single().id)
+        assertEquals(station, moved.days.first().station)
+        val reached = journal.record(visit)
+        assertEquals(1, reached.day(day.id)?.finished)
+        assertEquals(reached.journeys.first(), reached.journeys.first().moveStop(stop.id, next))
+        val changed = journal.editDay(day.id) { it.copy(stops = listOf(stop.copy(status = StopStatus.SKIPPED))) }
+        val restored = Json.decodeFromString<Journal>(Json.encodeToString(changed))
+        assertTrue(restored.day(day.id)!!.next.isEmpty())
+        assertEquals("18:30", restored.day(day.id)!!.returnBy)
+        assertEquals(visit, restored.visits.single())
+        assertFalse("私人随笔" in restored.footprintGeoJson())
+    }
+
+    @Test fun sixPhotoStopsCountExactlyOnce() {
+        val stops = (1..6).map { i -> DayStop(site.copy(point = site.point.copy(id = "811::$i"))) }
+        val draft = day.copy(stops = stops).draft("桑名")
+        val rules = draft.schedule!!
+        val points = draft.selectedPoints.drop(1)
+        val legs = points.mapIndexed { index, p ->
+            TourLeg(point, p.coordinate, TravelMode.WALK, emptyList(), emptyList(), 10.0,
+                if (index < 6) 800.0 else 0.0, "TEST", destinationPointId = p.id)
+        }
+        val plan = TourPlan("one", work, points, points, legs, TravelMode.WALK, RouteObjective.FASTEST,
+            EndPolicy.FIXED, 4800.0, emptyList(), schedule = rules)
+        val estimate = plan.estimateDay(Instant.EPOCH)
+        assertEquals(170 * 60L, estimate.seconds)
+        assertEquals(90 * 60L, estimate.stays)
+        assertEquals(0L, estimate.waits)
+        assertEquals(400 * 60L, estimate.marginSeconds)
+        assertEquals(rules, StoredTourV2.from(plan, null).toUnresolvedPlan().schedule)
+        val old = StoredTourV2.from(plan.copy(schedule = null), null)
+        assertNull(Json.decodeFromString<StoredTourV2>(Json.encodeToString(old)).schedule)
+    }
+}

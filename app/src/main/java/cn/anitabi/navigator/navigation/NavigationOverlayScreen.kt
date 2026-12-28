@@ -130,8 +130,8 @@ internal class NavigationOverlayScreen(
 }
 
 /** Remembers where the user put the floating window, as parts of the screen rather than pixels. */
-internal class NavigationOverlayStore(context: Context, private val screen: NavigationOverlayScreen) {
-    private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+internal class NavigationOverlayStore(context: Context, private val screen: NavigationOverlayScreen, guided: Boolean = false) {
+    private val preferences = context.getSharedPreferences(if (guided) "guide_overlay" else PREFERENCES_NAME, Context.MODE_PRIVATE)
 
     fun restore(): NavigationOverlayLayout {
         val defaults = defaultNavigationOverlayLayout(screen.viewport, screen.sizing)

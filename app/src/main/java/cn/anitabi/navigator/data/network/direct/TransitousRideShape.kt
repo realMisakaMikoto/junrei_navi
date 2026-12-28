@@ -67,7 +67,7 @@ private fun JsonObject.rideStops(): List<GeoPoint>? {
     return (listOf(get("from")) + intermediate + listOf(get("to"))).map { it.stopPlaceOrNull() ?: return null }
 }
 
-private fun JsonElement?.stopPlaceOrNull(): GeoPoint? {
+internal fun JsonElement?.stopPlaceOrNull(): GeoPoint? {
     val stop = objectOrNull() ?: return null
     val latitude = stop["lat"].degreesOrNull(MAX_LATITUDE) ?: return null
     val longitude = stop["lon"].degreesOrNull(MAX_LONGITUDE) ?: return null

@@ -144,7 +144,7 @@ suspend fun editActiveTourFuture(
     val preservedLegs = currentPlan.legs.take(preservedThroughLegIndex + 1)
     val rebuiltLegs = preservedLegs + suffix.legs
     val preservedDwellSeconds = if (currentPlan.mode == TravelMode.TRANSIT) {
-        preservedLegs.count { it.destinationPointId != null } * currentPlan.dwellMinutes * 60.0
+        preservedLegs.mapNotNull { it.destinationPointId }.sumOf { currentPlan.stayAt(it) } * 60.0
     } else {
         0.0
     }
@@ -193,7 +193,7 @@ private fun activeTransitSuffixAnchor(
         (preservedThroughLegIndex + 1).coerceAtMost(plan.legs.size),
     )
     val travelNanos = (accountedLegs.sumOf(TourLeg::durationSeconds) * NANOS_PER_SECOND).roundToLong()
-    val dwellMinutes = accountedLegs.count { it.destinationPointId != null } * plan.dwellMinutes.toLong()
+    val dwellMinutes = accountedLegs.mapNotNull { it.destinationPointId }.sumOf { plan.stayAt(it).toLong() }
     return formatTransitDepartureTime(base.plusNanos(travelNanos).plusMinutes(dwellMinutes))
 }
 

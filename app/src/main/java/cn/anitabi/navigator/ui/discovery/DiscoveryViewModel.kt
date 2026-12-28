@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
@@ -138,6 +139,7 @@ class DiscoveryViewModel(
      */
     private val elapsedMillis: () -> Long = { System.nanoTime() / NANOS_PER_MILLI },
     private val seriesLookup: SeriesLookup = SeriesLookup.None,
+    offlineIndex: Flow<DiscoverySnapshot?>? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(DiscoveryUiState(
         panel = savedState.restoredPanels(),
@@ -174,7 +176,10 @@ class DiscoveryViewModel(
         }
         viewModelScope.launch { repository.initialize() }
         viewModelScope.launch {
-            repository.state.collectLatest { data ->
+            val source = if (offlineIndex == null) repository.state else repository.state.combine(offlineIndex) { live, saved ->
+                if (live.snapshot != null || saved == null) live else live.copy(snapshot = saved)
+            }
+            source.collectLatest { data ->
                 val snapshot = data.snapshot
                 val previous = preparedData
                 val affectsViewport = snapshot?.version != previous?.snapshot?.version ||
@@ -561,6 +566,10 @@ class DiscoveryViewModel(
         mutableState.update { it.copy(cameraCommand = restore(camera)) }
     }
     fun manualMove() = moveCamera(null)
+    fun showAt(place: GeoPoint) {
+        mutableState.update { it.copy(listMode = false) }
+        frame(restore(DiscoveryCameraPosition(place, 17f)))
+    }
     /** Turns north up. A locate under way still gets where it was going, only at once. */
     fun resetBearing() = moveCamera(state.value.locateDestination()?.let { restore(it.copy(bearing = 0f)) }
         ?: DiscoveryCameraCommand.ResetBearing(++sequence))
@@ -713,6 +722,7 @@ internal fun prepareDiscoveryData(
             colorArgb = subjectColor(subject?.color, point.subjectId),
             imageUrl = point.imageUrl, subjectImageUrl = subject?.anime?.imageUrl,
             subjectTitle = subject?.name,
+            detailsLoaded = point.detailsLoaded,
         )
     } }
     // Cache repair can restore members or correct coordinates within the same source generation.

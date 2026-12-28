@@ -176,6 +176,12 @@ Appearance follows the system by default, with explicit light and dark choices i
 - **Own location:** a dot with an arrow at its rim that shows which way the user faces, on every map. The arrow follows the phone's compass; on a bike or in a car it follows the road. Without a direction only the dot is drawn. It moves only when the heading changes by 2° or more, so a phone lying still does not redraw the map. A position coarser than 150 m, or one that could not be renewed, is a ring of the same size and colors without the arrow; it is hidden once it is ten minutes old.
 - **Reachability:** honor status/navigation bars, cutouts and the keyboard, also at the sides of a phone lying on its side (`SheetInsets.start` and `end` hold them); the keyboard only shrinks the card's list and footer, never its handle or header. The system bars follow the app's own light/dark choice, not the phone's. Card footers (primary actions, and the reason an action is disabled) stay pinned outside the scrolling list. Where the window is too low for that, as in half of a split screen or in large text on a phone on its side, the home card, the card of a trip under way and the page of a saved trip begin their list with them instead, right below the header. A list resting at the top stays at the top when rows arrive above its first row, so late notices and area chips are not inserted out of view.
 
+### Scene previews and live progress
+
+- Keep each scene dot fixed at its coordinate. Place stills in free space near the dot and connect them with thin leaders. When nearby stills collide, let them share a row. Leave room for map controls and attribution.
+- Keep the active position on the walking dots, station circle or rail between consecutive stops. A ring and pointer identify the active position in both appearances. Show text for uncertain or estimated progress.
+- In the camera, keep three angles visible together on a phone. Mark the selected angle with ink and a check. Put the episode, timecode and opacity control next to the viewfinder.
+
 ## Elevation & Depth
 
 The card and the floating controls lie on the map like paper: `paperShadow` draws one wide, faint shadow (7% black) with a slightly darker line under the edge (14% black), 24 dp for the card and 10 dp for the map controls, the trip pill and messages, and the card adds a hairline border. Phones before Android 9 cannot soften a shadow's color, so theirs is a third of the size. Everything is opaque. No blur or glass.

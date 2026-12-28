@@ -32,7 +32,7 @@ internal fun TransitLegDetails.withoutTimes(): TransitLegDetails = copy(
     arrivalTime = null,
     scheduledDepartureTime = null,
     scheduledArrivalTime = null,
-    intermediateStops = intermediateStops.map { RideStop(it.name) },
+    intermediateStops = intermediateStops.map { RideStop(it.name, coordinate = it.coordinate) },
     laterDepartures = emptyList(),
     realtime = false,
 )

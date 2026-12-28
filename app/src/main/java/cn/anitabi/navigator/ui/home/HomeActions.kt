@@ -43,6 +43,7 @@ data class HomeUi(
     val imagesEnabled: Boolean = true,
     val darkTheme: Boolean = false,
     val classify: (GeoPoint) -> TerritoryRegion? = { null },
+    val scenePreviews: Boolean = true,
 )
 
 /**
@@ -87,6 +88,7 @@ class HomeActions(
     val onLocate: () -> Unit = {},
     val onResetBearing: () -> Unit = {},
     val onImagesEnabled: (Boolean) -> Unit = {},
+    val onScenePreviews: (Boolean) -> Unit = {},
     val onRetryMap: () -> Unit = {},
     val onRefresh: () -> Unit = {},
     val onMessageShown: () -> Unit = {},

@@ -17,6 +17,14 @@ Anitabi Navigator (巡礼手帳) is a native Android app for discovering animati
 - Ask for notifications, overlay, AMap consent and background running only when the feature that needs them is used.
 - While a map is in front, the own position is renewed every second and its dot glides instead of jumping. It comes from the phone's own providers, Google's fused provider where the phone has it and, inside mainland China after consent, AMap's location service; leaving the map stops all of them.
 
+## Field use
+
+- At street level, show scene previews beside their real map dots. Offset or group the pictures when space is tight. Selecting a picture opens the corresponding scene.
+- Save wishes by scene and build trips by day. Separate arrival, photography, reshoots and access restrictions. Keep private stops out of the default share. Preview changes to the return schedule before applying them.
+- Keep downloaded maps and reference images available across restarts. Preserve original photos independently from the optional comparison and the download cache.
+- Use a single position along the active walk or ride for the timeline, upcoming action, notification and floating window. Wait for boarding and use ordered stops. Label timetable estimates. Avoid inventing progress when the evidence is missing.
+- Pair each spoken instruction with a vibration. Use a short preview and a long action cue for turns, two short pulses at two remaining stops and a set of long pulses at the last stop.
+
 ## Durable constraints
 
 - The app's own ink-and-paper controls on the Material 3 theme (only the date and time pickers are stock), Android Back behavior, system fonts, at least 14 sp text and 48 dp touch targets.

@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -201,6 +202,7 @@ internal data class RideSetting(
     /** What to say of a ride that does not run; null where something else says it already. */
     val cancelledWords: String? = TransitCopy.CANCELLED,
     val forecast: (@Composable (inTimetable: Boolean) -> Unit)? = null,
+    val cursor: cn.anitabi.navigator.core.navigation.RideProgress? = null,
 )
 
 /**
@@ -222,22 +224,27 @@ internal fun RideRows(
     val estimated = setting.estimate?.inWords(now)
     val line = rideLine(paint)
     val wait = setting.waitSeconds?.let { TransitCopy.waitAtMost(CommonCopy.travelTime(it)) }
-    Column(modifier.fillMaxWidth()) {
+    val cursor = if (setting.cursor != null) remember(ride.departureStop, ride.arrivalStop, ride.intermediateStops) {
+        RailCursor()
+    } else null
+    val centre = Space.s + (STOP_DOT * timelineScale() + Space.xs) / 2
+    Column(modifier.fillMaxWidth().rideCursor(cursor, setting.cursor)) {
         StopRow(
             ride.departureStop ?: NavigationCopy.DEPARTURE_STOP,
             times.departure?.let { if (setting.saysLocalTime) NavigationCopy.localTime(it) else it } ?: estimated?.departure,
-            above, below = line, ring = line.color, isStation = true,
+            above, below = line, ring = line.color, isStation = true, modifier = cursor.pin(0, centre),
             details = listOfNotNull(
                 ride.departurePlatform?.let(NavigationCopy::platform),
                 ride.departureEntrance?.let(TransitCopy::entrance),
                 wait,
             ),
         )
-        RideOnTheWay(ride, now, paint, line, setting, plan)
+        RideOnTheWay(ride, now, paint, line, setting, plan, cursor)
         StopRow(
             ride.arrivalStop ?: NavigationCopy.ARRIVAL_STOP,
             times.arrival?.let { if (setting.saysLocalTime && times.departure == null) NavigationCopy.localTime(it) else it } ?: estimated?.arrival,
             above = line, below, ring = line.color, isStation = true,
+            modifier = cursor.pin(setting.cursor?.total ?: (ride.intermediateStops.size + 1), centre),
             details = listOfNotNull(
                 ride.arrivalPlatform?.let(NavigationCopy::platform),
                 ride.arrivalExit?.let(TransitCopy::exit),
@@ -247,7 +254,7 @@ internal fun RideRows(
 }
 
 @Composable
-private fun RideOnTheWay(ride: TransitLegDetails, now: Instant, paint: LinePaint?, line: RailLine, setting: RideSetting, plan: TourPlan?) {
+private fun RideOnTheWay(ride: TransitLegDetails, now: Instant, paint: LinePaint?, line: RailLine, setting: RideSetting, plan: TourPlan?, cursor: RailCursor?) {
     val stops = ride.passedStops(now, setting.estimate)
     // The timeline is one item of a list, and that forgets what has been scrolled out of sight.
     var isOpen by rememberSaveable(ride.departureStop, ride.line, ride.arrivalStop, setting.isOnBoard) { mutableStateOf(setting.isOnBoard) }
@@ -281,7 +288,23 @@ private fun RideOnTheWay(ride: TransitLegDetails, now: Instant, paint: LinePaint
             if (setting.forecast != null) ride.hoursInWords()?.let { MutedLine(it) }
         }
     }
-    AnimatedVisibility(visible = isOpen) {
+    if (cursor != null) {
+        val here = setting.cursor?.stop ?: 0
+        val total = setting.cursor?.total
+        if (total != null && total != stops.size + 1) {
+            // A partial list has no trustworthy mapping between names and ordinals.
+            if (here in 1 until total) {
+                StopRow("已过 $here 站", null, line, line,
+                    modifier = cursor.pin(here, Space.s + (STOP_DOT * timelineScale() + Space.xs) / 2), ring = line.color)
+            } else RailRow(line, line, markDrop = 0.dp) { MutedLine("途经站资料不全") }
+            return
+        }
+        stops.forEachIndexed { i, stop ->
+            if (isOpen || setting.cursor?.onBoard == true && i + 1 in here..here + 1) {
+                PassedStopRow(stop, line, cursor.pin(i + 1, Space.s + PASSED_DOT * timelineScale() / 2))
+            }
+        }
+    } else AnimatedVisibility(visible = isOpen) {
         Column { stops.forEach { PassedStopRow(it, line) } }
     }
 }
@@ -348,12 +371,12 @@ private fun RideLength(ride: TransitLegDetails, durationSeconds: Double?, isOpen
 }
 
 @Composable
-private fun PassedStopRow(stop: PassedStop, line: RailLine) {
+private fun PassedStopRow(stop: PassedStop, line: RailLine, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
     val dot = PASSED_DOT * timelineScale()
     val drop = Space.s + dot / 2
     RailRow(
-        line, line, drop, Modifier.semantics(mergeDescendants = true) {},
+        line, line, drop, modifier.semantics(mergeDescendants = true) {},
         mark = { Box(Modifier.padding(top = Space.s).size(dot).background(c.surface, CircleShape).border(PASSED_RING, line.color, CircleShape)) },
     ) {
         Column(Modifier.padding(vertical = Space.xs)) {

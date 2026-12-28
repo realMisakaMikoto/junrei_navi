@@ -40,6 +40,19 @@ internal class RouteLine(geometry: List<GeoPoint>) {
 
     val lengthMeters: Double = alongs.lastOrNull() ?: 0.0
 
+    /** A point on this exact passage, measured along the line, also across the date line. */
+    fun pointAt(meters: Double): GeoPoint? {
+        if (!meters.isFinite() || meters !in 0.0..lengthMeters || points.isEmpty()) return null
+        val index = alongs.binarySearch(meters)
+        if (index >= 0) return points[index]
+        val next = -index - 1
+        val from = points[next - 1]
+        val to = points[next]
+        val k = (meters - alongs[next - 1]) / (alongs[next] - alongs[next - 1])
+        return GeoPoint(from.latitude + (to.latitude - from.latitude) * k,
+            (from.longitude + from.longitudeTo(to) * k).wrappedLongitude())
+    }
+
     /**
      * The place on the line nearest to [location]. A route may use a street twice; then the
      * passage nearest to [aroundMeters], where the user was before, wins unless it is clearly
@@ -56,6 +69,18 @@ internal class RouteLine(geometry: List<GeoPoint>) {
         val nearest = passages.minBy { it.costFrom(aroundMeters) }
         if (furthestMeters == null || nearest.alongMeters >= furthestMeters - STRAY_METERS) return nearest
         return passages.filter { it.isWayBackFrom(nearest, furthestMeters) }.minByOrNull { it.costFrom(aroundMeters) } ?: nearest
+    }
+
+    /** A line may cross the same stop twice. Only matches beyond the previous call count. */
+    fun firstPassage(location: GeoPoint, minimumMeters: Double): RoutePosition? {
+        var match: RoutePosition? = null
+        for (index in 0 until points.lastIndex) {
+            if (alongs[index + 1] < minimumMeters) continue
+            val here = onSegment(location, index)
+            if (here.alongMeters < minimumMeters) continue
+            if (match == null || here.offsetMeters < match.offsetMeters - 1.0) match = here
+        }
+        return match
     }
 
     private fun RoutePosition.costFrom(aroundMeters: Double?): Double {

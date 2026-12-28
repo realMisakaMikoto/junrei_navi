@@ -159,7 +159,12 @@ private fun JsonObject.hoursWarning(): BackendTransitNotice? = HOURS_WARNINGS[ge
 private fun JsonElement?.stopsBetween(time: (JsonObject) -> OffsetDateTime?): List<BackendTransitStop> {
     val stops = (this as? JsonArray)?.takeIf { it.size <= MAX_STOPS }.orEmpty().map { stop ->
         val name = stop.stopName() ?: return emptyList()
-        BackendTransitStop(name, scheduledArrivalTime = time(stop.requireObject())?.inWireForm())
+        val location = stop.requireObject()["location"].stringOrNull()
+        BackendTransitStop(
+            name = name,
+            scheduledArrivalTime = time(stop.requireObject())?.inWireForm(),
+            coordinate = location?.let { runCatching { cn.anitabi.navigator.core.geo.Gcj02.toWgs84(parseAmapPair(it)) }.getOrNull() },
+        )
     }
     return stops
 }

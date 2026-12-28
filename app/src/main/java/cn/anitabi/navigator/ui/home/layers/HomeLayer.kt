@@ -84,6 +84,7 @@ internal fun homeLayer(ctx: LayerContext) = LayerSlots(
 
 @Composable
 private fun HomeHeader(actions: HomeActions) {
+    val book = cn.anitabi.navigator.ui.journal.LocalBook.current
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
         SearchCapsule(HomeCopy.SEARCH_HINT, actions.onOpenSearch, Modifier.weight(1f).testTag(TestTags.HOME_SEARCH))
@@ -91,6 +92,7 @@ private fun HomeHeader(actions: HomeActions) {
         Box {
             IconAction(Icons.Rounded.MoreHoriz, CommonCopy.MORE, { menu = true }, Modifier.testTag(TestTags.HOME_MENU))
             InkMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                if (book != null) InkMenuItem("我的巡礼手帳", { menu = false; book.open(cn.anitabi.navigator.ui.journal.Page.Home()) })
                 InkMenuItem(HomeCopy.MENU_TRIPS, { menu = false; actions.onOpenTrips() }, icon = Icons.Rounded.Route)
                 InkMenuItem(HomeCopy.MENU_SETTINGS, { menu = false; actions.onSettings() }, icon = Icons.Rounded.Settings)
             }

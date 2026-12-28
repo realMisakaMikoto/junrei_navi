@@ -66,7 +66,18 @@ internal fun navigationNotification(context: Context, notice: NavigationNotice):
         // What it says holds until it changes, and "20 分钟前" beside it would make it look old.
         .setShowWhen(false)
         .setCategory(navigationNotificationCategory())
-    notice.opened?.let { builder.setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(notice.openedTitle).bigText(it)) }
+    notice.glance?.let { glance ->
+        builder.setRequestPromotedOngoing(true)
+            .setShortCriticalText(glance.chip)
+            .setContentTitle(glance.action)
+            .setContentText(notice.closed ?: glance.detail.takeIf(String::isNotEmpty))
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+    }
+    val opened = listOfNotNull(notice.glance?.detail?.takeIf { it.isNotBlank() }, notice.opened)
+        .flatMap { it.lines() }.distinct().joinToString("\n")
+    if (opened.isNotBlank()) {
+        builder.setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(notice.openedTitle).bigText(opened))
+    }
     if (notice.goOnLabel != null) {
         builder.addAction(0, notice.goOnLabel, servicePendingIntent(context, REQUEST_LEAVE_STOP, NavigationService.ACTION_LEAVE_STOP))
     }

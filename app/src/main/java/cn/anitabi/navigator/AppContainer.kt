@@ -132,6 +132,8 @@ class AppContainer internal constructor(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         trace = discoveryTrace,
     )
+    internal val offlineLibrary by lazy { cn.anitabi.navigator.data.offline.OfflineLibrary(appContext, discoveryRepository) }
+    internal val journal by lazy { cn.anitabi.navigator.data.journal.JournalStore(java.io.File(appContext.filesDir, "journal")) }
     val seriesLookup: SeriesLookup = seriesLookupOverride
         ?: SeriesRepository(BangumiSeriesSource(bangumiApi), FileSeriesCache(appContext.cacheDir))
     val pilgrimageRepository = PilgrimageRepository(

@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.util.Log
 import cn.anitabi.navigator.BuildConfig
+import cn.anitabi.navigator.data.offline.offlineLibrary
 import cn.anitabi.navigator.security.ApiKey
 import okhttp3.Dispatcher
 import okhttp3.Interceptor
@@ -52,7 +53,12 @@ internal object MapLibreRuntime {
             // It would write down the address of every request it drops, and so where the user looked.
             HttpRequestUtil.setLogEnabled(false)
             HttpRequestUtil.setOkHttpClient(
-                mapHttpClient(LocalTileServer.interceptor, MapboxTokenInterceptor { mapboxToken }, keepRequestingTiles(context)),
+                mapHttpClient(
+                    LocalTileServer.interceptor,
+                    context.offlineLibrary.maps.interceptor,
+                    MapboxTokenInterceptor { mapboxToken },
+                    keepRequestingTiles(context),
+                ),
             )
             ready = true
         }
@@ -74,15 +80,18 @@ internal object MapLibreRuntime {
         return hold
     }
 
-    /** The style JSON for the theme; without any token the base map stays empty and the app usable. */
-    fun styleJson(context: Context, dark: Boolean, ownToken: ApiKey?): String {
+    fun snapshotStyle(context: Context, dark: Boolean): String = styleJson(context, dark, mapboxToken, systemText = false)
+
+    /** Downloaded maps and builds without a token use the OpenMapTiles style, including in the floating window. */
+    fun styleJson(context: Context, dark: Boolean, ownToken: ApiKey?, systemText: Boolean = true): String {
         val token = ownToken ?: builtInToken
         mapboxToken = token
+        if (token == null || context.offlineLibrary.hasMaps()) return streetStyle(dark, systemText)
         val style = styles.getOrPut(dark) {
             val asset = if (dark) "map/style-dark.json" else "map/style-light.json"
             context.applicationContext.assets.open(asset).bufferedReader().use { it.readText() }
         }
-        return style.replace(TOKEN_QUERY, if (token == null) "?${MapboxTokenInterceptor.NO_TOKEN}" else "")
+        return style.replace(TOKEN_QUERY, "")
     }
 }
 

@@ -21,6 +21,8 @@ internal fun PlannerDraft.withPlaces(works: List<Anime>, shown: Anime, places: L
         selectedAnimes = works,
         displayAnime = shown,
         selectedPoints = places,
+        // Changing the set in the general map creates a separate route, not edits to a journal day.
+        schedule = schedule?.takeIf { hasPlaces(places) },
         manualOrderPointIds = order,
         startPointId = start,
         fixedEndPointId = end,

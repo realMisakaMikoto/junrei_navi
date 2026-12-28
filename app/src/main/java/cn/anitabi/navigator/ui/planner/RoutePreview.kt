@@ -138,6 +138,9 @@ internal fun RoutePreviewDetails(state: PlannerUiState, plan: TourPlan, actions:
             PlannerRouteError(state, actions.onUseExternalMap, actions.onOpenSettings, rowMotion().padding(vertical = Space.xs))
         }
         items(state.notices, key = { "preview:notice:$it" }) { Notice(it, rowMotion()) }
+        if (externalMap == null && plan.legs.isNotEmpty()) item(key = "preview:day") {
+            DayTotals(plan, rowMotion(), state.transitZoneId)
+        }
         item(key = "preview:summary") {
             when {
                 externalMap != null -> Notice(ExternalMapCopy.preview(externalMap), rowMotion())
@@ -160,6 +163,13 @@ internal fun RoutePreviewDetails(state: PlannerUiState, plan: TourPlan, actions:
             item(key = "preview:breakdown") { TransitBreakdown(plan) }
         }
         item(key = "preview:order") { SectionTitle(if (canReorder) PreviewCopy.ORDER else NavigationCopy.STOPS, rowMotion()) }
+        item(key = "preview:offline") {
+            cn.anitabi.navigator.ui.journal.LocalBook.current?.let { book ->
+                cn.anitabi.navigator.ui.design.TextAction("下载行程地图与参考图", {
+                    book.open(cn.anitabi.navigator.ui.journal.Page.Offline(book.resolve(plan), plan.schedule?.title ?: plan.anime.name))
+                }, Modifier.fillMaxWidth())
+            }
+        }
         if (state.isSavedTrip) {
             item(key = "preview:stops") { TripStopList(state.draftOrder, state.completedPointIds, state.savedTripEnds(), rowMotion()) }
         } else {

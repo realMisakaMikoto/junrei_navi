@@ -44,6 +44,7 @@ data class StoredTourV2(
     val isStartAStop: Boolean = false,
     /** See [NavigationProgress.isStartUnseen]. */
     val isStartUnseen: Boolean = false,
+    val schedule: DaySchedule? = null,
 ) {
     init {
         require(schemaVersion == SCHEMA_VERSION) { "Unsupported stored tour schema" }
@@ -90,6 +91,7 @@ data class StoredTourV2(
             transitRoutingPreference = transitRoutingPreference,
             transitTravelModes = transitTravelModes,
             dwellMinutes = dwellMinutes,
+            schedule = schedule,
             initialStart = start,
             state = navigationState,
             mapProvider = resolvedMapProvider,
@@ -153,6 +155,7 @@ data class StoredTourV2(
             transitRoutingPreference = plan.transitRoutingPreference,
             transitTravelModes = plan.transitTravelModes,
             dwellMinutes = plan.dwellMinutes,
+            schedule = plan.schedule,
             completedPointIds = progress?.completedPointIds.orEmpty(),
             activePointId = progress?.let { current ->
                 plan.legs.getOrNull(current.legIndex)?.destinationPointId

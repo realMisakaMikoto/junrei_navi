@@ -8,6 +8,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TourLeg
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.ui.planner.plainLine
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Space
@@ -30,15 +34,24 @@ internal fun TransitJourneyDetails(
     plan: TourPlan? = null,
     durationSeconds: Double? = null,
     forecast: (@Composable (inTimetable: Boolean) -> Unit)? = null,
+    current: NavigationRuntimeState? = null,
+    ahead: List<TourLeg> = emptyList(),
+    onConfirm: ((String, Int) -> Unit)? = null,
 ) {
+    val firstWalk = ahead.takeWhile { it.mode == TravelMode.WALK }
+    val lastWalk = ahead.dropWhile { !it.isRide() }.drop(1).takeWhile { it.mode == TravelMode.WALK }
+    val marker = current?.rideProgress?.takeIf { ride.isUnderWay && it.legIndex == current.progress?.legIndex }
     Column(modifier.fillMaxWidth().padding(vertical = Space.m)) {
         if (!ride.isUnderWay) {
             Text(NavigationCopy.NEXT_RIDE, color = LocalAppColors.current.inkMuted, style = MaterialTheme.typography.bodyMedium)
         }
+        if (firstWalk.isNotEmpty()) WalkTimeline(firstWalk, current)
         RideRows(
-            ride.details, now, paint, above = null, below = null,
+            ride.details, now, paint, above = if (firstWalk.isNotEmpty()) plainLine() else null,
+            below = if (lastWalk.isNotEmpty()) plainLine() else null,
             plan = plan,
             setting = RideSetting(
+                cursor = marker,
                 isOnBoard = ride.isUnderWay,
                 durationSeconds = durationSeconds,
                 forecast = forecast,
@@ -47,5 +60,9 @@ internal fun TransitJourneyDetails(
                 cancelledWords = NavigationCopy.CANCELLED.takeUnless { ride.isUnderWay },
             ),
         )
+        if (lastWalk.isNotEmpty()) WalkTimeline(lastWalk, null)
+        if (marker != null && current.rideKey != null && onConfirm != null) {
+            RideCorrection(ride.details, marker, current.rideKey, onConfirm)
+        }
     }
 }

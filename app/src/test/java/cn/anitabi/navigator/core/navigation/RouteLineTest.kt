@@ -10,6 +10,16 @@ import org.junit.Test
 class RouteLineTest {
     private val corner = RouteLine(listOf(GeoPoint(0.0, 0.0), GeoPoint(0.001, 0.0), GeoPoint(0.001, 0.001)))
 
+    @Test fun pointOfTheNextTurnIsLocatedAlongThePolyline() {
+        val halfway = requireNotNull(corner.pointAt(corner.lengthMeters / 2))
+        assertEquals(.001, halfway.latitude, 1e-8)
+        assertEquals(0.0, halfway.longitude, 1e-8)
+        assertNull(corner.pointAt(corner.lengthMeters + 1))
+        assertNull(RouteLine(emptyList()).pointAt(0.0))
+        val wrap = RouteLine(listOf(GeoPoint(0.0, 179.99), GeoPoint(0.0, -179.99)))
+        assertEquals(180.0, kotlin.math.abs(wrap.pointAt(wrap.lengthMeters * .5)!!.longitude), 1e-7)
+    }
+
     @Test
     fun `a position is found on the line with the way behind it and the way it goes there`() {
         val north = requireNotNull(corner.locate(GeoPoint(0.0005, 0.0001)))

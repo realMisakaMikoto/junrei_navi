@@ -150,6 +150,27 @@ class TourPlannerTest {
     }
 
     @Test
+    fun differentStaysShiftTheRightDeparturesAndDeadlines() = runBlocking {
+        val rules = cn.anitabi.navigator.core.model.DaySchedule(
+            "morning", "取景", "2026-07-29", "09:00", "Asia/Tokyo",
+            mapOf("near" to cn.anitabi.navigator.core.model.StopRule(25), "far" to cn.anitabi.navigator.core.model.StopRule(5)),
+        )
+        val request = TransitPlanRequest(
+            anime = anime, selectedPoints = listOf(point("near", 0.1), point("far", 0.2)),
+            start = GeoPoint(0.0, 0.0), endPolicy = EndPolicy.OPEN, timeMode = TransitTimeMode.DEPART_AT,
+            anchorTime = "2026-07-29T09:00:00+09:00", schedule = rules,
+        )
+        val transit = FakeTransitProvider()
+        val planner = TourPlanner(FakeRoadProvider(), transit)
+        val out = planner.planTransit(request)
+        assertEquals("2026-07-29T09:35:00+09:00", transit.queries[1].departureTime)
+        assertEquals(50 * 60.0, out.estimatedDurationSeconds, .1)
+        val back = planner.planTransit(request.copy(timeMode = TransitTimeMode.ARRIVE_BY, anchorTime = "2026-07-29T10:00:00+09:00"))
+        assertEquals("2026-07-29T09:25:00+09:00", transit.queries.last().arrivalTime)
+        assertEquals("2026-07-29T09:15:00+09:00", back.departureTime)
+    }
+
+    @Test
     fun `transit travel modes forward through planning rebuild and replan`() = runBlocking {
         val transit = FakeTransitProvider()
         val planner = TourPlanner(FakeRoadProvider(), transit)

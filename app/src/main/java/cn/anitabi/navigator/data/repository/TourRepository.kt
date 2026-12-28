@@ -156,7 +156,9 @@ class TourRepository(
     private suspend fun unstartedTripOfSamePlaces(plan: TourPlan): String? {
         val places = placeIdsOf(plan.anime, plan.selectedPoints)
         return (listOf(plan.id) + dao.getIdsMostRecentFirst()).firstOrNull { id ->
-            unstartedTrip(id)?.let { placeIdsOf(it.displayAnime, it.selectedPoints) } == places
+            unstartedTrip(id)?.let { stored ->
+                stored.schedule?.dayId == plan.schedule?.dayId && placeIdsOf(stored.displayAnime, stored.selectedPoints) == places
+            } == true
         }
     }
 
@@ -233,6 +235,8 @@ class TourRepository(
         expectedProgress: NavigationProgress,
         updatedPlan: TourPlan,
         updatedProgress: NavigationProgress,
+        /** Called while other route writers are held. A rejected journal edit restores the old route. */
+        saveDay: (suspend () -> Boolean)? = null,
     ): Boolean = writeAtomically {
         require(expectedPlan.id == updatedPlan.id && expectedProgress.tourId == updatedPlan.id)
         require(updatedProgress.tourId == updatedPlan.id)
@@ -261,7 +265,7 @@ class TourRepository(
         val progressStampAfter = runtimeProgress.value
         val isStillThere = progressStampAfter == progressStampBefore ||
             progressStampAfter?.tourId == updatedPlan.id && expectedPlan.stageOf(progressStampAfter.progress) == expectedStage
-        if (!isStillThere) {
+        if (!isStillThere || saveDay != null && !runCatching { saveDay() }.getOrDefault(false)) {
             val latestProgress = progressStampAfter
                 ?.takeIf { it.tourId == updatedPlan.id }
                 ?.progress
@@ -410,6 +414,30 @@ class TourRepository(
     }
 
     suspend fun getSavedTours(): List<SavedTour> = getSavedTrips().records.map(TripRecord::tour)
+
+    /** Only new identities are accepted. None of these rows may replace a local or active trip. */
+    internal suspend fun restoreCopies(
+        copies: List<Pair<StoredTourV2, Long>>,
+        attach: suspend () -> Boolean,
+    ) = writeAtomically {
+        val inserted = mutableListOf<String>()
+        try {
+            for ((stored, at) in copies) {
+                check(dao.get(stored.id) == null)
+                dao.upsert(TourPlanEntity(
+                    id = stored.id, storedTourJson = json.encodeToString(StoredTourV2.serializer(), stored),
+                    legacyPlanJson = null, legacyProgressJson = null, migrationError = null, routeNeedsRefresh = true,
+                    updatedAtEpochMillis = at,
+                ))
+                inserted += stored.id
+            }
+            check(attach())
+            wroteDuringOperation = inserted.isNotEmpty()
+        } catch (failure: Throwable) {
+            inserted.forEach { dao.delete(it) }
+            throw failure
+        }
+    }
 
     suspend fun getMostRecentInStates(states: Set<NavigationState>): SavedTour? = readMany { findMostRecentInStates(states) }
 

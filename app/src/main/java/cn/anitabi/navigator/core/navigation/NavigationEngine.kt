@@ -289,7 +289,7 @@ class NavigationEngine(
                     progress.copy(
                         state = NavigationState.DWELLING,
                         completedPointIds = progress.completedPointIds + pointId,
-                        dwellingUntilEpochMillis = nowEpochMillis + plan.dwellMinutes * 60_000L,
+                        dwellingUntilEpochMillis = nowEpochMillis + plan.stayAt(pointId) * 60_000L,
                         isStartUnseen = false,
                     )
                 }
@@ -529,6 +529,12 @@ class NavigationEngine(
 
     /** What is known of the user and [rideAhead]; what was known of the ride before it says nothing any more. */
     private fun watchOfRideAhead(): WatchedRide? = watchedRide?.takeIf { it.legIndex == rideAhead() }
+
+    internal fun confirmCurrentRide(nowEpochMillis: Long) {
+        if (progress.state != NavigationState.NAVIGATING || progress.isPaused || currentLeg()?.transit == null) return
+        val confirmed = (watchOfRideUnderWay() ?: StationWatch()).confirmed(nowEpochMillis)
+        watchedRide = WatchedRide(progress.legIndex, confirmed)
+    }
 
     /** Follows the user around the station of [rideAhead], also during a stay beside it. True when this [fix] puts them on the ride. */
     private fun watchRideAhead(fix: ShownFix, isPrecise: Boolean, nowEpochMillis: Long): Boolean {

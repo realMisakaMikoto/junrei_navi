@@ -128,6 +128,7 @@ data class RideStop(
     val scheduledArrivalTime: String? = null,
     val scheduledDepartureTime: String? = null,
     val platform: String? = null,
+    val coordinate: GeoPoint? = null,
 )
 
 /** Trips of v0.2.0 and before were stored with the names of the stops alone. */
@@ -217,7 +218,10 @@ data class TourPlan(
     val externalMap: ExternalMapApp? = null,
     /** The user put the places in this order, so nothing sorts those that are left once more. */
     val isOrderByHand: Boolean = false,
-)
+    val schedule: DaySchedule? = null,
+) {
+    fun stayAt(pointId: String?): Int = schedule?.stay(pointId, dwellMinutes) ?: dwellMinutes
+}
 
 @Serializable
 data class NavigationProgress(
