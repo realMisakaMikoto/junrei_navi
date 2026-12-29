@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { Readable } from 'node:stream';
-import { render, replaceValue, readBody } from './site.mjs';
+import { render, replaceValue, readBody, releasePage } from './site.mjs';
 
 const read = (name) => readFile(new URL(name, import.meta.url), 'utf8');
 
@@ -65,4 +66,24 @@ test('download links match the Android version and every local image exists', as
     assert.ok(data.length > 0, src);
     if (src.endsWith('.webp')) assert.equal(data.toString('ascii', 8, 12), 'WEBP', src);
   }
+});
+
+
+test('published styles and screenshots follow their contents even with a warm cache', async () => {
+  const html = await releasePage();
+  const style = await read('src/style.css');
+  const assets = [...html.matchAll(/\b(?:href|src|srcset)="((?:style\.css|sock\.svg|images\/[^"?]+\.webp))([^"]*)"/g)];
+  assert.ok(assets.some(([, path]) => path === 'style.css'));
+  assert.ok(assets.some(([, path]) => path === 'images/route.webp'));
+  assert.ok(assets.some(([, path]) => path === 'images/timeline.webp'));
+  for (const [, path, suffix] of assets) {
+    const bytes = await readFile(new URL('src/' + path, import.meta.url));
+    assert.equal(suffix, '?v=' + createHash('sha256').update(bytes).digest('hex').slice(0, 12), path);
+  }
+  for (const line of ['jy', 'kk', 'js']) {
+    assert.ok(html.includes('<b class="' + line + '">'));
+    assert.ok(style.includes('.' + line + ' { background:'));
+  }
+  const content = JSON.parse(await read('content.json'));
+  assert.equal(html.replace(/\?v=[0-9a-f]{12}(?=")/g, ''), render(await read('src/index.html'), content));
 });

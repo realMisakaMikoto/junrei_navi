@@ -2,6 +2,7 @@
 //   node site.mjs build   write dist/
 //   node site.mjs edit    open http://localhost:4173, click a sentence, change it
 import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { dirname, extname, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -56,8 +57,21 @@ async function readPage(options) {
   return render(template, JSON.parse(content), options);
 }
 
-async function build() {
+/** Returning visitors can still have the previous release's stylesheet and screenshots. */
+export async function releasePage() {
   const page = await readPage();
+  const asset = /\b(?:href|src|srcset)="(style\.css|sock\.svg|images\/[\w.-]+\.webp)"/g;
+  const paths = new Set([...page.matchAll(asset)].map((match) => match[1]));
+  const versions = new Map();
+  for (const path of paths) {
+    const bytes = await readFile(join(SRC, path));
+    versions.set(path, createHash('sha256').update(bytes).digest('hex').slice(0, 12));
+  }
+  return page.replace(asset, (attribute, path) => attribute.slice(0, -1) + '?v=' + versions.get(path) + '"');
+}
+
+async function build() {
+  const page = await releasePage();
   await rm(DIST, { recursive: true, force: true });
   await mkdir(join(DIST, 'fonts'), { recursive: true });
   await cp(SRC, DIST, { recursive: true });
