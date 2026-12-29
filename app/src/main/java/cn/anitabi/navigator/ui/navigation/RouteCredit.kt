@@ -31,8 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.TourPlan
-import cn.anitabi.navigator.core.model.isWalkedTransit
-import cn.anitabi.navigator.core.model.routeProvider
+import cn.anitabi.navigator.core.model.routeProviders
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SettingsCopy
@@ -56,10 +55,7 @@ internal data class RouteCredit(val text: String, val url: String? = null)
  */
 internal fun routeCredits(plan: TourPlan): List<RouteCredit> {
     plan.externalMap?.let { return listOf(RouteCredit(ExternalMapCopy.plannedBy(it))) }
-    if (plan.isWalkedTransit) return creditsOf(plan.routeProvider)
-    val planners = plan.legs.filter { it.from != it.to }.mapTo(mutableSetOf()) { it.provider }
-    if (planners.isEmpty()) return creditsOf(plan.mapProvider)
-    return planners.sortedByDescending { it == plan.mapProvider }.flatMap(::creditsOf)
+    return plan.legs.routeProviders(plan.mapProvider).flatMap(::creditsOf)
 }
 
 private fun creditsOf(provider: MapProvider): List<RouteCredit> = when (provider) {

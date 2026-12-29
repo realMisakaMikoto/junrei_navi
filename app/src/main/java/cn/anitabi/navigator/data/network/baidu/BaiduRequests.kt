@@ -4,6 +4,7 @@ import cn.anitabi.navigator.core.geo.BaiduMeters
 import cn.anitabi.navigator.core.geo.Bd09
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.data.network.web.MapFailure
 import cn.anitabi.navigator.data.network.web.changed
 import cn.anitabi.navigator.data.network.web.int
@@ -65,6 +66,10 @@ internal fun baiduSearch(query: String) =
     "$BASE&qt=s&c=0&pn=0&rn=8&ie=utf-8".toHttpUrl().newBuilder().addQueryParameter("wd", query).build()
 
 private fun BaiduMeters.formatted() = "${Math.round(x)},${Math.round(y)}"
+
+/** Some distinct camera positions round to the very same sn/en. Keep both visits, with no trip between them. */
+internal fun sameBaiduStop(from: GeoPoint, to: GeoPoint): Boolean =
+    TourOptimizer.haversineMeters(from, to) < 1.0 && Bd09.project(from).formatted() == Bd09.project(to).formatted()
 
 internal fun baiduRoute(
     mode: TravelMode,

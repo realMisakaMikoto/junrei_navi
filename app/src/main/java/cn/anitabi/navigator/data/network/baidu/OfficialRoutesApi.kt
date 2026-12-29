@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.data.network.baidu
 
+import cn.anitabi.navigator.core.model.AmapReason
 import cn.anitabi.navigator.core.model.CoordinateSystem
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
@@ -9,6 +10,7 @@ import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.mapProvider
 import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.data.network.backend.BackendRouteLeg
 import cn.anitabi.navigator.data.network.backend.BackendRouteResponse
 import cn.anitabi.navigator.data.network.backend.RoutesApi
 import cn.anitabi.navigator.data.network.web.MapFailure
@@ -31,6 +33,21 @@ private const val ROAD_MILLIS = 8_000L
 private const val LONG_ROAD_MILLIS = 12_000L
 private const val AMAP_MILLIS = 8_000L
 private const val MAX_ROUTE_MILLIS = SHORT_WALK_MILLIS + TRANSIT_MILLIS + AMAP_MILLIS
+
+private fun MapFailure.amapReason(): AmapReason = when (kind) {
+    MapFailure.Kind.CHECK -> throw StopBaidu()
+    MapFailure.Kind.REFUSED -> AmapReason.REFUSED
+    MapFailure.Kind.NO_ROUTE -> AmapReason.NO_ROUTE
+    MapFailure.Kind.CHANGED -> AmapReason.INVALID_ROUTE
+    MapFailure.Kind.PAUSED -> if (detail == MapFailure.Detail.DAILY_LIMIT) AmapReason.DAILY_LIMIT else AmapReason.COOLDOWN
+    MapFailure.Kind.UNAVAILABLE -> when (detail) {
+        MapFailure.Detail.TIMEOUT -> AmapReason.TIMEOUT
+        MapFailure.Detail.CONNECTION -> AmapReason.CONNECTION
+        else -> AmapReason.UNAVAILABLE
+    }
+}
+
+private class RoadBatchFailed(val reasons: List<AmapReason>) : Exception()
 
 /** Only the official service participates. Matrix, Google and Japanese transit stay on the project API. */
 internal class OfficialRoutesApi(
@@ -85,7 +102,8 @@ internal class OfficialRoutesApi(
                 BaiduTask.route(mode, locations.first(), locations.last(), navigation != null),
                 transport, limit, verification, { current() && enabled() },
             )
-            suspend fun amap(): BackendRouteResponse {
+            fun all(reason: AmapReason) = List(locations.size - 1) { reason }
+            suspend fun amap(reasons: List<AmapReason>): BackendRouteResponse {
                 currentCoroutineContext().ensureActive()
                 if (!current()) throw StopBaidu()
                 if (regionVersion() != version) throw ApiException.RegionDataOutdated()
@@ -94,15 +112,18 @@ internal class OfficialRoutesApi(
                     server.route(
                         mode, locations, departureTime, arrivalTime, transitRoutingPreference, transitTravelModes,
                         MapProvider.AMAP, CoordinateSystem.WGS84, walkFallbackProvider = null,
-                    ).also { if (!current()) throw StopBaidu() }
+                    ).also { if (!current()) throw StopBaidu() }.copy(amapReasons = reasons)
                 } ?: throw ApiException.UpstreamUnavailable()
             }
-            if (!enabled() || transitRoutingPreference != TransitRoutingPreference.RECOMMENDED) {
-                return@withContext amap()
+            when (transitRoutingPreference) {
+                TransitRoutingPreference.LESS_WALKING -> return@withContext amap(all(AmapReason.LESS_WALKING))
+                TransitRoutingPreference.FEWER_TRANSFERS -> return@withContext amap(all(AmapReason.FEWER_TRANSFERS))
+                TransitRoutingPreference.RECOMMENDED -> Unit
             }
+            if (!enabled()) return@withContext amap(all(AmapReason.DISABLED))
             val shortHop = transit && walkFallbackProvider == MapProvider.AMAP && pathLength(locations) <= 400.0
             var walk: BackendRouteResponse? = null
-            try {
+            val reasons = try {
                 if (shortHop) {
                     session.budget = SHORT_WALK_MILLIS
                     walk = try {
@@ -111,7 +132,10 @@ internal class OfficialRoutesApi(
                         if (e.kind == MapFailure.Kind.PAUSED || e.kind == MapFailure.Kind.REFUSED) throw e
                         null
                     }
-                    if (walk != null && walk.distanceMeters <= 600) return@withContext walk
+                    if (walk != null && walk.distanceMeters <= 600) {
+                        session.checkActive()
+                        return@withContext walk
+                    }
                 }
                 val answer = if (transit) {
                     session.budget = session.elapsed() + TRANSIT_MILLIS
@@ -126,14 +150,16 @@ internal class OfficialRoutesApi(
                 session.checkActive()
                 return@withContext answer
             } catch (_: ChoseAmap) {
-                // Switching from a verification prompt always requires an explicit choice.
-            } catch (e: MapFailure) {
-                if (e.kind == MapFailure.Kind.CHECK) throw StopBaidu()
+                all(AmapReason.USER_CHOICE)
+            } catch (failure: RoadBatchFailed) {
+                failure.reasons
+            } catch (failure: MapFailure) {
+                all(failure.amapReason())
             } catch (_: IllegalArgumentException) {
-                // Provider data could not be normalized. Inputs were checked before asking the source.
+                all(AmapReason.INVALID_ROUTE)
             }
             try {
-                amap()
+                amap(reasons)
             } catch (noRide: ApiException.NoRoute) {
                 // TourPlanner handles the remaining case, asking for a walk only after NO_ROUTE.
                 walk ?: throw noRide
@@ -157,6 +183,9 @@ internal class OfficialRoutesApi(
                 batch.map { (from, to) ->
                     async {
                         try {
+                            if (sameBaiduStop(from, to)) {
+                                return@async Result.success(BaiduLeg(BackendRouteLeg(0.0, 0.0), emptyList()))
+                            }
                             val url = baiduRoute(mode, from, to, departure)
                             Result.success(roadLeg(session.get(url), mode, MAX_POINTS / pairs.size))
                         } catch (failure: MapFailure) {
@@ -166,6 +195,13 @@ internal class OfficialRoutesApi(
                         }
                     }
                 }.awaitAll()
+            }
+            if (pairs.size > 1 && answers.any { it.isFailure }) {
+                // A road request switches as a whole. Name just the failed pair(s) as the cause.
+                throw RoadBatchFailed(List(pairs.size) { index ->
+                    val failure = answers.getOrNull(index - legs.size)?.exceptionOrNull() as? MapFailure
+                    failure?.amapReason() ?: AmapReason.SAME_REQUEST
+                })
             }
             answers.forEach { legs.add(it.getOrThrow()) }
         }

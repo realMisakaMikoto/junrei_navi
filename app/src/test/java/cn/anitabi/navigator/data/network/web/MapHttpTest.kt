@@ -64,6 +64,7 @@ class MapHttpTest {
         val client = MapHttp(agent, url.host, 144, true, builder)
         val failure = runCatching { client.get(url) }.exceptionOrNull() as MapFailure
         assertTrue(failure.transientConnection)
+        assertEquals(MapFailure.Detail.CONNECTION, failure.detail)
         assertFalse(failure.toString().contains("private-word"))
         assertNull(failure.cause)
         for (code in listOf(403, 429, 502)) {
@@ -97,6 +98,7 @@ class MapHttpTest {
         val limit = MapLimit(10, 20)
         val timeout = runCatching { limit.run(10) { delay(500); "late" } }.exceptionOrNull()
         assertEquals(MapFailure.Kind.UNAVAILABLE, (timeout as MapFailure).kind)
+        assertEquals(MapFailure.Detail.TIMEOUT, timeout.detail)
         val cancelled = runCatching { limit.run(500) { throw CancellationException() } }.exceptionOrNull()
         assertTrue(cancelled is CancellationException)
     }

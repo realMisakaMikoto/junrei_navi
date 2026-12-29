@@ -1,5 +1,7 @@
 package cn.anitabi.navigator.ui.copy
 
+import cn.anitabi.navigator.core.model.AmapReason
+
 /** Planner, its option layers and the route preview. */
 object PlannerCopy {
     const val TITLE = "规划路线"
@@ -67,6 +69,25 @@ object PlannerCopy {
 }
 
 object PreviewCopy {
+    fun amapCount(count: Int) = "有 $count 段路线使用了高德地图"
+    fun showAmapSections(count: Int) = "查看全部 $count 段"
+    const val AMAP_DETAILS = "查看高德路段和原因"
+    fun amapReason(reason: AmapReason) = when (reason) {
+        AmapReason.NO_ROUTE -> "百度没有找到这段路线"
+        AmapReason.TIMEOUT -> "百度路线查询超时"
+        AmapReason.CONNECTION -> "未能连接百度或连接中断"
+        AmapReason.UNAVAILABLE -> "百度路线服务暂时不可用"
+        AmapReason.INVALID_ROUTE -> "百度返回的路线数据无法使用"
+        AmapReason.REFUSED -> "百度拒绝了这次查询"
+        AmapReason.COOLDOWN -> "此前查询受限或连续失败，百度查询暂时停用"
+        AmapReason.DAILY_LIMIT -> "本机已达到百度路线的每日查询上限"
+        AmapReason.USER_CHOICE -> "你在百度验证时选择了高德"
+        AmapReason.DISABLED -> "当前未启用百度路线服务"
+        AmapReason.LESS_WALKING -> "所选的「少步行」由高德提供"
+        AmapReason.FEWER_TRANSFERS -> "所选的「少换乘」由高德提供"
+        AmapReason.SAME_REQUEST -> "与其他路段一起查询，整组改用高德"
+    }
+
     /** Shown for a transit trip without a ride in it, which is never passed off as transit. */
     const val WALKED_TRANSIT = "这些地点离得很近，不用坐车，全程步行"
     const val ORDER = "调整顺序"

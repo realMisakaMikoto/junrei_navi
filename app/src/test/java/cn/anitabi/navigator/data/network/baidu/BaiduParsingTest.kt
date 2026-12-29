@@ -19,6 +19,28 @@ class BaiduParsingTest {
     private val start = GeoPoint(39.9042, 116.4074)
     private val end = GeoPoint(39.905, 116.42)
 
+    @Test fun onlySubMetrePairsThatMatchBothBaiduRequestCoordinatesAreStationary() {
+        val centers = listOf(
+            GeoPoint(39.9042, 116.4074), GeoPoint(23.1291, 113.2644), GeoPoint(30.5728, 104.0668),
+            GeoPoint(45.7569, 126.6424), GeoPoint(22.5431, 114.0579), GeoPoint(43.8256, 87.6168),
+        )
+        for (from in centers) {
+            var stationary = 0
+            var separate = 0
+            for (x in -9..9) for (y in -9..9) {
+                if (x == 0 && y == 0) continue
+                val to = GeoPoint(from.latitude + y * 1e-6, from.longitude + x * 1e-6)
+                val url = baiduRoute(TravelMode.WALK, from, to, Instant.EPOCH)
+                val same = url.queryParameter("sn")!!.replace("起点", "") == url.queryParameter("en")!!.replace("终点", "")
+                val close = TourOptimizer.haversineMeters(from, to) < 1.0
+                assertEquals(same && close, sameBaiduStop(from, to))
+                if (same && close) stationary++
+                if (!same && close) separate++
+            }
+            assertTrue(stationary > 0 && separate > 0)
+        }
+    }
+
     @Test fun projectionAndAllFourRequestModes() {
         val points = listOf(start, GeoPoint(31.2304, 121.4737), GeoPoint(23.12, 113.26), GeoPoint(45.76, 126.6))
         for (p in points) assertTrue(TourOptimizer.haversineMeters(p, Bd09.unproject(Bd09.project(p))) < 0.5)

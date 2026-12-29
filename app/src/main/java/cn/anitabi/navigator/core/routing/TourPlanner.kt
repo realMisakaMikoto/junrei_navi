@@ -95,22 +95,23 @@ class TourPlanner(
         val routeCoordinates = buildRouteCoordinates(request.start, orderedStops, request.endPolicy)
         val route = roadDirections(request.mode, routeCoordinates, routingContext,
             combineCoincident = request.manualOrigin || request.schedule != null)
+        val legs = route.toTourLegs(
+            points = routeCoordinates,
+            mode = request.mode,
+            destinationPointIds = orderedStops.map { it.id } +
+                if (request.endPolicy == EndPolicy.RETURN_TO_START) listOf(null) else emptyList(),
+        )
         return TourPlan(
             id = UUID.randomUUID().toString(),
             anime = request.anime,
             selectedPoints = request.selectedPoints,
             orderedPoints = orderedPoints,
-            legs = route.toTourLegs(
-                points = routeCoordinates,
-                mode = request.mode,
-                destinationPointIds = orderedStops.map { it.id } +
-                    if (request.endPolicy == EndPolicy.RETURN_TO_START) listOf(null) else emptyList(),
-            ),
+            legs = legs,
             mode = request.mode,
             objective = request.objective,
             endPolicy = request.endPolicy,
             estimatedDurationSeconds = route.segments.sumOf { it.durationSeconds },
-            attribution = route.segments.map { it.provider }.routeAttribution(routingContext.provider),
+            attribution = legs.routeAttribution(routingContext.provider),
             dwellMinutes = request.dwellMinutes,
             schedule = request.schedule,
             initialStart = request.start,
@@ -192,7 +193,7 @@ class TourPlanner(
                 finalDwellMinutes = if (request.endPolicy == EndPolicy.RETURN_TO_START) 0 else
                     request.schedule?.stay(orderedStops.lastOrNull()?.id, request.dwellMinutes) ?: request.dwellMinutes,
             ),
-            attribution = itinerary.legs.map(TourLeg::provider).routeAttribution(routingContext.provider),
+            attribution = itinerary.legs.routeAttribution(routingContext.provider),
             departureTime = itinerary.departureTime,
             arrivalTime = itinerary.arrivalTime,
             transitTimeMode = request.timeMode,
@@ -270,7 +271,7 @@ class TourPlanner(
                 legs = returnLegs,
                 estimatedDurationSeconds = returnItinerary?.estimatedDurationSeconds() ?:
                     returnLegs.sumOf(TourLeg::durationSeconds),
-                attribution = returnLegs.map(TourLeg::provider).routeAttribution(routingContext.provider),
+                attribution = returnLegs.routeAttribution(routingContext.provider),
                 departureTime = returnItinerary?.departureTime ?: plan.departureTime,
                 arrivalTime = returnItinerary?.arrivalTime ?: plan.arrivalTime,
                 transitTimeMode = if (plan.mode == TravelMode.TRANSIT) TransitTimeMode.NOW else plan.transitTimeMode,
@@ -335,7 +336,7 @@ class TourPlanner(
             estimatedDurationSeconds = transitItinerary?.estimatedDurationSeconds(
                 finalDwellMinutes = if (plan.endPolicy == EndPolicy.RETURN_TO_START) 0 else plan.stayAt(orderedRemaining.lastOrNull()?.id),
             ) ?: legs.sumOf(TourLeg::durationSeconds),
-            attribution = legs.map(TourLeg::provider).routeAttribution(routingContext.provider),
+            attribution = legs.routeAttribution(routingContext.provider),
             departureTime = transitItinerary?.departureTime ?: plan.departureTime,
             arrivalTime = transitItinerary?.arrivalTime ?: plan.arrivalTime,
             transitTimeMode = if (plan.mode == TravelMode.TRANSIT) TransitTimeMode.NOW else plan.transitTimeMode,
@@ -395,7 +396,7 @@ class TourPlanner(
             estimatedDurationSeconds = transitItinerary?.estimatedDurationSeconds(
                 finalDwellMinutes = if (plan.endPolicy == EndPolicy.RETURN_TO_START) 0 else plan.stayAt(visits.lastOrNull()?.id),
             ) ?: legs.sumOf(TourLeg::durationSeconds),
-            attribution = legs.map(TourLeg::provider).routeAttribution(routingContext.provider),
+            attribution = legs.routeAttribution(routingContext.provider),
             departureTime = transitItinerary?.departureTime ?: plan.departureTime,
             arrivalTime = transitItinerary?.arrivalTime ?: plan.arrivalTime,
             mapProvider = routingContext.provider,
@@ -780,6 +781,7 @@ class TourPlanner(
                     durationSeconds = segment.durationSeconds,
                     source = segment.provider.routeSource(),
                     provider = segment.provider,
+                    amapReason = segment.amapReason,
                     coordinateSystem = segment.coordinateSystem,
                     destinationPointId = destinationPointIds.getOrNull(index),
                 )
