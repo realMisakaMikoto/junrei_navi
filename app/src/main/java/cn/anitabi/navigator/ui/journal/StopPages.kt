@@ -44,7 +44,7 @@ internal fun PinPage(book: Book, journal: Journal, page: Page.Pin) {
     }
     val coordinate = remember(location) { coordinates(location) }
     val stable = hasSettledOn(advanced)
-    val anchor = journal.journey(day.id)?.pickCenter(day) ?: book.here ?: book.at
+    val anchor = rememberLookupCenter(journal.journey(day.id)?.pickCenter(day) ?: book.here ?: book.at, coordinate)
     val state by book.discovery.state.collectAsState()
     val points = state.data.snapshot
     val close by produceState<List<Scene>>(emptyList(), points, coordinate) {
@@ -59,7 +59,7 @@ internal fun PinPage(book: Book, journal: Journal, page: Page.Pin) {
     BookList {
         item {
             PaperField("地点名称或地址", name, { name = it }, if (page.role == Placement.STATION) "例如 桑名站" else "例如 街道门牌号或集合地点")
-            WebPlaceSearch(book.app.placeSearch, name, coordinate ?: anchor, "选用这个地点") { site ->
+            WebPlaceSearch(book.app.placeSearch, name, anchor, "选用这个地点") { site ->
                 name = site.name
                 location = site.point.coordinate.numbers()
                 advanced = false
@@ -98,7 +98,7 @@ internal fun PinPage(book: Book, journal: Journal, page: Page.Pin) {
                     location = first.point.coordinate.numbers()
                 }, subtitle = first.name)
             }
-            Destinations(book, name, coordinate ?: anchor, page.role == Placement.STATION) { place ->
+            Destinations(book, name, anchor, page.role == Placement.STATION) { place ->
                 name = place.label
                 location = place.coordinate.numbers()
                 advanced = false

@@ -114,8 +114,9 @@ internal fun WebPlaceSearch(search: PlaceLookup, query: String, near: GeoPoint?,
             }
         }
         source?.let { provider ->
-            if (!loading) TextAction("在${provider.title}中打开", { open(provider) }, Modifier.fillMaxWidth())
+            if (!loading) TextAction("在 ${provider.title} 中打开", { open(provider) }, Modifier.fillMaxWidth())
         }
+        Spacer(Modifier.height(Space.s))
         selected?.let { place ->
             ConfirmPlace(place, requireNotNull(source), use, { selected = null }) { site ->
                 selected = null

@@ -1,5 +1,7 @@
 package cn.anitabi.navigator.ui.copy
 
+import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.routing.TRANSITOUS_ATTRIBUTION
 import java.util.Locale
 
@@ -43,12 +45,20 @@ object NavigationCopy {
     const val RECOVER_TITLE = "上次的导航还没结束"
     const val FINISHED = "全部地点都到了"
 
-    fun finished(plan: cn.anitabi.navigator.core.model.TourPlan, progress: cn.anitabi.navigator.core.model.NavigationProgress): String {
-        val schedule = plan.schedule ?: return FINISHED
-        if (schedule.movedCount == 0 && schedule.skippedCount == 0) return FINISHED
+    const val DAY_ENDED = "今天结束"
+
+    fun completionCounts(plan: TourPlan, progress: NavigationProgress): List<String> {
+        val schedule = plan.schedule ?: return emptyList()
+        if (schedule.movedCount == 0 && schedule.skippedCount == 0) return emptyList()
         val reached = progress.completedPointIds.count { schedule.rules[it]?.visitId?.isNotEmpty() == true }
-        return "今天结束 · 已到 $reached 个 · 改期 ${schedule.movedCount} 个 · 跳过 ${schedule.skippedCount} 个"
+        return listOf("已到 $reached 个", "改期 ${schedule.movedCount} 个", "跳过 ${schedule.skippedCount} 个")
     }
+
+    fun finished(plan: TourPlan, progress: NavigationProgress): String {
+        val counts = completionCounts(plan, progress)
+        return if (counts.isEmpty()) FINISHED else counts.joinToString(" · ", prefix = "$DAY_ENDED · ")
+    }
+
     const val ENDED = "这次巡礼已结束"
     const val BACK_TO_START = "回到起点"
     const val NONE = "没有进行中的导航"

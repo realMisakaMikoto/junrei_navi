@@ -15,6 +15,7 @@ import cn.anitabi.navigator.ui.design.*
 import cn.anitabi.navigator.ui.navigation.rememberNow
 import cn.anitabi.navigator.ui.planner.clockAt
 import cn.anitabi.navigator.ui.planner.minutesText
+import cn.anitabi.navigator.ui.planner.spareTimeText
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.abs
@@ -29,7 +30,7 @@ private fun returnLine(plan: TourPlan, time: Instant?): String {
     val margin = when {
         left < 0 -> "晚 ${abs(left).minutesText()}"
         left == 0L -> "刚好赶上"
-        else -> "提前 ${left.minutesText()}"
+        else -> "提前 ${left.spareTimeText()}"
     }
     return "预计 ${time.clockAt(zone)} 回站 · 最晚 ${by.clockAt(zone)} · $margin"
 }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.data.network.backend.*
 import cn.anitabi.navigator.ui.letButtonsSettle
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
@@ -13,6 +14,20 @@ import org.junit.Test
 
 class PlaceSearchInstrumentedTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun anUpdatingGpsFixDoesNotClearTheResultListWhileScrolling() {
+        val first = GeoPoint(35.0, 139.0)
+        val fix = mutableStateOf(first)
+        val pin = mutableStateOf<GeoPoint?>(null)
+        var center: GeoPoint? = null
+        compose.setContent { center = rememberLookupCenter(fix.value, pin.value) }
+        compose.runOnIdle { fix.value = GeoPoint(35.00001, 139.00002) }
+        compose.runOnIdle {
+            assertEquals(first, center)
+            pin.value = GeoPoint(35.2, 139.2)
+        }
+        compose.runOnIdle { assertEquals(pin.value, center) }
+    }
 
     @Test fun aCheckKeepsTheAddressAndChangingSourceRequiresAnExplicitTap() {
         val term = mutableStateOf("测试街 1 号")

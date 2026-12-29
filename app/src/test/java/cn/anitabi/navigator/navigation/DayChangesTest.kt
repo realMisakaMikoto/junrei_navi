@@ -57,6 +57,8 @@ class DayChangesTest {
         assertTrue(runCatching { planChange(walking, journal, choice, planner, beforeMidnight.plusSeconds(10)) }.isFailure)
         val summary = cn.anitabi.navigator.ui.copy.NavigationCopy.finished(preview.plan, going.copy(completedPointIds = setOf(ids[1])))
         assertEquals("今天结束 · 已到 1 个 · 改期 1 个 · 跳过 1 个", summary)
+        assertEquals(listOf("已到 1 个", "改期 1 个", "跳过 1 个"),
+            cn.anitabi.navigator.ui.copy.NavigationCopy.completionCounts(preview.plan, going.copy(completedPointIds = setOf(ids[1]))))
     }
 
     @Test fun timeToStationUsesTheCurrentLegAndOnlyUnspentTime() {

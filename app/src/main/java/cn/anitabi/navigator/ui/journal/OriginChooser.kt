@@ -37,6 +37,7 @@ internal fun OriginChooser(
     var advanced by rememberSaveable { mutableStateOf(false) }
     var unavailable by rememberSaveable { mutableStateOf(false) }
     val spot = coordinates(location)
+    val center = rememberLookupCenter(near, spot)
     val stable = hasSettledOn(advanced)
     val title = if (station) "返程车站" else "选择出发地"
     val close = { if (picking) picking = false else dismiss() }
@@ -52,7 +53,7 @@ internal fun OriginChooser(
                         padding = DiscoveryMapPadding(), cameraCommand = null, onVisibleIdsChanged = {},
                         onPointClick = {}, onOverlapClick = {}, onCameraChanged = {}, onManualMove = {},
                         onUnavailable = { unavailable = true; picking = false; advanced = true },
-                        startCamera = (spot ?: near)?.let { DiscoveryCameraPosition(it, 15f) } ?: discovery.camera,
+                        startCamera = center?.let { DiscoveryCameraPosition(it, 15f) } ?: discovery.camera,
                         onPickCoordinate = { location = it.numbers(); picking = false },
                         modifier = Modifier.weight(1f).fillMaxWidth().testTag("choose_origin_map"))
                 } else {
@@ -61,7 +62,7 @@ internal fun OriginChooser(
                             item {
                                 PaperField(if (station) "返程地点或地址" else "地点名称或地址", query, { query = it },
                                     if (station) "例如 新宿站西口" else "例如 朋友家附近的咖啡店或门牌号", limit = 120)
-                                WebPlaceSearch(book.app.placeSearch, query, spot ?: near, if (station) "设为返程地点" else "从这里出发", choose)
+                                WebPlaceSearch(book.app.placeSearch, query, center, if (station) "设为返程地点" else "从这里出发", choose)
                                 ButtonRow {
                                     OutlineButton("地图落针", { picking = true }, Modifier.testTag("choose_on_map"))
                                     if (!station && first != null) OutlineButton("从第一站出发", {
@@ -80,7 +81,7 @@ internal fun OriginChooser(
                                         choose(personalPlace(query.trim().ifEmpty { if (station) "返程车站" else "地图起点" }, spot))
                                     }, Modifier.fillMaxWidth())
                                 }
-                                Destinations(book, query, spot ?: near, station) { choose(personalPlace(it.label, it.coordinate)) }
+                                Destinations(book, query, center, station) { choose(personalPlace(it.label, it.coordinate)) }
                             }
                             val known = history.filter { it.name.contains(query.trim(), true) }
                             if (known.isNotEmpty() && !station) {
@@ -96,4 +97,11 @@ internal fun OriginChooser(
             }
         }
     }
+}
+
+/** GPS may change several times while scrolling. A new pin is intentional, GPS drift is not. */
+@Composable
+internal fun rememberLookupCenter(near: GeoPoint?, selected: GeoPoint?): GeoPoint? {
+    val openedNear = remember { near }
+    return selected ?: openedNear
 }
