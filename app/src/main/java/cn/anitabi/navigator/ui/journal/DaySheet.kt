@@ -124,6 +124,7 @@ internal fun JournalMap(
         },
         body = {
             (error ?: book.pages.message)?.let { Notice(it, warning = true) }
+            if (book.active === page) BookFeedbackRow(book)
             key(day.id, dayPage.distributing) { DayPage(book, journal, dayPage, onMap = true) }
         },
     )
@@ -202,7 +203,7 @@ internal fun DistributePage(book: Book, page: Page.Day, day: JournalDay, trip: J
                     val available = site in choices
                     val selected = available && site.id in ids
                     val ready = hasSettledOn(selected)
-                    SceneRow(site, { book.open(Page.View(site)) }, trailing = {
+                    SceneRow(site, { book.open(Page.View(site, day.id)) }, trailing = {
                         TextAction(when {
                             !available -> "已添加"
                             selected -> "已选"

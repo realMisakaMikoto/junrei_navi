@@ -18,18 +18,33 @@ import coil3.toBitmap
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 internal const val PHOTO_LIMIT = 160_000_000L
 
-/** Camera and picker both use the app's private copy. File names and content URIs never leave the device. */
-internal suspend fun copyPhoto(context: Context, uri: Uri): File = withContext(Dispatchers.IO) {
-    require(uri.scheme == "content")
-    val copy = File.createTempFile("photo-", ".part", context.cacheDir)
+/** Also discard a completed temp file if cancellation wins the return to the caller. */
+private suspend fun temporaryPhoto(context: Context, prefix: String, suffix: String, write: suspend (File) -> Unit): File {
+    var file: File? = null
     try {
+        return withContext(Dispatchers.IO) {
+            val temp = File.createTempFile(prefix, suffix, context.cacheDir)
+            file = temp
+            write(temp)
+            temp
+        }
+    } catch (e: Throwable) {
+        file?.delete()
+        throw e
+    }
+}
+
+/** Camera and picker both use the app's private copy. File names and content URIs never leave the device. */
+internal suspend fun copyPhoto(context: Context, uri: Uri): File {
+    require(uri.scheme == "content")
+    return temporaryPhoto(context, "photo-", ".part") { copy ->
         val available = (copy.parentFile!!.usableSpace - 12_000_000).coerceAtMost(PHOTO_LIMIT)
         val input = context.contentResolver.openInputStream(uri) ?: throw IOException("照片无法打开")
         input.use {
@@ -37,6 +52,7 @@ internal suspend fun copyPhoto(context: Context, uri: Uri): File = withContext(D
                 val bytes = ByteArray(64 * 1024)
                 var total = 0L
                 while (true) {
+                    currentCoroutineContext().ensureActive()
                     val n = input.read(bytes)
                     if (n < 0) break
                     total += n
@@ -46,10 +62,6 @@ internal suspend fun copyPhoto(context: Context, uri: Uri): File = withContext(D
             }
         }
         inspectPhoto(copy)
-        copy
-    } catch (e: Exception) {
-        copy.delete()
-        throw e
     }
 }
 
@@ -109,20 +121,12 @@ internal fun comparison(reference: Bitmap, real: Bitmap, title: String, target: 
     }
 }
 
-internal suspend fun makeComparison(context: Context, scene: Scene, real: File, text: String): File? =
-    withContext(Dispatchers.IO) {
-        val source = AnitabiImageReference.request(scene.point.imageUrl, AnitabiImageVariant.DISPLAY) ?: return@withContext null
-        val reference = loadFrame(context, source, 1440) ?: return@withContext null
-        val photo = loadFrame(context, real, 2048) ?: throw IOException("无法读取实拍")
-        val target = File.createTempFile("pair-", ".jpg", context.cacheDir)
-        try {
-            comparison(reference, photo, text, target)
-            target
-        } catch (e: Exception) {
-            target.delete()
-            throw e
-        }
-    }
+internal suspend fun makeComparison(context: Context, scene: Scene, real: File, text: String): File? {
+    val source = AnitabiImageReference.request(scene.point.imageUrl, AnitabiImageVariant.DISPLAY) ?: return null
+    val reference = loadFrame(context, source, 1440) ?: return null
+    val photo = loadFrame(context, real, 2048) ?: throw IOException("无法读取实拍")
+    return temporaryPhoto(context, "pair-", ".jpg") { target -> comparison(reference, photo, text, target) }
+}
 
 private fun JournalStore.retain(file: File): FrameFile {
     val mime = inspectPhoto(file)
@@ -135,29 +139,89 @@ private fun JournalStore.retain(file: File): FrameFile {
     }
     val frame = FrameFile("${newId()}.$ext", file.length(), mime)
     val destination = media(frame)
-    destination.parentFile?.mkdirs()
-    Files.copy(file.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
-    return frame
+    val folder = requireNotNull(destination.parentFile)
+    folder.mkdirs()
+    if (folder.usableSpace < frame.bytes || !destination.createNewFile()) throw IOException("照片未能保存")
+    try {
+        file.inputStream().use { input ->
+            destination.outputStream().use { out ->
+                if (input.copyTo(out) != frame.bytes) throw IOException("照片复制不完整")
+                out.fd.sync()
+            }
+        }
+        return frame
+    } catch (error: Throwable) {
+        destination.delete()
+        throw error
+    }
 }
 
-internal suspend fun JournalStore.savePhoto(scene: Scene, dayId: String?, original: File, paired: File?, note: String): Visit =
-    withContext(Dispatchers.IO) {
-        val day = dayId?.let(state.value::day)
-        val copy = retain(original)
-        var pair: FrameFile? = null
-        try {
-            pair = paired?.let { retain(it) }
-            val visit = Visit(
-                scene, Shooting.SHOT, note = note, dayId = dayId, stopId = day?.stops?.find { it.scene.id == scene.id }?.id,
-                zone = day?.zone ?: java.time.ZoneId.systemDefault().id, photo = copy, comparison = pair,
-            )
-            if (!update { it.record(visit) }) throw IOException("照片未能写入手帳")
-            visit
-        } catch (e: Exception) {
-            if (state.value.visits.none { it.photo == copy }) {
-                media(copy).delete()
-                pair?.let { media(it).delete() }
-            }
-            throw e
+/** Only the caller owns the source files. Roll back new copies if the index cannot be committed. */
+private suspend fun <T : Any> JournalStore.withPhotos(
+    original: File?,
+    paired: File?,
+    edit: (Journal, FrameFile?, FrameFile?) -> Pair<Journal, T>,
+): T = withContext(Dispatchers.IO) {
+    var photo: FrameFile? = null
+    var comparison: FrameFile? = null
+    var saved: T? = null
+    try {
+        photo = original?.let { retain(it) }
+        comparison = paired?.let { retain(it) }
+        currentCoroutineContext().ensureActive()
+        val committed = update { journal ->
+            val (next, entry) = edit(journal, photo, comparison)
+            saved = entry
+            next
         }
+        if (!committed) throw IOException("记录未能写入手帳")
+        checkNotNull(saved)
+    } catch (error: Throwable) {
+        val current = state.value
+        for (file in listOfNotNull(photo, comparison)) {
+            if (current.visits.none { it.photo == file || it.comparison == file } && current.notes.none { it.photo == file }) {
+                media(file).delete()
+            }
+        }
+        throw error
+    }
+}
+
+internal suspend fun JournalStore.saveNote(note: JournalNote, original: File? = null): JournalNote =
+    withPhotos(original, null) { book, photo, _ ->
+        val previous = book.notes.find { it.id == note.id }?.photo
+        require(previous == null || photo == null)
+        require(note.photo == null || note.photo == previous)
+        val entry = note.copy(photo = photo ?: previous)
+        book.record(entry) to entry
+    }
+
+internal suspend fun JournalStore.saveVisit(visit: Visit, original: File? = null): Visit =
+    withPhotos(original, null) { book, photo, _ ->
+        val previous = book.visits.find { it.id == visit.id }
+        val standalone = book.notes.find { it.id == visit.id }
+        val existing = previous?.photo ?: standalone?.photo
+        require(!visit.shared && previous?.shared != true && (existing == null || photo == null))
+        require(visit.photo == null || visit.photo == existing)
+        require(visit.comparison == null || visit.comparison == previous?.comparison)
+        val attach = photo != null || standalone?.photo != null
+        val entry = visit.copy(
+            photo = photo ?: existing,
+            comparison = previous?.comparison,
+            status = if (attach && visit.status == Shooting.VISITED && visit.scene.isScene) Shooting.SHOT else visit.status,
+        )
+        val next = book.record(entry)
+        next to next.visits.first()
+    }
+
+internal suspend fun JournalStore.savePhoto(scene: Scene, dayId: String?, original: File, paired: File?, note: String): Visit =
+    withPhotos(original, paired) { book, photo, comparison ->
+        val day = dayId?.let(book::day)
+        val stop = day?.stops?.find { it.scene.id == scene.id }
+        val visit = Visit(
+            scene, Shooting.SHOT, note = note, dayId = day?.id?.takeIf { stop != null }, stopId = stop?.id,
+            zone = day?.zone ?: java.time.ZoneId.systemDefault().id, photo = photo, comparison = comparison,
+        )
+        val next = book.record(visit)
+        next to next.visits.first()
     }

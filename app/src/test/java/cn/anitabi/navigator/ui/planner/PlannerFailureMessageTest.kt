@@ -17,6 +17,11 @@ import org.junit.Test
 
 class PlannerFailureMessageTest {
     @Test
+    fun `failed anonymous sign-in is distinct from a network failure`() {
+        assertEquals("路线服务匿名登录失败，请稍后重试", plannerFailureMessage(ApiException.Unauthenticated()))
+    }
+
+    @Test
     fun `a used up allowance is told as one, with the date it is back`() {
         for (failure in listOf(ApiException.QuotaExhausted(), ApiException.QuotaExhausted(asked = MapProvider.AMAP))) {
             val message = plannerFailureMessage(failure)
@@ -36,6 +41,7 @@ class PlannerFailureMessageTest {
     @Test
     fun `what the route service page can settle leads there`() {
         val settled = listOf(
+            ApiException.Unauthenticated(),
             ApiException.KeyMissing(KeyService.GOOGLE),
             ApiException.KeyRejected(KeyService.AMAP, KeyProblem.INVALID),
             ApiException.OwnServer(OwnServerProblem.UNREACHABLE, MapProvider.GOOGLE),

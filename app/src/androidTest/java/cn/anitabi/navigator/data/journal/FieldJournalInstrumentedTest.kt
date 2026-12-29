@@ -129,6 +129,11 @@ class FieldJournalInstrumentedTest {
         val first = source.savePhoto(scene, day.id, one, pair, "第一天")
         val second = source.savePhoto(scene, day.id, two, pair, "第二天")
         assertTrue(source.update { it.record(second.copy(dateMillis = first.dateMillis + 86_400_000L, status = Shooting.RETAKE)) })
+        val snapshot = real("travel.jpg", Color.MAGENTA)
+        val travelBytes = snapshot.readBytes()
+        val travel = source.saveNote(JournalNote("旅途随拍"), snapshot)
+        source.saveNote(JournalNote("独立文字"))
+        snapshot.delete()
         val input = source.state.value
         val plan = day.draft(trip.title)
         val record = StoredTourV2(
@@ -153,6 +158,15 @@ class FieldJournalInstrumentedTest {
         val fresh = JournalStore(remote)
         withTimeout(5_000) { fresh.ready.first { it } }
         val received = fresh.state.value
+        assertEquals(2, received.notes.size)
+        val restored = received.notes.single { it.photo != null }
+        assertEquals(travel.note, restored.note)
+        assertNotEquals(travel.id, restored.id)
+        assertNotEquals(travel.photo, restored.photo)
+        assertArrayEquals(travelBytes, fresh.media(requireNotNull(restored.photo)).readBytes())
+        assertEquals("独立文字", received.notes.single { it.photo == null }.note)
+        assertEquals(setOf(scene.id), received.visits.collectedIds())
+        assertEquals(setOf(scene.id), received.visits.pendingRetakeIds())
         assertEquals(2, received.visits.size)
         assertEquals(2, received.visits.map { it.date }.distinct().size)
         assertEquals(Shooting.RETAKE, received.visits.first().status)
@@ -177,9 +191,73 @@ class FieldJournalInstrumentedTest {
         assertEquals(newDay.stops.single().id, copy.schedule?.rules?.get(scene.id)?.visitId)
     }
 
+    @Test fun attachingAnExistingTravelPhotoKeepsOneCopyAndDoesNotVisitUnchosenDays() = runBlocking {
+        assertTrue(source.update { it.save(trip) })
+        val file = real("travel.jpg", Color.WHITE)
+        val bytes = file.readBytes()
+        val entry = source.saveNote(JournalNote(), file)
+        val original = requireNotNull(entry.photo)
+        file.delete()
+        source.saveNote(entry.copy(note = "补写手记"))
+        assertEquals(0, source.state.value.day(day.id)?.finished)
+        assertTrue(source.state.value.visits.isEmpty())
+        val linked = source.saveVisit(Visit(scene, Shooting.VISITED, note = "补写手记", id = entry.id))
+        assertEquals(Shooting.SHOT, linked.status)
+        assertEquals(original, linked.photo)
+        assertEquals(0, source.state.value.day(day.id)?.finished)
+        assertTrue(source.state.value.notes.isEmpty())
+        assertEquals(1, source.state.value.recordCount)
+        assertEquals(1, source.media(original).parentFile!!.listFiles()!!.size)
+        assertArrayEquals(bytes, source.media(original).readBytes())
+        val photo = real("another.jpg", Color.BLACK)
+        source.saveVisit(Visit(scene, Shooting.RETAKE), photo)
+        assertEquals(setOf(scene.id), source.state.value.visits.collectedIds())
+        assertEquals(setOf(scene.id), source.state.value.visits.pendingRetakeIds())
+        source.savePhoto(scene, null, photo, null, "")
+        assertTrue(source.state.value.visits.pendingRetakeIds().isEmpty())
+        assertEquals(setOf(scene.id), source.state.value.visits.collectedIds())
+    }
+
+    @Test fun failedPhotoSavesLeaveNeitherEmptyEntriesNorOrphanedOriginals() = runBlocking {
+        val file = real("keep.jpg", Color.RED)
+        val saved = source.saveNote(JournalNote("这张要保留"), file)
+        val original = source.media(requireNotNull(saved.photo))
+        val broken = File(root, "unreadable.jpg").apply { writeText("not a picture") }
+        assertTrue(runCatching { source.savePhoto(scene, null, file, broken, "") }.isFailure)
+        assertTrue(runCatching { source.saveNote(JournalNote()) }.isFailure)
+        assertTrue(runCatching { source.saveNote(saved, file) }.isFailure)
+        assertEquals(listOf(original), original.parentFile!!.listFiles()!!.toList())
+        assertArrayEquals(file.readBytes(), original.readBytes())
+        assertEquals(listOf(saved), source.state.value.notes)
+        assertTrue(source.state.value.visits.isEmpty())
+    }
+
+    @Test fun interruptedImportRemovesOnlyItsOwnFilesAndLeavesExistingNotesInPlace() = runBlocking {
+        val old = source.saveNote(JournalNote("原有手记"), real("before.jpg", Color.GREEN))
+        val existingFile = source.media(requireNotNull(old.photo))
+        val before = existingFile.readBytes()
+        val donor = JournalStore(File(root, "other"))
+        donor.saveNote(JournalNote("旅途随拍"), real("travel.jpg", Color.BLUE))
+        donor.savePhoto(scene, null, real("shot.jpg", Color.RED), null, "实拍")
+        val payload = Transfer(FileKind.BACKUP, donor.state.value)
+        val archive = ByteArrayOutputStream()
+        payload.writeArchive(archive, donor::media)
+        val staging = File(root, "staging").apply { mkdir() }
+        val decoded = readArchive(archive.toByteArray().inputStream(), staging, FileKind.BACKUP) { inspectPhoto(it) }
+        // Simulate the OS reclaiming a staged file after the preview but before the second move.
+        assertTrue(File(staging, decoded.files.last().name).delete())
+        assertTrue(runCatching { Incoming(staging, decoded).applyTo(source, tours) }.isFailure)
+        assertFalse(staging.exists())
+        assertEquals(listOf(existingFile), existingFile.parentFile!!.listFiles()!!.toList())
+        assertArrayEquals(before, existingFile.readBytes())
+        assertEquals(listOf(old), source.state.value.notes)
+        assertTrue(source.state.value.visits.isEmpty())
+    }
+
     @Test fun removingTwoOverlappingAreasCountsSharedFilesAndNeverDeletesAPersonalPhoto() = runBlocking {
         val file = real("outside.jpg", Color.BLUE)
         val saved = source.savePhoto(scene, null, file, null, "留在本机")
+        val travel = source.saveNote(JournalNote(), file)
         val dir = File(root, "areas")
         val small = OfflineBundle("同一个街区", MapArea(coord, 200), listOf(scene))
         val wide = OfflineBundle("周边", MapArea(coord, 2300), listOf(scene))
@@ -201,5 +279,6 @@ class FieldJournalInstrumentedTest {
         assertFalse(reference.exists())
         assertTrue(small.resources.none { library.maps.file(it).isFile })
         assertArrayEquals(file.readBytes(), source.media(requireNotNull(saved.photo)).readBytes())
+        assertArrayEquals(file.readBytes(), source.media(requireNotNull(travel.photo)).readBytes())
     }
 }

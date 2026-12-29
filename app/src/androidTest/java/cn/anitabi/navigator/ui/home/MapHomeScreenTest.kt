@@ -595,13 +595,19 @@ class MapHomeScreenTest {
         val harness = HomeHarness(selected = setOf(id(101, 0)))
         show(harness)
         harness.open(DiscoveryPanel.Subject(101))
-        composeRule.onNodeWithTag(TestTags.pointRow(id(101, 0))).assertExists()
+        // A tall system bar can leave only the heading composed in the medium card.
+        val list = composeRule.onNodeWithTag(TestTags.SHEET_LIST)
+        list.performScrollToNode(hasTestTag(TestTags.pointRow(id(101, 0))))
+        composeRule.onNodeWithTag(TestTags.pointRow(id(101, 0))).assertIsDisplayed()
+        list.performScrollToNode(hasText("Synthetic Group A · 8"))
         val group = composeRule.onNodeWithText("Synthetic Group A · 8")
         group.assert(isHeading() and hasStateDescription(CommonCopy.UNFOLDED) and hasClickLabel(CommonCopy.COLLAPSE)).performClick()
         group.assert(hasStateDescription(CommonCopy.FOLDED) and hasClickLabel(CommonCopy.EXPAND))
         composeRule.onNodeWithTag(TestTags.pointRow(id(101, 0))).assertDoesNotExist()
+        list.performScrollToNode(hasText(WorkCopy.BY_EPISODE))
         composeRule.onNodeWithText(WorkCopy.BY_EPISODE).performClick()
         composeRule.runOnIdle { assertTrue(harness.state.groupByEpisode) }
+        list.performScrollToNode(hasText(CommonCopy.episode(1) + " · 8"))
         composeRule.onNodeWithText(CommonCopy.episode(1) + " · 8").assertIsDisplayed()
         composeRule.onNodeWithText(TripCopy.pill(1)).assertIsDisplayed()
     }

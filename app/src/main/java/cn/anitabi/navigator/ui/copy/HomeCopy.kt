@@ -94,8 +94,8 @@ object ScopeCopy {
 }
 
 object PointCopy {
-    const val ADD = "加入行程"
-    const val ADDED = "已加入"
+    const val ADD = "放入选点草稿"
+    const val ADDED = "已在草稿中"
     const val OPEN_LINK = "打开链接"
     const val LINK_FAILED = "没能打开链接"
     const val NO_IMAGE = "没有截图"

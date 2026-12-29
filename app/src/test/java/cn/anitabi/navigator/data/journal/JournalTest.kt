@@ -31,6 +31,160 @@ class JournalTest {
         photo = original, comparison = pair, dayId = day.id, stopId = stop.id)
     private val journal = Journal(listOf(Favorite(site)), listOf(trip), listOf(visit))
 
+    @Test fun v1IndexAndArchiveKeepTheirHistoryWhenWritingTheFirstUnlinkedNote() = runBlocking {
+        val older = journal.copy(
+            favorites = listOf(Favorite(site, saved = 42)),
+            visits = listOf(
+                Visit(site, Shooting.VISITED, dateMillis = 300),
+                Visit(site, Shooting.RETAKE, dateMillis = 200),
+                visit.copy(dateMillis = 100),
+            ),
+            recoveredDrafts = listOf(day.draft("旧草稿")),
+        )
+        // v1 had neither standalone notes nor collection/retake overrides.
+        val legacy = Json.encodeToString(older)
+        assertFalse(listOf("\"notes\"", "wasShot", "retakeOverride", "retakeChangedAt").any { it in legacy })
+        val directory = Files.createTempDirectory("journal-upgrade").toFile()
+        try {
+            val index = File(directory, "journal-v1.json").apply { writeText(legacy) }
+            val store = JournalStore(directory)
+            assertTrue(store.update { it })
+            assertEquals(older, store.state.value)
+            val text = JournalNote("雨停了", dateMillis = Instant.parse("2026-12-28T16:30:00Z").toEpochMilli(), zone = "Asia/Tokyo")
+            assertEquals("2026-12-29", text.date.toString())
+            store.saveNote(text)
+            val reopened = JournalStore(directory)
+            assertTrue(reopened.update { it })
+            assertEquals(older.copy(notes = listOf(text)), reopened.state.value)
+            assertEquals(legacy, index.readText())
+            assertEquals(setOf(site.id), reopened.state.value.visits.collectedIds())
+            assertEquals(setOf(site.id), reopened.state.value.visits.pendingRetakeIds())
+            val archive = ByteArrayOutputStream()
+            ZipOutputStream(archive).use { zip ->
+                zip.putNextEntry(ZipEntry("journal.json"))
+                zip.write("""{"kind":"BACKUP","journal":$legacy,"format":1}""".encodeToByteArray())
+                for (file in listOf(original, pair)) {
+                    zip.putNextEntry(ZipEntry("photos/" + file.name))
+                    zip.write(ByteArray(file.bytes.toInt()) { 1 })
+                }
+            }
+            val stage = File(directory, "restore").apply { mkdir() }
+            val imported = readArchive(archive.toByteArray().inputStream(), stage, FileKind.BACKUP) {}
+            assertEquals(older, imported.journal)
+            assertEquals(listOf(original, pair), imported.files)
+            assertEquals(listOf(text), reopened.state.value.plusCopy(imported.rekeyed()).notes)
+        } finally { directory.deleteRecursively() }
+        Unit
+    }
+
+    @Test fun failedNewIndexReadNeverOverwritesEitherGeneration() = runBlocking {
+        val directory = Files.createTempDirectory("journal-retain").toFile()
+        try {
+            val old = File(directory, "journal-v1.json").apply { writeText(Json.encodeToString(journal)) }
+            val recent = File(directory, "journal-v2.json").apply { writeText("{") }
+            val store = JournalStore(directory)
+            assertFalse(store.update { it.record(JournalNote("不能覆盖旧手帳")) })
+            assertFalse(store.ready.value)
+            assertEquals("{", recent.readText())
+            assertEquals(journal, Json.decodeFromString<Journal>(old.readText()))
+        } finally { directory.deleteRecursively() }
+        Unit
+    }
+
+    @Test fun shotAndRetakeSurviveEditsAndNewArrivalsUntilTheNextShot() {
+        val angle = site.copy(point = site.point.copy(id = "811::hall-2"))
+        val third = site.copy(point = site.point.copy(id = "811::hall-3"))
+        val manual = Visit(site, Shooting.SHOT, dateMillis = 100)
+        var book = Journal().record(manual).record(Visit(angle, Shooting.SHOT, 120))
+            .record(Visit(hotel, Shooting.SHOT, 130, photo = original))
+            .record(Visit(third, Shooting.SHOT, 140, photo = original, shared = true))
+            .record(JournalNote(photo = pair))
+        val done = setOf(site.id, angle.id)
+        assertEquals(done, book.visits.collectedIds())
+        book = book.record(manual.copy(status = Shooting.RETAKE))
+            .record(manual.copy(status = Shooting.VISITED, note = "后来修改"))
+            .record(Visit(site, Shooting.VISITED, 200))
+            .record(Visit(site, Shooting.VISITED, 300, note = "只写文字"))
+            .record(Visit(site, Shooting.SHOT, 400, shared = true))
+        assertEquals(done, book.visits.collectedIds())
+        assertEquals(setOf(site.id), book.visits.pendingRetakeIds())
+        val count = book.recordCount
+        book = book.markRetake(site, false)
+        assertTrue(book.visits.pendingRetakeIds().isEmpty())
+        book = book.markRetake(site, true)
+        assertEquals(count, book.recordCount)
+        assertEquals(setOf(site.id), book.visits.pendingRetakeIds())
+        assertEquals(done, book.visits.collectedIds())
+        val restored = Json.decodeFromString<Transfer>(Transfer(FileKind.BACKUP, book).manifest().decodeToString())
+            .rekeyed().journal
+        assertEquals(done, restored.visits.collectedIds())
+        assertEquals(setOf(site.id), restored.visits.pendingRetakeIds())
+        book = restored.record(Visit(site, Shooting.SHOT, 500, photo = original))
+        assertTrue(book.visits.pendingRetakeIds().isEmpty())
+        assertEquals(done, book.visits.collectedIds())
+        assertEquals(done + third.id, book.record(Visit(third, Shooting.SHOT, 600)).visits.collectedIds())
+    }
+
+    @Test fun shootingTodayClearsRetakesEvenForFutureVisitsAndRestoredV1Records() {
+        val today = Instant.parse("2026-12-29T03:00:00Z").toEpochMilli()
+        val future = Visit(site, Shooting.RETAKE, today + 86_400_000L)
+        val legacy = Journal(visits = listOf(future))
+        val marked = Journal(visits = listOf(future.copy(status = Shooting.VISITED))).markRetake(site, true)
+        for (book in listOf(legacy, marked)) {
+            assertEquals(setOf(site.id), book.visits.pendingRetakeIds())
+            val completed = book.record(Visit(site, Shooting.SHOT, today, photo = original))
+            assertTrue(completed.visits.pendingRetakeIds().isEmpty())
+            assertEquals(setOf(site.id), completed.visits.collectedIds())
+            val restored = Json.decodeFromString<Transfer>(Transfer(FileKind.BACKUP, completed).manifest().decodeToString())
+            assertTrue(Journal().plusCopy(restored.rekeyed()).visits.pendingRetakeIds().isEmpty())
+        }
+    }
+
+    @Test fun movingTheVisitDateCannotReinstateACancelledRetakeOrAffectAnotherWork() {
+        val later = Visit(site, Shooting.VISITED, 300)
+        val old = Visit(site, Shooting.RETAKE, 200)
+        val other = site.copy(work = Anime(999, "另一部作品"))
+        val sameKey = Visit(other, Shooting.RETAKE, 400)
+        val cancelled = Journal(visits = listOf(sameKey, later, old)).markRetake(site, false)
+        val edited = cancelled.record(later.copy(dateMillis = 100, note = "更正日期"))
+        assertTrue(edited.visits.filter { it.scene == site }.pendingRetakeIds().isEmpty())
+        assertEquals(setOf(other.id), edited.visits.filter { it.scene == other }.pendingRetakeIds())
+        val legacyShot = later.copy(status = Shooting.SHOT)
+        val legacy = Journal(visits = listOf(legacyShot, old))
+        assertTrue(legacy.record(legacyShot.copy(dateMillis = 100)).visits.pendingRetakeIds().isEmpty())
+    }
+
+    @Test fun standalonePhotosAndNotesArePrivateAndHaveDistinctValidatedIds() {
+        val photo = FrameFile(newId() + ".jpg", 3)
+        val note = JournalNote("不分享的手记", photo)
+        val text = JournalNote("无照片")
+        val book = journal.record(note).record(text)
+        assertEquals(journal.journeys, book.journeys)
+        assertEquals(journal.footprints(), book.footprints())
+        val backup = Transfer(FileKind.BACKUP, book)
+        backup.validate()
+        assertEquals(2, backup.format)
+        assertEquals(3, backup.notes)
+        assertEquals(2, backup.photos)
+        assertEquals(listOf(original, pair, photo), backup.files)
+        val incoming = backup.rekeyed()
+        val imported = incoming.journal.notes.single { it.note == note.note }
+        assertNotEquals(note.id, imported.id)
+        assertNotEquals(photo.name, imported.photo?.name)
+        assertEquals(photo.bytes, imported.photo?.bytes)
+        assertEquals(4, book.plusCopy(incoming).notes.size)
+        val share = companion(trip, book, setOf(Item(note.id, Attachment.NOTE), Item(note.id, Attachment.PHOTO)))
+        assertTrue(share.files.isEmpty() && share.journal.notes.isEmpty())
+        assertFalse(note.note in share.manifest().decodeToString())
+        assertTrue(runCatching { share.copy(journal = share.journal.copy(notes = listOf(note))).validate() }.isFailure)
+        assertTrue(runCatching { backup.copy(format = 1).validate() }.isFailure)
+        assertTrue(runCatching { backup.copy(format = 3).validate() }.isFailure)
+        for (invalid in listOf(JournalNote(), text.copy(zone = "bad zone"), note.copy(id = visit.id),
+                note.copy(photo = original.copy(bytes = 42)), note.copy(photo = photo.copy(name = "../bad.jpg")))) {
+            assertTrue(runCatching { backup.copy(journal = book.copy(notes = listOf(invalid))).validate() }.isFailure)
+        }
+    }
+
     @Test fun pendingPicksSurviveCloseRestartAndBackupButNeverLeaveWithFriends() = runBlocking {
         val directory = Files.createTempDirectory("pending").toFile()
         try {
@@ -77,6 +231,8 @@ class JournalTest {
         assertTrue(empty.journal.favorites.isEmpty() && empty.routes.isEmpty())
         val share = companion(trip, journal, setOf(Item(visit.id, Attachment.PAIR), Item(visit.id, Attachment.TIP)))
         val text = share.manifest().decodeToString()
+        assertEquals(1, share.format)
+        assertFalse(listOf("\"notes\"", "wasShot", "retakeOverride", "retakeChangedAt").any { it in text })
         assertEquals(listOf(pair), share.files)
         assertTrue("南侧施工" in text)
         assertFalse(original.name in text || "私人随笔" in text)

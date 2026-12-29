@@ -207,6 +207,7 @@ fun AppShell(
             },
             goHome = { controller.popBackStack(AppRoutes.HOME, inclusive = false) },
             openSaved = { id -> controller.open(AppRoutes.trip(id)) },
+            openSettings = { controller.open(AppRoutes.SETTINGS) },
         )
     }
     CompositionLocalProvider(LocalSheetMotion provides sheetMotion, LocalBook provides book) {
@@ -306,6 +307,8 @@ fun AppShell(
             RouteServiceScreen(desk, onBack = { controller.leave(AppRoutes.ROUTE_SERVICE) })
         }
     }
-    BookOverlay(book, onHome = route == AppRoutes.HOME)
+    if (route == AppRoutes.HOME || book.pages.stack.firstOrNull() !in book.pages.roots) {
+        BookOverlay(book, onHome = route == AppRoutes.HOME)
+    }
     }
 }

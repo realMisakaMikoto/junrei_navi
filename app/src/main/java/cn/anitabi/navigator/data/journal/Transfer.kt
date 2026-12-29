@@ -29,28 +29,33 @@ internal data class Transfer(
     val journal: Journal,
     val routes: List<RouteCopy> = emptyList(),
     val draft: PlannerDraft? = null,
-    val format: Int = 1,
+    val format: Int = if (kind == FileKind.COMPANION) 1 else 2,
 ) {
-    val files get() = journal.visits.flatMap { it.files }.distinctBy { it.name }
+    val files get() = (journal.visits.flatMap { it.files } + journal.notes.mapNotNull { it.photo }).distinctBy { it.name }
     val size get() = files.sumOf { it.bytes }
     val tips get() = journal.visits.count { it.tip.isNotBlank() }
-    val notes get() = journal.visits.count { it.note.isNotBlank() }
-    val photos get() = journal.visits.count { it.photo != null }
+    val notes get() = journal.visits.count { it.note.isNotBlank() } + journal.notes.count { it.note.isNotBlank() }
+    val photos get() = journal.visits.count { it.photo != null } + journal.notes.count { it.photo != null }
     val comparisons get() = journal.visits.count { it.comparison != null }
 
     fun validate() {
-        require(format == 1)
+        require(format == 1 || format == 2)
+        if (format == 1 || kind == FileKind.COMPANION) {
+            require(journal.notes.isEmpty())
+            require(journal.visits.none { it.wasShot || it.retakeOverride != null || it.retakeChangedAt != null })
+        }
         require(journal.journeys.map { it.id }.distinct().size == journal.journeys.size)
         val days = journal.journeys.flatMap { it.days }
         require(days.map { it.id }.distinct().size == days.size)
         require(journal.journeys.all { it.days.isNotEmpty() && it.title.length <= 500 })
-        require(journal.visits.map { it.id }.distinct().size == journal.visits.size)
+        journal.validateRecords()
         require(routes.map { it.trip.id }.distinct().size == routes.size)
         val media = files.associateBy { it.name }
         require(media.values.all { it.name.matches(Regex("[a-f0-9-]{36}[.](jpg|png|webp|heic|img)")) && it.bytes in 1..PHOTO_LIMIT })
         require(journal.visits.all { visit ->
             visit.files.distinctBy { it.name }.size == visit.files.size && visit.files.all { media[it.name] == it }
         })
+        journal.notes.forEach { note -> note.photo?.let { require(media[it.name] == it) } }
         val stopIds = hashSetOf<String>()
         for (day in days) {
             LocalDate.parse(day.date)
@@ -61,7 +66,6 @@ internal data class Transfer(
             require(day.stops.all { it.id.isNotBlank() && stopIds.add(it.id) })
             require(day.returnBy == null || day.station != null)
         }
-        journal.visits.forEach { ZoneId.of(it.zone) }
         require(journal.journeys.all { trip -> trip.pending.distinctBy { it.id }.size == trip.pending.size })
         val scenes = days.flatMap { it.allSites } + journal.journeys.flatMap { it.pending } + journal.favorites.map { it.scene } + journal.visits.map { it.scene }
         require(scenes.all { it.id.isNotBlank() && it.id.length <= 500 && it.name.length <= 2048 &&
@@ -158,11 +162,13 @@ internal fun companion(trip: Journey, journal: Journal, choices: Set<Item> = emp
 
 internal fun Journal.footprints() = visits.filter { !it.shared && it.scene.isScene }.sortedBy { it.dateMillis }
 
+internal fun Transfer.mediaCopies() = files.associate { it.name to it.copy(name = "${newId()}.${it.name.substringAfterLast('.')}") }
+
 /** Make routes, days, progress links and media independent even when receiving our own file twice. */
-internal fun Transfer.rekeyed(): Transfer {
+internal fun Transfer.rekeyed(media: Map<String, FrameFile> = mediaCopies()): Transfer {
     val ids = mutableMapOf<String, String>()
     fun key(id: String) = ids.getOrPut(id, ::newId)
-    val media = files.associate { it.name to it.copy(name = "${newId()}.${it.name.substringAfterLast('.')}") }
+    fun FrameFile.remap() = media.getValue(name)
     fun schedule(s: cn.anitabi.navigator.core.model.DaySchedule) = s.copy(
         dayId = key(s.dayId), rules = s.rules.mapValues { (_, r) -> if (r.visitId.isBlank()) r else r.copy(visitId = key(r.visitId)) },
     )
@@ -176,7 +182,8 @@ internal fun Transfer.rekeyed(): Transfer {
                 })
             },
             visits = journal.visits.map { it.copy(id = key(it.id), dayId = it.dayId?.let(::key),
-                stopId = it.stopId?.let(::key), photo = media[it.photo?.name], comparison = media[it.comparison?.name]) },
+                stopId = it.stopId?.let(::key), photo = it.photo?.remap(), comparison = it.comparison?.remap()) },
+            notes = journal.notes.map { it.copy(id = key(it.id), photo = it.photo?.remap()) },
             recoveredDrafts = journal.recoveredDrafts.map(::restoreDraft),
         ),
         routes = routes.map { saved ->
@@ -194,5 +201,6 @@ internal fun Journal.plusCopy(copy: Transfer) = Journal(
     favorites = (favorites + copy.journal.favorites).distinctBy { it.scene.id },
     journeys = journeys + copy.journal.journeys,
     visits = (visits + copy.journal.visits).sortedByDescending { it.dateMillis },
+    notes = (notes + copy.journal.notes).sortedByDescending { it.dateMillis },
     recoveredDrafts = recoveredDrafts + copy.journal.recoveredDrafts + listOfNotNull(copy.draft),
 )

@@ -28,21 +28,29 @@ import java.time.ZoneOffset
 @Composable
 internal fun AddPage(book: Book, journal: Journal, page: Page.Add) {
     val active by NavigationRuntime.state.collectAsState()
+    val selection by book.search.state.collectAsState()
+    val one = page.scenes.singleOrNull()
     BookList {
+        if (page.offerDraft && one != null) item {
+            val saved = one.id in selection.selectedPointIds
+            ListRow(if (saved) "查看选点草稿" else "放入选点草稿", { book.stash(one) },
+                Modifier.testTag("journal_stash"), subtitle = "选好多个镜头后，再到行程一起安排")
+            SectionTitle("选择行程和日期")
+        }
         item {
             Notice("已选 ${page.scenes.size} 个地点，可以新建行程或选择已有日期")
             InkButton("创建新行程", { book.open(Page.NewTrip(page.scenes)) }, Modifier.fillMaxWidth())
         }
-        items(page.scenes.take(3), key = { "selected-" + it.id }) { site ->
+        items(if (page.fromDraft) page.scenes else page.scenes.take(3), key = { "selected-" + it.id }) { site ->
             SceneRow(site, { book.open(Page.View(site)) })
         }
-        if (page.scenes.size > 3) item { Notice("还有 ${page.scenes.size - 3} 个地点，分配时可以逐个选择") }
+        if (!page.fromDraft && page.scenes.size > 3) item { Notice("还有 ${page.scenes.size - 3} 个地点，分配时可以逐个选择") }
         journal.journeys.forEach { trip ->
             item { SectionTitle(trip.title) }
             itemsIndexed(trip.days, key = { _, day -> day.id }) { index, day ->
                 val additions = day.unassigned(page.scenes)
                 val guiding = active.isInHand && active.plan?.schedule?.dayId == day.id
-                val batch = page.scenes.size > 1
+                val batch = page.scenes.size > 1 && !page.fromDraft
                 val past = day.isPast(Instant.now())
                 ListRow("第 ${index + 1} 天 · ${day.date}", {
                     if (day.isPast(Instant.now()) || guiding || !batch && additions.isEmpty()) {
@@ -52,16 +60,18 @@ internal fun AddPage(book: Book, journal: Journal, page: Page.Add) {
                         book.finishSelection()
                         book.open(Page.Trip(trip.id))
                         book.open(Page.Day(day.id, page.scenes))
-                    } else book.addToDay(day.id, additions) {
+                    } else book.addToDay(day.id, page.scenes) {
                         book.finishSelection()
                         val current = book.active
-                        if (current is Page.Day) current.id = day.id else book.open(Page.Day(day.id))
+                        if (current is Page.Day) current.id = day.id
+                        else if (current !is Page.View && !page.fromDraft) book.open(Page.Day(day.id))
                     }
                 }, subtitle = when {
                     past -> "日期已过 · 查看安排"
                     guiding -> "正在导航 · 查看安排"
                     batch -> "从这一天开始分配 · 可新增 ${additions.size} 个地点"
                     additions.isEmpty() -> "已经加入，查看安排"
+                    page.fromDraft -> "新增 ${additions.size} 个镜头 · 跳过当天已有的镜头"
                     else -> "添加到这一天"
                 })
             }
@@ -99,6 +109,7 @@ internal fun NewTripPage(book: Book, page: Page.NewTrip) {
                     .queue(if (days == 1) emptyList() else page.sites)
                 book.commit({ require(!parts.first().isPast(Instant.now())); it.save(trip) }) {
                     book.back()
+                    if ((book.active as? Page.Add)?.fromDraft == true) book.consumeDraft(page.sites)
                     book.finishSelection()
                     book.open(Page.Trip(trip.id))
                     book.open(Page.Day(parts.first().id, if (days == 1) emptyList() else page.sites))
@@ -325,7 +336,7 @@ internal fun RepeatPage(book: Book, plan: cn.anitabi.navigator.core.model.TourPl
     BookList {
         item {
             Notice("按已保存路线的顺序新建一天，保留原行程、到访和照片。")
-            PaperField("新行程名称", name, { name = it })
+            PaperField("新行程名称", name, { name = it }, "例如 周末巡礼")
             DateRow("日期", date, ZoneId.of(policy.zone)) { date = it }
             TimeRow("出发时间", starts) { starts = it }
             if (LocalDate.parse(date) < today) Notice("请选今天或以后的日期。", warning = true)

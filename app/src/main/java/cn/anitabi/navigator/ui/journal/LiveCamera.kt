@@ -36,18 +36,20 @@ internal fun LiveCamera(
         var bound: ProcessCameraProvider? = null
         val preview = Preview.Builder().build()
         val camera = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
-        val provider = ProcessCameraProvider.getInstance(context)
-        provider.addListener({
-            if (!closed) {
-                runCatching {
-                    val current = provider.get()
-                    preview.setSurfaceProvider(view.surfaceProvider)
-                    current.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, camera)
-                    bound = current
-                    onReady(camera)
-                }.onFailure { onError() }
-            }
-        }, ContextCompat.getMainExecutor(context))
+        runCatching {
+            val provider = ProcessCameraProvider.getInstance(context)
+            provider.addListener({
+                if (!closed) {
+                    runCatching {
+                        val current = provider.get()
+                        preview.setSurfaceProvider(view.surfaceProvider)
+                        current.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, camera)
+                        bound = current
+                        onReady(camera)
+                    }.onFailure { onError() }
+                }
+            }, ContextCompat.getMainExecutor(context))
+        }.onFailure { onError() }
         onDispose {
             closed = true
             bound?.unbind(preview, camera)
@@ -57,15 +59,21 @@ internal fun LiveCamera(
 }
 
 internal fun ImageCapture.shoot(context: android.content.Context, rotation: Int, complete: (File?) -> Unit) {
-    targetRotation = rotation
     val temp = runCatching { File.createTempFile("camera-", ".jpg", context.cacheDir) }.getOrNull()
         ?: return complete(null)
-    val output = ImageCapture.OutputFileOptions.Builder(temp).build()
-    takePicture(output, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
-        override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) = complete(temp)
-        override fun onError(exception: ImageCaptureException) {
-            temp.delete()
-            complete(null)
-        }
-    })
+    fun failed() {
+        temp.delete()
+        complete(null)
+    }
+    try {
+        targetRotation = rotation
+        val output = ImageCapture.OutputFileOptions.Builder(temp).build()
+        takePicture(output, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
+            override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) = complete(temp)
+            override fun onError(exception: ImageCaptureException) = failed()
+        })
+    } catch (_: RuntimeException) {
+        // The Activity can unbind the camera between tapping the shutter and takePicture.
+        failed()
+    }
 }

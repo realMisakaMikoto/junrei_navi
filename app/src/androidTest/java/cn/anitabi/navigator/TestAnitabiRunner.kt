@@ -95,7 +95,7 @@ internal object SyntheticDiscoveryFixture : DiscoverySource {
     ).copy(loadedPages = setOf(0), endVersionVerified = true, checkedAtMillis = System.currentTimeMillis())
 }
 
-private class MemoryDiscoveryCache(private var snapshot: DiscoverySnapshot) : DiscoveryCache {
+internal class MemoryDiscoveryCache(private var snapshot: DiscoverySnapshot) : DiscoveryCache {
     @Synchronized
     override fun read(): DiscoverySnapshot = snapshot
 

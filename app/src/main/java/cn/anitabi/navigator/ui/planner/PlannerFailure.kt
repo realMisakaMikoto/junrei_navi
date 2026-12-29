@@ -81,6 +81,7 @@ internal fun plannerProblem(throwable: Throwable): PlannerProblem = when (throwa
     is MissingLocationPermissionException -> PlannerProblem.START_LOCATION
     is LocationUnavailableException -> PlannerProblem.NO_POSITION
     is PlannerStorageException -> PlannerProblem.SAVE
+    is ApiException.Unauthenticated -> PlannerProblem.ROUTE_SERVICE
     is ApiException.KeyMissing, is ApiException.KeyRejected, is ApiException.OwnServer -> PlannerProblem.ROUTE_SERVICE
     is ApiException.QuotaExhausted if throwable.stop != QuotaStop.NOT_COUNTED -> PlannerProblem.ROUTE_SERVICE
     else -> PlannerProblem.ROUTE

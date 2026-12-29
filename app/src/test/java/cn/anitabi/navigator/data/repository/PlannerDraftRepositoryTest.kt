@@ -38,6 +38,26 @@ class PlannerDraftRepositoryTest {
 
     @After fun tearDown() { scopes.forEach { it.cancel() } }
 
+    @Test fun undoingSelectionRestoresLinkWithoutReplacingLaterEdits() = runTest(dispatcher) {
+        val storage = fileStorage()
+        val repo = repository(storage)
+        repo.awaitLoaded()
+        repo.replace(draft())
+        val picks = repo.state.value
+        assertTrue(repo.consumeSelection(picks))
+        assertTrue(repo.undoSelection(picks))
+        assertTrue(repo.linkGeneratedTour("draft", repo.state.value.revision, "planned"))
+        val linked = repo.state.value
+        assertFalse(repo.consumeSelection(linked))
+        repo.replace(draft(count = 4))
+        assertTrue(repo.undoSelection(linked))
+        assertTrue(repo.flush())
+        assertEquals(linked.draft, repository(storage).awaitLoaded().draft)
+        repo.replace(draft("other"))
+        assertFalse(repo.undoSelection(linked))
+        assertEquals("other", repo.state.value.draft?.draftId)
+    }
+
     @Test fun `atomic file round trip preserves large snapshots order images and zone without route fields`() = runTest(dispatcher) {
         val storage = fileStorage()
         val repo = repository(storage)

@@ -34,7 +34,13 @@ internal fun Transfer.writeArchive(output: OutputStream, source: (FrameFile) -> 
 }
 
 /** Require the manifest first. Archive entry names are never used as unchecked filesystem paths. */
-internal fun readArchive(input: InputStream, folder: File, expected: FileKind, verify: (File) -> Unit): Transfer {
+internal fun readArchive(
+    input: InputStream,
+    folder: File,
+    expected: FileKind,
+    checkActive: () -> Unit = {},
+    verify: (File) -> Unit,
+): Transfer {
     require(folder.isDirectory && folder.list()?.isEmpty() == true)
     ZipInputStream(input.buffered()).use { zip ->
         require(zip.nextEntry?.name == MANIFEST)
@@ -52,6 +58,7 @@ internal fun readArchive(input: InputStream, folder: File, expected: FileKind, v
             var bytes = 0L
             copy.outputStream().use { out ->
                 while (true) {
+                    checkActive()
                     val n = zip.read(block)
                     if (n < 0) break
                     bytes += n

@@ -182,7 +182,7 @@ internal fun PickSheet(
                             }
                             SceneRow(scene, {
                                 focus.clearFocus()
-                                book.open(Page.View(scene))
+                                book.open(Page.View(scene, page.dayId))
                             }, d.areas?.byId?.get(scene.id), trailing = if (page.recording) null else ({
                                 if (id in existing) TextAction("已添加", {}, enabled = false)
                                 else TextAction(if (on) "已选" else "选取", { toggle() }, Modifier.testTag("journal_pick_$id"))

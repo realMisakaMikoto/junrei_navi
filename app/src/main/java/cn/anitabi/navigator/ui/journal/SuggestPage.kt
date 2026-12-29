@@ -193,8 +193,8 @@ internal fun SuggestPage(book: Book, journal: Journal, page: Page.Suggest) {
                     TextAction(if (available == "$time") "✓ $label" else label, { available = "$time" })
                 }
             }
-            PaperField("可用分钟（含返程）", available, { available = it }, numbers = true, limit = 4)
-            PaperField("新增机位每处停留分钟", minutes, { minutes = it }, numbers = true, limit = 3)
+            PaperField("可用分钟（含返程）", available, { available = it }, "1 至 1440", numbers = true, limit = 4)
+            PaperField("新增机位每处停留分钟", minutes, { minutes = it }, "1 至 999", numbers = true, limit = 3)
             if (available.toIntOrNull() !in 1..1440 || minutes.toIntOrNull() !in 1..999)
                 Notice("可用时间为 1 至 1440 分，每站停留 1 至 999 分。", warning = true)
             Segmented(listOf("步行", "公共交通"), if (day.mode == TravelMode.TRANSIT) 1 else 0, {

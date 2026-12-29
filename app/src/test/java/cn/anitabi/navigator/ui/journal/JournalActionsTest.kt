@@ -42,6 +42,19 @@ class JournalActionsTest {
         assertEquals("车站", scene.workName)
     }
 
+    @Test fun switchingToAnAdjacentFrameNeverBorrowsAVisitFromAnotherDay() {
+        val alternate = scene.copy(point = scene.point.copy(id = "52::2"), timecodeSeconds = 61.0)
+        val day = first.add(listOf(scene))
+        val later = second.add(listOf(scene, alternate))
+        val journal = Journal(journeys = listOf(Journey("同一地点", listOf(day, later))))
+        assertEquals(day, journal.recordingDay(scene, day.id))
+        assertEquals(later, journal.recordingDay(scene, later.id))
+        assertNull(journal.recordingDay(scene, null))
+        assertNull(journal.recordingDay(alternate, day.id))
+        assertNull(journal.recordingDay(scene, "removed"))
+        assertEquals(later, journal.recordingDay(alternate, later.id))
+    }
+
     @Test fun onlyLastPersonalVisitDecidesWhetherAShotNeedsRetaking() {
         val retake = Visit(scene, Shooting.RETAKE, dateMillis = 100)
         val done = retake.copy(status = Shooting.SHOT, dateMillis = 200)

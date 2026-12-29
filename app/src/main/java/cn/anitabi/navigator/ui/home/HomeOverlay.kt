@@ -81,11 +81,12 @@ internal fun roomFor(height: Dp, count: Int = 1): Dp = height + FLOAT_INSET * (c
 @Composable
 internal fun BoxScope.HomeOverlay(
     ui: HomeUi, actions: HomeActions, insets: SheetInsets, wide: Boolean, height: Dp, bearing: Float, areas: MapControlAreas,
+    topOffset: Dp = 0.dp,
 ) {
     val density = LocalDensity.current
     val bottom = insets.liveBottom + (if (wide) Space.l else Space.m) - FLOAT_INSET
     val statusBar = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
-    val free = if (insets.expanded) 0.dp else height - statusBar - bottom
+    val free = if (insets.expanded) 0.dp else height - statusBar - bottom - topOffset
     // Beside the side panel nothing moves, and the room itself can decide. A card below the map would
     // make the controls turn over on its way, so there the window does.
     val sideBySide = if (wide) roomFor(Size.touch * 2) > free else isTooLowForTwoControls(height, density.fontScale)
@@ -107,7 +108,7 @@ internal fun BoxScope.HomeOverlay(
         bearing,
         isShown = !ui.discovery.listMode && roomFor(controls + Size.touch, count = 2) <= free,
         actions.onResetBearing,
-        Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = insets.end),
+        Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = insets.end, top = topOffset),
         areas,
     )
 }

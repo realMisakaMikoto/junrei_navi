@@ -1,10 +1,15 @@
 package cn.anitabi.navigator.ui.home
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Surface
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,30 +25,42 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import cn.anitabi.navigator.data.discovery.DiscoveryLoadPhase
 import cn.anitabi.navigator.diagnostics.LocalDiscoveryTrace
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.design.Space
+import cn.anitabi.navigator.ui.design.IconAction
+import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.ToastHost
 import cn.anitabi.navigator.ui.design.toastMillis
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanelState
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.home.layers.LayerContext
+import cn.anitabi.navigator.ui.home.layers.HomeHeader
+import cn.anitabi.navigator.ui.home.layers.OngoingRow
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.isTooLowForButtons
 import cn.anitabi.navigator.ui.home.layers.layerSlots
 import cn.anitabi.navigator.ui.home.layers.withTripRow
 import cn.anitabi.navigator.ui.journal.JournalMap
 import cn.anitabi.navigator.ui.journal.LocalBook
+import cn.anitabi.navigator.ui.journal.MainTabs
+import cn.anitabi.navigator.ui.sheet.SheetInsets
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
 import cn.anitabi.navigator.ui.sheet.isSidePanel
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
 
-/** Full-screen map with one persistent card. Pure UI: state in, actions out. */
+/** Keep one discovery map across the open canvas, search results and place sheets. */
 @Composable
 fun MapHomeScreen(
     ui: HomeUi,
@@ -60,40 +77,101 @@ fun MapHomeScreen(
     var bearing by remember { mutableFloatStateOf(0f) }
     val holder = rememberSaveableStateHolder()
     val controls = remember { MapControlAreas() }
-    BoxWithConstraints(modifier.fillMaxSize().testTag(TestTags.HOME).tracingTheStart()) {
+    val book = LocalBook.current
+    val covered = book?.active != null && book.active !== book.mapPage && !book.pages.pinning
+    val semantics = if (covered) Modifier.clearAndSetSemantics {} else Modifier
+    BoxWithConstraints(modifier.fillMaxSize().then(semantics).testTag(TestTags.HOME).tracingTheStart()) {
         val height = maxHeight
         val wide = isSidePanel(maxWidth, height)
-        val book = LocalBook.current
         val page = book?.mapPage
         if (book != null && page != null) {
             JournalMap(book, page, ui, wide, mapContent)
             return@BoxWithConstraints
         }
-        BackHandler(isLoweredByBack(d.panel, wide)) { actions.onDetent(PanelDetent.HALF) }
+        var discovering by rememberSaveable { mutableStateOf(false) }
+        val overview = book != null && panel == DiscoveryPanel.Overview && !d.listMode
+        val freeMap = overview && !discovering
+        val density = LocalDensity.current
+        var top by remember { mutableStateOf(68.dp) }
+        var bottom by remember { mutableStateOf(76.dp) }
+        BackHandler(overview && discovering) { discovering = false }
+        BackHandler(isLoweredByBack(d.panel, wide) && !freeMap) { actions.onDetent(PanelDetent.HALF) }
         OpenForTyping(isTyping = panel == DiscoveryPanel.Search && !wide && isKeyboardUp(), actions.onDetent)
         val isLow = isTooLowForButtons(height, wide, LocalDensity.current.fontScale)
         val layer = layerSlots(LayerContext(ui, actions, subjects, isLow, isBeside = wide, toast = { toast.value = it }), panel)
         val inTrip = if (showsTripRow(d.panel, wide)) ui.selection.selectedPointIds.size else 0
-        val slots = savedLayer(holder, panel.key, layer.withTripRow(inTrip, actions.onOpenTrip))
+        val visible = if (overview && discovering) LayerSlots(
+            header = {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("发现", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = LocalAppColors.current.ink)
+                    IconAction(Icons.Rounded.Close, "回到地图", { discovering = false })
+                }
+            }, body = layer.body,
+        ) else layer
+        val slots = savedLayer(holder, panel.key, visible.withTripRow(inTrip, actions.onOpenTrip))
         val onDrag = { actions.mapDragged(d.panel, wide) }
-        SheetScaffold(
-            detent = d.panel.presentation.detent,
-            onDetentChange = actions.onDetent,
-            mediumRatio = SheetRatios.of(panel.layerKind()),
-            wide = wide,
-            layerKey = panel.key,
-            layerDepth = d.panel.stack.size,
-            background = { insets -> HomeMap(ui, actions, insets, { bearing = it }, onDrag, mapContent, controls) },
-            header = slots.header,
-            body = slots.body,
-            footer = slots.footer,
-            leastBody = slots.leastBody,
-            overlay = { insets -> HomeOverlay(ui, actions, insets, wide, height, bearing, controls) },
-            message = { insets ->
-                val free = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(start = insets.start, end = insets.end)
-                ToastHost(message, free, inset = Space.s)
-            },
-        )
+        val drawMap by rememberUpdatedState<@Composable (SheetInsets) -> Unit> { insets ->
+            HomeMap(ui, actions, insets, { bearing = it }, onDrag, mapContent, controls, if (freeMap) top else 0.dp)
+        }
+        val map = remember { movableContentOf<SheetInsets> { drawMap(it) } }
+        val special = book?.pages?.let { it.offline != null || it.onMap != null || it.pinning } == true
+        val tabs = book != null && (panel == DiscoveryPanel.Overview || panel == DiscoveryPanel.Search) && !isKeyboardUp()
+        if (freeMap) {
+            val bars = WindowInsets.safeDrawing.asPaddingValues()
+            val direction = LocalLayoutDirection.current
+            val base = bars.calculateBottomPadding() + if (tabs) bottom else 0.dp
+            val insets = SheetInsets(base, base, bars.calculateStartPadding(direction), false, panel.key,
+                bars.calculateEndPadding(direction))
+            map(insets)
+            HomeOverlay(ui, actions, insets, wide, height, bearing, controls, top)
+            if (!special) Column(
+                Modifier.align(Alignment.TopCenter).padding(bars).widthIn(max = 620.dp).fillMaxWidth()
+                    .onSizeChanged { top = with(density) { it.height.toDp() } }
+                    .padding(horizontal = Space.m, vertical = Space.s),
+            ) {
+                Surface(Modifier.fillMaxWidth().onGloballyPositioned(controls.reserve("home_header")),
+                    color = LocalAppColors.current.surface, shape = Shapes.dialog, shadowElevation = 5.dp) {
+                    Box(Modifier.padding(horizontal = Space.s)) {
+                        HomeHeader(actions) {
+                            actions.onDetent(PanelDetent.HALF)
+                            discovering = true
+                        }
+                    }
+                }
+                ui.ongoing?.let {
+                    OngoingRow(it, actions.onResumeNavigation,
+                        Modifier.onGloballyPositioned(controls.reserve("ongoing_trip")))
+                }
+            }
+            ToastHost(message, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = top), inset = Space.s)
+        } else {
+            SheetScaffold(
+                detent = d.panel.presentation.detent,
+                onDetentChange = {
+                    if (overview && it == PanelDetent.COLLAPSED) discovering = false else actions.onDetent(it)
+                },
+                modifier = if (tabs) Modifier.padding(bottom = bottom) else Modifier,
+                mediumRatio = SheetRatios.of(panel.layerKind()),
+                wide = wide,
+                layerKey = panel.key,
+                layerDepth = d.panel.stack.size,
+                background = { insets -> map(insets) },
+                header = slots.header,
+                body = slots.body,
+                footer = slots.footer,
+                leastBody = slots.leastBody,
+                overlay = { insets -> HomeOverlay(ui, actions, insets, wide, if (tabs) height - bottom else height, bearing, controls) },
+                message = { insets ->
+                    val free = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(start = insets.start, end = insets.end)
+                    ToastHost(message, free, inset = Space.s)
+                },
+            )
+        }
+        if (tabs) MainTabs(book,
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .onSizeChanged { bottom = with(density) { it.height.toDp() } }
+                .onGloballyPositioned(controls.reserve("main_tabs")))
     }
 }
 

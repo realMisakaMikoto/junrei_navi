@@ -104,10 +104,10 @@ class AppContainer internal constructor(
     private val json = ApiHttpClient.defaultJson
     private val database = AnitabiDatabase.create(context)
     val appSettingsStore = AppSettingsStore(context)
-    val telemetryConsentController = TelemetryConsentController(
-        store = appSettingsStore,
-        runtime = FirebaseTelemetryRuntime(context),
-    )
+    // The normal Application applies consent on startup. Isolated offline UI tests have no Firebase project.
+    val telemetryConsentController by lazy {
+        TelemetryConsentController(store = appSettingsStore, runtime = FirebaseTelemetryRuntime(appContext))
+    }
     internal val liveLocation = cn.anitabi.navigator.navigation.location.LiveLocation(
         context = appContext,
         consentStore = appSettingsStore,
