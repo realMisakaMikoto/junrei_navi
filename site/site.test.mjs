@@ -51,8 +51,11 @@ test('download links match the Android version and every local image exists', as
   assert.ok(version);
   const file = 'anitabi-v' + version + '.apk';
   assert.ok(content['link.download'].endsWith('/releases/download/v' + version + '/' + file));
-  assert.ok(content['hero.note'].includes(file));
+  assert.equal(content['release.file'], file);
   const html = render(template, content);
+  const header = html.match(/<header\b[\s\S]*?<\/header>/)?.[0];
+  assert.ok(header?.includes('href="' + content['link.source'] + '">' + content['hero.source']));
+  assert.ok(html.includes('href="' + content['link.release'] + '"'));
   assert.equal(html.split('href="' + content['link.download'] + '"').length - 1, 2);
   assert.ok(html.includes('href="' + content['link.download'] + '.sha256"'));
   const sources = [...html.matchAll(/<(?:img|source)\b[^>]*\bsrc(?:set)?="([^"]+)"/g)].map((m) => m[1]);

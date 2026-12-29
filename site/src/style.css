@@ -96,6 +96,12 @@ h1 { font-size: clamp(3.5rem, 7.4vw, 7rem); line-height: 1.1; }
 .stop-go { --line: #2b6fd6; }
 .words { max-width: 27em; }
 .words p { margin-top: 1.2em; color: var(--ink-soft); }
+.lines { display: flex; flex-wrap: wrap; gap: 8px; }
+.lines b { padding: .15em .65em; border-radius: 8px; font-weight: 600; font-size: 1rem; color: #111; }
+.jy { background: var(--yamanote); }
+.kk { background: var(--keikyu); }
+.lines .js { background: var(--shonan); color: #fff; }
+
 .stop-find .words { max-width: 36em; }
 .band { margin: 48px calc(var(--edge) * -1) 0 0; }
 .band img { width: 100%; height: min(72vh, 720px); object-fit: cover; object-position: 50% 40%; border-radius: 28px 0 0 28px; }

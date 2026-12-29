@@ -32,7 +32,7 @@
     <p class="lead">{{hero.lead}}</p>
     <p class="actions">
       <a class="button" href="{{=link.download}}">{{hero.download}}</a>
-      <a class="text-link" href="{{=link.release}}">{{hero.source}}</a>
+      <a class="text-link" href="{{=link.source}}">{{hero.source}}</a>
     </p>
     <p class="note">{{hero.note}}</p>
   </div>
@@ -93,11 +93,12 @@
       <div class="words">
         <h2>{{plan.title}}</h2>
         <p>{{plan.text}}</p>
+        <p class="lines"><b class="jy">JY 山手线</b><b class="kk">KK 京急本线</b><b class="js">JS 湘南新宿线</b></p>
         <p>{{plan.more}}</p>
       </div>
       <div class="phones">
-        <img class="phone" src="images/route.webp" width="780" height="1690" loading="lazy" alt="本机生成的推荐方案，包括推荐理由和预计总用时">
-        <img class="phone phone-low" src="images/timeline.webp" width="780" height="1690" loading="lazy" alt="路线时间线上的乘车区间、步行和换乘信息">
+        <img class="phone" src="images/route.webp" width="780" height="1690" loading="lazy" alt="路线预览：地图上每条铁路用自己的颜色，下面写着总时间和换乘">
+        <img class="phone phone-low" src="images/timeline.webp" width="780" height="1690" loading="lazy" alt="时间线：新宿 14 号站台 12:48 上车，13:07 到品川">
       </div>
     </section>
 
@@ -119,17 +120,17 @@
     <dl>
       <div><dt>{{facts.cost.name}}</dt><dd>{{facts.cost.text}}</dd></div>
       <div><dt>{{facts.offline.name}}</dt><dd>{{facts.offline.text}}</dd></div>
-      <div><dt>{{facts.privacy.name}}</dt><dd>{{facts.privacy.text}} <a href="{{=link.privacy}}">{{facts.privacy.link}}</a></dd></div>
+      <div><dt>{{facts.privacy.name}}</dt><dd>{{facts.privacy.text}} {{facts.privacy.search}} <a href="{{=link.privacy}}">{{facts.privacy.link}}</a></dd></div>
       <div><dt>{{facts.places.name}}</dt><dd>{{facts.places.text}} <a href="{{=link.places}}">{{facts.places.link}}</a></dd></div>
       <div><dt>{{facts.own.name}}</dt><dd>{{facts.own.text}} <a href="{{=link.selfhost}}">{{facts.own.link}}</a></dd></div>
-      <div><dt>{{facts.update.name}}</dt><dd>{{facts.update.text}} <a href="{{=link.download}}.sha256">{{facts.update.checksum}}</a></dd></div>
+      <div><dt>{{facts.update.name}}</dt><dd>{{facts.update.text}}<br><a href="{{=link.release}}">{{release.notes}}</a> · <a href="{{=link.download}}.sha256">{{facts.update.checksum}}</a></dd></div>
     </dl>
   </section>
 
   <section class="end">
     <img src="sock.svg" width="160" height="160" alt="">
     <h2>{{end.title}}</h2>
-    <p>{{end.text}}</p>
+    <p>{{end.text}}<br><span class="note">{{release.file}}</span></p>
     <a class="button" href="{{=link.download}}">{{end.download}}</a>
   </section>
 </main>
