@@ -9,7 +9,7 @@
   "hero.note": "免费无广告，Android 8.0 及以上",
   "hero.caption": "骏河湾一带，《LoveLive! Sunshine!!》的巡礼地点",
 
-  "release.file": "anitabi-v0.6.5.apk",
+  "release.file": "anitabi-v0.6.6.apk",
   "release.notes": "发布说明",
 
   "gallery.day": "按天排点",
@@ -41,7 +41,7 @@
   "facts.privacy.name": "会收集什么",
   "facts.privacy.text": "不要邮箱、姓名和密码，行程只存在手机里。规划路线时，起终点坐标会发给路线服务。",
   "facts.privacy.link": "完整的隐私说明",
-  "facts.privacy.search": "用 Google 地图或百度地图查地点时，会把搜索词发给选定的地图服务。",
+  "facts.privacy.search": "用 Google 地图或百度地图查地点时，会把搜索词和你选填的城市发给选定的地图服务。",
   "facts.places.name": "可以进场和拍照吗？",
   "facts.places.text": "有可靠匹配时会列出开放时间或场所标记。看到「待确认」时，请查看官方公告或询问工作人员。学校、住宅和车站附近尤其要尊重隐私和通行。",
   "facts.places.link": "查看数据日期和覆盖范围",
@@ -62,7 +62,7 @@
   "footer.source": "GitHub 源码",
   "footer.home": "作者的主页",
 
-  "link.download": "https://github.com/realMisakaMikoto/junrei_navi/releases/download/v0.6.5/anitabi-v0.6.5.apk",
+  "link.download": "https://github.com/realMisakaMikoto/junrei_navi/releases/download/v0.6.6/anitabi-v0.6.6.apk",
   "link.release": "https://github.com/realMisakaMikoto/junrei_navi/releases/latest",
   "link.source": "https://github.com/realMisakaMikoto/junrei_navi",
   "link.privacy": "https://github.com/realMisakaMikoto/junrei_navi/blob/main/PRIVACY.md",

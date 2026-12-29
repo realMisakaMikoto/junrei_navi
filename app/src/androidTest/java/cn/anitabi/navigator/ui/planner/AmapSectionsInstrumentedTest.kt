@@ -1,12 +1,16 @@
 package cn.anitabi.navigator.ui.planner
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -23,6 +27,19 @@ import org.junit.Test
 @OptIn(ExperimentalTestApi::class)
 class AmapSectionsInstrumentedTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun all26SectionsHaveOneExplanationAndEveryEndpointIsStillAvailable() {
+        val pause = QueryPause(QueryPause.Cause.FAILURES, 300_123L)
+        val sections = (1..26).map { AmapSection("第 $it 段", AmapReason.COOLDOWN, pause) }
+        compose.setContentIn(360.dp, 540.dp, 1.4f) {
+            AmapDetails(sections, Modifier.verticalScroll(rememberScrollState()))
+        }
+        val reason = PreviewCopy.pauseReason(pause)
+        compose.onNodeWithText(reason, substring = true).assertIsDisplayed()
+        compose.onNodeWithText("查看全部 26 段").performClick()
+        compose.onAllNodesWithText(reason, substring = true).assertCountEquals(1)
+        compose.onNodeWithText("第 26 段").performScrollTo().assertIsDisplayed()
+    }
 
     @Test fun theResultNamesRepeatedStopsAndLinksBackFromBothCredits() {
         val points = (1..9).map {

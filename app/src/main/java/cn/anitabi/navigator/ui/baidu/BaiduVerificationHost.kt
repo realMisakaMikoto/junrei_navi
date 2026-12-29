@@ -25,7 +25,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun BaiduVerificationHost(verification: BaiduVerification) {
     val current by verification.pending.collectAsStateWithLifecycle()
-    val check = current ?: return
+    val check = current?.takeIf { it.task.route } ?: return
     key(check) {
         var expanded by remember { mutableStateOf(!check.task.navigation) }
         var showPage by remember { mutableStateOf(false) }
@@ -43,7 +43,6 @@ internal fun BaiduVerificationHost(verification: BaiduVerification) {
         } else if (showPage) {
             VerificationPage(check, close = { showPage = false })
         } else {
-            val route = check.task.route
             val retry = check.resumeUrl != null
             val settled = hasSettledOn(check, comesWithPage = true)
             fun cancel() { check.finish(CheckDecision.Cancel) }
@@ -51,7 +50,6 @@ internal fun BaiduVerificationHost(verification: BaiduVerification) {
                 onDismissRequest = { if (check.task.navigation) expanded = false else cancel() },
                 title = { Text(when {
                     !retry -> "百度暂未返回可用结果"
-                    !route -> "请在百度地图继续搜索"
                     else -> "百度地图需要验证"
                 }) },
                 text = {
@@ -60,8 +58,7 @@ internal fun BaiduVerificationHost(verification: BaiduVerification) {
                             when {
                                 !retry -> "本次请求已停止。可以改用高德查询这段路线，或取消后再试。"
                                 check.task.navigation -> "重算已暂停。请先在安全地点停下，再到百度页面亲自完成验证。"
-                                route -> "规划已暂停。请在百度页面亲自完成验证，再继续原路线。等待时不会自动改用高德。"
-                                else -> "打开百度地图查看原搜索。若百度显示验证，请亲自完成。看到地点列表后，点「带回候选」再选点。"
+                                else -> "规划已暂停。请在百度页面亲自完成验证，再继续原路线。等待时不会自动改用高德。"
                             },
                         )
                         if (retry) {
@@ -71,22 +68,16 @@ internal fun BaiduVerificationHost(verification: BaiduVerification) {
                                 modifier = Modifier.fillMaxWidth().testTag("baidu-verify"),
                             ) { Text("由我验证") }
                         }
-                        if (route) {
-                            OutlinedButton(
-                                enabled = settled,
-                                onClick = { check.finish(CheckDecision.UseAmap) },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) { Text("改用高德") }
-                        }
+                        OutlinedButton(
+                            enabled = settled,
+                            onClick = { check.finish(CheckDecision.UseAmap) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("改用高德") }
                     }
                 },
                 confirmButton = {
                     TextButton(enabled = settled, onClick = { cancel() }) {
-                        Text(when {
-                            check.task.navigation -> "取消重算"
-                            route -> "取消规划"
-                            else -> "返回选点"
-                        })
+                        Text(if (check.task.navigation) "取消重算" else "取消规划")
                     }
                 },
             )
@@ -119,34 +110,13 @@ private fun VerificationPage(check: PendingCheck, close: () -> Unit) {
     ) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding()) {
-                Text(if (check.task.route) "百度地图 · 请本人验证" else "百度地图 · 查看原搜索", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                Text("百度地图 · 请本人验证", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.titleMedium)
-                if (!check.task.route) {
-                    Text("如有验证，请本人完成。看到列表即可带回候选，无需打开地点详情。",
-                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
-                }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { context ->
-                            try {
-                                createMapView(context, check, ready = { ready = it }, failed = { unavailable() })
-                                    .also { web = it }
-                            } catch (_: RuntimeException) {
-                                unavailable()
-                                android.view.View(context)
-                            }
-                        },
-                        onRelease = { view ->
-                            if (view is WebView) {
-                                if (sending) unavailable()
-                                web = null
-                                view.stopLoading()
-                                view.webViewClient = android.webkit.WebViewClient()
-                                view.destroy()
-                            }
-                        },
-                    )
+                    MapBrowser(check, ready = { ready = it }, failed = { unavailable() }, attach = {
+                        if (it == null && sending) unavailable()
+                        web = it
+                    })
                     if (sending) {
                         Surface(Modifier.fillMaxSize()) {
                             Box(contentAlignment = Alignment.Center) { Text("正在等待百度返回原查询结果…") }
@@ -165,12 +135,41 @@ private fun VerificationPage(check: PendingCheck, close: () -> Unit) {
                             val page = web
                             if (page != null && check.startOnce()) {
                                 sending = true
-                                (page.webViewClient as? MapPageClient)?.resume(page) ?: unavailable()
+                                (page.webViewClient as? MapPageClient)?.resumeRoute(page) ?: unavailable()
                             }
                         },
-                    ) { Text(if (check.task.route) "已完成验证，继续" else "带回候选") }
+                    ) { Text("已完成验证，继续") }
                 }
             }
         }
     }
+}
+
+@Composable
+internal fun MapBrowser(
+    check: PendingCheck,
+    city: String = "",
+    ready: (Boolean) -> Unit,
+    failed: () -> Unit,
+    attach: (WebView?) -> Unit,
+) {
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { context ->
+            try {
+                createMapView(context, check, ready, failed, city).also(attach)
+            } catch (_: RuntimeException) {
+                failed()
+                android.view.View(context)
+            }
+        },
+        onRelease = { view ->
+            if (view is WebView) {
+                attach(null)
+                view.stopLoading()
+                view.webViewClient = android.webkit.WebViewClient()
+                view.destroy()
+            }
+        },
+    )
 }

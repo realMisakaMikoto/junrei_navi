@@ -23,6 +23,27 @@ class OutingTest {
     private val d = point(4, "Example Stage", .0040, 12)
     private val index = DiscoverySnapshot("v", 1, 20, listOf(work, other), listOf(a, b, c, d))
 
+    @Test fun anEstimateUsesTheLivePositionWithoutSavingItAsAStop() {
+        val settings = OutingRequest(day.copy(start = null).add(listOf(a.asScene(work))), works = setOf(11))
+        assertNull(settings.forEstimate(null))
+        val estimate = requireNotNull(settings.forEstimate(start))
+        assertEquals(start, estimate.day.start?.point?.coordinate)
+        assertEquals("当前位置", estimate.day.start?.name)
+        val changed = GeoPoint(35.002, 139.0)
+        assertEquals(changed, settings.forEstimate(changed)?.day?.start?.point?.coordinate)
+        assertNull(settings.day.start)
+        val draft = settings.day.draft("Day")
+        assertTrue(draft.useCurrentLocation)
+        assertNull(draft.startPointId)
+        assertEquals(listOf(a.id), draft.selectedPoints.map { it.id })
+    }
+
+    @Test fun anExplicitStartingPointIsNotReplacedByLocation() {
+        val settings = OutingRequest(day)
+        assertSame(settings, settings.forEstimate(GeoPoint(35.002, 139.0)))
+        assertEquals(hotel, settings.forEstimate(null)?.day?.start)
+    }
+
     @Test fun sameVenueNeedsBothNameAndCoordinatesAndNeverChains() {
         val chain = listOf(a, a.copy(rawId = "5", coordinate = GeoPoint(35.0012,139.0)),
             a.copy(rawId = "6", coordinate = GeoPoint(35.0015,139.0)))

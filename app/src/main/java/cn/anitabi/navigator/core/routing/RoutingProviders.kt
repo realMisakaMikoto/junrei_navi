@@ -4,6 +4,7 @@ import cn.anitabi.navigator.core.model.AmapReason
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.CoordinateSystem
 import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.QueryPause
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.RouteStep
 import cn.anitabi.navigator.core.model.TourLeg
@@ -99,6 +100,7 @@ internal fun RoadRoute.toTourLegs(
             coordinateSystem = segment.coordinateSystem,
             destinationPointId = destinationPointIds.getOrNull(index),
             amapReason = segment.amapReason,
+            baiduPause = segment.baiduPause,
         )
     }
 
@@ -110,6 +112,7 @@ data class RoadRouteSegment(
     val provider: MapProvider = MapProvider.GOOGLE,
     val coordinateSystem: CoordinateSystem = CoordinateSystem.WGS84,
     val amapReason: AmapReason? = null,
+    val baiduPause: QueryPause? = null,
 )
 
 class BackendRoadRoutingProvider(private val api: RoutesApi) : ProviderAwareRoadRoutingProvider {
@@ -189,8 +192,10 @@ private fun BackendRouteResponse.toRoadRoute(points: List<GeoPoint>): RoadRoute 
     }
     return RoadRoute(
         legs.mapIndexed { index, leg ->
+            val reason = amapReasons.getOrNull(index)
             leg.toRoadSegment(
-                amapReason = amapReasons.getOrNull(index),
+                amapReason = reason,
+                baiduPause = baiduPause.takeIf { reason?.relatesToPause == true },
                 from = points[index],
                 to = points[index + 1],
                 provider = provider,
@@ -206,6 +211,7 @@ private fun BackendRouteLeg.toRoadSegment(
     provider: MapProvider,
     coordinateSystem: CoordinateSystem,
     amapReason: AmapReason?,
+    baiduPause: QueryPause?,
 ): RoadRouteSegment {
     val geometry = decodeGooglePolyline(encodedPolyline)
         .ifEmpty { steps.flatMap { decodeGooglePolyline(it.encodedPolyline) }.withoutConsecutiveDuplicates() }
@@ -231,6 +237,7 @@ private fun BackendRouteLeg.toRoadSegment(
         provider = provider,
         coordinateSystem = coordinateSystem,
         amapReason = amapReason,
+        baiduPause = baiduPause,
     )
 }
 
@@ -357,7 +364,7 @@ class BackendTransitJourneyProvider(
         )
         val reason = response.amapReasons.singleOrNull()
         return TransitJourney(
-            legs = if (reason == null) legs else legs.map { it.copy(amapReason = reason) },
+            legs = if (reason == null) legs else legs.map { it.copy(amapReason = reason, baiduPause = response.baiduPause) },
             departureTime = formatTransitDepartureTime(departureTime),
             arrivalTime = formatTransitDepartureTime(arrivalTime),
         )

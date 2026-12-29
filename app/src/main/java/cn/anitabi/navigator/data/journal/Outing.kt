@@ -30,6 +30,12 @@ internal data class OutingRequest(
     }
 }
 
+/** Resolve a temporary point only for the offline estimate. The saved day must keep its live start. */
+internal fun OutingRequest.forEstimate(here: GeoPoint?): OutingRequest? {
+    if (day.start != null) return this
+    return here?.let { copy(day = day.copy(start = personalPlace("当前位置", it))) }
+}
+
 internal data class Option(val stop: DayStop, val reason: String, val score: Int = 0)
 internal data class Suggestion(
     val request: OutingRequest,

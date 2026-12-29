@@ -16,13 +16,14 @@ import cn.anitabi.navigator.data.journal.Scene
 import cn.anitabi.navigator.data.journal.personalPlace
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.backend.*
+import cn.anitabi.navigator.data.network.baidu.BaiduVerification
+import cn.anitabi.navigator.ui.baidu.InlinePlaceSearch
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.design.*
 import cn.anitabi.navigator.ui.discovery.map.*
 import java.net.URLEncoder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
 internal fun PlaceSource.searchLink(query: String): String {
@@ -32,6 +33,8 @@ internal fun PlaceSource.searchLink(query: String): String {
         PlaceSource.BAIDU -> "https://map.baidu.com/search/$term"
     }
 }
+
+private class SearchAttempt(val provider: PlaceSource, val city: String = "")
 
 /** Keep private text local until the person chooses a source. A different word disposes
  * the request, results and preview together. Recomposition never submits a search. */
@@ -44,10 +47,10 @@ internal fun WebPlaceSearch(search: PlaceLookup, query: String, near: GeoPoint?,
         return
     }
     key(term, search.available) {
-        val scope = rememberCoroutineScope()
         val uri = LocalUriHandler.current
         val keyboard = LocalSoftwareKeyboardController.current
-        var loading by remember { mutableStateOf(false) }
+        var attempt by remember { mutableStateOf<SearchAttempt?>(null) }
+        val loading = attempt != null
         var source by remember { mutableStateOf<PlaceSource?>(null) }
         var answer by remember { mutableStateOf<PlaceResults?>(null) }
         var message by remember { mutableStateOf<String?>(null) }
@@ -65,14 +68,18 @@ internal fun WebPlaceSearch(search: PlaceLookup, query: String, near: GeoPoint?,
             }
             keyboard?.hide()
             source = provider
-            loading = true
+            attempt = SearchAttempt(provider)
             answer = null
             message = null
-            scope.launch {
+        }
+        val current = attempt
+        val display = remember(current) { BaiduVerification() }
+        if (current != null) {
+            LaunchedEffect(current) {
                 try {
-                    // Baidu has a bounded network call and a separate wait for the user's verification.
-                    answer = if (provider == PlaceSource.BAIDU) search.find(term, provider)
-                    else withTimeout(12_000) { search.find(term, provider) }
+                    val result = if (current.provider == PlaceSource.BAIDU) search.find(term, current.provider, display)
+                    else withTimeout(12_000) { search.find(term, current.provider) }
+                    if (current === attempt) answer = result
                 } catch (_: TimeoutCancellationException) {
                     message = "查询超时，稍后再试或换个地图。"
                 } catch (cancel: CancellationException) {
@@ -84,16 +91,27 @@ internal fun WebPlaceSearch(search: PlaceLookup, query: String, near: GeoPoint?,
                         else -> "暂时查不到地点，可以换个地图或直接落针。"
                     }
                 } finally {
-                    loading = false
+                    if (current === attempt) attempt = null
                 }
             }
         }
-        Notice(if (search.available) "只发送上面的搜索词，建议带上城市名。百度由手机直连，Google 经官方服务器查询。"
+        Notice(if (search.available) "百度由手机直连，Google 经官方服务器查询。只发送搜索词和你选填的城市。"
             else "使用自选路线服务时，点按会在外部地图搜索。")
         ButtonRow {
             PlaceSource.entries.forEach { provider ->
                 OutlineButton(if (loading && source == provider) "查询中…" else provider.title,
                     { submit(provider) }, Modifier.testTag("place_search_${provider.name}"), enabled = !loading)
+            }
+        }
+        if (current?.provider == PlaceSource.BAIDU) {
+            val page by display.pending.collectAsState()
+            page?.let { check ->
+                key(check) {
+                    InlinePlaceSearch(check, current.city, cancel = { attempt = null }, retry = { city ->
+                        keyboard?.hide()
+                        attempt = SearchAttempt(PlaceSource.BAIDU, city)
+                    })
+                }
             }
         }
         message?.let { Notice(it, warning = true) }

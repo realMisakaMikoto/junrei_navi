@@ -4,6 +4,7 @@ import cn.anitabi.navigator.core.model.AmapReason
 import cn.anitabi.navigator.core.model.CoordinateSystem
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.QueryPause
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTravelMode
@@ -77,6 +78,7 @@ data class BackendRouteResponse(
     val walkFallback: Boolean = false,
     /** Phone-only, one per pair of requested locations, independent of transfers and turns. */
     val amapReasons: List<AmapReason> = emptyList(),
+    val baiduPause: QueryPause? = null,
 ) : BackendProviderMetadata
 
 @Serializable

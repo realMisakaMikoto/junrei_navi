@@ -3,6 +3,7 @@ package cn.anitabi.navigator.data.network
 import android.content.Context
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
+import cn.anitabi.navigator.core.model.QueryPause
 import cn.anitabi.navigator.core.routing.RouteSource
 import cn.anitabi.navigator.data.network.backend.ClientSources
 import cn.anitabi.navigator.data.network.backend.SourcePolicy
@@ -53,7 +54,11 @@ class ClientSourcesInstrumentedTest {
             val next = MapLimit(2, 60, usage = usage)
             val failure = runCatching { next.run(1_000) { "unexpected" } }.exceptionOrNull()
             assertEquals(MapFailure.Kind.PAUSED, (failure as MapFailure).kind)
-            assertEquals(setOf("starts", "day", "until"), usage.all.keys)
+            assertEquals(first.pause(), next.pause())
+            assertEquals(setOf("starts", "day", "until", "pauseCause"), usage.all.keys)
+            usage.edit { remove("pauseCause") }
+            val legacy = MapLimit(2, 60, usage = usage)
+            assertEquals(next.pause()?.copy(cause = QueryPause.Cause.UNKNOWN), legacy.pause())
         } finally {
             usage.edit { clear() }
         }

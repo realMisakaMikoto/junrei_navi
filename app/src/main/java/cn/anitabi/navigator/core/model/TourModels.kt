@@ -108,7 +108,16 @@ data class RouteStep(
 @Serializable
 enum class AmapReason {
     NO_ROUTE, TIMEOUT, CONNECTION, UNAVAILABLE, INVALID_ROUTE, REFUSED, COOLDOWN, DAILY_LIMIT,
-    USER_CHOICE, DISABLED, LESS_WALKING, FEWER_TRANSFERS, SAME_REQUEST,
+    USER_CHOICE, DISABLED, LESS_WALKING, FEWER_TRANSFERS, SAME_REQUEST, DNS, SECURE_CONNECTION;
+
+    val relatesToPause get() = this == REFUSED || this == COOLDOWN || this == DAILY_LIMIT
+}
+
+/** Only the reason and the first allowed local retry time. No provider payload or location. */
+@Serializable
+data class QueryPause(val cause: Cause, val untilMillis: Long) {
+    @Serializable
+    enum class Cause { REFUSED, FAILURES, DAILY_LIMIT, UNKNOWN }
 }
 
 @Serializable
@@ -126,6 +135,7 @@ data class TourLeg(
     val transit: TransitLegDetails? = null,
     val destinationPointId: String? = null,
     val amapReason: AmapReason? = null,
+    val baiduPause: QueryPause? = null,
 )
 
 /** A stop where a ride only halts on its way. Its times are the expected ones, the planned ones stand beside them. */

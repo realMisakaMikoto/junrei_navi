@@ -53,7 +53,7 @@ class BaiduParsingTest {
             if (mode == TravelMode.TRANSIT) assertEquals("2026-12-27T17:00:55", url.queryParameter("exptime"))
         }
         val term = "广州 & A+/空格#?"
-        assertEquals(term, baiduSearch(term).queryParameter("wd"))
+        assertEquals(term, BaiduTask.place(term).page.queryParameter("query"))
     }
 
     @Test fun roadFixturesPreserveShapesAndTimings() {

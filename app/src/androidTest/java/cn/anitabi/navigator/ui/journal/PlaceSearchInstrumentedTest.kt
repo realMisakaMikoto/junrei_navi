@@ -6,6 +6,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.data.network.backend.*
+import cn.anitabi.navigator.data.network.baidu.BaiduVerification
 import cn.anitabi.navigator.ui.letButtonsSettle
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import org.junit.Assert.assertEquals
@@ -34,7 +35,7 @@ class PlaceSearchInstrumentedTest {
         val calls = mutableListOf<Pair<String, PlaceSource>>()
         val lookup = object : PlaceLookup {
             override val available = true
-            override suspend fun find(query: String, provider: PlaceSource): PlaceResults {
+            override suspend fun find(query: String, provider: PlaceSource, page: BaiduVerification?): PlaceResults {
                 calls += query to provider
                 return if (provider == PlaceSource.BAIDU)
                     PlaceResults(provider, PlaceSearchStatus.CHECK_REQUIRED, emptyList())

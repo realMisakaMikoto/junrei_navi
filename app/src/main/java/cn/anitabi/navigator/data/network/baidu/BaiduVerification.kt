@@ -95,6 +95,9 @@ internal class PendingCheck(
         if (answer === CheckDecision.UseAmap && !task.route) return false
         return decision.complete(answer)
     }
+    fun failPlace(kind: MapFailure.Kind) {
+        if (!task.route) decision.completeExceptionally(MapFailure(kind))
+    }
     suspend fun await() = decision.await()
     fun close() = decision.cancel()
 }
