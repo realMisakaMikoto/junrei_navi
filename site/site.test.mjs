@@ -45,14 +45,31 @@ test('reading an edit body still rejects oversized text', async () => {
   await assert.rejects(readBody(Readable.from([bytes])), /文案太长/);
 });
 
-test('download links match the Android version and every local image exists', async () => {
+test('the site offers the stable Android download even when the app is a release candidate', async () => {
+  const content = JSON.parse(await read('content.json'));
+  const readme = await read('../README.md');
+  const app = (await read('../app/build.gradle.kts')).match(/versionName\s*=\s*"([\d.]+)"/)?.[1];
+  const stable = readme.match(/\[v(\d+\.\d+\.\d+)\]\([^)]+\)（当前版本）/)?.[1];
+  assert.ok(app && stable);
+  const releases = content['link.source'] + '/releases';
+  const file = 'anitabi-v' + stable + '.apk';
+  assert.equal(content['link.release'], releases + '/latest');
+  assert.equal(content['link.download'], releases + '/download/v' + stable + '/' + file);
+  assert.equal(content['release.file'], file);
+  assert.ok(readme.includes('[v' + stable + '](' + releases + '/tag/v' + stable + ')（当前版本）[直接下载 APK](' + content['link.download'] + ')'));
+  if (app !== stable) {
+    // An unpublished stable build must never silently leave the website pointing at an old APK.
+    const rc = readme.match(/\[v(\d+\.\d+\.\d+)-rc\.([1-9]\d*)\]\([^)]+\)（预发布版）/);
+    assert.equal(rc?.[1], app, 'declare the candidate in README or update the stable download');
+    const tag = 'v' + app + '-rc.' + rc[2];
+    assert.ok(readme.includes('[' + tag + '](' + releases + '/tag/' + tag + ')（预发布版）'));
+    assert.ok(app.localeCompare(stable, 'en', { numeric: true }) > 0);
+  }
+});
+
+test('the page renders both download links, checksum and every local image', async () => {
   const template = await read('src/index.html');
   const content = JSON.parse(await read('content.json'));
-  const version = (await read('../app/build.gradle.kts')).match(/versionName\s*=\s*"([^"]+)"/)?.[1];
-  assert.ok(version);
-  const file = 'anitabi-v' + version + '.apk';
-  assert.ok(content['link.download'].endsWith('/releases/download/v' + version + '/' + file));
-  assert.equal(content['release.file'], file);
   const html = render(template, content);
   const header = html.match(/<header\b[\s\S]*?<\/header>/)?.[0];
   assert.ok(header?.includes('href="' + content['link.source'] + '">' + content['hero.source']));

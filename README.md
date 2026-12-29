@@ -7,6 +7,7 @@
 ## 下载
 
 - [v0.6.6](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.6.6)（当前版本）[直接下载 APK](https://github.com/realMisakaMikoto/junrei_navi/releases/download/v0.6.6/anitabi-v0.6.6.apk) · [应用截图和使用说明](https://afunnypersonlol0.site/junrei_navi/)。
+- [v0.6.8-rc.1](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.6.8-rc.1)（预发布版）可提前体验新版手帳、相册和作品足迹。正式签名的 APK 会覆盖安装，建议先保存完整备份。应用内更新仍只推送稳定版。
 - [历史版本](https://github.com/realMisakaMikoto/junrei_navi/releases)
 - 支持 Android 8.0（API 26）及以上，需要 OpenGL ES 3.0。
 
