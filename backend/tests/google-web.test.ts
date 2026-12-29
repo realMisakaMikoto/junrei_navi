@@ -237,10 +237,33 @@ test("a ride tells its platforms, gates, stops and what is wrong with its line",
   assert.equal(first?.notices, undefined);
   assert.deepEqual([first?.departureEntrance, first?.arrivalExit], ["South Exit", undefined], "the change is inside");
   assert.deepEqual([second?.departureEntrance, second?.arrivalExit], [undefined, "A5"]);
-  assert.deepEqual(second?.notices?.map((notice) => notice.title), ["京成线：暂停运行", "京成线：暂停运营"]);
-  const [newest] = second?.notices ?? [];
+  assert.deepEqual(second?.notices?.map((notice) => notice.title), ["京成线：暂停运营", "京成线：暂停运行"]);
+  assert.deepEqual(second?.notices?.map((notice) => notice.affectsRide), [false, false]);
+  const [, newest] = second?.notices ?? [];
   assert.equal(newest?.updatedAt, "2026-12-24T19:01:00Z");
   assert.match(newest?.text ?? "", /^线路: 京成线\n受影响的区间: .*\n方向: 上下行线\n原因: 脱轨事故\n/);
+});
+
+test("Google line alerts keep display order, warnings and short status without inventing ride impact", async () => {
+  const longBulletin = "長文".repeat(760) + "\n終点までの運行を再開しました。";
+  const notices = [
+    [1, "京成线：暂停运营", "通知", "first bulletin", null, null, [1798027260]],
+    [1, "京成线：暂停运行", "暂停运行", "next bulletin", null, null, [1798138860]],
+    [null, "Boarding", "A", longBulletin], [null, "Service"], [null, "Platform"], [1, null, "no headline"],
+  ];
+  const { client } = clientFor(altered("transit-disruption", [0, 1, 0, 1, 0, 1, 3, 0, 9], notices));
+  const route = await client.japanTransit({
+    mode: "TRANSIT", locations: [SHINJUKU, ASAKUSA_STATION], departureTime: "2026-12-26T23:27:00Z",
+  }, CALL);
+  const [untouched, ride] = route.legs.flatMap((leg) => leg.steps).flatMap((step) => step.transit ?? []);
+  assert.equal(untouched?.notices, undefined);
+  assert.deepEqual(ride?.notices?.map((n) => n.title), notices.slice(0, 5).map((n) => n[1]));
+  assert.deepEqual(ride?.notices?.slice(0, 2).map((n) => [n.presentation, n.summary, n.text, n.affectsRide]), [
+    ["GOOGLE_WARNING", "通知", "first bulletin", false],
+    ["GOOGLE_WARNING", "暂停运行", "next bulletin", false],
+  ]);
+  assert.equal(ride?.notices?.[2]?.presentation, "GOOGLE_INFO");
+  assert.equal(ride?.notices?.[2]?.text, longBulletin);
 });
 
 test("Google intermediate stops keep valid positions and ignore a bad optional pair", async () => {

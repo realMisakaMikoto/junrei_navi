@@ -273,7 +273,7 @@ internal fun navigationRuntimeAfterStop(
         progress = stopped?.progress,
         instruction = when (stopped?.progress?.state) {
             null -> ""
-            NavigationState.COMPLETED -> NavigationCopy.FINISHED
+            NavigationState.COMPLETED -> NavigationCopy.finished(stopped.plan, stopped.progress)
             NavigationState.ENDED -> NavigationCopy.ENDED
             else -> NavigationMessageCopy.STOPPED
         },

@@ -80,9 +80,12 @@ internal fun savePixels(bitmap: Bitmap, output: OutputStream, quality: Int = 93)
     if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output)) throw IOException("图片保存失败")
 }
 
+internal fun frameRatio(width: Int, height: Int): Float =
+    if (width <= 0 || height <= 0) 16f / 9f else (width.toFloat() / height).coerceIn(.4f, 4f)
+
 internal fun comparison(reference: Bitmap, real: Bitmap, title: String, target: File) {
-    val width = 1440
-    val ratio = (reference.width.toFloat() / reference.height).coerceIn(.75f, 2.4f)
+    val ratio = frameRatio(reference.width, reference.height)
+    val width = minOf(1440, (1920 * ratio).toInt())
     val height = (width / ratio).toInt()
     val result = Bitmap.createBitmap(width, height * 2 + 100, Bitmap.Config.ARGB_8888)
     try {

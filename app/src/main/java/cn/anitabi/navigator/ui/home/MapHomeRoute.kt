@@ -127,23 +127,28 @@ fun MapHomeRoute(
             // Tapped twice before the list is drawn again, the cross still takes the place out.
             onRemoveSelected = { selection.removeSelections(setOf(it)) },
             onToggleRemotePoint = selection::toggleDiscoveryPoint,
+            onAddShots = { id, group ->
+                val work = snapshot?.subjects?.find { it.id == id }
+                val missing = group.filter { it.subjectId == id && it.id !in selection.state.value.selectedPointIds }
+                if (work != null && missing.isNotEmpty()) {
+                    selection.addSelections(missing.map { work.anime to it.toPilgrimagePoint().copy(id = it.rawId) })
+                    missing.size
+                } else 0
+            },
             onAddAll = { id ->
                 val data = snapshot?.subjectSelection(id)
-                val missing = data?.let { unselectedPoints(it.points, id, selected.selectedPointIds) }.orEmpty()
+                val missing = data?.let { unselectedPoints(it.points, id, selection.state.value.selectedPointIds) }.orEmpty()
                 if (data != null && missing.isNotEmpty()) selection.addSelections(missing.map { data.anime to it })
                 missing.size
             },
             onAddAllRemote = { id ->
                 val data = selected.remoteWorks[id]?.data
-                val missing = data?.let { unselectedPoints(it.points, id, selected.selectedPointIds) }.orEmpty()
+                val missing = data?.let { unselectedPoints(it.points, id, selection.state.value.selectedPointIds) }.orEmpty()
                 if (data != null && missing.isNotEmpty()) selection.addSelections(missing.map { data.anime to it })
                 missing.size
             },
-            onRemoveAll = { id ->
-                val chosen = chosenPointIds(id, selected.selectedPointIds)
-                if (chosen.isNotEmpty()) selection.removeSelections(chosen)
-                chosen.size
-            },
+            onRemoveAll = selection::removeWork,
+            onUndoAll = selection::undoWork,
             onFitSubject = { id -> snapshot?.subjects?.find { it.id == id }?.let { viewModel.fitAll(it.pointIds.toSet()) } },
             onGroupByEpisode = viewModel::setGroupByEpisode,
             onRetryDetails = viewModel::retrySubjectDetails,

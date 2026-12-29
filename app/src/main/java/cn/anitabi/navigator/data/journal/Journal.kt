@@ -63,7 +63,7 @@ internal data class DayStop(
     val id: String = newId(),
 ) {
     init { require(minutes in 0..999) }
-    fun rule() = StopRule(minutes, required, scene.personal, hidden, id)
+    fun rule(individualMinutes: Int? = null) = StopRule(minutes, required, scene.personal, hidden, id, individualMinutes)
 }
 
 /** A stop is an occurrence, not a unique place in the world. Re-visiting it on another day is independent. */
@@ -78,17 +78,25 @@ internal data class JournalDay(
     val returnBy: String? = null,
     val mode: TravelMode = TravelMode.WALK,
     val id: String = newId(),
+    val shareVenueTime: Boolean = false,
 ) {
+    fun isPast(now: Instant): Boolean = LocalDate.parse(date) < now.atZone(ZoneId.of(zone)).toLocalDate()
+
     val next get() = stops.filter { it.status == StopStatus.PLANNED }
     val sites get() = listOfNotNull(start) + next.map { it.scene } + listOfNotNull(station)
     val allSites get() = listOfNotNull(start) + stops.map { it.scene } + listOfNotNull(station)
     val finished get() = stops.count { it.status == StopStatus.REACHED }
-    val dwell get() = next.sumOf { it.minutes }
+    val dwell get() = timedStops().sumOf { it.minutes }
 
     fun add(scenes: List<Scene>): JournalDay {
         val existing = stops.mapTo(hashSetOf()) { it.scene.id }
         val added = scenes.distinctBy { it.id }.filterNot { it.id in existing }.map { DayStop(it) }
         return copy(stops = stops + added)
+    }
+
+    fun timedRules(): Map<String, StopRule> {
+        val originals = if (shareVenueTime) next.associate { it.id to it.minutes } else emptyMap()
+        return timedStops().associate { it.scene.id to it.rule(originals[it.id]) }
     }
 
     fun draft(title: String, now: Instant = Instant.now()): PlannerDraft {
@@ -107,7 +115,7 @@ internal data class JournalDay(
             if (works.size > 1 && scene.work != null) point.copy(name = joinedPlaceName(scene.work, point.name)) else point
         }
         val rules = buildMap {
-            next.forEach { put(it.scene.id, it.rule()) }
+            putAll(timedRules())
             start?.let { put(it.id, StopRule(0, personal = true, hideOnShare = true)) }
             station?.let { put(it.id, StopRule(0, personal = true)) }
         }
@@ -126,13 +134,29 @@ internal fun personalPlace(name: String, coordinate: GeoPoint) =
     Scene(PilgrimagePoint("-1::${newId()}", name, coordinate), personal = true)
 
 @Serializable
-internal data class Journey(val title: String, val days: List<JournalDay>, val id: String = newId()) {
+internal data class Journey(
+    val title: String,
+    val days: List<JournalDay>,
+    val id: String = newId(),
+    // A private, unfinished batch belongs to this journey even when no sheet is open.
+    val pending: List<Scene> = emptyList(),
+) {
+    fun queue(scenes: List<Scene>) = copy(pending = (pending + scenes).distinctBy { it.id })
+
+    fun assign(dayId: String, scenes: List<Scene>): Journey {
+        require(days.any { it.id == dayId })
+        val ids = scenes.mapTo(hashSetOf()) { it.id }
+        return edit(dayId) { it.add(scenes) }.copy(pending = pending.filterNot { it.id in ids })
+    }
+
     fun edit(dayId: String, change: (JournalDay) -> JournalDay) =
         copy(days = days.map { if (it.id == dayId) change(it) else it })
 
-    fun addDay(): Journey {
+    fun addDay(now: Instant? = null): Journey {
         val last = days.maxBy { it.date }
-        return copy(days = days + JournalDay(LocalDate.parse(last.date).plusDays(1).toString(), zone = last.zone, mode = last.mode))
+        val next = LocalDate.parse(last.date).plusDays(1)
+        val date = now?.let { maxOf(next, it.atZone(ZoneId.of(last.zone)).toLocalDate()) } ?: next
+        return copy(days = days + JournalDay(date.toString(), zone = last.zone, mode = last.mode))
     }
 
     fun moveStop(stopId: String, targetId: String): Journey {

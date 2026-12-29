@@ -8,6 +8,7 @@ import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
+import cn.anitabi.navigator.core.model.NoticePresentation
 import cn.anitabi.navigator.core.model.RideNotice
 import cn.anitabi.navigator.core.model.RideStop
 import cn.anitabi.navigator.data.auth.IdTokenProvider
@@ -139,7 +140,10 @@ class RoutingProvidersTest {
             """"arrivalTime":"2026-07-29T00:17:00Z","scheduledArrivalTime":"2026-07-29T00:17:00Z","realtime":true,"lineShortName":"T","service":"快速",""" +
             """"departurePlatform":"4","arrivalPlatform":" ","departureEntrance":"North","arrivalExit":"South","stopCount":2,""" +
             """"stops":[{"name":"B","departureTime":"2026-07-29T00:10:00Z","platform":"2"},{"name":" "}],""" +
-            """"notices":[{"title":"Slow","text":"Slow today","updatedAt":"2026-07-28T23:00:00Z"}],"laterDepartures":["2026-07-29T00:18:00Z"]}"""
+            """"notices":[{"title":"Slow","text":"Slow today","updatedAt":"2026-07-28T23:00:00Z"},""" +
+            """{"title":"First","summary":"Notice","presentation":"GOOGLE_WARNING","affectsRide":false},""" +
+            """{"title":"Second","presentation":"GOOGLE_WARNING","affectsRide":true},""" +
+            """{"title":"Other","presentation":"UNKNOWN"}],"laterDepartures":["2026-07-29T00:18:00Z"]}"""
         server.enqueue(
             MockResponse().setBody(
                 """{"distanceMeters":5000,"durationSeconds":840,"legs":[{"distanceMeters":5000,"durationSeconds":840,"steps":[{"travelMode":"TRANSIT","distanceMeters":5000,"durationSeconds":840,"encodedPolyline":"_ulLnnqC_mqNvxq`@","transit":$transit}]}],"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"TEST_ONLY-v1"}""",
@@ -155,7 +159,13 @@ class RoutingProvidersTest {
         assertNull("an empty platform is none", ride.arrivalPlatform)
         assertEquals("North" to "South", ride.departureEntrance to ride.arrivalExit)
         assertEquals(listOf(RideStop("B", departureTime = "2026-07-29T00:10:00Z", platform = "2")), ride.intermediateStops)
-        assertEquals(listOf(RideNotice("Slow", "Slow today", "2026-07-28T23:00:00Z")), ride.notices)
+        assertEquals(listOf(
+            RideNotice("Slow", "Slow today", "2026-07-28T23:00:00Z"),
+            RideNotice("First", presentation = NoticePresentation.GOOGLE_WARNING, summary = "Notice"),
+            RideNotice("Second", presentation = NoticePresentation.GOOGLE_WARNING),
+            RideNotice("Other"),
+        ), ride.notices)
+        assertTrue(ride.notices.none { it.warnsAboutRide })
         assertEquals(listOf("2026-07-29T00:18:00Z"), ride.laterDepartures)
     }
 

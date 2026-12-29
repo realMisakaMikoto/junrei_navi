@@ -31,6 +31,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
+import cn.anitabi.navigator.data.places.AreaIndex
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,6 +52,7 @@ data class DiscoveryUiState(
     val mapPoints: List<DiscoveryMapPoint> = emptyList(),
     val mapDataVersion: String = "",
     val pointsById: Map<String, DiscoveryPoint> = emptyMap(),
+    val areas: PointAreas? = null,
     val scope: DiscoveryScope = DiscoveryScope(),
     /** Every pinned work, also one the current data does not have. */
     val pinnedSubjectIds: List<Long> = emptyList(),
@@ -140,6 +142,7 @@ class DiscoveryViewModel(
     private val elapsedMillis: () -> Long = { System.nanoTime() / NANOS_PER_MILLI },
     private val seriesLookup: SeriesLookup = SeriesLookup.None,
     offlineIndex: Flow<DiscoverySnapshot?>? = null,
+    areas: Flow<AreaIndex?>? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(DiscoveryUiState(
         panel = savedState.restoredPanels(),
@@ -149,10 +152,13 @@ class DiscoveryViewModel(
         recentSubjectIds = preferences.recentSubjects(),
     ))
     val state = mutableState.asStateFlow()
-    private val search = DiscoverySearch(viewModelScope, state.map { it.data.snapshot }, trace, preparationDispatcher) {
+    private val search = DiscoverySearch(viewModelScope, state.map { it.data.snapshot }, trace, preparationDispatcher,
+        areas = state.map { if (areas == null) null else it.areas ?: PointAreas.Empty }) {
         state.value.camera?.center
     }
     val searchResults = search.results
+    internal val pickIndex = search.pickIndex
+    internal fun preparePickSearch() = search.prepare()
     private var preparedData: PreparedDiscoveryData? = null
     private var preparingSnapshot: DiscoverySnapshot? = null
     private var preparation: Deferred<PreparedDiscoveryData>? = null
@@ -175,6 +181,16 @@ class DiscoveryViewModel(
             it.copy(camera = last, cameraCommand = restore(last)).invalidatedViewport(DiscoveryViewportInvalidation.CAMERA)
         }
         viewModelScope.launch { repository.initialize() }
+        if (areas != null) viewModelScope.launch {
+            state.map { it.nearbyRevision }.distinctUntilChanged().combine(areas) { revision, index -> revision to index }
+                .collectLatest { (revision, index) ->
+                    val snapshot = state.value.data.snapshot ?: return@collectLatest
+                    val result = withContext(preparationDispatcher) {
+                        index?.let { PointAreas.from(snapshot.points, it) { coroutineContext.ensureActive() } }
+                    }
+                    mutableState.update { if (it.nearbyRevision == revision) it.copy(areas = result ?: PointAreas.Empty) else it }
+                }
+        }
         viewModelScope.launch {
             val source = if (offlineIndex == null) repository.state else repository.state.combine(offlineIndex) { live, saved ->
                 if (live.snapshot != null || saved == null) live else live.copy(snapshot = saved)
@@ -200,6 +216,8 @@ class DiscoveryViewModel(
                     mapPoints = prepared?.mapPoints.orEmpty(), pointsById = prepared?.pointsById.orEmpty(),
                     mapDataVersion = prepared?.mapDataVersion.orEmpty(),
                     nearbyRevision = prepared?.nearbyRevision ?: 0,
+                    areas = if (areas == null) null else if (prepared?.nearbyRevision == current.nearbyRevision)
+                        current.areas ?: PointAreas.Empty else PointAreas.Empty,
                 ).rescoped()
                     val shownChanged = next.scope.shownIds != current.scope.shownIds
                     if (affectsViewport || shownChanged || next.mapDataVersion != current.mapDataVersion)

@@ -331,6 +331,9 @@ class UiRedesignContractTest {
             SettingsCopy.SOURCE_MAPBOX, SettingsCopy.SOURCE_OSM, SettingsCopy.SOURCE_GOOGLE,
             SettingsCopy.SOURCE_AMAP, SettingsCopy.SOURCE_TRANSITOUS,
         ).forEach { composeRule.onNodeWithText(it).assertIsDisplayed() }
+        cn.anitabi.navigator.ui.settings.PlaceSources.forEach { (label, _) ->
+            composeRule.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+        }
     }
 
     @Test

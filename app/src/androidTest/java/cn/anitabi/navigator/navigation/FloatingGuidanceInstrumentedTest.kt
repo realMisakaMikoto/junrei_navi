@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import cn.anitabi.navigator.R
 import cn.anitabi.navigator.core.model.*
 import cn.anitabi.navigator.core.navigation.Guidance
 import cn.anitabi.navigator.core.navigation.RideProgress
@@ -31,7 +32,7 @@ class FloatingGuidanceInstrumentedTest {
 
     @Test
     fun guidanceRequestsACompactLiveNotificationOnSupportedSystems() {
-        val glance = GlanceGuidance("2站", "2站", "地铁8号线 · 还剩 2 站", "人民广场 · 16 号口", riding = true)
+        val glance = GlanceGuidance("2站", R.drawable.ic_glance_train, "地铁8号线 · 还剩 2 站", "人民广场 · 16 号口", riding = true)
         val notice = NavigationNotice("乘车", "人民广场", canEnd = true, glance = glance)
         val notification = navigationNotification(app, notice)
         assertEquals(glance.action, notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE))
@@ -41,6 +42,58 @@ class FloatingGuidanceInstrumentedTest {
             assertTrue(notification.hasPromotableCharacteristics())
             assertEquals(glance.chip, notification.shortCriticalText)
             assertFalse(navigationNotification(app, notice.copy(glance = null)).isRequestPromotedOngoing)
+        }
+    }
+
+    @Test fun actualNotificationUsesOneBoldLeftTurnAndDistanceOnly() {
+        val left = walking.copy(guidance = Guidance(TurnKind.LEFT, "左转", 24.0))
+        val glance = requireNotNull(glanceGuidance(plan, left, "左转", PlaceClock()))
+        val notice = NavigationNotice("左转", "24 米", canEnd = true, glance = glance)
+        val result = navigationNotification(app, notice)
+        if (Build.VERSION.SDK_INT >= 28) assertEquals(R.drawable.ic_glance_left, result.smallIcon.resId)
+        assertEquals("24m", glance.chip)
+        if (Build.VERSION.SDK_INT >= 36) {
+            assertTrue(result.hasPromotableCharacteristics())
+            assertEquals("24m", result.shortCriticalText)
+        }
+        val drawable = requireNotNull(result.smallIcon.loadDrawable(app))
+        val mask = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
+        drawable.setBounds(0, 0, 24, 24)
+        drawable.draw(android.graphics.Canvas(mask))
+        fun on(x: Int, y: Int) = android.graphics.Color.alpha(mask.getPixel(x, y)) > 80
+        assertTrue(on(1, 9))
+        assertTrue((17..22).count { on(it, 20) } >= 5)
+        assertFalse(on(3, 20))
+        assertTrue((0..23).sumOf { y -> (0..23).count { x -> on(x, y) } } >= 150)
+        mask.recycle()
+        val right = notice.copy(glance = glanceGuidance(plan, walking, "右转", PlaceClock()))
+        if (Build.VERSION.SDK_INT >= 28) assertEquals(R.drawable.ic_glance_right, navigationNotification(app, right).smallIcon.resId)
+    }
+
+    /** Optional on-device evidence. Never post test notifications on an ordinary test run. */
+    @Test fun systemStatusChipShowsTheCurrentManeuver() {
+        assumeTrue(Build.VERSION.SDK_INT >= 36)
+        assumeTrue(InstrumentationRegistry.getArguments().getString("captureFrontendReview") == "true")
+        assumeTrue(NavigationControlAvailability.notificationsVisible(app))
+        val manager = app.getSystemService(android.app.NotificationManager::class.java)!!
+        val id = 8091
+        val left = walking.copy(guidance = Guidance(TurnKind.LEFT, "左转", 24.0))
+        try {
+            for ((label, sample) in listOf("left" to left, "right" to walking)) {
+                val glance = requireNotNull(glanceGuidance(plan, sample, "步行", PlaceClock()))
+                val notice = NavigationNotice("步行", "前往车站", canEnd = true, glance = glance)
+                manager.notify(id, navigationNotification(app, notice))
+                SystemClock.sleep(2400)
+                val posted = manager.activeNotifications.single { it.id == id }.notification
+                if (Build.VERSION.SDK_INT >= 36) {
+                    assertEquals(glance.chip, posted.shortCriticalText)
+                    assertEquals(glance.icon, posted.smallIcon.resId)
+                    android.util.Log.i("GlanceCheck", "promoted=" + (posted.flags and android.app.Notification.FLAG_PROMOTED_ONGOING != 0))
+                }
+                capture("turn-chip-$label")
+            }
+        } finally {
+            manager.cancel(id)
         }
     }
 

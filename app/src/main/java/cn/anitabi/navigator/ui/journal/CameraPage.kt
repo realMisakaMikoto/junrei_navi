@@ -9,6 +9,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -46,7 +48,10 @@ internal fun CameraPage(book: Book, page: Page.Camera) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val c = LocalAppColors.current
-    val sites = nearbyShots(book, page.site)
+    val nearby = nearbyShots(book, page.site)
+    val journal by book.store.state.collectAsStateWithLifecycle()
+    val retakes = remember(journal.visits) { journal.visits.retakeIds() }
+    val sites = remember(nearby, retakes) { nearby.sortedBy { if (it.id == page.site.id) 0 else if (it.id in retakes) 1 else 2 } }
     var selected by rememberSaveable { mutableStateOf(page.site.id) }
     val scene = sites.find { it.id == selected } ?: sites.first()
     val url = AnitabiImageReference.request(scene.point.imageUrl, AnitabiImageVariant.DISPLAY)
@@ -54,6 +59,9 @@ internal fun CameraPage(book: Book, page: Page.Camera) {
     var requested by rememberSaveable { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var opacity by rememberSaveable { mutableFloatStateOf(.42f) }
+    var showFrame by rememberSaveable { mutableStateOf(true) }
+    var peeking by remember(url) { mutableStateOf(false) }
+    var aspect by remember(url) { mutableFloatStateOf(16f / 9f) }
     var camera by remember { mutableStateOf<ImageCapture?>(null) }
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
     var note by rememberSaveable { mutableStateOf("") }
@@ -120,25 +128,42 @@ internal fun CameraPage(book: Book, page: Page.Camera) {
     ) {
         SheetHeader(scene.name, subtitle = listOfNotNull(scene.workName, scene.badge).joinToString(" · "),
             closeLabel = "返回", onClose = { if (!busy) page.leaving = true })
-        FramePicker(sites, scene, enabled = !busy) {
+        if (scene.id in retakes) Notice("待补拍 · 上次的照片和记录会保留")
+        FramePicker(sites, scene, enabled = !busy, retakes = retakes) {
             if (selected != it.id) {
                 selected = it.id
                 error = null
             }
         }
-        Box(Modifier.fillMaxWidth().heightIn(max = 520.dp).aspectRatio(16f / 9f).clipToBounds().background(Color.Black), contentAlignment = Alignment.Center) {
-            when {
-                file != null -> AsyncImage(file, "实拍照片", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                granted -> LiveCamera(Modifier.fillMaxSize(), { camera = it }) { error = "相机暂时不可用，请从相册选择照片。" }
-                else -> Text("相机未开启", color = Color.White)
-            }
-            if (url != null) key(url) {
-                AsyncImage(cn.anitabi.navigator.ui.discovery.previewRequest(url), "动画参考图",
-                    Modifier.fillMaxSize().alpha(opacity), contentScale = ContentScale.Crop,
-                    onError = { error = "参考图不可用，可先保留实拍。" })
+        Box(Modifier.fillMaxWidth().heightIn(max = 520.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.aspectRatio(aspect).clipToBounds().background(Color.Black)
+                .testTag("camera_frame")
+                .pointerInput(url) {
+                    if (url != null) detectTapGestures(onPress = {
+                        peeking = true
+                        try { tryAwaitRelease() } finally { peeking = false }
+                    })
+                }, contentAlignment = Alignment.Center) {
+                when {
+                    file != null -> AsyncImage(file, "实拍照片", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    granted -> LiveCamera(Modifier.fillMaxSize(), { camera = it }) { error = "相机暂时不可用，请从相册选择照片。" }
+                    else -> Text("相机未开启", color = Color.White)
+                }
+                if (url != null) key(url) {
+                    AsyncImage(cn.anitabi.navigator.ui.discovery.previewRequest(url), "动画参考图",
+                        Modifier.fillMaxSize().alpha(if (showFrame && !peeking) opacity else 0f), contentScale = ContentScale.Fit,
+                        onSuccess = {
+                            val image = it.result.image
+                            if (image.width > 0 && image.height > 0) aspect = frameRatio(image.width, image.height)
+                        },
+                        onError = { error = "参考图不可用，可先保留实拍。" })
+                }
             }
         }
-        if (url != null) OpacityControl(opacity) { opacity = it }
+        if (url != null) {
+            SwitchRow("显示参考图 · 按住画面看实景", showFrame, { showFrame = it })
+            if (showFrame) OpacityControl(opacity) { opacity = it }
+        }
         error?.let { Notice(it, warning = true) }
         if (file == null) {
             ButtonRow {

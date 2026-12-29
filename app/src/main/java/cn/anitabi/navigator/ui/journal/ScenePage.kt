@@ -33,7 +33,7 @@ import cn.anitabi.navigator.navigation.NavigationRuntime
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.design.*
 import cn.anitabi.navigator.ui.discovery.DiscoveryImage
-import cn.anitabi.navigator.ui.discovery.DiscoveryImageViewer
+import androidx.compose.runtime.saveable.rememberSaveable
 import cn.anitabi.navigator.ui.home.layers.Screenshot
 import cn.anitabi.navigator.ui.map.rememberPhoneHeading
 import java.net.URI
@@ -66,6 +66,7 @@ internal fun nearbyShots(book: Book, scene: Scene): List<Scene> {
 
 @Composable
 internal fun ScenePage(book: Book, journal: Journal, page: Page.View) {
+    val areas by book.app.placeGuide.areas.collectAsStateWithLifecycle()
     val shots = nearbyShots(book, page.site)
     val scene = shots.first()
     val favorite = journal.favorites.find { it.scene.id == scene.id }
@@ -73,11 +74,11 @@ internal fun ScenePage(book: Book, journal: Journal, page: Page.View) {
     val source = book.pages.stack.getOrNull(book.pages.stack.indexOf(page) - 1)
     val day = page.day?.let(journal::day)?.takeIf { date -> date.stops.any { it.scene.id == scene.id } }
     val uriHandler = LocalUriHandler.current
-    var enlarged by remember { mutableStateOf(false) }
+    var enlarged by rememberSaveable(scene.id) { mutableStateOf(false) }
     BookList {
         item {
             Text(scene.name, color = LocalAppColors.current.ink, style = MaterialTheme.typography.titleLarge)
-            val subtitle = listOfNotNull(scene.workName, scene.city, scene.badge).joinToString(" · ")
+            val subtitle = listOfNotNull(scene.workName, areas?.label(scene.point.coordinate), scene.badge).joinToString(" · ")
             if (subtitle.isNotBlank()) Notice(subtitle)
             if (scene.point.imageUrl != null) Screenshot(scene.point.imageUrl, scene.name, onClick = { enlarged = true })
             else if (!scene.personal) Notice("暂无参考图，可以拍摄实景并记录机位。")
@@ -104,11 +105,30 @@ internal fun ScenePage(book: Book, journal: Journal, page: Page.View) {
             }
             if (favorite != null) SwitchRow("愿望清单", favorite.wish, { on -> book.edit { it.favorite(scene, on) } })
         }
+        val previous = entries.filterNot { it.shared }.maxByOrNull { it.dateMillis }
+        if (previous != null) item {
+            SectionTitle("我的上次记录 · ${previous.date}")
+            Notice(listOf(previous.status.label, previous.tip).filter(String::isNotBlank).joinToString(" · "),
+                warning = previous.status == Shooting.BLOCKED || previous.status == Shooting.RETAKE)
+            if (previous.source.isNotBlank()) Notice("记录来源 · ${previous.source}")
+        }
+        if (!scene.personal) item { PlaceInfo(book, scene) }
         if (shots.size > 1) {
-            item { SectionTitle("同地与附近镜头 · ${shots.size}") }
-            items(shots.drop(1), key = { "shot-" + it.id }) { other ->
-                ListRow(other.name, { book.open(Page.View(other)) }, subtitle = other.badge,
-                    leading = { SceneThumbnail(other) })
+            val venue = venueScenes(shots).first()
+            val shared = venue.mapTo(hashSetOf()) { it.id }
+            val others = shots.filterNot { it.id in shared }
+            val retakes = journal.visits.retakeIds()
+            if (venue.size > 1) item {
+                SectionTitle("这个地点 · ${venue.size} 个镜头")
+                TextAction("安排这里的全部镜头", { book.open(Page.Add(venue)) })
+            }
+            listOf(venue.drop(1), others).forEachIndexed { group, list ->
+                if (group == 1 && list.isNotEmpty()) item { SectionTitle("同组或附近 · ${list.size} 个镜头") }
+                items(list, key = { "shot-" + it.id }) { other ->
+                    ListRow(other.name, { book.open(Page.View(other)) }, subtitle = listOfNotNull(
+                        "待补拍".takeIf { other.id in retakes }, other.badge).joinToString(" · "),
+                        leading = { SceneThumbnail(other) })
+                }
             }
         }
         item {
@@ -126,7 +146,9 @@ internal fun ScenePage(book: Book, journal: Journal, page: Page.View) {
         if (entries.isNotEmpty()) item { SectionTitle("历次巡礼 · ${entries.size}") }
         items(entries, key = { it.id }) { visit -> EntryRow(book, visit) }
     }
-    if (enlarged) scene.point.imageUrl?.let { DiscoveryImageViewer(it, scene.name) { enlarged = false } }
+    if (enlarged) SceneViewer(scene, shots, { enlarged = false }) {
+        book.open(Page.View(it, page.day))
+    }
 }
 
 @Composable
@@ -181,7 +203,7 @@ private fun Compass(scene: Scene, book: Book) {
 }
 
 @Composable
-internal fun FramePicker(scenes: List<Scene>, selected: Scene, enabled: Boolean, select: (Scene) -> Unit) {
+internal fun FramePicker(scenes: List<Scene>, selected: Scene, enabled: Boolean, retakes: Set<String> = emptySet(), select: (Scene) -> Unit) {
     if (scenes.size <= 1) return
     val c = LocalAppColors.current
     val shape = RoundedCornerShape(10.dp)
@@ -194,7 +216,8 @@ internal fun FramePicker(scenes: List<Scene>, selected: Scene, enabled: Boolean,
         LazyRow(horizontalArrangement = Arrangement.spacedBy(gap)) {
             itemsIndexed(scenes, key = { _, site -> site.id }) { index, site ->
                 val current = selected.id == site.id
-                val label = listOfNotNull("镜头 ${index + 1}", site.name, site.badge).joinToString("，")
+                val frame = (if (site.id in retakes) "补拍 " else "镜头 ") + (index + 1)
+                val label = listOfNotNull(frame, site.name, site.badge).joinToString("，")
                 Column(
                     Modifier.width(width).clip(shape)
                         .selectable(current, enabled, Role.RadioButton) { select(site) }
@@ -209,7 +232,7 @@ internal fun FramePicker(scenes: List<Scene>, selected: Scene, enabled: Boolean,
                     )
                     Row(Modifier.padding(top = Space.xs).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
                         if (current) Icon(Icons.Rounded.Check, null, Modifier.size(16.dp), tint = c.ink)
-                        Text("镜头 ${index + 1}", color = if (current) c.ink else c.inkMuted,
+                        Text(frame, color = if (current) c.ink else c.inkMuted,
                             style = MaterialTheme.typography.labelMedium)
                     }
                 }

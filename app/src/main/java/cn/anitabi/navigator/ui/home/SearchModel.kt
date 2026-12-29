@@ -34,10 +34,28 @@ internal sealed interface SearchRow {
     data class Work(override val key: String, val subject: DiscoverySubject) : SearchRow
     data class City(val city: DiscoveryCity) : SearchRow { override val key = "city:${city.name}" }
     data class CityChips(val cities: List<HomeCity>) : SearchRow { override val key = "cities" }
-    data class Place(val point: DiscoveryPoint, val subtitle: String?) : SearchRow { override val key = "point:${point.id}" }
+    data class Place(val point: DiscoveryPoint, val subtitle: String?, val frames: List<DiscoveryPoint> = emptyList()) : SearchRow {
+        override val key = if (frames.size > 1) "venue:${point.id}" else "point:${point.id}"
+    }
     data class More(val group: SearchGroup, val text: String) : SearchRow { override val key = "more:$group" }
     data class AskBangumi(val text: String) : SearchRow { override val key = "bangumi" }
     data class BangumiWork(val anime: Anime, val subtitle: String?) : SearchRow { override val key = "bangumi:${anime.subjectId}" }
+}
+
+/** Each revealed frame is a separate lazy row, even for a venue with dozens of shots. */
+internal fun List<SearchRow>.withExpandedVenues(
+    expanded: List<String>, subjects: Map<Long, DiscoverySubject>,
+): List<SearchRow> {
+    if (expanded.isEmpty()) return this
+    return buildList {
+        for (row in this@withExpandedVenues) {
+            add(row)
+            if (row is SearchRow.Place && row.key in expanded) row.frames.forEach { frame ->
+                val subtitle = listOfNotNull(spotTiming(frame), subjects[frame.subjectId]?.name).joinToString(" · ")
+                add(SearchRow.Place(frame, subtitle))
+            }
+        }
+    }
 }
 
 /** Who is asked once more when something did not come. */
@@ -57,7 +75,8 @@ internal const val SEARCH_GROUP_LIMIT = 8
 internal fun searchStartPage(discovery: DiscoveryUiState, subjects: Map<Long, DiscoverySubject>): SearchPage {
     val missing = missingPlaces(discovery.data)
     val recent = recentWorks(discovery.recentSubjectIds, subjects)
-    val cities = if (discovery.listMode) emptyList() else citiesToVisit(discovery.data.snapshot?.subjects.orEmpty())
+    val cities = if (discovery.listMode) emptyList() else discovery.areas?.cities?.take(HOME_CITY_LIMIT)
+        ?.map { HomeCity(it.name, it.workCount, it.pointIds) } ?: citiesToVisit(discovery.data.snapshot?.subjects.orEmpty())
     val rows = buildList {
         missing?.let(::add)
         if (recent.isNotEmpty()) {
@@ -95,7 +114,15 @@ internal fun searchResultPage(
         status?.let(::add)
         addGroup(SearchGroup.WORKS, results.subjects, unfolded) { SearchRow.Work("work:${it.id}", it) }
         addGroup(SearchGroup.CITIES, results.cities, unfolded) { SearchRow.City(it) }
-        addGroup(SearchGroup.POINTS, results.points, unfolded) { SearchRow.Place(it, placeLine(it, results.namesakes, subjects)) }
+        val grouped = results.venues.size < results.points.size
+        val scopes = results.points.mapNotNull { discovery.areas?.byId?.get(it.id) }.distinct().size
+        val sizes = if (grouped) listOfNotNull(
+            "$scopes 个片区".takeIf { scopes > 1 }, "${results.venues.size} 个地点", "${results.points.size} 个镜头",
+        ).joinToString(" · ") else null
+        addGroup(SearchGroup.POINTS, results.venues, unfolded, sizes) { frames ->
+            val first = frames.first()
+            SearchRow.Place(first, placeLine(first, results.namesakes, subjects), frames)
+        }
         notFound?.let(::add)
         addAll(bangumiRows(typed, asked, subjects, saidAbove = notFound != null))
     }
@@ -125,11 +152,11 @@ private fun incompletePlaces(data: DiscoveryState, results: DiscoverySearchResul
 }
 
 /** The best of a kind under its title, and a row that asks for the rest. */
-private fun <T> MutableList<SearchRow>.addGroup(group: SearchGroup, found: List<T>, unfolded: Set<SearchGroup>, row: (T) -> SearchRow) {
+private fun <T> MutableList<SearchRow>.addGroup(group: SearchGroup, found: List<T>, unfolded: Set<SearchGroup>, title: String? = null, row: (T) -> SearchRow) {
     if (found.isEmpty()) return
     // A row that stands for one other row takes as much room as that row itself.
     val showsAll = group in unfolded || found.size <= SEARCH_GROUP_LIMIT + 1
-    add(SearchRow.Title(titleKey(group), group.title(found.size)))
+    add(SearchRow.Title(titleKey(group), title ?: group.title(found.size)))
     (if (showsAll) found else found.take(SEARCH_GROUP_LIMIT)).mapTo(this, row)
     if (!showsAll) add(SearchRow.More(group, group.showAll(found.size)))
 }
@@ -179,7 +206,7 @@ private fun spoken(typed: String, results: DiscoverySearchResults, asked: Bangum
             results.query.isEmpty() -> status?.text.orEmpty()
             results.query != typed -> ""
             results.isEmpty -> SearchCopy.empty(typed)
-            else -> SearchCopy.found(results.subjects.size, results.cities.size, results.points.size)
+            else -> SearchCopy.found(results.subjects.size, results.cities.size, results.venues.size, results.points.size)
         }
     }
 

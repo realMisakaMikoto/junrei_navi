@@ -33,6 +33,8 @@ data class PlannerDraft(
     /** Set only after a matching generation is saved; ordinary input edits invalidate this link. */
     val generatedTourId: String? = null,
     val schedule: DaySchedule? = null,
+    /** A private start chosen without positioning. It is not a visit or a work. */
+    val manualOrigin: PilgrimagePoint? = null,
 ) {
     fun withValidEndpointOrder(): PlannerDraft {
         val start = startPointId?.takeUnless { useCurrentLocation }
@@ -65,6 +67,7 @@ data class PlannerDraft(
         require(startPointId == null || startPointId in ids)
         require(fixedEndPointId == null || fixedEndPointId in ids)
         require(!useCurrentLocation || startPointId == null)
+        require(manualOrigin == null || (!useCurrentLocation && startPointId == null && manualOrigin.name.isNotBlank()))
         require(dwellMinutesInput.length <= 3 && dwellMinutesInput.all(Char::isDigit))
         LocalDate.parse(transitDate)
         LocalTime.parse(transitTime)

@@ -124,6 +124,13 @@ private fun navigationActions(
     val switchToMapApp = rememberExternalTripStarter(plan.id, onStart = viewModel::useExternalMap, onDenied = sayWhatIsMissing)
     val goOnInMapApp = rememberExternalTripStarter(plan.id, onStart = { viewModel.resume(plan) }, onDenied = sayWhatIsMissing)
     val canEditLaterStops = remember(plan, state.progress, availablePoints) { canEditLaterStops(state, availablePoints) }
+    val arrival = rememberManualArrival(plan, state) {
+        val latest = viewModel.state.value
+        val expected = arrivalKey(plan, state)
+        if (expected != null && latest.plan?.let { arrivalKey(it, latest) } == expected) {
+            if (plan.externalMap == null) viewModel.markArrived() else viewModel.handOff(cn.anitabi.navigator.navigation.HandoffMode.ARRIVE)
+        }
+    }
     return NavigationActions(
         onBack = leave,
         onStop = {
@@ -131,7 +138,7 @@ private fun navigationActions(
             leave()
         },
         onResume = rememberGoOn(viewModel, plan, state.needs),
-        onArrived = viewModel::markArrived,
+        onArrived = arrival,
         onLeaveStop = viewModel::leaveStop,
         onRefreshTransit = viewModel::refreshTransit,
         onConfirmRide = viewModel::confirmRide,
@@ -139,7 +146,7 @@ private fun navigationActions(
         onEditFuture = { viewModel.openFutureEditor(availablePoints) }.takeIf { canEditLaterStops },
         onUseExternalMap = switchToMapApp,
         externalTrip = ExternalTripActions(
-            onStep = viewModel::handOff,
+            onStep = { mode -> if (mode == cn.anitabi.navigator.navigation.HandoffMode.ARRIVE) arrival() else viewModel.handOff(mode) },
             onPause = viewModel::pauseExternalTrip,
             onResume = goOnInMapApp,
         ),

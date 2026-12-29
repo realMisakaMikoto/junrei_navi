@@ -43,6 +43,7 @@ internal fun offlineSnapshot(bundles: List<OfflineBundle>, saved: (String) -> Bo
         val work = requireNotNull(first.work)
         // Older downloads only contain the stills. Use an available frame as the offline list preview.
         val preview = first.cover?.takeIf(saved) ?: group.firstOrNull { it.photos.any(saved) }?.point?.imageUrl
+        // Keep legacy work metadata for the offline catalogue. Scene labels come from the coordinates.
         DiscoverySubject(work.copy(imageUrl = preview), first.city, first.color, group.map { it.id }, center = first.point.coordinate)
     }
     val points = places.values.map { scene ->
@@ -73,7 +74,7 @@ internal data class BundleCheck(
     val bytes: Long,
     val issue: String? = null,
 ) {
-    val missing get() = references.filterValues { it in setOf(ReferenceReadiness.SMALL, ReferenceReadiness.ERROR, ReferenceReadiness.DETAILS) }
+    val missing get() = references.filterValues { it in missingStates }
     val prepared get() = issue == null && saved == total && missing.isEmpty() && bundle.uncovered.isEmpty()
 
     fun changesFrom(selected: List<Scene>): List<Scene> {
@@ -86,7 +87,22 @@ internal data class BundleCheck(
     }
 }
 
-internal data class DownloadStatus(val id: String, val label: String, val done: Int = 0, val total: Int = 0, val bytes: Long = 0)
+internal data class DownloadStatus(
+    val id: String, val label: String, val done: Int = 0, val total: Int = 0, val bytes: Long = 0,
+    val sceneId: String? = null,
+)
+
+internal fun BundleCheck.photoStatus(id: String, task: DownloadStatus?): String? {
+    val ref = references[id] ?: return null
+    if (task?.id != bundle.id || ref !in missingStates) return ref.label
+    return when {
+        task.sceneId == id -> "正在下载参考图"
+        task.sceneId != null -> "等待核验"
+        else -> "正在核验资料"
+    }
+}
+
+private val missingStates = setOf(ReferenceReadiness.ERROR, ReferenceReadiness.SMALL, ReferenceReadiness.DETAILS)
 
 internal fun fileSizeText(bytes: Long): String = when {
     bytes >= 1_000_000 -> "%.1f MB".format(java.util.Locale.ROOT, bytes.toDouble() / 1_000_000)

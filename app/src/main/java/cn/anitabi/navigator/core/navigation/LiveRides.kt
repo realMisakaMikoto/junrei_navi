@@ -83,7 +83,7 @@ internal data class LiveLooks(
 
 /**
  * This plan with what [fresh], a new answer for the way from the leg at [legIndex] on, says about
- * its rides. The way itself stays: a ride that is not in the answer keeps all it has.
+ * its rides. Route geometry stays. Maps notices belong only to the returned departure.
  */
 internal fun TourPlan.withNewsOf(fresh: List<TourLeg>, legIndex: Int): TourPlan {
     val rides = fresh.mapNotNull(TourLeg::transit)
@@ -99,9 +99,9 @@ internal fun TourPlan.withNewsOf(fresh: List<TourLeg>, legIndex: Int): TourPlan 
 /** The same train has new times. Another one of the line only tells what is wrong on the line. */
 private fun TransitLegDetails.withNewsOf(rides: List<TransitLegDetails>): TransitLegDetails {
     val sameWay = rides.filter { it.line == line && it.departureStop == departureStop && it.arrivalStop == arrivalStop }
-    val planned = plannedDepartureMillis() ?: return this
-    val same = sameWay.firstOrNull { it.plannedDepartureMillis() == planned }
-        ?: return copy(notices = sameWay.firstOrNull()?.notices ?: notices)
+    val planned = plannedDepartureMillis()
+    val same = sameWay.firstOrNull { planned != null && it.plannedDepartureMillis() == planned }
+        ?: return copy(notices = (sameWay.firstOrNull()?.notices ?: notices).filterNot { it.fromGoogleMaps || it.unverifiedLegacyWarning })
     // Nobody knows for the moment where it is. It is no more on time for that than it was before.
     if (realtime && !same.realtime && !same.cancelled) return copy(notices = same.notices, laterDepartures = same.laterDepartures)
     return copy(

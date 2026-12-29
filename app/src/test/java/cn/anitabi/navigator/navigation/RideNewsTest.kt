@@ -3,6 +3,7 @@ package cn.anitabi.navigator.navigation
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.NoticePresentation
 import cn.anitabi.navigator.core.model.RideNotice
 import cn.anitabi.navigator.core.model.RideStop
 import cn.anitabi.navigator.core.model.RouteObjective
@@ -134,8 +135,34 @@ class RideNewsTest {
 
     @Test
     fun `good news of the line is not told aloud`() {
-        val longer = trip.withRide(1) { it.copy(notices = listOf(RideNotice("合成线延时运营", affectsRide = false))) }
+        val longer = trip.withRide(1) { it.copy(notices = listOf(RideNotice("合成线延时运营"))) }
         assertNull(rideNews(trip, longer, progress(0), Instant.ofEpochMilli(millis("08:30"))))
+    }
+
+    @Test
+    fun anOldArchiveWithAnImplicitTrueIsNotProofOfRideImpact() {
+        val previous = kotlinx.serialization.json.Json.decodeFromString<RideNotice>(
+            """{"title":"京成线：暂停运行","affectsRide":true,"updatedAt":"2026-12-24T19:01:00Z"}""",
+        )
+        assertEquals(true, previous.unverifiedLegacyWarning)
+        val loaded = trip.withRide(1) { it.copy(notices = listOf(previous)) }
+        assertNull(rideNews(trip, loaded, progress(0), Instant.ofEpochMilli(millis("08:30"))))
+    }
+
+    @Test
+    fun mapsLineNoticesOnlyBelongToTheDeparturesThatActuallyReturnThem() {
+        val notices = listOf(
+            RideNotice("京成线：暂停运营", presentation = NoticePresentation.GOOGLE_WARNING),
+            RideNotice("京成线：暂停运行", presentation = NoticePresentation.GOOGLE_WARNING),
+        )
+        val today = train.copy(notices = notices)
+        val shown = trip.withNewsOf(legs(today), 1)
+        assertEquals(notices, shown.legs[1].transit?.notices)
+        assertNull(rideNews(trip, shown, progress(0), Instant.ofEpochMilli(millis("08:30"))))
+        assertEquals(emptyList<RideNotice>(), shown.withNewsOf(legs(train), 1).legs[1].transit?.notices)
+        assertEquals(emptyList<RideNotice>(), shown.withNewsOf(emptyList(), 1).legs[1].transit?.notices)
+        val next = today.copy(scheduledDepartureTime = at("08:52"))
+        assertEquals(emptyList<RideNotice>(), shown.withNewsOf(legs(next), 1).legs[1].transit?.notices)
     }
 
     @Test
@@ -146,7 +173,7 @@ class RideNewsTest {
         assertNull("told already", rideNews(late, late, progress(0), now))
         val alittleLater = late.withRide(1) { it.copy(departureTime = at("08:43")) }
         assertNull("one minute more is no news", rideNews(late, alittleLater, progress(0), now))
-        val closed = late.withRide(1) { it.copy(notices = listOf(RideNotice("合成线停运"))) }
+        val closed = late.withRide(1) { it.copy(notices = listOf(RideNotice("合成线停运", presentation = NoticePresentation.RIDE_WARNING))) }
         assertEquals("合成线停运", rideNews(late, closed, progress(0), now))
         assertEquals("合成线 晚点 5 分，原定 08:37，合成线停运", rideNews(trip, closed, progress(0), now))
     }

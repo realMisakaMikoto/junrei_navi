@@ -171,6 +171,19 @@ internal fun DayChooser(page: Page.Day, trip: Journey) {
 
 @Composable
 internal fun DistributePage(book: Book, page: Page.Day, day: JournalDay, trip: Journey, onMap: Boolean) {
+    var confirmRemoval by remember(page) { mutableStateOf(false) }
+    if (confirmRemoval) InkDialog(
+        onDismissRequest = { confirmRemoval = false },
+        title = { Text("移除 ${page.remaining.size} 个待安排地点？") },
+        text = { Text("已经安排的地点和收藏会保留。") },
+        confirmButton = { DialogAction("移除", {
+            confirmRemoval = false
+            book.commit({ it.save(requireNotNull(it.journey(day.id)).copy(pending = emptyList())) }) {
+                page.assigned(page.remaining)
+            }
+        }, warning = true) },
+        dismissButton = { DialogAction("取消", { confirmRemoval = false }) },
+    )
     val choices = remember(day.stops, page.remaining) { day.unassigned(page.remaining) }
     val ids = page.chosenIds
     val selection = choices.filter { it.id in ids }
@@ -199,11 +212,19 @@ internal fun DistributePage(book: Book, page: Page.Day, day: JournalDay, trip: J
                         }, Modifier.testTag("journal_check_${site.id}"), enabled = available)
                     })
                 }
-                item { TextAction("稍后再分配", { page.distributing = false }, Modifier.fillMaxWidth()) }
+                item {
+                    TextAction("稍后再分配", { page.distributing = false }, Modifier.fillMaxWidth())
+                    TextAction("移除未分配的地点", { confirmRemoval = true }, Modifier.fillMaxWidth())
+                }
             }
         }
-        InkButton(if (selection.isEmpty()) "请选择要添加的地点" else "添加 ${selection.size} 个地点到 ${day.date}", {
+        val past = day.isPast(java.time.Instant.now())
+        InkButton(when {
+            past -> "日期已过，请切换到今天或以后"
+            selection.isEmpty() -> "请选择要添加的地点"
+            else -> "添加 ${selection.size} 个地点到 ${day.date}"
+        }, {
             book.addToDay(day.id, selection) { page.assigned(selection) }
-        }, Modifier.fillMaxWidth().testTag("journal_assign").padding(vertical = Space.s), enabled = selection.isNotEmpty())
+        }, Modifier.fillMaxWidth().testTag("journal_assign").padding(vertical = Space.s), enabled = !past && selection.isNotEmpty())
     }
 }

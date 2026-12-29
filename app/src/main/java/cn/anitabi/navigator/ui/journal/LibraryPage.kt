@@ -94,6 +94,8 @@ internal fun LibraryPage(book: Book, journal: Journal) {
                 ListRow("安排行程", { book.open(Page.Plans()) }, Modifier.testTag("journal_plans"),
                     subtitle = if (journal.journeys.isEmpty()) "从地图或收藏选地点，按天安排" else "${journal.journeys.size} 个行程 · 查看与改期",
                     leading = { Icon(Icons.Rounded.DateRange, null, tint = c.ink) }, trailing = arrow)
+                ListRow("智能推荐", { book.suggestOuting() }, Modifier.testTag("journal_suggest"),
+                    subtitle = "从车站或住宿出发，按时间挑选机位", trailing = arrow)
                 ListRow("拍照或记一笔", { book.open(Page.Record()) }, Modifier.testTag("journal_record"),
                     subtitle = if (today.isEmpty()) "不用建行程也能记录" else "从今天的地点或地图中选择",
                     leading = { Icon(Icons.Rounded.Edit, null, tint = c.ink) }, trailing = arrow)
@@ -105,6 +107,9 @@ internal fun LibraryPage(book: Book, journal: Journal) {
                     }, leading = { Icon(Icons.Rounded.History, null, tint = c.ink) }, trailing = arrow)
             }
             SectionTitle("收藏与资料")
+            downloads.filter { it.prepared }.maxByOrNull { it.bundle.updated }?.let { last ->
+                ListRow("打开已下载街区", { book.openBundle(last.bundle) }, subtitle = last.bundle.name)
+            }
             RowGroup {
                 ListRow("收藏的地点", { book.open(Page.Favorites()) },
                     subtitle = "${journal.favorites.size} 个镜头 · ${journal.favorites.count { it.wish }} 个想去")
@@ -150,10 +155,12 @@ internal fun PlansPage(book: Book, journal: Journal) {
         if (today.isNotEmpty()) item { SectionTitle("今天的安排") }
         items(today, key = { "today-" + it.day.id }) { (trip, day, number) ->
             ListRow("${trip.title} · 第 $number 天", { book.open(Page.Day(day.id)) },
-                subtitle = "${day.startsAt} 出发 · ${day.progress}")
+                subtitle = "${day.startsAt} 出发 · ${day.progress}" +
+                    if (trip.pending.isEmpty()) "" else " · ${trip.pending.size} 个待安排")
         }
         item {
             SectionTitle("按天计划")
+            ListRow("智能推荐", { book.suggestOuting() }, subtitle = "先看本机估算，再决定是否采用")
             if (selection.isEmpty()) {
                 InkButton("新建行程", { book.open(Page.NewTrip(emptyList())) }, Modifier.fillMaxWidth())
             } else {
@@ -166,7 +173,8 @@ internal fun PlansPage(book: Book, journal: Journal) {
             }
         }
         items(journal.journeys, key = { it.id }) { trip ->
-            ListRow(trip.title, { book.open(Page.Trip(trip.id)) }, subtitle = trip.summary())
+            ListRow(trip.title, { book.open(Page.Trip(trip.id)) }, subtitle = trip.summary() +
+                if (trip.pending.isEmpty()) "" else " · ${trip.pending.size} 个待安排")
         }
         if (journal.recoveredDrafts.isNotEmpty()) item { SectionTitle("从备份恢复的草稿") }
         items(journal.recoveredDrafts, key = { "draft-" + it.draftId }) { draft ->
@@ -207,12 +215,14 @@ internal fun FavoritesPage(book: Book, journal: Journal, page: Page.Favorites, o
     val ids = page.ids
     val filtersReady = hasSettledOn(cities to wish)
     val selectionReady = hasSettledOn(ids)
-    val groups = remember(journal.favorites, query, wish, cities) {
+    val areas by book.app.placeGuide.areas.collectAsStateWithLifecycle()
+    fun labelOf(site: Scene) = areas?.label(site.point.coordinate)
+    val groups = remember(journal.favorites, query, wish, cities, areas) {
         journal.favorites.filter { saved ->
             val site = saved.scene
-            (!wish || saved.wish) && listOfNotNull(site.name, site.city, site.workName, site.episode, site.badge)
+            (!wish || saved.wish) && listOfNotNull(site.name, labelOf(site), site.workName, site.episode, site.badge)
                 .any { it.contains(query.trim(), ignoreCase = true) }
-        }.groupBy { if (cities) it.scene.city ?: "未标城市" else it.scene.workName ?: "自选地点" }
+        }.groupBy { if (cities) labelOf(it.scene) ?: "未标城市" else it.scene.workName ?: "自选地点" }
     }
     val selected = ids.filterNot { it in existing }.mapNotNull { id -> journal.favorites.find { it.scene.id == id }?.scene }
     Column {
@@ -246,7 +256,7 @@ internal fun FavoritesPage(book: Book, journal: Journal, page: Page.Favorites, o
                     items(group, key = { it.scene.id }) { chosen ->
                         val site = chosen.scene
                         SceneRow(site, { book.open(Page.View(site)) },
-                            listOfNotNull(site.city, "想去".takeIf { chosen.wish }).joinToString(" · "), trailing = if (page.recording) null else ({
+                            listOfNotNull(labelOf(site), "想去".takeIf { chosen.wish }).joinToString(" · "), trailing = if (page.recording) null else ({
                                 val on = site.id in ids
                                 if (site.id in existing) TextAction("已添加", {}, enabled = false)
                                 else TextAction(if (on) "已选" else "选取", { if (selectionReady) page.ids = if (on) ids - site.id else ids + site.id })

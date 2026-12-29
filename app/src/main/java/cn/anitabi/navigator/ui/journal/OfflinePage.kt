@@ -49,7 +49,17 @@ internal fun OfflinePage(book: Book, journal: Journal, page: Page.Offline) {
     }
     val blocks = remember(draft) { draft?.area?.tiles()?.size ?: 0 }
     LaunchedEffect(library) { library.checkAgain() }
+    val local = checks.filter { it.saved > 0 }.sortedByDescending { it.bundle.updated }
     BookList {
+        if (local.isNotEmpty()) item {
+            SectionTitle("已下载街区 · 离线可用")
+            ChipRow {
+                local.forEach { check ->
+                    PlainChip(check.bundle.name, { book.openBundle(check.bundle) }, count = check.bundle.scenes.size)
+                }
+            }
+            if (local.any { it.saved < it.total }) Notice("部分街区尚未下载完整，打开后可能缺少街道或字体。")
+        }
         item {
             SectionTitle("准备范围")
             ChipRow {
@@ -104,9 +114,7 @@ internal fun OfflinePage(book: Book, journal: Journal, page: Page.Offline) {
                     val missing = check.changesFrom(sites)
                     if (bundle.name == label && missing.isNotEmpty()) Notice("新增或变化 · ${missing.joinToString("、") { it.name }}", warning = true)
                     ButtonRow {
-                        TextAction("打开地图", { book.showOnMap(bundle.scenes.minByOrNull { site ->
-                            cn.anitabi.navigator.core.routing.TourOptimizer.haversineMeters(site.point.coordinate, bundle.area.center)
-                        } ?: cn.anitabi.navigator.data.journal.personalPlace(bundle.name, bundle.area.center)) })
+                        TextAction("打开地图", { book.openBundle(bundle) })
                         TextAction("只补缺项", {
                             val current = if (label == bundle.name) sites else emptyList()
                             library.start(bundle.copy(scenes = (current + bundle.scenes).distinctBy { it.id }, updated = System.currentTimeMillis()))
@@ -117,7 +125,7 @@ internal fun OfflinePage(book: Book, journal: Journal, page: Page.Offline) {
             }
             if (expanded == bundle.id) items(bundle.scenes, key = { "${bundle.id}/${it.id}" }) { scene ->
                 val coverage = if (bundle.area.contains(scene.point.coordinate)) null else "底图范围外"
-                val status = check.references[scene.id]?.label
+                val status = check.photoStatus(scene.id, active)
                 ListRow(scene.name, { book.open(Page.View(scene)) }, subtitle = listOfNotNull(scene.badge, status, coverage).joinToString(" · "),
                     leading = { SceneThumbnail(scene) })
             }

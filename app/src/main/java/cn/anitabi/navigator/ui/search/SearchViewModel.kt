@@ -55,7 +55,10 @@ class SearchViewModel(
                         val error = if (saved.problem == PlannerDraftProblem.WRITE_FAILED) {
                             DraftCopy.SELECTION_SAVE_FAILED
                         } else current.errorMessage
-                        if (draft == null) current.withoutPlaces().copy(errorMessage = error)
+                        if (draft == null) current.withoutPlaces().copy(
+                            errorMessage = error,
+                            bulkChanges = if (current.selectedPointIds.isEmpty()) current.bulkChanges else emptyMap(),
+                        )
                         else {
                             val restored = draft.toSearchSelection()
                             val data = restored.animeData.mapValues { (id, selected) ->
@@ -65,6 +68,8 @@ class SearchViewModel(
                                 draftId = draft.draftId,
                                 selectedAnimeData = data,
                                 selectedPointIds = restored.selectedPointIds,
+                                bulkChanges = if (current.draftId != null && current.draftId != draft.draftId) emptyMap()
+                                    else current.bulkChanges.withoutTouched(current.selectedPointIds.changedFrom(restored.selectedPointIds)),
                                 errorMessage = error,
                             )
                         }
@@ -137,10 +142,11 @@ class SearchViewModel(
     fun togglePoint(pointId: String) {
         mutableState.update { current ->
             val selected = current.selectedPointIds
-            when {
-                pointId in selected -> current.copy(selectedPointIds = selected - pointId, errorMessage = null)
-                else -> current.copy(selectedPointIds = selected + pointId, errorMessage = null)
-            }
+            current.copy(
+                selectedPointIds = if (pointId in selected) selected - pointId else selected + pointId,
+                bulkChanges = current.bulkChanges.withoutTouched(setOf(pointId)),
+                errorMessage = null,
+            )
         }
         persistSelection()
     }
@@ -152,22 +158,57 @@ class SearchViewModel(
 
     /** Discovery supplies raw point IDs; the shared selection owns a coordinate snapshot. */
     fun selectDiscoveryPoints(anime: Anime, points: List<PilgrimagePoint>) {
-        mutableState.update { current -> current.withDiscoveryPoints(anime, points) }
+        val touched = points.mapTo(hashSetOf()) { scopedPilgrimagePointId(anime.subjectId, it.id) }
+        mutableState.update { current ->
+            current.withDiscoveryPoints(anime, points).copy(bulkChanges = current.bulkChanges.withoutTouched(touched))
+        }
         persistSelection()
     }
 
     fun addSelections(items: List<Pair<Anime, PilgrimagePoint>>) {
         mutableState.update { current ->
             items.groupBy { it.first.subjectId }.values.fold(current) { updated, group ->
-                updated.withDiscoveryPoints(group.first().first, group.map { it.second })
+                val anime = group.first().first
+                val missing = group.map { it.second }.distinctBy { it.id }
+                    .filterNot { scopedPilgrimagePointId(anime.subjectId, it.id) in updated.selectedPointIds }
+                if (missing.isEmpty()) updated else updated.withDiscoveryPoints(anime, missing).copy(
+                    bulkChanges = updated.bulkChanges + (anime.subjectId to BulkChange(anime, missing, added = true)),
+                )
             }
         }
         persistSelection()
     }
 
     fun removeSelections(pointIds: Set<String>) {
-        mutableState.update { it.copy(selectedPointIds = it.selectedPointIds - pointIds, errorMessage = null) }
+        mutableState.update { it.copy(
+            selectedPointIds = it.selectedPointIds - pointIds,
+            bulkChanges = it.bulkChanges.withoutTouched(pointIds), errorMessage = null,
+        ) }
         persistSelection()
+    }
+
+    fun removeWork(id: Long): Int {
+        val current = state.value
+        val work = current.selectedAnimeData[id] ?: return 0
+        val removed = work.points.filter { scopedPilgrimagePointId(id, it.id) in current.selectedPointIds }
+        if (removed.isEmpty()) return 0
+        val change = BulkChange(work.anime, removed, added = false)
+        mutableState.value = current.copy(
+            selectedPointIds = current.selectedPointIds - change.ids,
+            bulkChanges = current.bulkChanges + (id to change), errorMessage = null,
+        )
+        persistSelection()
+        return removed.size
+    }
+
+    fun undoWork(id: Long): Int {
+        val current = state.value
+        val change = current.bulkChanges[id] ?: return 0
+        val restored = if (change.added) current.copy(selectedPointIds = current.selectedPointIds - change.ids)
+            else current.withDiscoveryPoints(change.anime, change.points)
+        mutableState.value = restored.copy(bulkChanges = restored.bulkChanges - id, errorMessage = null)
+        persistSelection()
+        return change.points.size
     }
 
     fun toggleDiscoveryPoint(anime: Anime, point: PilgrimagePoint) {
@@ -330,6 +371,21 @@ internal fun restoreSearchSelection(
     )
 }
 
+/** Keep the original raw point snapshots even when removing the final work clears the draft. */
+data class BulkChange(val anime: Anime, val points: List<PilgrimagePoint>, val added: Boolean) {
+    internal val ids get() = points.mapTo(hashSetOf()) { scopedPilgrimagePointId(anime.subjectId, it.id) }
+}
+
+private fun Set<String>.changedFrom(other: Set<String>) =
+    if (this == other) emptySet() else (this - other) + (other - this)
+
+private fun Map<Long, BulkChange>.withoutTouched(ids: Set<String>): Map<Long, BulkChange> {
+    if (ids.isEmpty() || isEmpty()) return this
+    return mapValues { (work, change) ->
+        change.copy(points = change.points.filterNot { scopedPilgrimagePointId(work, it.id) in ids })
+    }.filterValues { it.points.isNotEmpty() }
+}
+
 data class SearchUiState(
     val draftId: String? = null,
     val query: String = "",
@@ -344,12 +400,13 @@ data class SearchUiState(
     val errorMessage: String? = null,
     /** Bangumi works opened as list-only cards; not part of the selection. */
     val remoteWorks: Map<Long, RemoteWork> = emptyMap(),
+    val bulkChanges: Map<Long, BulkChange> = emptyMap(),
 ) {
     val combinedPilgrimageData: PilgrimageData?
         get() = mergePilgrimageData(selectedAnimeData.values)
 
     internal fun withoutPlaces(): SearchUiState =
-        copy(draftId = null, selectedAnimeData = emptyMap(), selectedPointIds = emptySet())
+        copy(draftId = null, selectedAnimeData = emptyMap(), selectedPointIds = emptySet(), bulkChanges = emptyMap())
 
     /** A work whose last place was taken out again is no longer part of the trip. */
     internal fun worksWithChosenPoints(): List<PilgrimageData> = selectedAnimeData.values.filter { data ->

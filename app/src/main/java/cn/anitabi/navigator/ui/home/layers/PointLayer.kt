@@ -1,8 +1,6 @@
 package cn.anitabi.navigator.ui.home.layers
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,16 +54,17 @@ import cn.anitabi.navigator.ui.design.WorkDot
 import cn.anitabi.navigator.ui.design.bleed
 import cn.anitabi.navigator.ui.design.hasSettledOn
 import cn.anitabi.navigator.ui.design.rowMotion
-import cn.anitabi.navigator.ui.discovery.DiscoveryImageViewer
+import androidx.compose.runtime.remember
+import cn.anitabi.navigator.data.journal.venueShots
 import cn.anitabi.navigator.data.journal.asScene
 import cn.anitabi.navigator.ui.journal.SceneActions
+import cn.anitabi.navigator.ui.journal.SceneViewer
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.PanelPresentation
 import cn.anitabi.navigator.ui.discovery.namesakesAmong
 import cn.anitabi.navigator.ui.home.isLoadingDetailsOf
 import cn.anitabi.navigator.ui.home.placeLine
 import cn.anitabi.navigator.ui.home.sceneBadge
-import cn.anitabi.navigator.ui.theme.NumericTextStyle
 
 internal fun pointLayer(ctx: LayerContext, pointId: String): LayerSlots {
     val point = ctx.discovery.pointsById[pointId]
@@ -74,6 +73,7 @@ internal fun pointLayer(ctx: LayerContext, pointId: String): LayerSlots {
         header = {
             SheetHeader(
                 title = point?.displayName ?: ctx.missingTitle,
+                subtitle = point?.let(::sceneBadge),
                 closeLabel = CommonCopy.CLOSE,
                 onClose = ctx.actions.onBack,
             )
@@ -104,7 +104,6 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?, buttons: LayerB
             return@LazyColumn
         }
         val subject = ctx.subjects[point.subjectId]
-        val scene = sceneBadge(point)
         buttonsRow(buttons)
         // Before the details of the place are there nobody knows whether it has a picture.
         if (point.imageUrl != null || point.detailsLoaded) item(key = "screenshot") {
@@ -112,12 +111,11 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?, buttons: LayerB
             else Notice(PointCopy.NO_IMAGE, rowMotion())
         }
         if (subject != null) item(key = "journal") {
+            ctx.discovery.areas?.byId?.get(point.id)?.let { city -> Notice(city) }
             SceneActions(point.asScene(subject), rowMotion())
         }
         if (subject != null) item(key = "work") {
-            SceneRow(subject.name, workColor(subject.color, subject.id), scene, { actions.onSubject(subject.id) }, rowMotion().testTag(TestTags.workChip(subject.id)))
-        } else if (scene != null) item(key = "scene") {
-            Text(scene, style = MaterialTheme.typography.bodyMedium.merge(NumericTextStyle), color = c.inkMuted, modifier = rowMotion().padding(top = Space.m))
+            SceneRow(subject.name, workColor(subject.color, subject.id), { actions.onSubject(subject.id) }, rowMotion().testTag(TestTags.workChip(subject.id)))
         }
         d.location?.let { here ->
             item(key = "distance") {
@@ -142,7 +140,17 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?, buttons: LayerB
         }
         point.sourceUrl?.let { url -> item(key = "link") { SceneLink(url, ctx.toast, rowMotion()) } }
     }
-    if (viewer && point?.imageUrl != null) DiscoveryImageViewer(point.imageUrl, onClose = { viewer = false })
+    if (viewer && point?.imageUrl != null) {
+        val work = ctx.subjects[point.subjectId]
+        val shots = remember(point, work, d.pointsById, ctx.ui.search.venues) {
+            val found = ctx.ui.search.venues.firstOrNull { group -> group.size > 1 && group.any { it.id == point.id } }
+            if (found != null) return@remember found.map { it.asScene(ctx.subjects[it.subjectId]) }
+            val related = work?.pointIds.orEmpty().mapNotNull(d.pointsById::get)
+                .filter { it.id != point.id && it.imageUrl != null }
+            venueShots(listOf(point) + related).first().map { it.asScene(work) }
+        }
+        SceneViewer(point.asScene(work), shots, { viewer = false }) { actions.onPoint(it.id, false) }
+    }
 }
 
 /** How far the text link reaches left, so its words start on the card's edge line like the text above it. */
@@ -160,12 +168,9 @@ private fun SceneLink(url: String, toast: (String) -> Unit, modifier: Modifier) 
     )
 }
 
-/**
- * Which work the place is from and where in it: the work's dot and name, then "EP03 08:12" in
- * even digits, on the next line when the name needs the first one. The whole row opens the work.
- */
+/** The episode and timecode stay in the header while the work name wraps here. */
 @Composable
-private fun SceneRow(work: String, color: Color, scene: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun SceneRow(work: String, color: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
     Row(
         modifier
@@ -180,14 +185,8 @@ private fun SceneRow(work: String, color: Color, scene: String?, onClick: () -> 
     ) {
         WorkDot(color)
         Spacer(Modifier.width(Space.s))
-        FlowRow(
-            Modifier.weight(1f).padding(vertical = Space.xxs),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(work, Modifier.padding(end = Space.s), style = MaterialTheme.typography.bodyLarge, color = c.ink)
-            if (scene != null) Text(scene, style = MaterialTheme.typography.bodyMedium.merge(NumericTextStyle), color = c.inkMuted)
-        }
+        Text(work, Modifier.weight(1f).padding(end = Space.s, top = Space.xxs, bottom = Space.xxs),
+            style = MaterialTheme.typography.bodyLarge, color = c.ink)
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = c.inkFaint)
     }
 }

@@ -46,7 +46,7 @@ export class GoogleWebClient implements GoogleWebRoutesProvider {
     const { mode, locations } = request;
     if (locations.length < 2) throw new ApiError("INVALID_ARGUMENT");
     return this.options.guard.run(call, async (timeoutMillis) => {
-      const answer = await this.getText(googleWebRoadUrl(mode, locations), timeoutMillis);
+      const answer = await requestGoogleText(this.fetchImplementation, googleWebRoadUrl(mode, locations), timeoutMillis);
       return normalizeRoadRoute(readWebRoute(answer, locations.length), mode);
     });
   }
@@ -59,33 +59,40 @@ export class GoogleWebClient implements GoogleWebRoutesProvider {
     const anchor = timeAnchor(request, this.now);
     return this.options.guard.run(call, async (timeoutMillis) => {
       const url = googleWebJapanTransitUrl(origin, destination, anchor);
-      const answer = await this.getText(url, timeoutMillis);
+      const answer = await requestGoogleText(this.fetchImplementation, url, timeoutMillis);
       return normalizeTransitRoute(readWebRoute(answer, 2, isTransitTrip), anchor);
     });
   }
+}
 
-  private async getText(url: string, timeoutMillis: number): Promise<string> {
-    let response: Response;
-    try {
-      response = await this.fetchImplementation(url, {
-        method: "GET",
-        headers: { accept: "application/json" },
-        redirect: "manual",
-        signal: AbortSignal.timeout(timeoutMillis),
-      });
-    } catch (error) {
-      throw new SourceFault("failed", { cause: error });
-    }
-    const fault = faultOf(response);
-    if (fault !== undefined) {
-      await cancelBody(response);
-      throw fault;
-    }
-    try {
-      return await readBoundedText(response, MAX_RESPONSE_BYTES);
-    } catch (error) {
-      throw new SourceFault("failed", { cause: error });
-    }
+/** Only a fixed Google Maps endpoint may receive the query. Never forward app credentials. */
+export async function requestGoogleText(fetchImplementation: typeof fetch, url: string, timeoutMillis: number): Promise<string> {
+  const target = new URL(url);
+  if (target.origin !== "https://www.google.com" || target.username || target.password ||
+      (target.pathname !== "/maps/preview/directions" && target.pathname !== "/search")) {
+    throw new SourceFault("changed");
+  }
+  let response: Response;
+  try {
+    response = await fetchImplementation(url, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      credentials: "omit",
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeoutMillis),
+    });
+  } catch (error) {
+    throw new SourceFault("failed", { cause: error });
+  }
+  const fault = faultOf(response);
+  if (fault !== undefined) {
+    await cancelBody(response);
+    throw fault;
+  }
+  try {
+    return await readBoundedText(response, MAX_RESPONSE_BYTES);
+  } catch (error) {
+    throw new SourceFault("failed", { cause: error });
   }
 }
 

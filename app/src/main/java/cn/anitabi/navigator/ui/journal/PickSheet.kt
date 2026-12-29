@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.data.journal.*
+import cn.anitabi.navigator.data.places.placeKey
 import cn.anitabi.navigator.ui.design.*
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraCommand
@@ -27,6 +28,8 @@ import cn.anitabi.navigator.ui.home.homeMapPadding
 import cn.anitabi.navigator.ui.home.isKeyboardUp
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -66,15 +69,20 @@ internal fun PickSheet(
     var showSelected by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf<DiscoveryCameraCommand?>(null) }
     val search = query.trim()
-    val matches by produceState<List<String>?>(null, search, points, works) {
+    val index by book.discovery.pickIndex.collectAsStateWithLifecycle()
+    val matches by produceState<List<String>?>(null, search, points, extra, index, d.data.indexAvailable) {
         value = null
-        if (search.isNotEmpty()) value = withContext(Dispatchers.Default) {
-            points.asSequence().filter { p ->
-                val work = works[p.subjectId]
-                p.title.contains(search, true) || p.subjectTitle?.contains(search, true) == true ||
-                    work?.city?.contains(search, true) == true || work?.anime?.name?.contains(search, true) == true ||
-                    work?.englishName?.contains(search, true) == true
-            }.map { it.id }.toList()
+        if (search.isEmpty()) return@produceState
+        book.discovery.preparePickSearch()
+        if (d.data.indexAvailable && index == null) return@produceState
+        delay(120)
+        value = withContext(Dispatchers.Default) {
+            val term = placeKey(search)
+            val ids = index?.pickIds(search) { coroutineContext.ensureActive() }.orEmpty()
+            points.mapNotNull { point ->
+                if (point.id in ids || point.id in extra && term.isNotEmpty() &&
+                    (term in placeKey(point.title) || term in placeKey(point.subjectTitle.orEmpty()))) point.id else null
+            }
         }
     }
     val results = remember(showSelected, chosen, hits, search, matches, visible, points) {
@@ -147,7 +155,8 @@ internal fun PickSheet(
                     showSelected -> "已选地点"
                     hits.isNotEmpty() -> "地图选中 · ${hits.size} 个地点"
                     search.isNotEmpty() && matches == null -> "正在搜索…"
-                    search.isNotEmpty() -> "搜索结果 · ${results.size} 个地点"
+                    search.isNotEmpty() && !d.data.snapshot.let { it?.detailsCurrent == true } -> "已匹配 ${results.size} 个镜头 · 资料未齐"
+                    search.isNotEmpty() -> "搜索结果 · ${results.size} 个镜头"
                     else -> "点地图或从列表选择"
                 }, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = LocalAppColors.current.inkMuted)
                 if (showSelected || hits.isNotEmpty() || search.isNotBlank()) {
@@ -174,7 +183,7 @@ internal fun PickSheet(
                             SceneRow(scene, {
                                 focus.clearFocus()
                                 book.open(Page.View(scene))
-                            }, scene.city, trailing = if (page.recording) null else ({
+                            }, d.areas?.byId?.get(scene.id), trailing = if (page.recording) null else ({
                                 if (id in existing) TextAction("已添加", {}, enabled = false)
                                 else TextAction(if (on) "已选" else "选取", { toggle() }, Modifier.testTag("journal_pick_$id"))
                             }))

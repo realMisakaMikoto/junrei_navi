@@ -118,8 +118,8 @@ test("empty lists in optional AMap labels do not cost the ride", () => {
 test("AMap says when the last ride may have left", () => {
   const tip = "可能错过末班车，钟楼下1辆（明日）05:12发车";
   const titles = (line: object) => stepsOf([{ bus: { buslines: [{ ...METRO, ...line }] } }])[0]?.transit?.notices;
-  assert.deepEqual(titles({ bustimetag: "1", bus_time_tips: tip }), [{ title: tip }]);
-  assert.deepEqual(titles({ bustimetag: "2" }), [{ title: "不在运营时间内" }]);
+  assert.deepEqual(titles({ bustimetag: "1", bus_time_tips: tip }), [{ title: tip, affectsRide: true }]);
+  assert.deepEqual(titles({ bustimetag: "2" }), [{ title: "不在运营时间内", affectsRide: true }]);
   assert.equal(titles({ bustimetag: "3", bus_time_tips: "钟楼预计05:43到站" }), undefined, "no trouble");
 });
 
@@ -159,20 +159,22 @@ test("a taxi takes as long as AMap says", () => {
 });
 
 test("what the older interface knows of a line stands with its ride, and whether it matters there", () => {
-  const closed = { title: "地铁1号线停运" };
+  const closed = { title: "地铁1号线停运", affectsRide: true };
   const longer = { title: "地铁4号线延时运营", affectsRide: false };
   const notices = readLineNotices({
     route: {
       transits: [
         { emergency: { linetype: "1", eventTagDesc: "停运", ldescription: closed.title, busid: "line-1", busname: "地铁1号线" } },
         { emergency: { linetype: "2", eventTagDesc: "提示", ldescription: longer.title, busid: "line-4", busname: "地铁4号线" } },
+        { emergency: { ldescription: "运营信息", busid: "line-2" } },
         { emergency: { linetype: "1", ldescription: [], busid: "line-5" } },
         { emergency: [] },
         "odd",
       ],
     },
   });
-  assert.deepEqual([...notices.keys()], ["line-1", "地铁1号线", "line-4", "地铁4号线"]);
+  assert.deepEqual([...notices.keys()], ["line-1", "地铁1号线", "line-4", "地铁4号线", "line-2"]);
+  assert.equal(notices.get("line-2")?.affectsRide, false);
   const lines = [METRO, { ...METRO, id: "line-3", name: "地铁4号线(南站--北站(东区))" }, { ...METRO, id: "line-9", name: "14路(甲--乙)" }];
   const steps = normalizeTransitLeg(answer([{ bus: { buslines: lines } }]), MORNING, notices).leg.steps;
   assert.deepEqual(steps.map((step) => step.transit?.notices), [[closed], [longer], undefined]);
@@ -182,7 +184,7 @@ test("what the older interface knows of a line stands with its ride, and whether
 test("within a city both interfaces are asked, and paid for", async () => {
   const fixture = client({ cities: ["010", "010"] });
   const steps = await fixture.steps();
-  assert.deepEqual(steps[0]?.transit?.notices, [{ title: "地铁1号线停运" }]);
+  assert.deepEqual(steps[0]?.transit?.notices, [{ title: "地铁1号线停运", affectsRide: true }]);
   assert.deepEqual(fixture.asked, [AMAP_TRANSIT_URL, AMAP_LINE_NOTICES_URL]);
   assert.equal(fixture.routeUnits(), 2);
 });

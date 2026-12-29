@@ -115,7 +115,10 @@ export type TransitNotice = Readonly<{
   title: string;
   text?: string;
   updatedAt?: string;
-  /** False where it is somewhere else on the line, or good news. */
+  /** A line warning displayed by the provider is not a cancellation of this train. */
+  presentation?: "GOOGLE_WARNING" | "GOOGLE_INFO";
+  summary?: string;
+  /** Only explicit trip impact warrants a banner or speech. False keeps older apps quiet. */
   affectsRide?: boolean;
 }>;
 

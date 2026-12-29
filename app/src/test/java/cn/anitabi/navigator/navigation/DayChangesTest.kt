@@ -47,6 +47,20 @@ class DayChangesTest {
 
     @After fun reset() = NavigationRuntime.set(NavigationRuntimeState())
 
+    @Test fun yesterdayAndExpiredPreviewsCannotReceiveMoves() = runTest {
+        val yesterday = journal.editDay(later) { it.copy(date = "2026-12-27") }
+        assertTrue(runCatching { planChange(walking, yesterday, choice, planner, now) }.isFailure)
+        val beforeMidnight = Instant.parse("2026-12-29T14:59:55Z")
+        val preview = planChange(walking, journal, choice, planner, beforeMidnight)
+        assertTrue(preview.current(walking, journal, beforeMidnight))
+        assertFalse(preview.current(walking, journal, beforeMidnight.plusSeconds(10)))
+        assertTrue(runCatching { planChange(walking, journal, choice, planner, beforeMidnight.plusSeconds(10)) }.isFailure)
+        val summary = cn.anitabi.navigator.ui.copy.NavigationCopy.finished(preview.plan, going.copy(completedPointIds = setOf(ids[1])))
+        assertEquals("今天结束 · 已到 1 个 · 改期 1 个 · 跳过 1 个", summary)
+        assertEquals(listOf("已到 1 个", "改期 1 个", "跳过 1 个"),
+            cn.anitabi.navigator.ui.copy.NavigationCopy.completionCounts(preview.plan, going.copy(completedPointIds = setOf(ids[1]))))
+    }
+
     @Test fun timeToStationUsesTheCurrentLegAndOnlyUnspentTime() {
         val half = walking.copy(routePosition = RoutePosition(start, 50.0, 100.0, 0.0, 0, 0f))
         assertEquals(now.plusSeconds(33 * 60 + 30), half.finishAt(now))

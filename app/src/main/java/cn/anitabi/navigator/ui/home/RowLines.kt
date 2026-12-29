@@ -4,9 +4,9 @@ import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.ui.copy.CommonCopy
 
-/** "Test City · 12 个地点" under a work, wherever it is listed. */
-internal fun workLine(subject: DiscoverySubject): String =
-    listOfNotNull(subject.city, CommonCopy.points(subject.pointIds.size)).joinToString(" · ")
+/** This count belongs to the work. Its filing city is not the location of every frame. */
+internal fun workLine(subject: DiscoverySubject, verified: Boolean = true): String =
+    if (verified) "${subject.pointIds.size} 个镜头" else "索引暂计 ${subject.pointIds.size} 个镜头"
 
 /**
  * The work a place belongs to. What tells the place from another one of that work with the same

@@ -31,6 +31,31 @@ class JournalTest {
         photo = original, comparison = pair, dayId = day.id, stopId = stop.id)
     private val journal = Journal(listOf(Favorite(site)), listOf(trip), listOf(visit))
 
+    @Test fun pendingPicksSurviveCloseRestartAndBackupButNeverLeaveWithFriends() = runBlocking {
+        val directory = Files.createTempDirectory("pending").toFile()
+        try {
+            val batch = trip.queue(listOf(site, hotel, site))
+            val store = JournalStore(directory)
+            assertTrue(store.update { it.save(batch) })
+            assertTrue(store.update { it.save(batch.assign(trip.days.last().id, listOf(site))) })
+            val reopened = JournalStore(directory)
+            assertTrue(reopened.update { it })
+            val saved = reopened.state.value.journey(day.id)!!
+            assertEquals(listOf(hotel), saved.pending)
+            assertEquals(1, saved.days.last().stops.size)
+            assertTrue(companion(saved, reopened.state.value).journal.journeys.single().pending.isEmpty())
+            val backup = Transfer(FileKind.BACKUP, reopened.state.value)
+            val decoded = Json.decodeFromString<Transfer>(Json.encodeToString(backup))
+            decoded.validate()
+            assertEquals(listOf(hotel), decoded.rekeyed().journal.journeys.single().pending)
+            val imported = companion(saved, reopened.state.value)
+            val injected = imported.copy(journal = Journal(journeys = listOf(imported.journal.journeys.single().queue(listOf(site)))))
+            assertTrue(runCatching { injected.validate() }.isFailure)
+            assertTrue(Json.decodeFromString<Journey>("""{"title":"old","days":[]}""").pending.isEmpty())
+        } finally { directory.deleteRecursively() }
+        Unit
+    }
+
     @Test fun plannerShowsTheScheduledStayAndNeverCarriesItsDeadlineIntoADifferentSelection() {
         val draft = day.draft("两天")
         val ui = draft.toUiState(null)
@@ -125,6 +150,89 @@ class JournalTest {
         assertEquals("18:30", restored.day(day.id)!!.returnBy)
         assertEquals(visit, restored.visits.single())
         assertFalse("私人随笔" in restored.footprintGeoJson())
+    }
+
+    @Test fun twoFifteenMinuteStopsAndNineteenMinutesOnFootTakeFortyNineMinutes() {
+        val other = site.copy(point = site.point.copy(id = "811::other", name = "第二站"))
+        val base = day.copy(stops = listOf(DayStop(site), DayStop(other)), station = null, returnBy = null)
+        val draft = base.draft("测试")
+        val legs = listOf(site, other).map {
+            TourLeg(point, it.point.coordinate, TravelMode.WALK, emptyList(), emptyList(), 650.0, 570.0, "TEST", destinationPointId = it.id)
+        }
+        val plan = TourPlan("route", work, draft.selectedPoints, draft.selectedPoints, legs, TravelMode.WALK,
+            RouteObjective.FASTEST, EndPolicy.OPEN, 1140.0, emptyList(), schedule = draft.schedule, initialStart = base.start!!.point.coordinate)
+        assertEquals(49 * 60L, plan.estimateDay(Instant.EPOCH).seconds)
+        val schedule = requireNotNull(draft.schedule)
+        assertEquals(schedule.start, plan.estimateDay(Instant.EPOCH).begins)
+        val lateStart = schedule.time("09:50")
+        val delayed = plan.copy(schedule = schedule.copy(returnBy = "10:30")).estimateDay(lateStart)
+        assertEquals(schedule.time("10:39"), delayed.finish)
+        assertEquals(-9 * 60L, delayed.marginSeconds)
+        assertFalse(base.differsFrom(plan))
+        val done = base.stops.first().copy(status = StopStatus.REACHED)
+        val latest = base.copy(stops = listOf(done, base.stops.last()))
+        assertTrue(latest.differsFrom(plan))
+        val next = latest.continuation(Instant.parse("2026-12-29T02:01:00Z"))
+        assertNull(next.start)
+        assertEquals(listOf(other.id), next.draft("续走").selectedPoints.map { it.id })
+        val reduced = next.draft("续走")
+        val current = plan.copy(selectedPoints = reduced.selectedPoints, orderedPoints = reduced.selectedPoints,
+            schedule = reduced.schedule, legs = listOf(legs.last()))
+        assertFalse(latest.differsFrom(current))
+        assertFalse(latest.differsFrom(plan, setOf(site.id)))
+        val remaining = plan.copy(orderedPoints = listOf(other.point), legs = listOf(legs.last()), initialStart = point)
+        val restoredPlan = remaining.forRepeat(linkedSetOf(base.start.id, site.id))
+        assertEquals(draft.selectedPoints.map { it.id }, restoredPlan.orderedPoints.map { it.id })
+        val fresh = restoredPlan.repeatDay(listOf(base.start, site, other), "2030-01-01", "09:00")
+        assertEquals(base.start, fresh.start)
+        assertEquals(listOf(site.id, other.id), fresh.next.map { it.scene.id })
+        val repeat = plan.repeatDay(listOf(base.start, site, other), "2030-01-01", "09:00")
+        assertNotEquals(latest.id, repeat.id)
+        assertEquals(2, repeat.next.size)
+        assertTrue(repeat.next.none { new -> new.id in latest.stops.map { it.id } })
+        assertEquals(1, latest.finished)
+    }
+
+    @Test fun repeatingSavedVenueTimeCanBeSplitEvenIfTheFirstJournalHasGone() {
+        val first = site.copy(point = site.point.copy(name = "Example Hall"), detailsLoaded = true)
+        val other = first.copy(point = first.point.copy(id = "811::other"))
+        val original = day.copy(stops = listOf(DayStop(first, 10), DayStop(other, 25)), shareVenueTime = true)
+        val draft = original.draft("test")
+        val schedule = Json.decodeFromString<DaySchedule>(Json.encodeToString(requireNotNull(draft.schedule)))
+        val plan = TourPlan("saved", work, draft.selectedPoints, draft.selectedPoints, emptyList(), TravelMode.WALK,
+            RouteObjective.FASTEST, EndPolicy.FIXED, 0.0, emptyList(), schedule = schedule, initialStart = original.start!!.point.coordinate)
+        val repeat = plan.repeatDay(original.allSites, "2030-01-01", "09:00")
+        assertEquals(listOf(25, 0), repeat.timedStops().map { it.minutes })
+        assertEquals(listOf(10, 25), repeat.copy(shareVenueTime = false).timedStops().map { it.minutes })
+        assertTrue(repeat.next.none { new -> original.next.any { it.id == new.id } })
+        assertFalse(original.differsFrom(plan))
+    }
+
+    @Test fun resumingAfterTheDeadlineDoesNotQuietlyGainAnotherDay() {
+        val latest = day.copy(stops = listOf(stop.copy(status = StopStatus.REACHED), DayStop(hotel)))
+        val late = Instant.parse("2026-12-29T09:31:00Z")
+        assertTrue(latest.returnElapsed(late))
+        assertEquals(latest, latest.continuation(late))
+        val overnight = latest.copy(startsAt = "23:10", returnBy = "00:30")
+        val midnight = Instant.parse("2026-12-29T15:01:00Z")
+        assertFalse(overnight.returnElapsed(midnight))
+        val resumed = overnight.continuation(midnight)
+        assertEquals("2026-12-30", resumed.date)
+        assertEquals("00:01", resumed.startsAt)
+        assertEquals(overnight.draft("a").schedule!!.deadline, resumed.draft("b").schedule!!.deadline)
+        assertTrue(overnight.returnElapsed(midnight.plusSeconds(1800)))
+    }
+
+    @Test fun aManualOriginSurvivesDraftRoundTripWithoutReplacingTheFirstVisit() {
+        val input = day.copy(start = null).draft("手动出发")
+        val draft = input.copy(manualOrigin = site.point, useCurrentLocation = false)
+        draft.validate()
+        val restored = Json.decodeFromString<PlannerDraft>(Json.encodeToString(draft)).toUiState(null)
+        assertFalse(restored.startsHere)
+        assertNull(restored.startPoint)
+        assertEquals(site.point.coordinate, restored.manualOrigin!!.coordinate)
+        assertEquals(draft.selectedPoints.size, restored.transitSegmentCount())
+        assertEquals(draft.selectedPoints, restored.selectedPoints)
     }
 
     @Test fun sixPhotoStopsCountExactlyOnce() {

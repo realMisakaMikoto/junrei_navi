@@ -55,7 +55,9 @@ internal fun rideNews(before: TourPlan, after: TourPlan, progress: NavigationPro
     val isOnBoard = progress.state == NavigationState.NAVIGATING && progress.legIndex == legIndex && new.hasLeft(now.toEpochMilli())
     val change = abs((new.minutesLate(isOnBoard) ?: 0) - (old.minutesLate(isOnBoard) ?: 0))
     val standing = new.standing(now, isOnBoard)?.takeIf { change >= LEAST_MINUTES_TO_SAY }?.words
-    val announced = new.notices.filter { it.affectsRide }.map { it.title }.filterNot { title -> old.notices.any { it.title == title } }.firstOrNull()
+    val announced = new.notices.firstOrNull { notice ->
+        notice.warnsAboutRide && old.notices.none { it.warnsAboutRide && it.title == notice.title }
+    }?.title
     val news = listOfNotNull(standing?.let { "${new.rideName()} $it" }, announced)
     return news.joinToString("，").ifEmpty { null }
 }

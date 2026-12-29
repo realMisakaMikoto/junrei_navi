@@ -87,13 +87,13 @@ private val STAGGER = listOf(
 
 private fun ScreenRect.expand(by: Float) = ScreenRect(left - by, top - by, right + by, bottom + by)
 
-/**
- * Paint front to back into a one-bit-per-dp coverage mask. Several different photos can
- * together hide the whole of another. Don't fetch that photo just to draw under them.
- * The complete layout remains available to the viewer and is reconsidered on every move.
- */
+/** Keep useful thumbnails in front. Every omitted frame must intersect a retained
+ * thumbnail so the full-screen carousel can still reach it at the same zoom. */
 internal fun exposedPictures(pictures: List<ScenePicture>, density: Float): List<ScenePicture> {
     if (pictures.size < 2) return pictures
+    // In a crowded view a sliver of each picture hides both the scene and the street. Keep the
+    // foreground cards readable. The full list remains available through neighbors() and the pins.
+    val minimumThirds = if (pictures.size >= 6) 2 else 1
     val rows = HashMap<Int, BitSet>()
     return pictures.asReversed().filter { picture ->
         val box = picture.bounds
@@ -101,15 +101,27 @@ internal fun exposedPictures(pictures: List<ScenePicture>, density: Float): List
         val right = (box.right / density).roundToInt()
         val top = (box.top / density).roundToInt()
         val bottom = (box.bottom / density).roundToInt()
-        var exposed = false
+        var pixels = 0
+        val full = (bottom - top) * (right - left)
         for (y in top until bottom) {
-            val row = rows.getOrPut(y) { BitSet() }
-            if (row.nextClearBit(left) < right) {
-                row.set(left, right)
-                exposed = true
+            val row = rows[y]
+            if (row == null) pixels += right - left
+            else {
+                var start = row.nextClearBit(left)
+                while (start < right) {
+                    val next = row.nextSetBit(start)
+                    if (next < 0 || next >= right) {
+                        pixels += right - start
+                        break
+                    }
+                    pixels += next - start
+                    start = row.nextClearBit(next)
+                }
             }
         }
-        exposed
+        val useful = pixels * 3 >= full * minimumThirds
+        if (useful) for (y in top until bottom) rows.getOrPut(y) { BitSet() }.set(left, right)
+        useful
     }
 }
 

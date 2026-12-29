@@ -141,7 +141,7 @@ private fun isOnBoard(ride: TransitLegDetails, now: Instant): Boolean = ride.has
 
 /** What is wrong with a ride that runs: that it is late, and otherwise what the railway says about its line. */
 private fun TransitLegDetails.trouble(now: Instant, isOnBoard: Boolean): BannerNote? {
-    val words = standing(now, isOnBoard)?.takeIf { it.isTrouble }?.words ?: notices.firstOrNull { it.affectsRide }?.title
+    val words = standing(now, isOnBoard)?.takeIf { it.isTrouble }?.words ?: notices.firstOrNull { it.warnsAboutRide }?.title
     return words?.let { BannerNote(it, isWarning = true) }
 }
 

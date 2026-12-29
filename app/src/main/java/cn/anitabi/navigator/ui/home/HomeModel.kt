@@ -282,7 +282,7 @@ fun ongoingTrip(navigation: NavigationRuntimeState): OngoingTrip? {
     val isUnderWay = navigation.isInHand || navigation.isRerouting || isPaused
     return OngoingTrip(
         tourId = plan.id,
-        title = plan.anime.nameCn ?: plan.anime.name,
+        title = plan.schedule?.title ?: plan.anime.nameCn ?: plan.anime.name,
         done = plan.reachedCount(navigation.progress),
         total = plan.selectedPoints.size,
         isUnderWay = isUnderWay,

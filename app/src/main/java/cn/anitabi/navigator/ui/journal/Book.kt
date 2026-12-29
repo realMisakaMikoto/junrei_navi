@@ -21,7 +21,10 @@ import cn.anitabi.navigator.data.journal.JournalDay
 import cn.anitabi.navigator.data.journal.Scene
 import cn.anitabi.navigator.data.journal.Visit
 import cn.anitabi.navigator.data.journal.asScene
+import cn.anitabi.navigator.data.journal.continuation
+import cn.anitabi.navigator.data.journal.returnElapsed
 import cn.anitabi.navigator.data.journal.newId
+import java.time.Instant
 import cn.anitabi.navigator.data.journal.resolveScenes
 import cn.anitabi.navigator.data.journal.sceneOf
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewModel
@@ -36,11 +39,19 @@ internal sealed class Page(val label: String) {
     val key = newId()
     class Home : Page("巡礼手账")
     class Plans : Page("安排行程")
+    class Suggest(val original: JournalDay?, initial: cn.anitabi.navigator.data.journal.OutingRequest) : Page("智能推荐") {
+        var request by mutableStateOf(initial)
+        var preview by mutableStateOf<cn.anitabi.navigator.data.journal.Suggestion?>(null)
+        var checked by mutableStateOf<TourPlan?>(null)
+        var busy by mutableStateOf(false)
+        var feedback by mutableStateOf<String?>(null)
+    }
     class Record : Page("拍照或记一笔")
     class Favorites(val dayId: String? = null, val recording: Boolean = false) : Page("收藏的地点") {
         var ids by mutableStateOf(emptyList<String>())
     }
     class NewTrip(val sites: List<Scene>) : Page("新建行程")
+    class Repeat(val plan: TourPlan) : Page("重走全程")
     class Trip(val id: String, val choosingFor: Day? = null) : Page(if (choosingFor == null) "按天安排" else "选择日期")
     class Day(initialDay: String, batch: List<Scene> = emptyList()) : Page("当天安排") {
         var id by mutableStateOf(initialDay)
@@ -93,10 +104,10 @@ internal sealed class Page(val label: String) {
 internal class BookPages : ViewModel() {
     val work get() = viewModelScope
     val stack = mutableStateListOf<Page>()
-    val pending = mutableMapOf<String, Page.Day>()
     var pinning by mutableStateOf(false)
     var pin by mutableStateOf<GeoPoint?>(null)
     var onMap by mutableStateOf<Scene?>(null)
+    var offline by mutableStateOf<cn.anitabi.navigator.data.offline.OfflineBundle?>(null)
     var goingForward by mutableStateOf(true)
     var message by mutableStateOf<String?>(null)
     var saving: Page? = null
@@ -140,12 +151,8 @@ internal class Book(
     fun open(page: Page) {
         if (page is Page.Pin) pages.pin = null
         if (page is Page.Day) {
-            val trip = store.state.value.journey(page.id)
-            val prior = trip?.let { pages.pending.remove(it.id) }
-            if (prior != null && prior !== page) {
-                page.remaining = (page.remaining + prior.remaining).distinctBy { it.id }
-                page.chosenIds = prior.chosenIds
-            }
+            page.remaining = store.state.value.journey(page.id)?.pending.orEmpty()
+            if (page.remaining.isEmpty()) page.distributing = false
         }
         pages.message = null
         pages.goingForward = true
@@ -157,10 +164,6 @@ internal class Book(
         pages.goingForward = false
         if (pages.stack.isEmpty()) return
         val leaving = pages.stack.removeAt(pages.stack.lastIndex)
-        if (leaving is Page.Day && leaving.remaining.isNotEmpty()) {
-            store.state.value.journey(leaving.id)?.let { pages.pending[it.id] = leaving }
-        }
-        if (pages.stack.isEmpty()) pages.pending.clear()
         discard(leaving)
     }
 
@@ -184,18 +187,36 @@ internal class Book(
         pages.message = null
         pages.stack.forEach(::discard)
         pages.stack.clear()
-        pages.pending.clear()
         pages.pinning = false
     }
 
     fun edit(change: (Journal) -> Journal) = store.change(change)
 
     fun addToDay(dayId: String, scenes: List<Scene>, after: () -> Unit) {
+        if (store.state.value.day(dayId)?.isPast(Instant.now()) == true) {
+            pages.message = "这一天已过，请选择今天或以后的日期。"
+            return
+        }
         if (dayIsGuided(dayId)) {
             pages.message = "正在导航，请在导航中调整这一天"
             return
         }
-        commit({ it.editDay(dayId) { day -> day.add(scenes) } }, after)
+        commit({ current ->
+            val trip = requireNotNull(current.journey(dayId))
+            require(!requireNotNull(current.day(dayId)).isPast(Instant.now()) && !dayIsGuided(dayId))
+            current.save(trip.assign(dayId, scenes))
+        }) {
+            pages.stack.filterIsInstance<Page.Day>().forEach { page ->
+                if (store.state.value.journey(page.id)?.id == store.state.value.journey(dayId)?.id) {
+                    page.remaining = store.state.value.journey(page.id)?.pending.orEmpty()
+                }
+            }
+            after()
+        }
+    }
+
+    fun queue(dayId: String, scenes: List<Scene>, after: () -> Unit) {
+        commit({ current -> current.save(requireNotNull(current.journey(dayId)).queue(scenes)) }, after)
     }
 
     fun commit(edit: (Journal) -> Journal, then: () -> Unit = ::back) {
@@ -212,11 +233,32 @@ internal class Book(
     }
 
     fun plan(day: JournalDay, title: String) {
+        val now = Instant.now()
+        if (day.returnElapsed(now) || day.finished == 0 && day.isPast(now)) {
+            if (active !is Page.Day) openDay(day.id)
+            open(Page.DaySetup(day.id))
+            pages.message = if (day.returnElapsed(now)) "最晚回站时间已过，请调整或取消返程限制。" else "日期已过，请重新选择巡礼日期。"
+            return
+        }
         val original = active
         scope.launch {
-            val result = runCatching { openPlanner(day.draft(title)) }.getOrDefault(false)
+            val result = runCatching { openPlanner(day.continuation(now).draft(title, now)) }.getOrDefault(false)
             if (result) close() else if (active === original) pages.message = "未能打开路线，请核对当天地点和出发时间。"
         }
+    }
+
+    fun openDay(day: String) {
+        goHome()
+        open(Page.Day(day))
+    }
+
+    fun openBundle(bundle: cn.anitabi.navigator.data.offline.OfflineBundle) {
+        close()
+        goHome()
+        pages.onMap = null
+        pages.offline = bundle
+        discovery.openHome()
+        discovery.showAt(bundle.area.center)
     }
 
     fun pickOnMap() {
@@ -228,6 +270,7 @@ internal class Book(
     fun showOnMap(scene: Scene) {
         close()
         goHome()
+        pages.offline = null
         pages.onMap = scene
         discovery.openHome()
         discovery.showAt(scene.point.coordinate)

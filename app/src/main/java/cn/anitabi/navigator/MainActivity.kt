@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
                     elapsedMillis = SystemClock::elapsedRealtime,
                     seriesLookup = container.seriesLookup,
                     offlineIndex = container.offlineLibrary.fallback,
+                    areas = container.placeGuide.areas,
                 )
             }
         }

@@ -70,7 +70,15 @@ h1 { font-size: clamp(3.5rem, 7.4vw, 7rem); line-height: 1.1; }
   border-radius: 99px; background: var(--paper); box-shadow: var(--shadow);
 }
 
-/* The trip: one rail through four stops, colored like the lines of the trip in stop 3. */
+/* Three moments in the same outing, close to the download button. */
+.gallery { background: var(--muted); padding: clamp(44px, 6vw, 84px) var(--edge) 40px; }
+.steps { display: flex; gap: clamp(24px, 5vw, 80px); justify-content: center; }
+.steps figure { width: min(27%, 300px); }
+.steps figcaption { font: 400 clamp(1.35rem, 2.5vw, 2rem)/1.25 var(--marker); margin-bottom: 24px; }
+.steps figcaption span { font: 600 .95rem/1 system-ui, sans-serif; color: var(--ink-soft); vertical-align: middle; margin-right: 8px; }
+.gallery .credit { margin-top: 36px; text-align: center; }
+
+/* The trip follows a rail through four stops. */
 .trip { position: relative; padding: 120px 0 40px var(--edge); }
 .walker { position: absolute; z-index: 2; top: 120px; bottom: 60px; left: var(--edge); width: 44px; pointer-events: none; }
 .walker img { position: sticky; top: 46vh; margin: 64px 0 0 2px; }
@@ -88,12 +96,6 @@ h1 { font-size: clamp(3.5rem, 7.4vw, 7rem); line-height: 1.1; }
 .stop-go { --line: #2b6fd6; }
 .words { max-width: 27em; }
 .words p { margin-top: 1.2em; color: var(--ink-soft); }
-.lines { display: flex; flex-wrap: wrap; gap: 8px; }
-.lines b { padding: .15em .65em; border-radius: 8px; font-weight: 600; font-size: 1rem; color: #111; }
-.jy { background: var(--yamanote); }
-.kk { background: var(--keikyu); }
-.lines .js { background: var(--shonan); color: #fff; }
-
 .stop-find .words { max-width: 36em; }
 .band { margin: 48px calc(var(--edge) * -1) 0 0; }
 .band img { width: 100%; height: min(72vh, 720px); object-fit: cover; object-position: 50% 40%; border-radius: 28px 0 0 28px; }
@@ -131,9 +133,19 @@ footer p + p { margin-top: .4em; }
   :root { --rail: 52px; --edge: 20px; }
   .hero { display: block; min-height: 0; background: none; }
   .hero-map { position: static; }
-  .hero-map img { height: 56svh; object-position: 30% 50%; }
+  .hero-map img { height: clamp(200px, 41svh, 480px); object-position: 30% 50%; }
   .hero-card { margin-top: -32px; padding: 28px 24px 8px; border-radius: 28px 28px 0 0; background: var(--paper); box-shadow: 0 -12px 32px rgb(0 0 0 / .07); }
-  .hero-sock { display: block; width: 48px; margin-bottom: 14px; }
+  .hero-sock { display: block; width: 42px; margin-bottom: 10px; }
+  .hero .lead { font-size: clamp(1rem, 4.25vw, 1.125rem); }
+  .hero .actions { margin-top: 20px; gap: 12px 20px; }
+  .hero .note { font-size: .875rem; margin-top: 14px; }
+  .hero .text-link { font-size: .9375rem; }
+  .gallery { margin-top: 34px; padding: 32px 0 24px; }
+  .steps { justify-content: flex-start; gap: 20px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 0 var(--edge) 32px; scroll-padding-left: var(--edge); }
+  .steps figure { flex: none; width: min(74vw, 284px); scroll-snap-align: start; }
+  .steps .phone { width: 100%; }
+  .steps figcaption { margin-bottom: 16px; }
+  .gallery .credit { margin: 4px var(--edge) 0; text-align: left; }
   h1 { font-size: 3.5rem; }
   h2 { font-size: min(1.75rem, 6.1vw); }
   .note { color: var(--ink-soft); }

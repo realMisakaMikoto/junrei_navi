@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.reachedCount
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
@@ -232,20 +233,23 @@ private fun PlaceRow(
 }
 
 /** A trip that waits, is over, or is guided by a map app: its name and what is going on. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlainHeader(plan: TourPlan, state: NavigationRuntimeState, onBack: (() -> Unit)?) {
     val c = LocalAppColors.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f).padding(top = Space.xs)) {
             Text(
-                plan.anime.nameCn ?: plan.anime.name,
+                plan.schedule?.title?.takeIf(String::isNotBlank) ?: plan.anime.nameCn ?: plan.anime.name,
                 color = c.inkMuted,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = nameLines(),
                 overflow = TextOverflow.Ellipsis,
             )
+            val counts = state.progress?.takeIf { it.state == NavigationState.COMPLETED }
+                ?.let { NavigationCopy.completionCounts(plan, it) }.orEmpty()
             Text(
-                navigationHeadline(plan, state),
+                if (counts.isEmpty()) navigationHeadline(plan, state) else NavigationCopy.DAY_ENDED,
                 color = c.ink,
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = MAX_NAME_LINES,
@@ -255,6 +259,13 @@ private fun PlainHeader(plan: TourPlan, state: NavigationRuntimeState, onBack: (
                     liveRegion = LiveRegionMode.Polite
                 },
             )
+            if (counts.isNotEmpty()) FlowRow(
+                Modifier.fillMaxWidth().padding(top = Space.xs).semantics(mergeDescendants = true) {},
+                horizontalArrangement = Arrangement.spacedBy(Space.m),
+                verticalArrangement = Arrangement.spacedBy(Space.xxs),
+            ) {
+                counts.forEach { Text(it, style = MaterialTheme.typography.bodyLarge, color = c.ink) }
+            }
         }
         // Once the trip is over, the button at the foot leads home.
         if (onBack != null && !state.isTripOver) IconAction(Icons.Rounded.Close, CommonCopy.BACK, onBack)

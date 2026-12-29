@@ -1,0 +1,50 @@
+package cn.anitabi.navigator.data.network.backend
+
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.routing.RouteSource
+import cn.anitabi.navigator.data.network.ApiException
+import kotlinx.serialization.Serializable
+
+@Serializable
+internal enum class PlaceSource(val title: String) { GOOGLE("Google 地图"), BAIDU("百度地图") }
+
+@Serializable
+internal data class PlaceQuery(val query: String, val source: PlaceSource)
+
+@Serializable
+internal data class FoundPlace(val name: String, val address: String? = null, val coordinate: BackendCoordinate) {
+    val point get() = GeoPoint(coordinate.latitude, coordinate.longitude)
+}
+
+@Serializable
+internal enum class PlaceSearchStatus { OK, CHECK_REQUIRED }
+
+@Serializable
+internal data class PlaceResults(val source: PlaceSource, val status: PlaceSearchStatus, val places: List<FoundPlace>) {
+    fun checked(request: PlaceQuery): PlaceResults {
+        if (source != request.source || places.size > 8 || status != PlaceSearchStatus.OK && places.isNotEmpty() ||
+            places.any { it.name.isBlank() || it.name.length > 256 || (it.address?.length ?: 0) > 256 ||
+                it.coordinate.latitude !in -90.0..90.0 || it.coordinate.longitude !in -180.0..180.0 }) {
+            throw ApiException.InvalidResponse(IllegalArgumentException("Invalid place search response"))
+        }
+        return this
+    }
+}
+
+internal interface PlaceLookup {
+    val available: Boolean
+    suspend fun find(query: String, provider: PlaceSource): PlaceResults
+}
+
+/** A separate HTTP client keeps searches out of the route queue. Sign in only on explicit submission. */
+internal class PlaceSearch(private val source: () -> RouteSource, client: () -> BackendApi) : PlaceLookup {
+    private val api by lazy(client)
+    override val available get() = source() == RouteSource.OFFICIAL
+
+    override suspend fun find(query: String, provider: PlaceSource): PlaceResults {
+        if (!available) throw ApiException.BackendUnavailable()
+        val term = query.trim()
+        if (term.isEmpty() || term.length > 120 || term.any(Char::isISOControl)) throw ApiException.InvalidArgument()
+        return api.places(PlaceQuery(term, provider))
+    }
+}

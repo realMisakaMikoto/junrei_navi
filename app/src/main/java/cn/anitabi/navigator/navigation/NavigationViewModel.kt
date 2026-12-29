@@ -232,8 +232,12 @@ class NavigationViewModel(
     }
 
     fun markArrived() {
+        val current = state.value
+        if (!current.isRunning || current.isRerouting) return
         getApplication<Application>().startService(
-            Intent(getApplication(), NavigationService::class.java).setAction(NavigationService.ACTION_MANUAL_ARRIVAL),
+            Intent(getApplication(), NavigationService::class.java).setAction(NavigationService.ACTION_MANUAL_ARRIVAL)
+                .putExtra(NavigationService.EXTRA_TOUR_ID, current.plan?.id ?: return)
+                .putExtra(NavigationService.EXTRA_ARRIVAL_LEG, current.progress?.legIndex ?: return),
         )
     }
 

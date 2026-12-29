@@ -80,7 +80,7 @@ internal fun externalTripInstruction(plan: TourPlan, progress: NavigationProgres
             if (mayBeAwayAgain(progress, targetDistanceMeters)) ExternalMapCopy.wasNear(target) else ExternalMapCopy.arriving(target)
         NavigationState.DWELLING -> ExternalMapCopy.staying(target)
         NavigationState.NEXT_STOP -> if (plan.dwellMinutes > 0) ExternalMapCopy.LEAVE_NOW else ExternalMapCopy.reached(target)
-        NavigationState.COMPLETED -> ExternalMapCopy.FINISHED
+        NavigationState.COMPLETED -> cn.anitabi.navigator.ui.copy.NavigationCopy.finished(plan, progress)
         NavigationState.ENDED -> ExternalMapCopy.ENDED
     }
 }

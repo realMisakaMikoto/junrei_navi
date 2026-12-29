@@ -52,10 +52,11 @@ object SearchCopy {
     fun bangumiEmpty(query: String) = "Bangumi 上没找到“$query”"
 
     /** What TalkBack says when the results are there, as "找到 2 部作品，12 个地点". */
-    fun found(works: Int, cities: Int, points: Int): String = "找到 " + listOfNotNull(
+    fun found(works: Int, cities: Int, points: Int, frames: Int = points): String = "找到 " + listOfNotNull(
         CommonCopy.works(works).takeIf { works > 0 },
         "$cities 个城市".takeIf { cities > 0 },
-        "$points 个地点".takeIf { points > 0 },
+        CommonCopy.points(points).takeIf { points > 0 },
+        CommonCopy.frames(frames).takeIf { frames > points },
     ).joinToString("，")
     fun bangumiFound(works: Int) = "Bangumi 找到 ${CommonCopy.works(works)}"
 }
@@ -70,8 +71,8 @@ object WorkCopy {
     const val NO_POINTS = "这部作品还没有地点"
     const val UNGROUPED = "其他"
     const val COULD_NOT_LOAD = "地点没加载出来"
-    fun addedAll(n: Int) = "已加入 $n 个地点"
-    fun removedAll(n: Int) = "已移出 $n 个地点"
+    fun addedAll(n: Int) = "已加入 ${CommonCopy.frames(n)}"
+    fun removedAll(n: Int) = "已移出 ${CommonCopy.frames(n)}"
 }
 
 /** Which works the map shows: the ones kept on it and a work's series. */
@@ -101,7 +102,7 @@ object PointCopy {
     const val VIEW_IMAGE = "看大图"
     const val STRAIGHT = "直线距离"
     fun source(name: String) = "来源：$name"
-    fun overlap(n: Int) = "这里有 $n 个地点"
+    fun overlap(n: Int) = "这里有 ${CommonCopy.frames(n)}"
 }
 
 object TripCopy {
@@ -118,7 +119,7 @@ object TripCopy {
 
     /** Heads the places of a work that none of them names. */
     const val OTHER_WORK = "其他作品"
-    fun clearBody(n: Int) = "$n 个地点会从行程里移除"
+    fun clearBody(n: Int) = "${CommonCopy.frames(n)}会从行程里移除"
     fun pill(n: Int) = "行程 · $n"
 }
 

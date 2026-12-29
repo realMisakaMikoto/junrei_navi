@@ -75,6 +75,7 @@ data class PlannerUiState(
     val replansFromHere: Boolean = false,
     /** Where the saved trip sets out, which need not be one of its places. */
     val savedStart: GeoPoint? = null,
+    val manualOrigin: PilgrimagePoint? = null,
     val draftOrder: List<PilgrimagePoint> = emptyList(),
     val orderChanged: Boolean = false,
     val manualOrderRequested: Boolean = false,
@@ -100,15 +101,15 @@ data class PlannerUiState(
     val isSavedTrip: Boolean get() = restoredTourId != null
 
     /** A single place cannot be both where the trip begins and where it goes. */
-    val startsHere: Boolean get() = useCurrentLocation || selectedPoints.size == 1
+    val startsHere: Boolean get() = manualOrigin == null && (useCurrentLocation || selectedPoints.size == 1)
 
     /** The chosen place the trip begins at; null when it begins where the user is. */
     val startPoint: PilgrimagePoint?
-        get() = if (startsHere) null else selectedPoints.firstOrNull { it.id == startPointId } ?: selectedPoints.firstOrNull()
+        get() = if (startsHere || manualOrigin != null) null else selectedPoints.firstOrNull { it.id == startPointId } ?: selectedPoints.firstOrNull()
 
     fun transitSegmentCount(): Int =
         selectedPoints.size -
-            (if (startsHere) 0 else 1) +
+            (if (startPoint == null) 0 else 1) +
             (if (endPolicy == EndPolicy.RETURN_TO_START) 1 else 0)
 
     fun canMove(fromIndex: Int, toIndex: Int): Boolean {

@@ -22,7 +22,7 @@ export function readLineNotices(payload: Record<string, unknown>): LineNotices {
     const emergency = optionalRecord(optionalRecord(transit)?.["emergency"]);
     const title = readableText(emergency?.["ldescription"], MAX_NOTICE_LENGTH);
     if (title === undefined) return [];
-    const notice: TransitNotice = emergency?.["linetype"] === "2" ? { title, affectsRide: false } : { title };
+    const notice: TransitNotice = { title, affectsRide: emergency?.["linetype"] === "1" };
     return [emergency?.["busid"], emergency?.["busname"]].flatMap((line) => {
       const key = readableText(line);
       return key === undefined ? [] : [[key, notice] as const];

@@ -21,6 +21,12 @@ import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.data.repository.PlannerDraftState
 import cn.anitabi.navigator.data.repository.SavedTour
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cn.anitabi.navigator.data.journal.differsFrom
+import cn.anitabi.navigator.data.journal.forRepeat
+import cn.anitabi.navigator.data.journal.returnElapsed
+import cn.anitabi.navigator.ui.journal.LocalBook
+import cn.anitabi.navigator.ui.journal.Page
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PreviewCopy
@@ -56,7 +62,20 @@ internal fun SavedTripFooter(
     isAsking: Boolean,
     onAsk: (Boolean) -> Unit,
 ) {
-    val plan = { if (isTripOver(tour.storedTour)) actions.onAgain(tour) else actions.onReplan(tour) }
+    val book = LocalBook.current
+    val journal = book?.store?.state?.collectAsStateWithLifecycle()?.value
+    val day = tour.plan.schedule?.dayId?.let { journal?.day(it) }
+    val completed = tour.storedTour.completedPointIds
+    val changed = day?.differsFrom(tour.plan, completed) == true
+    val resumeDay = day?.takeIf { runningTourId == null && (changed || it.finished > 0) }
+    val repeat = {
+        if (book != null && tour.plan.schedule != null) book.open(Page.Repeat(tour.plan.forRepeat(completed)))
+        else actions.onAgain(tour)
+    }
+    val plan = {
+        if (resumeDay != null && book != null) book.plan(resumeDay, tour.title)
+        else if (isTripOver(tour.storedTour)) repeat() else actions.onReplan(tour)
+    }
     if (isAsking && placesAtStake > 0) {
         ReplaceChosenPlaces(placesAtStake, onConfirm = { onAsk(false); plan() }, onDismiss = { onAsk(false) })
     }
@@ -69,7 +88,27 @@ internal fun SavedTripFooter(
         if (planFailure != null) {
             Notice(planFailure, Modifier.comingIntoSight().semantics { liveRegion = LiveRegionMode.Assertive }, warning = true)
         }
-        SavedTripButtons(tour, runningTourId, actions.onResume, onPlan = { if (placesAtStake > 0) onAsk(true) else plan() })
+        val request = { if (placesAtStake > 0) onAsk(true) else plan() }
+        if (resumeDay != null && book != null) {
+            val next = resumeDay.next.firstOrNull()
+            val ready = hasSettledOn(resumeDay.id to next?.id, comesWithPage = true)
+            val label = next?.let { "续走剩余 ${resumeDay.next.size} 站" } ?: "规划返程"
+            val resume = {
+                if (ready) {
+                    val now = Instant.now()
+                    if (!changed && tour.routingError == null && canContinueTrip(tour.storedTour) &&
+                        !resumeDay.returnElapsed(now)) actions.onResume(tour)
+                    else request()
+                }
+            }
+            TextAction(if (next == null) "手账已无待访机位 · 查看当天" else "手账下一站 · ${next.scene.name}", {
+                book.openDay(resumeDay.id)
+            }, Modifier.fillMaxWidth())
+            ButtonRow {
+                OutlineButton("重走全程", { if (ready) repeat() })
+                if (next != null || resumeDay.station != null) InkButton(label, resume)
+            }
+        } else SavedTripButtons(tour, runningTourId, actions.onResume, onPlan = request)
     }
 }
 

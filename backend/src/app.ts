@@ -22,6 +22,7 @@ import type { QuotaLedger } from "./quota/ledger.js";
 import type { TokenBucketLimiter } from "./rate-limit.js";
 import type { RoutingCaller, V2RoutingService } from "./routing/service.js";
 import type { V3RoutingService } from "./routing/v3.js";
+import { searchBodySchema, type PlaceQuery, type PlaceSearch } from "./web/place-search.js";
 import type { TransitLiveProvider } from "./transit-live/types.js";
 import {
   matrixBodySchema,
@@ -64,6 +65,7 @@ export type AppDependencies = Readonly<{
   v3?: V3AppDependencies;
   /** Knows when buses come; missing unless it is switched on. */
   transitLive?: TransitLiveProvider;
+  placeSearch?: PlaceSearch;
 }>;
 
 export function buildApp(dependencies: AppDependencies): FastifyInstance {
@@ -344,6 +346,16 @@ function registerV3Routes(
         baiduWeb: request.headers["x-anitabi-baidu"] === "1",
         caller: callerOf(request),
       });
+    },
+  );
+
+  app.post<{ Body: PlaceQuery }>(
+    "/v3/places/search",
+    { schema: { body: searchBodySchema } },
+    async (request, reply) => {
+      reply.header("Cache-Control", "no-store");
+      if (!dependencies.placeSearch) throw new ApiError("BACKEND_UNAVAILABLE");
+      return dependencies.placeSearch.search(request.body, callerOf(request));
     },
   );
 

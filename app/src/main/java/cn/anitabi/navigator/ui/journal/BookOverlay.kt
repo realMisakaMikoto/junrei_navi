@@ -42,16 +42,25 @@ internal fun BookOverlay(book: Book, onHome: Boolean = true) {
         retained.retainAll(current)
         retained.addAll(current)
     }
-    if (pages.pinning || page == null && pages.onMap != null) {
+    if (pages.pinning || page == null && (pages.onMap != null || pages.offline != null)) {
         val place = pages.onMap
-        fun close() { if (pages.pinning) pages.pinning = false else pages.onMap = null }
+        val offline = pages.offline
+        fun close() {
+            if (pages.pinning) pages.pinning = false else {
+                pages.onMap = null
+                pages.offline = null
+            }
+        }
         BackHandler { close() }
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(Space.m), contentAlignment = Alignment.TopCenter) {
             Surface(shape = Shapes.card, color = c.surface, shadowElevation = 4.dp, modifier = Modifier.widthIn(max = 440.dp)) {
                 Row(Modifier.padding(horizontal = Space.m), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (pages.pinning) "轻点地图，选取这个位置" else place?.name.orEmpty(), Modifier.weight(1f),
+                    Text(if (pages.pinning) "轻点地图，选取这个位置" else offline?.name ?: place?.name.orEmpty(), Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium, color = c.ink)
-                    if (place != null && !pages.pinning) TextAction("手帳", { book.open(Page.View(place)) })
+                    if (place != null && !pages.pinning) TextAction("手账", { book.open(Page.View(place)) })
+                    if (offline != null && !pages.pinning) TextAction("离线资料", {
+                        book.open(Page.Offline(offline.scenes, offline.name))
+                    })
                     TextAction(if (pages.pinning) "取消" else "关闭", { close() })
                 }
             }
@@ -106,17 +115,19 @@ private fun BookBody(book: Book, page: Page, journal: Journal, onHome: Boolean) 
     when (page) {
         is Page.Home -> LibraryPage(book, journal)
         is Page.Plans -> PlansPage(book, journal)
+        is Page.Suggest -> SuggestPage(book, journal, page)
         is Page.Record -> RecordPage(book, journal)
         is Page.Favorites -> FavoritesPage(book, journal, page, onHome)
         is Page.Overlap -> BookList {
             items(page.scenes.size) { index ->
                 val site = page.scenes[index]
-                SceneRow(site, { book.back(); book.open(Page.View(site, page.dayId)) })
+                SceneRow(site, { book.back(); book.open(Page.View(site, page.dayId.takeIf { it.isNotBlank() })) })
             }
         }
         is Page.Pick -> Unit // Handled in the home map slot.
         is Page.Add -> AddPage(book, journal, page)
         is Page.NewTrip -> NewTripPage(book, page)
+        is Page.Repeat -> RepeatPage(book, page.plan)
         is Page.Trip -> TripPage(book, journal, page)
         is Page.Day -> DayPage(book, journal, page)
         is Page.DaySetup -> DaySetupPage(book, journal, page)

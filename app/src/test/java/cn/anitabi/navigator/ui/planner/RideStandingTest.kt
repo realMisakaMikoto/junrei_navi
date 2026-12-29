@@ -138,5 +138,53 @@ class RideStandingTest {
         }
     }
 
+    @Test fun walkingConsumesTheConnectionAndOnlyKnownDeparturesAreOffered() {
+        val arriving = ride.copy(arrivalTime = at("10:03"))
+        val leaving = ride.copy(departureTime = at("10:09"), laterDepartures = listOf(at("10:16"), "bad", at("10:09")))
+        val legs = listOf(fixtures.ride(arriving), fixtures.walk(150.0, 360.0), fixtures.ride(leaving))
+        val connection = requireNotNull(legs.connectionFor(leaving))
+        assertEquals(0L, connection.margin)
+        assertTrue(connection.tight)
+        assertTrue(connection.words(leaving, now).contains("步行约 6 分"))
+        assertTrue(connection.words(leaving, now).contains("备选 10:16"))
+        assertFalse(connection.words(leaving, now).contains("bad"))
+        assertTrue(connection.words(leaving.copy(laterDepartures = emptyList()), now).contains("下一班待确认"))
+        val broken = leaving.copy(departureTime = null)
+        assertNull((legs.dropLast(1) + fixtures.ride(broken)).connectionFor(broken)!!.margin)
+        assertNull((listOf(legs.first().copy(destinationPointId = "stop")) + legs.drop(1)).connectionFor(leaving))
+    }
+
+    @Test fun noticesAreFoldedWithoutInventingAnAffectedSection() {
+        val recent = RideNotice("其他线 暂停运行", "甲站到乙站", at("07:40"))
+        val old = RideNotice("其他线：暂停运行", "较早消息", "2026-12-20T15:00:00Z")
+        val grouped = listOf(old, recent, recent).groupedNotices().single()
+        assertEquals(recent, grouped.newest)
+        assertEquals(2, grouped.versions.size)
+        assertTrue(grouped.context(ride, now).contains("是否影响本段待确认"))
+        assertTrue(grouped.context(ride.copy(departureStop = "甲站", arrivalStop = "乙站"), now).contains("甲站 → 乙站"))
+        assertTrue(listOf(old).groupedNotices().single().context(ride, now).contains("较早消息"))
+    }
+
+    @Test fun sameOperatorAndSectionFoldRewordedAlertsButKeepDifferentIncidents() {
+        val body = "线路: 合成线\n受影响的区间: 西口 ～ 东口\n方向: 上下行线\n原因: 检修"
+        val recent = RideNotice("合成线：暂停运行", body + "\n当前状态: 暂停运行", at("07:40"))
+        val older = RideNotice("合成线：暂停运营", body + "\n当前状态: 通知", at("06:30"))
+        val other = recent.copy(text = body.replace("东口", "北口"))
+        val groups = listOf(older, other, recent).groupedNotices()
+        assertEquals(2, groups.size)
+        val merged = groups.single { it.versions.size == 2 }
+        assertEquals(listOf(recent, older), merged.versions)
+        assertTrue(merged.context(ride, now).contains("通告区间 西口 ～ 东口"))
+        assertEquals(2, listOf(recent, older.copy(text = body.replace("检修", "大雨"))).groupedNotices().size)
+        assertEquals(2, listOf(recent, older.copy(title = "合成线：恢复运行")).groupedNotices().size)
+    }
+
+    @Test fun timetableArrivalAndTotalHaveDifferentMeaningsWhenTheLastStopHasAStay() {
+        val trip = fixtures.transitPlan(fixtures.ride(ride), fixtures.walk(120.0, 60.0, to = fixtures.a)).copy(
+            departureTime = at("08:40"), arrivalTime = at("08:59"), dwellMinutes = 15)
+        assertEquals("08:59", trip.times(now).arrival)
+        assertEquals("预计 09:14 结束", trip.completionLabel(now, "Asia/Tokyo"))
+    }
+
     private fun at(clock: String) = "2026-12-28T$clock:00+09:00"
 }

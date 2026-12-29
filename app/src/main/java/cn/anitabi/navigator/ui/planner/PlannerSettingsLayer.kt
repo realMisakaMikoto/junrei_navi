@@ -19,6 +19,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import cn.anitabi.navigator.data.journal.personalPlace
+import cn.anitabi.navigator.ui.journal.LocalBook
+import cn.anitabi.navigator.ui.journal.OriginChooser
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,6 +58,7 @@ import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.Thumb
 import cn.anitabi.navigator.ui.home.layers.modeLabel
+import cn.anitabi.navigator.ui.navigation.rememberNow
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -119,6 +127,18 @@ private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, place: 
     ScrollToError(state) { place.scroll.animateScrollTo(0) }
     Column(Modifier.fillMaxSize().verticalScroll(place.scroll).testTag(TestTags.PLANNER_SETTINGS)) {
         PlannerRouteError(state, actions.onUseExternalMap, actions.onOpenSettings, Modifier.padding(bottom = Space.m))
+        val locationFailure = state.errorMessage != null && state.problem in
+            listOf(PlannerProblem.START_LOCATION, PlannerProblem.LOCATION_OFF, PlannerProblem.NO_POSITION)
+        if (locationFailure && !state.isSavedTrip && state.selectedPoints.isNotEmpty()) {
+            val first = state.draftOrder.firstOrNull() ?: state.selectedPoints.first()
+            Notice("不授权定位也能规划。手动选择本次起点，然后生成路线。")
+            TextAction("从第一站出发 · ${first.name}", {
+                actions.onManualOrigin(personalPlace(first.name, first.coordinate).point)
+            }, Modifier.fillMaxWidth().testTag("start_from_first"))
+            ManualOriginChoice(state, actions)
+        } else if (state.schedule != null && (state.startsHere || state.manualOrigin != null)) {
+            ManualOriginChoice(state, actions)
+        }
         Segmented(
             options = MODES.map(::modeLabel),
             selected = MODES.indexOf(state.mode),
@@ -136,7 +156,11 @@ private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, place: 
             } else {
                 // A station and deadline are a pair. Change them together in the day's editor.
                 val viewDay = { open(PlannerLayer.STAY) }
-                val time = if (presentation.showTransitSchedule) "" else "${schedule.startsAt} · "
+                val time = when {
+                    presentation.showTransitSchedule -> ""
+                    schedule.start <= rememberNow() -> "现在 · "
+                    else -> "${schedule.startsAt} · "
+                }
                 SettingRow(PlannerCopy.START, viewDay, value = time + startLabel(state))
                 SettingRow(PlannerCopy.END, viewDay, value = listOfNotNull(
                     schedule.returnBy?.let { "$it 前" }, endLabel(state),
@@ -184,11 +208,26 @@ private fun GenerateAction(state: PlannerUiState, actions: PlannerActions) {
     }
 }
 
+@Composable
+private fun ManualOriginChoice(state: PlannerUiState, actions: PlannerActions, after: () -> Unit = {}) {
+    val book = LocalBook.current ?: return
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    TextAction("搜索地点、地址或地图选起点", { choosing = true },
+        Modifier.fillMaxWidth().testTag("start_on_map"), enabled = !state.isLoading)
+    if (choosing) OriginChooser(book, state.manualOrigin?.coordinate ?: state.selectedPoints.firstOrNull()?.coordinate,
+        dismiss = { choosing = false }) { site ->
+        choosing = false
+        actions.onManualOrigin(site.point)
+        after()
+    }
+}
+
 private fun LazyListScope.startChoices(state: PlannerUiState, actions: PlannerActions, back: () -> Unit) {
     val enabled = !state.isLoading
     item(key = "start:here") {
         ChoiceRow(PlannerCopy.START_CURRENT, state.startsHere, { actions.onUseCurrentLocation(); back() }, enabled = enabled)
     }
+    item(key = "start:manual") { ManualOriginChoice(state, actions, back) }
     // A single place is where the trip goes, so it cannot begin there.
     if (state.selectedPoints.size == 1) return
     placeChoices(state.selectedPoints, state.startPointId.takeIf { !state.startsHere }, enabled) { actions.onStartChange(it); back() }
@@ -252,7 +291,7 @@ internal fun PlannerUiState.stayLabel(): String {
 private fun DayChoices(state: PlannerUiState) {
     val day = state.schedule ?: return
     val book = LocalBook.current
-    SectionTitle("${day.date} · ${day.startsAt} 出发")
+    SectionTitle("${day.date} · 原定 ${day.startsAt} 出发")
     Notice("从${startLabel(state)}出发 · ${day.zone}")
     for (point in state.draftOrder.ifEmpty { state.selectedPoints }) {
         if (point.id == state.startPoint?.id || point.id in state.completedPointIds) continue
@@ -358,6 +397,7 @@ private fun PreferenceChoices(state: PlannerUiState, actions: PlannerActions, ba
 }
 
 private fun startLabel(state: PlannerUiState): String = when {
+    state.manualOrigin != null -> state.manualOrigin.name
     state.startsHere -> PlannerCopy.START_CURRENT
     else -> state.nameOf(state.startPointId) ?: PlannerCopy.START_AUTO
 }

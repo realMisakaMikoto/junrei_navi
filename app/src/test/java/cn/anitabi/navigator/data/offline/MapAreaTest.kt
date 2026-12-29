@@ -37,6 +37,17 @@ class MapAreaTest {
         assertNull(offlineSnapshot(listOf(full.copy(scenes = listOf(personal)))))
     }
 
+    @Test fun activeInspectionsAreNeverCalledFailures() {
+        val pack = OfflineBundle("Area", area, emptyList())
+        val check = BundleCheck(pack, 1, 2, mapOf("x" to ReferenceReadiness.ERROR, "y" to ReferenceReadiness.READY), 50)
+        val task = DownloadStatus(pack.id, "data", sceneId = "x")
+        assertEquals("正在下载参考图", check.photoStatus("x", task))
+        assertEquals("等待核验", check.photoStatus("x", task.copy(sceneId = "y")))
+        assertEquals("可对照", check.photoStatus("y", task))
+        assertEquals("参考图下载失败", check.photoStatus("x", null))
+        assertEquals("参考图下载失败", check.photoStatus("x", task.copy(id = "other")))
+    }
+
     @Test fun coversAreSavedOnceAndEarlierDownloadsCanShowAFrameInstead() {
         val work = Anime(15, "作品", imageUrl = "https://lain.bgm.tv/pic/cover/l/ab/cd/15_foo.jpg")
         val image = "https://image.anitabi.cn/points/15/frame.jpg"

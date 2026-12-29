@@ -79,7 +79,15 @@ internal data class DayChange(
     val removed get() = skip + move.keys
     val kept get() = ordered.filterNot { it in removed }
 
-    fun applyTo(trip: Journey, dayId: String, currentId: String?): Journey {
+    fun canMove(trip: Journey, dayId: String, now: Instant): Boolean {
+        val source = trip.days.find { it.id == dayId } ?: return false
+        return move.values.all { id ->
+            trip.days.any { it.id == id && it.date > source.date && !it.isPast(now) }
+        }
+    }
+
+    fun applyTo(trip: Journey, dayId: String, currentId: String?, now: Instant): Journey {
+        require(canMove(trip, dayId, now))
         require(trip.days.any { it.id == dayId } && move.values.none { it == dayId })
         val assigned = move.entries.fold(trip) { result, (point, other) ->
             val stop = result.days.find { it.id == dayId }?.next?.find { it.scene.id == point }
@@ -120,7 +128,10 @@ internal data class ChangePreview(
             state.lockCurrentTarget != before.lockCurrentTarget ||
             state.progress?.let(old::stageOf) != stage || state.progress.legIndex != before.progress.legIndex
         ) return false
-        if (from != null && journal.journey(old.schedule?.dayId ?: return false) != from) return false
+        if (from != null) {
+            val day = old.schedule?.dayId ?: return false
+            if (journal.journey(day) != from || !change.canMove(from, day, now)) return false
+        }
         val here = state.currentLocation
         if (here != null && before.currentLocation != null && TourOptimizer.haversineMeters(here, before.currentLocation) > 65) return false
         if (finish != null) {
@@ -157,7 +168,7 @@ internal suspend fun planChange(
     val policy = before.schedule
     val from = policy?.dayId?.let(book::journey)
     require(change.move.isEmpty() || from != null)
-    val to = if (from != null) change.applyTo(from, policy.dayId, stay) else null
+    val to = if (from != null) change.applyTo(from, policy.dayId, stay, now) else null
     val until = if (change.extra > 0) maxOf(previous.dwellingUntilEpochMillis ?: 0L, now.toEpochMilli()) + 60_000L * change.extra
         else previous.dwellingUntilEpochMillis
     val leaving = maxOf(now, Instant.ofEpochMilli(until ?: 0))
@@ -197,8 +208,14 @@ internal suspend fun planChange(
         result = planner.replanRemaining(remaining, here, previous.completedPointIds, whenLeaving, keepOrder = true)
         progress = previous.copy(dwellingUntilEpochMillis = until).afterRouteRefresh(result.legs.isNotEmpty())
     }
-    val displayed = state.showing(result, progress)
-    return ChangePreview(state, result, progress, from, to, now, displayed.finishAt(now), change)
+    val revised = if (policy == null || change.removed.isEmpty()) result else result.copy(
+        schedule = policy.copy(
+            movedCount = policy.movedCount + change.move.size,
+            skippedCount = policy.skippedCount + change.skip.size,
+        ),
+    )
+    val displayed = state.showing(revised, progress)
+    return ChangePreview(state, revised, progress, from, to, now, displayed.finishAt(now), change)
 }
 
 /** Persist the two views of a day together before asking the running service to take over. */

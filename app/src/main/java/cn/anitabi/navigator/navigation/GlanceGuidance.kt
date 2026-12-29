@@ -1,5 +1,9 @@
 package cn.anitabi.navigator.navigation
 
+import androidx.annotation.DrawableRes
+import cn.anitabi.navigator.R
+import cn.anitabi.navigator.ui.navigation.TransitVehicle
+import cn.anitabi.navigator.ui.navigation.vehicle
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TurnKind
@@ -16,7 +20,7 @@ import kotlin.math.roundToInt
 /** All surfaces use the same fix, station ordinal and arrival estimate. None of them run a second navigator. */
 internal data class GlanceGuidance(
     val chip: String,
-    val symbol: String,
+    @get:DrawableRes val icon: Int,
     val action: String,
     val detail: String,
     val riding: Boolean = false,
@@ -43,7 +47,7 @@ internal fun glanceGuidance(
         placeGlance(plan, state, now)?.arrival(clock, now)?.let { "预计 $it 到达" }
     }
     if (state.isRerouting || state.errorMessage != null) {
-        return GlanceGuidance("更新", "…", state.errorMessage ?: "重新规划中", title)
+        return GlanceGuidance("更新", R.drawable.ic_glance_pending, state.errorMessage ?: "重新规划中", title)
     }
     if (ride != null) {
         val waiting = position?.onBoard != true
@@ -68,31 +72,51 @@ internal fun glanceGuidance(
         }
         val action = listOfNotNull(leg.rideName(), "预计".takeIf { estimated }?.plus(what) ?: what).joinToString(" · ")
         val detail = listOfNotNull(station, gate, arrival).joinToString(" · ")
-        return GlanceGuidance(chip, left?.let { "${it}站" } ?: "车", action, detail, riding = true)
+        val icon = when (leg.vehicle()) {
+            TransitVehicle.FERRY -> R.drawable.ic_glance_ferry
+            TransitVehicle.COACH, TransitVehicle.BUS -> R.drawable.ic_glance_bus
+            else -> R.drawable.ic_glance_train
+        }
+        return GlanceGuidance(chip, icon, action, detail, riding = true)
     }
-    if (unreliable) return GlanceGuidance("定位中", "…", "位置暂不可用", title)
+    if (unreliable) return GlanceGuidance("定位中", R.drawable.ic_glance_pending, "位置暂不可用", title)
     val cue = state.guidance
-    val arrow = cue?.turn.arrow()
+    val icon = cue?.turn.turnIcon()
     val meters = cue?.distanceMeters?.takeIf { it.isFinite() && it >= 0 }
     val chip = when {
-        meters == null -> if (cue?.turn == TurnKind.ARRIVE) "到达" else arrow
-        meters >= 1_000 -> "$arrow${(meters / 1000).roundToInt()}km"
-        else -> "$arrow${meters.roundToInt()}m"
+        meters == null -> if (cue?.turn == TurnKind.ARRIVE) "到达" else "导航"
+        meters < 1000 -> "${meters.roundToInt()}m"
+        meters < 9950 -> {
+            val tenths = (meters / 100).roundToInt()
+            if (tenths % 10 == 0) "${tenths / 10}km" else "${tenths / 10}.${tenths % 10}km"
+        }
+        else -> "${(meters / 1000).roundToInt()}km"
     }
     val action = if (cue?.turn == null || cue.turn == TurnKind.ARRIVE || cue.instruction.isBlank()) title
         else if (meters == null || meters < 8) cue.instruction else "${CommonCopy.distance(meters)}后${cue.instruction}"
     val gates = plan.walkGates(index)
     val detail = (gates.filterNot { it in action } + listOfNotNull(arrival)).joinToString(" · ")
-    return GlanceGuidance(chip, arrow, action, detail.ifEmpty { state.instruction.takeUnless { it == action }.orEmpty() })
+    return GlanceGuidance(chip, icon, action, detail.ifEmpty { state.instruction.takeUnless { it == action }.orEmpty() })
 }
 
-private fun TurnKind?.arrow() = when (this) {
-    TurnKind.LEFT, TurnKind.SHARP_LEFT -> "↰"
-    TurnKind.RIGHT, TurnKind.SHARP_RIGHT -> "↱"
-    TurnKind.SLIGHT_LEFT, TurnKind.KEEP_LEFT -> "↖"
-    TurnKind.SLIGHT_RIGHT, TurnKind.KEEP_RIGHT -> "↗"
-    TurnKind.U_TURN_LEFT, TurnKind.U_TURN_RIGHT -> "↶"
-    TurnKind.ROUNDABOUT -> "↻"
-    TurnKind.ARRIVE -> "⚑"
-    else -> "↑"
+/** Live Updates draw the small icon separately from short critical text. Use the full
+ * silhouette for the maneuver so narrow status chips can hide text without losing direction. */
+@DrawableRes
+internal fun TurnKind?.turnIcon(): Int = when (this) {
+    TurnKind.LEFT -> R.drawable.ic_glance_left
+    TurnKind.RIGHT -> R.drawable.ic_glance_right
+    TurnKind.SHARP_LEFT -> R.drawable.ic_glance_sharp_left
+    TurnKind.SHARP_RIGHT -> R.drawable.ic_glance_sharp_right
+    TurnKind.SLIGHT_LEFT -> R.drawable.ic_glance_slight_left
+    TurnKind.SLIGHT_RIGHT -> R.drawable.ic_glance_slight_right
+    TurnKind.KEEP_LEFT -> R.drawable.ic_glance_keep_left
+    TurnKind.KEEP_RIGHT -> R.drawable.ic_glance_keep_right
+    TurnKind.U_TURN_LEFT -> R.drawable.ic_glance_uturn_left
+    TurnKind.U_TURN_RIGHT -> R.drawable.ic_glance_uturn_right
+    TurnKind.STRAIGHT -> R.drawable.ic_glance_straight
+    TurnKind.MERGE -> R.drawable.ic_glance_merge
+    TurnKind.ROUNDABOUT -> R.drawable.ic_glance_roundabout
+    TurnKind.FERRY -> R.drawable.ic_glance_ferry
+    TurnKind.ARRIVE -> R.drawable.ic_glance_arrive
+    null -> R.drawable.ic_glance_pending
 }

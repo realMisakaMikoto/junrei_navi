@@ -128,7 +128,13 @@ class NavigationService : Service() {
     private fun follow(command: Intent?) {
         when (command?.action) {
             ACTION_STOP -> stopNavigation()
-            ACTION_MANUAL_ARRIVAL -> processUpdate(engine?.manualArrival())
+            ACTION_MANUAL_ARRIVAL -> {
+                val active = engine ?: return
+                if (command.hasExtra(EXTRA_ARRIVAL_LEG) &&
+                    (command.getIntExtra(EXTRA_ARRIVAL_LEG, -1) != active.progress.legIndex ||
+                        command.getStringExtra(EXTRA_TOUR_ID) != active.progress.tourId)) return
+                processUpdate(active.manualArrival())
+            }
             ACTION_LEAVE_STOP -> processUpdate(engine?.leaveStop())
             ACTION_REFRESH_TRANSIT -> refreshTransitRoute()
             ACTION_CONFIRM_RIDE -> if (!stopping && engine != null) {
@@ -907,6 +913,7 @@ class NavigationService : Service() {
         const val EXTRA_STOP_INDEX = "stopIndex"
         const val ACTION_RELOAD_TOUR = "cn.anitabi.navigator.navigation.RELOAD_TOUR"
         const val EXTRA_TOUR_ID = "tour_id"
+        const val EXTRA_ARRIVAL_LEG = "arrival_leg"
         const val EXTRA_RESULT_RECEIVER = "result_receiver"
         const val EXTRA_RESULT_MESSAGE = "result_message"
         internal const val EXTRA_FROM_NOTIFICATION = "from_notification"

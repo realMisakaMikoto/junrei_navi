@@ -191,12 +191,30 @@ class SearchLayerUiTest {
     }
 
     @Test
-    fun placesWithOneNameAreToldApartAndAllOfThemStayShown() {
+    fun oneVenueExpandsIntoIndividualShotsAndBackKeepsTheSelectedFrameInView() {
         val home = SearchHome()
         show(home)
         home.openSearch()
         type(PIER)
         home.showResults(works = emptyList(), places = piers)
+        composeRule.onNodeWithText("1 个地点 · 12 个镜头").assertIsDisplayed()
+        composeRule.onNode(isReadOut("找到 1 个地点，12 个镜头")).assertExists()
+        composeRule.onNodeWithText(shot(1)).assertDoesNotExist()
+        composeRule.onNodeWithText("12 个镜头 · 展开查看").performClick()
+        composeRule.onNodeWithText(shot(1)).assertIsDisplayed()
+        list().performScrollToNode(hasText(shot(piers.size)))
+        composeRule.onNodeWithText(shot(piers.size)).performClick()
+        home.back()
+        composeRule.onNodeWithText(shot(piers.size)).assertIsDisplayed()
+    }
+
+    @Test
+    fun placesWithOneNameAreToldApartAndAllOfThemStayShown() {
+        val home = SearchHome()
+        show(home)
+        home.openSearch()
+        type(PIER)
+        home.showResults(works = emptyList(), places = distinctPiers)
         composeRule.onNodeWithText(shot(1)).assertIsDisplayed()
 
         list().performScrollToNode(hasText(SearchCopy.allPoints(piers.size)))
@@ -238,12 +256,12 @@ class SearchLayerUiTest {
         show(home)
         home.openSearch()
         type("Synthetic")
-        home.showResults(places = piers)
+        home.showResults(places = distinctPiers)
         list().performScrollToNode(hasTestTag(TestTags.BANGUMI_SEARCH))
         // One letter more: the list stays where it is until there is something new to read.
         type(" P")
         composeRule.onNodeWithText(SearchCopy.searchBangumi("Synthetic P")).assertIsDisplayed()
-        home.showResults(works = emptyList(), places = piers)
+        home.showResults(works = emptyList(), places = distinctPiers)
         composeRule.onNodeWithText(SearchCopy.points(piers.size)).assertIsDisplayed()
         composeRule.onNodeWithText(shot(1)).assertIsDisplayed()
     }
@@ -395,6 +413,7 @@ class SearchLayerUiTest {
         val piers = (1..12).map {
             DiscoveryPoint(101, "pier-$it", GeoPoint(0.0, 0.0), name = PIER, episode = "$it", detailsVersion = "fixture")
         }
+        val distinctPiers = piers.mapIndexed { i, p -> p.copy(coordinate = GeoPoint(0.0, i * .001)) }
         val snapshot = DiscoverySnapshot(
             "fixture", 1, 2,
             subjects = listOf(DiscoverySubject(Anime(101, WORK), city = "Test City", pointIds = listOf("101::a"))),

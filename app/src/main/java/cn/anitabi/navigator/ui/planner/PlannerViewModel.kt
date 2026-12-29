@@ -270,10 +270,14 @@ class PlannerViewModel(
     fun setStartPoint(pointId: String) = edit {
         val order = draftOrder.ifEmpty { selectedPoints }
         val fixedEnd = if (fixedEndPointId == pointId) order.lastOrNull { it.id != pointId }?.id else fixedEndPointId
-        copy(startPointId = pointId, fixedEndPointId = fixedEnd, useCurrentLocation = false)
+        copy(startPointId = pointId, fixedEndPointId = fixedEnd, useCurrentLocation = false, manualOrigin = null)
     }
 
-    fun setUseCurrentLocation() = edit { copy(useCurrentLocation = true, startPointId = null) }
+    fun setUseCurrentLocation() = edit { copy(useCurrentLocation = true, startPointId = null, manualOrigin = null) }
+
+    fun setManualOrigin(place: PilgrimagePoint) = edit {
+        if (isSavedTrip) this else copy(manualOrigin = place, useCurrentLocation = false, startPointId = null)
+    }
 
     /** One edit: ending somewhere, but not yet where, would move the place that happened to be the end before. */
     fun setFixedEndPoint(pointId: String) = edit { copy(endPolicy = EndPolicy.FIXED, fixedEndPointId = pointId) }
@@ -343,7 +347,7 @@ class PlannerViewModel(
         var externalMapPlan: () -> TourPlan? = { null }
         launchPlanning({ externalMapPlan() }) { isCurrent ->
             val draftRevision = matchingDraftRevision(current)
-            val start = current.startPoint?.coordinate ?: locationProvider.currentLocation()
+            val start = current.manualOrigin?.coordinate ?: current.startPoint?.coordinate ?: locationProvider.currentLocation()
             val plan = if (current.mode == TravelMode.TRANSIT) {
                 val provider = planner.routeProvider(current.mode, start, current.selectedPoints)
                 if (isCurrent()) mutableState.update { it.copy(transitProvider = provider) }

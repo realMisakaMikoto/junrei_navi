@@ -6,6 +6,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
 import cn.anitabi.navigator.core.model.DayEstimate
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.estimateDay
@@ -13,6 +14,7 @@ import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.SectionTitle
+import cn.anitabi.navigator.ui.navigation.rememberNow
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -21,25 +23,51 @@ import kotlin.math.roundToInt
 
 internal fun Long.minutesText() = if (this == 0L) "0 分" else CommonCopy.duration((this / 60.0).roundToInt())
 
+/** Never overstate spare time by rounding partial minutes up. */
+internal fun Long.spareTimeText() = when {
+    this <= 0L -> "0 分"
+    this < 60L -> "不足 1 分"
+    else -> CommonCopy.duration((this / 60L).toInt())
+}
+
 internal fun DayEstimate.marginText(): String? = marginSeconds?.let {
     when {
         it < 0 -> "晚 ${abs(it).minutesText()}"
         it == 0L -> "刚好赶上"
-        else -> "提前 ${it.minutesText()}"
+        else -> "提前 ${it.spareTimeText()}"
     }
 }
 
 internal fun Instant.clockAt(zone: String) = atZone(ZoneId.of(zone)).format(DateTimeFormatter.ofPattern("HH:mm"))
 
+/** The footer's time and total must both include the last visit. Arrival stays in the timetable. */
+internal fun TourPlan.completionLabel(now: Instant, zone: String): String? {
+    val estimate = estimateDay(now)
+    if (!estimate.reliable) return null
+    if (departureTime == null || arrivalTime == null) return times(now).arrival?.let { "预计 $it 到达" }
+    val local = ZoneId.of(schedule?.zone ?: zone)
+    val finish = clockAt(estimate.finish.atZone(local), now, estimate.begins.atZone(local))
+    val end = if (schedule?.returnPointId != null) "回站" else "结束"
+    return "预计 $finish $end"
+}
+
 @Composable
-internal fun DayTotals(plan: TourPlan, modifier: Modifier = Modifier, zone: String = ZoneId.systemDefault().id) {
+internal fun DayTotals(
+    plan: TourPlan, modifier: Modifier = Modifier, zone: String = ZoneId.systemDefault().id, prominent: Boolean = false,
+) {
     val schedule = plan.schedule
-    val day = remember(plan) { plan.estimateDay(Instant.now()) }
+    val now = rememberNow(LocalWindowInfo.current.isWindowFocused)
+    val day = remember(plan, now) { plan.estimateDay(now) }
     val clockZone = schedule?.zone ?: zone
     val end = if (schedule?.returnPointId == null) "结束" else "回站"
     val title = if (day.reliable) {
         val next = if (day.finish.atZone(ZoneId.of(clockZone)).toLocalDate() > day.begins.atZone(ZoneId.of(clockZone)).toLocalDate()) "次日 " else ""
-        "${day.seconds.minutesText()} · 预计 $next${day.finish.clockAt(clockZone)} $end"
+        val prefix = when {
+            prominent -> day.seconds.minutesText()
+            day.begins == now -> "现在出发"
+            else -> "${day.begins.clockAt(clockZone)} 出发"
+        }
+        "$prefix · 预计 $next${day.finish.clockAt(clockZone)} $end"
     } else "全程时间待确认"
     val detail = listOfNotNull(
         "移动 ${day.moves.minutesText()}",
@@ -47,7 +75,8 @@ internal fun DayTotals(plan: TourPlan, modifier: Modifier = Modifier, zone: Stri
         "停留 ${day.stays.minutesText()}",
     ).joinToString(" · ")
     Column(modifier) {
-        SectionTitle(title)
+        if (prominent) Text(title, style = MaterialTheme.typography.titleLarge, color = LocalAppColors.current.ink)
+        else SectionTitle(title)
         Text(detail, color = LocalAppColors.current.inkMuted, style = MaterialTheme.typography.bodyMedium)
         if (schedule?.returnBy != null) {
             val margin = day.marginText()

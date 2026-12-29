@@ -43,3 +43,23 @@ test('reading an edit body still rejects oversized text', async () => {
   const bytes = Buffer.from(JSON.stringify({ key: 'hero.title', value: '巡'.repeat(20_001) }), 'utf8');
   await assert.rejects(readBody(Readable.from([bytes])), /文案太长/);
 });
+
+test('download links match the Android version and every local image exists', async () => {
+  const template = await read('src/index.html');
+  const content = JSON.parse(await read('content.json'));
+  const version = (await read('../app/build.gradle.kts')).match(/versionName\s*=\s*"([^"]+)"/)?.[1];
+  assert.ok(version);
+  const file = 'anitabi-v' + version + '.apk';
+  assert.ok(content['link.download'].endsWith('/releases/download/v' + version + '/' + file));
+  assert.ok(content['hero.note'].includes(file));
+  const html = render(template, content);
+  assert.equal(html.split('href="' + content['link.download'] + '"').length - 1, 2);
+  assert.ok(html.includes('href="' + content['link.download'] + '.sha256"'));
+  const sources = [...html.matchAll(/<(?:img|source)\b[^>]*\bsrc(?:set)?="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(sources.length > 0);
+  for (const src of new Set(sources)) {
+    const data = await readFile(new URL('src/' + src, import.meta.url));
+    assert.ok(data.length > 0, src);
+    if (src.endsWith('.webp')) assert.equal(data.toString('ascii', 8, 12), 'WEBP', src);
+  }
+});

@@ -1,0 +1,6 @@
+GeoNames, downloaded 2026-12-28
+https://www.geonames.org/
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+The two files contain selected, rounded and indexed GeoNames entries. The selection of stations and hotels is limited to regions near the discovery catalogue, outside Japan.
+https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.2/docs/PLACE_GUIDE.md

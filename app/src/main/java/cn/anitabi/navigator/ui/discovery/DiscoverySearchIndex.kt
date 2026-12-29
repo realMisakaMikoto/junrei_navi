@@ -7,8 +7,31 @@ import cn.anitabi.navigator.data.discovery.DiscoverySnapshot
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.data.repository.PilgrimageData
 import cn.anitabi.navigator.ui.home.homeCities
+import cn.anitabi.navigator.data.places.AreaIndex
+import cn.anitabi.navigator.data.places.placeKey
 
 data class DiscoveryCity(val name: String, val pointIds: Set<String>, val workCount: Int)
+class PointAreas private constructor(val byId: Map<String, String>, val cities: List<DiscoveryCity>) {
+    companion object {
+        val Empty = PointAreas(emptyMap(), emptyList())
+
+        internal fun from(points: List<DiscoveryPoint>, index: AreaIndex, check: () -> Unit = {}): PointAreas {
+            val names = HashMap<String, String>()
+            val groups = mutableMapOf<String, MutableSet<String>>()
+            val works = mutableMapOf<String, MutableSet<Long>>()
+            points.forEachIndexed { i, point ->
+                if (i % 256 == 0) check()
+                val city = index.label(point.coordinate) ?: return@forEachIndexed
+                names[point.id] = city
+                groups.getOrPut(city) { linkedSetOf() }.add(point.id)
+                works.getOrPut(city) { hashSetOf() }.add(point.subjectId)
+            }
+            return PointAreas(names, groups.map { (city, ids) -> DiscoveryCity(city, ids, works.getValue(city).size) }
+                .sortedWith(compareByDescending<DiscoveryCity> { it.workCount }.thenBy { it.name }))
+        }
+    }
+}
+
 data class DiscoverySearchResults(
     val subjects: List<DiscoverySubject> = emptyList(),
     val points: List<DiscoveryPoint> = emptyList(),
@@ -20,6 +43,7 @@ data class DiscoverySearchResults(
     val isEmpty: Boolean get() = subjects.isEmpty() && points.isEmpty() && cities.isEmpty()
 
     val namesakes: Set<String> = namesakesAmong(points)
+    internal val venues = cn.anitabi.navigator.data.journal.venueShots(points)
 }
 
 /** The places that share their name with another one of the same work, as several shots of one spot do. */
@@ -35,17 +59,32 @@ internal fun namesakesAmong(points: List<DiscoveryPoint>): Set<String> = points.
 class DiscoverySearchIndex(
     snapshot: DiscoverySnapshot,
     previous: DiscoverySearchIndex? = null,
+    locations: PointAreas? = null,
     checkCancellation: () -> Unit = {},
 ) {
     private val subjects: List<Named<DiscoverySubject>> = named(snapshot.subjects, previous?.subjects, checkCancellation) {
         searchNames(it.name, it.anime.name, it.englishName)
     }
     private val points: List<Named<DiscoveryPoint>> = named(snapshot.points, previous?.points, checkCancellation) {
-        if (it.detailsLoaded) searchNames(it.nameCn, it.name) else searchNames()
+        if (it.detailsLoaded) searchNames(it.nameCn?.stationSpelling(), it.name?.stationSpelling()) else searchNames()
     }
-    private val cities = homeCities(snapshot.subjects, limit = Int.MAX_VALUE) { foldSearchText(it).text }
-        .map { Named(it.toDiscoveryCity(), searchNames(it.name)) }
+    private val cities = (locations?.cities ?: homeCities(snapshot.subjects, limit = Int.MAX_VALUE) { foldSearchText(it).text }
+        .map { it.toDiscoveryCity() }).map { Named(it, searchNames(it.name, placeKey(it.name))) }
     private val complete = snapshot.detailsCurrent
+
+    /** A temporary map picker shares the index, never the current search or its navigation state. */
+    internal fun pickIds(query: String, check: () -> Unit = {}): Set<String> {
+        val text = foldSearchText(query).text
+        val place = placeKey(query)
+        if (place.isBlank()) return emptySet()
+        val works = subjects.filter { text in it.names.text }.mapTo(hashSetOf()) { it.item.id }
+        val matches = cities.filter { place in it.names.text }.flatMapTo(hashSetOf()) { it.item.pointIds }
+        points.forEachIndexed { i, point ->
+            if (i % CHECK_EVERY == 0) check()
+            if (point.item.subjectId in works || place in point.names.text) matches.add(point.item.id)
+        }
+        return matches
+    }
 
     /**
      * What has [query] in one of its names. A name that is the query comes first, then those that
@@ -57,15 +96,17 @@ class DiscoverySearchIndex(
         if (wanted.isEmpty()) return DiscoverySearchResults(complete = complete, query = query.trim())
         return DiscoverySearchResults(
             subjects = subjects.best(wanted, checkCancellation) { -it.pointIds.size.toDouble() },
-            points = points.best(wanted, checkCancellation) { point ->
+            points = points.best(placeKey(query).ifBlank { wanted }, checkCancellation) { point ->
                 near?.let { TourOptimizer.haversineMeters(it, point.coordinate) } ?: 0.0
             },
-            cities = cities.best(wanted, checkCancellation) { -it.workCount.toDouble() },
+            cities = cities.best(placeKey(query).ifBlank { wanted }, checkCancellation) { -it.workCount.toDouble() },
             complete = complete,
             query = query.trim(),
         )
     }
 }
+
+private fun String.stationSpelling() = replace('駅', '站').replace('驛', '站').replace('驿', '站')
 
 private class Named<T>(val item: T, val names: SearchText)
 

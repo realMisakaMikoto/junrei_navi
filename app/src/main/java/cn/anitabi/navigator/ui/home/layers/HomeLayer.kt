@@ -73,6 +73,7 @@ import cn.anitabi.navigator.ui.home.HomeDataStatus
 import cn.anitabi.navigator.ui.home.OngoingTrip
 import cn.anitabi.navigator.ui.home.areaWorks
 import cn.anitabi.navigator.ui.home.citiesToVisit
+import cn.anitabi.navigator.ui.journal.suggestOuting
 import cn.anitabi.navigator.ui.home.homeDataStatus
 import cn.anitabi.navigator.ui.home.homeNearby
 import cn.anitabi.navigator.ui.home.ongoingStatus
@@ -144,7 +145,12 @@ private fun HomeBody(ctx: LayerContext) {
     val actions = ctx.actions
     val area = remember(d.areaIds, d.pointsById, ctx.subjects) { areaWorks(d.areaIds, d.pointsById, ctx.subjects) }
     val recent = remember(d.recentSubjectIds, ctx.subjects) { recentWorks(d.recentSubjectIds, ctx.subjects) }
-    val cities = remember(d.data.snapshot?.subjects) { citiesToVisit(d.data.snapshot?.subjects.orEmpty()) }
+    val book = cn.anitabi.navigator.ui.journal.LocalBook.current
+    val cities = remember(d.data.snapshot?.subjects, d.areas) {
+        d.areas?.cities?.take(cn.anitabi.navigator.ui.home.HOME_CITY_LIMIT)
+            ?.map { cn.anitabi.navigator.ui.home.HomeCity(it.name, it.workCount, it.pointIds) }
+            ?: citiesToVisit(d.data.snapshot?.subjects.orEmpty())
+    }
     val nearby = homeNearby(d)
     val next = remember(ctx.ui.saved.trips) { nextTrip(ctx.ui.saved.trips, Instant.now()) }
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
@@ -154,12 +160,16 @@ private fun HomeBody(ctx: LayerContext) {
             NextTripRow(next, { actions.onSavedTrip(next.tour.storedTour.id) }, rowMotion())
         }
         dataStatus(homeDataStatus(d.data), actions.onRefresh)
+        if (book != null && ctx.ui.ongoing == null) item(key = "suggest") {
+            ListRow("智能推荐", { book.suggestOuting() }, rowMotion().testTag("home_suggest"),
+                subtitle = "按作品、地点和时间安排巡礼")
+        }
         areaSection(area, actions.onSubject)
         if (nearby != null) nearbySection(ctx, nearby)
         if (recent.isNotEmpty()) {
             item(key = "recent-title") { SectionTitle(HomeCopy.RECENT, rowMotion()) }
             items(recent, key = { "recent:" + it.id }) { subject ->
-                WorkRow(subject, workLine(subject), rowMotion()) { actions.onSubject(subject.id) }
+                WorkRow(subject, workLine(subject, subject.id in d.data.snapshot?.currentSubjectIds.orEmpty()), rowMotion()) { actions.onSubject(subject.id) }
             }
         }
         // A city is a place to take the map to, so there is none to offer while the map is not there.

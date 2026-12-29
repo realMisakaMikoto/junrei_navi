@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.core.model
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -137,15 +138,24 @@ internal object RideStopOrName : JsonTransformingSerializer<RideStop>(RideStop.s
         if (element is JsonPrimitive) JsonObject(mapOf("name" to element)) else element
 }
 
-/** What the railway says about its line at the moment, such as that a part of it does not run. */
+/** A warning shown inside a line's details does not, on its own, describe this train. */
+@Serializable
+enum class NoticePresentation { INFORMATION, RIDE_WARNING, GOOGLE_WARNING, GOOGLE_INFO }
+
 @Serializable
 data class RideNotice(
     val title: String,
     val text: String? = null,
     val updatedAt: String? = null,
-    /** False where it is somewhere else on the line, or good news. */
-    val affectsRide: Boolean = true,
-)
+    val presentation: NoticePresentation = NoticePresentation.INFORMATION,
+    val summary: String? = null,
+    // Strict v0.6.1 archives contain this key even for a defaulted true. Never use it to announce a warning.
+    @SerialName("affectsRide") private val legacyAffectsRide: Boolean? = null,
+) {
+    val fromGoogleMaps: Boolean get() = presentation == NoticePresentation.GOOGLE_WARNING || presentation == NoticePresentation.GOOGLE_INFO
+    val warnsAboutRide: Boolean get() = presentation == NoticePresentation.RIDE_WARNING
+    val unverifiedLegacyWarning: Boolean get() = legacyAffectsRide == true && presentation == NoticePresentation.INFORMATION
+}
 
 @Serializable
 data class TransitLegDetails(

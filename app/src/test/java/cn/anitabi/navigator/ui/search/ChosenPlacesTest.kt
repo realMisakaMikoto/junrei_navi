@@ -131,6 +131,39 @@ class ChosenPlacesTest {
         assertEquals(EndPolicy.FIXED, draft.endPolicy)
     }
 
+    @Test
+    fun `batch undo preserves the initial shot and independent work`() = runTest(dispatcher) {
+        choose("1")
+        val all = (1..384).map { work to PilgrimagePoint("$it", "Shot $it", GeoPoint(10.0, 20.0)) }
+        search.addSelections(all)
+        advanceUntilIdle()
+        assertEquals(384, draft.selectedPoints.size)
+        search.selectDiscoveryPoints(Anime(2, "B"), listOf(all.first().second))
+        advanceUntilIdle()
+        assertEquals(383, search.undoWork(1))
+        advanceUntilIdle()
+        assertEquals(setOf("1::1", "2::1"), search.state.value.selectedPointIds)
+    }
+
+    @Test
+    fun `manual retoggles survive undo even after an empty draft`() = runTest(dispatcher) {
+        choose("a", "b", "c")
+        assertEquals(3, search.removeWork(1))
+        advanceUntilIdle()
+        assertNull(drafts.state.value.draft)
+        choose("a")
+        takeOut("a")
+        assertEquals(2, search.undoWork(1))
+        advanceUntilIdle()
+        assertEquals(setOf("1::b", "1::c"), search.state.value.selectedPointIds)
+        search.addSelections(listOf(work to PilgrimagePoint("a", "A", GeoPoint(10.0, 20.0))))
+        advanceUntilIdle()
+        takeOut("a")
+        choose("a")
+        assertEquals(0, search.undoWork(1))
+        assertEquals(3, draft.selectedPoints.size)
+    }
+
     private val draft: PlannerDraft get() = requireNotNull(drafts.state.value.draft)
 
     private fun TestScope.choose(vararg ids: String) {

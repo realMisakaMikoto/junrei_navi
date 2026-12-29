@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -18,7 +19,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -43,6 +48,12 @@ import cn.anitabi.navigator.data.images.AnitabiImageVariant
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.discovery.DiscoveryImageViewer
 import cn.anitabi.navigator.ui.discovery.FetchedPicture
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.data.journal.Scene
+import cn.anitabi.navigator.data.journal.asScene
+import cn.anitabi.navigator.ui.journal.LocalBook
+import cn.anitabi.navigator.ui.journal.ViewerActions
 import kotlin.math.roundToInt
 
 private val DiscoveryMapPoint.caption get() = listOfNotNull(subjectTitle, title).distinct().joinToString(" · ")
@@ -61,9 +72,25 @@ internal fun BoxScope.ScenePictures(
     if (opened.isNotEmpty()) {
         var index by remember(opened) { mutableIntStateOf(0) }
         val current = opened[index]
+        val book = LocalBook.current
+        val scene = remember(current, book) {
+            val data = book?.discovery?.state?.value
+            val work = data?.data?.snapshot?.subjects?.find { it.id == current.subjectId }
+            data?.pointsById?.get(current.id)?.asScene(work)
+                ?: book?.app?.offlineLibrary?.checks?.value?.firstNotNullOfOrNull { check ->
+                    check.bundle.scenes.find { it.id == current.id }
+                } ?: Scene(
+                    PilgrimagePoint(current.id, current.title, current.coordinate, current.imageUrl),
+                    work?.anime ?: current.subjectTitle?.let { Anime(current.subjectId, it) },
+                    detailsLoaded = current.detailsLoaded, personal = current.subjectId < 0,
+                )
+        }
+        val close = { opened = emptyList<DiscoveryMapPoint>() }
+        val details = { close(); onPoint(current.id) }
         DiscoveryImageViewer(
             current.imageUrl.orEmpty(), current.caption, index = index, count = opened.size,
-            onSelect = { index = it }, onClose = { opened = emptyList() },
+            onSelect = { index = it }, actions = { ViewerActions(scene, details) },
+            onClose = { if (index == 0) close() else details() },
         )
     }
     // If the image in front fails, let its neighbours show through.
@@ -100,6 +127,9 @@ internal fun BoxScope.ScenePictures(
                 DisposableEffect(Unit) { onDispose { ready.remove(point.id) } }
                 SceneMarker(
                     picture, request, settled, frontFirst.size - index,
+                    overlapping = remember(picture, view.pictures) {
+                        view.pictures.count { picture.bounds.intersects(it.bounds) }
+                    },
                     onVisible = { visible ->
                         if (visible) ready.add(point.id) else {
                             ready.remove(point.id)
@@ -120,6 +150,7 @@ private fun SceneMarker(
     request: String,
     settled: Boolean,
     order: Int,
+    overlapping: Int,
     onVisible: (Boolean) -> Unit,
     zoom: () -> Unit,
     details: () -> Unit,
@@ -134,7 +165,7 @@ private fun SceneMarker(
     val target = Offset(picture.anchor.x - frame.left, picture.anchor.y - frame.top)
     val actions = if (!shown) Modifier else Modifier.semantics {
         role = Role.Button
-        contentDescription = point.caption
+        contentDescription = if (overlapping > 1) "${point.caption}，可翻看 $overlapping 张参考图" else point.caption
         onClick("放大截图") { zoom(); true }
         onLongClick("查看地点") { details(); true }
     }
@@ -166,6 +197,12 @@ private fun SceneMarker(
         FetchedPicture(request, null, ContentScale.Crop, Modifier.fillMaxSize(),
             onArrived = { available = true; onVisible(true) },
             onFailed = { available = false; onVisible(false) },
+        )
+        if (overlapping > 1) Text(
+            if (overlapping > 99) "99+" else overlapping.toString(), color = Color.White,
+            fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(1.dp).clearAndSetSemantics {}
+                .background(Color.Black.copy(alpha = .8f), RoundedCornerShape(3.dp)).padding(horizontal = 3.dp),
         )
     }
 }

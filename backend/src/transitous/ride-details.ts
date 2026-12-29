@@ -6,6 +6,7 @@ import { stopPlace } from "./ride-shape.js";
 const MAX_TEXT_LENGTH = 256;
 const MAX_STOPS = 150;
 const MAX_NOTICES = 4;
+const MAX_LINES_LENGTH = 1_500;
 const LONG_NUMERIC_ID = /^\d{5,}$/;
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -63,7 +64,7 @@ function noticesOf(alerts: unknown): TransitNotice[] {
   if (!Array.isArray(alerts)) return [];
   return alerts.map(fieldsOf).flatMap((alert): TransitNotice[] => {
     const title = optionalText(alert["headerText"]);
-    const text = tidyLines(alert["descriptionText"]);
+    const text = tidyLines(alert["descriptionText"])?.slice(0, MAX_LINES_LENGTH);
     return title === undefined ? [] : [withoutGaps<TransitNotice>({ title, text: text === title ? undefined : text })];
   }).slice(0, MAX_NOTICES);
 }

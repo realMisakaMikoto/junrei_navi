@@ -26,11 +26,11 @@
     },
     {
       "hostname": "www.google.com",
-      "purpose": "Google Maps web directions: Japanese transit, and roads when Google Routes cannot answer (v3)"
+      "purpose": "Google Maps place searches, Japanese transit and fallback road directions (v3)"
     },
     {
       "hostname": "map.baidu.com",
-      "purpose": "Baidu Maps web routes when AMap cannot answer (v3)"
+      "purpose": "Baidu Maps place searches and fallback routes when AMap cannot answer (v3)"
     },
     {
       "hostname": "web.chelaile.net.cn",

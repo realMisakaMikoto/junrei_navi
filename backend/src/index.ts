@@ -22,6 +22,7 @@ import { TransitLiveService } from "./transit-live/service.js";
 import { TransitousClient } from "./transitous/routes.js";
 import { BAIDU_WEB_LIMITS, BaiduWebClient } from "./web/baidu.js";
 import { GoogleWebClient } from "./web/google.js";
+import { WebPlaceSearch } from "./web/place-search.js";
 import { SourceGuard } from "./web/source-guard.js";
 
 const logger = new JsonSafeLogger();
@@ -101,6 +102,13 @@ try {
       googleAvailable: true,
       amapAvailable: amap !== undefined,
     },
+    ...(regions && (config.webGoogleEnabled || config.webBaiduEnabled) ? {
+      placeSearch: new WebPlaceSearch({
+        classify: (point) => regions.classify(point),
+        google: config.webGoogleEnabled,
+        baidu: config.webBaiduEnabled,
+      }),
+    } : {}),
     ...(config.transitLiveEnabled && regions ? { transitLive: createTransitLive(regions) } : {}),
   });
   await app.listen({ host: config.host, port: config.port });

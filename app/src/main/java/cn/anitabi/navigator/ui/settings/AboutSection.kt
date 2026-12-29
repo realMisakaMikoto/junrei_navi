@@ -26,7 +26,7 @@ private val Sources = listOf(
     SettingsCopy.SOURCE_AMAP to "https://lbs.amap.com/api/webservice/summary",
     SettingsCopy.SOURCE_TRANSITOUS to "https://transitous.org/sources/",
     SettingsCopy.SOURCE_FIREBASE to "https://firebase.google.com/",
-)
+) + PlaceSources
 
 /** Which release this is, whether there is a newer one, and whose data and terms it stands on. */
 @Composable
