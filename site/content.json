@@ -9,7 +9,7 @@
   "hero.note": "免费无广告，Android 8.0 及以上",
   "hero.caption": "骏河湾一带，《LoveLive! Sunshine!!》的巡礼地点",
 
-  "release.file": "anitabi-v0.6.6.apk",
+  "release.file": "anitabi-v0.6.8.apk",
   "release.notes": "发布说明",
 
   "gallery.day": "按天排点",
@@ -35,11 +35,11 @@
 
   "facts.title": "出发前想知道的",
   "facts.cost.name": "要花钱吗",
-  "facts.cost.text": "不用，也不用注册或申请 Key。路线额度由所有人共用，用完时可以交给高德地图或 Google 地图继续带路。",
+  "facts.cost.text": "不用，也不用注册或申请 Key。国内路线由手机上的百度地图 SDK 查询，境外官方路线额度由所有人共用。也可以选择外部地图继续带路。",
   "facts.offline.name": "没网能用吗",
   "facts.offline.text": "加载过的地点、保存好的行程和进度都能看。查新路线、看没打开过的地图需要联网。",
   "facts.privacy.name": "会收集什么",
-  "facts.privacy.text": "不要邮箱、姓名和密码，行程只存在手机里。规划路线时，起终点坐标会发给路线服务。",
+  "facts.privacy.text": "不需要邮箱、姓名或密码，行程保存在手机里。规划路线时会把起终点坐标发给路线服务。百度路线和网络定位分别征求同意。",
   "facts.privacy.link": "完整的隐私说明",
   "facts.privacy.search": "用 Google 地图或百度地图查地点时，会把搜索词和你选填的城市发给选定的地图服务。",
   "facts.places.name": "可以进场和拍照吗？",
@@ -62,11 +62,11 @@
   "footer.source": "GitHub 源码",
   "footer.home": "作者的主页",
 
-  "link.download": "https://github.com/realMisakaMikoto/junrei_navi/releases/download/v0.6.6/anitabi-v0.6.6.apk",
+  "link.download": "https://github.com/realMisakaMikoto/junrei_navi/releases/download/v0.6.8/anitabi-v0.6.8.apk",
   "link.release": "https://github.com/realMisakaMikoto/junrei_navi/releases/latest",
   "link.source": "https://github.com/realMisakaMikoto/junrei_navi",
-  "link.privacy": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.6/PRIVACY.md",
-  "link.places": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.6/docs/PLACE_GUIDE.md",
-  "link.selfhost": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.6/docs/SELF_HOST.md",
+  "link.privacy": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.8/PRIVACY.md",
+  "link.places": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.8/docs/PLACE_GUIDE.md",
+  "link.selfhost": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.8/docs/SELF_HOST.md",
   "link.home": "https://afunnypersonlol0.site/"
 }
