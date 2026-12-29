@@ -171,8 +171,9 @@ class DiscoveryNativeMapPerformanceTest {
         val harness = Harness().apply { imagesEnabled = true; zoom = REGION_ZOOM }
         val (view, sdk) = show(harness)
         val groups = authoredGroups(view, sdk)
-        // Top right: away from the dense work's cover, which stands on the centre group.
-        val imageGroup = 2
+        // Move the bottom-right image into bottom padding. The two rows above it remain
+        // in the viewport, so we can still check their native pixels while the cover is hidden.
+        val imageGroup = groups.lastIndex
         val denseGroups = groups.indices.filter { it != imageGroup }
         val source = groups[imageGroup].first
         val origin = composeRule.runOnIdle { sdk.cameraPosition }

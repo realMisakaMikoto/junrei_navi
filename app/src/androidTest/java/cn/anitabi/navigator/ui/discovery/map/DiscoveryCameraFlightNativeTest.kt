@@ -88,7 +88,15 @@ class DiscoveryCameraFlightNativeTest {
         NativeTouch.swipe(center, center + Offset(native.view.width / 4f, 0f), steps = 10, stepMillis = 20L)
         composeRule.waitUntil(5_000) { harness.manualMoves > 0 }
         Thread.sleep(FLIGHT_SETTLE_MILLIS)
-        composeRule.runOnIdle { assertFalse("An interrupted flight must not report arrival", 2L in harness.applied) }
+        composeRule.runOnIdle {
+            assertFalse("An interrupted flight must not report arrival", 2L in harness.applied)
+            harness.command = DiscoveryCameraCommand.Locate(3L, harness.target, zoom = 16f, animate = true)
+        }
+        composeRule.waitUntil(15_000) { 3L in harness.applied }
+        composeRule.runOnIdle {
+            assertEquals(listOf(1L, 3L), harness.applied)
+            assertLanded(harness, native, PADDING)
+        }
     }
 
     private fun settledHarness(flight: Flight): Harness {

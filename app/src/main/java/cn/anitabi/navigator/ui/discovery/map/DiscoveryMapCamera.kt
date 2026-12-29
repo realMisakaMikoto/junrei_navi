@@ -195,7 +195,12 @@ private fun DiscoveryMapSession.locate(
         legs,
         fly = { leg, finished, cancelled -> map.animate(leg.center, leg.zoom, leg.durationMillis, finished, cancelled) },
         onArrived = { map.nudge(point, content, onSettled) },
-        // A gesture already cleared the command; any other interruption settles where it is.
-        onInterrupted = onSettled,
+        // MapLibre may cancel the animation before reporting the drag. Release the viewport
+        // here, but only a completed flight may report that the requested camera was applied.
+        onInterrupted = {
+            pendingCommand = null
+            state.cameraMoving = false
+            state.cameraRevision++
+        },
     )
 }
