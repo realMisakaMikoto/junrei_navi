@@ -126,8 +126,8 @@ private fun navigationActions(
     val canEditLaterStops = remember(plan, state.progress, availablePoints) { canEditLaterStops(state, availablePoints) }
     val arrival = rememberManualArrival(plan, state) {
         val latest = viewModel.state.value
-        if (latest.plan?.id == plan.id && latest.progress?.legIndex == state.progress?.legIndex &&
-            latest.isRunning && !latest.isRerouting && headedForId(plan, state) == headedForId(latest.plan, latest)) {
+        val expected = arrivalKey(plan, state)
+        if (expected != null && latest.plan?.let { arrivalKey(it, latest) } == expected) {
             if (plan.externalMap == null) viewModel.markArrived() else viewModel.handOff(cn.anitabi.navigator.navigation.HandoffMode.ARRIVE)
         }
     }
