@@ -346,6 +346,60 @@ class AppShellInstrumentedTest {
     }
 
     @Test
+    fun journalConfirmsDeletionFromTheDayAndTheStopEditor() {
+        val source = SyntheticDiscoveryFixture.snapshot()
+        val (first, second) = source.points.map { it.asScene(source.subjects.single()) }
+        val day = JournalDay("2040-05-01").add(listOf(first, second))
+        val tomorrow = JournalDay("2040-05-02").add(listOf(first))
+        val trip = Journey("周末巡礼", listOf(day, tomorrow))
+        val initial = Journal(favorites = listOf(Favorite(first)), journeys = listOf(trip))
+        val store = application.container.journal
+        withJournal(initial) {
+            tapJournal("journal_plans")
+            composeRule.onNodeWithText(trip.title).performClick()
+            composeRule.onNodeWithText("第 1 天 · ${day.date}").performClick()
+            val fromList = "journal_delete_${day.stops.first().id}"
+            composeRule.onNodeWithTag(fromList).assertIsDisplayed().captureFrontendReview("day-delete", nativeWindow = true)
+            tapJournal(fromList)
+            composeRule.onNodeWithText("删除第 1 站？").assertIsDisplayed()
+            composeRule.onNodeWithText("${day.date} · ${first.name}", substring = true).assertIsDisplayed()
+            composeRule.letButtonsSettle()
+            composeRule.onNodeWithTag("journal_confirm_delete_stop").captureFrontendReview("day-delete-confirm", nativeWindow = true)
+            composeRule.onNodeWithText("取消").performClick()
+            composeRule.onNodeWithTag("journal_confirm_delete_stop").assertDoesNotExist()
+            assertEquals(initial, store.state.value)
+
+            tapJournal(fromList)
+            tapJournal("journal_confirm_delete_stop")
+            composeRule.waitUntil(10_000) { store.state.value.day(day.id)?.stops == day.stops.drop(1) }
+            composeRule.onNodeWithTag("journal_date_0").assertIsSelected()
+            composeRule.onNodeWithTag(fromList).assertDoesNotExist()
+            tapJournal("journal_adjust_${day.stops.last().id}")
+            composeRule.onNode(hasTestTag("journal_list") and hasAnyAncestor(isDialog()))
+                .performScrollToNode(hasTestTag("journal_delete_stop"))
+            composeRule.letButtonsSettle()
+            composeRule.onNodeWithTag("journal_delete_stop").assertIsDisplayed().captureFrontendReview("stop-delete", nativeWindow = true)
+            tapJournal("journal_delete_stop")
+            composeRule.onNodeWithText("删除第 1 站？").assertIsDisplayed()
+            composeRule.onNodeWithText("${day.date} · ${second.name}", substring = true).assertIsDisplayed()
+            composeRule.letButtonsSettle()
+            composeRule.onNodeWithText("取消").performClick()
+            composeRule.onNodeWithText("调整停靠").assertIsDisplayed()
+            assertEquals(day.stops.drop(1), store.state.value.day(day.id)?.stops)
+            tapJournal("journal_delete_stop")
+            tapJournal("journal_confirm_delete_stop")
+            composeRule.waitUntil(10_000) {
+                store.state.value.day(day.id)?.stops?.isEmpty() == true &&
+                    composeRule.onAllNodesWithText("调整停靠").fetchSemanticsNodes().isEmpty()
+            }
+            composeRule.onNodeWithText("这一天还没有安排地点").assertIsDisplayed()
+            composeRule.onNodeWithTag("journal_date_0").assertIsSelected()
+            assertEquals(tomorrow, store.state.value.day(tomorrow.id))
+            assertEquals(initial.favorites, store.state.value.favorites)
+        }
+    }
+
+    @Test
     fun journalSplitsMapPicksAcrossDaysThenMovesOneWithoutChangingRoutePicks() {
         val (first, second) = SyntheticDiscoveryFixture.snapshot().points
         val store = application.container.journal

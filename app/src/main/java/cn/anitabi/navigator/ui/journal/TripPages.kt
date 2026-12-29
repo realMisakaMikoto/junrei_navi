@@ -9,6 +9,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.SelectableDates
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import cn.anitabi.navigator.core.model.TravelMode
@@ -195,11 +196,17 @@ internal fun DayPage(book: Book, journal: Journal, page: Page.Day, onMap: Boolea
             val detail = listOfNotNull("待补拍".takeIf { stop.scene.id in retakes }, stop.statusLabel,
                 if (duration != stop.minutes && duration == 0) "共用停留" else "$duration 分").joinToString(" · ")
             SceneRow(stop.scene, { book.open(Page.View(stop.scene, day.id)) },
-                detail, index + 1, trailing =
-                    if (guiding || stop.status == StopStatus.REACHED) null else ({
-                        TextAction(if (stop.status == StopStatus.SKIPPED) "恢复" else "调整",
-                            { book.open(Page.Stop(day.id, stop.id)) })
-                    }))
+                detail, index + 1, trailing = if (guiding) null else ({
+                    val actions: @Composable () -> Unit = {
+                        if (stop.status != StopStatus.REACHED) {
+                            TextAction(if (stop.status == StopStatus.SKIPPED) "恢复" else "调整",
+                                { book.open(Page.Stop(day.id, stop.id)) }, Modifier.testTag("journal_adjust_${stop.id}"))
+                        }
+                        DeleteStopAction(book, day, stop, index + 1)
+                    }
+                    if (isLargeText()) ButtonRow { actions() }
+                    else Column(horizontalAlignment = Alignment.CenterHorizontally) { actions() }
+                }))
         }
         if (!guiding) item {
             if (onMap) ButtonRow {

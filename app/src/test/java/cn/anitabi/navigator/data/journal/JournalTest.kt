@@ -152,6 +152,52 @@ class JournalTest {
         assertFalse("私人随笔" in restored.footprintGeoJson())
     }
 
+    @Test fun deletingOneStopSurvivesReopeningWithoutErasingOtherDaysOrPersonalRecords() = runBlocking {
+        val neighbor = DayStop(site.copy(point = site.point.copy(id = "811::second")), minutes = 10)
+        val first = day.copy(stops = listOf(stop, neighbor), shareVenueTime = true)
+        val other = trip.days.last().add(listOf(site))
+        val originalTrip = trip.copy(days = listOf(first, other), pending = listOf(hotel))
+        val folder = Files.createTempDirectory("journal-remove").toFile()
+        try {
+            val store = JournalStore(folder)
+            assertTrue(store.update { journal.save(originalTrip) })
+            assertTrue(store.update { it.removeStop(first.id, stop) })
+            val reopened = JournalStore(folder)
+            assertTrue(reopened.update { it })
+            val saved = reopened.state.value
+            val edited = requireNotNull(saved.day(first.id))
+            assertEquals(first.copy(stops = listOf(neighbor)), edited)
+            assertEquals(10, edited.dwell)
+            assertEquals(other, saved.day(other.id))
+            assertEquals(listOf(hotel), saved.journey(first.id)?.pending)
+            assertEquals(journal.favorites, saved.favorites)
+            assertEquals(journal.visits, saved.visits)
+            val draft = edited.draft("两天")
+            assertEquals(listOf(first.start!!.id, neighbor.scene.id, station.id), draft.selectedPoints.map { it.id })
+            assertFalse(site.id in draft.schedule!!.rules)
+            assertEquals(2, edited.add(listOf(site)).stops.size)
+        } finally { folder.deleteRecursively() }
+        Unit
+    }
+
+    @Test fun deletionOnlyAffectsTheOccurrenceThatWasConfirmed() {
+        val other = trip.days.last()
+        val moved = journal.save(trip.moveStop(stop.id, other.id))
+        assertSame(moved, moved.removeStop(day.id, stop))
+        val reached = journal.record(visit)
+        assertSame(reached, reached.removeStop(day.id, stop))
+        for (status in StopStatus.entries) {
+            val only = stop.copy(status = status)
+            val current = journal.editDay(day.id) { it.copy(stops = listOf(only)) }
+            val empty = current.removeStop(day.id, only)
+            assertEquals(day.copy(stops = emptyList()), empty.day(day.id))
+            assertEquals(journal.visits, empty.visits)
+            assertSame(empty, empty.removeStop(day.id, only))
+            val readded = empty.editDay(day.id) { it.add(listOf(site)) }
+            assertSame(readded, readded.removeStop(day.id, only))
+        }
+    }
+
     @Test fun twoFifteenMinuteStopsAndNineteenMinutesOnFootTakeFortyNineMinutes() {
         val other = site.copy(point = site.point.copy(id = "811::other", name = "第二站"))
         val base = day.copy(stops = listOf(DayStop(site), DayStop(other)), station = null, returnBy = null)

@@ -179,6 +179,15 @@ internal data class Journal(
     fun day(id: String) = journey(id)?.days?.find { it.id == id }
     fun save(journey: Journey) = copy(journeys = listOf(journey) + journeys.filterNot { it.id == journey.id })
     fun editDay(id: String, change: (JournalDay) -> JournalDay) = journey(id)?.let { save(it.edit(id, change)) } ?: this
+
+    /** A confirmation belongs to one occurrence. Do not remove a replacement or a stop
+     * that has changed since the question opened. Visits and photos live separately. */
+    fun removeStop(dayId: String, stop: DayStop): Journal {
+        val day = day(dayId) ?: return this
+        if (stop !in day.stops) return this
+        return editDay(dayId) { it.copy(stops = it.stops - stop) }
+    }
+
     fun favorite(scene: Scene, wish: Boolean? = null): Journal {
         val rest = favorites.filterNot { it.scene.id == scene.id }
         return copy(favorites = if (wish == null) rest else listOf(Favorite(scene, wish)) + rest)

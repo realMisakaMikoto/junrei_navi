@@ -2,9 +2,13 @@ package cn.anitabi.navigator.ui.journal
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.ui.copy.CommonCopy
@@ -198,8 +202,49 @@ internal fun StopPage(book: Book, journal: Journal, page: Page.Stop) {
                     TextAction("上移一位", { confirm(move = -1) }, enabled = index > 0 && day.stops[index - 1].status != StopStatus.REACHED)
                     TextAction("下移一位", { confirm(move = 1) }, enabled = index < day.stops.lastIndex && day.stops[index + 1].status != StopStatus.REACHED)
                 }
-                TextAction("当天跳过，保留记录", { confirm(skip = true) }, Modifier.fillMaxWidth())
+            }
+            ButtonRow {
+                if (pending) TextAction("当天跳过，保留记录", { confirm(skip = true) })
+                DeleteStopAction(book, day, stop, index + 1, inEditor = true)
             }
         }
     }
+}
+
+@Composable
+internal fun DeleteStopAction(book: Book, day: JournalDay, stop: DayStop, number: Int, inEditor: Boolean = false) {
+    var confirming by remember(day.id, day.date, stop) { mutableStateOf(false) }
+    val tag = if (inEditor) "journal_delete_stop" else "journal_delete_${stop.id}"
+    TextAction(
+        if (inEditor) "删除此站" else "删除",
+        { confirming = true },
+        Modifier.testTag(tag).semantics { contentDescription = "删除第 $number 站，${stop.scene.name}" },
+        color = LocalAppColors.current.warning,
+    )
+    if (!confirming) return
+    InkDialog(
+        onDismissRequest = { confirming = false },
+        title = { Text("删除第 $number 站？") },
+        text = {
+            val details = listOfNotNull(stop.scene.workName, stop.scene.badge).joinToString(" · ")
+            val place = listOfNotNull("${day.date} · ${stop.scene.name}", details.takeIf { it.isNotBlank() }).joinToString("\n")
+            Text("$place\n\n只删除当天这一站，保留收藏、到访记录和其他日期的安排。")
+        },
+        confirmButton = {
+            DialogAction("确认删除", {
+                confirming = false
+                book.commit({ current ->
+                    if (dayIsGuided(day.id)) current else current.removeStop(day.id, stop)
+                }) {
+                    val stillPresent = book.store.state.value.day(day.id)?.stops?.any { it.id == stop.id } == true
+                    when {
+                        stillPresent && dayIsGuided(day.id) -> book.pages.message = "正在导航，请在导航中调整这一天"
+                        stillPresent -> book.pages.message = "这一站已更新，请核对后再删除"
+                        inEditor -> book.back()
+                    }
+                }
+            }, Modifier.testTag("journal_confirm_delete_stop"), warning = true)
+        },
+        dismissButton = { DialogAction("取消", { confirming = false }) },
+    )
 }
