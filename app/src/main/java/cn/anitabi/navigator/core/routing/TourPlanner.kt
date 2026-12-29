@@ -93,7 +93,8 @@ class TourPlanner(
         )
         val orderedPoints = listOfNotNull(startPoint) + orderedStops
         val routeCoordinates = buildRouteCoordinates(request.start, orderedStops, request.endPolicy)
-        val route = roadDirections(request.mode, routeCoordinates, routingContext)
+        val route = roadDirections(request.mode, routeCoordinates, routingContext,
+            combineCoincident = request.manualOrigin || request.schedule != null)
         return TourPlan(
             id = UUID.randomUUID().toString(),
             anime = request.anime,
@@ -705,7 +706,20 @@ class TourPlanner(
         mode: TravelMode,
         locations: List<GeoPoint>,
         routingContext: RoutingProviderContext,
+        combineCoincident: Boolean = false,
     ): RoadRoute {
+        // A manual start may be the exact first camera position. Keep its arrival and
+        // dwell event without asking a directions provider for a zero-distance route.
+        val unique = if (combineCoincident) locations.filterIndexed { i, point -> i == 0 || point != locations[i - 1] } else locations
+        if (unique.size != locations.size) {
+            val routed = if (unique.size > 1) roadDirections(mode, unique, routingContext).segments.iterator()
+                else emptyList<RoadRouteSegment>().iterator()
+            return RoadRoute(locations.zipWithNext { from, to ->
+                if (from == to) RoadRouteSegment(listOf(from), emptyList(), 0.0, 0.0,
+                    routingContext.provider, routingContext.responseCoordinateSystem)
+                else routed.next()
+            })
+        }
         val segments = TourRequestBatcher.routeBatches(locations).flatMap { batch ->
             roadDirectionsProvider(mode, batch, routingContext).segments
         }
@@ -969,6 +983,7 @@ data class RoadPlanRequest(
     /** The stay at each place. The route is the same with any, but guidance waits that long before it goes on. */
     val dwellMinutes: Int = 15,
     val schedule: DaySchedule? = null,
+    val manualOrigin: Boolean = false,
 )
 
 /** About twenty minutes on foot: closer than this, nobody waits for a ride. */

@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.home.withExpandedVenues
 import cn.anitabi.navigator.ui.design.ChipRow
 import cn.anitabi.navigator.ui.design.EmptyNote
 import cn.anitabi.navigator.ui.design.ListRow
@@ -56,6 +57,9 @@ import cn.anitabi.navigator.ui.home.SearchRow
 import cn.anitabi.navigator.ui.home.searchResultPage
 import cn.anitabi.navigator.ui.home.searchStartPage
 import cn.anitabi.navigator.ui.home.workLine
+import cn.anitabi.navigator.ui.journal.LocalBook
+import cn.anitabi.navigator.ui.journal.OriginChooser
+import cn.anitabi.navigator.ui.journal.suggestOuting
 import cn.anitabi.navigator.ui.search.BangumiSearch
 import cn.anitabi.navigator.ui.search.BangumiStatus
 import kotlinx.coroutines.delay
@@ -89,9 +93,21 @@ private fun SearchBody(ctx: LayerContext) {
     // A group is kept together with the text it was found for, so the results of another text start short again.
     var shownInFull by rememberSaveable { mutableStateOf(listOf<String>()) }
     val page = rememberSearchPage(ctx, shownInFull)
+    var venues by rememberSaveable(page.query) { mutableStateOf(emptyList<String>()) }
+    val rows = remember(page.rows, venues, ctx.subjects) { page.rows.withExpandedVenues(venues, ctx.subjects) }
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
     StartAtTheTop(page.query, listState)
-    ShowBangumiAnswer(ctx.ui.selection.bangumi, page.rows, listState)
+    val book = LocalBook.current
+    val term = ctx.ui.selection.query.trim()
+    val canFindAddress = book != null && term.isNotEmpty()
+    var findingAddress by rememberSaveable { mutableStateOf(false) }
+    if (findingAddress && book != null) {
+        OriginChooser(book, book.here ?: book.at, initialQuery = term, dismiss = { findingAddress = false }) { site ->
+            findingAddress = false
+            book.suggestOuting(origin = site)
+        }
+    }
+    ShowBangumiAnswer(ctx.ui.selection.bangumi, rows, listState, canFindAddress)
     // Whoever moves the list is done typing, and the keyboard covers half of it.
     LaunchedEffect(listState, keyboard) {
         listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) keyboard?.hide() }
@@ -106,8 +122,17 @@ private fun SearchBody(ctx: LayerContext) {
             state = listState,
             contentPadding = PaddingValues(bottom = Space.l),
         ) {
-            items(page.rows, key = { it.key }, contentType = { it::class }) { row ->
-                SearchRowItem(row, ctx, askBangumi, onShowAll = { shownInFull = shownInFull + it.keyFor(page.query) })
+            if (canFindAddress) item(key = "address") {
+                TextAction("搜索地址或店名，从这里出发", {
+                    keyboard?.hide()
+                    findingAddress = true
+                }, Modifier.fillMaxWidth().testTag("home_search_address"))
+            }
+            items(rows, key = { it.key }, contentType = { it::class }) { row ->
+                val expanded = row.key in venues
+                SearchRowItem(row, ctx, askBangumi, expanded, {
+                    venues = if (expanded) venues - row.key else venues + row.key
+                }, onShowAll = { shownInFull = shownInFull + it.keyFor(page.query) })
             }
         }
         // It lies over the list, which would hide it from a screen reader otherwise.
@@ -123,7 +148,7 @@ internal fun rememberSearchPage(ctx: LayerContext, shownInFull: List<String>): S
     val bangumi = ctx.ui.selection.bangumi
     val typed = ctx.ui.selection.query.trim()
     val overdue = isOverdue(isWaiting = typed.isNotEmpty() && found.query.isEmpty())
-    return remember(typed, d.data, d.listMode, d.recentSubjectIds, ctx.subjects, found, bangumi, shownInFull, overdue) {
+    return remember(typed, d.data, d.areas, d.listMode, d.recentSubjectIds, ctx.subjects, found, bangumi, shownInFull, overdue) {
         if (typed.isEmpty()) return@remember searchStartPage(d, ctx.subjects)
         val unfolded = SearchGroup.entries.filterTo(HashSet()) { it.keyFor(found.query) in shownInFull }
         searchResultPage(typed, d, found, bangumi, ctx.subjects, unfolded, overdue)
@@ -161,14 +186,14 @@ internal fun StartAtTheTop(query: String, list: LazyListState) {
  * the list goes to their title when they arrive, unless it was moved away from there meanwhile.
  */
 @Composable
-private fun ShowBangumiAnswer(bangumi: BangumiSearch?, rows: List<SearchRow>, list: LazyListState) {
+private fun ShowBangumiAnswer(bangumi: BangumiSearch?, rows: List<SearchRow>, list: LazyListState, hasAddress: Boolean) {
     var isAwaited by remember { mutableStateOf(false) }
     LaunchedEffect(bangumi) {
         val hasAnswer = isAwaited && bangumi?.status != BangumiStatus.ASKING
         isAwaited = bangumi?.status == BangumiStatus.ASKING
         val title = rows.indexOfFirst { it.key == BANGUMI_TITLE_KEY }
         val isInView = list.layoutInfo.visibleItemsInfo.any { it.key == BANGUMI_TITLE_KEY }
-        if (hasAnswer && isInView && title >= 0) list.animateScrollToItem(title)
+        if (hasAnswer && isInView && title >= 0) list.animateScrollToItem(if (hasAddress) title + 1 else title)
     }
 }
 
@@ -185,7 +210,10 @@ private fun Announcement(text: String) {
 
 /** One row of the page, drawn as the other cards draw it. */
 @Composable
-private fun LazyItemScope.SearchRowItem(row: SearchRow, ctx: LayerContext, askBangumi: () -> Unit, onShowAll: (SearchGroup) -> Unit) {
+private fun LazyItemScope.SearchRowItem(
+    row: SearchRow, ctx: LayerContext, askBangumi: () -> Unit, expanded: Boolean,
+    toggleVenue: () -> Unit, onShowAll: (SearchGroup) -> Unit,
+) {
     val actions = ctx.actions
     when (row) {
         is SearchRow.Title -> SectionTitle(row.text, rowMotion())
@@ -199,14 +227,24 @@ private fun LazyItemScope.SearchRowItem(row: SearchRow, ctx: LayerContext, askBa
             else NoticeAction(row.text, CommonCopy.RETRY, retry, rowMotion(), row.warning)
         }
         is SearchRow.NotFound -> EmptyNote(row.text, rowMotion())
-        is SearchRow.Work -> WorkRow(row.subject, workLine(row.subject), rowMotion()) { actions.onSubject(row.subject.id) }
+        is SearchRow.Work -> WorkRow(row.subject, workLine(row.subject, row.subject.id in ctx.discovery.data.snapshot?.currentSubjectIds.orEmpty()), rowMotion()) { actions.onSubject(row.subject.id) }
         is SearchRow.City -> ListRow(
             row.city.name, { actions.onCity(row.city) }, rowMotion(), subtitle = CommonCopy.works(row.city.workCount),
         )
         is SearchRow.CityChips -> ChipRow(rowMotion()) {
             row.cities.forEach { city -> PlainChip(city.name, { actions.onCity(city.toDiscoveryCity()) }, count = city.workCount) }
         }
-        is SearchRow.Place -> PlaceRow(row, ctx, rowMotion())
+        is SearchRow.Place -> {
+            if (row.frames.size < 2) PlaceRow(row, ctx, rowMotion())
+            else {
+                val point = row.point
+                val area = ctx.discovery.areas?.byId?.get(point.id)
+                val stable = cn.anitabi.navigator.ui.design.hasSettledOn(expanded)
+                ListRow(point.displayName, { if (stable) toggleVenue() }, rowMotion(),
+                    subtitle = listOfNotNull(area, "${row.frames.size} 个镜头", if (expanded) "收起" else "展开查看").joinToString(" · "),
+                    leading = { Thumb(point.imageUrl) })
+            }
+        }
         is SearchRow.More -> TextAction(row.text, { onShowAll(row.group) }, rowMotion().bleed(ACTION_BLEED))
         is SearchRow.AskBangumi -> ListRow(
             title = row.text,
@@ -226,7 +264,7 @@ private fun PlaceRow(row: SearchRow.Place, ctx: LayerContext, modifier: Modifier
     SpotRow(
         id = point.id,
         title = point.displayName,
-        subtitle = row.subtitle,
+        subtitle = listOfNotNull(row.subtitle, ctx.discovery.areas?.byId?.get(point.id)).joinToString(" · ").ifBlank { null },
         imageUrl = point.imageUrl,
         selected = point.id in ctx.selectedIds,
         color = workColor(ctx.subjects[point.subjectId]?.color, point.subjectId),

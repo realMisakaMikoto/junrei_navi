@@ -41,7 +41,7 @@ internal fun navigationSentence(plan: TourPlan, update: NavigationUpdate): Navig
         // The arrival itself was told a second ago.
         NavigationState.DWELLING -> silent(NavigationCopy.arrivedAt(placeOfStay(plan, progress)))
         NavigationState.NEXT_STOP -> goingOnSentence(plan, progress)
-        NavigationState.COMPLETED -> news(NavigationCopy.FINISHED)
+        NavigationState.COMPLETED -> news(NavigationCopy.finished(plan, progress))
         NavigationState.ENDED -> silent(NavigationCopy.ENDED)
     }
 }

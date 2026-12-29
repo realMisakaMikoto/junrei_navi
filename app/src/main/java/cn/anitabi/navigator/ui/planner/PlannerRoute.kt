@@ -74,6 +74,7 @@ fun PlannerRoute(
             onObjectiveChange = viewModel::setObjective,
             onEndPolicyChange = viewModel::setEndPolicy,
             onStartChange = viewModel::setStartPoint,
+            onManualOrigin = viewModel::setManualOrigin,
             onUseCurrentLocation = useCurrentLocation,
             onFixedEndChange = viewModel::setFixedEndPoint,
             onAutomaticOrder = viewModel::setAutomaticOrder,

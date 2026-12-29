@@ -12,9 +12,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import cn.anitabi.navigator.R
-import cn.anitabi.navigator.ui.navigation.TransitVehicle
-import cn.anitabi.navigator.ui.navigation.vehicle
 
 /** One touch expands in place. Only the labelled return action opens the full app. */
 internal class GlanceWindow(
@@ -26,13 +23,7 @@ internal class GlanceWindow(
     private val teal = Color.rgb(0, 84, 82)
     private fun dp(value: Int) = screen.dp(value)
 
-    private fun ImageView.showVehicle(state: NavigationRuntimeState) {
-        val mode = state.plan?.legs?.getOrNull(state.progress?.legIndex ?: -1)?.vehicle()
-        val icon = when (mode) {
-            TransitVehicle.FERRY -> R.drawable.ic_glance_ferry
-            TransitVehicle.COACH, TransitVehicle.BUS -> R.drawable.ic_glance_bus
-            else -> R.drawable.ic_glance_train
-        }
+    private fun ImageView.showIcon(icon: Int) {
         if (tag != icon) {
             setImageResource(icon)
             tag = icon
@@ -61,6 +52,8 @@ internal class GlanceWindow(
         root.addView(vehicle, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
             topMargin = dp(4)
         })
+        val arrow = ImageView(context).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        root.addView(arrow, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER))
         root.setOnClickListener { actions.onExpand() }
         actions.dragToMove(root)
         return object : NavigationOverlayContent {
@@ -70,9 +63,11 @@ internal class GlanceWindow(
 
             override fun guide(state: NavigationRuntimeState, glance: GlanceGuidance) {
                 vehicle.visibility = if (glance.riding) View.VISIBLE else View.GONE
-                if (glance.riding) vehicle.showVehicle(state)
+                face.visibility = vehicle.visibility
+                arrow.visibility = if (glance.riding) View.GONE else View.VISIBLE
+                if (glance.riding) vehicle.showIcon(glance.icon) else arrow.showIcon(glance.icon)
                 face.setPadding(dp(3), dp(if (glance.riding) 22 else 3), dp(3), dp(3))
-                face.text = if (glance.riding && glance.chip == "下站下车") "1站" else if (glance.riding) glance.chip else glance.symbol
+                face.text = if (glance.chip == "下站下车") "1站" else glance.chip
                 root.contentDescription = "展开导航小窗，${glance.words}"
             }
         }.also { it.dock(null) }
@@ -100,16 +95,9 @@ internal class GlanceWindow(
             topMargin = dp(5)
             marginEnd = dp(5)
         })
-        val symbol = label(24f, 1, true).apply {
-            gravity = Gravity.CENTER
-            setAutoSizeTextTypeUniformWithConfiguration(11, 24, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
-        }
-        val vehicle = ImageView(context).apply {
+        val sign = ImageView(context).apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        val sign = FrameLayout(context).apply {
-            addView(symbol, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            addView(vehicle, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+            setPadding(dp(1), dp(2), dp(4), dp(2))
         }
         val action = label(16f, 2, true)
         val detail = label(14f, 2, false).apply { setTextColor(Color.rgb(187, 233, 225)) }
@@ -132,9 +120,7 @@ internal class GlanceWindow(
         return object : NavigationOverlayContent {
             override fun guide(state: NavigationRuntimeState, glance: GlanceGuidance) {
                 action.text = glance.action
-                vehicle.visibility = if (glance.riding) View.VISIBLE else View.GONE
-                symbol.visibility = if (glance.riding) View.GONE else View.VISIBLE
-                if (glance.riding) vehicle.showVehicle(state) else symbol.text = glance.symbol
+                sign.showIcon(glance.icon)
                 detail.text = glance.detail
                 detail.visibility = if (glance.detail.isEmpty()) View.GONE else View.VISIBLE
                 footer.contentDescription = "${glance.words}。返回完整导航"

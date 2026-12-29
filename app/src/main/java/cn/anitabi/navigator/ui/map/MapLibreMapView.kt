@@ -42,6 +42,7 @@ import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.settings.MapSources
+import cn.anitabi.navigator.ui.settings.PlaceSources
 import cn.anitabi.navigator.ui.settings.SourcesDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -123,7 +124,7 @@ internal fun MapLibreMapView(
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = mapAlpha })
     }
 
-    if (sources.isOpen) SourcesDialog(MapCopy.SOURCES, MapSources, onClose = { sources.isOpen = false })
+    if (sources.isOpen) SourcesDialog(MapCopy.SOURCES, MapSources + PlaceSources, onClose = { sources.isOpen = false })
     // A map without a style has no tiles to give back.
     if (styleShown) ReleaseMapMemory(mapView)
     val labels = remember(mapView) { arrayOfNulls<StreetNames>(1) }

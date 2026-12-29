@@ -80,8 +80,10 @@ internal fun AdjustmentPage(book: Book, page: Page.Adjust) {
     val ids = locations.map { it.id }
     val schedule = plan.schedule
     val trip = schedule?.dayId?.let { journal.journey(it) }
-    val otherDays = trip?.days.orEmpty().filter { it.id != schedule?.dayId }
     val now = rememberNow(plan.id)
+    val otherDays = trip?.days.orEmpty().filter {
+        it.id != schedule?.dayId && it.date > schedule?.date.orEmpty() && !it.isPast(now)
+    }.sortedBy { it.date }
     var edit by remember(ids, status.state) { mutableStateOf(DayChange(ids)) }
     var busy by remember { mutableStateOf(false) }
     var preview by remember(ids, status.state) { mutableStateOf<ChangePreview?>(null) }
@@ -154,6 +156,15 @@ internal fun AdjustmentPage(book: Book, page: Page.Adjust) {
                     }
                     if (frozen) Notice("乘车或使用外部地图期间，当前目的地保持不变。")
                     SectionTitle("剩余地点")
+                    if (trip != null && otherDays.isEmpty() && locations.isNotEmpty()) {
+                        TextAction("新增一天用于改期", {
+                            book.edit { latest ->
+                                val target = requireNotNull(latest.journey(schedule.dayId))
+                                latest.save(target.addDay(now))
+                            }
+                            preview = null
+                        }, enabled = !busy)
+                    }
                 }
                 items(edit.ordered, key = { it }) { id ->
                     val item = locations.find { it.id == id } ?: return@items
@@ -200,7 +211,9 @@ internal fun AdjustmentPage(book: Book, page: Page.Adjust) {
                 "移出今天 · $affected".takeIf { affected.isNotBlank() }, "调整顺序".takeIf { edit.ordered != ids },
             )
             Notice(delta.joinToString(" · "))
-            Notice("调整后 · " + returnLine(result.plan, result.finish))
+            if (edit.kept.isEmpty()) {
+                Notice("确认后结束今天的导航 · 改期 ${edit.move.size} 个 · 跳过 ${edit.skip.size} 个")
+            } else Notice("调整后 · " + returnLine(result.plan, result.finish))
             ButtonRow {
                 OutlineButton("取消", book::back, enabled = !busy)
                 InkButton("确认调整", { apply(result) }, enabled = !busy && result.change == edit)

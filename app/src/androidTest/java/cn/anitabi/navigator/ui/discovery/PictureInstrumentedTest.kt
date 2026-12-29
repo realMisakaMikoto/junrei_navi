@@ -9,6 +9,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.data.journal.Scene
+import cn.anitabi.navigator.ui.journal.SceneViewer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
@@ -223,6 +228,28 @@ class PictureInstrumentedTest {
         compose.waitUntil(5_000) { asked.size == 3 }
         compose.onNodeWithText("1 / 3").assertIsDisplayed()
         assertEquals(listOf(0, 2, 0).map { url(it) + "?plan=h360" }, asked.toList())
+        compose.onNodeWithText("1 / 3").performTouchInput {
+            swipe(start = center.copy(y = center.y + 180f), end = center.copy(x = center.x - 400f, y = center.y + 180f))
+        }
+        compose.onNodeWithText("2 / 3").assertIsDisplayed()
+    }
+
+    @Test
+    fun sameImageCanBelongToTwoFramesAndRefreshingTheirOrderKeepsTheChosenOne() {
+        fun frame(id: String) = Scene(PilgrimagePoint("1::$id", id, GeoPoint(35.0, 139.0), url(0)))
+        val first = frame("one")
+        val second = frame("two")
+        val shots = mutableStateOf(listOf(first, second))
+        var opened: String? = null
+        compose.setContent {
+            AnitabiTheme { SceneViewer(first, shots.value, {}) { opened = it.id } }
+        }
+        compose.onNodeWithContentDescription("下一张").performClick()
+        compose.onNodeWithText("two").assertIsDisplayed()
+        compose.runOnIdle { shots.value = listOf(first, frame("extra"), second) }
+        compose.onNodeWithText("3 / 3").assertIsDisplayed()
+        compose.onNodeWithText("查看机位").performClick()
+        compose.runOnIdle { assertEquals(second.id, opened) }
     }
 
     private fun openViewer() {

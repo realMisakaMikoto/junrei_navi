@@ -21,12 +21,17 @@ private fun workNamedBy(places: List<PilgrimagePoint>): String =
     places.firstNotNullOfOrNull { placeNameOf(it.name).work?.takeIf(String::isNotBlank) } ?: TripCopy.OTHER_WORK
 
 /** What several works chosen together are shown as. Named after the first: several trips of "2 部作品" could not be told apart. */
-internal fun jointWorkOf(works: List<Anime>): Anime = Anime(
-    subjectId = 0,
-    name = works.joinToString(" + ") { it.name },
-    nameCn = "《${works.first().let { it.nameCn ?: it.name }}》等 ${works.size} 部作品",
-    imageUrl = works.first().imageUrl,
-)
+internal fun jointWorkOf(works: List<Anime>): Anime {
+    val titles = works.filter { it.subjectId > 0 }.ifEmpty { works }
+    val first = titles.first()
+    val title = first.nameCn ?: first.name
+    return Anime(
+        subjectId = 0,
+        name = titles.joinToString(" + ") { it.name },
+        nameCn = if (titles.size == 1) title else "《$title》等 ${titles.size} 部作品",
+        imageUrl = first.imageUrl,
+    )
+}
 
 /**
  * This trip with the name it should have after its places were changed, which were those of [before]. One of several
@@ -68,7 +73,7 @@ internal fun laterStopsOf(work: Anime, places: List<PilgrimagePoint>, trip: Tour
 internal fun StoredTourV2.namesakeId(): Long? {
     if (!displayAnime.isJoint) return displayAnime.subjectId
     val namesake = selectedAnimes.find { displayAnime.nameCn?.startsWith("《${it.nameCn ?: it.name}》") == true }
-    return (namesake ?: selectedAnimes.firstOrNull { !it.isJoint })?.subjectId
+    return (namesake ?: selectedAnimes.firstOrNull { it.subjectId > 0 })?.subjectId
 }
 
 /** Several works chosen together are shown as one that has no number of its own. */

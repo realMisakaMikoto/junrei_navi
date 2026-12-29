@@ -45,7 +45,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import cn.anitabi.navigator.core.model.RideNotice
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.navigation.hasLeft
@@ -223,12 +222,14 @@ internal fun RideRows(
     val times = ride.timesAtStops(now)
     val estimated = setting.estimate?.inWords(now)
     val line = rideLine(paint)
-    val wait = setting.waitSeconds?.let { TransitCopy.waitAtMost(CommonCopy.travelTime(it)) }
+    val connection = if (!setting.isOnBoard) plan?.legs?.connectionFor(ride) else null
+    val wait = setting.waitSeconds?.takeIf { connection == null }?.let { TransitCopy.waitAtMost(CommonCopy.travelTime(it)) }
     val cursor = if (setting.cursor != null) remember(ride.departureStop, ride.arrivalStop, ride.intermediateStops) {
         RailCursor()
     } else null
     val centre = Space.s + (STOP_DOT * timelineScale() + Space.xs) / 2
     Column(modifier.fillMaxWidth().rideCursor(cursor, setting.cursor)) {
+        if (connection != null) Notice(connection.words(ride, now), warning = connection.tight || connection.interrupted)
         StopRow(
             ride.departureStop ?: NavigationCopy.DEPARTURE_STOP,
             times.departure?.let { if (setting.saysLocalTime) NavigationCopy.localTime(it) else it } ?: estimated?.departure,
@@ -280,7 +281,7 @@ private fun RideOnTheWay(ride: TransitLegDetails, now: Instant, paint: LinePaint
             }
             DepartureLink(ride, paint, now, plan, setting.forecast?.let { forecast -> { forecast(true) } })
             setting.forecast?.invoke(false)
-            ride.notices.forEach { NoticeOfLine(it, ride.departureTimeZone, now) }
+            remember(ride.notices) { ride.notices.groupedNotices() }.forEach { NoticeOfLine(it, ride, now) }
             // Keep the vehicle forecast separate from the number of stops the passenger rides.
             Box(Modifier.fillMaxWidth().clip(Shapes.badge).then(foldable)) {
                 RideLength(ride, setting.durationSeconds, isOpen.takeIf { stops.isNotEmpty() })
@@ -390,9 +391,15 @@ private fun PassedStopRow(stop: PassedStop, line: RailLine, modifier: Modifier =
 
 /** What the railway says about its line at the moment. The headline comes first, and all of it on a tap. */
 @Composable
-private fun NoticeOfLine(notice: RideNotice, zone: String?, now: Instant) {
+private fun NoticeOfLine(group: NoticeGroup, ride: TransitLegDetails, now: Instant) {
+    val notice = group.newest
+    val zone = ride.departureTimeZone
     val text = notice.text
-    if (text == null) return Notice(notice.title, warning = notice.affectsRide)
+    if (text == null && group.versions.size == 1) {
+        Notice(notice.title, warning = notice.affectsRide)
+        MutedLine(group.context(ride, now))
+        return
+    }
     var isOpen by rememberSaveable(notice.title) { mutableStateOf(false) }
     val isMeant = hasSettledOn(isOpen)
     Column(Modifier.fillMaxWidth()) {
@@ -411,9 +418,13 @@ private fun NoticeOfLine(notice: RideNotice, zone: String?, now: Instant) {
             Notice(notice.title, Modifier.weight(1f), warning = notice.affectsRide)
             FoldArrow(folded = !isOpen)
         }
+        MutedLine(group.context(ride, now))
         if (isOpen) {
-            MutedLine(text)
-            notice.updatedInWords(zone, now)?.let { MutedLine(it, Modifier.padding(top = Space.xs)) }
+            text?.let { MutedLine(it) }
+            group.versions.drop(1).forEach { earlier ->
+                MutedLine(listOfNotNull(earlier.title, earlier.updatedInWords(zone, now), earlier.text)
+                    .joinToString(" · "), Modifier.padding(top = Space.xs))
+            }
         }
     }
 }

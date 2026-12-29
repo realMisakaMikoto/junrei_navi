@@ -28,7 +28,7 @@ internal data class Scene(
 }
 
 internal fun DiscoveryPoint.asScene(subject: DiscoverySubject?) = Scene(
-    toPilgrimagePoint(), subject?.anime, subject?.city, subject?.color, episode, timecodeSeconds,
+    toPilgrimagePoint(), subject?.anime, null, subject?.color, episode, timecodeSeconds,
     description, groupId, detailsLoaded,
 )
 
@@ -64,7 +64,8 @@ internal fun Scene.withDetails(loaded: DiscoveryPoint, subject: DiscoverySubject
             originUrl = details.point.originUrl ?: point.originUrl,
         ),
         work = details.work ?: work,
-        city = details.city ?: city,
+        // v0.6.1 stored the filing city of the whole series. Never treat it as a geocode.
+        city = null,
         color = details.color ?: color,
         episode = details.episode ?: episode,
         timecodeSeconds = details.timecodeSeconds ?: timecodeSeconds,

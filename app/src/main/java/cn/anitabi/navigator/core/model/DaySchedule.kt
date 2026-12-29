@@ -19,6 +19,8 @@ data class DaySchedule(
     val rules: Map<String, StopRule>,
     val returnPointId: String? = null,
     val returnBy: String? = null,
+    val movedCount: Int = 0,
+    val skippedCount: Int = 0,
 ) {
     fun time(clock: String): Instant =
         LocalDate.parse(date).atTime(LocalTime.parse(clock)).atZone(ZoneId.of(zone)).toInstant()
@@ -35,8 +37,13 @@ data class StopRule(
     val personal: Boolean = false,
     val hideOnShare: Boolean = false,
     val visitId: String = "",
+    // The scheduled time can be zero when another shot at the venue covers this stop.
+    val individualMinutes: Int? = null,
 ) {
-    init { require(minutes in 0..999) }
+    init {
+        require(minutes in 0..999)
+        require(individualMinutes == null || individualMinutes in 0..999)
+    }
 }
 
 data class DayEstimate(
@@ -60,7 +67,8 @@ fun TourPlan.estimateDay(now: Instant): DayEstimate {
     val stays = legs.mapNotNull { it.destinationPointId }.sumOf { stayAt(it) * 60L }
     val lastStay = legs.lastOrNull()?.destinationPointId?.let { stayAt(it) * 60L } ?: 0L
     val timed = mode == TravelMode.TRANSIT && starts != null && ends != null
-    val begins = if (timed) starts else schedule?.start ?: now
+    // Fixed timetables keep their published times. A walk planned for this morning can only start now.
+    val begins = if (timed) starts else maxOf(schedule?.start ?: now, now)
     val onRoute = if (timed) (ends.epochSecond - begins.epochSecond).coerceAtLeast(0) else duration
     val waits = if (timed) (onRoute - duration - stays + lastStay).coerceAtLeast(0) else 0L
     val known = externalMap == null && legs.isNotEmpty() && legs.none { leg ->

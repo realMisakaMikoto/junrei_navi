@@ -141,6 +141,8 @@ export function parseBaiduEnvelope(text: string): BaiduEnvelope {
   if (!isRecord(parsed)) throw new SourceFault("changed");
   const result = parsed["result"];
   if (!isRecord(result)) throw new SourceFault("changed");
+  const challenge = result["anti_session"];
+  if (isRecord(challenge) && challenge["need_recaptcha"] === true) throw new SourceFault("blocked");
   if (result["type"] === 11 || result["current_null"] === 1 || result["current_null"] === "1") {
     throw new SourceFault("blocked");
   }

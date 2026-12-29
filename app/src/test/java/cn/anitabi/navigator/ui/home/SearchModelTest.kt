@@ -38,7 +38,7 @@ class SearchModelTest {
         assertEquals("nothing was looked for", "", page.spoken)
         // The same work may be found as well, so its row here has a key of its own.
         assertEquals("recent:2", page.rows[1].key)
-        assertEquals("CityB · 1 个地点", workLine((page.rows[1] as SearchRow.Work).subject))
+        assertEquals("1 个镜头", workLine((page.rows[1] as SearchRow.Work).subject))
         assertTrue(searchStartPage(DiscoveryUiState(data = DiscoveryState(snapshot(), initialized = true)), emptyMap()).rows.isEmpty())
     }
 
@@ -188,7 +188,7 @@ class SearchModelTest {
         assertEquals(local + listOf("Bangumi 结果 · 3", "Harbour", "桥", "Tower"), answered.texts())
         assertEquals("Bangumi 找到 3 部作品", answered.spoken)
         assertEquals("the title stays where the list was sent", BANGUMI_TITLE_KEY, answered.rows[local.size].key)
-        assertEquals("where it can be visited, or its other name", listOf("CityA · 2 个地点", "Bridge", null),
+        assertEquals("the work shot count or its other name", listOf("2 个镜头", "Bridge", null),
             answered.rows.filterIsInstance<SearchRow.BangumiWork>().map { it.subtitle })
 
         val none = page(BangumiStatus.ANSWERED)

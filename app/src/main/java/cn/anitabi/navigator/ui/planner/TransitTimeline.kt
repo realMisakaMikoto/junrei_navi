@@ -162,6 +162,7 @@ internal fun TransitJourneyTimeline(
     plan: TourPlan,
     modifier: Modifier = Modifier,
     firstNumber: Int = 1,
+    manualOrigin: String? = null,
 ) {
     val now = rememberNow()
     val paints = rememberPaints(plan)
@@ -171,7 +172,8 @@ internal fun TransitJourneyTimeline(
         sections.forEachIndexed { index, section ->
             val rows = remember(plan, section) { section.rows(plan) }
             SectionHead(section, plan, number = firstNumber + plan.placeOf(section), isFirst = index == 0, isLast = rows.isEmpty())
-            SectionWay(section, rows, plan, paints, now, begins = starts[index], isLast = index == sections.lastIndex)
+            SectionWay(section, rows, plan, paints, now, begins = starts[index], isLast = index == sections.lastIndex,
+                manualOrigin = manualOrigin.takeIf { index == 0 })
         }
     }
 }
@@ -206,12 +208,13 @@ private fun SectionWay(
     now: Instant,
     begins: ZonedDateTime?,
     isLast: Boolean,
+    manualOrigin: String?,
 ) {
     val times = remember(section, begins, now) { section.times(now, begins) }
     val estimates = remember(rows, begins) { rows.estimates(begins) }
     val plain = plainLine()
     val afterSection = plain.takeUnless { isLast }
-    times.departure?.let { StopRow(section.startName(plan), it, above = plain, below = plain) }
+    times.departure?.let { StopRow(manualOrigin ?: section.startName(plan), it, above = plain, below = plain) }
     rows.forEachIndexed { index, row ->
         val below = if (index == rows.lastIndex && times.arrival == null) afterSection else plain
         val ride = row.leg.transit

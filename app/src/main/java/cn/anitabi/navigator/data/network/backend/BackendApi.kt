@@ -210,6 +210,13 @@ class BackendApi(
         }
     }
 
+    internal suspend fun places(request: PlaceQuery) = post(
+        path = contractPath("places/search"),
+        body = request,
+        serializer = PlaceQuery.serializer(),
+        deserializer = PlaceResults.serializer(),
+    ).checked(request)
+
     suspend fun policy(): BackendPolicyResponse {
         val request = Request.Builder()
             .url("${baseUrl.trimEnd('/')}/${contractPath("policy")}")

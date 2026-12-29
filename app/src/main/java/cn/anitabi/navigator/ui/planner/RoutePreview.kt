@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.estimateDay
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.isWalkedTransit
 import cn.anitabi.navigator.core.model.routeProvider
@@ -96,10 +97,10 @@ private fun PreviewHeader(plan: TourPlan, onClose: () -> Unit) {
     // How long the whole route takes is the one thing this card is opened for, so it is the title.
     Row(Modifier.fillMaxWidth().padding(bottom = Space.s), verticalAlignment = Alignment.Top) {
         Figure(
-            CommonCopy.duration(plan.wayMinutes()),
+            plan.totalDurationText(),
             // Caption and figure are read as one heading; alone, the column would be a heading with no words.
             Modifier.weight(1f).padding(top = Space.xs).semantics(mergeDescendants = true) { heading() },
-            caption = details,
+            caption = "总用时 · $details",
         )
         IconAction(Icons.Rounded.Close, CommonCopy.BACK, onClose, Modifier.testTag(TestTags.SHEET_CLOSE))
     }
@@ -114,6 +115,11 @@ internal fun TourPlan.wayMinutes(): Int {
         Duration.between(OffsetDateTime.parse(departureTime), OffsetDateTime.parse(arrivalTime)).seconds
     }.getOrNull()?.takeIf { it > 0 }
     return ((byTimetable?.toDouble() ?: estimatedDurationSeconds) / SECONDS_PER_MINUTE).roundToInt()
+}
+
+internal fun TourPlan.totalDurationText(): String {
+    val time = estimateDay(java.time.Instant.EPOCH)
+    return if (time.reliable) time.seconds.minutesText() else "时间待确认"
 }
 
 private const val SECONDS_PER_MINUTE = 60
@@ -158,6 +164,7 @@ internal fun RoutePreviewDetails(state: PlannerUiState, plan: TourPlan, actions:
                     plan,
                     rowMotion().padding(top = Space.xs),
                     firstNumber = firstStopNumber(plan, state.completedPointIds),
+                    manualOrigin = state.manualOrigin?.name,
                 )
             }
             item(key = "preview:breakdown") { TransitBreakdown(plan) }
@@ -215,8 +222,8 @@ private fun PreviewAction(state: PlannerUiState, plan: TourPlan, actions: Planne
                             Modifier.weight(1f), icon = Icons.Rounded.Navigation)
                     }
                     Column(Modifier.weight(1f).padding(start = Space.m), horizontalAlignment = Alignment.End) {
-                        Text(CommonCopy.duration(plan.wayMinutes()), color = c.ink, style = MaterialTheme.typography.titleMedium)
-                        plan.times(now).arrival?.let { MutedLine("预计 $it 到达") }
+                        Text("总计 " + plan.totalDurationText(), color = c.ink, style = MaterialTheme.typography.titleMedium)
+                        plan.completionLabel(now, state.transitZoneId)?.let { MutedLine(it) }
                     }
                 }
             }

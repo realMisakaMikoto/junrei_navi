@@ -15,7 +15,7 @@ import java.util.UUID
 internal fun PlannerDraft.withPlaces(works: List<Anime>, shown: Anime, places: List<PilgrimagePoint>): PlannerDraft {
     val ids = places.map(PilgrimagePoint::id)
     val order = (manualOrderPointIds.map(::withWork).filter(ids.toHashSet()::contains) + ids).distinct()
-    val start = if (useCurrentLocation) null else startPointId?.let(::withWork)?.takeIf { it in order } ?: order.firstOrNull()
+    val start = if (useCurrentLocation || manualOrigin != null) null else startPointId?.let(::withWork)?.takeIf { it in order } ?: order.firstOrNull()
     val end = fixedEndPointId?.let(::withWork)?.takeIf { it in order && it != start } ?: order.lastOrNull { it != start }
     return copy(
         selectedAnimes = works,
@@ -51,6 +51,7 @@ internal fun PlannerDraft.asNewTrip(): PlannerDraft {
         startPointId = start,
         useCurrentLocation = start == null,
         savedStart = null,
+        manualOrigin = null,
         sourceTourId = null,
         generatedTourId = null,
     )

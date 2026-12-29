@@ -30,7 +30,8 @@ class ScenePictureLayoutTest {
         assertEquals(single, crowded.single { it.place.id == "1" })
         assertEquals(3, crowded.size)
         assertTrue(crowded.all { it.bounds.intersects(single.bounds) && !it.bounds.contains(it.anchor) })
-        assertEquals(3, exposedPictures(crowded, 1f).size)
+        val front = exposedPictures(crowded, 1f).single()
+        assertEquals(3, front.neighbors(crowded).size)
         val spaced = layout(dot(1, 76, 212), dot(2, 185, 199), dot(3, 308, 215))
         assertTrue(spaced.all { it.neighbors(spaced) == listOf(it.place) })
         (crowded + spaced).forEach {
@@ -69,7 +70,8 @@ class ScenePictureLayoutTest {
         assertEquals(104, shots.size)
         val drawn = exposedPictures(shots, 1f)
         assertTrue(drawn.size in 2..15)
-        assertEquals(listOf("98", "16"), drawn.take(2).map { it.place.id })
+        assertEquals("98", drawn.first().place.id)
+        assertEquals("16", drawn.first().neighbors(shots)[1].id)
         val neighbors = drawn.first().neighbors(shots)
         assertEquals("98", neighbors.first().id)
         assertEquals(dots.map { it.id }.toSet(), neighbors.map { it.id }.toSet())
@@ -83,6 +85,15 @@ class ScenePictureLayoutTest {
         assertEquals(listOf(right, left), exposedPictures(pile, 1f))
         assertTrue(back.place in left.neighbors(pile))
         assertEquals(listOf(right, back), exposedPictures(listOf(back, right), 1f))
+    }
+
+    @Test fun aBusyStreetStillLeavesEnoughOfEachThumbnailToIdentifyIt() {
+        val street = Array(20) { dot(it + 1, 45 + it * 15, 228) }
+        val shots = layout(*street)
+        val shown = exposedPictures(shots, 1f)
+        assertTrue(shown.size < street.size / 2)
+        assertTrue(shown.zipWithNext().all { (a, b) -> kotlin.math.abs(a.bounds.left - b.bounds.left) >= 34f })
+        assertEquals(street.map { it.id }.toSet(), shown.flatMap { it.neighbors(shots) }.map { it.id }.toSet())
     }
 
     @Test fun everyPinKeepsItsCoordinateAndIsReachableEvenInCrowds() {

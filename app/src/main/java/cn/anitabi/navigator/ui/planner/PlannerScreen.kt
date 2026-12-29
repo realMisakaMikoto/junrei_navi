@@ -46,6 +46,7 @@ internal data class PlannerActions(
     /** Ends anywhere or where the trip begins; [onFixedEndChange] names a place to end at. */
     val onEndPolicyChange: (EndPolicy) -> Unit = {},
     val onStartChange: (String) -> Unit = {},
+    val onManualOrigin: (cn.anitabi.navigator.core.model.PilgrimagePoint) -> Unit = {},
     val onUseCurrentLocation: () -> Unit = {},
     val onFixedEndChange: (String) -> Unit = {},
     val onAutomaticOrder: () -> Unit = {},

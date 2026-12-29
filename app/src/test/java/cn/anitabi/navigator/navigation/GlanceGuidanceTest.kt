@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.navigation
 
+import cn.anitabi.navigator.R
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
@@ -31,7 +32,14 @@ class GlanceGuidanceTest {
         val walk = testTrip(TravelMode.WALK, walkLeg())
         val reading = nav.copy(plan = walk, guidance = Guidance(TurnKind.RIGHT, "右转", 80.0))
         fun display(state: NavigationRuntimeState) = glanceGuidance(walk, state, "直行", PlaceClock())
-        assertEquals("↱80m", display(reading)?.chip)
+        assertEquals("80m", display(reading)?.chip)
+        assertEquals(R.drawable.ic_glance_right, display(reading)?.icon)
+        val left = reading.copy(guidance = Guidance(TurnKind.LEFT, "左转", 24.0))
+        assertEquals("24m", display(left)?.chip)
+        assertEquals(R.drawable.ic_glance_left, display(left)?.icon)
+        assertEquals("1.2km", display(left.copy(guidance = Guidance(TurnKind.LEFT, "左转", 1200.0)))?.chip)
+        assertNotEquals(display(left)?.icon, display(left.copy(isLocationStale = true))?.icon)
+        assertEquals(TurnKind.entries.size, TurnKind.entries.map { it.turnIcon() }.distinct().size)
         assertTrue(display(reading)!!.action.endsWith("后右转"))
         assertEquals("定位中", display(reading.copy(isLocationStale = true))?.chip)
         assertNull(display(reading.copy(isRunning = false)))

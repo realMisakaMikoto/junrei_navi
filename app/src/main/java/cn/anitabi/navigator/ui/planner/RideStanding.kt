@@ -81,7 +81,8 @@ private fun RideStop.shown(zone: String?, now: Instant, leaves: ZonedDateTime?, 
 /** When the next rides of the line leave, for somebody who misses this one. */
 internal fun TransitLegDetails.laterInWords(now: Instant): String? {
     val leaves = departureTime?.let { timeAtStopOrNull(it, departureTimeZone) }
-    val clocks = laterDepartures.map { clockAt(it, departureTimeZone, now, usual = leaves) }
+    if (leaves == null) return null
+    val clocks = departures().drop(1).map { clockAt(it, now, usual = leaves) }
     return clocks.takeIf { it.isNotEmpty() }?.joinToString("、")?.let(TransitCopy::later)
 }
 

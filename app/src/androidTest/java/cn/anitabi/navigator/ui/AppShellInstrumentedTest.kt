@@ -57,6 +57,8 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.routing.AMAP_WEB_SERVICE_SOURCE
 import cn.anitabi.navigator.data.journal.Favorite
+import cn.anitabi.navigator.data.journal.Visit
+import cn.anitabi.navigator.data.journal.Shooting
 import cn.anitabi.navigator.data.journal.Journal
 import cn.anitabi.navigator.data.journal.JournalDay
 import cn.anitabi.navigator.data.journal.Journey
@@ -204,6 +206,76 @@ class AppShellInstrumentedTest {
             Espresso.pressBack()
             openJournalAction("离线准备")
             composeRule.onNodeWithText("以 ${SyntheticDiscoveryFixture.FIRST_POINT_NAME} 为中心", substring = true).assertIsDisplayed()
+        }
+    }
+
+    @Test fun oneSelectionSurvivesAddingAndUndoingTheRestOfTheWork() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitHome()
+            search(SyntheticDiscoveryFixture.SUBJECT_NAME)
+            clickResult(SyntheticDiscoveryFixture.SUBJECT_NAME)
+            assertLayer(SyntheticDiscoveryFixture.SUBJECT_NAME)
+            val first = SyntheticDiscoveryFixture.snapshot().points.first()
+            composeRule.letButtonsSettle()
+            composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasTestTag(TestTags.pointRow(first.id)))
+            composeRule.onNodeWithTag(TestTags.pointRow(first.id)).performClick()
+            composeRule.letButtonsSettle()
+            composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT).performClick()
+            Espresso.pressBack()
+            composeRule.letButtonsSettle()
+            composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).performClick()
+            composeRule.onNodeWithText("撤销加入 1").assertIsDisplayed()
+            composeRule.letButtonsSettle()
+            composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).performClick()
+            composeRule.waitUntil(10_000) {
+                application.container.plannerDraftRepository.state.value.draft?.selectedPoints?.map { it.id } == listOf(first.id)
+            }
+            composeRule.onNodeWithText(TripCopy.pill(1)).assertIsDisplayed()
+        }
+    }
+
+    @Test fun revisitingAWorkShowsOnlyPersonalOutstandingRetakesFirst() {
+        val fixture = SyntheticDiscoveryFixture.snapshot()
+        val first = fixture.points.first().asScene(fixture.subjects.single())
+        val last = fixture.points.last().asScene(fixture.subjects.single())
+        withJournal(Journal(visits = listOf(
+            Visit(first, Shooting.RETAKE, 1L), Visit(first, Shooting.SHOT, 2L),
+            Visit(last, Shooting.RETAKE, 3L), Visit(last, Shooting.SHOT, 4L, shared = true),
+        ))) {
+            Espresso.pressBack()
+            awaitHome()
+            search(SyntheticDiscoveryFixture.SUBJECT_NAME)
+            clickResult(SyntheticDiscoveryFixture.SUBJECT_NAME)
+            assertLayer(SyntheticDiscoveryFixture.SUBJECT_NAME)
+            composeRule.letButtonsSettle()
+            composeRule.onNodeWithTag("work_retakes").performClick()
+            composeRule.onNodeWithText("待补拍 · 1").assertIsDisplayed()
+            composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(hasTestTag(TestTags.pointRow(last.id)))
+            composeRule.onNodeWithTag(TestTags.pointRow(last.id)).assertIsDisplayed()
+        }
+    }
+
+    @Test fun localRecommendationIsOnlySavedAfterReviewAndSurvivesRecreation() {
+        val store = application.container.journal
+        val fixture = SyntheticDiscoveryFixture.snapshot()
+        val favorite = fixture.points.first().asScene(fixture.subjects.single())
+        withJournal(Journal(favorites = listOf(Favorite(favorite)))) { scenario ->
+            tapJournal("journal_suggest")
+            tapJournal("suggest_from_${favorite.id}")
+            composeRule.onNodeWithTag("journal_list").performScrollToNode(hasTestTag("suggest_preview"))
+            tapJournal("suggest_preview")
+            composeRule.waitUntil(15_000) {
+                composeRule.onAllNodesWithTag("suggest_check").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertTrue(store.state.value.journeys.isEmpty())
+            scenario.recreate()
+            composeRule.onNodeWithTag("journal_list").performScrollToNode(hasTestTag("suggest_apply"))
+            tapJournal("suggest_apply")
+            composeRule.waitUntil(10_000) { store.state.value.journeys.isNotEmpty() }
+            val day = store.state.value.journeys.single().days.single()
+            assertTrue(day.next.any { it.scene.id == favorite.id })
+            assertTrue(day.start?.personal == true)
+            assertTrue(store.state.value.favorites.single().scene.id == favorite.id)
         }
     }
 

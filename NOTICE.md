@@ -10,6 +10,14 @@
 - 中国大陆地铁和轻轨的线路颜色：© OpenStreetMap 贡献者，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。整理后的表随应用携带，就是仓库里的 `app/src/main/assets/transit/line_colors_cn.tsv`，生成方法见 `backend/tools/build-line-colors.mjs`。
 - 渲染：[MapLibre Native for Android](https://github.com/maplibre/maplibre-native)，BSD 2-Clause 许可。
 
+## 机位地名、车站与场所
+
+- 按用户选择在线查找地点时，结果来自 [Google 地图](https://www.google.com/maps/)或[百度地图](https://map.baidu.com/)。应用标出来源，结果不写入下列离线数据库。网页服务的格式、访问和可用性可能改变。
+
+- 日本行政区、车站、住宿和场所标记来自 © [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)，由 [Geofabrik](https://download.geofabrik.de/asia/japan.html) 提取。[整理后的日本数据库](app/src/main/assets/places/jp)按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。
+- 聚居地中心及日本以外的部分车站和住宿来自 [GeoNames](https://www.geonames.org/)，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 提供。[整理后的数据](app/src/main/assets/places/world)经过筛选、坐标量化和索引。
+- 见[数据日期、覆盖、处理方法和下载链接](docs/PLACE_GUIDE.md)。这些信息只用于地点展示、搜索与推荐。后端的地区判定与路线服务沿用原有数据。
+
 ## 路线
 
 应用不直接调用以下服务，所有请求都经过项目自建后端。

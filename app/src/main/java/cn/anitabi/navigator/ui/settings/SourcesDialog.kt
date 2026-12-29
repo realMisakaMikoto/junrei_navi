@@ -45,6 +45,12 @@ internal val MapSources = listOf(
     SettingsCopy.SOURCE_OSM to "https://www.openstreetmap.org/copyright",
 )
 
+internal val PlaceSources = listOf(
+    "日本地点资料 · ODbL 1.0 · Geofabrik" to "https://download.geofabrik.de/asia/japan.html",
+    "GeoNames · 附近地名与车站住宿 · CC BY 4.0" to "https://www.geonames.org/",
+    "地点数据日期、匹配方法和许可" to "https://github.com/realMisakaMikoto/junrei_navi/blob/main/docs/PLACE_GUIDE.md",
+)
+
 /** Lists whose data is shown: [sources] are names with the page each one leads to. */
 @Composable
 internal fun SourcesDialog(title: String, sources: List<Pair<String, String>>, onClose: () -> Unit) {
@@ -52,8 +58,9 @@ internal fun SourcesDialog(title: String, sources: List<Pair<String, String>>, o
     InkDialog(
         onDismissRequest = onClose,
         title = { Text(title) },
+        textScrollsItself = true,
         text = {
-            // Eight links are taller than a small screen at a large font size.
+            // The links together are taller than a small screen at a large font size.
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
                 sources.forEach { (label, url) -> SourceLink(label, open = { uriHandler.tryOpen(url) }) }
             }

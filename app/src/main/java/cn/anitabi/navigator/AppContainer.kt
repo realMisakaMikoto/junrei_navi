@@ -137,6 +137,7 @@ class AppContainer internal constructor(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         trace = discoveryTrace,
     )
+    internal val placeGuide = cn.anitabi.navigator.data.places.PlaceGuide { appContext.assets.open("places/$it") }
     internal val offlineLibrary by lazy { cn.anitabi.navigator.data.offline.OfflineLibrary(appContext, discoveryRepository) }
     internal val journal by lazy { cn.anitabi.navigator.data.journal.JournalStore(java.io.File(appContext.filesDir, "journal")) }
     val seriesLookup: SeriesLookup = seriesLookupOverride
@@ -177,6 +178,14 @@ class AppContainer internal constructor(
     }
     /** One for everything the official server is asked, so that the phone signs in only once. */
     private val officialTokenProvider by lazy { FirebaseAnonymousTokenProvider() }
+    internal val placeSearch = cn.anitabi.navigator.data.network.backend.PlaceSearch(appSettingsStore::routeSource) {
+        BackendApi(
+            httpClient = createRouteServerHttpClient(createAppUserAgentInterceptor(), json),
+            tokenProvider = officialTokenProvider,
+            json = json,
+            regionDataVersion = regionDataVersion,
+        )
+    }
     private val routesApi: RoutesApi = SelectedRoutesApi(
         source = appSettingsStore::routeSource,
         official = {
@@ -229,6 +238,7 @@ class AppContainer internal constructor(
 
     init {
         val localScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        placeGuide.prepare(localScope)
         observePlannerDraftImages(plannerDraftRepository, discoveryRepository, localScope)
         observeTripLooks(
             plannerDraftRepository, tourRepository, localScope,

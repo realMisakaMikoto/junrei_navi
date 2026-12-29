@@ -62,7 +62,8 @@ internal data class Transfer(
             require(day.returnBy == null || day.station != null)
         }
         journal.visits.forEach { ZoneId.of(it.zone) }
-        val scenes = days.flatMap { it.allSites } + journal.favorites.map { it.scene } + journal.visits.map { it.scene }
+        require(journal.journeys.all { trip -> trip.pending.distinctBy { it.id }.size == trip.pending.size })
+        val scenes = days.flatMap { it.allSites } + journal.journeys.flatMap { it.pending } + journal.favorites.map { it.scene } + journal.visits.map { it.scene }
         require(scenes.all { it.id.isNotBlank() && it.id.length <= 500 && it.name.length <= 2048 &&
             (it.timecodeSeconds == null || it.timecodeSeconds.isFinite() && it.timecodeSeconds >= 0) })
         val drafts = journal.recoveredDrafts + listOfNotNull(draft)
@@ -86,6 +87,7 @@ internal data class Transfer(
             }
         } else {
             require(routes.isEmpty() && draft == null && journal.recoveredDrafts.isEmpty() && journal.favorites.isEmpty())
+            require(journal.journeys.single().pending.isEmpty())
             require(journal.journeys.size == 1 && days.all { it.start == null && it.stops.none(DayStop::hidden) })
             val allowed = days.flatMap { it.stops }.associateBy { it.scene.id }
             require(journal.visits.all { visit ->
@@ -133,7 +135,7 @@ private fun Scene.publicCopy(): Scene {
 
 /** The very same object that the preview counts is passed to the writer. Never traverse the visit's other media. */
 internal fun companion(trip: Journey, journal: Journal, choices: Set<Item> = emptySet()): Transfer {
-    val copy = trip.copy(days = trip.days.map { day ->
+    val copy = trip.copy(pending = emptyList(), days = trip.days.map { day ->
         day.copy(start = null, station = day.station?.publicCopy(), stops = day.stops.filterNot { it.hidden }.map {
             it.copy(scene = it.scene.publicCopy(), status = StopStatus.PLANNED)
         })

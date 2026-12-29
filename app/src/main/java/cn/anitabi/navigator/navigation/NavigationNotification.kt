@@ -57,7 +57,7 @@ internal class NoticeBoard<T : Any>(private val post: (T) -> Unit) {
  */
 internal fun navigationNotification(context: Context, notice: NavigationNotice): Notification {
     val builder = NotificationCompat.Builder(context, NavigationService.CHANNEL_ID)
-        .setSmallIcon(R.drawable.ic_navigation_notification)
+        .setSmallIcon(notice.glance?.icon ?: R.drawable.ic_navigation_notification)
         .setContentTitle(notice.title)
         .setContentText(notice.closed)
         .setContentIntent(userVisibleActivityPendingIntent(context, REQUEST_APP, openAppIntent(context)))

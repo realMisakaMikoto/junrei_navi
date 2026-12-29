@@ -52,4 +52,10 @@ internal fun tripSummary(record: TripRecord, today: LocalDate, zone: ZoneId): St
 ).joinToString(" · ")
 
 internal val SavedTour.title: String
-    get() = storedTour.displayAnime.let { it.nameCn ?: it.name }
+    get() = storedTour.schedule?.title?.takeIf(String::isNotBlank)
+        ?: storedTour.selectedAnimes.filter { it.subjectId > 0 }.takeIf { list ->
+            list.isNotEmpty() && storedTour.selectedAnimes.any { it.subjectId < 0 }
+        }?.let { works ->
+            val first = works.first().let { it.nameCn ?: it.name }
+            if (works.size == 1) first else "《$first》等 ${works.size} 部作品"
+        } ?: storedTour.displayAnime.let { it.nameCn ?: it.name }

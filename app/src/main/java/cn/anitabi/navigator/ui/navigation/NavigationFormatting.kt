@@ -107,7 +107,7 @@ internal fun stayingAt(plan: TourPlan, state: NavigationRuntimeState): String? =
 internal fun navigationHeadline(plan: TourPlan, state: NavigationRuntimeState): String {
     val progressState = state.progress?.state
     return when {
-        progressState == NavigationState.COMPLETED -> NavigationCopy.FINISHED
+        progressState == NavigationState.COMPLETED -> NavigationCopy.finished(plan, state.progress)
         progressState == NavigationState.ENDED -> NavigationCopy.ENDED
         plan.legs.isEmpty() && !state.isRunning -> NavigationCopy.RECOVER_TITLE
         // A walk to a station ends at no chosen place; the one behind the rides is where the user wants to go.

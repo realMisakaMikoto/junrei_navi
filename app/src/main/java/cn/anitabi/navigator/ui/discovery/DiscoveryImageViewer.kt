@@ -2,7 +2,14 @@ package cn.anitabi.navigator.ui.discovery
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.PointerEventPass
+import kotlin.math.abs
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -82,6 +89,7 @@ internal fun DiscoveryImageViewer(
     index: Int = 0,
     count: Int = 1,
     onSelect: (Int) -> Unit = {},
+    actions: (@Composable () -> Unit)? = null,
     onClose: () -> Unit,
 ) {
     Dialog(
@@ -90,7 +98,11 @@ internal fun DiscoveryImageViewer(
     ) {
         LightBarIcons()
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            key(url) { ViewerPictures(url, description) }
+            key(index, url) {
+                ViewerPictures(url, description, actions) { delta ->
+                    if (count > 1) onSelect((index + delta).mod(count))
+                }
+            }
             if (count > 1) Row(
                 Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(Space.s).background(VEIL, Shapes.pill),
                 verticalAlignment = Alignment.CenterVertically,
@@ -131,28 +143,38 @@ private class ViewerPicture(val request: String?) {
 }
 
 @Composable
-private fun BoxScope.ViewerPictures(url: String, description: String) {
+private fun BoxScope.ViewerPictures(
+    url: String, description: String, actions: (@Composable () -> Unit)?, turn: (Int) -> Unit,
+) {
     val preview = remember { ViewerPicture(AnitabiImageReference.request(url, AnitabiImageVariant.DISPLAY)) }
     val original = remember { ViewerPicture(AnitabiImageReference.request(url, AnitabiImageVariant.ORIGINAL)) }
     var originalWanted by rememberSaveable { mutableStateOf(false) }
     val shown = original.size ?: preview.size
-    ZoomedPicture(shown, description) { modifier ->
+    ZoomedPicture(shown, description, turn) { modifier ->
         // The small one stays below, so there is always something to look at while the original comes.
         PictureLayer(preview, modifier)
         if (originalWanted) PictureLayer(original, modifier, wholeSize = true)
     }
-    if (!originalWanted) TextAction(
-        ImageCopy.FULL, { originalWanted = true },
-        Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(Space.l).background(VEIL, Shapes.pill),
-        color = Color.White,
-    )
-    val place = Modifier.align(if (shown == null) Alignment.Center else Alignment.BottomCenter).safeDrawingPadding().padding(Space.l)
-    PictureStatus(if (originalWanted) original else preview, place)
+    Column(
+        Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(Space.s),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (!originalWanted) TextAction(
+            ImageCopy.FULL, { originalWanted = true }, Modifier.background(VEIL, Shapes.pill), color = Color.White,
+        )
+        if (shown != null) PictureStatus(if (originalWanted) original else preview, Modifier.padding(Space.s))
+        if (actions != null) Column(
+            Modifier.padding(top = Space.xs).fillMaxWidth().background(VEIL, Shapes.card),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) { actions() }
+    }
+    if (shown == null) PictureStatus(if (originalWanted) original else preview, Modifier.align(Alignment.Center).padding(Space.l))
 }
 
 /** Everything in [content] lies and moves as one picture, [picture] pixels large. */
 @Composable
-private fun ZoomedPicture(picture: Size?, description: String, content: @Composable (Modifier) -> Unit) {
+private fun ZoomedPicture(picture: Size?, description: String, turn: (Int) -> Unit, content: @Composable (Modifier) -> Unit) {
+    val onTurn by rememberUpdatedState(turn)
     val zoom = remember { PictureZoom() }
     val scope = rememberCoroutineScope()
     SideEffect { zoom.picture = picture }
@@ -160,6 +182,26 @@ private fun ZoomedPicture(picture: Size?, description: String, content: @Composa
         Modifier
             .fillMaxSize()
             .onSizeChanged { zoom.window = it.toSize() }
+            // Observe before the transformer consumes movement. A pinch, zoomed pan or
+            // predominantly vertical gesture always belongs to the current frame.
+            .pointerInput(zoom) {
+                val threshold = 52.dp.toPx()
+                awaitEachGesture {
+                    val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var single = zoom.view.zoom <= 1.01f
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.singleOrNull()
+                        if (change == null || change.id != first.id || zoom.view.zoom > 1.01f) single = false
+                        if (single && change != null && !change.pressed) {
+                            val delta = change.position - first.position
+                            if (abs(delta.x) > threshold && abs(delta.x) > abs(delta.y) * 1.5f) {
+                                onTurn(if (delta.x < 0f) 1 else -1)
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
             .transformable(zoom.gestures)
             .pointerInput(zoom) { detectTapGestures(onDoubleTap = { at -> scope.launch { zoom.toggle(at) } }) }
             .then(if (picture == null) Modifier else Modifier.semantics { contentDescription = description; role = Role.Image }),

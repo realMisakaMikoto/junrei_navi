@@ -37,6 +37,20 @@ class DiscoverySearchIndexTest {
     }
 
     @Test
+    fun pickerUsesLocalizedWorksAndJapaneseStationSpellingWithoutEditingTheHomeQuery() {
+        val source = snapshot()
+        val station = source.points.first().copy(name = "金沢八景駅内", nameCn = null)
+        val index = DiscoverySearchIndex(source.copy(points = listOf(station) + source.points.drop(1)))
+        for (query in listOf("金沢八景駅", "金泽八景站", "金澤八景驛")) {
+            assertEquals(setOf(station.id), index.pickIds(query))
+            assertEquals(station.id, index.search(query).points.single().id)
+        }
+        assertEquals(setOf(station.id), index.pickIds("english alpha"))
+        assertEquals(2, index.pickIds("Test City").size)
+        assertTrue(index.pickIds("!?").isEmpty())
+    }
+
+    @Test
     fun cityResultsCollectAllAssociatedSubjectPointsWithoutInventingBoundaries() {
         val result = DiscoverySearchIndex(snapshot()).search(" TEST CITY ")
 

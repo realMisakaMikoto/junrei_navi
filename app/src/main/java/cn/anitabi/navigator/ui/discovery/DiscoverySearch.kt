@@ -36,6 +36,7 @@ internal class DiscoverySearch(
     private val snapshots: Flow<DiscoverySnapshot?>,
     private val trace: DiscoveryLoadTrace = DiscoveryLoadTrace(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val areas: Flow<PointAreas?> = kotlinx.coroutines.flow.flowOf(null),
     /** The middle of the map, where the places among equal matches are looked for first. */
     private val near: () -> GeoPoint? = { null },
 ) {
@@ -44,6 +45,8 @@ internal class DiscoverySearch(
 
     private val question = MutableStateFlow(Question())
     private val wanted = MutableStateFlow(false)
+    private val available = MutableStateFlow<DiscoverySearchIndex?>(null)
+    val pickIndex = available.asStateFlow()
     private val mutableResults = MutableStateFlow(DiscoverySearchResults())
 
     /** They name the text they belong to, because they always arrive a moment after it was typed. */
@@ -84,17 +87,18 @@ internal class DiscoverySearch(
     private fun indexes(): Flow<DiscoverySearchIndex?> = flow {
         emit(null)
         wanted.first { it }
-        var index: DiscoverySearchIndex? = null
-        snapshots.distinctUntilChanged { old, new -> old === new }.collect { snapshot ->
-            index = snapshot?.let { build(it, index) }
-            emit(index)
-        }
+        snapshots.distinctUntilChanged { old, new -> old === new }
+            .combine(areas.distinctUntilChanged()) { snapshot, locations -> snapshot to locations }
+            .collect { (snapshot, locations) ->
+                available.value = snapshot?.let { build(it, available.value, locations) }
+                emit(available.value)
+            }
     }
 
-    private suspend fun build(snapshot: DiscoverySnapshot, previous: DiscoverySearchIndex?): DiscoverySearchIndex =
+    private suspend fun build(snapshot: DiscoverySnapshot, previous: DiscoverySearchIndex?, locations: PointAreas?): DiscoverySearchIndex =
         withContext(dispatcher) {
             trace.measure(DiscoveryLoadPhase.SEARCH_INDEX_BUILD, snapshot.points.size.toLong()) {
-                DiscoverySearchIndex(snapshot, previous) { coroutineContext.ensureActive() }
+                DiscoverySearchIndex(snapshot, previous, locations) { coroutineContext.ensureActive() }
             }
         }
 

@@ -145,7 +145,7 @@ function instructionText(pieces: unknown): string | undefined {
   return text.length === 0 ? undefined : text;
 }
 
-function parseGuarded(text: string): unknown {
+export function parseGuarded(text: string): unknown {
   if (!text.startsWith(GUARD_PREFIX)) throw new SourceFault("blocked");
   try {
     return JSON.parse(text.slice(GUARD_PREFIX.length)) as unknown;

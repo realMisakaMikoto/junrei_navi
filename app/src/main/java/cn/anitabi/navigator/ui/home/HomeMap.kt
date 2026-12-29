@@ -57,16 +57,18 @@ internal fun HomeMap(
     val book = LocalBook.current
     val target = book?.pages?.onMap
     val offline = book?.app?.offlineLibrary?.checks?.collectAsStateWithLifecycle()?.value.orEmpty()
-    val extra = remember(offline, target, d.pointsById, d.scope.shownIds) {
+    val bundle = book?.pages?.offline
+    val extra = remember(offline, target, d.pointsById, d.scope.shownIds, bundle) {
+        if (bundle != null) return@remember bundle.scenes.associateBy { it.id }
         val saved = offline.flatMap { it.bundle.scenes }.filter { place ->
             place.id !in d.pointsById && (d.scope.shownIds.isEmpty() || place.work?.subjectId in d.scope.shownIds)
         }
         (saved + listOfNotNull(target)).associateBy { it.id }
     }
     val density = LocalDensity.current
-    val shownIds = d.scope.shownIds
-    val points = remember(d.mapPoints, shownIds, extra) {
-        val visible = if (shownIds.isEmpty()) d.mapPoints else d.mapPoints.filter { it.subjectId in shownIds }
+    val shownIds = if (bundle == null) d.scope.shownIds else emptySet()
+    val points = remember(d.mapPoints, shownIds, extra, bundle) {
+        val visible = if (bundle != null && extra.isNotEmpty()) emptyList() else if (shownIds.isEmpty()) d.mapPoints else d.mapPoints.filter { it.subjectId in shownIds }
         if (extra.isEmpty()) visible else visible.filterNot { it.id in extra } + extra.values.map { site ->
             val work = site.work?.subjectId ?: -1L
             DiscoveryMapPoint(site.id, work, site.point.coordinate, site.name, subjectColor(site.color, work),
@@ -109,7 +111,11 @@ internal fun HomeMap(
                         if (site != null && book != null) book.open(Page.View(site))
                         else actions.onPoint(id, true)
                     },
-                    onOverlapClick = actions.onOverlap,
+                    onOverlapClick = { ids ->
+                        val saved = ids.mapNotNull(extra::get)
+                        if (bundle != null && saved.isNotEmpty()) book.open(Page.Overlap(saved, ""))
+                        else actions.onOverlap(ids)
+                    },
                     onCameraChanged = { onBearing(it.bearing); actions.onCameraChanged(it) },
                     onManualMove = onDrag,
                     onUnavailable = actions.onMapUnavailable,
@@ -126,7 +132,7 @@ internal fun HomeMap(
                     userLocationApproximate = ownLocationApproximate,
                     // A position that could not be renewed says nothing about how exact it still is.
                     userAccuracyMeters = d.locationAccuracyMeters.takeIf { ownLocation != null && !d.isLocationStale },
-                    outlineColorArgb = d.outlineColorArgb(c.ink.toArgb()),
+                    outlineColorArgb = if (bundle == null) d.outlineColorArgb(c.ink.toArgb()) else null,
                     onSubjectClick = actions.onSubject,
                     startCamera = d.camera,
                     isCardSettled = insets.isAtRestFor(d.panel.current.key),

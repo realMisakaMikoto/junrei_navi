@@ -5,6 +5,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cn.anitabi.navigator.ui.journal.LocalBook
+import cn.anitabi.navigator.data.journal.differsFrom
 import androidx.compose.ui.Modifier
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.isUnstarted
@@ -37,10 +40,17 @@ internal fun nextTripStatus(trip: StoredTourV2): String =
 /** Opens the page of [record], where it goes on or is planned again; nothing starts from here. */
 @Composable
 internal fun NextTripRow(record: TripRecord, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val journal = LocalBook.current?.store?.state?.collectAsStateWithLifecycle()?.value
+    val linked = record.tour.plan.schedule?.dayId?.let { journal?.day(it) }
+    val status = when {
+        linked == null || linked.finished == 0 && !linked.differsFrom(record.tour.plan) -> nextTripStatus(record.tour.storedTour)
+        linked.next.isEmpty() -> "手账已无待访地点 · 查看或重走"
+        else -> "续走剩余 ${linked.next.size} 站 · 下一站 ${linked.next.first().scene.name}"
+    }
     RowGroup(modifier.padding(top = Space.xs, bottom = Space.xs)) {
         ListRow(
             title = record.tour.title,
-            subtitle = nextTripStatus(record.tour.storedTour),
+            subtitle = status,
             onClick = onOpen,
             trailing = {
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LocalAppColors.current.inkFaint)

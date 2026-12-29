@@ -24,7 +24,11 @@ fun TourPlan.placesInOrder(reached: Set<String>): List<PilgrimagePoint> {
 
 /** The place the trip begins at. Null when it began where the user was, or a route planned on the way has left it behind. */
 val TourPlan.startPlace: PilgrimagePoint?
-    get() = orderedPoints.firstOrNull()?.takeIf { it.coordinate == initialStart }
+    get() = orderedPoints.firstOrNull()?.takeIf { first ->
+        // Choosing the first frame as an independent pin keeps a real arrival at that frame.
+        val leg = legs.firstOrNull()
+        first.coordinate == initialStart && !(leg?.destinationPointId == first.id && leg.from == leg.to)
+    }
 
 /**
  * The start, where it counts as reached as soon as guidance begins and so tells of no way made.

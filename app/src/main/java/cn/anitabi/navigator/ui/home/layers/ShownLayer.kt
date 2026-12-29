@@ -83,7 +83,7 @@ private fun LazyListScope.workGroup(ctx: LayerContext, title: String, works: Lis
         val pinned = work.id in ctx.discovery.scope.pinnedIds
         ListRow(
             title = work.name,
-            subtitle = workLine(work),
+            subtitle = workLine(work, work.id in ctx.discovery.data.snapshot?.currentSubjectIds.orEmpty()),
             onClick = { ctx.actions.onSubject(work.id) },
             leading = { Thumb(work.anime.imageUrl) },
             trailing = {

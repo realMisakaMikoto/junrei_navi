@@ -70,9 +70,11 @@ internal fun rememberStopOrder(state: PlannerUiState, list: LazyListState, onMov
 internal fun LazyListScope.stopOrder(state: PlannerUiState, reorder: ReorderState) {
     val movable = state.movablePlaces()
     val goesBack = state.endPolicy == EndPolicy.RETURN_TO_START
-    if (state.startsHere) item(key = "order:start") { TimelineEnd(PlannerCopy.START_CURRENT, isStart = true, rowMotion()) }
+    if (state.startPoint == null) item(key = "order:start") {
+        TimelineEnd(state.manualOrigin?.name ?: PlannerCopy.START_CURRENT, isStart = true, rowMotion())
+    }
     itemsIndexed(state.draftOrder, key = { _, point -> point.id }) { index, point ->
-        val isFirst = index == 0 && !state.startsHere
+        val isFirst = index == 0 && state.startPoint != null
         val isLast = index == state.draftOrder.lastIndex && !goesBack
         if (state.draftOrder.size == 1) {
             OnlyStop(point, isFirst, isLast)

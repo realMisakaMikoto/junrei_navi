@@ -168,6 +168,7 @@ internal class OfflineLibrary(
                     refresh()
                     // A map failure must not prevent saving the reference frames and vice versa.
                     val refs = savePictures(updated)
+                    refresh()
                     issue = try {
                         saveMap(updated)
                     } catch (_: FileLimit) {
@@ -226,7 +227,7 @@ internal class OfflineLibrary(
         var failed = false
         for ((i, scene) in bundle.scenes.withIndex()) {
             currentCoroutineContext().ensureActive()
-            activity.value = DownloadStatus(bundle.id, "巡礼资料 · ${scene.name}", i, bundle.scenes.size)
+            activity.value = DownloadStatus(bundle.id, "巡礼资料 · ${scene.name}", i, bundle.scenes.size, sceneId = scene.id)
             for (url in scene.photos) {
                 if (savePicture(url)) break
                 failed = true
