@@ -248,7 +248,7 @@ private fun WorkBody(ctx: LayerContext, subjectId: Long, points: List<DiscoveryP
                 TextAction("加入${chosenArea.key}剩余 ${missing.size} 个镜头", {
                     if (ready) {
                         val count = actions.onAddShots(subjectId, missing)
-                        if (count > 0) ctx.toast("已加入 $count 个镜头")
+                        if (count > 0) ctx.toast(WorkCopy.addedAll(count))
                     }
                 }, Modifier.testTag("work_add_area"))
             } else Notice("这个片区的镜头已全部选中")
@@ -302,7 +302,7 @@ internal fun remoteWorkLayer(ctx: LayerContext, subjectId: Long): LayerSlots {
         header = {
             SheetHeader(
                 title = work?.anime?.let { it.nameCn ?: it.name } ?: WorkCopy.COULD_NOT_LOAD,
-                subtitle = work?.data?.let { CommonCopy.points(it.points.size) },
+                subtitle = work?.data?.let { CommonCopy.frames(it.points.size) },
                 closeLabel = CommonCopy.CLOSE,
                 onClose = ctx.actions.onBack,
             )

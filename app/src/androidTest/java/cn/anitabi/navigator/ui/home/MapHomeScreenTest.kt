@@ -641,7 +641,7 @@ class MapHomeScreenTest {
         handle.performClick()
         row.assertDoesNotExist()
         composeRule.onNode(hasParent(hasTestTag(TestTags.pointRow(id(101, 0)))) and hasContentDescription(PointCopy.ADD)).performClick()
-        row.assertIsDisplayed().assert(hasText(TripCopy.TITLE) and hasText(CommonCopy.points(1)))
+        row.assertIsDisplayed().assert(hasText(TripCopy.TITLE) and hasText(CommonCopy.frames(1)))
         composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertDoesNotExist()
 
         handle.performClick()

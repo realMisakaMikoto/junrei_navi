@@ -114,7 +114,7 @@ private fun TripHeader(ctx: LayerContext, count: Int) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     SheetHeader(
         title = TripCopy.TITLE,
-        subtitle = count.takeIf { it > 0 }?.let(CommonCopy::points),
+        subtitle = count.takeIf { it > 0 }?.let(CommonCopy::frames),
         closeLabel = CommonCopy.CLOSE,
         onClose = ctx.actions.onBack,
         actions = {

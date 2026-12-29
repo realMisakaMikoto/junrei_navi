@@ -206,7 +206,7 @@ private fun spoken(typed: String, results: DiscoverySearchResults, asked: Bangum
             results.query.isEmpty() -> status?.text.orEmpty()
             results.query != typed -> ""
             results.isEmpty -> SearchCopy.empty(typed)
-            else -> SearchCopy.found(results.subjects.size, results.cities.size, results.points.size)
+            else -> SearchCopy.found(results.subjects.size, results.cities.size, results.venues.size, results.points.size)
         }
     }
 

@@ -70,7 +70,7 @@ private fun TripRow(count: Int, hasRoom: Boolean, onOpen: () -> Unit) {
         exit = shrinkVertically(Motion.spatial(IntSize.VisibilityThreshold)) + fadeOut(Motion.fade()),
     ) {
         RowGroup(Modifier.padding(top = ABOVE_TRIP_ROW, bottom = BELOW_TRIP_ROW)) {
-            SettingRow(TripCopy.TITLE, onOpen, Modifier.testTag(TestTags.TRIP_ROW), value = CommonCopy.points(shown))
+            SettingRow(TripCopy.TITLE, onOpen, Modifier.testTag(TestTags.TRIP_ROW), value = CommonCopy.frames(shown))
         }
     }
 }

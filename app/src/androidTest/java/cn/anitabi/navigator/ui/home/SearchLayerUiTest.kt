@@ -198,6 +198,7 @@ class SearchLayerUiTest {
         type(PIER)
         home.showResults(works = emptyList(), places = piers)
         composeRule.onNodeWithText("1 个地点 · 12 个镜头").assertIsDisplayed()
+        composeRule.onNode(isReadOut("找到 1 个地点，12 个镜头")).assertExists()
         composeRule.onNodeWithText(shot(1)).assertDoesNotExist()
         composeRule.onNodeWithText("12 个镜头 · 展开查看").performClick()
         composeRule.onNodeWithText(shot(1)).assertIsDisplayed()

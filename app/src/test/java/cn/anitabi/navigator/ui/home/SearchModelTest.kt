@@ -127,6 +127,14 @@ class SearchModelTest {
         assertEquals("every row that was there keeps its key", short.keys() - "more:WORKS", short.keys().filter { it in full.keys() })
     }
 
+    @Test fun aSharedVenueCountsOnceInSearchButEveryShotCountsInTheSelection() {
+        val shots = (1..12).map { place(1, "$it", "SHELTER").copy(detailsVersion = "v1") }
+        val result = page("shelter", found("shelter", points = shots))
+        assertEquals("找到 1 个地点，12 个镜头", result.spoken)
+        assertEquals("已加入 11 个镜头", WorkCopy.addedAll(11))
+        assertEquals("已移出 12 个镜头", WorkCopy.removedAll(12))
+    }
+
     @Test fun placesWithOneNameSayWhichShotTheyAre() {
         val places = listOf(
             place(1, "a", "Pier", episode = "3", time = 492.0),
