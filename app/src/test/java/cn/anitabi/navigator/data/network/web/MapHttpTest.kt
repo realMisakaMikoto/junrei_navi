@@ -59,6 +59,19 @@ class MapHttpTest {
         assertEquals(MapFailure.Kind.CHANGED, failure(http("x".repeat(145))))
     }
 
+    @Test fun onlyTransportInterruptionsAreMarkedForRouteRetry() = runBlocking {
+        val builder = OkHttpClient.Builder().addInterceptor { throw java.net.SocketException("private-word") }
+        val client = MapHttp(agent, url.host, 144, true, builder)
+        val failure = runCatching { client.get(url) }.exceptionOrNull() as MapFailure
+        assertTrue(failure.transientConnection)
+        assertFalse(failure.toString().contains("private-word"))
+        assertNull(failure.cause)
+        for (code in listOf(403, 429, 502)) {
+            val response = runCatching { http(code = code).get(url) }.exceptionOrNull() as MapFailure
+            assertFalse(response.transientConnection)
+        }
+    }
+
     @Test fun theThreeSourcesPauseIndependentlyAndRespectTheDailyBoundary() = runBlocking {
         var now = 0L
         val places = MapLimit(20, 2, { now })

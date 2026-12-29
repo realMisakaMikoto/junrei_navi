@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -118,6 +119,10 @@ internal class BaiduVerification {
     }
 }
 
+private const val LINE_DETAILS_MILLIS = 2_500L
+private const val RETRY_DELAY_MILLIS = 400L
+private const val MIN_RETRY_MILLIS = 1_000L
+
 /** The network budget is charged for work, never for the time a person takes on the map page. */
 internal class BaiduSession(
     private val task: BaiduTask,
@@ -128,7 +133,9 @@ internal class BaiduSession(
     private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
     private val promptLock = Mutex()
-    private var alreadyPrompted = false
+    private val retried = AtomicBoolean()
+    @Volatile private var alreadyPrompted = false
+    private var lineDeadline: Long? = null
     private val started = clock()
     @Volatile private var waitingSince: Long? = null
     @Volatile private var waitMillis = 0L
@@ -142,11 +149,33 @@ internal class BaiduSession(
     }
 
     suspend fun get(url: HttpUrl): BaiduAnswer {
+        // Timetables and intermediate stops share one small allowance, within the transit budget.
+        // Keep the human verification wait outside both deadlines.
+        if (url.queryParameter("qt") == "bsl") {
+            val end = lineDeadline ?: minOf(budget, elapsed() + LINE_DETAILS_MILLIS).also { lineDeadline = it }
+            return request(url, end)
+        }
+        try {
+            return request(url, budget)
+        } catch (failure: MapFailure) {
+            // At most one extra start across all required requests, including concurrent road legs.
+            if (failure.kind != MapFailure.Kind.UNAVAILABLE || !failure.transientConnection || alreadyPrompted ||
+                remaining() < RETRY_DELAY_MILLIS + MIN_RETRY_MILLIS ||
+                !retried.compareAndSet(false, true)
+            ) throw failure
+            delay(RETRY_DELAY_MILLIS)
+            if (alreadyPrompted) throw failure
+        }
+        return request(url, budget)
+    }
+
+    private suspend fun request(url: HttpUrl, deadline: Long): BaiduAnswer {
         currentCoroutineContext().ensureActive()
         checkActive()
-        if (remaining() <= 0) unavailable()
+        val timeout = deadline - elapsed()
+        if (timeout <= 0) unavailable()
         try {
-            return limit.run(remaining()) {
+            return limit.run(timeout) {
                 checkActive()
                 baiduAnswer(transport.get(url))
             }

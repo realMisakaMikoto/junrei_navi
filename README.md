@@ -6,15 +6,15 @@
 
 ## 下载
 
-- [v0.6.3](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.6.3)（当前版本）[直接下载 APK](https://github.com/realMisakaMikoto/junrei_navi/releases/download/v0.6.3/anitabi-v0.6.3.apk) · [应用截图和使用说明](https://afunnypersonlol0.site/junrei_navi/)。
+- [v0.6.4](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.6.4)（当前版本）[直接下载 APK](https://github.com/realMisakaMikoto/junrei_navi/releases/download/v0.6.4/anitabi-v0.6.4.apk) · [应用截图和使用说明](https://afunnypersonlol0.site/junrei_navi/)。
 - [历史版本](https://github.com/realMisakaMikoto/junrei_navi/releases)
 - 支持 Android 8.0（API 26）及以上，需要 OpenGL ES 3.0。
 
-下载 `anitabi-v0.6.3.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.6.3 (34)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会在应用里重新规划路线。
+下载 `anitabi-v0.6.4.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.6.4 (35)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会在应用里重新规划路线。
 
 从 v0.4.2 起，应用打开时会自己检查 GitHub 上的新版本，下载并核对无误后交给系统安装，你只需在系统弹窗里点“更新”（第一次还要允许本应用安装应用）。已经装了 v0.4.2 或更高版本的手机会自己更新到这一版。v0.4.1 及更早的版本没有这个功能，需要像上面这样手动安装一次。
 
-版本说明见 [v0.6.3](docs/RELEASE_NOTES_v0.6.3.md)、[v0.6.2](docs/RELEASE_NOTES_v0.6.2.md)、[v0.6.1](docs/RELEASE_NOTES_v0.6.1.md)、[v0.6.0](docs/RELEASE_NOTES_v0.6.0.md)、[v0.5.10](docs/RELEASE_NOTES_v0.5.10.md)、[v0.5.9](docs/RELEASE_NOTES_v0.5.9.md)、[v0.5.8](docs/RELEASE_NOTES_v0.5.8.md)、[v0.5.7](docs/RELEASE_NOTES_v0.5.7.md)、[v0.5.6](docs/RELEASE_NOTES_v0.5.6.md)、[v0.5.5](docs/RELEASE_NOTES_v0.5.5.md)、[v0.5.4](docs/RELEASE_NOTES_v0.5.4.md)、[v0.5.3](docs/RELEASE_NOTES_v0.5.3.md)、[v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
+版本说明见 [v0.6.4](docs/RELEASE_NOTES_v0.6.4.md)、[v0.6.3](docs/RELEASE_NOTES_v0.6.3.md)、[v0.6.2](docs/RELEASE_NOTES_v0.6.2.md)、[v0.6.1](docs/RELEASE_NOTES_v0.6.1.md)、[v0.6.0](docs/RELEASE_NOTES_v0.6.0.md)、[v0.5.10](docs/RELEASE_NOTES_v0.5.10.md)、[v0.5.9](docs/RELEASE_NOTES_v0.5.9.md)、[v0.5.8](docs/RELEASE_NOTES_v0.5.8.md)、[v0.5.7](docs/RELEASE_NOTES_v0.5.7.md)、[v0.5.6](docs/RELEASE_NOTES_v0.5.6.md)、[v0.5.5](docs/RELEASE_NOTES_v0.5.5.md)、[v0.5.4](docs/RELEASE_NOTES_v0.5.4.md)、[v0.5.3](docs/RELEASE_NOTES_v0.5.3.md)、[v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
 
 ## 地图和导航
 
@@ -107,7 +107,7 @@ Android 和官方后端用同一版本的地区数据判断，判不了区、数
 - Google：每月最多 9,000 个矩阵元素、9,000 次路线请求。
 - 高德：四类调用共用高德每月 150,000 次的配额，所有用户共享。路线每日 4,000 次、每月 100,000 次；坐标转换和距离测量各每日 700 次、每月 15,000 次；逆地理编码每日 600 次、每月 14,000 次。每次路线或排序另用 1 次坐标转换，所以每天最多约 700 次高德规划。
 - Transitous：免费服务，后端自限每日 2,000 次查询，所有用户共享。
-- 官方模式下，手机直连百度查询地点和国内路线，直连车来了查询候车时间。百度要求验证时暂停查询，由你在百度页面亲自处理。普通路线故障自动经官方服务器查高德。高德备用路线和自动排序分别计入用量。
+- 官方模式下，手机直连百度查询地点和国内路线，直连车来了查询候车时间。百度要求验证时暂停查询，由你在百度页面亲自处理。百度公交每段最多等待 10 秒，补查站序或首末班失败时仍保留已取得的完整路线。短暂断连时，在剩余时间内最多重试一次。仍无可用路线时自动经官方服务器查高德。高德备用路线和自动排序分别计入用量。
 
 一次多点行程可能吃掉多次调用：含起点共 12 个点的步行行程要 11 次高德距离测量和 11 次路线调用，多段公交每段也各算一次路线，国内同一个城市里的公交每段算两次，另一次用来查线路通知。偏航重算、误车后查找可衔接班次及手动补查时刻表同样消耗路线额度。额度有限，不承诺不限量或长期可用。
 

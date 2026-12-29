@@ -8,6 +8,7 @@ import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.data.network.web.MapFailure
 import java.time.Instant
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -52,6 +53,20 @@ class BaiduParsingTest {
         checkRoad("drive", TravelMode.DRIVE, 5435, 1391, 18)
     }
 
+    @Test fun anInvalidRoadAlternativeDoesNotHideAValidOne() {
+        for ((name, mode) in listOf("walk" to TravelMode.WALK, "cycle" to TravelMode.BIKE, "drive" to TravelMode.DRIVE)) {
+            val answer = baiduAnswer(baiduFixture(name))
+            val content = answer.content!!.jsonObject
+            val good = content.getValue("routes").jsonArray.first()
+            val bad = JsonObject(emptyMap())
+            fun candidates(vararg routes: JsonElement) = BaiduAnswer(
+                answer.type, routes.size, JsonObject(content + ("routes" to JsonArray(routes.toList()))), answer.city,
+            )
+            assertEquals(roadLeg(answer, mode, 50_000).shape, roadLeg(candidates(bad, good), mode, 50_000).shape)
+            assertThrows(MapFailure::class.java) { roadLeg(candidates(bad, bad), mode, 50_000) }
+        }
+    }
+
     @Test fun challengePrecedesMissingTypeAndNoRoute() {
         val check = """{"result":{"anti_session":{"need_recaptcha":true},"total":0}}"""
         assertEquals(MapFailure.Kind.CHECK, assertThrows(MapFailure::class.java) { baiduAnswer(check) }.kind)
@@ -80,6 +95,30 @@ class BaiduParsingTest {
         assertEquals(listOf("王府井","东单"), first.stops.map { it.name })
         assertTrue(first.stops.all { it.coordinate!!.longitude in 116.38..116.46 })
         assertEquals("C东南口", route.steps[3].transit!!.arrivalExit)
+    }
+
+    @Test fun missingShapesCanUseALaterCompletePlanInTheSameAnswer() = runBlocking {
+        val source = baiduAnswer(baiduFixture("transit"))
+        val good = source.content!!.jsonArray.first().jsonObject
+        val rides = good.getValue("lines").jsonArray.first().jsonArray
+        val missing = JsonObject(rides.first().jsonObject - "geo")
+        val partial = JsonObject(good + ("lines" to JsonArray(listOf(JsonArray(listOf(missing) + rides.drop(1))))))
+        val answer = BaiduAnswer(source.type, 3, JsonArray(listOf(partial, partial, good)), source.city)
+        var shapeCalls = 0
+        val result = transitLeg(answer, start, end) { url ->
+            if (url.queryParameter("qt") == "blg") {
+                shapeCalls++
+                throw MapFailure(MapFailure.Kind.UNAVAILABLE)
+            }
+            baiduAnswer(baiduFixture("bsl-line1"))
+        }
+        assertEquals(1, shapeCalls)
+        assertEquals(2, result.leg.steps.count { it.transit != null })
+        assertTrue(result.leg.steps.all { !it.encodedPolyline.isNullOrBlank() })
+        val blocked = runCatching {
+            transitLeg(answer, start, end) { throw MapFailure(MapFailure.Kind.CHECK) }
+        }.exceptionOrNull()
+        assertEquals(MapFailure.Kind.CHECK, (blocked as MapFailure).kind)
     }
 
     @Test fun verificationOnLineDetailsIsNotAnOptionalMiss() = runBlocking {

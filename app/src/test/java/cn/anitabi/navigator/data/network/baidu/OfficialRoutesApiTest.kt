@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -148,6 +149,80 @@ class OfficialRoutesApiTest {
         request.join()
         assertTrue(request.isCancelled)
         assertTrue(server.requests.isEmpty())
+    }
+
+    @Test fun aSlowThirdTransitSegmentStillUsesBaidu() = runBlocking {
+        val api = service { i ->
+            // Two lines per segment, with their own stop lists.
+            when ((i - 1) % 3) {
+                0 -> {
+                    if (i == 7) delay(2_800)
+                    baiduFixture("transit")
+                }
+                1 -> baiduFixture("bsl-line1")
+                else -> baiduFixture("bsl-line2")
+            }
+        }
+        repeat(3) {
+            val response = api.plan(mode = TravelMode.TRANSIT)
+            assertEquals(MapProvider.BAIDU, response.provider)
+            assertEquals(2, response.legs.single().steps.count { it.transit != null })
+        }
+        assertEquals(9, starts.get())
+        assertTrue(server.requests.isEmpty())
+    }
+
+    @Test fun refusingAnOptionalStopListKeepsTheVerifiedTrip() = runBlocking {
+        val result = service { i ->
+            if (i == 1) baiduFixture("transit") else throw MapFailure(MapFailure.Kind.REFUSED)
+        }.plan(mode = TravelMode.TRANSIT)
+        assertEquals(MapProvider.BAIDU, result.provider)
+        assertTrue(result.legs.single().steps.all { !it.encodedPolyline.isNullOrEmpty() })
+        assertEquals(2, starts.get())
+        assertTrue(server.requests.isEmpty())
+    }
+
+    @Test fun aChallengeOnAnOptionalStopListStillWaitsForTheUser() = runBlocking {
+        val api = service { i -> if (i == 1) baiduFixture("transit") else challenge }
+        val waiting = async { api.plan(mode = TravelMode.TRANSIT) }
+        val check = prompt()
+        assertEquals("bsl", check.resumeUrl?.queryParameter("qt"))
+        assertFalse(waiting.isCompleted)
+        assertTrue(server.requests.isEmpty())
+        check.finish(CheckDecision.Cancel)
+        waiting.join()
+        assertTrue(waiting.isCancelled)
+        assertTrue(server.requests.isEmpty())
+    }
+
+    @Test fun anEarlyDisconnectGetsOnePacedRetryButAnOutageStillFallsBack() = runBlocking {
+        val first = service { i ->
+            if (i == 1) throw MapFailure(MapFailure.Kind.UNAVAILABLE, transientConnection = true)
+            baiduFixture("walk")
+        }.plan()
+        assertEquals(MapProvider.BAIDU, first.provider)
+        assertTrue(server.requests.isEmpty())
+        assertEquals(2, starts.get())
+        val second = service { throw MapFailure(MapFailure.Kind.UNAVAILABLE, transientConnection = true) }.plan()
+        assertEquals(MapProvider.AMAP, second.provider)
+        assertEquals(4, starts.get())
+        assertEquals(listOf(MapProvider.AMAP), server.requests)
+    }
+
+    @Test fun stopListsShareOneDeadlineAndNeverUseTheConnectionRetry() = runTest {
+        val task = BaiduTask.route(TravelMode.TRANSIT, points.first(), points.last())
+        var time = 0L
+        val session = BaiduSession(task, MapTransport {
+            starts.incrementAndGet()
+            time += 2_501
+            throw MapFailure(MapFailure.Kind.UNAVAILABLE, transientConnection = true)
+        }, MapLimit(30, 100), verification, { true }, { time })
+        repeat(2) {
+            val failure = runCatching { session.get(baiduLine("0", "line$it")) }.exceptionOrNull()
+            assertEquals(MapFailure.Kind.UNAVAILABLE, (failure as MapFailure).kind)
+        }
+        assertEquals(1, starts.get())
+        assertTrue(session.remaining() > 0)
     }
 
     @Test fun preferencesGoogleAndJapanNeverQueryBaidu() = runBlocking {

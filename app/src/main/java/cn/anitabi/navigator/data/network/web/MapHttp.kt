@@ -7,7 +7,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import cn.anitabi.navigator.data.network.direct.StartLimiter
+import java.io.EOFException
 import java.io.IOException
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -22,9 +25,14 @@ import okhttp3.Request
 import okhttp3.Response
 
 /** The exception must not include a URL, a response or a decoding exception containing map data. */
-internal class MapFailure(val kind: Kind = Kind.CHANGED) : Exception(kind.name) {
+internal class MapFailure(val kind: Kind = Kind.CHANGED, val transientConnection: Boolean = false) : Exception(kind.name) {
     enum class Kind { CHECK, REFUSED, UNAVAILABLE, CHANGED, NO_ROUTE, PAUSED }
 }
+
+private fun IOException.connectionFailure() = MapFailure(
+    MapFailure.Kind.UNAVAILABLE,
+    transientConnection = this is SocketTimeoutException || this is SocketException || this is EOFException,
+)
 
 internal fun changed(): Nothing = throw MapFailure()
 internal fun unavailable(): Nothing = throw MapFailure(MapFailure.Kind.UNAVAILABLE)
@@ -58,7 +66,7 @@ internal class MapHttp(
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    continuation.resumeWith(Result.failure(MapFailure(MapFailure.Kind.UNAVAILABLE)))
+                    continuation.resumeWith(Result.failure(e.connectionFailure()))
                 }
 
                 override fun onResponse(call: Call, response: Response) {
@@ -66,8 +74,8 @@ internal class MapHttp(
                         Result.success(response.use { read(it) })
                     } catch (failure: MapFailure) {
                         Result.failure(failure)
-                    } catch (_: IOException) {
-                        Result.failure(MapFailure(MapFailure.Kind.UNAVAILABLE))
+                    } catch (error: IOException) {
+                        Result.failure(error.connectionFailure())
                     }
                     continuation.resumeWith(result)
                 }
