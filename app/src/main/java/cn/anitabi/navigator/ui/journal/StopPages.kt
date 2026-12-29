@@ -169,7 +169,9 @@ internal fun StopPage(book: Book, journal: Journal, page: Page.Stop) {
     }
     BookList {
         item {
-            SceneRow(stop.scene, { book.open(Page.View(stop.scene, day.id)) }, day.date, index + 1)
+            SceneRow(stop.scene, { book.open(Page.View(stop.scene, day.id)) }, day.date, index + 1) {
+                DeleteStopAction(book, day, stop, index + 1, inEditor = true)
+            }
             if (pending && trip.days.size > 1) {
                 OutlineButton(if (changingDate) "取消改期" else "改到另一天", {
                     if (dateButtonReady) changingDate = !changingDate
@@ -202,10 +204,7 @@ internal fun StopPage(book: Book, journal: Journal, page: Page.Stop) {
                     TextAction("上移一位", { confirm(move = -1) }, enabled = index > 0 && day.stops[index - 1].status != StopStatus.REACHED)
                     TextAction("下移一位", { confirm(move = 1) }, enabled = index < day.stops.lastIndex && day.stops[index + 1].status != StopStatus.REACHED)
                 }
-            }
-            ButtonRow {
-                if (pending) TextAction("当天跳过，保留记录", { confirm(skip = true) })
-                DeleteStopAction(book, day, stop, index + 1, inEditor = true)
+                TextAction("当天跳过，保留记录", { confirm(skip = true) }, Modifier.fillMaxWidth())
             }
         }
     }

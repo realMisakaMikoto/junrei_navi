@@ -187,7 +187,6 @@ class TransitPresentationInstrumentedTest {
         }
         val day = LocalDate.now(ZoneId.of("Asia/Shanghai"))
         val timed = plan.copy(
-            legs = plan.legs.dropLast(1) + plan.legs.last().copy(durationSeconds = 1_200.0),
             departureTime = "${day}T10:30:00+08:00", arrivalTime = "${day}T10:50:00+08:00",
         )
         composeRule.setContent { AnitabiTheme { Preview(timed, "Asia/Shanghai") } }
@@ -360,6 +359,8 @@ class TransitPresentationInstrumentedTest {
         )
         val transit = connector.copy(
             to = points.last().coordinate, mode = TravelMode.TRANSIT, destinationPointId = points.last().id,
+            // Only the connector is stationary. The ride runs from 09:00 to 09:20.
+            distanceMeters = 2_000.0, durationSeconds = 1_200.0,
             transit = TransitLegDetails(
                 vehicleMode = "BUS", line = "Synthetic line", direction = "Synthetic direction",
                 departureStop = "Synthetic departure", arrivalStop = "Synthetic arrival", stopCount = 3,
@@ -371,7 +372,7 @@ class TransitPresentationInstrumentedTest {
             id = "synthetic-transit-presentation", anime = snapshot.subjects.single().anime,
             selectedPoints = points, orderedPoints = listOf(points.last()), legs = listOf(connector, transit),
             mode = TravelMode.TRANSIT, objective = RouteObjective.FASTEST, endPolicy = EndPolicy.OPEN,
-            estimatedDurationSeconds = 0.0, attribution = emptyList(), initialStart = points.first().coordinate,
+            estimatedDurationSeconds = transit.durationSeconds, attribution = emptyList(), initialStart = points.first().coordinate,
             mapProvider = provider,
         )
     }

@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -33,6 +34,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.core.view.WindowCompat
@@ -359,34 +361,37 @@ class AppShellInstrumentedTest {
             composeRule.onNodeWithText(trip.title).performClick()
             composeRule.onNodeWithText("第 1 天 · ${day.date}").performClick()
             val fromList = "journal_delete_${day.stops.first().id}"
-            composeRule.onNodeWithTag(fromList).assertIsDisplayed().captureFrontendReview("day-delete", nativeWindow = true)
-            tapJournal(fromList)
-            composeRule.onNodeWithText("删除第 1 站？").assertIsDisplayed()
-            composeRule.onNodeWithText("${day.date} · ${first.name}", substring = true).assertIsDisplayed()
-            composeRule.letButtonsSettle()
+            composeRule.onNodeWithTag(fromList).performScrollTo().assertIsDisplayed()
+                .captureFrontendReview("day-delete", nativeWindow = true)
+            fun askToDelete(tag: String, name: String) {
+                tapJournal(tag)
+                // Android 8 can publish a dialog's semantics before its window is visible.
+                composeRule.waitUntil(10_000) { composeRule.onNodeWithTag("journal_confirm_delete_stop").isDisplayed() }
+                composeRule.letButtonsSettle()
+                composeRule.onNodeWithText("删除第 1 站？").assertIsDisplayed()
+                composeRule.onNodeWithText("${day.date} · $name", substring = true).assertIsDisplayed()
+            }
+            askToDelete(fromList, first.name)
             composeRule.onNodeWithTag("journal_confirm_delete_stop").captureFrontendReview("day-delete-confirm", nativeWindow = true)
             composeRule.onNodeWithText("取消").performClick()
             composeRule.onNodeWithTag("journal_confirm_delete_stop").assertDoesNotExist()
             assertEquals(initial, store.state.value)
 
-            tapJournal(fromList)
+            askToDelete(fromList, first.name)
             tapJournal("journal_confirm_delete_stop")
             composeRule.waitUntil(10_000) { store.state.value.day(day.id)?.stops == day.stops.drop(1) }
             composeRule.onNodeWithTag("journal_date_0").assertIsSelected()
             composeRule.onNodeWithTag(fromList).assertDoesNotExist()
             tapJournal("journal_adjust_${day.stops.last().id}")
-            composeRule.onNode(hasTestTag("journal_list") and hasAnyAncestor(isDialog()))
-                .performScrollToNode(hasTestTag("journal_delete_stop"))
+            composeRule.waitUntil(10_000) { composeRule.onNodeWithTag("journal_delete_stop").isDisplayed() }
             composeRule.letButtonsSettle()
-            composeRule.onNodeWithTag("journal_delete_stop").assertIsDisplayed().captureFrontendReview("stop-delete", nativeWindow = true)
-            tapJournal("journal_delete_stop")
-            composeRule.onNodeWithText("删除第 1 站？").assertIsDisplayed()
-            composeRule.onNodeWithText("${day.date} · ${second.name}", substring = true).assertIsDisplayed()
-            composeRule.letButtonsSettle()
+            composeRule.onNodeWithTag("journal_delete_stop").assertIsDisplayed()
+                .captureFrontendReview("stop-delete", nativeWindow = true)
+            askToDelete("journal_delete_stop", second.name)
             composeRule.onNodeWithText("取消").performClick()
             composeRule.onNodeWithText("调整停靠").assertIsDisplayed()
             assertEquals(day.stops.drop(1), store.state.value.day(day.id)?.stops)
-            tapJournal("journal_delete_stop")
+            askToDelete("journal_delete_stop", second.name)
             tapJournal("journal_confirm_delete_stop")
             composeRule.waitUntil(10_000) {
                 store.state.value.day(day.id)?.stops?.isEmpty() == true &&
