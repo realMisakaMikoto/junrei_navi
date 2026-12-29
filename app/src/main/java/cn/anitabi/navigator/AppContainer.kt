@@ -7,7 +7,18 @@ import cn.anitabi.navigator.data.network.ApiHttpClient
 import cn.anitabi.navigator.data.network.UserAgentInterceptor
 import cn.anitabi.navigator.data.network.anitabi.AnitabiApi
 import cn.anitabi.navigator.data.network.backend.BackendApi
-import cn.anitabi.navigator.data.network.backend.OfficialTransitLiveApi
+import cn.anitabi.navigator.core.routing.RouteSource
+import cn.anitabi.navigator.data.network.backend.PlaceSearch
+import cn.anitabi.navigator.data.network.backend.SourcePolicy
+import cn.anitabi.navigator.data.network.baidu.BAIDU_HOST
+import cn.anitabi.navigator.data.network.baidu.BaiduPlaces
+import cn.anitabi.navigator.data.network.baidu.BaiduVerification
+import cn.anitabi.navigator.data.network.baidu.OfficialRoutesApi
+import cn.anitabi.navigator.data.network.chelaile.BUS_HOST
+import cn.anitabi.navigator.data.network.chelaile.ChelaileArrivals
+import cn.anitabi.navigator.data.network.chelaile.ChelaileWeb
+import cn.anitabi.navigator.data.network.web.MapHttp
+import cn.anitabi.navigator.data.network.web.MapLimit
 import cn.anitabi.navigator.data.network.backend.OwnServerRoutesApi
 import cn.anitabi.navigator.data.network.backend.RoutesApi
 import cn.anitabi.navigator.data.network.backend.SelectedRoutesApi
@@ -15,7 +26,6 @@ import cn.anitabi.navigator.data.network.backend.SelectedTransitLiveApi
 import cn.anitabi.navigator.data.network.backend.TransitLiveApi
 import cn.anitabi.navigator.data.network.backend.createOwnServerHttpClient
 import cn.anitabi.navigator.data.network.backend.createRouteServerHttpClient
-import cn.anitabi.navigator.data.network.backend.createTransitLiveHttpClient
 import cn.anitabi.navigator.data.network.bangumi.BangumiApi
 import cn.anitabi.navigator.data.network.direct.AmapClient
 import cn.anitabi.navigator.data.network.direct.DirectRoutesApi
@@ -178,22 +188,47 @@ class AppContainer internal constructor(
     }
     /** One for everything the official server is asked, so that the phone signs in only once. */
     private val officialTokenProvider by lazy { FirebaseAnonymousTokenProvider() }
-    internal val placeSearch = cn.anitabi.navigator.data.network.backend.PlaceSearch(appSettingsStore::routeSource) {
-        BackendApi(
-            httpClient = createRouteServerHttpClient(createAppUserAgentInterceptor(), json),
-            tokenProvider = officialTokenProvider,
-            json = json,
-            regionDataVersion = regionDataVersion,
+    private fun officialApi() = BackendApi(
+        httpClient = createRouteServerHttpClient(createAppUserAgentInterceptor(), json),
+        tokenProvider = officialTokenProvider,
+        json = json,
+        regionDataVersion = regionDataVersion,
+    )
+
+    private val source = appSettingsStore.routeSourceChanges
+    private fun isOfficial() = source.value == RouteSource.OFFICIAL
+    private val policyApi by lazy { officialApi() }
+    internal val sourcePolicy by lazy {
+        SourcePolicy(
+            appContext.getSharedPreferences("official_sources", Context.MODE_PRIVATE),
+            load = { if (classifyTerritoryOverride == null) policyApi.policy().clientSources else null },
         )
     }
+    internal val baiduVerification = BaiduVerification()
+    private val baiduHttp by lazy { MapHttp(createAppUserAgentInterceptor(), BAIDU_HOST, 8L * 1024 * 1024, true) }
+    private fun mapLimit(name: String, perSecond: Int, daily: Int) = MapLimit(
+        perSecond, daily, usage = appContext.getSharedPreferences("map_usage_$name", Context.MODE_PRIVATE),
+    )
+
+    private val baiduPlaces by lazy {
+        BaiduPlaces(
+            baiduHttp, baiduVerification, classifyTerritory,
+            active = { isOfficial() && sourcePolicy.current.baiduPlaces }, limit = mapLimit("places", 1, 60),
+        )
+    }
+    internal val placeSearch = PlaceSearch(
+        source = appSettingsStore::routeSource,
+        baidu = { term -> baiduPlaces.find(term) },
+        sourceChanges = source,
+        client = ::officialApi,
+    )
     private val routesApi: RoutesApi = SelectedRoutesApi(
         source = appSettingsStore::routeSource,
+        sourceChanges = source,
         official = {
-            BackendApi(
-                httpClient = createRouteServerHttpClient(createAppUserAgentInterceptor(), json),
-                tokenProvider = officialTokenProvider,
-                json = json,
-                regionDataVersion = regionDataVersion,
+            OfficialRoutesApi(
+                officialApi(), baiduHttp, baiduVerification, regionDataVersion, classifyTerritory,
+                official = ::isOfficial, enabled = { sourcePolicy.current.baiduRoutes }, limit = mapLimit("routes", 2, 300),
             )
         },
         ownKeys = {
@@ -204,12 +239,9 @@ class AppContainer internal constructor(
     val transitLiveApi: TransitLiveApi = SelectedTransitLiveApi(
         source = appSettingsStore::routeSource,
         official = {
-            OfficialTransitLiveApi(
-                httpClient = createTransitLiveHttpClient(createAppUserAgentInterceptor(), json),
-                tokenProvider = officialTokenProvider,
-                json = json,
-                regionDataVersion = regionDataVersion,
-            )
+            val active = { isOfficial() && sourcePolicy.current.chelaile }
+            val http = MapHttp(createAppUserAgentInterceptor(), BUS_HOST, 2L * 1024 * 1024, false)
+            ChelaileArrivals(ChelaileWeb(http, limit = mapLimit("arrivals", 2, 600), active = active), classifyTerritory, active)
         },
     )
     /** Everything the page for the route service can do. */

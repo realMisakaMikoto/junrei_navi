@@ -136,8 +136,6 @@ class BackendApi(
         // The official server may have Google plan a trip within Japan, and names whoever did.
         val takesGoogleTransit = mode == TravelMode.TRANSIT &&
             expectedProvider == MapProvider.TRANSITOUS && !declaresProvider
-        // Only the official server can fall back to Baidu, and only on top of an AMap route request.
-        val asksBaidu = !declaresProvider && expectedProvider == MapProvider.AMAP
         val response = post(
             path = contractPath("route"),
             body = BackendRouteRequest(
@@ -157,8 +155,7 @@ class BackendApi(
             deserializer = BackendRouteWireResponse.serializer(),
             extraHeaders = providerHeader(expectedProvider) +
                 (if (walkFallbackProvider == null) emptyMap() else mapOf(WALK_FALLBACK_HEADER to "1")) +
-                (if (takesGoogleTransit) mapOf(GOOGLE_TRANSIT_HEADER to "1") else emptyMap()) +
-                (if (asksBaidu) mapOf(BAIDU_HEADER to "1") else emptyMap()),
+                (if (takesGoogleTransit) mapOf(GOOGLE_TRANSIT_HEADER to "1") else emptyMap()),
             asked = expectedProvider.takeIf { walkFallbackProvider == null || walkFallbackProvider == it },
         )
         val walkFallback = isServedWalk(response.servedMode, walkFallbackProvider)
@@ -167,10 +164,8 @@ class BackendApi(
             coordinateSystem = response.coordinateSystem,
             responseRegionDataVersion = response.regionDataVersion,
             acceptedProviders = when {
-                walkFallback -> setOfNotNull(walkFallbackProvider) +
-                    (if (asksBaidu) setOf(MapProvider.BAIDU) else emptySet())
+                walkFallback -> setOfNotNull(walkFallbackProvider)
                 takesGoogleTransit -> setOf(expectedProvider, MapProvider.GOOGLE)
-                asksBaidu -> setOf(expectedProvider, MapProvider.BAIDU)
                 else -> setOf(expectedProvider)
             },
             expectedCoordinateSystem = expectedCoordinateSystem,
@@ -210,12 +205,15 @@ class BackendApi(
         }
     }
 
-    internal suspend fun places(request: PlaceQuery) = post(
-        path = contractPath("places/search"),
-        body = request,
-        serializer = PlaceQuery.serializer(),
-        deserializer = PlaceResults.serializer(),
-    ).checked(request)
+    internal suspend fun places(request: PlaceQuery): PlaceResults {
+        if (request.source != PlaceSource.GOOGLE) throw ApiException.ProviderDisabled()
+        return post(
+            path = contractPath("places/search"),
+            body = request,
+            serializer = PlaceQuery.serializer(),
+            deserializer = PlaceResults.serializer(),
+        ).checked(request)
+    }
 
     suspend fun policy(): BackendPolicyResponse {
         val request = Request.Builder()
@@ -344,9 +342,6 @@ class BackendApi(
         /** Says that Google may plan a trip within Japan as well. Older servers ignore it. */
         internal const val GOOGLE_TRANSIT_HEADER = "X-Anitabi-Google-Transit"
 
-        /** Lets the official server answer an AMap route request with Baidu as its source. */
-        internal const val BAIDU_HEADER = "X-Anitabi-Baidu"
-
         /** Names the provider for a user's own server. The official one does not read it. */
         internal const val PROVIDER_HEADER = "X-Anitabi-Provider"
         private const val SERVED_MODE_WALK = "WALK"
@@ -448,6 +443,7 @@ data class BackendPolicyResponse(
     val regionDataVersion: String,
     val minimumAppVersion: String,
     val providers: BackendPolicyProviders,
+    val clientSources: ClientSources? = null,
 )
 
 @Serializable

@@ -1,6 +1,4 @@
 import type { StandInEvent } from "./routing/v3.js";
-import type { TravelMode } from "./contract.js";
-import type { BaiduMissReason, DistanceBucket } from "./web/baidu-trouble.js";
 import type { SourceTrouble } from "./web/source-guard.js";
 
 export type SafeLogEvent = Readonly<{
@@ -11,17 +9,11 @@ export type SafeLogEvent = Readonly<{
     | "shutdown"
     | "google_cache_unavailable"
     | StandInEvent
-    | `google_web_${SourceTrouble}`
-    | "baidu_missed"
-    | `baidu_web_${SourceTrouble}`
-    | `transit_live_${SourceTrouble}`;
+    | `google_web_${SourceTrouble}`;
   endpoint?: string;
   statusCode?: number;
   latencyBucket?: LatencyBucket;
   errorCode?: string;
-  reason?: BaiduMissReason;
-  mode?: TravelMode;
-  distanceBucket?: DistanceBucket;
 }>;
 
 export interface SafeLogger {

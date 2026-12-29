@@ -1,7 +1,7 @@
 import type { RouteRequest, V3Provider, V3RouteResponse } from "../contract.js";
 import { ApiError } from "../errors.js";
 import { haversineMeters } from "../geo/distance.js";
-import { PATIENT_REQUEST_BUDGET_MILLIS, REQUEST_BUDGET_MILLIS } from "./web-fallback.js";
+import { REQUEST_BUDGET_MILLIS } from "./web-fallback.js";
 import { within } from "./within.js";
 
 /** So close that a walk is planned without asking for a ride, unless the streets make it longer. */
@@ -16,8 +16,6 @@ export type TransitRouteRequest = Extract<RouteRequest, { mode: "TRANSIT" }>;
 
 export type WalkFallbackDependencies = Readonly<{
   provider: V3Provider;
-  /** Whether the app is one that waits longer, as those do that ask for Baidu. */
-  isPatient?: boolean;
   routeOnce: (request: RouteRequest) => Promise<V3RouteResponse>;
   clock: () => number;
 }>;
@@ -34,7 +32,7 @@ export async function routeRideOrWalk(
 ): Promise<V3RouteResponse> {
   const { provider, routeOnce, clock } = dependencies;
   const startedAt = clock();
-  const budgetMillis = dependencies.isPatient === true ? PATIENT_REQUEST_BUDGET_MILLIS : REQUEST_BUDGET_MILLIS;
+  const budgetMillis = REQUEST_BUDGET_MILLIS;
   const ride = (): Promise<V3RouteResponse> => routeOnce(request);
   const walk = (): Promise<WalkOutcome> => settled(routeOnce({ mode: "WALK", locations: request.locations }));
 

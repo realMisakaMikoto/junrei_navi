@@ -24,6 +24,7 @@ import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.isRouteUsedUp
 import cn.anitabi.navigator.core.navigation.stageOf
+import cn.anitabi.navigator.data.network.baidu.RerouteCheck
 import cn.anitabi.navigator.core.navigation.stillWantsRoute
 import cn.anitabi.navigator.core.navigation.wayFrom
 import cn.anitabi.navigator.core.navigation.withUnseenStartOf
@@ -187,7 +188,11 @@ class NavigationService : Service() {
             previous?.join()
             // Times that are just being stored would make this route one for a trip that has changed.
             liveLook?.cancelAndJoin()
-            rerouteFrom(location, progress, generation, change)
+            val original = NavigationRuntime.state.value
+            val check = RerouteCheck {
+                NavigationRuntime.state.value.canResumeRoute(original, progress, location, change?.keepRide != null)
+            }
+            withContext(check) { rerouteFrom(location, progress, generation, change) }
         }
     }
 
@@ -441,6 +446,7 @@ class NavigationService : Service() {
             else -> null
         })
         NavigationRuntime.set(state)
+        container.baiduVerification.pending.value?.cancelIfNavigationChanged()
         if (update.progress != lastSavedProgress) {
             saveStep(currentPlan, from = lastSavedProgress ?: return, to = update.progress, expectedGeneration)
         }

@@ -11,6 +11,10 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import cn.anitabi.navigator.ui.baidu.BaiduVerificationHost
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -133,6 +137,14 @@ class MainActivity : ComponentActivity() {
                             onComplete = { onboardingComplete = true },
                         )
                     }
+                    }
+                    if (onboardingComplete) {
+                        BaiduVerificationHost(container.baiduVerification)
+                        LaunchedEffect(container) {
+                            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                                container.sourcePolicy.watch(container.appSettingsStore.routeSourceChanges)
+                            }
+                        }
                     }
                 }
             } }

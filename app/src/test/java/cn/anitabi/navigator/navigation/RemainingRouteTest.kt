@@ -45,6 +45,18 @@ class RemainingRouteTest {
     private val now = Instant.parse("2026-12-22T01:00:00Z")
     private val routes = RecordedRoutes()
 
+    @Test fun aPausedRerouteMustStillBelongToThisTripAndOrigin() {
+        val at = progress()
+        val current = NavigationRuntimeState(plan = trip, progress = at, currentLocation = here, isRunning = true)
+        assertTrue(current.canResumeRoute(current, at, here, false))
+        assertFalse(current.copy(isRunning = false).canResumeRoute(current, at, here, false))
+        assertFalse(current.copy(isLocationStale = true).canResumeRoute(current, at, here, false))
+        assertFalse(current.copy(progress = progress("a")).canResumeRoute(current, at, here, false))
+        val moved = current.copy(currentLocation = GeoPoint(35.009, 139.0))
+        assertFalse(moved.canResumeRoute(current, at, here, false))
+        assertTrue(moved.canResumeRoute(current, at, here, true))
+    }
+
     /** What happened, in the order it happened. */
     private val course = mutableListOf<String>()
 

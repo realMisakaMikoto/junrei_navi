@@ -1,3 +1,4 @@
+import type { ClientSources } from "./contract.js";
 import { readFileSync } from "node:fs";
 import { ApiError } from "./errors.js";
 import {
@@ -50,12 +51,10 @@ export type RuntimeConfig = Readonly<{
   googleCacheDays: number;
   /** Whether the interface behind the Google Maps page may be asked; off unless switched on. */
   webGoogleEnabled: boolean;
-  /** Whether the Baidu Maps web source may stand in for AMap in v3; off unless switched on. */
-  webBaiduEnabled: boolean;
+  /** Independent mobile stop switches. None of these enable a server-side provider. */
+  clientSources: ClientSources;
   /** Whether a matrix that cannot be measured is estimated; off unless switched on. */
   matrixEstimateEnabled: boolean;
-  /** Whether 车来了 may be asked when a bus comes; off unless switched on. */
-  transitLiveEnabled: boolean;
 }>;
 
 export function loadConfig(environment: NodeJS.ProcessEnv = process.env): RuntimeConfig {
@@ -113,9 +112,12 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): Runtim
     googleLimits,
     googleCacheDays,
     webGoogleEnabled: environment["ANITABI_WEB_GOOGLE_ENABLED"] === "1",
-    webBaiduEnabled: environment["ANITABI_WEB_BAIDU_ENABLED"] === "1",
+    clientSources: {
+      baiduPlaces: (environment["ANITABI_CLIENT_BAIDU_PLACES"] ?? "1") === "1",
+      baiduRoutes: (environment["ANITABI_CLIENT_BAIDU_ROUTES"] ?? "1") === "1",
+      chelaile: (environment["ANITABI_CLIENT_CHELAILE"] ?? "1") === "1",
+    },
     matrixEstimateEnabled: environment["ANITABI_MATRIX_ESTIMATE_ENABLED"] === "1",
-    transitLiveEnabled: environment["ANITABI_TRANSIT_LIVE_ENABLED"] === "1",
   };
 }
 

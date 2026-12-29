@@ -4,6 +4,10 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.navigation.offRouteThresholdMeters
+import cn.anitabi.navigator.core.navigation.stageOf
+import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.core.navigation.afterRouteRefresh
 import cn.anitabi.navigator.core.navigation.hasWayLeft
@@ -91,4 +95,24 @@ internal suspend fun planRemainingRoute(
     val here = locate()
     say(NavigationMessageCopy.PLANNING)
     return planner.replanRemaining(plan, here, completedPointIds, clock.nowAt(plan.selectedPoints), keepOrder = true)
+}
+
+/** A route requested before a long verification is usable only from the same trip and stage. */
+internal fun NavigationRuntimeState.canResumeRoute(
+    original: NavigationRuntimeState,
+    askedAt: NavigationProgress,
+    origin: GeoPoint,
+    fromTransfer: Boolean,
+): Boolean {
+    val trip = plan ?: return false
+    val current = progress ?: return false
+    if (!isRunning || trip.id != original.plan?.id || current.legIndex != askedAt.legIndex ||
+        trip.stageOf(current) != trip.stageOf(askedAt) || boarding != original.boarding
+    ) return false
+    // A future transfer has a fixed station as its origin even while the bus is moving.
+    if (fromTransfer) return true
+    val fix = currentLocation ?: return false
+    val mode = trip.legs.getOrNull(current.legIndex)?.mode ?: trip.mode
+    val tolerance = (if (mode == TravelMode.TRANSIT) TravelMode.WALK else mode).offRouteThresholdMeters()
+    return !isLocationStale && !isLocationLost && TourOptimizer.haversineMeters(fix, origin) <= tolerance
 }

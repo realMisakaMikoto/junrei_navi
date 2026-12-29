@@ -5,42 +5,32 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.TurnKind
-import cn.anitabi.navigator.data.auth.IdTokenProvider
 import cn.anitabi.navigator.data.network.ApiException
-import cn.anitabi.navigator.data.network.ApiHttpClient
-import cn.anitabi.navigator.data.network.UserAgentInterceptor
-import cn.anitabi.navigator.data.network.backend.BackendApi
+import cn.anitabi.navigator.data.network.backend.BackendRouteResponse
+import cn.anitabi.navigator.data.network.backend.TestRoutes
+import kotlinx.serialization.json.*
 import kotlinx.coroutines.runBlocking
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 
 class BaiduRoutingProvidersTest {
-    private lateinit var server: MockWebServer
-    private lateinit var api: BackendApi
+    private lateinit var answer: BackendRouteResponse
+    private val api = TestRoutes { answer }
 
-    @Before
-    fun setUp() {
-        server = MockWebServer()
-        server.start()
-        api = BackendApi(
-            httpClient = ApiHttpClient(UserAgentInterceptor("AnitabiNavigator", "test", "https://example.org")),
-            tokenProvider = IdTokenProvider { "test-token" },
-            baseUrl = server.url("/").toString(),
-            appVersion = "test",
-            regionDataVersion = { REGION_VERSION },
+    private fun supply(source: String) {
+        val data = Json.parseToJsonElement(source).jsonObject
+        answer = BackendRouteResponse(
+            distanceMeters = data.getValue("distanceMeters").jsonPrimitive.double,
+            durationSeconds = data.getValue("durationSeconds").jsonPrimitive.double,
+            encodedPolyline = data["encodedPolyline"]?.jsonPrimitive?.content,
+            legs = Json.decodeFromJsonElement(data.getValue("legs")),
+            provider = MapProvider.BAIDU,
+            coordinateSystem = CoordinateSystem.WGS84,
+            regionDataVersion = REGION_VERSION,
         )
-    }
-
-    @After
-    fun tearDown() {
-        server.shutdown()
     }
 
     @Test
@@ -61,11 +51,9 @@ class BaiduRoutingProvidersTest {
             """{"travelMode":"TRANSIT","distanceMeters":6000,"durationSeconds":900,"encodedPolyline":"${rideWay.encoded()}", "transit":{"lineName":"地铁1号线(富锦路-莘庄)","vehicleType":"SUBWAY","departureStop":"甲站","arrivalStop":"乙站"}}""",
             """{"travelMode":"WALK","distanceMeters":80,"durationSeconds":0,"encodedPolyline":"${lastWay.encoded()}"}""",
         )
-        server.enqueue(
-            MockResponse().setBody(
-                """{"distanceMeters":6180,"durationSeconds":960,"legs":[{"distanceMeters":6180,"durationSeconds":960,"steps":[${steps.joinToString(",")}]}],""" +
-                    """"provider":"BAIDU","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}""",
-            ),
+        supply(
+            """{"distanceMeters":6180,"durationSeconds":960,"legs":[{"distanceMeters":6180,"durationSeconds":960,"steps":[${steps.joinToString(",")}]}],""" +
+                """"provider":"BAIDU","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}""",
         )
 
         val journey = BackendTransitJourneyProvider(api).journey(
@@ -75,7 +63,6 @@ class BaiduRoutingProvidersTest {
             context = RoutingProviderContext.AMAP,
         )
 
-        assertEquals("1", server.takeRequest().getHeader(BackendApi.BAIDU_HEADER))
         assertEquals(3, journey.legs.size)
         val (first, ride, last) = journey.legs
         assertTrue(journey.legs.all { it.provider == MapProvider.BAIDU && it.source == BAIDU_SOURCE })
@@ -105,7 +92,7 @@ class BaiduRoutingProvidersTest {
             baiduStep("WALK", "100", "60", walkWay.encoded()),
             baiduStep("TRANSIT", "6000", "900", rideWay.encoded(), transit = true),
         )
-        server.enqueue(MockResponse().setBody(transitBody(steps, rideWay.encoded())))
+        supply(transitBody(steps, rideWay.encoded()))
 
         val journey = BackendTransitJourneyProvider(api).journey(
             from = from,
@@ -140,7 +127,7 @@ class BaiduRoutingProvidersTest {
         )
 
         for ((name, steps) in cases) {
-            server.enqueue(MockResponse().setBody(transitBody(steps, validShape)))
+            supply(transitBody(steps, validShape))
             assertThrows(name, ApiException.InvalidResponse::class.java) {
                 runBlocking {
                     BackendTransitJourneyProvider(api).journey(
@@ -151,7 +138,6 @@ class BaiduRoutingProvidersTest {
                     )
                 }
             }
-            assertEquals(name, "1", server.takeRequest().getHeader(BackendApi.BAIDU_HEADER))
         }
     }
 
@@ -160,7 +146,7 @@ class BaiduRoutingProvidersTest {
         val shape = listOf(GeoPoint(30.002, 120.002), GeoPoint(30.008, 120.008)).encoded()
         val ride = baiduStep("TRANSIT", "1000", "600", shape, transit = true)
         val emptyWalk = baiduStep("WALK", "0", "0")
-        server.enqueue(MockResponse().setBody(transitBody(listOf(ride, emptyWalk), shape)))
+        supply(transitBody(listOf(ride, emptyWalk), shape))
 
         val journey = BackendTransitJourneyProvider(api).journey(
             from = GeoPoint(30.0, 120.0),
@@ -177,11 +163,9 @@ class BaiduRoutingProvidersTest {
     fun `Baidu road never replaces missing nontrivial geometry with a straight line`() {
         val shape = listOf(GeoPoint(30.002, 120.002), GeoPoint(30.008, 120.008)).encoded()
         for (mode in listOf(TravelMode.WALK, TravelMode.BIKE, TravelMode.DRIVE)) {
-            server.enqueue(
-                MockResponse().setBody(
-                    """{"distanceMeters":1000,"durationSeconds":600,"legs":[{"distanceMeters":1000,"durationSeconds":600,"steps":[]}],""" +
-                        """"provider":"BAIDU","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}""",
-                ),
+            supply(
+                """{"distanceMeters":1000,"durationSeconds":600,"legs":[{"distanceMeters":1000,"durationSeconds":600,"steps":[]}],""" +
+                    """"provider":"BAIDU","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}""",
             )
             assertThrows("$mode without geometry", ApiException.InvalidResponse::class.java) {
                 runBlocking {
@@ -192,7 +176,6 @@ class BaiduRoutingProvidersTest {
                     )
                 }
             }
-            assertEquals("1", server.takeRequest().getHeader(BackendApi.BAIDU_HEADER))
         }
     }
 
@@ -202,12 +185,10 @@ class BaiduRoutingProvidersTest {
         val to = GeoPoint(30.01, 120.01)
         val way = listOf(GeoPoint(30.001, 120.001), GeoPoint(30.005, 120.005), GeoPoint(30.009, 120.009))
         val shape = way.encoded()
-        server.enqueue(
-            MockResponse().setBody(
-                """{"distanceMeters":1500,"durationSeconds":600,"encodedPolyline":"$shape","legs":[{"distanceMeters":1500,"durationSeconds":600,"encodedPolyline":"$shape","steps":[""" +
-                    """{"travelMode":"DRIVE","distanceMeters":1500,"durationSeconds":600,"encodedPolyline":"$shape","instruction":"右转进入人民路","maneuver":"LEFT"}]}],""" +
-                    """"provider":"BAIDU","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}""",
-            ),
+        supply(
+            """{"distanceMeters":1500,"durationSeconds":600,"encodedPolyline":"$shape","legs":[{"distanceMeters":1500,"durationSeconds":600,"encodedPolyline":"$shape","steps":[""" +
+                """{"travelMode":"DRIVE","distanceMeters":1500,"durationSeconds":600,"encodedPolyline":"$shape","instruction":"右转进入人民路","maneuver":"LEFT"}]}],""" +
+                """"provider":"BAIDU","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}""",
         )
 
         val route = BackendRoadRoutingProvider(api).directions(
@@ -216,7 +197,6 @@ class BaiduRoutingProvidersTest {
             context = RoutingProviderContext.AMAP,
         )
 
-        assertEquals("1", server.takeRequest().getHeader(BackendApi.BAIDU_HEADER))
         val segment = route.segments.single()
         assertEquals(MapProvider.BAIDU, segment.provider)
         assertEquals(way, segment.geometry)
