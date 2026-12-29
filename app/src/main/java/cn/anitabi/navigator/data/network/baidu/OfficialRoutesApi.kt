@@ -25,6 +25,13 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+private const val TRANSIT_MILLIS = 10_000L
+private const val SHORT_WALK_MILLIS = 4_000L
+private const val ROAD_MILLIS = 8_000L
+private const val LONG_ROAD_MILLIS = 12_000L
+private const val AMAP_MILLIS = 8_000L
+private const val MAX_ROUTE_MILLIS = SHORT_WALK_MILLIS + TRANSIT_MILLIS + AMAP_MILLIS
+
 /** Only the official service participates. Matrix, Google and Japanese transit stay on the project API. */
 internal class OfficialRoutesApi(
     private val server: RoutesApi,
@@ -83,7 +90,7 @@ internal class OfficialRoutesApi(
                 if (!current()) throw StopBaidu()
                 if (regionVersion() != version) throw ApiException.RegionDataOutdated()
                 // The phone owns the walk decision. No second Baidu lookup or walk on an older server.
-                return withTimeoutOrNull(minOf(8_000L, 18_000L - session.elapsed())) {
+                return withTimeoutOrNull(minOf(AMAP_MILLIS, MAX_ROUTE_MILLIS - session.elapsed())) {
                     server.route(
                         mode, locations, departureTime, arrivalTime, transitRoutingPreference, transitTravelModes,
                         MapProvider.AMAP, CoordinateSystem.WGS84, walkFallbackProvider = null,
@@ -97,7 +104,7 @@ internal class OfficialRoutesApi(
             var walk: BackendRouteResponse? = null
             try {
                 if (shortHop) {
-                    session.budget = 2_000L
+                    session.budget = SHORT_WALK_MILLIS
                     walk = try {
                         road(TravelMode.WALK, locations, departure, session, version).copy(walkFallback = true)
                     } catch (e: MapFailure) {
@@ -107,13 +114,13 @@ internal class OfficialRoutesApi(
                     if (walk != null && walk.distanceMeters <= 600) return@withContext walk
                 }
                 val answer = if (transit) {
-                    session.budget = session.elapsed() + 2_500L
+                    session.budget = session.elapsed() + TRANSIT_MILLIS
                     val url = baiduRoute(mode, locations.first(), locations.last(), departure)
                     val leg = transitLeg(session.get(url), locations.first(), locations.last(), session::get)
                     routeOf(listOf(leg), version)
                 } else {
                     val long = locations.size >= 8 || mode != TravelMode.DRIVE && pathLength(locations) >= 300_000
-                    session.budget = if (long) 6_500L else 4_000L
+                    session.budget = if (long) LONG_ROAD_MILLIS else ROAD_MILLIS
                     road(mode, locations, departure, session, version)
                 }
                 session.checkActive()

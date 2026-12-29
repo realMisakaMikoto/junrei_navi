@@ -102,7 +102,16 @@ internal fun roadLeg(answer: BaiduAnswer, mode: TravelMode, maxPoints: Int): Bai
     if (answer.type != expected) changed()
     if (answer.total == 0 || answer.content == null && expected != 20) throw MapFailure(MapFailure.Kind.NO_ROUTE)
     val content = answer.content.record()
-    val route = content["routes"].array().firstOrNull()?.record() ?: throw MapFailure(MapFailure.Kind.NO_ROUTE)
+    val routes = content["routes"].array()
+    if (routes.isEmpty()) throw MapFailure(MapFailure.Kind.NO_ROUTE)
+    // A malformed first choice must not discard another usable path in the same reply.
+    for (route in routes.take(5)) {
+        optional { roadCandidate(content, route.record(), mode, maxPoints) }?.let { return it }
+    }
+    changed()
+}
+
+private fun roadCandidate(content: JsonObject, route: JsonObject, mode: TravelMode, maxPoints: Int): BaiduLeg {
     val legs = route["legs"].array()
     if (legs.size !in 1..100) changed()
     val allSteps = mutableListOf<BackendRouteStep>()

@@ -151,14 +151,19 @@ internal suspend fun transitLeg(
         throw MapFailure(MapFailure.Kind.NO_ROUTE)
     }
     val lines = mutableMapOf<String, JsonObject?>()
+    var shapeFailure: MapFailure? = null
     for (plan in plans.take(12)) {
-        // A broken alternative can be skipped. A verification request cannot.
-        val result = optional {
-            buildLeg(plan.record(), answer.city, from, to, lines, fetch)
+        // If the shape service is down, another plan in the same answer may already include its path.
+        val result = try {
+            optional { buildLeg(plan.record(), answer.city, from, to, lines, fetch, shapeFailure == null) }
+        } catch (failure: MapFailure) {
+            if (failure.kind == MapFailure.Kind.CHECK) throw failure
+            shapeFailure = failure
+            null
         }
         if (result != null) return result
     }
-    changed()
+    throw shapeFailure ?: MapFailure()
 }
 
 private suspend fun buildLeg(
@@ -168,6 +173,7 @@ private suspend fun buildLeg(
     to: GeoPoint,
     lines: MutableMap<String, JsonObject?>,
     fetch: suspend (HttpUrl) -> BaiduAnswer,
+    mayFetchShape: Boolean,
 ): BaiduLeg {
     val ext = plan["exts"].array().firstOrNull().record()
     val rawStops = plan["stops"].array().firstOrNull().array()
@@ -178,6 +184,7 @@ private suspend fun buildLeg(
     val trips = rides.map(::Ride)
     checkTotals(ext, walks, trips)
     if (trips.any { it.shape == null } || walks.any { it.shape == null }) {
+        if (!mayFetchShape) changed()
         val left = compressedPoint(walks.first().start?.get("geo")) ?: Bd09.project(from)
         val right = compressedPoint(walks.last().end?.get("geo")) ?: Bd09.project(to)
         val parts = fetch(baiduShapes(city, left, right, trips.flatMap { listOf(it.from, it.to) })).content.record()
@@ -196,33 +203,33 @@ private suspend fun buildLeg(
     }
     trips.forEach { checkLength(it.shape ?: changed(), it.distance) }
     walks.filter { it.used }.forEach { checkLength(it.shape ?: changed(), it.distance, 500) }
+    val path = mergeShapes(buildList {
+        for ((index, walk) in walks.withIndex()) {
+            if (walk.used) add(walk.shape ?: changed())
+            trips.getOrNull(index)?.let { add(it.shape ?: changed()) }
+        }
+    })
+    checkLength(path, ext["distance"].amount(), 500)
     val steps = mutableListOf<BackendRouteStep>()
-    val shapes = mutableListOf<List<GeoPoint>>()
     for ((index, walk) in walks.withIndex()) {
         if (walk.used) {
-            val path = walk.shape ?: changed()
-            shapes.add(path)
-            steps.add(BackendRouteStep("WALK", walk.distance, walk.seconds, path.polyline(), "步行"))
+            steps.add(BackendRouteStep("WALK", walk.distance, walk.seconds, (walk.shape ?: changed()).polyline(), "步行"))
         }
         val ride = trips.getOrNull(index) ?: continue
         if (ride.id !in lines) {
             lines[ride.id] = try {
                 fetch(baiduLine(city, ride.id)).content.entriesOrEmpty().firstOrNull() as? JsonObject
             } catch (failure: MapFailure) {
-                if (failure.kind == MapFailure.Kind.CHECK || failure.kind == MapFailure.Kind.REFUSED) throw failure
+                if (failure.kind == MapFailure.Kind.CHECK) throw failure
                 null // Optional timetable and intermediate stops. The ride itself is already complete.
             }
         }
-        val path = ride.shape ?: changed()
-        shapes.add(path)
         steps.add(
             BackendRouteStep(
-                "TRANSIT", ride.distance, ride.seconds, path.polyline(),
+                "TRANSIT", ride.distance, ride.seconds, (ride.shape ?: changed()).polyline(),
                 transit = details(ride, walk, walks[index + 1], lines[ride.id]),
             ),
         )
     }
-    val path = mergeShapes(shapes)
-    checkLength(path, ext["distance"].amount(), 500)
     return BaiduLeg(BackendRouteLeg(ext["distance"].amount(), ext["time"].amount(), path.polyline(), steps), path)
 }
