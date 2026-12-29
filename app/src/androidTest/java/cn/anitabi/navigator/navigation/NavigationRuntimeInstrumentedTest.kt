@@ -73,7 +73,7 @@ class NavigationRuntimeInstrumentedTest {
     @Test
     fun verifyFailedProcessRecoveryState() = runBlocking {
         val testApplication = application as TestAnitabiApplication
-        testApplication.useProductionRegionPolicy()
+        testApplication.useMissingRegionData()
         try {
             val saved = requireNotNull(application.container.tourRepository.get(RECOVERY_TOUR_ID))
 

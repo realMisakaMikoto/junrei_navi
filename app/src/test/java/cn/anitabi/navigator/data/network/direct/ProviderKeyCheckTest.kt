@@ -21,7 +21,6 @@ class ProviderKeyCheckTest {
             http = provider.http,
             keys = keys,
             google = GoogleRoutesClient(provider.http, keys, usage, GoogleOptions(baseUrl = provider.url)),
-            amap = AmapClient(provider.http, keys, AmapOptions(baseUrl = provider.url)),
             mapboxUrl = provider.url,
         ).check(service)
     }
@@ -30,7 +29,6 @@ class ProviderKeyCheckTest {
     fun `each check asks one small question about a fixed place`() {
         provider.answer = { request ->
             when (request.requestUrl?.encodedPath) {
-                "/v3/assistant/coordinate/convert" -> amapConversion(request)
                 "/tokens/v2" -> json("""{"code":"TokenValid"}""")
                 MAPBOX_TILE -> MockResponse().setBody("not JSON")
                 else -> json("""{"routes":[{"legs":[{}]}]}""")
@@ -38,8 +36,7 @@ class ProviderKeyCheckTest {
         }
         PROVIDERS.forEach { check(it) }
 
-        assertEquals("three questions about the Mapbox token, one about each other key", 5, provider.requests.size)
-        assertEquals("116.397,39.909", provider.urls("/v3/assistant/coordinate/convert").single().query("locations"))
+        assertEquals("three questions about the Mapbox token, one about Google", 4, provider.requests.size)
         assertEquals(TEST_MAPBOX_TOKEN, provider.urls("/tokens/v2").single().query("access_token"))
         assertEquals(TEST_MAPBOX_TOKEN, provider.urls(MAPBOX_TILE).single().query("access_token"))
         assertEquals("the check counts like any route", 1, usage.used(UsageCounter.GOOGLE_ROUTES))
@@ -78,7 +75,7 @@ class ProviderKeyCheckTest {
 
     private companion object {
         /** A user's own server is asked by its own client and not by this check. */
-        val PROVIDERS = KeyService.entries - KeyService.OWN_SERVER
+        val PROVIDERS = listOf(KeyService.GOOGLE, KeyService.MAPBOX)
         const val MAPBOX_TILE = "/v4/mapbox.mapbox-streets-v8/0/0/0.vector.pbf"
     }
 }

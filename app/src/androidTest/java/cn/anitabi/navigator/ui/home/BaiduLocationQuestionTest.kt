@@ -24,7 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 
 /** The one question that comes up by itself and is asked only once. */
-class AmapLocationQuestionTest {
+class BaiduLocationQuestionTest {
     @get:Rule
     val composeRule = createComposeRule()
 
@@ -35,7 +35,7 @@ class AmapLocationQuestionTest {
         composeRule.setContent {
             AnitabiTheme {
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) { Box(Modifier.align(Alignment.TopCenter).size(16.dp).testTag(BESIDE)) }
-                AmapLocationQuestion { answers += it }
+                BaiduLocationQuestion { answers += it }
             }
         }
         composeRule.letButtonsSettle()
@@ -44,7 +44,7 @@ class AmapLocationQuestionTest {
     @Test
     fun aTapBesideItIsNoAnswerAndBackIsANo() {
         composeRule.onNodeWithTag(BESIDE).tapOnScreen()
-        composeRule.onNodeWithText(SettingsCopy.AMAP_LOCATION_TITLE).assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.BAIDU_LOCATION_TITLE).assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(emptyList<Boolean>(), answers) }
 
         pressBackInDialog()
@@ -53,8 +53,9 @@ class AmapLocationQuestionTest {
 
     @Test
     fun itsButtonsAnswerIt() {
-        composeRule.onNodeWithText(SettingsCopy.AMAP_LOCATION_DECLINE).performClick()
-        composeRule.onNodeWithText(SettingsCopy.AMAP_LOCATION_AGREE).performClick()
+        composeRule.onNodeWithText("百度地图开放平台隐私政策").assertIsDisplayed()
+        composeRule.onNodeWithText(SettingsCopy.BAIDU_LOCATION_DECLINE).performClick()
+        composeRule.onNodeWithText(SettingsCopy.BAIDU_LOCATION_AGREE).performClick()
         composeRule.runOnIdle { assertEquals(listOf(false, true), answers) }
     }
 

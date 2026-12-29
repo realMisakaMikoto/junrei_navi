@@ -4,6 +4,7 @@ import cn.anitabi.navigator.BuildConfig
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.CoordinateSystem
 import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.isDomestic
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTravelMode
@@ -58,6 +59,7 @@ class BackendApi(
         expectedCoordinateSystem: CoordinateSystem,
         firstIsOriginOnly: Boolean,
     ): BackendMatrixResponse {
+        if (expectedProvider.isDomestic) throw ApiException.InvalidArgument()
         require(mode != TravelMode.TRANSIT) { "Transit has no matrix request" }
         require(coordinates.size in 2..10) { "Matrix requires 2 to 10 coordinates" }
         val body = BackendMatrixRequest(
@@ -115,6 +117,7 @@ class BackendApi(
         expectedCoordinateSystem: CoordinateSystem,
         walkFallbackProvider: MapProvider?,
     ): BackendRouteResponse {
+        if (expectedProvider.isDomestic || walkFallbackProvider?.isDomestic == true) throw ApiException.InvalidArgument()
         require(locations.size in 2..12) { "Route requires 2 to 12 locations" }
         require(mode != TravelMode.TRANSIT || locations.size == 2) {
             "Transit routes require exactly two locations"

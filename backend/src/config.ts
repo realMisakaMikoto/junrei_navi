@@ -42,6 +42,8 @@ export type RuntimeConfig = Readonly<{
   regionDataFile: string;
   minimumAppVersion: string;
   v1SunsetAt: string;
+  /** Only the published, upgrade-tested Android release starts the 168-hour grace period. */
+  domesticRoutesEndMillis?: number;
   amap?: AmapRuntimeConfig;
   v3MinimumAppVersion: string;
   transitous?: TransitousRuntimeConfig;
@@ -57,7 +59,7 @@ export type RuntimeConfig = Readonly<{
   matrixEstimateEnabled: boolean;
 }>;
 
-export function loadConfig(environment: NodeJS.ProcessEnv = process.env): RuntimeConfig {
+export function loadConfig(environment: NodeJS.ProcessEnv = process.env, nowMillis = Date.now()): RuntimeConfig {
   const firebaseProjectId = required(environment, "ANITABI_FIREBASE_PROJECT_ID");
   const googleProjectId = required(environment, "ANITABI_GOOGLE_PROJECT_ID");
   if (firebaseProjectId !== googleProjectId) {
@@ -90,7 +92,15 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): Runtim
     throw new ApiError("BACKEND_UNAVAILABLE");
   }
   const v1SunsetAt = new Date(releaseAtMillis + 14 * 24 * 60 * 60 * 1_000).toISOString();
-  const amap = loadAmapConfig(environment);
+  const sdkReleaseAt = environment["ANITABI_BAIDU_SDK_RELEASE_AT"];
+  let domesticRoutesEndMillis: number | undefined;
+  if (sdkReleaseAt !== undefined && sdkReleaseAt !== "") {
+    const release = Date.parse(sdkReleaseAt);
+    if (!isCanonicalUtcInstant(sdkReleaseAt, release)) throw new ApiError("BACKEND_UNAVAILABLE");
+    domesticRoutesEndMillis = release + 168 * 60 * 60 * 1_000;
+  }
+  const retired = domesticRoutesEndMillis !== undefined && nowMillis >= domesticRoutesEndMillis;
+  const amap = retired ? undefined : loadAmapConfig(environment);
   const transitous = loadTransitousConfig(environment);
   const googleLimits = loadGoogleLimits(environment);
   const googleCacheDays = loadGoogleCacheDays(environment);
@@ -106,6 +116,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): Runtim
       environment["ANITABI_REGION_DATA_FILE"] ?? "/run/region-data/territories.json",
     minimumAppVersion,
     v1SunsetAt,
+    ...(domesticRoutesEndMillis === undefined ? {} : { domesticRoutesEndMillis }),
     ...(amap === undefined ? {} : { amap }),
     v3MinimumAppVersion,
     ...(transitous === undefined ? {} : { transitous }),

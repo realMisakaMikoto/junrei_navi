@@ -4,7 +4,7 @@ import cn.anitabi.navigator.core.routing.RouteSource
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.ApiHttpClient
 import cn.anitabi.navigator.data.network.UserAgentInterceptor
-import cn.anitabi.navigator.ui.journal.searchLink
+import cn.anitabi.navigator.navigation.*
 import cn.anitabi.navigator.ui.planner.spareTimeText
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -69,10 +69,11 @@ class PlaceSearchTest {
         }
     }
 
-    @Test fun openingTheOriginalMapEncodesTheWholeQuery() {
-        val term = "A/B & C#2"
-        assertEquals("https://map.baidu.com/search/A%2FB%20%26%20C%232", PlaceSource.BAIDU.searchLink(term))
-        assertEquals("https://www.google.com/maps/search/?api=1&query=A%2FB%20%26%20C%232", PlaceSource.GOOGLE.searchLink(term))
+    @Test fun openingTheChosenMapEncodesTheWholeQuery() {
+        val term = MapTarget("A/B & C#2")
+        for (pkg in listOf(BAIDU_MAPS, AMAP_MAPS, GOOGLE_MAPS, "viewer")) {
+            assertTrue(term.link(pkg, "app").contains("A%2FB%20%26%20C%232"))
+        }
     }
 
     @Test fun marginNeverRoundsUpToTheNextMinute() {

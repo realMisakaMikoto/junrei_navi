@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.ui.planner
 
 import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.isDomestic
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
@@ -71,7 +72,7 @@ private fun TourPlan.timetable(): Timetable {
     val rides = legs.mapNotNull(TourLeg::transit)
     val first = rides.firstOrNull()
     val last = rides.lastOrNull()
-    val zone = AMAP_ZONE.id.takeIf { mapProvider == MapProvider.AMAP }
+    val zone = MAINLAND_ZONE.id.takeIf { mapProvider.isDomestic }
     return Timetable(
         departureTime ?: first?.departureTime, first?.departureTimeZone ?: zone,
         arrivalTime ?: last?.arrivalTime, last?.arrivalTimeZone ?: zone,

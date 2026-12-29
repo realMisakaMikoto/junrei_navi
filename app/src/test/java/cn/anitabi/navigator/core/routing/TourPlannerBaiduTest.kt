@@ -20,15 +20,15 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class TourPlannerAmapTest {
+class TourPlannerBaiduTest {
     @Test
     fun `every routing context expects WGS84 answers from the backend`() {
-        listOf(RoutingProviderContext.GOOGLE, RoutingProviderContext.AMAP, RoutingProviderContext.TRANSITOUS)
+        listOf(RoutingProviderContext.GOOGLE, RoutingProviderContext.BAIDU, RoutingProviderContext.TRANSITOUS)
             .forEach { assertEquals(CoordinateSystem.WGS84, it.responseCoordinateSystem) }
     }
 
     @Test
-    fun `AMap road planning uses backend matrix and route contexts`() = runBlocking {
+    fun `Baidu road planning uses the SDK without a backend matrix`() = runBlocking {
         val road = RecordingProviderAwareRoad()
         val planner = planner(road = road)
 
@@ -44,14 +44,14 @@ class TourPlannerAmapTest {
             ),
         )
 
-        assertTrue(road.matrixContexts.isNotEmpty())
+        assertTrue(road.matrixContexts.isEmpty())
         assertTrue(road.directionContexts.isNotEmpty())
-        assertTrue((road.matrixContexts + road.directionContexts).all { it == RoutingProviderContext.AMAP })
-        assertEquals(MapProvider.AMAP, plan.mapProvider)
+        assertTrue((road.matrixContexts + road.directionContexts).all { it == RoutingProviderContext.BAIDU })
+        assertEquals(MapProvider.BAIDU, plan.mapProvider)
         assertEquals(CoordinateSystem.WGS84, plan.coordinateSystem)
         assertTrue(plan.estimatedDurationSeconds > 0.0)
-        assertTrue(plan.legs.all { it.provider == MapProvider.AMAP && it.coordinateSystem == CoordinateSystem.WGS84 })
-        assertTrue(plan.legs.all { it.source == AMAP_WEB_SERVICE_SOURCE })
+        assertTrue(plan.legs.all { it.provider == MapProvider.BAIDU && it.coordinateSystem == CoordinateSystem.WGS84 })
+        assertTrue(plan.legs.all { it.source == BAIDU_SOURCE })
         assertEquals(points.first().coordinate, plan.legs.first().from)
         assertEquals("TEST_ONLY-region-v1", plan.regionDataVersion)
     }
@@ -93,7 +93,7 @@ class TourPlannerAmapTest {
     }
 
     @Test
-    fun `AMap transit preserves supported departure and preference`() = runBlocking {
+    fun `Baidu transit preserves supported departure and preference`() = runBlocking {
         val transit = RecordingProviderAwareTransit()
         val planner = planner(transit = transit)
 
@@ -110,10 +110,10 @@ class TourPlannerAmapTest {
             ),
         )
 
-        assertEquals(listOf(RoutingProviderContext.AMAP), transit.contexts)
+        assertEquals(listOf(RoutingProviderContext.BAIDU), transit.contexts)
         assertEquals(DEPARTURE, transit.queries.single().departureTime)
         assertEquals(TransitRoutingPreference.LESS_WALKING, transit.queries.single().routingPreference)
-        assertEquals(MapProvider.AMAP, plan.mapProvider)
+        assertEquals(MapProvider.BAIDU, plan.mapProvider)
         assertEquals(CoordinateSystem.WGS84, plan.coordinateSystem)
         assertEquals(points.first().coordinate, plan.legs.single().from)
         assertEquals(points[1].coordinate, plan.legs.single().to)
@@ -121,7 +121,7 @@ class TourPlannerAmapTest {
     }
 
     @Test
-    fun `AMap transit rejects arrive-by and mode filters before backend calls`() {
+    fun `Baidu transit rejects arrive-by and mode filters before backend calls`() {
         val transit = RecordingProviderAwareTransit()
         val planner = planner(transit = transit)
         val base = TransitPlanRequest(
@@ -250,7 +250,7 @@ private class RecordingProviderAwareTransit : ProviderAwareTransitJourneyProvide
                     steps = emptyList(),
                     distanceMeters = 2_000.0,
                     durationSeconds = 900.0,
-                    source = AMAP_WEB_SERVICE_SOURCE,
+                    source = BAIDU_SOURCE,
                     provider = context.provider,
                     coordinateSystem = context.responseCoordinateSystem,
                 ),

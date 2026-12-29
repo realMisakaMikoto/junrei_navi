@@ -2,25 +2,19 @@ package cn.anitabi.navigator.core.model
 
 import kotlinx.serialization.Serializable
 
-/** Map apps that can guide a trip leg by leg when no route could be planned in this app. */
+/** The first two values are retained solely for old backups. No trip selects a package. */
 @Serializable
 enum class ExternalMapApp {
     GOOGLE_MAPS,
     AMAP,
+    CHOOSE,
 }
-
-/** The map app that knows the same places as this provider. */
-val MapProvider.externalMapApp: ExternalMapApp
-    get() = when (this) {
-        MapProvider.AMAP, MapProvider.BAIDU -> ExternalMapApp.AMAP
-        MapProvider.GOOGLE, MapProvider.TRANSITOUS -> ExternalMapApp.GOOGLE_MAPS
-    }
 
 /**
  * This trip for a map app. Nothing is asked of a route service, so the legs only say where each
  * one ends; the map app plans them itself when they are opened.
  */
-fun TourPlan.forExternalMap(app: ExternalMapApp = mapProvider.externalMapApp): TourPlan {
+fun TourPlan.forExternalMap(app: ExternalMapApp = ExternalMapApp.CHOOSE): TourPlan {
     val start = initialStart ?: orderedPoints.first().coordinate
     return copy(
         // The chosen start is a stop like any other: the user is rarely standing there yet.

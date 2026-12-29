@@ -1,6 +1,6 @@
 package cn.anitabi.navigator.navigation
 
-import cn.anitabi.navigator.navigation.location.AmapAnswer
+import cn.anitabi.navigator.navigation.location.BaiduAnswer
 import cn.anitabi.navigator.navigation.location.traceText
 import java.util.Locale
 
@@ -56,7 +56,7 @@ internal fun LocationCheckReport.details(): String = buildList {
     services?.let { extra ->
         add("")
         add("Google 融合定位：${if (extra.googleAvailable) "可用" else "这台手机没有"}")
-        add("高德定位：${extra.amap.text()}")
+        add("百度定位：${extra.baidu.text()}")
     }
     if (trace.isNotEmpty()) {
         add("")
@@ -65,22 +65,29 @@ internal fun LocationCheckReport.details(): String = buildList {
     }
 }.joinToString("\n")
 
-/** AMap's own error codes are kept as numbers; 7 means the key does not match this package's signature. */
-private fun AmapLocationCheck.text(): String = when (this) {
-    AmapLocationCheck.NoKey -> "这个安装包没有带"
-    AmapLocationCheck.NotAsked -> "还没有问过是否使用"
-    AmapLocationCheck.Declined -> "已选择不用"
-    AmapLocationCheck.Idle -> "已同意，只在中国大陆运行，现在没有运行"
-    AmapLocationCheck.StartFailed -> "已同意，没能启动"
-    is AmapLocationCheck.Running -> when {
+/** Keep SDK status codes, never raw replies or coordinates. */
+private fun BaiduLocationCheck.text(): String = when (this) {
+    BaiduLocationCheck.NeedsPrecise -> "需要精确位置权限，仍可用系统定位"
+    BaiduLocationCheck.NoKey -> "这个安装包没有带"
+    BaiduLocationCheck.NotAsked -> "还没有问过是否使用"
+    BaiduLocationCheck.Declined -> "已选择不用"
+    BaiduLocationCheck.Idle -> "已同意，只在中国大陆运行，现在没有运行"
+    BaiduLocationCheck.StartFailed -> "已同意，没能启动"
+    is BaiduLocationCheck.Running -> when {
         last == null -> "运行中，还没有结果"
+        last.errorCode == 505 -> "百度定位授权未通过（505），仍可使用系统定位"
+        last.errorCode == 506 -> "百度网络定位暂不可用（506），仍可使用系统定位"
+        last.errorCode == 167 -> "暂时无法通过附近网络定位（167），请检查位置开关和权限"
+        last.errorCode == 62 -> "没有可用的网络定位依据（62），请检查附近网络"
+        last.errorCode == 63 -> "网络连接失败（63），请稍后重试"
         last.errorCode != 0 -> "运行中，出错 ${last.errorCode}"
+        last.discarded -> "位置过期或无效，已忽略"
         last.isRepeated -> "运行中，只有重复的旧位置，${last.text()}"
         else -> "运行中，拿到位置，${last.text()}"
     }
 }
 
-private fun AmapAnswer.text(): String = "${accuracy(accuracyMeters ?: Double.POSITIVE_INFINITY)}，类型 $type"
+private fun BaiduAnswer.text(): String = "${accuracy(accuracyMeters ?: Double.POSITIVE_INFINITY)}，类型 $type"
 
 private fun LocationPermissionState.label(): String = when {
     precise -> "精确"

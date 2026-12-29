@@ -6,6 +6,8 @@ import cn.anitabi.navigator.core.model.CoordinateSystem
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.isDomestic
+import cn.anitabi.navigator.core.model.currentProvider
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
@@ -34,6 +36,8 @@ import java.time.format.DateTimeFormatterBuilder
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.roundToLong
+import kotlinx.coroutines.withTimeoutOrNull
 
 class TourPlanner(
     private val roadProvider: RoadRoutingProvider,
@@ -48,7 +52,7 @@ class TourPlanner(
         if (classifyRegion(point) == JapanRegion.JAPAN) TerritoryRegion.JAPAN else TerritoryRegion.OTHER
     }
 
-    /** Who will plan public transport between these points: AMap, Transitous or Google. */
+    /** Who will plan public transport between these points: Baidu, Transitous or Google. */
     fun transitProvider(points: List<PilgrimagePoint>): MapProvider {
         require(points.isNotEmpty()) { "Select at least one pilgrimage point" }
         return routeProvider(TravelMode.TRANSIT, points.first().coordinate, points)
@@ -78,7 +82,7 @@ class TourPlanner(
         }
         val regionalRouting = resolveRouting(request.mode, request.start, request.selectedPoints)
         val routingContext = regionalRouting.routingContext()
-        val orderedStops = explicitOrder(
+        val initialOrder = explicitOrder(
             request.manualOrderPointIds, request.selectedPoints, request.startPointId,
             request.endPolicy, request.fixedEndPointId,
         )?.filterNot { it.id == request.startPointId } ?: orderRoadStops(
@@ -91,10 +95,12 @@ class TourPlanner(
             returnTo = request.start,
             routingContext = routingContext,
         )
+        val (orderedStops, routeCoordinates, route) = orderedRoad(
+            request.start, initialOrder, request.mode, request.objective, request.endPolicy, request.start,
+            routingContext, automatic = request.manualOrderPointIds == null,
+            combineCoincident = request.manualOrigin || request.schedule != null,
+        )
         val orderedPoints = listOfNotNull(startPoint) + orderedStops
-        val routeCoordinates = buildRouteCoordinates(request.start, orderedStops, request.endPolicy)
-        val route = roadDirections(request.mode, routeCoordinates, routingContext,
-            combineCoincident = request.manualOrigin || request.schedule != null)
         val legs = route.toTourLegs(
             points = routeCoordinates,
             mode = request.mode,
@@ -148,18 +154,18 @@ class TourPlanner(
         require(request.selectedPoints.isNotEmpty()) { "Select at least one pilgrimage point" }
         require(request.dwellMinutes >= 0) { "Dwell time cannot be negative" }
         val regionalRouting = resolveRouting(TravelMode.TRANSIT, request.start, request.selectedPoints)
-        if (regionalRouting.provider == MapProvider.AMAP) {
+        if (regionalRouting.provider == MapProvider.BAIDU) {
             require(request.timeMode != TransitTimeMode.ARRIVE_BY) {
-                "AMap transit does not support arrive-by planning"
+                "Baidu transit does not support arrive-by planning"
             }
-            require(request.transitTravelModes.isEmpty()) { "AMap transit does not support transit-mode filters" }
+            require(request.transitTravelModes.isEmpty()) { "Baidu transit does not support transit-mode filters" }
         }
         val routingContext = regionalRouting.routingContext()
         val startPoint = request.startPointId?.let { id ->
             request.selectedPoints.singleOrNull { it.id == id }
                 ?: throw IllegalArgumentException("Start point must be selected")
         }
-        val orderedStops = orderStopsOffline(
+        val initialStops = orderStopsOffline(
             start = request.start,
             points = request.selectedPoints,
             startPointId = request.startPointId,
@@ -167,9 +173,9 @@ class TourPlanner(
             fixedEndPointId = request.fixedEndPointId,
             manualOrderPointIds = request.manualOrderPointIds,
         )
-        val itinerary = buildTransitItinerary(
+        val initialRoute = buildTransitItinerary(
             start = request.start,
-            orderedStops = orderedStops,
+            orderedStops = initialStops,
             timeMode = request.timeMode,
             anchorTime = requireNotNull(request.anchorTime) { "In-app transit requires an anchor time" },
             routingPreference = request.routingPreference,
@@ -180,6 +186,9 @@ class TourPlanner(
             routingContext = routingContext,
             onProgress = onProgress,
         )
+        val (orderedStops, itinerary) = if (routingContext.provider.isDomestic && request.manualOrderPointIds == null) {
+            improveTransitEnd(request, initialStops, initialRoute, routingContext)
+        } else initialStops to initialRoute
         return TourPlan(
             id = UUID.randomUUID().toString(),
             anime = request.anime,
@@ -311,7 +320,7 @@ class TourPlanner(
             )
             legs = transitItinerary.legs
         } else {
-            orderedRemaining = if (keepOrder) remaining else orderRoadStops(
+            val initialOrder = if (keepOrder) remaining else orderRoadStops(
                 start = currentLocation,
                 stops = remaining,
                 mode = plan.mode,
@@ -321,9 +330,12 @@ class TourPlanner(
                 returnTo = originalStart,
                 routingContext = routingContext,
             )
-            val coordinates = listOf(currentLocation) + orderedRemaining.map { it.coordinate } +
-                if (plan.endPolicy == EndPolicy.RETURN_TO_START) listOf(originalStart) else emptyList()
-            legs = roadDirections(plan.mode, coordinates, routingContext).toTourLegs(
+            val (ordered, coordinates, road) = orderedRoad(
+                currentLocation, initialOrder, plan.mode, plan.objective, plan.endPolicy, originalStart,
+                routingContext, automatic = !keepOrder,
+            )
+            orderedRemaining = ordered
+            legs = road.toTourLegs(
                 points = coordinates,
                 mode = plan.mode,
                 destinationPointIds = orderedRemaining.map { it.id } +
@@ -465,6 +477,56 @@ class TourPlanner(
             legs = legs,
             estimatedDurationSeconds = legs.sumOf(TourLeg::durationSeconds),
         )
+    }
+
+    /**
+     * Only the last two movable visits can be exchanged without invalidating a long suffix of
+     * departure times. One extra attempt, at most three directions, including the return or fixed end.
+     * Without dated rides there is no evidence a new connection works, so keep the local order.
+     */
+    private suspend fun improveTransitEnd(
+        request: TransitPlanRequest,
+        stops: List<PilgrimagePoint>,
+        baseline: BuiltTransitItinerary,
+        context: RoutingProviderContext,
+    ): Pair<List<PilgrimagePoint>, BuiltTransitItinerary> {
+        val original = stops to baseline
+        val index = stops.size - if (request.endPolicy == EndPolicy.FIXED) 3 else 2
+        if (index < 0 || baseline.legs.none { it.transit != null }) return original
+        val anchor = OffsetDateTime.parse(request.anchorTime)
+        val finish = baseline.verifiedUntil(anchor, stops, request) ?: return original
+        val at = baseline.verifiedUntil(anchor, stops, request, index) ?: return original
+        val swapped = stops.toMutableList().also { java.util.Collections.swap(it, index, index + 1) }
+        val suffix = try {
+            withTimeoutOrNull(3_000L) {
+                buildTransitItinerary(
+                    start = stops.getOrNull(index - 1)?.coordinate ?: request.start,
+                    orderedStops = swapped.drop(index),
+                    timeMode = request.timeMode,
+                    anchorTime = at.toString(),
+                    routingPreference = request.routingPreference,
+                    transitTravelModes = request.transitTravelModes,
+                    dwellMinutes = request.dwellMinutes,
+                    schedule = request.schedule,
+                    returnToStart = request.endPolicy == EndPolicy.RETURN_TO_START,
+                    returnDestination = request.start,
+                    routingContext = context,
+                )
+            } ?: return original
+        } catch (_: ApiException) {
+            return original
+        } catch (_: TransitSegmentUnavailableException) {
+            return original
+        } catch (_: TransitRideUnavailableException) {
+            return original
+        }
+        val candidate = BuiltTransitItinerary(
+            baseline.segments.take(index) + suffix.segments,
+            if (index == 0) suffix.departureTime else baseline.departureTime,
+            suffix.arrivalTime,
+        )
+        val alternative = candidate.verifiedUntil(anchor, swapped, request) ?: return original
+        return if (alternative.isBefore(finish)) swapped to candidate else original
     }
 
     private suspend fun buildTransitItinerary(
@@ -695,12 +757,37 @@ class TourPlanner(
         fixedEndPointId: String?,
         returnTo: GeoPoint,
         routingContext: RoutingProviderContext,
-    ): List<PilgrimagePoint> = optimizer.orderByRoad(start, stops, endPolicy, fixedEndPointId, returnTo) { locations ->
-        val matrix = roadMatrixProvider(mode, locations, objective, routingContext)
-        when (objective) {
-            RouteObjective.FASTEST -> matrix.durations
-            RouteObjective.SHORTEST -> matrix.distances
+    ): List<PilgrimagePoint> {
+        if (routingContext.provider.isDomestic) {
+            return optimizer.approximateGlobalOrder(start, stops, endPolicy, fixedEndPointId, returnTo)
         }
+        return optimizer.orderByRoad(start, stops, endPolicy, fixedEndPointId, returnTo) { locations ->
+            val matrix = roadMatrixProvider(mode, locations, objective, routingContext)
+            when (objective) {
+                RouteObjective.FASTEST -> matrix.durations
+                RouteObjective.SHORTEST -> matrix.distances
+            }
+        }
+    }
+
+    private suspend fun orderedRoad(
+        start: GeoPoint,
+        stops: List<PilgrimagePoint>,
+        mode: TravelMode,
+        objective: RouteObjective,
+        endPolicy: EndPolicy,
+        returnTo: GeoPoint,
+        context: RoutingProviderContext,
+        automatic: Boolean,
+        combineCoincident: Boolean = false,
+    ): OrderedRoad {
+        val coordinates = listOf(start) + stops.map { it.coordinate } +
+            if (endPolicy == EndPolicy.RETURN_TO_START) listOf(returnTo) else emptyList()
+        suspend fun directions(path: List<GeoPoint>) =
+            roadDirections(mode, path, context, combineCoincident || context.provider.isDomestic)
+        val initial = OrderedRoad(stops, coordinates, directions(coordinates))
+        if (!automatic || !context.provider.isDomestic) return initial
+        return initial.improveDomesticOrder(objective, endPolicy == EndPolicy.FIXED, ::directions)
     }
 
     private suspend fun roadDirections(
@@ -724,7 +811,7 @@ class TourPlanner(
         val segments = TourRequestBatcher.routeBatches(locations).flatMap { batch ->
             roadDirectionsProvider(mode, batch, routingContext).segments
         }
-        if (segments.any { !routingContext.accepts(it.provider, it.coordinateSystem) }) {
+        if (segments.size != locations.size - 1 || segments.any { !routingContext.accepts(it.provider, it.coordinateSystem) }) {
             throw ApiException.InvalidResponse(
                 IllegalStateException("Route segments mix providers or coordinate systems"),
             )
@@ -900,7 +987,7 @@ class TourPlanner(
         provider: () -> T,
     ): T {
         require(routingContext == RoutingProviderContext.GOOGLE) {
-            "$operation provider does not support explicit AMap dispatch"
+            "$operation provider does not support explicit regional dispatch"
         }
         return provider()
     }
@@ -940,7 +1027,7 @@ class TourPlanner(
         val destinations = orderedPoints.map(PilgrimagePoint::coordinate) +
             if (plan.endPolicy == EndPolicy.RETURN_TO_START) listOf(returnDestination) else emptyList()
         val resolved = resolveRoutingCoordinates(plan.mode, start, destinations)
-        require(resolved.provider == plan.mapProvider) {
+        require(resolved.provider == plan.mapProvider.currentProvider) {
             "Map provider no longer matches the current journey"
         }
     }
@@ -954,13 +1041,13 @@ private fun ResolvedJourneyProvider.routingContext(): RoutingProviderContext = R
 
 private fun TourPlan.routingContext(): RoutingProviderContext {
     require(coordinateSystem == CoordinateSystem.WGS84) { "Tour routes must be WGS-84" }
-    return RoutingProviderContext(mapProvider)
+    return RoutingProviderContext(mapProvider.currentProvider)
 }
 
-/** The official domestic client may return a Baidu leg. Other providers stay as requested. */
+/** Never reuse an old mainland leg when rebuilding a new SDK route. */
 private fun RoutingProviderContext.accepts(provider: MapProvider, coordinateSystem: CoordinateSystem): Boolean =
     coordinateSystem == responseCoordinateSystem &&
-        (provider == this.provider || (this.provider == MapProvider.AMAP && provider == MapProvider.BAIDU))
+        provider == this.provider
 
 /** Whole seconds only: Transitous takes the microseconds of an Android clock for another day. */
 private val transitDepartureTimeFormatter = DateTimeFormatterBuilder()
@@ -1029,6 +1116,32 @@ private data class BuiltTransitItinerary(
      */
     fun lacksExpectedRide(): Boolean =
         legs.none { it.mode == TravelMode.TRANSIT } && segments.any { !it.isShortWalk() }
+
+    /** Walks and dwell advance the clock. A dated departure before that clock is unreachable. */
+    fun verifiedUntil(
+        start: OffsetDateTime,
+        stops: List<PilgrimagePoint>,
+        request: TransitPlanRequest,
+        count: Int = segments.size,
+    ): OffsetDateTime? {
+        var at = start
+        for (index in 0 until count) {
+            for (leg in segments[index]) {
+                if (leg.mode != TravelMode.TRANSIT) {
+                    at = at.plusSeconds(leg.durationSeconds.roundToLong())
+                    continue
+                }
+                val ride = leg.transit ?: return null
+                val departure = ride.departureTime?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() } ?: return null
+                val arrival = ride.arrivalTime?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() } ?: return null
+                if (departure.isBefore(at) || !arrival.isAfter(departure)) return null
+                at = arrival
+            }
+            val id = stops.getOrNull(index)?.id ?: continue
+            at = at.plusMinutes((request.schedule?.stay(id, request.dwellMinutes) ?: request.dwellMinutes).toLong())
+        }
+        return at
+    }
 
     fun estimatedDurationSeconds(finalDwellMinutes: Int = 0): Double =
         Duration.between(

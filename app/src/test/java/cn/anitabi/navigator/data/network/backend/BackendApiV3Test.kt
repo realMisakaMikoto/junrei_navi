@@ -70,21 +70,21 @@ class BackendApiV3Test {
     }
 
     @Test
-    fun `v3 AMap route arrives in WGS84 with matching provider and version metadata`() = runBlocking {
+    fun `v3 Google route arrives in WGS84 with matching provider and version metadata`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(
-                """{"distanceMeters":1000,"durationSeconds":600,"legs":[{"distanceMeters":1000,"durationSeconds":600,"encodedPolyline":"_p~iF~ps|U_ulLnnqC"}],"provider":"AMAP","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}""",
+                """{"distanceMeters":1000,"durationSeconds":600,"legs":[{"distanceMeters":1000,"durationSeconds":600,"encodedPolyline":"_p~iF~ps|U_ulLnnqC"}],"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}""",
             ),
         )
 
         val response = api.route(
             mode = TravelMode.DRIVE,
             locations = points(),
-            expectedProvider = MapProvider.AMAP,
+            expectedProvider = MapProvider.GOOGLE,
             expectedCoordinateSystem = CoordinateSystem.WGS84,
         )
 
-        assertEquals(MapProvider.AMAP, response.provider)
+        assertEquals(MapProvider.GOOGLE, response.provider)
         assertEquals(CoordinateSystem.WGS84, response.coordinateSystem)
         assertEquals(REGION_VERSION, response.regionDataVersion)
         assertEquals("/v3/route", server.takeRequest().requestUrl?.encodedPath)
@@ -181,7 +181,7 @@ class BackendApiV3Test {
                 expectedCoordinateSystem = CoordinateSystem.WGS84,
             )
         }
-        for (provider in MapProvider.entries) {
+        for (provider in listOf(MapProvider.GOOGLE, MapProvider.TRANSITOUS)) {
             assertMissingEndpoint("/v3/route") {
                 api.route(
                     mode = TravelMode.WALK,
@@ -303,8 +303,8 @@ class BackendApiV3Test {
     fun `nothing else than a trip within Japan may change its provider`() {
         val requests = listOf(
             Triple(TravelMode.TRANSIT, MapProvider.GOOGLE, "TRANSITOUS"),
-            Triple(TravelMode.TRANSIT, MapProvider.AMAP, "GOOGLE"),
-            Triple(TravelMode.WALK, MapProvider.AMAP, "GOOGLE"),
+            Triple(TravelMode.TRANSIT, MapProvider.GOOGLE, "BAIDU"),
+            Triple(TravelMode.WALK, MapProvider.GOOGLE, "BAIDU"),
         )
         requests.forEach { (mode, expected, answered) ->
             server.enqueue(MockResponse().setBody(routeBody(provider = answered)))

@@ -69,7 +69,7 @@ class QuotaMessageTest {
             "你在 Google 控制台设的每日上限用完了，最晚第二天下午恢复",
             message(ApiException.QuotaExhausted(MapProvider.GOOGLE)),
         )
-        assertEquals("高德 Key 的免费次数用完了，恢复时间请看高德控制台", message(ApiException.QuotaExhausted(MapProvider.AMAP)))
+        assertEquals("国内路线暂时不可用，请稍后重试", message(ApiException.QuotaExhausted(MapProvider.AMAP)))
         assertEquals(
             "这台手机今天查日本公交的次数用完了，明天 09:00 恢复",
             message(ApiException.QuotaExhausted(MapProvider.TRANSITOUS, QuotaStop.OWN_COUNT)),

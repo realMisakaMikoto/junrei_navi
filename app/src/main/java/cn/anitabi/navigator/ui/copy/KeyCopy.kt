@@ -19,15 +19,15 @@ object KeyCopy {
 
     /** The label above the three ways to have routes looked up. */
     const val CHOICE = "查询方式"
-    const val INTRO = "选了哪一种就只用哪一种，查不到时不会换成别的"
+    const val INTRO = "以下选择只影响境外路线。国内路线由手机直接向百度地图查询，查不到时不会自动更换服务"
     const val OFFICIAL = "官方服务器"
     const val OFFICIAL_USE = "不用填写，查询次数由大家共用"
     const val OWN_KEYS = "自己的 Key"
-    const val OWN_KEYS_USE = "日本公交直连 Transitous，无需 Key。高德和 Google 路线需各自的 Key"
+    const val OWN_KEYS_USE = "日本公交直连 Transitous，无需 Key。Google 路线用你自己的 Key"
     const val OWN_SERVER = "自己的服务器"
     const val OWN_SERVER_USE = "向你或朋友搭建的服务器查询"
     const val PRIVACY = "Key 加密后只存在这台手机，只会发给它所属的服务"
-    const val SERVER_PRIVACY = "连接码加密后只存在这台手机，路线的地点会发给这台服务器"
+    const val SERVER_PRIVACY = "连接码加密后只存在这台手机，境外路线的地点会发给这台服务器"
     const val TRANSITOUS = "Transitous"
     const val TRANSITOUS_USE = "日本的公交，不用填 Key"
 
@@ -69,12 +69,10 @@ object KeyCopy {
 
     /** Google itself refused. Its day ends at midnight in California, in the afternoon of East Asia. */
     const val QUOTA_GOOGLE = "你在 Google 控制台设的每日上限用完了，最晚第二天下午恢复"
-    const val QUOTA_AMAP = "高德 Key 的免费次数用完了，恢复时间请看高德控制台"
     const val NOT_COUNTED = "没能记下查询次数，所以没有查询，请清理存储空间后再试"
 
     fun name(service: KeyService): String = when (service) {
         KeyService.GOOGLE -> "Google"
-        KeyService.AMAP -> "高德"
         KeyService.MAPBOX -> "Mapbox"
         KeyService.OWN_SERVER -> OWN_SERVER
     }
@@ -101,12 +99,11 @@ object KeyCopy {
     /** Latin names keep a space from the Chinese words before them. */
     private fun inSentence(service: KeyService): String = when (service) {
         KeyService.GOOGLE, KeyService.MAPBOX -> " ${name(service)}"
-        KeyService.AMAP, KeyService.OWN_SERVER -> name(service)
+        KeyService.OWN_SERVER -> name(service)
     }
 
     fun use(service: KeyService): String = when (service) {
         KeyService.GOOGLE -> "中国大陆以外的路线，日本的公交除外"
-        KeyService.AMAP -> "中国大陆的路线"
         KeyService.MAPBOX -> "可以不填，不填就用应用自带的地图；要填的话，用 pk. 开头的公开令牌"
         KeyService.OWN_SERVER -> SERVER_PRIVACY
     }
@@ -128,17 +125,12 @@ object KeyCopy {
 
     private fun keyRejected(service: KeyService, problem: KeyProblem): String = when (problem) {
         KeyProblem.INVALID -> "${name(service)} Key 不对或已作废，请重新粘贴"
-        KeyProblem.SIGNATURE -> "${name(service)} Key 开了数字签名，请在控制台关掉"
-        KeyProblem.WRONG_KIND -> "这把${inSentence(service)} Key 的类型不对，请重新添加一把，选“Web服务”，不要选“Web端(JS API)”"
         KeyProblem.NOT_ENABLED -> when (service) {
             KeyService.GOOGLE -> "这把 Google Key 还不能用 Routes API，请在控制台开通，并检查 Key 的 API 限制"
             KeyService.MAPBOX -> "这个令牌打不开地图，请在 Mapbox 勾选 styles:read 和 fonts:read，并去掉 URL 限制"
             else -> "这把${inSentence(service)} Key 没有这项服务的权限，请在控制台检查"
         }
-        KeyProblem.RESTRICTED -> when (service) {
-            KeyService.AMAP -> "高德 Key 设了 IP 白名单，请在控制台清空"
-            else -> "${name(service)} Key 限制了来源，请在控制台把应用限制改成“无”"
-        }
+        KeyProblem.RESTRICTED -> "${name(service)} Key 限制了来源，请检查应用限制"
         KeyProblem.BILLING -> "${name(service)} 项目还没有开通结算，请在控制台开通"
     }
 
@@ -152,12 +144,12 @@ object KeyCopy {
 
     /** What the test of a server says: which routes it can plan and which it has no key for. */
     fun serverWorks(offers: Set<MapProvider>): String {
-        // Baidu is queried on the phone only when using the official service.
-        val ownServerProviders = MapProvider.entries.filterNot { it == MapProvider.BAIDU }
+        // The server is never used for domestic routes.
+        val ownServerProviders = listOf(MapProvider.GOOGLE, MapProvider.TRANSITOUS)
         val (on, off) = ownServerProviders.partition(offers::contains).toList().map { part -> part.joinToString("、") { name(it) } }
         return when {
             off.isEmpty() -> "连上了，$on 都能用"
-            on.isEmpty() -> "连上了，但服务器上还没有填任何 Key"
+            on.isEmpty() -> "连上了，但没有开通境外路线"
             else -> "连上了，能用：$on；没开通：$off"
         }
     }
@@ -194,8 +186,7 @@ private fun quotaMessage(failure: ApiException.QuotaExhausted, resets: QuotaRese
     failure.provider == MapProvider.TRANSITOUS -> KeyCopy.transitousDayUsed(resets.day)
     failure.stop == QuotaStop.OWN_COUNT -> KeyCopy.googleMonthUsed(resets.googleMonth)
     failure.provider == MapProvider.GOOGLE -> KeyCopy.QUOTA_GOOGLE
-    failure.provider == MapProvider.BAIDU -> KeyCopy.QUOTA_AMAP
-    else -> KeyCopy.QUOTA_AMAP
+    else -> "国内路线暂时不可用，请稍后重试"
 }
 
 /** What the test of a key says when it did not pass. */

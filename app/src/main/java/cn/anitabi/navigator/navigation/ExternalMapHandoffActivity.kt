@@ -71,6 +71,10 @@ class ExternalMapHandoffActivity : ComponentActivity() {
                 SystemBars(LocalAppColors.current.isDark)
                 val state by conversation.state.collectAsStateWithLifecycle()
                 LaunchedEffect(state) { follow(state) }
+                (state as? HandoffUiState.Choose)?.let { asking ->
+                    HideFloatingWindow()
+                    SelectMap(asking.target, asking.attempt, ::finish, conversation::choose)
+                }
                 HandoffPage(
                     state = state,
                     onConfirm = conversation::confirm,
@@ -92,7 +96,7 @@ class ExternalMapHandoffActivity : ComponentActivity() {
     private fun follow(state: HandoffUiState) {
         when (state) {
             is HandoffUiState.Open -> {
-                if (openInExternalMap(this, state.app, state.url)) finish() else conversation.fail(ExternalMapCopy.failed(state.app))
+                if (launchChoice(state.target, state.choice)) finish() else conversation.mapMissing()
             }
             is HandoffUiState.Done -> if (state.isTripOver) finishInApp(conversation.tourId) else finish()
             else -> Unit
@@ -180,7 +184,7 @@ internal fun HandoffPage(
             onDismiss = onOpenApp,
             onClose = onClose,
         )
-        is HandoffUiState.Open, is HandoffUiState.Done -> Unit
+        is HandoffUiState.Choose, is HandoffUiState.Open, is HandoffUiState.Done -> Unit
     }
 }
 

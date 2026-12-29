@@ -98,6 +98,10 @@ class TransitPresentationInstrumentedTest {
         verifyTimelineSource(MapProvider.TRANSITOUS, NavigationCopy.SOURCE_TRANSITOUS, AppAppearance.LIGHT)
 
     @Test
+    fun baiduIsNamedAsTheSourceOfItsTimeline() =
+        verifyTimelineSource(MapProvider.BAIDU, NavigationCopy.SOURCE_BAIDU, AppAppearance.DARK)
+
+    @Test
     fun amapIsNamedAsTheSourceOfItsTimeline() =
         verifyTimelineSource(MapProvider.AMAP, NavigationCopy.SOURCE_AMAP, AppAppearance.DARK)
 

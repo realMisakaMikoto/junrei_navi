@@ -208,7 +208,7 @@ fun MapHomeRoute(
             actions = actions,
         )
     }
-    AmapLocationConsentPrompt()
+    BaiduLocationConsentPrompt()
     locateHelp?.let { help ->
         LocateHelpPrompt(
             help,

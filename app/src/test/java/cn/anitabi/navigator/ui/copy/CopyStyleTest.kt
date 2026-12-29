@@ -132,7 +132,6 @@ class CopyStyleTest {
             "externalPreview$app" to ExternalMapCopy.preview(app),
             "externalOpenIn$app" to ExternalMapCopy.openIn(app),
             "externalPlannedBy$app" to ExternalMapCopy.plannedBy(app),
-            "externalFailed$app" to ExternalMapCopy.failed(app),
             "externalHeading$app" to ExternalMapCopy.heading("海港站", app),
         )
     } + mapOf(
@@ -228,9 +227,9 @@ class CopyStyleTest {
 
     @Test
     fun theServerTestReadsNaturally() {
-        assertEquals("连上了，Google、高德、Transitous 都能用", KeyCopy.serverWorks(MapProvider.entries.toSet()))
-        assertEquals("连上了，能用：高德；没开通：Google、Transitous", KeyCopy.serverWorks(setOf(MapProvider.AMAP)))
-        assertEquals("连上了，能用：高德；没开通：Google、Transitous", KeyCopy.serverWorks(setOf(MapProvider.AMAP, MapProvider.BAIDU)))
+        assertEquals("连上了，Google、Transitous 都能用", KeyCopy.serverWorks(MapProvider.entries.toSet()))
+        assertEquals("连上了，但没有开通境外路线", KeyCopy.serverWorks(setOf(MapProvider.AMAP)))
+        assertEquals("连上了，但没有开通境外路线", KeyCopy.serverWorks(setOf(MapProvider.AMAP, MapProvider.BAIDU)))
         assertEquals("百度地图", KeyCopy.name(MapProvider.BAIDU))
         for ((key, text) in routeService()) {
             assertTrue("$key has a space before a mark: $text", !Regex(" [，；：、]").containsMatchIn(text))

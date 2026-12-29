@@ -56,7 +56,7 @@ class ExternalTripTextTest {
 
         assertEquals("目标 · 一号", text.title)
         assertEquals("第 1/3 段 · 1.2 公里", text.summary)
-        assertEquals("路线由 Google 地图规划", text.status)
+        assertEquals("路线由外部地图规划", text.status)
         assertEquals("1/3", text.ball)
         assertEquals(ExternalMapCopy.OPEN_LEG, text.step)
     }
@@ -81,7 +81,7 @@ class ExternalTripTextTest {
         }
         assertEquals(
             "one who never came near is still on the way",
-            "前往 一号，路线由 Google 地图规划",
+            "前往 一号，路线由外部地图规划",
             externalTripInstruction(plan(), progress(NavigationState.NAVIGATING), targetDistanceMeters = 380.0),
         )
     }
@@ -130,7 +130,7 @@ class ExternalTripTextTest {
     fun `the way back is named after where the trip started`() {
         val back = progress(NavigationState.NAVIGATING).copy(legIndex = 2)
 
-        assertEquals("前往 出发时的位置，路线由 Google 地图规划", externalTripInstruction(plan(), back, targetDistanceMeters = null))
+        assertEquals("前往 出发时的位置，路线由外部地图规划", externalTripInstruction(plan(), back, targetDistanceMeters = null))
         assertEquals(ExternalMapCopy.PAUSED, externalTripInstruction(plan(), back.copy(isPaused = true), targetDistanceMeters = null))
     }
 

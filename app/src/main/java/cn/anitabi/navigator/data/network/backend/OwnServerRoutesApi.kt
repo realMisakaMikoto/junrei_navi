@@ -3,6 +3,7 @@ package cn.anitabi.navigator.data.network.backend
 import cn.anitabi.navigator.core.model.CoordinateSystem
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.isDomestic
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTravelMode
@@ -73,12 +74,12 @@ class OwnServerRoutesApi(
         }
         return buildSet {
             if (providers.google == BackendProviderStatus.ENABLED) add(MapProvider.GOOGLE)
-            if (providers.amap == BackendProviderStatus.ENABLED) add(MapProvider.AMAP)
             if (providers.transitous == BackendProviderStatus.ENABLED) add(MapProvider.TRANSITOUS)
         }
     }
 
     private suspend fun <T> ask(provider: MapProvider?, question: suspend (BackendApi) -> T): T {
+        if (provider?.isDomestic == true) throw ApiException.InvalidArgument()
         // The first look at the stored code decrypts it, which is too slow for the main thread.
         val api = withContext(Dispatchers.IO) { connected() }
         return try {

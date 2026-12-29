@@ -60,31 +60,12 @@ object ExternalMapCopy {
     const val NO_ANSWER = "没有收到结果，请返回应用查看"
     const val NO_TRIP = "没有正在进行的外部地图行程"
 
-    fun name(app: ExternalMapApp) = when (app) {
-        ExternalMapApp.GOOGLE_MAPS -> PreviewCopy.GOOGLE_MAPS
-        ExternalMapApp.AMAP -> PreviewCopy.AMAP
-    }
-
-    fun preview(app: ExternalMapApp) = when (app) {
-        ExternalMapApp.GOOGLE_MAPS -> "会按这个顺序逐段打开 Google 地图，时间和距离请在那里看"
-        ExternalMapApp.AMAP -> "会按这个顺序逐段打开高德地图，时间和距离请在那里看"
-    }
-
-    fun openIn(app: ExternalMapApp) = when (app) {
-        ExternalMapApp.GOOGLE_MAPS -> "在 Google 地图打开"
-        ExternalMapApp.AMAP -> "在高德地图打开"
-    }
-
-    fun plannedBy(app: ExternalMapApp) = when (app) {
-        ExternalMapApp.GOOGLE_MAPS -> "路线由 Google 地图规划"
-        ExternalMapApp.AMAP -> "路线由高德地图规划"
-    }
-
-    fun failed(app: ExternalMapApp) = when (app) {
-        ExternalMapApp.GOOGLE_MAPS -> "没能打开 Google 地图，也没有可用的浏览器"
-        ExternalMapApp.AMAP -> "没能打开高德地图，请先安装高德地图"
-    }
-
+    // Old trip markers name a former provider. The actual app is chosen at launch.
+    @Suppress("UNUSED_PARAMETER")
+    fun name(app: ExternalMapApp) = "外部地图"
+    fun preview(app: ExternalMapApp) = "会按这个顺序逐段打开${name(app)}，时间和距离请在那里看"
+    fun openIn(app: ExternalMapApp) = "用${name(app)}打开"
+    fun plannedBy(app: ExternalMapApp) = "路线由${name(app)}规划"
     fun heading(target: String, app: ExternalMapApp) = "前往 $target，${plannedBy(app)}"
     fun arriving(target: String) = "快到 $target 了，到达后请确认"
     fun wasNear(target: String) = "刚才到过 $target 附近，去过了请确认到达"

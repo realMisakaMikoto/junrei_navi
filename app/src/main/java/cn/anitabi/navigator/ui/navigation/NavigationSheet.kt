@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import cn.anitabi.navigator.ui.planner.nextMapTarget
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -228,7 +229,23 @@ private fun NavigationBody(
     val isGuided = isGuided(state)
     CardNews(plan, state, if (isBannerCovered) navigationBanner(plan, state) else null)
     if (isGuided && kind != NavigationKind.TRANSIT) cn.anitabi.navigator.ui.journal.NavigationDayTools(plan, state)
-    if (state.offersExternalMap) ExternalMapAction(actions.onUseExternalMap)
+    if (state.offersExternalMap) {
+        val target = plan.nextMapTarget(state.progress?.completedPointIds.orEmpty())
+        val opening = remember(plan.id, target) { androidx.compose.runtime.mutableStateOf(false) }
+        if (state.isRunning) {
+            OutlineButton(
+                cn.anitabi.navigator.ui.copy.CommonCopy.RETRY, actions.onRefreshTransit,
+                Modifier.fillMaxWidth().padding(top = Space.m), enabled = !state.isRerouting,
+            )
+        }
+        if (target != null) {
+            ExternalMapAction({ opening.value = true })
+            if (opening.value) cn.anitabi.navigator.navigation.OpenMap(target) { opening.value = false }
+        }
+        if (!state.isRunning && plan.orderedPoints.size > 1) {
+            cn.anitabi.navigator.ui.design.TextAction("按行程逐段导航", actions.onUseExternalMap, Modifier.fillMaxWidth())
+        }
+    }
     if (kind == NavigationKind.ROAD && isGuided && !hasArrivalAtHand(plan, state)) {
         OutlineButton(
             NavigationCopy.I_ARRIVED,

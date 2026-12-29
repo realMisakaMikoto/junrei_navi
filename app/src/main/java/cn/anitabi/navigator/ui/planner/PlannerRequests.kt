@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.planner
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.isDomestic
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TransitTimeMode
 import cn.anitabi.navigator.core.routing.RoadPlanRequest
@@ -65,12 +66,12 @@ internal fun PlannerUiState.transitRequest(anime: Anime, start: GeoPoint, clock:
 }
 
 /**
- * The settings as they are shown and asked for. AMap plans transit in mainland China and knows
- * neither a time of arrival nor a choice of vehicles, so a trip there leaves now, by whatever runs.
+ * The Android SDK accepts neither arrival constraints nor vehicle filters. An explicit
+ * departure anchors local time estimates only.
  * What the user chose for places elsewhere stays in the draft and holds again once they are back.
  */
 internal fun PlannerUiState.withinTransitLimits(): PlannerUiState =
-    if (transitProvider != MapProvider.AMAP) this else copy(
+    if (transitProvider?.isDomestic != true) this else copy(
         transitTimeMode = if (transitTimeMode == TransitTimeMode.ARRIVE_BY) TransitTimeMode.NOW else transitTimeMode,
         transitTravelModes = emptySet(),
     )

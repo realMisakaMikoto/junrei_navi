@@ -17,8 +17,8 @@ import org.junit.Test
 
 /** Synthetic regions and positions on virtual time. */
 @OptIn(ExperimentalCoroutinesApi::class)
-class AmapLocationGateTest {
-    private val mainland = AmapGateInput(
+class BaiduLocationGateTest {
+    private val mainland = BaiduGateInput(
         keyConfigured = true,
         hasLocationPermission = true,
         consent = true,
@@ -27,36 +27,36 @@ class AmapLocationGateTest {
     )
 
     @Test fun runsInMainlandChinaAfterConsent() {
-        assertEquals(AmapGateDecision.RUN, decideAmapLocation(mainland))
+        assertEquals(BaiduGateDecision.RUN, decideBaiduLocation(mainland))
     }
 
     @Test fun asksOnceWhenTheUserWasNeverAsked() {
-        assertEquals(AmapGateDecision.ASK, decideAmapLocation(mainland.copy(consent = null)))
+        assertEquals(BaiduGateDecision.ASK, decideBaiduLocation(mainland.copy(consent = null)))
     }
 
     @Test fun staysOffAfterTheUserSaidNo() {
-        assertEquals(AmapGateDecision.OFF, decideAmapLocation(mainland.copy(consent = false)))
+        assertEquals(BaiduGateDecision.OFF, decideBaiduLocation(mainland.copy(consent = false)))
     }
 
     @Test fun staysOffWithoutTheKeyOrThePermission() {
-        assertEquals(AmapGateDecision.OFF, decideAmapLocation(mainland.copy(keyConfigured = false)))
-        assertEquals(AmapGateDecision.OFF, decideAmapLocation(mainland.copy(hasLocationPermission = false)))
+        assertEquals(BaiduGateDecision.OFF, decideBaiduLocation(mainland.copy(keyConfigured = false)))
+        assertEquals(BaiduGateDecision.OFF, decideBaiduLocation(mainland.copy(hasLocationPermission = false)))
     }
 
     @Test fun staysOffOutsideMainlandChinaWhateverTheNetworkSays() {
         listOf(TerritoryRegion.JAPAN, TerritoryRegion.HONG_KONG_SAR, TerritoryRegion.MACAO_SAR, TerritoryRegion.CHINA_TAIWAN)
-            .forEach { region -> assertEquals(AmapGateDecision.OFF, decideAmapLocation(mainland.copy(region = region))) }
+            .forEach { region -> assertEquals(BaiduGateDecision.OFF, decideBaiduLocation(mainland.copy(region = region))) }
     }
 
     @Test fun theNetworkCountryStandsInUntilThePlaceIsKnown() {
-        assertEquals(AmapGateDecision.RUN, decideAmapLocation(mainland.copy(region = null, networkCountryIso = "CN")))
-        assertEquals(AmapGateDecision.OFF, decideAmapLocation(mainland.copy(region = null, networkCountryIso = "jp")))
-        assertEquals(AmapGateDecision.OFF, decideAmapLocation(mainland.copy(region = null, networkCountryIso = null)))
+        assertEquals(BaiduGateDecision.RUN, decideBaiduLocation(mainland.copy(region = null, networkCountryIso = "CN")))
+        assertEquals(BaiduGateDecision.OFF, decideBaiduLocation(mainland.copy(region = null, networkCountryIso = "jp")))
+        assertEquals(BaiduGateDecision.OFF, decideBaiduLocation(mainland.copy(region = null, networkCountryIso = null)))
     }
 
-    private class Store(var answer: Boolean? = null, var hasRoom: Boolean = true) : AmapLocationConsentStore {
-        override fun amapLocationConsent(): Boolean? = answer
-        override fun setAmapLocationConsent(agreed: Boolean): Boolean {
+    private class Store(var answer: Boolean? = null, var hasRoom: Boolean = true) : BaiduLocationConsentStore {
+        override fun baiduLocationConsent(): Boolean? = answer
+        override fun setBaiduLocationConsent(agreed: Boolean): Boolean {
             if (hasRoom) answer = agreed
             return hasRoom
         }
@@ -71,10 +71,10 @@ class AmapLocationGateTest {
 
     private class Fixture(scope: TestScope, store: Store, region: TerritoryRegion?) {
         val always = Engine()
-        val amap = Engine()
+        val baidu = Engine()
         var withdrawn = 0
-        val tracker = LiveLocationTracker(listOf(always), amap, scope.backgroundScope, { scope.testScheduler.currentTime })
-        val controller = AmapLocationController(
+        val tracker = LiveLocationTracker(listOf(always), baidu, scope.backgroundScope, { scope.testScheduler.currentTime })
+        val controller = BaiduLocationController(
             tracker = tracker,
             store = store,
             keyConfigured = true,
@@ -95,9 +95,9 @@ class AmapLocationGateTest {
         fixture.locate()
         advanceTimeBy(2_001)
         assertTrue(fixture.controller.consentNeeded.value)
-        assertFalse(fixture.amap.running)
+        assertFalse(fixture.baidu.running)
         fixture.controller.answer(true)
-        assertTrue(fixture.amap.running)
+        assertTrue(fixture.baidu.running)
         assertFalse(fixture.controller.consentNeeded.value)
     }
 
@@ -107,23 +107,23 @@ class AmapLocationGateTest {
         fixture.locate()
         advanceTimeBy(120_000)
         assertFalse(fixture.controller.consentNeeded.value)
-        assertFalse(fixture.amap.running)
+        assertFalse(fixture.baidu.running)
     }
 
-    @Test fun takingConsentBackStopsAmapAtOnce() = runTest {
+    @Test fun takingConsentBackStopsBaiduAtOnce() = runTest {
         val fixture = Fixture(this, Store(answer = true), TerritoryRegion.MAINLAND_CHINA)
         fixture.tracker.acquire("map")
         fixture.locate()
         advanceTimeBy(2_001)
-        assertTrue(fixture.amap.running)
+        assertTrue(fixture.baidu.running)
         fixture.controller.answer(false)
-        assertFalse(fixture.amap.running)
+        assertFalse(fixture.baidu.running)
         assertEquals(1, fixture.withdrawn)
         advanceTimeBy(120_000)
-        assertFalse(fixture.amap.running)
+        assertFalse(fixture.baidu.running)
     }
 
-    @Test fun aNoStopsAmapEvenWhenThePhoneCouldNotKeepIt() = runTest {
+    @Test fun aNoStopsBaiduEvenWhenThePhoneCouldNotKeepIt() = runTest {
         val fixture = Fixture(this, Store(answer = true, hasRoom = false), TerritoryRegion.MAINLAND_CHINA)
         fixture.tracker.acquire("map")
         fixture.locate()
@@ -132,7 +132,7 @@ class AmapLocationGateTest {
         assertEquals(false, fixture.controller.consent())
         assertEquals(1, fixture.withdrawn)
         advanceTimeBy(120_000)
-        assertFalse(fixture.amap.running)
+        assertFalse(fixture.baidu.running)
         assertFalse("It is not asked for again either", fixture.controller.consentNeeded.value)
     }
 
@@ -144,7 +144,7 @@ class AmapLocationGateTest {
         assertFalse(fixture.controller.change(true))
         assertEquals("What goes on is what the switch shows", false, fixture.controller.consent())
         advanceTimeBy(120_000)
-        assertFalse(fixture.amap.running)
+        assertFalse(fixture.baidu.running)
     }
 
     @Test fun anAnswerThePhoneCouldNotKeepIsNotAskedForAgainWhileTheAppRuns() = listOf(true, false).forEach { agreed ->
@@ -157,7 +157,7 @@ class AmapLocationGateTest {
             fixture.controller.answer(agreed)
             advanceTimeBy(120_000)
             assertFalse(fixture.controller.consentNeeded.value)
-            assertEquals(agreed, fixture.amap.running)
+            assertEquals(agreed, fixture.baidu.running)
             assertEquals(agreed, fixture.controller.consent())
         }
     }
@@ -169,16 +169,16 @@ class AmapLocationGateTest {
         fixture.locate()
         advanceTimeBy(2_001)
         fixture.controller.answer(true)
-        assertTrue(fixture.amap.running)
+        assertTrue(fixture.baidu.running)
 
         store.hasRoom = true
         assertTrue(fixture.controller.change(false))
         advanceTimeBy(120_000)
-        assertFalse(fixture.amap.running)
+        assertFalse(fixture.baidu.running)
         assertEquals(false, fixture.controller.consent())
     }
 
-    @Test fun amapStopsWhenNothingWatchesThePosition() = runTest {
+    @Test fun baiduStopsWhenNothingWatchesThePosition() = runTest {
         val fixture = Fixture(this, Store(answer = true), TerritoryRegion.MAINLAND_CHINA)
         fixture.tracker.acquire("map")
         fixture.locate()
@@ -186,6 +186,26 @@ class AmapLocationGateTest {
         fixture.tracker.release("map")
         advanceTimeBy(LiveLocationTracker.LINGER_MILLIS + 1)
         runCurrent()
-        assertFalse(fixture.amap.running)
+        assertFalse(fixture.baidu.running)
+    }
+
+    @Test fun networkTimeWithoutAnEpochUsesTheMainlandServerClock() {
+        val now = java.time.Instant.parse("2026-12-29T12:04:05Z").toEpochMilli()
+        val time = baiduFixTime(-1L, "2026-12-29 20:04:05")
+        assertEquals(now, time)
+        assertEquals(8_910L, baiduSampleElapsed(requireNotNull(time), now + 1_090L, 10_000L))
+        assertEquals(null, baiduSampleElapsed(time, now + 11_856L, 20_000L))
+        assertEquals(null, baiduFixTime(0L, "2026-02-30 12:00:00"))
+        assertEquals(now, baiduFixTime(now, "2026-12-29 21:04:05"))
+    }
+
+    @Test fun sdkTimestampRejectsLateFutureAndMissingSamples() {
+        val now = 1_800_000_000_000L
+        assertEquals(now, baiduFixTime(now / 1000, null))
+        assertEquals(now, baiduFixTime(now, null))
+        assertEquals(null, baiduFixTime(0, "unknown"))
+        assertEquals(5_000L, baiduSampleElapsed(now - 10_000, now, 15_000))
+        assertEquals(null, baiduSampleElapsed(now - 10_001, now, 15_000))
+        assertEquals(null, baiduSampleElapsed(now + 1, now, 15_000))
     }
 }

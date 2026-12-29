@@ -9,22 +9,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.AnitabiApplication
+import cn.anitabi.navigator.ui.baidu.BaiduConsentDetails
 import cn.anitabi.navigator.ui.copy.SettingsCopy
 import cn.anitabi.navigator.ui.design.DialogAction
 import cn.anitabi.navigator.ui.design.InkDialog
 
-internal const val AMAP_LOCATION_CONSENT_TAG = "amap-location-consent"
+internal const val BAIDU_LOCATION_CONSENT_TAG = "baidu-location-consent"
 
 /**
- * Asks once, the first time the user is found in mainland China, whether AMap may locate them.
- * AMap gets the position and the Wi-Fi and cell surroundings, so nothing is sent before a yes.
+ * Asks once, the first time the user is found in mainland China, whether Baidu may locate them.
+ * Baidu gets the position and the Wi-Fi and cell surroundings, so nothing is sent before a yes.
  */
 @Composable
-internal fun AmapLocationConsentPrompt() {
+internal fun BaiduLocationConsentPrompt() {
     val context = LocalContext.current.applicationContext
-    val controller = remember(context) { (context as? AnitabiApplication)?.container?.liveLocation?.amap } ?: return
+    val controller = remember(context) { (context as? AnitabiApplication)?.container?.liveLocation?.baidu } ?: return
     val needed by controller.consentNeeded.collectAsStateWithLifecycle()
-    if (needed) AmapLocationQuestion(controller::answer)
+    if (needed) BaiduLocationQuestion(controller::answer)
 }
 
 /**
@@ -32,12 +33,12 @@ internal fun AmapLocationConsentPrompt() {
  * kept, so a tap beside it is none. Back counts as no; the switch in settings changes it later.
  */
 @Composable
-internal fun AmapLocationQuestion(onAnswer: (Boolean) -> Unit) = InkDialog(
+internal fun BaiduLocationQuestion(onAnswer: (Boolean) -> Unit) = InkDialog(
     onDismissRequest = { onAnswer(false) },
-    title = { Text(SettingsCopy.AMAP_LOCATION_TITLE) },
-    text = { Text(SettingsCopy.AMAP_LOCATION_BODY) },
-    confirmButton = { DialogAction(SettingsCopy.AMAP_LOCATION_AGREE, { onAnswer(true) }, primary = true) },
-    dismissButton = { DialogAction(SettingsCopy.AMAP_LOCATION_DECLINE, { onAnswer(false) }) },
-    modifier = Modifier.testTag(AMAP_LOCATION_CONSENT_TAG),
+    title = { Text(SettingsCopy.BAIDU_LOCATION_TITLE) },
+    text = { BaiduConsentDetails(SettingsCopy.BAIDU_LOCATION_BODY) },
+    confirmButton = { DialogAction(SettingsCopy.BAIDU_LOCATION_AGREE, { onAnswer(true) }, primary = true) },
+    dismissButton = { DialogAction(SettingsCopy.BAIDU_LOCATION_DECLINE, { onAnswer(false) }) },
+    modifier = Modifier.testTag(BAIDU_LOCATION_CONSENT_TAG),
     dismissOnClickOutside = false,
 )

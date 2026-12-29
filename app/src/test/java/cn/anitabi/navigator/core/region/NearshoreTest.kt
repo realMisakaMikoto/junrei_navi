@@ -81,7 +81,7 @@ class NearshoreTest {
             mode = TravelMode.TRANSIT,
             classify = classifier::classify,
         )
-        assertEquals(MapProvider.AMAP, xiamenTrip.provider)
+        assertEquals(MapProvider.BAIDU, xiamenTrip.provider)
         assertEquals("Everest, Nepal", TerritoryRegion.OTHER, classifier.classify(GeoPoint(27.988121, 86.924975)))
         assertEquals("Yalu", TerritoryRegion.OTHER, classifier.classify(GeoPoint(40.197718, 124.531258)))
         assertEquals("off Macao", TerritoryRegion.OTHER, classifier.classify(GeoPoint(22.170007, 113.547659)))

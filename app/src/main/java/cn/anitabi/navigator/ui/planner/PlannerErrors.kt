@@ -63,13 +63,18 @@ internal fun PlannerRouteError(
     val message = state.errorMessage ?: return
     val problem = state.problem
     var showDetails by rememberSaveable(state.unavailableRouteSegment) { mutableStateOf(false) }
+    val offer = state.externalMapPlan
+    var choosing by androidx.compose.runtime.remember(offer) { mutableStateOf(false) }
+    val target = offer?.nextMapTarget(state.completedPointIds)
+    if (choosing && target != null) cn.anitabi.navigator.navigation.OpenMap(target) { choosing = false }
     PlannerErrorCard(
         message = message,
         unavailableRouteSegment = state.unavailableRouteSegment,
         onShowDetails = { showDetails = true },
         modifier = modifier,
         title = problem.title(),
-        onUseExternalMap = onUseExternalMap.takeIf { state.externalMapPlan != null },
+        onUseExternalMap = if (target != null) ({ choosing = true }) else null,
+        onFollowStops = onUseExternalMap.takeIf { offer != null && offer.legs.size > 1 },
         settingsLabel = problem.settingsLabel(),
         onOpenSettings = { onOpenSettings(problem) },
     )
@@ -108,6 +113,7 @@ internal fun PlannerErrorCard(
     modifier: Modifier = Modifier,
     title: String = PlannerCopy.FAILED,
     onUseExternalMap: (() -> Unit)? = null,
+    onFollowStops: (() -> Unit)? = null,
     settingsLabel: String? = null,
     onOpenSettings: () -> Unit = {},
 ) {
@@ -141,6 +147,7 @@ internal fun PlannerErrorCard(
             Text(message, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
             settingsLabel?.let { OutlineButton(it, onOpenSettings, Modifier.fillMaxWidth().padding(top = Space.m)) }
             onUseExternalMap?.let { ExternalMapAction(it) }
+            onFollowStops?.let { TextAction("按行程逐段导航", it, Modifier.fillMaxWidth()) }
         }
     }
 }

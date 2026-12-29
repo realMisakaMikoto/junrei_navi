@@ -334,7 +334,8 @@ class FakeLedger implements QuotaLedger, UpstreamUsageLedger {
     return { healthy: true, billingEnabled: true };
   }
 
-  reserveAmap(_reservations: readonly UpstreamReservation[]): void {}
+  amapReservations = 0;
+  reserveAmap(_reservations: readonly UpstreamReservation[]): void { this.amapReservations++; }
 
   amapHealth() {
     return { healthy: true, configured: true, billingEnabled: true };
@@ -361,11 +362,14 @@ class FakeGoogle implements RoutesProvider {
 }
 
 class FakeAmap implements AmapRoutesProvider {
+  calls = 0;
   async matrix(_request: MatrixRequest) {
+    this.calls++;
     return { elements: [] };
   }
 
   async route(_request: RouteRequest): Promise<NormalizedRoute> {
+    this.calls++;
     return shapedRoute(gcjPolyline());
   }
 
@@ -403,14 +407,21 @@ class FakeTransitous implements TransitousRoutesProvider {
   }
 }
 
-function createV3App(options: { transitous?: boolean; transitousHasRide?: boolean } = {}) {
+function createV3App(options: {
+  transitous?: boolean;
+  transitousHasRide?: boolean;
+  nowMillis?: () => number;
+  domesticRoutesEndMillis?: number;
+  amap?: boolean;
+} = {}) {
+  const amap = new FakeAmap();
   const ledger = new FakeLedger();
   const google = new FakeGoogle();
   const transitous = new FakeTransitous(options.transitousHasRide ?? true);
   const v2Routing = new V2RoutingService({
     regions: syntheticRegionClassifier(),
     google,
-    amap: new FakeAmap(),
+    ...(options.amap === false ? {} : { amap }),
     googleQuota: ledger,
     upstreamQuota: ledger,
   });
@@ -429,21 +440,104 @@ function createV3App(options: { transitous?: boolean; transitousHasRide?: boolea
     }),
     logger: { write: () => undefined },
     allowInsecureForTests: true,
-    nowMillis: () => Date.parse("2026-08-10T00:00:00Z"),
+    nowMillis: options.nowMillis ?? (() => Date.parse("2026-08-10T00:00:00Z")),
+    ...(options.domesticRoutesEndMillis === undefined ? {} : { domesticRoutesEndMillis: options.domesticRoutesEndMillis }),
     v2: {
       routing: v2Routing,
       minimumAppVersion: "0.2.5",
       v1SunsetAt: "2026-08-20T00:00:00.000Z",
       googleAvailable: true,
-      amapAvailable: true,
+      amapAvailable: options.amap !== false,
     },
     v3: {
       routing: v3Routing,
       clientSources: { baiduPlaces: false, baiduRoutes: true, chelaile: false },
       minimumAppVersion: "0.4.0",
       googleAvailable: true,
-      amapAvailable: true,
+      amapAvailable: options.amap !== false,
     },
   });
-  return { app, ledger, google, transitous };
+  return { app, ledger, google, transitous, amap };
 }
+
+test("all five official domestic endpoints stop at the deadline before quota, upstream or walk fallback", async () => {
+  const end = Date.parse("2026-08-10T00:00:00Z");
+  let now = end - 1;
+  const options = { domesticRoutesEndMillis: end, nowMillis: () => now };
+  const fixture = createV3App(options);
+  const route = { mode: "WALK", locations: [CHINA_A, CHINA_B] };
+  const matrix = { mode: "WALK", coordinates: [CHINA_A, CHINA_B], objective: "FASTEST" };
+  const requests = [
+    v3Request("/v2/route", route, "0.2.5"),
+    v3Request("/v2/matrix", matrix, "0.2.5"),
+    v3Request("/v2/navigation/reserve", { origin: CHINA_A, destinations: [CHINA_B] }, "0.2.5"),
+    withWalkFallback(v3Request("/v3/route", { ...route, mode: "TRANSIT" }), "1"),
+    v3Request("/v3/matrix", matrix),
+  ];
+  try {
+    for (const request of requests) {
+      const result = await fixture.app.inject(request);
+      assert.equal(result.statusCode, 200, request.url + " " + result.body);
+    }
+    const counts = [fixture.ledger.amapReservations, fixture.amap.calls];
+    assert.ok(counts.every((count) => count > 0));
+    const before = (await fixture.app.inject({ method: "GET", url: "/v3/policy" })).json();
+    assert.equal(before.providers.amap, "enabled");
+    assert.equal(before.clientSources.baiduRoutes, true);
+    for (now of [end, end + 1, end + 24 * 60 * 60 * 1000]) {
+      for (const request of requests) {
+        const result = await fixture.app.inject(request);
+        assert.equal(result.statusCode, 426, request.url);
+        assert.equal(result.json().error.code, "CLIENT_UPGRADE_REQUIRED");
+      }
+    }
+    assert.deepEqual([fixture.ledger.amapReservations, fixture.amap.calls], counts);
+    assert.equal(fixture.ledger.reservations.length, 0);
+    assert.equal(fixture.google.routeCalls, 0);
+    const mixed = await fixture.app.inject(v3Request("/v3/route", { mode: "WALK", locations: [CHINA_A, OTHER_A] }));
+    assert.equal(mixed.json().error.code, "MIXED_MAP_PROVIDERS");
+    const policy = (await fixture.app.inject({ method: "GET", url: "/v3/policy" })).json();
+    assert.deepEqual(policy.providers, { ...before.providers, amap: "disabled" });
+    assert.deepEqual(policy.clientSources, { ...before.clientSources, baiduRoutes: false });
+    assert.equal(policy.minimumAppVersion, before.minimumAppVersion);
+  } finally {
+    await fixture.app.close();
+  }
+
+  // After a restart even a server without AMap secrets keeps all other services healthy.
+  const restarted = createV3App({ ...options, amap: false });
+  try {
+    for (const request of requests) assert.equal((await restarted.app.inject(request)).statusCode, 426);
+    for (const version of ["v2", "v3"]) {
+      const health = await restarted.app.inject({ method: "GET", url: "/" + version + "/health" });
+      assert.equal(health.statusCode, 200);
+      assert.equal(health.json().amap, "retired");
+      const policy = await restarted.app.inject({ method: "GET", url: "/" + version + "/policy" });
+      assert.equal(policy.json().providers.amap, "disabled");
+      const road = await restarted.app.inject(v3Request("/" + version + "/route", { mode: "WALK", locations: [OTHER_A, OTHER_B] }));
+      assert.equal(road.json().provider, "GOOGLE");
+    }
+    const rail = await restarted.app.inject(v3Request("/v3/route", { mode: "TRANSIT", locations: [JAPAN_A, JAPAN_B] }));
+    assert.equal(rail.json().provider, "TRANSITOUS");
+    assert.equal(restarted.ledger.amapReservations, 0);
+    assert.equal(restarted.amap.calls, 0);
+  } finally {
+    await restarted.app.close();
+  }
+});
+
+test("the clock never hides a missing provider during transition or a broken overseas provider afterwards", async () => {
+  const end = 123456789;
+  const options = { domesticRoutesEndMillis: end, amap: false };
+  for (const now of [end - 1, end]) {
+    const fixture = createV3App({ ...options, nowMillis: () => now, transitous: now < end });
+    try {
+      const health = await fixture.app.inject({ method: "GET", url: "/v3/health" });
+      assert.equal(health.statusCode, 503);
+      assert.equal(health.json().amap, now === end ? "retired" : "unavailable");
+      assert.equal(health.json().transitous, now === end ? "unavailable" : "ok");
+    } finally {
+      await fixture.app.close();
+    }
+  }
+});

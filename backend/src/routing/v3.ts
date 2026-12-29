@@ -92,6 +92,10 @@ export class V3RoutingService {
     return provider;
   }
 
+  matrixProviderFor(request: MatrixRequest): "GOOGLE" | "AMAP" {
+    return this.dependencies.v2.providerFor(request.coordinates, request.mode);
+  }
+
   async matrix(request: MatrixRequest, caller: RoutingCaller = {}): Promise<V3MatrixResponse> {
     try {
       // A matrix carries no geometry, so only the declared coordinate system changes.

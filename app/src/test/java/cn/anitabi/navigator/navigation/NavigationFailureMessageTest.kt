@@ -38,7 +38,7 @@ class NavigationFailureMessageTest {
         listOf(
             ApiException.QuotaExhausted(),
             ApiException.QuotaExhausted(MapProvider.GOOGLE),
-            ApiException.KeyMissing(KeyService.AMAP),
+            ApiException.KeyMissing(KeyService.GOOGLE),
             ApiException.KeyRejected(KeyService.GOOGLE, KeyProblem.INVALID),
             ApiException.OwnServer(OwnServerProblem.UNREACHABLE, MapProvider.GOOGLE),
         ).forEach { failure ->

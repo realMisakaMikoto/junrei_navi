@@ -11,17 +11,12 @@ import android.os.Bundle
 import android.os.Process
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import cn.anitabi.navigator.BuildConfig
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.mapProvider
 import cn.anitabi.navigator.core.region.FailClosedTerritoryClassifier
-import cn.anitabi.navigator.security.AppSettingsStore
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewModel
 import cn.anitabi.navigator.ui.discovery.viewportIsCurrent
-import cn.anitabi.navigator.ui.map.AmapPrivacyGate
-import cn.anitabi.navigator.ui.map.OfficialAmapCoordinateConverter
-import cn.anitabi.navigator.ui.map.isAmapNativeMapLibraryAvailable
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -80,17 +75,10 @@ class DiscoveryMeasurementProvider : ContentProvider() {
         val layout = transport.layout(provider, size, application.json)
         val center = GeoPoint(layout.centerLatitude, layout.centerLongitude)
         val classifier = FailClosedTerritoryClassifier.load { application.assets.open(it) }
-        check(classifier.classify(center)?.mapProvider == provider) { "Fixture anchor does not belong to the requested provider" }
-        val camera = if (provider == MapProvider.AMAP) {
-            val settings = application.getSharedPreferences(settingsName, Context.MODE_PRIVATE)
-            check(settings.getInt("amap_privacy_consent_version", 0) == AppSettingsStore.AMAP_PRIVACY_CONSENT_VERSION)
-            check(BuildConfig.AMAP_API_KEY_CONFIGURED && isAmapNativeMapLibraryAvailable(application))
-            withContext(Dispatchers.Main) {
-                val gate = AmapPrivacyGate(application, BuildConfig.AMAP_API_KEY_CONFIGURED)
-                check(gate.prepareIfAllowed(true)) { "Existing AMap privacy authorization could not be prepared" }
-                OfficialAmapCoordinateConverter(application).convert(center).let { GeoPoint(it.latitude, it.longitude) }
-            }
-        } else center
+        // Historical fixtures still label the mainland AMAP. MapLibre uses the unshifted anchor everywhere.
+        val expected = if (provider == MapProvider.AMAP) MapProvider.BAIDU else provider
+        check(classifier.classify(center)?.mapProvider == expected) { "Fixture anchor does not belong to the requested provider" }
+        val camera = center
         val config = MeasurementConfig(provider = provider, size = size, data = data, images = images,
             layout = layout, certificateSha256 = transport.certificateSha256,
             cameraLatitude = camera.latitude, cameraLongitude = camera.longitude)

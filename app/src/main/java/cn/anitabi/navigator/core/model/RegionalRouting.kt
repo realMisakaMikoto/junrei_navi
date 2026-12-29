@@ -19,6 +19,7 @@ enum class TerritoryRegion {
 @Serializable
 enum class MapProvider {
     GOOGLE,
+    /** Read-only compatibility with saved tours planned before the SDK migration. */
     AMAP,
 
     /** Baidu road and transit legs, including ones saved before direct queries were introduced. */
@@ -28,7 +29,7 @@ enum class MapProvider {
     TRANSITOUS,
 }
 
-/** AMap's GCJ-02 shapes are converted as they arrive, so the rest of the app only ever sees WGS-84. */
+/** Every provider adapter supplies WGS-84. */
 @Serializable
 enum class CoordinateSystem {
     WGS84,
@@ -37,7 +38,7 @@ enum class CoordinateSystem {
 val TerritoryRegion.mapProvider: MapProvider
     get() = when (this) {
         TerritoryRegion.MAINLAND_CHINA,
-        TerritoryRegion.CHINA_OFFICIAL_MAP_ONLY -> MapProvider.AMAP
+        TerritoryRegion.CHINA_OFFICIAL_MAP_ONLY -> MapProvider.BAIDU
         TerritoryRegion.HONG_KONG_SAR,
         TerritoryRegion.MACAO_SAR,
         TerritoryRegion.CHINA_TAIWAN,
@@ -54,7 +55,7 @@ fun TourPlan.acceptsLegProvider(leg: TourLeg): Boolean = mapProvider.acceptsLegP
 
 /**
  * Whether a leg planned by [provider] in [mode] may belong to a trip expected from this provider.
- * Baidu is only ever a leg source for a mainland trip whose provider remains AMap.
+ * Old AMap tours may also contain Baidu legs. New Baidu plans accept only Baidu legs.
  */
 internal fun MapProvider.acceptsLegProvider(provider: MapProvider, mode: TravelMode): Boolean =
     provider == this ||
@@ -62,3 +63,8 @@ internal fun MapProvider.acceptsLegProvider(provider: MapProvider, mode: TravelM
         (this == MapProvider.TRANSITOUS && provider == MapProvider.GOOGLE && mode in PUBLIC_TRANSPORT_MODES)
 
 private val PUBLIC_TRANSPORT_MODES = setOf(TravelMode.TRANSIT, TravelMode.WALK)
+
+/** AMAP is only valid in stored plans, never as a new route destination. */
+internal val MapProvider.isDomestic: Boolean get() = this == MapProvider.BAIDU || this == MapProvider.AMAP
+
+internal val MapProvider.currentProvider: MapProvider get() = if (this == MapProvider.AMAP) MapProvider.BAIDU else this

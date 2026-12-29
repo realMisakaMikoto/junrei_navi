@@ -14,10 +14,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -36,156 +33,36 @@ class BackendApiBaiduTest {
     }
 
     @Test
-    fun `the official server only supplies AMap for domestic routes`() = runBlocking {
-        val api = api()
-        for (mode in TravelMode.entries) {
-            val answered = MapProvider.AMAP
-            server.enqueue(MockResponse().setBody(routeBody(answered.name)))
-            val response = api.route(
-                mode = mode,
-                locations = POINTS,
-                departureTime = null,
-                expectedProvider = MapProvider.AMAP,
-                expectedCoordinateSystem = CoordinateSystem.WGS84,
-            )
-
-            assertEquals(answered, response.provider)
-            with(server.takeRequest()) {
-                assertEquals("/v3/route", path)
-                assertNull(getHeader("X-Anitabi-Baidu"))
-                assertNull(getHeader(BackendApi.PROVIDER_HEADER))
-                assertNull(getHeader(BackendApi.GOOGLE_TRANSIT_HEADER))
-            }
-        }
-    }
-
-    @Test
-    fun `the matrix never asks for Baidu and accepts only AMap for an AMap request`() = runBlocking {
-        val api = api()
-        server.enqueue(MockResponse().setBody(matrixBody("AMAP")))
-        val matrix = api.matrix(
-            mode = TravelMode.WALK,
-            coordinates = POINTS,
-            objective = RouteObjective.FASTEST,
-            expectedProvider = MapProvider.AMAP,
-            expectedCoordinateSystem = CoordinateSystem.WGS84,
-        )
-        assertEquals(MapProvider.AMAP, matrix.provider)
-        assertNull(server.takeRequest().getHeader("X-Anitabi-Baidu"))
-
-        server.enqueue(MockResponse().setBody(matrixBody("BAIDU")))
-        assertThrows(ApiException.InvalidResponse::class.java) {
-            runBlocking {
-                api.matrix(
-                    mode = TravelMode.WALK,
-                    coordinates = POINTS,
-                    objective = RouteObjective.FASTEST,
-                    expectedProvider = MapProvider.AMAP,
-                    expectedCoordinateSystem = CoordinateSystem.WGS84,
-                )
-            }
-        }
-        assertNull(server.takeRequest().getHeader("X-Anitabi-Baidu"))
-    }
-
-    @Test
-    fun `the server may only supply an AMap walk when requested`() = runBlocking {
-        val api = api()
-        val answered = "AMAP"
-        server.enqueue(MockResponse().setBody(routeBody(answered, servedMode = "WALK")))
-        val response = api.route(
-            mode = TravelMode.TRANSIT,
-            locations = POINTS,
-            departureTime = null,
-            expectedProvider = MapProvider.AMAP,
-            expectedCoordinateSystem = CoordinateSystem.WGS84,
-            walkFallbackProvider = MapProvider.AMAP,
-        )
-
-        assertEquals(MapProvider.valueOf(answered), response.provider)
-        assertTrue(response.walkFallback)
-        with(server.takeRequest()) {
-            assertNull(getHeader("X-Anitabi-Baidu"))
-            assertEquals("1", getHeader(BackendApi.WALK_FALLBACK_HEADER))
-            assertNull(getHeader(BackendApi.PROVIDER_HEADER))
-        }
-    }
-
-    @Test
-    fun `other providers including server Baidu are rejected`() {
-        val api = api()
-        val refused = listOf(
-            Triple(TravelMode.WALK, MapProvider.GOOGLE, "BAIDU"),
-            Triple(TravelMode.TRANSIT, MapProvider.TRANSITOUS, "BAIDU"),
-            Triple(TravelMode.TRANSIT, MapProvider.GOOGLE, "BAIDU"),
-            Triple(TravelMode.DRIVE, MapProvider.AMAP, "GOOGLE"),
-            Triple(TravelMode.BIKE, MapProvider.AMAP, "BAIDU"),
-            Triple(TravelMode.TRANSIT, MapProvider.AMAP, "BAIDU"),
-            Triple(TravelMode.WALK, MapProvider.BAIDU, "AMAP"),
-        )
-        for ((mode, expected, answered) in refused) {
-            server.enqueue(MockResponse().setBody(routeBody(answered)))
-            assertThrows("$mode from $expected was answered by $answered", ApiException.InvalidResponse::class.java) {
-                runBlocking {
-                    api.route(
-                        mode = mode,
-                        locations = POINTS,
-                        departureTime = null,
-                        expectedProvider = expected,
-                        expectedCoordinateSystem = CoordinateSystem.WGS84,
-                    )
+    fun `neither a legacy nor a new domestic route or matrix may reach any server`() {
+        for (declared in listOf(false, true)) {
+            val client = api(declared)
+            for (provider in listOf(MapProvider.AMAP, MapProvider.BAIDU)) {
+                for (mode in TravelMode.entries) {
+                    assertThrows(ApiException.InvalidArgument::class.java) {
+                        runBlocking {
+                            client.route(mode, POINTS, expectedProvider = provider, expectedCoordinateSystem = CoordinateSystem.WGS84)
+                        }
+                    }
+                    if (mode != TravelMode.TRANSIT) {
+                        assertThrows(ApiException.InvalidArgument::class.java) {
+                            runBlocking { client.matrix(mode, POINTS, RouteObjective.FASTEST, null, provider, CoordinateSystem.WGS84) }
+                        }
+                    }
                 }
             }
-            val baiduHeader = server.takeRequest().getHeader("X-Anitabi-Baidu")
-            assertNull(baiduHeader)
         }
-
-        server.enqueue(MockResponse().setBody(routeBody("GOOGLE")))
-        val google = runBlocking {
-            api.route(
-                mode = TravelMode.WALK,
-                locations = POINTS,
-                departureTime = null,
-                expectedProvider = MapProvider.GOOGLE,
-                expectedCoordinateSystem = CoordinateSystem.WGS84,
-            )
-        }
-        assertEquals(MapProvider.GOOGLE, google.provider)
-        assertNull(server.takeRequest().getHeader("X-Anitabi-Baidu"))
+        assertEquals(0, server.requestCount)
     }
 
     @Test
-    fun `a user's own server keeps the provider header and is never offered Baidu`() = runBlocking {
-        val ownServer = api(declaresProvider = true)
-        server.enqueue(MockResponse().setBody(routeBody("AMAP")))
-        val old = ownServer.route(
-            mode = TravelMode.DRIVE,
-            locations = POINTS,
-            departureTime = null,
-            expectedProvider = MapProvider.AMAP,
-            expectedCoordinateSystem = CoordinateSystem.WGS84,
-        )
-        assertEquals(MapProvider.AMAP, old.provider)
-        with(server.takeRequest()) {
-            assertNull(getHeader("X-Anitabi-Baidu"))
-            assertEquals("AMAP", getHeader(BackendApi.PROVIDER_HEADER))
-        }
-
-        server.enqueue(MockResponse().setBody(routeBody("BAIDU")))
-        assertThrows(ApiException.InvalidResponse::class.java) {
-            runBlocking {
-                ownServer.route(
-                    mode = TravelMode.DRIVE,
-                    locations = POINTS,
-                    departureTime = null,
-                    expectedProvider = MapProvider.AMAP,
-                    expectedCoordinateSystem = CoordinateSystem.WGS84,
-                )
+    fun `a foreign route rejects a mainland answer`() {
+        for (provider in listOf("AMAP", "BAIDU")) {
+            server.enqueue(MockResponse().setBody(routeBody(provider)))
+            assertThrows(ApiException.InvalidResponse::class.java) {
+                runBlocking {
+                    api().route(TravelMode.WALK, POINTS, expectedProvider = MapProvider.GOOGLE, expectedCoordinateSystem = CoordinateSystem.WGS84)
+                }
             }
-        }
-        with(server.takeRequest()) {
-            assertNull(getHeader("X-Anitabi-Baidu"))
-            assertEquals("AMAP", getHeader(BackendApi.PROVIDER_HEADER))
         }
     }
 
@@ -203,9 +80,6 @@ class BackendApiBaiduTest {
         return """{"distanceMeters":500,"durationSeconds":400,"legs":[],"provider":"$provider",""" +
             """"coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"$served}"""
     }
-
-    private fun matrixBody(provider: String): String =
-        """{"elements":[],"provider":"$provider","coordinateSystem":"WGS84","regionDataVersion":"$REGION_VERSION"}"""
 
     private companion object {
         const val REGION_VERSION = "TEST_ONLY-region-v1"

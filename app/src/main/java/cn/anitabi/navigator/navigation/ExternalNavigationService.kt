@@ -337,28 +337,26 @@ class ExternalNavigationService : Service() {
         }
         val isPossible = if (request.mode == HandoffMode.OPEN) next.progress.state in GUIDED_STATES else next != current.state
         if (!isPossible) throw TripRefusedException(ExternalMapCopy.NOT_NOW)
-        commit(next)
         if (request.mode == HandoffMode.ARRIVE || next.progress.isOver) {
+            commit(next)
             reply.done(isTripOver = next.progress.isOver)
-        } else {
-            reply.open(requireNotNull(current.plan.externalMap), legUrl(current.plan, next.progress))
+            return
         }
+        val leg = current.plan.legs[next.progress.legIndex]
+        val target = MapTarget(externalTripTarget(current.plan, next.progress), leg.to, leg.mode)
+        // First return a preview. Cancellation, copying or a missing package must not advance the trip.
+        if (request.approvedTarget == null) {
+            reply.open(target, current.progress.legIndex)
+            return
+        }
+        if (request.approvedTarget != target) throw TripRefusedException(ExternalMapCopy.CHANGED)
+        commit(next)
+        reply.open(target, next.progress.legIndex)
     }
 
     /** The last stay may run out while a question is open. What was asked for has then happened by itself. */
     private suspend fun isAlreadyOver(tourId: String?): Boolean =
         tourId != null && trip?.plan?.id != tourId && repository.get(tourId)?.progress?.isOver == true
-
-    private fun legUrl(plan: TourPlan, progress: NavigationProgress): String {
-        val leg = plan.legs[progress.legIndex]
-        return externalMapUrl(
-            app = requireNotNull(plan.externalMap),
-            mode = leg.mode,
-            destination = leg.to,
-            destinationName = externalTripTarget(plan, progress),
-            sourceApplication = packageName,
-        )
-    }
 
     /** Saves [next] before anything shows it, so the window never offers a step that was not kept. */
     private suspend fun commit(next: ExternalTripState) {

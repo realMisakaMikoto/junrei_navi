@@ -207,10 +207,10 @@ class BackendApiTest {
                 }
             }
         }
-        assertEquals(MapProvider.AMAP, refused(MapProvider.AMAP, walk = MapProvider.AMAP).asked)
+        assertEquals(MapProvider.GOOGLE, refused(MapProvider.GOOGLE, walk = MapProvider.GOOGLE).asked)
         assertEquals(MapProvider.TRANSITOUS, refused(MapProvider.TRANSITOUS, walk = null).asked)
         assertNull("Google may have refused the walk", refused(MapProvider.TRANSITOUS, walk = MapProvider.GOOGLE).asked)
-        assertNull("It is not the user's own allowance", refused(MapProvider.AMAP, walk = MapProvider.AMAP).provider)
+        assertNull("It is not the user's own allowance", refused(MapProvider.GOOGLE, walk = MapProvider.GOOGLE).provider)
 
         server.enqueue(refusal)
         val matrix = assertThrows(ApiException.QuotaExhausted::class.java) {

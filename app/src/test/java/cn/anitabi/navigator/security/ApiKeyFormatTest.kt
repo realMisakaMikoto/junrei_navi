@@ -19,7 +19,7 @@ class ApiKeyFormatTest {
             "", "   ", "short", "two words here please", "https://example.org/?key=1", "不是密钥".repeat(5), "a".repeat(513),
         )
         for (wrong in wrongs) {
-            assertEquals(wrong, PastedKey.Refused(KeyFormatProblem.NOT_A_KEY), parsePastedKey(KeyService.AMAP, wrong))
+            assertEquals(wrong, PastedKey.Refused(KeyFormatProblem.NOT_A_KEY), parsePastedKey(KeyService.GOOGLE, wrong))
         }
     }
 
@@ -34,9 +34,9 @@ class ApiKeyFormatTest {
         val keys = mapOf(
             KeyService.MAPBOX to listOf("pk.$text", "sk.$text", "tk.$text"),
             KeyService.GOOGLE to listOf("AIza$text"),
-            KeyService.AMAP to listOf("0123456789abcdef0123456789abcdef"),
+            null to listOf("0123456789abcdef0123456789abcdef"),
         )
-        for (service in listOf(KeyService.GOOGLE, KeyService.AMAP)) for ((owner, samples) in keys) for (key in samples) {
+        for (service in listOf(KeyService.GOOGLE)) for ((owner, samples) in keys) for (key in samples) {
             val expected = if (owner == service) PastedKey.Usable(ApiKey(key)) else PastedKey.Refused(KeyFormatProblem.OTHER_SERVICE)
             assertEquals("$owner as $service", expected, parsePastedKey(service, key))
         }
@@ -45,7 +45,7 @@ class ApiKeyFormatTest {
     @Test
     fun `a key printed by accident shows nothing of itself`() {
         val key = ApiKey(text)
-        assertFalse("$key ${mapOf(KeyService.AMAP to key)} ${PastedKey.Usable(key)}".contains(text.takeLast(4)))
+        assertFalse("$key ${mapOf(KeyService.GOOGLE to key)} ${PastedKey.Usable(key)}".contains(text.takeLast(4)))
         assertEquals("0000", key.tail)
     }
 }

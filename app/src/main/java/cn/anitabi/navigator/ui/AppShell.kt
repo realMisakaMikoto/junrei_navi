@@ -282,11 +282,14 @@ fun AppShell(
             )
         }
         composable(AppRoutes.SETTINGS) {
-            val amap = container.liveLocation.amap
-            var amapAgreed by remember(amap) { mutableStateOf(amap.consent() == true) }
+            val routeAgreed by container.baiduRouteConsent.agreed.collectAsStateWithLifecycle()
+            val baidu = container.liveLocation.baidu
+            var baiduAgreed by remember(baidu) { mutableStateOf(baidu.consent() == true) }
             SettingsScreen(
-                amapLocationEnabled = amapAgreed.takeIf { amap.available },
-                onAmapLocationChange = { agreed -> amap.change(agreed).also { amapAgreed = amap.consent() == true } },
+                baiduRouteEnabled = (routeAgreed == true).takeIf { baidu.available },
+                onBaiduRouteChange = container.baiduRouteConsent::change,
+                baiduLocationEnabled = baiduAgreed.takeIf { baidu.available },
+                onBaiduLocationChange = { agreed -> baidu.change(agreed).also { baiduAgreed = baidu.consent() == true } },
                 onBack = { controller.leave(AppRoutes.SETTINGS) }, telemetryConsentController = container.telemetryConsentController,
                 appearance = appearance, onAppearanceChange = onAppearanceChange,
                 imageMarkersEnabled = imagesEnabled, onImageMarkersEnabledChange = onImagesEnabledChange,

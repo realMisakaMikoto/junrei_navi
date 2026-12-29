@@ -188,7 +188,7 @@ private fun rememberPlatformLocationCheck(): suspend () -> LocationCheckReport {
     val context = LocalContext.current.applicationContext
     return remember(context) {
         {
-            // Both at once: the system providers take up to twenty seconds, AMap up to ten.
+            // Both at once: the system providers take up to twenty seconds, Baidu up to ten.
             coroutineScope {
                 val live = (context as? AnitabiApplication)?.container?.liveLocation
                 // Read first: the check itself makes the sources answer once more.

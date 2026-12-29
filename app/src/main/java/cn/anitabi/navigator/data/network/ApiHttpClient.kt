@@ -177,12 +177,6 @@ enum class KeyProblem {
     /** Unknown, mistyped, expired or deleted. */
     INVALID,
 
-    /** The key asks for signed requests, which need a second secret that this app does not take. */
-    SIGNATURE,
-
-    /** Made for another kind of client, such as an Android SDK key used for web requests. */
-    WRONG_KIND,
-
     /** The service this app uses is switched off for the key or its project. */
     NOT_ENABLED,
 
@@ -252,6 +246,7 @@ sealed class ApiException(message: String, cause: Throwable? = null) : Exception
 
     /** The service knows the key and refuses it. [problem] says what its owner can change. */
     class KeyRejected(val service: KeyService, val problem: KeyProblem) : ApiException("$service refused the key: $problem")
+    internal class BaiduUnavailable(val reason: cn.anitabi.navigator.data.network.baidu.BaiduProblem) : ApiException("Baidu routing unavailable")
     class UpstreamUnavailable : ApiException("The routing provider is unavailable")
     class BackendUnavailable : ApiException("The routing backend is unavailable")
 

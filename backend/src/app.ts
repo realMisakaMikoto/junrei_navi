@@ -54,6 +54,7 @@ export type AppDependencies = Readonly<{
   logger: SafeLogger;
   allowInsecureForTests?: boolean;
   nowMillis?: () => number;
+  domesticRoutesEndMillis?: number;
   /**
    * Turns the anonymous uid of a caller into the opaque key its daily Google quota is counted under.
    * Without it there is no per-device cap.
@@ -103,9 +104,10 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
       google: v2?.googleAvailable === true && databaseHealth.healthy && databaseHealth.billingEnabled
         ? "ok"
         : "unavailable",
-      amap: v2?.amapAvailable === true && v2.routing?.amapEnabled === true ? "ok" : "unavailable",
+      amap: domesticRoutesRetired(dependencies) ? "retired" :
+        v2?.amapAvailable === true && v2.routing?.amapEnabled === true ? "ok" : "unavailable",
     } as const;
-    const available = Object.values(health).every((value) => value === "ok");
+    const available = Object.values(health).every((value) => value === "ok" || value === "retired");
     return reply.status(available ? 200 : 503).send(health);
   });
 
@@ -123,7 +125,7 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
         google: v2.googleAvailable && databaseHealth.healthy && databaseHealth.billingEnabled
           ? "enabled"
           : "disabled",
-        amap: v2.amapAvailable && routing.amapEnabled ? "enabled" : "disabled",
+        amap: !domesticRoutesRetired(dependencies) && v2.amapAvailable && routing.amapEnabled ? "enabled" : "disabled",
       },
     };
     return reply.send(policy);
@@ -159,7 +161,11 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
   app.post<{ Body: MatrixRequest }>(
     "/v2/matrix",
     { schema: { body: matrixBodySchema } },
-    async (request) => requireV2Routing(dependencies).matrix(request.body, callerOf(request)),
+    async (request) => {
+      const routing = requireV2Routing(dependencies);
+      rejectRetiredDomestic(dependencies, () => routing.providerFor(request.body.coordinates, request.body.mode));
+      return routing.matrix(request.body, callerOf(request));
+    },
   );
 
   app.post<{ Body: RouteRequest }>(
@@ -171,6 +177,7 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
       }
       const routing = requireV2Routing(dependencies);
       const selection = routingPreview(request.body.locations, request.body.mode, routing);
+      rejectRetiredDomestic(dependencies, () => selection);
       if (selection === "GOOGLE") {
         validateTransitTimeWindow(request.body, dependencies.nowMillis?.() ?? Date.now());
       }
@@ -181,7 +188,11 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
   app.post<{ Body: V2NavigationReservationRequest }>(
     "/v2/navigation/reserve",
     { schema: { body: v2NavigationReservationBodySchema } },
-    async (request) => requireV2Routing(dependencies).reserveNavigation(request.body, callerOf(request)),
+    async (request) => {
+      const routing = requireV2Routing(dependencies);
+      rejectRetiredDomestic(dependencies, () => routing.providerFor([request.body.origin, ...request.body.destinations]));
+      return routing.reserveNavigation(request.body, callerOf(request));
+    },
   );
 
   app.post<{ Body: NavigationReservationRequest }>(
@@ -207,6 +218,18 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
 }
 
 const LEGACY_UNBOUNDED_REMAINING_TODAY = 2_147_483_647;
+
+function domesticRoutesRetired(dependencies: AppDependencies): boolean {
+  const end = dependencies.domesticRoutesEndMillis;
+  return end !== undefined && (dependencies.nowMillis?.() ?? Date.now()) >= end;
+}
+
+/** Only the official HTTP surface retires. Classification still rejects mixed or unresolved trips. */
+function rejectRetiredDomestic(dependencies: AppDependencies, provider: () => string): void {
+  if (domesticRoutesRetired(dependencies) && provider() === "AMAP") {
+    throw new ApiError("CLIENT_UPGRADE_REQUIRED");
+  }
+}
 
 function v1Expired(dependencies: AppDependencies): boolean {
   const sunset = dependencies.v2?.v1SunsetAt;
@@ -294,15 +317,16 @@ function registerV3Routes(
 ): void {
   app.get("/v3/health", async (_request, reply) => {
     const databaseHealth = dependencies.quota.health();
-    const providers = v3ProviderStates(dependencies);
+    const retired = domesticRoutesRetired(dependencies);
+    const providers = v3ProviderStates(dependencies, retired);
     const health = {
       database: databaseHealth.healthy ? "ok" : "unavailable",
       regionData: dependencies.v3?.routing === undefined ? "unavailable" : "ok",
       google: providers.google === "enabled" ? "ok" : "unavailable",
-      amap: providers.amap === "enabled" ? "ok" : "unavailable",
+      amap: retired ? "retired" : providers.amap === "enabled" ? "ok" : "unavailable",
       transitous: providers.transitous === "enabled" ? "ok" : "unavailable",
     } as const;
-    const available = Object.values(health).every((value) => value === "ok");
+    const available = Object.values(health).every((value) => value === "ok" || value === "retired");
     return reply.status(available ? 200 : 503).send(health);
   });
 
@@ -310,12 +334,16 @@ function registerV3Routes(
     const v3 = dependencies.v3;
     const routing = v3?.routing;
     if (v3 === undefined || routing === undefined) throw new ApiError("BACKEND_UNAVAILABLE");
+    const retired = domesticRoutesRetired(dependencies);
+    const clientSources = retired
+      ? { baiduPlaces: true, chelaile: true, ...v3.clientSources, baiduRoutes: false }
+      : v3.clientSources;
     const policy: V3Policy = {
       apiVersion: "3",
       regionDataVersion: routing.regionDataVersion,
       minimumAppVersion: v3.minimumAppVersion,
-      providers: v3ProviderStates(dependencies),
-      ...(v3.clientSources ? { clientSources: v3.clientSources } : {}),
+      providers: v3ProviderStates(dependencies, retired),
+      ...(clientSources ? { clientSources } : {}),
     };
     return reply.send(policy);
   });
@@ -323,7 +351,11 @@ function registerV3Routes(
   app.post<{ Body: MatrixRequest }>(
     "/v3/matrix",
     { schema: { body: v3MatrixBodySchema } },
-    async (request) => requireV3Routing(dependencies).matrix(request.body, callerOf(request)),
+    async (request) => {
+      const routing = requireV3Routing(dependencies);
+      rejectRetiredDomestic(dependencies, () => routing.matrixProviderFor(request.body));
+      return routing.matrix(request.body, callerOf(request));
+    },
   );
 
   app.post<{ Body: RouteRequest }>(
@@ -334,7 +366,9 @@ function registerV3Routes(
         throw new ApiError("INVALID_ARGUMENT");
       }
       const routing = requireV3Routing(dependencies);
-      if (routing.providerFor(request.body) !== "AMAP") {
+      const provider = routing.providerFor(request.body);
+      rejectRetiredDomestic(dependencies, () => provider);
+      if (provider !== "AMAP") {
         validateTransitTimeWindow(request.body, dependencies.nowMillis?.() ?? Date.now());
       }
       return routing.route(request.body, {
@@ -358,14 +392,14 @@ function registerV3Routes(
   );
 }
 
-function v3ProviderStates(dependencies: AppDependencies): V3Policy["providers"] {
+function v3ProviderStates(dependencies: AppDependencies, retired: boolean): V3Policy["providers"] {
   const v3 = dependencies.v3;
   const routing = v3?.routing;
   const databaseHealth = dependencies.quota.health();
   const googleReady = v3?.googleAvailable === true && databaseHealth.healthy && databaseHealth.billingEnabled;
   return {
     google: googleReady ? "enabled" : "disabled",
-    amap: v3?.amapAvailable === true && routing?.amapEnabled === true ? "enabled" : "disabled",
+    amap: !retired && v3?.amapAvailable === true && routing?.amapEnabled === true ? "enabled" : "disabled",
     transitous: routing?.transitousEnabled === true ? "enabled" : "disabled",
   };
 }

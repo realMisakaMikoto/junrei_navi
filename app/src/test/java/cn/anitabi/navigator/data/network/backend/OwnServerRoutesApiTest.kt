@@ -88,13 +88,13 @@ class OwnServerRoutesApiTest {
 
         server.enqueue(
             MockResponse().setBody(
-                """{"elements":[],"provider":"AMAP","coordinateSystem":"WGS84","regionDataVersion":"TEST_ONLY-v1"}""",
+                """{"elements":[],"provider":"GOOGLE","coordinateSystem":"WGS84","regionDataVersion":"TEST_ONLY-v1"}""",
             ),
         )
         runBlocking {
-            api.matrix(TravelMode.WALK, PLACES, RouteObjective.FASTEST, null, MapProvider.AMAP, CoordinateSystem.WGS84)
+            api.matrix(TravelMode.WALK, PLACES, RouteObjective.FASTEST, null, MapProvider.GOOGLE, CoordinateSystem.WGS84)
         }
-        assertEquals("AMAP", server.takeRequest().getHeader("X-Anitabi-Provider"))
+        assertEquals("GOOGLE", server.takeRequest().getHeader("X-Anitabi-Provider"))
         assertEquals("one client for one code", listOf("https://routes.example.org"), connected)
     }
 
@@ -122,7 +122,7 @@ class OwnServerRoutesApiTest {
                 """{"apiVersion":"3","providers":{"google":"disabled","amap":"enabled","transitous":"enabled"}}""",
             ),
         )
-        assertEquals(setOf(MapProvider.AMAP, MapProvider.TRANSITOUS), runBlocking { api.check() })
+        assertEquals(setOf(MapProvider.TRANSITOUS), runBlocking { api.check() })
         with(server.takeRequest()) {
             assertEquals("/v3/access", path)
             assertEquals("{}", body.readUtf8())

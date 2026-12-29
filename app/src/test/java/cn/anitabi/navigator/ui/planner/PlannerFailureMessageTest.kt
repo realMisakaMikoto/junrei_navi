@@ -43,7 +43,7 @@ class PlannerFailureMessageTest {
         val settled = listOf(
             ApiException.Unauthenticated(),
             ApiException.KeyMissing(KeyService.GOOGLE),
-            ApiException.KeyRejected(KeyService.AMAP, KeyProblem.INVALID),
+            ApiException.KeyRejected(KeyService.GOOGLE, KeyProblem.INVALID),
             ApiException.OwnServer(OwnServerProblem.UNREACHABLE, MapProvider.GOOGLE),
             ApiException.QuotaExhausted(asked = MapProvider.GOOGLE),
             ApiException.QuotaExhausted(MapProvider.TRANSITOUS, QuotaStop.OWN_COUNT),
@@ -60,12 +60,8 @@ class PlannerFailureMessageTest {
             plannerFailureMessage(ApiException.KeyMissing(KeyService.GOOGLE)),
         )
         assertEquals(
-            "高德 Key 开了数字签名，请在控制台关掉",
-            plannerFailureMessage(ApiException.KeyRejected(KeyService.AMAP, KeyProblem.SIGNATURE)),
-        )
-        assertEquals(
-            "高德 Key 设了 IP 白名单，请在控制台清空",
-            plannerFailureMessage(ApiException.KeyRejected(KeyService.AMAP, KeyProblem.RESTRICTED)),
+            "Google Key 限制了来源，请检查应用限制",
+            plannerFailureMessage(ApiException.KeyRejected(KeyService.GOOGLE, KeyProblem.RESTRICTED)),
         )
     }
 

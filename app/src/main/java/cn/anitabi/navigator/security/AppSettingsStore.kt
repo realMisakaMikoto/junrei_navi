@@ -2,7 +2,7 @@ package cn.anitabi.navigator.security
 
 import android.content.Context
 import cn.anitabi.navigator.core.routing.RouteSource
-import cn.anitabi.navigator.navigation.location.AmapLocationConsentStore
+import cn.anitabi.navigator.navigation.location.BaiduLocationConsentStore
 import androidx.core.content.edit
 import cn.anitabi.navigator.telemetry.TelemetryConsent
 import cn.anitabi.navigator.telemetry.TelemetryConsentStore
@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class AppAppearance { SYSTEM, LIGHT, DARK }
 
-class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationConsentStore {
+class AppSettingsStore(context: Context) : TelemetryConsentStore, BaiduLocationConsentStore {
     private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
     init {
@@ -86,12 +86,18 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationCo
         preferences.edit { putBoolean(PREFERENCE_OVERLAY_DECLINED, true) }
     }
 
-    /** Null until the user answered whether AMap may locate them in mainland China. */
-    override fun amapLocationConsent(): Boolean? =
-        if (preferences.contains(PREFERENCE_AMAP_LOCATION_CONSENT)) preferences.getBoolean(PREFERENCE_AMAP_LOCATION_CONSENT, false) else null
+    /** Null until the user answered whether Baidu may locate them in mainland China. */
+    override fun baiduLocationConsent(): Boolean? =
+        if (preferences.contains(PREFERENCE_BAIDU_LOCATION_CONSENT)) preferences.getBoolean(PREFERENCE_BAIDU_LOCATION_CONSENT, false) else null
 
-    override fun setAmapLocationConsent(agreed: Boolean): Boolean =
-        preferences.writeConsent(PREFERENCE_AMAP_LOCATION_CONSENT, agreed)
+    override fun setBaiduLocationConsent(agreed: Boolean): Boolean =
+        preferences.writeConsent(PREFERENCE_BAIDU_LOCATION_CONSENT, agreed)
+
+    fun baiduRouteConsent(): Boolean? =
+        if (preferences.contains(PREFERENCE_BAIDU_ROUTE_CONSENT)) preferences.getBoolean(PREFERENCE_BAIDU_ROUTE_CONSENT, false) else null
+
+    fun setBaiduRouteConsent(agreed: Boolean): Boolean =
+        preferences.writeConsent(PREFERENCE_BAIDU_ROUTE_CONSENT, agreed)
 
     override fun telemetryConsent(): TelemetryConsent = TelemetryConsent(
         analyticsEnabled = preferences.getBoolean(PREFERENCE_ANALYTICS_CONSENT, false),
@@ -115,9 +121,12 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationCo
             remove(LEGACY_ORS_KEY)
             remove(LEGACY_ONBOARDING_COMPLETE)
         }
-        // That consent was for the AMap map and search SDK of v0.3; AMap location asks again on its own.
-        if (preferences.contains(LEGACY_AMAP_PRIVACY_CONSENT_VERSION)) {
-            preferences.edit(commit = true) { remove(LEGACY_AMAP_PRIVACY_CONSENT_VERSION) }
+        // Neither legacy map consent nor AMap location consent authorizes a Baidu SDK.
+        if (preferences.contains(LEGACY_AMAP_PRIVACY_CONSENT_VERSION) || preferences.contains("amap_location_consent")) {
+            preferences.edit(commit = true) {
+                remove(LEGACY_AMAP_PRIVACY_CONSENT_VERSION)
+                remove("amap_location_consent")
+            }
         }
         runCatching {
             KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.let { keyStore ->
@@ -136,7 +145,8 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, AmapLocationCo
         internal const val PREFERENCE_ROUTE_SOURCE = "route_source"
         internal const val PREFERENCE_ANALYTICS_CONSENT = "analytics_consent"
         internal const val PREFERENCE_CRASHLYTICS_CONSENT = "crashlytics_consent"
-        internal const val PREFERENCE_AMAP_LOCATION_CONSENT = "amap_location_consent"
+        internal const val PREFERENCE_BAIDU_ROUTE_CONSENT = "baidu_route_consent"
+        internal const val PREFERENCE_BAIDU_LOCATION_CONSENT = "baidu_location_consent"
         internal const val LEGACY_AMAP_PRIVACY_CONSENT_VERSION = "amap_privacy_consent_version"
         internal const val PREFERENCE_BACKGROUND_TIP_SEEN = "background_tip_seen"
         internal const val PREFERENCE_OVERLAY_DECLINED = "overlay_declined"

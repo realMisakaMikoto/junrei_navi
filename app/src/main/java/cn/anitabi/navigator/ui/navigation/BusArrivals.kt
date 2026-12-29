@@ -19,18 +19,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
-import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.navigation.LiveBusArrivalUi
-import cn.anitabi.navigator.navigation.amapRideUrl
 import cn.anitabi.navigator.navigation.minutesUntilBus
-import cn.anitabi.navigator.navigation.openInExternalMap
 import cn.anitabi.navigator.ui.TestTags
-import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
+import cn.anitabi.navigator.navigation.MapTarget
+import cn.anitabi.navigator.navigation.OpenMap
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.OutlineButton
@@ -43,14 +40,13 @@ import kotlinx.coroutines.delay
 /** Keep the external map action available, independently of the forecast. */
 @Composable
 internal fun BusArrivalAction(bus: TourLeg) {
-    val context = LocalContext.current
-    var hasFailed by remember(bus) { mutableStateOf(false) }
+    var choosing by remember(bus) { mutableStateOf(false) }
     OutlineButton(
         NavigationCopy.BUS_ARRIVALS,
-        onClick = { hasFailed = !openInExternalMap(context, ExternalMapApp.AMAP, amapRideUrl(bus, context.packageName)) },
+        onClick = { choosing = true },
         modifier = Modifier.fillMaxWidth().padding(top = Space.s),
     )
-    if (hasFailed) Notice(ExternalMapCopy.failed(ExternalMapApp.AMAP), warning = true)
+    if (choosing) OpenMap(MapTarget.ride(bus)) { choosing = false }
 }
 
 /** The countdown is read on demand so that updates do not interrupt TalkBack. */

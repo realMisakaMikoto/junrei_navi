@@ -13,12 +13,12 @@ class JourneyProviderResolverTest {
     private val destination = GeoPoint(30.1, 120.1)
 
     @Test
-    fun `start and destinations resolve to one AMap provider`() {
+    fun `start and destinations resolve to one Baidu provider`() {
         val resolved = resolveJourneyProvider(start, listOf(destination), TravelMode.DRIVE) {
             TerritoryRegion.MAINLAND_CHINA
         }
 
-        assertEquals(MapProvider.AMAP, resolved.provider)
+        assertEquals(MapProvider.BAIDU, resolved.provider)
         assertEquals(setOf(TerritoryRegion.MAINLAND_CHINA), resolved.regions)
     }
 

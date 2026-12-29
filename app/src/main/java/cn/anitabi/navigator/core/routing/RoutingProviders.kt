@@ -43,6 +43,7 @@ data class RoutingProviderContext(
     companion object {
         val GOOGLE = RoutingProviderContext(MapProvider.GOOGLE)
         val AMAP = RoutingProviderContext(MapProvider.AMAP)
+        val BAIDU = RoutingProviderContext(MapProvider.BAIDU)
         val TRANSITOUS = RoutingProviderContext(MapProvider.TRANSITOUS)
     }
 }
@@ -570,7 +571,7 @@ internal fun List<TourLeg>.routeAttribution(fallback: MapProvider): List<String>
 /** The server asks Google in more than one way and does not say which, so only Google is named. */
 const val GOOGLE_ROUTES_SOURCE = "Google Maps"
 const val AMAP_WEB_SERVICE_SOURCE = "AMap Web Service"
-const val BAIDU_SOURCE = "Baidu Maps Web"
+const val BAIDU_SOURCE = "Baidu Maps Android SDK"
 
 /** The pace of AMap's own walking routes. */
 private const val AMAP_WALKING_METERS_PER_SECOND = 1.25

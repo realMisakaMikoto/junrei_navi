@@ -26,7 +26,7 @@ class DirectRoutesApiTest {
     @get:Rule internal val provider = FakeProvider()
 
     /** What each kind of question is answered with; the order they were asked in is in [asked]. */
-    private var ride: MockResponse = amapRide()
+    private var ride: MockResponse = googleRide()
     private var walk: MockResponse = googleWalk(600)
 
     private val asked get() = provider.requests.map { request ->
@@ -36,20 +36,13 @@ class DirectRoutesApiTest {
             path.startsWith("/directions") -> "google walk"
             path.startsWith("/distanceMatrix") -> "google matrix"
             path.endsWith("/plan") -> "transitous ride"
-            path.endsWith("/integrated") -> "amap ride"
-            path.endsWith("/walking") -> "amap walk"
             else -> path
         }
     }.filterNot { it.startsWith("/") }
 
     @Test
     fun `a user's own keys never send the Baidu header or accept a Baidu provider`() {
-        walk = amapWalk(600)
-        assertEquals(MapProvider.AMAP, transit(MapProvider.AMAP, MapProvider.AMAP, 390).provider)
-        assertTrue(provider.requests.isNotEmpty())
-        assertTrue(provider.requests.none { it.getHeader("X-Anitabi-Baidu") != null })
-
-        provider.requests.clear()
+        assertThrows(ApiException.InvalidArgument::class.java) { transit(MapProvider.AMAP, null, 5_000) }
         assertThrows(ApiException.InvalidArgument::class.java) { transit(MapProvider.BAIDU, null, 5_000) }
         assertThrows(ApiException.InvalidArgument::class.java) {
             runBlocking {
@@ -69,9 +62,7 @@ class DirectRoutesApiTest {
         provider.answer = { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
             when {
-                path.endsWith("/convert") -> amapConversion(request)
-                path.endsWith("/regeo") -> amap(""""regeocode":{"addressComponent":{"citycode":"010"}}""")
-                path.endsWith("/integrated") || path.endsWith("/plan") -> ride
+                path.endsWith("/plan") -> ride
                 request.body.clone().readUtf8().contains("\"TRANSIT\"") -> ride
                 else -> walk
             }
@@ -79,7 +70,6 @@ class DirectRoutesApiTest {
         val usage = ProviderUsageMeter(MemoryUsageStore()) { TEST_NOW }
         return DirectRoutesApi(
             google = GoogleRoutesClient(provider.http, keys, usage, GoogleOptions(baseUrl = provider.url)),
-            amap = AmapClient(provider.http, keys, AmapOptions(baseUrl = provider.url, startsPerSecond = 1_000)),
             transitous = TransitousClient(
                 provider.http, usage,
                 TransitousOptions(planUrl = provider.url.newBuilder().addPathSegments("api/v6/plan").build(), now = { TEST_NOW }),
@@ -115,10 +105,6 @@ class DirectRoutesApiTest {
         assertEquals(MapProvider.GOOGLE, japan.provider)
         assertEquals("TEST_ONLY-v1", japan.regionDataVersion)
 
-        provider.requests.clear()
-        walk = amapWalk(600)
-        assertEquals(MapProvider.AMAP, transit(MapProvider.AMAP, MapProvider.AMAP, 390).provider)
-        assertEquals(listOf("amap walk"), asked)
     }
 
     @Test
@@ -221,7 +207,7 @@ class DirectRoutesApiTest {
     @Test
     fun `a missing key names its service`() {
         val keyless = api(FakeKeys())
-        for ((asked, service) in listOf(MapProvider.AMAP to KeyService.AMAP, MapProvider.GOOGLE to KeyService.GOOGLE)) {
+        for ((asked, service) in listOf(MapProvider.GOOGLE to KeyService.GOOGLE)) {
             val failure = assertThrows(ApiException.KeyMissing::class.java) { transit(asked, asked, 5_000, keyless) }
             assertEquals(service, failure.service)
         }
@@ -264,15 +250,6 @@ class DirectRoutesApiTest {
             json("""{"routes":[{"distanceMeters":$meters,"duration":"60s","legs":[{"distanceMeters":$meters,"duration":"60s"}]}]}""")
 
         fun googleRide() = json("""{"routes":[{"distanceMeters":900,"duration":"60s","legs":[{"steps":[{"travelMode":"TRANSIT"}]}]}]}""")
-
-        fun amapWalk(meters: Int) = amap(
-            """"route":{"paths":[{"distance":"$meters","cost":{"duration":"100"},"steps":[{"polyline":"110,30;110.001,30.001"}]}]}""",
-        )
-
-        fun amapRide() = amap(
-            """"route":{"transits":[{"distance":"900","cost":{"duration":"60"},"segments":[{"bus":{"buslines":[
-            {"name":"L","polyline":{"polyline":"110,30;110.001,30.001"}}]}}]}]}""",
-        )
 
         fun transitousRide() = json(
             """{"itineraries":[{"duration":60,"startTime":"2026-12-15T01:00:00Z","endTime":"2026-12-15T01:01:00Z","legs":[

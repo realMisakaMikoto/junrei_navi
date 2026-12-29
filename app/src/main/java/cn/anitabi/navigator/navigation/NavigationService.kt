@@ -24,7 +24,6 @@ import cn.anitabi.navigator.core.navigation.TransitRefreshPolicy
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.core.navigation.isRouteUsedUp
 import cn.anitabi.navigator.core.navigation.stageOf
-import cn.anitabi.navigator.data.network.baidu.RerouteCheck
 import cn.anitabi.navigator.core.navigation.stillWantsRoute
 import cn.anitabi.navigator.core.navigation.wayFrom
 import cn.anitabi.navigator.core.navigation.withUnseenStartOf
@@ -96,6 +95,7 @@ class NavigationService : Service() {
 
     /** Where the trip was when the route could last not be planned again, until that no longer matters. */
     private var failedReroute: NavigationProgress? = null
+    private var offerMapAfterFailure = false
 
     /** Whether the rides of the trip are gone, and no others were found so far. */
     private var hasOldTimes = false
@@ -172,7 +172,7 @@ class NavigationService : Service() {
         container.liveLocation.trace.guided(isUsed = update.currentLocation != null)
         val generation = navigationGeneration
         processUpdate(update, generation)
-        if (update.requestReroute) startReroute(fix.coordinate, update.progress, generation)
+        if (update.requestReroute && !NavigationRuntime.state.value.offersExternalMap) startReroute(fix.coordinate, update.progress, generation)
     }
 
     /** Looks for another route from [location]; one at a time. */
@@ -188,11 +188,7 @@ class NavigationService : Service() {
             previous?.join()
             // Times that are just being stored would make this route one for a trip that has changed.
             liveLook?.cancelAndJoin()
-            val original = NavigationRuntime.state.value
-            val check = RerouteCheck {
-                NavigationRuntime.state.value.canResumeRoute(original, progress, location, change?.keepRide != null)
-            }
-            withContext(check) { rerouteFrom(location, progress, generation, change) }
+            rerouteFrom(location, progress, generation, change)
         }
     }
 
@@ -355,6 +351,7 @@ class NavigationService : Service() {
         }
         lastSavedProgress = progress
         hasOldTimes = trip.hasOldTimes
+        offerMapAfterFailure = false
         failedReroute = firstUpdate.progress.takeIf { hasOldTimes }
         processUpdate(firstUpdate, generation)
         if (generation != navigationGeneration) return
@@ -436,6 +433,7 @@ class NavigationService : Service() {
             problem = failedReroute?.let { rerouteFailedWords(currentPlan, it) },
             isExactLocationMissing = !AndroidLocationProvider.hasFineLocationPermission(this),
         ).copy(
+            offersExternalMap = failedReroute != null && offerMapAfterFailure && !update.progress.isOver,
             rideProgress = prompt.ride?.position,
             rideKey = prompt.ride?.key,
             guidance = prompt.change?.guidance ?: update.guidance,
@@ -446,7 +444,6 @@ class NavigationService : Service() {
             else -> null
         })
         NavigationRuntime.set(state)
-        container.baiduVerification.pending.value?.cancelIfNavigationChanged()
         if (update.progress != lastSavedProgress) {
             saveStep(currentPlan, from = lastSavedProgress ?: return, to = update.progress, expectedGeneration)
         }
@@ -566,7 +563,8 @@ class NavigationService : Service() {
         if (expectedGeneration != navigationGeneration) return
         val oldPlan = plan ?: return
         failedReroute = null
-        NavigationRuntime.update { it.copy(isRerouting = true).withMessage(null) }
+        offerMapAfterFailure = false
+        NavigationRuntime.update { it.copy(isRerouting = true, offersExternalMap = false).withMessage(null) }
         val taken = try {
             val remaining = container.tourPlanner.replanRemaining(
                 plan = oldPlan,
@@ -593,6 +591,7 @@ class NavigationService : Service() {
         } catch (exception: Exception) {
             if (expectedGeneration == navigationGeneration) {
                 if (isUnanswered(exception)) refreshLooks = refreshLooks.unanswered(System.currentTimeMillis())
+                offerMapAfterFailure = isExternalMapFailure(exception)
                 keepOldRoute(oldPlan, askedAt = progress)
             }
             null
@@ -676,7 +675,7 @@ class NavigationService : Service() {
         }
         failedReroute = engine?.progress?.takeIf { isStillWithoutNewRoute(oldPlan, it, it) }
         val problem = failedReroute?.let { rerouteFailedWords(oldPlan, it) }
-        NavigationRuntime.update { it.withMessage(problem) }
+        NavigationRuntime.update { it.withMessage(problem).copy(offersExternalMap = failedReroute != null && offerMapAfterFailure) }
     }
 
     private fun refreshTransitWhenNeeded(
@@ -686,7 +685,7 @@ class NavigationService : Service() {
     ) {
         if (expectedGeneration != navigationGeneration) return
         val currentPlan = plan ?: return
-        if (currentPlan.mode != TravelMode.TRANSIT || reroute?.isActive == true) return
+        if (currentPlan.mode != TravelMode.TRANSIT || reroute?.isActive == true || NavigationRuntime.state.value.offersExternalMap) return
         val now = System.currentTimeMillis()
         val progress = update.progress
         val refresh = TransitRefreshPolicy.shouldRefresh(currentPlan, progress, update.targetPointId, now, update.boarding)
@@ -737,6 +736,16 @@ class NavigationService : Service() {
     private fun refreshTransitRoute() {
         val currentPlan = plan ?: return
         val progress = engine?.progress ?: return
+        if (currentPlan.mode != TravelMode.TRANSIT && NavigationRuntime.state.value.offersExternalMap) {
+            val state = NavigationRuntime.state.value
+            val location = state.currentLocation?.takeUnless { state.isLocationStale || state.isLocationApproximate }
+            if (location == null) {
+                NavigationRuntime.update { it.withMessage(cn.anitabi.navigator.ui.copy.RouteErrorCopy.NO_LOCATION) }
+            } else {
+                startReroute(location, progress, navigationGeneration)
+            }
+            return
+        }
         if (!TransitRefreshPolicy.canBeAskedFor(currentPlan, progress.state)) return
         val location = transitRefreshOrigin(currentPlan, progress) ?: return
         startReroute(location, progress, navigationGeneration)

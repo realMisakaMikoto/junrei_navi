@@ -8,7 +8,7 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.navigation.AndroidPlatformLocationSource
-import cn.anitabi.navigator.navigation.AmapLocationCheck
+import cn.anitabi.navigator.navigation.BaiduLocationCheck
 import cn.anitabi.navigator.navigation.LocationServicesCheck
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -20,11 +20,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Everything that locates the phone continuously, built once for the app: the system providers,
- * Google Play services where the phone has it, and AMap in mainland China once the user agreed.
+ * Google Play services where the phone has it, and Baidu in mainland China once the user agreed.
  */
 internal class LiveLocation(
     context: Context,
-    consentStore: AmapLocationConsentStore,
+    consentStore: BaiduLocationConsentStore,
     classify: (GeoPoint) -> TerritoryRegion?,
 ) {
     private val appContext = context.applicationContext
@@ -35,27 +35,27 @@ internal class LiveLocation(
     /** How the sources did in the last hours, for the location check. */
     val trace = LocationTrace(File(appContext.noBackupFilesDir, TRACE_FILE), scope)
 
-    /** Null on a build without the AMap key; such a build never loads the AMap SDK. */
-    val amapEngine: AmapLocationEngine? = if (BuildConfig.AMAP_API_KEY_CONFIGURED) AmapLocationEngine(appContext, trace::amapAnswered) else null
+    /** Null on a build without the Baidu key; such a build never loads the Baidu SDK. */
+    val baiduEngine: BaiduLocationEngine? = if (BuildConfig.BAIDU_API_KEY_CONFIGURED) BaiduLocationEngine(appContext, trace::baiduAnswered) else null
 
     val tracker = LiveLocationTracker(
         // Google first: once it runs, the system's fused provider would only repeat it.
         engines = listOf(google, platform),
-        optional = amapEngine,
+        optional = baiduEngine,
         scope = scope,
         elapsedMillis = SystemClock::elapsedRealtime,
         conditions = ::conditions,
         onHeard = trace::heard,
     )
 
-    val amap = AmapLocationController(
+    val baidu = BaiduLocationController(
         tracker = tracker,
         store = consentStore,
-        keyConfigured = amapEngine != null,
+        keyConfigured = baiduEngine != null,
         classify = classify,
         networkCountryIso = ::networkCountryIso,
-        hasLocationPermission = { AndroidLocationProvider.hasLocationPermission(appContext) },
-        onWithdrawn = { AmapLocationEngine.withdrawConsent(appContext) },
+        hasLocationPermission = { AndroidLocationProvider.hasFineLocationPermission(appContext) },
+        onWithdrawn = { BaiduLocationEngine.withdrawConsent() },
         scope = scope,
     )
 
@@ -64,38 +64,41 @@ internal class LiveLocation(
     }
 
     /**
-     * What the location check reports about Google and AMap; it holds no position. The check page
-     * is not the map, so locating is held on for as long as AMap needs to start and answer once.
+     * What the location check reports about Google and Baidu; it holds no position. The check page
+     * is not the map, so locating is held on for as long as Baidu needs to start and answer once.
      */
     suspend fun servicesCheck(): LocationServicesCheck {
         val googleAvailable = GoogleFusedLocationEngine.isAvailable(appContext)
-        val engine = amapEngine ?: return LocationServicesCheck(googleAvailable, AmapLocationCheck.NoKey)
-        when (amap.consent()) {
-            null -> return LocationServicesCheck(googleAvailable, AmapLocationCheck.NotAsked)
-            false -> return LocationServicesCheck(googleAvailable, AmapLocationCheck.Declined)
+        val engine = baiduEngine ?: return LocationServicesCheck(googleAvailable, BaiduLocationCheck.NoKey)
+        when (baidu.consent()) {
+            null -> return LocationServicesCheck(googleAvailable, BaiduLocationCheck.NotAsked)
+            false -> return LocationServicesCheck(googleAvailable, BaiduLocationCheck.Declined)
             true -> Unit
+        }
+        if (!AndroidLocationProvider.hasFineLocationPermission(appContext)) {
+            return LocationServicesCheck(googleAvailable, BaiduLocationCheck.NeedsPrecise)
         }
         val holder = Any()
         tracker.acquire(holder)
         try {
-            withTimeoutOrNull(AMAP_CHECK_MILLIS) { awaitAmapAnswer(engine) }
+            withTimeoutOrNull(BAIDU_CHECK_MILLIS) { awaitBaiduAnswer(engine) }
             return LocationServicesCheck(googleAvailable, when {
-                engine.startFailed -> AmapLocationCheck.StartFailed
-                !engine.isRunning -> AmapLocationCheck.Idle
-                else -> AmapLocationCheck.Running(engine.lastAnswer)
+                engine.startFailed -> BaiduLocationCheck.StartFailed
+                !engine.isRunning -> BaiduLocationCheck.Idle
+                else -> BaiduLocationCheck.Running(engine.lastAnswer)
             })
         } finally {
             tracker.release(holder)
         }
     }
 
-    /** Returns once AMap answered or failed to start, or once it is clear that it is not wanted here. */
-    private suspend fun awaitAmapAnswer(engine: AmapLocationEngine) {
+    /** Returns once Baidu answered or failed to start, or once it is clear that it is not wanted here. */
+    private suspend fun awaitBaiduAnswer(engine: BaiduLocationEngine) {
         var waited = 0L
         while (engine.lastAnswer == null && !engine.startFailed) {
-            if (waited >= AMAP_DECISION_MILLIS && amap.lastDecision != AmapGateDecision.RUN) return
-            delay(AMAP_CHECK_STEP_MILLIS)
-            waited += AMAP_CHECK_STEP_MILLIS
+            if (waited >= BAIDU_DECISION_MILLIS && baidu.lastDecision != BaiduGateDecision.RUN) return
+            delay(BAIDU_CHECK_STEP_MILLIS)
+            waited += BAIDU_CHECK_STEP_MILLIS
         }
     }
 
@@ -112,12 +115,12 @@ internal class LiveLocation(
     private companion object {
         const val TRACE_FILE = "location_trace.json"
 
-        /** AMap answers within a few seconds when it answers at all. */
-        const val AMAP_CHECK_MILLIS = 10_000L
+        /** Baidu answers within a few seconds when it answers at all. */
+        const val BAIDU_CHECK_MILLIS = 10_000L
 
         /** By then the place has been looked at at least once, with or without a position. */
-        const val AMAP_DECISION_MILLIS = 3_000L
-        const val AMAP_CHECK_STEP_MILLIS = 250L
+        const val BAIDU_DECISION_MILLIS = 3_000L
+        const val BAIDU_CHECK_STEP_MILLIS = 250L
     }
 
     /** The country of the mobile network the phone is on now; needs no permission. */

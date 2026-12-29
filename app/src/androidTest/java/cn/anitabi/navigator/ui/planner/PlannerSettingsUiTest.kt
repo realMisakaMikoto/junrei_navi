@@ -122,7 +122,7 @@ class PlannerSettingsUiTest {
                         anime = Anime(7, "Synthetic work"),
                         selectedPoints = List(2) { PilgrimagePoint("p$it", "Place $it", GeoPoint(1.0, it.toDouble())) },
                         mode = TravelMode.TRANSIT,
-                        transitProvider = MapProvider.AMAP,
+                        transitProvider = MapProvider.BAIDU,
                         transitTimeMode = TransitTimeMode.ARRIVE_BY,
                         transitDate = LocalDate.of(2026, 12, 24),
                         transitTime = LocalTime.NOON,
@@ -137,6 +137,7 @@ class PlannerSettingsUiTest {
         composeRule.onNodeWithText(transitOptionsSummaryLabel(TransitRoutingPreference.RECOMMENDED, emptySet())).assertExists()
         composeRule.onNodeWithText(PlannerCopy.TIME).performScrollTo().performClick()
         composeRule.onNodeWithText(PlannerCopy.NOW).assertIsSelected()
+        composeRule.onNodeWithText(PlannerCopy.DEPART_ESTIMATE).assertExists()
     }
 
     @Test

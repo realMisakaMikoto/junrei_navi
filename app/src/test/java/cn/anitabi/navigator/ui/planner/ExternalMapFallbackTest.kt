@@ -68,7 +68,7 @@ class ExternalMapFallbackTest {
     fun tearDown() = Dispatchers.resetMain()
 
     @Test
-    fun `a used up quota offers the same trip for AMap and saves nothing yet`() = runTest(dispatcher) {
+    fun `a used up quota offers the same trip for a user selected map and saves nothing yet`() = runTest(dispatcher) {
         val viewModel = viewModel()
         routes.failure = ApiException.QuotaExhausted()
         viewModel.generate()
@@ -80,7 +80,7 @@ class ExternalMapFallbackTest {
         assertNull(state.plan)
         assertTrue(dao.entities.isEmpty())
         val offered = requireNotNull(state.externalMapPlan)
-        assertEquals(ExternalMapApp.AMAP, offered.externalMap)
+        assertEquals(ExternalMapApp.CHOOSE, offered.externalMap)
         assertEquals(listOf("point-3", "point-2", "point-1"), offered.orderedPoints.map { it.id })
         assertEquals(offered.orderedPoints.map { it.id }, offered.legs.map { it.destinationPointId })
     }
@@ -110,7 +110,7 @@ class ExternalMapFallbackTest {
     }
 
     @Test
-    fun `Japanese transit goes to Google Maps`() = runTest(dispatcher) {
+    fun `Japanese transit also lets the user choose the map`() = runTest(dispatcher) {
         territory = TerritoryRegion.JAPAN
         val viewModel = viewModel()
         viewModel.setMode(TravelMode.TRANSIT)
@@ -120,7 +120,7 @@ class ExternalMapFallbackTest {
 
         assertEquals(PlannerProblem.ROUTE_SERVICE, viewModel.state.value.problem)
         val offered = requireNotNull(viewModel.state.value.externalMapPlan)
-        assertEquals(ExternalMapApp.GOOGLE_MAPS, offered.externalMap)
+        assertEquals(ExternalMapApp.CHOOSE, offered.externalMap)
         assertEquals(TravelMode.TRANSIT, offered.mode)
         assertEquals(15, offered.dwellMinutes)
     }
@@ -140,7 +140,7 @@ class ExternalMapFallbackTest {
 
         val plan = requireNotNull(viewModel.state.value.plan)
         assertNull(viewModel.state.value.errorMessage)
-        assertEquals(ExternalMapApp.AMAP, plan.externalMap)
+        assertEquals(ExternalMapApp.CHOOSE, plan.externalMap)
         assertEquals(listOf("point-3", "point-1", "point-2"), plan.orderedPoints.map { it.id })
         assertEquals(plan.orderedPoints.map { it.id }, plan.legs.map { it.destinationPointId })
         assertTrue(plan.isOrderByHand)
@@ -249,7 +249,7 @@ class ExternalMapFallbackTest {
             // Something between the phone and the server answered, such as a firewall.
             ApiException.Http(status = 403),
             NoRouteException("TEST_ONLY"), TransitRideUnavailableException(),
-            ApiException.KeyMissing(KeyService.AMAP), ApiException.KeyRejected(KeyService.GOOGLE, KeyProblem.INVALID),
+            ApiException.KeyMissing(KeyService.GOOGLE), ApiException.KeyRejected(KeyService.GOOGLE, KeyProblem.INVALID),
         )
         val useless = listOf(
             ApiException.ClientUpgradeRequired(), ApiException.MixedMapProviders(), ApiException.RegionUnresolved(),

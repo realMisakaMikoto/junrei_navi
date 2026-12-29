@@ -48,8 +48,8 @@ internal data class TraceMinute(
     /** Minutes since 1970. */
     val minute: Long,
     val sources: Map<LocationOrigin, SourceMinute> = emptyMap(),
-    /** How often AMap answered with each error code and kind of position, those left out included. */
-    val amapAnswers: Map<String, Int> = emptyMap(),
+    /** How often Baidu answered with each error code and kind of position, those left out included. */
+    val baiduAnswers: Map<String, Int> = emptyMap(),
     val guidanceUsed: Int = 0,
     val guidanceDropped: Int = 0,
 )
@@ -83,8 +83,8 @@ internal class LocationTrace(
         lastHeard = emptyMap()
     }
 
-    fun amapAnswered(answer: AmapAnswer) = note { minute ->
-        minute.copy(amapAnswers = minute.amapAnswers + (answer.key to (minute.amapAnswers[answer.key] ?: 0) + 1))
+    fun baiduAnswered(answer: BaiduAnswer) = note { minute ->
+        minute.copy(baiduAnswers = minute.baiduAnswers + (answer.key to (minute.baiduAnswers[answer.key] ?: 0) + 1))
     }
 
     fun guided(isUsed: Boolean) = note { minute ->
@@ -150,12 +150,19 @@ internal class LocationTrace(
     }
 }
 
-/** An answer of AMap's SDK without its position: the error code, 0 for none, and AMap's number for how it was found. */
-internal data class AmapAnswer(val errorCode: Int, val type: Int, val accuracyMeters: Double?, val isRepeated: Boolean) {
+/** An answer of Baidu's SDK without its position: the error code, 0 for none, and Baidu's number for how it was found. */
+internal data class BaiduAnswer(
+    val errorCode: Int,
+    val type: Int,
+    val accuracyMeters: Double?,
+    val isRepeated: Boolean,
+    val discarded: Boolean = false,
+) {
     val key: String
         get() = when {
             errorCode != 0 -> "出错 $errorCode"
             isRepeated -> "类型 $type（重复，没有用）"
+            discarded -> "类型 $type（过期或无效，没有用）"
             else -> "类型 $type"
         }
 }
@@ -165,8 +172,8 @@ internal fun List<TraceMinute>.traceText(zone: ZoneId = ZoneId.systemDefault()):
     joinToString("\n") { minute ->
         val parts = minute.sources.entries.sortedBy { it.key }.map { (origin, heard) -> "${origin.label} ${heard.text()}" } +
             listOfNotNull(
-                minute.amapAnswers.takeIf { it.isNotEmpty() }?.entries?.sortedBy { it.key }
-                    ?.joinToString("，", prefix = "高德回答 ") { (answer, count) -> "$answer ×$count" },
+                minute.baiduAnswers.takeIf { it.isNotEmpty() }?.entries?.sortedBy { it.key }
+                    ?.joinToString("，", prefix = "百度回答 ") { (answer, count) -> "$answer ×$count" },
                 "导航用 ${minute.guidanceUsed} 丢 ${minute.guidanceDropped}".takeIf { minute.guidanceUsed + minute.guidanceDropped > 0 },
             )
         "${CLOCK.format(Instant.ofEpochMilli(minute.minute * MILLIS_PER_MINUTE).atZone(zone))} ${parts.joinToString("；")}"
@@ -190,7 +197,7 @@ private val LocationOrigin.label: String
         LocationOrigin.PLATFORM_NETWORK -> "网络"
         LocationOrigin.PLATFORM_FUSED -> "系统融合"
         LocationOrigin.GOOGLE_FUSED -> "Google"
-        LocationOrigin.AMAP -> "高德"
+        LocationOrigin.BAIDU -> "百度"
     }
 
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
