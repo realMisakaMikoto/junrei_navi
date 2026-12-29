@@ -23,6 +23,7 @@ import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.data.journal.*
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewModel
+import cn.anitabi.navigator.ui.pressBackInDialog
 import cn.anitabi.navigator.ui.search.SearchViewModel
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import java.nio.file.Files
@@ -139,13 +140,13 @@ class JournalTabsInstrumentedTest {
         ui.onNodeWithText("雨后的站台").assertIsDisplayed()
         ui.onNodeWithTag("journal_camera").performClick()
         ui.onNodeWithContentDescription("搜索全部镜头").assertIsDisplayed()
-        Espresso.pressBack()
+        pressBackInDialog()
         ui.onNodeWithTag("journal_album").performClick()
         ui.onNodeWithTag("journal_album_travel").assertIsDisplayed()
-        Espresso.pressBack()
+        pressBackInDialog()
         ui.onNodeWithTag("journal_footprints").performClick()
         ui.waitUntil(10_000) { ui.onAllNodesWithText("已拍 1/2", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        Espresso.pressBack()
+        pressBackInDialog()
         ui.onNodeWithTag("home_favorites").performClick()
         ui.onNodeWithContentDescription("搜索收藏").assertTextContains("Alpha")
     }

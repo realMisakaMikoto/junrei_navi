@@ -478,7 +478,7 @@ class AppShellInstrumentedTest {
             composeRule.onNodeWithTag("journal_list").performScrollToNode(hasTestTag("journal_attach_scene"))
             tapJournal("journal_attach_scene")
             composeRule.onNodeWithContentDescription("搜索全部镜头").assertIsDisplayed()
-            Espresso.pressBack()
+            pressBackInDialog()
             scenario.recreate()
             composeRule.onNodeWithTag("journal_body").assertIsDisplayed()
             tapJournal("journal_save")
@@ -509,7 +509,7 @@ class AppShellInstrumentedTest {
                 composeRule.onNodeWithText(scene.name).performClick()
                 tapJournal("scene_plan")
                 tapJournal("journal_stash")
-                Espresso.pressBack()
+                pressBackInDialog()
             }
             tapJournal("journal_plans")
             tapJournal("journal_draft")

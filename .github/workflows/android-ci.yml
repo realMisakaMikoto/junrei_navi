@@ -285,6 +285,7 @@ jobs:
             cn.anitabi.navigator.ui.FrontendRemainingFlowsTest
             cn.anitabi.navigator.ui.trips.SavedTripsUiTest
             cn.anitabi.navigator.data.journal.FieldJournalInstrumentedTest
+            cn.anitabi.navigator.ui.journal.JournalTabsInstrumentedTest
             cn.anitabi.navigator.data.places.BundledGuideInstrumentedTest
             cn.anitabi.navigator.ui.navigation.ManualArrivalInstrumentedTest
             cn.anitabi.navigator.ui.journal.PlaceSearchInstrumentedTest
