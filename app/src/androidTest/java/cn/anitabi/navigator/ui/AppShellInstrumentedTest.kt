@@ -382,14 +382,16 @@ class AppShellInstrumentedTest {
             composeRule.onNodeWithText("改到另一天").performClick()
             composeRule.onNodeWithText(days.last().date).performClick()
             composeRule.waitUntil(10_000) { store.state.value.day(days.first().id)?.stops?.isEmpty() == true }
+            // The write can finish before the edit dialog has given focus back to the day map.
+            composeRule.waitUntil(10_000) { composeRule.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+            composeRule.onNodeWithTag("journal_day_map").assertIsDisplayed()
             composeRule.onNodeWithTag("journal_date_1").assertIsSelected()
             assertEquals(listOf(first.id, second.id), store.state.value.day(days.last().id)?.stops?.map { it.scene.id })
-            Espresso.pressBack()
-            // Returning from the map creates a new dialog window. Do not send Back to the old activity root.
-            val tripHeader = hasText("按天安排") and isHeading()
+            composeRule.onNodeWithContentDescription("返回").assertIsDisplayed().performClick()
+            val tripHeader = hasText("按天安排") and isHeading() and hasAnyAncestor(isDialog())
             composeRule.waitUntil(10_000) { composeRule.onAllNodes(tripHeader).fetchSemanticsNodes().isNotEmpty() }
             composeRule.onNode(tripHeader).assertIsDisplayed()
-            composeRule.onNodeWithContentDescription("返回").performClick()
+            composeRule.onNode(hasContentDescription("返回") and hasAnyAncestor(isDialog())).performClick()
             composeRule.onNodeWithTag("journal_picker").assertDoesNotExist()
             composeRule.onNodeWithTag("journal_plans").assertIsSelected()
             tapJournal("home_map")
