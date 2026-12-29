@@ -142,5 +142,7 @@ data class BackendTransitNotice(
     val title: String,
     val text: String? = null,
     val updatedAt: String? = null,
-    val affectsRide: Boolean = true,
+    val affectsRide: Boolean? = null,
+    val presentation: String? = null,
+    val summary: String? = null,
 )

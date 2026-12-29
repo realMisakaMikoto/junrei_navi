@@ -46,6 +46,7 @@
   "facts.own.link": "搭建方法",
   "facts.update.name": "怎么安装和更新？",
   "facts.update.text": "支持 Android 8.0 及以上和 OpenGL ES 3.0。首次安装请从本页或 GitHub 官方仓库下载 APK，在系统提示中确认安装。已有版本请直接覆盖，不要卸载。v0.4.2 起打开应用会自动检查更新，最终安装由你确认。",
+  "facts.update.checksum": "下载 SHA-256 校验文件",
 
   "end.title": "穿好袜子，出发",
   "end.text": "v0.6.2 · 从项目的 GitHub 发布页下载",

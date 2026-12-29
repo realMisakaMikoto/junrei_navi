@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import cn.anitabi.navigator.core.model.NoticePresentation
+import cn.anitabi.navigator.core.model.RideNotice
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
 import cn.anitabi.navigator.core.navigation.hasLeft
@@ -260,7 +264,11 @@ private fun RideOnTheWay(ride: TransitLegDetails, now: Instant, paint: LinePaint
     // The timeline is one item of a list, and that forgets what has been scrolled out of sight.
     var isOpen by rememberSaveable(ride.departureStop, ride.line, ride.arrivalStop, setting.isOnBoard) { mutableStateOf(setting.isOnBoard) }
     val isMeant = hasSettledOn(isOpen)
-    val foldable = if (stops.isEmpty()) Modifier else {
+    val (google, other) = remember(ride.notices) {
+        ride.notices.filterNot { it.unverifiedLegacyWarning }.partition { it.fromGoogleMaps }
+    }
+    val canExpand = stops.isNotEmpty() || google.any { it.summary != null || it.text != null }
+    val foldable = if (!canExpand) Modifier else {
         Modifier
             .clickable(
                 onClickLabel = if (isOpen) CommonCopy.COLLAPSE else CommonCopy.EXPAND,
@@ -281,10 +289,11 @@ private fun RideOnTheWay(ride: TransitLegDetails, now: Instant, paint: LinePaint
             }
             DepartureLink(ride, paint, now, plan, setting.forecast?.let { forecast -> { forecast(true) } })
             setting.forecast?.invoke(false)
-            remember(ride.notices) { ride.notices.groupedNotices() }.forEach { NoticeOfLine(it, ride, now) }
+            remember(other) { other.groupedNotices() }.forEach { NoticeOfLine(it, ride, now) }
             // Keep the vehicle forecast separate from the number of stops the passenger rides.
-            Box(Modifier.fillMaxWidth().clip(Shapes.badge).then(foldable)) {
-                RideLength(ride, setting.durationSeconds, isOpen.takeIf { stops.isNotEmpty() })
+            Column(Modifier.fillMaxWidth().clip(Shapes.badge).then(foldable)) {
+                RideLength(ride, setting.durationSeconds, isOpen.takeIf { canExpand })
+                google.forEach { GoogleLineNotice(it, isOpen) }
             }
             if (setting.forecast != null) ride.hoursInWords()?.let { MutedLine(it) }
         }
@@ -389,6 +398,30 @@ private fun PassedStopRow(stop: PassedStop, line: RailLine, modifier: Modifier =
     }
 }
 
+/** Maps shows the ordered headings below the stop count. Its own short status and
+ * description open with the stops. Never infer an extra status, date or affected section. */
+@Composable
+private fun GoogleLineNotice(notice: RideNotice, expanded: Boolean) {
+    val colors = LocalAppColors.current
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = Space.xxs),
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        verticalAlignment = Alignment.Top,
+    ) {
+        if (notice.presentation == NoticePresentation.GOOGLE_WARNING) {
+            Icon(Icons.Rounded.WarningAmber, contentDescription = "警告", tint = colors.warning,
+                modifier = Modifier.size(18.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+            Text(notice.title, style = MaterialTheme.typography.bodyMedium, color = colors.ink)
+            if (expanded) {
+                notice.summary?.let { MutedLine(it) }
+                notice.text?.let { MutedLine(it) }
+            }
+        }
+    }
+}
+
 /** What the railway says about its line at the moment. The headline comes first, and all of it on a tap. */
 @Composable
 private fun NoticeOfLine(group: NoticeGroup, ride: TransitLegDetails, now: Instant) {
@@ -396,7 +429,7 @@ private fun NoticeOfLine(group: NoticeGroup, ride: TransitLegDetails, now: Insta
     val zone = ride.departureTimeZone
     val text = notice.text
     if (text == null && group.versions.size == 1) {
-        Notice(notice.title, warning = notice.affectsRide)
+        Notice(notice.title, warning = notice.warnsAboutRide)
         MutedLine(group.context(ride, now))
         return
     }
@@ -415,7 +448,7 @@ private fun NoticeOfLine(group: NoticeGroup, ride: TransitLegDetails, now: Insta
                 .heightIn(min = Size.touch),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Notice(notice.title, Modifier.weight(1f), warning = notice.affectsRide)
+            Notice(notice.title, Modifier.weight(1f), warning = notice.warnsAboutRide)
             FoldArrow(folded = !isOpen)
         }
         MutedLine(group.context(ride, now))

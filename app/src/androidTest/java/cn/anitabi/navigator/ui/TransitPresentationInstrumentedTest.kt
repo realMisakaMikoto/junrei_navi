@@ -35,6 +35,7 @@ import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.NoticePresentation
 import cn.anitabi.navigator.core.model.RideNotice
 import cn.anitabi.navigator.core.model.RideStop
 import cn.anitabi.navigator.core.model.RouteObjective
@@ -132,6 +133,29 @@ class TransitPresentationInstrumentedTest {
     }
 
     @Test
+    fun googleHeadingsOpenWithTheRideAndDisappearWithTheNextEmptyAnswer() {
+        val older = RideNotice("京成线：暂停运营", "第一条原文", "2026-12-23T12:01:00Z", NoticePresentation.GOOGLE_WARNING, "通知")
+        val newer = RideNotice("京成线：暂停运行", "第二条原文", "2026-12-24T19:01:00Z", NoticePresentation.GOOGLE_WARNING, "暂停运行")
+        val alerts = mutableStateOf(listOf(older, newer))
+        val trip = plan(MapProvider.GOOGLE)
+        composeRule.setContent { AnitabiTheme { Preview(trip.withRide { it.copy(notices = alerts.value) }) } }
+        inPreview(older.title).assertIsDisplayed()
+        inPreview(newer.title).assertIsDisplayed()
+        composeRule.onNodeWithText("第一条原文").assertDoesNotExist()
+        composeRule.onNodeWithText("关联通告", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("较早消息", substring = true).assertDoesNotExist()
+        composeRule.letButtonsSettle()
+        inPreview(older.title).performClick()
+        inPreview("第一条原文").assertIsDisplayed()
+        inPreview("第二条原文").assertIsDisplayed()
+        inPreview("通知").assertIsDisplayed()
+        composeRule.runOnIdle { alerts.value = emptyList() }
+        composeRule.onNodeWithText(older.title).assertDoesNotExist()
+        composeRule.onNodeWithText(newer.title).assertDoesNotExist()
+        composeRule.onNodeWithText("第二条原文").assertDoesNotExist()
+    }
+
+    @Test
     fun baiduSubwayGatesAppearUnderTheirStopsWithoutExpandingTheRide() {
         val plan = plan(MapProvider.BAIDU).withRide {
             it.copy(
@@ -158,7 +182,7 @@ class TransitPresentationInstrumentedTest {
         val plan = plan(MapProvider.AMAP).withRide {
             it.copy(
                 departureTime = null, arrivalTime = null, departurePlatform = null, firstDeparture = "05:12", lastDeparture = "23:48",
-                notices = listOf(RideNotice("Synthetic longer hours", affectsRide = false)),
+                notices = listOf(RideNotice("Synthetic longer hours")),
             )
         }
         val day = LocalDate.now(ZoneId.of("Asia/Shanghai"))

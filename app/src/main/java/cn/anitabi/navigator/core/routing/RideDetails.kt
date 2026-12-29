@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.core.routing
 
+import cn.anitabi.navigator.core.model.NoticePresentation
 import cn.anitabi.navigator.core.model.RideNotice
 import cn.anitabi.navigator.core.model.RideStop
 import cn.anitabi.navigator.core.model.TransitLegDetails
@@ -39,4 +40,13 @@ internal fun BackendTransitDetails.toRide(line: LineName, colors: LineColors?, v
 private fun BackendTransitStop.toStop() =
     RideStop(name, arrivalTime, departureTime, scheduledArrivalTime, scheduledDepartureTime, platform?.takeIf(String::isNotBlank), coordinate)
 
-private fun BackendTransitNotice.toNotice() = RideNotice(title, text?.takeIf(String::isNotBlank), updatedAt, affectsRide)
+private fun BackendTransitNotice.toNotice() = RideNotice(
+    title, text?.takeIf(String::isNotBlank), updatedAt,
+    presentation = when (presentation) {
+        "GOOGLE_WARNING" -> NoticePresentation.GOOGLE_WARNING
+        "GOOGLE_INFO" -> NoticePresentation.GOOGLE_INFO
+        null -> if (affectsRide == true) NoticePresentation.RIDE_WARNING else NoticePresentation.INFORMATION
+        else -> NoticePresentation.INFORMATION
+    },
+    summary = summary?.takeIf(String::isNotBlank),
+)

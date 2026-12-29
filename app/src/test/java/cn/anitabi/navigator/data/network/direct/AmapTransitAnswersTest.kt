@@ -47,8 +47,8 @@ class AmapTransitAnswersTest {
     fun `AMap says when the last ride may have left`() {
         fun notices(vararg changes: Pair<String, String>) = steps("""{"bus":{"buslines":[${metro(*changes)}]}}""").single().transit?.notices
         val tip = "可能错过末班车，钟楼下1辆（明日）05:12发车"
-        assertEquals(listOf(BackendTransitNotice(tip)), notices("bustimetag" to "\"1\"", "bus_time_tips" to "\"$tip\""))
-        assertEquals(listOf(BackendTransitNotice("不在运营时间内")), notices("bustimetag" to "\"2\""))
+        assertEquals(listOf(BackendTransitNotice(tip, affectsRide = true)), notices("bustimetag" to "\"1\"", "bus_time_tips" to "\"$tip\""))
+        assertEquals(listOf(BackendTransitNotice("不在运营时间内", affectsRide = true)), notices("bustimetag" to "\"2\""))
         assertEquals("no trouble", emptyList<Any>(), notices("bustimetag" to "\"3\"", "bus_time_tips" to "\"钟楼预计05:43到站\""))
     }
 
@@ -89,15 +89,17 @@ class AmapTransitAnswersTest {
                 """{"route":{"transits":[
                 {"emergency":{"linetype":"1","ldescription":"地铁1号线停运","busid":"line-1","busname":"地铁1号线"}},
                 {"emergency":{"linetype":"2","ldescription":"地铁4号线延时运营","busid":"line-4","busname":"地铁4号线"}},
+                {"emergency":{"ldescription":"运营信息","busid":"line-2"}},
                 {"emergency":{"linetype":"1","ldescription":[],"busid":"line-5"}},{"emergency":[]},"odd"]}}""",
             ),
         )
-        assertEquals(setOf("line-1", "地铁1号线", "line-4", "地铁4号线"), notices.keys)
+        assertEquals(setOf("line-1", "地铁1号线", "line-4", "地铁4号线", "line-2"), notices.keys)
+        assertEquals(false, notices["line-2"]?.affectsRide)
         val sameName = metro("id" to "\"line-3\"", "name" to "\"地铁4号线(南站--北站(东区))\"")
         val other = metro("id" to "\"line-9\"", "name" to "\"14路(甲--乙)\"")
         val rides = steps("""{"bus":{"buslines":[${metro()},$sameName,$other]}}""", notices = notices)
         assertEquals(
-            listOf(listOf(BackendTransitNotice("地铁1号线停运")), listOf(BackendTransitNotice("地铁4号线延时运营", affectsRide = false)), emptyList()),
+            listOf(listOf(BackendTransitNotice("地铁1号线停运", affectsRide = true)), listOf(BackendTransitNotice("地铁4号线延时运营", affectsRide = false)), emptyList()),
             rides.map { it.transit?.notices },
         )
         assertEquals(emptyMap<String, Any>(), readLineNotices(json("{}")))

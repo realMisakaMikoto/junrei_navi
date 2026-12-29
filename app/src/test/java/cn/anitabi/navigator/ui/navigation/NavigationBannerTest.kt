@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.navigation
 import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.NoticePresentation
 import cn.anitabi.navigator.core.model.RideNotice
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
@@ -184,7 +185,11 @@ class NavigationBannerTest {
 
         val onTime = late.copy(departureTime = at("10:27"))
         assertNull(banner(transitPlan(onTime), located(transitPlan(onTime))).note)
-        val disrupted = transitPlan(onTime.copy(notices = listOf(RideNotice("合成线部分停运"))))
+        for (kind in listOf(NoticePresentation.INFORMATION, NoticePresentation.GOOGLE_WARNING, NoticePresentation.GOOGLE_INFO)) {
+            val related = transitPlan(onTime.copy(notices = listOf(RideNotice("京成线：暂停运行", presentation = kind))))
+            assertNull(banner(related, located(related)).note)
+        }
+        val disrupted = transitPlan(onTime.copy(notices = listOf(RideNotice("合成线部分停运", presentation = NoticePresentation.RIDE_WARNING))))
         assertEquals(BannerNote("合成线部分停运", isWarning = true), banner(disrupted, located(disrupted)).note)
     }
 

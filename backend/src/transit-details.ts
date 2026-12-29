@@ -1,7 +1,6 @@
 import type { NormalizedTransitDetails } from "./contract.js";
 
 const MAX_LATER_DEPARTURES = 3;
-const MAX_LINES_LENGTH = 1_500;
 
 /** The same without the values that are not there, for types that only know of values that are. */
 export function withoutGaps<T extends object>(values: { [Key in keyof T]: T[Key] | undefined }): T {
@@ -13,7 +12,7 @@ export function tidyLines(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const lines = value.split(/\r?\n/).map((line) => line.replace(/[\s\u0000-\u001f\u007f]+/g, " ").trim());
   const text = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-  return text.length === 0 ? undefined : text.slice(0, MAX_LINES_LENGTH);
+  return text.length === 0 ? undefined : text;
 }
 
 /** Trains of one line have names of their own, as "希望 23" and "光 505", but all of them its colour. */

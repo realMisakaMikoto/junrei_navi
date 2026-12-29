@@ -203,7 +203,7 @@ function rideStep(
 /** A line that may not run any more at that hour. */
 function hoursWarning(line: Record<string, unknown>): TransitNotice | undefined {
   const warning = HOURS_WARNINGS.get(line["bustimetag"]);
-  return warning === undefined ? undefined : { title: readableText(line["bus_time_tips"], MAX_NOTICE_LENGTH) ?? warning };
+  return warning === undefined ? undefined : { title: readableText(line["bus_time_tips"], MAX_NOTICE_LENGTH) ?? warning, affectsRide: true };
 }
 
 /** The stops between; those of a train, which leaves at [trainLeaves], with the time it gets there. */

@@ -54,6 +54,7 @@ test('download links match the Android version and every local image exists', as
   assert.ok(content['hero.note'].includes(file));
   const html = render(template, content);
   assert.equal(html.split('href="' + content['link.download'] + '"').length - 1, 2);
+  assert.ok(html.includes('href="' + content['link.download'] + '.sha256"'));
   const sources = [...html.matchAll(/<(?:img|source)\b[^>]*\bsrc(?:set)?="([^"]+)"/g)].map((m) => m[1]);
   assert.ok(sources.length > 0);
   for (const src of new Set(sources)) {

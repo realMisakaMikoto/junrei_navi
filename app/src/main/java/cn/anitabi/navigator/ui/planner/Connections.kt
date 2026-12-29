@@ -64,17 +64,16 @@ private fun RideNotice.field(vararg names: String): String? =
 private val RideNotice.section get() = field("受影响的区间", "受影响区间", "影响区间", "運転見合わせ区間", "影響区間")
 
 private fun RideNotice.sameIncident(other: RideNotice): Boolean {
-    val titleKey = noticeKey(title)
+    val titleKey = noticeKey(title).replace("暂停运营", "暂停运行")
     val body = noticeKey(text.orEmpty())
     if (body.length >= 16 && body == noticeKey(other.text.orEmpty())) return true
     val sectionKey = section?.let(::noticeKey)
     if (sectionKey != other.section?.let(::noticeKey)) return false
-    if (sectionKey == null) return titleKey.isNotEmpty() && titleKey == noticeKey(other.title)
     for (labels in listOf(arrayOf("线路", "路線"), arrayOf("方向"), arrayOf("原因"))) {
         if (field(*labels)?.let(::noticeKey) != other.field(*labels)?.let(::noticeKey)) return false
     }
     return titleKey.isNotEmpty() &&
-        titleKey.replace("暂停运营", "暂停运行") == noticeKey(other.title).replace("暂停运营", "暂停运行")
+        titleKey == noticeKey(other.title).replace("暂停运营", "暂停运行")
 }
 
 internal data class NoticeGroup(val newest: RideNotice, val versions: List<RideNotice>) {
@@ -86,7 +85,6 @@ internal data class NoticeGroup(val newest: RideNotice, val versions: List<RideN
             .filter { noticeKey(it).length >= 2 && noticeKey(it) in words }
         val section = newest.section
         val impact = when {
-            !newest.affectsRide -> "线路通告，未标为影响本段"
             section != null -> "通告区间 $section · 是否影响本段待确认"
             named.size == 2 -> "涉及 ${named.joinToString(" → ")}"
             named.isNotEmpty() -> "通告提及 ${named.first()}，请核对区间"

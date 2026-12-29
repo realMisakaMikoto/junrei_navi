@@ -35,7 +35,6 @@ const STOP = {
 } as const;
 
 const MAX_STOPS = 150;
-const MAX_NOTICES = 4;
 
 const VEHICLE_TYPE_BY_CODE: ReadonlyMap<number, string> = new Map([
   [2, "BUS"],
@@ -113,18 +112,21 @@ function stopsOnTheWay(header: unknown): TransitStop[] | undefined {
   return stops.length === 0 ? undefined : stops;
 }
 
-/** What the railway says about its line at the moment, such as that part of it does not run. */
+/** The list on this specific ride, in the order shown in Maps. Slot 2 is the short
+ * status revealed with the body. Slot 6 is an update time, not an expiry or a sort key. */
 function noticesOf(header: unknown): TransitNotice[] | undefined {
   const notices = (listAt(header, 9) ?? []).flatMap((notice): TransitNotice[] => {
     const title = textAt(notice, 1);
     return title === undefined ? [] : [withoutGaps<TransitNotice>({
       title,
+      presentation: amountAt(notice, 0) === 1 ? "GOOGLE_WARNING" : "GOOGLE_INFO",
+      affectsRide: false,
+      summary: textAt(notice, 2),
       text: tidyLines(at(notice, 3)),
       updatedAt: instantAt(notice, 6, 0),
     })];
   });
-  const newestFirst = notices.toSorted((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
-  return notices.length === 0 ? undefined : newestFirst.slice(0, MAX_NOTICES);
+  return notices.length === 0 ? undefined : notices;
 }
 
 /** Some railways write the word for platform in front of the number, and the app says that word itself. */

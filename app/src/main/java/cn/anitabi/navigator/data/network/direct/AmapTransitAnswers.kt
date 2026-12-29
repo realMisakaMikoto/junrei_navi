@@ -59,7 +59,7 @@ internal fun readLineNotices(payload: JsonObject): LineNotices =
     (payload["route"].objectOrNull()?.get("transits") as? JsonArray).orEmpty().flatMap { transit ->
         val emergency = transit.objectOrNull()?.get("emergency").objectOrNull()
         val title = emergency?.get("ldescription").labelOrNull(MAX_NOTICE_LENGTH) ?: return@flatMap emptyList()
-        val notice = BackendTransitNotice(title, affectsRide = emergency?.get("linetype").stringOrNull() != "2")
+        val notice = BackendTransitNotice(title, affectsRide = emergency?.get("linetype").stringOrNull() == "1")
         listOfNotNull(emergency?.get("busid").labelOrNull(), emergency?.get("busname").labelOrNull()).map { it to notice }
     }.toMap()
 
@@ -152,7 +152,7 @@ private fun JsonObject.noticeIn(notices: LineNotices): BackendTransitNotice? =
 
 /** A line that may not run any more at that hour. */
 private fun JsonObject.hoursWarning(): BackendTransitNotice? = HOURS_WARNINGS[get("bustimetag").stringOrNull()]?.let { warning ->
-    BackendTransitNotice(get("bus_time_tips").labelOrNull(MAX_NOTICE_LENGTH) ?: warning)
+    BackendTransitNotice(get("bus_time_tips").labelOrNull(MAX_NOTICE_LENGTH) ?: warning, affectsRide = true)
 }
 
 /** The stops between, each with its [time]. With one of them missing the others would be counted wrongly. */

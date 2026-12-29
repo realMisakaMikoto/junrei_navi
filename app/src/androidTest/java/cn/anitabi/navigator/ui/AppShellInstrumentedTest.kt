@@ -242,7 +242,9 @@ class AppShellInstrumentedTest {
             Visit(first, Shooting.RETAKE, 1L), Visit(first, Shooting.SHOT, 2L),
             Visit(last, Shooting.RETAKE, 3L), Visit(last, Shooting.SHOT, 4L, shared = true),
         ))) {
-            Espresso.pressBack()
+            // Close the journal in its own window. Espresso's activity root can still lack focus here.
+            composeRule.onNodeWithContentDescription("收起手账").performClick()
+            composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("journal_card").fetchSemanticsNodes().isEmpty() }
             awaitHome()
             search(SyntheticDiscoveryFixture.SUBJECT_NAME)
             clickResult(SyntheticDiscoveryFixture.SUBJECT_NAME)
