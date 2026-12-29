@@ -32,10 +32,8 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import cn.anitabi.navigator.core.model.ExternalMapApp
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
-import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import cn.anitabi.navigator.ui.copy.KeyCopy
 import cn.anitabi.navigator.ui.copy.NavigationCopy
 import cn.anitabi.navigator.ui.copy.SavedTripCopy
@@ -76,15 +74,17 @@ class LargeTextInstrumentedTest {
 
     @Test
     fun aLongButtonTakesRoomFromAShortOneInsteadOfBeingCut() {
-        val open = ExternalMapCopy.openIn(ExternalMapApp.GOOGLE_MAPS)
+        // A 156 dp half-row fits the current map action. Keep this fixture long enough to need more.
+        val open = "用外部地图查看路线"
         show {
             ButtonRow {
                 InkButton(open, {})
                 OutlineButton(NavigationCopy.ARRIVED, {}, icon = Icons.Rounded.Flag)
             }
         }
-        assertEquals(control(open).top, control(NavigationCopy.ARRIVED).top, 1f)
-        assertTrue(control(open).width > control(NavigationCopy.ARRIVED).width)
+        val (first, second) = control(open) to control(NavigationCopy.ARRIVED)
+        assertEquals(first.top, second.top, 1f)
+        assertTrue("$first $second", first.width > second.width)
         listOf(open, NavigationCopy.ARRIVED).forEach { assertEquals(1, linesOf(it)) }
     }
 

@@ -17,7 +17,6 @@ class ProviderKeyCheck internal constructor(
     private val http: ProviderHttp,
     private val keys: ApiKeys,
     private val google: GoogleRoutesClient,
-    private val amap: AmapClient,
     private val mapboxUrl: HttpUrl = "https://api.mapbox.com/".toHttpUrl(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
@@ -25,7 +24,6 @@ class ProviderKeyCheck internal constructor(
     suspend fun check(service: KeyService): Unit = withContext(dispatcher) {
         when (service) {
             KeyService.GOOGLE -> google.checkKey()
-            KeyService.AMAP -> amap.checkKey()
             KeyService.MAPBOX -> checkMapboxToken()
             KeyService.OWN_SERVER -> error("The user's own server is no provider")
         }

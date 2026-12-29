@@ -48,7 +48,7 @@ internal fun ImportPage(book: Book, page: Page.Import) {
                 val bookData = transfer.journal
                 SectionTitle("导入前核对")
                 bookData.journeys.forEach { Notice("${it.title} · ${it.summary()}") }
-                Notice("${transfer.routes.size} 条已存路线 · ${bookData.favorites.size} 个收藏 · ${bookData.visits.size} 条记录")
+                Notice("${transfer.routes.size} 条已存路线 · ${bookData.favorites.size} 个收藏 · ${bookData.recordCount} 条记录")
                 Notice("${transfer.photos} 张实拍 · ${transfer.comparisons} 张对比图 · ${fileSizeText(transfer.size)}")
                 if (transfer.routes.isNotEmpty()) Notice("已存路线保留地点顺序和到访进度，新路线需联网查询。")
                 InkButton(if (page.backup) "确认恢复" else "导入独立副本", {

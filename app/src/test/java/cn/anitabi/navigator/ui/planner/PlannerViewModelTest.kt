@@ -139,7 +139,7 @@ class PlannerViewModelTest {
 
         viewModel.setMode(TravelMode.TRANSIT)
 
-        assertEquals(MapProvider.AMAP, viewModel.state.value.transitProvider)
+        assertEquals(MapProvider.BAIDU, viewModel.state.value.transitProvider)
     }
 
     private fun points(prefix: String): List<PilgrimagePoint> = (1..3).map { index ->

@@ -558,7 +558,7 @@ class TourRepositoryTest {
     }
 
     @Test
-    fun `old Google China tour is reclassified to AMap without rewriting stored record`() = runBlocking {
+    fun `old Google China tour is reclassified to Baidu without rewriting stored record`() = runBlocking {
         val dao = FakeTourPlanDao()
         val old = StoredTourV2.from(fixturePlan(), null).copy(
             mapProvider = null,
@@ -575,7 +575,7 @@ class TourRepositoryTest {
         val restored = requireNotNull(repository.get(old.id))
 
         assertEquals(old, restored.storedTour)
-        assertEquals(MapProvider.AMAP, restored.plan.mapProvider)
+        assertEquals(MapProvider.BAIDU, restored.plan.mapProvider)
         assertEquals("TEST_ONLY-v1", restored.plan.regionDataVersion)
         assertNull(restored.routingError)
         assertTrue(restored.routeNeedsRefresh)

@@ -97,14 +97,14 @@ class StartedTripTest {
         viewModel.moveDraft(2, 3)
         viewModel.applyManualOrder()
         advanceUntilIdle()
-        assertEquals(ExternalMapApp.GOOGLE_MAPS, fixture.state.externalMapPlan?.externalMap)
+        assertEquals(ExternalMapApp.CHOOSE, fixture.state.externalMapPlan?.externalMap)
 
         viewModel.useExternalMap()
         advanceUntilIdle()
 
         val again = requireNotNull(fixture.state.plan)
         assertNotEquals(started.id, again.id)
-        assertEquals(ExternalMapApp.GOOGLE_MAPS, fixture.stored(again.id).plan.externalMap)
+        assertEquals(ExternalMapApp.CHOOSE, fixture.stored(again.id).plan.externalMap)
         assertEquals(progress, fixture.stored(started.id).progress)
         assertNull(fixture.stored(started.id).plan.externalMap)
     }

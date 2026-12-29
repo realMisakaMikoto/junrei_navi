@@ -106,7 +106,6 @@ private fun OwnKeys(desk: KeyDesk, keys: Map<KeyService, ApiKey>?) {
     // Counts the finished tests: Google's also uses up one route, which its block shows.
     var tested by remember { mutableIntStateOf(0) }
     Notice(KeyCopy.PRIVACY)
-    KeyBlock(KeyService.AMAP, desk, keys)
     KeyBlock(KeyService.GOOGLE, desk, keys, onTested = { tested++ }) {
         UsageRow(KeyCopy.ROUTES_USED, desk, UsageCounter.GOOGLE_ROUTES, tested)
         UsageRow(KeyCopy.MATRIX_USED, desk, UsageCounter.GOOGLE_MATRIX, tested)

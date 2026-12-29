@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.navigation
 
-import cn.anitabi.navigator.core.model.ExternalMapApp
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -13,6 +14,9 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HandoffConversationTest {
+    private val target = MapTarget("目的地", GeoPoint(31.2, 121.4), TravelMode.BIKE)
+    private val choice = MapChoice(MapOption(BAIDU_MAPS, "百度地图", false), false)
+
     private val arrive = HandoffRequest(HandoffMode.ARRIVE, "trip", legIndex = 1)
     private val end = HandoffRequest(HandoffMode.END, "trip", legIndex = 1)
 
@@ -73,13 +77,13 @@ class HandoffConversationTest {
         val service = Service()
         val page = service.conversation(this)
         page.begin(next)
-        service.answer(HandoffResult.Open(ExternalMapApp.AMAP, "x"))
+        service.answer(HandoffResult.Open(target, 1))
         runCurrent()
 
         page.begin(next, isNew = true)
         runCurrent()
         assertEquals(listOf(next), service.asked)
-        assertEquals(HandoffUiState.Open(ExternalMapApp.AMAP, "x"), page.state.value)
+        assertEquals(HandoffUiState.Choose(target), page.state.value)
     }
 
     @Test
@@ -129,13 +133,39 @@ class HandoffConversationTest {
         assertEquals(HandoffUiState.Failed(ExternalMapCopy.NO_ANSWER), page.state.value)
 
         page.retry()
-        service.answer(HandoffResult.Open(ExternalMapApp.AMAP, "x"))
+        service.answer(HandoffResult.Open(target, 1))
         runCurrent()
-        assertEquals(HandoffUiState.Open(ExternalMapApp.AMAP, "x"), page.state.value)
+        assertEquals(HandoffUiState.Choose(target), page.state.value)
+        page.choose(choice)
+        service.answer(HandoffResult.Open(target, 2))
+        runCurrent()
+        assertEquals(HandoffUiState.Open(target, choice), page.state.value)
         page.fail("not installed")
         page.retry()
         runCurrent()
-        assertEquals("The step itself is done", HandoffRequest(HandoffMode.OPEN, "trip", legIndex = null), service.asked.last())
+        assertEquals("The step itself is done", HandoffRequest(HandoffMode.OPEN, "trip", legIndex = 2), service.asked.last())
+    }
+
+    @Test
+    fun `cancel or copy from the chooser never approves NEXT and a missing map retries OPEN`() = runTest {
+        val next = HandoffRequest(HandoffMode.NEXT, "trip", 1)
+        val service = Service()
+        val page = service.conversation(this)
+        page.begin(next)
+        service.answer(HandoffResult.Open(target, 1))
+        runCurrent()
+        assertEquals(listOf(next), service.asked)
+        assertEquals(HandoffUiState.Choose(target), page.state.value)
+        page.choose(choice)
+        page.choose(choice)
+        service.answer(HandoffResult.Open(target, 2))
+        runCurrent()
+        assertEquals(listOf(next, next.copy(approvedTarget = target)), service.asked)
+        page.mapMissing()
+        assertEquals(HandoffUiState.Choose(target, 1), page.state.value)
+        page.choose(choice)
+        runCurrent()
+        assertEquals(HandoffRequest(HandoffMode.OPEN, "trip", 2, approvedTarget = target), service.asked.last())
     }
 
     /** Keeps what it was asked, and answers when the test says so. */

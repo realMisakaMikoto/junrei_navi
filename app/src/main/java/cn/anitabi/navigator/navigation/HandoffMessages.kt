@@ -4,7 +4,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.ResultReceiver
-import cn.anitabi.navigator.core.model.ExternalMapApp
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -23,14 +23,17 @@ internal data class HandoffRequest(
     val tourId: String?,
     val legIndex: Int?,
     val isEarlyArrivalConfirmed: Boolean = false,
+    val approvedTarget: MapTarget? = null,
 ) {
     fun writeTo(intent: Intent): Intent = intent
         .putExtra(EXTRA_MODE, mode.name)
+        .putExtra(EXTRA_APPROVED, approvedTarget?.let { Json.encodeToString(MapTarget.serializer(), it) })
         .putExtra(ExternalNavigationService.EXTRA_TOUR_ID, tourId)
         .putExtra(EXTRA_LEG_INDEX, legIndex ?: NO_LEG)
         .putExtra(EXTRA_EARLY_ARRIVAL_CONFIRMED, isEarlyArrivalConfirmed)
 
     companion object {
+        private const val EXTRA_APPROVED = "approved_destination"
         private const val EXTRA_MODE = "handoff_mode"
         private const val EXTRA_LEG_INDEX = "leg_index"
         private const val EXTRA_EARLY_ARRIVAL_CONFIRMED = "early_arrival_confirmed"
@@ -41,13 +44,14 @@ internal data class HandoffRequest(
             tourId = intent.getStringExtra(ExternalNavigationService.EXTRA_TOUR_ID),
             legIndex = intent.getIntExtra(EXTRA_LEG_INDEX, NO_LEG).takeIf { it != NO_LEG },
             isEarlyArrivalConfirmed = intent.getBooleanExtra(EXTRA_EARLY_ARRIVAL_CONFIRMED, false),
+            approvedTarget = intent.getStringExtra(EXTRA_APPROVED)?.let { Json.decodeFromString(MapTarget.serializer(), it) },
         )
     }
 }
 
 /** What [ExternalNavigationService] answers. */
 internal sealed interface HandoffResult {
-    data class Open(val app: ExternalMapApp, val url: String) : HandoffResult
+    data class Open(val target: MapTarget, val legIndex: Int) : HandoffResult
     data class Failed(val message: String) : HandoffResult
     data object AskAboutEarlyArrival : HandoffResult
 
@@ -57,11 +61,11 @@ internal sealed interface HandoffResult {
 
 /** Sends the answer to whoever started the service, if they asked for one. */
 internal class HandoffReply(private val receiver: ResultReceiver) {
-    fun open(app: ExternalMapApp, url: String) = receiver.send(
+    fun open(target: MapTarget, legIndex: Int) = receiver.send(
         RESULT_OPEN,
         Bundle().apply {
-            putString(EXTRA_APP, app.name)
-            putString(EXTRA_URL, url)
+            putString(EXTRA_TARGET, Json.encodeToString(MapTarget.serializer(), target))
+            putInt(EXTRA_LEG, legIndex)
         },
     )
 
@@ -82,8 +86,8 @@ internal class HandoffReply(private val receiver: ResultReceiver) {
         private const val RESULT_DONE = 2
         private const val RESULT_ASK_ABOUT_EARLY_ARRIVAL = 3
         private const val RESULT_TRIP_OVER = 4
-        private const val EXTRA_APP = "app"
-        private const val EXTRA_URL = "url"
+        private const val EXTRA_TARGET = "destination"
+        private const val EXTRA_LEG = "target_leg"
 
         @Suppress("DEPRECATION")
         fun from(intent: Intent?): HandoffReply? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -97,9 +101,11 @@ internal class HandoffReply(private val receiver: ResultReceiver) {
             RESULT_TRIP_OVER -> HandoffResult.Done(isTripOver = true)
             RESULT_ASK_ABOUT_EARLY_ARRIVAL -> HandoffResult.AskAboutEarlyArrival
             RESULT_OPEN -> {
-                val app = data?.getString(EXTRA_APP)?.let(ExternalMapApp::valueOf)
-                val url = data?.getString(EXTRA_URL)
-                if (app == null || url == null) HandoffResult.Failed(unknownMessage) else HandoffResult.Open(app, url)
+                val target = data?.getString(EXTRA_TARGET)?.let {
+                    runCatching { Json.decodeFromString(MapTarget.serializer(), it) }.getOrNull()
+                }
+                val index = data?.getInt(EXTRA_LEG, -1) ?: -1
+                if (target == null || index < 0) HandoffResult.Failed(unknownMessage) else HandoffResult.Open(target, index)
             }
             else -> HandoffResult.Failed(data?.getString(NavigationService.EXTRA_RESULT_MESSAGE) ?: unknownMessage)
         }

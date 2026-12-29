@@ -12,6 +12,14 @@
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <queries>
+        <package android:name="com.autonavi.minimap" />
+        <package android:name="com.baidu.BaiduMap" />
+        <package android:name="com.google.android.apps.maps" />
+        <package android:name="com.tencent.map" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
@@ -21,10 +29,9 @@
     <!-- App updates: Data Saver is honoured on metered networks, and new releases go to the system installer. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- AMap location, mainland China only and only after consent: Wi-Fi and assisted-GPS data for a faster fix. -->
+    <!-- Baidu network location, mainland China only, after separate opt-in. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
-    <uses-permission android:name="android.permission.ACCESS_LOCATION_EXTRA_COMMANDS" />
 
     <application
         android:name=".AnitabiApplication"
@@ -109,10 +116,10 @@
             </intent-filter>
         </receiver>
         <meta-data
-            android:name="com.amap.api.v2.apikey"
-            android:value="${AMAP_API_KEY}" />
+            android:name="com.baidu.lbsapi.API_KEY"
+            android:value="${BAIDU_API_KEY}" />
         <service
-            android:name="com.amap.api.location.APSService"
+            android:name="com.baidu.location.f"
             android:exported="false" />
     </application>
 </manifest>

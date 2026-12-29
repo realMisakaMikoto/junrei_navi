@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.core.routing
 
+import cn.anitabi.navigator.core.model.currentProvider
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
@@ -251,7 +252,7 @@ private fun requireUnchangedTransitProvider(
     planner: TourPlanner,
 ) {
     if (currentPlan.mode != TravelMode.TRANSIT) return
-    if (planner.transitProvider(selectedPoints) != currentPlan.mapProvider) {
+    if (planner.transitProvider(selectedPoints) != currentPlan.mapProvider.currentProvider) {
         throw ActiveTourEditException("An active transit tour cannot change route provider")
     }
 }

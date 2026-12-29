@@ -12,8 +12,9 @@ import urllib.parse
 import urllib.request
 
 
-# Google for roads and transit abroad, AMap in mainland China, Transitous for transit in Japan.
-ROUTE_PROVIDERS = ("google", "amap", "transitous")
+# Overseas providers remain available through the whole domestic transition.
+ROUTE_PROVIDERS = ("google", "transitous")
+LEGACY_SOURCE_FLAGS = ("baiduRoutes", "baiduPlaces", "chelaile")
 
 
 class CompatibilityError(Exception):
@@ -97,14 +98,24 @@ def validate_policy(policy, region_version, app_version):
         raise CompatibilityError("This app version is older than the backend minimum; update the candidate app version.")
     providers = policy.get("providers")
     if not isinstance(providers, dict) or any(providers.get(provider) != "enabled" for provider in ROUTE_PROVIDERS):
-        raise CompatibilityError("Every route provider must be enabled; restore backend provider readiness before building.")
+        raise CompatibilityError("Both overseas route providers must be enabled.")
+    sources = policy.get("clientSources")
+    if not isinstance(sources, dict) or any(not isinstance(sources.get(key), bool) for key in LEGACY_SOURCE_FLAGS):
+        raise CompatibilityError("Missing or invalid legacy source switches.")
+    if providers.get("amap") == "enabled":
+        return "ok"
+    if providers.get("amap") == "disabled" and sources["baiduRoutes"] is False:
+        return "retired"
+    raise CompatibilityError("Missing or inconsistent legacy domestic route policy.")
 
 
 def check_backend(base_url, region_version, app_version):
     base_url = validated_base_url(base_url)
     opener = urllib.request.build_opener(NoRedirect())
-    validate_policy(fetch_metadata(base_url, "/v3/policy", opener), region_version, app_version)
+    expected_amap = validate_policy(fetch_metadata(base_url, "/v3/policy", opener), region_version, app_version)
     health = fetch_metadata(base_url, "/v3/health", opener)
+    if health.get("amap") != expected_amap:
+        raise CompatibilityError("Legacy domestic provider health does not match the current transition policy.")
     if any(health.get(key) != "ok" for key in ("database", "regionData", *ROUTE_PROVIDERS)):
         raise CompatibilityError("Backend v3 is not ready; restore database, region data, and every provider before building.")
 

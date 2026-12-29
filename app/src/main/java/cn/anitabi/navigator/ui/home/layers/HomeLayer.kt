@@ -89,8 +89,7 @@ internal fun homeLayer(ctx: LayerContext) = LayerSlots(
 )
 
 @Composable
-private fun HomeHeader(actions: HomeActions) {
-    val book = cn.anitabi.navigator.ui.journal.LocalBook.current
+internal fun HomeHeader(actions: HomeActions, discover: (() -> Unit)? = null) {
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
         BoxWithConstraints(Modifier.weight(1f)) {
@@ -100,16 +99,14 @@ private fun HomeHeader(actions: HomeActions) {
             SearchCapsule(if (full) HomeCopy.SEARCH_HINT else "搜索", actions.onOpenSearch,
                 Modifier.fillMaxWidth().testTag(TestTags.HOME_SEARCH), description = HomeCopy.SEARCH_HINT)
         }
-        if (book != null) {
+        if (discover != null) {
             Spacer(Modifier.width(Space.xs))
-            TextAction("手账", { book.open(cn.anitabi.navigator.ui.journal.Page.Home()) },
-                Modifier.testTag("home_journal"))
+            TextAction("发现", discover, Modifier.testTag("home_discover"))
         }
         Spacer(Modifier.width(Space.xs))
         Box {
             IconAction(Icons.Rounded.MoreHoriz, CommonCopy.MORE, { menu = true }, Modifier.testTag(TestTags.HOME_MENU))
             InkMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                if (book != null) InkMenuItem("我的巡礼手帳", { menu = false; book.open(cn.anitabi.navigator.ui.journal.Page.Home()) })
                 InkMenuItem(HomeCopy.MENU_TRIPS, { menu = false; actions.onOpenTrips() }, icon = Icons.Rounded.Route)
                 InkMenuItem(HomeCopy.MENU_SETTINGS, { menu = false; actions.onSettings() }, icon = Icons.Rounded.Settings)
             }

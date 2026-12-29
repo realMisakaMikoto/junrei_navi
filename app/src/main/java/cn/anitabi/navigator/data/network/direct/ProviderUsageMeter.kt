@@ -15,7 +15,7 @@ private val GOOGLE_BILLING_ZONE: ZoneId = ZoneId.of("America/Los_Angeles")
 /**
  * What this phone counts for itself before it asks. Google would go on answering and charge for it,
  * so the app stops below the 10,000 free a month; Transitous is a volunteer service and is asked
- * sparingly. AMap refuses by itself once its free amount is gone and is not counted here.
+ * sparingly. Domestic SDK queries do not go through this meter.
  */
 enum class UsageCounter(val limit: Int, val provider: MapProvider) {
     /** Requests for a route. */

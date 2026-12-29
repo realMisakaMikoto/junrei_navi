@@ -183,3 +183,25 @@ function environmentFixture(): {
 function hasCode(code: string): (error: unknown) => boolean {
   return (error) => typeof error === "object" && error !== null && "code" in error && error.code === code;
 }
+
+test("the Android SDK release clock is opt-in, UTC-only and independent of v1", () => {
+  const fixture = environmentFixture();
+  try {
+    const env = fixture.environment;
+    assert.equal(loadConfig(env).domesticRoutesEndMillis, undefined);
+    env["ANITABI_BAIDU_SDK_RELEASE_AT"] = "";
+    assert.equal(loadConfig(env).domesticRoutesEndMillis, undefined);
+    for (const invalid of ["yesterday", "2026-02-30T10:00:00Z", "2026-12-12T18:00:00+08:00"]) {
+      env["ANITABI_BAIDU_SDK_RELEASE_AT"] = invalid;
+      assert.throws(() => loadConfig(env), hasCode("BACKEND_UNAVAILABLE"));
+    }
+    env["ANITABI_BAIDU_SDK_RELEASE_AT"] = "2026-12-25T18:34:56.123Z";
+    const end = Date.parse("2027-01-01T18:34:56.123Z");
+    assert.equal(loadConfig(env, end - 1).domesticRoutesEndMillis, end);
+    env["ANITABI_AMAP_ENABLED"] = "1";
+    assert.equal(loadConfig(env, end).amap, undefined);
+    assert.equal(loadConfig(env, end + 1).domesticRoutesEndMillis, end);
+  } finally {
+    fixture.close();
+  }
+});

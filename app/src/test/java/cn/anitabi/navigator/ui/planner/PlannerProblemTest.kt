@@ -258,7 +258,7 @@ class PlannerProblemTest {
         restored.restoreDraft(id)
         advanceUntilIdle()
 
-        assertEquals(MapProvider.AMAP, restored.state.value.transitProvider)
+        assertEquals(MapProvider.BAIDU, restored.state.value.transitProvider)
         assertEquals(0, fixture.routes.requests)
     }
 

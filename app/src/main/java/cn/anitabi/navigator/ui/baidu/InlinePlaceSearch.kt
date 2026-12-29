@@ -16,7 +16,7 @@ import cn.anitabi.navigator.data.network.baidu.PendingCheck
 import cn.anitabi.navigator.data.network.web.MapFailure
 import kotlinx.coroutines.delay
 
-/** This browser belongs to the submitted word, not the app's route verification dialog. */
+/** This browser is scoped to one submitted search. */
 @Composable
 internal fun InlinePlaceSearch(
     check: PendingCheck,

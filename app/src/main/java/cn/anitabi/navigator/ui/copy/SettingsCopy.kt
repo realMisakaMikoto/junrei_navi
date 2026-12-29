@@ -32,11 +32,11 @@ object SettingsCopy {
 
     /** Under a change the phone could not keep, beside the old state. */
     const val NOT_KEPT = DraftCopy.SAVE_FAILED
-    const val AMAP_LOCATION = "在中国大陆用高德定位"
-    const val AMAP_LOCATION_TITLE = "用高德定位吗"
-    const val AMAP_LOCATION_BODY = "在中国大陆，高德能让定位更快更准，你的位置和附近的 Wi-Fi、基站信息会发给高德"
-    const val AMAP_LOCATION_AGREE = "使用"
-    const val AMAP_LOCATION_DECLINE = "不用"
+    const val BAIDU_LOCATION = "在中国大陆用百度定位"
+    const val BAIDU_LOCATION_TITLE = "用百度定位吗"
+    const val BAIDU_LOCATION_BODY = "在中国大陆，百度网络定位会使用位置、附近的 Wi-Fi 和基站信息，以及必要的设备和网络信息，帮助在室内定位。拒绝后仍可用系统定位，可随时在设置中关闭"
+    const val BAIDU_LOCATION_AGREE = "同意并使用"
+    const val BAIDU_LOCATION_DECLINE = "不用"
     const val LOCATION_CHECK = "定位检查"
     const val LOCATION_CHECK_RUNNING = "正在检查，最多要等 20 秒"
     const val LOCATION_CHECK_FAILED = "检查没能完成，请再试一次"
@@ -59,7 +59,8 @@ object SettingsCopy {
     const val SOURCE_MAPBOX = "© Mapbox 地图"
     const val SOURCE_OSM = "© OpenStreetMap 贡献者"
     const val SOURCE_GOOGLE = "Google 路线"
-    const val SOURCE_AMAP = "高德路线"
+    const val SOURCE_BAIDU = "百度地图路线"
+    const val SOURCE_BAIDU_LOCATION = "百度定位"
     const val SOURCE_TRANSITOUS = "Transitous 日本公交"
     const val SOURCE_FIREBASE = "Firebase 匿名登录和统计"
     const val NO_WEB_APP = "没有能打开网页的应用"

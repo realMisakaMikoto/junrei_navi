@@ -9,6 +9,7 @@ import cn.anitabi.navigator.core.routing.NoRouteException
 import cn.anitabi.navigator.core.routing.TransitRideUnavailableException
 import cn.anitabi.navigator.core.routing.TransitSegmentUnavailableException
 import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.data.network.baidu.BaiduProblem
 import cn.anitabi.navigator.data.network.QuotaStop
 import cn.anitabi.navigator.data.repository.ConcurrentTourUpdateException
 import cn.anitabi.navigator.navigation.LocationServicesDisabledException
@@ -57,6 +58,12 @@ internal fun plannerFailureMessage(throwable: Throwable, isOffline: Boolean = fa
 }
 
 private fun serviceFailureMessage(failure: ApiException): String = when (failure) {
+    is ApiException.BaiduUnavailable -> when (failure.reason) {
+        BaiduProblem.NO_KEY -> "这个安装包未配置百度路线，请使用外部地图"
+        BaiduProblem.CONSENT -> "百度路线未启用，可在设置的隐私选项中开启"
+        BaiduProblem.AUTH -> "百度路线授权未通过，请检查应用版本或使用外部地图"
+        BaiduProblem.SDK -> "百度路线暂时不可用，请重试或使用外部地图"
+    }
     is ApiException.Unauthenticated -> RouteErrorCopy.SIGN_IN
     is ApiException.InvalidArgument -> RouteErrorCopy.BAD_REQUEST
     is ApiException.NoRoute, is ApiException.NotFound -> PlannerCopy.NO_ROUTE
@@ -81,6 +88,7 @@ internal fun plannerProblem(throwable: Throwable): PlannerProblem = when (throwa
     is MissingLocationPermissionException -> PlannerProblem.START_LOCATION
     is LocationUnavailableException -> PlannerProblem.NO_POSITION
     is PlannerStorageException -> PlannerProblem.SAVE
+    is ApiException.Unauthenticated -> PlannerProblem.ROUTE_SERVICE
     is ApiException.KeyMissing, is ApiException.KeyRejected, is ApiException.OwnServer -> PlannerProblem.ROUTE_SERVICE
     is ApiException.QuotaExhausted if throwable.stop != QuotaStop.NOT_COUNTED -> PlannerProblem.ROUTE_SERVICE
     else -> PlannerProblem.ROUTE

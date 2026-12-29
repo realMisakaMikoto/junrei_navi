@@ -1,0 +1,135 @@
+package cn.anitabi.navigator.ui.journal
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import cn.anitabi.navigator.data.journal.*
+import cn.anitabi.navigator.ui.design.*
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+private fun dated(millis: Long, zone: String, date: String) =
+    Instant.ofEpochMilli(millis).atZone(ZoneId.of(zone)).with(LocalDate.parse(date)).toInstant().toEpochMilli()
+
+/** Only the explicitly chosen day can receive this arrival, even when adjacent days share a shot. */
+internal fun JournalNote.atScene(site: Scene, day: JournalDay?): Visit {
+    val stop = day?.stops?.find { it.scene.id == site.id }
+    return Visit(scene = site, status = if (photo != null && site.isScene) Shooting.SHOT else Shooting.VISITED,
+        dateMillis = dateMillis, zone = zone, note = note, photo = photo, id = id,
+        dayId = day?.id?.takeIf { stop != null }, stopId = stop?.id)
+}
+
+@Composable
+private fun NoteText(value: String, change: (String) -> Unit) {
+    PaperField("个人笔记", value, change, "取景角度、光线或这次的故事", multiline = true, limit = 6000,
+        modifier = Modifier.testTag("journal_body"))
+}
+
+@Composable
+private fun SaveRecord(attachment: PendingPhoto, enabled: Boolean, save: () -> Unit) {
+    InkButton(if (attachment.busy) "正在处理…" else "保存记录", save,
+        Modifier.fillMaxWidth().padding(vertical = Space.s).testTag("journal_save"),
+        enabled = enabled && !attachment.busy)
+}
+
+@Composable
+internal fun NotePage(book: Book, journal: Journal, page: Page.Note) {
+    val old = page.noteId?.let { id -> journal.notes.find { it.id == id } }
+    if (page.noteId != null && old == null) {
+        Notice("这篇手记已不在当前列表中。")
+        return
+    }
+    val site = page.site
+    val day = site?.let { journal.recordingDay(it, page.day) }
+    val zone = old?.zone ?: day?.zone ?: ZoneId.systemDefault().id
+    var customDate by rememberSaveable { mutableStateOf<String?>(null) }
+    val date = customDate ?: old?.date?.toString() ?: LocalDate.now(ZoneId.of(zone)).toString()
+    var text by rememberSaveable { mutableStateOf(old?.note.orEmpty()) }
+    val attachment = page.attachment
+    Column {
+        Box(Modifier.weight(1f)) {
+            BookList {
+                item {
+                    NoteText(text) { text = it }
+                    PhotoPicker(book, page, attachment, old?.photo)
+                    DateRow("记录日期", date) { customDate = it }
+                }
+                item {
+                    if (site == null) {
+                        OutlineButton("关联镜头（选填）", { book.open(Page.Record(attachTo = page)) },
+                            Modifier.fillMaxWidth().testTag("journal_attach_scene"), enabled = !attachment.busy)
+                        Notice("不选镜头也能保存。配图会收进「旅途随拍」。")
+                    } else {
+                        SectionTitle("关联镜头")
+                        ListRow(site.name, { if (!attachment.busy) book.open(Page.Record(attachTo = page)) },
+                            Modifier.testTag("journal_attach_scene"),
+                            subtitle = listOfNotNull(site.workName, site.badge, "更换镜头").joinToString(" · "),
+                            leading = { SceneThumbnail(site) })
+                        if (day != null) Notice("关联 ${journal.journey(day.id)?.title.orEmpty()} · ${day.date}")
+                        TextAction("取消关联", {
+                            page.site = null
+                            page.day = null
+                        }, enabled = !attachment.busy)
+                    }
+                }
+            }
+        }
+        SaveRecord(attachment, text.isNotBlank() || old?.photo != null || attachment.file != null) {
+            val base = old ?: JournalNote(zone = zone)
+            val note = base.copy(note = text.trim(), dateMillis = dated(base.dateMillis, zone, date))
+            attachment.save(book, page) { photo ->
+                if (site == null) book.store.saveNote(note, photo)
+                else book.store.saveVisit(note.atScene(site, day), photo)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WritePage(book: Book, journal: Journal, page: Page.Write) {
+    val scene = page.site
+    val old = page.visit
+    val day = journal.recordingDay(scene, page.day)
+    val zone = old?.zone ?: day?.zone ?: ZoneId.systemDefault().id
+    var date by rememberSaveable { mutableStateOf(old?.date?.toString() ?: LocalDate.now(ZoneId.of(zone)).toString()) }
+    var note by rememberSaveable { mutableStateOf(old?.note.orEmpty()) }
+    var tip by rememberSaveable { mutableStateOf(old?.tip.orEmpty()) }
+    var origin by rememberSaveable { mutableStateOf(old?.source?.ifBlank { null } ?: "本人现场记录") }
+    var state by rememberSaveable { mutableStateOf(old?.status ?: Shooting.VISITED) }
+    val attachment = page.attachment
+    Column {
+        Box(Modifier.weight(1f)) {
+            BookList {
+                item {
+                    SectionTitle(scene.name)
+                    val info = listOfNotNull(scene.workName, scene.badge).joinToString(" · ")
+                    if (info.isNotBlank()) Notice(info)
+                    if (day == null) Notice("单独记录 · 保存在本机")
+                    else Notice("关联 ${journal.journey(day.id)?.title.orEmpty()} · ${day.date}")
+                    NoteText(note) { note = it }
+                    PhotoPicker(book, page, attachment, old?.photo)
+                    DateRow("到访日期", date) { date = it }
+                }
+                item {
+                    val statuses = if (scene.isScene) Shooting.entries else listOf(Shooting.VISITED, Shooting.BLOCKED)
+                    if (attachment.file != null && scene.isScene) Notice("配图保存后，这个镜头会计入已拍。")
+                    for (status in statuses) ChoiceRow(status.label, status == state, { state = status })
+                }
+                item {
+                    PaperField("现场提醒", tip, { tip = it }, "施工、入口变化、拍摄限制", multiline = true, limit = 2000)
+                    if (tip.isNotBlank()) PaperField("提醒来源", origin, { origin = it }, "例如 车站公告", limit = 300)
+                    Notice("存在本机，只有主动勾选的内容才会放进同行副本。")
+                }
+            }
+        }
+        SaveRecord(attachment, tip.isBlank() || origin.isNotBlank()) {
+            val base = old ?: JournalNote(zone = zone).atScene(scene, day)
+            val visit = base.copy(status = state, dateMillis = dated(base.dateMillis, zone, date), note = note.trim(),
+                tip = tip.trim(), source = origin.trim().takeIf { tip.isNotBlank() }.orEmpty())
+            attachment.save(book, page) { book.store.saveVisit(visit, it) }
+        }
+    }
+}

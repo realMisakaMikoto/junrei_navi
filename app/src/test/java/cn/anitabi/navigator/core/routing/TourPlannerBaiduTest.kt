@@ -1,0 +1,267 @@
+package cn.anitabi.navigator.core.routing
+
+import cn.anitabi.navigator.core.model.Anime
+import cn.anitabi.navigator.core.model.CoordinateSystem
+import cn.anitabi.navigator.core.model.EndPolicy
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.core.model.RouteObjective
+import cn.anitabi.navigator.core.model.TerritoryRegion
+import cn.anitabi.navigator.core.model.TourLeg
+import cn.anitabi.navigator.core.model.TransitRoutingPreference
+import cn.anitabi.navigator.core.model.TransitTimeMode
+import cn.anitabi.navigator.core.model.TransitTravelMode
+import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.region.JourneyProviderResolutionException
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TourPlannerBaiduTest {
+    @Test
+    fun `every routing context expects WGS84 answers from the backend`() {
+        listOf(RoutingProviderContext.GOOGLE, RoutingProviderContext.BAIDU, RoutingProviderContext.TRANSITOUS)
+            .forEach { assertEquals(CoordinateSystem.WGS84, it.responseCoordinateSystem) }
+    }
+
+    @Test
+    fun `Baidu road planning uses the SDK without a backend matrix`() = runBlocking {
+        val road = RecordingProviderAwareRoad()
+        val planner = planner(road = road)
+
+        val plan = planner.planRoad(
+            RoadPlanRequest(
+                anime = anime,
+                selectedPoints = points,
+                start = points.first().coordinate,
+                startPointId = points.first().id,
+                mode = TravelMode.DRIVE,
+                objective = RouteObjective.FASTEST,
+                endPolicy = EndPolicy.OPEN,
+            ),
+        )
+
+        assertTrue(road.matrixContexts.isEmpty())
+        assertTrue(road.directionContexts.isNotEmpty())
+        assertTrue((road.matrixContexts + road.directionContexts).all { it == RoutingProviderContext.BAIDU })
+        assertEquals(MapProvider.BAIDU, plan.mapProvider)
+        assertEquals(CoordinateSystem.WGS84, plan.coordinateSystem)
+        assertTrue(plan.estimatedDurationSeconds > 0.0)
+        assertTrue(plan.legs.all { it.provider == MapProvider.BAIDU && it.coordinateSystem == CoordinateSystem.WGS84 })
+        assertTrue(plan.legs.all { it.source == BAIDU_SOURCE })
+        assertEquals(points.first().coordinate, plan.legs.first().from)
+        assertEquals("TEST_ONLY-region-v1", plan.regionDataVersion)
+    }
+
+    @Test
+    fun `mixed provider start and destination reject before any backend call`() {
+        val road = RecordingProviderAwareRoad()
+        val planner = TourPlanner(
+            roadProvider = road,
+            transitProvider = NeverTransit,
+            classifyTerritory = { point ->
+                if (point.longitude < 130.0) TerritoryRegion.MAINLAND_CHINA else TerritoryRegion.OTHER
+            },
+            regionDataVersion = { "TEST_ONLY-region-v1" },
+        )
+        val mixedPoints = listOf(
+            point("china", 30.0, 120.0),
+            point("other", 35.0, 139.0),
+        )
+
+        assertThrows(JourneyProviderResolutionException.MixedMapProviders::class.java) {
+            runBlocking {
+                planner.planRoad(
+                    RoadPlanRequest(
+                        anime = anime,
+                        selectedPoints = mixedPoints,
+                        start = mixedPoints.first().coordinate,
+                        startPointId = mixedPoints.first().id,
+                        mode = TravelMode.WALK,
+                        objective = RouteObjective.FASTEST,
+                        endPolicy = EndPolicy.OPEN,
+                    ),
+                )
+            }
+        }
+
+        assertTrue(road.matrixContexts.isEmpty())
+        assertTrue(road.directionContexts.isEmpty())
+    }
+
+    @Test
+    fun `Baidu transit preserves supported departure and preference`() = runBlocking {
+        val transit = RecordingProviderAwareTransit()
+        val planner = planner(transit = transit)
+
+        val plan = planner.planTransit(
+            TransitPlanRequest(
+                anime = anime,
+                selectedPoints = points.take(2),
+                start = points.first().coordinate,
+                startPointId = points.first().id,
+                endPolicy = EndPolicy.OPEN,
+                timeMode = TransitTimeMode.DEPART_AT,
+                anchorTime = DEPARTURE,
+                routingPreference = TransitRoutingPreference.LESS_WALKING,
+            ),
+        )
+
+        assertEquals(listOf(RoutingProviderContext.BAIDU), transit.contexts)
+        assertEquals(DEPARTURE, transit.queries.single().departureTime)
+        assertEquals(TransitRoutingPreference.LESS_WALKING, transit.queries.single().routingPreference)
+        assertEquals(MapProvider.BAIDU, plan.mapProvider)
+        assertEquals(CoordinateSystem.WGS84, plan.coordinateSystem)
+        assertEquals(points.first().coordinate, plan.legs.single().from)
+        assertEquals(points[1].coordinate, plan.legs.single().to)
+        assertTrue(plan.legs.single().geometry.isNotEmpty())
+    }
+
+    @Test
+    fun `Baidu transit rejects arrive-by and mode filters before backend calls`() {
+        val transit = RecordingProviderAwareTransit()
+        val planner = planner(transit = transit)
+        val base = TransitPlanRequest(
+            anime = anime,
+            selectedPoints = points.take(2),
+            start = points.first().coordinate,
+            startPointId = points.first().id,
+            endPolicy = EndPolicy.OPEN,
+            timeMode = TransitTimeMode.ARRIVE_BY,
+            anchorTime = DEPARTURE,
+        )
+
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { planner.planTransit(base) } }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                planner.planTransit(
+                    base.copy(
+                        timeMode = TransitTimeMode.NOW,
+                        transitTravelModes = setOf(TransitTravelMode.BUS),
+                    ),
+                )
+            }
+        }
+        assertTrue(transit.contexts.isEmpty())
+    }
+
+    private fun planner(
+        road: RecordingProviderAwareRoad = RecordingProviderAwareRoad(),
+        transit: TransitJourneyProvider = NeverTransit,
+    ) = TourPlanner(
+        roadProvider = road,
+        transitProvider = transit,
+        classifyTerritory = { TerritoryRegion.MAINLAND_CHINA },
+        regionDataVersion = { "TEST_ONLY-region-v1" },
+    )
+
+    private companion object {
+        val anime = Anime(1, "TEST_ONLY")
+        val points = listOf(
+            point("a", 30.0, 120.0),
+            point("b", 30.1, 120.1),
+            point("c", 30.2, 120.2),
+        )
+        const val DEPARTURE = "2026-08-10T09:00:00+08:00"
+
+        fun point(id: String, latitude: Double, longitude: Double) =
+            PilgrimagePoint(id, "TEST_ONLY-$id", GeoPoint(latitude, longitude))
+    }
+}
+
+private class RecordingProviderAwareRoad : ProviderAwareRoadRoutingProvider {
+    val matrixContexts = mutableListOf<RoutingProviderContext>()
+    val directionContexts = mutableListOf<RoutingProviderContext>()
+
+    override suspend fun matrix(
+        mode: TravelMode,
+        points: List<GeoPoint>,
+        objective: RouteObjective,
+    ): TravelMatrix = error("Provider context is required")
+
+    override suspend fun matrix(
+        mode: TravelMode,
+        points: List<GeoPoint>,
+        objective: RouteObjective,
+        context: RoutingProviderContext,
+    ): TravelMatrix {
+        matrixContexts += context
+        val values = List(points.size) { from ->
+            List<Double?>(points.size) { to -> if (from == to) 0.0 else (from + to + 1) * 100.0 }
+        }
+        return TravelMatrix(values, values)
+    }
+
+    override suspend fun directions(mode: TravelMode, points: List<GeoPoint>): RoadRoute =
+        error("Provider context is required")
+
+    override suspend fun directions(
+        mode: TravelMode,
+        points: List<GeoPoint>,
+        context: RoutingProviderContext,
+    ): RoadRoute {
+        directionContexts += context
+        return RoadRoute(
+            points.zipWithNext { from, to ->
+                RoadRouteSegment(
+                    geometry = listOf(
+                        GeoPoint(from.latitude + 0.001, from.longitude + 0.001),
+                        GeoPoint(to.latitude + 0.001, to.longitude + 0.001),
+                    ),
+                    steps = emptyList(),
+                    distanceMeters = 1_000.0,
+                    durationSeconds = 600.0,
+                    provider = context.provider,
+                    coordinateSystem = context.responseCoordinateSystem,
+                )
+            },
+        )
+    }
+}
+
+private class RecordingProviderAwareTransit : ProviderAwareTransitJourneyProvider {
+    val contexts = mutableListOf<RoutingProviderContext>()
+    val queries = mutableListOf<TransitJourneyQuery>()
+
+    override suspend fun journey(from: GeoPoint, to: GeoPoint, query: TransitJourneyQuery): TransitJourney =
+        error("Provider context is required")
+
+    override suspend fun journey(
+        from: GeoPoint,
+        to: GeoPoint,
+        query: TransitJourneyQuery,
+        context: RoutingProviderContext,
+    ): TransitJourney {
+        contexts += context
+        queries += query
+        return TransitJourney(
+            legs = listOf(
+                TourLeg(
+                    from = from,
+                    to = to,
+                    mode = TravelMode.TRANSIT,
+                    geometry = listOf(
+                        GeoPoint(from.latitude + 0.001, from.longitude + 0.001),
+                        GeoPoint(to.latitude + 0.001, to.longitude + 0.001),
+                    ),
+                    steps = emptyList(),
+                    distanceMeters = 2_000.0,
+                    durationSeconds = 900.0,
+                    source = BAIDU_SOURCE,
+                    provider = context.provider,
+                    coordinateSystem = context.responseCoordinateSystem,
+                ),
+            ),
+            departureTime = query.departureTime ?: error("departure required"),
+            arrivalTime = "2026-08-10T09:15:00+08:00",
+        )
+    }
+}
+
+private object NeverTransit : TransitJourneyProvider {
+    override suspend fun journey(from: GeoPoint, to: GeoPoint, query: TransitJourneyQuery): TransitJourney =
+        error("Transit must not be called")
+}

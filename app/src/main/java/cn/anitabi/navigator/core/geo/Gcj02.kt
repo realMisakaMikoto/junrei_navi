@@ -8,8 +8,8 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * The datum shift mainland China's maps and the AMap location SDK use. The map of this app is
- * WGS-84 everywhere, so an AMap position is turned back before it is shown or measured against.
+ * Mainland map coordinates and Baidu network fixes can use GCJ-02. Convert a fix to WGS-84
+ * before displaying it or comparing it with route geometry.
  * The caller decides whether a position is GCJ-02 at all; nothing here guesses from the place.
  */
 object Gcj02 {

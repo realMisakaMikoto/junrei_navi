@@ -50,10 +50,12 @@ fun SettingsScreen(
     onUpdatePlaces: (() -> Unit)? = null,
     update: UpdateState = UpdateState.Idle,
     onUpdate: (() -> Unit)? = null,
-    /** Whether the user agreed to AMap location; null on a build that cannot use it, which hides the switch. */
-    amapLocationEnabled: Boolean? = null,
+    /** Whether the user agreed to Baidu location; null on a build that cannot use it, which hides the switch. */
+    baiduLocationEnabled: Boolean? = null,
     /** Returns false when the phone could not keep it. */
-    onAmapLocationChange: (Boolean) -> Boolean = { true },
+    onBaiduLocationChange: (Boolean) -> Boolean = { true },
+    baiduRouteEnabled: Boolean? = null,
+    onBaiduRouteChange: (Boolean) -> Boolean = { true },
     routeSource: RouteSource = RouteSource.OFFICIAL,
     onRouteService: () -> Unit = {},
 ) {
@@ -101,7 +103,7 @@ fun SettingsScreen(
                 )
             }
 
-            PrivacySection(telemetryConsentController, amapLocationEnabled, onAmapLocationChange)
+            PrivacySection(telemetryConsentController, baiduLocationEnabled, onBaiduLocationChange, baiduRouteEnabled, onBaiduRouteChange)
 
             NavigationSection(onLocationCheck = { locationCheckOpen = true })
 
@@ -117,7 +119,15 @@ fun SettingsScreen(
 
 /** What may leave the phone: nothing of it before the user has said yes. */
 @Composable
-private fun PrivacySection(controller: TelemetryConsentController, amapEnabled: Boolean?, onAmapChange: (Boolean) -> Boolean) {
+private fun PrivacySection(
+    controller: TelemetryConsentController,
+    baiduEnabled: Boolean?,
+    onBaiduChange: (Boolean) -> Boolean,
+    routeEnabled: Boolean?,
+    onRouteChange: (Boolean) -> Boolean,
+) {
+    var askRoute by rememberSaveable { mutableStateOf(false) }
+    var askLocation by rememberSaveable { mutableStateOf(false) }
     var telemetry by remember(controller) { mutableStateOf(controller.currentConsent()) }
     var isKept by rememberSaveable { mutableStateOf(true) }
     SectionTitle(SettingsCopy.PRIVACY)
@@ -130,7 +140,20 @@ private fun PrivacySection(controller: TelemetryConsentController, amapEnabled: 
             isKept = controller.setCrashlyticsConsent(enabled)
             telemetry = controller.currentConsent()
         })
-        if (amapEnabled != null) SwitchRow(SettingsCopy.AMAP_LOCATION, amapEnabled, { isKept = onAmapChange(it) })
+        if (routeEnabled != null) SwitchRow("使用百度规划国内路线", routeEnabled, { enabled ->
+            if (enabled) askRoute = true else isKept = onRouteChange(false)
+        })
+        if (baiduEnabled != null) SwitchRow(SettingsCopy.BAIDU_LOCATION, baiduEnabled, { enabled ->
+            if (enabled) askLocation = true else isKept = onBaiduChange(false)
+        })
+    }
+    if (askRoute) cn.anitabi.navigator.ui.baidu.BaiduRouteQuestion { agree ->
+        askRoute = false
+        if (agree) isKept = onRouteChange(true)
+    }
+    if (askLocation) cn.anitabi.navigator.ui.home.BaiduLocationQuestion { agree ->
+        askLocation = false
+        if (agree) isKept = onBaiduChange(true)
     }
     if (!isKept) NotKeptNotice()
 }
@@ -153,6 +176,7 @@ private fun NavigationSection(onLocationCheck: () -> Unit) {
             value = if (isAllowed) SettingsCopy.BACKGROUND_ALLOWED else SettingsCopy.OPEN_SYSTEM_SETTINGS,
         )
         SettingRow(SettingsCopy.LOCATION_CHECK, onClick = onLocationCheck)
+        cn.anitabi.navigator.navigation.DefaultMapSetting()
     }
     if (openFailed) Notice(SettingsCopy.OPEN_FAILED, warning = true)
 }

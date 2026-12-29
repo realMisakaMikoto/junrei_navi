@@ -96,11 +96,14 @@ class AppSettingsStoreMigrationTest {
         current.edit()
             .putBoolean(AppSettingsStore.PREFERENCE_ONBOARDING_COMPLETE, true)
             .putInt(AppSettingsStore.LEGACY_AMAP_PRIVACY_CONSENT_VERSION, 1)
+            .putBoolean("amap_location_consent", true)
             .commit()
 
         val store = AppSettingsStore(context)
 
         assertFalse(current.contains(AppSettingsStore.LEGACY_AMAP_PRIVACY_CONSENT_VERSION))
+        assertFalse(current.contains("amap_location_consent"))
+        assertFalse(current.contains(AppSettingsStore.PREFERENCE_BAIDU_LOCATION_CONSENT))
         assertTrue(store.hasCompletedOnboarding())
     }
 

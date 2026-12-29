@@ -126,6 +126,7 @@ internal fun suggest(
     val favorites = journal.favorites.associate { it.scene.id to it.wish }
     val history = journal.visits.filterNot { it.shared }.sortedByDescending { it.dateMillis }.distinctBy { it.scene.id }
     val visited = history.associate { it.scene.id to it.status }
+    val retakes = journal.visits.pendingRetakeIds()
     val workMap = snapshot?.subjects.orEmpty().associateBy { it.id }
     val query = placeKey(request.area)
     val sameArea = areas.values.distinct().filter { query in placeKey(it) }.toSet()
@@ -146,7 +147,7 @@ internal fun suggest(
             reasons.add(if (inSeries) "偏好作品" else "同一作品")
             score += 26
         }
-        if (status == Shooting.RETAKE) {
+        if (scene.id in retakes) {
             reasons.add("待补拍")
             score += if (request.interest == Interest.RETAKE) 160 else 44
         } else if (status == Shooting.BLOCKED) {

@@ -33,15 +33,15 @@ class LocationTraceTest {
         trace.heard(network(100.0))
         now += 19_000L
         trace.heard(network(178.0))
-        repeat(3) { trace.amapAnswered(AmapAnswer(errorCode = 0, type = 4, accuracyMeters = 550.0, isRepeated = true)) }
-        trace.amapAnswered(AmapAnswer(errorCode = 4, type = 0, accuracyMeters = null, isRepeated = false))
+        repeat(3) { trace.baiduAnswered(BaiduAnswer(errorCode = 0, type = 4, accuracyMeters = 550.0, isRepeated = true)) }
+        trace.baiduAnswered(BaiduAnswer(errorCode = 4, type = 0, accuracyMeters = null, isRepeated = false))
         trace.guided(isUsed = true)
         trace.guided(isUsed = false)
 
         val text = trace.recent().traceText(ZoneOffset.UTC)
 
         assertEquals(
-            "14:00 网络 2 次 100–178 米，最长隔 19 秒；高德回答 出错 4 ×1，类型 4（重复，没有用） ×3；导航用 1 丢 1",
+            "14:00 网络 2 次 100–178 米，最长隔 19 秒；百度回答 出错 4 ×1，类型 4（重复，没有用） ×3；导航用 1 丢 1",
             text,
         )
     }

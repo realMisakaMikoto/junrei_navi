@@ -7,7 +7,7 @@ import kotlin.math.max
 import kotlin.math.sqrt
 
 /** Where a position sample came from. */
-enum class LocationOrigin { PLATFORM_GPS, PLATFORM_NETWORK, PLATFORM_FUSED, GOOGLE_FUSED, AMAP }
+enum class LocationOrigin { PLATFORM_GPS, PLATFORM_NETWORK, PLATFORM_FUSED, GOOGLE_FUSED, BAIDU }
 
 /** One position sample from one source, timed on the clock that keeps running while the phone sleeps. */
 data class LiveFix(

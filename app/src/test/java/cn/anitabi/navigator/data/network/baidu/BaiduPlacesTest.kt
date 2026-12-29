@@ -6,7 +6,6 @@ import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.core.routing.RouteSource
 import cn.anitabi.navigator.data.network.backend.*
 import cn.anitabi.navigator.data.network.web.MapLimit
-import cn.anitabi.navigator.data.network.web.MapTransport
 import cn.anitabi.navigator.ui.baidu.trustedMapPage
 import cn.anitabi.navigator.ui.baidu.originalPlacePage
 import cn.anitabi.navigator.ui.baidu.httpsMapRedirect
@@ -22,8 +21,6 @@ class BaiduPlacesTest {
     private val target = GeoPoint(23.0,113.27)
     private val map = Bd09.project(target)
     private val row = """{"name":"<b>广州南站</b>","addr":"东广场","x":${map.x},"y":${map.y}}"""
-    private val success = """{"result":{"type":7},"content":[$row,$row]}"""
-    private val challenge = """{"result":{"anti_session":{"need_recaptcha":true}}}"""
     private val verification = BaiduVerification()
     private var now = 0L
 
@@ -32,11 +29,9 @@ class BaiduPlacesTest {
         val api = PlaceSearch({ RouteSource.OFFICIAL }, phone::find) { error("server route") }
         val search = async { api.find("  广州南站 ", PlaceSource.BAIDU, verification) }
         val check = withTimeout(3_000) { verification.pending.filterNotNull().first() }
-        assertFalse(check.task.route)
         assertEquals("广州南站", check.task.page.queryParameter("query"))
         assertEquals("全国", check.task.page.queryParameter("region"))
         assertEquals("html", check.task.page.queryParameter("output"))
-        assertFalse(check.finish(CheckDecision.UseAmap))
         assertTrue(check.startOnce())
         assertTrue(check.finish(CheckDecision.PlaceList("[$row,$row]")))
         assertFalse(check.startOnce())
@@ -75,20 +70,6 @@ class BaiduPlacesTest {
         assertNull(verification.pending.value)
     }
 
-    @Test fun aLongHumanWaitIsNotANetworkTimeout() = runBlocking {
-        val route = BaiduTask.route(cn.anitabi.navigator.core.model.TravelMode.WALK, target, GeoPoint(23.1, 113.25))
-        val session = BaiduSession(route, MapTransport { challenge }, MapLimit(1, 2),
-            verification, { true }, { now })
-        val result = async { session.get(route.page) }
-        val check = withTimeout(3_000) { verification.pending.filterNotNull().first() }
-        now += 180_000
-        assertEquals(12_000, session.remaining())
-        check.startOnce()
-        check.finish(CheckDecision.Answer(success))
-        assertEquals(7, result.await().type)
-        assertEquals(12_000, session.remaining())
-    }
-
     @Test fun cancellingAnOldWordDiscardsTheOldPromptEvenAfterTheSameWordReturns() = runBlocking {
         val api = BaiduPlaces({ TerritoryRegion.MAINLAND_CHINA }, { true }, MapLimit(10,10))
         val old = async { api.find("同名车站", verification) }
@@ -98,7 +79,7 @@ class BaiduPlacesTest {
         val pending = withTimeout(3_000) { verification.pending.filterNotNull().first() }
         assertNotSame(first, pending)
         assertFalse(first.startOnce())
-        assertFalse(first.finish(CheckDecision.Answer(success)))
+        assertFalse(first.finish(CheckDecision.PlaceList("[$row]")))
         pending.finish(CheckDecision.Cancel)
         assertEquals(PlaceSearchStatus.CHECK_REQUIRED, fresh.await().status)
     }

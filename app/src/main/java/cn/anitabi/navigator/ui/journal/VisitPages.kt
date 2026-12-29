@@ -18,118 +18,76 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.data.journal.*
 import cn.anitabi.navigator.ui.design.*
+import cn.anitabi.navigator.ui.discovery.DiscoveryImageViewer
+import cn.anitabi.navigator.ui.home.layers.Screenshot
 import coil3.compose.AsyncImage
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-
-internal fun List<Visit>.retakeIds(): Set<String> = asSequence()
-    .filterNot { it.shared }.sortedByDescending { it.dateMillis }.distinctBy { it.scene.id }
-    .filter { it.status == Shooting.RETAKE }.map { it.scene.id }.toSet()
 
 @Composable
 internal fun HistoryPage(book: Book, journal: Journal, page: Page.History) {
     var retakes by rememberSaveable { mutableStateOf(false) }
+    var byWork by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    val entries = remember(journal.visits, page.work) {
-        journal.visits.filter { page.work == null || it.scene.work?.subjectId == page.work }.sortedByDescending { it.dateMillis }
+    val entries = remember(journal.visits, journal.notes, page.work) {
+        journal.entries().filter { page.work == null || it.workId == page.work }
     }
-    val outstanding = remember(entries) { entries.retakeIds() }
-    val works = remember(entries, query, retakes) {
-        val candidates = if (retakes) entries.filterNot { it.shared }.distinctBy { it.scene.id }
-            .filter { it.scene.id in outstanding } else entries
-        candidates.filter { visit ->
-            query.isBlank() || listOfNotNull(visit.scene.name, visit.scene.workName, visit.note, visit.tip, visit.date.toString())
-                .any { it.contains(query.trim(), ignoreCase = true) }
-        }.groupBy { it.scene.work?.subjectId }
+    val visits = remember(entries) { entries.mapNotNull { it.visit } }
+    val outstanding = remember(visits) { visits.retakeIds() }
+    val perWork = remember(visits) { visits.filter { it.scene.isScene }.groupBy { it.scene.work?.subjectId } }
+    val groups = remember(entries, query, retakes, byWork) {
+        entries.historyGroups(byWork, query, outstanding.takeIf { retakes })
     }
     BookList {
         item {
             if (entries.isEmpty()) {
-                EmptyNote("还没有巡礼记录，选个地点记下第一次到访", action = "拍照或记一笔", onAction = { book.open(Page.Record()) })
+                EmptyNote("还没有巡礼记录", action = "记一笔", onAction = { book.open(Page.Note()) })
             } else {
+                if (page.work != null) entries.first().scene?.workName?.let { SectionTitle(it) }
+                Segmented(listOf("按日期", "按作品"), if (byWork) 1 else 0, { byWork = it == 1 },
+                    optionTag = { if (it == 0) "journal_by_date" else "journal_by_work" })
                 PaperField("搜索记录", query, { query = it }, "作品、地点、笔记或日期")
                 if (outstanding.isNotEmpty() || retakes) SwitchRow("只看待补拍 · ${outstanding.size}", retakes, { retakes = it })
-                if (works.isEmpty()) NoticeAction("没有匹配的记录", "显示全部", { retakes = false; query = "" })
-                TextAction("再记一笔", { book.open(Page.Record()) })
+                if (groups.isEmpty()) NoticeAction("没有匹配的记录", "显示全部", { retakes = false; query = "" })
             }
         }
-        works.forEach { (work, visits) ->
-            val own = visits.filterNot { it.shared }
-            val unique = own.filter { it.scene.isScene }.distinctBy { it.scene.id }
+        groups.forEach { group ->
             item {
-                val title = visits.first().scene.workName ?: "自选地点"
-                val text = if (work == null) "${visits.size} 条记录" else
-                    "${unique.size} 个镜头 · ${unique.count { it.status == Shooting.SHOT }} 已拍 · ${unique.count { it.status == Shooting.RETAKE }} 待补拍"
-                SectionTitle(title)
-                Notice(text)
+                SectionTitle(group.title)
+                val work = group.entries.first().workId
+                if (byWork && work != null) {
+                    val all = perWork[work].orEmpty()
+                    Notice("已拍 ${all.collectedIds().size} · 待补拍 ${all.retakeIds().size}")
+                }
             }
-            items(visits, key = { it.id }) { EntryRow(book, it) }
+            items(group.entries, key = { it.id }) { row ->
+                HistoryRow(book, row, pending = !row.shared && row.scene?.id in outstanding)
+            }
         }
+        if (entries.isNotEmpty()) item { TextAction("再记一笔", { book.open(Page.Note()) }, Modifier.fillMaxWidth()) }
     }
 }
 
 @Composable
-internal fun EntryRow(book: Book, visit: Visit) {
-    val date = Instant.ofEpochMilli(visit.dateMillis).atZone(ZoneId.of(visit.zone)).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-    val prefix = if (visit.shared) "同行" else visit.status.label
-    val line = listOfNotNull("$date · $prefix", visit.tip.ifBlank { visit.note }.ifEmpty { null }).joinToString("\n")
-    ListRow(visit.scene.name, { book.open(Page.Review(visit.id)) }, subtitle = line,
-        leading = {
-            val image = visit.photo ?: visit.comparison
-            if (image != null) AsyncImage(book.store.media(image), null,
-                Modifier.size(72.dp, 56.dp).clip(Shapes.card), contentScale = ContentScale.Crop)
-            else SceneThumbnail(visit.scene)
+internal fun EntryRow(book: Book, visit: Visit) = HistoryRow(book, DiaryEntry(visit))
+
+@Composable
+private fun HistoryRow(book: Book, row: DiaryEntry, pending: Boolean = false) {
+    val status = when {
+        row.shared -> "同行"
+        pending -> "待补拍"
+        row.visit?.status == Shooting.RETAKE -> "当时待补拍"
+        else -> row.visit?.status?.label
+    }
+    val time = listOfNotNull(row.scene?.badge, row.stamp, status).joinToString(" · ")
+    val excerpt = row.visit?.tip?.ifBlank { row.text }?.takeIf { it.isNotBlank() }
+    val image = row.photo ?: row.visit?.comparison
+    ListRow(row.title, { row.open(book) }, Modifier.testTag("journal_entry_${row.id}"),
+        subtitle = listOfNotNull(time, excerpt).joinToString("\n"),
+        leading = if (image == null && row.scene == null) null else {
+            {
+                if (image != null) JournalPhoto(book, image, "记录照片", Modifier.size(72.dp, 56.dp).clip(Shapes.card))
+                else row.scene?.let { SceneThumbnail(it) }
+            }
         })
-}
-
-@Composable
-internal fun WritePage(book: Book, journal: Journal, page: Page.Write) {
-    val scene = page.site
-    val old = page.visit
-    val day = page.day?.let(journal::day)
-    val zone = old?.zone ?: day?.zone ?: ZoneId.systemDefault().id
-    var date by rememberSaveable { mutableStateOf((old?.date ?: LocalDate.now(ZoneId.of(zone))).toString()) }
-    var note by rememberSaveable { mutableStateOf(old?.note.orEmpty()) }
-    var tip by rememberSaveable { mutableStateOf(old?.tip.orEmpty()) }
-    var origin by rememberSaveable { mutableStateOf(old?.source ?: "本人现场记录") }
-    var state by rememberSaveable { mutableStateOf(old?.status ?: Shooting.VISITED) }
-    val base = remember { old ?: Visit(scene, state, zone = zone, dayId = page.day, stopId = day?.stops?.find { it.scene.id == scene.id }?.id) }
-    val journalEntry = book.inJournal
-    val save: @Composable () -> Unit = {
-        InkButton("保存记录", {
-            val instant = Instant.ofEpochMilli(base.dateMillis).atZone(ZoneId.of(zone)).with(LocalDate.parse(date)).toInstant()
-            val visit = base.copy(status = state, dateMillis = instant.toEpochMilli(), note = note.trim(), tip = tip.trim(),
-                source = origin.trim().takeIf { tip.isNotBlank() }.orEmpty())
-            book.commit({ it.record(visit) }) {
-                book.back()
-                if (old == null && journalEntry) book.open(Page.Review(visit.id))
-            }
-        }, Modifier.fillMaxWidth().testTag("journal_save"), enabled = tip.isBlank() || origin.isNotBlank())
-    }
-    Column {
-        Box(Modifier.weight(1f)) {
-            BookList {
-                item {
-                    SectionTitle(scene.name)
-                    if (journalEntry) Notice(if (day == null || base.stopId == null) "单独记录 · 保存在本机"
-                        else "关联 ${journal.journey(day.id)?.title} · ${day.date}")
-                    DateRow("到访日期", date) { date = it }
-                    val statuses = if (scene.personal) listOf(Shooting.VISITED, Shooting.BLOCKED) else Shooting.entries
-                    for (status in statuses) ChoiceRow(status.label, status == state, { state = status })
-                }
-                item {
-                    PaperField("个人笔记", note, { note = it }, "取景角度、光线或这次的故事", multiline = true, limit = 6000)
-                    PaperField("现场提醒", tip, { tip = it }, "施工、入口变化、拍摄限制", multiline = true, limit = 2000)
-                    if (tip.isNotBlank()) PaperField("提醒来源", origin, { origin = it }, limit = 300)
-                    Notice("存在本机，只有主动勾选的内容才会放进同行副本。")
-                    if (!journalEntry) save()
-                }
-            }
-        }
-        if (journalEntry) Box(Modifier.padding(vertical = Space.s)) { save() }
-    }
 }
 
 @Composable
@@ -149,40 +107,88 @@ private fun LinkedDay(book: Book, journal: Journal, visit: Visit) {
 }
 
 @Composable
-private fun ReviewHeading(book: Book, journal: Journal, visit: Visit) {
-    SectionTitle(visit.scene.name)
-    val who = if (visit.shared) "同行记录" else visit.status.label
-    Notice(listOfNotNull(visit.scene.workName, visit.scene.badge, visit.date.toString(), who).joinToString(" · "))
-    if (book.inJournal && !visit.shared) LinkedDay(book, journal, visit)
+private fun PersonalNote(text: String) {
+    if (text.isNotEmpty()) {
+        SectionTitle("个人笔记")
+        Text(text, Modifier.testTag("journal_read_body"), color = LocalAppColors.current.ink,
+            style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+private fun SavedPicture(book: Book, file: FrameFile, label: String) {
+    SectionTitle(label)
+    if (book.store.media(file).isFile) {
+        JournalPhoto(book, file, "放大$label",
+            Modifier.fillMaxWidth().heightIn(max = 440.dp).clip(Shapes.card)
+                .clickable { book.open(Page.Photo(file, label)) }, ContentScale.Fit)
+    } else Notice("这张照片在本机缺失。", warning = true)
+}
+
+@Composable
+internal fun ReadNotePage(book: Book, journal: Journal, page: Page.ReadNote) {
+    val note = journal.notes.find { it.id == page.noteId }
+    if (note == null) {
+        // Linking a loose photo or note to a shot keeps its original ID and detail destination.
+        ReviewPage(book, journal, remember(page.noteId) { Page.Review(page.noteId) })
+        return
+    }
+    BookList {
+        item {
+            Notice(DiaryEntry(note).stamp)
+            note.photo?.let { SavedPicture(book, it, "旅途随拍") }
+            PersonalNote(note.note)
+            OutlineButton("编辑手记", { book.open(Page.Note(note.id)) },
+                Modifier.fillMaxWidth().padding(top = Space.m).testTag("journal_edit"))
+        }
+    }
 }
 
 @Composable
 internal fun ReviewPage(book: Book, journal: Journal, page: Page.Review) {
-    val visit = journal.visits.firstOrNull { it.id == page.visitId } ?: return
+    val visit = journal.visits.firstOrNull { it.id == page.visitId }
+    if (visit == null) {
+        Notice("找不到这条记录。")
+        return
+    }
+    val pending = remember(journal.visits, visit.scene.id) { visit.scene.id in journal.visits.retakeIds() }
+    val settled = hasSettledOn(pending)
+    val scene = visit.scene
+    var showReference by rememberSaveable { mutableStateOf(false) }
+    val reference = scene.point.imageUrl
+    if (showReference && reference != null) {
+        DiscoveryImageViewer(reference, "动画参考图 · ${scene.name}", onClose = { showReference = false })
+    }
     BookList {
         item {
-            ReviewHeading(book, journal, visit)
-            if (visit.note.isNotEmpty()) {
-                SectionTitle("个人笔记")
-                Text(visit.note, color = LocalAppColors.current.ink, style = MaterialTheme.typography.bodyLarge)
+            SectionTitle(scene.name)
+            val who = if (visit.shared) "同行记录" else "当次${visit.status.label}"
+            Notice(listOfNotNull(scene.workName, scene.badge, DiaryEntry(visit).stamp, who).joinToString(" · "))
+            if (book.inJournal && !visit.shared) LinkedDay(book, journal, visit)
+            if (scene.isScene && visit.photo != null) {
+                SectionTitle("动画参考图")
+                if (reference != null) Screenshot(reference, scene.name, onClick = { showReference = true })
+                else Notice("暂无参考图")
             }
+        }
+        visit.photo?.let { item { SavedPicture(book, it, "实拍照片") } }
+        item {
+            PersonalNote(visit.note)
             if (visit.tip.isNotEmpty()) {
                 SectionTitle("现场提醒 · ${visit.source}")
                 Text(visit.tip, color = LocalAppColors.current.ink, style = MaterialTheme.typography.bodyLarge)
             }
         }
-        items(visit.files, key = { it.name }) { file ->
-            val label = if (file == visit.comparison) "对比图" else "实拍照片"
-            SectionTitle(label)
-            val copy = book.store.media(file)
-            if (copy.isFile) AsyncImage(copy, "放大$label",
-                Modifier.fillMaxWidth().heightIn(max = 440.dp).clip(Shapes.card)
-                    .clickable { book.open(Page.Photo(file, label)) }, contentScale = ContentScale.Fit)
-            else Notice("这张照片在本机缺失。", warning = true)
-        }
+        visit.comparison?.let { item { SavedPicture(book, it, "合成对比图") } }
         item {
-            TextAction("查看机位", { book.open(Page.View(visit.scene, visit.dayId)) }, Modifier.fillMaxWidth())
-            if (!visit.shared) OutlineButton("编辑这次记录", { book.open(Page.Write(visit.scene, visit.dayId, visit)) }, Modifier.fillMaxWidth())
+            TextAction("查看机位", { book.open(Page.View(scene, visit.dayId)) }, Modifier.fillMaxWidth())
+            if (!visit.shared) {
+                if (scene.isScene) TextAction(if (pending) "取消待补拍" else "标记待补拍", {
+                    if (settled) book.edit { it.markRetake(scene, !pending) }
+                }, Modifier.fillMaxWidth().testTag("journal_toggle_retake"))
+                OutlineButton("编辑这次记录", { book.open(Page.Write(scene, visit.dayId, visit)) },
+                    Modifier.fillMaxWidth().testTag("journal_edit"))
+            }
         }
     }
 }

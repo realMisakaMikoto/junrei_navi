@@ -14,7 +14,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import cn.anitabi.navigator.navigation.location.AmapAnswer
+import cn.anitabi.navigator.navigation.location.BaiduAnswer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -207,27 +207,33 @@ class LocationCheckTest {
     @Test fun theOtherLocationServicesAreListedWhenTheCallerLooked() = runTest {
         val plain = check(FakeSource())
 
-        assertFalse("高德" in plain.details())
+        assertFalse("百度" in plain.details())
         val details = plain.copy(
-            services = LocationServicesCheck(googleAvailable = true, amap = AmapLocationCheck.Running(AmapAnswer(errorCode = 0, type = 5, accuracyMeters = 35.0, isRepeated = false))),
+            services = LocationServicesCheck(googleAvailable = true, baidu = BaiduLocationCheck.Running(BaiduAnswer(errorCode = 0, type = 5, accuracyMeters = 35.0, isRepeated = false))),
         ).details()
         assertTrue(details, "Google 融合定位：可用" in details)
-        assertTrue(details, "高德定位：运行中，拿到位置" in details)
+        assertTrue(details, "百度定位：运行中，拿到位置" in details)
     }
 
-    @Test fun anAmapFailureKeepsItsCodeSoAKeyMismatchCanBeTold() = runTest {
+    @Test fun aBaiduFailureKeepsItsCodeSoAKeyMismatchCanBeTold() = runTest {
         val report = check(FakeSource())
-        fun amapLine(state: AmapLocationCheck) = report
-            .copy(services = LocationServicesCheck(googleAvailable = false, amap = state))
-            .details().lines().single { it.startsWith("高德定位：") }
+        fun baiduLine(state: BaiduLocationCheck) = report
+            .copy(services = LocationServicesCheck(googleAvailable = false, baidu = state))
+            .details().lines().single { it.startsWith("百度定位：") }
 
-        assertEquals("高德定位：运行中，出错 7", amapLine(AmapLocationCheck.Running(AmapAnswer(errorCode = 7, type = 0, accuracyMeters = null, isRepeated = false))))
-        assertEquals("高德定位：运行中，还没有结果", amapLine(AmapLocationCheck.Running(last = null)))
-        assertEquals("高德定位：这个安装包没有带", amapLine(AmapLocationCheck.NoKey))
-        assertEquals("高德定位：还没有问过是否使用", amapLine(AmapLocationCheck.NotAsked))
-        assertEquals("高德定位：已选择不用", amapLine(AmapLocationCheck.Declined))
-        assertEquals("高德定位：已同意，只在中国大陆运行，现在没有运行", amapLine(AmapLocationCheck.Idle))
-        assertEquals("高德定位：已同意，没能启动", amapLine(AmapLocationCheck.StartFailed))
+        assertEquals("百度定位：运行中，出错 7", baiduLine(BaiduLocationCheck.Running(BaiduAnswer(errorCode = 7, type = 0, accuracyMeters = null, isRepeated = false))))
+        for (code in listOf(62, 63, 167, 505, 506)) {
+            val line = baiduLine(BaiduLocationCheck.Running(BaiduAnswer(code, code, null, false)))
+            assertTrue(line, code.toString() in line && "拿到位置" !in line)
+        }
+        val invalid = BaiduAnswer(0, 161, 40.0, false, discarded = true)
+        assertEquals("百度定位：位置过期或无效，已忽略", baiduLine(BaiduLocationCheck.Running(invalid)))
+        assertEquals("百度定位：运行中，还没有结果", baiduLine(BaiduLocationCheck.Running(last = null)))
+        assertEquals("百度定位：这个安装包没有带", baiduLine(BaiduLocationCheck.NoKey))
+        assertEquals("百度定位：还没有问过是否使用", baiduLine(BaiduLocationCheck.NotAsked))
+        assertEquals("百度定位：已选择不用", baiduLine(BaiduLocationCheck.Declined))
+        assertEquals("百度定位：已同意，只在中国大陆运行，现在没有运行", baiduLine(BaiduLocationCheck.Idle))
+        assertEquals("百度定位：已同意，没能启动", baiduLine(BaiduLocationCheck.StartFailed))
     }
 
     private suspend fun TestScope.check(

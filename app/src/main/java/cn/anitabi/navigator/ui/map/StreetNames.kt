@@ -81,9 +81,6 @@ internal class StreetNames(private val host: MapView, private val map: MapLibreM
     private fun pixel(point: Point): PointF =
         map.projection.toScreenLocation(LatLng(point.latitude(), point.longitude()))
 
-    private fun text(feature: Feature): String? = listOf("name", "name:zh", "name:en")
-        .firstNotNullOfOrNull { name -> feature.getStringProperty(name)?.takeIf { it.isNotBlank() } }?.take(42)
-
     private fun readLabels() {
         val bars = androidx.core.view.ViewCompat.getRootWindowInsets(this)
             ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
@@ -93,7 +90,7 @@ internal class StreetNames(private val host: MapView, private val map: MapLibreM
         bounds.addAll(blocked)
         val placed = hashSetOf<String>()
         fun take(feature: Feature, level: Int) {
-            val words = text(feature) ?: return
+            val words = StreetLabels.text(feature::getStringProperty)?.take(42) ?: return
             if (words in placed || labels.size >= 70) return
             setFont(level)
             val size = paint.measureText(words)
@@ -167,6 +164,6 @@ internal class StreetNames(private val host: MapView, private val map: MapLibreM
     }
 
     private companion object {
-        val LAYERS = listOf(arrayOf("stations", "cities", "countries"), arrayOf("road-names", "towns"), arrayOf("districts", "landmarks"))
+        val LAYERS = listOf(arrayOf("stations", "cities", "countries"), arrayOf("regions", "road-names", "towns"), arrayOf("districts", "landmarks"))
     }
 }

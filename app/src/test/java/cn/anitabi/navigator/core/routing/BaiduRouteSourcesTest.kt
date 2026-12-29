@@ -25,7 +25,7 @@ import org.junit.Test
 
 class BaiduRouteSourcesTest {
     @Test
-    fun `only an AMap trip may accept Baidu legs and Baidu can be its source in every mode`() {
+    fun `legacy AMap plans accept both mainland sources while new Baidu plans reject AMap`() {
         TravelMode.entries.forEach { mode ->
             assertTrue(plan(MapProvider.AMAP).acceptsLegProvider(leg(MapProvider.BAIDU, mode)))
             assertTrue(plan(MapProvider.AMAP).acceptsLegProvider(leg(MapProvider.AMAP, mode)))
@@ -41,26 +41,26 @@ class BaiduRouteSourcesTest {
     }
 
     @Test
-    fun `AMap road planning keeps AMap as the trip provider when legs alternate with Baidu`() = runBlocking {
-        val road = ScriptedRoadProvider(listOf(MapProvider.AMAP, MapProvider.BAIDU))
+    fun `new mainland trips are entirely Baidu`() = runBlocking {
+        val road = ScriptedRoadProvider(listOf(MapProvider.BAIDU, MapProvider.BAIDU))
         val planner = mainlandPlanner(road)
         val points = (0..2).map { point("p$it", 30.0 + it / 10_000.0) }
 
         val plan = planner.planRoad(roadRequest(points))
 
-        assertEquals(MapProvider.AMAP, plan.mapProvider)
-        assertEquals(listOf(MapProvider.AMAP, MapProvider.BAIDU), plan.legs.map(TourLeg::provider))
+        assertEquals(MapProvider.BAIDU, plan.mapProvider)
+        assertEquals(listOf(MapProvider.BAIDU, MapProvider.BAIDU), plan.legs.map(TourLeg::provider))
         assertTrue(plan.legs.all(plan::acceptsLegProvider))
-        assertEquals(listOf(AMAP_WEB_SERVICE_SOURCE, "AMap", BAIDU_SOURCE, "百度地图"), plan.attribution)
-        assertTrue(road.matrixContexts.all { it == RoutingProviderContext.AMAP })
-        assertTrue(road.directionContexts.isNotEmpty() && road.directionContexts.all { it == RoutingProviderContext.AMAP })
+        assertEquals(listOf(BAIDU_SOURCE, "百度地图"), plan.attribution)
+        assertTrue(road.matrixContexts.isEmpty())
+        assertTrue(road.directionContexts.isNotEmpty() && road.directionContexts.all { it == RoutingProviderContext.BAIDU })
     }
 
     @Test
-    fun `AMap rebuilding switches changed legs in both directions and reuses a Baidu leg`() = runBlocking {
+    fun `rebuilding an old mainland trip uses the SDK and reuses an unchanged Baidu leg`() = runBlocking {
         val road = ScriptedRoadProvider(
-            listOf(MapProvider.AMAP, MapProvider.BAIDU, MapProvider.AMAP, MapProvider.BAIDU),
-            listOf(MapProvider.BAIDU, MapProvider.AMAP, MapProvider.BAIDU),
+            listOf(MapProvider.BAIDU, MapProvider.BAIDU, MapProvider.BAIDU, MapProvider.BAIDU),
+            listOf(MapProvider.BAIDU, MapProvider.BAIDU, MapProvider.BAIDU),
         )
         val planner = mainlandPlanner(road)
         val points = (0..4).map { point("p$it", 30.0 + it / 100.0) }
@@ -68,33 +68,36 @@ class BaiduRouteSourcesTest {
         val reordered = listOf(points[0], points[2], points[1], points[3], points[4])
         road.directionContexts.clear()
 
-        val rebuilt = planner.rebuild(plan, reordered)
+        val rebuilt = planner.rebuild(plan.copy(mapProvider = MapProvider.AMAP), reordered)
 
-        assertEquals(MapProvider.AMAP, rebuilt.mapProvider)
+        assertEquals(MapProvider.BAIDU, rebuilt.mapProvider)
         assertEquals(
-            listOf(MapProvider.BAIDU, MapProvider.AMAP, MapProvider.BAIDU, MapProvider.BAIDU),
+            listOf(MapProvider.BAIDU, MapProvider.BAIDU, MapProvider.BAIDU, MapProvider.BAIDU),
             rebuilt.legs.map(TourLeg::provider),
         )
         assertTrue(rebuilt.legs.all(rebuilt::acceptsLegProvider))
         assertSame("an unchanged Baidu leg stays in place", plan.legs[3], rebuilt.legs[3])
         assertEquals(1, road.directionContexts.size)
-        assertEquals(RoutingProviderContext.AMAP, road.directionContexts.single())
-        assertEquals(listOf(AMAP_WEB_SERVICE_SOURCE, "AMap", BAIDU_SOURCE, "百度地图"), rebuilt.attribution)
+        assertEquals(RoutingProviderContext.BAIDU, road.directionContexts.single())
+        assertEquals(listOf(BAIDU_SOURCE, "百度地图"), rebuilt.attribution)
     }
 
     @Test
-    fun `AMap road planning still rejects a Google answer`() {
+    fun `Baidu road planning rejects other providers`() {
         val road = ScriptedRoadProvider(listOf(MapProvider.GOOGLE))
         val points = (0..1).map { point("p$it", 30.0 + it / 100.0) }
 
         assertThrows(ApiException.InvalidResponse::class.java) {
             runBlocking { mainlandPlanner(road).planRoad(roadRequest(points)) }
         }
+        assertThrows(ApiException.InvalidResponse::class.java) {
+            runBlocking { mainlandPlanner(ScriptedRoadProvider(listOf(MapProvider.AMAP))).planRoad(roadRequest(points)) }
+        }
     }
 
     @Test
-    fun `AMap transit replanning and ride refresh accept switching to and from Baidu`() = runBlocking {
-        val transit = ScriptedTransitProvider(MapProvider.AMAP, MapProvider.BAIDU, MapProvider.AMAP)
+    fun `legacy transit replanning and ride refresh select Baidu`() = runBlocking {
+        val transit = ScriptedTransitProvider(MapProvider.BAIDU, MapProvider.BAIDU, MapProvider.BAIDU)
         val planner = mainlandPlanner(ScriptedRoadProvider(), transit)
         val start = point("a", 30.0)
         val destination = point("b", 30.1)
@@ -108,18 +111,18 @@ class BaiduRouteSourcesTest {
                 anchorTime = "2026-08-10T09:00:00+08:00",
             ),
         )
-        assertEquals(MapProvider.AMAP, plan.mapProvider)
-        assertEquals(listOf(AMAP_WEB_SERVICE_SOURCE, "AMap"), plan.attribution)
+        assertEquals(MapProvider.BAIDU, plan.mapProvider)
+        assertEquals(listOf(BAIDU_SOURCE, "百度地图"), plan.attribution)
 
         val replanned = planner.replanRemaining(
-            plan = plan,
+            plan = plan.copy(mapProvider = MapProvider.AMAP),
             currentLocation = start.coordinate,
             completedPointIds = emptySet(),
             currentTime = "2026-08-10T09:05:00+08:00",
             keepOrder = true,
         )
 
-        assertEquals(MapProvider.AMAP, replanned.mapProvider)
+        assertEquals(MapProvider.BAIDU, replanned.mapProvider)
         assertTrue(replanned.legs.all { it.provider == MapProvider.BAIDU })
         assertTrue(replanned.legs.all(replanned::acceptsLegProvider))
         assertEquals(listOf(BAIDU_SOURCE, "百度地图"), replanned.attribution)
@@ -130,9 +133,9 @@ class BaiduRouteSourcesTest {
             plannedDepartureMillis = Instant.parse("2026-08-10T01:00:00Z").toEpochMilli(),
         )
 
-        assertTrue(refreshed.all { it.provider == MapProvider.AMAP })
+        assertTrue(refreshed.all { it.provider == MapProvider.BAIDU })
         assertTrue(refreshed.all(replanned::acceptsLegProvider))
-        assertEquals(listOf(RoutingProviderContext.AMAP, RoutingProviderContext.AMAP, RoutingProviderContext.AMAP), transit.contexts)
+        assertEquals(listOf(RoutingProviderContext.BAIDU, RoutingProviderContext.BAIDU, RoutingProviderContext.BAIDU), transit.contexts)
     }
 
     private fun mainlandPlanner(

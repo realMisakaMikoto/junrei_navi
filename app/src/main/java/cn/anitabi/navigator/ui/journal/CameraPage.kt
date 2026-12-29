@@ -10,10 +10,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -33,46 +36,83 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.data.images.AnitabiImageReference
 import cn.anitabi.navigator.data.images.AnitabiImageVariant
 import cn.anitabi.navigator.data.journal.*
 import cn.anitabi.navigator.ui.design.*
 import coil3.compose.AsyncImage
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+/** The page, not the current Activity, owns files while a capture/import or save is in flight. */
+internal class CaptureDraft {
+    var original by mutableStateOf<File?>(null)
+        private set
+    var comparison by mutableStateOf<File?>(null)
+        private set
+    var error by mutableStateOf<String?>(null)
+    private var discarded = false
+
+    fun replace(file: File?) {
+        original?.delete()
+        original = if (discarded) null else file
+        if (discarded) file?.delete()
+        compare(null)
+        error = null
+    }
+
+    fun compare(file: File?) {
+        comparison?.delete()
+        comparison = if (discarded) null else file
+        if (discarded) file?.delete()
+    }
+
+    fun discard() {
+        discarded = true
+        replace(null)
+    }
+}
 
 @Composable
 internal fun CameraPage(book: Book, page: Page.Camera) {
     val context = LocalContext.current
     val view = LocalView.current
-    val scope = rememberCoroutineScope()
+    val draft = page.capture
+    val busy = page.busy
+    val file = draft.original
     val c = LocalAppColors.current
     val nearby = nearbyShots(book, page.site)
     val journal by book.store.state.collectAsStateWithLifecycle()
     val retakes = remember(journal.visits) { journal.visits.retakeIds() }
-    val sites = remember(nearby, retakes) { nearby.sortedBy { if (it.id == page.site.id) 0 else if (it.id in retakes) 1 else 2 } }
-    var selected by rememberSaveable { mutableStateOf(page.site.id) }
-    val scene = sites.find { it.id == selected } ?: sites.first()
+    val sites = remember(nearby, page.selected, retakes) {
+        (nearby + page.selected).distinctBy { it.id }
+            .sortedBy { if (it.id == page.site.id) 0 else if (it.id in retakes) 1 else 2 }
+    }
+    // Never switch the captured image to a different shot when the index refreshes.
+    val scene = if (file != null || busy) page.selected else sites.first { it.id == page.selected.id }
+    val day = journal.recordingDay(scene, page.day)
     val url = AnitabiImageReference.request(scene.point.imageUrl, AnitabiImageVariant.DISPLAY)
-    var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
+    fun canShoot() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    var granted by remember { mutableStateOf(canShoot()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { granted = canShoot() }
     var requested by rememberSaveable { mutableStateOf(false) }
-    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    var referenceUnavailable by remember(url) { mutableStateOf(false) }
     var opacity by rememberSaveable { mutableFloatStateOf(.42f) }
     var showFrame by rememberSaveable { mutableStateOf(true) }
     var peeking by remember(url) { mutableStateOf(false) }
     var aspect by remember(url) { mutableFloatStateOf(16f / 9f) }
     var camera by remember { mutableStateOf<ImageCapture?>(null) }
-    var picked by rememberSaveable { mutableStateOf<String?>(null) }
     var note by rememberSaveable { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    val file = remember(picked) { picked?.let(::File)?.takeIf { it.isFile } }
-    var paired by remember(file, scene.id, url) { mutableStateOf<File?>(null) }
-    var generating by remember(file, scene.id, url) { mutableStateOf(file != null && url != null) }
+    var generating by remember(file, scene.id, url) { mutableStateOf(file != null && url != null && draft.comparison == null && !busy) }
     var pairEnabled by rememberSaveable { mutableStateOf(true) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { accepted ->
         granted = accepted
-        if (!accepted) error = "相机没有开启，仍可从相册选取实拍。"
+        draft.error = null
     }
     LaunchedEffect(Unit) {
         if (!requested && !granted && file == null) {
@@ -81,33 +121,36 @@ internal fun CameraPage(book: Book, page: Page.Camera) {
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) scope.launch {
-            busy = true
-            error = null
-            runCatching { copyPhoto(context, uri) }.onSuccess { copy ->
-                file?.delete()
-                picked = copy.absolutePath
-            }.onFailure { error = "照片无法读取或空间不足，请换一张照片。" }
-            busy = false
+        if (uri != null && !page.busy && book.active === page) {
+            page.selected = scene
+            page.busy = true
+            draft.error = null
+            val app = context.applicationContext
+            book.pages.work.launch {
+                try {
+                    draft.replace(copyPhoto(app, uri))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    draft.error = "照片无法读取或空间不足，请换一张照片。"
+                } finally {
+                    page.busy = false
+                }
+            }
         }
-    }
-    DisposableEffect(file, scene.id, url) {
-        onDispose { paired?.delete() }
     }
     LaunchedEffect(file, scene.id, url) {
-        if (file != null && url != null) {
-            paired = runCatching {
+        if (file != null && url != null && generating) {
+            val pair = try {
                 makeComparison(context, scene, file, listOfNotNull(scene.workName, scene.name, scene.badge).joinToString(" · "))
-            }.getOrNull()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (draft.original == file) draft.compare(pair) else pair?.delete()
         }
         generating = false
-    }
-    fun reset() {
-        picked = null
-        file?.delete()
-        paired?.delete()
-        paired = null
-        error = null
     }
     if (page.leaving && !busy) {
         if (file == null && note.isBlank()) {
@@ -117,7 +160,7 @@ internal fun CameraPage(book: Book, page: Page.Camera) {
                 onDismissRequest = { page.leaving = false },
                 title = { Text("放弃这次拍摄？") },
                 text = { Text("这次的照片和笔记还没存入手帳。离开后，相册里的原图仍会保留。") },
-                confirmButton = { DialogAction("放弃", { reset(); book.back() }, warning = true) },
+                confirmButton = { DialogAction("放弃", book::back, warning = true) },
                 dismissButton = { DialogAction("继续编辑", { page.leaving = false }) },
             )
         }
@@ -128,11 +171,13 @@ internal fun CameraPage(book: Book, page: Page.Camera) {
     ) {
         SheetHeader(scene.name, subtitle = listOfNotNull(scene.workName, scene.badge).joinToString(" · "),
             closeLabel = "返回", onClose = { if (!busy) page.leaving = true })
+        if (day != null) Notice("${journal.journey(day.id)?.title} · ${day.date}")
+        else if (page.day != null) Notice("这个镜头不在当天行程中，将单独存入手帳。")
         if (scene.id in retakes) Notice("待补拍 · 上次的照片和记录会保留")
-        FramePicker(sites, scene, enabled = !busy, retakes = retakes) {
-            if (selected != it.id) {
-                selected = it.id
-                error = null
+        if (file == null) FramePicker(sites, scene, enabled = !busy, retakes = retakes) {
+            if (!page.busy && scene.id != it.id) {
+                page.selected = it
+                draft.error = null
             }
         }
         Box(Modifier.fillMaxWidth().heightIn(max = 520.dp), contentAlignment = Alignment.Center) {
@@ -146,7 +191,7 @@ internal fun CameraPage(book: Book, page: Page.Camera) {
                 }, contentAlignment = Alignment.Center) {
                 when {
                     file != null -> AsyncImage(file, "实拍照片", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    granted -> LiveCamera(Modifier.fillMaxSize(), { camera = it }) { error = "相机暂时不可用，请从相册选择照片。" }
+                    granted -> LiveCamera(Modifier.fillMaxSize(), { camera = it }) { draft.error = "相机暂时不可用，请从相册选择照片或写手记。" }
                     else -> Text("相机未开启", color = Color.White)
                 }
                 if (url != null) key(url) {
@@ -156,53 +201,72 @@ internal fun CameraPage(book: Book, page: Page.Camera) {
                             val image = it.result.image
                             if (image.width > 0 && image.height > 0) aspect = frameRatio(image.width, image.height)
                         },
-                        onError = { error = "参考图不可用，可先保留实拍。" })
+                        onError = { referenceUnavailable = true })
                 }
             }
         }
-        if (url != null) {
+        if (url != null && !referenceUnavailable) {
             SwitchRow("显示参考图 · 按住画面看实景", showFrame, { showFrame = it })
             if (showFrame) OpacityControl(opacity) { opacity = it }
-        }
-        error?.let { Notice(it, warning = true) }
+        } else if (file == null) Notice("暂无参考图，仍可保存实拍照片。")
+        draft.error?.let { Notice(it, warning = true) }
         if (file == null) {
             ButtonRow {
                 if (granted) InkButton("拍照", {
+                    if (page.busy) return@InkButton
                     val ready = camera ?: return@InkButton
-                    busy = true
+                    page.selected = scene
+                    page.busy = true
+                    draft.error = null
                     ready.shoot(context, view.display?.rotation ?: 0) { result ->
-                        busy = false
-                        if (result == null) error = "照片未能保存，请重试。" else picked = result.absolutePath
+                        page.busy = false
+                        if (result == null) draft.error = "照片未能保存，请重试。" else draft.replace(result)
                     }
-                }, enabled = !busy && camera != null)
-                else OutlineButton("允许相机", { permission.launch(Manifest.permission.CAMERA) })
-                OutlineButton("从相册选择", { picker.launch("image/*") }, enabled = !busy)
+                }, enabled = !busy && camera != null, icon = Icons.Rounded.CameraAlt)
+                else OutlineButton("允许相机", { permission.launch(Manifest.permission.CAMERA) }, enabled = !busy)
+                OutlineButton("从相册选择", {
+                    runCatching { picker.launch("image/*") }.onFailure { draft.error = "无法打开手机相册，请稍后重试。" }
+                }, enabled = !busy, icon = Icons.Rounded.PhotoLibrary)
             }
-            Notice("原照单独保留，叠图透明度只影响取景。")
+            if ((!granted || camera == null) && note.isBlank()) {
+                OutlineButton("记一笔", {
+                    book.back()
+                    book.open(Page.Write(scene, day?.id))
+                }, Modifier.fillMaxWidth().padding(top = Space.s), enabled = !busy, icon = Icons.Rounded.Edit)
+            } else Notice("原照单独保留，叠图透明度只影响取景。")
         } else {
-            if (generating) Notice("正在生成对比图…")
-            val preview = paired
-            if (preview != null) {
-                SwitchRow("同时保存对比图", pairEnabled, { pairEnabled = it })
-                if (pairEnabled) AsyncImage(preview, "上下对比预览", Modifier.fillMaxWidth().heightIn(max = 320.dp), contentScale = ContentScale.Fit)
-            } else if (!generating) Notice("没有可用的对比图，这次仅保存实拍原图。")
-            PaperField("拍摄笔记", note, { note = it }, "可留空", multiline = true, limit = 6000)
+            val preview = draft.comparison
+            if (preview != null || generating) {
+                SwitchRow("同时保存对比图", pairEnabled, { if (!page.busy) pairEnabled = it })
+                if (pairEnabled && generating) Notice("正在生成对比图，关闭上方开关可先保存实拍。")
+                if (pairEnabled && preview != null) AsyncImage(preview, "上下对比预览",
+                    Modifier.fillMaxWidth().heightIn(max = 320.dp), contentScale = ContentScale.Fit)
+            } else Notice("没有可用的对比图，这次仅保存实拍原图。")
+            PaperField("拍摄笔记", note, { if (!page.busy) note = it }, "可留空", multiline = true, limit = 6000)
             ButtonRow {
-                OutlineButton("重选", { reset() }, enabled = !busy)
+                OutlineButton("重选", { if (!page.busy) draft.replace(null) }, enabled = !busy)
                 InkButton(if (busy) "保存中" else "存入手帳", {
-                    scope.launch {
-                        busy = true
-                        runCatching { book.store.savePhoto(scene, page.day, file, preview.takeIf { pairEnabled }, note) }
-                            .onSuccess { saved ->
-                                reset()
-                                if (book.active === page) {
-                                    book.back()
-                                    book.open(Page.Review(saved.id))
-                                }
-                            }.onFailure { error = "未能保存，请检查手机空间后重试。" }
-                        busy = false
+                    if (page.busy || book.active !== page || draft.original != file) return@InkButton
+                    page.busy = true
+                    draft.error = null
+                    book.pages.work.launch {
+                        try {
+                            val dayId = book.store.state.value.recordingDay(scene, day?.id)?.id
+                            book.store.savePhoto(scene, dayId, file, preview.takeIf { pairEnabled }, note)
+                            if (book.active === page) {
+                                val source = book.pages.stack.getOrNull(book.pages.stack.lastIndex - 1)
+                                if (source is Page.View) source.site = scene
+                                book.recordSaved()
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            draft.error = "未能保存，请检查手机空间后重试。"
+                        } finally {
+                            page.busy = false
+                        }
                     }
-                }, Modifier.testTag("save_comparison"), enabled = !busy && !generating)
+                }, Modifier.testTag("save_comparison"), enabled = !busy && (!pairEnabled || !generating))
             }
         }
     }

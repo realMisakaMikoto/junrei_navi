@@ -70,7 +70,7 @@ class PlannedAnewTest {
         advanceUntilIdle()
 
         val stored = fixture.stored(TRIP)
-        assertEquals(ExternalMapApp.GOOGLE_MAPS, shown.plan?.externalMap)
+        assertEquals(ExternalMapApp.CHOOSE, shown.plan?.externalMap)
         assertEquals(stored.plan, shown.plan)
         assertEquals(stored.progress, shown.progress)
         assertNothingIsWrong()
@@ -110,7 +110,7 @@ class PlannedAnewTest {
 
         assertEquals("The same places are the same trip", first.id, fixture.state.plan?.id)
         assertEquals(fixture.state.plan, shown.plan)
-        assertEquals(ExternalMapApp.GOOGLE_MAPS, shown.plan?.externalMap)
+        assertEquals(ExternalMapApp.CHOOSE, shown.plan?.externalMap)
         assertNothingIsWrong()
     }
 

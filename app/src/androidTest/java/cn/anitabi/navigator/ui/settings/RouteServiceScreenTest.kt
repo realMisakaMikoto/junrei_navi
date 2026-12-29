@@ -78,7 +78,7 @@ class RouteServiceScreenTest {
 
         tap(TestTags.routeSource("OWN_KEYS"))
         assertEquals(RouteSource.OWN_KEYS, desk.source())
-        listOf(AMAP, GOOGLE, MAPBOX).forEach { composeRule.onNodeWithTag(TestTags.keyPaste(it)).assertExists() }
+        listOf(GOOGLE, MAPBOX).forEach { composeRule.onNodeWithTag(TestTags.keyPaste(it)).assertExists() }
         composeRule.onNodeWithTag(TestTags.keyPaste(SERVER)).assertDoesNotExist()
 
         tap(TestTags.routeSource("OWN_SERVER"))
@@ -94,7 +94,8 @@ class RouteServiceScreenTest {
         tap(TestTags.routeSource("OWN_SERVER"))
         composeRule.onNodeWithText(SettingsCopy.NOT_KEPT).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.routeSource("OWN_KEYS")).assertIsSelected()
-        composeRule.onNodeWithTag(TestTags.keyPaste(AMAP)).assertExists()
+        composeRule.onNodeWithTag(TestTags.keyPaste(AMAP)).assertDoesNotExist()
+        composeRule.onNodeWithTag(TestTags.keyPaste(GOOGLE)).assertExists()
 
         desk.hasRoom = true
         tap(TestTags.routeSource("OWN_SERVER"))
@@ -159,13 +160,13 @@ class RouteServiceScreenTest {
     fun aPastedKeyIsSavedAndOnlyItsEndIsShown() {
         clipboard.copied = " $KEY\n"
         show()
-        composeRule.onNodeWithTag(TestTags.keyTest(AMAP)).assertDoesNotExist()
-        tap(TestTags.keyPaste(AMAP))
+        composeRule.onNodeWithTag(TestTags.keyTest(GOOGLE)).assertDoesNotExist()
+        tap(TestTags.keyPaste(GOOGLE))
 
         composeRule.onNodeWithText(KeyCopy.SAVED).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(KeyCopy.filled("0001")).performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithText(KEY, substring = true).fetchSemanticsNodes().let { assertEquals(0, it.size) }
-        assertEquals(mapOf(KeyService.AMAP to ApiKey(KEY)), desk.keys.keys.value)
+        assertEquals(mapOf(KeyService.GOOGLE to ApiKey(KEY)), desk.keys.keys.value)
     }
 
     @Test
@@ -281,7 +282,7 @@ class RouteServiceScreenTest {
     private companion object {
         const val KEYS_READ_WITHIN_MILLIS = 5_000L
         const val KEY = "TEST_ONLY_KEY_0001"
-        val AMAP = KeyService.AMAP.name
+        const val AMAP = "AMAP"
         val GOOGLE = KeyService.GOOGLE.name
         val MAPBOX = KeyService.MAPBOX.name
         val SERVER = KeyService.OWN_SERVER.name

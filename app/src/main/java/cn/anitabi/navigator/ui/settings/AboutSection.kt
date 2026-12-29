@@ -23,7 +23,8 @@ private val Sources = listOf(
     SettingsCopy.SOURCE_BANGUMI to "https://bangumi.github.io/api/",
 ) + MapSources + listOf(
     SettingsCopy.SOURCE_GOOGLE to "https://developers.google.com/maps/documentation/routes",
-    SettingsCopy.SOURCE_AMAP to "https://lbs.amap.com/api/webservice/summary",
+    SettingsCopy.SOURCE_BAIDU to "https://lbsyun.baidu.com/docs/android/androidsdk/index",
+    SettingsCopy.SOURCE_BAIDU_LOCATION to "https://lbsyun.baidu.com/docs/android/android-locsdk/index",
     SettingsCopy.SOURCE_TRANSITOUS to "https://transitous.org/sources/",
     SettingsCopy.SOURCE_FIREBASE to "https://firebase.google.com/",
 ) + PlaceSources

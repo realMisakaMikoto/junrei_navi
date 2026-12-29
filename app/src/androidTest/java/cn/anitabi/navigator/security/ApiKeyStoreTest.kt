@@ -29,9 +29,9 @@ class ApiKeyStoreTest {
     fun keysAreReadBackAfterARestartAndLieEncrypted() {
         val store = ApiKeyStore(context)
         assertTrue(store.save(KeyService.GOOGLE, first))
-        assertTrue(store.save(KeyService.AMAP, second))
+        assertTrue(store.save(KeyService.MAPBOX, second))
 
-        assertEquals(mapOf(KeyService.GOOGLE to first, KeyService.AMAP to second), store.keys.value)
+        assertEquals(mapOf(KeyService.GOOGLE to first, KeyService.MAPBOX to second), store.keys.value)
         assertEquals(store.keys.value, ApiKeyStore(context).keys.value)
         val stored = preferences.all.values.joinToString()
         assertFalse(first.value in stored || second.value in stored)
@@ -50,21 +50,21 @@ class ApiKeyStoreTest {
     fun removingOneKeyLeavesTheOthers() {
         val store = ApiKeyStore(context)
         store.save(KeyService.GOOGLE, first)
-        store.save(KeyService.AMAP, second)
+        store.save(KeyService.MAPBOX, second)
         store.remove(KeyService.GOOGLE)
 
-        assertEquals(mapOf(KeyService.AMAP to second), store.keys.value)
-        assertEquals(mapOf(KeyService.AMAP to second), ApiKeyStore(context).keys.value)
+        assertEquals(mapOf(KeyService.MAPBOX to second), store.keys.value)
+        assertEquals(mapOf(KeyService.MAPBOX to second), ApiKeyStore(context).keys.value)
     }
 
     @Test
     fun aDamagedKeyReadsAsMissingAndCanBeReplaced() {
-        ApiKeyStore(context).save(KeyService.AMAP, second)
+        ApiKeyStore(context).save(KeyService.MAPBOX, second)
         preferences.edit().putString(KeyService.GOOGLE.name, "damaged").commit()
 
         val store = ApiKeyStore(context)
         assertNull(store.key(KeyService.GOOGLE))
-        assertEquals(second, store.key(KeyService.AMAP))
+        assertEquals(second, store.key(KeyService.MAPBOX))
         assertTrue(store.save(KeyService.GOOGLE, first))
         assertEquals(first, ApiKeyStore(context).key(KeyService.GOOGLE))
     }

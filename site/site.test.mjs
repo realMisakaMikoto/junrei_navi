@@ -45,14 +45,35 @@ test('reading an edit body still rejects oversized text', async () => {
   await assert.rejects(readBody(Readable.from([bytes])), /文案太长/);
 });
 
-test('download links match the Android version and every local image exists', async () => {
+test('the website and README both link to the current Android release', async () => {
+  const content = JSON.parse(await read('content.json'));
+  const readme = await read('../README.md');
+  const app = (await read('../app/build.gradle.kts')).match(/versionName\s*=\s*"([\d.]+)"/)?.[1];
+  const stable = readme.match(/\[v(\d+\.\d+\.\d+)\]\([^)]+\)（当前版本）/)?.[1];
+  assert.ok(app && stable);
+  const releases = content['link.source'] + '/releases';
+  const file = 'anitabi-v' + stable + '.apk';
+  assert.equal(content['link.release'], releases + '/latest');
+  assert.equal(content['link.download'], releases + '/download/v' + stable + '/' + file);
+  assert.equal(content['release.file'], file);
+  assert.ok(readme.includes('[v' + stable + '](' + releases + '/tag/v' + stable + ')（当前版本）[直接下载 APK](' + content['link.download'] + ')'));
+  const docs = content['link.source'] + '/blob/v' + stable + '/';
+  assert.equal(content['link.privacy'], docs + 'PRIVACY.md');
+  assert.equal(content['link.places'], docs + 'docs/PLACE_GUIDE.md');
+  assert.equal(content['link.selfhost'], docs + 'docs/SELF_HOST.md');
+  if (app !== stable) {
+    // A new build number does not mean its release is available for download.
+    assert.ok(app.localeCompare(stable, 'en', { numeric: true }) > 0);
+    const notes = await read('../docs/RELEASE_NOTES_v' + app + '.md');
+    assert.ok(notes.includes('v' + app) && /未发布|待发布/.test(notes));
+    assert.ok(readme.split('\n').some(line => line.includes('v' + app) && /未发布|待发布/.test(line)));
+    assert.ok(!readme.includes('/releases/download/v' + app + '/'));
+  }
+});
+
+test('the page renders both download links, checksum and every local image', async () => {
   const template = await read('src/index.html');
   const content = JSON.parse(await read('content.json'));
-  const version = (await read('../app/build.gradle.kts')).match(/versionName\s*=\s*"([^"]+)"/)?.[1];
-  assert.ok(version);
-  const file = 'anitabi-v' + version + '.apk';
-  assert.ok(content['link.download'].endsWith('/releases/download/v' + version + '/' + file));
-  assert.equal(content['release.file'], file);
   const html = render(template, content);
   const header = html.match(/<header\b[\s\S]*?<\/header>/)?.[0];
   assert.ok(header?.includes('href="' + content['link.source'] + '">' + content['hero.source']));

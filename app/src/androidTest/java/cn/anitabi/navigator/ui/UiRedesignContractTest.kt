@@ -329,7 +329,7 @@ class UiRedesignContractTest {
         composeRule.onNodeWithText(SettingsCopy.SOURCES).performScrollTo().performClick()
         listOf(
             SettingsCopy.SOURCE_MAPBOX, SettingsCopy.SOURCE_OSM, SettingsCopy.SOURCE_GOOGLE,
-            SettingsCopy.SOURCE_AMAP, SettingsCopy.SOURCE_TRANSITOUS,
+            SettingsCopy.SOURCE_BAIDU, SettingsCopy.SOURCE_BAIDU_LOCATION, SettingsCopy.SOURCE_TRANSITOUS,
         ).forEach { composeRule.onNodeWithText(it).assertIsDisplayed() }
         cn.anitabi.navigator.ui.settings.PlaceSources.forEach { (label, _) ->
             composeRule.onNodeWithText(label).performScrollTo().assertIsDisplayed()

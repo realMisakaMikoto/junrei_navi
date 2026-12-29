@@ -17,7 +17,6 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.rules.ExternalResource
 
 // None of these is a real key.
-internal const val TEST_KEY_FOR_AMAP = "0000000000000000000000000000amap"
 internal const val TEST_GOOGLE_KEY = "test-only-google-key"
 internal const val TEST_MAPBOX_TOKEN = "pk.test-only-mapbox-token"
 internal const val TEST_USER_AGENT = "AnitabiNavigator/test (https://example.org)"
@@ -28,7 +27,6 @@ internal class FakeKeys(vararg keys: Pair<KeyService, String>) : ApiKeys {
 
     companion object {
         fun all() = FakeKeys(
-            KeyService.AMAP to TEST_KEY_FOR_AMAP,
             KeyService.GOOGLE to TEST_GOOGLE_KEY,
             KeyService.MAPBOX to TEST_MAPBOX_TOKEN,
         )

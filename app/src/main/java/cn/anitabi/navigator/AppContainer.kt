@@ -10,10 +10,10 @@ import cn.anitabi.navigator.data.network.backend.BackendApi
 import cn.anitabi.navigator.core.routing.RouteSource
 import cn.anitabi.navigator.data.network.backend.PlaceSearch
 import cn.anitabi.navigator.data.network.backend.SourcePolicy
-import cn.anitabi.navigator.data.network.baidu.BAIDU_HOST
+import cn.anitabi.navigator.data.network.baidu.BaiduAndroidSearch
 import cn.anitabi.navigator.data.network.baidu.BaiduPlaces
-import cn.anitabi.navigator.data.network.baidu.BaiduVerification
-import cn.anitabi.navigator.data.network.baidu.OfficialRoutesApi
+import cn.anitabi.navigator.data.network.baidu.BaiduRouteConsent
+import cn.anitabi.navigator.data.network.baidu.BaiduSdkRoutesApi
 import cn.anitabi.navigator.data.network.chelaile.BUS_HOST
 import cn.anitabi.navigator.data.network.chelaile.ChelaileArrivals
 import cn.anitabi.navigator.data.network.chelaile.ChelaileWeb
@@ -27,7 +27,6 @@ import cn.anitabi.navigator.data.network.backend.TransitLiveApi
 import cn.anitabi.navigator.data.network.backend.createOwnServerHttpClient
 import cn.anitabi.navigator.data.network.backend.createRouteServerHttpClient
 import cn.anitabi.navigator.data.network.bangumi.BangumiApi
-import cn.anitabi.navigator.data.network.direct.AmapClient
 import cn.anitabi.navigator.data.network.direct.DirectRoutesApi
 import cn.anitabi.navigator.data.network.direct.GoogleRoutesClient
 import cn.anitabi.navigator.data.network.direct.PreferencesUsageStore
@@ -104,10 +103,10 @@ class AppContainer internal constructor(
     private val json = ApiHttpClient.defaultJson
     private val database = AnitabiDatabase.create(context)
     val appSettingsStore = AppSettingsStore(context)
-    val telemetryConsentController = TelemetryConsentController(
-        store = appSettingsStore,
-        runtime = FirebaseTelemetryRuntime(context),
-    )
+    // The normal Application applies consent on startup. Isolated offline UI tests have no Firebase project.
+    val telemetryConsentController by lazy {
+        TelemetryConsentController(store = appSettingsStore, runtime = FirebaseTelemetryRuntime(appContext))
+    }
     internal val liveLocation = cn.anitabi.navigator.navigation.location.LiveLocation(
         context = appContext,
         consentStore = appSettingsStore,
@@ -175,7 +174,6 @@ class AppContainer internal constructor(
     )
     private val providerHttp = ProviderHttp.create(createAppUserAgentInterceptor())
     private val googleRoutes = GoogleRoutesClient(providerHttp, apiKeyStore, providerUsage)
-    private val amapRoutes = AmapClient(providerHttp, apiKeyStore)
     private val ownServerRoutes = OwnServerRoutesApi(apiKeyStore) { code ->
         BackendApi(
             httpClient = ownServerHttpClient,
@@ -204,8 +202,11 @@ class AppContainer internal constructor(
             load = { if (classifyTerritoryOverride == null) policyApi.policy().clientSources else null },
         )
     }
-    internal val baiduVerification = BaiduVerification()
-    private val baiduHttp by lazy { MapHttp(createAppUserAgentInterceptor(), BAIDU_HOST, 8L * 1024 * 1024, true) }
+    private val baiduSearch = BaiduAndroidSearch(appContext)
+    internal val baiduRouteConsent = BaiduRouteConsent(
+        appSettingsStore.baiduRouteConsent(), appSettingsStore::setBaiduRouteConsent, baiduSearch::withdraw,
+        dispatcher = kotlinx.coroutines.Dispatchers.Main.immediate,
+    )
     private fun mapLimit(name: String, perSecond: Int, daily: Int) = MapLimit(
         perSecond, daily, usage = appContext.getSharedPreferences("map_usage_$name", Context.MODE_PRIVATE),
     )
@@ -225,14 +226,13 @@ class AppContainer internal constructor(
     private val routesApi: RoutesApi = SelectedRoutesApi(
         source = appSettingsStore::routeSource,
         sourceChanges = source,
-        official = {
-            OfficialRoutesApi(
-                officialApi(), baiduHttp, baiduVerification, regionDataVersion, classifyTerritory,
-                official = ::isOfficial, enabled = { sourcePolicy.current.baiduRoutes }, limit = mapLimit("routes", 2, 300),
-            )
-        },
+        classify = classifyTerritory,
+        domestic = BaiduSdkRoutesApi(
+            regionDataVersion, BuildConfig.BAIDU_API_KEY_CONFIGURED, baiduRouteConsent, baiduSearch::request,
+        ),
+        official = ::officialApi,
         ownKeys = {
-            DirectRoutesApi(googleRoutes, amapRoutes, TransitousClient(providerHttp, providerUsage), regionDataVersion)
+            DirectRoutesApi(googleRoutes, TransitousClient(providerHttp, providerUsage), regionDataVersion)
         },
         ownServer = { ownServerRoutes },
     )
@@ -249,7 +249,7 @@ class AppContainer internal constructor(
         store = apiKeyStore,
         settings = appSettingsStore,
         usage = providerUsage,
-        keyCheck = ProviderKeyCheck(providerHttp, apiKeyStore, googleRoutes, amapRoutes),
+        keyCheck = ProviderKeyCheck(providerHttp, apiKeyStore, googleRoutes),
         ownServer = ownServerRoutes,
     )
     /** Checks GitHub for a newer release whenever the app comes to the foreground; see [cn.anitabi.navigator.update.AppUpdater]. */

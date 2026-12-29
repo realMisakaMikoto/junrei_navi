@@ -23,6 +23,9 @@ import cn.anitabi.navigator.ui.journal.Page
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import cn.anitabi.navigator.data.journal.asScene
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
@@ -52,6 +55,7 @@ internal fun HomeMap(
     onDrag: () -> Unit,
     mapContent: (@Composable (Modifier) -> Unit)?,
     controls: MapControlAreas,
+    topInset: Dp = 0.dp,
 ) {
     val d = ui.discovery
     val book = LocalBook.current
@@ -82,7 +86,7 @@ internal fun HomeMap(
 
     val heading by rememberPhoneHeading(ownLocation, enabled = !ownLocationApproximate && mapAvailable)
 
-    val padding = homeMapPadding(insets, WindowInsets.statusBars.getTop(density), density)
+    val padding = homeMapPadding(insets, WindowInsets.statusBars.getTop(density) + with(density) { topInset.roundToPx() }, density)
     val invalidate by rememberUpdatedState(actions.onViewportInvalidated)
     LaunchedEffect(padding) { invalidate(DiscoveryViewportInvalidation.LAYOUT) }
 
@@ -107,7 +111,9 @@ internal fun HomeMap(
                     cameraCommand = d.cameraCommand,
                     onVisibleIdsChanged = actions.onVisibleIds,
                     onPointClick = { id ->
-                        val site = extra[id]
+                        val site = extra[id] ?: d.pointsById[id]?.let { point ->
+                            d.data.snapshot?.subjects?.find { it.id == point.subjectId }?.let { point.asScene(it) }
+                        }
                         if (site != null && book != null) book.open(Page.View(site))
                         else actions.onPoint(id, true)
                     },

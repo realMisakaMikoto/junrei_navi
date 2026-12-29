@@ -1,12 +1,21 @@
 # 发布检查清单
 
-## v0.4 起的变化（先读）
+## 百度 Android SDK 候选版
+
+按[本轮验收记录](BAIDU_SDK_MIGRATION.md)核对以下项目。历史版本章节中的高德客户端 SDK、固定外部地图、网页算路及旧后端策略只用于对应版本的兼容性检查。
+
+- [ ] 区分控制台订单、Web API 百分比与移动 SDK 实际费用。核实账号的境内非商业使用、并发及实际计费情况。
+- [ ] 核实依赖二进制及源码许可、来源标识、在现有底图展示路线的授权、必要的地图审核或备案，确认公开隐私说明与发布包一致。
+- [ ] 在待发布的具体版本验证正式证书、包名、升级数据、真实鉴权与两项独立同意。先前的本地验收机已经安装 0.6.7（38），如需由应用自动升级到下一版，应同时提高版本名和版本码。
+- [ ] 对照新旧客户端，确认更新不会提前停止旧服务。正式签名 APK 公开可下载并可覆盖安装后才记录 T，T＋168 小时关闭旧版官方国内算路。
+
+## v0.4 起的变化
 
 v0.4 改为全球一张 Mapbox 底图，导航默认都在应用内完成，只有路线没能生成时才由用户选择逐段交给外部地图；路线仍由后端按地区选用 Google、高德或 Transitous。下面的 v0.2.5 清单继续作为基础，但这几部分从 v0.4 起不再适用：「高德 Android 与外部交接」中关于高德 SDK、Key、隐私同意和高德 Marker 的条目（外部交接改按下面的门禁核对）；「提供方与坐标系隔离」中关于一个活动 MapView、按提供方切换地图和 GCJ-02 只画在高德地图上的条目；Navigation R8 审计；对 Google Play 服务的安装要求，以及正常导航对高德地图 App 和 Google 地图 App 的安装要求。v2 接口仍为旧客户端保留，不得改动。
 
 v0.4 新增的发布门禁：
 
-- [ ] Android 为 `versionCode=37`、`versionName=0.6.6`，后端 `ANITABI_V3_MINIMUM_APP_VERSION` 不高于该版本。
+- [ ] Android 为 `versionCode=39`、`versionName=0.6.8`，后端 `ANITABI_V3_MINIMUM_APP_VERSION` 不高于该版本。
 - [ ] Mapbox 公开令牌只有样式、字体和瓦片读取权限，已按包名限制并设置用量告警；`ANITABI_MAPBOX_PUBLIC_TOKEN` 已存入 GitHub Actions Secrets，且不在仓库或附件中。
 - [ ] 地图上可见 Mapbox 与 OpenStreetMap 署名；关于页列出 Mapbox、OpenStreetMap、Google、高德和 Transitous。
 - [ ] 不偏移核对：分别取一个中国大陆点位和一个日本点位，与 anitabi.cn 网页上的同一点对比，落在同一建筑上。

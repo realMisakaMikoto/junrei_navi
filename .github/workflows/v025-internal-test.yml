@@ -256,6 +256,17 @@ jobs:
           test -s candidate/app/google-services.json
           test -s "$RUNNER_TEMP/anitabi-test-release.jks"
 
+      - name: Select the Android key for this candidate
+        id: android_key
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          if grep -q 'ANITABI_BAIDU_API_KEY' app/build.gradle.kts; then
+            echo 'provider=baidu' >> "$GITHUB_OUTPUT"
+          else
+            echo 'provider=legacy' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build the signed internal test APK
         working-directory: candidate
         env:
@@ -263,8 +274,9 @@ jobs:
           ANITABI_STORE_PASSWORD: ${{ secrets.ANITABI_STORE_PASSWORD }}
           ANITABI_KEY_ALIAS: ${{ secrets.ANITABI_KEY_ALIAS }}
           ANITABI_KEY_PASSWORD: ${{ secrets.ANITABI_KEY_PASSWORD }}
-          ANITABI_NAVIGATION_API_KEY: ${{ secrets.ANITABI_NAVIGATION_API_KEY }}
-          ANITABI_AMAP_API_KEY: ${{ secrets.ANITABI_AMAP_API_KEY }}
+          ANITABI_NAVIGATION_API_KEY: ${{ steps.android_key.outputs.provider == 'legacy' && secrets.ANITABI_NAVIGATION_API_KEY || '' }}
+          ANITABI_BAIDU_API_KEY: ${{ steps.android_key.outputs.provider == 'baidu' && secrets.ANITABI_BAIDU_API_KEY || '' }}
+          ANITABI_AMAP_API_KEY: ${{ steps.android_key.outputs.provider == 'legacy' && secrets.ANITABI_AMAP_API_KEY || '' }}
           ANITABI_MAPBOX_PUBLIC_TOKEN: ${{ secrets.ANITABI_MAPBOX_PUBLIC_TOKEN }}
           ANITABI_BACKEND_BASE_URL: ${{ vars.ANITABI_V025_TEST_BACKEND_BASE_URL }}
           ANITABI_SIGN_INTERNAL_TEST_APKS: 'true'
@@ -280,6 +292,10 @@ jobs:
         run: |
           set -euo pipefail
           apk="app/build/outputs/apk/release/app-release.apk"
+          if [ -f .github/scripts/audit-baidu-sdk.py ]; then
+            python3 .github/scripts/audit-baidu-sdk.py --apk app/build/outputs/apk/release/app-release.apk \
+              --apkanalyzer "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          fi
           # Candidates before v0.4 ship the Google Navigation and AMap SDKs and carry their own R8 guards.
           if [ -f .github/scripts/audit-navigation-r8.sh ]; then
             bash .github/scripts/audit-navigation-r8.sh \
@@ -319,8 +335,9 @@ jobs:
           ANITABI_STORE_PASSWORD: ${{ secrets.ANITABI_STORE_PASSWORD }}
           ANITABI_KEY_ALIAS: ${{ secrets.ANITABI_KEY_ALIAS }}
           ANITABI_KEY_PASSWORD: ${{ secrets.ANITABI_KEY_PASSWORD }}
-          ANITABI_NAVIGATION_API_KEY: ${{ secrets.ANITABI_NAVIGATION_API_KEY }}
-          ANITABI_AMAP_API_KEY: ${{ secrets.ANITABI_AMAP_API_KEY }}
+          ANITABI_NAVIGATION_API_KEY: ${{ steps.android_key.outputs.provider == 'legacy' && secrets.ANITABI_NAVIGATION_API_KEY || '' }}
+          ANITABI_BAIDU_API_KEY: ${{ steps.android_key.outputs.provider == 'baidu' && secrets.ANITABI_BAIDU_API_KEY || '' }}
+          ANITABI_AMAP_API_KEY: ${{ steps.android_key.outputs.provider == 'legacy' && secrets.ANITABI_AMAP_API_KEY || '' }}
           ANITABI_MAPBOX_PUBLIC_TOKEN: ${{ secrets.ANITABI_MAPBOX_PUBLIC_TOKEN }}
           ANITABI_BACKEND_BASE_URL: ${{ vars.ANITABI_V025_TEST_BACKEND_BASE_URL }}
           ANITABI_SIGN_INTERNAL_TEST_APKS: 'true'
@@ -350,8 +367,9 @@ jobs:
           ANITABI_STORE_PASSWORD: ${{ secrets.ANITABI_STORE_PASSWORD }}
           ANITABI_KEY_ALIAS: ${{ secrets.ANITABI_KEY_ALIAS }}
           ANITABI_KEY_PASSWORD: ${{ secrets.ANITABI_KEY_PASSWORD }}
-          ANITABI_NAVIGATION_API_KEY: ${{ secrets.ANITABI_NAVIGATION_API_KEY }}
-          ANITABI_AMAP_API_KEY: ${{ secrets.ANITABI_AMAP_API_KEY }}
+          ANITABI_NAVIGATION_API_KEY: ${{ steps.android_key.outputs.provider == 'legacy' && secrets.ANITABI_NAVIGATION_API_KEY || '' }}
+          ANITABI_BAIDU_API_KEY: ${{ steps.android_key.outputs.provider == 'baidu' && secrets.ANITABI_BAIDU_API_KEY || '' }}
+          ANITABI_AMAP_API_KEY: ${{ steps.android_key.outputs.provider == 'legacy' && secrets.ANITABI_AMAP_API_KEY || '' }}
           ANITABI_MAPBOX_PUBLIC_TOKEN: ${{ secrets.ANITABI_MAPBOX_PUBLIC_TOKEN }}
           ANITABI_BACKEND_BASE_URL: ${{ vars.ANITABI_V025_TEST_BACKEND_BASE_URL }}
           ANITABI_SIGN_INTERNAL_TEST_APKS: 'true'
@@ -362,6 +380,10 @@ jobs:
           ./gradlew "${build_args[@]}" lintRelease
           ./gradlew "${build_args[@]}" assembleRelease
           apk="app/build/outputs/apk/release/app-release.apk"
+          if [ -f .github/scripts/audit-baidu-sdk.py ]; then
+            python3 .github/scripts/audit-baidu-sdk.py --apk app/build/outputs/apk/release/app-release.apk \
+              --apkanalyzer "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          fi
           # Candidates before v0.4 ship the Google Navigation and AMap SDKs and carry their own R8 guards.
           if [ -f .github/scripts/audit-navigation-r8.sh ]; then
             bash .github/scripts/audit-navigation-r8.sh \

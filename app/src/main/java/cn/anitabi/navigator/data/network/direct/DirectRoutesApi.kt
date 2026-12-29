@@ -23,7 +23,6 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 internal class DirectRoutesApi(
     private val google: GoogleRoutesClient,
-    private val amap: AmapClient,
     private val transitous: TransitousClient,
     private val regionDataVersion: () -> String?,
     /** Keys and counts are read from disk and long shapes are decoded, so nothing runs on the caller's thread. */
@@ -44,8 +43,7 @@ internal class DirectRoutesApi(
             val regions = requireRegionData()
             val elements = when (expectedProvider) {
                 MapProvider.GOOGLE -> google.matrix(mode, coordinates)
-                MapProvider.AMAP -> amap.matrix(mode, coordinates)
-                MapProvider.BAIDU, MapProvider.TRANSITOUS -> throw ApiException.InvalidArgument()
+                MapProvider.AMAP, MapProvider.BAIDU, MapProvider.TRANSITOUS -> throw ApiException.InvalidArgument()
             }
             BackendMatrixResponse(elements, expectedProvider, expectedCoordinateSystem, regions)
         }
@@ -76,7 +74,7 @@ internal class DirectRoutesApi(
         }
         return withContext(dispatcher) {
             val regions = requireRegionData()
-            val walk = walkFallbackProvider?.let { shortHopWalk(query, expectedProvider, it) }
+            val walk = walkFallbackProvider?.let { shortHopWalk(query, it) }
             if (walk != null && walk.distanceMeters <= WALK_FIRST_ROUTE_METERS) {
                 walk
             } else {
@@ -96,11 +94,9 @@ internal class DirectRoutesApi(
      * The walk between places so close that nobody would wait for a ride. It is a convenience: when
      * it fails or takes long, the ride is asked for as usual.
      */
-    private suspend fun shortHopWalk(query: RouteQuery, rideProvider: MapProvider, walkProvider: MapProvider): Answer? {
-        // AMap refuses these outright, and the refusal is the answer that has to come back.
-        val isRefused = rideProvider == MapProvider.AMAP && (query.arrivalTime != null || query.travelModes.isNotEmpty())
+    private suspend fun shortHopWalk(query: RouteQuery, walkProvider: MapProvider): Answer? {
         val straightMeters = TourOptimizer.haversineMeters(query.locations.first(), query.locations.last())
-        if (isRefused || straightMeters > WALK_FIRST_STRAIGHT_METERS) return null
+        if (straightMeters > WALK_FIRST_STRAIGHT_METERS) return null
         return try {
             withTimeoutOrNull(WALK_HEAD_START_MILLIS) {
                 Answer(plan(RouteQuery(TravelMode.WALK, query.locations), walkProvider), walkProvider, walkFallback = true)
@@ -112,8 +108,7 @@ internal class DirectRoutesApi(
 
     private suspend fun plan(query: RouteQuery, provider: MapProvider): ProviderRoute = when (provider) {
         MapProvider.GOOGLE -> google.route(query)
-        MapProvider.AMAP -> amap.route(query)
-        MapProvider.BAIDU -> throw ApiException.InvalidArgument()
+        MapProvider.AMAP, MapProvider.BAIDU -> throw ApiException.InvalidArgument()
         MapProvider.TRANSITOUS ->
             if (query.mode == TravelMode.TRANSIT) transitous.route(query) else throw ApiException.InvalidArgument()
     }

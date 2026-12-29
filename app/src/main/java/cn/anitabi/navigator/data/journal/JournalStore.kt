@@ -19,8 +19,10 @@ import kotlinx.serialization.json.Json
 
 /** Separate from disposable maps, discovery cache and route responses. Media never relies on a gallery permission. */
 internal class JournalStore(private val folder: File) {
-    private val json = Json { ignoreUnknownKeys = true }
-    private val index = File(folder, "journal-v1.json")
+    // IDs and timestamps have dynamic defaults. Always store their actual values.
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val legacy = File(folder, "journal-v1.json")
+    private val index = File(folder, "journal-v2.json")
     private val lock = Mutex()
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val data = MutableStateFlow(Journal())
@@ -33,7 +35,11 @@ internal class JournalStore(private val folder: File) {
     private fun load() {
         if (ready.value) return
         try {
-            if (index.exists()) data.value = json.decodeFromString<Journal>(index.readText())
+            // Keep the original index untouched. A failed v2 read must not silently roll back to v1.
+            val source = if (index.exists()) index else legacy
+            if (source.exists()) {
+                data.value = json.decodeFromString<Journal>(source.readText()).also { it.validateRecords() }
+            }
             ready.value = true
         } catch (_: Exception) {
             error.value = "手帳暂时无法读取，已保留手机上的原文件。"
@@ -57,6 +63,7 @@ internal class JournalStore(private val folder: File) {
                 val current = data.value
                 val result = edit(current)
                 if (result != current) {
+                    result.validateRecords()
                     index.replaceBytes(json.encodeToString(result).encodeToByteArray())
                     data.value = result
                 }

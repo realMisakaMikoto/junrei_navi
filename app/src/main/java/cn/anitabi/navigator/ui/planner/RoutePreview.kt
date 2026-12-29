@@ -18,7 +18,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -65,7 +64,6 @@ import cn.anitabi.navigator.ui.navigation.withRideZones
 import java.time.Duration
 import java.time.OffsetDateTime
 import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
 
 /** The route preview card: total time and distance on top, then the legs and the stop order, and the way to set out. */
 internal fun previewLayer(state: PlannerUiState, plan: TourPlan, actions: PlannerActions): LayerSlots = LayerSlots(
@@ -140,16 +138,7 @@ internal fun RoutePreviewDetails(state: PlannerUiState, plan: TourPlan, actions:
     val transitSections = remember(plan.legs) { groupTransitJourneySections(plan.legs) }
     val canReorder = !state.isSavedTrip && state.draftOrder.size > 1
     val firstNumber = firstStopNumber(plan, state.completedPointIds)
-    val origin = state.manualOrigin?.name ?: when {
-        state.replansFromHere || !state.isSavedTrip -> PlannerCopy.START_CURRENT
-        else -> state.savedTripEnds().start ?: GuidanceCopy.START
-    }
-    val amap = remember(plan, firstNumber, origin, state.orderChanged) {
-        if (state.orderChanged) emptyList()
-        else plan.amapSections(transitSections, firstNumber, origin)
-    }
     val list = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     val order = rememberStopOrder(state, list, actions.onMove)
     ScrollToError(state) { list.animateScrollToItem(0) }
     // The rows touch, so the line that joins the stops runs through; each part brings its own air.
@@ -157,7 +146,6 @@ internal fun RoutePreviewDetails(state: PlannerUiState, plan: TourPlan, actions:
         item(key = "preview:error") {
             PlannerRouteError(state, actions.onUseExternalMap, actions.onOpenSettings, rowMotion().padding(vertical = Space.xs))
         }
-        if (amap.isNotEmpty()) item(key = "preview:amap") { AmapDetails(amap, rowMotion()) }
         items(state.notices, key = { "preview:notice:$it" }) { Notice(it, rowMotion()) }
         if (externalMap == null && plan.legs.isNotEmpty()) item(key = "preview:day") {
             DayTotals(plan, rowMotion(), state.transitZoneId)
@@ -199,9 +187,6 @@ internal fun RoutePreviewDetails(state: PlannerUiState, plan: TourPlan, actions:
         }
         // Route attribution stays visible under the stop list.
         item(key = "preview:source") { RouteCredits(plan, rowMotion().padding(top = Space.l)) }
-        if (amap.isNotEmpty()) item(key = "preview:amap-link") {
-            TextAction(PreviewCopy.AMAP_DETAILS, { scope.launch { list.scrollToItem(0) } }, rowMotion())
-        }
     }
 }
 
@@ -229,6 +214,12 @@ private fun PreviewAction(state: PlannerUiState, plan: TourPlan, actions: Planne
         }
         when {
             overLabel != null -> InkButton(overLabel, onClick = {}, modifier = wide, enabled = false)
+            state.externalMapPlan != null -> InkButton(
+                CommonCopy.RETRY,
+                if (state.orderChanged) actions.onApplyOrder else if (missed != null) actions.onGenerateAgain else actions.onGenerate,
+                wide,
+                icon = Icons.Rounded.Route,
+            )
             state.orderChanged -> InkButton(PreviewCopy.REGENERATE, actions.onApplyOrder, wide, icon = Icons.Rounded.Route)
             missed != null -> InkButton(PreviewCopy.GENERATE_AGAIN, { if (isMeant) actions.onGenerateAgain() }, wide, icon = Icons.Rounded.Route)
             plan.shownMode == TravelMode.TRANSIT && plan.externalMap == null -> {

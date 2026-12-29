@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.data.repository
 
+import cn.anitabi.navigator.core.model.currentProvider
 import cn.anitabi.navigator.core.model.NavigationProgress
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
@@ -486,7 +487,7 @@ class TourRepository(
         }
         val resolved = resolvedRoutes[id]
             ?.takeIf { plan ->
-                plan.mapProvider == routing.provider &&
+                plan.mapProvider.currentProvider == routing.provider.currentProvider &&
                     plan.regionDataVersion == routing.regionDataVersion &&
                     plan.hasValidResolvedRoute()
             }
@@ -533,7 +534,7 @@ class TourRepository(
     ): Boolean {
         // A trip whose region cannot be told is read with what its record says, so it is compared that way.
         val routing = runCatching { resolveStoredRouting(this) }.getOrElse { storedRoutingHint() }
-        if (routing.provider != expectedPlan.mapProvider) return false
+        if (routing.provider.currentProvider != expectedPlan.mapProvider.currentProvider) return false
         val expected = StoredTourV2.from(expectedPlan, expectedProgress)
         val restoredPlan = toUnresolvedPlan(
             resolvedMapProvider = routing.provider,
@@ -550,7 +551,7 @@ class TourRepository(
             // the route it was written with, or the start, where that did not count as reached yet.
             activePointId = expected.activePointId,
             activeLegIndex = restoredProgress.legIndex,
-            mapProvider = routing.provider,
+            mapProvider = expected.mapProvider,
             regionDataVersion = routing.regionDataVersion,
         )
         return normalized == expected

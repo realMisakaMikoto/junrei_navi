@@ -30,6 +30,7 @@ fun parsePastedKey(service: KeyService, text: String): PastedKey {
         !KEY_TEXT.matches(trimmed) -> PastedKey.Refused(KeyFormatProblem.NOT_A_KEY)
         service == KeyService.MAPBOX && !trimmed.startsWith(MAPBOX_PUBLIC_PREFIX) ->
             PastedKey.Refused(KeyFormatProblem.NOT_A_MAPBOX_TOKEN)
+        AMAP_KEY.matches(trimmed) -> PastedKey.Refused(KeyFormatProblem.OTHER_SERVICE)
         ownerOf(trimmed).let { it != null && it != service } -> PastedKey.Refused(KeyFormatProblem.OTHER_SERVICE)
         else -> PastedKey.Usable(ApiKey(trimmed))
     }
@@ -43,6 +44,5 @@ private fun parseConnectionCode(text: String): PastedKey =
 private fun ownerOf(key: String): KeyService? = when {
     MAPBOX_TOKEN.matches(key) -> KeyService.MAPBOX
     GOOGLE_KEY.matches(key) -> KeyService.GOOGLE
-    AMAP_KEY.matches(key) -> KeyService.AMAP
     else -> null
 }

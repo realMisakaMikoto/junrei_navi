@@ -28,31 +28,31 @@ class TestAnitabiRunner : AndroidJUnitRunner() {
 }
 
 class TestAnitabiApplication : AnitabiApplication() {
-    private var productionRegionPolicyEnabled = false
-    private val productionTerritoryClassifier by lazy {
-        FailClosedTerritoryClassifier.load { assetPath -> assets.open(assetPath) }
+    private var missingRegionData = false
+    private val missingTerritoryClassifier by lazy {
+        FailClosedTerritoryClassifier.load { throw java.io.FileNotFoundException("TEST_ONLY missing regions") }
     }
 
-    fun useProductionRegionPolicy() {
-        productionRegionPolicyEnabled = true
+    fun useMissingRegionData() {
+        missingRegionData = true
     }
 
     fun useSyntheticRegionPolicy() {
-        productionRegionPolicyEnabled = false
+        missingRegionData = false
     }
 
     override fun createContainer(): AppContainer = AppContainer(
         context = this,
         classifyTerritoryOverride = { point ->
-            if (productionRegionPolicyEnabled) {
-                productionTerritoryClassifier.classify(point)
+            if (missingRegionData) {
+                missingTerritoryClassifier.classify(point)
             } else {
                 TerritoryRegion.OTHER
             }
         },
         regionDataVersionOverride = {
-            if (productionRegionPolicyEnabled) {
-                productionTerritoryClassifier.metadata?.version
+            if (missingRegionData) {
+                missingTerritoryClassifier.metadata?.version
             } else {
                 TEST_REGION_DATA_VERSION
             }
@@ -95,7 +95,7 @@ internal object SyntheticDiscoveryFixture : DiscoverySource {
     ).copy(loadedPages = setOf(0), endVersionVerified = true, checkedAtMillis = System.currentTimeMillis())
 }
 
-private class MemoryDiscoveryCache(private var snapshot: DiscoverySnapshot) : DiscoveryCache {
+internal class MemoryDiscoveryCache(private var snapshot: DiscoverySnapshot) : DiscoveryCache {
     @Synchronized
     override fun read(): DiscoverySnapshot = snapshot
 

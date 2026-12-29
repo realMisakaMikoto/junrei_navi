@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.ui.planner
 
 import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.isDomestic
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TransitLegDetails
@@ -13,8 +14,8 @@ import java.time.ZonedDateTime
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
-/** The clock of all places where AMap plans rides. */
-internal val AMAP_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
+/** The clock of all places where Baidu plans rides. */
+internal val MAINLAND_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
 
 /** A trip whose parts add up to something else than this was changed on the way, and nobody knows when. */
 private const val MOST_DEVIATION_SECONDS = 5 * 60.0
@@ -32,13 +33,13 @@ internal fun roughly(moment: ZonedDateTime, now: Instant, usual: ZonedDateTime?)
     TransitCopy.roughly(clockAt(moment, now, usual))
 
 /**
- * When each of these [sections] of the trip begins, where AMap planned it: its metros and buses have
+ * When each of these [sections] of the trip begins, where Baidu planned it: its metros and buses have
  * no timetable. Null after the first train, because nobody knows which one the user takes.
  */
 internal fun TourPlan.estimatedStarts(sections: List<TransitJourneySection>): List<ZonedDateTime?> {
     val nothing = sections.map { null }
-    if (mapProvider != MapProvider.AMAP || legs.any { it.transit?.departureTime != null }) return nothing
-    val start = departureTime?.let { timeAtStopOrNull(it, AMAP_ZONE.id) } ?: return nothing
+    if (!mapProvider.isDomestic || legs.any { it.transit?.departureTime != null }) return nothing
+    val start = departureTime?.let { timeAtStopOrNull(it, MAINLAND_ZONE.id) } ?: return nothing
     if (!addsUp(sections)) return nothing
     return sections.runningFold(start as ZonedDateTime?) { begins, section ->
         begins?.takeUnless { section.hasTrain() }?.plusSeconds(section.secondsOfLegs())?.plusMinutes(stayAt(section.destinationPointId).toLong())

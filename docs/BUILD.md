@@ -30,9 +30,11 @@ ANITABI_MAPBOX_PUBLIC_TOKEN=pk.your-public-token
 
 Firebase 项目 ID 必须与应用所连接的后端相匹配，否则匿名 Token 会被拒绝。第三方自行构建时，若要使用完整路线功能，需要部署自己的配套后端（应用使用 v3 接口），通过 Gradle 属性或环境变量 `ANITABI_BACKEND_BASE_URL` 设置 HTTPS 地址，并按 [`backend/README.md`](../backend/README.md) 配置同一个 Firebase/Google 项目。官方生产后端不接受任意自建 Firebase 项目签发的 Token。
 
-Google Routes、高德 Web 服务和 Transitous 只由后端调用，Android 工程里没有它们的 Key。高德 Web 服务 Key 和数字签名私钥只允许由后端的只读 secret 文件注入。
+新客户端在手机上查询国内路线。使用个人 Key 或自建服务器时也沿用这一规则。境外路线才根据设置选择官方、个人 Key 或自建服务器。服务器的服务账号、旧版高德 Web Key 和数字签名私钥禁止放入 APK。
 
-高德定位 SDK 用的是另一把 Android Key：`ANITABI_AMAP_API_KEY`（Gradle 属性、环境变量或 `local.properties`）。它在高德控制台绑定包名 `cn.anitabi.navigator` 和签名证书的 SHA1，随 APK 发布。没有它也能构建，这时高德定位关闭，只用手机系统和 Google 的定位；签名对不上时，设置里的“定位检查”会显示高德错误码 7。
+在[百度地图开放平台](https://lbsyun.baidu.com/apiconsole/key)登记 Android 应用，核对包名 `cn.anitabi.navigator`、实际测试及正式证书的 SHA-1、Android 地图和定位 SDK 权限。用 `./gradlew :app:signingReport` 查看本地签名。将 `ANITABI_BAIDU_API_KEY=你的AndroidAK` 单独写入忽略提交的根目录 `local.properties`，也可通过同名 Gradle 属性或环境变量提供。AK 随包分发，不要用服务端密钥替代。调试包缺少 AK 时国内 SDK 不可用，正式打包需要 AK。不要上传调试版的原始系统日志。
+
+[验收记录](BAIDU_SDK_MIGRATION.md)列出了最小联调步骤和发布条件。个人公益用途也应核对实际权益、费用、展示和分发许可。请勿为测试开通收费服务。
 
 v0.2.5 Release 还要求把经过许可、地图审核和双人复核的地区资产放在不提交的生产输入位置 `app/src/main/assets/approved_regions/territory_regions_v1.json`。格式见 [地区数据格式](REGION_DATA_FORMAT_v1.md)，v0.2.5 固定来源、原始/派生哈希和可重复构建方式见 [生产地区数据来源记录](REGION_DATA_PROVENANCE_v0.2.5.md)。没有该资产时 Debug 构建仍可用于不含真实边界的单元测试，但地区规划必须 fail closed；Release 构建会拒绝继续。不得以测试夹具、Natural Earth 中国边界或矩形代替生产资产。
 
@@ -50,13 +52,13 @@ v0.2.5 Release 还要求把经过许可、地图审核和双人复核的地区�
 
 `v0.2.5 Internal Test` 的 `build-signed-apk` 操作使用受保护变量 `ANITABI_V025_TEST_BACKEND_BASE_URL`。必须先部署可访问的 v3 测试后端，再构建手机测试包；仅有旧版本接口返回 200 不表示当前路线可用。
 
-工作流在恢复签名材料之前执行 `scripts/check-backend-compatibility.py`，以无鉴权 GET 检查 `/v3/policy`、`/v3/health`：地区版本必须与 APK 资产一致、最低应用版本兼容、Google、高德和 Transitous 均已启用且数据库与地区数据就绪。接口不存在、重定向或不匹配时停止构建。检查不会发送坐标、令牌或消耗路线额度；它只验证接口和配置，真实路线仍需另做联调。
+工作流在恢复签名材料之前执行 `scripts/check-backend-compatibility.py`。无鉴权 GET 核对 `/v3/policy` 和 `/v3/health` 的地区版本、最低版本、数据库、Google、Transitous 等状态。过渡前后都检查 `clientSources` 中的 `baiduRoutes`、`baiduPlaces` 和 `chelaile` 三项均为明确的布尔值。兼容期需要旧高德服务可用。退役后只接受旧服务策略已禁用、`baiduRoutes=false` 且健康状态为 `retired` 的一致组合。检查不会发送坐标、令牌或消耗路线额度。真实路线另做联调。
 
 该流程不创建正式 Release。普通 CI 的 Debug 产物用于自动化测试；缺少 Mapbox 令牌、生产地区资产或配套后端时，不能把“构建成功”当成可供真实路线测试的交付结果。
 
 ## 正式签名
 
-从 v0.4 起 APK 不再包含 Google Navigation SDK 和高德的地图、导航、搜索 SDK。v0.4.2 之后 APK 带有高德定位 SDK（`com.amap.api:location`，只含 `armeabi-v7a` 和 `arm64-v8a` 的原生库）和 Google Play 服务的融合定位；高德定位 SDK 是不带规则的普通 jar，它的 R8 规则写在 `app/proguard-rules.pro` 里。MapLibre、OkHttp、Firebase、Google Play 服务和 kotlinx.serialization 自带消费方规则。`.github/scripts/audit-apk.sh` 会拒绝含有 Navigation SDK 类、高德地图/导航/搜索 SDK 类或服务端密钥标记的 APK，只放行高德定位 SDK 的包。从 v0.5.0 起 APK 里有 Google Routes、高德 Web 服务和 Transitous 的地址，只在用户选了“自己的 Key”时使用；源码审计保证只有 `data/network/direct` 会用到它们。发布工作流和内部测试工作流仍可构建 v0.4 以前的候选提交，这时会运行候选提交自带的 Navigation SDK 与高德 R8 检查。
+候选版包含百度地图检索 SDK、百度定位 SDK 和 Google Play 服务的融合定位。R8 规则见 `app/proguard-rules.pro`。在正式签名 ARM 包上复查 JNI、定位服务、证书鉴权和日志。`.github/scripts/audit-baidu-sdk.py` 核对最终 APK 的 Manifest 和 DEX，检查 Android AK 格式、定位服务不可导出、所需百度类和旧版高德 SDK 残留，不打印 AK。
 
 离线街道的固定 HTTPS 来源限定在 `data/offline/OpenMapTiles.kt`。源文件检查限制请求位置，APK 检查仅接受离线服务在 DEX 中使用的固定地址和地图版本查询路径，拒绝资源内的旧样式地址。改动此来源时应同时核对缓存、地图署名、隐私说明和反例测试。
 
@@ -72,7 +74,9 @@ GitHub Actions 使用以下加密 Secrets：
 - `ANITABI_KEY_PASSWORD`
 - `ANITABI_GOOGLE_SERVICES_JSON_BASE64`
 - `ANITABI_MAPBOX_PUBLIC_TOKEN`
-- `ANITABI_AMAP_API_KEY`（高德定位 SDK 的 Android Key；留空时高德定位关闭）
+- `ANITABI_BAIDU_API_KEY`（当前候选版的百度 Android AK，按签名登记）
+- `ANITABI_BAIDU_VERIFIED_COMMIT`（正式发布工作流使用的受保护变量，填写验收通过的完整提交号）
+- `ANITABI_AMAP_API_KEY`（仅按原流程重建旧版时使用）
 - `ANITABI_NAVIGATION_API_KEY`（仅在重新构建 v0.4 以前的候选提交时需要）
 - `ANITABI_V025_APPROVED_COMMIT`
 - `ANITABI_V025_REGION_DATA_URL`

@@ -1311,12 +1311,46 @@
    "filter": [
     "all",
     [
-     "==",
+     "any",
      [
-      "get",
-      "class"
+      "==",
+      [
+       "get",
+       "class"
+      ],
+      "state"
      ],
-     "state"
+     [
+      "all",
+      [
+       "match",
+       [
+        "get",
+        "class"
+       ],
+       [
+        "disputed_state",
+        "country",
+        "disputed_country"
+       ],
+       true,
+       false
+      ],
+      [
+       "match",
+       [
+        "get",
+        "iso_3166_1"
+       ],
+       [
+        "TW",
+        "HK",
+        "MO"
+       ],
+       true,
+       false
+      ]
+     ]
     ],
     [
      "match",
@@ -1334,14 +1368,51 @@
    ],
    "layout": {
     "text-field": [
-     "coalesce",
+     "match",
      [
-      "get",
-      "name_zh-Hans"
+      "coalesce",
+      [
+       "get",
+       "name_zh-Hans"
+      ],
+      [
+       "get",
+       "name"
+      ]
      ],
      [
-      "get",
-      "name"
+      "台湾",
+      "台湾省",
+      "台灣",
+      "臺灣",
+      "臺灣省",
+      "Taiwan"
+     ],
+     "中国台湾",
+     [
+      "香港",
+      "香港特别行政区",
+      "Hong Kong"
+     ],
+     "中国香港",
+     [
+      "澳门",
+      "澳門",
+      "澳门特别行政区",
+      "Macau",
+      "Macao"
+     ],
+     "中国澳门",
+     [
+      "coalesce",
+      [
+       "get",
+       "name_zh-Hans"
+      ],
+      [
+       "get",
+       "name"
+      ]
      ]
     ],
     "text-font": [
@@ -1379,12 +1450,47 @@
    "filter": [
     "all",
     [
-     "==",
+     "match",
      [
       "get",
       "class"
      ],
+     [
+      "country",
+      "disputed_country"
+     ],
+     true,
+     false
+    ],
+    [
+     "==",
+     [
+      "get",
+      "type"
+     ],
      "country"
+    ],
+    [
+     "has",
+     "iso_3166_1"
+    ],
+    [
+     "match",
+     [
+      "get",
+      "iso_3166_1"
+     ],
+     [
+      "TW",
+      "HK",
+      "MO"
+     ],
+     false,
+     true
+    ],
+    [
+     "has",
+     "name_zh-Hans"
     ],
     [
      "match",
@@ -1402,15 +1508,8 @@
    ],
    "layout": {
     "text-field": [
-     "coalesce",
-     [
-      "get",
-      "name_zh-Hans"
-     ],
-     [
-      "get",
-      "name"
-     ]
+     "get",
+     "name_zh-Hans"
     ],
     "text-font": [
      "DIN Pro Medium",

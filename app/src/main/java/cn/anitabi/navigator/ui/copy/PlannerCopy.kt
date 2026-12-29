@@ -1,10 +1,5 @@
 package cn.anitabi.navigator.ui.copy
 
-import cn.anitabi.navigator.core.model.AmapReason
-import cn.anitabi.navigator.core.model.QueryPause
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /** Planner, its option layers and the route preview. */
 object PlannerCopy {
@@ -27,6 +22,7 @@ object PlannerCopy {
     const val NOW = "现在出发"
     const val DEPART_AT = "指定出发时间"
     const val ARRIVE_BY = "指定到达时间"
+    const val DEPART_ESTIMATE = "按百度地图当前路线估算时间，请以当天实际班次为准"
     const val ARRIVE_BY_UNAVAILABLE = "这里的公交不能按到达时间查"
 
     /** The chosen time in words, with its day: "明天 09:00 前到达". */
@@ -73,40 +69,6 @@ object PlannerCopy {
 }
 
 object PreviewCopy {
-    fun amapCount(count: Int) = "有 $count 段路线使用了高德地图"
-    fun showAmapSections(count: Int) = "查看全部 $count 段"
-    const val AMAP_DETAILS = "查看高德路段和原因"
-    fun amapReason(reason: AmapReason) = when (reason) {
-        AmapReason.NO_ROUTE -> "百度没有找到这段路线"
-        AmapReason.TIMEOUT -> "百度路线查询超时"
-        AmapReason.CONNECTION -> "未能连接百度或连接中断"
-        AmapReason.DNS -> "手机未能解析百度地图的域名"
-        AmapReason.SECURE_CONNECTION -> "未能与百度地图建立安全连接"
-        AmapReason.UNAVAILABLE -> "百度路线服务暂时不可用"
-        AmapReason.INVALID_ROUTE -> "百度返回的路线数据无法使用"
-        AmapReason.REFUSED -> "百度拒绝了这次查询"
-        AmapReason.COOLDOWN -> "此前查询受限或连续失败，百度查询暂时停用"
-        AmapReason.DAILY_LIMIT -> "本机已达到百度路线的每日查询上限"
-        AmapReason.USER_CHOICE -> "你在百度验证时选择了高德"
-        AmapReason.DISABLED -> "当前未启用百度路线服务"
-        AmapReason.LESS_WALKING -> "所选的「少步行」由高德提供"
-        AmapReason.FEWER_TRANSFERS -> "所选的「少换乘」由高德提供"
-        AmapReason.SAME_REQUEST -> "与其他路段一起查询，整组改用高德"
-    }
-
-    fun pauseReason(pause: QueryPause, zone: ZoneId = ZoneId.systemDefault()): String {
-        val reason = when (pause.cause) {
-            QueryPause.Cause.REFUSED -> "此前查询受限或返回了异常页面，本机已暂停百度查询"
-            QueryPause.Cause.FAILURES -> "连续 3 次查询异常，本机暂停百度查询 5 分钟"
-            QueryPause.Cause.DAILY_LIMIT -> "本机已达到百度路线的每日查询上限"
-            QueryPause.Cause.UNKNOWN -> "本机已暂停百度路线查询，旧版未记录具体原因"
-        }
-        val until = Instant.ofEpochMilli(pause.untilMillis)
-        val time = (if (until.nano == 0) until else until.plusSeconds(1)).atZone(zone)
-            .format(DateTimeFormatter.ofPattern("MM-dd HH:mm:ss"))
-        return "$reason。按手机时间，$time 后可重试。"
-    }
-
     /** Shown for a transit trip without a ride in it, which is never passed off as transit. */
     const val WALKED_TRANSIT = "这些地点离得很近，不用坐车，全程步行"
     const val ORDER = "调整顺序"
@@ -115,7 +77,6 @@ object PreviewCopy {
     const val FINISHED = "这次巡礼已走完"
     const val ENDED = "这次巡礼已结束"
     const val GOOGLE_MAPS = "Google 地图"
-    const val AMAP = "高德地图"
     const val TRANSITOUS = "Transitous"
     const val REGENERATE = "按新顺序重新生成"
     const val GENERATE_AGAIN = "重新生成路线"

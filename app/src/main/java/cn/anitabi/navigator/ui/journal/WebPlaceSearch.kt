@@ -5,7 +5,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalUriHandler
+import cn.anitabi.navigator.navigation.MapTarget
+import cn.anitabi.navigator.navigation.OpenMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -21,18 +22,9 @@ import cn.anitabi.navigator.ui.baidu.InlinePlaceSearch
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.design.*
 import cn.anitabi.navigator.ui.discovery.map.*
-import java.net.URLEncoder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
-
-internal fun PlaceSource.searchLink(query: String): String {
-    val term = URLEncoder.encode(query, "UTF-8").replace("+", "%20")
-    return when (this) {
-        PlaceSource.GOOGLE -> "https://www.google.com/maps/search/?api=1&query=$term"
-        PlaceSource.BAIDU -> "https://map.baidu.com/search/$term"
-    }
-}
 
 private class SearchAttempt(val provider: PlaceSource, val city: String = "")
 
@@ -47,7 +39,7 @@ internal fun WebPlaceSearch(search: PlaceLookup, query: String, near: GeoPoint?,
         return
     }
     key(term, search.available) {
-        val uri = LocalUriHandler.current
+        var choosing by remember { mutableStateOf(false) }
         val keyboard = LocalSoftwareKeyboardController.current
         var attempt by remember { mutableStateOf<SearchAttempt?>(null) }
         val loading = attempt != null
@@ -55,15 +47,15 @@ internal fun WebPlaceSearch(search: PlaceLookup, query: String, near: GeoPoint?,
         var answer by remember { mutableStateOf<PlaceResults?>(null) }
         var message by remember { mutableStateOf<String?>(null) }
         var selected by remember { mutableStateOf<FoundPlace?>(null) }
-        fun open(provider: PlaceSource) {
+        if (choosing) OpenMap(MapTarget(term)) { choosing = false }
+        fun open() {
             keyboard?.hide()
-            runCatching { uri.openUri(provider.searchLink(term)) }
-                .onFailure { message = "没有可用的地图或浏览器，可直接落针或输入坐标。" }
+            choosing = true
         }
         fun submit(provider: PlaceSource) {
             if (loading) return
             if (!search.available) {
-                open(provider)
+                open()
                 return
             }
             keyboard?.hide()
@@ -97,7 +89,9 @@ internal fun WebPlaceSearch(search: PlaceLookup, query: String, near: GeoPoint?,
         }
         Notice(if (search.available) "百度由手机直连，Google 经官方服务器查询。只发送搜索词和你选填的城市。"
             else "使用自选路线服务时，点按会在外部地图搜索。")
-        ButtonRow {
+        if (!search.available) {
+            OutlineButton("在外部地图搜索", { open() }, Modifier.fillMaxWidth())
+        } else ButtonRow {
             PlaceSource.entries.forEach { provider ->
                 OutlineButton(if (loading && source == provider) "查询中…" else provider.title,
                     { submit(provider) }, Modifier.testTag("place_search_${provider.name}"), enabled = !loading)
@@ -133,8 +127,8 @@ internal fun WebPlaceSearch(search: PlaceLookup, query: String, near: GeoPoint?,
                 }
             }
         }
-        source?.let { provider ->
-            if (!loading) TextAction("在 ${provider.title} 中打开", { open(provider) }, Modifier.fillMaxWidth())
+        if (source != null && !loading) {
+            TextAction("在外部地图搜索", { open() }, Modifier.fillMaxWidth())
         }
         Spacer(Modifier.height(Space.s))
         selected?.let { place ->

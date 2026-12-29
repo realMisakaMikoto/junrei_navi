@@ -147,6 +147,7 @@ jobs:
         run: |
           python3 .github/scripts/test-audit-discovery-build.py
           python3 .github/scripts/test-audit-apk-role.py
+          python3 .github/scripts/test-audit-baidu-sdk.py
           python3 -m unittest discover -s scripts/tests -p 'test_*.py'
       - name: Restore Firebase Android configuration
         env:
@@ -269,7 +270,7 @@ jobs:
             cn.anitabi.navigator.ui.home.MapHomeScreenTest
             cn.anitabi.navigator.ui.home.SearchLayerUiTest
             cn.anitabi.navigator.ui.home.HomeCardTest
-            cn.anitabi.navigator.ui.home.AmapLocationQuestionTest
+            cn.anitabi.navigator.ui.home.BaiduLocationQuestionTest
             cn.anitabi.navigator.ui.sheet.SheetScaffoldTest
             cn.anitabi.navigator.ui.planner.StopOrderInstrumentedTest
             cn.anitabi.navigator.ui.discovery.PictureInstrumentedTest
@@ -285,10 +286,12 @@ jobs:
             cn.anitabi.navigator.ui.FrontendRemainingFlowsTest
             cn.anitabi.navigator.ui.trips.SavedTripsUiTest
             cn.anitabi.navigator.data.journal.FieldJournalInstrumentedTest
+            cn.anitabi.navigator.ui.journal.JournalTabsInstrumentedTest
             cn.anitabi.navigator.data.places.BundledGuideInstrumentedTest
             cn.anitabi.navigator.ui.navigation.ManualArrivalInstrumentedTest
             cn.anitabi.navigator.ui.journal.PlaceSearchInstrumentedTest
             cn.anitabi.navigator.ui.baidu.BaiduVerificationInstrumentedTest
+            cn.anitabi.navigator.navigation.MapChooserInstrumentedTest
             cn.anitabi.navigator.ui.baidu.MapPlacePageInstrumentedTest
             cn.anitabi.navigator.data.network.ClientSourcesInstrumentedTest
             cn.anitabi.navigator.ui.navigation.TransitProgressInstrumentedTest

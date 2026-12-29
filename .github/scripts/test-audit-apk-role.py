@@ -95,14 +95,16 @@ class ApkRoleAuditTest(unittest.TestCase):
             self.audit(self.apk("ordinary", marker=BACKEND, extra={"classes2.dex": entry(other)}), [], 1)
         self.audit(self.apk("ordinary", marker=BACKEND, extra={"assets/tiles.txt": entry(origin)}), [], 1)
 
-    def test_only_the_amap_location_sdk_may_ship(self):
-        allowed = ("Lcom/amap/api/location/AMapLocationClient;", "Lcom/amap/api/fence/GeoFence;",
-            "Lcom/amap/location/support/handler/AmapLooper;", "Lcom/autonavi/aps/amapapi/model/AMapLocationServer;",
-            "Lcom/loc/a;")
+    def test_baidu_location_and_external_intents_are_allowed_but_embedded_amap_is_rejected(self):
+        allowed = ("Lcom/baidu/location/LocationClient;", "Lcom/baidu/mapapi/search/route/RoutePlanSearch;",
+                   "amapuri://route/plan/?", "com.autonavi.minimap", "AMAP")
         for name in allowed:
             with self.subTest(allowed=name):
                 self.audit(self.apk("ordinary", marker=BACKEND, extra={"assets/classes.txt": name}), [])
-        forbidden = ("Lcom/amap/api/maps/MapView;", "Lcom/amap/api/mapcore/util/a;", "Lcom/amap/api/navi/AMapNavi;",
+        forbidden = ("Lcom/amap/api/location/AMapLocationClient;", "Lcom/amap/api/fence/GeoFence;",
+            "Lcom/amap/location/support/handler/AmapLooper;", "Lcom/autonavi/aps/amapapi/model/AMapLocationServer;",
+            "Lcom/loc/a;", "com.amap.api.location.APSService", "restapi.amap.com", "reqflag=pcmap",
+            "api.map.baidu.com/routematrix", "Lcom/amap/api/maps/MapView;", "Lcom/amap/api/mapcore/util/a;", "Lcom/amap/api/navi/AMapNavi;",
             "Lcom/amap/api/services/route/RouteSearch;", "Lcom/amap/api/trace/LBSTraceClient;",
             "Lcom/autonavi/amap/mapcore/MapCore;", "Lcom/autonavi/ae/gmap/GLMapEngine;",
             "Lcom/autonavi/base/amap/mapcore/AeUtil;")

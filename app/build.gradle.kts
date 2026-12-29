@@ -60,14 +60,14 @@ val releaseSigningValues = listOf(
     releaseKeyPassword,
 )
 val releaseSigningReady = releaseSigningValues.all { it != null }
-// The AMap Android key is bound to this package and its signing certificate, so it is not a
-// secret once shipped. Builds without it leave AMap location switched off.
-val amapApiKey = (
-    signingValue("ANITABI_AMAP_API_KEY")
-        ?: localProperties.getProperty("ANITABI_AMAP_API_KEY")
+// The Baidu Android key is bound to this package and its signing certificate, so it is not a
+// secret once shipped. Builds without it never start either SDK.
+val baiduApiKey = (
+    signingValue("ANITABI_BAIDU_API_KEY")
+        ?: localProperties.getProperty("ANITABI_BAIDU_API_KEY")
     ).orEmpty().trim()
-require(amapApiKey.isEmpty() || Regex("[0-9A-Za-z]{16,64}").matches(amapApiKey)) {
-    "ANITABI_AMAP_API_KEY must be an AMap Android key"
+require(baiduApiKey.isEmpty() || Regex("[0-9A-Za-z]{16,64}").matches(baiduApiKey)) {
+    "ANITABI_BAIDU_API_KEY must be a Baidu Android key"
 }
 val signInternalTestApks = signingValue("ANITABI_SIGN_INTERNAL_TEST_APKS") == "true"
 val discoveryProfiling = providers.gradleProperty("ANITABI_DISCOVERY_PROFILING").orNull == "true"
@@ -102,8 +102,8 @@ android {
         applicationId = "cn.anitabi.navigator"
         minSdk = 26
         targetSdk = 37
-        versionCode = 37
-        versionName = "0.6.6"
+        versionCode = 39
+        versionName = "0.6.8"
 
         testInstrumentationRunner = "cn.anitabi.navigator.TestAnitabiRunner"
         buildConfigField("String", "MAPBOX_PUBLIC_TOKEN", "\"$mapboxPublicToken\"")
@@ -112,8 +112,8 @@ android {
         buildConfigField("boolean", "DRAFT_RECOVERY_FIXTURE", "false")
         buildConfigField("boolean", "DISCOVERY_MEASUREMENT", "false")
         buildConfigField("boolean", "AUTO_UPDATE", autoUpdateInRelease.toString())
-        buildConfigField("boolean", "AMAP_API_KEY_CONFIGURED", amapApiKey.isNotEmpty().toString())
-        manifestPlaceholders["AMAP_API_KEY"] = amapApiKey
+        buildConfigField("boolean", "BAIDU_API_KEY_CONFIGURED", baiduApiKey.isNotEmpty().toString())
+        manifestPlaceholders["BAIDU_API_KEY"] = baiduApiKey
         manifestPlaceholders["DISCOVERY_PROFILING"] = discoveryProfiling.toString()
     }
 
@@ -182,6 +182,9 @@ gradle.taskGraph.whenReady {
             "Release signing is not configured. Keep the keystore outside the workspace and set ANITABI_* values.",
         )
     }
+    if (requestsReleaseArtifact && baiduApiKey.isEmpty()) {
+        throw GradleException("Release builds require a signature-bound ANITABI_BAIDU_API_KEY.")
+    }
     if (requestsReleaseArtifact && draftRecoveryFixture) {
         throw GradleException("The draft recovery fixture is restricted to dedicated Debug test artifacts")
     }
@@ -230,7 +233,8 @@ dependencies {
     // The plain android-sdk artifact renders with Vulkan only and crashes on devices without it.
     implementation("org.maplibre.gl:android-sdk-opengl:13.0.2")
     implementation("com.google.android.gms:play-services-location:21.4.0")
-    implementation("com.amap.api:location:11.3.101")
+    implementation("com.baidu.lbsyun:BaiduMapSDK_Search:9.0.4")
+    implementation("com.baidu.lbsyun:BaiduMapSDK_Location:9.7.0")
     implementation("com.google.firebase:firebase-analytics")
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-crashlytics")

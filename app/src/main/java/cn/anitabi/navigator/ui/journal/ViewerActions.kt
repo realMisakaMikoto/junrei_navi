@@ -57,7 +57,11 @@ internal fun ViewerActions(scene: Scene, details: () -> Unit) {
             if (!scene.personal) TextAction(if (favorite) "取消收藏" else "收藏", {
                 book.edit { it.favorite(scene, if (favorite) null else true) }
             }, color = Color.White)
-            TextAction("加入日期", { details(); book.open(Page.Add(listOf(scene))) }, color = Color.White)
+            TextAction("加入行程", {
+                val day = (book.active as? Page.View)?.day
+                details()
+                book.requestAssignment(scene, day)
+            }, color = Color.White)
         }
     }
 }

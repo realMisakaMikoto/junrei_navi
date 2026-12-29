@@ -1,6 +1,6 @@
 package cn.anitabi.navigator.navigation
 
-import cn.anitabi.navigator.navigation.location.AmapAnswer
+import cn.anitabi.navigator.navigation.location.BaiduAnswer
 import cn.anitabi.navigator.navigation.location.TraceMinute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -63,24 +63,25 @@ internal data class LocationCheckReport(
     val trace: List<TraceMinute> = emptyList(),
 )
 
-/** Whether AMap location may run and what it last said. No variant can hold a coordinate. */
-internal sealed interface AmapLocationCheck {
-    /** This build carries no AMap key. */
-    data object NoKey : AmapLocationCheck
-    data object NotAsked : AmapLocationCheck
-    data object Declined : AmapLocationCheck
+/** Whether Baidu location may run and what it last said. No variant can hold a coordinate. */
+internal sealed interface BaiduLocationCheck {
+    /** This build carries no Baidu key. */
+    data object NoKey : BaiduLocationCheck
+    data object NeedsPrecise : BaiduLocationCheck
+    data object NotAsked : BaiduLocationCheck
+    data object Declined : BaiduLocationCheck
 
     /** Agreed, and not running: the user is not in mainland China, or may not be located. */
-    data object Idle : AmapLocationCheck
+    data object Idle : BaiduLocationCheck
 
     /** Agreed and wanted here, but the service could not be brought up on this phone. */
-    data object StartFailed : AmapLocationCheck
+    data object StartFailed : BaiduLocationCheck
 
-    /** Running; [last] is what AMap answered last, null before the first time. */
-    data class Running(val last: AmapAnswer?) : AmapLocationCheck
+    /** Running; [last] is what Baidu answered last, null before the first time. */
+    data class Running(val last: BaiduAnswer?) : BaiduLocationCheck
 }
 
-internal data class LocationServicesCheck(val googleAvailable: Boolean, val amap: AmapLocationCheck)
+internal data class LocationServicesCheck(val googleAvailable: Boolean, val baidu: BaiduLocationCheck)
 
 /**
  * Asks FUSED, NETWORK and GPS for one current fix each, all at once, and reads every cached fix.

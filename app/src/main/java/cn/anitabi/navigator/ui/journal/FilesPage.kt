@@ -82,7 +82,7 @@ internal fun FilesPage(book: Book, journal: Journal, page: Page.Files) {
             message?.let { Notice(it) }
             check?.let { result ->
                 val source = result.transfer
-                Notice("${journal.journeys.size} 份行程 · ${source.routes.size} 条已存路线 · ${journal.favorites.size} 个收藏 · ${journal.visits.size} 条记录")
+                Notice("${journal.journeys.size} 份行程 · ${source.routes.size} 条已存路线 · ${journal.favorites.size} 个收藏 · ${journal.recordCount} 条记录")
                 Notice("${source.photos} 张实拍 · ${source.comparisons} 张对比图 · 合计 ${fileSizeText(result.bytes)}")
                 if (!result.ok) {
                     if (result.unreadableTrips > 0) Notice("${result.unreadableTrips} 条已存路线无法读取。", warning = true)

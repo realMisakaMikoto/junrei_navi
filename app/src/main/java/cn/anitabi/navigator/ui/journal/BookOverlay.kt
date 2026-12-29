@@ -8,6 +8,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -20,6 +22,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -36,7 +42,7 @@ internal fun BookOverlay(book: Book, onHome: Boolean = true) {
     val c = LocalAppColors.current
     val saved = rememberSaveableStateHolder()
     val retained = remember { mutableSetOf<String>() }
-    val current = pages.stack.mapTo(mutableSetOf()) { it.key }
+    val current = (pages.stack + pages.roots).mapTo(mutableSetOf()) { it.key }
     SideEffect {
         (retained - current).forEach(saved::removeState)
         retained.retainAll(current)
@@ -72,6 +78,44 @@ internal fun BookOverlay(book: Book, onHome: Boolean = true) {
     val error by book.store.error.collectAsStateWithLifecycle()
     val ready by book.store.ready.collectAsStateWithLifecycle()
     val density = LocalDensity.current
+    val root = pages.stack.firstOrNull()?.takeIf { it in pages.roots && book.mapPage == null }
+    if (root != null) {
+        val visible = root === page
+        BackHandler(visible) { book.back() }
+        val semantics = if (visible) Modifier else Modifier.clearAndSetSemantics {}
+        Surface(Modifier.fillMaxSize().then(semantics).testTag("journal_root"), color = c.surfaceMuted) {
+            Column(
+                Modifier.fillMaxSize().safeDrawingPadding().imePadding(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val title = when (root) {
+                    pages.library -> "巡礼手帳"
+                    pages.plans -> "行程"
+                    else -> "收藏"
+                }
+                Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = Space.l, vertical = Space.xs),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f).semantics { heading() },
+                        style = MaterialTheme.typography.headlineLarge, color = c.ink)
+                    if (root === pages.library) {
+                        TextAction("全部记录", { book.open(Page.History()) }, Modifier.testTag("journal_history"))
+                    }
+                    IconAction(Icons.Rounded.Settings, "设置", book.openSettings)
+                }
+                Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().weight(1f).padding(horizontal = Space.l)) {
+                    if (visible) {
+                        (error ?: pages.message)?.let { Notice(it, warning = true) }
+                        BookFeedbackRow(book)
+                    }
+                    saved.SaveableStateProvider(root.key) {
+                        if (ready) BookBody(book, root, journal, onHome) else if (error == null) Notice("正在打开手帳…")
+                    }
+                }
+                if (visible && !cn.anitabi.navigator.ui.home.isKeyboardUp()) MainTabs(book)
+            }
+        }
+        if (visible) return
+    }
     Dialog(
         onDismissRequest = { if (page is Page.Camera) page.leaving = true else book.back() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
@@ -101,6 +145,7 @@ internal fun BookOverlay(book: Book, onHome: Boolean = true) {
                                     actions = { if (pages.stack.size > 1) TextAction("收起", book::close) })
                             }
                             (error ?: pages.message)?.let { Notice(it, warning = true) }
+                            if (open === book.active) BookFeedbackRow(book)
                             if (ready) BookBody(book, open, journal, onHome) else if (error == null) Notice("正在打开手账…")
                         }
                     }
@@ -116,7 +161,11 @@ private fun BookBody(book: Book, page: Page, journal: Journal, onHome: Boolean) 
         is Page.Home -> LibraryPage(book, journal)
         is Page.Plans -> PlansPage(book, journal)
         is Page.Suggest -> SuggestPage(book, journal, page)
-        is Page.Record -> RecordPage(book, journal)
+        is Page.Record -> RecordPage(book, journal, page)
+        is Page.Note -> NotePage(book, journal, page)
+        is Page.ReadNote -> ReadNotePage(book, journal, page)
+        is Page.Album -> AlbumPage(book, journal, page)
+        is Page.Footprints -> FootprintsPage(book, journal)
         is Page.Favorites -> FavoritesPage(book, journal, page, onHome)
         is Page.Overlap -> BookList {
             items(page.scenes.size) { index ->
@@ -147,6 +196,23 @@ private fun BookBody(book: Book, page: Page, journal: Journal, onHome: Boolean) 
 }
 
 @Composable
+internal fun BookFeedbackRow(book: Book) {
+    val feedback = book.pages.feedback ?: return
+    Row(Modifier.fillMaxWidth().clip(Shapes.row).background(LocalAppColors.current.surfaceStrong)
+        .semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = Space.m),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(feedback.message, Modifier.weight(1f), color = LocalAppColors.current.ink,
+            style = MaterialTheme.typography.bodyMedium)
+        TextAction(feedback.action, {
+            if (book.pages.feedback === feedback) {
+                book.pages.feedback = null
+                feedback.run.invoke(book)
+            }
+        }, Modifier.testTag("journal_feedback_action"))
+    }
+}
+
+@Composable
 internal fun BookList(content: LazyListScope.() -> Unit) {
     LazyColumn(Modifier.fillMaxSize().testTag("journal_list"), contentPadding = PaddingValues(bottom = Space.xl), content = content)
 }
@@ -156,7 +222,8 @@ internal fun PaperField(
     name: String,
     text: String,
     onChange: (String) -> Unit,
-    hint: String = "",
+    hint: String,
+    modifier: Modifier = Modifier,
     multiline: Boolean = false,
     numbers: Boolean = false,
     limit: Int = 128,
@@ -173,7 +240,7 @@ internal fun PaperField(
             maxLines = if (multiline) 8 else 1,
             keyboardOptions = KeyboardOptions(keyboardType = if (numbers) KeyboardType.Number else KeyboardType.Text),
             cursorBrush = SolidColor(c.ink),
-            modifier = Modifier.fillMaxWidth().padding(top = Space.xs).clip(Shapes.card).background(c.surfaceMuted)
+            modifier = modifier.fillMaxWidth().padding(top = Space.xs).clip(Shapes.card).background(c.surfaceMuted)
                 .heightIn(min = 50.dp).semantics { contentDescription = name }.padding(horizontal = Space.m, vertical = Space.s),
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {

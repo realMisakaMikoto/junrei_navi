@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /** What the user can give the app a key for. Transitous needs none; [OWN_SERVER]'s is a [ConnectionCode]. */
-enum class KeyService { GOOGLE, AMAP, MAPBOX, OWN_SERVER }
+enum class KeyService { GOOGLE, MAPBOX, OWN_SERVER }
 
 /** A key or token. Its text form is masked, so that printing one by accident gives nothing away. */
 @JvmInline

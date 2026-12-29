@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.isDomestic
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
@@ -199,7 +200,7 @@ private fun GenerateAction(state: PlannerUiState, actions: PlannerActions) {
         PlanningInProgress(loadingRouteLabel(state), actions.onCancel)
     } else {
         InkButton(
-            PlannerCopy.GENERATE,
+            if (state.externalMapPlan != null) CommonCopy.RETRY else PlannerCopy.GENERATE,
             actions.onGenerate,
             Modifier.fillMaxWidth(),
             enabled = state.canGenerate,
@@ -329,7 +330,7 @@ private fun StayChoices(state: PlannerUiState, actions: PlannerActions, back: ()
 private fun TimeChoices(state: PlannerUiState, actions: PlannerActions, askTime: (TransitTimeMode) -> Unit, back: () -> Unit) {
     val zone = transitZone(state.transitZoneId)
     val enabled = !state.isLoading
-    val amapTransit = state.transitProvider == MapProvider.AMAP
+    val domesticTransit = state.transitProvider?.isDomestic == true
 
     val leaveNow: () -> Unit = {
         val now = LocalDateTime.now(zone).withSecond(0).withNano(0)
@@ -343,14 +344,15 @@ private fun TimeChoices(state: PlannerUiState, actions: PlannerActions, askTime:
         PlannerCopy.DEPART_AT,
         state.transitTimeMode == TransitTimeMode.DEPART_AT,
         { askTime(TransitTimeMode.DEPART_AT) },
+        subtitle = if (domesticTransit) PlannerCopy.DEPART_ESTIMATE else null,
         enabled = enabled,
     )
     ChoiceRow(
         PlannerCopy.ARRIVE_BY,
         state.transitTimeMode == TransitTimeMode.ARRIVE_BY,
         { askTime(TransitTimeMode.ARRIVE_BY) },
-        subtitle = if (amapTransit) PlannerCopy.ARRIVE_BY_UNAVAILABLE else null,
-        enabled = enabled && !amapTransit,
+        subtitle = if (domesticTransit) PlannerCopy.ARRIVE_BY_UNAVAILABLE else null,
+        enabled = enabled && !domesticTransit,
     )
 }
 
@@ -378,10 +380,10 @@ private fun PreferenceChoices(state: PlannerUiState, actions: PlannerActions, ba
                 enabled = enabled,
             )
         }
-    val amapTransit = state.transitProvider == MapProvider.AMAP
+    val domesticTransit = state.transitProvider?.isDomestic == true
     val chosen = selectedTransitTravelModes(state.transitTravelModes)
     SectionTitle(PlannerCopy.TRANSIT_MODES)
-    if (amapTransit) Notice(PlannerCopy.TRANSIT_MODES_FIXED)
+    if (domesticTransit) Notice(PlannerCopy.TRANSIT_MODES_FIXED)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
         allTransitTravelModes.forEach { mode ->
             val on = mode in chosen
@@ -390,7 +392,7 @@ private fun PreferenceChoices(state: PlannerUiState, actions: PlannerActions, ba
                 selected = on,
                 onToggle = { actions.onTransitTravelModeToggle(mode) },
                 // At least one kind of vehicle stays chosen, so the last one cannot be switched off.
-                enabled = enabled && !amapTransit && (!on || chosen.size > 1),
+                enabled = enabled && !domesticTransit && (!on || chosen.size > 1),
             )
         }
     }

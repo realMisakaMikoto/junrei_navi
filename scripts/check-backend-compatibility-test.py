@@ -20,6 +20,7 @@ PROVIDERS = ("google", "amap", "transitous")
 POLICY = {
     "apiVersion": "3", "regionDataVersion": "test-regions-1", "minimumAppVersion": "0.2.5",
     "providers": dict.fromkeys(PROVIDERS, "enabled"),
+    "clientSources": {"baiduRoutes": True, "baiduPlaces": False, "chelaile": True},
 }
 HEALTH = dict.fromkeys(("database", "regionData", *PROVIDERS), "ok")
 
@@ -65,12 +66,49 @@ class CompatibilityTest(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(compat.CompatibilityError):
                 compat.validate_policy(POLICY | mutation, "test-regions-1", "0.2.5")
 
+    def test_legacy_switches_must_remain_explicit_in_both_phases(self):
+        for phase in ("enabled", "disabled"):
+            flags = POLICY["clientSources"] | {"baiduRoutes": phase == "enabled"}
+            policy = POLICY | {"providers": POLICY["providers"] | {"amap": phase}, "clientSources": flags}
+            self.assertEqual("ok" if phase == "enabled" else "retired",
+                             compat.validate_policy(policy, "test-regions-1", "0.2.5"))
+            with self.assertRaises(compat.CompatibilityError):
+                compat.validate_policy({k: v for k, v in policy.items() if k != "clientSources"}, "test-regions-1", "0.2.5")
+            for key in flags:
+                for bad in ({k: v for k, v in flags.items() if k != key}, flags | {key: 0}, flags | {key: "false"}):
+                    with self.subTest(phase=phase, key=key, bad=bad), self.assertRaises(compat.CompatibilityError):
+                        compat.validate_policy(policy | {"clientSources": bad}, "test-regions-1", "0.2.5")
+
     def test_unhealthy_backend_is_rejected_even_with_enabled_policy(self):
         for key in HEALTH:
             with self.subTest(key=key), patch.object(compat.urllib.request, "build_opener") as factory:
                 factory.return_value.open.side_effect = [Response(POLICY), Response(HEALTH | {key: "unavailable"})]
                 with self.assertRaises(compat.CompatibilityError):
                     compat.check_backend("https://test.invalid", "test-regions-1", "0.2.5")
+
+    def test_retirement_requires_both_explicit_health_and_a_complete_policy(self):
+        policy = POLICY | {"providers": POLICY["providers"] | {"amap": "disabled"},
+                           "clientSources": {"baiduRoutes": False, "baiduPlaces": True, "chelaile": True}}
+        health = HEALTH | {"amap": "retired"}
+
+        def check(p, h):
+            with patch.object(compat.urllib.request, "build_opener") as factory:
+                factory.return_value.open.side_effect = [Response(p), Response(h)]
+                compat.check_backend("https://test.invalid", "test-regions-1", "0.2.5")
+
+        check(policy, health)
+        for bad_policy in [
+            POLICY, policy | {"providers": {"google": "enabled", "transitous": "enabled"}},
+            policy | {"clientSources": {"baiduRoutes": True}},
+            policy | {"clientSources": {}},
+        ]:
+            with self.assertRaises(compat.CompatibilityError):
+                check(bad_policy, health)
+        for key in HEALTH:
+            with self.assertRaises(compat.CompatibilityError):
+                check(policy, health | {key: "unavailable"})
+        with self.assertRaises(compat.CompatibilityError):
+            check(policy, HEALTH)
 
     def test_redirects_insecure_urls_html_and_oversize_metadata_are_rejected(self):
         with self.assertRaises(compat.CompatibilityError):

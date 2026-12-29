@@ -31,7 +31,7 @@ class AndroidLocationProvider(
 
     /**
      * A qualified fix: the best cached one of the last seconds, else the first good position the
-     * live stream gives. Indoors the network, Google or AMap usually answers before the satellites.
+     * live stream gives. Indoors the network, Google or Baidu usually answers before the satellites.
      */
     suspend fun currentLocationFix(
         maxAgeMillis: Long = Long.MAX_VALUE,

@@ -22,6 +22,7 @@ services:
       ANITABI_REGION_DATA_FILE: /run/region-data/territories.json
       ANITABI_MINIMUM_APP_VERSION: "0.2.5"
       ANITABI_V025_RELEASE_AT: "${ANITABI_V025_RELEASE_AT:?Set the exact v0.2.5 release UTC instant}"
+      ANITABI_BAIDU_SDK_RELEASE_AT: "${ANITABI_BAIDU_SDK_RELEASE_AT:-}"
       ANITABI_AMAP_ENABLED: "${ANITABI_AMAP_ENABLED:-0}"
       ANITABI_AMAP_API_KEY_FILE: /run/anitabi-secrets/amap-web-key
       ANITABI_AMAP_SIGNATURE_SECRET_FILE: /run/anitabi-secrets/amap-signature-secret

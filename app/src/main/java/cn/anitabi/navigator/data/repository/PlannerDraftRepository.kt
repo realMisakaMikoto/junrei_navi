@@ -283,6 +283,23 @@ class PlannerDraftRepository(
         return incoming.copy(generatedTourId = preserved)
     }
 
+    /** A journal assignment consumes only the exact unscheduled selection it displayed. */
+    internal fun consumeSelection(before: PlannerDraftState): Boolean = synchronized(lock) {
+        val draft = before.draft ?: return@synchronized false
+        if (!before.initialized || state.value != before || draft.schedule != null ||
+            draft.sourceTourId != null || draft.generatedTourId != null) return@synchronized false
+        publish(null)
+        true
+    }
+
+    /** Undo one local edit, including its former route link. Never overwrite a newer selection. */
+    internal fun undoSelection(before: PlannerDraftState): Boolean = synchronized(lock) {
+        if (!before.initialized || ownershipRevision != before.revision + 1) return@synchronized false
+        before.draft?.validate()
+        publish(before.draft)
+        true
+    }
+
     /** Also invalidates pending restores and is written even if no draft was loaded yet. */
     fun clear(draftId: String? = null) {
         synchronized(lock) {

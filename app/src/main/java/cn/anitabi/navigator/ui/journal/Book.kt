@@ -18,6 +18,7 @@ import cn.anitabi.navigator.data.journal.Item
 import cn.anitabi.navigator.data.journal.Transfer
 import cn.anitabi.navigator.data.journal.Journal
 import cn.anitabi.navigator.data.journal.JournalDay
+import cn.anitabi.navigator.data.journal.JournalStore
 import cn.anitabi.navigator.data.journal.Scene
 import cn.anitabi.navigator.data.journal.Visit
 import cn.anitabi.navigator.data.journal.asScene
@@ -37,7 +38,7 @@ internal enum class Placement { START, STOP, STATION }
 
 internal sealed class Page(val label: String) {
     val key = newId()
-    class Home : Page("巡礼手账")
+    class Home : Page("手帳")
     class Plans : Page("安排行程")
     class Suggest(val original: JournalDay?, initial: cn.anitabi.navigator.data.journal.OutingRequest) : Page("智能推荐") {
         var request by mutableStateOf(initial)
@@ -46,8 +47,18 @@ internal sealed class Page(val label: String) {
         var busy by mutableStateOf(false)
         var feedback by mutableStateOf<String?>(null)
     }
-    class Record : Page("拍照或记一笔")
-    class Favorites(val dayId: String? = null, val recording: Boolean = false) : Page("收藏的地点") {
+    class Record(val attachTo: Note? = null) : Page(if (attachTo == null) "对照拍摄" else "关联镜头")
+    class Note(val noteId: String? = null) : Page("记一笔") {
+        var site by mutableStateOf<Scene?>(null)
+        var day by mutableStateOf<String?>(null)
+        val attachment = PendingPhoto()
+    }
+    class ReadNote(val noteId: String) : Page("手记详情")
+    class Album(val work: Long? = null) : Page("巡礼相册") {
+        val attachment = PendingPhoto()
+    }
+    class Footprints : Page("巡礼足迹")
+    class Favorites(val dayId: String? = null, val recording: Boolean = false, val browsing: Boolean = false) : Page("收藏的地点") {
         var ids by mutableStateOf(emptyList<String>())
     }
     class NewTrip(val sites: List<Scene>) : Page("新建行程")
@@ -65,17 +76,25 @@ internal sealed class Page(val label: String) {
     }
     class Overlap(val scenes: List<Scene>, val dayId: String) : Page("选择机位")
     class DaySetup(val id: String) : Page("出发和返程")
-    class Add(val scenes: List<Scene>) : Page("安排到哪一天")
+    class Add(val scenes: List<Scene>, val offerDraft: Boolean = false, val fromDraft: Boolean = false) :
+        Page(if (fromDraft) "选点草稿" else "加入行程")
     class Pin(val day: String, val role: Placement) : Page(when (role) {
         Placement.START -> "选择出发地"
         Placement.STATION -> "选择返程车站"
         Placement.STOP -> "添加自选地点"
     })
     class Stop(val day: String, val id: String) : Page("调整停靠")
-    class History(val work: Long? = null) : Page("巡礼记录")
-    class View(val site: Scene, val day: String? = null) : Page("地点详情")
-    class Write(val site: Scene, val day: String?, val visit: Visit? = null) : Page("记录这次巡礼")
+    class History(val work: Long? = null) : Page("全部记录")
+    class View(site: Scene, val day: String? = null) : Page("镜头详情") {
+        var site by mutableStateOf(site)
+    }
+    class Write(val site: Scene, val day: String?, val visit: Visit? = null) : Page("记录这次巡礼") {
+        val attachment = PendingPhoto()
+    }
     class Camera(val site: Scene, val day: String?) : Page("对照拍摄") {
+        val capture = CaptureDraft()
+        var selected by mutableStateOf(site)
+        var busy by mutableStateOf(false)
         var leaving by mutableStateOf(false)
     }
     class Review(val visitId: String) : Page("巡礼回顾")
@@ -103,6 +122,11 @@ internal sealed class Page(val label: String) {
 /** Retains the open sheet and unsaved choices through a screen rotation, without retaining an Activity. */
 internal class BookPages : ViewModel() {
     val work get() = viewModelScope
+    val library = Page.Home()
+    val plans = Page.Plans()
+    val favorites = Page.Favorites(browsing = true)
+    val roots = listOf(favorites, plans, library)
+    var feedback by mutableStateOf<BookFeedback?>(null)
     val stack = mutableStateListOf<Page>()
     var pinning by mutableStateOf(false)
     var pin by mutableStateOf<GeoPoint?>(null)
@@ -111,6 +135,10 @@ internal class BookPages : ViewModel() {
     var goingForward by mutableStateOf(true)
     var message by mutableStateOf<String?>(null)
     var saving: Page? = null
+
+    override fun onCleared() {
+        stack.forEach { it.clearAttachment() }
+    }
 }
 
 internal val LocalBook = staticCompositionLocalOf<Book?> { null }
@@ -124,11 +152,12 @@ internal class Book(
     val openPlanner: suspend (PlannerDraft) -> Boolean,
     private val goHome: () -> Unit,
     val openSaved: (String) -> Unit,
+    val openSettings: () -> Unit = {},
+    val store: JournalStore = app.journal,
 ) {
-    val store get() = app.journal
     val active get() = pages.stack.lastOrNull()
     val mapPage get() = pages.stack.lastOrNull { it is Page.Day || it is Page.Pick }
-    val inJournal get() = pages.stack.any { it is Page.Home || it is Page.Day || it is Page.View ||
+    val inJournal get() = pages.stack.any { it in pages.roots || it is Page.Home || it is Page.Day || it is Page.View ||
         it is Page.Add || it is Page.NewTrip || it is Page.Trip }
     val at get() = discovery.state.value.camera?.center
     val here get() = discovery.state.value.location.takeUnless { discovery.state.value.isLocationStale }
@@ -139,7 +168,8 @@ internal class Book(
         val data = discovery.state.value
         val works = data.data.snapshot?.subjects.orEmpty().associateBy { it.id }
         return selection.points.filter { it.id in state.selectedPointIds }.map { point ->
-            data.pointsById[point.id]?.let { it.asScene(works[it.subjectId]) } ?: sceneOf(point, selection.anime)
+            val scene = data.pointsById[point.id]?.let { it.asScene(works[it.subjectId]) } ?: sceneOf(point, selection.anime)
+            scene.copy(point = scene.point.copy(coordinate = point.coordinate))
         }
     }
 
@@ -149,6 +179,7 @@ internal class Book(
     )
 
     fun open(page: Page) {
+        pages.feedback = null
         if (page is Page.Pin) pages.pin = null
         if (page is Page.Day) {
             page.remaining = store.state.value.journey(page.id)?.pending.orEmpty()
@@ -160,6 +191,7 @@ internal class Book(
     }
 
     fun back() {
+        pages.feedback = null
         pages.message = null
         pages.goingForward = false
         if (pages.stack.isEmpty()) return
@@ -176,6 +208,7 @@ internal class Book(
     }
 
     private fun discard(page: Page) {
+        page.clearAttachment()
         if (page is Page.Import) {
             val data = page.staged ?: return
             page.staged = null
@@ -184,10 +217,24 @@ internal class Book(
     }
 
     fun close() {
+        pages.feedback = null
         pages.message = null
         pages.stack.forEach(::discard)
         pages.stack.clear()
         pages.pinning = false
+    }
+
+    fun switchTo(target: Page?) {
+        if (active === target) return
+        close()
+        if (target != null) open(target)
+    }
+
+    fun recordSaved() {
+        back()
+        if (active !== pages.library) {
+            pages.feedback = BookFeedback("已存入手帳", "看手帳") { switchTo(pages.library) }
+        }
     }
 
     fun edit(change: (Journal) -> Journal) = store.change(change)
@@ -201,17 +248,23 @@ internal class Book(
             pages.message = "正在导航，请在导航中调整这一天"
             return
         }
+        val usingDraft = (active as? Page.Add)?.fromDraft == true
+        var added: DayAddition? = null
         commit({ current ->
-            val trip = requireNotNull(current.journey(dayId))
-            require(!requireNotNull(current.day(dayId)).isPast(Instant.now()) && !dayIsGuided(dayId))
-            current.save(trip.assign(dayId, scenes))
+            if (dayIsGuided(dayId)) return@commit current
+            val (updated, change) = current.assignScenes(dayId, scenes, Instant.now())
+            added = change
+            updated
         }) {
-            pages.stack.filterIsInstance<Page.Day>().forEach { page ->
-                if (store.state.value.journey(page.id)?.id == store.state.value.journey(dayId)?.id) {
-                    page.remaining = store.state.value.journey(page.id)?.pending.orEmpty()
-                }
+            val change = added
+            if (change == null) {
+                pages.message = "没有新增镜头，请查看当天安排"
+            } else {
+                val draft = if (usingDraft) consumeDraft(scenes) else null
+                refreshPending(dayId)
+                after()
+                offerUndo(change, draft)
             }
-            after()
         }
     }
 

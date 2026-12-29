@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import cn.anitabi.navigator.ui.baidu.BaiduVerificationHost
+import cn.anitabi.navigator.ui.baidu.BaiduRouteConsentHost
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -139,7 +139,7 @@ class MainActivity : ComponentActivity() {
                     }
                     }
                     if (onboardingComplete) {
-                        BaiduVerificationHost(container.baiduVerification)
+                        BaiduRouteConsentHost(container.baiduRouteConsent)
                         LaunchedEffect(container) {
                             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                                 container.sourcePolicy.watch(container.appSettingsStore.routeSourceChanges)

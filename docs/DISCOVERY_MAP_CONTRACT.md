@@ -2,6 +2,8 @@
 
 ## One map since v0.4
 
+Overview labels use Simplified Chinese. Mapbox uses the `CN` and `all` views. OpenMapTiles uses the same localized names for Android text and MapLibre snapshots, including saved areas. 中国台湾、中国香港、中国澳门 use regional typography even if the upstream feature is tagged as a country or city. These display rules do not change route selection or the coordinates of a place.
+
 The home map is one MapLibre Native map (`org.maplibre.gl:android-sdk-opengl` 13.0.2; the plain `android-sdk` artifact needs Vulkan and crashes on devices without it, and below OpenGL ES 3.0 the app shows the map-unavailable message instead of creating a map) drawing the app's own style over Mapbox `mapbox-streets-v8` vector tiles. Everything is WGS-84, in China too, so nothing is converted or shifted. The Google and AMap base maps, the switch between them and the AMap SDK privacy consent are gone. The rules below supersede the clustering rules further down where they disagree.
 
 - **Style.** `assets/map/style-light.json` and `style-dark.json`; `MapLibreRuntime` puts the Mapbox public token in at run time. A theme change loads the other style, which drops every runtime source, layer and image, so `MapLibreDiscoveryMapAdapter.attach` reinstalls the dots, markers and own-location symbol after each load. Rotation and the camera stay as they were.

@@ -12,7 +12,7 @@ object MessageCopy {
 
 /** Why a route could not be planned, and what still works or what to try next. */
 object RouteErrorCopy {
-    const val SIGN_IN = "没能连上路线服务，请检查网络后重试"
+    const val SIGN_IN = "路线服务匿名登录失败，请稍后重试"
     const val BAD_REQUEST = "时间或地点有问题，请检查后重试"
     const val RATE_LIMITED = "查询太频繁，请稍后再试"
     const val UPSTREAM = "地图服务暂时不可用，请稍后再试"

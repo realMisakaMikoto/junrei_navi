@@ -48,7 +48,9 @@ try {
     onStoreError: reportCacheUnavailable,
   });
   const regions = loadRegions(config.regionDataFile);
-  const amapConnection = config.amap?.preconnect === true ? openAmapConnection() : undefined;
+  // Once a deadline is set, avoid a speculative pool that could outlive the grace period.
+  const amapConnection = config.amap?.preconnect === true && config.domesticRoutesEndMillis === undefined
+    ? openAmapConnection() : undefined;
   const amap = config.amap === undefined ? undefined : loadAmap(
     config.amap.apiKeyFile,
     config.amap.signatureSecretFile,
@@ -75,6 +77,7 @@ try {
   });
   const app = buildApp({
     auth: new FirebaseJwtVerifier(config.projectId),
+    ...(config.domesticRoutesEndMillis === undefined ? {} : { domesticRoutesEndMillis: config.domesticRoutesEndMillis }),
     routes: google,
     quota,
     rateLimiter: new TokenBucketLimiter({

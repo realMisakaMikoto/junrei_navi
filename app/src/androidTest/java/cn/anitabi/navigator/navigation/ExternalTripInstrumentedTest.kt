@@ -81,7 +81,7 @@ class ExternalTripInstrumentedTest {
     fun aTripWhosePlacesHaveNoMapAnyMoreCanBeEnded() = runBlocking {
         repository.save(plan(MAP_APP_TRIP).copy(externalMap = ExternalMapApp.GOOGLE_MAPS), underWay(MAP_APP_TRIP))
         ActiveNavigationStore.set(application, MAP_APP_TRIP)
-        application.useProductionRegionPolicy()
+        application.useMissingRegionData()
         assertEquals(StoredRoutingError.REGION_UNRESOLVED, repository.get(MAP_APP_TRIP)?.routingError)
 
         val answers = mutableListOf<HandoffResult>()
@@ -93,6 +93,50 @@ class ExternalTripInstrumentedTest {
         assertNull(ActiveNavigationStore.get(application))
         assertFalse(NavigationRuntime.state.value.isInHand)
         await("a notification is left") { notifications() == 0 }
+    }
+
+    @Test
+    fun nextWaitsForTheChosenMapAndCannotAdvanceTwice() = runBlocking {
+        val progress = underWay(MAP_APP_TRIP).copy(
+            completedPointIds = setOf(START, "stop-a"),
+            state = NavigationState.DWELLING,
+            dwellingUntilEpochMillis = System.currentTimeMillis() + 120_000L,
+        )
+        repository.save(plan(MAP_APP_TRIP).copy(externalMap = ExternalMapApp.CHOOSE), progress)
+        ActiveNavigationStore.set(application, MAP_APP_TRIP)
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            await("external trip did not resume") { isGuided(MAP_APP_TRIP) }
+            suspend fun ask(request: HandoffRequest): HandoffResult {
+                val answers = java.util.concurrent.CopyOnWriteArrayList<HandoffResult>()
+                application.startService(handOff(request, answers))
+                await("no reply for the map chooser") { answers.isNotEmpty() }
+                return answers.single()
+            }
+            val request = HandoffRequest(HandoffMode.NEXT, MAP_APP_TRIP, legIndex = 0)
+            val preview = ask(request) as HandoffResult.Open
+            assertEquals(0, preview.legIndex)
+            assertEquals(plan(MAP_APP_TRIP).legs.last().to, preview.target.destination)
+            // Cancelling (or finding no suitable app) sends no approval. A fresh tap previews the same leg.
+            assertEquals(preview, ask(request))
+            val changed = request.copy(approvedTarget = preview.target.copy(name = "different stop"))
+            assertTrue(ask(changed) is HandoffResult.Failed)
+            assertEquals(0, repository.get(MAP_APP_TRIP)?.progress?.legIndex)
+
+            val chosen = request.copy(approvedTarget = preview.target)
+            val opened = ask(chosen) as HandoffResult.Open
+            assertEquals(preview.copy(legIndex = 1), opened)
+            assertTrue(ask(chosen) is HandoffResult.Failed)
+            // A disappearing app after selection must reopen this leg, even on the final segment.
+            val retry = HandoffRequest(HandoffMode.OPEN, MAP_APP_TRIP, legIndex = 1, approvedTarget = opened.target)
+            assertEquals(opened, ask(retry))
+            val kept = requireNotNull(repository.get(MAP_APP_TRIP)?.progress)
+            assertEquals(1, kept.legIndex)
+            assertEquals(progress.completedPointIds, kept.completedPointIds)
+            assertEquals(NavigationState.NAVIGATING, kept.state)
+        } finally {
+            scenario.close()
+        }
     }
 
     @Test
@@ -319,14 +363,18 @@ class ExternalTripInstrumentedTest {
 
     private fun isGuided(tourId: String): Boolean = NavigationRuntime.state.value.let { it.plan?.id == tourId && it.isRunning }
 
-    private fun handOff(mode: HandoffMode, tourId: String, answers: MutableList<HandoffResult>): Intent {
+    private fun handOff(mode: HandoffMode, tourId: String, answers: MutableList<HandoffResult>): Intent =
+        handOff(HandoffRequest(mode, tourId, legIndex = null), answers)
+
+    private fun handOff(request: HandoffRequest, answers: MutableList<HandoffResult>): Intent {
         val receiver = object : ResultReceiver(Handler(Looper.getMainLooper())) {
             override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
                 answers += HandoffReply.read(resultCode, resultData, unknownMessage = "")
             }
         }
-        return HandoffRequest(mode, tourId, legIndex = null)
-            .writeTo(ExternalNavigationService.intent(application, ExternalNavigationService.ACTION_HAND_OFF, tourId))
+        return request.writeTo(
+            ExternalNavigationService.intent(application, ExternalNavigationService.ACTION_HAND_OFF, requireNotNull(request.tourId)),
+        )
             .putExtra(NavigationService.EXTRA_RESULT_RECEIVER, receiver)
     }
 

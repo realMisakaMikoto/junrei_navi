@@ -15,7 +15,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 
-/** No URLs, request fields or scripts may be supplied through this policy. */
+/**
+ * Only switches for phone web queries. baiduRoutes is retained for wire compatibility with
+ * older clients and does not control the independently authorized Android route SDK.
+ */
 @Serializable
 data class ClientSources(val baiduPlaces: Boolean, val baiduRoutes: Boolean, val chelaile: Boolean)
 

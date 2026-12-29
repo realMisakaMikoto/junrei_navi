@@ -86,7 +86,7 @@ object NavigationCopy {
 
     /** The part of the time to the next place that is spent waiting for its rides. */
     fun waiting(duration: String) = "含等车 $duration"
-    const val BUS_ARRIVALS = "在高德地图看几分钟到站"
+    const val BUS_ARRIVALS = "在外部地图查看这段公交"
     const val BUS_ARRIVAL_SOON = "即将到站"
     const val BUS_ARRIVAL_MINUTES = "约 %d 分钟到"
     const val BUS_ARRIVAL_SOURCE = "车来了"

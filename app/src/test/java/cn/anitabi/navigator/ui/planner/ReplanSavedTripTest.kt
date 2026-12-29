@@ -365,7 +365,7 @@ class ReplanSavedTripTest {
         advanceUntilIdle()
 
         assertNull(fixture.state.errorMessage)
-        assertEquals(ExternalMapApp.GOOGLE_MAPS, fixture.state.plan?.externalMap)
+        assertEquals(ExternalMapApp.CHOOSE, fixture.state.plan?.externalMap)
         assertEquals(fixture.state.plan, fixture.stored(TRIP).plan)
     }
 

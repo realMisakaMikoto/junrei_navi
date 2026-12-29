@@ -6,8 +6,11 @@ Anitabi Navigator (巡礼手帳) is a native Android app for discovering animati
 
 ## Current brief (map first, ink on paper)
 
-- Open on a full-screen map with one bottom card; restore active navigation when present. First launch is one screen, and location is optional.
-- No tab bar. The card carries search, works, places, the current trip and saved trips, layer by layer; Back returns one layer and each layer keeps its stage and scroll position. Settings and saved trips are also in the card's ⋯ menu.
+- Open on a full-screen map with search at the top. Restore active navigation when present. First launch is one screen and location is optional.
+- The four home tabs are 地图, 收藏, 行程 and 手帳. Discovery, works and search results retain their layer and list position. Back leaves one detail at a time. Settings and saved trips remain in the map menu.
+- Handwritten memories and photos live in the private journal. A note can stand alone. The user can link a specific shot, import a photo, or use the comparison camera. Today's itinerary takes priority for the camera. With no itinerary, nearby favorites come first, falling back to favorites without a usable location.
+- Review entries by date or work, and browse albums by work or 旅途随拍. Count each personally collected shot once. Retakes keep their progress. Only a verified full catalog supplies the denominator.
+- A shot opened for a particular day can be added directly with undo. From other entry points, choose a day or collect map picks in the existing draft for later scheduling. Preserve earlier stops, photos and notes on undo.
 - Search local works, places and cities separately from explicit Bangumi search.
 - Opening a work leaves only its places and those of the same series on the map, rings the areas they lie in and fades the rest; closing it brings every work back. Works can also be pinned: they stay on the map, across restarts, until they are released.
 - Which works belong to one series is looked up from Bangumi when a work is opened. The story line and the same work in another medium are shown together; spin-offs and shared worlds are only offered. A switch in the layers menu turns the lookup off.

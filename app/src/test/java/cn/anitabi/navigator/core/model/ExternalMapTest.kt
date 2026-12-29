@@ -13,7 +13,7 @@ class ExternalMapTest {
     fun `each stop gets a leg and nothing in it pretends to be a route`() {
         val plan = plan().forExternalMap()
 
-        assertEquals(ExternalMapApp.GOOGLE_MAPS, plan.externalMap)
+        assertEquals(ExternalMapApp.CHOOSE, plan.externalMap)
         assertEquals(listOf("point-1", "point-2", "point-3"), plan.legs.map { it.destinationPointId })
         assertEquals(listOf(elsewhere) + points.dropLast(1).map { it.coordinate }, plan.legs.map { it.from })
         assertTrue(plan.legs.all { it.geometry.isEmpty() && it.steps.isEmpty() && it.distanceMeters == 0.0 && it.durationSeconds == 0.0 })
@@ -36,10 +36,19 @@ class ExternalMapTest {
     }
 
     @Test
-    fun `the map app follows the region`() {
-        assertEquals(ExternalMapApp.AMAP, MapProvider.AMAP.externalMapApp)
-        assertEquals(ExternalMapApp.GOOGLE_MAPS, MapProvider.GOOGLE.externalMapApp)
-        assertEquals(ExternalMapApp.GOOGLE_MAPS, MapProvider.TRANSITOUS.externalMapApp)
+    fun `new trips always offer a choice and both legacy markers remain readable`() {
+        MapProvider.entries.forEach { provider ->
+            assertEquals(ExternalMapApp.CHOOSE, plan().copy(mapProvider = provider).forExternalMap().externalMap)
+        }
+        listOf(ExternalMapApp.AMAP, ExternalMapApp.GOOGLE_MAPS).forEach { old ->
+            val trip = plan().forExternalMap(old)
+            val progress = NavigationProgress(trip.id, legIndex = 1, completedPointIds = setOf("point-1"))
+            val stored = StoredTourV2.from(trip, progress)
+            val json = kotlinx.serialization.json.Json
+            val restored = json.decodeFromString(StoredTourV2.serializer(), json.encodeToString(StoredTourV2.serializer(), stored))
+            assertEquals(old, restored.toUnresolvedPlan(trip.mapProvider).externalMap)
+            assertEquals(progress, restored.toNavigationProgress())
+        }
     }
 
     @Test

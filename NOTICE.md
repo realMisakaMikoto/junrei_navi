@@ -1,6 +1,6 @@
 # 第三方服务、SDK、数据与署名
 
-本项目自有代码采用 GPL-3.0-or-later，并附 `LICENSE` 末尾所载的窄范围链接例外。例外原文仍点名 Google Navigation SDK、Firebase Android SDK 和高德 Android 3D 地图 SDK；从 v0.4 起 APK 只链接其中的 Firebase Android SDK，不再包含另外两个。该例外不改变任何第三方组件、服务或数据的许可与条款。
+本项目自有代码采用 GPL-3.0-or-later，并附 `LICENSE` 末尾的链接例外。原文列出的组件为 Google Navigation SDK、Firebase Android SDK 和高德 Android 3D 地图 SDK。该例外没有列出这次新增的百度 SDK。候选版分发前需由项目权利人核对链接和分发许可、地图展示方式、服务授权及第三方条款。本文不更改许可或授予额外权利。
 
 ## 地图
 
@@ -22,11 +22,12 @@
 
 路线和到站预测会显示实际来源。官方模式下，部分服务由手机直连，其余由项目服务器查询。
 
-- 中国大陆路线、公交与坐标转换：[高德 Web 服务 API](https://lbs.amap.com/api/webservice/summary/)。服务端（用自己的 Key 时是手机）把结果从 GCJ-02 换算为 WGS-84，界面标注「路线来自高德地图」。
+- 中国大陆和中国官方地图专用区的步行、骑行、驾车与公交由[百度地图 Android SDK](https://lbsyun.baidu.com/docs/android/androidsdk/index)的 `BaiduMapSDK_Search:9.0.4` 提供。手机在 SDK 边界转换坐标，界面标注百度地图来源。
 - 日本公共交通：[Transitous](https://transitous.org/)，使用其公开的 MOTIS 路由 API。官方服务器也可能先用 Google 地图查询日本公交，这时标注 Google Maps。公交数据来自各运营方和社区公开的时刻表，许可各不相同；界面标注「公共交通数据：Transitous 及其开放数据来源 · transitous.org」。使用方式见 [Transitous 沟通记录](docs/TRANSITOUS_CONTACT_RECORD.md)。
-- 官方模式下，手机直接向[百度地图](https://map.baidu.com/)查询国内道路及公交路线，界面标注「路线来自百度地图」。
+- 中国大陆可选的网络定位使用[百度定位 Android SDK](https://lbsyun.baidu.com/docs/android/android-locsdk/index) `BaiduMapSDK_Location:9.7.0`。两项 SDK 由百度地图开放平台提供，受其[服务条款](https://lbsyun.baidu.com/docs/pcsa/law/open/law)和[隐私政策](https://lbsyun.baidu.com/docs/pcsa/compliance/openprivacy)约束。
 - 中国大陆公交候车卡的到站预测来自「车来了」（`web.chelaile.net.cn`）。手机直接查询，未匹配到唯一方向和站序时不展示预测。网页服务可能变更或停用。
-- 其他地区的路线矩阵、道路路线与公共交通：[Google Routes API](https://developers.google.com/maps/documentation/routes)。界面保留 Google 署名。
+- 外部跳转由用户选择已安装的地图应用。旧版官方后端在过渡期内仍可能为旧版提供[高德 Web 路线](https://lbs.amap.com/api/webservice/summary/)。
+- 其他地区的路线矩阵、道路路线与公共交通使用 [Google Routes API](https://developers.google.com/maps/documentation/routes)，界面保留 Google 署名。
 - 日本车站的位置：© [OpenStreetMap](https://www.openstreetmap.org/copyright) 贡献者，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。整理后的表只在服务器上用，就是仓库里的 `backend/src/routing/japan-stations.ts`，生成方法见 `backend/tools/build-japan-stations.mjs`。
 
 ## 其他服务与数据
