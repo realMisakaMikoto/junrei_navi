@@ -9,7 +9,7 @@
   "hero.note": "免费无广告，Android 8.0 及以上",
   "hero.caption": "骏河湾一带，《LoveLive! Sunshine!!》的巡礼地点",
 
-  "release.file": "anitabi-v0.6.8.apk",
+  "release.file": "anitabi-v0.6.6.apk",
   "release.notes": "发布说明",
 
   "gallery.day": "按天排点",
@@ -62,11 +62,11 @@
   "footer.source": "GitHub 源码",
   "footer.home": "作者的主页",
 
-  "link.download": "https://github.com/realMisakaMikoto/junrei_navi/releases/download/v0.6.8/anitabi-v0.6.8.apk",
+  "link.download": "https://github.com/realMisakaMikoto/junrei_navi/releases/download/v0.6.6/anitabi-v0.6.6.apk",
   "link.release": "https://github.com/realMisakaMikoto/junrei_navi/releases/latest",
   "link.source": "https://github.com/realMisakaMikoto/junrei_navi",
-  "link.privacy": "https://github.com/realMisakaMikoto/junrei_navi/blob/main/PRIVACY.md",
-  "link.places": "https://github.com/realMisakaMikoto/junrei_navi/blob/main/docs/PLACE_GUIDE.md",
-  "link.selfhost": "https://github.com/realMisakaMikoto/junrei_navi/blob/main/docs/SELF_HOST.md",
+  "link.privacy": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.6/PRIVACY.md",
+  "link.places": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.6/docs/PLACE_GUIDE.md",
+  "link.selfhost": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.6/docs/SELF_HOST.md",
   "link.home": "https://afunnypersonlol0.site/"
 }

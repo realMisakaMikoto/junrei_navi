@@ -57,7 +57,18 @@ test('the website and README both link to the current Android release', async ()
   assert.equal(content['link.download'], releases + '/download/v' + stable + '/' + file);
   assert.equal(content['release.file'], file);
   assert.ok(readme.includes('[v' + stable + '](' + releases + '/tag/v' + stable + ')（当前版本）[直接下载 APK](' + content['link.download'] + ')'));
-  assert.equal(app, stable);
+  const docs = content['link.source'] + '/blob/v' + stable + '/';
+  assert.equal(content['link.privacy'], docs + 'PRIVACY.md');
+  assert.equal(content['link.places'], docs + 'docs/PLACE_GUIDE.md');
+  assert.equal(content['link.selfhost'], docs + 'docs/SELF_HOST.md');
+  if (app !== stable) {
+    // A new build number does not mean its release is available for download.
+    assert.ok(app.localeCompare(stable, 'en', { numeric: true }) > 0);
+    const notes = await read('../docs/RELEASE_NOTES_v' + app + '.md');
+    assert.ok(notes.includes('v' + app) && /未发布|待发布/.test(notes));
+    assert.ok(readme.split('\n').some(line => line.includes('v' + app) && /未发布|待发布/.test(line)));
+    assert.ok(!readme.includes('/releases/download/v' + app + '/'));
+  }
 });
 
 test('the page renders both download links, checksum and every local image', async () => {
