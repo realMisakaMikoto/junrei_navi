@@ -23,7 +23,7 @@ object KeyCopy {
     const val OFFICIAL = "官方服务器"
     const val OFFICIAL_USE = "不用填写，查询次数由大家共用"
     const val OWN_KEYS = "自己的 Key"
-    const val OWN_KEYS_USE = "日本公交直连 Transitous，无需 Key。国内路线需高德 Key，其他境外路线需 Google Key"
+    const val OWN_KEYS_USE = "日本公交直连 Transitous，无需 Key。高德和 Google 路线需各自的 Key"
     const val OWN_SERVER = "自己的服务器"
     const val OWN_SERVER_USE = "向你或朋友搭建的服务器查询"
     const val PRIVACY = "Key 加密后只存在这台手机，只会发给它所属的服务"

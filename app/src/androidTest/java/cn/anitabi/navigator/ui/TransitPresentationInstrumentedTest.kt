@@ -360,6 +360,8 @@ class TransitPresentationInstrumentedTest {
         )
         val transit = connector.copy(
             to = points.last().coordinate, mode = TravelMode.TRANSIT, destinationPointId = points.last().id,
+            // Only moving legs earn a route credit. This fixture's ride lasts from 09:00 to 09:20.
+            distanceMeters = 5_000.0, durationSeconds = 1_200.0,
             transit = TransitLegDetails(
                 vehicleMode = "BUS", line = "Synthetic line", direction = "Synthetic direction",
                 departureStop = "Synthetic departure", arrivalStop = "Synthetic arrival", stopCount = 3,
@@ -371,7 +373,7 @@ class TransitPresentationInstrumentedTest {
             id = "synthetic-transit-presentation", anime = snapshot.subjects.single().anime,
             selectedPoints = points, orderedPoints = listOf(points.last()), legs = listOf(connector, transit),
             mode = TravelMode.TRANSIT, objective = RouteObjective.FASTEST, endPolicy = EndPolicy.OPEN,
-            estimatedDurationSeconds = 0.0, attribution = emptyList(), initialStart = points.first().coordinate,
+            estimatedDurationSeconds = transit.durationSeconds, attribution = emptyList(), initialStart = points.first().coordinate,
             mapProvider = provider,
         )
     }

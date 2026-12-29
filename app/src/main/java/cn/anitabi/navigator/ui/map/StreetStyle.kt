@@ -25,11 +25,12 @@ internal fun streetStyle(dark: Boolean, systemText: Boolean = false): String {
         layer(id, "line", "transportation", min,
             """"line-color":"$color","line-width":{"base":1.45,"stops":[$stops]}""", filter,
             """"line-join":"round","line-cap":"round"""")
-    fun names(id: String, source: String, min: Int, color: String, size: Int, filter: String = "", along: Boolean = false) {
+    fun names(id: String, source: String, min: Int, color: String, size: Int, filter: String = "", along: Boolean = false,
+        text: String = """"{name}"""") {
         val placement = if (along) ""","symbol-placement":"line","symbol-spacing":260""" else ""
         layer(id, "symbol", source, min,
             """"text-opacity":${if (systemText) 0.01 else 1.0},"text-color":"$color","text-halo-color":"$land","text-halo-width":1.3""", filter,
-            """"text-font":["Noto Sans Regular"],"text-size":$size,"text-padding":4,"text-field":"{name}"$placement""")
+            """"text-font":["Noto Sans Regular"],"text-size":$size,"text-padding":4,"text-field":$text$placement""")
     }
     layer("paper", "background", "", 0, """"background-color":"$land"""")
     fill("landcover", 5, park, """["in","class","wood","grass","farmland","scrub"]""")
@@ -38,7 +39,10 @@ internal fun streetStyle(dark: Boolean, systemText: Boolean = false): String {
     fill("water", 0, water)
     layer("river", "line", "waterway", 8, """"line-color":"$water","line-width":{"stops":[[9,0.6],[17,6]]}""")
     layer("border", "line", "boundary", 1, """"line-color":"$rail","line-width":0.6,"line-dasharray":[3,3]""",
-        """["<=","admin_level",4]""")
+        """["all",["==",["get","maritime"],0],["any",["==",["get","admin_level"],4],
+            ["all",["==",["get","admin_level"],2],["has","adm0_l"],["has","adm0_r"],
+            ["match",["get","adm0_l"],["TWN","HKG","MAC"],false,true],
+            ["match",["get","adm0_r"],["TWN","HKG","MAC"],false,true]]]]""")
     fill("building", 14, c("E4E1DC", "30363E"))
     val major = """["in","class","motorway","trunk","primary","secondary","tertiary"]"""
     val minor = """["in","class","minor","service","residential","unclassified","living_street","track"]"""
@@ -54,8 +58,9 @@ internal fun streetStyle(dark: Boolean, systemText: Boolean = false): String {
     names("districts", "place", 13, ink, 14, """["in","class","suburb","neighbourhood","quarter","hamlet"]""")
     names("stations", "poi", 12, c("26507F", "AFCFF7"), 14, """["in","class","railway","bus","bus_station","ferry_terminal"]""")
     names("towns", "place", 9, ink, 15, """["in","class","town","village","borough"]""")
-    names("cities", "place", 4, ink, 16, """["==","class","city"]""")
-    names("countries", "place", 1, ink, 15, """["==","class","country"]""")
+    names("cities", "place", 4, ink, 16, StreetLabels.cityFilter, text = StreetLabels.cityText)
+    names("regions", "place", 3, muted, 12, StreetLabels.regionFilter, text = StreetLabels.regionText)
+    names("countries", "place", 1, ink, 15, StreetLabels.countryFilter, text = StreetLabels.countryText)
     return """{"version":8,"name":"巡礼手帳 · 街道",
         "glyphs":"https://$ATLAS_HOST/fonts/{fontstack}/{range}.pbf",
         "sources":{"streets":{"type":"vector","tiles":["https://$ATLAS_HOST/{z}/{x}/{y}.pbf"],"minzoom":0,"maxzoom":14,

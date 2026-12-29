@@ -27,9 +27,10 @@ class JournalTest {
     private val trip = Journey("两天", listOf(day)).addDay()
     private val original = FrameFile(newId() + ".jpg", 4)
     private val pair = FrameFile(newId() + ".jpg", 2)
-    private val visit = Visit(site, Shooting.SHOT, note = "私人随笔", tip = "南侧施工", source = "现场",
+    // A legacy encoder can omit default values. Keep timestamps independent of the clock during IO.
+    private val visit = Visit(site, Shooting.SHOT, dateMillis = 1_798_500_000_000L, note = "私人随笔", tip = "南侧施工", source = "现场",
         photo = original, comparison = pair, dayId = day.id, stopId = stop.id)
-    private val journal = Journal(listOf(Favorite(site)), listOf(trip), listOf(visit))
+    private val journal = Journal(listOf(Favorite(site, saved = 1_798_400_000_000L)), listOf(trip), listOf(visit))
 
     @Test fun v1IndexAndArchiveKeepTheirHistoryWhenWritingTheFirstUnlinkedNote() = runBlocking {
         val older = journal.copy(
@@ -80,12 +81,14 @@ class JournalTest {
     @Test fun failedNewIndexReadNeverOverwritesEitherGeneration() = runBlocking {
         val directory = Files.createTempDirectory("journal-retain").toFile()
         try {
-            val old = File(directory, "journal-v1.json").apply { writeText(Json.encodeToString(journal)) }
+            val legacy = Json.encodeToString(journal)
+            val old = File(directory, "journal-v1.json").apply { writeText(legacy) }
             val recent = File(directory, "journal-v2.json").apply { writeText("{") }
             val store = JournalStore(directory)
             assertFalse(store.update { it.record(JournalNote("不能覆盖旧手帳")) })
             assertFalse(store.ready.value)
             assertEquals("{", recent.readText())
+            assertEquals(legacy, old.readText())
             assertEquals(journal, Json.decodeFromString<Journal>(old.readText()))
         } finally { directory.deleteRecursively() }
         Unit
