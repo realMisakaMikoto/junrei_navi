@@ -782,6 +782,7 @@ class TourPlanner(
                     source = segment.provider.routeSource(),
                     provider = segment.provider,
                     amapReason = segment.amapReason,
+                    baiduPause = segment.baiduPause,
                     coordinateSystem = segment.coordinateSystem,
                     destinationPointId = destinationPointIds.getOrNull(index),
                 )

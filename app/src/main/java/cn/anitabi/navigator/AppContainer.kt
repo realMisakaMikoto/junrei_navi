@@ -212,13 +212,13 @@ class AppContainer internal constructor(
 
     private val baiduPlaces by lazy {
         BaiduPlaces(
-            baiduHttp, baiduVerification, classifyTerritory,
+            classifyTerritory,
             active = { isOfficial() && sourcePolicy.current.baiduPlaces }, limit = mapLimit("places", 1, 60),
         )
     }
     internal val placeSearch = PlaceSearch(
         source = appSettingsStore::routeSource,
-        baidu = { term -> baiduPlaces.find(term) },
+        baidu = { term, page -> baiduPlaces.find(term, page) },
         sourceChanges = source,
         client = ::officialApi,
     )

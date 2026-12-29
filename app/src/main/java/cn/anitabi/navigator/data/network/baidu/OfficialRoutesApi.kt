@@ -43,6 +43,8 @@ private fun MapFailure.amapReason(): AmapReason = when (kind) {
     MapFailure.Kind.UNAVAILABLE -> when (detail) {
         MapFailure.Detail.TIMEOUT -> AmapReason.TIMEOUT
         MapFailure.Detail.CONNECTION -> AmapReason.CONNECTION
+        MapFailure.Detail.DNS -> AmapReason.DNS
+        MapFailure.Detail.SECURE_CONNECTION -> AmapReason.SECURE_CONNECTION
         else -> AmapReason.UNAVAILABLE
     }
 }
@@ -107,12 +109,13 @@ internal class OfficialRoutesApi(
                 currentCoroutineContext().ensureActive()
                 if (!current()) throw StopBaidu()
                 if (regionVersion() != version) throw ApiException.RegionDataOutdated()
+                val pause = if (reasons.any { it.relatesToPause }) limit.pause() else null
                 // The phone owns the walk decision. No second Baidu lookup or walk on an older server.
                 return withTimeoutOrNull(minOf(AMAP_MILLIS, MAX_ROUTE_MILLIS - session.elapsed())) {
                     server.route(
                         mode, locations, departureTime, arrivalTime, transitRoutingPreference, transitTravelModes,
                         MapProvider.AMAP, CoordinateSystem.WGS84, walkFallbackProvider = null,
-                    ).also { if (!current()) throw StopBaidu() }.copy(amapReasons = reasons)
+                    ).also { if (!current()) throw StopBaidu() }.copy(amapReasons = reasons, baiduPause = pause)
                 } ?: throw ApiException.UpstreamUnavailable()
             }
             when (transitRoutingPreference) {

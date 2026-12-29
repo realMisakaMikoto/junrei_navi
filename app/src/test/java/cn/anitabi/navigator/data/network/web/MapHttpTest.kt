@@ -1,6 +1,10 @@
 package cn.anitabi.navigator.data.network.web
 
+import cn.anitabi.navigator.core.model.QueryPause
 import cn.anitabi.navigator.data.network.UserAgentInterceptor
+import cn.anitabi.navigator.data.network.direct.StartLimiter
+import java.net.UnknownHostException
+import javax.net.ssl.SSLHandshakeException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -81,17 +85,51 @@ class MapHttpTest {
         suspend fun kind(limit: MapLimit, request: suspend () -> String): MapFailure.Kind? =
             (runCatching { limit.run(1_000, request) }.exceptionOrNull() as? MapFailure)?.kind
         assertEquals(MapFailure.Kind.REFUSED, kind(places) { throw MapFailure(MapFailure.Kind.REFUSED) })
+        assertEquals(QueryPause(QueryPause.Cause.REFUSED, 30 * 60_000L), places.pause())
         assertEquals(MapFailure.Kind.PAUSED, kind(places) { error("no work during cooldown") })
         assertNull(kind(routes) { "ok" })
         assertNull(kind(bus) { "ok" })
         now += 31 * 60_000
+        assertNull(places.pause())
         assertNull(kind(places) { "ok" })
+        assertEquals(QueryPause(QueryPause.Cause.DAILY_LIMIT, 86_400_000L), places.pause())
         assertEquals(MapFailure.Kind.PAUSED, kind(places) { error("daily budget exhausted") })
         now += 86_400_000
         assertNull(kind(places) { "ok" })
         repeat(3) { assertEquals(MapFailure.Kind.UNAVAILABLE, kind(bus) { unavailable() }) }
+        assertEquals(QueryPause(QueryPause.Cause.FAILURES, now + 300_000L), bus.pause())
         assertEquals(MapFailure.Kind.PAUSED, kind(bus) { error("retry storm") })
         assertNull(kind(routes) { "ok" })
+        now += 300_000L
+        assertNull(bus.pause())
+    }
+
+    @Test fun dnsAndTlsAreDistinguishableWithoutSavingAnAddress() = runBlocking {
+        for ((cause, expected) in listOf(
+            UnknownHostException("private-word") to MapFailure.Detail.DNS,
+            SSLHandshakeException("private-word") to MapFailure.Detail.SECURE_CONNECTION,
+        )) {
+            val client = MapHttp(agent, url.host, 144, true, OkHttpClient.Builder().addInterceptor { throw cause })
+            val failure = runCatching { client.get(url) }.exceptionOrNull() as MapFailure
+            assertEquals(expected, failure.detail)
+            assertEquals(expected == MapFailure.Detail.DNS, failure.transientConnection)
+            assertFalse(failure.toString().contains("private-word"))
+            assertNull(failure.cause)
+        }
+    }
+
+    @Test fun aTimeoutBeforeARequestCanStartNeverPausesTheWholeTrip() = runBlocking {
+        var now = 0L
+        val limit = MapLimit(1, 2, { now }, StartLimiter(1, { now }))
+        assertTrue(limit.run(1_000) { true })
+        repeat(3) {
+            val failure = runCatching { limit.run(10) { error("still in queue") } }.exceptionOrNull() as MapFailure
+            assertEquals(MapFailure.Detail.TIMEOUT, failure.detail)
+        }
+        assertNull(limit.pause())
+        now += 1_000L
+        assertTrue(limit.run(1_000) { true })
+        assertEquals(QueryPause.Cause.DAILY_LIMIT, limit.pause()?.cause)
     }
 
     @Test fun aLateResponseTimesOutButCallerCancellationPassesThrough() = runBlocking {

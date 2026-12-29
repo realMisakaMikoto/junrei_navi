@@ -2,6 +2,7 @@ package cn.anitabi.navigator.data.network.web
 
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import cn.anitabi.navigator.core.model.QueryPause
 import cn.anitabi.navigator.data.network.UserAgentInterceptor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -11,6 +12,8 @@ import java.io.EOFException
 import java.io.IOException
 import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -31,13 +34,18 @@ internal class MapFailure(
     val detail: Detail? = null,
 ) : Exception(kind.name) {
     enum class Kind { CHECK, REFUSED, UNAVAILABLE, CHANGED, NO_ROUTE, PAUSED }
-    enum class Detail { TIMEOUT, CONNECTION, DAILY_LIMIT }
+    enum class Detail { TIMEOUT, CONNECTION, DAILY_LIMIT, DNS, SECURE_CONNECTION }
 }
 
 private fun IOException.connectionFailure() = MapFailure(
     MapFailure.Kind.UNAVAILABLE,
-    transientConnection = this is SocketTimeoutException || this is SocketException || this is EOFException,
-    detail = if (this is SocketTimeoutException) MapFailure.Detail.TIMEOUT else MapFailure.Detail.CONNECTION,
+    transientConnection = this is SocketTimeoutException || this is SocketException || this is EOFException || this is UnknownHostException,
+    detail = when (this) {
+        is SocketTimeoutException -> MapFailure.Detail.TIMEOUT
+        is UnknownHostException -> MapFailure.Detail.DNS
+        is SSLException -> MapFailure.Detail.SECURE_CONNECTION
+        else -> MapFailure.Detail.CONNECTION
+    },
 )
 
 internal fun changed(): Nothing = throw MapFailure()
@@ -149,19 +157,34 @@ internal class MapLimit(
     private var day = usage?.getLong("day", -1L) ?: -1L
     private var used = usage?.getInt("starts", 0) ?: 0
     private var pausedUntil = usage?.getLong("until", 0L) ?: 0L
+    private var pauseCause = usage?.getString("pauseCause", null)?.let { name ->
+        QueryPause.Cause.entries.find { it.name == name }
+    } ?: QueryPause.Cause.UNKNOWN
     private var errors = 0
     private var refusalMillis = FIRST_REFUSAL
 
     @Synchronized
-    private fun checkAvailable(take: Boolean) {
+    fun pause(): QueryPause? {
         val time = now()
         val today = time / DAY
         if (today > day) {
             day = today
             used = 0
         }
-        if (used >= daily) throw MapFailure(MapFailure.Kind.PAUSED, detail = MapFailure.Detail.DAILY_LIMIT)
-        if (time < pausedUntil) throw MapFailure(MapFailure.Kind.PAUSED)
+        val reset = (day + 1) * DAY
+        return when {
+            used >= daily && reset >= pausedUntil -> QueryPause(QueryPause.Cause.DAILY_LIMIT, reset)
+            time < pausedUntil -> QueryPause(pauseCause, pausedUntil)
+            else -> null
+        }
+    }
+
+    @Synchronized
+    private fun checkAvailable(take: Boolean) {
+        pause()?.let {
+            val dailyLimit = it.cause == QueryPause.Cause.DAILY_LIMIT
+            throw MapFailure(MapFailure.Kind.PAUSED, detail = if (dailyLimit) MapFailure.Detail.DAILY_LIMIT else null)
+        }
         if (take) {
             used++
             usage?.edit {
@@ -171,25 +194,45 @@ internal class MapLimit(
         }
     }
 
-    suspend fun <T : Any> run(timeoutMillis: Long, request: suspend () -> T): T {
+    suspend fun <T : Any> run(timeoutMillis: Long, request: suspend () -> T): T =
+        limited(timeoutMillis, request)
+
+    /** The same pacing, quota and backoff apply to a foreground page. The person may take
+     * as long as needed to complete a check, without holding the start limiter. */
+    suspend fun <T : Any> interactive(request: suspend () -> T): T = limited(null, request)
+
+    private suspend fun <T : Any> limited(timeoutMillis: Long?, request: suspend () -> T): T {
         checkAvailable(false)
+        var started = false
+        suspend fun send(): T {
+            starts.awaitTurn()
+            currentCoroutineContext().ensureActive()
+            checkAvailable(true)
+            started = true
+            return request()
+        }
         try {
-            val answer = withTimeoutOrNull(timeoutMillis) {
-                starts.awaitTurn()
-                currentCoroutineContext().ensureActive()
-                checkAvailable(true)
-                request()
-            } ?: timedOut()
+            val answer = if (timeoutMillis == null) send() else withTimeoutOrNull(timeoutMillis) { send() } ?: timedOut()
             record(null)
             return answer
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (failure: MapFailure) {
-            record(failure.kind)
+            // Time spent waiting for our own rate limiter is not a failed provider request.
+            if (started) record(failure.kind)
             throw failure
         } catch (_: IllegalArgumentException) {
-            record(MapFailure.Kind.CHANGED)
+            if (started) record(MapFailure.Kind.CHANGED)
             changed()
+        }
+    }
+
+    private fun pauseUntil(until: Long, cause: QueryPause.Cause) {
+        pausedUntil = until
+        pauseCause = cause
+        usage?.edit {
+            putLong("until", until)
+            putString("pauseCause", cause.name)
         }
     }
 
@@ -204,14 +247,12 @@ internal class MapLimit(
             }
             MapFailure.Kind.CHECK, MapFailure.Kind.PAUSED -> Unit
             MapFailure.Kind.REFUSED -> {
-                pausedUntil = time + refusalMillis
-                usage?.edit { putLong("until", pausedUntil) }
+                pauseUntil(time + refusalMillis, QueryPause.Cause.REFUSED)
                 refusalMillis = (refusalMillis * 2).coerceAtMost(DAY)
             }
             else -> if (++errors >= 3) {
                 errors = 0
-                pausedUntil = time + 5 * 60_000L
-                usage?.edit { putLong("until", pausedUntil) }
+                pauseUntil(time + 5 * 60_000L, QueryPause.Cause.FAILURES)
             }
         }
     }

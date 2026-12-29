@@ -14,7 +14,7 @@ import android.webkit.WebViewClient
 import cn.anitabi.navigator.data.network.baidu.BAIDU_HOST
 import cn.anitabi.navigator.data.network.baidu.CheckDecision
 import cn.anitabi.navigator.data.network.baidu.PendingCheck
-import cn.anitabi.navigator.data.network.baidu.PUBLIC_PLACES
+import cn.anitabi.navigator.data.network.web.MapFailure
 import java.net.URI
 import java.net.URISyntaxException
 import kotlinx.serialization.json.Json
@@ -45,8 +45,9 @@ internal fun createMapView(
     check: PendingCheck,
     ready: (Boolean) -> Unit,
     failed: () -> Unit,
+    city: String = "",
 ): WebView {
-    val start = check.task.page.toString()
+    val start = if (check.task.route || city.isBlank()) check.task.page.toString() else placeSearchPage(check.task.page, city)
     require(trustedMapPage(start))
     return WebView(context).apply {
         isSaveEnabled = false
@@ -74,8 +75,8 @@ internal fun createMapView(
 }
 
 /**
- * Keep the person's session inside WebView. The only result consumed is map data at the exact,
- * locally constructed query URL after an explicit button press. A page load is not verification.
+ * Keep the person's session inside WebView. A route resumes only after an explicit tap.
+ * For a place only a public list matching the submitted word can supply results.
  */
 internal class MapPageClient(
     private val check: PendingCheck,
@@ -86,20 +87,9 @@ internal class MapPageClient(
     private var reading = false
     private var upgrades = 0
 
-    fun resume(view: WebView) {
+    fun resumeRoute(view: WebView) {
         val query = check.resumeUrl ?: return failed()
-        if (!check.task.route) {
-            val page = view.url
-            val term = query.queryParameter("wd") ?: return failed()
-            if (reading || !originalPlacePage(page, term)) return failed()
-            reading = true
-            view.evaluateJavascript(PUBLIC_PLACES) { rows ->
-                if (page != view.url || rows == null || rows.length > 32_768) failed()
-                else check.finish(CheckDecision.PlaceList(rows))
-            }
-            return
-        }
-        if (expected != null || query.host != BAIDU_HOST || query.encodedPath != "/" ||
+        if (!check.task.route || expected != null || query.host != BAIDU_HOST || query.encodedPath != "/" ||
             !trustedMapPage(query.toString()) || query.queryParameter("qt") == null || !trustedMapPage(view.url)
         ) return failed()
         expected = query.toString()
@@ -129,14 +119,32 @@ internal class MapPageClient(
     }
 
     override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
-        if (request.isForMainFrame) failed()
+        if (!request.isForMainFrame) return
+        if (!check.task.route && errorResponse.statusCode in listOf(401, 403, 429)) {
+            check.failPlace(MapFailure.Kind.REFUSED)
+        } else failed()
+    }
+
+    // A list can be usable while unrelated pictures are still loading. A matching URL is
+    // permission to check the public rows, never evidence that any rows exist.
+    override fun onPageCommitVisible(view: WebView, url: String?) {
+        if (!check.task.route && view.url == url) ready(isPlaceList(url))
+    }
+
+    override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+        if (!check.task.route) ready(url == view.url && isPlaceList(url))
+    }
+
+    private fun isPlaceList(url: String?): Boolean {
+        val query = check.task.page.queryParameter("query") ?: return false
+        return check.resumeUrl == check.task.page && originalPlacePage(url, query)
     }
 
     override fun onPageFinished(view: WebView, url: String?) {
         if (url != view.url || !trustedMapPage(url)) return
         val target = expected
         if (target == null) {
-            ready(check.task.route || originalPlacePage(url, check.task.page.queryParameter("query").orEmpty()))
+            ready(check.task.route || isPlaceList(url))
             return
         }
         if (url != target || reading) return

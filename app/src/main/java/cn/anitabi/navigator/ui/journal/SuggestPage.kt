@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.core.model.GeoPoint
@@ -17,7 +18,12 @@ import cn.anitabi.navigator.core.model.mapProvider
 import cn.anitabi.navigator.core.region.localZone
 import cn.anitabi.navigator.data.journal.*
 import cn.anitabi.navigator.data.places.placeKey
+import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.PlannerCopy
+import cn.anitabi.navigator.ui.home.LocateHelp
+import cn.anitabi.navigator.ui.home.LocateHelpPrompt
+import cn.anitabi.navigator.ui.home.rememberLocateAction
 import cn.anitabi.navigator.ui.design.*
 import cn.anitabi.navigator.ui.navigation.rememberNow
 import cn.anitabi.navigator.ui.planner.*
@@ -38,28 +44,13 @@ private fun Book.zoneFor(point: GeoPoint?) =
 
 internal fun Book.suggestOuting(day: JournalDay? = null, work: Long? = null, origin: Scene? = null) {
     val seeds = if (day == null) selected().filterNot { it.personal } else emptyList()
-    val data = discovery.state.value
-    val selected = seeds.firstOrNull()
-    val aroundWork = work?.let { id ->
-        data.data.snapshot?.subjects?.find { it.id == id }?.center ?: data.pointsById.values.find { it.subjectId == id }?.coordinate
-    }
-    val map = data.camera?.takeIf { it.zoom >= 10f }?.center
-    val favorite = store.state.value.favorites.firstOrNull { it.wish }?.scene
-    val currentLocation = here
-    val anchor = when {
-        origin != null -> origin
-        selected != null -> personalPlace(selected.name, selected.point.coordinate)
-        aroundWork != null -> personalPlace("作品所在片区", aroundWork)
-        map != null -> personalPlace("地图中心", map)
-        currentLocation != null -> personalPlace("我的位置", currentLocation)
-        favorite != null -> personalPlace(favorite.name, favorite.point.coordinate)
-        else -> null // Do not plan a walk from the middle of the country-wide map.
-    }
-    val zone = zoneFor(anchor?.point?.coordinate)
+    // A missing start means the user's current position, just as in JournalDay.draft.
+    // The camera and the places one wants to visit do not decide where the trip begins.
+    val zone = zoneFor(origin?.point?.coordinate ?: here)
     val now = java.time.ZonedDateTime.now(zone)
     val departure = maxOf(LocalTime.of(9, 0), now.toLocalTime().withSecond(0).withNano(0))
     val base = day ?: JournalDay(now.toLocalDate().toString(), startsAt = departure.toString(), zone = zone.id,
-        start = anchor).add(seeds)
+        start = origin).add(seeds)
     open(Page.Suggest(day, OutingRequest(base, works = setOfNotNull(work))))
 }
 
@@ -73,7 +64,9 @@ internal fun SuggestPage(book: Book, journal: Journal, page: Page.Suggest) {
     }
     val request = page.request
     val day = request.day
-    val base = day.start?.point?.coordinate
+    val here = ui.location.takeUnless { ui.isLocationStale }
+    val base = day.start?.point?.coordinate ?: here
+    var locateHelp by remember { mutableStateOf<LocateHelp?>(null) }
     val areas by book.app.placeGuide.areas.collectAsStateWithLifecycle()
     var choosing by rememberSaveable { mutableStateOf<Placement?>(null) }
     var available by rememberSaveable { mutableStateOf(request.available.toString()) }
@@ -93,9 +86,29 @@ internal fun SuggestPage(book: Book, journal: Journal, page: Page.Suggest) {
         page.feedback = null
     }
     fun edit(change: JournalDay.() -> JournalDay) = update(page.request.copy(day = page.request.day.change()))
+    val context = LocalContext.current
+    LaunchedEffect(page) {
+        if (day.start == null && here == null && AndroidLocationProvider.hasLocationPermission(context)) {
+            book.discovery.locate(initial = true)
+        }
+    }
+    val liveZone = if (page.original == null && day.start == null && here != null) book.zoneFor(here) else null
+    LaunchedEffect(liveZone) {
+        if (liveZone != null && day.zone != liveZone.id && page.request.day.start == null) {
+            edit { copy(zone = liveZone.id, date = maxOf(LocalDate.parse(date), LocalDate.now(liveZone)).toString()) }
+        }
+    }
     fun startAt(site: Scene) {
         val zone = if (page.original == null) book.zoneFor(site.point.coordinate) else ZoneId.of(day.zone)
         edit { copy(start = site, zone = zone.id, date = maxOf(LocalDate.parse(date), LocalDate.now(zone)).toString()) }
+    }
+    fun locate() {
+        edit { copy(start = null) }
+        book.discovery.locate()
+    }
+    val useCurrent = rememberLocateAction({ locateHelp = it }) { locate() }
+    locateHelp?.let { help ->
+        LocateHelpPrompt(help, onSolved = { locateHelp = null; locate() }, onDismiss = { locateHelp = null })
     }
     choosing?.let { role ->
         OriginChooser(book, base ?: day.next.firstOrNull()?.scene?.point?.coordinate,
@@ -124,21 +137,22 @@ internal fun SuggestPage(book: Book, journal: Journal, page: Page.Suggest) {
             page.feedback = "日期或最晚回站时间已过，请重新设置。"
             return
         }
-        val ask = request.copy(day = day.startingNoEarlierThan(instant), available = available.toInt(), minutes = minutes.toInt())
-        page.request = ask
+        val settings = request.copy(day = day.startingNoEarlierThan(instant), available = available.toInt(), minutes = minutes.toInt())
+        val ask = settings.forEstimate(book.here) ?: return
+        page.request = settings
         page.busy = true
         page.feedback = null
         book.pages.work.launch {
             try {
                 val suggestion = withContext(Dispatchers.Default) {
                     val classify = book.app.territoryClassifier::classify
-                    val region = classify(requireNotNull(base))
+                    val region = classify(requireNotNull(ask.day.start).point.coordinate)
                     suggest(ask, journal, ui.data.snapshot, ui.areas?.byId.orEmpty(), { point ->
                         val other = classify(point)
                         if (day.mode == TravelMode.TRANSIT) region == other else region?.mapProvider == other?.mapProvider
                     }) { coroutineContext.ensureActive() }
                 }
-                if (page.request == ask) page.preview = suggestion
+                if (page.request == settings) page.preview = suggestion
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
@@ -151,9 +165,13 @@ internal fun SuggestPage(book: Book, journal: Journal, page: Page.Suggest) {
     BookList {
         item {
             Notice("本机挑选机位，确认前不更改行程。出发地不会放进同行副本。")
-            ListRow(day.start?.name ?: "选择出发地", { choosing = Placement.START },
+            ListRow(day.start?.name ?: PlannerCopy.START_CURRENT, { choosing = Placement.START },
                 Modifier.testTag("suggest_start"), subtitle = "搜索地点、地址或地图落针")
-            if (base == null) Notice("未使用定位，可搜索地点或地址，也能从下方的片区、作品或收藏出发。")
+            if (base == null) Notice(if (ui.locating) "正在定位…" else "暂时拿不到当前位置。可重新定位，或手动选择出发地。")
+            if (day.start != null || base == null) {
+                TextAction(if (day.start != null) "改用当前位置" else "重新定位", useCurrent,
+                    Modifier.testTag("suggest_use_current"), enabled = !page.busy && !ui.locating)
+            }
             if (base != null) Notice(listOfNotNull(areas?.label(base),
                 base.numbers(), day.zone).joinToString(" · "))
             if (startingPlaces.isNotEmpty()) {
@@ -207,7 +225,6 @@ internal fun SuggestPage(book: Book, journal: Journal, page: Page.Suggest) {
                 ListRow(if (on) "✓ ${work.name}" else work.name, {
                     update(request.copy(works = if (on) request.works - work.id else request.works + work.id))
                     name = ""
-                    if (!on && base == null) work.center?.let { startAt(personalPlace("作品所在片区", it)) }
                 }, subtitle = if (on) "点按取消偏好" else "点按选中 · ${work.pointIds.size} 个镜头")
             }
             if (name.isNotBlank() && found.isEmpty()) Notice("没有找到作品。也可以只填片区或使用收藏。")
@@ -237,7 +254,7 @@ internal fun SuggestPage(book: Book, journal: Journal, page: Page.Suggest) {
         }
         item {
             if (ui.data.snapshot?.detailsCurrent != true) Notice("部分机位资料未齐，先使用已有资料和个人收藏。")
-            if (base == null) Notice("先选出发地，再生成推荐。")
+            if (base == null) Notice("等待定位，或手动选择出发地后再生成推荐。")
             page.feedback?.let { Notice(it, warning = true) }
             InkButton(if (page.busy) "正在挑选…" else "预览推荐", { generate() },
                 Modifier.fillMaxWidth().testTag("suggest_preview"), enabled = valid && !page.busy)
@@ -246,7 +263,7 @@ internal fun SuggestPage(book: Book, journal: Journal, page: Page.Suggest) {
 }
 
 private suspend fun Book.verify(day: JournalDay): cn.anitabi.navigator.core.model.TourPlan {
-    val origin = requireNotNull(day.start).point.coordinate
+    val origin = day.start?.point?.coordinate ?: app.locationProvider.currentLocation()
     val state = day.draft("推荐预览").toUiState(null)
     val anime = requireNotNull(state.anime)
     val planner = app.tourPlanner
@@ -264,6 +281,7 @@ private fun OutingPreview(book: Book, page: Page.Suggest, preview: Suggestion) {
     val updated = request.day.startingNoEarlierThan(now)
     val current = remember(preview, updated) { preview.copy(request = request.copy(day = updated)) }
     val day = remember(current) { current.day }
+    val actualDay = day.copy(start = page.request.day.start)
     val estimate = checked?.estimateDay(now)
     val balance = if (estimate?.reliable == true) minOf(
         request.available * 60L - estimate.seconds, estimate.marginSeconds ?: Long.MAX_VALUE
@@ -284,7 +302,7 @@ private fun OutingPreview(book: Book, page: Page.Suggest, preview: Suggestion) {
         page.busy = true
         book.pages.work.launch {
             try {
-                val result = withContext(Dispatchers.IO) { book.verify(day) }
+                val result = withContext(Dispatchers.IO) { book.verify(actualDay) }
                 if (page.preview == preview) page.checked = result
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -303,11 +321,11 @@ private fun OutingPreview(book: Book, page: Page.Suggest, preview: Suggestion) {
         book.commit({ current ->
             val saving = Instant.now()
             require(!day.isPast(saving) && !day.returnElapsed(saving) && !dayIsGuided(day.id))
-            if (original == null) current.save(Journey(name + "巡礼", listOf(day))) else {
+            if (original == null) current.save(Journey(name + "巡礼", listOf(actualDay))) else {
                 require(current.day(day.id) == original)
                 val ids = day.stops.mapTo(hashSetOf()) { it.scene.id }
                 val trip = requireNotNull(current.journey(day.id))
-                current.save(trip.edit(day.id) { day }.copy(pending = trip.pending.filterNot { it.id in ids }))
+                current.save(trip.edit(day.id) { actualDay }.copy(pending = trip.pending.filterNot { it.id in ids }))
             }
         }) {
             book.back()

@@ -12,7 +12,6 @@ import cn.anitabi.navigator.data.network.backend.PlaceSearchStatus
 import cn.anitabi.navigator.data.network.backend.PlaceSource
 import cn.anitabi.navigator.data.network.web.MapFailure
 import cn.anitabi.navigator.data.network.web.MapLimit
-import cn.anitabi.navigator.data.network.web.MapTransport
 import cn.anitabi.navigator.data.network.web.changed
 import cn.anitabi.navigator.data.network.web.mapLabel
 import cn.anitabi.navigator.data.network.web.number
@@ -25,36 +24,24 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 internal class BaiduPlaces(
-    private val transport: MapTransport,
-    private val verification: BaiduVerification,
     private val classify: (GeoPoint) -> TerritoryRegion?,
     private val active: () -> Boolean,
     private val limit: MapLimit = MapLimit(1, 60),
 ) {
-    suspend fun find(term: String): PlaceResults = withContext(Dispatchers.Default) {
+    suspend fun find(term: String, page: BaiduVerification): PlaceResults = withContext(Dispatchers.Default) {
         val paused = PlaceResults(PlaceSource.BAIDU, PlaceSearchStatus.CHECK_REQUIRED, emptyList())
         if (!active()) return@withContext paused
-        val request = baiduSearch(term)
         try {
-            val results = try {
-                val answer = limit.run(12_000L) {
-                    if (!active()) throw StopBaidu()
-                    baiduAnswer(transport.get(request))
-                }
-                val rows = answer.content as? JsonArray ?: if (answer.total == 0) JsonArray(emptyList()) else changed()
+            // The user's single tap opens the public search in the current picker. A challenge
+            // belongs to that same page, and is always handled by the person there.
+            val results = limit.interactive {
+                val task = BaiduTask.place(term)
+                val answer = page.ask(task, task.page, active) as? CheckDecision.PlaceList ?: throw StopBaidu()
+                if (!active()) throw StopBaidu()
+                if (answer.rows.length > 32_768) changed()
+                val rows = Json.parseToJsonElement(answer.rows) as? JsonArray ?: changed()
+                if (rows.size !in 1..8) changed()
                 places(rows)
-            } catch (failure: MapFailure) {
-                if (failure.kind != MapFailure.Kind.CHECK) throw failure
-                // The map can show the requested list directly without asking the user a question.
-                val answer = verification.ask(BaiduTask.place(term), request, active) as? CheckDecision.PlaceList
-                    ?: return@withContext paused
-                val rows = try {
-                    Json.parseToJsonElement(answer.rows) as? JsonArray
-                } catch (_: IllegalArgumentException) {
-                    null
-                }
-                if (rows == null || rows.size !in 1..8) return@withContext paused
-                places(rows).ifEmpty { return@withContext paused }
             }
             if (!active()) throw StopBaidu()
             PlaceResults(PlaceSource.BAIDU, PlaceSearchStatus.OK, results)

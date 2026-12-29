@@ -3,6 +3,7 @@ package cn.anitabi.navigator.data.network.backend
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.routing.RouteSource
 import cn.anitabi.navigator.data.network.ApiException
+import cn.anitabi.navigator.data.network.baidu.BaiduVerification
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
@@ -34,27 +35,27 @@ internal data class PlaceResults(val source: PlaceSource, val status: PlaceSearc
 
 internal interface PlaceLookup {
     val available: Boolean
-    suspend fun find(query: String, provider: PlaceSource): PlaceResults
+    suspend fun find(query: String, provider: PlaceSource, page: BaiduVerification? = null): PlaceResults
 }
 
 /** A separate HTTP client keeps searches out of the route queue. Sign in only on explicit submission. */
 internal class PlaceSearch(
     private val source: () -> RouteSource,
-    private val baidu: suspend (String) -> PlaceResults = { throw ApiException.ProviderDisabled() },
+    private val baidu: suspend (String, BaiduVerification) -> PlaceResults = { _, _ -> throw ApiException.ProviderDisabled() },
     private val sourceChanges: StateFlow<RouteSource>? = null,
     client: () -> BackendApi,
 ) : PlaceLookup {
     private val api by lazy(client)
     override val available get() = source() == RouteSource.OFFICIAL
 
-    override suspend fun find(query: String, provider: PlaceSource): PlaceResults {
+    override suspend fun find(query: String, provider: PlaceSource, page: BaiduVerification?): PlaceResults {
         if (!available) throw ApiException.BackendUnavailable()
         val term = query.trim()
         if (term.isEmpty() || term.length > 120 || term.any(Char::isISOControl)) throw ApiException.InvalidArgument()
         val input = PlaceQuery(term, provider)
         suspend fun submit() = when (provider) {
             PlaceSource.GOOGLE -> api.places(input)
-            PlaceSource.BAIDU -> baidu(term).checked(input)
+            PlaceSource.BAIDU -> baidu(term, requireNotNull(page)).checked(input)
         }
         return sourceChanges?.whileOfficial { submit() } ?: submit()
     }

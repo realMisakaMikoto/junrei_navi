@@ -21,7 +21,7 @@ class BaiduVerificationInstrumentedTest {
         compose.setContent {
             AnitabiTheme {
                 BaiduVerificationHost(check)
-                LaunchedEffect(Unit) { decision = check.ask(task, baiduSearch("测试")) }
+                LaunchedEffect(Unit) { decision = check.ask(task, task.page) }
             }
         }
         compose.letButtonsSettle()
@@ -31,11 +31,12 @@ class BaiduVerificationInstrumentedTest {
     private fun route(navigation: Boolean = false) =
         BaiduTask.route(TravelMode.WALK, GeoPoint(30.0,120.0), GeoPoint(30.1,120.1), navigation)
 
-    @Test fun cancelsAPlaceWithoutOfferingAnotherService() {
+    @Test fun aPlaceSearchNeverOpensTheRouteDialog() {
         display(BaiduTask.place("测试"))
-        compose.onNodeWithText("由我验证").assertIsDisplayed()
+        compose.onNodeWithText("由我验证").assertDoesNotExist()
         compose.onNodeWithText("改用高德").assertDoesNotExist()
-        compose.onNodeWithText("返回选点").performClick()
+        compose.onNodeWithText("带回候选").assertDoesNotExist()
+        compose.runOnIdle { requireNotNull(check.pending.value).finish(CheckDecision.Cancel) }
         compose.runOnIdle { assertSame(CheckDecision.Cancel, decision) }
     }
 

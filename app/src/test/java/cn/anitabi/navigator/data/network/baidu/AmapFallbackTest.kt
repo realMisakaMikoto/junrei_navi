@@ -8,6 +8,8 @@ import cn.anitabi.navigator.data.network.web.MapFailure
 import cn.anitabi.navigator.data.network.web.MapLimit
 import cn.anitabi.navigator.data.network.web.MapTransport
 import cn.anitabi.navigator.ui.navigation.routeCredits
+import cn.anitabi.navigator.ui.copy.PreviewCopy
+import java.time.ZoneId
 import cn.anitabi.navigator.ui.planner.AmapSection
 import cn.anitabi.navigator.ui.planner.amapSections
 import cn.anitabi.navigator.ui.planner.groupTransitJourneySections
@@ -111,6 +113,53 @@ class AmapFallbackTest {
         assertEquals(AmapReason.CONNECTION, plan.legs.single().amapReason)
         assertEquals(listOf(AmapSection("当前位置 → 1 田子坊", AmapReason.CONNECTION)),
             plan.amapSections(groupTransitJourneySections(plan.legs), 1, "当前位置"))
+    }
+
+    @Test fun onePauseExplainsAll26SectionsAndTheNextPlanTriesBaiduAgain() = runBlocking {
+        var now = 123L
+        val limit = MapLimit(20, 100, { now })
+        repeat(3) { runCatching { limit.run(1_000) { throw MapFailure(MapFailure.Kind.UNAVAILABLE) } } }
+        val pause = QueryPause(QueryPause.Cause.FAILURES, 300_123L)
+        assertEquals(pause, limit.pause())
+        assertTrue(PreviewCopy.pauseReason(pause, ZoneId.of("Asia/Shanghai")).contains("01-01 08:05:01"))
+        val server = TestRoutes {
+            val path = PolylineEncoder.encode(listOf(hotel, gate))
+            val ride = BackendRouteStep("TRANSIT", 2000.0, 360.0, path, transit = BackendTransitDetails(vehicleType = "BUS"))
+            response(BackendRouteLeg(2000.0, 360.0, steps = listOf(ride)))
+        }
+        var attempts = 0
+        val planner = planner(routes(server, limit) { url ->
+            attempts++
+            if (url.queryParameter("qt") == "bt") baiduFixture("transit") else baiduFixture("bsl-line1")
+        })
+        val stops = Array(26) { if (it % 2 == 0) hotel else gate }
+        val plan = planner.planTransit(request(*stops))
+        val sections = plan.amapSections(groupTransitJourneySections(plan.legs), 1, "当前位置")
+        assertEquals(26, sections.size)
+        assertEquals(26, server.requests.size)
+        assertEquals(0, attempts)
+        assertEquals("当前位置 → 1 田子坊", sections.first().endpoints)
+        assertEquals("25 田子坊 → 26 田子坊", sections.last().endpoints)
+        assertTrue(sections.all { it.reason == AmapReason.COOLDOWN && it.pause == pause })
+        now = pause.untilMillis
+        val resumed = planner.planTransit(request(hotel))
+        assertTrue(attempts > 0)
+        assertTrue(resumed.legs.all { it.provider == MapProvider.BAIDU && it.baiduPause == null })
+        assertEquals(26, server.requests.size)
+    }
+
+    @Test fun aPauseDoesNotReplaceTheReasonOnAnotherRoadSegment() = runBlocking {
+        val pause = QueryPause(QueryPause.Cause.REFUSED, 1_800_000L)
+        val leg = BackendRouteLeg(100.0, 80.0)
+        val server = TestRoutes {
+            response(leg).copy(legs = listOf(leg, leg),
+                amapReasons = listOf(AmapReason.CONNECTION, AmapReason.REFUSED), baiduPause = pause)
+        }
+        val segments = BackendRoadRoutingProvider(server)
+            .directions(TravelMode.WALK, listOf(gate, next, hotel), RoutingProviderContext.AMAP).segments
+        assertEquals(AmapReason.CONNECTION, segments.first().amapReason)
+        assertNull(segments.first().baiduPause)
+        assertEquals(pause, segments.last().baiduPause)
     }
 
     @Test fun refusalCooldownAndDailyLimitRemainDistinct() = runBlocking {

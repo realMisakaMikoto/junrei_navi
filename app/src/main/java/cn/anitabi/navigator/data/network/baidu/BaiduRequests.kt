@@ -62,9 +62,6 @@ internal fun baiduAnswer(body: String): BaiduAnswer {
     return BaiduAnswer(type, result["total"].int(), answer["content"], city)
 }
 
-internal fun baiduSearch(query: String) =
-    "$BASE&qt=s&c=0&pn=0&rn=8&ie=utf-8".toHttpUrl().newBuilder().addQueryParameter("wd", query).build()
-
 private fun BaiduMeters.formatted() = "${Math.round(x)},${Math.round(y)}"
 
 /** Some distinct camera positions round to the very same sn/en. Keep both visits, with no trip between them. */
