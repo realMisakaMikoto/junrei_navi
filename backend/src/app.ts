@@ -3,7 +3,6 @@ import type {
   MatrixRequest,
   NavigationReservationRequest,
   RouteRequest,
-  TransitLiveRequest,
   V2NavigationReservationRequest,
   V2Policy,
   V3Policy,
@@ -23,12 +22,10 @@ import type { TokenBucketLimiter } from "./rate-limit.js";
 import type { RoutingCaller, V2RoutingService } from "./routing/service.js";
 import type { V3RoutingService } from "./routing/v3.js";
 import { searchBodySchema, type PlaceQuery, type PlaceSearch } from "./web/place-search.js";
-import type { TransitLiveProvider } from "./transit-live/types.js";
 import {
   matrixBodySchema,
   navigationReservationBodySchema,
   routeBodySchema,
-  transitLiveBodySchema,
   v2NavigationReservationBodySchema,
   v3MatrixBodySchema,
 } from "./schemas.js";
@@ -42,6 +39,7 @@ export type V2AppDependencies = Readonly<{
 }>;
 
 export type V3AppDependencies = Readonly<{
+  clientSources?: V3Policy["clientSources"];
   routing?: V3RoutingService;
   minimumAppVersion: string;
   googleAvailable: boolean;
@@ -63,8 +61,6 @@ export type AppDependencies = Readonly<{
   deviceKey?: (uid: string) => string;
   v2?: V2AppDependencies;
   v3?: V3AppDependencies;
-  /** Knows when buses come; missing unless it is switched on. */
-  transitLive?: TransitLiveProvider;
   placeSearch?: PlaceSearch;
 }>;
 
@@ -319,6 +315,7 @@ function registerV3Routes(
       regionDataVersion: routing.regionDataVersion,
       minimumAppVersion: v3.minimumAppVersion,
       providers: v3ProviderStates(dependencies),
+      ...(v3.clientSources ? { clientSources: v3.clientSources } : {}),
     };
     return reply.send(policy);
   });
@@ -343,7 +340,6 @@ function registerV3Routes(
       return routing.route(request.body, {
         walkFallback: request.headers["x-anitabi-walk-fallback"] === "1",
         googleTransit: request.headers["x-anitabi-google-transit"] === "1",
-        baiduWeb: request.headers["x-anitabi-baidu"] === "1",
         caller: callerOf(request),
       });
     },
@@ -354,18 +350,10 @@ function registerV3Routes(
     { schema: { body: searchBodySchema } },
     async (request, reply) => {
       reply.header("Cache-Control", "no-store");
+      // Older builds still submit Baidu here. Never hand those terms to another source.
+      if (request.body.source === "BAIDU") throw new ApiError("PROVIDER_DISABLED");
       if (!dependencies.placeSearch) throw new ApiError("BACKEND_UNAVAILABLE");
       return dependencies.placeSearch.search(request.body, callerOf(request));
-    },
-  );
-
-  app.post<{ Body: TransitLiveRequest }>(
-    "/v3/transit/live",
-    { schema: { body: transitLiveBodySchema } },
-    async (request) => {
-      const { transitLive } = dependencies;
-      if (transitLive === undefined) throw new ApiError("BACKEND_UNAVAILABLE");
-      return transitLive.arrival(request.body, callerOf(request));
     },
   );
 }

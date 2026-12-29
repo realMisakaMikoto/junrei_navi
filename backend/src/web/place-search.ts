@@ -1,10 +1,8 @@
 import type { Coordinate, TerritoryRegion } from "../contract.js";
 import { ApiError } from "../errors.js";
-import { bd09McToWgs84 } from "../geo/bd09.js";
+import { isCoordinate } from "../geo/coordinate.js";
 import { gcj02ToWgs84 } from "../geo/gcj02.js";
 import type { RoutingCaller } from "../routing/service.js";
-import { isCoordinate, readCompressedPoint } from "./baidu-geometry.js";
-import { parseBaiduEnvelope, requestBaiduText } from "./baidu-request.js";
 import { parseGuarded } from "./google-answer.js";
 import { requestGoogleText } from "./google.js";
 import { at, listAt, placeAt, textAt } from "./positional.js";
@@ -34,7 +32,6 @@ const limits = { startsPerSecond: 1, daily: 1_000, deviceDaily: 60 };
 
 type Options = Readonly<{
   google: boolean;
-  baidu: boolean;
   classify: Classify;
   fetch?: typeof fetch;
 }>;
@@ -42,8 +39,8 @@ type Options = Readonly<{
 /** One explicit submission, one fixed source. Do not receive device locations, fetch a
  * user-supplied URL, run scripts, send cookies or cache addresses in the route database. */
 export class WebPlaceSearch implements PlaceSearch {
-  private readonly guards = { GOOGLE: new SourceGuard({ limits }), BAIDU: new SourceGuard({ limits }) };
-  private readonly blocked = new Set<Source>();
+  private readonly guard = new SourceGuard({ limits });
+  private blocked = false;
 
   constructor(private readonly options: Options) {}
 
@@ -52,27 +49,22 @@ export class WebPlaceSearch implements PlaceSearch {
         !query.trim() || query.length > 120 || !query.isWellFormed() || /[\u0000-\u001f\u007f]/u.test(query)) {
       throw new ApiError("INVALID_ARGUMENT");
     }
-    if (source === "GOOGLE" ? !this.options.google : !this.options.baidu) throw new ApiError("PROVIDER_DISABLED");
-    const guard = this.guards[source];
+    if (source !== "GOOGLE" || !this.options.google) throw new ApiError("PROVIDER_DISABLED");
+    const { guard } = this;
     const paused = { source, status: "CHECK_REQUIRED", places: [] } as const;
-    if (!guard.available && this.blocked.has(source)) return paused;
-    if (guard.available) this.blocked.delete(source);
+    if (!guard.available && this.blocked) return paused;
+    if (guard.available) this.blocked = false;
     const request = this.options.fetch ?? fetch;
     const term = encodeURIComponent(query.trim());
     try {
       const places = await guard.run({ ...caller, timeoutMillis: 7_000 }, async (timeout) => {
-        if (source === "GOOGLE") {
-          const url = "https://www.google.com/search?tbm=map&hl=zh-CN&pb=!7i8!10b1&q=" + term;
-          return googlePlaces(await requestGoogleText(request, url, timeout), this.options.classify);
-        }
-        const url = "https://map.baidu.com/?newmap=1&reqflag=pcmap&biz=1&from=webmap&da_par=direct" +
-          "&pcevaname=pc4.1&qt=s&c=0&pn=0&rn=8&ie=utf-8&wd=" + term;
-        return baiduPlaces(await requestBaiduText(request, url, timeout), this.options.classify);
+        const url = "https://www.google.com/search?tbm=map&hl=zh-CN&pb=!7i8!10b1&q=" + term;
+        return googlePlaces(await requestGoogleText(request, url, timeout), this.options.classify);
       });
       return { source, status: "OK", places };
     } catch (error) {
       if (error instanceof ApiError && error.cause instanceof SourceFault && error.cause.kind === "blocked") {
-        this.blocked.add(source);
+        this.blocked = true;
         return paused;
       }
       throw error;
@@ -113,41 +105,5 @@ export function googlePlaces(text: string, classify: Classify): Place[] {
     if (places.length >= LIMIT) break;
   }
   if (records && places.length === 0) throw new SourceFault("changed");
-  return places;
-}
-
-function numeric(value: unknown): number | undefined {
-  if (typeof value === "string" && /^-?\d{1,10}(?:\.\d+)?$/u.test(value)) return Number(value);
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-export function baiduPlaces(text: string, classify: Classify): Place[] {
-  const { content, result } = parseBaiduEnvelope(text);
-  if (!Array.isArray(content)) {
-    if (numeric(result["total"]) === 0) return [];
-    throw new SourceFault("changed");
-  }
-  const places: Place[] = [];
-  let malformed = false;
-  for (const entry of content.slice(0, 32)) {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-    const row = entry as Record<string, unknown>;
-    const name = label(row["name"]);
-    if (!name) continue;
-    const x = numeric(row["x"]);
-    const y = numeric(row["y"]);
-    const point = readCompressedPoint(row["geo"]) ??
-      (x !== undefined && y !== undefined ? { x, y } : undefined);
-    if (!point || Math.abs(point.x) > 20_040_000 || Math.abs(point.y) > 20_040_000) {
-      malformed = true;
-      continue;
-    }
-    const coordinate = bd09McToWgs84(point);
-    // This web interface uses its Mercator projection in mainland China only.
-    if (!isCoordinate(coordinate) || classify(coordinate) !== "MAINLAND_CHINA") continue;
-    add(places, coordinate, name, label(row["addr"]));
-    if (places.length >= LIMIT) break;
-  }
-  if (malformed && places.length === 0) throw new SourceFault("changed");
   return places;
 }

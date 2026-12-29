@@ -21,7 +21,7 @@ enum class MapProvider {
     GOOGLE,
     AMAP,
 
-    /** Mainland road and transit legs the official server answered from Baidu in place of AMap. */
+    /** Baidu road and transit legs, including ones saved before direct queries were introduced. */
     BAIDU,
 
     /** Japanese public transport. Transitous plans it, or Google where the official server asks it. */

@@ -1,0 +1,90 @@
+package cn.anitabi.navigator.data.network.web
+
+import cn.anitabi.navigator.data.network.UserAgentInterceptor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.*
+import org.junit.Test
+
+class MapHttpTest {
+    private val url = "https://map.baidu.com/?test=private-word".toHttpUrl()
+    private val agent = UserAgentInterceptor("Maps", "test", "https://example.org")
+    private var calls = 0
+
+    private fun http(body: String = "{}", type: String = "application/json", code: Int = 200): MapHttp {
+        val builder = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            calls++
+            assertNull(request.header("Authorization"))
+            assertNull(request.header("Cookie"))
+            assertFalse(request.headers.names().any { it.startsWith("X-Anitabi-") })
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(code).message("test").body(body.toResponseBody(type.toMediaType()))
+                .header("Location", "https://example.org").build()
+        }
+        return MapHttp(agent, url.host, 144, true, builder)
+    }
+
+    @Test fun onlyTheFixedHttpsOriginMayBeAsked() = runBlocking {
+        val client = http()
+        for (v in listOf("http://map.baidu.com/", "https://map.baidu.com.example.org/", "https://map.baidu.com:1234/",
+            "https://person@map.baidu.com/")) {
+            assertTrue(runCatching { client.get(v.toHttpUrl()) }.exceptionOrNull() is IllegalArgumentException)
+        }
+        assertEquals(0, calls)
+        assertEquals("{}", client.get(url))
+        assertEquals(1, calls)
+    }
+
+    @Test fun refuseRedirectsPagesAndOversizeBodiesWithNoDetailInErrors() = runBlocking {
+        suspend fun failure(api: MapHttp): MapFailure.Kind {
+            val failure = runCatching { api.get(url) }.exceptionOrNull() as MapFailure
+            assertFalse(failure.toString().contains("private-word"))
+            return failure.kind
+        }
+        assertEquals(MapFailure.Kind.REFUSED, failure(http(code = 302)))
+        assertEquals(1, calls)
+        assertEquals(MapFailure.Kind.REFUSED, failure(http("<html>unrecognized</html>", "text/html")))
+        assertEquals(MapFailure.Kind.CHECK, failure(http("<html>安全验证</html>", "text/html", 403)))
+        assertEquals(MapFailure.Kind.CHECK, failure(http("""{"result":{"anti_session":{"need_recaptcha":true}}}""", code = 403)))
+        assertEquals(MapFailure.Kind.REFUSED, failure(http(code = 429)))
+        assertEquals(MapFailure.Kind.UNAVAILABLE, failure(http(code = 502)))
+        assertEquals(MapFailure.Kind.CHANGED, failure(http("x".repeat(145))))
+    }
+
+    @Test fun theThreeSourcesPauseIndependentlyAndRespectTheDailyBoundary() = runBlocking {
+        var now = 0L
+        val places = MapLimit(20, 2, { now })
+        val routes = MapLimit(20, 10, { now })
+        val bus = MapLimit(20, 10, { now })
+        suspend fun kind(limit: MapLimit, request: suspend () -> String): MapFailure.Kind? =
+            (runCatching { limit.run(1_000, request) }.exceptionOrNull() as? MapFailure)?.kind
+        assertEquals(MapFailure.Kind.REFUSED, kind(places) { throw MapFailure(MapFailure.Kind.REFUSED) })
+        assertEquals(MapFailure.Kind.PAUSED, kind(places) { error("no work during cooldown") })
+        assertNull(kind(routes) { "ok" })
+        assertNull(kind(bus) { "ok" })
+        now += 31 * 60_000
+        assertNull(kind(places) { "ok" })
+        assertEquals(MapFailure.Kind.PAUSED, kind(places) { error("daily budget exhausted") })
+        now += 86_400_000
+        assertNull(kind(places) { "ok" })
+        repeat(3) { assertEquals(MapFailure.Kind.UNAVAILABLE, kind(bus) { unavailable() }) }
+        assertEquals(MapFailure.Kind.PAUSED, kind(bus) { error("retry storm") })
+        assertNull(kind(routes) { "ok" })
+    }
+
+    @Test fun aLateResponseTimesOutButCallerCancellationPassesThrough() = runBlocking {
+        val limit = MapLimit(10, 20)
+        val timeout = runCatching { limit.run(10) { delay(500); "late" } }.exceptionOrNull()
+        assertEquals(MapFailure.Kind.UNAVAILABLE, (timeout as MapFailure).kind)
+        val cancelled = runCatching { limit.run(500) { throw CancellationException() } }.exceptionOrNull()
+        assertTrue(cancelled is CancellationException)
+    }
+}

@@ -47,7 +47,7 @@ class DirectRoutesApiTest {
         walk = amapWalk(600)
         assertEquals(MapProvider.AMAP, transit(MapProvider.AMAP, MapProvider.AMAP, 390).provider)
         assertTrue(provider.requests.isNotEmpty())
-        assertTrue(provider.requests.none { it.getHeader(BackendApi.BAIDU_HEADER) != null })
+        assertTrue(provider.requests.none { it.getHeader("X-Anitabi-Baidu") != null })
 
         provider.requests.clear()
         assertThrows(ApiException.InvalidArgument::class.java) { transit(MapProvider.BAIDU, null, 5_000) }

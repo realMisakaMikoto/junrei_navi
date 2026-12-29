@@ -506,7 +506,10 @@ class PlannerViewModel(
             } catch (exception: Exception) {
                 if (generation == planningGeneration) showFailure(exception, externalMapPlan)
             } finally {
-                if (generation == planningGeneration) planningJob = null
+                if (generation == planningGeneration) {
+                    planningJob = null
+                    mutableState.update { if (it.isLoading) it.notLoading() else it }
+                }
             }
         }
     }

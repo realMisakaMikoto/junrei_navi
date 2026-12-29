@@ -2,12 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildApp, type AppDependencies } from "../src/app.js";
 import { ApiError } from "../src/errors.js";
-import { wgs84ToBd09Mc } from "../src/geo/bd09.js";
 import { wgs84ToGcj02 } from "../src/geo/gcj02.js";
 import type { SafeLogEvent } from "../src/logging.js";
 import { SqliteQuotaLedger } from "../src/quota/ledger.js";
 import { TokenBucketLimiter } from "../src/rate-limit.js";
-import { baiduPlaces, googlePlaces, WebPlaceSearch, type PlaceSearch } from "../src/web/place-search.js";
+import { googlePlaces, WebPlaceSearch, type PlaceSearch } from "../src/web/place-search.js";
 import { SourceFault } from "../src/web/source-guard.js";
 
 const home = { latitude: 39.914, longitude: 116.417 };
@@ -35,7 +34,7 @@ const response = (body: string) => new Response(body, { headers: { "Content-Type
 test("a typed address or a meeting point is searched without referring to hotels or a GPS location", async () => {
   const urls: URL[] = [];
   const client = new WebPlaceSearch({
-    google: true, baidu: false, classify: () => "JAPAN",
+    google: true, classify: () => "JAPAN",
     fetch: async (url, init) => {
       urls.push(new URL(String(url)));
       assert.deepEqual(init?.headers, { accept: "application/json" });
@@ -70,46 +69,33 @@ test("an empty search, invalid records and a provider schema change are distinct
 
 test("places in the mainland enter the same WGS84 flow as the existing route providers", () => {
   const mainland = () => "MAINLAND_CHINA" as const;
-  const point = wgs84ToBd09Mc(home);
-  const message = JSON.stringify({ result: { type: 2, error: 0 }, content: [
-    { name: "见面处", addr: "试验巷", x: String(point.x), y: point.y },
-  ] });
-  const b = baiduPlaces(message, mainland);
-  const g = googlePlaces(google([record("见面处", wgs84ToGcj02(home))]), mainland);
-  for (const result of [b, g]) {
-    assert.equal(result.length, 1);
-    assert.ok(Math.abs(result[0]!.coordinate.latitude - home.latitude) < .00003);
-    assert.ok(Math.abs(result[0]!.coordinate.longitude - home.longitude) < .00003);
-  }
-  assert.deepEqual(baiduPlaces(message, () => "JAPAN"), []);
-  assert.deepEqual(baiduPlaces(JSON.stringify({ result: { type: 2, total: 0 } }), mainland), []);
+  const result = googlePlaces(google([record("见面处", wgs84ToGcj02(home))]), mainland);
+  assert.equal(result.length, 1);
+  assert.ok(Math.abs(result[0]!.coordinate.latitude - home.latitude) < .00003);
+  assert.ok(Math.abs(result[0]!.coordinate.longitude - home.longitude) < .00003);
 });
 
-test("a verification page or redirect pauses that source, without a retry, tracking or an automatic switch", async () => {
-  for (const source of ["BAIDU", "GOOGLE"] as const) {
-    const urls: URL[] = [];
-    const client = new WebPlaceSearch({
-      google: true, baidu: true, classify: () => "JAPAN",
-      fetch: async (url) => {
-        urls.push(new URL(String(url)));
-        return source === "BAIDU"
-          ? Response.json({ result: { anti_session: { need_recaptcha: true } }, content: [[]] })
-          : new Response(null, { status: 302, headers: { location: "https://example.org" } });
-      },
-    });
-    for (const word of [query, "换个词"]) {
-      const result = await client.search({ query: word, source }, {});
-      assert.deepEqual(result, { status: "CHECK_REQUIRED", source, places: [] });
-    }
-    assert.equal(urls.length, 1);
-    assert.equal(urls[0]!.hostname, source === "BAIDU" ? "map.baidu.com" : "www.google.com");
-    assert.equal(urls[0]!.searchParams.get(source === "BAIDU" ? "wd" : "q"), query);
+test("a redirect pauses Google without a retry, tracking or an automatic switch", async () => {
+  const urls: URL[] = [];
+  const client = new WebPlaceSearch({
+    google: true, classify: () => "JAPAN",
+    fetch: async (url) => {
+      urls.push(new URL(String(url)));
+      return new Response(null, { status: 302, headers: { location: "https://example.org" } });
+    },
+  });
+  for (const word of [query, "换个词"]) {
+    const result = await client.search({ query: word, source: "GOOGLE" }, {});
+    assert.deepEqual(result, { status: "CHECK_REQUIRED", source: "GOOGLE", places: [] });
   }
+  assert.equal(urls.length, 1);
+  assert.equal(urls[0]!.hostname, "www.google.com");
+  assert.equal(urls[0]!.searchParams.get("q"), query);
 });
 
 test("network failure stays unavailable, never reported as an empty list", async () => {
   const client = new WebPlaceSearch({
-    google: true, baidu: false, classify: () => undefined,
+    google: true, classify: () => undefined,
     fetch: async () => { throw new DOMException("unavailable", "TimeoutError"); },
   });
   await assert.rejects(client.search({ source: "GOOGLE", query }, {}), { code: "UPSTREAM_UNAVAILABLE" });
@@ -152,6 +138,10 @@ test("an authenticated, versioned, bounded query cannot forward URLs or private 
   for (const bad of [{ url: "https://example.org" }, { source: "OTHER" }, { latitude: 40 }, { query: "a".repeat(121) }]) {
     assert.equal((await ask({ ...payload, ...bad })).statusCode, 400);
   }
+  const retired = await ask({ query, source: "BAIDU" });
+  assert.equal(retired.statusCode, 503);
+  assert.match(retired.body, /PROVIDER_DISABLED/);
+  assert.equal(calls, 0);
   const result = await ask(payload);
   assert.equal(result.statusCode, 200);
   assert.equal(result.headers["cache-control"], "no-store");

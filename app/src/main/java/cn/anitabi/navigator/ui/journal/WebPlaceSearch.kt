@@ -70,7 +70,9 @@ internal fun WebPlaceSearch(search: PlaceLookup, query: String, near: GeoPoint?,
             message = null
             scope.launch {
                 try {
-                    answer = withTimeout(12_000) { search.find(term, provider) }
+                    // Baidu has a bounded network call and a separate wait for the user's verification.
+                    answer = if (provider == PlaceSource.BAIDU) search.find(term, provider)
+                    else withTimeout(12_000) { search.find(term, provider) }
                 } catch (_: TimeoutCancellationException) {
                     message = "查询超时，稍后再试或换个地图。"
                 } catch (cancel: CancellationException) {
@@ -86,7 +88,7 @@ internal fun WebPlaceSearch(search: PlaceLookup, query: String, near: GeoPoint?,
                 }
             }
         }
-        Notice(if (search.available) "联网搜索只发送上面的文字，建议带上城市名。"
+        Notice(if (search.available) "只发送上面的搜索词，建议带上城市名。百度由手机直连，Google 经官方服务器查询。"
             else "使用自选路线服务时，点按会在外部地图搜索。")
         ButtonRow {
             PlaceSource.entries.forEach { provider ->

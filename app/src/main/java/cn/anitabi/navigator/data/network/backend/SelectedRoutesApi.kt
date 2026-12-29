@@ -8,6 +8,7 @@ import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.routing.RouteSource
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Asks whoever the user picked, looked up again for every request. A failure is handed on as it is:
@@ -21,15 +22,16 @@ class SelectedRoutesApi(
     official: () -> RoutesApi,
     ownKeys: () -> RoutesApi,
     ownServer: () -> RoutesApi,
+    private val sourceChanges: StateFlow<RouteSource>? = null,
 ) : RoutesApi {
     private val official by lazy(official)
     private val ownKeys by lazy(ownKeys)
     private val ownServer by lazy(ownServer)
 
-    private fun selected(): RoutesApi = when (source()) {
-        RouteSource.OFFICIAL -> official
-        RouteSource.OWN_KEYS -> ownKeys
-        RouteSource.OWN_SERVER -> ownServer
+    private suspend fun <T : Any> selected(call: suspend (RoutesApi) -> T): T = when (source()) {
+        RouteSource.OFFICIAL -> sourceChanges?.whileOfficial { call(official) } ?: call(official)
+        RouteSource.OWN_KEYS -> call(ownKeys)
+        RouteSource.OWN_SERVER -> call(ownServer)
     }
 
     override suspend fun matrix(
@@ -40,9 +42,9 @@ class SelectedRoutesApi(
         expectedProvider: MapProvider,
         expectedCoordinateSystem: CoordinateSystem,
         firstIsOriginOnly: Boolean,
-    ): BackendMatrixResponse = selected().matrix(
-        mode, coordinates, objective, departureTime, expectedProvider, expectedCoordinateSystem, firstIsOriginOnly,
-    )
+    ): BackendMatrixResponse = selected { api ->
+        api.matrix(mode, coordinates, objective, departureTime, expectedProvider, expectedCoordinateSystem, firstIsOriginOnly)
+    }
 
     override suspend fun route(
         mode: TravelMode,
@@ -54,8 +56,10 @@ class SelectedRoutesApi(
         expectedProvider: MapProvider,
         expectedCoordinateSystem: CoordinateSystem,
         walkFallbackProvider: MapProvider?,
-    ): BackendRouteResponse = selected().route(
-        mode, locations, departureTime, arrivalTime, transitRoutingPreference, transitTravelModes,
-        expectedProvider, expectedCoordinateSystem, walkFallbackProvider,
-    )
+    ): BackendRouteResponse = selected { api ->
+        api.route(
+            mode, locations, departureTime, arrivalTime, transitRoutingPreference, transitTravelModes,
+            expectedProvider, expectedCoordinateSystem, walkFallbackProvider,
+        )
+    }
 }

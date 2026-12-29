@@ -34,7 +34,7 @@ internal data class LiveBusArrivalUi(
     val etaSeconds: Long,
     /** By the clock that runs since the phone was started, which nobody can set. */
     val receivedAtElapsedRealtime: Long,
-    /** When the server looked it up, in UTC. */
+    /** When the prediction was observed, in UTC. */
     val observedAt: String?,
     val stopsAway: Int? = null,
 ) {
@@ -123,10 +123,13 @@ internal class BusArrivalTracker(
             val answer = api.arrival(bus.request)
             currentCoroutineContext().ensureActive()
             if (!isVisible.value) return
-            // A stale server cache hit is still the same observation. Don't extend its lifetime.
+            // A cached answer is still the same observation. Don't extend its lifetime.
             if (answer.etaSeconds != null && answer.observedAt != null && answer.observedAt == latest.value?.observedAt) return
             latest.value = answer.etaSeconds?.takeIf { it >= 0 }?.let { eta ->
-                LiveBusArrivalUi(bus, eta, elapsedRealtime(), answer.observedAt, answer.stopsAway?.takeIf { it >= 0 })
+                if (answer.ageMillis !in 0 until USABLE_MILLIS) return@let null
+                LiveBusArrivalUi(
+                    bus, eta, elapsedRealtime() - answer.ageMillis, answer.observedAt, answer.stopsAway?.takeIf { it >= 0 },
+                )
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -146,7 +149,7 @@ private const val MILLIS_PER_SECOND = 1_000L
 private const val SECONDS_PER_MINUTE = 60.0
 private const val ALMOST_THERE_SECONDS = 30L
 
-/** The server takes no longer names. */
+/** Bound the size of a stop or line name submitted to the source. */
 private const val MAX_NAME_LENGTH = 80
 internal val MapProvider.supportsBusArrivals: Boolean
     get() = this == MapProvider.AMAP || this == MapProvider.BAIDU

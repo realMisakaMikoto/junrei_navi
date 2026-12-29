@@ -40,6 +40,7 @@ test("v3 policy and health are public and report the Transitous provider", async
     assert.equal(policy.statusCode, 200);
     assert.deepEqual(policy.json(), {
       apiVersion: "3",
+      clientSources: { baiduPlaces: false, baiduRoutes: true, chelaile: false },
       regionDataVersion: "synthetic-v1",
       minimumAppVersion: "0.4.0",
       providers: { google: "enabled", amap: "enabled", transitous: "enabled" },
@@ -60,6 +61,19 @@ test("v3 policy and health are public and report the Transitous provider", async
   } finally {
     await fixture.app.close();
   }
+});
+
+test("the old opt-in header is ignored and the retired arrival endpoint is absent", async (t) => {
+  const fixture = createV3App();
+  t.after(() => fixture.app.close());
+  const request = v3Request("/v3/route", { mode: "WALK", locations: [CHINA_A, CHINA_B] });
+  request.headers["x-anitabi-baidu"] = "1";
+  const route = await fixture.app.inject(request);
+  assert.equal(route.statusCode, 200);
+  assert.equal(route.json().provider, "AMAP");
+  assert.equal(route.json().coordinateSystem, "WGS84");
+  const removed = await fixture.app.inject(v3Request("/v3/transit/live", {}));
+  assert.equal(removed.statusCode, 404);
 });
 
 test("v3 POSTs require auth, the v3 minimum app version and the current region data", async () => {
@@ -425,6 +439,7 @@ function createV3App(options: { transitous?: boolean; transitousHasRide?: boolea
     },
     v3: {
       routing: v3Routing,
+      clientSources: { baiduPlaces: false, baiduRoutes: true, chelaile: false },
       minimumAppVersion: "0.4.0",
       googleAvailable: true,
       amapAvailable: true,

@@ -1,7 +1,7 @@
 import type { JourneyRegion, RegionClassifier } from "../region/classifier.js";
 import type { TerritoryRegion, V3Provider } from "../contract.js";
 
-export type OwnProvider = Exclude<V3Provider, "BAIDU">;
+export type OwnProvider = V3Provider;
 
 const JOURNEYS: Readonly<Record<OwnProvider, JourneyRegion>> = {
   GOOGLE: { provider: "GOOGLE", regions: new Set<TerritoryRegion>(["OTHER"]) },

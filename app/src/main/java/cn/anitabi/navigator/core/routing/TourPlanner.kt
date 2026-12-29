@@ -954,7 +954,7 @@ private fun TourPlan.routingContext(): RoutingProviderContext {
     return RoutingProviderContext(mapProvider)
 }
 
-/** AMap may hand a road or transit leg to Baidu; every other source stays exactly as requested. */
+/** The official domestic client may return a Baidu leg. Other providers stay as requested. */
 private fun RoutingProviderContext.accepts(provider: MapProvider, coordinateSystem: CoordinateSystem): Boolean =
     coordinateSystem == responseCoordinateSystem &&
         (provider == this.provider || (this.provider == MapProvider.AMAP && provider == MapProvider.BAIDU))

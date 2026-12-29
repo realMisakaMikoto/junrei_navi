@@ -187,7 +187,7 @@ export type NormalizedRoute = Readonly<{
 }>;
 
 // v3: one Mapbox base map everywhere, so every shape the client receives is WGS-84.
-export type V3Provider = "GOOGLE" | "AMAP" | "TRANSITOUS" | "BAIDU";
+export type V3Provider = "GOOGLE" | "AMAP" | "TRANSITOUS";
 
 export type V3ProviderMetadata = Readonly<{
   provider: V3Provider;
@@ -202,7 +202,14 @@ export type V3RouteResponse = NormalizedRoute & V3ProviderMetadata & Readonly<{
   servedMode?: "WALK";
 }>;
 
+export type ClientSources = Readonly<{
+  baiduPlaces: boolean;
+  baiduRoutes: boolean;
+  chelaile: boolean;
+}>;
+
 export type V3Policy = Readonly<{
+  clientSources?: ClientSources;
   apiVersion: "3";
   regionDataVersion: string;
   minimumAppVersion: string;
@@ -211,24 +218,4 @@ export type V3Policy = Readonly<{
     amap: "enabled" | "disabled";
     transitous: "enabled" | "disabled";
   }>;
-}>;
-
-/** One bus ride of a planned route, with no more than it takes to find it. Coordinates are WGS-84. */
-export type TransitLiveRequest = Readonly<{
-  lineName: string;
-  direction?: string;
-  departureStop: string;
-  arrivalStop: string;
-  boarding: Coordinate;
-  alighting: Coordinate;
-}>;
-
-export type TransitLiveResponse = Readonly<{
-  provider: "CHELAILE";
-  /** Only where the ride was found and a bus is on its way to it. */
-  etaSeconds?: number;
-  nextEtaSeconds?: number;
-  stopsAway?: number;
-  /** When the source was asked, in UTC; only together with `etaSeconds`. */
-  observedAt?: string;
 }>;

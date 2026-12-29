@@ -3,6 +3,7 @@ package cn.anitabi.navigator.data.network.backend
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.routing.RouteSource
 import cn.anitabi.navigator.data.network.ApiException
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -37,7 +38,12 @@ internal interface PlaceLookup {
 }
 
 /** A separate HTTP client keeps searches out of the route queue. Sign in only on explicit submission. */
-internal class PlaceSearch(private val source: () -> RouteSource, client: () -> BackendApi) : PlaceLookup {
+internal class PlaceSearch(
+    private val source: () -> RouteSource,
+    private val baidu: suspend (String) -> PlaceResults = { throw ApiException.ProviderDisabled() },
+    private val sourceChanges: StateFlow<RouteSource>? = null,
+    client: () -> BackendApi,
+) : PlaceLookup {
     private val api by lazy(client)
     override val available get() = source() == RouteSource.OFFICIAL
 
@@ -45,6 +51,11 @@ internal class PlaceSearch(private val source: () -> RouteSource, client: () -> 
         if (!available) throw ApiException.BackendUnavailable()
         val term = query.trim()
         if (term.isEmpty() || term.length > 120 || term.any(Char::isISOControl)) throw ApiException.InvalidArgument()
-        return api.places(PlaceQuery(term, provider))
+        val input = PlaceQuery(term, provider)
+        suspend fun submit() = when (provider) {
+            PlaceSource.GOOGLE -> api.places(input)
+            PlaceSource.BAIDU -> baidu(term).checked(input)
+        }
+        return sourceChanges?.whileOfficial { submit() } ?: submit()
     }
 }

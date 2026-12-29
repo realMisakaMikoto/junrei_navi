@@ -152,7 +152,7 @@ object KeyCopy {
 
     /** What the test of a server says: which routes it can plan and which it has no key for. */
     fun serverWorks(offers: Set<MapProvider>): String {
-        // Baidu is an official-server fallback, not a provider a user's own server or key can offer.
+        // Baidu is queried on the phone only when using the official service.
         val ownServerProviders = MapProvider.entries.filterNot { it == MapProvider.BAIDU }
         val (on, off) = ownServerProviders.partition(offers::contains).toList().map { part -> part.joinToString("、") { name(it) } }
         return when {

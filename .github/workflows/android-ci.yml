@@ -288,6 +288,9 @@ jobs:
             cn.anitabi.navigator.data.places.BundledGuideInstrumentedTest
             cn.anitabi.navigator.ui.navigation.ManualArrivalInstrumentedTest
             cn.anitabi.navigator.ui.journal.PlaceSearchInstrumentedTest
+            cn.anitabi.navigator.ui.baidu.BaiduVerificationInstrumentedTest
+            cn.anitabi.navigator.ui.baidu.MapPlacePageInstrumentedTest
+            cn.anitabi.navigator.data.network.ClientSourcesInstrumentedTest
             cn.anitabi.navigator.ui.navigation.TransitProgressInstrumentedTest
           NAVIGATION_TESTS: |
             cn.anitabi.navigator.ui.planner.PlannerSettingsUiTest

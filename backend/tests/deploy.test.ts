@@ -24,11 +24,9 @@ test("the deployment egress inventory is an exact default-deny HTTPS host allowl
     inventory.hosts.map(({ hostname }) => hostname).sort(),
     [
       "api.transitous.org",
-      "map.baidu.com",
       "oauth2.googleapis.com",
       "restapi.amap.com",
       "routes.googleapis.com",
-      "web.chelaile.net.cn",
       "www.google.com",
       "www.googleapis.com",
     ],
@@ -87,29 +85,13 @@ test("the v3 runbook tries a candidate and a real Transitous trip before switchi
   assert.doesNotMatch(runbook, /admin\.js restore/);
 });
 
-test("live bus arrivals are off by default in compose, and the runbook and a smoke cover them", () => {
-  const testsDirectory = dirname(fileURLToPath(import.meta.url));
-  const backendDirectory = join(testsDirectory, "..");
+test("the image includes mobile stop switches and no Baidu or bus proxies", () => {
+  const backendDirectory = join(dirname(fileURLToPath(import.meta.url)), "..");
   const compose = readFileSync(join(backendDirectory, "compose.yaml"), "utf8");
-  assert.match(compose, /ANITABI_TRANSIT_LIVE_ENABLED: "\$\{ANITABI_TRANSIT_LIVE_ENABLED:-0\}"/);
-  const smoke = readFileSync(join(backendDirectory, "scripts", "transit-live-smoke.mjs"), "utf8");
-  assert.match(smoke, /new ChelaileH5Client/);
-  assert.match(smoke, /process\.exitCode = 1/);
-  const runbook = readFileSync(join(backendDirectory, "deploy", "DEPLOY_V3.md"), "utf8");
-  assert.match(runbook, /node scripts\/transit-live-smoke\.mjs/);
-  assert.match(runbook, /ANITABI_TRANSIT_LIVE_ENABLED=0/);
-});
-
-test("compose carries the Baidu web switch and the root live smoke stays bounded and AMap-free", () => {
-  const testsDirectory = dirname(fileURLToPath(import.meta.url));
-  const backendDirectory = join(testsDirectory, "..");
-  const compose = readFileSync(join(backendDirectory, "compose.yaml"), "utf8");
-  assert.match(compose, /ANITABI_WEB_BAIDU_ENABLED: "\$\{ANITABI_WEB_BAIDU_ENABLED:-0\}"/);
-  const smoke = readFileSync(join(backendDirectory, "..", "scripts", "baidu-live-smoke.mjs"), "utf8");
-  assert.match(smoke, /new BaiduWebClient/);
-  assert.match(smoke, /process\.exitCode = 1/);
-  assert.doesNotMatch(smoke, /Amap|amap|ANITABI_AMAP/);
-  for (const mode of ["WALK", "BICYCLE", "DRIVE", "TRANSIT"]) {
-    assert.match(smoke, new RegExp(`"${mode}"`));
+  assert.doesNotMatch(compose, /ANITABI_TRANSIT_LIVE_ENABLED|ANITABI_WEB_BAIDU_ENABLED/);
+  assert.match(compose, /extra_hosts:\s+"map\.baidu\.com": "127\.0\.0\.1"\s+"web\.chelaile\.net\.cn": "127\.0\.0\.1"/);
+  for (const key of ["BAIDU_PLACES", "BAIDU_ROUTES", "CHELAILE"]) {
+    const name = "ANITABI_CLIENT_" + key;
+    assert.ok(compose.includes(name + ': "' + "$" + "{" + name + ':-1}"'));
   }
 });

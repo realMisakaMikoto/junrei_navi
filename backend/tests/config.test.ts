@@ -59,25 +59,35 @@ test("the web sources and the estimated matrix are off unless each is switched o
   try {
     for (const value of [undefined, "", "0", "true"]) {
       fixture.environment["ANITABI_WEB_GOOGLE_ENABLED"] = value;
-      fixture.environment["ANITABI_WEB_BAIDU_ENABLED"] = value;
       fixture.environment["ANITABI_MATRIX_ESTIMATE_ENABLED"] = value;
-      fixture.environment["ANITABI_TRANSIT_LIVE_ENABLED"] = value;
       assert.equal(loadConfig(fixture.environment).webGoogleEnabled, false);
-      assert.equal(loadConfig(fixture.environment).webBaiduEnabled, false);
       assert.equal(loadConfig(fixture.environment).matrixEstimateEnabled, false);
-      assert.equal(loadConfig(fixture.environment).transitLiveEnabled, false);
     }
     fixture.environment["ANITABI_WEB_GOOGLE_ENABLED"] = "1";
     assert.equal(loadConfig(fixture.environment).webGoogleEnabled, true);
-    assert.equal(loadConfig(fixture.environment).webBaiduEnabled, false);
     assert.equal(loadConfig(fixture.environment).matrixEstimateEnabled, false);
-    fixture.environment["ANITABI_WEB_BAIDU_ENABLED"] = "1";
-    assert.equal(loadConfig(fixture.environment).webBaiduEnabled, true);
     fixture.environment["ANITABI_MATRIX_ESTIMATE_ENABLED"] = "1";
     assert.equal(loadConfig(fixture.environment).matrixEstimateEnabled, true);
-    assert.equal(loadConfig(fixture.environment).transitLiveEnabled, false);
-    fixture.environment["ANITABI_TRANSIT_LIVE_ENABLED"] = "1";
-    assert.equal(loadConfig(fixture.environment).transitLiveEnabled, true);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("phone sources may be stopped independently and old proxy switches have no effect", () => {
+  const fixture = environmentFixture();
+  try {
+    const env = fixture.environment;
+    env["ANITABI_WEB_BAIDU_ENABLED"] = "1";
+    env["ANITABI_TRANSIT_LIVE_ENABLED"] = "1";
+    const all = { baiduPlaces: true, baiduRoutes: true, chelaile: true };
+    assert.deepEqual(loadConfig(env).clientSources, all);
+    env["ANITABI_CLIENT_BAIDU_PLACES"] = "0";
+    assert.deepEqual(loadConfig(env).clientSources, { ...all, baiduPlaces: false });
+    env["ANITABI_CLIENT_BAIDU_ROUTES"] = "0";
+    env["ANITABI_CLIENT_CHELAILE"] = "0";
+    env["ANITABI_CLIENT_BAIDU_PLACES"] = "1";
+    assert.deepEqual(loadConfig(env).clientSources, { baiduPlaces: true, baiduRoutes: false, chelaile: false });
+    assert.equal(loadConfig(env).webGoogleEnabled, false);
   } finally {
     fixture.close();
   }

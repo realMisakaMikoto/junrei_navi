@@ -20,11 +20,12 @@
 
 ## 路线
 
-应用不直接调用以下服务，所有请求都经过项目自建后端。
+路线和到站预测会显示实际来源。官方模式下，部分服务由手机直连，其余由项目服务器查询。
 
 - 中国大陆路线、公交与坐标转换：[高德 Web 服务 API](https://lbs.amap.com/api/webservice/summary/)。服务端（用自己的 Key 时是手机）把结果从 GCJ-02 换算为 WGS-84，界面标注「路线来自高德地图」。
 - 日本公共交通：[Transitous](https://transitous.org/)，使用其公开的 MOTIS 路由 API。官方服务器也可能先用 Google 地图查询日本公交，这时标注 Google Maps。公交数据来自各运营方和社区公开的时刻表，许可各不相同；界面标注「公共交通数据：Transitous 及其开放数据来源 · transitous.org」。使用方式见 [Transitous 沟通记录](docs/TRANSITOUS_CONTACT_RECORD.md)。
-- 中国大陆公交的实时到站来自「车来了」（`web.chelaile.net.cn`）。官方服务器默认关闭这项功能。启用后，高德和百度规划的公交段会在导航候车卡上标注「车来了」。该 H5 接口未公开，随时可能变更或停用。
+- 官方模式下，手机直接向[百度地图](https://map.baidu.com/)查询国内道路及公交路线，界面标注「路线来自百度地图」。
+- 中国大陆公交候车卡的到站预测来自「车来了」（`web.chelaile.net.cn`）。手机直接查询，未匹配到唯一方向和站序时不展示预测。网页服务可能变更或停用。
 - 其他地区的路线矩阵、道路路线与公共交通：[Google Routes API](https://developers.google.com/maps/documentation/routes)。界面保留 Google 署名。
 - 日本车站的位置：© [OpenStreetMap](https://www.openstreetmap.org/copyright) 贡献者，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。整理后的表只在服务器上用，就是仓库里的 `backend/src/routing/japan-stations.ts`，生成方法见 `backend/tools/build-japan-stations.mjs`。
 
@@ -36,4 +37,4 @@
 - 日本国界判定：[Natural Earth](https://www.naturalearthdata.com/) 1:10m Admin-0 Countries v5.1.1。随包携带从该固定版本提取的日本 MultiPolygon；Natural Earth 地图数据属于公共领域，具体来源与校验值见资产目录内的 `NOTICE.txt`。中国地区判定使用另行审核的地区数据，见 [地区数据来源记录](docs/REGION_DATA_PROVENANCE_v0.2.5.md)。
 - 服务端运行时与依赖：Node.js、Fastify、SQLite 及其依赖分别遵守各自开源许可证。
 
-Mapbox、Google、高德、车来了、Transitous、Firebase、Bangumi、Anitabi 及其他第三方服务均为独立服务，不由本项目运营，也不由本项目保证可用性。详见 [隐私说明](PRIVACY.md)。
+Mapbox、Google、高德、百度、车来了、Transitous、Firebase、Bangumi、Anitabi 及其他第三方服务均为独立服务，不由本项目运营，也不由本项目保证可用性。详见 [隐私说明](PRIVACY.md)。
