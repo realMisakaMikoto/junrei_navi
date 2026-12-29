@@ -45,7 +45,7 @@ test('reading an edit body still rejects oversized text', async () => {
   await assert.rejects(readBody(Readable.from([bytes])), /文案太长/);
 });
 
-test('the site offers the stable Android download even when the app is a release candidate', async () => {
+test('the website and README both link to the current Android release', async () => {
   const content = JSON.parse(await read('content.json'));
   const readme = await read('../README.md');
   const app = (await read('../app/build.gradle.kts')).match(/versionName\s*=\s*"([\d.]+)"/)?.[1];
@@ -57,14 +57,7 @@ test('the site offers the stable Android download even when the app is a release
   assert.equal(content['link.download'], releases + '/download/v' + stable + '/' + file);
   assert.equal(content['release.file'], file);
   assert.ok(readme.includes('[v' + stable + '](' + releases + '/tag/v' + stable + ')（当前版本）[直接下载 APK](' + content['link.download'] + ')'));
-  if (app !== stable) {
-    // An unpublished stable build must never silently leave the website pointing at an old APK.
-    const rc = readme.match(/\[v(\d+\.\d+\.\d+)-rc\.([1-9]\d*)\]\([^)]+\)（预发布版）/);
-    assert.equal(rc?.[1], app, 'declare the candidate in README or update the stable download');
-    const tag = 'v' + app + '-rc.' + rc[2];
-    assert.ok(readme.includes('[' + tag + '](' + releases + '/tag/' + tag + ')（预发布版）'));
-    assert.ok(app.localeCompare(stable, 'en', { numeric: true }) > 0);
-  }
+  assert.equal(app, stable);
 });
 
 test('the page renders both download links, checksum and every local image', async () => {

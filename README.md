@@ -6,16 +6,15 @@
 
 ## 下载
 
-- [v0.6.6](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.6.6)（当前版本）[直接下载 APK](https://github.com/realMisakaMikoto/junrei_navi/releases/download/v0.6.6/anitabi-v0.6.6.apk) · [应用截图和使用说明](https://afunnypersonlol0.site/junrei_navi/)。
-- [v0.6.8-rc.1](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.6.8-rc.1)（预发布版）可提前体验新版手帳、相册和作品足迹。正式签名的 APK 会覆盖安装，建议先保存完整备份。应用内更新仍只推送稳定版。
+- [v0.6.8](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.6.8)（当前版本）[直接下载 APK](https://github.com/realMisakaMikoto/junrei_navi/releases/download/v0.6.8/anitabi-v0.6.8.apk) · [应用截图和使用说明](https://afunnypersonlol0.site/junrei_navi/)。
 - [历史版本](https://github.com/realMisakaMikoto/junrei_navi/releases)
 - 支持 Android 8.0（API 26）及以上，需要 OpenGL ES 3.0。
 
-下载 `anitabi-v0.6.6.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.6.6 (37)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会在应用里重新规划路线。
+下载 `anitabi-v0.6.8.apk` 后直接覆盖安装，不要先卸载或清数据。版本号 `0.6.8 (39)`，签名不变，Room schema 仍是 2，已保存的作品、点位、行程设置和导航进度都会保留。更新后继续旧行程时会在应用里重新规划路线。
 
 从 v0.4.2 起，应用打开时会自己检查 GitHub 上的新版本，下载并核对无误后交给系统安装，你只需在系统弹窗里点“更新”（第一次还要允许本应用安装应用）。已经装了 v0.4.2 或更高版本的手机会自己更新到这一版。v0.4.1 及更早的版本没有这个功能，需要像上面这样手动安装一次。
 
-版本说明见 [v0.6.6](docs/RELEASE_NOTES_v0.6.6.md)、[v0.6.5](docs/RELEASE_NOTES_v0.6.5.md)、[v0.6.4](docs/RELEASE_NOTES_v0.6.4.md)、[v0.6.3](docs/RELEASE_NOTES_v0.6.3.md)、[v0.6.2](docs/RELEASE_NOTES_v0.6.2.md)、[v0.6.1](docs/RELEASE_NOTES_v0.6.1.md)、[v0.6.0](docs/RELEASE_NOTES_v0.6.0.md)、[v0.5.10](docs/RELEASE_NOTES_v0.5.10.md)、[v0.5.9](docs/RELEASE_NOTES_v0.5.9.md)、[v0.5.8](docs/RELEASE_NOTES_v0.5.8.md)、[v0.5.7](docs/RELEASE_NOTES_v0.5.7.md)、[v0.5.6](docs/RELEASE_NOTES_v0.5.6.md)、[v0.5.5](docs/RELEASE_NOTES_v0.5.5.md)、[v0.5.4](docs/RELEASE_NOTES_v0.5.4.md)、[v0.5.3](docs/RELEASE_NOTES_v0.5.3.md)、[v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
+版本说明见 [v0.6.8](docs/RELEASE_NOTES_v0.6.8.md)、[v0.6.6](docs/RELEASE_NOTES_v0.6.6.md)、[v0.6.5](docs/RELEASE_NOTES_v0.6.5.md)、[v0.6.4](docs/RELEASE_NOTES_v0.6.4.md)、[v0.6.3](docs/RELEASE_NOTES_v0.6.3.md)、[v0.6.2](docs/RELEASE_NOTES_v0.6.2.md)、[v0.6.1](docs/RELEASE_NOTES_v0.6.1.md)、[v0.6.0](docs/RELEASE_NOTES_v0.6.0.md)、[v0.5.10](docs/RELEASE_NOTES_v0.5.10.md)、[v0.5.9](docs/RELEASE_NOTES_v0.5.9.md)、[v0.5.8](docs/RELEASE_NOTES_v0.5.8.md)、[v0.5.7](docs/RELEASE_NOTES_v0.5.7.md)、[v0.5.6](docs/RELEASE_NOTES_v0.5.6.md)、[v0.5.5](docs/RELEASE_NOTES_v0.5.5.md)、[v0.5.4](docs/RELEASE_NOTES_v0.5.4.md)、[v0.5.3](docs/RELEASE_NOTES_v0.5.3.md)、[v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
 
 ## 地图和导航
 
@@ -59,9 +58,11 @@ Android 和官方后端用同一版本的地区数据判断，判不了区、数
 - 放大地图直接对照各机位的截图。图层里的截图开关只影响图片。
 - 地图截图可以相互重叠，会避开行程、定位等按钮。点一张可以放大，左右滑动或点箭头翻看与它重叠的截图。查看、收藏、加入日期都会使用眼前这一张。长按进入地点，手指从图片上拖动也能平移地图。
 - 手机上会保留最近看过的图片，最多 128 MB。可在「离线地图与资料」清理浏览图片。出发前需要确保断网也能看的资料，请用「下载地图和资料」单独保存。
-- 点搜索栏旁的「手账 → 安排行程」，先定第一天和天数，再选日期从地图或收藏添加。也可以一次选好多个地点，逐批分配给不同日期。剩下的地点跟着行程保存在手账，收起或重启后可以继续分配。
+- 点底栏「行程」新建行程，先定第一天和天数，再选日期从地图或收藏添加。也可以一次选好多个地点，逐批分配给不同日期。剩下的地点跟着行程保存，收起或重启后可以继续分配。
 - 点日期，地图只显示当天地点，编号对应下方的作品名和动画截图。点「调整 → 改到另一天」移动待访地点。在「出发和返程」设置出发地、返程车站和最晚回站时间，点「规划当天路线」查看包含移动、候车和停留的总时间。续走只算待访地点，重走全程会创建独立行程。
-- 选「拍照或记一笔」，从今天的安排进入可更新到访进度。也可以直接从地图或收藏单独记录。在「回看记录」按作品、地点、笔记或日期搜索，或只看待补拍。
+- 在「手帳 → 记一笔」直接写手记、添加照片，镜头可以稍后再选。「全部记录」默认按日期排列，也可以按作品查看。
+- 「对照拍摄」优先列出今日行程，没有今日行程时可查看附近的机位。也可直接从镜头详情页拍摄或写手记。
+- 「相册」按作品整理照片，未关联作品的照片放在「旅途随拍」。「足迹」按整部作品计算收集进度，已收集的镜头标为待补拍后仍计入进度。
 - 在「离线地图与资料」选街区和行程，下载后核对范围、缺图和失败项。同地可以切换参考图、调透明度、拍摄或选取实拍，按住取景画面可暂时隐藏参考图。原照与对比图分开保存。
 - 公交时间线会显示换乘用时、已知步行和余量。换乘紧张时查看可用的备选班次和运营通告，缺少时刻时以站内信息为准。手动到达可撤销。
 - 公交详情里的箭头会跟着步行段、站点和站间区间移动。确认上车后，剩两站时语音加双短振，剩一站时语音加连续长振。时刻推算会标「预计」，缺少可靠依据时可手动确认站点。
