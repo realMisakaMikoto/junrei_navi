@@ -58,7 +58,7 @@ v0.2.5 Release 还要求把经过许可、地图审核和双人复核的地区�
 
 ## 正式签名
 
-候选版包含百度地图检索 SDK、百度定位 SDK 和 Google Play 服务的融合定位。R8 规则见 `app/proguard-rules.pro`。在正式签名 ARM 包上复查 JNI、定位服务、证书鉴权和日志。`.github/scripts/audit-baidu-sdk.py` 核对最终 APK 的 Manifest 和 DEX，检查 Android AK 格式、定位服务不可导出、所需百度类和旧版高德 SDK 残留，不打印 AK。
+v0.6.8 包含百度地图检索 SDK、百度定位 SDK 和 Google Play 服务的融合定位。R8 规则见 `app/proguard-rules.pro`。在正式签名 ARM 包上复查 JNI、定位服务、证书鉴权和日志。`.github/scripts/audit-baidu-sdk.py` 核对最终 APK 的 Manifest 和 DEX，检查 Android AK 格式、定位服务不可导出、所需百度类和旧版高德 SDK 残留，不打印 AK。
 
 离线街道的固定 HTTPS 来源限定在 `data/offline/OpenMapTiles.kt`。源文件检查限制请求位置，APK 检查仅接受离线服务在 DEX 中使用的固定地址和地图版本查询路径，拒绝资源内的旧样式地址。改动此来源时应同时核对缓存、地图署名、隐私说明和反例测试。
 
@@ -74,7 +74,7 @@ GitHub Actions 使用以下加密 Secrets：
 - `ANITABI_KEY_PASSWORD`
 - `ANITABI_GOOGLE_SERVICES_JSON_BASE64`
 - `ANITABI_MAPBOX_PUBLIC_TOKEN`
-- `ANITABI_BAIDU_API_KEY`（当前候选版的百度 Android AK，按签名登记）
+- `ANITABI_BAIDU_API_KEY`（v0.6.8 使用的百度 Android AK，按签名登记）
 - `ANITABI_BAIDU_VERIFIED_COMMIT`（正式发布工作流使用的受保护变量，填写验收通过的完整提交号）
 - `ANITABI_AMAP_API_KEY`（仅按原流程重建旧版时使用）
 - `ANITABI_NAVIGATION_API_KEY`（仅在重新构建 v0.4 以前的候选提交时需要）
