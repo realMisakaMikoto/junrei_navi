@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.core.routing
 
+import cn.anitabi.navigator.core.model.AmapReason
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.CoordinateSystem
 import cn.anitabi.navigator.core.model.MapProvider
@@ -9,6 +10,7 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TransitTravelMode
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.routeProviders
 import cn.anitabi.navigator.core.model.turnKindOf
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.backend.BackendRouteLeg
@@ -96,6 +98,7 @@ internal fun RoadRoute.toTourLegs(
             provider = segment.provider,
             coordinateSystem = segment.coordinateSystem,
             destinationPointId = destinationPointIds.getOrNull(index),
+            amapReason = segment.amapReason,
         )
     }
 
@@ -106,6 +109,7 @@ data class RoadRouteSegment(
     val durationSeconds: Double,
     val provider: MapProvider = MapProvider.GOOGLE,
     val coordinateSystem: CoordinateSystem = CoordinateSystem.WGS84,
+    val amapReason: AmapReason? = null,
 )
 
 class BackendRoadRoutingProvider(private val api: RoutesApi) : ProviderAwareRoadRoutingProvider {
@@ -186,6 +190,7 @@ private fun BackendRouteResponse.toRoadRoute(points: List<GeoPoint>): RoadRoute 
     return RoadRoute(
         legs.mapIndexed { index, leg ->
             leg.toRoadSegment(
+                amapReason = amapReasons.getOrNull(index),
                 from = points[index],
                 to = points[index + 1],
                 provider = provider,
@@ -200,6 +205,7 @@ private fun BackendRouteLeg.toRoadSegment(
     to: GeoPoint,
     provider: MapProvider,
     coordinateSystem: CoordinateSystem,
+    amapReason: AmapReason?,
 ): RoadRouteSegment {
     val geometry = decodeGooglePolyline(encodedPolyline)
         .ifEmpty { steps.flatMap { decodeGooglePolyline(it.encodedPolyline) }.withoutConsecutiveDuplicates() }
@@ -224,6 +230,7 @@ private fun BackendRouteLeg.toRoadSegment(
         durationSeconds = durationSeconds,
         provider = provider,
         coordinateSystem = coordinateSystem,
+        amapReason = amapReason,
     )
 }
 
@@ -348,8 +355,9 @@ class BackendTransitJourneyProvider(
             query = query,
             durationSeconds = response.durationSeconds.roundToLong(),
         )
+        val reason = response.amapReasons.singleOrNull()
         return TransitJourney(
-            legs = legs,
+            legs = if (reason == null) legs else legs.map { it.copy(amapReason = reason) },
             departureTime = formatTransitDepartureTime(departureTime),
             arrivalTime = formatTransitDepartureTime(arrivalTime),
         )
@@ -549,11 +557,8 @@ fun MapProvider.routeAttribution(): List<String> = when (this) {
     MapProvider.TRANSITOUS -> listOf(TRANSITOUS_SOURCE, TRANSITOUS_ATTRIBUTION)
 }
 
-/** Credits for the sources that really planned [this] list of legs, or for [fallback] when there are none. */
-internal fun Iterable<MapProvider>.routeAttribution(fallback: MapProvider): List<String> {
-    val planners = distinct().ifEmpty { listOf(fallback) }
-    return planners.sortedByDescending { it == fallback }.flatMap { it.routeAttribution() }
-}
+internal fun List<TourLeg>.routeAttribution(fallback: MapProvider): List<String> =
+    routeProviders(fallback).flatMap { it.routeAttribution() }
 
 /** The server asks Google in more than one way and does not say which, so only Google is named. */
 const val GOOGLE_ROUTES_SOURCE = "Google Maps"

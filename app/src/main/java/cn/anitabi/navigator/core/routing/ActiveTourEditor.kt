@@ -153,7 +153,7 @@ suspend fun editActiveTourFuture(
         legs = rebuiltLegs,
         estimatedDurationSeconds = preservedLegs.sumOf(TourLeg::durationSeconds) + preservedDwellSeconds +
             suffix.estimatedDurationSeconds,
-        attribution = rebuiltLegs.map(TourLeg::provider).routeAttribution(currentPlan.mapProvider),
+        attribution = rebuiltLegs.routeAttribution(currentPlan.mapProvider),
         departureTime = currentPlan.departureTime,
         arrivalTime = suffix.arrivalTime,
         transitTimeMode = if (currentPlan.mode == TravelMode.TRANSIT) {

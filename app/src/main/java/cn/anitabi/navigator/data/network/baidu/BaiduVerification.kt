@@ -5,7 +5,7 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.network.web.MapFailure
 import cn.anitabi.navigator.data.network.web.MapLimit
 import cn.anitabi.navigator.data.network.web.MapTransport
-import cn.anitabi.navigator.data.network.web.unavailable
+import cn.anitabi.navigator.data.network.web.timedOut
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -173,7 +173,7 @@ internal class BaiduSession(
         currentCoroutineContext().ensureActive()
         checkActive()
         val timeout = deadline - elapsed()
-        if (timeout <= 0) unavailable()
+        if (timeout <= 0) timedOut()
         try {
             return limit.run(timeout) {
                 checkActive()

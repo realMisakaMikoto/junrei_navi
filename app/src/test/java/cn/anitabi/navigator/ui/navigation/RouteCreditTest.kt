@@ -111,6 +111,16 @@ class RouteCreditTest {
     }
 
     @Test
+    fun `walking instead of riding still credits both providers but never a stationary visit`() {
+        val baidu = fixtures.walk(to = fixtures.a).copy(provider = MapProvider.BAIDU)
+        val amap = fixtures.walk(to = fixtures.b).copy(provider = MapProvider.AMAP)
+        val plan = fixtures.transitPlan(baidu, amap).copy(mapProvider = MapProvider.AMAP)
+        assertEquals(listOf(NavigationCopy.SOURCE_AMAP, NavigationCopy.SOURCE_BAIDU), credits(plan))
+        val local = baidu.copy(distanceMeters = 0.0, durationSeconds = 0.0, geometry = emptyList())
+        assertEquals(listOf(NavigationCopy.SOURCE_AMAP), credits(plan.copy(legs = listOf(local, amap))))
+    }
+
+    @Test
     fun `a map app plans the way itself`() {
         ExternalMapApp.entries.forEach { app ->
             assertEquals(listOf(ExternalMapCopy.plannedBy(app)), credits(fixtures.plan().forExternalMap(app)))

@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.data.network.backend
 
+import cn.anitabi.navigator.core.model.AmapReason
 import cn.anitabi.navigator.core.model.CoordinateSystem
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
@@ -74,6 +75,8 @@ data class BackendRouteResponse(
     override val regionDataVersion: String,
     /** The route is a walk given in place of the transit that was asked for. */
     val walkFallback: Boolean = false,
+    /** Phone-only, one per pair of requested locations, independent of transfers and turns. */
+    val amapReasons: List<AmapReason> = emptyList(),
 ) : BackendProviderMetadata
 
 @Serializable

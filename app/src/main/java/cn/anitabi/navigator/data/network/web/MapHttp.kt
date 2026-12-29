@@ -25,17 +25,24 @@ import okhttp3.Request
 import okhttp3.Response
 
 /** The exception must not include a URL, a response or a decoding exception containing map data. */
-internal class MapFailure(val kind: Kind = Kind.CHANGED, val transientConnection: Boolean = false) : Exception(kind.name) {
+internal class MapFailure(
+    val kind: Kind = Kind.CHANGED,
+    val transientConnection: Boolean = false,
+    val detail: Detail? = null,
+) : Exception(kind.name) {
     enum class Kind { CHECK, REFUSED, UNAVAILABLE, CHANGED, NO_ROUTE, PAUSED }
+    enum class Detail { TIMEOUT, CONNECTION, DAILY_LIMIT }
 }
 
 private fun IOException.connectionFailure() = MapFailure(
     MapFailure.Kind.UNAVAILABLE,
     transientConnection = this is SocketTimeoutException || this is SocketException || this is EOFException,
+    detail = if (this is SocketTimeoutException) MapFailure.Detail.TIMEOUT else MapFailure.Detail.CONNECTION,
 )
 
 internal fun changed(): Nothing = throw MapFailure()
 internal fun unavailable(): Nothing = throw MapFailure(MapFailure.Kind.UNAVAILABLE)
+internal fun timedOut(): Nothing = throw MapFailure(MapFailure.Kind.UNAVAILABLE, detail = MapFailure.Detail.TIMEOUT)
 
 internal fun interface MapTransport {
     suspend fun get(url: HttpUrl): String
@@ -153,7 +160,8 @@ internal class MapLimit(
             day = today
             used = 0
         }
-        if (time < pausedUntil || used >= daily) throw MapFailure(MapFailure.Kind.PAUSED)
+        if (used >= daily) throw MapFailure(MapFailure.Kind.PAUSED, detail = MapFailure.Detail.DAILY_LIMIT)
+        if (time < pausedUntil) throw MapFailure(MapFailure.Kind.PAUSED)
         if (take) {
             used++
             usage?.edit {
@@ -171,7 +179,7 @@ internal class MapLimit(
                 currentCoroutineContext().ensureActive()
                 checkAvailable(true)
                 request()
-            } ?: unavailable()
+            } ?: timedOut()
             record(null)
             return answer
         } catch (cancel: CancellationException) {

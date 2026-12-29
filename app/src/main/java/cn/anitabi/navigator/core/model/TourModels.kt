@@ -104,6 +104,13 @@ data class RouteStep(
     val turn: TurnKind? = null,
 )
 
+/** Why the official client used AMap for a particular route. Never keep provider responses or URLs. */
+@Serializable
+enum class AmapReason {
+    NO_ROUTE, TIMEOUT, CONNECTION, UNAVAILABLE, INVALID_ROUTE, REFUSED, COOLDOWN, DAILY_LIMIT,
+    USER_CHOICE, DISABLED, LESS_WALKING, FEWER_TRANSFERS, SAME_REQUEST,
+}
+
 @Serializable
 data class TourLeg(
     val from: GeoPoint,
@@ -118,6 +125,7 @@ data class TourLeg(
     val coordinateSystem: CoordinateSystem = CoordinateSystem.WGS84,
     val transit: TransitLegDetails? = null,
     val destinationPointId: String? = null,
+    val amapReason: AmapReason? = null,
 )
 
 /** A stop where a ride only halts on its way. Its times are the expected ones, the planned ones stand beside them. */

@@ -83,6 +83,9 @@ class OfficialRoutesApiTest {
                 }
             }.plan(many)
             assertEquals(MapProvider.AMAP, result.provider)
+            val cause = listOf(AmapReason.UNAVAILABLE, AmapReason.NO_ROUTE, AmapReason.INVALID_ROUTE)[which - 1]
+            assertEquals(3, result.amapReasons.size)
+            assertEquals(listOf(cause), result.amapReasons.filterNot { it == AmapReason.SAME_REQUEST })
             assertEquals(which, server.requests.size)
             assertNull(verification.pending.value)
         }
@@ -95,7 +98,9 @@ class OfficialRoutesApiTest {
         val check = prompt()
         assertTrue(server.requests.isEmpty())
         assertTrue(check.finish(CheckDecision.UseAmap))
-        assertEquals(MapProvider.AMAP, request.await().provider)
+        val switched = request.await()
+        assertEquals(MapProvider.AMAP, switched.provider)
+        assertEquals(List(2) { AmapReason.USER_CHOICE }, switched.amapReasons)
         assertEquals(listOf(MapProvider.AMAP), server.requests)
     }
 
@@ -136,7 +141,9 @@ class OfficialRoutesApiTest {
         request.join()
         assertTrue(request.isCancelled)
         assertTrue(server.requests.isEmpty())
-        assertEquals(MapProvider.AMAP, service { error("disabled") }.plan().provider)
+        val stopped = service { error("disabled") }.plan()
+        assertEquals(MapProvider.AMAP, stopped.provider)
+        assertEquals(listOf(AmapReason.DISABLED), stopped.amapReasons)
     }
 
     @Test fun outdatedNavigationCannotResume() = runBlocking {
@@ -228,10 +235,14 @@ class OfficialRoutesApiTest {
     @Test fun preferencesGoogleAndJapanNeverQueryBaidu() = runBlocking {
         val api = service { error("must stay on server") }
         for (provider in listOf(MapProvider.GOOGLE, MapProvider.TRANSITOUS)) {
-            assertEquals(provider, api.plan(mode = TravelMode.TRANSIT, provider = provider).provider)
+            val result = api.plan(mode = TravelMode.TRANSIT, provider = provider)
+            assertEquals(provider, result.provider)
+            assertTrue(result.amapReasons.isEmpty())
         }
         for (preference in TransitRoutingPreference.entries.drop(1)) {
-            assertEquals(MapProvider.AMAP, api.plan(mode = TravelMode.TRANSIT, preference = preference).provider)
+            val result = api.plan(mode = TravelMode.TRANSIT, preference = preference)
+            assertEquals(MapProvider.AMAP, result.provider)
+            assertEquals(preference.name, result.amapReasons.single().name)
         }
         assertEquals(0, starts.get())
     }
