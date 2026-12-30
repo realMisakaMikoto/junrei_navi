@@ -71,9 +71,10 @@ internal class BaiduSdkRoutesApi(
                     BackendRouteLeg(0.0, 0.0)
                 } else {
                     val query = BaiduQuery(from, to, mode, transitRoutingPreference, departureTime)
-                    serial.withLock {
-                        withTimeoutOrNull(15_000L) { search(query) } ?: throw ApiException.UpstreamUnavailable()
-                    }
+                    // Include queue time. A cancelled search must not hold all subsequent plans hostage.
+                    withTimeoutOrNull(15_000L) {
+                        serial.withLock { search(query) }
+                    } ?: throw ApiException.BaiduUnavailable(BaiduProblem.TIMEOUT)
                 }
             }
         }
