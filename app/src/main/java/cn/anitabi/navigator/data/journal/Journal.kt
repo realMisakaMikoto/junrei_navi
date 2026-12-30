@@ -145,6 +145,15 @@ internal data class JournalDay(
 
     fun add(scenes: List<Scene>) = copy(stops = stops + unassigned(scenes).map { DayStop(it) })
 
+    /** The drag indices count only pending stops. Past visits and skips keep their slots. */
+    fun movePending(from: Int, to: Int): JournalDay {
+        val pending = next.toMutableList()
+        if (from == to || from !in pending.indices || to !in pending.indices) return this
+        pending.add(to, pending.removeAt(from))
+        val order = pending.iterator()
+        return copy(stops = stops.map { if (it.status == StopStatus.PLANNED) order.next() else it })
+    }
+
     fun timedRules(): Map<String, StopRule> {
         val originals = if (shareVenueTime) next.associate { it.id to it.minutes } else emptyMap()
         return timedStops().associate { it.scene.id to it.rule(originals[it.id]) }
@@ -269,6 +278,15 @@ internal data class Journal(
     fun day(id: String) = journey(id)?.days?.find { it.id == id }
     fun save(journey: Journey) = copy(journeys = listOf(journey) + journeys.filterNot { it.id == journey.id })
     fun editDay(id: String, change: (JournalDay) -> JournalDay) = journey(id)?.let { save(it.edit(id, change)) } ?: this
+
+    /** Only the confirmed occurrences on this exact day. A concurrent edit cancels the entire batch. */
+    fun removeStops(expected: JournalDay, ids: Set<String>): Journal {
+        if (ids.isEmpty() || day(expected.id) != expected) return this
+        val remaining = expected.stops.filterNot { it.id in ids }
+        if (expected.stops.size - remaining.size != ids.size) return this
+        return editDay(expected.id) { it.copy(stops = remaining) }
+    }
+
     fun favorite(scene: Scene, wish: Boolean? = null): Journal {
         val rest = favorites.filterNot { it.scene.id == scene.id }
         return copy(favorites = if (wish == null) rest else listOf(Favorite(scene, wish)) + rest)

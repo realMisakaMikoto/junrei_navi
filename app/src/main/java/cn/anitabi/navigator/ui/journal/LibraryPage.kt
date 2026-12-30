@@ -28,17 +28,14 @@ import cn.anitabi.navigator.ui.navigation.rememberNow
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun SceneActions(scene: Scene, modifier: Modifier = Modifier) {
+internal fun FavoriteSceneAction(scene: Scene) {
     val book = LocalBook.current ?: return
     val journal by book.store.state.collectAsStateWithLifecycle()
     val saved = journal.favorites.any { it.scene.id == scene.id }
     val settled = hasSettledOn(saved)
-    ButtonRow(modifier) {
-        TextAction(if (saved) "已收藏" else "收藏想去", {
-            if (settled) book.edit { it.favorite(scene, if (saved) null else true) }
-        }, Modifier.testTag("scene_favorite"), icon = if (saved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, checked = saved)
-        TextAction("镜头详情", { book.open(Page.View(scene)) }, Modifier.testTag("scene_open"), icon = Icons.Rounded.PhotoLibrary)
-    }
+    TextAction(if (saved) "已收藏" else "收藏想去", {
+        if (settled) book.edit { it.favorite(scene, if (saved) null else true) }
+    }, Modifier.testTag("scene_favorite"), icon = if (saved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, checked = saved)
 }
 
 @Composable
@@ -82,7 +79,7 @@ internal fun PlansPage(book: Book, journal: Journal) {
                     TextAction("从地图选地点", { book.open(Page.Pick()) }, icon = Icons.Rounded.Map)
                     TextAction("从收藏选地点", { book.open(Page.Favorites()) }, icon = Icons.Rounded.FavoriteBorder)
                 }
-                InkButton(if (selection.isEmpty()) "新建行程" else if (large) "用草稿创建" else "用草稿新建行程",
+                PlanButton(if (selection.isEmpty()) "新建行程" else if (large) "用草稿创建" else "用草稿新建行程",
                     { book.open(Page.NewTrip(selection, fromDraft = selection.isNotEmpty())) },
                     Modifier.fillMaxWidth().testTag("plans_create"), icon = Icons.Rounded.Add)
                 if (selection.isNotEmpty()) {
@@ -97,12 +94,17 @@ internal fun PlansPage(book: Book, journal: Journal) {
         items(today, key = { "today-" + it.day.id }) { (trip, day, number) ->
             PlanLink(trip.title, "第 $number 天 · ${day.startsAt} 出发\n${day.progress}" +
                 if (trip.pending.isEmpty()) "" else " · ${trip.pending.size} 个待安排",
-                Icons.Rounded.Today, { book.open(Page.Day(day.id)) })
+                Icons.Rounded.Today, { book.open(Page.Day(day.id)) },
+                cover = day.stops.firstOrNull { !it.scene.point.imageUrl.isNullOrBlank() }?.scene)
         }
         if (journal.journeys.isNotEmpty()) item { SectionTitle("按天计划") }
         items(journal.journeys, key = { it.id }) { trip ->
             PlanLink(trip.title, trip.summary() + if (trip.pending.isEmpty()) "" else " · 草稿 ${trip.pending.size} 个",
-                Icons.Rounded.DateRange, { book.open(Page.Trip(trip.id)) })
+                Icons.Rounded.DateRange, { book.open(Page.Trip(trip.id)) },
+                cover = remember(trip) {
+                    (trip.days.asSequence().flatMap { it.stops.asSequence().map(DayStop::scene) } + trip.pending)
+                        .firstOrNull { !it.point.imageUrl.isNullOrBlank() }
+                })
         }
         if (journal.recoveredDrafts.isNotEmpty()) item { SectionTitle("从备份恢复的草稿") }
         items(journal.recoveredDrafts, key = { "draft-" + it.draftId }) { draft ->
@@ -131,9 +133,10 @@ internal val Scene.badge get() = listOfNotNull(
 ).joinToString("  ").takeIf(String::isNotEmpty)
 
 @Composable
-internal fun SceneThumbnail(scene: Scene) {
+internal fun SceneThumbnail(scene: Scene, modifier: Modifier = Modifier) {
     DiscoveryImage(scene.point.imageUrl, AnitabiImageVariant.THUMBNAIL,
-        Modifier.size(72.dp, 48.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(9.dp)), compact = true)
+        modifier.size(80.dp, 54.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
+        compact = true, background = LocalAppColors.current.surfaceStrong)
 }
 
 @Composable
@@ -161,7 +164,7 @@ internal fun FavoritesPage(book: Book, journal: Journal, page: Page.Favorites, o
                 item {
                     if (day != null) Notice("添加到 ${day.date}")
                     if (page.browsing && journal.favorites.isNotEmpty()) {
-                        InkButton("多选放入草稿", { book.open(Page.Favorites()) },
+                        PlanButton("多选放入草稿", { book.open(Page.Favorites()) },
                             Modifier.fillMaxWidth().testTag("favorites_select"), icon = Icons.AutoMirrored.Rounded.PlaylistAdd)
                     }
                     PaperField("搜索收藏", query, { query = it }, "作品、城市、地点或话数")
@@ -202,7 +205,7 @@ internal fun FavoritesPage(book: Book, journal: Journal, page: Page.Favorites, o
                 }
             }
         }
-        if (selected.isNotEmpty()) InkButton(if (day == null) "放入草稿 · ${selected.size} 个地点" else "添加 ${selected.size} 个地点到 ${day.date}", {
+        if (selected.isNotEmpty()) PlanButton(if (day == null) "放入草稿 · ${selected.size} 个地点" else "添加 ${selected.size} 个地点到 ${day.date}", {
             if (day == null) book.collectSites(selected) else book.addToDay(day.id, selected, book::back)
         }, Modifier.fillMaxWidth().padding(vertical = Space.s).testTag("favorites_done"), icon = Icons.AutoMirrored.Rounded.PlaylistAdd)
     }

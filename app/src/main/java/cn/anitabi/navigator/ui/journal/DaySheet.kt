@@ -106,7 +106,11 @@ internal fun JournalMap(
     SheetScaffold(
         detent = detent,
         onDetentChange = { detent = it },
-        mediumRatio = if (isLargeText()) .72f else .60f, wide = wide,
+        mediumRatio = when {
+            isLargeText() || day.stops.size > 2 -> .76f
+            day.stops.isNotEmpty() -> .68f
+            else -> .60f
+        }, wide = wide,
         leastBody = when {
             dayPage.distributing -> 264.dp
             day.next.isEmpty() -> 148.dp
@@ -164,17 +168,17 @@ internal fun DayChooser(page: Page.Day, trip: Journey) {
                 val date = LocalDate.parse(d.date)
                 Column(
                     Modifier.width(width).heightIn(min = Size.touch).clip(Shapes.row)
-                        .background(if (selected) c.ink else c.surfaceMuted)
-                        .border(1.dp, if (selected) c.ink else c.actionOutline, Shapes.row)
+                        .background(if (selected) c.planTint else c.surfaceMuted)
+                        .border(if (selected) 2.dp else 1.dp, if (selected) c.planInk else c.hairline, Shapes.row)
                         .selectable(selected, role = Role.Tab) { page.id = d.id }
                         .semantics { contentDescription = "第 ${index + 1} 天，${d.date}，${d.stops.size} 个地点" }
                         .testTag("journal_date_$index").padding(vertical = Space.xs),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("${date.monthValue}月${date.dayOfMonth}日", color = if (selected) c.onInk else c.ink,
+                    Text("${date.monthValue}月${date.dayOfMonth}日", color = if (selected) c.planInk else c.ink,
                         style = MaterialTheme.typography.labelLarge)
                     val countLabel = if (d.date in repeated) "第 ${index + 1} 天 · ${d.stops.size} 处" else "${d.stops.size} 个地点"
-                    Text(countLabel, color = if (selected) c.onInk else c.inkMuted,
+                    Text(countLabel, color = if (selected) c.planInk else c.inkMuted,
                         style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -208,7 +212,7 @@ internal fun DistributePage(book: Book, page: Page.Day, day: JournalDay, trip: J
             page.chosenIds = if (all) choices.mapTo(linkedSetOf()) { it.id } else emptySet()
         }
     }, footer = {
-        InkButton(when {
+        PlanButton(when {
             past -> "日期已过，请切换到今天或以后"
             selection.isEmpty() -> "请选择要添加的地点"
             else -> "添加 ${selection.size} 个地点到 ${day.date}"
@@ -223,9 +227,9 @@ internal fun DistributePage(book: Book, page: Page.Day, day: JournalDay, trip: J
                 onCheck = { page.chosenIds = if (it) ids + site.id else ids - site.id },
                 available = available, preview = { book.open(Page.View(site, day.id)) })
         }
-        item {
+        if (selection.isEmpty()) item {
             TextAction("稍后再分配", { page.distributing = false }, Modifier.fillMaxWidth())
-            if (trip.pending.isNotEmpty()) TextAction("移除行程内待安排地点", { confirmRemoval = true },
+            if (trip.pending.isNotEmpty()) TextAction("清空行程草稿 · ${trip.pending.size} 个", { confirmRemoval = true },
                 Modifier.fillMaxWidth().padding(top = Space.s), icon = Icons.Rounded.DeleteOutline, color = LocalAppColors.current.warning)
         }
     }

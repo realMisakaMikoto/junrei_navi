@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.journal
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.MaterialTheme
@@ -165,7 +166,7 @@ internal fun SuggestPage(book: Book, journal: Journal, page: Page.Suggest) {
         }
     }
     PlanningForm(footer = {
-        InkButton(if (page.busy) "正在挑选…" else "预览推荐", { generate() },
+        PlanButton(if (page.busy) "正在挑选…" else "预览推荐", { generate() },
             Modifier.fillMaxWidth().testTag("suggest_preview"), enabled = valid && !page.busy,
             icon = Icons.Rounded.AutoAwesome)
     }) {
@@ -342,7 +343,11 @@ private fun OutingPreview(book: Book, page: Page.Suggest, preview: Suggestion) {
             if (book.active !is Page.Day) book.open(Page.Day(day.id))
         }
     }
-    BookList {
+    val list = rememberLazyListState()
+    val order = rememberPreviewOrder(preview, list, !page.busy,
+        movableIds = { plan -> plan.chosen.map { it.stop.id } },
+        move = { plan, from, to -> plan.move(from, to - from) }, apply = { replace(it) })
+    BookList(list) {
         item {
             val placeCount = venueScenes(day.next.map { it.scene }).size
             SectionTitle("$placeCount 个地点 · ${preview.chosen.size} 个机位")
@@ -380,24 +385,24 @@ private fun OutingPreview(book: Book, page: Page.Suggest, preview: Suggestion) {
             page.feedback?.let { Notice(it, warning = true) }
             ButtonRow {
                 OutlineButton("修改偏好", { replace(null) }, enabled = !page.busy)
-                if (preview.chosen.isNotEmpty()) InkButton(if (page.busy) "核对中…" else "核对路线", { verify() },
+                if (preview.chosen.isNotEmpty()) PlanButton(if (page.busy) "核对中…" else "核对路线", { verify() },
                     Modifier.testTag("suggest_check"), enabled = canApply)
             }
             if (checked == null && preview.chosen.isNotEmpty())
                 Notice("核对时才将路线坐标发给已配置的路线服务，可能使用查询额度。")
         }
-        itemsIndexed(preview.chosen, key = { _, option -> option.stop.id }) { i, option ->
+        itemsIndexed(order.shown.chosen, key = { _, option -> option.stop.id }) { i, option ->
             val site = option.stop.scene
-            SceneRow(site, { book.open(Page.View(site)) }, option.reason + " · ${option.stop.minutes} 分", i + 1)
-            if (preview.chosen.size > 1 || !option.stop.required) ButtonRow {
-                if (i > 0) TextAction("上移", { replace(preview.move(i, -1)) })
-                if (i < preview.chosen.lastIndex) TextAction("下移", { replace(preview.move(i, 1)) })
-                if (!option.stop.required) TextAction("移出", { replace(preview.remove(option)) })
+            PreviewStop(option.stop.id, order) {
+                SceneRow(site, { book.open(Page.View(site)) }, option.reason + " · ${option.stop.minutes} 分", i + 1,
+                    trailing = if (option.stop.required) null else ({
+                        IconAction(Icons.Rounded.Close, "移出${site.name}", { replace(preview.remove(option)) })
+                    }))
             }
         }
         if (preview.chosen.isNotEmpty()) item {
             if (balance < 0) Notice("仍有超时风险，采用后请继续调整。", warning = true)
-            InkButton(if (page.original == null) "采用并创建一天行程" else "采用这份安排", { save() },
+            PlanButton(if (page.original == null) "采用并创建一天行程" else "采用这份安排", { save() },
                 Modifier.fillMaxWidth().testTag("suggest_apply"), enabled = canApply)
         }
         if (preview.alternatives.isNotEmpty()) item { SectionTitle("其他候选 · 点按查看机位") }

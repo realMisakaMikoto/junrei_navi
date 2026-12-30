@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.Socket
 import java.net.SocketAddress
 import java.security.cert.CertificateFactory
@@ -32,6 +33,8 @@ internal class ControlledImageTransport(context: Context) {
         }
         val tls = HandshakeCertificates.Builder().addTrustedCertificate(certificate).build()
         client = createAppImageHttpClient().newBuilder()
+            // All test traffic must reach the local fixture, even on a device with a Wi-Fi proxy.
+            .proxy(Proxy.NO_PROXY)
             .sslSocketFactory(tls.sslSocketFactory(), tls.trustManager)
             .dns { host ->
                 dnsHosts += host

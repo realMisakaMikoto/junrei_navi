@@ -3,7 +3,9 @@ package cn.anitabi.navigator.ui.journal
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Route
@@ -12,10 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.data.journal.*
 import cn.anitabi.navigator.navigation.NavigationRuntime
 import cn.anitabi.navigator.ui.design.*
@@ -24,35 +23,37 @@ import java.time.Instant
 
 @Composable
 internal fun DayActions(book: Book, page: Page.Day, day: JournalDay, trip: Journey, choices: List<Scene>) {
-    val canMove = day.next.isNotEmpty()
-    val canPlan = canMove || day.station != null
+    val canPlan = day.next.isNotEmpty() || day.station != null
     if (choices.isEmpty() && !canPlan) return
-    val low = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 440.dp }
-    val add = { page.startPicking(choices) }
-    val move = { book.open(Page.Reschedule(day.id)) }
-    val pickIcon = Icons.AutoMirrored.Rounded.PlaylistAdd
-    Column(Modifier.padding(vertical = Space.xxs), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-        if (choices.isNotEmpty() && canPlan) {
-            ButtonRow {
-                TextAction("草稿多选 · ${choices.size}", add, Modifier.testTag("journal_distribute"), icon = pickIcon)
-                if (canMove) TextAction("批量改期", move, Modifier.testTag("journal_move"), icon = Icons.Rounded.EventRepeat)
-            }
+    ButtonRow {
+        if (choices.isNotEmpty()) {
+            val label = if (canPlan) "草稿添加" else "从草稿添加"
+            PlanButton("$label · ${choices.size}", { page.startPicking(choices) },
+                Modifier.testTag("journal_distribute"), icon = Icons.Rounded.Add)
         }
-        ButtonRow {
-            if (canPlan) {
-                val label = when {
-                    day.finished > 0 -> if (low) "续走路线" else "续走剩余路线"
-                    low -> "规划路线"
-                    else -> "规划当天路线"
-                }
-                InkButton(label,
-                    { book.plan(day, trip.title) }, Modifier.testTag("plan_day"), icon = Icons.Rounded.Route)
-            } else {
-                InkButton("从草稿多选 · ${choices.size}", add, Modifier.testTag("journal_distribute"), icon = pickIcon)
+        if (canPlan) {
+            val label = when {
+                day.finished > 0 -> if (choices.isEmpty()) "续走剩余路线" else "续走路线"
+                choices.isEmpty() -> "规划当天路线"
+                else -> "规划路线"
             }
-            if (canMove && choices.isEmpty()) OutlineButton("批量改期", move,
-                Modifier.testTag("journal_move"), icon = Icons.Rounded.EventRepeat)
+            PlanButton(label, { book.plan(day, trip.title) }, Modifier.testTag("plan_day"),
+                icon = Icons.Rounded.Route, secondary = choices.isNotEmpty())
         }
+    }
+}
+
+@Composable
+internal fun DaySummary(book: Book, day: JournalDay, trip: Journey, busy: Boolean) {
+    val c = LocalAppColors.current
+    val number = trip.days.indexOfFirst { it.id == day.id } + 1
+    Row(Modifier.fillMaxWidth().padding(vertical = Space.xxs), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = Space.xs)) {
+            Text("第 $number 天 · ${day.stops.size} 站", style = MaterialTheme.typography.titleMedium, color = c.ink)
+            Text("${day.startsAt} 出发 · 停留 ${day.dwell} 分钟", style = MaterialTheme.typography.bodyMedium, color = c.inkMuted)
+        }
+        PlanButton("多选", { book.open(Page.ManageStops(day.id)) }, Modifier.testTag("journal_move"),
+            enabled = !busy, icon = Icons.Rounded.Checklist, secondary = true)
     }
 }
 
@@ -67,38 +68,52 @@ internal fun SelectionHeader(count: Int, total: Int, onSelectAll: (Boolean) -> U
 }
 
 @Composable
-internal fun ReschedulePage(book: Book, journal: Journal, page: Page.Reschedule) {
+internal fun ManageStopsPage(book: Book, journal: Journal, page: Page.ManageStops) {
     val source = journal.day(page.dayId) ?: return
     val trip = journal.journey(page.dayId) ?: return
     val runtime by NavigationRuntime.state.collectAsState()
     val guided = runtime.plan?.schedule?.dayId.takeIf { runtime.isInHand }
     if (source.id == guided) {
-        Notice("正在导航，请在导航中调整这一天。", warning = true)
+        Notice("正在导航，请在导航中调整这一天", warning = true)
         return
     }
     val candidates = source.next
-    val picked = candidates.filter { it.id in page.ids }
-    val ids = picked.mapTo(linkedSetOf()) { it.id }
     if (!page.choosingDate) {
+        val selected = source.stops.filter { it.id in page.ids }
+        val ids = selected.mapTo(linkedSetOf()) { it.id }
+        val locked = selected.any { it.status != StopStatus.PLANNED }
+        var confirming by remember(source) { mutableStateOf(emptySet<String>()) }
+        if (confirming.isNotEmpty()) ConfirmStopDeletion(book, source, confirming, leavePage = true) {
+            confirming = emptySet()
+        }
         PlanningForm(header = {
-            SelectionHeader(ids.size, candidates.size) { all ->
-                page.ids = if (all) candidates.mapTo(linkedSetOf()) { it.id } else emptySet()
+            SelectionHeader(ids.size, source.stops.size) { all ->
+                page.ids = if (all) source.stops.mapTo(linkedSetOf()) { it.id } else emptySet()
             }
         }, footer = {
-            val separator = if (isLargeText()) "\n" else " · "
-            InkButton("选择新日期$separator${ids.size} 个地点", { page.choosingDate = true },
-                Modifier.fillMaxWidth().testTag("move_choose_date"), enabled = ids.isNotEmpty(), icon = Icons.Rounded.DateRange)
+            if (locked) Notice("已到访或已跳过的地点不能改期", warning = true)
+            ButtonRow {
+                TextAction("删除", { confirming = ids }, Modifier.testTag("delete_selected"),
+                    enabled = ids.isNotEmpty(), icon = Icons.Rounded.DeleteOutline, color = LocalAppColors.current.removalInk)
+                PlanButton(if (ids.isEmpty()) "批量改期" else "批量改期 · ${ids.size}", {
+                    page.ids = ids
+                    page.choosingDate = true
+                }, Modifier.testTag("move_choose_date"), enabled = ids.isNotEmpty() && !locked,
+                    icon = Icons.Rounded.EventRepeat)
+            }
         }) {
-            item { Notice("${source.date} · 只移动待访地点，保留原顺序和停留时间。") }
-            itemsIndexed(candidates, key = { _, stop -> stop.id }) { index, stop ->
+            item { Notice("${source.date} · 选择要改期或删除的地点") }
+            itemsIndexed(source.stops, key = { _, stop -> stop.id }) { index, stop ->
                 SceneCheckRow(stop.scene, stop.id in ids, "move_pick_${stop.id}",
                     onCheck = { page.ids = if (it) ids + stop.id else ids - stop.id },
-                    detail = "${stop.statusLabel} · ${stop.minutes} 分", number = index + 1)
+                    detail = "${stop.statusLabel} · ${stop.minutes} 分钟", number = index + 1)
             }
         }
         return
     }
 
+    val picked = candidates.filter { it.id in page.ids }
+    val ids = picked.mapTo(linkedSetOf()) { it.id }
     val now = rememberNow()
     val places = picked.mapTo(hashSetOf()) { it.scene.id }
     fun blocked(day: JournalDay): String? = when {
@@ -112,7 +127,7 @@ internal fun ReschedulePage(book: Book, journal: Journal, page: Page.Reschedule)
     val target = (trip.days + extra).find { it.id == page.target && it.id != source.id && blocked(it) == null }
     val ready = hasSettledOn(page.choosingDate to page.target)
     PlanningForm(footer = {
-        InkButton(if (target == null) "请选择新日期" else "确认移至 ${target.date}", {
+        PlanButton(if (target == null) "请选择新日期" else "确认移至 ${target.date}", {
             if (target != null && ready) book.moveSelected(page, source, ids, target, addDay = target == extra)
         }, Modifier.fillMaxWidth().testTag("move_confirm"), enabled = target != null && ids.isNotEmpty() && ids == page.ids,
             icon = Icons.Rounded.EventRepeat)
@@ -134,7 +149,7 @@ internal fun ReschedulePage(book: Book, journal: Journal, page: Page.Reschedule)
 }
 
 /** Validate again under JournalStore's write lock. A new navigation session or edit cancels the entire move. */
-private fun Book.moveSelected(page: Page.Reschedule, source: JournalDay, ids: Set<String>, target: JournalDay, addDay: Boolean) {
+private fun Book.moveSelected(page: Page.ManageStops, source: JournalDay, ids: Set<String>, target: JournalDay, addDay: Boolean) {
     var moved = false
     commit({ current ->
         val trip = current.journey(source.id) ?: return@commit current

@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import cn.anitabi.navigator.core.model.Anime
 import cn.anitabi.navigator.core.model.GeoPoint
@@ -109,7 +110,7 @@ class SearchPointImageInstrumentedTest {
             it.plan == "h160" && it.sensitiveHeadersAbsent })
         compose.onNodeWithContentDescription(RETRY).assertDoesNotExist()
         compose.onNodeWithTag(TestTags.thumb(SCOPED_POINT_ID), useUnmergedTree = true)
-            .assertWidthIsEqualTo(Size.thumb).assertHeightIsEqualTo(Size.thumb)
+            .assertWidthIsEqualTo(92.dp).assertHeightIsEqualTo(Size.thumb)
         compose.onNodeWithContentDescription(PointCopy.ADD).assertIsOn()
         compose.runOnIdle {
             assertEquals("Image retry must not toggle the row's add action", 1, toggles)

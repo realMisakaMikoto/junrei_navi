@@ -6,7 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -145,7 +147,8 @@ internal fun BookOverlay(book: Book, onHome: Boolean = true) {
                             val form = open is Page.Suggest || open is Page.Favorites || open is Page.NewTrip || open is Page.DaySetup
                             val heading = if (form && open === page) Modifier.formTitleFocus() else Modifier
                             if (book.inJournal && open !is Page.Adjust) {
-                                JournalHeader(open.label, book, modifier = heading)
+                                val title = if (open is Page.ManageStops && open.choosingDate) "选择新日期" else open.label
+                                JournalHeader(title, book, modifier = heading)
                             } else {
                                 SheetHeader(open.label, heading, closeLabel = "返回", onClose = book::back,
                                     actions = { if (pages.stack.size > 1) TextAction("收起", book::close) })
@@ -188,7 +191,7 @@ private fun BookBody(book: Book, page: Page, journal: Journal, onHome: Boolean) 
         is Page.DaySetup -> DaySetupPage(book, journal, page)
         is Page.Pin -> PinPage(book, journal, page)
         is Page.Stop -> StopPage(book, journal, page)
-        is Page.Reschedule -> ReschedulePage(book, journal, page)
+        is Page.ManageStops -> ManageStopsPage(book, journal, page)
         is Page.View -> ScenePage(book, journal, page)
         is Page.History -> HistoryPage(book, journal, page)
         is Page.Write -> WritePage(book, journal, page)
@@ -223,8 +226,8 @@ internal fun BookFeedbackRow(book: Book) {
 }
 
 @Composable
-internal fun BookList(content: LazyListScope.() -> Unit) {
-    LazyColumn(Modifier.fillMaxSize().testTag("journal_list"), contentPadding = PaddingValues(bottom = Space.xl), content = content)
+internal fun BookList(state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) {
+    LazyColumn(Modifier.fillMaxSize().testTag("journal_list"), state, contentPadding = PaddingValues(bottom = Space.xl), content = content)
 }
 
 @Composable

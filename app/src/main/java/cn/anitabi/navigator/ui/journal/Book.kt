@@ -89,7 +89,7 @@ internal sealed class Page(val label: String) {
         Placement.STOP -> "添加自选地点"
     })
     class Stop(val day: String, val id: String) : Page("调整停靠")
-    class Reschedule(val dayId: String) : Page("批量改期") {
+    class ManageStops(val dayId: String) : Page("多选地点") {
         val newDayId = newId()
         var ids by mutableStateOf(emptySet<String>())
         var choosingDate by mutableStateOf(false)
@@ -204,7 +204,7 @@ internal class Book(
     fun back() {
         pages.feedback = null
         pages.message = null
-        val reschedule = active as? Page.Reschedule
+        val reschedule = active as? Page.ManageStops
         if (reschedule?.choosingDate == true) {
             reschedule.choosingDate = false
             reschedule.target = null

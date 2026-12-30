@@ -25,7 +25,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import cn.anitabi.navigator.data.journal.asScene
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
@@ -111,9 +110,8 @@ internal fun HomeMap(
                     cameraCommand = d.cameraCommand,
                     onVisibleIdsChanged = actions.onVisibleIds,
                     onPointClick = { id ->
-                        val site = extra[id] ?: d.pointsById[id]?.let { point ->
-                            d.data.snapshot?.subjects?.find { it.id == point.subjectId }?.let { point.asScene(it) }
-                        }
+                        // Only the journal knows about offline and personal points missing from discovery.
+                        val site = extra[id]
                         if (site != null && book != null) book.open(Page.View(site))
                         else actions.onPoint(id, true)
                     },

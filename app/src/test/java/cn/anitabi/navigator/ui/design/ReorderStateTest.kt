@@ -182,6 +182,21 @@ class ReorderStateTest {
     }
 
     @Test
+    fun aQuickDragStopsAtTheLastPlaceEvenBeforeTheNextLayout() {
+        val rows = rows(15, window = 450f, allowed = 1..7)
+        rows.state.lift("b")
+        repeat(15) { rows.state.drag("b", 110f) }
+        rows.layOut()
+        assertEquals(7, rows.order.indexOf("b"))
+        assertEquals(350f, rows.scrolled, .01f)
+        // The lift started 100 px below the top. Go beyond it to test the other limit too.
+        repeat(17) { rows.state.drag("b", -110f) }
+        rows.layOut()
+        assertEquals(1, rows.order.indexOf("b"))
+        assertEquals(100f, rows.scrolled, .01f)
+    }
+
+    @Test
     fun aRowLiftedAtTheEdgeDoesNotRunAway() {
         val rows = rows(12, window = 400f)
         rows.state.lift("d")

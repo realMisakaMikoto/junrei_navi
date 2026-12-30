@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -113,6 +114,7 @@ private fun CapsuleButton(
     border: BorderStroke?,
     compact: Boolean = false,
     checked: Boolean? = null,
+    shape: Shape = Shapes.pill,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -129,9 +131,9 @@ private fun CapsuleButton(
         modifier = modifier
             .pressScale(interaction)
             .defaultMinSize(minWidth = Size.touch, minHeight = if (compact) Size.touch else Size.button)
-            .clip(Shapes.pill)
+            .clip(shape)
             .background(fill)
-            .then(if (edge != null) Modifier.border(edge, Shapes.pill) else Modifier)
+            .then(if (edge != null) Modifier.border(edge, shape) else Modifier)
             .then(input)
             .padding(horizontal = if (compact) 10.dp else Space.l, vertical = if (compact) Space.s else Space.m),
         horizontalArrangement = Arrangement.Center,
@@ -145,6 +147,27 @@ private fun CapsuleButton(
             fontSize = if (compact) 17.sp else 18.sp, fontWeight = FontWeight.SemiBold,
         ))
     }
+}
+
+/** Keep the committed date, selection and next action in the same family of blues. */
+internal val AppColors.planInk get() = if (isDark) Color(0xFF88C7FF) else Color(0xFF095B9E)
+internal val AppColors.planFill get() = if (isDark) Color(0xFF206FAF) else Color(0xFF1168B7)
+internal val AppColors.planTint get() = if (isDark) Color(0xFF1E364C) else Color(0xFFE0EFFF)
+internal val AppColors.removalInk get() = if (isDark) Color(0xFFFF9A98) else Color(0xFFAA2637)
+
+@Composable
+internal fun PlanButton(
+    text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+    icon: ImageVector? = null, secondary: Boolean = false,
+) {
+    val c = LocalAppColors.current
+    val paint = when {
+        !enabled -> c.capsule(false)
+        secondary -> FillAndInk(c.planTint, c.planInk)
+        else -> FillAndInk(c.planFill, Color.White)
+    }
+    CapsuleButton(text, onClick, modifier, enabled, icon, paint.fill, paint.ink, border = null,
+        compact = secondary, shape = Shapes.row)
 }
 
 /** A compact secondary control. An explicit [color] keeps the backdrop of a picture or warning. */

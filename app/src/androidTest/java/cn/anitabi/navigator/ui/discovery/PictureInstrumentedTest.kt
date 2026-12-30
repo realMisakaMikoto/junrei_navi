@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -35,6 +37,13 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.anitabi.navigator.ui.copy.ImageCopy
+import cn.anitabi.navigator.ui.home.HomeFixture
+import cn.anitabi.navigator.ui.home.HomeNearby
+import cn.anitabi.navigator.ui.home.areaWorks
+import cn.anitabi.navigator.ui.home.layers.MapWorks
+import cn.anitabi.navigator.ui.home.layers.PhotoStrip
+import cn.anitabi.navigator.ui.home.layers.Screenshot
+import cn.anitabi.navigator.ui.home.layers.areaPhotos
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -105,6 +114,44 @@ class PictureInstrumentedTest {
     fun restoreLoader() {
         SingletonImageLoader.setUnsafe(previous)
         loader.shutdown()
+    }
+
+    @Test
+    fun mapCountsIncludeEverySpotButOnlyDistinctFramesOpenFromTheGallery() {
+        val spots = HomeFixture.points.take(3).mapIndexed { index, point ->
+            point.copy(imageUrl = if (index == 2) null else url(1))
+        }
+        val outside = HomeFixture.points.last().copy(imageUrl = url(2))
+        val state = HomeFixture.fixture().copy(
+            pointsById = (spots + outside).associateBy { it.id }, viewportSnapshot = null,
+            lastAreaIds = spots.mapTo(linkedSetOf()) { it.id },
+        )
+        val nearby = HomeNearby.Found(listOf(DiscoveryNearbyEntry(outside.id, 12.0)))
+        val frames = areaPhotos(state, nearby)
+        assertEquals(listOf(spots.first()), frames)
+        assertEquals(listOf(outside), areaPhotos(state.copy(lastAreaIds = emptySet()), nearby))
+        val subjects = HomeFixture.subjects.associateBy { it.id }
+        val works = areaWorks(state.areaIds, state.pointsById, subjects)
+        var subject: Long? = null
+        var opened: String? = null
+        var zoomed = false
+        compose.setContent {
+            AnitabiTheme {
+                Column {
+                    MapWorks(works, covers = false, open = { subject = it })
+                    PhotoStrip(frames, subjects, open = { id, _ -> opened = id })
+                    Screenshot(url(1), "放大镜头", Modifier.testTag("hero"), caption = "EP02 01:30") { zoomed = true }
+                }
+            }
+        }
+        compose.onNodeWithTag("map_work_101").assertTextContains("3").performClick()
+        compose.onNodeWithTag("area_photo_${spots.first().id}").assertTextContains("EP01").performClick()
+        compose.onNodeWithTag("hero").assertTextContains("EP02 01:30").performClick()
+        compose.runOnIdle {
+            assertEquals(101L, subject)
+            assertEquals(spots.first().id, opened)
+            assertTrue(zoomed)
+        }
     }
 
     @Test

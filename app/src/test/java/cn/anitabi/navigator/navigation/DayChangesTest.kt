@@ -47,6 +47,17 @@ class DayChangesTest {
 
     @After fun reset() = NavigationRuntime.set(NavigationRuntimeState())
 
+    @Test fun directDragLeavesTheCurrentTargetAndReturnStationLocked() {
+        val edit = DayChange(listOf("ride", "a", "later", "b", "skip", "c", "station"),
+            skip = setOf("skip"), move = mapOf("later" to "tomorrow"))
+        val fixed = setOf("ride", "station")
+        assertEquals(listOf("a", "b", "c"), edit.movable(fixed))
+        val changed = edit.reorder(2, 0, fixed)
+        assertEquals(edit.copy(ordered = listOf("ride", "c", "later", "a", "skip", "b", "station")), changed)
+        assertEquals(edit, changed.reorder(0, 2, fixed))
+        assertEquals(edit, edit.reorder(0, 3, fixed))
+    }
+
     @Test fun yesterdayAndExpiredPreviewsCannotReceiveMoves() = runTest {
         val yesterday = journal.editDay(later) { it.copy(date = "2026-12-27") }
         assertTrue(runCatching { planChange(walking, yesterday, choice, planner, now) }.isFailure)
