@@ -34,7 +34,7 @@
       <a class="button" href="{{=link.download}}">{{hero.download}}</a>
       <a class="text-link" href="{{=link.source}}">{{hero.source}}</a>
     </p>
-    <p class="note">{{hero.note}}</p>
+    <p class="note">{{hero.note}} <a class="journal-link" href="#journal">{{hero.journal}} <span aria-hidden="true">↓</span></a></p>
   </div>
   <p class="credit">{{hero.caption}}<span> © Mapbox © OpenStreetMap</span></p>
 </header>
@@ -65,6 +65,7 @@
       <div class="words">
         <h2>{{find.title}}</h2>
         <p>{{find.text}}</p>
+        <p>{{find.tabs}}</p>
       </div>
       <figure class="band">
         <picture>
@@ -81,9 +82,10 @@
         <h2>{{pick.title}}</h2>
         <p>{{pick.text}}</p>
         <p>{{pick.more}}</p>
+        <p>{{pick.add}}</p>
       </div>
       <div class="phones">
-        <img class="phone" src="images/place.webp" width="780" height="1690" loading="lazy" alt="地图上的机位和对应的动画画面">
+        <img class="phone" src="images/place.webp" width="780" height="1570" loading="lazy" alt="片濑江之岛站的镜头详情，可收藏、加入行程、记一笔或对照拍摄">
         <img class="phone phone-low" src="images/choose.webp" width="780" height="1690" loading="lazy" alt="作品中的片区、地点和镜头选择">
       </div>
     </section>
@@ -113,16 +115,33 @@
         <img class="phone" src="images/guidance.webp" width="780" height="1690" loading="lazy" alt="导航中的行进方向与下一站">
       </div>
     </section>
+
+    <section class="stop stop-journal" id="journal">
+      <span class="stop-no" aria-hidden="true">5</span>
+      <div class="words">
+        <h2>{{journal.title}}</h2>
+        <p>{{journal.write}}</p>
+        <p>{{journal.camera}}</p>
+        <p>{{journal.album}}</p>
+        <p>{{journal.progress}}</p>
+        <p class="credit">{{journal.caption}}</p>
+      </div>
+      <div class="phones">
+        <img class="phone" src="images/journal.webp" width="780" height="1530" loading="lazy" alt="手帳首页的日落照片、最新手记和四个快捷入口，底栏为地图、收藏、行程、手帳">
+        <img class="phone phone-low" src="images/album.webp" width="780" height="1456" loading="lazy" alt="巡礼相册的「旅途随拍」，按记录时间排列的六张江之岛照片">
+      </div>
+    </section>
   </div>
 
   <section class="facts">
     <h2>{{facts.title}}</h2>
     <dl>
       <div><dt>{{facts.cost.name}}</dt><dd>{{facts.cost.text}}</dd></div>
+      <div><dt>{{facts.route.name}}</dt><dd>{{facts.route.text}}</dd></div>
       <div><dt>{{facts.offline.name}}</dt><dd>{{facts.offline.text}}</dd></div>
-      <div><dt>{{facts.privacy.name}}</dt><dd>{{facts.privacy.text}} {{facts.privacy.search}} <a href="{{=link.privacy}}">{{facts.privacy.link}}</a></dd></div>
+      <div><dt>{{facts.privacy.name}}</dt><dd>{{facts.privacy.text}} {{facts.privacy.baidu}} {{facts.privacy.search}} <a href="{{=link.privacy}}">{{facts.privacy.link}}</a></dd></div>
       <div><dt>{{facts.places.name}}</dt><dd>{{facts.places.text}} <a href="{{=link.places}}">{{facts.places.link}}</a></dd></div>
-      <div><dt>{{facts.own.name}}</dt><dd>{{facts.own.text}} <a href="{{=link.selfhost}}">{{facts.own.link}}</a></dd></div>
+      <div><dt>{{facts.own.name}}</dt><dd>{{facts.own.text}} {{facts.own.scope}} <a href="{{=link.selfhost}}">{{facts.own.link}}</a></dd></div>
       <div><dt>{{facts.update.name}}</dt><dd>{{facts.update.text}}<br><a href="{{=link.release}}">{{release.notes}}</a> · <a href="{{=link.download}}.sha256">{{facts.update.checksum}}</a></dd></div>
     </dl>
   </section>
