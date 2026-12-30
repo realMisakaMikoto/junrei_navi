@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { Readable } from 'node:stream';
 import { render, replaceValue, readBody, releasePage } from './site.mjs';
@@ -91,6 +91,24 @@ test('the page renders both download links, checksum and every local image', asy
   }
 });
 
+test('each app screenshot links to the same full image and no unused pictures ship', async () => {
+  const html = await releasePage();
+  const images = [...html.matchAll(/<(?:source|img)\b[^>]*\bsrc(?:set)?="images\/([^"?]+\.webp)\?v=[a-f0-9]{12}"/g)]
+    .map(match => match[1]);
+  assert.deepEqual(new Set(images), new Set(await readdir(new URL('src/images/', import.meta.url))));
+  const phones = [...html.matchAll(/<a class="phone(?: phone-low)?" href="([^"]+)">\s*<img src="([^"]+)"[^>]*alt="([^"]+)"[^>]*>\s*<\/a>/g)];
+  for (const [, full, src] of phones) assert.equal(full, src);
+  const linked = phones.map(match => match[1].split('?')[0]);
+  for (const name of ['choose', 'place', 'order', 'trip', 'create', 'draft', 'day', 'batch',
+    'route', 'guidance', 'journal', 'album']) {
+    assert.ok(linked.includes('images/' + name + '.webp'), name);
+  }
+  const preview = html.match(/property="og:image" content="([^"]+)"/)?.[1];
+  const hero = html.match(/<picture class="hero-map">[\s\S]*?<img src="([^?]+)\?/);
+  assert.ok(hero);
+  assert.equal(preview, 'https://afunnypersonlol0.site/junrei_navi/' + hero[1]);
+});
+
 test('the day planning link covers collection, sorting, rescheduling and deletion', async () => {
   const html = await releasePage();
   assert.equal(html.match(/id="day-plan"/g)?.length, 1);
@@ -113,7 +131,7 @@ test('the journal link reaches the new stop and its words can be edited independ
   const stop = html.match(/<section\b[^>]*id="journal"[^>]*>[\s\S]*?<\/section>/)?.[0];
   for (const name of ['journal', 'album']) assert.ok(stop?.includes('images/' + name + '.webp?v='));
   for (const key of ['hero.journal', 'hero.plan', 'find.tabs', 'pick.add', 'plan.move', 'plan.delete',
-    'day.tip', 'facts.route.name', 'facts.route.text',
+    'gallery.note', 'gallery.order', 'go.plan', 'facts.route.name', 'facts.route.text',
     'facts.privacy.baidu', 'facts.own.scope',
     ...Object.keys(content).filter(key => key.startsWith('journal.'))]) {
     assert.ok(editable.includes('data-edit="' + key + '"'), key);
@@ -128,7 +146,7 @@ test('published styles and screenshots follow their contents even with a warm ca
   const assets = [...html.matchAll(/\b(?:href|src|srcset)="((?:style\.css|sock\.svg|images\/[^"?]+\.webp))([^"]*)"/g)];
   assert.ok(assets.some(([, path]) => path === 'style.css'));
   assert.ok(assets.some(([, path]) => path === 'images/route.webp'));
-  assert.ok(assets.some(([, path]) => path === 'images/timeline.webp'));
+  assert.ok(assets.some(([, path]) => path === 'images/guidance.webp'));
   for (const [, path, suffix] of assets) {
     const bytes = await readFile(new URL('src/' + path, import.meta.url));
     assert.equal(suffix, '?v=' + createHash('sha256').update(bytes).digest('hex').slice(0, 12), path);
