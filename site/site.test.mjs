@@ -95,7 +95,8 @@ test('each app screenshot links to the same full image and no unused pictures sh
   const html = await releasePage();
   const images = [...html.matchAll(/<(?:source|img)\b[^>]*\bsrc(?:set)?="images\/([^"?]+\.webp)\?v=[a-f0-9]{12}"/g)]
     .map(match => match[1]);
-  assert.deepEqual(new Set(images), new Set(await readdir(new URL('src/images/', import.meta.url))));
+  const posters = [...html.matchAll(/\bposter="images\/([^"?]+\.webp)\?v=[a-f0-9]{12}"/g)].map(match => match[1]);
+  assert.deepEqual(new Set([...images, ...posters]), new Set(await readdir(new URL('src/images/', import.meta.url))));
   const phones = [...html.matchAll(/<a class="phone(?: phone-low)?" href="([^"]+)">\s*<img src="([^"]+)"[^>]*alt="([^"]+)"[^>]*>\s*<\/a>/g)];
   for (const [, full, src] of phones) assert.equal(full, src);
   const linked = phones.map(match => match[1].split('?')[0]);
@@ -107,6 +108,35 @@ test('each app screenshot links to the same full image and no unused pictures sh
   const hero = html.match(/<picture class="hero-map">[\s\S]*?<img src="([^?]+)\?/);
   assert.ok(hero);
   assert.equal(preview, 'https://afunnypersonlol0.site/junrei_navi/' + hero[1]);
+});
+
+test('the hero links to the full horizontal film for inline viewing without a download link', async () => {
+  const html = await releasePage();
+  const section = html.match(/<section id="film"[\s\S]*?<\/section>/)?.[0];
+  assert.ok(section && html.split('id="film"').length === 2);
+  assert.match(html, /<header\b[\s\S]*?href="#film"[\s\S]*?0:54[\s\S]*?<\/header>/);
+  const video = section.match(/<video\b[^>]*>/)?.[0];
+  assert.equal(html.match(/<video\b/g)?.length, 1);
+  for (const word of ['width="1920"', 'height="1080"', 'controls', 'playsinline', 'preload="none"']) {
+    assert.ok(video.includes(word), word);
+  }
+  assert.doesNotMatch(video, /autoplay|muted|loop/);
+  assert.match(video, /poster="images\/film\.webp\?v=[a-f0-9]{12}"/);
+  assert.match(section, /kind="captions" src="film-zh\.vtt\?v=[a-f0-9]{12}"/);
+  const cues = await read('src/film-zh.vtt');
+  assert.match(cues, /^WEBVTT/);
+  assert.match(cues, /两次短振/);
+  assert.match(cues, /三次长振/);
+  const lines = (await read('src/films.sha256')).trim().split(/\r?\n/);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^[a-f0-9]{64}  junrei-54-[a-f0-9]{12}\.mp4$/);
+  const [hash, name] = lines[0].split('  ');
+  assert.equal(name, 'junrei-54-' + hash.slice(0, 12) + '.mp4');
+  assert.ok(video.includes('src="https://afunnypersonlol0.site/junrei_navi/films/' + name + '"'));
+  assert.match(video, /controlslist="nodownload"/);
+  assert.doesNotMatch(html, /href="[^"]*\.mp4|junrei-54-4k-/i);
+  assert.doesNotMatch(section, /<a\b[^>]*\sdownload\b|下载/);
+  assert.ok(section.includes('SHELTER') && section.includes('openstreetmap.org/copyright'));
 });
 
 test('the day planning link covers collection, sorting, rescheduling and deletion', async () => {
@@ -143,7 +173,7 @@ test('the journal link reaches the new stop and its words can be edited independ
 test('published styles and screenshots follow their contents even with a warm cache', async () => {
   const html = await releasePage();
   const style = await read('src/style.css');
-  const assets = [...html.matchAll(/\b(?:href|src|srcset)="((?:style\.css|sock\.svg|images\/[^"?]+\.webp))([^"]*)"/g)];
+  const assets = [...html.matchAll(/\b(?:href|src|srcset|poster)="((?:style\.css|sock\.svg|film-zh\.vtt|images\/[^"?]+\.webp))([^"]*)"/g)];
   assert.ok(assets.some(([, path]) => path === 'style.css'));
   assert.ok(assets.some(([, path]) => path === 'images/route.webp'));
   assert.ok(assets.some(([, path]) => path === 'images/guidance.webp'));

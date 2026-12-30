@@ -79,9 +79,48 @@ h1 { font-size: clamp(3.5rem, 7.4vw, 7rem); line-height: 1.1; }
 .note { margin-top: 1.2em; font-size: .9375rem; }
 .shortcuts { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: .6em; font-size: .95rem; }
 #day-plan { scroll-margin-top: 2rem; }
+.film-link {
+  display: inline-flex; align-items: center; gap: 9px; padding: .75em 1.3em;
+  color: var(--ink); background: var(--paper); border: 1px solid var(--ink);
+  font-weight: 500; line-height: 1.5; text-decoration: none; border-radius: 99px;
+}
+.film-link .length { font-size: .875rem; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+.film-link:focus-visible { border-radius: 99px; }
+@media (hover: hover) { .film-link:hover { background: var(--park); } }
 .hero > .credit {
   position: absolute; right: 16px; bottom: 16px; padding: .3em .9em;
   border-radius: 99px; background: var(--paper); box-shadow: var(--shadow);
+}
+
+/* An inline screening between the map and the app walkthrough. */
+#film { padding: clamp(44px, 6vw, 86px) var(--edge); }
+.film-inner { max-width: 1080px; margin-inline: auto; }
+#film h2, #film-route { text-align: center; }
+#film-route { margin: 12px auto 28px; color: var(--ink-soft); text-wrap: pretty; }
+#film video {
+  display: block; width: 100%; height: auto; aspect-ratio: 16/9; background: #10141a;
+  border-radius: 20px; box-shadow: var(--shadow); scroll-margin: 18px;
+}
+#film video:focus-visible, .film-meta summary:focus-visible { outline: 3px solid var(--keikyu); outline-offset: 4px; }
+.film-meta { max-width: 48em; margin-top: 18px; font-size: .9375rem; }
+.film-meta summary { width: fit-content; cursor: pointer; }
+.film-meta p { margin-top: .6em; color: var(--ink-soft); font-size: .875rem; }
+@media (min-width: 761px) { .film-inner { width: min(100%, max(610px, 120svh)); } }
+@media (max-width: 760px) {
+  #film { padding-block: 44px 8px; }
+  #film h2, #film-route { text-align: left; }
+  #film-route { margin: 10px 0 18px; font-size: 1rem; }
+  #film video { border-radius: 12px; }
+  .film-meta { font-size: .86rem; }
+  .hero .film-link { padding: .72em 1.1em; gap: 6px; font-size: .98rem; }
+}
+@media (max-height: 590px) and (orientation: landscape) {
+  .film-inner { width: min(100%, 166svh); }
+}
+@media (max-width: 510px) {
+  .hero .shortcuts { font-size: .875rem; column-gap: 12px; }
+  .hero .actions { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }
+  .hero .actions a { width: 100%; text-align: center; justify-content: center; }
 }
 
 /* Three moments in the same outing, close to the download button. */
