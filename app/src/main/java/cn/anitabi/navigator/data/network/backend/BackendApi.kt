@@ -41,6 +41,7 @@ class BackendApi(
     private val monotonicMillis: () -> Long = { System.nanoTime() / 1_000_000L },
     private val sleeper: suspend (Long) -> Unit = { delay(it) },
     private val declaresProvider: Boolean = false,
+    private val timing: ((String, Long, Boolean) -> Unit)? = null,
 ) : RoutesApi {
     private val postMutex = Mutex()
 
@@ -257,14 +258,25 @@ class BackendApi(
             .build()
         return postMutex.withLock {
             // Taken when it is this request's turn, so that those who waited go on with a renewed one.
-            val token = tokenProvider.idToken()
+            val token = timed("identity") { tokenProvider.idToken() }
             try {
                 send(request, token, deserializer, asked)
             } catch (refused: ApiException.Unauthenticated) {
                 // The server looks at the token before it counts anything, so nothing is counted twice.
-                val renewed = tokenProvider.tokenAfter(token) ?: throw refused
+                val renewed = timed("renewal") { tokenProvider.tokenAfter(token) } ?: throw refused
                 send(request, renewed, deserializer, asked)
             }
+        }
+    }
+
+    private suspend fun <T> timed(stage: String, action: suspend () -> T): T {
+        val observe = timing ?: return action()
+        val start = monotonicMillis()
+        var ok = false
+        try {
+            return action().also { ok = true }
+        } finally {
+            observe(stage, monotonicMillis() - start, ok)
         }
     }
 
@@ -323,11 +335,13 @@ class BackendApi(
         request: Request,
         deserializer: DeserializationStrategy<ResponseBody>,
         asked: MapProvider?,
-    ): ResponseBody = httpClient.execute(
-        request = request,
-        deserializer = deserializer,
-        errorMapper = { status, body, retryAfter -> json.backendError(status, body, retryAfter, asked) },
-    )
+    ): ResponseBody = timed("server") {
+        httpClient.execute(
+            request = request,
+            deserializer = deserializer,
+            errorMapper = { status, body, retryAfter -> json.backendError(status, body, retryAfter, asked) },
+        )
+    }
 
     companion object {
         internal const val PRODUCTION_BASE_URL = "https://api.anitabi.afunnypersonlol0.site"

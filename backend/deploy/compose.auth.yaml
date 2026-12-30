@@ -1,0 +1,42 @@
+name: junrei-sessions
+services:
+  upstream:
+    image: anitabi-upstreams:3.2.31-8599e41b
+    restart: unless-stopped
+    read_only: true
+    mem_limit: 40m
+    ports:
+      - "127.0.0.1:8791:8787"
+    networks:
+      default: {}
+      restricted:
+        ipv4_address: 10.253.62.2
+    volumes:
+      - ./session-proxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+  sessions:
+    image: anitabi-api:v3-a0281b5
+    command: ["node", "sessions/auth/standalone.js"]
+    restart: unless-stopped
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 112m
+    networks:
+      restricted:
+        ipv4_address: 10.253.62.3
+    extra_hosts:
+      - identitytoolkit.googleapis.com:10.253.62.2
+      - securetoken.googleapis.com:10.253.62.2
+      - www.googleapis.com:10.253.62.2
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:8787/v3/auth/anonymous',{headers:{'X-Forwarded-Proto':'https'}}).then(r=>process.exit(r.ok?0:1))"]
+    volumes:
+      - ./sessions:/app/sessions:ro
+      - ./secrets:/run/secrets:ro
+networks:
+  restricted:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.253.62.0/29
