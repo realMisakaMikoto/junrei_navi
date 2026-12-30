@@ -7,7 +7,6 @@
   "hero.download": "下载 Android 版",
   "hero.source": "在 GitHub 上看源码",
   "hero.note": "免费无广告 · Android 8.0 及以上",
-  "hero.film": "播放宣传片",
   "hero.journal": "看看手帳",
   "hero.version": "v0.6.9",
   "hero.plan": "学会按天安排",
@@ -20,6 +19,7 @@
 
   "film.title": "从下北泽到八景桥",
   "film.route": "跟着《孤独摇滚！》走三站。看换乘提醒，对照动画拍照，把照片和心情一起存进手帳。",
+  "film.play": "播放巡礼手帳宣传片，54 秒",
   "film.label": "巡礼手帳横版宣传片，54 秒，无旁白",
   "film.unavailable": "请使用支持 HTML5 视频的浏览器观看。",
   "film.detail": "影片说明与来源",

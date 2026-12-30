@@ -110,11 +110,14 @@ test('each app screenshot links to the same full image and no unused pictures sh
   assert.equal(preview, 'https://afunnypersonlol0.site/junrei_navi/' + hero[1]);
 });
 
-test('the hero links to the full horizontal film for inline viewing without a download link', async () => {
+test('the hero contains the full horizontal film for inline viewing without a download link', async () => {
   const html = await releasePage();
   const section = html.match(/<section id="film"[\s\S]*?<\/section>/)?.[0];
   assert.ok(section && html.split('id="film"').length === 2);
-  assert.match(html, /<header\b[\s\S]*?href="#film"[\s\S]*?0:54[\s\S]*?<\/header>/);
+  const header = html.match(/<header\b[\s\S]*?<\/header>/)?.[0];
+  assert.ok(header.includes(section) && section.includes('0:54'));
+  assert.match(section, /<button class="film-play"[^>]*aria-controls="journey"/);
+  assert.doesNotMatch(html, /href="#film"|film-link/);
   const video = section.match(/<video\b[^>]*>/)?.[0];
   assert.equal(html.match(/<video\b/g)?.length, 1);
   for (const word of ['width="1920"', 'height="1080"', 'controls', 'playsinline', 'preload="none"']) {
