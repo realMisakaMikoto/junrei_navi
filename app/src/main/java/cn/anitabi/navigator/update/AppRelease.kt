@@ -25,6 +25,8 @@ data class AppRelease(val version: AppVersion, val apkUrl: String, val sizeBytes
 /** Where releases live and what they must look like. `docs/APP_UPDATE.md` and the release checklist repeat these rules. */
 internal object ReleaseRules {
     private const val REPOSITORY = "realMisakaMikoto/junrei_navi"
+    const val MIRROR = "https://afunnypersonlol0.site/junrei_navi/updates/"
+    fun mirrorUrl(version: AppVersion) = MIRROR + apkName(version)
     const val LATEST_URL = "https://api.github.com/repos/$REPOSITORY/releases/latest"
     const val MIN_APK_BYTES = 1L shl 20
     const val MAX_APK_BYTES = 200L shl 20

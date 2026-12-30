@@ -77,7 +77,7 @@ object UpdateCopy {
     const val CHECK = "检查更新"
     const val CHECKING = "正在检查"
     const val LATEST = "已是最新"
-    const val CHECK_FAILED = "没能连上 GitHub"
+    const val CHECK_FAILED = "更新检查失败，点按重试"
     const val DOWNLOAD_FAILED = "没下完，点按继续"
     const val BROKEN_DOWNLOAD = "文件不完整，点按重下"
     const val NOT_INSTALLABLE = "安装包不能覆盖当前应用"
@@ -86,6 +86,15 @@ object UpdateCopy {
 
     fun available(release: String, megabytes: Long) = "$release 可下载 · $megabytes MB"
     fun downloading(percent: Int) = "正在下载 $percent%"
+    fun transfer(percent: Int, bytes: Long, speed: Long): String {
+        fun size(value: Long) = when {
+            value < 1000L -> "$value B"
+            value < 1_000_000L -> "${value / 1000} KB"
+            else -> "${value / 1_000_000}.${value / 100_000 % 10} MB"
+        }
+        val progress = if (percent == 0) "已下载 ${size(bytes)}" else "$percent% · ${size(bytes)}"
+        return if (speed > 0) "$progress · ${size(speed)}/s" else progress
+    }
     fun ready(release: String) = "$release 可以安装"
 }
 

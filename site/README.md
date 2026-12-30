@@ -41,6 +41,12 @@
 
 ## 服务器
 
+官网的 `/junrei_navi/updates/` 映射到 `/srv/junrei/updates/`，网页发布与回滚不会清理这里的安装包。发布新版时确认镜像已同步，再修改 README、网页文件名和下载链接。旧版用户可从网页直接覆盖安装。
+
+主机使用 Python 3.11 以上和 curl。将 `deploy/sync-release.py` 安装到 `/srv/junrei/`，将两个 `junrei-updates.*` 单元安装到 `/etc/systemd/system/`。脚本和单元由 root 持有。创建无登录权限的系统用户 `junrei-updates`，让它拥有更新目录和其中的 `.staging` 暂存目录（0700）。执行 `systemctl daemon-reload` 后用 `systemctl start junrei-updates.service` 首次同步，确认清单无误再执行 `systemctl enable --now junrei-updates.timer` 和 `./publish.ps1 -Setup`。
+
+定时任务每 10 分钟拉取正式版。先验证文件再原子切换清单，拒绝降版和同版本改包。失败时保留上次清单，用 `journalctl -u junrei-updates.service` 排查。历史 APK 不自动删除，需监控剩余磁盘。用 `python -B -m unittest discover -s site/deploy` 测试发布失败时的行为。
+
 页面单独放在 `/srv/junrei`，不和主页的发布混在一起。主页的 `selfpage.conf` 里有一行 `include /etc/nginx/snippets/junrei.conf;`，重装主页的 nginx 配置会把它去掉，这时运行一次 `.\publish.ps1 -Setup`。
 
 标题字体是 [LXGW Marker Gothic](https://github.com/lxgw/LxgwMarkerGothic)，SIL OFL 1.1 许可证。

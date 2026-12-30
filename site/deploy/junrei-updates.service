@@ -1,0 +1,14 @@
+[Unit]
+Description=Verify and mirror the published Junrei APK
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=junrei-updates
+ExecStart=/usr/bin/python3 /srv/junrei/sync-release.py
+ProtectSystem=strict
+ReadWritePaths=/srv/junrei/updates
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+TimeoutStartSec=540

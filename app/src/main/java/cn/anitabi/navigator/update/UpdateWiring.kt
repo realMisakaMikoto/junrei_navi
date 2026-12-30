@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import androidx.core.content.FileProvider
+import androidx.core.content.edit
 import cn.anitabi.navigator.BuildConfig
 import cn.anitabi.navigator.createAppUserAgentInterceptor
 import java.io.File
@@ -28,19 +29,37 @@ private const val READ_TIMEOUT_SECONDS = 30L
 private val GITHUB_HOSTS = setOf("api.github.com", "github.com")
 private const val GITHUB_ASSET_HOST_SUFFIX = ".githubusercontent.com"
 
-/** The updater the app uses: GitHub over HTTPS only, downloads in the app's private cache. */
+/** The updater the app uses: two HTTPS origins, downloads in the app's private cache. */
 internal fun createAppUpdater(context: Context): AppUpdater {
     val appContext = context.applicationContext
-    val client = OkHttpClient.Builder()
+    val base = OkHttpClient.Builder()
         .addInterceptor(createAppUserAgentInterceptor())
-        .addNetworkInterceptor(GitHubOnly)
         .followSslRedirects(false)
         .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
+    val client = base.newBuilder().addNetworkInterceptor(GitHubOnly).build()
+    val site = base.newBuilder()
+        .followRedirects(false)
+        .addInterceptor { chain ->
+            if (!chain.request().url.toString().startsWith(ReleaseRules.MIRROR)) throw IOException("Unexpected mirror URL")
+            chain.proceed(chain.request())
+        }.build()
+    fun metadata(client: OkHttpClient) = client.newBuilder().callTimeout(6, TimeUnit.SECONDS).build()
+    val preferences = appContext.getSharedPreferences("update_line", Context.MODE_PRIVATE)
     return AppUpdater(
-        source = GitHubReleaseSource(client),
-        downloader = UpdateDownloader(client, File(appContext.cacheDir, UPDATE_DIRECTORY)),
+        source = DualSource(
+            CachedSource(GitHubReleaseSource(metadata(client)), PreferencesUpdateStore(appContext, "_github")),
+            CachedSource(
+                GitHubReleaseSource(metadata(site), ReleaseRules.MIRROR + "latest.json"),
+                PreferencesUpdateStore(appContext, "_site"),
+            ),
+        ),
+        downloader = UpdateDownloader(
+            client, File(appContext.cacheDir, UPDATE_DIRECTORY), site,
+            preferMirror = { preferences.getBoolean("mirror", false) },
+            remember = { selected -> preferences.edit { putBoolean("mirror", selected) } },
+        ),
         inspector = PackageManagerApkInspector(appContext),
         store = PreferencesUpdateStore(appContext),
         current = AppVersion.parse(BuildConfig.VERSION_NAME),

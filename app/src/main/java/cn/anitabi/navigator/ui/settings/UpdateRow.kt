@@ -45,7 +45,12 @@ internal fun updateValue(state: UpdateState): String? = when (state) {
     UpdateState.Checking -> UpdateCopy.CHECKING
     UpdateState.UpToDate -> UpdateCopy.LATEST
     is UpdateState.Available -> UpdateCopy.available(state.version.toString(), (state.sizeBytes + HALF_MEGABYTE) / MEGABYTE)
-    is UpdateState.Downloading -> UpdateCopy.downloading(state.percent)
+    is UpdateState.Downloading -> when {
+        state.switching -> "正在切换下载线路"
+        state.bytes == 0L && state.percent > 0 -> UpdateCopy.downloading(state.percent)
+        state.bytes == 0L -> "正在连接下载服务器"
+        else -> UpdateCopy.transfer(state.percent, state.bytes, state.speed)
+    }
     is UpdateState.Ready -> UpdateCopy.ready(state.version.toString())
     is UpdateState.Failed -> when (state.failure) {
         UpdateFailure.CHECK_FAILED -> UpdateCopy.CHECK_FAILED
