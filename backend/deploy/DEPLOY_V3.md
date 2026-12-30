@@ -1,5 +1,19 @@
 # 部署 v3 后端
 
+## 官方匿名登录与续期
+
+官方 v3 的路线进程继续校验匿名 Firebase 身份、执行限流和额度策略。登录和续期由独立服务处理。自建路线服务不需要部署这部分。
+
+1. 在后端目录用 Node 24 运行 `npm ci` 和 `npm test`。将 `dist/auth/{standalone,session-server,session,firebase}.js`、`dist/errors.js` 和 `dist/rate-limit.js` 复制到独立目录 `/opt/junrei-sessions/sessions/`，保留 `auth/` 子目录。把 [compose.auth.yaml](compose.auth.yaml)、[session-proxy.cfg](session-proxy.cfg)、[nginx-session.conf](nginx-session.conf) 放到 `/opt/junrei-sessions/`。前两份配置使用生产机上已有的 Node 运行时和 HAProxy 镜像，新主机部署时需确认等效镜像及依赖版本。
+2. 在该目录下创建独立的 `secrets/`，只放 `project` 和 `firebase_auth_key` 两个文件。前者为与路线服务相同的 Firebase 项目 ID。后者为仅允许生产出口 IP 访问 Identity Toolkit API 和 Token Service API 的专用密钥。只让管理员和容器服务用户读取，不要复用 Android 客户端的密钥，不要提交文件或打印内容。
+3. 核对端口和网段，执行 `docker compose -f compose.auth.yaml up -d --no-build`。从会话容器检查[出口限制](EGRESS_POLICY.md)。在官方 API 的 HTTPS server 中加入 `include /opt/junrei-sessions/nginx-session.conf;`。先备份，再运行 `nginx -t` 并平滑加载。服务只在回环地址 8791 监听，路线 API 不换端口。此入口固定挂在官方域名根路径，签名包的路线前缀不影响认证地址。
+4. 核对 HTTPS GET `/v3/auth/anonymous` 返回 `{"enabled":true}` 和 `Cache-Control: no-store`。POST 空对象用于匿名登录，续期只传 `refresh`。服务端检查匿名身份、项目和有效期，再返回结果。登录及刷新共用按来源 IP 计算的独立限流，容量为 8，每 30 秒补充 1 次。禁止记录令牌、查询串、请求正文或响应正文。
+5. 验证登录、同一身份续期、凭据拒绝、限流和网络中断。手机优先沿用已有 SDK 身份，只有原认证网络超时才会单独建立匿名会话。两份身份不转移权限或合并额度。已知停用、明确拒绝、额度耗尽和取消不触发切换。已签发的会话依赖此服务续期，回滚路线服务时也应保留认证入口及受限密钥。
+
+国内百度路线使用手机 SDK，独立于该接口。调试版的 `RouteTiming` 仅用于查看授权、请求状态和耗时。用公开地标验证路线，不要导出原始设备日志。
+
+## 部署流程
+
 下方第 1 至 5 节保留首次从 v2 升级到 v3 的部署记录。线上现已运行 v3，更新时先看第 6 节。保留原有 Google、高德、Transitous、额度账本、挂载与 v3 最低版本。
 
 | 项目 | 这次的处理 |
@@ -78,10 +92,10 @@ docker load -i "/root/anitabi-api-$TAG.tar" && rm "/root/anitabi-api-$TAG.tar"
 df -h /
 free -m
 docker ps --format '{{.Names}}  {{.Image}}  {{.Ports}}'
-ss -ltn | grep ':8791 ' || echo "port 8791 is free"
+ss -ltn | grep ':8792 ' || echo "port 8792 is free"
 ```
 
-`anitabi-internal-v025-api-1` 应在运行，端口是 `127.0.0.1:8789`。第 5 步会在 8791 端口短暂多跑一个容器：端口要空闲，可用内存（`available`）要不低于 250 MB，否则先不要继续。8790 由服务器上的其他程序使用，不要占用。
+`anitabi-internal-v025-api-1` 应在运行，端口是 `127.0.0.1:8789`。第 5 步会在 8792 端口短暂多跑一个容器：端口要空闲，可用内存（`available`）要不低于 250 MB，否则先不要继续。8790 由服务器上的其他程序使用，不要占用。
 
 ### 4. 记录现状，写好 v3 配置
 
@@ -157,14 +171,14 @@ diff "$STATE/env.before" "$STATE/env.after"
 > ANITABI_V3_MINIMUM_APP_VERSION=0.4.0
 ```
 
-再在 8791 端口启动临时容器。它不接收外部请求，线上服务不受影响：
+再在 8792 端口启动临时容器。它不接收外部请求，线上服务不受影响：
 
 ```sh
-( export ANITABI_HOST_PORT=8791; new_stack -p "$CANDIDATE" up -d --no-build )
+( export ANITABI_HOST_PORT=8792; new_stack -p "$CANDIDATE" up -d --no-build )
 sleep 15
-curl -sS http://127.0.0.1:8791/v3/health; echo
-curl -sS http://127.0.0.1:8791/v3/policy; echo
-curl -sS http://127.0.0.1:8791/v2/policy | diff - "$STATE/policy.before" && echo "v2 policy unchanged"
+curl -sS http://127.0.0.1:8792/v3/health; echo
+curl -sS http://127.0.0.1:8792/v3/policy; echo
+curl -sS http://127.0.0.1:8792/v2/policy | diff - "$STATE/policy.before" && echo "v2 policy unchanged"
 new_stack -p "$CANDIDATE" exec -T api node scripts/transitous-live-smoke.mjs </dev/null
 ```
 
@@ -259,9 +273,9 @@ curl -sS http://127.0.0.1:8789/v2/policy | diff - "$STATE/policy.before" && echo
 
 ## 六、已运行 v3 的服务升级到 v0.6.3
 
-1. 记录线上 v3 镜像摘要和 Compose 覆盖顺序，备份正在使用的配置，保留 Google 网页、排序估算及所有既有额度。核对 8791 端口可用、内存和磁盘充足。候选使用独立数据卷。不要把上面首次从 v2 升级的配置覆盖到现网。
+1. 记录线上 v3 镜像摘要和 Compose 覆盖顺序，备份正在使用的配置，保留 Google 网页、排序估算及所有既有额度。核对 8792 端口可用、内存和磁盘充足。候选使用独立数据卷。不要把上面首次从 v2 升级的配置覆盖到现网。
 2. 从同一提交构建镜像，核验传输哈希。检查镜像中不含百度、车来了客户端和专用脚本。移除旧的两项代查变量和这两个域名的出口授权。核对容器内两项已撤下的服务域名只解析到本容器回环地址，443 端口无监听。单独检查实际网络策略，确认允许的来源可连接，其他来源的连接会被拒绝。
 3. 官方服务可分别设置 `ANITABI_CLIENT_BAIDU_PLACES`、`ANITABI_CLIENT_BAIDU_ROUTES` 和 `ANITABI_CLIENT_CHELAILE`。默认值为 `1`，设为 `0` 并重建服务后，相应的 `/v3/policy` 开关为假。手机在前台定期更新，离线时保留最近一次有效配置。
-4. 使用 8791 候选检查 v2、v3 健康、区域与策略。实测 Google 搜索、海外路线和矩阵、高德及日本公交。旧版已鉴权的百度搜索应返回 503 和 `PROVIDER_DISABLED`，旧路线标记不影响高德，原实时到站地址应返回 404。核对服务端向百度及车来了发起的调用均为零。
+4. 使用 8792 候选检查 v2、v3 健康、区域与策略。实测 Google 搜索、海外路线和矩阵、高德及日本公交。旧版已鉴权的百度搜索应返回 503 和 `PROVIDER_DISABLED`，旧路线标记不影响高德，原实时到站地址应返回 404。核对服务端向百度及车来了发起的调用均为零。
 5. 切换前通过容器的 `node dist/admin.js backup` 备份现用 SQLite 账本。确认成功后随新版 APK 同批切换，核对线上容器、挂载和开关，复测外部 HTTPS 入口与来源配额。清理本次候选。
 6. 如需回退，优先停用受影响的手机来源。服务器只能切回已关闭百度和车来了代查的上一版 v3，保留网络限制与当前账本。旧镜像的 `ANITABI_WEB_BAIDU_ENABLED` 与 `ANITABI_TRANSIT_LIVE_ENABLED` 均须为 `0`。回退后复查 Google、高德和日本公交。不要恢复旧账本或重启 v2 配置。

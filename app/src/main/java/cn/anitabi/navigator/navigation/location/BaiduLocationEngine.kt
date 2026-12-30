@@ -54,6 +54,7 @@ internal class BaiduLocationEngine(
                 setCoorType(BDLocation.BDLOCATION_COOR_TYPE_GCJ02)
                 // Keep the one-second platform stream. The supplementary network service
                 // returned flow errors on-device at that rate; four seconds still fits the age limit.
+                setFirstLocType(LocationClientOption.FirstLocType.SPEED_IN_FIRST_LOC)
                 setScanSpan(NETWORK_INTERVAL_MILLIS)
                 setOpenGnss(false)
                 setIsNeedAddress(false)

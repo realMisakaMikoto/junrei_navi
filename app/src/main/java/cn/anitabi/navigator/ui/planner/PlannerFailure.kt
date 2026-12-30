@@ -62,6 +62,7 @@ private fun serviceFailureMessage(failure: ApiException): String = when (failure
         BaiduProblem.NO_KEY -> "这个安装包未配置百度路线，请使用外部地图"
         BaiduProblem.CONSENT -> "百度路线未启用，可在设置的隐私选项中开启"
         BaiduProblem.AUTH -> "百度路线授权未通过，请检查应用版本或使用外部地图"
+        BaiduProblem.TIMEOUT -> "百度路线请求超时，请重试或使用外部地图"
         BaiduProblem.SDK -> "百度路线暂时不可用，请重试或使用外部地图"
     }
     is ApiException.Unauthenticated -> RouteErrorCopy.SIGN_IN

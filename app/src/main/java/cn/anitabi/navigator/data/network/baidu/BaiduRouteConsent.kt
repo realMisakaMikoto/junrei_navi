@@ -67,4 +67,4 @@ internal class BaiduRouteConsent(
     }
 }
 
-internal enum class BaiduProblem { NO_KEY, CONSENT, AUTH, SDK }
+internal enum class BaiduProblem { NO_KEY, CONSENT, AUTH, SDK, TIMEOUT }

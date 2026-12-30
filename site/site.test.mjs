@@ -54,7 +54,7 @@ test('the website and README both link to the current Android release', async ()
   const releases = content['link.source'] + '/releases';
   const file = 'anitabi-v' + stable + '.apk';
   assert.equal(content['link.release'], releases + '/latest');
-  assert.equal(content['link.download'], releases + '/download/v' + stable + '/' + file);
+  assert.equal(content['link.download'], 'https://afunnypersonlol0.site/junrei_navi/updates/' + file);
   assert.equal(content['release.file'], file);
   assert.ok(readme.includes('[v' + stable + '](' + releases + '/tag/v' + stable + ')（当前版本）[直接下载 APK](' + content['link.download'] + ')'));
   const docs = content['link.source'] + '/blob/v' + stable + '/';

@@ -2,7 +2,7 @@ package cn.anitabi.navigator
 
 import android.content.Context
 import cn.anitabi.navigator.data.local.AnitabiDatabase
-import cn.anitabi.navigator.data.auth.FirebaseAnonymousTokenProvider
+import cn.anitabi.navigator.data.auth.officialTokenProvider
 import cn.anitabi.navigator.data.network.ApiHttpClient
 import cn.anitabi.navigator.data.network.UserAgentInterceptor
 import cn.anitabi.navigator.data.network.anitabi.AnitabiApi
@@ -73,6 +73,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import okhttp3.ConnectionPool
+import okhttp3.OkHttpClient
 
 class AppContainer internal constructor(
     context: Context,
@@ -184,11 +186,22 @@ class AppContainer internal constructor(
             declaresProvider = true,
         )
     }
-    /** One for everything the official server is asked, so that the phone signs in only once. */
-    private val officialTokenProvider by lazy { FirebaseAnonymousTokenProvider() }
+    /** Policy, renewal and route requests can reuse one TLS connection to the official host. */
+    private val officialConnections by lazy { ConnectionPool() }
+    private val officialTokenProvider by lazy {
+        officialTokenProvider(appContext, createAppUserAgentInterceptor(), connections = officialConnections)
+    }
+    private val officialHttp by lazy {
+        createRouteServerHttpClient(
+            createAppUserAgentInterceptor(), json, OkHttpClient.Builder().connectionPool(officialConnections),
+        )
+    }
     private fun officialApi() = BackendApi(
-        httpClient = createRouteServerHttpClient(createAppUserAgentInterceptor(), json),
+        httpClient = officialHttp,
         tokenProvider = officialTokenProvider,
+        timing = if (BuildConfig.DEBUG) { stage, millis, ok ->
+            android.util.Log.d("RouteTiming", "$stage ms=$millis ok=$ok")
+        } else null,
         json = json,
         regionDataVersion = regionDataVersion,
     )
@@ -202,7 +215,14 @@ class AppContainer internal constructor(
             load = { if (classifyTerritoryOverride == null) policyApi.policy().clientSources else null },
         )
     }
-    private val baiduSearch = BaiduAndroidSearch(appContext)
+    private val baiduSearch = BaiduAndroidSearch(
+        appContext,
+        status = if (BuildConfig.DEBUG) { status ->
+            if (status.startsWith("auth=") || status.startsWith("readyMs=") || status.startsWith("result=")) {
+                android.util.Log.d("RouteTiming", "baidu $status")
+            }
+        } else null,
+    )
     internal val baiduRouteConsent = BaiduRouteConsent(
         appSettingsStore.baiduRouteConsent(), appSettingsStore::setBaiduRouteConsent, baiduSearch::withdraw,
         dispatcher = kotlinx.coroutines.Dispatchers.Main.immediate,

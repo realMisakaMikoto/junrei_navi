@@ -1,3 +1,12 @@
+import com.android.build.api.instrumentation.AsmClassVisitorFactory
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.ClassData
+import com.android.build.api.instrumentation.FramesComputationMode
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
 import java.net.URI
 import java.util.Properties
 
@@ -262,4 +271,43 @@ dependencies {
 
 room {
     schemaDirectory("$projectDir/schemas")
+}
+
+// The system URLConnection client tries DNS answers in order. On dual-stack mobile networks
+// the first IPv6 address may never connect. Limit each dial, leaving the read timeout, host,
+// TLS checks and the SDK's own authorization and request format unchanged.
+abstract class BaiduConnectTimeout : AsmClassVisitorFactory<InstrumentationParameters.None> {
+    override fun isInstrumentable(classData: ClassData): Boolean = when (classData.className) {
+        // Search 9.0.4, common 1.0.43 and Location 9.7.0. Recheck on each SDK upgrade.
+        "com.baidu.lbsapi.auth.i", "com.baidu.mapapi.http.HttpClient",
+        "com.baidu.location.e.f\$2", "com.baidu.location.e.f\$5", "com.baidu.location.e.f\$6" -> true
+        else -> false
+    }
+
+    override fun createClassVisitor(classContext: ClassContext, nextClassVisitor: ClassVisitor): ClassVisitor =
+        object : ClassVisitor(Opcodes.ASM9, nextClassVisitor) {
+            override fun visitMethod(
+                access: Int, name: String, descriptor: String, signature: String?, exceptions: Array<out String>?,
+            ): MethodVisitor {
+                val next = super.visitMethod(access, name, descriptor, signature, exceptions)
+                return object : MethodVisitor(Opcodes.ASM9, next) {
+                    override fun visitMethodInsn(
+                        opcode: Int, owner: String, name: String, descriptor: String, isInterface: Boolean,
+                    ) {
+                        if (opcode == Opcodes.INVOKEVIRTUAL && name == "setConnectTimeout" && descriptor == "(I)V" &&
+                            owner in setOf("javax/net/ssl/HttpsURLConnection", "java/net/HttpURLConnection", "java/net/URLConnection")
+                        ) {
+                            super.visitInsn(Opcodes.POP)
+                            super.visitIntInsn(Opcodes.SIPUSH, 1100)
+                        }
+                        super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
+                    }
+                }
+            }
+        }
+}
+
+androidComponents.onVariants { variant ->
+    variant.instrumentation.transformClassesWith(BaiduConnectTimeout::class.java, InstrumentationScope.ALL) {}
+    variant.instrumentation.setAsmFramesComputationMode(FramesComputationMode.COPY_FRAMES)
 }

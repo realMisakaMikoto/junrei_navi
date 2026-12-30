@@ -67,7 +67,7 @@
   "facts.update.checksum": "下载 SHA-256 校验文件",
 
   "end.title": "穿好袜子，出发",
-  "end.text": "从 GitHub 下载最新的 APK",
+  "end.text": "官网下载，直接覆盖安装即可",
   "end.download": "下载 Android 版",
 
   "footer.about": "巡礼手帳是第三方应用，和 Anitabi 官方没有隶属关系。以 GPL-3.0-or-later 许可证开源。",
@@ -76,7 +76,7 @@
   "footer.source": "GitHub 源码",
   "footer.home": "作者的主页",
 
-  "link.download": "https://github.com/realMisakaMikoto/junrei_navi/releases/download/v0.6.8/anitabi-v0.6.8.apk",
+  "link.download": "https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.8.apk",
   "link.release": "https://github.com/realMisakaMikoto/junrei_navi/releases/latest",
   "link.source": "https://github.com/realMisakaMikoto/junrei_navi",
   "link.privacy": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.8/PRIVACY.md",

@@ -38,7 +38,7 @@ class AppUpdaterTest {
         var failure: UpdateFailure? = null
         var fetches = 0
         var clears = 0
-        override suspend fun fetch(release: AppRelease, onProgress: (Long) -> Unit): File {
+        override suspend fun fetch(release: AppRelease, onProgress: DownloadProgress): File {
             fetches++
             failure?.let { throw UpdateException(it, "test") }
             onProgress(release.sizeBytes / 2)
@@ -252,7 +252,7 @@ class AppUpdaterTest {
         lateinit var updater: AppUpdater
         val seen = mutableListOf<UpdateState>()
         val stepping = object : ApkDownloader by downloader {
-            override suspend fun fetch(release: AppRelease, onProgress: (Long) -> Unit): File {
+            override suspend fun fetch(release: AppRelease, onProgress: DownloadProgress): File {
                 for (downloaded in listOf(release.sizeBytes / 3, release.sizeBytes / 3 + 1, release.sizeBytes)) {
                     onProgress(downloaded)
                     seen += updater.state.value
@@ -387,7 +387,7 @@ class AppUpdaterTest {
     fun anUnexpectedErrorWhileDownloadingCanBeContinued() {
         source.answer = { ReleaseCheck.Latest(release(), null) }
         val failing = object : ApkDownloader by downloader {
-            override suspend fun fetch(release: AppRelease, onProgress: (Long) -> Unit): File {
+            override suspend fun fetch(release: AppRelease, onProgress: DownloadProgress): File {
                 onProgress(release.sizeBytes / 2)
                 throw IllegalStateException("closed")
             }
@@ -404,5 +404,22 @@ class AppUpdaterTest {
         updater.foreground()
         updater.onInstallerUnavailable()
         assertEquals(UpdateState.Failed(UpdateFailure.INSTALLER_UNAVAILABLE, AppVersion(0, 4, 3)), updater.state.value)
+    }
+
+    @Test
+    fun mirrorWorksAloneAndConflictingDigestsFailClosed() = kotlinx.coroutines.test.runTest {
+        val github = FakeSource()
+        val site = FakeSource()
+        val both = DualSource(CachedSource(github, MemoryStore()), CachedSource(site, MemoryStore()))
+        github.answer = { throw IOException() }
+        site.answer = { ReleaseCheck.Latest(release(), "site") }
+        assertEquals(release(), (both.latest(null) as ReleaseCheck.Latest).release)
+        site.answer = { ReleaseCheck.Unchanged }
+        github.answer = { ReleaseCheck.Latest(release(sha256 = "c".repeat(64)), "github") }
+        assertTrue(runCatching { both.latest(null) }.exceptionOrNull() is ReleaseConflict)
+        assertEquals("site", site.etags.last())
+        assertNull(github.etags.last())
+        github.answer = { ReleaseCheck.Latest(release(AppVersion(1, 0, 0)), "new") }
+        assertEquals(AppVersion(1, 0, 0), (both.latest(null) as ReleaseCheck.Latest).release?.version)
     }
 }

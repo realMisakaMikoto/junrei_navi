@@ -68,6 +68,16 @@ class BaiduSdkRoutesTest {
     private suspend fun RoutesApi.ask(points: List<GeoPoint> = listOf(origin, places[0].coordinate), provider: MapProvider = MapProvider.BAIDU) =
         route(TravelMode.WALK, points, expectedProvider = provider, expectedCoordinateSystem = CoordinateSystem.WGS84)
 
+    @Test fun timeoutReleasesTheQueueAndAllowsTheNextRequest() = runTest {
+        val api = fixture { query ->
+            if (seen.size == 1) awaitCancellation()
+            answer(query)
+        }
+        val failure = runCatching { api.ask() }.exceptionOrNull()
+        assertEquals(BaiduProblem.TIMEOUT, (failure as ApiException.BaiduUnavailable).reason)
+        assertEquals(MapProvider.BAIDU, api.ask().provider)
+    }
+
     @Test fun allThreeSettingsAndAllFourModesUseOnlyTheSdk() = runTest {
         val planner = planner(fixture())
         for (setting in RouteSource.entries) {
