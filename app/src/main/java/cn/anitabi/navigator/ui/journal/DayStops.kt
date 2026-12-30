@@ -91,8 +91,7 @@ internal fun LazyListScope.dayStops(book: Book, order: DayOrder, retakes: Set<St
             .semantics {
                 stateDescription = "第 ${index + 1} 站，共 ${day.stops.size} 站"
             }
-            .then(if (movable && position != null) Modifier.stopMoves(stop.id, position, order.places.size, reorder)
-                else Modifier)
+            .then(if (movable) Modifier.stopMoves(stop.id, position, order.places.size, reorder) else Modifier)
         ReorderableRow(stop.id, reorder, movable, modifier, handleAtStart = true) { lifted ->
             val c = LocalAppColors.current
             Row(Modifier.fillMaxWidth().padding(vertical = Space.xxs)
