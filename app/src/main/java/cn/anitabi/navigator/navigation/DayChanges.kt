@@ -79,6 +79,18 @@ internal data class DayChange(
     val removed get() = skip + move.keys
     val kept get() = ordered.filterNot { it in removed }
 
+    fun movable(fixed: Set<String>) = kept.filterNot { it in fixed }
+
+    /** Leave the current ride, the return stop and any skipped rows in their original slots. */
+    fun reorder(from: Int, to: Int, fixed: Set<String>): DayChange {
+        val moving = movable(fixed).toMutableList()
+        if (from == to || from !in moving.indices || to !in moving.indices) return this
+        moving.add(to, moving.removeAt(from))
+        val locked = fixed + removed
+        val next = moving.iterator()
+        return copy(ordered = ordered.map { if (it in locked) it else next.next() })
+    }
+
     fun canMove(trip: Journey, dayId: String, now: Instant): Boolean {
         val source = trip.days.find { it.id == dayId } ?: return false
         return move.values.all { id ->

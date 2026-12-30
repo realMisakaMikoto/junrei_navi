@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isHeading
@@ -37,8 +39,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
@@ -61,6 +66,7 @@ import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.routing.AMAP_WEB_SERVICE_SOURCE
 import cn.anitabi.navigator.data.journal.Favorite
+import cn.anitabi.navigator.data.journal.StopStatus
 import cn.anitabi.navigator.data.journal.Visit
 import cn.anitabi.navigator.data.journal.savePhoto
 import cn.anitabi.navigator.data.journal.saveNote
@@ -185,6 +191,33 @@ class AppShellInstrumentedTest {
             composeRule.onNodeWithContentDescription(CommonCopy.REMOVE).performClick()
             composeRule.onNodeWithText(TripCopy.EMPTY).assertIsDisplayed()
             composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun addingAndRemovingAMapPointKeepsTheRouteForAnExistingDay() {
+        val snapshot = SyntheticDiscoveryFixture.snapshot()
+        val subject = snapshot.subjects.single()
+        val first = snapshot.points.first().asScene(subject)
+        val second = snapshot.points.last().asScene(subject)
+        val day = JournalDay("2040-01-10").add(listOf(first))
+        val trip = Journey("原有行程", listOf(day))
+        val drafts = application.container.plannerDraftRepository
+        val route = day.draft(trip.title)
+        drafts.replace(route)
+        val store = application.container.journal
+        withJournal(Journal(journeys = listOf(trip))) {
+            tapJournal("home_map")
+            awaitHome()
+            openSearchedPoint(second.name)
+            tapJournal(TestTags.DISCOVERY_POINT_SELECT)
+            composeRule.waitUntil(10_000) { store.state.value.collected.singleOrNull()?.id == second.id }
+            composeRule.onNodeWithText(PointCopy.ADDED).assertIsDisplayed()
+            assertEquals(route, drafts.state.value.draft)
+            tapJournal(TestTags.DISCOVERY_POINT_SELECT)
+            composeRule.waitUntil(10_000) { store.state.value.collected.isEmpty() }
+            assertEquals(route, drafts.state.value.draft)
+            assertEquals(trip, store.state.value.journeys.single())
         }
     }
 
@@ -379,6 +412,121 @@ class AppShellInstrumentedTest {
     }
 
     @Test
+    fun draggingTheLeftHandleReordersTheDayOnlyOnReleaseAndSurvivesReopening() {
+        settings.setAppearance(AppAppearance.DARK)
+        val data = SyntheticDiscoveryFixture.snapshot()
+        val first = data.points.first().asScene(data.subjects.single())
+        val names = listOf("原宿站西口", "神宫桥", "明治神宫大鸟居", "代代木公园", "竹下通入口", "表参道天桥", "神宫前", "涩谷站")
+        val sites = names.mapIndexed { i, name ->
+            first.copy(point = first.point.copy(id = first.id + "-$i", name = name))
+        }
+        val day = JournalDay("2040-05-01").add(sites)
+        val other = JournalDay("2040-05-02").add(sites.take(1))
+        val trip = Journey("原宿巡礼", listOf(day, other), pending = listOf(first))
+        val store = application.container.journal
+        val key = "journal_stop_${day.stops.first().id}"
+        withJournal(Journal(journeys = listOf(trip))) { scenario ->
+            tapJournal("journal_plans")
+            revealJournalRow(hasText(trip.title))
+            composeRule.onNodeWithText(trip.title).performClick()
+            revealJournalRow(hasText("第 1 天 · ${day.date}"))
+            composeRule.onNodeWithText("第 1 天 · ${day.date}").performClick()
+            revealJournalRow(hasTestTag(key))
+            composeRule.onNodeWithTag(key).performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("journal_card").captureFrontendReview("day-drag", nativeWindow = true)
+            fun pull() {
+                composeRule.letButtonsSettle()
+                val row = composeRule.onNodeWithTag(key).assertIsDisplayed()
+                val bottom = composeRule.onNodeWithTag("journal_list").fetchSemanticsNode().boundsInRoot.bottom
+                val distance = bottom - row.fetchSemanticsNode().boundsInRoot.center.y
+                row.performTouchInput {
+                    down(Offset(18.dp.toPx(), centerY))
+                    repeat(20) { moveBy(Offset(0f, distance / 20)) }
+                }
+                row.assertIsDisplayed().assert(hasStateDescription("第 8 站，共 8 站"))
+                assertEquals(day, store.state.value.day(day.id))
+            }
+            pull()
+            composeRule.onNodeWithTag(key).performTouchInput { cancel() }
+            composeRule.letButtonsSettle()
+            assertEquals(day, store.state.value.day(day.id))
+            revealJournalRow(hasTestTag(key))
+            composeRule.onNodeWithTag(key).performScrollTo()
+            pull()
+            composeRule.onNodeWithTag(key).performTouchInput { up() }
+            val expected = day.copy(stops = day.stops.drop(1) + day.stops.first())
+            composeRule.waitUntil(10_000) { store.state.value.day(day.id) == expected }
+            scenario.recreate()
+            composeRule.onNodeWithTag("journal_date_0").assertIsSelected()
+            assertEquals(trip.copy(days = listOf(expected, other)), store.state.value.journeys.single())
+            revealJournalRow(hasTestTag(key))
+            composeRule.onNodeWithTag(key).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun singleAndMultiDeleteConfirmOnlyTheChosenDayAndKeepTheOriginalVisit() {
+        val data = SyntheticDiscoveryFixture.snapshot()
+        val (a, b) = data.points.map { it.asScene(data.subjects.single()) }
+        val c = b.copy(point = b.point.copy(id = b.id + "-third", name = "站前广场"))
+        val day = JournalDay("2040-05-01").add(listOf(a, b, c))
+        val other = JournalDay("2040-05-02").add(listOf(a, b))
+        val trip = Journey("周末巡礼", listOf(day, other))
+        val visit = Visit(a, Shooting.SHOT, dayId = day.id, stopId = day.stops.first().id, note = "保留手记")
+        val original = Journal(journeys = listOf(trip), favorites = listOf(Favorite(a))).record(visit)
+        val store = application.container.journal
+        val remove = "journal_confirm_delete_stop"
+        fun confirmVisible() {
+            composeRule.waitUntil(10_000) { composeRule.onNodeWithTag(remove).isDisplayed() }
+            composeRule.letButtonsSettle()
+            composeRule.onNodeWithText("从 ${day.date} 删除", substring = true).assertIsDisplayed()
+        }
+        fun clickVisible(tag: String) {
+            revealJournalRow(hasTestTag(tag))
+            composeRule.onNodeWithTag(tag).performScrollTo().performClick()
+        }
+        withJournal(original) { scenario ->
+            tapJournal("journal_plans")
+            revealJournalRow(hasText(trip.title))
+            composeRule.onNodeWithText(trip.title).performClick()
+            revealJournalRow(hasText("第 1 天 · ${day.date}"))
+            composeRule.onNodeWithText("第 1 天 · ${day.date}").performClick()
+            val one = "journal_delete_${day.stops.last().id}"
+            clickVisible(one)
+            confirmVisible()
+            composeRule.onNode(hasText(c.name, substring = true) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+            composeRule.onNodeWithText("取消").performClick()
+            assertEquals(original, store.state.value)
+            clickVisible(one)
+            confirmVisible()
+            tapJournal(remove)
+            composeRule.waitUntil(10_000) { store.state.value.day(day.id)?.stops?.size == 2 }
+            assertEquals(StopStatus.REACHED, store.state.value.day(day.id)?.stops?.first()?.status)
+            clickVisible("journal_move")
+            val picked = "move_pick_${day.stops[1].id}"
+            clickVisible(picked)
+            composeRule.onNodeWithTag("move_choose_date").assertIsEnabled()
+            composeRule.onNodeWithText("全选").performClick()
+            scenario.recreate()
+            composeRule.onNodeWithTag("move_choose_date").assertIsNotEnabled()
+            val warning = composeRule.onNodeWithText("已到访或已跳过的地点不能改期").assertIsDisplayed()
+            assertTrue(warning.fetchSemanticsNode().boundsInRoot.bottom <=
+                composeRule.onNodeWithTag("delete_selected").fetchSemanticsNode().boundsInRoot.top)
+            tapJournal("delete_selected")
+            confirmVisible()
+            composeRule.onNodeWithTag(remove).captureFrontendReview("day-remove", nativeWindow = true)
+            composeRule.onNodeWithText("取消").performClick()
+            composeRule.onNodeWithTag(picked).assertIsOn()
+            tapJournal("delete_selected")
+            confirmVisible()
+            tapJournal(remove)
+            composeRule.waitUntil(10_000) { store.state.value.day(day.id)?.stops?.isEmpty() == true }
+            composeRule.onNodeWithTag("journal_date_0").assertIsSelected()
+            assertEquals(original.editDay(day.id) { it.copy(stops = emptyList()) }, store.state.value)
+        }
+    }
+
+    @Test
     fun journalSplitsMapPicksAcrossDaysThenMovesOneWithoutChangingRoutePicks() {
         val (first, second) = SyntheticDiscoveryFixture.snapshot().points
         val store = application.container.journal
@@ -411,7 +559,9 @@ class AppShellInstrumentedTest {
             composeRule.waitUntil(10_000) { store.state.value.journeys.single().days.first().stops.isNotEmpty() }
             val days = store.state.value.journeys.single().days
             assertEquals(listOf(second.id, first.id), days.map { it.stops.single().scene.id })
-            composeRule.onNodeWithText("调整").performClick()
+            val row = "journal_stop_${days.first().stops.single().id}"
+            revealJournalRow(hasTestTag(row))
+            composeRule.onNodeWithTag(row).performScrollTo().performClick()
             composeRule.onNodeWithText("改到另一天").performClick()
             composeRule.onNodeWithText(days.last().date).performClick()
             composeRule.waitUntil(10_000) { store.state.value.day(days.first().id)?.stops?.isEmpty() == true }
@@ -574,8 +724,8 @@ class AppShellInstrumentedTest {
                 composeRule.onNodeWithTag(tag).assertIsOn()
             }
             scenario.recreate()
-            composeRule.onNodeWithTag("move_choose_date").assertTextContains("选择新日期", substring = true)
-                .assertTextContains("2 个地点", substring = true)
+            composeRule.onNodeWithTag("move_choose_date").assertTextContains("批量改期 · 2")
+            composeRule.onNodeWithTag("delete_selected").assertIsEnabled()
             composeRule.onNodeWithTag("journal_card").captureFrontendReview("move-pick", nativeWindow = true)
             tapJournal("move_choose_date")
             composeRule.onNodeWithTag("move_confirm").assertIsNotEnabled()
@@ -652,7 +802,7 @@ class AppShellInstrumentedTest {
             composeRule.onNodeWithText("第 12 天 · 2040-05-12").performClick()
             composeRule.onNodeWithTag("journal_date_11").assertIsSelected().assertIsDisplayed()
             revealJournalRow(hasText(site.name))
-            composeRule.onNodeWithText(site.name).performClick()
+            composeRule.onNodeWithTag("journal_image_${site.id}").performScrollTo().performClick()
             composeRule.onNodeWithText("记一笔").performClick()
             tapJournal("journal_save")
             composeRule.waitUntil(10_000) { store.state.value.visits.size == 1 }
@@ -792,9 +942,9 @@ class AppShellInstrumentedTest {
             composeRule.onNodeWithText("第 2 天 · 2040-06-02").performClick()
             revealJournalRow(hasTestTag("journal_day_favorites"))
             tapJournal("journal_day_favorites")
-            Espresso.closeSoftKeyboard()
+            composeRule.letButtonsSettle()
             revealJournalRow(hasText(site.name))
-            composeRule.onNodeWithText(site.name).performClick()
+            composeRule.onNodeWithText(site.name).performScrollTo().performClick()
             revealJournalRow(hasTestTag("scene_plan"))
             tapJournal("scene_plan")
             composeRule.waitUntil(10_000) { store.state.value.day(second.id)?.stops?.size == 1 }

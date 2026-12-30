@@ -32,6 +32,62 @@ class JournalTest {
         photo = original, comparison = pair, dayId = day.id, stopId = stop.id)
     private val journal = Journal(listOf(Favorite(site, saved = 1_798_400_000_000L)), listOf(trip), listOf(visit))
 
+    @Test fun draggingMovesOnlyPendingStopsAndCarriesTheirTimeAndOrderIntoTheRoute() {
+        val reached = DayStop(personalPlace("早饭", point), status = StopStatus.REACHED)
+        val skipped = DayStop(personalPlace("午饭", point), status = StopStatus.SKIPPED)
+        val late = DayStop(personalPlace("展望台", point), minutes = 40)
+        val next = day.stops.last()
+        val original = day.copy(stops = listOf(stop, reached, next, skipped, late))
+        val result = original.movePending(2, 0)
+        assertEquals(original.copy(stops = listOf(late, reached, stop, skipped, next)), result)
+        assertEquals(original, result.movePending(0, 2))
+        assertSame(original, original.movePending(-1, 1))
+        assertSame(original, original.movePending(0, 3))
+        val draft = result.draft(trip.title)
+        assertTrue(draft.manualOrderRequested)
+        assertEquals(listOf(day.start!!.id, late.scene.id, site.id, hotel.id, station.id), draft.selectedPoints.map { it.id })
+        assertEquals(result.timedRules()[site.id], draft.schedule!!.rules[site.id])
+    }
+
+    @Test fun removingASelectionPersistsOnlyOnThatDayAndLeavesVisitsPhotosAndDraftsAlone() = runBlocking {
+        val skipped = DayStop(personalPlace("咖啡店", point), status = StopStatus.SKIPPED)
+        val first = day.copy(stops = listOf(stop.copy(status = StopStatus.REACHED), skipped, day.stops.last()))
+        val tomorrow = trip.days.last().add(listOf(site))
+        val initial = journal.save(trip.copy(days = listOf(first, tomorrow), pending = listOf(station)))
+        val folder = Files.createTempDirectory("day-stop-removal").toFile()
+        try {
+            val store = JournalStore(folder)
+            assertTrue(store.update { initial })
+            assertTrue(store.update { it.removeStops(first, setOf(stop.id, skipped.id)) })
+            val reopened = JournalStore(folder)
+            assertTrue(reopened.update { it })
+            val expected = initial.editDay(first.id) { it.copy(stops = listOf(day.stops.last())) }
+            assertEquals(expected, reopened.state.value)
+            val remaining = requireNotNull(expected.day(first.id))
+            assertEquals(listOf(day.start!!.id, hotel.id, station.id), remaining.draft(trip.title).selectedPoints.map { it.id })
+            val empty = expected.removeStops(remaining, setOf(remaining.stops.single().id))
+            assertEquals(remaining.copy(stops = emptyList()), empty.day(first.id))
+            assertEquals(tomorrow, empty.day(tomorrow.id))
+            assertEquals(listOf(visit), empty.visits)
+            assertEquals(journal.favorites, empty.favorites)
+        } finally { folder.deleteRecursively() }
+        Unit
+    }
+
+    @Test fun aStaleDeletionNeverDropsPartOfTheBatchOrAReplacementAtTheSamePlace() {
+        val ids = day.stops.mapTo(linkedSetOf()) { it.id }
+        assertSame(journal, journal.removeStops(day, emptySet()))
+        assertSame(journal, journal.removeStops(day, ids + "missing"))
+        val changed = listOf(
+            journal.record(visit),
+            journal.editDay(day.id) { it.copy(date = "2040-06-01") },
+            journal.editDay(day.id) { it.movePending(0, 1) },
+            journal.editDay(day.id) { it.copy(stops = listOf(stop.copy(id = newId()), it.stops.last())) },
+            journal.save(trip.moveStop(stop.id, trip.days.last().id)),
+        )
+        for (current in changed) assertSame(current, current.removeStops(day, ids))
+    }
+
     @Test fun v1IndexAndArchiveKeepTheirHistoryWhenWritingTheFirstUnlinkedNote() = runBlocking {
         val older = journal.copy(
             favorites = listOf(Favorite(site, saved = 42)),

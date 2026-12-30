@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.journal
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.*
@@ -36,7 +37,7 @@ internal fun AddPage(book: Book, journal: Journal, page: Page.Add) {
     BookList {
         if (page.offerDraft && one != null) item {
             val saved = selection.any { it.id == one.id }
-            InkButton(if (saved) "查看选点草稿" else "放入选点草稿",
+            PlanButton(if (saved) "查看选点草稿" else "放入选点草稿",
                 { book.collectSites(listOf(one), review = false) }, Modifier.fillMaxWidth().testTag("journal_stash"),
                 icon = if (saved) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.PlaylistAdd)
             Notice("可以继续收集地点，再创建行程、按天安排。")
@@ -46,7 +47,7 @@ internal fun AddPage(book: Book, journal: Journal, page: Page.Add) {
             if (page.offerDraft) OutlineButton("创建新行程", create, Modifier.fillMaxWidth(), icon = Icons.Rounded.Add)
             else {
                 Notice("已选 ${page.scenes.size} 个地点，创建行程或选择已有日期后可分批勾选。")
-                InkButton("创建新行程", create, Modifier.fillMaxWidth(), icon = Icons.Rounded.Add)
+                PlanButton("创建新行程", create, Modifier.fillMaxWidth(), icon = Icons.Rounded.Add)
             }
         }
         journal.journeys.forEach { trip ->
@@ -103,7 +104,7 @@ internal fun NewTripPage(book: Book, page: Page.NewTrip) {
     var length by rememberSaveable { mutableStateOf(if (page.sites.size == 1) "1" else "2") }
     val days = length.toIntOrNull()?.takeIf { it in 1..365 }
     PlanningForm(footer = {
-        InkButton("创建行程", {
+        PlanButton("创建行程", {
             val start = LocalDate.parse(date)
             val parts = List(days ?: 1) { index ->
                 JournalDay(start.plusDays(index.toLong()).toString(), zone = zone.id)
@@ -147,7 +148,7 @@ internal fun TripPage(book: Book, journal: Journal, page: Page.Trip) {
         item {
             SectionTitle(trip.title)
             Notice(trip.summary())
-            if (pending.isNotEmpty() && target == null) InkButton("从行程草稿多选 · ${pending.size} 个", {
+            if (pending.isNotEmpty() && target == null) PlanButton("从行程草稿多选 · ${pending.size} 个", {
                 val initial = trip.days.firstOrNull { !it.isPast(Instant.now()) && !dayIsGuided(it.id) }
                 book.open(Page.Day((initial ?: trip.days.last()).id, pending))
             }, Modifier.fillMaxWidth().testTag("journal_pending"), icon = Icons.AutoMirrored.Rounded.PlaylistAdd)
@@ -187,20 +188,23 @@ internal fun DayPage(book: Book, journal: Journal, page: Page.Day, onMap: Boolea
     }
     val active = NavigationRuntime.state.collectAsState().value
     val guiding = active.isInHand && active.plan?.schedule?.dayId == day.id
-    val timed = remember(day) { day.timedStops().associateBy { it.id } }
     val savings = remember(day) { day.next.sumOf { it.minutes } - day.copy(shareVenueTime = true).dwell }
     val retakes = remember(journal.visits) { journal.visits.retakeIds() }
     if (page.distributing && !guiding) {
         DistributePage(book, page, day, trip, onMap)
         return
     }
-    BookList {
+    val list = rememberLazyListState()
+    val order = rememberDayOrder(book, page, day, list, guiding)
+    PlanningForm(footer = {
+        if (!guiding) DayActions(book, page, day, trip, choices)
+    }, list = list) {
         if (!onMap) item {
             SectionTitle(trip.title)
             DayChooser(page, trip)
         }
-        if (!guiding) item {
-            DayActions(book, page, day, trip, choices)
+        if (!guiding && day.stops.isNotEmpty()) item {
+            DaySummary(book, day, trip, order.saving)
         }
         if (day.stops.isEmpty()) item {
             Notice("这一天还没有安排地点")
@@ -211,18 +215,7 @@ internal fun DayPage(book: Book, journal: Journal, page: Page.Day, onMap: Boolea
             })
             Notice("连续的同地镜头按最长一次停留计算，可节省 $savings 分。每个机位仍可单独到访和补拍。")
         }
-        itemsIndexed(day.stops, key = { _, stop -> stop.id }) { index, stop ->
-            val duration = timed[stop.id]?.minutes ?: stop.minutes
-            val detail = listOfNotNull("待补拍".takeIf { stop.scene.id in retakes }, stop.statusLabel,
-                if (duration != stop.minutes && duration == 0) "共用停留" else "$duration 分").joinToString(" · ")
-            SceneRow(stop.scene, { book.open(Page.View(stop.scene, day.id)) },
-                detail, index + 1, trailing =
-                    if (guiding || stop.status == StopStatus.REACHED) null else ({
-                        TextAction(if (stop.status == StopStatus.SKIPPED) "恢复" else "调整",
-                            { book.open(Page.Stop(day.id, stop.id)) },
-                            icon = if (stop.status == StopStatus.SKIPPED) Icons.Rounded.Restore else Icons.Rounded.Edit)
-                    }))
-        }
+        dayStops(book, order, retakes, guiding)
         if (!guiding) item {
             if (onMap) ButtonRow(Modifier.padding(vertical = Space.s)) {
                 TextAction("从地图添加", { book.open(Page.Pick(day.id)) }, Modifier.testTag("journal_day_map_add"), icon = Icons.Rounded.Map)
@@ -241,7 +234,7 @@ internal fun DayPage(book: Book, journal: Journal, page: Page.Day, onMap: Boolea
             val stays = if (day.dwell == 0) "不停留" else "停留 ${CommonCopy.duration(day.dwell)}"
             Notice("${day.next.size} 个待访地点 · $stays")
             if (guiding) {
-                InkButton("调整正在导航的行程", { book.open(Page.Adjust(active.plan.id)) }, Modifier.fillMaxWidth())
+                PlanButton("调整正在导航的行程", { book.open(Page.Adjust(active.plan.id)) }, Modifier.fillMaxWidth())
             } else if (day.finished > 0 && (day.next.isNotEmpty() || day.station != null)) {
                 Notice("续走只规划余下地点，可用当前位置或重新选出发地。")
             }
@@ -286,7 +279,7 @@ internal fun DaySetupPage(book: Book, journal: Journal, page: Page.DaySetup) {
                 if (day.returnBy != null && day.returnBy < day.startsAt) Notice("回站时间早于出发时间，按次日计算。")
                 TextAction("取消返程限制", { edit { it.copy(station = null, returnBy = null) } })
             }
-            InkButton("完成", book::back, Modifier.fillMaxWidth())
+            PlanButton("完成", book::back, Modifier.fillMaxWidth())
         }
     }
 }

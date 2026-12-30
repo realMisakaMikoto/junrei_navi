@@ -194,7 +194,7 @@ internal fun PickSheet(
             }
         },
         footer = if (selected.isEmpty()) null else ({
-            InkButton(if (day != null) "添加 ${selected.size} 个地点到 ${day.date}" else "放入草稿 · ${selected.size} 个地点", {
+            PlanButton(if (day != null) "添加 ${selected.size} 个地点到 ${day.date}" else "放入草稿 · ${selected.size} 个地点", {
                 if (day != null) book.addToDay(day.id, selected, book::back)
                 else book.collectSites(selected)
             }, Modifier.fillMaxWidth().testTag("journal_pick_done"), icon = Icons.AutoMirrored.Rounded.PlaylistAdd)

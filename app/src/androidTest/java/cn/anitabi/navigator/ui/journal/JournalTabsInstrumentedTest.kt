@@ -8,10 +8,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
@@ -88,6 +90,31 @@ class JournalTabsInstrumentedTest {
         ui.onNodeWithTag("journal_list").performScrollToNode(hasTestTag("journal_backup"))
         ui.onNodeWithTag("journal_backup").assertIsDisplayed()
         ui.onNodeWithTag("home_journal").assertIsSelected()
+    }
+
+    @Test fun draggingARecommendedPlaceOnlyChangesThePreviewAfterRelease() {
+        show(large = false)
+        val data = SyntheticDiscoveryFixture.snapshot()
+        val sites = data.points.map { it.asScene(data.subjects.single()) }
+        val day = JournalDay("2040-03-05").add(sites)
+        val request = OutingRequest(day)
+        val original = Suggestion(request, day.stops.map { Option(it, "必去") }, emptyList())
+        val page = Page.Suggest(null, request).also { it.preview = original }
+        ui.runOnIdle { openBook.open(page) }
+        val key = "preview_stop_${day.stops.first().id}"
+        ui.onNodeWithTag("journal_list").performScrollToNode(hasTestTag(key))
+        val row = ui.onNodeWithTag(key).performScrollTo().assertIsDisplayed()
+        val distance = row.fetchSemanticsNode().size.height.toFloat()
+        row.performTouchInput {
+            down(Offset(18.dp.toPx(), centerY))
+            repeat(16) { moveBy(Offset(0f, distance / 16)) }
+        }
+        ui.runOnIdle { assertEquals(original, page.preview) }
+        row.performTouchInput { up() }
+        ui.runOnIdle {
+            assertEquals(original.chosen.reversed(), page.preview?.chosen)
+            assertTrue(openBook.store.state.value.journeys.isEmpty())
+        }
     }
 
     @Test fun previewSavesTwoOriginalsButCollectsTheSecondFrameOnlyOnce() {

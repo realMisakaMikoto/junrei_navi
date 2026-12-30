@@ -81,7 +81,7 @@ internal fun Book.collectedSites(): List<Scene> {
     return (map + store.state.value.collected).distinctBy { it.id }
 }
 
-private val PlannerDraftState.protectedRoute: Boolean
+internal val PlannerDraftState.protectedRoute: Boolean
     get() = draft?.let { it.schedule != null || it.sourceTourId != null || it.generatedTourId != null } == true
 
 internal fun Book.collectSites(sites: List<Scene>, review: Boolean = true) {

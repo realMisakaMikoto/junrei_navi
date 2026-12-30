@@ -244,8 +244,9 @@ fun ChoiceRow(
         modifier
             .fillMaxWidth()
             .then(if (framed) Modifier.padding(vertical = Space.xxs).clip(Shapes.row)
-                .background(if (on) c.ink else c.surface)
-                .border(1.dp, if (enabled) c.actionOutline else c.hairline, Shapes.row) else Modifier.rowBounds(inset))
+                .background(if (on) c.planTint else c.surface)
+                .border(if (on) 2.dp else 1.dp, if (on) c.planInk else if (enabled) c.actionOutline else c.hairline, Shapes.row)
+                else Modifier.rowBounds(inset))
             .heightIn(min = Size.rowMin)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             // A picture is as high as its row, so without room of its own it would touch the one of the next row.
@@ -258,11 +259,11 @@ fun ChoiceRow(
         }
         Column(Modifier.weight(1f).padding(vertical = Space.s)) {
             Text(label, style = if (framed) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
-                color = if (on) c.onInk else if (enabled) c.ink else c.inkMuted)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = if (on) c.onInk else c.inkMuted)
+                color = if (on) c.planInk else if (enabled) c.ink else c.inkMuted)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = if (on) c.planInk else c.inkMuted)
         }
         AnimatedVisibility(selected, enter = Motion.popIn, exit = Motion.popOut) {
-            Icon(Icons.Rounded.Check, contentDescription = null, tint = if (on) c.onInk else c.ink, modifier = Modifier.size(Size.icon))
+            Icon(Icons.Rounded.Check, contentDescription = null, tint = if (on) c.planInk else c.ink, modifier = Modifier.size(Size.icon))
         }
     }
 }

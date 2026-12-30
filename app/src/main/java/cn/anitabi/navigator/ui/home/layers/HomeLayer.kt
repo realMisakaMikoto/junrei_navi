@@ -151,6 +151,9 @@ private fun HomeBody(ctx: LayerContext) {
             ?: citiesToVisit(d.data.snapshot?.subjects.orEmpty())
     }
     val nearby = homeNearby(d)
+    val photos = remember(d.areaIds, d.pointsById, nearby, book != null, ctx.ui.scenePreviews) {
+        if (book != null && ctx.ui.scenePreviews) areaPhotos(d, nearby) else emptyList()
+    }
     val next = remember(ctx.ui.saved.trips) { nextTrip(ctx.ui.saved.trips, Instant.now()) }
     val listState = rememberLayerListState(d.panel.current.key, d.panel.presentation, actions.onPanelPresentation)
     LazyColumn(Modifier.fillMaxSize().testTag(TestTags.SHEET_LIST), state = listState, contentPadding = PaddingValues(bottom = Space.l)) {
@@ -159,6 +162,9 @@ private fun HomeBody(ctx: LayerContext) {
             NextTripRow(next, { actions.onSavedTrip(next.tour.storedTour.id) }, rowMotion())
         }
         dataStatus(homeDataStatus(d.data), actions.onRefresh)
+        if (photos.isNotEmpty()) item(key = "area-photos") {
+            PhotoStrip(photos, ctx.subjects, actions.onPoint, rowMotion())
+        }
         if (book != null && ctx.ui.ongoing == null) item(key = "suggest") {
             PlanLink("智能推荐", "按作品、地点和时间安排巡礼", Icons.Rounded.AutoAwesome,
                 { book.suggestOuting() }, rowMotion().testTag("home_suggest"), featured = true)

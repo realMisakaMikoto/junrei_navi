@@ -60,7 +60,7 @@ internal fun PlannerUiState.movablePlaces(): IntRange {
 @Composable
 internal fun rememberStopOrder(state: PlannerUiState, list: LazyListState, onMove: (Int, Int) -> Unit): ReorderState {
     val ids = remember(state.draftOrder) { state.draftOrder.map(PilgrimagePoint::id) }
-    return rememberReorderState(list, ids, state.movablePlaces(), onMove)
+    return rememberReorderState(list, ids, state.movablePlaces(), onMove = onMove)
 }
 
 /**

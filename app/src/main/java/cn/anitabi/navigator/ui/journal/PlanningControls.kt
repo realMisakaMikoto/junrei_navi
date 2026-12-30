@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
@@ -26,11 +28,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import cn.anitabi.navigator.data.journal.Scene
 import cn.anitabi.navigator.ui.design.*
 
 @Composable
 internal fun PlanningForm(
-    header: (@Composable () -> Unit)? = null, footer: @Composable () -> Unit, content: LazyListScope.() -> Unit,
+    header: (@Composable () -> Unit)? = null, footer: @Composable () -> Unit,
+    list: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Keep the confirm action in reach. In a very short window the list must still fit a tap target.
@@ -40,13 +44,13 @@ internal fun PlanningForm(
         Column {
             if (pinHeader) header?.invoke()
             Box(Modifier.weight(1f)) {
-                BookList {
+                BookList(list) {
                     if (!pinHeader && header != null) item { header() }
                     content()
-                    if (!pinFooter) item { footer() }
+                    if (!pinFooter) item { Column { footer() } }
                 }
             }
-            if (pinFooter) Box(Modifier.padding(vertical = Space.s)) { footer() }
+            if (pinFooter) Column(Modifier.padding(vertical = Space.s)) { footer() }
         }
     }
 }
@@ -73,7 +77,7 @@ internal fun PlanValue(label: String, value: String, icon: ImageVector, onClick:
         .border(1.dp, c.actionOutline, Shapes.row).clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = Space.m, vertical = Space.s)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xxs)) {
-            Icon(icon, null, Modifier.size(Size.icon), tint = c.ink)
+            Icon(icon, null, Modifier.size(Size.icon), tint = c.planInk)
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = c.ink)
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(Size.icon), tint = c.ink)
         }
@@ -85,18 +89,19 @@ internal fun PlanValue(label: String, value: String, icon: ImageVector, onClick:
 @Composable
 internal fun PlanLink(
     title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit,
-    modifier: Modifier = Modifier, featured: Boolean = false,
+    modifier: Modifier = Modifier, featured: Boolean = false, cover: Scene? = null,
 ) {
     val c = LocalAppColors.current
     Row(
         modifier.fillMaxWidth().padding(vertical = Space.xxs).clip(Shapes.row).background(c.surface)
-            .border(1.dp, c.actionOutline, Shapes.row)
+            .border(1.dp, if (featured) c.planInk else c.hairline, Shapes.row)
             .clickable(role = Role.Button, onClick = onClick).padding(Space.m),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
-        Box(Modifier.size(40.dp).background(if (featured) c.ink else c.surfaceMuted, Shapes.thumb),
+        if (cover != null && !isLargeText()) SceneThumbnail(cover)
+        else Box(Modifier.size(40.dp).background(c.planTint, Shapes.thumb),
             contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(Size.icon), tint = if (featured) c.onInk else c.ink)
+            Icon(icon, null, Modifier.size(Size.icon), tint = c.planInk)
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = c.ink)
@@ -122,11 +127,11 @@ internal fun PlanChoices(labels: List<String>, selected: Int, onSelect: (Int) ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 group.forEach { index ->
                     val on = index == selected
-                    val ink = if (on) c.onInk else c.ink
+                    val ink = if (on) c.planInk else c.ink
                     Row(
                         Modifier.weight(1f).fillMaxHeight().heightIn(min = Size.touch)
-                            .clip(Shapes.row).background(if (on) c.ink else c.surface)
-                            .border(1.dp, if (on) c.ink else c.actionOutline, Shapes.row)
+                            .clip(Shapes.row).background(if (on) c.planTint else c.surface)
+                            .border(if (on) 2.dp else 1.dp, if (on) c.planInk else c.actionOutline, Shapes.row)
                             .selectable(on, role = Role.RadioButton) { onSelect(index) }
                             .padding(horizontal = Space.xxs, vertical = Space.s),
                         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,

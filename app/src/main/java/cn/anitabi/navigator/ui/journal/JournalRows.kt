@@ -62,7 +62,7 @@ internal fun JournalHeader(
 }
 
 @Composable
-private fun sceneForRow(site: Scene): Scene {
+internal fun sceneForRow(site: Scene): Scene {
     if (site.personal || site.detailsLoaded && site.point.imageUrl != null && site.work != null) return site
     val book = LocalBook.current ?: return site
     val state by book.discovery.state.collectAsStateWithLifecycle()
@@ -101,40 +101,35 @@ internal fun SceneCheckRow(
 ) {
     val c = LocalAppColors.current
     val ready = hasSettledOn(checked)
-    val ink = if (available) c.ink else c.inkMuted
+    val marked = checked || !available
+    val scene = sceneForRow(site)
     Row(Modifier.fillMaxWidth().padding(vertical = Space.xxs).heightIn(min = Size.touch).clip(Shapes.row)
-        .background(if (checked) c.surfaceMuted else c.surface)
-        .border(if (checked) 2.dp else 1.dp, if (checked) c.ink else c.actionOutline, Shapes.row)
+        .background(if (checked) c.planTint else c.surfaceMuted)
+        .border(1.dp, if (checked) c.planInk else c.hairline, Shapes.row)
         .toggleable(checked || !available, enabled = available, role = Role.Checkbox) { if (ready) onCheck(it) }.testTag(tag)
         .padding(Space.s), verticalAlignment = Alignment.CenterVertically) {
-        SceneInfo(site, detail, number, preview = preview, trailing = {
-            Row(Modifier.clip(Shapes.pill).background(if (checked) c.ink else c.surfaceMuted)
-                .padding(horizontal = Space.s, vertical = Space.xs),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xxs)) {
-                val color = if (checked) c.onInk else ink
-                Icon(if (checked || !available) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                    null, Modifier.size(Size.icon), tint = color)
-                ControlLabel(when {
-                    !available -> "已添加"
-                    checked -> "已选"
-                    else -> "选取"
-                }, color, MaterialTheme.typography.titleMedium)
-            }
-        })
+        if (number != null) NumberedScene(scene, number)
+        else SceneThumbnail(scene, if (preview == null) Modifier else
+            Modifier.clickable(role = Role.Button, onClickLabel = "查看镜头详情", onClick = preview))
+        Column(Modifier.weight(1f).padding(horizontal = Space.m)) {
+            Text(scene.name, color = if (available) c.ink else c.inkMuted, style = MaterialTheme.typography.titleMedium)
+            val subtitle = listOfNotNull(scene.workName, scene.badge, detail).joinToString(" · ")
+            if (subtitle.isNotEmpty()) Text(subtitle, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
+            if (!available) Text("已添加", style = MaterialTheme.typography.labelLarge, color = c.inkMuted)
+        }
+        Icon(if (marked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+            null, Modifier.padding(end = Space.xs).size(28.dp), tint = if (checked) c.planInk else c.inkMuted)
     }
 }
 
 @Composable
 private fun RowScope.SceneInfo(
-    site: Scene, detail: String?, number: Int?, trailing: (@Composable () -> Unit)?, preview: (() -> Unit)? = null,
+    site: Scene, detail: String?, number: Int?, trailing: (@Composable () -> Unit)?,
 ) {
     val scene = sceneForRow(site)
     val c = LocalAppColors.current
     val small = isLargeText()
-    val thumbnail = if (preview != null && !scene.personal) {
-        Modifier.clickable(onClickLabel = "查看镜头详情", role = Role.Button, onClick = preview)
-    } else Modifier
-    Box(thumbnail) {
+    Box {
         if (!scene.personal) SceneThumbnail(scene)
         if (number != null) {
             Text(number.toString(), Modifier.background(c.ink, Shapes.badge).padding(horizontal = Space.xs, vertical = 2.dp),
