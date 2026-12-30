@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -74,6 +75,7 @@ import cn.anitabi.navigator.ui.home.OngoingTrip
 import cn.anitabi.navigator.ui.home.areaWorks
 import cn.anitabi.navigator.ui.home.citiesToVisit
 import cn.anitabi.navigator.ui.journal.suggestOuting
+import cn.anitabi.navigator.ui.journal.PlanLink
 import cn.anitabi.navigator.ui.home.homeDataStatus
 import cn.anitabi.navigator.ui.home.homeNearby
 import cn.anitabi.navigator.ui.home.ongoingStatus
@@ -158,8 +160,8 @@ private fun HomeBody(ctx: LayerContext) {
         }
         dataStatus(homeDataStatus(d.data), actions.onRefresh)
         if (book != null && ctx.ui.ongoing == null) item(key = "suggest") {
-            ListRow("智能推荐", { book.suggestOuting() }, rowMotion().testTag("home_suggest"),
-                subtitle = "按作品、地点和时间安排巡礼")
+            PlanLink("智能推荐", "按作品、地点和时间安排巡礼", Icons.Rounded.AutoAwesome,
+                { book.suggestOuting() }, rowMotion().testTag("home_suggest"), featured = true)
         }
         areaSection(area, actions.onSubject)
         if (nearby != null) nearbySection(ctx, nearby)

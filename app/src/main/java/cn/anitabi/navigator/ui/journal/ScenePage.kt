@@ -170,7 +170,7 @@ private fun SceneActions(book: Book, journal: Journal, dayId: String?, scene: Sc
     val nav by NavigationRuntime.state.collectAsStateWithLifecycle()
     val now = rememberNow()
     val readOnly = target != null && (target.isPast(now) || nav.isInHand && nav.plan?.schedule?.dayId == target.id)
-    val assigned = target?.stops?.any { it.scene.id == scene.id } == true
+    val assigned = target?.allSites?.any { it.id == scene.id } == true
     val label = when {
         target == null -> "加入行程"
         assigned || readOnly -> "查看 ${target.date}"
@@ -194,7 +194,7 @@ private fun SelectScene(book: Book, journal: Journal, source: Page?, scene: Scen
         else -> return
     }
     val day = target?.let(journal::day)
-    if (day?.stops?.any { it.scene.id == scene.id } == true ||
+    if (day?.allSites?.any { it.id == scene.id } == true ||
         day != null && (day.isPast(java.time.Instant.now()) || dayIsGuided(day.id))) return
     val label = if (selected) "取消选取" else "选取这个地点"
     InkButton(if (day == null) label else "$label · ${day.date}", {

@@ -9,6 +9,7 @@ colors:
   ink-muted: "#5E5E63"
   ink-faint: "#8A8A8F"
   hairline: "#E2E2DF"
+  action-outline: "#77777E"
   on-ink: "#FFFFFF"
   warning: "#9A5B00"
   location: "#2B6FD6"
@@ -19,6 +20,7 @@ colors:
   ink-muted-dark: "#B4B4B9"
   ink-faint-dark: "#85858B"
   hairline-dark: "#38383B"
+  action-outline-dark: "#98989F"
   on-ink-dark: "#1E1E20"
   warning-dark: "#F0B25A"
   location-dark: "#6EA2F2"
@@ -63,6 +65,11 @@ typography:
     fontSize: 16sp
     lineHeight: 22sp
     fontWeight: 500
+  button:
+    fontFamily: system sans-serif
+    fontSize: 18sp
+    lineHeight: 24sp
+    fontWeight: 600
   figure:
     fontFamily: system sans-serif
     fontSize: 34sp
@@ -89,12 +96,12 @@ components:
   primary-button:
     backgroundColor: "{colors.ink}"
     textColor: "{colors.on-ink}"
-    typography: "{typography.label}"
+    typography: "{typography.button}"
     rounded: "{rounded.pill}"
   primary-button-dark:
     backgroundColor: "{colors.ink-dark}"
     textColor: "{colors.on-ink-dark}"
-    typography: "{typography.label}"
+    typography: "{typography.button}"
     rounded: "{rounded.pill}"
   bottom-card:
     backgroundColor: "{colors.surface}"
@@ -149,14 +156,15 @@ Appearance follows the system by default, with explicit light and dark choices i
 
 ## Typography
 
-`FontFamily.SansSerif` uses the device's system font and Chinese fallback. All text uses `sp` Material roles from `Theme.kt`; nothing in the app is smaller than 14 sp. Weights stop at SemiBold: page names use `headlineLarge` (28 sp), card titles `titleLarge` (22 sp, SemiBold), row titles and body text `bodyLarge`, supporting text `bodyMedium`, button labels `labelLarge`, the quiet label above a group of rows `titleSmall` (14 sp, Medium, slightly spaced).
+`FontFamily.SansSerif` uses the device's system font and Chinese fallback. Text uses scalable Material roles from `Theme.kt`, starting at 14 sp. Page names use `headlineLarge` (28 sp) and card titles use `titleLarge` (22 sp, SemiBold). Row titles and body text use `bodyLarge`, supporting text uses `bodyMedium`, and section labels use `titleSmall` (14 sp, Medium, slightly spaced). Capsule buttons use a semibold variant of `titleMedium`.
 
 `NumericTextStyle` adds tabular figures for changing numbers. `DisplayNumeralStyle` (34 sp, Regular, tabular) is the one large figure of a card: the whole trip's time on the route preview, the distance left and the arrival time while navigating, the straight distance on a place. `Figure` draws it from ordinary copy such as "1.2 公里": whatever starts with a digit is large, the words beside it stay small, and it remains one piece of text for wrapping and TalkBack. Large text wraps and scrolls; it is never shrunk to keep a layout. A name takes two lines before it ends in "…", three from 1.3 times the ordinary size on; the buttons and the figure of a card are never cut.
 
 ## Layout
 
 - **App shell.** The home destination owns the four tabs 地图, 收藏, 行程 and 手帳. Each has an icon above a visible label. The map stays in place while another tab is open. The keyboard and detail screens take precedence over the tab bar. The existing planner, navigation, saved trip, settings and route service destinations remain separate.
-- **Journal.** The cover photo sits above the latest note. A previous photo has its own timestamp and opens its own entry. A pen, camera, photo stack and flag lead to 记一笔, 对照拍摄, 相册 and 足迹. At large text sizes these form two rows. Download and shield rows below open offline materials and private backup. The header opens all records, grouped by date first.
+- **Journal.** The cover photo sits above the latest note. A previous photo has its own timestamp and opens its own entry. Two columns pair icons with 记一笔, 对照拍摄, 相册 and 足迹. At large text sizes the icons sit above the labels. Download and shield rows below open offline materials and private backup. The header opens all records, grouped by date first.
+- **Planning.** Group map and favorite picks with the draft and trip creation. Under the selected date, show the draft, rescheduling and route actions that apply to that day. The entire selection row acts as one checkbox. A draft thumbnail opens its details. Keep the confirm action visible while there is room to scroll the list above it.
 - **Shot detail.** Keep 收藏 and 加入行程 near the shot name, with 记一笔 and 对照拍摄 side by side below the list. Carry an explicit day through frame changes. Show the date before adding and offer undo for only the new occurrences.
 - **Bottom card:** three stages (small, medium, large). The medium stage is a fixed fraction of the window per layer, and more where its header, first row and footer need it; the large stage leaves 56 dp of map above it, down to 24 dp where a low window needs the room. Map padding updates only after the card settles, and never before its header has been measured. Dragging the map while the card is at medium tucks it to small. At 840 dp width, or in a window wider than high and at least 560 dp wide, the card becomes a 380 dp side panel with the same layers. What a layer remembers (its scroll position, folded groups, an open picture or question) stays when the phone is turned, when the card becomes the side panel and when it is folded.
 - **The whole card follows a finger:** a swipe up in its list opens the card first and scrolls the list then, a list pulled down at its top takes the card down, a quick swipe goes one stage at a time, a slow one goes on by itself once it has carried the card 56 dp, and a tap on the handle always leads to a stage that looks different.
@@ -212,7 +220,7 @@ Card top corners 28 dp; row groups, notices and muted blocks 20 dp; a pressed ro
 
 ## Components
 
-- **Actions:** `InkButton` (filled ink pill, the one primary action of a layer), `OutlineButton`, `TextAction`, `IconAction`.
+- **Actions.** Use one filled `InkButton` per action group. Frame secondary controls with `actionOutline` for at least 3:1 contrast against the paper surfaces. Use 18 sp semibold labels on regular buttons and 17 sp on compact `TextAction` buttons. Pair a 24 dp icon with a short verb, keep touch targets at least 48 dp square and move controls to separate rows when space runs out.
 - **Two quick taps:** whatever turns into its opposite in the same place takes no tap for half a second after it did (`hasSettledOn`), so the second tap of two does not undo the first: 加入行程, 全部加入, 固定显示, 全部固定, the plus of a row (and the row itself where it opens nothing), the chips of related works and of vehicles, switches, headings that fold, the details of a ride, and the voice and compass buttons of guidance. The same goes for the main button of the planner, of a saved trip and of the navigation card, there also right after their page has opened (`comesWithPage`): "取消" comes up where "生成路线" was, and "结束" where "开始导航" was. What comes to lie under a finger that has just tapped rests as long: the answers of a question, the buttons of a home card that has just opened, which lie where the last rows of the card before it were, the entries of a menu, which in a low window opens over its own button, the lists and pages that a menu opens (`takingNoTapAtFirst`), and the rows that close up when one is taken out of the trip or of the later stops. A new layer of the card does not take the second tap on the same spot, wherever on the page the first one was made (`takingNoSecondTap`), so a place tapped twice does not open its picture as well; any other tap on it is meant, however soon it comes. Two quick taps on the cross therefore close one layer. Only the tap is held back: a swipe that begins with it moves the card or the list. Nor does the second tap send away the question or the menu that the first one has opened.
 - **Card structure:** `SheetHeader` (title, optional subtitle and actions, close button with a content description), `SectionTitle`, `Notice` and `NoticeAction` (one sentence, optional warning tone), `EmptyNote` (one sentence and at most one action), `Figure`.
 - **Lists:** `ListRow` (at least 56 dp, thumbnail or work dot, title, one supporting line; no divider), `AddToggle` (add/remove in the work color with a non-color check icon), `TimelineRow` (a numbered stop on a rail: done, next or ahead; the rail and its circles grow with large text), `TimelineEnd` (where a way begins or leads back to), `LineBadge` (the name of a line on its color, on paper with an edge where it has none).

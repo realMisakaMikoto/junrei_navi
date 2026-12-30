@@ -120,13 +120,16 @@ internal fun PhotoPicker(book: Book, page: Page, attachment: PendingPhoto, previ
     if (file != null && page !is Page.Album) {
         AsyncImage(file, "待保存的配图", preview, contentScale = ContentScale.Fit)
     }
-    OutlineButton(if (file == null || page is Page.Album) "添加照片" else "更换照片", {
+    val add = {
         try {
             picker.launch("image/*")
         } catch (_: android.content.ActivityNotFoundException) {
             book.pages.message = "找不到可以选择照片的应用。"
         }
-    }, Modifier.testTag("journal_attach_photo"), enabled = !attachment.busy, icon = Icons.Rounded.AddPhotoAlternate)
+    }
+    val button = Modifier.testTag("journal_attach_photo")
+    if (page is Page.Album) InkButton("添加照片", add, button.fillMaxWidth(), enabled = !attachment.busy, icon = Icons.Rounded.AddPhotoAlternate)
+    else OutlineButton(if (file == null) "添加照片" else "更换照片", add, button, enabled = !attachment.busy, icon = Icons.Rounded.AddPhotoAlternate)
     if (file != null && page !is Page.Album) {
         TextAction("移除配图", { attachment.replace(null) }, enabled = !attachment.busy)
     }

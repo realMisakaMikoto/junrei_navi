@@ -6,9 +6,7 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -38,7 +35,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -93,7 +89,7 @@ fun InkDialog(
                 shape = Shapes.dialog,
                 color = c.surface,
                 contentColor = c.ink,
-                border = BorderStroke(1.dp, c.hairline),
+                border = BorderStroke(1.dp, c.actionOutline),
                 modifier = modifier.widthIn(min = DIALOG_MIN_WIDTH, max = DIALOG_MAX_WIDTH).takingNoTapAtFirst(),
             ) {
                 Column(Modifier.padding(start = Space.xxl, end = Space.xxl, top = Space.xxl, bottom = Space.l)) {
@@ -152,25 +148,8 @@ fun DialogAction(
     warning: Boolean = false,
 ) {
     val c = LocalAppColors.current
-    val interaction = remember { MutableInteractionSource() }
-    val paint = when {
-        primary -> c.capsule(enabled)
-        !enabled -> FillAndInk(c.surface, c.inkFaint)
-        else -> FillAndInk(c.surface, if (warning) c.warning else c.ink)
-    }
-    Box(
-        modifier
-            .pressScale(interaction)
-            .heightIn(min = Size.touch)
-            .padding(vertical = 2.dp)
-            .clip(Shapes.pill)
-            .background(paint.fill)
-            .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = if (primary) Space.xl else Space.m, vertical = Space.xs),
-        contentAlignment = Alignment.Center,
-    ) {
-        ControlLabel(text, paint.ink)
-    }
+    if (primary) InkButton(text, onClick, modifier, enabled)
+    else TextAction(text, onClick, modifier, enabled, color = if (warning) c.warning else null)
 }
 
 /**
@@ -212,9 +191,9 @@ fun InkMenuItem(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = c.inkMuted, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = c.ink, modifier = Modifier.size(Size.icon))
             Spacer(Modifier.width(Space.m))
         }
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = c.ink)
+        Text(text, style = MaterialTheme.typography.titleMedium, color = c.ink)
     }
 }

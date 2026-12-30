@@ -19,6 +19,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import cn.anitabi.navigator.R
 import cn.anitabi.navigator.ui.copy.ExternalMapCopy
 
@@ -75,14 +76,14 @@ internal class NavigationOverlayViews(
         val panel = column().apply { setPadding(0, 0, 0, dp(4)) }
         root.addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
-        val title = label(size = 16f, color = palette.text, lines = 2, strong = true).apply {
+        val title = label(size = 17f, color = palette.text, lines = 2, strong = true).apply {
             minimumHeight = dp(48)
             setPadding(0, dp(4), 0, dp(4))
         }
         panel.addView(header(title), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-        val summary = label(size = 14f, color = palette.supportingText, lines = 2)
-        val status = label(size = 14f, color = palette.supportingText, lines = 3)
+        val summary = label(size = 15f, color = palette.supportingText, lines = 2)
+        val status = label(size = 15f, color = palette.supportingText, lines = 3)
         val body = column().apply {
             setPadding(dp(8), 0, dp(8), 0)
             addView(summary, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -143,31 +144,61 @@ internal class NavigationOverlayViews(
             setOnClickListener { actions.onToggleSize() }
         }
         actions.dragToResize(resize)
-        return row().apply {
-            addView(smallButton(ExternalMapCopy.PAUSE, actions::onPause), share())
-            addView(
-                smallButton(ExternalMapCopy.APP, actions::onOpenApp).apply { contentDescription = ExternalMapCopy.BACK_TO_APP },
-                share(LONGER_LABEL),
-            )
-            addView(smallButton(ExternalMapCopy.END, actions::onEnd), share())
-            addView(resize, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val large = context.resources.configuration.fontScale > 1.2f
+        val pause = smallButton(ExternalMapCopy.PAUSE, R.drawable.ic_overlay_pause, large, actions::onPause)
+        val open = smallButton(ExternalMapCopy.APP, R.drawable.ic_overlay_return, large, actions::onOpenApp).apply {
+            contentDescription = ExternalMapCopy.BACK_TO_APP
+        }
+        val end = smallButton(ExternalMapCopy.END, R.drawable.ic_overlay_stop, large, actions::onEnd)
+        val handle = LinearLayout.LayoutParams(dp(48), dp(48))
+        val controls = row().apply {
+            addView(pause, share())
+            addView(open, share(LONGER_LABEL))
+        }
+        if (!large) return controls.apply {
+            addView(end, share())
+            addView(resize, handle)
+        }
+        return column().apply {
+            controls.setPadding(0, 0, dp(8), 0)
+            addView(controls, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(row().apply {
+                addView(end, share())
+                addView(resize, handle)
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
     }
 
-    private fun smallButton(label: String, onClick: () -> Unit): Button =
-        button(label, isMain = false, onClick).apply { maxLines = 1 }
+    private fun smallButton(label: String, icon: Int, large: Boolean, onClick: () -> Unit): Button =
+        button(label, isMain = false, onClick).apply {
+            val tint = currentTextColor
+            val glyph = ContextCompat.getDrawable(context, icon)?.mutate()?.apply {
+                setTint(tint)
+                setBounds(0, 0, dp(24), dp(24))
+            }
+            if (large) {
+                setCompoundDrawables(glyph, null, null, null)
+                compoundDrawablePadding = dp(2)
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+            } else {
+                setCompoundDrawablesRelative(null, glyph, null, null)
+                setPadding(dp(3), dp(8), dp(3), dp(8))
+            }
+            includeFontPadding = false
+            maxLines = 2
+        }
 
     private fun buildBubble(root: FrameLayout): NavigationOverlayContent {
         val radius = dp(NavigationOverlayScreen.BUBBLE_SIZE_DP) / 2
         fun background(side: NavigationOverlaySide?) =
-            ballOverlayBackground(palette.primary, radius, side, dp(2), palette.surface)
+            ballOverlayBackground(palette.primary, radius, side, dp(3), palette.surface)
         root.background = background(side = null)
         root.isClickable = true
         root.setOnClickListener { actions.onExpand() }
         actions.dragToMove(root)
         val counter = label(size = 12f, color = palette.onPrimary, lines = 1, strong = true).apply {
             // The ball does not grow with the font, so neither may this; screen readers get the whole text.
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
             gravity = Gravity.CENTER
             minimumHeight = 0
             includeFontPadding = false
@@ -180,7 +211,7 @@ internal class NavigationOverlayViews(
         root.addView(
             column().apply {
                 gravity = Gravity.CENTER
-                addView(icon, LinearLayout.LayoutParams(dp(20), dp(20)))
+                addView(icon, LinearLayout.LayoutParams(dp(24), dp(24)))
                 addView(counter, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             },
             FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT),
@@ -200,7 +231,7 @@ internal class NavigationOverlayViews(
     /** A flat pill: ink for the main step, muted paper for the rest. */
     private fun button(label: String, isMain: Boolean, onClick: () -> Unit): Button = Button(context).apply {
         text = label
-        textSize = 14f
+        textSize = if (isMain) 18f else 16f
         typeface = STRONG
         isAllCaps = false
         minWidth = 0
@@ -209,9 +240,11 @@ internal class NavigationOverlayViews(
         minimumHeight = dp(48)
         stateListAnimator = null
         val color = if (isMain) palette.primary else palette.secondarySurface
-        background = pillOverlayBackground(color, palette.pressed, screen.density)
-        setPadding(0, 0, 0, 0)
-        setTextColor(if (isMain) palette.onPrimary else palette.text)
+        val warning = !isMain && label == ExternalMapCopy.END
+        val edge = if (isMain) null else if (warning) palette.warning else palette.outline
+        background = pillOverlayBackground(color, palette.pressed, screen.density, edge)
+        setPadding(dp(4), dp(8), dp(4), dp(8))
+        setTextColor(if (isMain) palette.onPrimary else if (warning) palette.warning else palette.text)
         setOnClickListener { onClick() }
     }
 

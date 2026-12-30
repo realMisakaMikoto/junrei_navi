@@ -137,11 +137,13 @@ internal data class JournalDay(
     val finished get() = stops.count { it.status == StopStatus.REACHED }
     val dwell get() = timedStops().sumOf { it.minutes }
 
-    fun add(scenes: List<Scene>): JournalDay {
-        val existing = stops.mapTo(hashSetOf()) { it.scene.id }
-        val added = scenes.distinctBy { it.id }.filterNot { it.id in existing }.map { DayStop(it) }
-        return copy(stops = stops + added)
+    // Start, stops and return share one set of point IDs in PlannerDraft.
+    fun unassigned(sites: List<Scene>): List<Scene> {
+        val used = allSites.mapTo(hashSetOf()) { it.id }
+        return sites.filter { used.add(it.id) }
     }
+
+    fun add(scenes: List<Scene>) = copy(stops = stops + unassigned(scenes).map { DayStop(it) })
 
     fun timedRules(): Map<String, StopRule> {
         val originals = if (shareVenueTime) next.associate { it.id to it.minutes } else emptyMap()
@@ -210,10 +212,24 @@ internal data class Journey(
 
     fun moveStop(stopId: String, targetId: String): Journey {
         val origin = days.firstOrNull { day -> day.next.any { it.id == stopId } } ?: return this
+        return moveStops(origin.id, setOf(stopId), targetId)
+    }
+
+    /** Move whole occurrences in itinerary order. A stale or conflicting batch leaves both days intact. */
+    fun moveStops(sourceId: String, stopIds: Set<String>, targetId: String): Journey {
+        if (sourceId == targetId || stopIds.isEmpty()) return this
+        val origin = days.firstOrNull { it.id == sourceId } ?: return this
         val target = days.firstOrNull { it.id == targetId } ?: return this
-        val stop = origin.next.first { it.id == stopId }
-        if (target.stops.any { it.scene.id == stop.scene.id }) return this
-        return edit(origin.id) { it.copy(stops = it.stops - stop) }.edit(targetId) { it.copy(stops = it.stops + stop) }
+        val moving = origin.next.filter { it.id in stopIds }
+        val places = target.allSites.mapTo(hashSetOf()) { it.id }
+        if (moving.size != stopIds.size || moving.any { !places.add(it.scene.id) }) return this
+        return copy(days = days.map { day ->
+            when (day.id) {
+                sourceId -> day.copy(stops = day.stops.filterNot { it.id in stopIds })
+                targetId -> day.copy(stops = day.stops + moving)
+                else -> day
+            }
+        })
     }
 }
 
@@ -226,7 +242,15 @@ internal data class Journal(
     val recoveredDrafts: List<PlannerDraft> = emptyList(),
     // Existing companion readers reject unknown keys, including empty arrays.
     @EncodeDefault(EncodeDefault.Mode.NEVER) val notes: List<JournalNote> = emptyList(),
+    // Private picks that cannot enter the route draft, e.g. when a saved route is open.
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val collected: List<Scene> = emptyList(),
 ) {
+    fun withoutCollected(sites: List<Scene>): Journal {
+        if (collected.isEmpty()) return this
+        val ids = sites.mapTo(hashSetOf()) { it.id }
+        return copy(collected = collected.filterNot { it.id in ids })
+    }
+
     val recordCount get() = visits.size + notes.size
 
     fun validateRecords() {

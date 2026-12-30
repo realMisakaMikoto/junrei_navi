@@ -73,13 +73,14 @@ internal fun tripLayer(ctx: LayerContext): LayerSlots {
                 buttonsRow(buttons)
                 groups.forEach { group ->
                     val subject = ctx.subjects[group.subjectId]
-                    item(key = "group:${group.subjectId}") {
+                    // With one pick, put the work under its name so a tall heading cannot hide the only row.
+                    if (check.count > 1) item(key = "group:${group.subjectId}") {
                         GroupHeading("${group.title} · ${group.points.size}", rowMotion(), color = workColor(subject?.color, group.subjectId))
                     }
                     items(group.points, key = { it.id }) { point ->
                         ListRow(
                             title = point.name,
-                            subtitle = point.shot,
+                            subtitle = if (check.count == 1) listOfNotNull(group.title, point.shot).joinToString(" · ") else point.shot,
                             onClick = { if (isMeant) openChosen(ctx, group.anime, point.id) },
                             leading = { Thumb(point.imageUrl) },
                             trailing = {
@@ -87,7 +88,6 @@ internal fun tripLayer(ctx: LayerContext): LayerSlots {
                                     Icons.Rounded.Close,
                                     CommonCopy.REMOVE,
                                     { if (isMeant) ctx.actions.onRemoveSelected(point.id) },
-                                    tint = LocalAppColors.current.inkMuted,
                                 )
                             },
                             modifier = rowMotion().testTag(TestTags.pointRow(point.id)),
@@ -114,7 +114,7 @@ private fun TripHeader(ctx: LayerContext, count: Int) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     SheetHeader(
         title = TripCopy.TITLE,
-        subtitle = count.takeIf { it > 0 }?.let(CommonCopy::frames),
+        subtitle = count.takeIf { it > 1 }?.let(CommonCopy::frames),
         closeLabel = CommonCopy.CLOSE,
         onClose = ctx.actions.onBack,
         actions = {

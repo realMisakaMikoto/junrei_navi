@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -440,7 +441,8 @@ private fun StopFooter(plan: TourPlan, state: NavigationRuntimeState, actions: N
 
 @Composable
 private fun EndButton(actions: NavigationActions, modifier: Modifier = Modifier) =
-    OutlineButton(NavigationCopy.END_NOW, onClick = actions.onStop, modifier = modifier)
+    OutlineButton(NavigationCopy.END_NOW, onClick = actions.onStop, modifier = modifier,
+        icon = Icons.Rounded.StopCircle, warning = true)
 
 @Composable
 private fun GoOnButton(actions: NavigationActions, modifier: Modifier = Modifier) =

@@ -35,6 +35,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.TourPlan
@@ -42,7 +44,8 @@ import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
-import cn.anitabi.navigator.ui.design.MapButton
+import cn.anitabi.navigator.ui.design.MapTool
+import cn.anitabi.navigator.ui.design.mapToolSize
 import cn.anitabi.navigator.ui.design.MapPill
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.Size
@@ -74,13 +77,13 @@ private val MARKER_ROOM = 20.dp
  * What an overview of the way keeps clear. The buttons take the end side, and where the user
  * [canComeBack] from it, the pill that does it lies along the edge above the card.
  */
-internal fun overviewMargins(canComeBack: Boolean): PaddingValues {
-    val floating = FLOAT_INSET + Size.touch + MARKER_ROOM
+internal fun overviewMargins(canComeBack: Boolean, controls: DpSize): PaddingValues {
+    val bottom = maxOf(controls.height, if (canComeBack) Size.touch else 0.dp)
     return PaddingValues(
         start = FRAME_MARGIN,
         top = FRAME_MARGIN,
-        end = floating,
-        bottom = if (canComeBack) floating else FRAME_MARGIN,
+        end = FLOAT_INSET + controls.width + MARKER_ROOM,
+        bottom = if (bottom > 0.dp) FLOAT_INSET + bottom + MARKER_ROOM else FRAME_MARGIN,
     )
 }
 
@@ -202,13 +205,22 @@ private fun GuidanceControls(
     hasVoice: Boolean,
 ) {
     AnimatedVisibility(isShown, enter = Motion.popIn, exit = Motion.popOut) {
-        CornerButtons(Modifier.padding(FLOAT_INSET)) {
+        val density = LocalDensity.current
+        val widest = mapToolSize(if (hasVoice) "关语音" else "全程")
+        CornerButtons(Modifier.padding(FLOAT_INSET).onSizeChanged { size ->
+            with(density) {
+                // A wrapped column only encroaches on the bottom row of the route.
+                val wrapped = size.width > widest.width.roundToPx()
+                map.controlInsets = DpSize(minOf(size.width.toDp(), widest.width),
+                    if (wrapped) widest.height else 0.dp)
+            }
+        }) {
             if (canTurn) {
                 ControlButton(
                     // The needle points to north on screen.
                     Icons.Rounded.Navigation,
                     if (settings.isHeadingUp) GuidanceCopy.NORTH_UP else GuidanceCopy.HEADING_UP,
-                    TestTags.NAVIGATION_ORIENTATION,
+                    if (settings.isHeadingUp) "朝北" else "朝前", TestTags.NAVIGATION_ORIENTATION,
                     turn = -map.bearing,
                 ) {
                     settings.onHeadingUpChange(!settings.isHeadingUp)
@@ -219,10 +231,10 @@ private fun GuidanceControls(
                 ControlButton(
                     if (settings.isVoiceOn) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
                     if (settings.isVoiceOn) GuidanceCopy.VOICE_OFF else GuidanceCopy.VOICE_ON,
-                    TestTags.NAVIGATION_VOICE,
+                    if (settings.isVoiceOn) "关语音" else "开语音", TestTags.NAVIGATION_VOICE,
                 ) { settings.onVoiceChange(!settings.isVoiceOn) }
             }
-            ControlButton(Icons.Rounded.ZoomOutMap, GuidanceCopy.OVERVIEW, TestTags.NAVIGATION_OVERVIEW, onClick = map::showOverview)
+            ControlButton(Icons.Rounded.ZoomOutMap, GuidanceCopy.OVERVIEW, "全程", TestTags.NAVIGATION_OVERVIEW, onClick = map::showOverview)
         }
     }
 }
@@ -235,17 +247,27 @@ private fun GuidanceControls(
 private fun CornerButtons(modifier: Modifier, buttons: @Composable () -> Unit) {
     Layout(buttons, modifier) { measurables, constraints ->
         val placeables = measurables.map { it.measure(Constraints()) }
-        val side = Size.touch.roundToPx()
-        val step = side + Space.s.roundToPx()
-        val steps = cornerSteps(placeables.size, constraints.maxHeight, side, step)
-        val width = side + step * (steps.maxOfOrNull { it.x } ?: 0)
-        // With less room than one button takes it covers what lies above it rather than the card.
-        val height = (side + step * (steps.maxOfOrNull { it.y } ?: 0)).coerceAtMost(constraints.maxHeight)
+        val sizes = placeables.map { IntSize(it.width, it.height) }
+        val positions = cornerPositions(sizes, constraints.maxHeight, Space.s.roundToPx())
+        val width = positions.maxOfOrNull { it.x } ?: 0
+        val height = (positions.maxOfOrNull { it.y } ?: 0).coerceAtMost(constraints.maxHeight)
         layout(width, height) {
             placeables.forEachIndexed { index, button ->
-                button.placeRelative(width - side - step * steps[index].x, height - side - step * steps[index].y)
+                button.placeRelative(width - positions[index].x, height - positions[index].y)
             }
         }
+    }
+}
+
+/** Distances to the upper start corners, measured from the bottom end of the toolbar. */
+internal fun cornerPositions(sizes: List<IntSize>, room: Int, gap: Int): List<IntOffset> {
+    val height = sizes.maxOfOrNull { it.height } ?: return emptyList()
+    val steps = cornerSteps(sizes.size, room, height, height + gap)
+    val widths = IntArray(steps.first().x + 1)
+    steps.forEachIndexed { i, cell -> widths[cell.x] = maxOf(widths[cell.x], sizes[i].width) }
+    val before = widths.runningFold(0) { x, width -> x + width + gap }
+    return steps.mapIndexed { i, cell ->
+        IntOffset(before[cell.x] + sizes[i].width, cell.y * (height + gap) + sizes[i].height)
     }
 }
 
@@ -264,9 +286,9 @@ internal fun cornerSteps(count: Int, room: Int, side: Int, step: Int): List<IntO
 
 /** The [label] says what a tap does. Voice and direction get the opposite one with every tap, and a double tap counts once. */
 @Composable
-private fun ControlButton(icon: ImageVector, label: String, tag: String, turn: Float = 0f, onClick: () -> Unit) {
+private fun ControlButton(icon: ImageVector, label: String, shortLabel: String, tag: String, turn: Float = 0f, onClick: () -> Unit) {
     val isMeant = hasSettledOn(label)
-    MapButton(label, { if (isMeant) onClick() }, Modifier.testTag(tag)) {
+    MapTool(shortLabel, label, { if (isMeant) onClick() }, Modifier.testTag(tag)) {
         Icon(icon, contentDescription = null, tint = LocalAppColors.current.ink, modifier = Modifier.size(Size.icon).rotate(turn))
     }
 }

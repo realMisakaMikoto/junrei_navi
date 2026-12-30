@@ -2,6 +2,9 @@ package cn.anitabi.navigator.ui.journal
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -142,9 +145,13 @@ internal fun StopPage(book: Book, journal: Journal, page: Page.Stop) {
             book.pages.message = "请选择今天或以后仍可到访的日期"
             return
         }
+        var saved = false
         book.commit({ current ->
             val latest = current.journey(day.id) ?: return@commit current
-            if (other != null) require(latest.days.any { it.id == other && !it.isPast(java.time.Instant.now()) })
+            if (dayIsGuided(day.id) || current.day(day.id)?.stops?.contains(stop) != true) return@commit current
+            if (other != null && (dayIsGuided(other) || current.day(other)?.isPast(java.time.Instant.now()) != false)) {
+                return@commit current
+            }
             val updated = latest.edit(day.id) { source ->
                 val order = source.stops.toMutableList()
                 val rank = order.indexOfFirst { it.id == stop.id && it.status != StopStatus.REACHED }
@@ -156,8 +163,15 @@ internal fun StopPage(book: Book, journal: Journal, page: Page.Stop) {
                 ))
                 source.copy(stops = order)
             }
-            current.save(if (other == null) updated else updated.moveStop(stop.id, other))
+            val result = if (other == null) updated else updated.moveStop(stop.id, other)
+            if (other != null && result == updated) return@commit current
+            saved = true
+            current.save(result)
         }) {
+            if (!saved) {
+                book.pages.message = "安排已变化，请重新选择地点和日期。"
+                return@commit
+            }
             book.back()
             val parent = book.active as? Page.Day
             if (other != null && parent?.id == day.id) parent.id = other
@@ -169,18 +183,19 @@ internal fun StopPage(book: Book, journal: Journal, page: Page.Stop) {
             if (pending && trip.days.size > 1) {
                 OutlineButton(if (changingDate) "取消改期" else "改到另一天", {
                     if (dateButtonReady) changingDate = !changingDate
-                }, Modifier.fillMaxWidth(), enabled = time != null)
+                }, Modifier.fillMaxWidth(), enabled = time != null,
+                    icon = if (changingDate) Icons.Rounded.Close else Icons.Rounded.EventRepeat)
             }
         }
         if (pending && changingDate) items(trip.days.filterNot { it.id == day.id }, key = { it.id }) { target ->
-            val exists = target.stops.any { it.scene.id == stop.scene.id }
+            val exists = target.allSites.any { it.id == stop.scene.id }
             val guiding = dayIsGuided(target.id)
             ChoiceRow(target.date, false, { confirm(other = target.id) }, subtitle = when {
                 target.isPast(now) -> "日期已过"
                 guiding -> "正在导航"
                 exists -> "已有这个地点"
                 else -> "移到当天末尾"
-            }, enabled = !target.isPast(now) && !exists && !guiding && time != null)
+            }, enabled = !target.isPast(now) && !exists && !guiding && time != null, framed = true)
         }
         item {
             PaperField("停留分钟", minutes, { minutes = it }, "0 至 999", numbers = true, limit = 3)

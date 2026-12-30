@@ -1,9 +1,14 @@
 package cn.anitabi.navigator.ui.journal
 
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,19 +54,20 @@ internal fun ViewerActions(scene: Scene, details: () -> Unit) {
     Text(listOfNotNull(scene.badge, scene.name, scene.workName).joinToString(" · "),
         color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(start = Space.m, end = Space.m, top = Space.s))
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
-        TextAction("查看机位", details, color = Color.White)
+    FlowRow(Modifier.fillMaxWidth().padding(Space.s), horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        TextAction("查看机位", details, color = Color.White, icon = Icons.Rounded.Place)
         if (book != null) {
             val journal by book.store.state.collectAsStateWithLifecycle()
             val favorite = journal.favorites.any { it.scene.id == scene.id }
             if (!scene.personal) TextAction(if (favorite) "取消收藏" else "收藏", {
                 book.edit { it.favorite(scene, if (favorite) null else true) }
-            }, color = Color.White)
+            }, color = Color.White, icon = if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder)
             TextAction("加入行程", {
                 val day = (book.active as? Page.View)?.day
                 details()
                 book.requestAssignment(scene, day)
-            }, color = Color.White)
+            }, color = Color.White, icon = Icons.Rounded.Route)
         }
     }
 }

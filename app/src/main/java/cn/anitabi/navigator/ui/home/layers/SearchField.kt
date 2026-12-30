@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.ui.home.layers
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -109,10 +110,11 @@ private fun SearchPill(text: TextFieldState, onClear: () -> Unit, field: @Compos
     val c = LocalAppColors.current
     val empty = text.text.isEmpty()
     Row(
-        Modifier.clip(Shapes.pill).background(c.surfaceMuted).heightIn(min = Size.touch).padding(start = Space.l, end = Space.xxs),
+        Modifier.clip(Shapes.pill).background(c.surfaceMuted).border(1.dp, c.actionOutline, Shapes.pill)
+            .heightIn(min = Size.touch).padding(start = Space.m, end = Space.xxs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Rounded.Search, contentDescription = null, tint = c.inkMuted, modifier = Modifier.size(20.dp))
+        Icon(Icons.Rounded.Search, contentDescription = null, tint = c.ink, modifier = Modifier.size(Size.icon))
         Spacer(Modifier.width(Space.s))
         Box(Modifier.weight(1f)) {
             if (empty) {

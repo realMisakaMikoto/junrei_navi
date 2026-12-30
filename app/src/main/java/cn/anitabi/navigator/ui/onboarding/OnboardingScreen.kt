@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -171,7 +173,8 @@ private fun Words(onAllow: () -> Unit, onSkip: () -> Unit) {
         modifier = Modifier.riseIn(3).padding(top = Space.s),
     )
     Spacer(Modifier.height(Space.xxl))
-    InkButton(WelcomeCopy.ALLOW, onAllow, Modifier.riseIn(4).fillMaxWidth().testTag(TestTags.ONBOARDING_START))
+    InkButton(WelcomeCopy.ALLOW, onAllow, Modifier.riseIn(4).fillMaxWidth().testTag(TestTags.ONBOARDING_START),
+        icon = Icons.Rounded.MyLocation)
     TextAction(
         WelcomeCopy.SKIP,
         onSkip,

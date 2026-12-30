@@ -24,7 +24,7 @@ import cn.anitabi.navigator.security.writeNow
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.design.DialogAction
 import cn.anitabi.navigator.ui.design.InkDialog
-import cn.anitabi.navigator.ui.design.ListRow
+import cn.anitabi.navigator.ui.design.ChoiceRow
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.SettingRow
 import cn.anitabi.navigator.ui.design.TextAction
@@ -98,10 +98,9 @@ internal fun MapChooserDialog(
                 if (warning != null) Notice(warning, warning = true)
                 if (options.isEmpty()) Text("没有能打开这个地点的地图，可复制后自行搜索")
                 options.forEach { option ->
-                    ListRow(
-                        (if (option == current) "✓  " else "") + option.label,
-                        { selected = option },
-                        Modifier.testTag("map-option-" + option.packageName),
+                    ChoiceRow(
+                        option.label, option == current, { selected = option },
+                        Modifier.testTag("map-option-" + option.packageName), framed = true,
                         subtitle = if (option.viewOnly) "仅查看地点" else null,
                     )
                 }
@@ -151,9 +150,10 @@ internal fun DefaultMapSetting() {
         text = {
             Column {
                 if (failed) Notice("没能保存默认地图", warning = true)
-                ListRow("每次询问", { change(null) }, Modifier.testTag("map-clear"))
+                ChoiceRow("每次询问", current == null, { change(null) }, Modifier.testTag("map-clear"), framed = true)
                 options.forEach { option ->
-                    ListRow(option.label, { change(option.packageName) }, subtitle = if (option.viewOnly) "仅查看地点" else null)
+                    ChoiceRow(option.label, option == current, { change(option.packageName) }, framed = true,
+                        subtitle = if (option.viewOnly) "仅查看地点" else null)
                 }
                 if (options.isEmpty()) Text("没有找到可用的地图")
             }
