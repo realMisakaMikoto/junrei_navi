@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -96,7 +97,7 @@ private fun GuidedHeader(plan: TourPlan, state: NavigationRuntimeState, actions:
             }
         }
         Spacer(Modifier.width(Space.m))
-        OutlineButton(NavigationCopy.END_NOW, onClick = actions.onStop)
+        OutlineButton(NavigationCopy.END_NOW, onClick = actions.onStop, icon = Icons.Rounded.StopCircle, warning = true)
     }
     if (wait != null) RideAhead(wait, remember(plan.legs) { TripPaints(plan.legs) }.of(wait.ride), clock, now)
     val ride = state.rideProgress?.takeIf { it.legIndex == state.progress?.legIndex }

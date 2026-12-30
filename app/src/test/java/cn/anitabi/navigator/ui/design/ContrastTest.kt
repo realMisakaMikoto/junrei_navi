@@ -15,6 +15,7 @@ class ContrastTest {
         papers.forEach { (paper, color) ->
             assertWords("$name ink on $paper", c.ink, color)
             assertWords("$name inkMuted on $paper", c.inkMuted, color)
+            assertSign("$name button edge on $paper", c.actionOutline, color)
         }
         // A warning stands on the card or in a block of rows.
         assertWords("$name warning on surface", c.warning, c.surface)

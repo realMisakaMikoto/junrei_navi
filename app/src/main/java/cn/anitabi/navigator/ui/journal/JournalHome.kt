@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.ui.journal
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -73,29 +74,35 @@ private fun LatestEntry(book: Book, photo: DiaryEntry?, note: DiaryEntry?) {
 @Composable
 private fun QuickActions(book: Book) {
     val c = LocalAppColors.current
-    @Composable
-    fun RowScope.action(label: String, icon: ImageVector, tag: String, open: () -> Page) {
-        Column(Modifier.weight(1f).heightIn(min = Size.touch).clip(Shapes.row)
-            .clickable(role = Role.Button) { book.open(open()) }.testTag(tag).padding(vertical = Space.m),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            Icon(icon, null, Modifier.size(26.dp), tint = c.ink)
-            Text(label, style = MaterialTheme.typography.titleSmall, color = c.ink)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = isLargeText() || maxWidth < 300.dp
+        @Composable fun RowScope.action(label: String, icon: ImageVector, tag: String, open: () -> Page) {
+            val tile = Modifier.weight(1f).fillMaxHeight().heightIn(min = 64.dp).clip(Shapes.row)
+                .background(c.surface).border(1.dp, c.actionOutline, Shapes.row)
+                .clickable(role = Role.Button) { book.open(open()) }.testTag(tag)
+                .padding(horizontal = Space.xs, vertical = Space.m)
+            val content = @Composable {
+                Icon(icon, null, Modifier.size(28.dp), tint = c.ink)
+                ControlLabel(label, c.ink, MaterialTheme.typography.titleMedium)
+            }
+            if (stacked) {
+                Column(tile, horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterVertically)) { content() }
+            } else {
+                Row(tile, verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.s, Alignment.CenterHorizontally)) { content() }
+            }
         }
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth().clip(Shapes.card).background(c.surface)) {
-        val split = isLargeText() || maxWidth < 272.dp
-        @Composable fun RowScope.capture() {
-            action("记一笔", Icons.Rounded.Edit, "journal_record") { Page.Note() }
-            action("对照拍摄", Icons.Rounded.CameraAlt, "journal_camera") { Page.Record() }
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                action("记一笔", Icons.Rounded.Edit, "journal_record") { Page.Note() }
+                action("对照拍摄", Icons.Rounded.CameraAlt, "journal_camera") { Page.Record() }
+            }
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                action("相册", Icons.Rounded.PhotoLibrary, "journal_album") { Page.Album() }
+                action("足迹", Icons.Rounded.Flag, "journal_footprints") { Page.Footprints() }
+            }
         }
-        @Composable fun RowScope.browse() {
-            action("相册", Icons.Rounded.PhotoLibrary, "journal_album") { Page.Album() }
-            action("足迹", Icons.Rounded.Flag, "journal_footprints") { Page.Footprints() }
-        }
-        if (split) Column {
-            Row(Modifier.fillMaxWidth()) { capture() }
-            Row(Modifier.fillMaxWidth()) { browse() }
-        } else Row(Modifier.fillMaxWidth()) { capture(); browse() }
     }
 }
 

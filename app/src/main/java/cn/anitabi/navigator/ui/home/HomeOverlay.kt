@@ -38,7 +38,8 @@ import cn.anitabi.navigator.ui.copy.TripCopy
 import cn.anitabi.navigator.ui.design.InkMenu
 import cn.anitabi.navigator.ui.design.InkMenuItem
 import cn.anitabi.navigator.ui.design.LocalAppColors
-import cn.anitabi.navigator.ui.design.MapButton
+import cn.anitabi.navigator.ui.design.MapTool
+import cn.anitabi.navigator.ui.design.mapToolSize
 import cn.anitabi.navigator.ui.design.MapControls
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.ScopePill
@@ -89,8 +90,11 @@ internal fun BoxScope.HomeOverlay(
     val free = if (insets.expanded) 0.dp else height - statusBar - bottom - topOffset
     // Beside the side panel nothing moves, and the room itself can decide. A card below the map would
     // make the controls turn over on its way, so there the window does.
-    val sideBySide = if (wide) roomFor(Size.touch * 2) > free else isTooLowForTwoControls(height, density.fontScale)
-    val controls = if (sideBySide) Size.touch else Size.touch * 2
+    val tool = mapToolSize("定位")
+    val vertical = tool.height * 2 + 1.dp
+    val sideBySide = if (wide) roomFor(vertical) > free else
+        isTooLowForTwoControls(height - (vertical - Size.touch * 2), density.fontScale)
+    val controls = if (sideBySide) tool.height else vertical
     Row(
         Modifier
             .align(Alignment.BottomStart)
@@ -106,7 +110,7 @@ internal fun BoxScope.HomeOverlay(
     }
     Compass(
         bearing,
-        isShown = !ui.discovery.listMode && roomFor(controls + Size.touch, count = 2) <= free,
+        isShown = !ui.discovery.listMode && roomFor(controls + tool.height, count = 2) <= free,
         actions.onResetBearing,
         Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = insets.end, top = topOffset),
         areas,
@@ -174,13 +178,13 @@ private fun LocateAndLayers(ui: HomeUi, actions: HomeActions, isShown: Boolean, 
 private fun Compass(bearing: Float, isShown: Boolean, onReset: () -> Unit, modifier: Modifier, areas: MapControlAreas) {
     val isTurned = bearing.mod(360f).let { it > 1f && it < 359f }
     AnimatedVisibility(isShown && isTurned, modifier, enter = Motion.popIn, exit = Motion.popOut) {
-        MapButton(
-            HomeCopy.COMPASS, onReset,
+        MapTool(
+            "朝北", HomeCopy.COMPASS, onReset,
             Modifier.padding(start = FLOAT_INSET, top = Space.s, end = FLOAT_INSET, bottom = FLOAT_INSET)
                 .testTag(TestTags.MAP_COMPASS).onGloballyPositioned(areas.reserve(TestTags.MAP_COMPASS)),
         ) {
             // The needle points to north on screen.
-            Icon(Icons.Rounded.Navigation, null, Modifier.size(20.dp).rotate(-bearing), tint = LocalAppColors.current.ink)
+            Icon(Icons.Rounded.Navigation, null, Modifier.size(Size.icon).rotate(-bearing), tint = LocalAppColors.current.ink)
         }
     }
 }

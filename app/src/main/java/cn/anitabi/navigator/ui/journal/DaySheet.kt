@@ -2,6 +2,10 @@ package cn.anitabi.navigator.ui.journal
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -96,12 +100,19 @@ internal fun JournalMap(
             ?: ui.discovery.camera?.center
     } else null
     LaunchedEffect(day.id, dayPage.distributing) {
-        if (detent == PanelDetent.COLLAPSED || !dayPage.distributing) detent = PanelDetent.HALF
+        detent = if (dayPage.distributing) PanelDetent.EXPANDED else PanelDetent.HALF
+        if (dayPage.distributing) book.pages.feedback = null
     }
     SheetScaffold(
         detent = detent,
         onDetentChange = { detent = it },
-        mediumRatio = .58f, wide = wide, leastBody = if (dayPage.distributing) 196.dp else 104.dp,
+        mediumRatio = if (isLargeText()) .72f else .60f, wide = wide,
+        leastBody = when {
+            dayPage.distributing -> 264.dp
+            day.next.isEmpty() -> 148.dp
+            book.pages.feedback?.dayId == day.id -> 244.dp
+            else -> 188.dp
+        },
         modifier = Modifier.testTag("journal_card"),
         layerKey = dayPage.key,
         background = { insets ->
@@ -118,7 +129,7 @@ internal fun JournalMap(
             )
         },
         header = {
-            JournalHeader(if (dayPage.distributing && !dayIsGuided(day.id)) "分配地点" else trip.title, book,
+            JournalHeader(if (dayPage.distributing && !dayIsGuided(day.id)) "草稿多选" else trip.title, book,
                 dates = if (trip.days.size <= 3) null else ({ book.open(Page.Trip(trip.id, dayPage)) })) { back() }
             DayChooser(dayPage, trip)
         },
@@ -144,8 +155,8 @@ internal fun DayChooser(page: Page.Day, trip: Journey) {
     val large = isLargeText()
     val repeated = remember(trip.days) { trip.days.groupingBy { it.date }.eachCount().filterValues { it > 1 }.keys }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = Space.s)) {
-        val count = if (trip.days.size == 2) 2 else 3
-        val width = ((maxWidth - Space.s * (count - 1)) / count).coerceAtLeast(if (large) 152.dp else 96.dp)
+        val count = minOf(trip.days.size, if (large) 2 else 3).coerceAtLeast(1)
+        val width = ((maxWidth - Space.s * (count - 1)) / count).coerceAtLeast(if (large) 128.dp else 88.dp)
         LazyRow(Modifier.selectableGroup().testTag("journal_dates"), state = position,
             horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             itemsIndexed(trip.days, key = { _, d -> d.id }) { index, d ->
@@ -154,12 +165,13 @@ internal fun DayChooser(page: Page.Day, trip: Journey) {
                 Column(
                     Modifier.width(width).heightIn(min = Size.touch).clip(Shapes.row)
                         .background(if (selected) c.ink else c.surfaceMuted)
+                        .border(1.dp, if (selected) c.ink else c.actionOutline, Shapes.row)
                         .selectable(selected, role = Role.Tab) { page.id = d.id }
                         .semantics { contentDescription = "第 ${index + 1} 天，${d.date}，${d.stops.size} 个地点" }
                         .testTag("journal_date_$index").padding(vertical = Space.xs),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("${date.monthValue} 月 ${date.dayOfMonth} 日", color = if (selected) c.onInk else c.ink,
+                    Text("${date.monthValue}月${date.dayOfMonth}日", color = if (selected) c.onInk else c.ink,
                         style = MaterialTheme.typography.labelLarge)
                     val countLabel = if (d.date in repeated) "第 ${index + 1} 天 · ${d.stops.size} 处" else "${d.stops.size} 个地点"
                     Text(countLabel, color = if (selected) c.onInk else c.inkMuted,
@@ -175,57 +187,46 @@ internal fun DistributePage(book: Book, page: Page.Day, day: JournalDay, trip: J
     var confirmRemoval by remember(page) { mutableStateOf(false) }
     if (confirmRemoval) InkDialog(
         onDismissRequest = { confirmRemoval = false },
-        title = { Text("移除 ${page.remaining.size} 个待安排地点？") },
-        text = { Text("已经安排的地点和收藏会保留。") },
+        title = { Text("移除 ${trip.pending.size} 个行程草稿地点？") },
+        text = { Text("已安排的地点、收藏和行程外的草稿会保留。") },
         confirmButton = { DialogAction("移除", {
             confirmRemoval = false
             book.commit({ it.save(requireNotNull(it.journey(day.id)).copy(pending = emptyList())) }) {
-                page.assigned(page.remaining)
+                page.assigned(trip.pending)
             }
         }, warning = true) },
         dismissButton = { DialogAction("取消", { confirmRemoval = false }) },
     )
-    val choices = remember(day.stops, page.remaining) { day.unassigned(page.remaining) }
+    val choices = remember(day, page.remaining) { day.unassigned(page.remaining) }
     val ids = page.chosenIds
     val selection = choices.filter { it.id in ids }
-    val all = choices.isNotEmpty() && selection.size == choices.size
-    Column {
-        if (!onMap) DayChooser(page, trip)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${page.remaining.size} 个待安排", Modifier.weight(1f),
-                style = MaterialTheme.typography.titleSmall, color = LocalAppColors.current.ink)
-            TextAction(if (all) "取消全选" else "全选", { page.chosenIds = if (all) emptySet() else choices.map { it.id }.toSet() },
-                enabled = choices.isNotEmpty())
+    val availableIds = choices.mapTo(hashSetOf()) { it.id }
+    val past = day.isPast(java.time.Instant.now())
+    if (!onMap) DayChooser(page, trip)
+    PlanningForm(header = {
+        SelectionHeader(selection.size, choices.size) { all ->
+            page.chosenIds = if (all) choices.mapTo(linkedSetOf()) { it.id } else emptySet()
         }
-        Box(Modifier.weight(1f)) {
-            BookList {
-                items(page.remaining, key = { it.id }) { site ->
-                    val available = site in choices
-                    val selected = available && site.id in ids
-                    val ready = hasSettledOn(selected)
-                    SceneRow(site, { book.open(Page.View(site, day.id)) }, trailing = {
-                        TextAction(when {
-                            !available -> "已添加"
-                            selected -> "已选"
-                            else -> "选取"
-                        }, {
-                            if (available && ready) page.chosenIds = if (selected) ids - site.id else ids + site.id
-                        }, Modifier.testTag("journal_check_${site.id}"), enabled = available)
-                    })
-                }
-                item {
-                    TextAction("稍后再分配", { page.distributing = false }, Modifier.fillMaxWidth())
-                    TextAction("移除未分配的地点", { confirmRemoval = true }, Modifier.fillMaxWidth())
-                }
-            }
-        }
-        val past = day.isPast(java.time.Instant.now())
+    }, footer = {
         InkButton(when {
             past -> "日期已过，请切换到今天或以后"
             selection.isEmpty() -> "请选择要添加的地点"
             else -> "添加 ${selection.size} 个地点到 ${day.date}"
         }, {
             book.addToDay(day.id, selection) { page.assigned(selection) }
-        }, Modifier.fillMaxWidth().testTag("journal_assign").padding(vertical = Space.s), enabled = !past && selection.isNotEmpty())
+        }, Modifier.fillMaxWidth().testTag("journal_assign"), enabled = !past && selection.isNotEmpty(), icon = Icons.Rounded.Add)
+    }) {
+        items(page.remaining, key = { it.id }) { site ->
+            val available = site.id in availableIds
+            val selected = available && site.id in ids
+            SceneCheckRow(site, selected, "journal_check_${site.id}",
+                onCheck = { page.chosenIds = if (it) ids + site.id else ids - site.id },
+                available = available, preview = { book.open(Page.View(site, day.id)) })
+        }
+        item {
+            TextAction("稍后再分配", { page.distributing = false }, Modifier.fillMaxWidth())
+            if (trip.pending.isNotEmpty()) TextAction("移除行程内待安排地点", { confirmRemoval = true },
+                Modifier.fillMaxWidth().padding(top = Space.s), icon = Icons.Rounded.DeleteOutline, color = LocalAppColors.current.warning)
+        }
     }
 }

@@ -1,14 +1,33 @@
 package cn.anitabi.navigator.ui.navigation
 
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Where the round buttons stand above the card. A button is 48 high, and 8 lie between two of them. */
+/** Positions are distances from the bottom end, never from the text's baseline. */
 class CornerButtonsTest {
     private fun steps(count: Int, room: Int) = cornerSteps(count, room, side = 48, step = 48 + 8)
 
     private val inOneRow = listOf(IntOffset(2, 0), IntOffset(1, 0), IntOffset(0, 0))
+
+    @Test fun rectangularToolsAllowLongerVoiceLabelAndLeaveEightPixelsBetweenColumns() {
+        val buttons = listOf(IntSize(62, 60), IntSize(78, 64), IntSize(62, 60))
+        assertEquals(listOf(IntOffset(148, 60), IntOffset(78, 136), IntOffset(62, 60)),
+            cornerPositions(buttons, room = 136, gap = 8))
+        assertEquals(listOf(IntOffset(218, 60), IntOffset(148, 64), IntOffset(62, 60)),
+            cornerPositions(buttons, room = 132, gap = 8))
+    }
+
+    @Test fun overviewLeavesMarkerRoomNextToWideAndWrappedTools() {
+        val margin = overviewMargins(canComeBack = true, controls = DpSize(82.dp, 74.dp))
+        assertEquals(114.dp, margin.calculateEndPadding(LayoutDirection.Ltr))
+        assertEquals(106.dp, margin.calculateBottomPadding())
+    }
 
     @Test
     fun `with enough height they stand one above the other and the last one is the lowest`() {

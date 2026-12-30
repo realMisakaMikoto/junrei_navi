@@ -67,7 +67,9 @@ internal data class Transfer(
             require(day.returnBy == null || day.station != null)
         }
         require(journal.journeys.all { trip -> trip.pending.distinctBy { it.id }.size == trip.pending.size })
-        val scenes = days.flatMap { it.allSites } + journal.journeys.flatMap { it.pending } + journal.favorites.map { it.scene } + journal.visits.map { it.scene }
+        require(journal.collected.distinctBy { it.id }.size == journal.collected.size)
+        val scenes = days.flatMap { it.allSites } + journal.journeys.flatMap { it.pending } + journal.collected +
+            journal.favorites.map { it.scene } + journal.visits.map { it.scene }
         require(scenes.all { it.id.isNotBlank() && it.id.length <= 500 && it.name.length <= 2048 &&
             (it.timecodeSeconds == null || it.timecodeSeconds.isFinite() && it.timecodeSeconds >= 0) })
         val drafts = journal.recoveredDrafts + listOfNotNull(draft)
@@ -91,7 +93,7 @@ internal data class Transfer(
             }
         } else {
             require(routes.isEmpty() && draft == null && journal.recoveredDrafts.isEmpty() && journal.favorites.isEmpty())
-            require(journal.journeys.single().pending.isEmpty())
+            require(journal.journeys.single().pending.isEmpty() && journal.collected.isEmpty())
             require(journal.journeys.size == 1 && days.all { it.start == null && it.stops.none(DayStop::hidden) })
             val allowed = days.flatMap { it.stops }.associateBy { it.scene.id }
             require(journal.visits.all { visit ->
@@ -198,6 +200,7 @@ internal fun Transfer.rekeyed(media: Map<String, FrameFile> = mediaCopies()): Tr
 }
 
 internal fun Journal.plusCopy(copy: Transfer) = Journal(
+    collected = (collected + copy.journal.collected).distinctBy { it.id },
     favorites = (favorites + copy.journal.favorites).distinctBy { it.scene.id },
     journeys = journeys + copy.journal.journeys,
     visits = (visits + copy.journal.visits).sortedByDescending { it.dateMillis },

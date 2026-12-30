@@ -4,7 +4,6 @@ import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -24,16 +23,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -71,16 +69,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.TestTags
 
 private val SEGMENT_TRACK_PADDING = 3.dp
-private val SEGMENT_MIN_HEIGHT = Size.touch - SEGMENT_TRACK_PADDING * 2
 private val CHIP_PADDING = 14.dp
 private val WORK_DOT = 14.dp
-private val DIVIDER_LENGTH = 24.dp
-private val PILL_ICON = 20.dp
+private val DIVIDER_LENGTH = 34.dp
+private val PILL_ICON = Size.icon
 
 /** What a capsule takes beside its words, and a hair more, so that rounding does not break them. */
 private val PILL_AROUND_WORDS = Space.m + PILL_ICON + Space.s + Space.l + 1.dp
@@ -146,6 +144,7 @@ private fun Chip(onClick: () -> Unit, modifier: Modifier, content: @Composable R
             .heightIn(min = Size.chip)
             .clip(Shapes.pill)
             .background(c.surfaceMuted)
+            .border(1.dp, c.actionOutline, Shapes.pill)
             .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick)
             .padding(horizontal = CHIP_PADDING, vertical = Space.s),
         verticalAlignment = Alignment.CenterVertically,
@@ -156,7 +155,7 @@ private fun Chip(onClick: () -> Unit, modifier: Modifier, content: @Composable R
 @Composable
 private fun ChipLabel(text: String, count: Int?) {
     val c = LocalAppColors.current
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text, style = MaterialTheme.typography.labelLarge, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (count != null) {
         Spacer(Modifier.width(Space.xs))
         Text(count.toString(), style = MaterialTheme.typography.bodyMedium, color = c.inkMuted)
@@ -181,6 +180,7 @@ fun ToggleChip(text: String, selected: Boolean, onToggle: () -> Unit, modifier: 
             .heightIn(min = Size.chip)
             .clip(Shapes.pill)
             .background(fill)
+            .border(1.dp, if (selected) paint.fill else LocalAppColors.current.actionOutline, Shapes.pill)
             .toggleable(
                 selected, interaction, LocalIndication.current,
                 enabled = enabled, role = Role.Checkbox, onValueChange = { if (isMeant) onToggle() },
@@ -188,7 +188,7 @@ fun ToggleChip(text: String, selected: Boolean, onToggle: () -> Unit, modifier: 
             .padding(horizontal = CHIP_PADDING, vertical = Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ControlLabel(text, ink, MaterialTheme.typography.bodyMedium)
+        ControlLabel(text, ink)
     }
 }
 
@@ -201,10 +201,7 @@ fun ChipRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> U
     )
 }
 
-/**
- * Two-to-four option segmented control on a muted track. The white block under the chosen
- * option slides to the next one instead of jumping.
- */
+/** Fill and text change together to keep contrast during a selection. */
 @Composable
 fun Segmented(
     options: List<String>,
@@ -215,40 +212,68 @@ fun Segmented(
     optionTag: ((Int) -> String)? = null,
 ) {
     val c = LocalAppColors.current
-    BoxWithConstraints(
-        modifier.fillMaxWidth().padding(vertical = Space.s).clip(Shapes.pill).background(c.surfaceMuted).padding(SEGMENT_TRACK_PADDING),
+    Row(
+        modifier.fillMaxWidth().padding(vertical = Space.s).clip(Shapes.pill)
+            .background(c.surfaceMuted).border(1.dp, c.actionOutline, Shapes.pill)
+            .padding(SEGMENT_TRACK_PADDING).selectableGroup(),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        val segment = maxWidth / options.size.coerceAtLeast(1)
-        val start by animateDpAsState(segment * selected.coerceIn(0, (options.size - 1).coerceAtLeast(0)), Motion.spatial(), label = "segment")
-        Box(Modifier.matchParentSize()) {
+        options.forEachIndexed { index, label ->
+            val on = index == selected
+            val paint = c.chip(on, enabled)
             Box(
                 Modifier
-                    .offset { IntOffset(start.roundToPx(), 0) }
-                    .width(segment)
-                    .fillMaxHeight()
-                    .paperShadow(Shapes.pill, 3.dp)
-                    .background(c.surface, Shapes.pill),
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            options.forEachIndexed { index, label ->
-                val on = index == selected
-                val ink by animateColorAsState(if (on) c.ink else c.inkMuted, Motion.fade(), label = "segment ink")
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .heightIn(min = SEGMENT_MIN_HEIGHT)
-                        .clip(Shapes.pill)
-                        .selectable(selected = on, enabled = enabled, role = Role.Tab, onClick = { onSelect(index) })
-                        .then(if (optionTag != null) Modifier.testTag(optionTag(index)) else Modifier)
-                        .padding(horizontal = Space.xs, vertical = Space.xxs),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val weight = if (on) FontWeight.Medium else FontWeight.Normal
-                    ControlLabel(label, ink, MaterialTheme.typography.bodyMedium.copy(fontWeight = weight))
-                }
+                    .weight(1f)
+                    .heightIn(min = Size.touch)
+                    .clip(Shapes.pill)
+                    .background(paint.fill)
+                    .selectable(selected = on, enabled = enabled, role = Role.Tab, onClick = { onSelect(index) })
+                    .then(if (optionTag != null) Modifier.testTag(optionTag(index)) else Modifier)
+                    .padding(horizontal = Space.xxs, vertical = Space.xxs),
+                contentAlignment = Alignment.Center,
+            ) {
+                val weight = if (on) FontWeight.Bold else FontWeight.Medium
+                ControlLabel(label, paint.ink, MaterialTheme.typography.labelLarge.copy(fontWeight = weight))
             }
         }
+    }
+}
+
+internal val MapToolMinimum = DpSize(62.dp, 60.dp)
+
+@Composable
+private fun mapToolStyle() = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+
+/** Use the width of the longest action on a given button so a tap never shifts the toolbar. */
+@Composable
+internal fun mapToolSize(label: String): DpSize {
+    val line = rememberTextMeasurer().measure(label, mapToolStyle(), softWrap = false)
+    return with(LocalDensity.current) {
+        DpSize(maxOf(MapToolMinimum.width, line.size.width.toDp() + Space.m),
+            maxOf(MapToolMinimum.height, line.size.height.toDp() + Size.icon + Space.l))
+    }
+}
+
+/** Full action description for TalkBack, short visible label for the map. */
+@Composable
+internal fun MapTool(
+    label: String, description: String, onClick: () -> Unit, modifier: Modifier = Modifier,
+    grouped: Boolean = false, icon: @Composable () -> Unit,
+) {
+    val c = LocalAppColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val bounds = mapToolSize(label)
+    val plate = if (grouped) Modifier else Modifier.paperShadow(Shapes.card, 10.dp)
+        .clip(Shapes.card).background(c.surface).border(1.dp, c.actionOutline, Shapes.card)
+    Column(
+        modifier.pressScale(interaction, pressedScale = .92f).then(plate).size(bounds)
+            .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        icon()
+        Text(label, Modifier.clearAndSetSemantics {}, color = c.ink, style = mapToolStyle(), maxLines = 1)
     }
 }
 
@@ -272,30 +297,34 @@ fun MapControls(
         if (locatingDescription == null) base else base.semantics { stateDescription = locatingDescription }
     }
     val locate = @Composable {
-        IconAction(
-            if (locatingDescription == null) Icons.Rounded.MyLocation else Icons.Rounded.LocationSearching,
-            locateLabel, onLocate, locateModifier,
-            tint = if (locatingDescription == null) null else c.location,
-        )
+        MapTool("定位", locateLabel, onLocate, locateModifier, grouped = true) {
+            Icon(if (locatingDescription == null) Icons.Rounded.MyLocation else Icons.Rounded.LocationSearching,
+                null, Modifier.size(Size.icon), tint = if (locatingDescription == null) c.ink else c.location)
+        }
     }
-    val layers = @Composable { IconAction(Icons.Rounded.Layers, layersLabel, onLayers, Modifier.testTag(TestTags.MAP_LAYERS)) }
-    val capsule = modifier.paperShadow(Shapes.pill, 10.dp).clip(Shapes.pill).background(c.surface)
+    val layers = @Composable {
+        MapTool("图层", layersLabel, onLayers, Modifier.testTag(TestTags.MAP_LAYERS), grouped = true) {
+            Icon(Icons.Rounded.Layers, null, Modifier.size(Size.icon), tint = c.ink)
+        }
+    }
+    val capsule = modifier.paperShadow(Shapes.card, 10.dp).clip(Shapes.card).background(c.surface)
+        .border(1.dp, c.actionOutline, Shapes.card)
     if (sideBySide) {
         Row(capsule, verticalAlignment = Alignment.CenterVertically) {
             locate()
-            Box(Modifier.size(1.dp, DIVIDER_LENGTH).background(c.hairline))
+            Box(Modifier.size(1.dp, DIVIDER_LENGTH).background(c.actionOutline))
             layers()
         }
     } else {
         Column(capsule, horizontalAlignment = Alignment.CenterHorizontally) {
             locate()
-            Box(Modifier.size(DIVIDER_LENGTH, 1.dp).background(c.hairline))
+            Box(Modifier.size(DIVIDER_LENGTH, 1.dp).background(c.actionOutline))
             layers()
         }
     }
 }
 
-/** One round control floating on the map, as the one that turns the map north again. */
+/** Compact fallback when the recenter label cannot fit beside the map tools. */
 @Composable
 fun MapButton(contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val c = LocalAppColors.current
@@ -307,6 +336,7 @@ fun MapButton(contentDescription: String, onClick: () -> Unit, modifier: Modifie
             .clip(CircleShape)
             .background(c.surface)
             .size(Size.touch)
+            .border(1.dp, c.actionOutline, CircleShape)
             .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick)
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
@@ -367,6 +397,7 @@ private fun FloatingPill(text: String, icon: ImageVector, onClick: () -> Unit, m
             .paperShadow(Shapes.pill, 10.dp)
             .clip(Shapes.pill)
             .background(fill)
+            .then(if (fill == LocalAppColors.current.surface) Modifier.border(1.dp, LocalAppColors.current.actionOutline, Shapes.pill) else Modifier)
             .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick)
             .padding(start = Space.m, end = Space.l, top = Space.s, bottom = Space.s)
             // One sentence for a screen reader, however many pieces draw it.

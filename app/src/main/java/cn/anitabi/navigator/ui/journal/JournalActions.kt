@@ -105,15 +105,10 @@ internal val JournalDay.progress: String
         (stops.size - finished - next.size).takeIf { it > 0 }?.let { "已跳过 $it 个" },
     ).joinToString(" · ")
 
-/** An assignment belongs to this open day sheet. Neither map selection nor favorites are consumed. */
+/** Clear the checks on this sheet after a successful write. The store owns the remaining draft. */
 internal fun Page.Day.assigned(sites: List<Scene>) {
     val added = sites.mapTo(hashSetOf()) { it.id }
     remaining = remaining.filterNot { it.id in added }
     chosenIds = emptySet()
     distributing = false
-}
-
-internal fun JournalDay.unassigned(sites: List<Scene>): List<Scene> {
-    val placed = stops.mapTo(hashSetOf()) { it.scene.id }
-    return sites.filter { placed.add(it.id) }
 }

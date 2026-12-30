@@ -39,10 +39,10 @@ internal fun MainTabs(book: Book, modifier: Modifier = Modifier) {
             @Composable
             fun RowScope.tab(page: Page?, text: String, icon: ImageVector, tag: String) {
                 val selected = book.active === page
-                val tint = if (selected) c.ink else c.inkMuted
+                val tint = if (selected) c.onInk else c.ink
                 Column(
                     Modifier.weight(1f).heightIn(min = Size.touch).clip(Shapes.pill)
-                        .then(if (selected) Modifier.background(c.surfaceStrong) else Modifier)
+                        .then(if (selected) Modifier.background(c.ink) else Modifier)
                         .selectable(selected, role = Role.Tab) {
                             focus.clearFocus()
                             book.switchTo(page)
@@ -50,8 +50,8 @@ internal fun MainTabs(book: Book, modifier: Modifier = Modifier) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(icon, null, Modifier.size(Size.icon), tint = tint)
-                    Text(text, style = MaterialTheme.typography.titleSmall, color = tint)
+                    Icon(icon, null, Modifier.size(26.dp), tint = tint)
+                    Text(text, style = MaterialTheme.typography.labelLarge, color = tint)
                 }
             }
             tab(null, "地图", Icons.Rounded.Map, "home_map")

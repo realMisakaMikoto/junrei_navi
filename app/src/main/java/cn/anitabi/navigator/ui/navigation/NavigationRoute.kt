@@ -265,7 +265,7 @@ private fun NavigationBackground(
                 content = content,
                 modifier = Modifier.fillMaxSize(),
                 padding = padding,
-                guidance = mapGuidance(plan, state, kind, map.view, isHeadingUp, map.overviewRequest, rememberNow()),
+                guidance = mapGuidance(plan, state, kind, map.view, isHeadingUp, map.overviewRequest, rememberNow(), map.controlInsets),
                 onMovedByUser = map::movedByUser,
                 onTouch = map::touched,
                 onBearing = { map.bearing = it },

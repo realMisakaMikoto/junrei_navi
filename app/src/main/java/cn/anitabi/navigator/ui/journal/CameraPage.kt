@@ -223,7 +223,8 @@ internal fun CameraPage(book: Book, page: Page.Camera) {
                         if (result == null) draft.error = "照片未能保存，请重试。" else draft.replace(result)
                     }
                 }, enabled = !busy && camera != null, icon = Icons.Rounded.CameraAlt)
-                else OutlineButton("允许相机", { permission.launch(Manifest.permission.CAMERA) }, enabled = !busy)
+                else InkButton("允许相机", { permission.launch(Manifest.permission.CAMERA) }, enabled = !busy,
+                    icon = Icons.Rounded.CameraAlt)
                 OutlineButton("从相册选择", {
                     runCatching { picker.launch("image/*") }.onFailure { draft.error = "无法打开手机相册，请稍后重试。" }
                 }, enabled = !busy, icon = Icons.Rounded.PhotoLibrary)

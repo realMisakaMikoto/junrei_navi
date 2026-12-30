@@ -1,5 +1,9 @@
 package cn.anitabi.navigator.ui.navigation
 
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import cn.anitabi.navigator.ui.design.MapToolMinimum
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -27,6 +31,7 @@ internal class GuidanceMapState(
     var view by mutableStateOf(view)
         private set
     var bearing by mutableFloatStateOf(0f)
+    var controlInsets by mutableStateOf(DpSize(MapToolMinimum.width, 0.dp))
 
     /** The map was on the user when they moved it, so it goes back to them. From the whole way or during a stay it does not. */
     var returnsByItself by mutableStateOf(returnsByItself)

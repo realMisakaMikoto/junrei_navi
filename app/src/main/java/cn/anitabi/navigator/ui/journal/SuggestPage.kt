@@ -3,6 +3,8 @@ package cn.anitabi.navigator.ui.journal
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -43,7 +45,7 @@ private fun Book.zoneFor(point: GeoPoint?) =
     point?.let { app.territoryClassifier.classify(it)?.localZone() } ?: ZoneId.systemDefault()
 
 internal fun Book.suggestOuting(day: JournalDay? = null, work: Long? = null, origin: Scene? = null) {
-    val seeds = if (day == null) selected().filterNot { it.personal } else emptyList()
+    val seeds = if (day == null) collectedSites().filterNot { it.personal } else emptyList()
     // A missing start means the user's current position, just as in JournalDay.draft.
     // The camera and the places one wants to visit do not decide where the trip begins.
     val zone = zoneFor(origin?.point?.coordinate ?: here)
@@ -162,48 +164,61 @@ internal fun SuggestPage(book: Book, journal: Journal, page: Page.Suggest) {
             }
         }
     }
-    BookList {
+    PlanningForm(footer = {
+        InkButton(if (page.busy) "正在挑选…" else "预览推荐", { generate() },
+            Modifier.fillMaxWidth().testTag("suggest_preview"), enabled = valid && !page.busy,
+            icon = Icons.Rounded.AutoAwesome)
+    }) {
         item {
-            Notice("本机挑选机位，确认前不更改行程。出发地不会放进同行副本。")
-            ListRow(day.start?.name ?: PlannerCopy.START_CURRENT, { choosing = Placement.START },
-                Modifier.testTag("suggest_start"), subtitle = "搜索地点、地址或地图落针")
-            if (base == null) Notice(if (ui.locating) "正在定位…" else "暂时拿不到当前位置。可重新定位，或手动选择出发地。")
+            Notice("先预览，确认后再保存。出发地不会分享给同行。")
+            val address = base?.let { listOfNotNull(areas?.label(it) ?: it.numbers(), day.zone).joinToString(" · ") }
+            PlanLink(day.start?.name ?: PlannerCopy.START_CURRENT, address ?: "搜索地点、地址或地图落针",
+                Icons.Rounded.Place, { choosing = Placement.START }, Modifier.testTag("suggest_start"), featured = true)
+            if (base == null) Notice(if (ui.locating) "正在定位…" else "未获取到位置，请重新定位或手动选择出发地。")
             if (day.start != null || base == null) {
                 TextAction(if (day.start != null) "改用当前位置" else "重新定位", useCurrent,
-                    Modifier.testTag("suggest_use_current"), enabled = !page.busy && !ui.locating)
+                    Modifier.testTag("suggest_use_current").padding(vertical = Space.xxs),
+                    enabled = !page.busy && !ui.locating, icon = Icons.Rounded.MyLocation)
             }
-            if (base != null) Notice(listOfNotNull(areas?.label(base),
-                base.numbers(), day.zone).joinToString(" · "))
-            if (startingPlaces.isNotEmpty()) {
+            val alternatives = startingPlaces.filterNot { it.point.coordinate == day.start?.point?.coordinate }
+            if (alternatives.size == 1) {
+                val site = alternatives.single()
+                TextAction("从${site.name}出发", { startAt(personalPlace(site.name, site.point.coordinate)) },
+                    Modifier.fillMaxWidth().testTag("suggest_from_${site.id}"), icon = Icons.Rounded.Place)
+            } else if (alternatives.isNotEmpty()) {
                 ChipRow {
-                    startingPlaces.take(12).forEach { site ->
+                    alternatives.take(12).forEach { site ->
                         PlainChip("从${site.name}出发", { startAt(personalPlace(site.name, site.point.coordinate)) },
                             Modifier.testTag("suggest_from_${site.id}"))
                     }
                 }
             }
-            if (page.original == null) DateRow("日期", day.date, ZoneId.of(day.zone)) { edit { copy(date = it) } }
+            if (page.original == null) {
+                PlanningPair(
+                    { DateRow("日期", day.date, ZoneId.of(day.zone)) { edit { copy(date = it) } } },
+                    { TimeRow("出发时间", day.startsAt) { edit { copy(startsAt = it) } } },
+                )
+            } else TimeRow("出发时间", day.startsAt) { edit { copy(startsAt = it) } }
             if (day.isPast(Instant.now())) Notice("请先选择今天或以后的日期。", warning = true)
-            TimeRow("出发时间", day.startsAt) { edit { copy(startsAt = it) } }
             if (day.returnElapsed(now)) Notice("最晚回站时间已过，请调整或取消返程限制。", warning = true)
             else if (day.startingNoEarlierThan(now) != day)
                 Notice("原定出发时间已过，按现在出发重新估算。", warning = true)
-            ButtonRow {
-                for ((label, time) in listOf("两小时" to 120, "半天" to 240, "一天" to 480)) {
-                    TextAction(if (available == "$time") "✓ $label" else label, { available = "$time" })
-                }
-            }
-            PaperField("可用分钟（含返程）", available, { available = it }, "1 至 1440", numbers = true, limit = 4)
-            PaperField("新增机位每处停留分钟", minutes, { minutes = it }, "1 至 999", numbers = true, limit = 3)
+            SectionTitle("行程时长")
+            val presets = listOf("120", "240", "480")
+            PlanChoices(listOf("两小时", "半天", "一天"), presets.indexOf(available)) { available = presets[it] }
+            PlanningPair(
+                { PaperField("总时长（含返程）", available, { available = it }, "1 至 1440", numbers = true, limit = 4, unit = "分钟") },
+                { PaperField("每个新地点停留", minutes, { minutes = it }, "1 至 999", numbers = true, limit = 3, unit = "分钟") },
+            )
             if (available.toIntOrNull() !in 1..1440 || minutes.toIntOrNull() !in 1..999)
                 Notice("可用时间为 1 至 1440 分，每站停留 1 至 999 分。", warning = true)
-            Segmented(listOf("步行", "公共交通"), if (day.mode == TravelMode.TRANSIT) 1 else 0, {
-                edit { copy(mode = if (it == 0) TravelMode.WALK else TravelMode.TRANSIT) }
-            })
-            if (day.mode == TravelMode.DRIVE || day.mode == TravelMode.BIKE)
+            SectionTitle("交通与返程")
+            val modes = listOf(TravelMode.WALK, TravelMode.TRANSIT)
+            PlanChoices(listOf("步行", "公共交通"), modes.indexOf(day.mode)) { edit { copy(mode = modes[it]) } }
+            if (day.mode !in modes)
                 Notice("当前保留当天的${if (day.mode == TravelMode.BIKE) "骑行" else "驾车"}方式，可切换。")
-            ListRow(day.station?.name ?: "需要返程吗？", { choosing = Placement.STATION },
-                subtitle = if (day.station == null) "选择返程车站和最晚时间" else "更换返程车站")
+            PlanLink(day.station?.name ?: "设置返程", if (day.station == null) "选择车站和最晚回站时间（可选）" else "更换返程车站",
+                Icons.Rounded.Train, { choosing = Placement.STATION }, featured = true)
             if (day.station != null) {
                 TimeRow("最晚回站", day.returnBy ?: "18:00") { edit { copy(returnBy = it) } }
                 if (day.returnBy != null && day.returnBy < day.startsAt) Notice("按次日回站计算")
@@ -232,11 +247,8 @@ internal fun SuggestPage(book: Book, journal: Journal, page: Page.Suggest) {
                 val center = preferred.first().center ?: preferred.first().pointIds.firstNotNullOfOrNull { ui.pointsById[it]?.coordinate }
                 if (center != null) TextAction("从作品所在片区出发", { startAt(personalPlace("作品所在片区", center)) })
             }
-            ButtonRow {
-                Interest.entries.forEach { value ->
-                    TextAction(if (request.interest == value) "✓ ${value.label}" else value.label,
-                        { update(request.copy(interest = value)) })
-                }
+            PlanChoices(Interest.entries.map { it.label }, request.interest.ordinal) {
+                update(request.copy(interest = Interest.entries[it]))
             }
             SwitchRow("同地连续镜头共用一次停留", day.shareVenueTime, { edit { copy(shareVenueTime = it) } })
             if (day.next.isNotEmpty()) {
@@ -256,8 +268,6 @@ internal fun SuggestPage(book: Book, journal: Journal, page: Page.Suggest) {
             if (ui.data.snapshot?.detailsCurrent != true) Notice("部分机位资料未齐，先使用已有资料和个人收藏。")
             if (base == null) Notice("等待定位，或手动选择出发地后再生成推荐。")
             page.feedback?.let { Notice(it, warning = true) }
-            InkButton(if (page.busy) "正在挑选…" else "预览推荐", { generate() },
-                Modifier.fillMaxWidth().testTag("suggest_preview"), enabled = valid && !page.busy)
         }
     }
 }

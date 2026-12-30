@@ -1,5 +1,9 @@
 package cn.anitabi.navigator.ui.navigation
 
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import cn.anitabi.navigator.ui.design.MapToolMinimum
+
 import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
@@ -26,6 +30,7 @@ internal fun mapGuidance(
     isHeadingUp: Boolean,
     overviewRequest: Int = 0,
     now: Instant = Instant.now(),
+    controlInsets: DpSize = DpSize(MapToolMinimum.width, 0.dp),
 ): MapGuidance {
     val progressState = state.progress?.state
     val isAtStop = kind == NavigationKind.AT_STOP
@@ -49,6 +54,7 @@ internal fun mapGuidance(
         overviewLegs = overviewLegs(plan, kind, legIndex, state.isInHand),
         overviewMargins = overviewMargins(
             canComeBack = initialView(kind, state.isInHand) == GuidanceView.FOLLOW && state.currentLocation != null,
+            controls = controlInsets,
         ),
         overviewRequest = overviewRequest,
     )

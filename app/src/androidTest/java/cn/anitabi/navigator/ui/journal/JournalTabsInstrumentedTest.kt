@@ -22,6 +22,7 @@ import cn.anitabi.navigator.SyntheticDiscoveryFixture
 import cn.anitabi.navigator.core.model.TerritoryRegion
 import cn.anitabi.navigator.data.journal.*
 import cn.anitabi.navigator.security.AppAppearance
+import cn.anitabi.navigator.ui.captureFrontendReview
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewModel
 import cn.anitabi.navigator.ui.search.SearchViewModel
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
@@ -83,6 +84,7 @@ class JournalTabsInstrumentedTest {
         assertTrue(positions[0].right <= positions[1].left)
         assertTrue(positions[0].bottom <= positions[2].top)
         assertTrue(positions[2].right <= positions[3].left)
+        ui.onNodeWithTag("journal_root").captureFrontendReview("handbook-large")
         ui.onNodeWithTag("journal_list").performScrollToNode(hasTestTag("journal_backup"))
         ui.onNodeWithTag("journal_backup").assertIsDisplayed()
         ui.onNodeWithTag("home_journal").assertIsSelected()
@@ -133,17 +135,21 @@ class JournalTabsInstrumentedTest {
     @Test fun favoritesAndJournalKeepIndependentState() {
         show(large = false)
         ui.onNodeWithTag("home_favorites").performClick()
+        ui.onNodeWithTag("journal_root").captureFrontendReview("favorites")
         ui.onNodeWithContentDescription("搜索收藏").performTextReplacement("Alpha")
         Espresso.closeSoftKeyboard()
         ui.onNodeWithTag("home_journal").performClick()
         ui.onNodeWithText("雨后的站台").assertIsDisplayed()
+        ui.onNodeWithTag("journal_root").captureFrontendReview("handbook")
         ui.onNodeWithTag("journal_camera").performClick()
         ui.onNodeWithContentDescription("搜索全部镜头").assertIsDisplayed()
         ui.onNodeWithContentDescription("返回").performClick()
-        ui.onNodeWithTag("journal_album").performClick()
+        ui.onNodeWithTag("journal_album").performScrollTo().performClick()
+        ui.onNodeWithTag("journal_card").captureFrontendReview("album", nativeWindow = true)
+        ui.onNodeWithTag("journal_list").performScrollToNode(hasTestTag("journal_album_travel"))
         ui.onNodeWithTag("journal_album_travel").assertIsDisplayed()
         ui.onNodeWithContentDescription("返回").performClick()
-        ui.onNodeWithTag("journal_footprints").performClick()
+        ui.onNodeWithTag("journal_footprints").performScrollTo().performClick()
         ui.waitUntil(10_000) { ui.onAllNodesWithText("已拍 1/2", substring = true).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithContentDescription("返回").performClick()
         ui.onNodeWithTag("home_favorites").performClick()

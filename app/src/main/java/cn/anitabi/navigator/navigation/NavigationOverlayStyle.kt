@@ -34,6 +34,7 @@ internal data class OverlayPalette(
     val secondarySurface: Int,
     val pressed: Int,
     val outline: Int,
+    val warning: Int,
 )
 
 /** The floating window sits on other apps, so it follows this app's own light or dark choice. */
@@ -58,14 +59,16 @@ private fun AppColors.toOverlayPalette() = OverlayPalette(
     onPrimary = onInk.toArgb(),
     secondarySurface = surfaceMuted.toArgb(),
     pressed = inkFaint.copy(alpha = PRESSED_ALPHA).toArgb(),
-    outline = hairline.toArgb(),
+    outline = actionOutline.toArgb(),
+    warning = warning.toArgb(),
 )
 
 /** A pill that is a little smaller than the area to touch, like the chips in the app. */
-internal fun pillOverlayBackground(color: Int, pressed: Int, density: Float): Drawable {
+internal fun pillOverlayBackground(color: Int, pressed: Int, density: Float, outline: Int? = null): Drawable {
     val pill = GradientDrawable().apply {
         setColor(color)
         cornerRadius = PILL_HEIGHT_DP / 2f * density
+        if (outline != null) setStroke(density.roundToInt().coerceAtLeast(1), outline)
     }
     val sides = (PILL_SIDE_INSET_DP * density).roundToInt()
     val ends = (PILL_END_INSET_DP * density).roundToInt()
