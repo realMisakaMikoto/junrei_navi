@@ -89,6 +89,25 @@ test('the page renders both download links, checksum and every local image', asy
   }
 });
 
+test('the journal link reaches the new stop and its words can be edited independently', async () => {
+  const template = await read('src/index.html');
+  const source = await read('content.json');
+  const content = JSON.parse(source);
+  const editable = render(template, content, { editable: true });
+  const html = await releasePage();
+  assert.equal(html.match(/id="journal"/g)?.length, 1);
+  assert.ok(html.includes('href="#journal"'));
+  assert.doesNotMatch(html, /data-edit=|editor\.js|contenteditable/i);
+  const stop = html.match(/<section\b[^>]*id="journal"[^>]*>[\s\S]*?<\/section>/)?.[0];
+  for (const name of ['journal', 'album']) assert.ok(stop?.includes('images/' + name + '.webp?v='));
+  for (const key of ['hero.journal', 'find.tabs', 'pick.add', 'facts.route.name', 'facts.route.text',
+    'facts.privacy.baidu', 'facts.own.scope',
+    ...Object.keys(content).filter(key => key.startsWith('journal.'))]) {
+    assert.ok(editable.includes('data-edit="' + key + '"'), key);
+    const next = JSON.parse(replaceValue(source, key, '改一句\n再写一句'));
+    assert.deepEqual(next, { ...content, [key]: '改一句\n再写一句' });
+  }
+});
 
 test('published styles and screenshots follow their contents even with a warm cache', async () => {
   const html = await releasePage();

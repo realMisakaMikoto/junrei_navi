@@ -65,6 +65,7 @@ h1 { font-size: clamp(3.5rem, 7.4vw, 7rem); line-height: 1.1; }
 .lead { margin-top: .9em; font-size: clamp(1.125rem, 1.6vw, 1.45rem); line-height: 1.7; }
 .actions { margin-top: 1.9em; display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; }
 .note { margin-top: 1.2em; font-size: .9375rem; }
+.journal-link { display: inline-block; margin-left: .7em; white-space: nowrap; }
 .hero > .credit {
   position: absolute; right: 16px; bottom: 16px; padding: .3em .9em;
   border-radius: 99px; background: var(--paper); box-shadow: var(--shadow);
@@ -78,7 +79,7 @@ h1 { font-size: clamp(3.5rem, 7.4vw, 7rem); line-height: 1.1; }
 .steps figcaption span { font: 600 .95rem/1 system-ui, sans-serif; color: var(--ink-soft); vertical-align: middle; margin-right: 8px; }
 .gallery .credit { margin-top: 36px; text-align: center; }
 
-/* The trip follows a rail through four stops. */
+/* The trip follows a rail from the map to the journal. */
 .trip { position: relative; padding: 120px 0 40px var(--edge); }
 .walker { position: absolute; z-index: 2; top: 120px; bottom: 60px; left: var(--edge); width: 44px; pointer-events: none; }
 .walker img { position: sticky; top: 46vh; margin: 64px 0 0 2px; }
@@ -94,6 +95,7 @@ h1 { font-size: clamp(3.5rem, 7.4vw, 7rem); line-height: 1.1; }
 .stop-pick { --line: var(--keikyu); }
 .stop-plan { --line: var(--shonan); }
 .stop-go { --line: #2b6fd6; }
+.stop-journal { --line: #c93e4f; scroll-margin-top: clamp(24px, 8vh, 96px); }
 .words { max-width: 27em; }
 .words p { margin-top: 1.2em; color: var(--ink-soft); }
 .lines { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -108,11 +110,11 @@ h1 { font-size: clamp(3.5rem, 7.4vw, 7rem); line-height: 1.1; }
 .band .credit { margin-top: 12px; }
 
 .phones { display: flex; justify-content: center; align-items: flex-start; gap: 28px; }
-.phone { width: min(100%, 320px); border-radius: 22px; box-shadow: var(--shadow); outline: 1px solid var(--hairline); outline-offset: -1px; }
+.phone { width: min(100%, 320px); min-width: 0; border-radius: 22px; box-shadow: var(--shadow); outline: 1px solid var(--hairline); outline-offset: -1px; }
 @media (min-width: 961px) {
   .stop:not(.stop-find) { display: grid; grid-template-columns: minmax(300px, 5fr) 7fr; gap: 56px; align-items: center; }
   .stop:not(.stop-find) .words { align-self: start; position: sticky; top: 14vh; }
-  .phone { flex: 0 1 320px; min-width: 0; }
+  .phone { flex: 0 1 320px; }
   .phone-low { margin-top: 88px; }
 }
 
@@ -132,6 +134,12 @@ footer p + p { margin-top: .4em; }
 @media (max-width: 960px) {
   .stop { padding-bottom: 104px; }
   .phones { margin-top: 44px; }
+  /* Show the entry and album right after the first paragraph on a narrow screen. */
+  .stop-journal { display: flex; flex-direction: column; }
+  .stop-journal .words { display: contents; }
+  .stop-journal .words p { max-width: 27em; }
+  .stop-journal .words p + p { order: 1; }
+  .stop-journal .phones { margin-top: 24px; }
 }
 
 /* On a phone the first screen is the app's own layout: map above, card below. */
@@ -144,7 +152,8 @@ footer p + p { margin-top: .4em; }
   .hero-sock { display: block; width: 42px; margin-bottom: 10px; }
   .hero .lead { font-size: clamp(1rem, 4.25vw, 1.125rem); }
   .hero .actions { margin-top: 20px; gap: 12px 20px; }
-  .hero .note { font-size: .875rem; margin-top: 14px; }
+  .hero .note { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .875rem; margin-top: 14px; }
+  .journal-link { margin-left: 0; }
   .hero .text-link { font-size: .9375rem; }
   .gallery { margin-top: 34px; padding: 32px 0 24px; }
   .steps { justify-content: flex-start; gap: 20px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 0 var(--edge) 32px; scroll-padding-left: var(--edge); }
@@ -164,6 +173,7 @@ footer p + p { margin-top: .4em; }
   .band img { height: 60vh; }
   /* Pictures side by side that can be swiped. */
   .phones { justify-content: flex-start; gap: 14px; margin-right: calc(var(--edge) * -1); padding: 4px var(--edge) 40px 0; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; }
+  .stop-journal .phones { padding-bottom: 16px; }
   .phone { flex: 0 0 auto; width: 248px; border-radius: 20px; scroll-snap-align: start; }
   .facts { padding-block: 72px; }
   .facts dl div { grid-template-columns: 1fr; }
