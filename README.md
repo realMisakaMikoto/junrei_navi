@@ -4,25 +4,25 @@
 
 搜动画，挑巡礼点，生成步行、骑行、驾车或公交行程，并在应用里一路导航过去。可以同时选多部作品的点位。
 
-> [v0.6.8 更新说明](docs/RELEASE_NOTES_v0.6.8.md) · [百度地图接入与验收记录](docs/BAIDU_SDK_MIGRATION.md)
+> [v0.6.9 更新说明](docs/RELEASE_NOTES_v0.6.9.md) · [百度地图接入与验收记录](docs/BAIDU_SDK_MIGRATION.md)
 
 ## 下载
 
-- [v0.6.8](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.6.8)（当前版本）[直接下载 APK](https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.8.apk) · [应用截图和使用说明](https://afunnypersonlol0.site/junrei_navi/)。
+- [v0.6.9](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.6.9)（当前版本）[直接下载 APK](https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.9.apk) · [应用截图和使用说明](https://afunnypersonlol0.site/junrei_navi/)。
 - [历史版本](https://github.com/realMisakaMikoto/junrei_navi/releases)
 - 支持 Android 8.0（API 26）及以上，需要 OpenGL ES 3.0。
 
-升级到 `0.6.8 (39)` 时，建议先保存完整的私人备份，再下载 `anitabi-v0.6.8.apk` 直接覆盖安装。请勿先卸载或清除数据。正式版签名不变，旧行程保留地点、顺序和进度，继续行程时会重新规划路线。独立测试版和正式版的数据分开保存。
+升级到 `0.6.9 (40)` 时，建议先保存完整的私人备份，再下载 `anitabi-v0.6.9.apk` 直接覆盖安装。请勿先卸载或清除数据。正式版签名不变，旧行程保留地点、顺序和进度，继续行程时会重新规划路线。独立测试版和正式版的数据分开保存。
 
 v0.4.2 至 v0.6.8 会在打开时从 GitHub 检查更新。若一直停在 0% 或下载很慢，可以到[官网](https://afunnypersonlol0.site/junrei_navi/)下载最新版，打开 APK 后选择“更新”。请保留原应用和数据。v0.4.1 及更早版本也可用这种方式升级。
 
-本分支同时向 GitHub 和官网检查版本。首次优先从 GitHub 下载，连续 5 秒没有收到数据或 10 秒内平均速度不足 300 KB/s 时，自动切换一次并尝试续传。下次优先使用上次通过校验的线路。
+从 v0.6.9 起，应用同时向 GitHub 和官网检查更新。首次优先从 GitHub 下载，连续 5 秒没有收到数据或 10 秒内平均速度不足 300 KB/s 时，自动切换一次并尝试续传。下次优先使用上次通过校验的线路。
 
-版本说明见 [v0.6.8](docs/RELEASE_NOTES_v0.6.8.md)、[v0.6.6](docs/RELEASE_NOTES_v0.6.6.md)、[v0.6.5](docs/RELEASE_NOTES_v0.6.5.md)、[v0.6.4](docs/RELEASE_NOTES_v0.6.4.md)、[v0.6.3](docs/RELEASE_NOTES_v0.6.3.md)、[v0.6.2](docs/RELEASE_NOTES_v0.6.2.md)、[v0.6.1](docs/RELEASE_NOTES_v0.6.1.md)、[v0.6.0](docs/RELEASE_NOTES_v0.6.0.md)、[v0.5.10](docs/RELEASE_NOTES_v0.5.10.md)、[v0.5.9](docs/RELEASE_NOTES_v0.5.9.md)、[v0.5.8](docs/RELEASE_NOTES_v0.5.8.md)、[v0.5.7](docs/RELEASE_NOTES_v0.5.7.md)、[v0.5.6](docs/RELEASE_NOTES_v0.5.6.md)、[v0.5.5](docs/RELEASE_NOTES_v0.5.5.md)、[v0.5.4](docs/RELEASE_NOTES_v0.5.4.md)、[v0.5.3](docs/RELEASE_NOTES_v0.5.3.md)、[v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
+版本说明见 [v0.6.9](docs/RELEASE_NOTES_v0.6.9.md)、[v0.6.8](docs/RELEASE_NOTES_v0.6.8.md)、[v0.6.6](docs/RELEASE_NOTES_v0.6.6.md)、[v0.6.5](docs/RELEASE_NOTES_v0.6.5.md)、[v0.6.4](docs/RELEASE_NOTES_v0.6.4.md)、[v0.6.3](docs/RELEASE_NOTES_v0.6.3.md)、[v0.6.2](docs/RELEASE_NOTES_v0.6.2.md)、[v0.6.1](docs/RELEASE_NOTES_v0.6.1.md)、[v0.6.0](docs/RELEASE_NOTES_v0.6.0.md)、[v0.5.10](docs/RELEASE_NOTES_v0.5.10.md)、[v0.5.9](docs/RELEASE_NOTES_v0.5.9.md)、[v0.5.8](docs/RELEASE_NOTES_v0.5.8.md)、[v0.5.7](docs/RELEASE_NOTES_v0.5.7.md)、[v0.5.6](docs/RELEASE_NOTES_v0.5.6.md)、[v0.5.5](docs/RELEASE_NOTES_v0.5.5.md)、[v0.5.4](docs/RELEASE_NOTES_v0.5.4.md)、[v0.5.3](docs/RELEASE_NOTES_v0.5.3.md)、[v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
 
 ## 地图和导航
 
-> 以下说明适用于 v0.6.8。旧版本请参阅[对应版本的说明](https://github.com/realMisakaMikoto/junrei_navi/releases)。
+> 以下说明适用于 v0.6.9。旧版本请参阅[对应版本的说明](https://github.com/realMisakaMikoto/junrei_navi/releases)。
 
 地图用开源的 MapLibre 渲染，坐标统一为 WGS-84。通常使用 Mapbox 矢量瓦片（`mapbox-streets-v8`，边界按中国视角）。准备离线地图后使用 OpenFreeMap 街道底图。
 
@@ -142,7 +142,7 @@ Android 和官方后端用同一版本的地区数据判断，判不了区、数
 - 本地持久化保存作品、点位、起终点（从“当前位置”出发的行程，起点就是规划时你所在的位置）、顺序、设置、完成状态、导航进度，以及必要的授权状态和公共数据缓存。系统备份和设备迁移是关的。
 - Mapbox 或 OpenFreeMap 会收到设备的 IP 地址和相应地图范围。手帳、实拍和对比图保存在本机，导出文件时请核对所选内容。
 - 打开一部作品时，会直接向 Bangumi 查询它的关联条目，Bangumi 会收到你的 IP 地址和条目编号。可以在地图的“图层”菜单里关掉“同系列作品一起显示”。
-- 检查和下载更新直接访问 GitHub，GitHub 会收到你的 IP 地址和应用版本号，不会收到坐标、作品或任何标识。安装包要核对 SHA-256、包名、构建号和签名后才交给系统安装。
+- 应用向 GitHub 和官网检查更新，并从其中一条线路下载。请求会暴露 IP 地址和应用版本号，不包含坐标、行程或账号标识。安装包要核对 SHA-256、包名、构建号和签名后才交给系统安装。
 - Analytics 和 Crashlytics 默认关闭，可以分别选择加入和撤回。
 - 项目日志不记录令牌、原始 IP、坐标、作品名称、搜索词和路线正文；记录额外路线来源时只写来源状态，不含坐标。
 

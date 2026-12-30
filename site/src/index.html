@@ -31,20 +31,35 @@
     <h1>{{hero.title}}</h1>
     <p class="lead">{{hero.lead}}</p>
     <p class="actions">
-      <a class="button" href="{{=link.download}}">{{hero.download}}</a>
+      <a class="button" href="{{=link.download}}">{{hero.download}} <span class="version">{{hero.version}}</span></a>
       <a class="text-link" href="{{=link.source}}">{{hero.source}}</a>
     </p>
-    <p class="note">{{hero.note}} <a class="journal-link" href="#journal">{{hero.journal}} <span aria-hidden="true">↓</span></a></p>
+    <p class="note">{{hero.note}}</p>
+    <p class="shortcuts"><a href="#day-plan">{{hero.plan}} <span aria-hidden="true">↓</span></a>
+      <a href="#journal">{{hero.journal}} <span aria-hidden="true">↓</span></a></p>
   </div>
   <p class="credit">{{hero.caption}}<span> © Mapbox © OpenStreetMap</span></p>
 </header>
 
 <main>
-  <section class="gallery" aria-label="应用截图">
+  <section class="gallery" aria-label="行程示意和应用截图">
     <div class="steps">
       <figure>
         <figcaption><span>01</span> {{gallery.day}}</figcaption>
-        <img class="phone" src="images/day.webp" width="780" height="1690" loading="lazy" alt="当天安排，按日期切换并查看地图上各个机位的顺序">
+        <div class="phone day-example" role="img" aria-label="行程安排示意，日期下方有多选按钮。地点左侧是拖柄，右侧的叉号用于删除。">
+          <div class="day-map"><img src="images/day.webp" width="780" height="1690" loading="lazy" alt=""></div>
+          <div class="day-sheet">
+            <strong class="day-title">{{day.title}}</strong>
+            <div class="day-dates"><span>{{day.date1}}<small>{{day.count1}}</small></span><span>{{day.date2}}<small>{{day.count2}}</small></span></div>
+            <div class="day-overview"><strong>{{day.today}}<small>{{day.time}}</small></strong><span>{{day.multi}}</span></div>
+            <ol>
+              <li><span class="grip"></span><b>1</b><strong>{{day.place1}}<small>{{day.stay}}</small></strong></li>
+              <li><span class="grip"></span><b>2</b><strong>{{day.place2}}<small>{{day.stay}}</small></strong></li>
+            </ol>
+            <p class="day-tip">{{day.tip}}</p>
+            <div class="day-actions"><span>＋ {{day.add}}</span><span>{{day.route}}</span></div>
+          </div>
+        </div>
       </figure>
       <figure>
         <figcaption><span>02</span> {{gallery.train}}</figcaption>
@@ -76,13 +91,14 @@
       </figure>
     </section>
 
-    <section class="stop stop-pick">
+    <section class="stop stop-pick" id="day-plan">
       <span class="stop-no" aria-hidden="true">2</span>
       <div class="words">
         <h2>{{pick.title}}</h2>
         <p>{{pick.text}}</p>
         <p>{{pick.more}}</p>
         <p>{{pick.add}}</p>
+        <p class="credit">{{pick.caption}}</p>
       </div>
       <div class="phones">
         <img class="phone" src="images/place.webp" width="780" height="1570" loading="lazy" alt="片濑江之岛站的镜头详情，可收藏、加入行程、记一笔或对照拍摄">
@@ -95,8 +111,11 @@
       <div class="words">
         <h2>{{plan.title}}</h2>
         <p>{{plan.text}}</p>
+        <p>{{plan.move}}</p>
+        <p>{{plan.delete}}</p>
         <p class="lines"><b class="jy">JY 山手线</b><b class="kk">KK 京急本线</b><b class="js">JS 湘南新宿线</b></p>
         <p>{{plan.more}}</p>
+        <p class="credit">{{plan.caption}}</p>
       </div>
       <div class="phones">
         <img class="phone" src="images/route.webp" width="780" height="1690" loading="lazy" alt="路线预览：地图上每条铁路用自己的颜色，下面写着总时间和换乘">
@@ -110,6 +129,7 @@
         <h2>{{go.title}}</h2>
         <p>{{go.text}}</p>
         <p>{{go.more}}</p>
+        <p class="credit">{{go.caption}}</p>
       </div>
       <div class="phones">
         <img class="phone" src="images/guidance.webp" width="780" height="1690" loading="lazy" alt="导航中的行进方向与下一站">
@@ -150,7 +170,7 @@
     <img src="sock.svg" width="160" height="160" alt="">
     <h2>{{end.title}}</h2>
     <p>{{end.text}}<br><span class="note">{{release.file}}</span></p>
-    <a class="button" href="{{=link.download}}">{{end.download}}</a>
+    <a class="button" href="{{=link.download}}">{{end.download}} <span class="version">{{hero.version}}</span></a>
   </section>
 </main>
 
