@@ -56,6 +56,7 @@ test('the website and README both link to the current Android release', async ()
   assert.equal(content['link.release'], releases + '/latest');
   assert.equal(content['link.download'], 'https://afunnypersonlol0.site/junrei_navi/updates/' + file);
   assert.equal(content['release.file'], file);
+  assert.equal(content['hero.version'], 'v' + stable);
   assert.ok(readme.includes('[v' + stable + '](' + releases + '/tag/v' + stable + ')（当前版本）[直接下载 APK](' + content['link.download'] + ')'));
   const docs = content['link.source'] + '/blob/v' + stable + '/';
   assert.equal(content['link.privacy'], docs + 'PRIVACY.md');
@@ -79,6 +80,7 @@ test('the page renders both download links, checksum and every local image', asy
   assert.ok(header?.includes('href="' + content['link.source'] + '">' + content['hero.source']));
   assert.ok(html.includes('href="' + content['link.release'] + '"'));
   assert.equal(html.split('href="' + content['link.download'] + '"').length - 1, 2);
+  assert.equal(html.split('<span class="version">' + content['hero.version'] + '</span>').length - 1, 2);
   assert.ok(html.includes('href="' + content['link.download'] + '.sha256"'));
   const sources = [...html.matchAll(/<(?:img|source)\b[^>]*\bsrc(?:set)?="([^"]+)"/g)].map((m) => m[1]);
   assert.ok(sources.length > 0);
@@ -86,6 +88,16 @@ test('the page renders both download links, checksum and every local image', asy
     const data = await readFile(new URL('src/' + src, import.meta.url));
     assert.ok(data.length > 0, src);
     if (src.endsWith('.webp')) assert.equal(data.toString('ascii', 8, 12), 'WEBP', src);
+  }
+});
+
+test('the day planning link covers collection, sorting, rescheduling and deletion', async () => {
+  const html = await releasePage();
+  assert.equal(html.match(/id="day-plan"/g)?.length, 1);
+  assert.ok(html.includes('href="#day-plan"'));
+  const guide = html.slice(html.indexOf('id="day-plan"'), html.indexOf('class="stop stop-go"'));
+  for (const label of ['放入选点草稿', '草稿添加', '拖柄', '多选', '批量改期', '删除', '只移出当天']) {
+    assert.ok(guide.includes(label), label);
   }
 });
 
@@ -100,7 +112,8 @@ test('the journal link reaches the new stop and its words can be edited independ
   assert.doesNotMatch(html, /data-edit=|editor\.js|contenteditable/i);
   const stop = html.match(/<section\b[^>]*id="journal"[^>]*>[\s\S]*?<\/section>/)?.[0];
   for (const name of ['journal', 'album']) assert.ok(stop?.includes('images/' + name + '.webp?v='));
-  for (const key of ['hero.journal', 'find.tabs', 'pick.add', 'facts.route.name', 'facts.route.text',
+  for (const key of ['hero.journal', 'hero.plan', 'find.tabs', 'pick.add', 'plan.move', 'plan.delete',
+    'day.tip', 'facts.route.name', 'facts.route.text',
     'facts.privacy.baidu', 'facts.own.scope',
     ...Object.keys(content).filter(key => key.startsWith('journal.'))]) {
     assert.ok(editable.includes('data-edit="' + key + '"'), key);

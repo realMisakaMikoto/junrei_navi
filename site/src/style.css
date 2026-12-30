@@ -53,6 +53,7 @@ a:focus-visible { outline: 3px solid var(--keikyu); outline-offset: 4px; border-
 }
 .button:focus-visible { border-radius: 99px; }
 .button:active { transform: scale(.97); }
+.version { display: inline-block; margin-left: .35em; font-size: .9em; font-variant-numeric: tabular-nums; }
 .credit { font-size: .8125rem; line-height: 1.5; color: var(--ink-soft); }
 
 /* First screen: the title lies on the sea of the app's own map. */
@@ -65,7 +66,8 @@ h1 { font-size: clamp(3.5rem, 7.4vw, 7rem); line-height: 1.1; }
 .lead { margin-top: .9em; font-size: clamp(1.125rem, 1.6vw, 1.45rem); line-height: 1.7; }
 .actions { margin-top: 1.9em; display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; }
 .note { margin-top: 1.2em; font-size: .9375rem; }
-.journal-link { display: inline-block; margin-left: .7em; white-space: nowrap; }
+.shortcuts { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: .6em; font-size: .95rem; }
+#day-plan { scroll-margin-top: 2rem; }
 .hero > .credit {
   position: absolute; right: 16px; bottom: 16px; padding: .3em .9em;
   border-radius: 99px; background: var(--paper); box-shadow: var(--shadow);
@@ -78,6 +80,49 @@ h1 { font-size: clamp(3.5rem, 7.4vw, 7rem); line-height: 1.1; }
 .steps figcaption { font: 400 clamp(1.35rem, 2.5vw, 2rem)/1.25 var(--marker); margin-bottom: 24px; }
 .steps figcaption span { font: 600 .95rem/1 system-ui, sans-serif; color: var(--ink-soft); vertical-align: middle; margin-right: 8px; }
 .gallery .credit { margin-top: 36px; text-align: center; }
+
+/* Keep the two numbered pins of the example, with a guide to the current day sheet below. */
+.day-example {
+  container-type: inline-size;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  aspect-ratio: 780 / 1690;
+  background: var(--paper);
+  --blue: #095b9e;
+  --soft-blue: #e0efff;
+}
+@media (prefers-color-scheme: dark) {
+  .day-example { --blue: #88c7ff; --soft-blue: #1e364c; }
+}
+.day-map { position: absolute; inset: 0 0 auto; height: 41%; overflow: hidden; z-index: -1; }
+.day-map img { width: 100%; }
+.day-sheet {
+  margin-top: 80%;
+  padding: 5%;
+  border-radius: 1.4em 1.4em 0 0;
+  background: var(--paper);
+  font-size: 4.65cqw;
+  line-height: 1.4;
+}
+.day-sheet::before { content: ""; display: block; width: 12%; height: .24em; margin: -.3em auto .85em; background: var(--hairline); border-radius: 1em; }
+.day-title { display: block; margin-bottom: .5em; font-size: 1.16em; }
+.day-sheet small { display: block; font-size: .84em; font-weight: 400; }
+.day-dates, .day-actions { display: flex; gap: .5em; text-align: center; font-weight: 600; }
+.day-dates > span, .day-actions > span { flex: 1; padding: .55em 0; border-radius: .8em; background: var(--muted); }
+.day-dates > span:first-child { color: var(--blue); background: var(--soft-blue); box-shadow: inset 0 0 0 .12em currentColor; }
+.day-overview { display: flex; justify-content: space-between; align-items: center; margin: 1.1em 0 .65em; }
+.day-overview small { color: var(--ink-soft); }
+.day-overview > span { padding: .5em .7em; border-radius: .7em; color: var(--blue); background: var(--soft-blue); font-weight: 600; }
+.day-sheet ol { list-style: none; padding: 0; }
+.day-sheet li { display: flex; align-items: center; gap: .62em; padding: .9em .7em; margin: .45em 0; background: var(--muted); border-radius: .9em; }
+.day-sheet li::after { content: "×"; margin-left: auto; font-size: 1.4em; line-height: 1; color: var(--ink-soft); }
+.day-sheet li small, .day-tip { color: var(--blue); }
+.grip { width: .75em; height: 1.125em; background: radial-gradient(circle, var(--ink-soft) 35%, transparent 40%) 0 0 / 50% 33.33%; }
+.day-sheet b { width: 1.85em; line-height: 1.85; text-align: center; background: #1168b7; color: white; border-radius: 50%; }
+.day-tip { margin: 1em 0; font-size: .92em; text-align: center; }
+.day-actions > span { color: var(--blue); background: var(--soft-blue); padding: .85em 0; }
+.day-actions > span:first-child { flex: 1.25; color: white; background: #1168b7; }
 
 /* The trip follows a rail from the map to the journal. */
 .trip { position: relative; padding: 120px 0 40px var(--edge); }
@@ -153,7 +198,6 @@ footer p + p { margin-top: .4em; }
   .hero .lead { font-size: clamp(1rem, 4.25vw, 1.125rem); }
   .hero .actions { margin-top: 20px; gap: 12px 20px; }
   .hero .note { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .875rem; margin-top: 14px; }
-  .journal-link { margin-left: 0; }
   .hero .text-link { font-size: .9375rem; }
   .gallery { margin-top: 34px; padding: 32px 0 24px; }
   .steps { justify-content: flex-start; gap: 20px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 0 var(--edge) 32px; scroll-padding-left: var(--edge); }
