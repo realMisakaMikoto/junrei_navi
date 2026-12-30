@@ -24,17 +24,46 @@
     <source media="(prefers-color-scheme: dark)" srcset="images/garden-dark.webp" width="1008" height="758">
     <img src="images/garden-light.webp" width="1240" height="934" fetchpriority="high" alt="{{=hero.caption}}">
   </picture>
-  <div class="hero-card">
-    <img class="hero-sock" src="sock.svg" width="72" height="72" alt="">
-    <h1>{{hero.title}}</h1>
+  <div class="hero-heading">
+    <div class="brand">
+      <img class="hero-sock" src="sock.svg" width="72" height="72" alt="">
+      <h1>{{hero.title}}</h1>
+    </div>
     <p class="lead">{{hero.lead}}</p>
+  </div>
+  <section id="film" aria-labelledby="film-title">
+    <div class="film-frame">
+      <video id="journey" width="1920" height="1080" controls controlslist="nodownload" playsinline preload="none"
+        aria-label="{{=film.label}}"
+        poster="images/film.webp" src="{{=link.film}}">
+        <track kind="captions" src="film-zh.vtt" srclang="zh-CN" label="中文">
+        {{film.unavailable}}
+      </video>
+      <button class="film-play" type="button" aria-label="{{=film.play}}" aria-controls="journey" hidden>
+        <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><path fill="currentColor" d="M12 9a2 2 0 0 1 3-1.73l19 11a2 2 0 0 1 0 3.46l-19 11A2 2 0 0 1 12 31Z"/></svg>
+      </button>
+    </div>
+    <div class="film-caption">
+      <p id="film-title">{{film.title}} <span>0:54</span></p>
+      <details class="film-meta">
+        <summary>{{film.detail}}</summary>
+        <p>{{film.route}}</p>
+        <p>{{film.note}}</p>
+        <p>{{film.credits}}</p>
+        <p><a href="https://commons.wikimedia.org/wiki/File:SHELTER.jpg">SHELTER · Syced · CC0</a><br>
+          <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> ·
+          Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>)</p>
+      </details>
+    </div>
+  </section>
+  <div class="hero-install">
     <p class="actions">
       <a class="button" href="{{=link.download}}">{{hero.download}} <span class="version">{{hero.version}}</span></a>
-      <a class="text-link" href="{{=link.source}}">{{hero.source}}</a>
     </p>
     <p class="note">{{hero.note}}</p>
     <p class="shortcuts"><a href="#day-plan">{{hero.plan}} <span aria-hidden="true">↓</span></a>
-      <a href="#journal">{{hero.journal}} <span aria-hidden="true">↓</span></a></p>
+      <a href="#journal">{{hero.journal}} <span aria-hidden="true">↓</span></a>
+      <a class="text-link" href="{{=link.source}}">{{hero.source}}</a></p>
   </div>
   <p class="credit">{{hero.caption}} <span class="attribution">© Mapbox © OpenStreetMap</span></p>
 </header>
@@ -199,6 +228,19 @@
   </form>
 </dialog>
 <script>
+  // The poster starts playback in place. Leave native controls available with or without JS.
+  const film = document.getElementById('journey');
+  const play = document.querySelector('.film-play');
+  play.hidden = false;
+  play.addEventListener('click', () => {
+    const keyboard = play.matches(':focus-visible');
+    film.play().then(() => {
+      if (keyboard) film.focus({ preventScroll: true });
+    }).catch(() => { play.hidden = false; });
+  });
+  film.addEventListener('play', () => { play.hidden = true; });
+  film.addEventListener('ended', () => { play.hidden = false; });
+
   const viewer = document.querySelector('.viewer');
   if (viewer.showModal) {
     for (const link of document.querySelectorAll('a.phone')) {

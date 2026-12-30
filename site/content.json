@@ -17,6 +17,16 @@
   "go.caption": "路线与导航使用模拟定位，出发和到达时间为示例。",
   "hero.caption": "新宿御苑一带，《言叶之庭》的取景地",
 
+  "film.title": "从下北泽到八景桥",
+  "film.route": "跟着《孤独摇滚！》走三站。看换乘提醒，对照动画拍照，把照片和心情一起存进手帳。",
+  "film.play": "播放巡礼手帳宣传片，54 秒",
+  "film.label": "巡礼手帳横版宣传片，54 秒，无旁白",
+  "film.unavailable": "请使用支持 HTML5 视频的浏览器观看。",
+  "film.detail": "影片说明与来源",
+  "film.note": "取景地依次为下北泽 SHELTER、金泽八景站和八景桥。路线基于 v0.6.9 的模拟行程，乘车信息以出发当天为准。穿楼视角、立体列车和翻页为动画演绎。",
+  "film.credits": "动画参考图取自应用内的 Anitabi 资料，版权归原权利人所有。路线规划使用 Google Maps。楼梯实景与地图来源如下。",
+  "link.film": "https://afunnypersonlol0.site/junrei_navi/films/junrei-54-e68401a340c9.mp4",
+
   "release.file": "anitabi-v0.6.9.apk",
   "release.notes": "发布说明",
 

@@ -55,6 +55,19 @@ activate() {
     die "index.html missing from the build; nothing changed"
   fi
 
+  # Link only the published streaming file, never the media store or any working files.
+  # Older archives without a film still deploy and roll back as before.
+  if [[ -f "$dest/films.sha256" ]]; then
+    local hash name
+    mkdir "$dest/films"
+    while read -r hash name; do
+      [[ "$hash" =~ ^[0-9a-f]{64}$ && "$name" =~ ^junrei-54-[0-9a-f]{12}\.mp4$ ]] || die "bad film manifest"
+      [[ -f "$ROOT/films/$name" && ! -L "$ROOT/films/$name" ]] || die "missing film: $name"
+      ln "$ROOT/films/$name" "$dest/films/$name"
+    done < "$dest/films.sha256"
+    (cd "$dest/films" && sha256sum --check --strict ../films.sha256)
+  fi
+
   point_current_at "$id"
   rm -f -- "$archive"
   find "$ROOT/releases" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | head -n -"$KEEP" |
