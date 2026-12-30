@@ -930,7 +930,10 @@ class AppShellInstrumentedTest {
             search(SyntheticDiscoveryFixture.SUBJECT_NAME)
             clickResult(SyntheticDiscoveryFixture.SUBJECT_NAME)
             assertLayer(SyntheticDiscoveryFixture.SUBJECT_NAME)
-            clickResult(SyntheticDiscoveryFixture.SECOND_POINT_NAME)
+            // Unlike the search result, the second work row may only be composed after scrolling.
+            val second = hasText(SyntheticDiscoveryFixture.SECOND_POINT_NAME)
+            composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(second)
+            composeRule.onNode(second and hasAnyAncestor(hasTestTag(TestTags.SHEET_LIST))).assertIsDisplayed().performClick()
             assertLayer(SyntheticDiscoveryFixture.SECOND_POINT_NAME)
             composeRule.letButtonsSettle()
             composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT).performClick()
