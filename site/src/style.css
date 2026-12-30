@@ -1,4 +1,4 @@
-/* Colors are the app's own (DESIGN.md); the sea is sampled from the map picture. */
+/* App colours (DESIGN.md) and the park on the Shinjuku map. */
 :root {
   --paper: #fff;
   --muted: #f2f2f0;
@@ -6,7 +6,7 @@
   --ink-soft: #5e5e63;
   --hairline: #e2e2df;
   --on-ink: #fff;
-  --sea: #bcd7e7;
+  --park: #e2eddb;
   --yamanote: #72bf1f;
   --keikyu: #2fbde3;
   --shonan: #e21f25;
@@ -23,7 +23,7 @@
     --ink-soft: #b4b4b9;
     --hairline: #38383b;
     --on-ink: #1e1e20;
-    --sea: #263a4a;
+    --park: #222e25;
     --shadow: 0 1px 2px rgb(0 0 0 / .5), 0 18px 48px rgb(0 0 0 / .4);
   }
 }
@@ -54,12 +54,23 @@ a:focus-visible { outline: 3px solid var(--keikyu); outline-offset: 4px; border-
 .button:focus-visible { border-radius: 99px; }
 .button:active { transform: scale(.97); }
 .version { display: inline-block; margin-left: .35em; font-size: .9em; font-variant-numeric: tabular-nums; }
+.credit > .attribution { white-space: nowrap; }
 .credit { font-size: .8125rem; line-height: 1.5; color: var(--ink-soft); }
 
-/* First screen: the title lies on the sea of the app's own map. */
-.hero { position: relative; min-height: min(100svh, 1000px); background: var(--sea); display: flex; align-items: center; }
-.hero-map { position: absolute; inset: 0; }
-.hero-map img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 38%; }
+/* Keep the title readable over the map without obscuring the picture pins. */
+.hero { position: relative; min-height: min(100svh, 1000px); background: var(--paper); display: flex; align-items: center; }
+.hero-map { position: absolute; inset: 0 0 0 16%; }
+.hero-map img { width: 100%; height: 100%; object-fit: cover; object-position: 63% 52%; }
+@media (min-width: 761px) {
+  .hero-map::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(90deg, var(--paper) max(22%, calc(var(--edge) + 408px - 16vw)), transparent max(56%, calc(var(--edge) + 640px - 16vw)));
+  }
+}
+@media (min-width: 761px) and (max-width: 1000px) {
+  .hero .actions { flex-direction: column; align-items: flex-start; gap: 16px; }
+  .hero-map::after { background: linear-gradient(90deg, var(--paper) 200px, transparent 74%); }
+}
 .hero-card { position: relative; padding: 40px 24px 40px var(--edge); }
 .hero-sock { display: none; }
 h1 { font-size: clamp(3.5rem, 7.4vw, 7rem); line-height: 1.1; }
@@ -80,49 +91,6 @@ h1 { font-size: clamp(3.5rem, 7.4vw, 7rem); line-height: 1.1; }
 .steps figcaption { font: 400 clamp(1.35rem, 2.5vw, 2rem)/1.25 var(--marker); margin-bottom: 24px; }
 .steps figcaption span { font: 600 .95rem/1 system-ui, sans-serif; color: var(--ink-soft); vertical-align: middle; margin-right: 8px; }
 .gallery .credit { margin-top: 36px; text-align: center; }
-
-/* Keep the two numbered pins of the example, with a guide to the current day sheet below. */
-.day-example {
-  container-type: inline-size;
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  aspect-ratio: 780 / 1690;
-  background: var(--paper);
-  --blue: #095b9e;
-  --soft-blue: #e0efff;
-}
-@media (prefers-color-scheme: dark) {
-  .day-example { --blue: #88c7ff; --soft-blue: #1e364c; }
-}
-.day-map { position: absolute; inset: 0 0 auto; height: 41%; overflow: hidden; z-index: -1; }
-.day-map img { width: 100%; }
-.day-sheet {
-  margin-top: 80%;
-  padding: 5%;
-  border-radius: 1.4em 1.4em 0 0;
-  background: var(--paper);
-  font-size: 4.65cqw;
-  line-height: 1.4;
-}
-.day-sheet::before { content: ""; display: block; width: 12%; height: .24em; margin: -.3em auto .85em; background: var(--hairline); border-radius: 1em; }
-.day-title { display: block; margin-bottom: .5em; font-size: 1.16em; }
-.day-sheet small { display: block; font-size: .84em; font-weight: 400; }
-.day-dates, .day-actions { display: flex; gap: .5em; text-align: center; font-weight: 600; }
-.day-dates > span, .day-actions > span { flex: 1; padding: .55em 0; border-radius: .8em; background: var(--muted); }
-.day-dates > span:first-child { color: var(--blue); background: var(--soft-blue); box-shadow: inset 0 0 0 .12em currentColor; }
-.day-overview { display: flex; justify-content: space-between; align-items: center; margin: 1.1em 0 .65em; }
-.day-overview small { color: var(--ink-soft); }
-.day-overview > span { padding: .5em .7em; border-radius: .7em; color: var(--blue); background: var(--soft-blue); font-weight: 600; }
-.day-sheet ol { list-style: none; padding: 0; }
-.day-sheet li { display: flex; align-items: center; gap: .62em; padding: .9em .7em; margin: .45em 0; background: var(--muted); border-radius: .9em; }
-.day-sheet li::after { content: "×"; margin-left: auto; font-size: 1.4em; line-height: 1; color: var(--ink-soft); }
-.day-sheet li small, .day-tip { color: var(--blue); }
-.grip { width: .75em; height: 1.125em; background: radial-gradient(circle, var(--ink-soft) 35%, transparent 40%) 0 0 / 50% 33.33%; }
-.day-sheet b { width: 1.85em; line-height: 1.85; text-align: center; background: #1168b7; color: white; border-radius: 50%; }
-.day-tip { margin: 1em 0; font-size: .92em; text-align: center; }
-.day-actions > span { color: var(--blue); background: var(--soft-blue); padding: .85em 0; }
-.day-actions > span:first-child { flex: 1.25; color: white; background: #1168b7; }
 
 /* The trip follows a rail from the map to the journal. */
 .trip { position: relative; padding: 120px 0 40px var(--edge); }
@@ -155,11 +123,14 @@ h1 { font-size: clamp(3.5rem, 7.4vw, 7rem); line-height: 1.1; }
 .band .credit { margin-top: 12px; }
 
 .phones { display: flex; justify-content: center; align-items: flex-start; gap: 28px; }
-.phone { width: min(100%, 320px); min-width: 0; border-radius: 22px; box-shadow: var(--shadow); outline: 1px solid var(--hairline); outline-offset: -1px; }
+.phone, .setup { width: min(100%, 320px); min-width: 0; }
+.setup { display: grid; gap: 20px; }
+.setup .phone { width: 100%; }
+.phone { display: block; overflow: hidden; cursor: zoom-in; border-radius: 22px; box-shadow: var(--shadow); outline: 1px solid var(--hairline); outline-offset: -1px; }
 @media (min-width: 961px) {
   .stop:not(.stop-find) { display: grid; grid-template-columns: minmax(300px, 5fr) 7fr; gap: 56px; align-items: center; }
   .stop:not(.stop-find) .words { align-self: start; position: sticky; top: 14vh; }
-  .phone { flex: 0 1 320px; }
+  .phones > * { flex: 0 1 320px; }
   .phone-low { margin-top: 88px; }
 }
 
@@ -169,7 +140,7 @@ h1 { font-size: clamp(3.5rem, 7.4vw, 7rem); line-height: 1.1; }
 .facts dt { font-weight: 600; }
 .facts dd { max-width: 38em; color: var(--ink-soft); }
 
-.end { padding: 120px 24px; background: var(--sea); text-align: center; }
+.end { padding: 120px 24px; background: var(--park); text-align: center; }
 .end img { margin: 0 auto 32px; }
 .end p { max-width: 30em; margin: 1em auto 2em; }
 
@@ -192,7 +163,7 @@ footer p + p { margin-top: .4em; }
   :root { --rail: 52px; --edge: 20px; }
   .hero { display: block; min-height: 0; background: none; }
   .hero-map { position: static; }
-  .hero-map img { height: clamp(200px, 41svh, 480px); object-position: 30% 50%; }
+  .hero-map img { height: clamp(200px, 41svh, 480px); object-position: 76% 52%; }
   .hero-card { margin-top: -32px; padding: 28px 24px 8px; border-radius: 28px 28px 0 0; background: var(--paper); box-shadow: 0 -12px 32px rgb(0 0 0 / .07); }
   .hero-sock { display: block; width: 42px; margin-bottom: 10px; }
   .hero .lead { font-size: clamp(1rem, 4.25vw, 1.125rem); }
@@ -214,15 +185,34 @@ footer p + p { margin-top: .4em; }
   .walker img { width: 32px; margin-left: 0; }
   .stop::before { left: 13px; width: 6px; }
   .stop-no { width: 32px; height: 32px; font-size: 1rem; }
-  .band img { height: 60vh; }
+  .band img { height: clamp(250px, 79vw, 480px); }
   /* Pictures side by side that can be swiped. */
   .phones { justify-content: flex-start; gap: 14px; margin-right: calc(var(--edge) * -1); padding: 4px var(--edge) 40px 0; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; }
   .stop-journal .phones { padding-bottom: 16px; }
-  .phone { flex: 0 0 auto; width: 248px; border-radius: 20px; scroll-snap-align: start; }
+  .phones > * { flex: 0 0 auto; width: min(248px, 74vw); scroll-snap-align: start; }
+  .phone { border-radius: 20px; }
   .facts { padding-block: 72px; }
   .facts dl div { grid-template-columns: 1fr; }
   .end { padding-block: 88px; }
 }
+
+/* Direct image links are the fallback on browsers without a native dialog. */
+.viewer {
+  width: min(100% - 24px, 600px); max-width: none; max-height: 95vh; max-height: 95dvh;
+  margin: auto; padding: 0; border: 0; border-radius: 18px; background: var(--paper);
+  overscroll-behavior: contain;
+}
+.viewer:not([open]) { display: none; }
+.viewer::backdrop { background: rgb(0 0 0 / .78); }
+.viewer form { position: sticky; top: 0; padding: 8px; background: var(--paper); text-align: right; }
+.viewer button {
+  min-height: 44px; display: inline-flex; align-items: center; gap: 12px; padding: 0 18px;
+  background: var(--ink); color: var(--on-ink); border: none; border-radius: 99px; cursor: pointer;
+  font: 600 1rem/1.3 system-ui, sans-serif;
+}
+.viewer button span { font-size: 1.5rem; }
+.viewer button:focus-visible { outline: 3px solid var(--keikyu); outline-offset: 2px; }
+html:has(.viewer[open]) { overflow: hidden; }
 
 /* The walking sock steps from side to side while the page is scrolled. */
 @media (prefers-reduced-motion: no-preference) {

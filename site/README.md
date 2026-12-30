@@ -12,23 +12,18 @@
 
 改完运行 `.\publish.ps1` 发布。发布错了用 `.\publish.ps1 -Rollback` 退回上一版。
 
-首页的「学会按天安排」和「看看手帳」、行程示意、各站的标题、文字和图注都能直接点选编辑。编辑模式下链接用于改字，需滚动到相应位置。保存只改本地的 `content.json`，公开页面没有编辑入口。
+首页的「学会按天安排」和「看看手帳」、截图标题、各站的标题、文字和图注都能直接点选编辑。编辑模式下链接用于改字，需滚动到相应位置。保存只改本地的 `content.json`，公开页面没有编辑入口。
 
 ## 换图片
 
-用同名文件替换 `src/images/` 里的图片，再发布。手机界面使用 780 像素宽的 WebP。如果高度变了，请同时更新 `src/index.html` 里的尺寸和图片说明。
+用同名文件替换 `src/images/` 里的图片，再发布。应用截图使用 780 像素宽的 WebP，点图可打开大图。修改图片时请同步核对 `src/index.html` 里的尺寸、替代文字、图片链接和分享预览图，并更新 `content.json` 里的图注。
 
-- `bay-*`：首屏地图，`-phone` 用在手机上，`-dark` 用在深色模式
-- `shinjuku-*`：第 1 站的新宿地图
-- `day` 的上部为行程示意的地图，`ride` 和 `compare` 为乘车与对照拍摄的截图
-- `place`、`choose` 为第 2 站的机位详情与作品选点
-- `route`、`timeline`：第 3 站
-- `guidance`：第 4 站
-- `journal`、`album` 为第 5 站的手帳和旅途随拍
+本次全部截图来自 v0.6.9（40）正式版。图片仅裁切界面、缩放并转为 WebP。原始截屏可能带有通知、位置或个人资料，不能直接放进站点。
 
-第 1 张图用 `day.webp` 的地图和网页排版示意 v0.6.9 的拖柄、日期、多选与删除入口。更换地图时请核对两处编号和站名。乘车、对照拍摄、作品选点和第 4 站沿用 v0.6.2 的示例行程、模拟定位和模拟相机。第 3 站使用新宿出发的示例图。首屏和新宿背景保留 v0.5.5 的底图截图。
-
-`place`、`journal` 和 `album` 是用 v0.6.8 的 Compose 组件和示例数据生成的界面预览。镜头详情展示[片濑江之岛站](https://www.anitabi.cn/map?bangumiId=328609&pid=cn0zxm)，资料来自 Anitabi@Lilin。手记内容和记录时间为示例。江之岛照片均取自 Wikimedia Commons，采用 [CC0](https://creativecommons.org/publicdomain/zero/1.0/)。
+- 安卓真机拍摄了首屏新宿御苑的 `garden-` 和第 1 站新宿地图的 `shinjuku-` 两组明暗底图。顶部三张图依次是《言叶之庭》的作品列表（`choose`）、镜头卡片（`place`）和智能推荐中的拖动排序（`order`）。
+- 其余截图使用 Android 17 模拟器和相同的正式安装包。第 2 站展示选点草稿（`trip`）、新建行程（`create`）和按天多选（`draft`）。第 3 站展示当天列表（`day`）及批量改期和删除（`batch`）。两天的示例共 5 个地点，先把其中 3 个安排在首日。
+- 第 4 站的路线预览（`route`）和步行导航（`guidance`）使用新宿御苑的模拟定位。截图中的时间和行走距离仅供演示。
+- 第 5 站的手帳（`journal`）和旅途随拍（`album`）来自示例记录。手记内容和日期为示例。江之岛照片均取自 Wikimedia Commons，采用 [CC0](https://creativecommons.org/publicdomain/zero/1.0/)。
 
 - Trần Nguyễn Minh Huy 拍摄了[海边日落](https://commons.wikimedia.org/wiki/File:Enoshima_Beach.jpg)。
 - lumoplank 拍摄了[礁岸](https://commons.wikimedia.org/wiki/File:Enoshima_-_Enoshima221.jpg)和[参道](https://commons.wikimedia.org/wiki/File:Enoshima_-_Enoshima214.jpg)。
