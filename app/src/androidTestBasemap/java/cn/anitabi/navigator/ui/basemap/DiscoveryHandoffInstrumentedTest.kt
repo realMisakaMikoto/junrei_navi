@@ -134,13 +134,27 @@ class DiscoveryHandoffInstrumentedTest {
             host
         }
         await { host.currentCamera?.layout?.padding?.bottom == 760 && host.status.ready }
-        val last = rule.runOnIdle { dark = true; host.position }
-        await { controls.current != null && host !== prior && host.status.engine == Engine.MAINLAND && host.status.ready }
+        // A theme change keeps the page and its index. Only the street texture is replaced.
+        val (last, lease, released) = rule.runOnIdle {
+            Triple(host.position, requireNotNull(host.deck.owner), host.deck.released).also { dark = true }
+        }
+        await {
+            controls.current === prior && host.deck.owner !== lease &&
+                host.status.engine == Engine.MAINLAND && host.status.ready && !host.status.loading
+        }
         rule.runOnIdle {
+            assertSame(prior, host)
             assertEquals(last, host.position)
-            assertEquals(prior.deck.mounted, prior.deck.released)
-            assertSame(initial, street.screenDots?.snapshot)
-            assertEquals(local, street.screenDots?.points?.size)
+            assertTrue(requireNotNull(host.deck.owner).generation > lease.generation)
+            assertEquals(released + 1, host.deck.released)
+            assertEquals(1, host.deck.mounted - host.deck.released)
+            assertEquals(1, host.deck.count)
+            val frame = requireNotNull(street.screenDots)
+            assertSame(initial, frame.snapshot)
+            assertEquals(local, frame.points.size)
+            hits = emptyList()
+            host.deck.confirmedTap(frame.points.first().screen)
+            assertEquals(points.take(local).map { it.id }.reversed(), hits)
             assertEquals(0, unsafe)
             assertEquals(local, hits.size)
             InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
