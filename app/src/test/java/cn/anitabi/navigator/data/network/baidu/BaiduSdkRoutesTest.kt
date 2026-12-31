@@ -239,6 +239,65 @@ class BaiduSdkRoutesTest {
         assertEquals(listOf(origin, end), roadShape(listOf(origin, end), end, origin, 58))
     }
 
+    @Test fun snappedStepsAndTheirFirstPointsSurviveTheActualRoadProviderAtE5() = runTest {
+        // Deliberately different requested stops, snapped start, corner and end. No inverse round-trip oracle.
+        val start = GeoPoint(31.2200048, 121.4500049)
+        val corner = GeoPoint(31.2200048, 121.4502051)
+        val end = GeoPoint(31.2201948, 121.4502051)
+        val response = sdkLeg(40, 32, listOf(
+            BaiduPart(TravelMode.WALK, 19, 15, listOf(start, corner), null),
+            BaiduPart(TravelMode.WALK, 21, 17, listOf(corner, end), null),
+        ))
+        val requested = listOf(GeoPoint(31.21991, 121.45), GeoPoint(31.22029, 121.45021))
+        val road = BackendRoadRoutingProvider(fixture { response })
+            .directions(TravelMode.WALK, requested, RoutingProviderContext.BAIDU)
+        val leg = road.toTourLegs(requested, TravelMode.WALK, listOf("own-control")).single()
+        val expected = listOf(origin, GeoPoint(31.22, 121.45021), GeoPoint(31.22019, 121.45021))
+        assertEquals(requested, listOf(leg.from, leg.to))
+        assertEquals(expected, leg.geometry)
+        assertEquals(expected.take(2), leg.steps.map { it.coordinate })
+        assertEquals("TURN_LEFT", response.steps.first().maneuver)
+        assertEquals(1, seen.size)
+        val errors = listOf(start, corner, end).zip(leg.geometry, TourOptimizer::haversineMeters)
+        assertTrue(errors.all { it in 0.69..0.73 })
+        println("SYNTHETIC_E5 vertices=3 steps=2 maxMetres=" + errors.max())
+    }
+
+    @Test fun theLegacyLengthCheckAloneCannotProveWhichSideOfAStreetTheNodeIsOn() {
+        // Two parallel paths, 10 m apart. One invalid node is still within the length budget.
+        val across = GeoPoint(31.22009, 121.45)
+        val end = GeoPoint(31.22, 121.45021)
+        val original = listOf(origin, end)
+        val joined = roadShape(original, across, end, 22)
+        assertEquals(listOf(across, origin, end), joined)
+        val metres = TourOptimizer.haversineMeters(origin, across)
+        assertEquals(10.01, metres, 0.02)
+        assertEquals(listOf(origin, across), roadShape(listOf(origin), origin, across, 5))
+        assertEquals(original, roadShape(original, across, end, 20))
+        assertEquals(original, roadShape(original, null, null, 22))
+        println("SYNTHETIC_NODE addedMetres=$metres")
+    }
+
+    @Test fun concatenationIntroducesAnEdgeNotPresentInEitherStepAndKeepsRealBacktracks() {
+        val b = GeoPoint(31.22, 121.45021)
+        val c = GeoPoint(31.22009, 121.45021)
+        val d = GeoPoint(31.22009, 121.45042)
+        fun walk(vararg path: GeoPoint) = BaiduPart(TravelMode.WALK, 20, 15, path.toList(), null)
+        fun decode(value: String?) = PolylineDecoder.decode(requireNotNull(value), precision = 5)
+        val gap = sdkLeg(40, 30, listOf(walk(origin, b), walk(c, d)))
+        assertEquals(listOf(listOf(origin, b), listOf(c, d)), gap.steps.map { decode(it.encodedPolyline) })
+        val line = decode(gap.encodedPolyline)
+        assertEquals(listOf(origin, b, c, d), line)
+        assertEquals("TURN_RIGHT", gap.steps.first().maneuver)
+        val added = line.zipWithNext().sumOf { (a, z) -> TourOptimizer.haversineMeters(a, z) } -
+            gap.steps.sumOf { step -> decode(step.encodedPolyline).zipWithNext().sumOf { (a, z) -> TourOptimizer.haversineMeters(a, z) } }
+        assertEquals(10.01, added, 0.02)
+        val back = sdkLeg(40, 30, listOf(walk(origin, b), walk(b, origin)))
+        assertEquals(listOf(origin, b, origin), decode(back.encodedPolyline))
+        assertThrows(IllegalArgumentException::class.java) { sdkLeg(20, 15, listOf(walk(origin))) }
+        println("SYNTHETIC_JOIN additionalMetres=$added turn=" + gap.steps.first().maneuver)
+    }
+
     @Test fun sameCityStepsUseOneAlternativeButCrossCityStepsKeepEveryConnection() {
         val steps = listOf(listOf("walk"), listOf("bus1", "bus2"), listOf("walk home"))
         assertEquals(listOf("walk", "bus1", "walk home"), transitSteps(steps, true))

@@ -48,6 +48,24 @@ v0.2.5 Release 还要求把经过许可、地图审核和双人复核的地区�
 
 生成的 APK 位于 `app\build\outputs\apk\debug\app-debug.apk`。
 
+### 独立的地图切换样例
+
+普通构建不注册实验变体。保留现有 JDK、SDK 和 Wrapper，单独传 Gradle 项目属性即可构建两个调试签名 APK。实验变体不使用 Firebase 项目，基础配置仍按上文准备。不需要地图令牌或正式签名。普通和实验的仪器构建分两次执行，避免混用 `testBuildType`。首次运行实验单测时，Robolectric 会从 Maven Central 下载 API 35 测试框架。APK 本身没有联网权限。
+
+```powershell
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+.\gradlew.bat -PANITABI_BASEMAP_LAB=true :app:testBasemapUnitTest :app:assembleBasemap :app:assembleBasemapAndroidTest
+.\gradlew.bat -PANITABI_BASEMAP_LAB=true :app:lintBasemap --max-workers=1
+python .github/scripts/test-audit-baidu-sdk.py
+$analyzer = "$env:LOCALAPPDATA\Android\Sdk\cmdline-tools\latest\bin\apkanalyzer.bat"
+python .github/scripts/audit-baidu-sdk.py --variant debug --apk app/build/outputs/apk/debug/app-debug.apk --apkanalyzer $analyzer
+python .github/scripts/audit-baidu-sdk.py --variant basemap --apk app/build/outputs/apk/basemap/app-basemap.apk --apkanalyzer $analyzer
+```
+
+实验包路径为 `app/build/outputs/apk/basemap/app-basemap.apk`，测试组件为 `app/build/outputs/apk/androidTest/basemap/app-basemap-androidTest.apk`。独立包名 `cn.anitabi.navigator.baidutest`，测试包名在其后加 `.test`。只用本机调试证书。启动「巡礼手帳 · 地图实验」，打开「自动切换实验」，点「田子坊」并同意演示。拖动数个街区后逐级缩小，或直接搜索「下北泽」「沼津」。从概览开启「模拟超时」再进入上海即可检查保留原图和重试。关闭实验开关会释放街道视图，保留当前业务相机。构建时去掉项目属性即可完全排除实验。
+
+实验 APK 无联网和定位权限，不打包正式算路区域数据，使用自建示意图。仅 `ANITABI_BAIDU_DEVICE_TEST_KEY` 用于将来核验独立包元数据，默认留空。它不会使联网生效，禁止沿用主包 AK。地图请求许可、真实缩放测量和费用边界缺一不可，当前没有实现可签发真实试验许可的入口。操作步骤、设备约定和结果见[地图实验记录](BASEMAP_STUDY.md)。不要用 `connectedAndroidTest` 在个人手机上部署。
+
 ### 无代理连接验证
 
 百度定位和检索通过各自的 Android SDK 运行。首次网络定位使用[百度提供的速度优先选项](https://lbsyun.baidu.com/docs/android/android-locsdk/theupdatelog)，保留原来的时间戳、重复样本和来源检查。构建脚本只对 SDK 的五处 URLConnection 建连调用设置单个地址 1,100 毫秒的连接上限。这样系统可以及时尝试下一条解析结果。读取超时、HTTPS、服务地址和鉴权流程保持原样。升级百度依赖时复查 `BaiduConnectTimeout` 中的类名、调用点和压缩后的 DEX，重新在 IPv4 及双栈网络上实测。
@@ -92,7 +110,7 @@ GitHub Actions 使用以下加密 Secrets：
 - `ANITABI_V025_REGION_DATA_SHA256`
 - `ANITABI_V025_REGION_DATA_VERSION`
 
-`vX.Y.Z-rc.N` 标签会创建预发布版本，`vX.Y.Z` 标签会创建稳定版本。发布工作流会运行后端和 Android 测试、后端镜像构建、Release Lint、R8、源码与 APK 密钥审计、签名验证和 SHA-256 生成。
+预发布标签使用 `vX.Y.Z-rc.N`，稳定版本使用 `vX.Y.Z`。当前 `release.yml` 仅接受 v0.2.5 的手动任务，推送其他标签不会生成 APK。后续版本须从已合并的提交构建普通签名包，复核 Release Lint、R8、源码与 APK 审计、签名和 SHA-256。附件名称和校验规则见[应用更新](APP_UPDATE.md)。发布后检查 `Release APK Compatibility` 和官网清单。
 
 v0.2.5 还受 [双地图发布门禁](V0.2.5_RELEASE_GATE.md) 约束。全部门禁完成后，复核人须把其中机器可读状态改为 `releaseGateStatus: READY`，并在启用“必须复核、发起人不得自批”的 `v0.2.5-release` GitHub Environment 中登记精确候选提交、私有 HTTPS 地区资产地址、完整文件 SHA-256 和 `regionDataVersion`。标签必须直接指向获批提交；工作流会先下载到忽略目录，再独立验证提交、传输大小、完整文件哈希、文档内部校验值和版本。当前门禁为 `BLOCKED`，不得填写这些生产值或发布标签。
 

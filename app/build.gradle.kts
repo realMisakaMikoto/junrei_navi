@@ -82,6 +82,16 @@ val signInternalTestApks = signingValue("ANITABI_SIGN_INTERNAL_TEST_APKS") == "t
 val discoveryProfiling = providers.gradleProperty("ANITABI_DISCOVERY_PROFILING").orNull == "true"
 val draftRecoveryFixture = providers.gradleProperty("ANITABI_DRAFT_RECOVERY_FIXTURE").orNull == "true"
 val discoveryMeasurement = providers.gradleProperty("ANITABI_DISCOVERY_MEASUREMENT").orNull == "true"
+// Opt-in only. Do not repurpose a production Android key or a protected test signing configuration.
+val basemapLab = providers.gradleProperty("ANITABI_BASEMAP_LAB").orNull == "true"
+val labKey = if (basemapLab) (
+    signingValue("ANITABI_BAIDU_DEVICE_TEST_KEY") ?: localProperties.getProperty("ANITABI_BAIDU_DEVICE_TEST_KEY")
+    ).orEmpty().trim() else ""
+require(labKey.isEmpty() || Regex("[0-9A-Za-z]{16,64}").matches(labKey)) { "Invalid basemap test Android AK" }
+require(!basemapLab || labKey.isEmpty() || labKey != baiduApiKey) { "Do not reuse the main package AK in the lab" }
+require(!basemapLab || !(signInternalTestApks || discoveryMeasurement || discoveryProfiling || draftRecoveryFixture)) {
+    "The isolated basemap lab uses only the local debug certificate and synthetic sample"
+}
 // Debug builds are signed with another key, so a release can never replace them; they check for
 // updates only when asked in Settings, unless this is set for a local test of the automatic path.
 val autoUpdateInDebug = providers.gradleProperty("ANITABI_AUTO_UPDATE").orNull == "true"
@@ -111,7 +121,7 @@ android {
         applicationId = "cn.anitabi.navigator"
         minSdk = 26
         targetSdk = 37
-        versionCode = 43
+        versionCode = 44
         versionName = "0.6.12"
 
         testInstrumentationRunner = "cn.anitabi.navigator.TestAnitabiRunner"
@@ -146,6 +156,18 @@ android {
                 "cn.anitabi.navigator.recovery.PlannerRecoveryApplication" else "cn.anitabi.navigator.AnitabiApplication"
             if (signInternalTestApks) signingConfig = signingConfigs.getByName("release")
         }
+        if (basemapLab) {
+            create("basemap") {
+                initWith(getByName("debug"))
+                matchingFallbacks += "debug"
+                applicationIdSuffix = ".baidutest"
+                signingConfig = signingConfigs.getByName("debug")
+                buildConfigField("String", "MAPBOX_PUBLIC_TOKEN", "\"\"")
+                buildConfigField("boolean", "BAIDU_API_KEY_CONFIGURED", labKey.isNotEmpty().toString())
+                buildConfigField("boolean", "AUTO_UPDATE", "false")
+                manifestPlaceholders["BAIDU_API_KEY"] = labKey
+            }
+        }
         release {
             buildConfigField("boolean", "DISCOVERY_MEASUREMENT", discoveryMeasurement.toString())
             isMinifyEnabled = true
@@ -174,11 +196,39 @@ android {
     }
 
     sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
+    // FirebaseAnalytics requires INTERNET. The offline lab supplies a local no-op runtime.
+    for (type in listOf("debug", "release")) sourceSets.getByName(type).kotlin.directories.add("src/online/java")
+    // Exercise the handoff with two fakes without adding either the lab or a map SDK to the APK.
+    sourceSets.getByName("testDebug").kotlin.directories.add("src/basemapCore/java")
+    if (basemapLab) {
+        testBuildType = "basemap"
+        testOptions.unitTests.isIncludeAndroidResources = true
+        sourceSets.getByName("basemap").kotlin.directories.add("src/basemapCore/java")
+        sourceSets.getByName("testBasemap").kotlin.directories.add("src/testDebug/java")
+    }
     if (discoveryMeasurement) {
         sourceSets.getByName("release") {
             kotlin.directories.add("src/discoveryMeasurement/java")
             manifest.srcFile("src/discoveryMeasurement/AndroidManifest.xml")
         }
+    }
+}
+
+// There is no Firebase application for the isolated package. Its manifest removes the init provider too.
+if (basemapLab) {
+    tasks.matching {
+        it.name == "processBasemapGoogleServices" ||
+            (it.name.startsWith("uploadCrashlytics") && it.name.endsWith("Basemap"))
+    }.configureEach { enabled = false }
+    tasks.withType<Test>().matching { it.name == "testBasemapUnitTest" }.configureEach {
+        // Robolectric's Android framework and reflection on JDK 17. Only the lab JVM gets these flags.
+        maxHeapSize = "1152m"
+        systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+        jvmArgs(listOf(
+            "java.base/java.lang", "java.base/java.util", "java.base/java.io", "java.base/java.net",
+            "java.base/java.security", "java.base/java.text", "java.base/jdk.internal.access",
+            "java.desktop/java.awt.font", "jdk.compiler/com.sun.tools.javac.api",
+        ).map { "--add-opens=$it=ALL-UNNAMED" })
     }
 }
 
@@ -244,9 +294,20 @@ dependencies {
     implementation("com.google.android.gms:play-services-location:21.4.0")
     implementation("com.baidu.lbsyun:BaiduMapSDK_Search:9.0.4")
     implementation("com.baidu.lbsyun:BaiduMapSDK_Location:9.7.0")
-    implementation("com.google.firebase:firebase-analytics")
+    if (basemapLab) {
+        add("basemapImplementation", "com.baidu.lbsyun:BaiduMapSDK_Map:9.0.4")
+        add("basemapImplementation", "com.baidu.lbsyun:BaiduMapSDK_Util:9.0.4")
+        add("basemapImplementation", "org.locationtech.jts:jts-core:1.20.0")
+        add("basemapImplementation", composeBom)
+        add("basemapImplementation", "androidx.compose.ui:ui-test-manifest")
+        add("testBasemapImplementation", "org.robolectric:robolectric:4.17")
+        add("testBasemapImplementation", "androidx.compose.ui:ui-test-junit4")
+    }
+    for (type in listOf("debug", "release")) {
+        add("${type}Implementation", "com.google.firebase:firebase-analytics")
+        add("${type}Implementation", "com.google.firebase:firebase-crashlytics")
+    }
     implementation("com.google.firebase:firebase-auth")
-    implementation("com.google.firebase:firebase-crashlytics")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
 
@@ -255,6 +316,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("junit:junit:4.13.2")
+    add("testDebugImplementation", "org.locationtech.jts:jts-core:1.20.0")
     testImplementation("com.squareup.okhttp3:mockwebserver:5.4.0")
     testImplementation("com.squareup.okhttp3:okhttp-tls:5.4.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
@@ -308,6 +370,10 @@ abstract class BaiduConnectTimeout : AsmClassVisitorFactory<InstrumentationParam
 }
 
 androidComponents.onVariants { variant ->
+    if (variant.buildType == "basemap") {
+        // Route-policy polygons cannot authorize a viewport. This APK only needs its synthetic cell.
+        variant.androidResources.ignoreAssetsPatterns.add("approved_regions")
+    }
     variant.instrumentation.transformClassesWith(BaiduConnectTimeout::class.java, InstrumentationScope.ALL) {}
     variant.instrumentation.setAsmFramesComputationMode(FramesComputationMode.COPY_FRAMES)
 }

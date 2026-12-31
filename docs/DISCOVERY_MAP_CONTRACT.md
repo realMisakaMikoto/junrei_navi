@@ -1,5 +1,13 @@
 # Discovery map contract
 
+## Isolated street-map study (2026-12-31)
+
+The [offline lab](BASEMAP_STUDY.md) is a separate, opt-in Android build. It does not change the discovery adapter, saved cameras, routing region policy, navigation or the floating map. The ordinary build has no street-map factory, Baidu Map or Util dependency. The map-selection code is shared only between the lab and JVM tests. The rules below still describe the ordinary build.
+
+- The lab owns one WGS-84 camera per page, reusing discovery's Mercator, content rectangles and logical scale. Only the MapLibre adapter subtracts its discovery zoom offset. The full view plus safety margins is checked on a worker before dispatch. The synthetic area grants no network authority. Tilt, blank-point conversion on Baidu and unknown bounds are ineligible.
+- A new owner needs matching layout, camera, consent and command versions, overlays and a post-command frame. Selection is invalid until that frame is confirmed. No bitmap transition, SDK-to-GPS conversion or screenshot is involved. Frames and callbacks from removed views confer no rights.
+- Determine which global source is permitted for this distribution and its users independently of the viewport. A valid token, a CN worldview, a downloaded area or a successful rendering test does not establish permission. Review the global overview, street layers and MapSnapshotter separately. See [the release checks](RELEASE_CHECKLIST.md).
+
 ## One map since v0.4
 
 Overview labels use Simplified Chinese. Mapbox uses the `CN` and `all` views. OpenMapTiles uses the same localized names for Android text and MapLibre snapshots, including saved areas. 中国台湾、中国香港、中国澳门 use regional typography even if the upstream feature is tagged as a country or city. These display rules do not change route selection or the coordinates of a place.

@@ -50,6 +50,7 @@ class BaiduSdkLiveTest {
 
     @Suppress("DEPRECATION")
     private fun checkSetup(kind: String) {
+        assumeTrue(BuildConfig.BUILD_TYPE != "basemap")
         assumeTrue(InstrumentationRegistry.getArguments().getString("baiduLive") == kind)
         assertTrue("Missing Android AK", BuildConfig.BAIDU_API_KEY_CONFIGURED)
         val info = app.packageManager.getApplicationInfo(app.packageName, PackageManager.GET_META_DATA)
@@ -66,7 +67,7 @@ class BaiduSdkLiveTest {
         // Keep two listeners registered to exercise SDK listener iteration.
         val listener = RequestAuthResultListener { code, _ -> auth.set(code) }
         val consent = BaiduRouteConsent(true, { true }, {}, Dispatchers.Main.immediate)
-        val sdk = BaiduAndroidSearch(app) { value -> report(value) }
+        val sdk = BaiduAndroidSearch(BaiduSdkSession(AndroidBaiduInitializer(app)) { it == BaiduUse.ROUTE }) { report(it) }
         val api = BaiduSdkRoutesApi({ "test" }, true, consent, sdk::request)
         val mode = TravelMode.valueOf(InstrumentationRegistry.getArguments().getString("mode") ?: "WALK")
         val preference = TransitRoutingPreference.valueOf(
@@ -117,7 +118,7 @@ class BaiduSdkLiveTest {
         checkSetup("plans")
         val classifier = FailClosedTerritoryClassifier.load { app.assets.open(it) }
         val version = requireNotNull(classifier.metadata).version
-        val sdk = BaiduAndroidSearch(app) { report(it) }
+        val sdk = BaiduAndroidSearch(BaiduSdkSession(AndroidBaiduInitializer(app)) { it == BaiduUse.ROUTE }) { report(it) }
         val consent = BaiduRouteConsent(true, { true }, sdk::withdraw, Dispatchers.Main.immediate)
         var source = RouteSource.OFFICIAL
         var calls = 0

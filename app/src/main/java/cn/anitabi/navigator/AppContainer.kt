@@ -10,7 +10,11 @@ import cn.anitabi.navigator.data.network.backend.BackendApi
 import cn.anitabi.navigator.core.routing.RouteSource
 import cn.anitabi.navigator.data.network.backend.PlaceSearch
 import cn.anitabi.navigator.data.network.backend.SourcePolicy
+import cn.anitabi.navigator.data.network.baidu.AndroidBaiduInitializer
 import cn.anitabi.navigator.data.network.baidu.BaiduAndroidSearch
+import cn.anitabi.navigator.data.network.baidu.BaiduPurposeConsent
+import cn.anitabi.navigator.data.network.baidu.BaiduSdkSession
+import cn.anitabi.navigator.data.network.baidu.BaiduUse
 import cn.anitabi.navigator.data.network.baidu.BaiduPlaces
 import cn.anitabi.navigator.data.network.baidu.BaiduRouteConsent
 import cn.anitabi.navigator.data.network.baidu.BaiduSdkRoutesApi
@@ -49,7 +53,7 @@ import cn.anitabi.navigator.core.routing.TourPlanner
 import cn.anitabi.navigator.core.region.FailClosedTerritoryClassifier
 import cn.anitabi.navigator.security.ApiKeyStore
 import cn.anitabi.navigator.security.AppSettingsStore
-import cn.anitabi.navigator.telemetry.FirebaseTelemetryRuntime
+import cn.anitabi.navigator.telemetry.telemetryRuntime
 import cn.anitabi.navigator.telemetry.TelemetryConsentController
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.navigation.NavigationRuntime
@@ -107,7 +111,7 @@ class AppContainer internal constructor(
     val appSettingsStore = AppSettingsStore(context)
     // The normal Application applies consent on startup. Isolated offline UI tests have no Firebase project.
     val telemetryConsentController by lazy {
-        TelemetryConsentController(store = appSettingsStore, runtime = FirebaseTelemetryRuntime(appContext))
+        TelemetryConsentController(store = appSettingsStore, runtime = telemetryRuntime(appContext))
     }
     internal val liveLocation = cn.anitabi.navigator.navigation.location.LiveLocation(
         context = appContext,
@@ -215,8 +219,20 @@ class AppContainer internal constructor(
             load = { if (classifyTerritoryOverride == null) policyApi.policy().clientSources else null },
         )
     }
+    internal val baiduSdk: BaiduSdkSession = BaiduSdkSession(AndroidBaiduInitializer(appContext), ::baiduPermitted)
+    private fun baiduPermitted(use: BaiduUse): Boolean = BuildConfig.BAIDU_API_KEY_CONFIGURED && when (use) {
+        BaiduUse.ROUTE -> baiduRouteConsent.agreed.value == true
+        BaiduUse.STREET -> BuildConfig.BUILD_TYPE == "basemap" && baiduStreetConsent.agreed.value == true
+    }
+
+    internal val baiduStreetConsent by lazy {
+        BaiduPurposeConsent(
+            appSettingsStore.baiduStreetConsent(), appSettingsStore::setBaiduStreetConsent,
+            { baiduSdk.withdraw(BaiduUse.STREET) }, dispatcher = kotlinx.coroutines.Dispatchers.Main.immediate,
+        )
+    }
     private val baiduSearch = BaiduAndroidSearch(
-        appContext,
+        baiduSdk,
         status = if (BuildConfig.DEBUG) { status ->
             if (status.startsWith("auth=") || status.startsWith("readyMs=") || status.startsWith("result=")) {
                 android.util.Log.d("RouteTiming", "baidu $status")

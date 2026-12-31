@@ -10,8 +10,10 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Route endpoints and network location have distinct consent and lifetimes. */
-internal class BaiduRouteConsent(
+internal typealias BaiduRouteConsent = BaiduPurposeConsent
+
+/** One decision and cancellation signal per purpose. Neither one authorizes network location. */
+internal class BaiduPurposeConsent(
     initial: Boolean?,
     private val save: (Boolean) -> Boolean,
     private val withdraw: () -> Unit,

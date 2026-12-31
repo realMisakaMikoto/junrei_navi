@@ -1,0 +1,299 @@
+package cn.anitabi.navigator.ui.basemap
+
+import cn.anitabi.navigator.core.model.GeoPoint
+import org.junit.Assert.*
+import org.junit.Test
+
+class SwitchCoordinatorTest {
+    private class FakeHost : MapHost {
+        val live = mutableSetOf<MapLease>()
+        val mounts = mutableListOf<Frame>()
+        val commands = mutableListOf<Pair<Engine, CameraSnapshot>>()
+        val releases = mutableSetOf<MapLease>()
+        val commits = mutableListOf<MapLease>()
+        var input: MapLease? = null
+        var failMount = false
+        var applied: (Frame) -> Unit = {}
+        override fun mount(frame: Frame, camera: CameraSnapshot) {
+            check(live.add(frame.view))
+            mounts += frame
+            if (failMount) throw UnsatisfiedLinkError()
+            apply(frame, camera)
+        }
+        override fun apply(frame: Frame, camera: CameraSnapshot, correction: Alignment?) {
+            check(frame.view in live)
+            commands += frame.view.engine to camera
+            if (input === frame.view) applied(frame)
+        }
+        override fun commit(view: MapLease, previous: MapLease?) {
+            assertSame(previous, input)
+            assertTrue(view in live)
+            input = view
+            commits += view
+        }
+        override fun release(view: MapLease) {
+            assertTrue(live.remove(view))
+            assertTrue(releases.add(view))
+            if (view === input) input = null
+        }
+    }
+
+    private var time = 0L
+    private var revision = 0L
+    private val host = FakeHost()
+    private val page = SwitchCoordinator(host) { time }
+    private val ok = RenderProof(true, true, true, true, true, Alignment(0f,0f,0f,0f,0.0,0f))
+    init { host.applied = { page.rendered(it, ok) } }
+    private fun next(
+        zoom: Float = 15f, access: Access = grants, area: Coverage = Coverage.INSIDE,
+        interaction: Interaction = Interaction(), theme: Long = 0,
+        centre: GeoPoint = GeoPoint(31.21, 121.47), layout: Long = 1,
+    ): ViewRequest {
+        val camera = camera(zoom, ++revision, centre, layoutVersion = layout)
+        return ViewRequest(camera.snapshot(), CoverageResult(camera.version, area, area), access,
+            interaction = interaction, theme = theme)
+    }
+
+    private fun advance(ms: Long) { time += ms; page.tick() }
+    private fun finish() {
+        page.rendered(requireNotNull(page.candidate), ok)
+        page.tick()
+        assertTrue(page.selectable)
+        assertEquals(setOf(host.input), host.live)
+    }
+    private fun overview() { page.submit(next(10f)); finish() }
+    private fun street() { page.submit(next()); advance(200); finish() }
+
+    @Test fun aSingleCommitAfterTheLastStableIntentAndOnlyAfterACompleteMatchingFrame() {
+        overview()
+        val global = host.input
+        for (busy in listOf(Interaction(touching = true), Interaction(animating = true), Interaction(cardMoving = true))) {
+            page.submit(next(interaction = busy))
+            advance(500)
+            assertNull(page.candidate)
+            assertFalse(page.selectable)
+        }
+        for (z in listOf(13f, 12f, 14f, 12.99f, 13.01f)) {
+            page.submit(next(z))
+            advance(199)
+            assertNull(page.candidate)
+        }
+        advance(1)
+        val candidate = requireNotNull(page.candidate)
+        val old = requireNotNull(page.active)
+        page.rendered(old, ok)
+        assertTrue(page.accepts(old))
+        assertFalse(page.accepts(candidate))
+        for (partial in listOf(ok.copy(loaded = false), ok.copy(laidOut = false), ok.copy(overlays = false),
+            ok.copy(cameraMatches = false), ok.copy(renderedAfterCommand = false))) {
+            page.rendered(candidate, partial)
+            page.tick()
+            assertSame(global, host.input)
+        }
+        finish()
+        assertFalse(page.accepts(old))
+        assertTrue(page.accepts(candidate))
+        for (z in listOf(11.2f, 12f, 12.9f, 12.1f)) { page.submit(next(z)); advance(500) }
+        assertEquals(listOf(Engine.GLOBAL, Engine.MAINLAND), host.commits.map { it.engine })
+    }
+
+    @Test fun newTouchSameFrameDenialThemeLayoutBackgroundAndDestructionRetireLateWork() {
+        overview()
+        page.submit(next()); advance(200)
+        val first = requireNotNull(page.candidate)
+        val stale = page.interrupt()
+        assertFalse(page.selectable)
+        page.rendered(first, ok)
+        page.fail(first)
+        assertEquals(1, host.live.size)
+        page.interrupt()
+        page.submit(next(), stale)
+        advance(200)
+        assertNull(page.candidate)
+        page.submit(next()); advance(200)
+        val second = requireNotNull(page.candidate)
+        page.rendered(second, ok)
+        page.submit(next(access = grants.copy(consent = false, revision = 1)))
+        advance(1)
+        assertEquals(Engine.GLOBAL, host.input?.engine)
+        page.submit(next()); advance(200)
+        val third = requireNotNull(page.candidate)
+        page.submit(next(layout = 2)); advance(200)
+        page.rendered(third, ok)
+        page.submit(next(theme = 1, layout = 2)); advance(200)
+        val fourth = requireNotNull(page.candidate)
+        page.background()
+        page.rendered(fourth, ok)
+        assertTrue(host.live.isEmpty())
+        overview()
+        page.close()
+        page.close()
+        page.submit(next())
+        page.rendered(first, ok)
+        advance(500)
+        assertEquals(host.mounts.size, host.releases.size)
+        assertTrue(host.live.isEmpty())
+        assertEquals(Reason.CLOSED, page.reason)
+    }
+
+    @Test fun timeoutCooldownRetryFailedAlignmentAndNativeLoadFailureNeverLoop() {
+        overview()
+        page.submit(next()); advance(200)
+        val old = host.input
+        val late = requireNotNull(page.candidate)
+        advance(2999)
+        assertNotNull(page.candidate)
+        advance(1)
+        assertSame(old, host.input)
+        assertEquals(Reason.TIMEOUT, page.reason)
+        page.rendered(late, ok)
+        page.submit(next())
+        advance(29999)
+        assertNull(page.candidate)
+        advance(1)
+        repeat(3) {
+            val frame = requireNotNull(page.candidate)
+            assertEquals(it, frame.correction)
+            page.rendered(frame, ok.copy(alignment = ok.alignment!!.copy(maxControlDp = 20f)))
+            page.rendered(frame, ok)
+        }
+        assertNull(page.candidate)
+        assertSame(old, host.input)
+        assertEquals(Reason.ALIGNMENT, page.reason)
+        host.failMount = true
+        page.retry()
+        assertEquals(Reason.FAILED, page.reason)
+        assertEquals(1, host.live.size)
+        host.failMount = false
+        page.submit(next(access = grants.copy(revision = 2)))
+        advance(200)
+        finish()
+    }
+
+    @Test fun aWiderUnapprovedCameraIsHeldBackOnlyWhileTheShownFrameIsStillPermitted() {
+        overview()
+        street()
+        val street = requireNotNull(page.active)
+        val prior = host.commands.size
+        fun wider() = next(10.5f, area = Coverage.MIXED).let {
+            it.copy(coverage = it.coverage.copy(permittedPrevious = street.version))
+        }
+        page.interrupt()
+        page.submit(wider())
+        assertTrue(page.holdingPrevious)
+        assertFalse(page.selectable)
+        assertFalse(page.waitingForFrame)
+        advance(200)
+        assertSame(street.view, host.input)
+        assertEquals(listOf(Engine.GLOBAL), host.commands.drop(prior).map { it.first })
+        val retired = requireNotNull(page.candidate)
+        page.interrupt()
+        page.rendered(retired, ok)
+        page.submit(wider())
+        advance(200)
+        assertSame(street.view, host.input)
+        val candidate = requireNotNull(page.candidate)
+        page.rendered(candidate, ok)
+        page.submit(wider().copy(access = grants.copy(consent = false, revision = 4)))
+        assertFalse(page.holdingPrevious)
+        assertTrue(street.view in host.releases)
+        assertNull(host.input)
+        assertTrue(candidate.view in host.releases)
+        finish()
+        assertEquals(Engine.GLOBAL, host.input?.engine)
+    }
+
+    @Test fun predictedForeignTargetNeverReachesTheRestrictedSourceAndReentryRequiresFreshApproval() {
+        overview()
+        street()
+        val before = host.commands.size
+        val abroad = next(18f, area = Coverage.EXCLUDED, interaction = Interaction(forceGlobal = true),
+            centre = GeoPoint(35.66, 139.67))
+        page.submit(abroad.copy(coverage = abroad.coverage.copy(version = ViewVersion(-1, -1))))
+        assertEquals(before, host.commands.size)
+        page.submit(abroad)
+        assertNull(host.input)
+        assertEquals(listOf(Engine.GLOBAL), host.commands.drop(before).map { it.first })
+        finish()
+        page.submit(next(area = Coverage.MIXED)); advance(1000)
+        assertNull(page.candidate)
+        street()
+        page.submit(next(access = grants.copy(requestsBounded = false, globalAllowed = false)))
+        assertTrue(host.live.isEmpty())
+        assertNull(page.active)
+    }
+
+    @Test fun sequentialMountAndLossOfEligibilityDuringLoadNeverKeepTwoViewsOrRetryAnIneligibleSource() {
+        overview()
+        val sequential = grants.copy(concurrentViewsAllowed = false)
+        page.submit(next(access = sequential)); advance(200)
+        assertNull(host.input)
+        assertEquals(1, host.live.size)
+        page.fail(requireNotNull(page.candidate))
+        assertEquals(Engine.GLOBAL, page.candidate?.view?.engine)
+        finish()
+        page.submit(next(access = sequential.copy(revision = 2))); advance(200); finish()
+        page.submit(next(access = sequential.copy(enabled = false)))
+        assertTrue(host.live.none { it.engine == Engine.MAINLAND })
+        finish()
+        page.submit(next(access = grants.copy(online = false)))
+        assertTrue(host.live.isEmpty())
+    }
+
+    @Test fun independentPagesRejectEachOthersFramesAndFiftyRoundTripsRetainOnlyOneOwner() {
+        val other = SwitchCoordinator(FakeHost()) { time }
+        other.submit(next(10f))
+        overview()
+        repeat(50) {
+            street()
+            val shifted = GeoPoint(31.21, 121.47 + it * .001)
+            page.submit(next(14f, centre = shifted))
+            page.submit(next(10f, centre = shifted))
+            advance(200)
+            val attempt = requireNotNull(page.candidate)
+            assertEquals(shifted, host.commands.last().second.camera.position.center)
+            page.rendered(attempt.copy(view = other.candidate!!.view), ok)
+            advance(1)
+            assertEquals(Engine.MAINLAND, host.input?.engine)
+            finish()
+            assertEquals(1, host.live.size)
+        }
+        page.close()
+        other.close()
+        assertEquals(101, host.mounts.size)
+        assertEquals(host.mounts.size, host.releases.size)
+    }
+
+    @Test fun waitForTheLatestActiveFrameAndUseItsMeasuredPixelInsteadOfTheModelPixel() {
+        overview()
+        host.applied = {}
+        val next = next()
+        page.submit(next)
+        advance(201)
+        assertNull(page.candidate)
+        val result = ok.alignment!!.copy(dx = -3f, dy = 6f, anchorDp = 2.24f, zoomCorrection = .01f)
+        page.rendered(page.active!!, ok.copy(alignment = result))
+        page.tick()
+        val target = host.commands.last().second
+        assertEquals(next.snapshot.pixel.x + 3f, target.pixel.x)
+        assertEquals(next.snapshot.pixel.y - 6f, target.pixel.y)
+        assertTrue(target.metresPerPixel > next.snapshot.metresPerPixel)
+        assertEquals(next.snapshot.camera.position, target.camera.position)
+    }
+
+    @Test fun aBrokenOldFrameAndTwoUnavailableEnginesCanEndInTheListWithoutRecursiveRetries() {
+        overview()
+        host.applied = {}
+        host.failMount = true
+        page.submit(next())
+        advance(3000)
+        assertNull(page.active)
+        assertNull(page.candidate)
+        assertTrue(host.live.isEmpty())
+        repeat(100) { page.tick() }
+        assertEquals(2, host.mounts.size)
+        host.failMount = false
+        page.retry()
+        finish()
+    }
+}

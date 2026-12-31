@@ -28,6 +28,9 @@ class TestAnitabiRunner : AndroidJUnitRunner() {
 }
 
 class TestAnitabiApplication : AnitabiApplication() {
+    // The isolated lab has neither Firebase configuration nor a startup provider.
+    override fun initializeContainerOnCreate() = BuildConfig.BUILD_TYPE != "basemap"
+
     private var missingRegionData = false
     private val missingTerritoryClassifier by lazy {
         FailClosedTerritoryClassifier.load { throw java.io.FileNotFoundException("TEST_ONLY missing regions") }
