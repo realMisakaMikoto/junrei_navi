@@ -162,7 +162,7 @@ internal fun drawLegUnderWay(style: Style, content: RouteMapContent, colors: Rou
         listOf(PASSED_SOURCE, LEG_SOURCE).forEach { style.setFeatures(it, emptyList()) }
         return
     }
-    val (passed, ahead) = if (position == null) emptyList<GeoPoint>() to leg.drawnPoints() else RouteLine(leg.drawnPoints()).splitAt(position)
+    val (passed, ahead) = leg.drawnParts(position)
     style.setFeatures(PASSED_SOURCE, listOfNotNull(content.lineFeature(leg, passed, RoutePart.PASSED, colors)))
     style.setFeatures(LEG_SOURCE, listOfNotNull(content.lineFeature(leg, ahead, RoutePart.AHEAD, colors)))
 }
@@ -217,9 +217,12 @@ private fun RouteMapContent.lineFeature(leg: TourLeg, points: List<GeoPoint>, pa
 private fun hexOf(argb: Int): String = "#%06x".format(Locale.ROOT, argb and 0xFFFFFF)
 
 /** Dots also where only the order is known, so that a straight line never passes for a route. */
-private fun RouteMapContent.isDotted(leg: TourLeg): Boolean = leg.geometry.isEmpty() || transit && leg.mode == TravelMode.WALK
+internal fun RouteMapContent.isDotted(leg: TourLeg): Boolean = leg.geometry.isEmpty() || transit && leg.mode == TravelMode.WALK
 
-private fun TourLeg.drawnPoints(): List<GeoPoint> = geometry.ifEmpty { listOf(from, to) }
+internal fun TourLeg.drawnPoints(): List<GeoPoint> = geometry.ifEmpty { listOf(from, to) }
+
+internal fun TourLeg.drawnParts(position: RoutePosition?): Pair<List<GeoPoint>, List<GeoPoint>> =
+    if (position == null) emptyList<GeoPoint>() to drawnPoints() else RouteLine(drawnPoints()).splitAt(position)
 
 private fun solidLayer(source: String) = "$source-solid"
 

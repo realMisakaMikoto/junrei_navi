@@ -174,6 +174,8 @@ android {
     }
 
     sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
+    // Exercise the handoff with two fakes without adding either the lab or a map SDK to the APK.
+    sourceSets.getByName("testDebug").kotlin.directories.add("src/basemapCore/java")
     if (discoveryMeasurement) {
         sourceSets.getByName("release") {
             kotlin.directories.add("src/discoveryMeasurement/java")
@@ -255,6 +257,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("junit:junit:4.13.2")
+    add("testDebugImplementation", "org.locationtech.jts:jts-core:1.20.0")
     testImplementation("com.squareup.okhttp3:mockwebserver:5.4.0")
     testImplementation("com.squareup.okhttp3:okhttp-tls:5.4.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
