@@ -53,12 +53,12 @@ internal class GlanceWindow(
             topMargin = dp(4)
         })
         val arrow = ImageView(context).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-        root.addView(arrow, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER))
+        root.addView(arrow, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER))
         root.setOnClickListener { actions.onExpand() }
         actions.dragToMove(root)
         return object : NavigationOverlayContent {
             override fun dock(side: NavigationOverlaySide?) {
-                root.background = ballOverlayBackground(teal, dp(24), side, dp(2), Color.WHITE)
+                root.background = ballOverlayBackground(teal, dp(NavigationOverlayScreen.BUBBLE_SIZE_DP) / 2, side, dp(3), Color.WHITE)
             }
 
             override fun guide(state: NavigationRuntimeState, glance: GlanceGuidance) {
@@ -88,7 +88,7 @@ internal class GlanceWindow(
             text = "−"
             contentDescription = "收回贴边球"
             gravity = Gravity.CENTER
-            background = roundedOverlayBackground(Color.argb(206, 30, 45, 46), dp(24))
+            background = roundedOverlayBackground(Color.argb(230, 30, 45, 46), dp(24), dp(1), Color.WHITE)
             setOnClickListener { actions.onCollapse() }
         }
         header.addView(collapse, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply {
@@ -99,8 +99,8 @@ internal class GlanceWindow(
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             setPadding(dp(1), dp(2), dp(4), dp(2))
         }
-        val action = label(16f, 2, true)
-        val detail = label(14f, 2, false).apply { setTextColor(Color.rgb(187, 233, 225)) }
+        val action = label(18f, 2, true)
+        val detail = label(15f, 2, false).apply { setTextColor(Color.rgb(212, 245, 237)) }
         val words = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(action, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -110,7 +110,7 @@ internal class GlanceWindow(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(6), dp(8), dp(10), dp(9))
             minimumHeight = dp(58)
-            addView(sign, LinearLayout.LayoutParams(dp(36), dp(38)))
+            addView(sign, LinearLayout.LayoutParams(dp(42), dp(44)))
             addView(words, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             setOnClickListener { actions.onOpenApp() }
             actions.dragToMove(this)

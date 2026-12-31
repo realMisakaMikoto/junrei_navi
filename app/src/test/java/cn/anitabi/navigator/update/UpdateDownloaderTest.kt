@@ -37,7 +37,7 @@ class UpdateDownloaderTest {
     private fun hex(data: ByteArray) = MessageDigest.getInstance("SHA-256").digest(data).toHex()
     private fun body(data: ByteArray) = Buffer().write(data)
     private fun target() = File(directory, "anitabi-v0.4.2.apk")
-    private fun partial() = File(directory, "anitabi-v0.4.2.apk.part")
+    private fun partial() = File(directory, "anitabi-v0.4.2.apk.${bytes.size}.${hex(bytes)}.part")
 
     private fun secondHalf() = MockResponse().setResponseCode(206)
         .setHeader("Content-Range", "bytes $half-${bytes.size - 1}/${bytes.size}")
@@ -233,5 +233,50 @@ class UpdateDownloaderTest {
         assertEquals(listOf("anitabi-v0.4.2.apk"), directory.list()!!.toList())
         downloader.clear()
         assertTrue(directory.list()!!.isEmpty())
+    }
+
+    @Test
+    fun mirrorResumesPartialAndIsRememberedOnlyOnceAccepted() = runBlocking {
+        directory.mkdirs()
+        val choices = mutableListOf<Boolean>()
+        val client = OkHttpClient()
+        val dual = UpdateDownloader(client, directory, client, remember = choices::add) { server.url("/site").toString() }
+        partial().writeBytes(bytes.copyOfRange(0, half))
+        server.enqueue(MockResponse().setResponseCode(503))
+        server.enqueue(secondHalf())
+        assertArrayEquals(bytes, dual.fetch(release()) {}.readBytes())
+        assertTrue(choices.isEmpty())
+        dual.accepted()
+        assertEquals(listOf(true), choices)
+        assertEquals("/download/anitabi-v0.4.2.apk", server.takeRequest().path)
+        val next = server.takeRequest()
+        assertEquals("/site", next.path)
+        assertEquals("bytes=$half-", next.getHeader("Range"))
+    }
+
+    @Test
+    fun switchAtFiveSecondsWithoutDataOrTenSecondsBelowThreshold() {
+        val second = 1_000_000_000L
+        assertTrue(TransferMeter(0).stalled(5 * second, true))
+        for (rate in listOf(299_999L, 300_000L)) {
+            val meter = TransferMeter(0)
+            for (t in 1L..10L) {
+                meter.received(t * second, t * rate)
+                assertEquals(t == 10L && rate < 300_000, meter.stalled(t * second, true))
+            }
+            assertFalse(meter.stalled(11 * second, false))
+        }
+    }
+
+    @Test
+    fun silentResponseIsCancelledAndRetriedOnOtherLine() = runBlocking {
+        val client = OkHttpClient()
+        val dual = UpdateDownloader(client, directory, client, preferMirror = { true }) { server.url("/site").toString() }
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        server.enqueue(MockResponse().setBody(body(bytes)))
+        val result = kotlinx.coroutines.withTimeout(9_000L) { dual.fetch(release()) {} }
+        assertArrayEquals(bytes, result.readBytes())
+        assertEquals("/site", server.takeRequest().path)
+        assertEquals("/download/anitabi-v0.4.2.apk", server.takeRequest().path)
     }
 }

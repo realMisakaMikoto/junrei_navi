@@ -19,6 +19,11 @@ class UpdateValueTest {
         assertNull(updateValue(UpdateState.Idle))
         assertEquals("正在检查", updateValue(UpdateState.Checking))
         assertEquals("已是最新", updateValue(UpdateState.UpToDate))
+        assertEquals("正在连接下载服务器", updateValue(UpdateState.Downloading(next, 0)))
+        assertEquals("正在切换下载线路", updateValue(UpdateState.Downloading(next, 0, switching = true)))
+        assertEquals("已下载 512 B", updateValue(UpdateState.Downloading(next, 0, 512)))
+        assertEquals("已下载 421 KB · 42 KB/s", updateValue(UpdateState.Downloading(next, 0, 421115, 42111)))
+        assertEquals("15% · 12.0 MB · 2.3 MB/s", updateValue(UpdateState.Downloading(next, 15, 12000000, 2300000)))
         assertEquals("正在下载 42%", updateValue(UpdateState.Downloading(next, 42)))
         assertEquals("0.4.3 可以安装", updateValue(UpdateState.Ready(next, File("anitabi-v0.4.3.apk"))))
     }

@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui.journal
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -134,9 +135,15 @@ internal fun AdjustmentPage(book: Book, page: Page.Adjust) {
             busy = false
         }
     }
+    val list = rememberLazyListState()
+    val locked = setOfNotNull(plan.fixedStop(), ids.firstOrNull().takeIf { frozen })
+    val order = key(locked) {
+        rememberPreviewOrder(edit, list, !busy, movableIds = { it.movable(locked) },
+            move = { draft, from, to -> draft.reorder(from, to, locked) }, apply = { change(it) })
+    }
     Column {
         Box(Modifier.weight(1f)) {
-            BookList {
+            BookList(list) {
                 item {
                     SectionTitle("按现在的安排")
                     Notice(returnLine(plan, original), warning = late)
@@ -167,9 +174,9 @@ internal fun AdjustmentPage(book: Book, page: Page.Adjust) {
                         }, enabled = !busy)
                     }
                 }
-                items(edit.ordered, key = { it }) { id ->
+                items(order.shown.ordered, key = { it }) { id ->
                     val item = locations.find { it.id == id } ?: return@items
-                    val fixed = id == plan.fixedStop() || frozen && id == ids.firstOrNull()
+                    val fixed = id in locked
                     val skip = id in edit.removed
                     val moved = edit.move[id]?.let { other -> otherDays.find { it.id == other } }
                     val label = when {
@@ -179,20 +186,12 @@ internal fun AdjustmentPage(book: Book, page: Page.Adjust) {
                         schedule?.rules?.get(id)?.required == false -> "可选"
                         else -> "必去"
                     }
-                    ValueRow(item.name, value = label)
-                    if (!fixed) {
-                        val index = edit.ordered.indexOf(id)
-                        fun move(by: Int) {
-                            val order = edit.ordered.toMutableList()
-                            order.add(index + by, order.removeAt(index))
-                            change(edit.copy(ordered = order))
-                        }
-                        ChipRow {
+                    PreviewStop(id, order) {
+                        ValueRow(item.name, value = label)
+                        if (!fixed) ChipRow {
                             if (skip) PlainChip("恢复", { change(edit.copy(skip = edit.skip - id, move = edit.move - id)) })
                             else {
                                 if (edit.kept.size > 1 || plan.selectedPoints.size > 1) PlainChip("跳过", { change(edit.copy(skip = edit.skip + id)) })
-                                if (index > (if (frozen) 1 else 0)) PlainChip("上移", { move(-1) })
-                                if (index < edit.ordered.lastIndex && edit.ordered[index + 1] != plan.fixedStop()) PlainChip("下移", { move(1) })
                                 otherDays.filter { it.stops.none { stop -> stop.scene.id == id } }.forEach { day ->
                                     PlainChip("改到 ${day.date}", { change(edit.copy(move = edit.move + (id to day.id))) })
                                 }
@@ -217,9 +216,9 @@ internal fun AdjustmentPage(book: Book, page: Page.Adjust) {
             } else Notice("调整后 · " + returnLine(result.plan, result.finish))
             ButtonRow {
                 OutlineButton("取消", book::back, enabled = !busy)
-                InkButton("确认调整", { apply(result) }, enabled = !busy && result.change == edit)
+                PlanButton("确认调整", { apply(result) }, enabled = !busy && result.change == edit)
             }
-        } else InkButton("预览调整", { calculate(edit) }, Modifier.fillMaxWidth().padding(vertical = Space.s),
+        } else PlanButton("预览调整", { calculate(edit) }, Modifier.fillMaxWidth().padding(vertical = Space.s),
             enabled = !busy && edit != DayChange(ids) && (edit.kept.isNotEmpty() || status.completedPointIds.isNotEmpty()))
     }
 }

@@ -80,11 +80,24 @@ class ApiKeyStore(context: Context) : ApiKeys {
         encrypt(text)
     } catch (failure: GeneralSecurityException) {
         if (readAll().isNotEmpty()) throw failure
-        KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.deleteEntry(KEY_ALIAS)
+        cipher.reset()
         encrypt(text)
     }
 
-    private fun encrypt(text: String): String {
+    private val cipher = DeviceCipher(KEY_ALIAS)
+    private fun encrypt(text: String) = cipher.encrypt(text)
+    private fun decrypt(payload: String) = cipher.decrypt(payload)
+
+    companion object {
+        internal const val PREFERENCES_NAME = "provider_keys_v1"
+        internal const val KEY_ALIAS = "junrei_provider_keys_v1"
+    }
+}
+
+internal class DeviceCipher(private val alias: String) {
+    fun reset() = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.deleteEntry(alias)
+
+    fun encrypt(text: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val encrypted = cipher.doFinal(text.toByteArray(Charsets.UTF_8))
@@ -92,7 +105,7 @@ class ApiKeyStore(context: Context) : ApiKeys {
     }
 
     /** Null when it cannot be read. It is not deleted then, and tried twice: some phones fail once and recover. */
-    private fun decrypt(payload: String): String? = runCatching {
+    fun decrypt(payload: String): String? = runCatching {
         val (iv, encrypted) = payload.split(SEPARATOR, limit = 2).map { Base64.decode(it, Base64.NO_WRAP) }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_LENGTH, iv))
@@ -101,11 +114,11 @@ class ApiKeyStore(context: Context) : ApiKeys {
 
     private fun getOrCreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        (keyStore.getKey(alias, null) as? SecretKey)?.let { return it }
 
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE).run {
             init(
-                KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .setRandomizedEncryptionRequired(true)
@@ -115,9 +128,7 @@ class ApiKeyStore(context: Context) : ApiKeys {
         }
     }
 
-    companion object {
-        internal const val PREFERENCES_NAME = "provider_keys_v1"
-        internal const val KEY_ALIAS = "junrei_provider_keys_v1"
+    private companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_TAG_LENGTH = 128

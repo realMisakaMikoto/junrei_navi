@@ -37,6 +37,7 @@ import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.IconAction
 import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.isLargeText
 import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.ToastHost
 import cn.anitabi.navigator.ui.design.toastMillis
@@ -45,6 +46,7 @@ import cn.anitabi.navigator.ui.discovery.DiscoveryPanelState
 import cn.anitabi.navigator.ui.discovery.PanelDetent
 import cn.anitabi.navigator.ui.home.layers.LayerContext
 import cn.anitabi.navigator.ui.home.layers.HomeHeader
+import cn.anitabi.navigator.ui.home.layers.MapWorks
 import cn.anitabi.navigator.ui.home.layers.OngoingRow
 import cn.anitabi.navigator.ui.home.layers.LayerSlots
 import cn.anitabi.navigator.ui.home.layers.isTooLowForButtons
@@ -93,6 +95,7 @@ fun MapHomeScreen(
         val freeMap = overview && !discovering
         val density = LocalDensity.current
         var top by remember { mutableStateOf(68.dp) }
+        var searchHeight by remember { mutableStateOf(68.dp) }
         var bottom by remember { mutableStateOf(76.dp) }
         BackHandler(overview && discovering) { discovering = false }
         BackHandler(isLoweredByBack(d.panel, wide) && !freeMap) { actions.onDetent(PanelDetent.HALF) }
@@ -111,7 +114,9 @@ fun MapHomeScreen(
         val slots = savedLayer(holder, panel.key, visible.withTripRow(inTrip, actions.onOpenTrip))
         val onDrag = { actions.mapDragged(d.panel, wide) }
         val drawMap by rememberUpdatedState<@Composable (SheetInsets) -> Unit> { insets ->
-            HomeMap(ui, actions, insets, { bearing = it }, onDrag, mapContent, controls, if (freeMap) top else 0.dp)
+            // Counting the works in view must not change the viewport that produced those counts.
+            val mapTop = if (ui.ongoing == null) searchHeight else top
+            HomeMap(ui, actions, insets, { bearing = it }, onDrag, mapContent, controls, if (freeMap) mapTop else 0.dp)
         }
         val map = remember { movableContentOf<SheetInsets> { drawMap(it) } }
         val special = book?.pages?.let { it.offline != null || it.onMap != null || it.pinning } == true
@@ -129,7 +134,8 @@ fun MapHomeScreen(
                     .onSizeChanged { top = with(density) { it.height.toDp() } }
                     .padding(horizontal = Space.m, vertical = Space.s),
             ) {
-                Surface(Modifier.fillMaxWidth().onGloballyPositioned(controls.reserve("home_header")),
+                Surface(Modifier.fillMaxWidth().onGloballyPositioned(controls.reserve("home_header"))
+                    .onSizeChanged { searchHeight = with(density) { it.height.toDp() } + Space.s * 2 },
                     color = LocalAppColors.current.surface, shape = Shapes.dialog, shadowElevation = 5.dp) {
                     Box(Modifier.padding(horizontal = Space.s)) {
                         HomeHeader(actions) {
@@ -141,6 +147,13 @@ fun MapHomeScreen(
                 ui.ongoing?.let {
                     OngoingRow(it, actions.onResumeNavigation,
                         Modifier.onGloballyPositioned(controls.reserve("ongoing_trip")))
+                }
+                if (ui.ongoing == null && height >= 480.dp && !isLow) {
+                    val works = remember(d.areaIds, d.pointsById, subjects) {
+                        areaWorks(d.areaIds, d.pointsById, subjects)
+                    }
+                    if (works.isNotEmpty()) MapWorks(works, ui.imagesEnabled, actions.onSubject,
+                        Modifier.onGloballyPositioned(controls.reserve("area_works")))
                 }
             }
             ToastHost(message, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = top), inset = Space.s)
@@ -159,7 +172,13 @@ fun MapHomeScreen(
                 header = slots.header,
                 body = slots.body,
                 footer = slots.footer,
-                leastBody = slots.leastBody,
+                // A fixed footer and a wrapped heading must leave room for the first place and its action.
+                leastBody = if (isLargeText() && (panel == DiscoveryPanel.Trip || panel is DiscoveryPanel.Point)) {
+                    val line = with(density) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() }
+                    // When the two actions wrap, leave the second one above the fixed footer too.
+                    val rows = if (panel is DiscoveryPanel.Point) 5 else 3
+                    maxOf(slots.leastBody, line * rows + Space.l)
+                } else slots.leastBody,
                 overlay = { insets -> HomeOverlay(ui, actions, insets, wide, if (tabs) height - bottom else height, bearing, controls) },
                 message = { insets ->
                     val free = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(start = insets.start, end = insets.end)

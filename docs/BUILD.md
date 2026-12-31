@@ -48,6 +48,14 @@ v0.2.5 Release 还要求把经过许可、地图审核和双人复核的地区�
 
 生成的 APK 位于 `app\build\outputs\apk\debug\app-debug.apk`。
 
+### 无代理连接验证
+
+百度定位和检索通过各自的 Android SDK 运行。首次网络定位使用[百度提供的速度优先选项](https://lbsyun.baidu.com/docs/android/android-locsdk/theupdatelog)，保留原来的时间戳、重复样本和来源检查。构建脚本只对 SDK 的五处 URLConnection 建连调用设置单个地址 1,100 毫秒的连接上限。这样系统可以及时尝试下一条解析结果。读取超时、HTTPS、服务地址和鉴权流程保持原样。升级百度依赖时复查 `BaiduConnectTimeout` 中的类名、调用点和压缩后的 DEX，重新在 IPv4 及双栈网络上实测。
+
+本地只检查压缩结果可运行 `./gradlew :app:minifyReleaseWithR8 -x :app:uploadCrashlyticsMappingFileRelease`。单独传 `--offline` 仍可能触发 Crashlytics 的映射上传任务。正式签名仍使用下方受保护的流程。
+
+官方签名包可能使用带路径前缀的路线地址。认证只连接预设官方 HTTPS 域名根路径的 `/v3/auth/anonymous`。联调要使用相同的路线地址，分别检查首次访问、旧版身份有效、旧 SDK 请求超时、跨进程续期及停用拒绝。个人密钥和自建服务不经过此入口。
+
 ## 内部联调 APK
 
 `v0.2.5 Internal Test` 的 `build-signed-apk` 操作使用受保护变量 `ANITABI_V025_TEST_BACKEND_BASE_URL`。必须先部署可访问的 v3 测试后端，再构建手机测试包；仅有旧版本接口返回 200 不表示当前路线可用。
@@ -58,7 +66,7 @@ v0.2.5 Release 还要求把经过许可、地图审核和双人复核的地区�
 
 ## 正式签名
 
-v0.6.8 包含百度地图检索 SDK、百度定位 SDK 和 Google Play 服务的融合定位。R8 规则见 `app/proguard-rules.pro`。在正式签名 ARM 包上复查 JNI、定位服务、证书鉴权和日志。`.github/scripts/audit-baidu-sdk.py` 核对最终 APK 的 Manifest 和 DEX，检查 Android AK 格式、定位服务不可导出、所需百度类和旧版高德 SDK 残留，不打印 AK。
+从 v0.6.8 起，应用包含百度地图检索 SDK、百度定位 SDK 和 Google Play 服务的融合定位。R8 规则见 `app/proguard-rules.pro`。在正式签名 ARM 包上复查 JNI、定位服务、证书鉴权和日志。`.github/scripts/audit-baidu-sdk.py` 核对最终 APK 的 Manifest 和 DEX，检查 Android AK 格式、定位服务不可导出、所需百度类和旧版高德 SDK 残留，不打印 AK。
 
 离线街道的固定 HTTPS 来源限定在 `data/offline/OpenMapTiles.kt`。源文件检查限制请求位置，APK 检查仅接受离线服务在 DEX 中使用的固定地址和地图版本查询路径，拒绝资源内的旧样式地址。改动此来源时应同时核对缓存、地图署名、隐私说明和反例测试。
 
@@ -74,7 +82,7 @@ GitHub Actions 使用以下加密 Secrets：
 - `ANITABI_KEY_PASSWORD`
 - `ANITABI_GOOGLE_SERVICES_JSON_BASE64`
 - `ANITABI_MAPBOX_PUBLIC_TOKEN`
-- `ANITABI_BAIDU_API_KEY`（v0.6.8 使用的百度 Android AK，按签名登记）
+- `ANITABI_BAIDU_API_KEY`（从 v0.6.8 起使用的百度 Android AK，按签名登记）
 - `ANITABI_BAIDU_VERIFIED_COMMIT`（正式发布工作流使用的受保护变量，填写验收通过的完整提交号）
 - `ANITABI_AMAP_API_KEY`（仅按原流程重建旧版时使用）
 - `ANITABI_NAVIGATION_API_KEY`（仅在重新构建 v0.4 以前的候选提交时需要）

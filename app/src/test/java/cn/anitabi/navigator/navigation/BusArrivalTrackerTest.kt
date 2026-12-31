@@ -218,6 +218,13 @@ class BusArrivalTrackerTest {
     }
 
     @Test
+    fun `a planned ride supplies its own stop count for matching loops`() {
+        val bus = leg(MapProvider.BAIDU, RIDE.copy(line = "146路外圈", stopCount = 4))
+        assertEquals(4, bus.liveBusKey()?.request?.stopCount)
+        assertNull(leg(MapProvider.BAIDU, RIDE.copy(stopCount = 0)).liveBusKey()?.request?.stopCount)
+    }
+
+    @Test
     fun `the time left runs by the clock of the phone since its start`() {
         val arrival = LiveBusArrivalUi(key("7路"), etaSeconds = 125, receivedAtElapsedRealtime = 10_000, observedAt = null)
         assertEquals(125, arrival.secondsLeft(10_000))

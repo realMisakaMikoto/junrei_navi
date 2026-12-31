@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#bcd7e7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#263a4a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#e2eddb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222e25" media="(prefers-color-scheme: dark)">
 <title>{{=page.title}}</title>
 <meta name="description" content="{{=page.description}}">
 <link rel="canonical" href="https://afunnypersonlol0.site/junrei_navi/">
@@ -13,7 +13,7 @@
 <meta property="og:url" content="https://afunnypersonlol0.site/junrei_navi/">
 <meta property="og:title" content="{{=page.title}}">
 <meta property="og:description" content="{{=page.description}}">
-<meta property="og:image" content="https://afunnypersonlol0.site/junrei_navi/images/bay-light.webp">
+<meta property="og:image" content="https://afunnypersonlol0.site/junrei_navi/images/garden-light.webp">
 <link rel="icon" href="sock.svg" type="image/svg+xml">
 <link rel="stylesheet" href="fonts/marker.css">
 <link rel="stylesheet" href="style.css">
@@ -21,38 +21,73 @@
 <body>
 <header class="hero">
   <picture class="hero-map">
-    <source media="(max-width: 760px) and (prefers-color-scheme: dark)" srcset="images/bay-phone-dark.webp">
-    <source media="(max-width: 760px)" srcset="images/bay-phone-light.webp">
-    <source media="(prefers-color-scheme: dark)" srcset="images/bay-dark.webp">
-    <img src="images/bay-light.webp" width="2400" height="1719" fetchpriority="high" alt="{{=hero.caption}}">
+    <source media="(prefers-color-scheme: dark)" srcset="images/garden-dark.webp" width="1008" height="758">
+    <img src="images/garden-light.webp" width="1240" height="934" fetchpriority="high" alt="{{=hero.caption}}">
   </picture>
-  <div class="hero-card">
-    <img class="hero-sock" src="sock.svg" width="72" height="72" alt="">
-    <h1>{{hero.title}}</h1>
+  <div class="hero-heading">
+    <div class="brand">
+      <img class="hero-sock" src="sock.svg" width="72" height="72" alt="">
+      <h1>{{hero.title}}</h1>
+    </div>
     <p class="lead">{{hero.lead}}</p>
+  </div>
+  <section id="film" aria-labelledby="film-title">
+    <div class="film-frame">
+      <video id="journey" width="1920" height="1080" controls controlslist="nodownload" playsinline preload="none"
+        aria-label="{{=film.label}}"
+        poster="images/film.webp" src="{{=link.film}}">
+        <track kind="captions" src="film-zh.vtt" srclang="zh-CN" label="中文">
+        {{film.unavailable}}
+      </video>
+      <button class="film-play" type="button" aria-label="{{=film.play}}" aria-controls="journey" hidden>
+        <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><path fill="currentColor" d="M12 9a2 2 0 0 1 3-1.73l19 11a2 2 0 0 1 0 3.46l-19 11A2 2 0 0 1 12 31Z"/></svg>
+      </button>
+    </div>
+    <div class="film-caption">
+      <p id="film-title">{{film.title}} <span>0:54</span></p>
+      <details class="film-meta">
+        <summary>{{film.detail}}</summary>
+        <p>{{film.route}}</p>
+        <p>{{film.note}}</p>
+        <p>{{film.credits}}</p>
+        <p><a href="https://commons.wikimedia.org/wiki/File:SHELTER.jpg">SHELTER · Syced · CC0</a><br>
+          <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> ·
+          Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>)</p>
+      </details>
+    </div>
+  </section>
+  <div class="hero-install">
     <p class="actions">
-      <a class="button" href="{{=link.download}}">{{hero.download}}</a>
-      <a class="text-link" href="{{=link.source}}">{{hero.source}}</a>
+      <a class="button" href="{{=link.download}}">{{hero.download}} <span class="version">{{hero.version}}</span></a>
     </p>
     <p class="note">{{hero.note}}</p>
+    <p class="shortcuts"><a href="#day-plan">{{hero.plan}} <span aria-hidden="true">↓</span></a>
+      <a href="#journal">{{hero.journal}} <span aria-hidden="true">↓</span></a>
+      <a class="text-link" href="{{=link.source}}">{{hero.source}}</a></p>
   </div>
-  <p class="credit">{{hero.caption}}<span> © Mapbox © OpenStreetMap</span></p>
+  <p class="credit">{{hero.caption}} <span class="attribution">© Mapbox © OpenStreetMap</span></p>
 </header>
 
 <main>
-  <section class="gallery" aria-label="应用截图">
+  <section class="gallery" aria-label="巡礼手帳真机截图">
     <div class="steps">
       <figure>
-        <figcaption><span>01</span> {{gallery.day}}</figcaption>
-        <img class="phone" src="images/day.webp" width="780" height="1690" loading="lazy" alt="当天安排，按日期切换并查看地图上各个机位的顺序">
+        <figcaption><span>01</span> {{gallery.choose}}</figcaption>
+        <a class="phone" href="images/choose.webp">
+          <img src="images/choose.webp" width="780" height="1638" loading="lazy" alt="《言叶之庭》按地点分组的镜头列表，点右侧加号选取地点">
+        </a>
       </figure>
       <figure>
-        <figcaption><span>02</span> {{gallery.train}}</figcaption>
-        <img class="phone" src="images/ride.webp" width="780" height="1690" loading="lazy" alt="公共交通站序与换乘提醒">
+        <figcaption><span>02</span> {{gallery.place}}</figcaption>
+        <a class="phone" href="images/place.webp">
+          <img src="images/place.webp" width="780" height="1638" loading="lazy" alt="地图下方的取景卡片，显示新宿高楼远景、镜头时间和放入选点草稿按钮">
+        </a>
       </figure>
       <figure>
-        <figcaption><span>03</span> {{gallery.camera}}</figcaption>
-        <img class="phone" src="images/compare.webp" width="780" height="1690" loading="lazy" alt="对照拍摄中的动画参考图和透明度控制">
+        <figcaption><span>03</span> {{gallery.order}}</figcaption>
+        <a class="phone" href="images/order.webp">
+          <img src="images/order.webp" width="780" height="1638" loading="lazy" alt="智能推荐预览中，旧御凉亭这一站正被拖动，整行高亮">
+        </a>
       </figure>
     </div>
     <p class="credit">{{gallery.note}}</p>
@@ -65,26 +100,38 @@
       <div class="words">
         <h2>{{find.title}}</h2>
         <p>{{find.text}}</p>
+        <p>{{find.tabs}}</p>
       </div>
       <figure class="band">
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="images/shinjuku-dark.webp">
-          <img src="images/shinjuku-light.webp" width="2200" height="1392" loading="lazy" alt="{{=find.caption}}">
+          <img src="images/shinjuku-light.webp" width="1240" height="796" loading="lazy" alt="{{=find.caption}}">
         </picture>
-        <figcaption class="credit">{{find.caption}}<span> © Mapbox © OpenStreetMap</span></figcaption>
+        <figcaption class="credit">{{find.caption}} <span class="attribution">© Mapbox © OpenStreetMap</span></figcaption>
       </figure>
     </section>
 
-    <section class="stop stop-pick">
+    <section class="stop stop-pick" id="day-plan">
       <span class="stop-no" aria-hidden="true">2</span>
       <div class="words">
         <h2>{{pick.title}}</h2>
         <p>{{pick.text}}</p>
         <p>{{pick.more}}</p>
+        <p>{{pick.add}}</p>
+        <p class="credit">{{pick.caption}}</p>
       </div>
       <div class="phones">
-        <img class="phone" src="images/place.webp" width="780" height="1690" loading="lazy" alt="地图上的机位和对应的动画画面">
-        <img class="phone phone-low" src="images/choose.webp" width="780" height="1690" loading="lazy" alt="作品中的片区、地点和镜头选择">
+        <div class="setup">
+          <a class="phone" href="images/trip.webp">
+            <img src="images/trip.webp" width="780" height="843" loading="lazy" alt="选点草稿已有 5 个地点，点「用草稿新建行程」">
+          </a>
+          <a class="phone" href="images/create.webp">
+            <img src="images/create.webp" width="780" height="731" loading="lazy" alt="新建行程，设置行程名称、第一天和天数">
+          </a>
+        </div>
+        <a class="phone phone-low" href="images/draft.webp">
+          <img src="images/draft.webp" width="780" height="1594" loading="lazy" alt="在草稿多选页选中 3 个地点，准备添加到 4 月 3 日">
+        </a>
       </div>
     </section>
 
@@ -93,12 +140,17 @@
       <div class="words">
         <h2>{{plan.title}}</h2>
         <p>{{plan.text}}</p>
-        <p class="lines"><b class="jy">JY 山手线</b><b class="kk">KK 京急本线</b><b class="js">JS 湘南新宿线</b></p>
-        <p>{{plan.more}}</p>
+        <p>{{plan.move}}</p>
+        <p>{{plan.delete}}</p>
+        <p class="credit">{{plan.caption}}</p>
       </div>
       <div class="phones">
-        <img class="phone" src="images/route.webp" width="780" height="1690" loading="lazy" alt="路线预览：地图上每条铁路用自己的颜色，下面写着总时间和换乘">
-        <img class="phone phone-low" src="images/timeline.webp" width="780" height="1690" loading="lazy" alt="时间线：新宿 14 号站台 12:48 上车，13:07 到品川">
+        <a class="phone" href="images/day.webp">
+          <img src="images/day.webp" width="780" height="1594" loading="lazy" alt="4 月 3 日已安排 3 站，每站左侧有拖柄，右侧有删除按钮，草稿剩 2 个地点">
+        </a>
+        <a class="phone phone-low" href="images/batch.webp">
+          <img src="images/batch.webp" width="780" height="1594" loading="lazy" alt="已勾选「中の池」和新宿高楼远景，可在底部删除或批量改期">
+        </a>
       </div>
     </section>
 
@@ -106,11 +158,39 @@
       <span class="stop-no" aria-hidden="true">4</span>
       <div class="words">
         <h2>{{go.title}}</h2>
+        <p>{{go.plan}}</p>
+        <p class="lines"><b class="jy">JY 山手线</b><b class="kk">KK 京急本线</b><b class="js">JS 湘南新宿线</b></p>
         <p>{{go.text}}</p>
         <p>{{go.more}}</p>
+        <p class="credit">{{go.caption}}</p>
       </div>
       <div class="phones">
-        <img class="phone" src="images/guidance.webp" width="780" height="1690" loading="lazy" alt="导航中的行进方向与下一站">
+        <a class="phone" href="images/route.webp">
+          <img src="images/route.webp" width="780" height="1594" loading="lazy" alt="新宿御苑步行路线预览，列出移动和停留时间，可下载地图或开始导航">
+        </a>
+        <a class="phone phone-low" href="images/guidance.webp">
+          <img src="images/guidance.webp" width="780" height="1594" loading="lazy" alt="前往新宿御苑新宿门的步行导航，提示 140 米后右转">
+        </a>
+      </div>
+    </section>
+
+    <section class="stop stop-journal" id="journal">
+      <span class="stop-no" aria-hidden="true">5</span>
+      <div class="words">
+        <h2>{{journal.title}}</h2>
+        <p>{{journal.write}}</p>
+        <p>{{journal.camera}}</p>
+        <p>{{journal.album}}</p>
+        <p>{{journal.progress}}</p>
+        <p class="credit">{{journal.caption}}</p>
+      </div>
+      <div class="phones">
+        <a class="phone" href="images/journal.webp">
+          <img src="images/journal.webp" width="780" height="1594" loading="lazy" alt="手帳首页的江之岛日落和手记，下方是记一笔、对照拍摄、相册和足迹">
+        </a>
+        <a class="phone phone-low" href="images/album.webp">
+          <img src="images/album.webp" width="780" height="1594" loading="lazy" alt="巡礼相册的旅途随拍，按记录时间排列的六张江之岛照片">
+        </a>
       </div>
     </section>
   </div>
@@ -119,10 +199,11 @@
     <h2>{{facts.title}}</h2>
     <dl>
       <div><dt>{{facts.cost.name}}</dt><dd>{{facts.cost.text}}</dd></div>
+      <div><dt>{{facts.route.name}}</dt><dd>{{facts.route.text}}</dd></div>
       <div><dt>{{facts.offline.name}}</dt><dd>{{facts.offline.text}}</dd></div>
-      <div><dt>{{facts.privacy.name}}</dt><dd>{{facts.privacy.text}} {{facts.privacy.search}} <a href="{{=link.privacy}}">{{facts.privacy.link}}</a></dd></div>
+      <div><dt>{{facts.privacy.name}}</dt><dd>{{facts.privacy.text}} {{facts.privacy.baidu}} {{facts.privacy.search}} <a href="{{=link.privacy}}">{{facts.privacy.link}}</a></dd></div>
       <div><dt>{{facts.places.name}}</dt><dd>{{facts.places.text}} <a href="{{=link.places}}">{{facts.places.link}}</a></dd></div>
-      <div><dt>{{facts.own.name}}</dt><dd>{{facts.own.text}} <a href="{{=link.selfhost}}">{{facts.own.link}}</a></dd></div>
+      <div><dt>{{facts.own.name}}</dt><dd>{{facts.own.text}} {{facts.own.scope}} <a href="{{=link.selfhost}}">{{facts.own.link}}</a></dd></div>
       <div><dt>{{facts.update.name}}</dt><dd>{{facts.update.text}}<br><a href="{{=link.release}}">{{release.notes}}</a> · <a href="{{=link.download}}.sha256">{{facts.update.checksum}}</a></dd></div>
     </dl>
   </section>
@@ -131,7 +212,7 @@
     <img src="sock.svg" width="160" height="160" alt="">
     <h2>{{end.title}}</h2>
     <p>{{end.text}}<br><span class="note">{{release.file}}</span></p>
-    <a class="button" href="{{=link.download}}">{{end.download}}</a>
+    <a class="button" href="{{=link.download}}">{{end.download}} <span class="version">{{hero.version}}</span></a>
   </section>
 </main>
 
@@ -141,5 +222,44 @@
   <p>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> 贡献者 · <a href="https://www.geonames.org/">GeoNames</a> · <a href="{{=link.places}}">{{footer.data}}</a></p>
   <p><a href="{{=link.source}}">{{footer.source}}</a> · <a href="{{=link.home}}">{{footer.home}}</a></p>
 </footer>
+<dialog class="viewer" aria-label="应用截图" closedby="any">
+  <form method="dialog">
+    <button autofocus>{{viewer.close}} <span aria-hidden="true">×</span></button>
+  </form>
+</dialog>
+<script>
+  // The poster starts playback in place. Leave native controls available with or without JS.
+  const film = document.getElementById('journey');
+  const play = document.querySelector('.film-play');
+  play.hidden = false;
+  play.addEventListener('click', () => {
+    const keyboard = play.matches(':focus-visible');
+    film.play().then(() => {
+      if (keyboard) film.focus({ preventScroll: true });
+    }).catch(() => { play.hidden = false; });
+  });
+  film.addEventListener('play', () => { play.hidden = true; });
+  film.addEventListener('ended', () => { play.hidden = false; });
+
+  const viewer = document.querySelector('.viewer');
+  if (viewer.showModal) {
+    for (const link of document.querySelectorAll('a.phone')) {
+      link.setAttribute('aria-haspopup', 'dialog');
+      link.addEventListener('click', event => {
+        if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        const picture = link.querySelector('img').cloneNode();
+        picture.loading = 'eager';
+        viewer.append(picture);
+        viewer.addEventListener('close', () => picture.remove(), { once: true });
+        viewer.showModal();
+        viewer.scrollTop = 0;
+      });
+    }
+    viewer.addEventListener('click', event => {
+      if (event.target === viewer) viewer.close();
+    });
+  }
+</script>
 </body>
 </html>

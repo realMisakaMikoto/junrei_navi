@@ -23,6 +23,8 @@ data class AppColors(
     /** For signs, and for controls that cannot be used. Words that tell something are never this faint. */
     val inkFaint: Color,
     val hairline: Color,
+    /** Edges which identify an interactive control, including on muted paper. */
+    val actionOutline: Color,
     val onInk: Color,
     val warning: Color,
     val location: Color,
@@ -37,6 +39,7 @@ val LightAppColors = AppColors(
     inkMuted = Color(0xFF5E5E63),
     inkFaint = Color(0xFF8A8A8F),
     hairline = Color(0xFFE2E2DF),
+    actionOutline = Color(0xFF77777E),
     onInk = Color(0xFFFFFFFF),
     warning = Color(0xFF9A5B00),
     location = Color(0xFF2B6FD6),
@@ -51,6 +54,7 @@ val DarkAppColors = AppColors(
     inkMuted = Color(0xFFB4B4B9),
     inkFaint = Color(0xFF85858B),
     hairline = Color(0xFF38383B),
+    actionOutline = Color(0xFF98989F),
     onInk = Color(0xFF1E1E20),
     warning = Color(0xFFF0B25A),
     location = Color(0xFF6EA2F2),
@@ -91,7 +95,7 @@ object Space {
  */
 object Size {
     val touch = 48.dp
-    val icon = 22.dp
+    val icon = 24.dp
     val searchCapsule = 48.dp
     val rowMin = 56.dp
     val thumb = 64.dp

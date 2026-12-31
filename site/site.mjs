@@ -20,6 +20,7 @@ const TYPES = {
   '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.webp': 'image/webp',
+  '.vtt': 'text/vtt; charset=utf-8',
   '.woff2': 'font/woff2',
 };
 
@@ -60,7 +61,7 @@ async function readPage(options) {
 /** Returning visitors can still have the previous release's stylesheet and screenshots. */
 export async function releasePage() {
   const page = await readPage();
-  const asset = /\b(?:href|src|srcset)="(style\.css|sock\.svg|images\/[\w.-]+\.webp)"/g;
+  const asset = /\b(?:href|src|srcset|poster)="(style\.css|sock\.svg|film-zh\.vtt|images\/[\w.-]+\.webp)"/g;
   const paths = new Set([...page.matchAll(asset)].map((match) => match[1]));
   const versions = new Map();
   for (const path of paths) {

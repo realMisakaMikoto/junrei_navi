@@ -61,7 +61,7 @@ internal sealed class Page(val label: String) {
     class Favorites(val dayId: String? = null, val recording: Boolean = false, val browsing: Boolean = false) : Page("收藏的地点") {
         var ids by mutableStateOf(emptyList<String>())
     }
-    class NewTrip(val sites: List<Scene>) : Page("新建行程")
+    class NewTrip(val sites: List<Scene>, val fromDraft: Boolean = false) : Page("新建行程")
     class Repeat(val plan: TourPlan) : Page("重走全程")
     class Trip(val id: String, val choosingFor: Day? = null) : Page(if (choosingFor == null) "按天安排" else "选择日期")
     class Day(initialDay: String, batch: List<Scene> = emptyList()) : Page("当天安排") {
@@ -69,6 +69,11 @@ internal sealed class Page(val label: String) {
         var remaining by mutableStateOf(batch.distinctBy { it.id })
         var chosenIds by mutableStateOf(emptySet<String>())
         var distributing by mutableStateOf(remaining.isNotEmpty())
+        fun startPicking(sites: List<Scene>) {
+            remaining = sites
+            chosenIds = emptySet()
+            distributing = true
+        }
     }
     class Pick(val dayId: String? = null, val recording: Boolean = false) : Page("从地图选地点") {
         var chosen by mutableStateOf(emptyList<Scene>())
@@ -84,6 +89,12 @@ internal sealed class Page(val label: String) {
         Placement.STOP -> "添加自选地点"
     })
     class Stop(val day: String, val id: String) : Page("调整停靠")
+    class ManageStops(val dayId: String) : Page("多选地点") {
+        val newDayId = newId()
+        var ids by mutableStateOf(emptySet<String>())
+        var choosingDate by mutableStateOf(false)
+        var target by mutableStateOf<String?>(null)
+    }
     class History(val work: Long? = null) : Page("全部记录")
     class View(site: Scene, val day: String? = null) : Page("镜头详情") {
         var site by mutableStateOf(site)
@@ -182,8 +193,8 @@ internal class Book(
         pages.feedback = null
         if (page is Page.Pin) pages.pin = null
         if (page is Page.Day) {
-            page.remaining = store.state.value.journey(page.id)?.pending.orEmpty()
-            if (page.remaining.isEmpty()) page.distributing = false
+            val pending = store.state.value.journey(page.id)?.pending.orEmpty()
+            page.remaining = (pending + page.remaining).distinctBy { it.id }
         }
         pages.message = null
         pages.goingForward = true
@@ -193,6 +204,12 @@ internal class Book(
     fun back() {
         pages.feedback = null
         pages.message = null
+        val reschedule = active as? Page.ManageStops
+        if (reschedule?.choosingDate == true) {
+            reschedule.choosingDate = false
+            reschedule.target = null
+            return
+        }
         pages.goingForward = false
         if (pages.stack.isEmpty()) return
         val leaving = pages.stack.removeAt(pages.stack.lastIndex)
@@ -203,7 +220,7 @@ internal class Book(
     fun finishSelection() {
         if (active is Page.Add) {
             back()
-            if (active is Page.Pick || active is Page.Favorites) back()
+            if (active is Page.Pick || (active as? Page.Favorites)?.browsing == false) back()
         }
     }
 
@@ -248,11 +265,11 @@ internal class Book(
             pages.message = "正在导航，请在导航中调整这一天"
             return
         }
-        val usingDraft = (active as? Page.Add)?.fromDraft == true
+        val usingDraft = (active as? Page.Day)?.distributing == true
         var added: DayAddition? = null
         commit({ current ->
             if (dayIsGuided(dayId)) return@commit current
-            val (updated, change) = current.assignScenes(dayId, scenes, Instant.now())
+            val (updated, change) = current.assignScenes(dayId, scenes, Instant.now(), usingDraft)
             added = change
             updated
         }) {
@@ -260,7 +277,7 @@ internal class Book(
             if (change == null) {
                 pages.message = "没有新增镜头，请查看当天安排"
             } else {
-                val draft = if (usingDraft) consumeDraft(scenes) else null
+                val draft = if (usingDraft) consumeDraft(change.added.map { it.scene }) else null
                 refreshPending(dayId)
                 after()
                 offerUndo(change, draft)

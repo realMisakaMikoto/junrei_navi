@@ -4,23 +4,25 @@
 
 搜动画，挑巡礼点，生成步行、骑行、驾车或公交行程，并在应用里一路导航过去。可以同时选多部作品的点位。
 
-> [v0.6.8 更新说明](docs/RELEASE_NOTES_v0.6.8.md) · [百度地图接入与验收记录](docs/BAIDU_SDK_MIGRATION.md)
+> [v0.6.10 更新说明](docs/RELEASE_NOTES_v0.6.10.md) · [百度地图接入与验收记录](docs/BAIDU_SDK_MIGRATION.md)
 
 ## 下载
 
-- [v0.6.8](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.6.8)（当前版本）[直接下载 APK](https://github.com/realMisakaMikoto/junrei_navi/releases/download/v0.6.8/anitabi-v0.6.8.apk) · [应用截图和使用说明](https://afunnypersonlol0.site/junrei_navi/)。
+- [v0.6.10](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.6.10)（当前版本）[直接下载 APK](https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.10.apk) · [应用截图和使用说明](https://afunnypersonlol0.site/junrei_navi/)。
 - [历史版本](https://github.com/realMisakaMikoto/junrei_navi/releases)
 - 支持 Android 8.0（API 26）及以上，需要 OpenGL ES 3.0。
 
-升级到 `0.6.8 (39)` 时，建议先保存完整的私人备份，再下载 `anitabi-v0.6.8.apk` 直接覆盖安装。请勿先卸载或清除数据。正式版签名不变，旧行程保留地点、顺序和进度，继续行程时会重新规划路线。独立测试版和正式版的数据分开保存。
+升级到 `0.6.10 (41)` 时，建议先保存完整的私人备份，再下载 `anitabi-v0.6.10.apk` 直接覆盖安装。请勿先卸载或清除数据。正式版签名不变，旧行程保留地点、顺序和进度，继续行程时会重新规划路线。独立测试版和正式版的数据分开保存。
 
-从 v0.4.2 起，应用打开时会自己检查 GitHub 上的新版本，下载并核对无误后交给系统安装，你只需在系统弹窗里点“更新”（第一次还要允许本应用安装应用）。已经装了 v0.4.2 或更高版本的手机会自己更新到这一版。v0.4.1 及更早的版本没有这个功能，需要像上面这样手动安装一次。
+v0.4.2 至 v0.6.8 会在打开时从 GitHub 检查更新。若一直停在 0% 或下载很慢，可以到[官网](https://afunnypersonlol0.site/junrei_navi/)下载最新版，打开 APK 后选择“更新”。请保留原应用和数据。v0.4.1 及更早版本也可用这种方式升级。
 
-版本说明见 [v0.6.8](docs/RELEASE_NOTES_v0.6.8.md)、[v0.6.6](docs/RELEASE_NOTES_v0.6.6.md)、[v0.6.5](docs/RELEASE_NOTES_v0.6.5.md)、[v0.6.4](docs/RELEASE_NOTES_v0.6.4.md)、[v0.6.3](docs/RELEASE_NOTES_v0.6.3.md)、[v0.6.2](docs/RELEASE_NOTES_v0.6.2.md)、[v0.6.1](docs/RELEASE_NOTES_v0.6.1.md)、[v0.6.0](docs/RELEASE_NOTES_v0.6.0.md)、[v0.5.10](docs/RELEASE_NOTES_v0.5.10.md)、[v0.5.9](docs/RELEASE_NOTES_v0.5.9.md)、[v0.5.8](docs/RELEASE_NOTES_v0.5.8.md)、[v0.5.7](docs/RELEASE_NOTES_v0.5.7.md)、[v0.5.6](docs/RELEASE_NOTES_v0.5.6.md)、[v0.5.5](docs/RELEASE_NOTES_v0.5.5.md)、[v0.5.4](docs/RELEASE_NOTES_v0.5.4.md)、[v0.5.3](docs/RELEASE_NOTES_v0.5.3.md)、[v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
+从 v0.6.9 起，应用同时向 GitHub 和官网检查更新。首次优先从 GitHub 下载，连续 5 秒没有收到数据或 10 秒内平均速度不足 300 KB/s 时，自动切换一次并尝试续传。下次优先使用上次通过校验的线路。
+
+版本说明见 [v0.6.10](docs/RELEASE_NOTES_v0.6.10.md)、[v0.6.9](docs/RELEASE_NOTES_v0.6.9.md)、[v0.6.8](docs/RELEASE_NOTES_v0.6.8.md)、[v0.6.6](docs/RELEASE_NOTES_v0.6.6.md)、[v0.6.5](docs/RELEASE_NOTES_v0.6.5.md)、[v0.6.4](docs/RELEASE_NOTES_v0.6.4.md)、[v0.6.3](docs/RELEASE_NOTES_v0.6.3.md)、[v0.6.2](docs/RELEASE_NOTES_v0.6.2.md)、[v0.6.1](docs/RELEASE_NOTES_v0.6.1.md)、[v0.6.0](docs/RELEASE_NOTES_v0.6.0.md)、[v0.5.10](docs/RELEASE_NOTES_v0.5.10.md)、[v0.5.9](docs/RELEASE_NOTES_v0.5.9.md)、[v0.5.8](docs/RELEASE_NOTES_v0.5.8.md)、[v0.5.7](docs/RELEASE_NOTES_v0.5.7.md)、[v0.5.6](docs/RELEASE_NOTES_v0.5.6.md)、[v0.5.5](docs/RELEASE_NOTES_v0.5.5.md)、[v0.5.4](docs/RELEASE_NOTES_v0.5.4.md)、[v0.5.3](docs/RELEASE_NOTES_v0.5.3.md)、[v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
 
 ## 地图和导航
 
-> 以下说明适用于 v0.6.8。旧版本请参阅[对应版本的说明](https://github.com/realMisakaMikoto/junrei_navi/releases)。
+> 以下说明适用于 v0.6.10。旧版本请参阅[对应版本的说明](https://github.com/realMisakaMikoto/junrei_navi/releases)。
 
 地图用开源的 MapLibre 渲染，坐标统一为 WGS-84。通常使用 Mapbox 矢量瓦片（`mapbox-streets-v8`，边界按中国视角）。准备离线地图后使用 OpenFreeMap 街道底图。
 
@@ -57,11 +59,14 @@ Android 和官方后端用同一版本的地区数据判断，判不了区、数
 - 有半天时间可以先点「智能推荐」，填上出发地、想看的作品、能用的时间和可选的返程要求。本机预览保留必去点，也可以优先看想去、待补拍或没去过的地点。点「核对路线」后向已配置的路线服务查询路程和班次，确认采用才写入行程。
 - 在首页搜索后点「搜索地址或店名，从这里出发」，也能在安排当天行程时选点。可以输入朋友家附近的街道、民宿、门牌号或约见的咖啡店。选 Google 地图或百度地图联网检索，核对结果并在地图上调整入口。也可直接落针、输入坐标，或离线搜索车站和住宿。见[地点资料、搜索和推荐](docs/PLACE_GUIDE.md)。
 - 按机位坐标识别行政区。打开作品，可按片区、距离、话数或地点找机位。一次加入或移出多个地点后可以撤销。连续的同地镜头可共用一次停留，拆开后各自的停留分钟数仍保留。
-- 放大地图直接对照各机位的截图。图层里的截图开关只影响图片。
+- 地图搜索栏下方列出当前视野里的作品和地点数，左右滑动可以切换作品。点「发现」浏览这一带的取景图，点地点可看半屏卡片，再点图片看大图。图层里的截图开关只影响图片。
 - 地图截图可以相互重叠，会避开行程、定位等按钮。点一张可以放大，左右滑动或点箭头翻看与它重叠的截图。查看、收藏、加入日期都会使用眼前这一张。长按进入地点，手指从图片上拖动也能平移地图。
 - 手机上会保留最近看过的图片，最多 128 MB。可在「离线地图与资料」清理浏览图片。出发前需要确保断网也能看的资料，请用「下载地图和资料」单独保存。
-- 点底栏「行程」新建行程，先定第一天和天数，再选日期从地图或收藏添加。也可以一次选好多个地点，逐批分配给不同日期。剩下的地点跟着行程保存，收起或重启后可以继续分配。
-- 点日期，地图只显示当天地点，编号对应下方的作品名和动画截图。点「调整 → 改到另一天」移动待访地点。在「出发和返程」设置出发地、返程车站和最晚回站时间，点「规划当天路线」查看包含移动、候车和停留的总时间。续走只算待访地点，重走全程会创建独立行程。
+- 可以先在地图或收藏中选点，放入「选点草稿」。在底栏点「行程 → 用草稿新建行程」，设置出发日期和天数。也可以新建空白行程，再从地图或收藏添加。
+- **按天分配**　选中日期，点「草稿添加」，勾选地点后核对底部按钮上的日期和数量再添加。剩下的地点跟着行程保存，收起或重启后可以继续分配。
+- **排序和改期**　按住地点左侧的六点拖柄直接拖动，停在列表边缘可自动滚动，松手保存。点「多选」勾选待访地点，点「批量改期」，选新日期并确认。移过去的地点按原顺序排在目标日期末尾。
+- **移出当天**　点地点右侧的「×」删除一站，或点「多选」勾选后点「删除」。确认后只移出当天，其他日期的安排、收藏、到访记录和照片都会保留。
+- 当天地图的编号对应下方的作品名和动画截图。点地名调整停留时间，点缩略图查看镜头详情。在「出发和返程」设置出发地、返程车站和最晚回站时间，点「规划当天路线」查看包含移动、候车和停留的总时间。续走只算待访地点，重走全程会创建独立行程。
 - 在「手帳 → 记一笔」直接写手记、添加照片，镜头可以稍后再选。「全部记录」默认按日期排列，也可以按作品查看。
 - 「对照拍摄」优先列出今日行程，没有今日行程时可查看附近的机位。也可直接从镜头详情页拍摄或写手记。
 - 「相册」按作品整理照片，未关联作品的照片放在「旅途随拍」。「足迹」按整部作品计算收集进度，已收集的镜头标为待补拍后仍计入进度。
@@ -137,7 +142,7 @@ Android 和官方后端用同一版本的地区数据判断，判不了区、数
 - 本地持久化保存作品、点位、起终点（从“当前位置”出发的行程，起点就是规划时你所在的位置）、顺序、设置、完成状态、导航进度，以及必要的授权状态和公共数据缓存。系统备份和设备迁移是关的。
 - Mapbox 或 OpenFreeMap 会收到设备的 IP 地址和相应地图范围。手帳、实拍和对比图保存在本机，导出文件时请核对所选内容。
 - 打开一部作品时，会直接向 Bangumi 查询它的关联条目，Bangumi 会收到你的 IP 地址和条目编号。可以在地图的“图层”菜单里关掉“同系列作品一起显示”。
-- 检查和下载更新直接访问 GitHub，GitHub 会收到你的 IP 地址和应用版本号，不会收到坐标、作品或任何标识。安装包要核对 SHA-256、包名、构建号和签名后才交给系统安装。
+- 应用向 GitHub 和官网检查更新，并从其中一条线路下载。请求会暴露 IP 地址和应用版本号，不包含坐标、行程或账号标识。安装包要核对 SHA-256、包名、构建号和签名后才交给系统安装。
 - Analytics 和 Crashlytics 默认关闭，可以分别选择加入和撤回。
 - 项目日志不记录令牌、原始 IP、坐标、作品名称、搜索词和路线正文；记录额外路线来源时只写来源状态，不含坐标。
 

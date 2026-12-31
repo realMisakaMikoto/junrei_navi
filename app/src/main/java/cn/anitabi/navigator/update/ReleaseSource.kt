@@ -1,6 +1,9 @@
 package cn.anitabi.navigator.update
 
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -37,8 +40,14 @@ internal class GitHubReleaseSource(
 ) : ReleaseSource {
     override suspend fun latest(etag: String?): ReleaseCheck {
         val request = Request.Builder().url(url)
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", API_VERSION)
+            .apply {
+                if (url.startsWith(ReleaseRules.MIRROR)) {
+                    header("Accept", "application/json")
+                } else {
+                    header("Accept", "application/vnd.github+json")
+                    header("X-GitHub-Api-Version", API_VERSION)
+                }
+            }
             .apply { if (etag != null) header("If-None-Match", etag) }
             .build()
         return client.newCall(request).await().use { response ->
@@ -82,4 +91,37 @@ internal suspend fun Call.await(): Response = suspendCancellableCoroutine { cont
             continuation.resume(response) { _, unused, _ -> unused.close() }
         }
     })
+}
+
+internal class ReleaseConflict : IOException("Conflicting release metadata")
+
+/** Each endpoint has its own ETag. Never pair a 304 from one with the other's digest. */
+internal class CachedSource(private val source: ReleaseSource, private val store: UpdateStore) {
+    suspend fun read(): AppRelease? {
+        val cached = store.latest()
+        return try {
+            when (val result = source.latest(cached?.second)) {
+                ReleaseCheck.Unchanged -> cached?.first
+                is ReleaseCheck.Latest -> result.release?.also { store.saveLatest(it, result.etag) }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IOException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+}
+
+internal class DualSource(private val github: CachedSource, private val mirror: CachedSource) : ReleaseSource {
+    override suspend fun latest(etag: String?): ReleaseCheck = coroutineScope {
+        val first = async { github.read() }
+        val second = mirror.read()
+        val releases = listOfNotNull(first.await(), second)
+        if (releases.size == 2 && releases[0].version == releases[1].version && releases[0] != releases[1]) {
+            throw ReleaseConflict()
+        }
+        ReleaseCheck.Latest(releases.maxByOrNull { it.version } ?: throw IOException("No valid release"), null)
+    }
 }

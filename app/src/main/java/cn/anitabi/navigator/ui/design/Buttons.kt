@@ -8,12 +8,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -40,14 +41,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** How far a small round control gives way under a finger; more than a wide button, to be seen. */
 private const val SMALL_PRESSED_SCALE = 0.9f
-private val BUTTON_ICON = 20.dp
-private val TOGGLE_CIRCLE = 44.dp
+private val BUTTON_ICON = Size.icon
 
 /** The words on a control. In large text they go on in a second line of about the same length; none are cut off. */
 @Composable
@@ -77,7 +79,7 @@ fun InkButton(
     )
 }
 
-/** Secondary action: surface capsule with a hairline edge. */
+/** Secondary action on a separate piece of paper with a visible edge. */
 @Composable
 fun OutlineButton(
     text: String,
@@ -85,6 +87,7 @@ fun OutlineButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    warning: Boolean = false,
 ) {
     val c = LocalAppColors.current
     CapsuleButton(
@@ -94,8 +97,8 @@ fun OutlineButton(
         enabled = enabled,
         icon = icon,
         container = c.surface,
-        content = if (enabled) c.ink else c.inkFaint,
-        border = BorderStroke(1.dp, c.hairline),
+        content = if (!enabled) c.inkMuted else if (warning) c.warning else c.ink,
+        border = BorderStroke(1.5.dp, if (!enabled) c.hairline else if (warning) c.warning else c.actionOutline),
     )
 }
 
@@ -109,31 +112,65 @@ private fun CapsuleButton(
     container: Color,
     content: Color,
     border: BorderStroke?,
+    compact: Boolean = false,
+    checked: Boolean? = null,
+    shape: Shape = Shapes.pill,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
     val fill by animateColorAsState(container, Motion.fade(), label = "button fill")
     val ink by animateColorAsState(content, Motion.fade(), label = "button ink")
+    val edge = if (focused) BorderStroke(3.dp, content) else border
+    val input = if (checked == null) {
+        Modifier.clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
+    } else {
+        val ready = hasSettledOn(checked)
+        Modifier.toggleable(checked, interaction, LocalIndication.current, enabled, Role.Checkbox) { if (ready) onClick() }
+    }
     Row(
         modifier = modifier
             .pressScale(interaction)
-            .defaultMinSize(minHeight = Size.button)
-            .clip(Shapes.pill)
+            .defaultMinSize(minWidth = Size.touch, minHeight = if (compact) Size.touch else Size.button)
+            .clip(shape)
             .background(fill)
-            .then(if (border != null) Modifier.border(border, Shapes.pill) else Modifier)
-            .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = Space.xl, vertical = Space.m),
+            .then(if (edge != null) Modifier.border(edge, shape) else Modifier)
+            .then(input)
+            .padding(horizontal = if (compact) 10.dp else Space.l, vertical = if (compact) Space.s else Space.m),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(BUTTON_ICON))
-            Spacer(Modifier.width(Space.s))
+            Spacer(Modifier.width(if (compact) Space.xxs else Space.s))
         }
-        ControlLabel(text, ink)
+        ControlLabel(text, ink, MaterialTheme.typography.titleMedium.copy(
+            fontSize = if (compact) 17.sp else 18.sp, fontWeight = FontWeight.SemiBold,
+        ))
     }
 }
 
-/** Text-only action used in card headers ("清空", "取消", "完成"). [color] is for one that sits on a picture. */
+/** Keep the committed date, selection and next action in the same family of blues. */
+internal val AppColors.planInk get() = if (isDark) Color(0xFF88C7FF) else Color(0xFF095B9E)
+internal val AppColors.planFill get() = if (isDark) Color(0xFF206FAF) else Color(0xFF1168B7)
+internal val AppColors.planTint get() = if (isDark) Color(0xFF1E364C) else Color(0xFFE0EFFF)
+internal val AppColors.removalInk get() = if (isDark) Color(0xFFFF9A98) else Color(0xFFAA2637)
+
+@Composable
+internal fun PlanButton(
+    text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+    icon: ImageVector? = null, secondary: Boolean = false,
+) {
+    val c = LocalAppColors.current
+    val paint = when {
+        !enabled -> c.capsule(false)
+        secondary -> FillAndInk(c.planTint, c.planInk)
+        else -> FillAndInk(c.planFill, Color.White)
+    }
+    CapsuleButton(text, onClick, modifier, enabled, icon, paint.fill, paint.ink, border = null,
+        compact = secondary, shape = Shapes.row)
+}
+
+/** A compact secondary control. An explicit [color] keeps the backdrop of a picture or warning. */
 @Composable
 fun TextAction(
     text: String,
@@ -141,21 +178,21 @@ fun TextAction(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     color: Color? = null,
+    icon: ImageVector? = null,
+    checked: Boolean? = null,
 ) {
     val c = LocalAppColors.current
-    val interaction = remember { MutableInteractionSource() }
-    val ink by animateColorAsState(if (enabled) color ?: c.ink else c.inkFaint, Motion.fade(), label = "action ink")
-    Box(
-        modifier = modifier
-            .pressScale(interaction)
-            .clip(Shapes.pill)
-            .heightIn(min = Size.touch)
-            .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = Space.m, vertical = Space.xxs),
-        contentAlignment = Alignment.Center,
-    ) {
-        ControlLabel(text, ink)
+    val paint = when {
+        checked == true -> c.chip(true, enabled)
+        color != null -> FillAndInk(Color.Transparent, color)
+        !enabled -> FillAndInk(c.surfaceStrong, c.inkMuted)
+        else -> FillAndInk(c.surface, c.ink)
     }
+    CapsuleButton(
+        text, onClick, modifier, enabled, icon, paint.fill, paint.ink,
+        border = if (checked == true) null else BorderStroke(1.dp, if (enabled) color ?: c.actionOutline else c.hairline),
+        compact = true, checked = checked,
+    )
 }
 
 @Composable
@@ -168,6 +205,7 @@ fun IconAction(icon: ImageVector, contentDescription: String, onClick: () -> Uni
             .size(Size.touch)
             .pressScale(interaction, SMALL_PRESSED_SCALE)
             .clip(CircleShape)
+            .then(if (tint == null) Modifier.background(c.surface).border(1.dp, c.actionOutline, CircleShape) else Modifier)
             .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick)
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
@@ -188,10 +226,10 @@ fun AddToggle(selected: Boolean, color: Color, label: String, onToggle: () -> Un
     val interaction = remember { MutableInteractionSource() }
     val added by animateFloatAsState(if (selected) 1f else 0f, Motion.control(), label = "added")
     val fill by animateColorAsState(if (selected) color else c.surface, Motion.fade(), label = "toggle fill")
-    val edge by animateColorAsState(if (selected) color else c.hairline, Motion.fade(), label = "toggle edge")
+    val edge by animateColorAsState(if (selected) color else c.actionOutline, Motion.fade(), label = "toggle edge")
     Box(
         modifier
-            .size(TOGGLE_CIRCLE)
+            .size(Size.touch)
             .pressScale(interaction, SMALL_PRESSED_SCALE)
             .clip(CircleShape)
             .background(fill)

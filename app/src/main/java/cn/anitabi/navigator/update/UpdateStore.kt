@@ -28,8 +28,8 @@ internal data class Rejection(val sha256: String, val failure: UpdateFailure)
 
 internal data class InstallPrompt(val version: AppVersion, val atMillis: Long)
 
-internal class PreferencesUpdateStore(context: Context) : UpdateStore {
-    private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+internal class PreferencesUpdateStore(context: Context, suffix: String = "") : UpdateStore {
+    private val preferences = context.getSharedPreferences(PREFERENCES_NAME + suffix, Context.MODE_PRIVATE)
 
     override fun latest(): Pair<AppRelease, String?>? {
         val version = preferences.getString(KEY_VERSION, null)?.let(AppVersion::parse) ?: return null

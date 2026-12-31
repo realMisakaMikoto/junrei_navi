@@ -69,7 +69,10 @@ internal class ChelaileArrivals(
         val tile = String.format(Locale.ROOT, "%.2f,%.2f", stop.latitude, stop.longitude)
         val city = cities[tile] ?: (web.city(stop) ?: "-1").also { cities[tile] = it }
         if (city == "-1") return noTime
-        val key = listOf(city, request.lineName, request.direction.orEmpty(), request.departureStop, request.arrivalStop).map(::plain)
+        val key = listOf(
+            city, request.lineName, request.direction.orEmpty(), request.departureStop, request.arrivalStop,
+            request.stopCount?.toString().orEmpty(),
+        ).map(::plain)
         val search = city to plain(request.lineName)
         if (misses[key] == true) return noTime
         rides[key]?.let { known ->
@@ -79,15 +82,17 @@ internal class ChelaileArrivals(
             details.remove(known.copy(order = 0))
         }
         val lines = searches[search] ?: run {
-            val full = web.search(city, request.lineName)
+            val full = web.search(city, request.lineName).filter { it.matches(request.lineName) }
             val short = shortLine(request.lineName)
-            val matches = if (full.isEmpty() && short != search.second) web.search(city, short) else full
-            matches.filter { it.matches(request.lineName) }.also { searches[search] = it }
+            val matches = if (full.isEmpty() && short != search.second) {
+                web.search(city, short).filter { it.matches(request.lineName) }
+            } else full
+            matches.also { searches[search] = it }
         }
         val candidates = mutableListOf<Pair<Ride, Boolean>>()
         if (lines.size <= 6) for (line in lines) {
             val observation = observe(Ride(city, line, 0), stop) ?: continue
-            val order = observation.detail.boarding(request) ?: continue
+            val order = observation.detail.boarding(request, line.name) ?: continue
             val direction = request.direction?.let(::plain)
             candidates.add(Ride(city, line, order) to (direction != null && direction in observation.detail.destinations))
         }
@@ -113,7 +118,7 @@ internal class ChelaileArrivals(
     private suspend fun predict(ride: Ride, request: TransitLiveRequest): BackendTransitLiveResponse? {
         val latest = observe(ride, request.boarding) ?: return null
         val detail = latest.detail
-        if (detail.boarding(request) != ride.order) return null
+        if (detail.boarding(request, ride.line.name) != ride.order) return null
         if (detail.target != null && detail.target != ride.order) return noTime
         val first = detail.predictions.filter { it.order == ride.order }.minByOrNull { it.seconds } ?: return noTime
         return BackendTransitLiveResponse(

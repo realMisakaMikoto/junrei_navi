@@ -16,7 +16,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -40,14 +40,13 @@ import cn.anitabi.navigator.ui.home.withExpandedVenues
 import cn.anitabi.navigator.ui.design.ChipRow
 import cn.anitabi.navigator.ui.design.EmptyNote
 import cn.anitabi.navigator.ui.design.ListRow
-import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.NoticeAction
 import cn.anitabi.navigator.ui.design.PlainChip
 import cn.anitabi.navigator.ui.design.SectionTitle
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.TextAction
-import cn.anitabi.navigator.ui.design.bleed
 import cn.anitabi.navigator.ui.design.rowMotion
 import cn.anitabi.navigator.ui.home.BANGUMI_TITLE_KEY
 import cn.anitabi.navigator.ui.home.SearchGroup
@@ -66,9 +65,6 @@ import kotlinx.coroutines.delay
 
 /** The first answer that takes longer than this is said to be on its way. To find nothing takes most of it. */
 private const val OVERDUE_MILLIS = 1_000L
-
-/** How far an action in words reaches left, so its words start on the card's edge line like the titles. */
-private val ACTION_BLEED = Space.m
 
 internal fun searchLayer(ctx: LayerContext) = LayerSlots(
     header = { SearchHeader(ctx) },
@@ -123,10 +119,10 @@ private fun SearchBody(ctx: LayerContext) {
             contentPadding = PaddingValues(bottom = Space.l),
         ) {
             if (canFindAddress) item(key = "address") {
-                TextAction("搜索地址或店名，从这里出发", {
+                OutlineButton("搜索地址或店名，从这里出发", {
                     keyboard?.hide()
                     findingAddress = true
-                }, Modifier.fillMaxWidth().testTag("home_search_address"))
+                }, Modifier.fillMaxWidth().padding(vertical = Space.xxs).testTag("home_search_address"), icon = Icons.Rounded.Place)
             }
             items(rows, key = { it.key }, contentType = { it::class }) { row ->
                 val expanded = row.key in venues
@@ -245,12 +241,10 @@ private fun LazyItemScope.SearchRowItem(
                     leading = { Thumb(point.imageUrl) })
             }
         }
-        is SearchRow.More -> TextAction(row.text, { onShowAll(row.group) }, rowMotion().bleed(ACTION_BLEED))
-        is SearchRow.AskBangumi -> ListRow(
-            title = row.text,
-            onClick = askBangumi,
-            leading = { Icon(Icons.Rounded.Search, contentDescription = null, tint = LocalAppColors.current.inkMuted) },
-            modifier = rowMotion().padding(top = Space.s).testTag(TestTags.BANGUMI_SEARCH),
+        is SearchRow.More -> TextAction(row.text, { onShowAll(row.group) }, rowMotion().padding(vertical = Space.xxs))
+        is SearchRow.AskBangumi -> OutlineButton(
+            row.text, askBangumi, rowMotion().fillMaxWidth().padding(top = Space.s).testTag(TestTags.BANGUMI_SEARCH),
+            icon = Icons.Rounded.Search,
         )
         is SearchRow.BangumiWork -> WorkRow(
             row.anime.nameCn ?: row.anime.name, row.subtitle, row.anime.imageUrl, { actions.onBangumiWork(row.anime) }, rowMotion(),

@@ -17,6 +17,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -25,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -59,16 +61,21 @@ internal val REORDER_HANDLE_WIDTH = Size.touch - ROW_BLEED
 /**
  * What lets the rows of [list] be put in another order by hand. [order] holds their keys as they
  * are shown now, [allowed] the places that may change, and [onMove] is told of every place a row
- * passes: where it was and where it is now.
+ * passes: where it was and where it is now. A list that persists on release can use [onFinish]
+ * to distinguish a completed move from a cancelled gesture.
  */
 @Composable
-internal fun rememberReorderState(list: LazyListState, order: List<Any>, allowed: IntRange, onMove: (Int, Int) -> Unit): ReorderState {
+internal fun rememberReorderState(
+    list: LazyListState, order: List<Any>, allowed: IntRange,
+    onFinish: (Boolean) -> Unit = {}, onMove: (Int, Int) -> Unit,
+): ReorderState {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val touchSlop = LocalViewConfiguration.current.touchSlop
+    val finish by rememberUpdatedState(onFinish)
     val state = remember(list, density, haptics, touchSlop) {
         with(density) {
-            ReorderState(ListWindow(list), EDGE_ZONE.toPx(), FASTEST_SCROLL.toPx(), touchSlop) {
+            ReorderState(ListWindow(list), EDGE_ZONE.toPx(), FASTEST_SCROLL.toPx(), touchSlop, onFinish = { finish(it) }) {
                 haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
             }
         }
@@ -89,7 +96,7 @@ internal fun rememberReorderState(list: LazyListState, order: List<Any>, allowed
 
 /**
  * A row a person can carry to another place. A long press anywhere on it lifts it and the handle
- * at its end lifts it at once; then it follows the finger, and it settles where it is let go.
+ * lifts it at once. Then it follows the finger, and it settles where it is let go.
  * [content] is told whether the row is in the air and leaves [REORDER_HANDLE_WIDTH] free at its
  * end for the [ReorderHandle].
  */
@@ -99,6 +106,7 @@ internal fun LazyItemScope.ReorderableRow(
     reorder: ReorderState,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    handleAtStart: Boolean = false,
     content: @Composable (inTheAir: Boolean) -> Unit,
 ) {
     val c = LocalAppColors.current
@@ -119,8 +127,9 @@ internal fun LazyItemScope.ReorderableRow(
             .bleed(ROW_BLEED)
             .onPlaced { placement.placed(it.positionInParent().y, it.size.height) }
             .bringIntoViewRequester(requester)
-            .then(if (enabled) Modifier.lifting(key, reorder) else Modifier)
-            .then(modifier),
+            // Give the handle first refusal before a row tap. Nested buttons still get their own taps.
+            .then(modifier)
+            .then(if (enabled) Modifier.lifting(key, reorder, handleAtStart) else Modifier),
     ) {
         Box(
             Modifier
@@ -142,12 +151,19 @@ internal fun LazyItemScope.ReorderableRow(
  * It is only a picture: the row itself listens to the finger and speaks to a screen reader.
  */
 @Composable
-internal fun ReorderHandle(enabled: Boolean, modifier: Modifier = Modifier, isLocked: Boolean = false) {
+internal fun ReorderHandle(
+    enabled: Boolean, modifier: Modifier = Modifier, isLocked: Boolean = false, atStart: Boolean = false,
+) {
     val c = LocalAppColors.current
     // Centred on the part of the row that lifts at once, which reaches into the margin.
-    Box(modifier.size(REORDER_HANDLE_WIDTH, Size.touch).padding(start = ROW_BLEED), contentAlignment = Alignment.Center) {
+    val inset = if (atStart) Modifier.padding(end = ROW_BLEED) else Modifier.padding(start = ROW_BLEED)
+    Box(modifier.size(REORDER_HANDLE_WIDTH, Size.touch).then(inset), contentAlignment = Alignment.Center) {
         Icon(
-            if (isLocked) Icons.Rounded.Lock else Icons.Rounded.DragHandle,
+            when {
+                isLocked -> Icons.Rounded.Lock
+                atStart -> Icons.Rounded.DragIndicator
+                else -> Icons.Rounded.DragHandle
+            },
             contentDescription = null,
             tint = when {
                 isLocked -> c.inkFaint
@@ -173,17 +189,18 @@ private fun KeepInList(isAloft: Boolean) {
 }
 
 @Composable
-private fun Modifier.lifting(key: Any, reorder: ReorderState): Modifier {
+private fun Modifier.lifting(key: Any, reorder: ReorderState, handleAtStart: Boolean): Modifier {
     val haptics = LocalHapticFeedback.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    return pointerInput(key, reorder, isRtl) {
+    val left = handleAtStart != isRtl
+    return pointerInput(key, reorder, left) {
         carryRows(
-            isOnHandle = { if (isRtl) it.x < Size.touch.toPx() else it.x > size.width - Size.touch.toPx() },
+            isOnHandle = { if (left) it.x < Size.touch.toPx() else it.x > size.width - Size.touch.toPx() },
             onLift = {
                 reorder.lift(key).also { if (it) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
             },
             onDrag = { reorder.drag(key, it) },
-            onDrop = { reorder.drop(key) },
+            onDrop = { reorder.drop(key, it) },
         )
     }
 }
@@ -193,21 +210,22 @@ private suspend fun PointerInputScope.carryRows(
     isOnHandle: (Offset) -> Boolean,
     onLift: () -> Boolean,
     onDrag: (Float) -> Unit,
-    onDrop: () -> Unit,
+    onDrop: (completed: Boolean) -> Unit,
 ) = awaitEachGesture {
     // A finger on one of the row's buttons is theirs: they have consumed it by now.
     val down = awaitFirstDown()
     val lifted = if (isOnHandle(down.position)) down else awaitLongPressOrCancellation(down.id)
     if (lifted == null || !onLift()) return@awaitEachGesture
     down.consume()
+    var completed = false
     try {
-        drag(lifted.id) { change ->
+        completed = drag(lifted.id) { change ->
             onDrag(change.positionChange().y)
             change.consume()
         }
         // The end of the drag is not a tap on anything.
         currentEvent.changes.forEach { if (it.changedToUp()) it.consume() }
     } finally {
-        onDrop()
+        onDrop(completed)
     }
 }

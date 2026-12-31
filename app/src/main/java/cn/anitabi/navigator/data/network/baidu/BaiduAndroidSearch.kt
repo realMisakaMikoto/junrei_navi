@@ -44,16 +44,19 @@ internal class BaiduAndroidSearch(
     private val status: ((String) -> Unit)? = null,
 ) {
     private var initialized = false
+    private var privacyGranted = false
     private var lastAuthCode: Int? = null
 
     fun withdraw() {
-        if (initialized) runCatching { SDKInitializer.setAgreePrivacy(context, false) }
+        if (privacyGranted) runCatching { SDKInitializer.setAgreePrivacy(context, false) }
+        privacyGranted = false
         initialized = false
         lastAuthCode = null
     }
 
     private suspend fun initialize() {
         SDKInitializer.setAgreePrivacy(context, true)
+        privacyGranted = true
         SDKInitializer.setDebugMode(false)
         OpenLogUtil.setMapLogEnable(false)
         OpenLogUtil.setNativeLogAnalysisEnable(false)
@@ -69,8 +72,9 @@ internal class BaiduAndroidSearch(
             if (!SDKInitializer.isInitialized()) SDKInitializer.initialize(context)
             SDKInitializer.setHttpsEnable(true)
             SDKInitializer.setCoordType(CoordType.BD09LL)
-            initialized = true
-            lastAuthCode = withTimeoutOrNull(4_000L) { auth.await() }
+            lastAuthCode = withTimeoutOrNull(6_000L) { auth.await() }
+            // A timed-out or failed authorization must be retried on the next request.
+            initialized = lastAuthCode == 0
             status?.invoke("auth=" + lastAuthCode)
             if (lastAuthCode in setOf(101, 102, 200, 201, 202, 203, 210, 211, 220, 230, 240)) {
                 throw ApiException.BaiduUnavailable(BaiduProblem.AUTH)
@@ -82,7 +86,9 @@ internal class BaiduAndroidSearch(
 
     suspend fun request(query: BaiduQuery): BackendRouteLeg = withContext(Dispatchers.Main.immediate) {
         try {
+            val start = System.nanoTime()
             if (!initialized) initialize()
+            status?.invoke("readyMs=" + (System.nanoTime() - start) / 1_000_000)
             val search = RoutePlanSearch.newInstance()
             val response = CompletableDeferred<SearchResult?>()
             try {
@@ -92,13 +98,20 @@ internal class BaiduAndroidSearch(
                     throw ApiException.UpstreamUnavailable()
                 }
                 val result = response.await() ?: throw ApiException.UpstreamUnavailable()
-                status?.invoke("result=" + result.error?.name + " status=" + result.status)
+                status?.invoke("result=" + result.error?.name + " status=" + result.status +
+                    " totalMs=" + (System.nanoTime() - start) / 1_000_000)
                 when (result.error) {
-                    ERRORNO.NO_ERROR -> withContext(Dispatchers.Default) { result.leg(query, status) }
+                    ERRORNO.NO_ERROR -> {
+                        initialized = true
+                        withContext(Dispatchers.Default) { result.leg(query, status) }
+                    }
                     ERRORNO.RESULT_NOT_FOUND, ERRORNO.NOT_SUPPORT_BUS, ERRORNO.NOT_SUPPORT_BUS_2CITY,
                     ERRORNO.ST_EN_TOO_NEAR, ERRORNO.MASS_TRANSIT_NO_POI_ERROR, ERRORNO.BIKE_ROUTE_DISTANCE_LIMIT ->
                         throw ApiException.NoRoute()
-                    ERRORNO.KEY_ERROR, ERRORNO.NO_ADVANCED_PERMISSION -> throw ApiException.BaiduUnavailable(BaiduProblem.AUTH)
+                    ERRORNO.KEY_ERROR, ERRORNO.NO_ADVANCED_PERMISSION -> {
+                        initialized = false
+                        throw ApiException.BaiduUnavailable(BaiduProblem.AUTH)
+                    }
                     else -> throw ApiException.UpstreamUnavailable()
                 }
             } finally {

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,18 +33,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.data.discovery.DiscoveryPoint
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.PointCopy
 import cn.anitabi.navigator.ui.copy.WorkCopy
+import cn.anitabi.navigator.ui.design.ButtonRow
 import cn.anitabi.navigator.ui.design.Figure
-import cn.anitabi.navigator.ui.design.InkButton
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Notice
 import cn.anitabi.navigator.ui.design.NoticeAction
 import cn.anitabi.navigator.ui.design.OutlineButton
+import cn.anitabi.navigator.ui.design.PlanButton
 import cn.anitabi.navigator.ui.design.ROW_BLEED
 import cn.anitabi.navigator.ui.design.Shapes
 import cn.anitabi.navigator.ui.design.SheetHeader
@@ -57,8 +60,11 @@ import cn.anitabi.navigator.ui.design.rowMotion
 import androidx.compose.runtime.remember
 import cn.anitabi.navigator.data.journal.venueShots
 import cn.anitabi.navigator.data.journal.asScene
-import cn.anitabi.navigator.ui.journal.SceneActions
+import cn.anitabi.navigator.ui.journal.FavoriteSceneAction
+import cn.anitabi.navigator.ui.journal.LocalBook
+import cn.anitabi.navigator.ui.journal.Page
 import cn.anitabi.navigator.ui.journal.SceneViewer
+import cn.anitabi.navigator.ui.journal.protectedRoute
 import cn.anitabi.navigator.ui.discovery.DiscoveryUiState
 import cn.anitabi.navigator.ui.discovery.PanelPresentation
 import cn.anitabi.navigator.ui.discovery.namesakesAmong
@@ -68,27 +74,47 @@ import cn.anitabi.navigator.ui.home.sceneBadge
 
 internal fun pointLayer(ctx: LayerContext, pointId: String): LayerSlots {
     val point = ctx.discovery.pointsById[pointId]
-    val selected = pointId in ctx.selectedIds
     return ctx.slotsWithButtons(
         header = {
             SheetHeader(
                 title = point?.displayName ?: ctx.missingTitle,
-                subtitle = point?.let(::sceneBadge),
+                subtitle = point?.takeIf { it.imageUrl == null }?.let(::sceneBadge),
                 closeLabel = CommonCopy.CLOSE,
                 onClose = ctx.actions.onBack,
             )
         },
-        buttons = point?.let {
-            {
-                val modifier = Modifier.fillMaxWidth().testTag(TestTags.DISCOVERY_POINT_SELECT)
-                val isMeant = hasSettledOn(selected)
-                val toggle = { if (isMeant) ctx.actions.onTogglePoint(point) }
-                if (selected) OutlineButton(PointCopy.ADDED, toggle, modifier, icon = Icons.Rounded.Check)
-                else InkButton(PointCopy.ADD, toggle, modifier, icon = Icons.Rounded.Add)
-            }
-        },
+        buttons = point?.let { { PointActions(ctx, it) } },
         body = { buttons -> PointBody(ctx, point, buttons) },
     )
+}
+
+@Composable
+private fun PointActions(ctx: LayerContext, point: DiscoveryPoint) {
+    val book = LocalBook.current
+    val subject = ctx.subjects[point.subjectId]
+    val scene = remember(point, subject) { point.asScene(subject) }
+    val route = book?.app?.plannerDraftRepository?.state?.collectAsStateWithLifecycle()?.value
+    val journal = book?.store?.state?.collectAsStateWithLifecycle()?.value
+    // A route opened from a saved tour or a particular date owns its stops. Collect separately.
+    val linked = route?.protectedRoute == true
+    val collected = journal?.collected?.any { it.id == point.id } == true
+    val selected = collected || !linked && point.id in ctx.selectedIds
+    val ready = hasSettledOn(selected to linked)
+    fun toggle() {
+        if (!ready) return
+        if (book != null && (linked || collected)) {
+            book.edit { current ->
+                if (collected) current.withoutCollected(listOf(scene))
+                else current.copy(collected = (current.collected + scene).distinctBy { it.id })
+            }
+        } else ctx.actions.onTogglePoint(point)
+    }
+    ButtonRow {
+        if (book != null && subject != null) FavoriteSceneAction(scene)
+        val modifier = Modifier.testTag(TestTags.DISCOVERY_POINT_SELECT)
+        if (selected) OutlineButton(PointCopy.ADDED, { toggle() }, modifier, icon = Icons.Rounded.Check)
+        else PlanButton(PointCopy.ADD, { toggle() }, modifier, enabled = route?.initialized != false, icon = Icons.Rounded.Add)
+    }
 }
 
 @Composable
@@ -107,12 +133,15 @@ private fun PointBody(ctx: LayerContext, point: DiscoveryPoint?, buttons: LayerB
         buttonsRow(buttons)
         // Before the details of the place are there nobody knows whether it has a picture.
         if (point.imageUrl != null || point.detailsLoaded) item(key = "screenshot") {
-            if (point.imageUrl != null) Screenshot(point.imageUrl, point.displayName, rowMotion(), onClick = { viewer = true })
+            if (point.imageUrl != null) Screenshot(point.imageUrl, point.displayName, rowMotion(), caption = sceneBadge(point), onClick = { viewer = true })
             else Notice(PointCopy.NO_IMAGE, rowMotion())
         }
         if (subject != null) item(key = "journal") {
+            LocalBook.current?.let { book ->
+                TextAction("镜头详情", { book.open(Page.View(point.asScene(subject))) },
+                    rowMotion().fillMaxWidth().padding(top = Space.s).testTag("scene_open"), icon = Icons.Rounded.PhotoLibrary)
+            }
             ctx.discovery.areas?.byId?.get(point.id)?.let { city -> Notice(city) }
-            SceneActions(point.asScene(subject), rowMotion())
         }
         if (subject != null) item(key = "work") {
             SceneRow(subject.name, workColor(subject.color, subject.id), { actions.onSubject(subject.id) }, rowMotion().testTag(TestTags.workChip(subject.id)))
@@ -168,7 +197,7 @@ private fun SceneLink(url: String, toast: (String) -> Unit, modifier: Modifier) 
     )
 }
 
-/** The episode and timecode stay in the header while the work name wraps here. */
+/** Work name opens the list of other scenes. */
 @Composable
 private fun SceneRow(work: String, color: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current

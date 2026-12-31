@@ -30,11 +30,8 @@ internal fun AlbumPage(book: Book, journal: Journal, page: Page.Album) {
         val covers = albums.keys.filter { it != TRAVEL_ALBUM }
         BookList {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("作品相簿", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                        color = LocalAppColors.current.ink)
-                    PhotoPicker(book, page, page.attachment)
-                }
+                PhotoPicker(book, page, page.attachment)
+                SectionTitle("作品相簿")
                 if (page.attachment.busy) Notice("正在添加照片…")
                 if (covers.isEmpty()) Notice("为镜头拍照或配图后，实拍会按作品收进相簿。")
             }

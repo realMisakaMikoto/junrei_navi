@@ -17,6 +17,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -135,7 +138,7 @@ private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, place: 
             Notice("不授权定位也能规划。手动选择本次起点，然后生成路线。")
             TextAction("从第一站出发 · ${first.name}", {
                 actions.onManualOrigin(personalPlace(first.name, first.coordinate).point)
-            }, Modifier.fillMaxWidth().testTag("start_from_first"))
+            }, Modifier.fillMaxWidth().testTag("start_from_first"), icon = Icons.Rounded.Place)
             ManualOriginChoice(state, actions)
         } else if (state.schedule != null && (state.startsHere || state.manualOrigin != null)) {
             ManualOriginChoice(state, actions)
@@ -214,7 +217,8 @@ private fun ManualOriginChoice(state: PlannerUiState, actions: PlannerActions, a
     val book = LocalBook.current ?: return
     var choosing by rememberSaveable { mutableStateOf(false) }
     TextAction("搜索地点、地址或地图选起点", { choosing = true },
-        Modifier.fillMaxWidth().testTag("start_on_map"), enabled = !state.isLoading)
+        Modifier.fillMaxWidth().padding(vertical = Space.xxs).testTag("start_on_map"),
+        enabled = !state.isLoading, icon = Icons.Rounded.Search)
     if (choosing) OriginChooser(book, state.manualOrigin?.coordinate ?: state.selectedPoints.firstOrNull()?.coordinate,
         dismiss = { choosing = false }) { site ->
         choosing = false
@@ -309,7 +313,7 @@ private fun DayChoices(state: PlannerUiState) {
     }
     if (book != null && book.store.state.collectAsStateWithLifecycle().value.day(day.dayId) != null) {
         Notice("调整后，在当天安排里重新规划即可使用新的时间和地点。")
-        InkButton("调整当天安排", { book.open(Page.Day(day.dayId)) }, Modifier.fillMaxWidth())
+        InkButton("调整当天安排", { book.open(Page.Day(day.dayId)) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.EditCalendar)
     }
 }
 

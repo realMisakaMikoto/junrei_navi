@@ -104,6 +104,7 @@ internal class ReorderState(
     private val edgeZone: Float,
     private val fastestScroll: Float,
     private val touchSlop: Float,
+    private val onFinish: (Boolean) -> Unit = {},
     private val onPass: () -> Unit = {},
 ) {
     private val rows = mutableMapOf<Any, RowPlacement>()
@@ -163,10 +164,11 @@ internal class ReorderState(
         row.pushed += runList(row, beyond - row.pushed)
     }
 
-    fun drop(key: Any) {
+    fun drop(key: Any, completed: Boolean = true) {
         val row = rowInHand()?.takeIf { it.key == key } ?: return
         row.top = topOf(row)
         row.isReleased = true
+        onFinish(completed)
     }
 
     /** Moves a row by one place with no finger on it, as its arrows and a screen reader do. */
@@ -236,7 +238,20 @@ internal class ReorderState(
      */
     private fun runList(row: HeldRow, pixels: Float): Float {
         val most = row.placement.height.toFloat()
-        val gone = if (canRun(row, pixels)) window.scrollBy(pixels.coerceIn(-most, most)) else 0f
+        val gone = if (canRun(row, pixels)) {
+            // The list may contain settings after the stops or a summary above them. Several
+            // moves can arrive before the new placements, so stop at the live end of the rows.
+            val forward = pixels > 0f
+            val end = if (forward) allowed.last else allowed.first
+            val slot = window.slots(places).firstOrNull { it.place == end }
+            val step = pixels.coerceIn(-most, most)
+            val limited = when {
+                slot == null -> step
+                forward -> (slot.top + slot.height - window.height).coerceIn(0f, step)
+                else -> slot.top.coerceIn(step, 0f)
+            }
+            if (limited != 0f) window.scrollBy(limited) else 0f
+        } else 0f
         follow(row)
         return gone
     }

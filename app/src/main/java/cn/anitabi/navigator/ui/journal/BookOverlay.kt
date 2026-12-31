@@ -3,13 +3,17 @@ package cn.anitabi.navigator.ui.journal
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -93,14 +97,16 @@ internal fun BookOverlay(book: Book, onHome: Boolean = true) {
                     pages.plans -> "行程"
                     else -> "收藏"
                 }
-                Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = Space.l, vertical = Space.xs),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, Modifier.weight(1f).semantics { heading() },
-                        style = MaterialTheme.typography.headlineLarge, color = c.ink)
-                    if (root === pages.library) {
-                        TextAction("全部记录", { book.open(Page.History()) }, Modifier.testTag("journal_history"))
-                    }
-                    IconAction(Icons.Rounded.Settings, "设置", book.openSettings)
+                Box(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = Space.l, vertical = Space.xs)) {
+                    HeaderLine(
+                        title = { Text(title, Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.headlineLarge, color = c.ink) },
+                        actions = {
+                            if (root === pages.library) TextAction("全部记录", { book.open(Page.History()) },
+                                Modifier.testTag("journal_history"), icon = Icons.Rounded.History)
+                        },
+                        close = { IconAction(Icons.Rounded.Settings, "设置", book.openSettings) },
+                    )
                 }
                 Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().weight(1f).padding(horizontal = Space.l)) {
                     if (visible) {
@@ -138,10 +144,13 @@ internal fun BookOverlay(book: Book, onHome: Boolean = true) {
                 AnimatedContent(targetState = page, transitionSpec = { Motion.layerChange(density, pages.goingForward) }, label = "手帳") { open ->
                     saved.SaveableStateProvider(open.key) {
                         Column(Modifier.fillMaxSize().padding(horizontal = Space.l).padding(top = Space.m)) {
+                            val form = open is Page.Suggest || open is Page.Favorites || open is Page.NewTrip || open is Page.DaySetup
+                            val heading = if (form && open === page) Modifier.formTitleFocus() else Modifier
                             if (book.inJournal && open !is Page.Adjust) {
-                                JournalHeader(open.label, book)
+                                val title = if (open is Page.ManageStops && open.choosingDate) "选择新日期" else open.label
+                                JournalHeader(title, book, modifier = heading)
                             } else {
-                                SheetHeader(open.label, closeLabel = "返回", onClose = book::back,
+                                SheetHeader(open.label, heading, closeLabel = "返回", onClose = book::back,
                                     actions = { if (pages.stack.size > 1) TextAction("收起", book::close) })
                             }
                             (error ?: pages.message)?.let { Notice(it, warning = true) }
@@ -182,6 +191,7 @@ private fun BookBody(book: Book, page: Page, journal: Journal, onHome: Boolean) 
         is Page.DaySetup -> DaySetupPage(book, journal, page)
         is Page.Pin -> PinPage(book, journal, page)
         is Page.Stop -> StopPage(book, journal, page)
+        is Page.ManageStops -> ManageStopsPage(book, journal, page)
         is Page.View -> ScenePage(book, journal, page)
         is Page.History -> HistoryPage(book, journal, page)
         is Page.Write -> WritePage(book, journal, page)
@@ -198,6 +208,9 @@ private fun BookBody(book: Book, page: Page, journal: Journal, onHome: Boolean) 
 @Composable
 internal fun BookFeedbackRow(book: Book) {
     val feedback = book.pages.feedback ?: return
+    // Switching tabs within a trip should not offer to undo an edit on the wrong date.
+    val day = book.active as? Page.Day
+    if (day != null && feedback.dayId != null && feedback.dayId != day.id) return
     Row(Modifier.fillMaxWidth().clip(Shapes.row).background(LocalAppColors.current.surfaceStrong)
         .semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = Space.m),
         verticalAlignment = Alignment.CenterVertically) {
@@ -213,8 +226,8 @@ internal fun BookFeedbackRow(book: Book) {
 }
 
 @Composable
-internal fun BookList(content: LazyListScope.() -> Unit) {
-    LazyColumn(Modifier.fillMaxSize().testTag("journal_list"), contentPadding = PaddingValues(bottom = Space.xl), content = content)
+internal fun BookList(state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) {
+    LazyColumn(Modifier.fillMaxSize().testTag("journal_list"), state, contentPadding = PaddingValues(bottom = Space.xl), content = content)
 }
 
 @Composable
@@ -227,6 +240,7 @@ internal fun PaperField(
     multiline: Boolean = false,
     numbers: Boolean = false,
     limit: Int = 128,
+    unit: String? = null,
 ) {
     val c = LocalAppColors.current
     Column(Modifier.padding(vertical = Space.s)) {
@@ -240,12 +254,16 @@ internal fun PaperField(
             maxLines = if (multiline) 8 else 1,
             keyboardOptions = KeyboardOptions(keyboardType = if (numbers) KeyboardType.Number else KeyboardType.Text),
             cursorBrush = SolidColor(c.ink),
-            modifier = modifier.fillMaxWidth().padding(top = Space.xs).clip(Shapes.card).background(c.surfaceMuted)
+            modifier = modifier.fillMaxWidth().padding(top = Space.xs).clip(Shapes.row).background(c.surfaceMuted)
+                .border(1.dp, c.actionOutline, Shapes.row)
                 .heightIn(min = 50.dp).semantics { contentDescription = name }.padding(horizontal = Space.m, vertical = Space.s),
             decorationBox = { inner ->
-                Box(contentAlignment = Alignment.CenterStart) {
-                    if (text.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = c.inkMuted)
-                    inner()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (text.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = c.inkMuted)
+                        inner()
+                    }
+                    if (unit != null) Text(unit, style = MaterialTheme.typography.labelLarge, color = c.inkMuted)
                 }
             },
         )

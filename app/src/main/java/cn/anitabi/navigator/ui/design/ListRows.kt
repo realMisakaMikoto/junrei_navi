@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui.design
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -106,7 +107,7 @@ fun SheetHeader(
  * few characters beside the actions, they go below it and the title has the line for itself.
  */
 @Composable
-private fun HeaderLine(
+internal fun HeaderLine(
     title: @Composable RowScope.() -> Unit,
     actions: @Composable RowScope.() -> Unit,
     close: @Composable () -> Unit,
@@ -114,7 +115,7 @@ private fun HeaderLine(
     Layout(
         content = {
             Row(verticalAlignment = Alignment.CenterVertically, content = title)
-            Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs), content = actions)
             Box { close() }
         },
         modifier = Modifier.fillMaxWidth(),
@@ -122,14 +123,16 @@ private fun HeaderLine(
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val cross = wayOut.measure(loose)
         val side = buttons.measure(loose)
-        val line = constraints.maxWidth - cross.width
+        val edge = constraints.maxWidth - cross.width
+        val line = (edge - if (side.width > 0 && cross.width > 0) Space.xs.roundToPx() else 0).coerceAtLeast(0)
         val beside = (line - side.width).coerceAtLeast(0)
-        val goesBelow = fontScale > 1f && name.maxIntrinsicWidth(Constraints.Infinity) > beside * LINES_BESIDE_ACTIONS
-        val words = name.measure(loose.copy(maxWidth = if (goesBelow) line else beside))
+        val goesBelow = side.width > 0 && (beside < 64.dp.roundToPx() ||
+            fontScale > 1f && name.maxIntrinsicWidth(Constraints.Infinity) > beside * LINES_BESIDE_ACTIONS)
+        val words = name.measure(loose.copy(maxWidth = if (goesBelow) edge else beside))
         val height = maxOf(HEADER_MIN_HEIGHT.roundToPx(), words.height, if (goesBelow) 0 else side.height)
         layout(constraints.maxWidth, height + if (goesBelow) side.height else 0) {
             words.placeRelative(0, (height - words.height) / 2)
-            cross.placeRelative(line, (height - cross.height) / 2)
+            cross.placeRelative(edge, (height - cross.height) / 2)
             if (goesBelow) {
                 side.placeRelative(constraints.maxWidth - side.width, height)
             } else {
@@ -151,9 +154,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * List row with an optional leading thumbnail and trailing control. Rows are told apart by the
- * space between them, never by a line. The row itself stays plain; its trailing control shows
- * what is chosen.
+ * Thumbnail rows leave room for their own controls. Plain links get a disclosure arrow.
  */
 @Composable
 fun ListRow(
@@ -171,9 +172,9 @@ fun ListRow(
             .fillMaxWidth()
             .heightIn(min = Size.rowMin)
             .rowBounds(inset)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = rowPadding(inset), vertical = Space.xs),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = if (trailing != null && isLargeText()) Alignment.Top else Alignment.CenterVertically,
     ) {
         if (leading != null) {
             leading()
@@ -194,6 +195,8 @@ fun ListRow(
         if (trailing != null) {
             Spacer(Modifier.width(Space.s))
             trailing()
+        } else if (leading == null) {
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(Size.icon), tint = c.ink)
         }
     }
 }
@@ -231,15 +234,20 @@ fun ChoiceRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     enabled: Boolean = true,
+    framed: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
 ) {
     val c = LocalAppColors.current
     val inset = LocalRowInset.current
+    val on = framed && selected && enabled
     Row(
         modifier
             .fillMaxWidth()
+            .then(if (framed) Modifier.padding(vertical = Space.xxs).clip(Shapes.row)
+                .background(if (on) c.planTint else c.surface)
+                .border(if (on) 2.dp else 1.dp, if (on) c.planInk else if (enabled) c.actionOutline else c.hairline, Shapes.row)
+                else Modifier.rowBounds(inset))
             .heightIn(min = Size.rowMin)
-            .rowBounds(inset)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             // A picture is as high as its row, so without room of its own it would touch the one of the next row.
             .padding(horizontal = rowPadding(inset), vertical = if (leading == null) 0.dp else Space.xs),
@@ -250,11 +258,12 @@ fun ChoiceRow(
             Spacer(Modifier.width(Space.m))
         }
         Column(Modifier.weight(1f).padding(vertical = Space.s)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, color = if (enabled) c.ink else c.inkFaint)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = c.inkMuted)
+            Text(label, style = if (framed) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                color = if (on) c.planInk else if (enabled) c.ink else c.inkMuted)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = if (on) c.planInk else c.inkMuted)
         }
         AnimatedVisibility(selected, enter = Motion.popIn, exit = Motion.popOut) {
-            Icon(Icons.Rounded.Check, contentDescription = null, tint = c.ink, modifier = Modifier.size(Size.icon))
+            Icon(Icons.Rounded.Check, contentDescription = null, tint = if (on) c.planInk else c.ink, modifier = Modifier.size(Size.icon))
         }
     }
 }
@@ -276,13 +285,14 @@ fun SettingRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier
         modifier
             .fillMaxWidth()
             .heightIn(min = Size.rowMin)
-            .rowBounds(inset)
+            .then(if (inset == 0.dp) Modifier.padding(vertical = Space.xxs)
+                .clip(Shapes.row).background(c.surface).border(1.dp, c.actionOutline, Shapes.row) else Modifier)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = rowPadding(inset)),
+            .padding(horizontal = if (inset == 0.dp) Space.m else inset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LabelAndValue(label, value)
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = c.inkFaint)
+        LabelAndValue(label, value, interactive = true)
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = c.ink)
     }
 }
 
@@ -291,7 +301,7 @@ fun SettingRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier
  * that, as a place's name or anything in large text, stands below the label; both are whole.
  */
 @Composable
-private fun RowScope.LabelAndValue(label: String, value: String?) {
+private fun RowScope.LabelAndValue(label: String, value: String?, interactive: Boolean = false) {
     val c = LocalAppColors.current
     FlowRow(
         Modifier.weight(1f).padding(vertical = Space.s),
@@ -299,7 +309,8 @@ private fun RowScope.LabelAndValue(label: String, value: String?) {
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, color = c.ink, modifier = Modifier.padding(end = Space.m))
-        if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, color = c.inkMuted)
+        if (value != null) Text(value, style = if (interactive) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium,
+            color = if (interactive) c.ink else c.inkMuted)
     }
 }
 
@@ -329,8 +340,8 @@ fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Uni
                 checkedThumbColor = c.onInk,
                 checkedBorderColor = c.ink,
                 uncheckedTrackColor = c.surface,
-                uncheckedThumbColor = c.inkFaint,
-                uncheckedBorderColor = c.inkFaint,
+                uncheckedThumbColor = c.actionOutline,
+                uncheckedBorderColor = c.actionOutline,
             ),
         )
     }

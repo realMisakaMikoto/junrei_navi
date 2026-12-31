@@ -25,4 +25,6 @@ backend/.env
 # A self-hosted server: keys, access codes, settings and counts stay on its machine.
 backend/own/.env
 backend/own/secrets/
+backend/deploy/secrets/
+backend/deploy/sessions/
 backend/own/data/

@@ -96,10 +96,11 @@ internal fun ScenePage(book: Book, journal: Journal, page: Page.View) {
         Box(Modifier.weight(1f)) {
             BookList {
                 item {
-                    if (scene.point.imageUrl != null) Screenshot(scene.point.imageUrl, scene.name, onClick = { enlarged = true })
+                    if (scene.point.imageUrl != null) Screenshot(scene.point.imageUrl, scene.name, caption = scene.badge, onClick = { enlarged = true })
                     else if (!scene.personal) Notice("暂无参考图，可以拍摄实景并记录机位。")
                     Text(scene.name, color = LocalAppColors.current.ink, style = MaterialTheme.typography.titleLarge)
-                    val subtitle = listOfNotNull(scene.workName, areas?.label(scene.point.coordinate), scene.badge).joinToString(" · ")
+                    val subtitle = listOfNotNull(scene.workName, areas?.label(scene.point.coordinate),
+                        scene.badge.takeIf { scene.point.imageUrl == null }).joinToString(" · ")
                     if (subtitle.isNotBlank()) Notice(subtitle)
                     SceneActions(book, journal, page.day, scene, favorite != null)
                     if (day != null) Notice("${journal.journey(day.id)?.title} · ${day.date} · ${day.stops.first { it.scene.id == scene.id }.statusLabel}")
@@ -170,7 +171,7 @@ private fun SceneActions(book: Book, journal: Journal, dayId: String?, scene: Sc
     val nav by NavigationRuntime.state.collectAsStateWithLifecycle()
     val now = rememberNow()
     val readOnly = target != null && (target.isPast(now) || nav.isInHand && nav.plan?.schedule?.dayId == target.id)
-    val assigned = target?.stops?.any { it.scene.id == scene.id } == true
+    val assigned = target?.allSites?.any { it.id == scene.id } == true
     val label = when {
         target == null -> "加入行程"
         assigned || readOnly -> "查看 ${target.date}"
@@ -194,7 +195,7 @@ private fun SelectScene(book: Book, journal: Journal, source: Page?, scene: Scen
         else -> return
     }
     val day = target?.let(journal::day)
-    if (day?.stops?.any { it.scene.id == scene.id } == true ||
+    if (day?.allSites?.any { it.id == scene.id } == true ||
         day != null && (day.isPast(java.time.Instant.now()) || dayIsGuided(day.id))) return
     val label = if (selected) "取消选取" else "选取这个地点"
     InkButton(if (day == null) label else "$label · ${day.date}", {
@@ -265,12 +266,12 @@ internal fun FramePicker(scenes: List<Scene>, selected: Scene, enabled: Boolean,
                     DiscoveryImage(
                         site.point.imageUrl, AnitabiImageVariant.THUMBNAIL,
                         Modifier.fillMaxWidth().aspectRatio(16f / 9f).clearAndSetSemantics {}
-                            .then(if (current) Modifier.border(2.dp, c.ink, shape) else Modifier)
+                            .then(if (current) Modifier.border(2.dp, c.planInk, shape) else Modifier)
                             .padding(3.dp).clip(RoundedCornerShape(7.dp)), compact = true,
                     )
                     Row(Modifier.padding(top = Space.xs).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
-                        if (current) Icon(Icons.Rounded.Check, null, Modifier.size(16.dp), tint = c.ink)
-                        Text(frame, color = if (current) c.ink else c.inkMuted,
+                        if (current) Icon(Icons.Rounded.Check, null, Modifier.size(16.dp), tint = c.planInk)
+                        Text(frame, color = if (current) c.planInk else c.inkMuted,
                             style = MaterialTheme.typography.bodyMedium)
                     }
                     if (retake) Text("待补拍", Modifier.clearAndSetSemantics {}, color = c.ink, style = MaterialTheme.typography.bodyMedium)

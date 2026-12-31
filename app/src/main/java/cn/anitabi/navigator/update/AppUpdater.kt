@@ -19,7 +19,7 @@ sealed interface UpdateState {
 
     /** A newer release that waits for the user because Data Saver is on. */
     data class Available(val version: AppVersion, val sizeBytes: Long) : UpdateState
-    data class Downloading(val version: AppVersion, val percent: Int) : UpdateState
+    data class Downloading(val version: AppVersion, val percent: Int, val bytes: Long = 0, val speed: Long = 0, val switching: Boolean = false) : UpdateState
 
     /** Downloaded and checked; the system installer can take it. */
     data class Ready(val version: AppVersion, val apk: File) : UpdateState
@@ -135,6 +135,9 @@ class AppUpdater internal constructor(
         mutableState.value = UpdateState.Checking
         val release = try {
             latestRelease()
+        } catch (_: ReleaseConflict) {
+            mutableState.value = UpdateState.Failed(UpdateFailure.CHECK_FAILED)
+            return
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -173,12 +176,13 @@ class AppUpdater internal constructor(
     private suspend fun download(release: AppRelease) {
         mutableState.value = UpdateState.Downloading(release.version, 0)
         val apk = try {
-            downloader.fetch(release) { downloaded ->
-                val percent = (downloaded * PERCENT / release.sizeBytes).toInt()
-                if ((mutableState.value as? UpdateState.Downloading)?.percent != percent) {
-                    mutableState.value = UpdateState.Downloading(release.version, percent)
+            downloader.fetch(release, object : DownloadProgress {
+                override fun invoke(bytes: Long) = status(bytes, 0, false)
+                override fun status(bytes: Long, speed: Long, switching: Boolean) {
+                    val percent = (bytes * PERCENT / release.sizeBytes).toInt()
+                    mutableState.value = UpdateState.Downloading(release.version, percent, bytes, speed, switching)
                 }
-            }
+            })
         } catch (failure: UpdateException) {
             if (failure.failure == UpdateFailure.BROKEN_DOWNLOAD) store.reject(Rejection(release.sha256, failure.failure))
             mutableState.value = UpdateState.Failed(failure.failure, release.version)
@@ -200,6 +204,7 @@ class AppUpdater internal constructor(
         }
         if (installable) {
             // An earlier download of it may have been broken; this one is good.
+            downloader.accepted()
             store.clearRejection()
             mutableState.value = UpdateState.Ready(release.version, apk)
         } else {

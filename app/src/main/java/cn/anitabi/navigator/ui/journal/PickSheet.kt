@@ -1,5 +1,7 @@
 package cn.anitabi.navigator.ui.journal
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
@@ -57,7 +59,7 @@ internal fun PickSheet(
         val nearby = day?.let { journal.journey(it.id)?.pickCenter(it) }
         page.camera ?: nearby?.let { DiscoveryCameraPosition(it, 15f) } ?: d.camera
     }
-    val existing = remember(day) { day?.stops.orEmpty().mapTo(hashSetOf()) { it.scene.id } }
+    val existing = remember(day) { day?.allSites.orEmpty().mapTo(hashSetOf()) { it.id } }
     val chosen = remember(page.chosen) { page.chosen.mapTo(linkedSetOf()) { it.id } }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -184,8 +186,7 @@ internal fun PickSheet(
                                 focus.clearFocus()
                                 book.open(Page.View(scene, page.dayId))
                             }, d.areas?.byId?.get(scene.id), trailing = if (page.recording) null else ({
-                                if (id in existing) TextAction("已添加", {}, enabled = false)
-                                else TextAction(if (on) "已选" else "选取", { toggle() }, Modifier.testTag("journal_pick_$id"))
+                                PickAction(on, { toggle() }, Modifier.testTag("journal_pick_$id"), available = id !in existing)
                             }))
                         }
                     }
@@ -193,10 +194,10 @@ internal fun PickSheet(
             }
         },
         footer = if (selected.isEmpty()) null else ({
-            InkButton(if (day != null) "添加 ${selected.size} 个地点到 ${day.date}" else "安排 ${selected.size} 个地点", {
+            PlanButton(if (day != null) "添加 ${selected.size} 个地点到 ${day.date}" else "放入草稿 · ${selected.size} 个地点", {
                 if (day != null) book.addToDay(day.id, selected, book::back)
-                else book.open(Page.Add(selected))
-            }, Modifier.fillMaxWidth().testTag("journal_pick_done"))
+                else book.collectSites(selected)
+            }, Modifier.fillMaxWidth().testTag("journal_pick_done"), icon = Icons.AutoMirrored.Rounded.PlaylistAdd)
         }),
     )
 }

@@ -2,6 +2,9 @@ package cn.anitabi.navigator.ui.journal
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -77,8 +80,8 @@ internal fun PinPage(book: Book, journal: Journal, page: Page.Pin) {
             if (page.role == Placement.START) Notice("出发地仅自己可见，同行副本不会包含它。")
             if (page.role == Placement.STOP) SwitchRow("分享时隐藏这个地点", hidden, { hidden = it })
             if (location.isNotEmpty() && coordinate == null) Notice("请先填纬度，再填经度，或直接点选地图。", warning = true)
-            InkButton("保存地点", {
-                val site = personalPlace(name.trim(), coordinate ?: return@InkButton)
+            PlanButton("保存地点", {
+                val site = personalPlace(name.trim(), coordinate ?: return@PlanButton)
                 book.commit({ state ->
                     state.editDay(day.id) { latest ->
                         when (page.role) {
@@ -133,7 +136,7 @@ internal fun StopPage(book: Book, journal: Journal, page: Page.Stop) {
     var changingDate by rememberSaveable { mutableStateOf(false) }
     val now = cn.anitabi.navigator.ui.navigation.rememberNow(page.key)
     val dateButtonReady = hasSettledOn(changingDate)
-    fun confirm(move: Int = 0, skip: Boolean = false, other: String? = null) {
+    fun confirm(skip: Boolean = false, other: String? = null) {
         if (dayIsGuided(day.id) || other != null && dayIsGuided(other)) {
             book.pages.message = "正在导航，请在导航中调整这一天"
             return
@@ -142,22 +145,30 @@ internal fun StopPage(book: Book, journal: Journal, page: Page.Stop) {
             book.pages.message = "请选择今天或以后仍可到访的日期"
             return
         }
+        var saved = false
         book.commit({ current ->
             val latest = current.journey(day.id) ?: return@commit current
-            if (other != null) require(latest.days.any { it.id == other && !it.isPast(java.time.Instant.now()) })
-            val updated = latest.edit(day.id) { source ->
-                val order = source.stops.toMutableList()
-                val rank = order.indexOfFirst { it.id == stop.id && it.status != StopStatus.REACHED }
-                if (rank < 0) return@edit source
-                val item = order.removeAt(rank)
-                order.add((rank + move).coerceIn(0, order.size), item.copy(
-                    minutes = time ?: stop.minutes, required = must, hidden = hidden,
-                    status = if (skip) StopStatus.SKIPPED else StopStatus.PLANNED,
-                ))
-                source.copy(stops = order)
+            if (dayIsGuided(day.id) || current.day(day.id)?.stops?.contains(stop) != true) return@commit current
+            if (other != null && (dayIsGuided(other) || current.day(other)?.isPast(java.time.Instant.now()) != false)) {
+                return@commit current
             }
-            current.save(if (other == null) updated else updated.moveStop(stop.id, other))
+            val updated = latest.edit(day.id) { source ->
+                source.copy(stops = source.stops.map { item ->
+                    if (item.id != stop.id || item.status == StopStatus.REACHED) item else item.copy(
+                        minutes = time ?: stop.minutes, required = must, hidden = hidden,
+                        status = if (skip) StopStatus.SKIPPED else StopStatus.PLANNED,
+                    )
+                })
+            }
+            val result = if (other == null) updated else updated.moveStop(stop.id, other)
+            if (other != null && result == updated) return@commit current
+            saved = true
+            current.save(result)
         }) {
+            if (!saved) {
+                book.pages.message = "安排已变化，请重新选择地点和日期。"
+                return@commit
+            }
             book.back()
             val parent = book.active as? Page.Day
             if (other != null && parent?.id == day.id) parent.id = other
@@ -165,22 +176,25 @@ internal fun StopPage(book: Book, journal: Journal, page: Page.Stop) {
     }
     BookList {
         item {
-            SceneRow(stop.scene, { book.open(Page.View(stop.scene, day.id)) }, day.date, index + 1)
+            SceneRow(stop.scene, { book.open(Page.View(stop.scene, day.id)) }, day.date, index + 1) {
+                DeleteStopAction(book, day, stop.id)
+            }
             if (pending && trip.days.size > 1) {
                 OutlineButton(if (changingDate) "取消改期" else "改到另一天", {
                     if (dateButtonReady) changingDate = !changingDate
-                }, Modifier.fillMaxWidth(), enabled = time != null)
+                }, Modifier.fillMaxWidth(), enabled = time != null,
+                    icon = if (changingDate) Icons.Rounded.Close else Icons.Rounded.EventRepeat)
             }
         }
         if (pending && changingDate) items(trip.days.filterNot { it.id == day.id }, key = { it.id }) { target ->
-            val exists = target.stops.any { it.scene.id == stop.scene.id }
+            val exists = target.allSites.any { it.id == stop.scene.id }
             val guiding = dayIsGuided(target.id)
             ChoiceRow(target.date, false, { confirm(other = target.id) }, subtitle = when {
                 target.isPast(now) -> "日期已过"
                 guiding -> "正在导航"
                 exists -> "已有这个地点"
                 else -> "移到当天末尾"
-            }, enabled = !target.isPast(now) && !exists && !guiding && time != null)
+            }, enabled = !target.isPast(now) && !exists && !guiding && time != null, framed = true)
         }
         item {
             PaperField("停留分钟", minutes, { minutes = it }, "0 至 999", numbers = true, limit = 3)
@@ -191,13 +205,8 @@ internal fun StopPage(book: Book, journal: Journal, page: Page.Stop) {
             }
             SwitchRow("必去地点", must, { must = it })
             SwitchRow("分享时隐藏", hidden, { hidden = it })
-            InkButton(if (pending) "保存调整" else "恢复到当天", { confirm() }, Modifier.fillMaxWidth(), enabled = time != null)
+            PlanButton(if (pending) "保存调整" else "恢复到当天", { confirm() }, Modifier.fillMaxWidth(), enabled = time != null)
             if (pending) {
-                SectionTitle("调整顺序")
-                ButtonRow {
-                    TextAction("上移一位", { confirm(move = -1) }, enabled = index > 0 && day.stops[index - 1].status != StopStatus.REACHED)
-                    TextAction("下移一位", { confirm(move = 1) }, enabled = index < day.stops.lastIndex && day.stops[index + 1].status != StopStatus.REACHED)
-                }
                 TextAction("当天跳过，保留记录", { confirm(skip = true) }, Modifier.fillMaxWidth())
             }
         }

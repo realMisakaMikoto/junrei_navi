@@ -4,6 +4,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,6 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.data.discovery.DiscoverySubject
 import cn.anitabi.navigator.data.images.AnitabiImageVariant
 import cn.anitabi.navigator.ui.TestTags
@@ -49,6 +52,7 @@ import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.design.WorkColors
 import cn.anitabi.navigator.ui.design.WorkDot
 import cn.anitabi.navigator.ui.design.bleed
+import cn.anitabi.navigator.ui.design.isLargeText
 import cn.anitabi.navigator.ui.design.pressScale
 import cn.anitabi.navigator.ui.discovery.DiscoveryImage
 import cn.anitabi.navigator.ui.discovery.PanelPresentation
@@ -91,7 +95,7 @@ internal fun SpotRow(
         title = title,
         subtitle = subtitle,
         onClick = onOpen,
-        leading = { Thumb(imageUrl, Modifier.testTag(TestTags.thumb(id))) },
+        leading = { Thumb(imageUrl, Modifier.width(if (isLargeText()) Size.thumb else 92.dp).testTag(TestTags.thumb(id))) },
         // Checkbox semantics carry the on/off state; the label names the action.
         trailing = { AddToggle(selected, color, PointCopy.ADD, onToggle) },
         modifier = modifier.testTag(TestTags.pointRow(id)),
@@ -152,13 +156,14 @@ internal fun GroupHeading(
     }
 }
 
-/** The scene as the work shows it: one large picture with nothing drawn over it. */
+/** The episode stays with the image. Tapping anywhere opens the unobstructed original. */
 @Composable
-internal fun Screenshot(url: String?, description: String?, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+internal fun Screenshot(
+    url: String?, description: String?, modifier: Modifier = Modifier, caption: String? = null, onClick: (() -> Unit)? = null,
+) {
     val interaction = remember { MutableInteractionSource() }
     val opens = onClick != null && url != null
-    DiscoveryImage(
-        url, AnitabiImageVariant.DISPLAY,
+    Box(
         modifier
             .fillMaxWidth()
             .padding(top = Space.xs)
@@ -171,10 +176,16 @@ internal fun Screenshot(url: String?, description: String?, modifier: Modifier =
                 ) else Modifier,
             )
             .aspectRatio(16f / 9f),
-        description = description,
-        contentScale = ContentScale.Crop,
-        background = LocalAppColors.current.surfaceMuted,
-    )
+    ) {
+        DiscoveryImage(
+            url, AnitabiImageVariant.DISPLAY, Modifier.matchParentSize(), description = description,
+            contentScale = ContentScale.Crop, background = LocalAppColors.current.surfaceMuted,
+        )
+        if (caption != null) PhotoCaption(caption, Modifier.align(Alignment.BottomStart).padding(end = Size.touch))
+        if (opens) Icon(Icons.Rounded.OpenInFull, null,
+            Modifier.align(Alignment.BottomEnd).padding(Space.xs).background(Color.Black.copy(alpha = .72f), Shapes.badge)
+                .padding(Space.xs).size(20.dp), tint = Color.White)
+    }
 }
 
 /**
