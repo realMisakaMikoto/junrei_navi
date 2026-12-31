@@ -57,7 +57,7 @@ import org.maplibre.android.maps.Style
 private const val LOG_TAG = "MapLibreMapView"
 
 /** What MapLibre calls the view of the mark in the corner. */
-private const val ATTRIBUTION_TAG = "attrView"
+internal const val ATTRIBUTION_TAG = "attrView"
 
 /**
  * The app's one base map: MapLibre drawing the app's own style over Mapbox vector tiles, in WGS-84
@@ -212,7 +212,7 @@ private fun createMapView(context: Context): MapView {
  * The mark in the corner leads to the app's own list, by [onOpen]. MapLibre's own box is headed by its name and lists
  * nothing but links. What it says to screen readers is in the language of the phone, unlike the rest of the app.
  */
-private fun MapView.nameItsSources(map: MapLibreMap, onOpen: () -> Unit) {
+internal fun MapView.nameItsSources(map: MapLibreMap, onOpen: () -> Unit) {
     contentDescription = MapCopy.MAP
     findViewWithTag<View>(ATTRIBUTION_TAG)?.contentDescription = MapCopy.SOURCES
     map.uiSettings.setAttributionDialogManager(object : AttributionDialogManager(context, map) {

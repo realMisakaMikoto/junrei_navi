@@ -4,6 +4,9 @@
 
 ## 地图
 
+- 仅独立离线实验包额外链接百度 `BaiduMapSDK_Map:9.0.4` 和 `BaiduMapSDK_Util:9.0.4`。后者提供官方正向转换接口。独立包展示自建示意数据和模拟街道，未启用百度联网底图。组件及渠道见[百度 Android 集成说明](https://lbsyun.baidu.com/docs/android/androidsdk/guide/create-project/androidstudio)。该实验不改变正式包的链接例外或分发许可。
+- 独立实验和普通 Debug 的单元测试使用 [LocationTech JTS Core 1.20.0](https://github.com/locationtech/jts/tree/1.20.0) 进行几何计算。JTS 提供 EPL-2.0 和 EDL-1.0 两种许可，详见[项目许可](https://github.com/locationtech/jts/blob/master/LICENSES.md)。普通应用包没有此依赖。
+
 - 在线底图使用 [Mapbox](https://www.mapbox.com/) 矢量瓦片 `mapbox-streets-v8` 和相应字体与图标。
 - v0.6.0 的街道和离线地图使用 [OpenFreeMap](https://openfreemap.org/) 提供的矢量瓦片与字体。数据署名为 [OpenFreeMap](https://openfreemap.org/) © [OpenMapTiles](https://openmaptiles.org/) © [OpenStreetMap](https://www.openstreetmap.org/copyright) 贡献者。
 - 地图数据：© [OpenStreetMap](https://www.openstreetmap.org/copyright) 贡献者，ODbL 许可，经 Mapbox 处理后提供。

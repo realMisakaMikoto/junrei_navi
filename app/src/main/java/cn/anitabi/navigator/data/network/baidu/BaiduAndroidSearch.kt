@@ -1,6 +1,5 @@
 package cn.anitabi.navigator.data.network.baidu
 
-import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import cn.anitabi.navigator.core.geo.Bd09
@@ -9,10 +8,6 @@ import cn.anitabi.navigator.core.model.TransitRoutingPreference
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.network.ApiException
 import cn.anitabi.navigator.data.network.backend.BackendRouteLeg
-import com.baidu.mapapi.CoordType
-import com.baidu.mapapi.OpenLogUtil
-import com.baidu.mapapi.RequestAuthResultListener
-import com.baidu.mapapi.SDKInitializer
 import com.baidu.mapapi.model.LatLng
 import com.baidu.mapapi.search.core.SearchResult
 import com.baidu.mapapi.search.core.SearchResult.ERRORNO
@@ -35,88 +30,49 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** This is the only entry to the Android search SDK. Lifetime is one directed leg. */
 internal class BaiduAndroidSearch(
-    private val context: Context,
+    private val sdk: BaiduSdkSession,
     /** Only SDK status names/codes. Never pass query parameters or exception messages. */
     private val status: ((String) -> Unit)? = null,
 ) {
-    private var initialized = false
-    private var privacyGranted = false
-    private var lastAuthCode: Int? = null
-
-    fun withdraw() {
-        if (privacyGranted) runCatching { SDKInitializer.setAgreePrivacy(context, false) }
-        privacyGranted = false
-        initialized = false
-        lastAuthCode = null
-    }
-
-    private suspend fun initialize() {
-        SDKInitializer.setAgreePrivacy(context, true)
-        privacyGranted = true
-        SDKInitializer.setDebugMode(false)
-        OpenLogUtil.setMapLogEnable(false)
-        OpenLogUtil.setNativeLogAnalysisEnable(false)
-        val auth = CompletableDeferred<Int>()
-        val main = Handler(Looper.getMainLooper())
-        val listener = RequestAuthResultListener { code, _ ->
-            // The SDK iterates a live set of listeners. Resuming Main.immediate inside
-            // that loop would remove this listener in finally and crash the main thread.
-            if (code != RequestAuthResultListener.STATUS_AUTH_RESULT_NULL) main.post { auth.complete(code) }
-        }
-        SDKInitializer.addAuthResultListener(listener)
-        try {
-            if (!SDKInitializer.isInitialized()) SDKInitializer.initialize(context)
-            SDKInitializer.setHttpsEnable(true)
-            SDKInitializer.setCoordType(CoordType.BD09LL)
-            lastAuthCode = withTimeoutOrNull(6_000L) { auth.await() }
-            // A timed-out or failed authorization must be retried on the next request.
-            initialized = lastAuthCode == 0
-            status?.invoke("auth=" + lastAuthCode)
-            if (lastAuthCode in setOf(101, 102, 200, 201, 202, 203, 210, 211, 220, 230, 240)) {
-                throw ApiException.BaiduUnavailable(BaiduProblem.AUTH)
-            }
-        } finally {
-            SDKInitializer.removeAuthResultListener(listener)
-        }
-    }
+    fun withdraw() = sdk.withdraw(BaiduUse.ROUTE)
 
     suspend fun request(query: BaiduQuery): BackendRouteLeg = withContext(Dispatchers.Main.immediate) {
         try {
             val start = System.nanoTime()
-            if (!initialized) initialize()
-            status?.invoke("readyMs=" + (System.nanoTime() - start) / 1_000_000)
-            val search = RoutePlanSearch.newInstance()
-            val response = CompletableDeferred<SearchResult?>()
-            try {
-                search.setOnGetRoutePlanResultListener(ResultListener(response))
-                if (!search.submit(query)) {
-                    if (lastAuthCode != null && lastAuthCode != 0) throw ApiException.BaiduUnavailable(BaiduProblem.AUTH)
-                    throw ApiException.UpstreamUnavailable()
-                }
-                val result = response.await() ?: throw ApiException.UpstreamUnavailable()
-                status?.invoke("result=" + result.error?.name + " status=" + result.status +
-                    " totalMs=" + (System.nanoTime() - start) / 1_000_000)
-                when (result.error) {
-                    ERRORNO.NO_ERROR -> {
-                        initialized = true
-                        withContext(Dispatchers.Default) { result.leg(query, status) }
+            sdk.use(BaiduUse.ROUTE, status) { lastAuthCode ->
+                status?.invoke("readyMs=" + (System.nanoTime() - start) / 1_000_000)
+                val search = RoutePlanSearch.newInstance()
+                val response = CompletableDeferred<SearchResult?>()
+                try {
+                    search.setOnGetRoutePlanResultListener(ResultListener(response))
+                    if (!search.submit(query)) {
+                        if (lastAuthCode != null && lastAuthCode != 0) throw ApiException.BaiduUnavailable(BaiduProblem.AUTH)
+                        throw ApiException.UpstreamUnavailable()
                     }
-                    ERRORNO.RESULT_NOT_FOUND, ERRORNO.NOT_SUPPORT_BUS, ERRORNO.NOT_SUPPORT_BUS_2CITY,
-                    ERRORNO.ST_EN_TOO_NEAR, ERRORNO.MASS_TRANSIT_NO_POI_ERROR, ERRORNO.BIKE_ROUTE_DISTANCE_LIMIT ->
-                        throw ApiException.NoRoute()
-                    ERRORNO.KEY_ERROR, ERRORNO.NO_ADVANCED_PERMISSION -> {
-                        initialized = false
-                        throw ApiException.BaiduUnavailable(BaiduProblem.AUTH)
+                    val result = response.await() ?: throw ApiException.UpstreamUnavailable()
+                    status?.invoke("result=" + result.error?.name + " status=" + result.status +
+                        " totalMs=" + (System.nanoTime() - start) / 1_000_000)
+                    when (result.error) {
+                        ERRORNO.NO_ERROR -> {
+                            sdk.searchSucceeded()
+                            withContext(Dispatchers.Default) { result.leg(query, status) }
+                        }
+                        ERRORNO.RESULT_NOT_FOUND, ERRORNO.NOT_SUPPORT_BUS, ERRORNO.NOT_SUPPORT_BUS_2CITY,
+                        ERRORNO.ST_EN_TOO_NEAR, ERRORNO.MASS_TRANSIT_NO_POI_ERROR, ERRORNO.BIKE_ROUTE_DISTANCE_LIMIT ->
+                            throw ApiException.NoRoute()
+                        ERRORNO.KEY_ERROR, ERRORNO.NO_ADVANCED_PERMISSION -> {
+                            sdk.invalidateAuth()
+                            throw ApiException.BaiduUnavailable(BaiduProblem.AUTH)
+                        }
+                        else -> throw ApiException.UpstreamUnavailable()
                     }
-                    else -> throw ApiException.UpstreamUnavailable()
+                } finally {
+                    response.cancel()
+                    search.destroy()
                 }
-            } finally {
-                response.cancel()
-                search.destroy()
             }
         } catch (error: CancellationException) {
             throw error

@@ -99,6 +99,12 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, BaiduLocationC
     fun setBaiduRouteConsent(agreed: Boolean): Boolean =
         preferences.writeConsent(PREFERENCE_BAIDU_ROUTE_CONSENT, agreed)
 
+    internal fun baiduStreetConsent(): Boolean? = if (preferences.contains(PREFERENCE_BAIDU_STREET_CONSENT))
+        preferences.getBoolean(PREFERENCE_BAIDU_STREET_CONSENT, false) else null
+
+    internal fun setBaiduStreetConsent(agreed: Boolean): Boolean =
+        preferences.writeConsent(PREFERENCE_BAIDU_STREET_CONSENT, agreed)
+
     override fun telemetryConsent(): TelemetryConsent = TelemetryConsent(
         analyticsEnabled = preferences.getBoolean(PREFERENCE_ANALYTICS_CONSENT, false),
         crashlyticsEnabled = preferences.getBoolean(PREFERENCE_CRASHLYTICS_CONSENT, false),
@@ -146,6 +152,7 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, BaiduLocationC
         internal const val PREFERENCE_ANALYTICS_CONSENT = "analytics_consent"
         internal const val PREFERENCE_CRASHLYTICS_CONSENT = "crashlytics_consent"
         internal const val PREFERENCE_BAIDU_ROUTE_CONSENT = "baidu_route_consent"
+        internal const val PREFERENCE_BAIDU_STREET_CONSENT = "baidu_street_basemap_consent"
         internal const val PREFERENCE_BAIDU_LOCATION_CONSENT = "baidu_location_consent"
         internal const val LEGACY_AMAP_PRIVACY_CONSENT_VERSION = "amap_privacy_consent_version"
         internal const val PREFERENCE_BACKGROUND_TIP_SEEN = "background_tip_seen"
