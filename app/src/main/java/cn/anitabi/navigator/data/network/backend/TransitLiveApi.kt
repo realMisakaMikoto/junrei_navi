@@ -2,6 +2,7 @@ package cn.anitabi.navigator.data.network.backend
 
 import cn.anitabi.navigator.core.routing.RouteSource
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /** Tells when the next bus of a planned ride reaches the stop where the user gets on. */
 fun interface TransitLiveApi {
@@ -18,6 +19,8 @@ data class TransitLiveRequest(
     val arrivalStop: String,
     val boarding: BackendCoordinate,
     val alighting: BackendCoordinate,
+    /** Local cross-check for loops whose two directions can share both endpoints. */
+    @Transient val stopCount: Int? = null,
 )
 
 @Serializable

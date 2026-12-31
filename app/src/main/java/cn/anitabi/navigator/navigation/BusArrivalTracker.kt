@@ -60,6 +60,7 @@ internal fun TourLeg.liveBusKey(): LiveBusKey? {
             arrivalStop = ride.arrivalStop.asName() ?: return null,
             boarding = from.toCoordinate(),
             alighting = to.toCoordinate(),
+            stopCount = ride.stopCount?.takeIf { it > 0 },
         ),
     )
 }
