@@ -209,7 +209,7 @@ class RouteMapInstrumentedTest {
         awaitInSight(map)
         composeRule.onNodeWithText(RouteMapCopy.ALL_PLACES).assertDoesNotExist()
 
-        drag()
+        drag(map)
         composeRule.onNodeWithText(RouteMapCopy.ALL_PLACES).assertIsDisplayed()
         val left = composeRule.runOnIdle { map.cameraPosition }
         composeRule.runOnIdle { card = LOWER_CARD }
@@ -226,7 +226,7 @@ class RouteMapInstrumentedTest {
         card = CARD
         val upright = show()
         awaitInSight(upright)
-        drag()
+        drag(upright)
         val left = composeRule.runOnIdle { upright.cameraPosition }
 
         isOnItsSide = true
@@ -242,7 +242,7 @@ class RouteMapInstrumentedTest {
         card = CARD
         val map = show()
         awaitInSight(map)
-        drag()
+        drag(map)
         val left = composeRule.runOnIdle { map.cameraPosition }
         val view = composeRule.runOnIdle { nativeView() as MapView }
 
@@ -266,7 +266,7 @@ class RouteMapInstrumentedTest {
         val upright = show()
         val close = followFraming(TravelMode.WALK, isHeadingUp = false).zoom
         awaitCamera(upright) { it.zoom > close - .01 }
-        drag()
+        drag(upright)
         val left = composeRule.runOnIdle {
             assertEquals(GuidanceView.FREE, guidance?.view)
             assertEquals("the finger came down and has left again", listOf(true, false), touches)
@@ -333,8 +333,9 @@ class RouteMapInstrumentedTest {
     }
 
     /** Pulls the map to the left and lets go of it where it is. */
-    private fun drag() {
+    private fun drag(map: MapLibreMap) {
         awaitInput()
+        val before = composeRule.runOnIdle { map.cameraPosition }
         val (corner, size) = composeRule.runOnIdle {
             val view = nativeView()
             val onScreen = IntArray(2).also(view::getLocationOnScreen)
@@ -342,6 +343,10 @@ class RouteMapInstrumentedTest {
         }
         val start = corner + Offset(size.x * .8f, size.y * .3f)
         NativeTouch.drag(start, start - Offset(size.x * .6f, 0f))
+        // Native touch delivery finishes before the worker's coverage check and the new camera.
+        // Prove the map itself moved before checking the button, a card change or restoration.
+        awaitCamera(map) { !it.showsTheSameAs(before) }
+        awaitRest(map)
     }
 
     /** A position without a direction, so that the sensors of the device have no part in it. */
@@ -410,6 +415,10 @@ class RouteMapInstrumentedTest {
 
     private fun awaitMap(): MapLibreMap {
         var ready: MapLibreMap? = null
+        // The first render waits for key storage and the offline library off the UI thread.
+        composeRule.waitUntil(10_000) {
+            composeRule.runOnIdle { NativeMap.attached(root).isNotEmpty() }
+        }
         composeRule.runOnIdle {
             (nativeView() as MapView).getMapAsync { map ->
                 map.addOnCameraMoveListener { zooms += map.cameraPosition.zoom }
