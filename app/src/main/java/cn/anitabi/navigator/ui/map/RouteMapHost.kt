@@ -29,11 +29,11 @@ internal class RoutePage(
     }
 }
 
-internal class RouteView(val session: RouteMapSession, val stops: StopProjection?)
+internal class RouteView(val session: RouteMapSession, val stops: StopProjection?, val baiduTiles: Boolean = false)
 
 internal fun interface RouteMapHost {
     @Composable
     fun render(page: RoutePage, modifier: Modifier): RouteView?
 }
 
-internal val LocalRouteMapHost = staticCompositionLocalOf<RouteMapHost> { MapLibreRouteHost }
+internal val LocalRouteMapHost = staticCompositionLocalOf<RouteMapHost> { cn.anitabi.navigator.ui.basemap.appRouteMaps }

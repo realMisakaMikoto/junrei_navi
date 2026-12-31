@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.core.model.requiresBaiduTiles
 import cn.anitabi.navigator.core.navigation.RouteLine
 import cn.anitabi.navigator.core.navigation.RoutePosition
 import cn.anitabi.navigator.ui.design.WorkColors
@@ -30,7 +31,10 @@ internal data class RouteColors(val way: Int, val quiet: Int, val stopFill: Int,
 /** Shared by the vector layers and the street overlay. No projection or native resources here.
  * A location tick changes only the current leg and the user, never all the other paths.
  */
-internal data class RouteStroke(val points: List<GeoPoint>, val part: RoutePart, val dotted: Boolean, val color: Int)
+internal data class RouteStroke(
+    val points: List<GeoPoint>, val part: RoutePart, val dotted: Boolean, val color: Int,
+    val requiresBaiduTiles: Boolean,
+)
 internal data class RoutePin(val id: String, val point: GeoPoint, val number: Int?, val level: Int)
 internal data class RouteDrawing(val quiet: List<RouteStroke>, val lines: List<RouteStroke>, val pins: List<RoutePin>)
 internal data class RouteProgress(val passed: RouteStroke? = null, val ahead: RouteStroke? = null)
@@ -42,9 +46,13 @@ internal data class RouteUser(
     val haloColor: Int,
 )
 
-internal fun RouteMapContent.drawing(colors: RouteColors, legUnderWay: Int?): RouteDrawing {
+/** Default to no Baidu geometry, including synthetic dashes for a missing shape. The switching
+ * view also checks the live native frame at draw time in case composition trails a handoff. */
+internal fun RouteMapContent.drawing(colors: RouteColors, legUnderWay: Int?, baiduTiles: Boolean = false): RouteDrawing {
     val (quiet, lines) = parts(legUnderWay).mapIndexedNotNull { index, part ->
-        if (part == RoutePart.AHEAD) null else stroke(legs[index], legs[index].drawnPoints(), part, colors)
+        val leg = legs[index]
+        if (part == RoutePart.AHEAD || !baiduTiles && leg.requiresBaiduTiles) null
+        else stroke(leg, leg.drawnPoints(), part, colors)
     }.partition { it.part.isQuiet }
     val levels = stopLevels()
     val pins = stops.mapIndexed { index, stop ->
@@ -53,8 +61,11 @@ internal fun RouteMapContent.drawing(colors: RouteColors, legUnderWay: Int?): Ro
     return RouteDrawing(quiet, lines, pins)
 }
 
-internal fun RouteMapContent.progress(colors: RouteColors, legIndex: Int, position: RoutePosition?): RouteProgress {
+internal fun RouteMapContent.progress(
+    colors: RouteColors, legIndex: Int, position: RoutePosition?, baiduTiles: Boolean = false,
+): RouteProgress {
     val leg = legs.getOrNull(legIndex) ?: return RouteProgress()
+    if (!baiduTiles && leg.requiresBaiduTiles) return RouteProgress()
     val (passed, ahead) = leg.drawnParts(position)
     return RouteProgress(stroke(leg, passed, RoutePart.PASSED, colors), stroke(leg, ahead, RoutePart.AHEAD, colors))
 }
@@ -62,7 +73,7 @@ internal fun RouteMapContent.progress(colors: RouteColors, legIndex: Int, positi
 private fun RouteMapContent.stroke(leg: TourLeg, points: List<GeoPoint>, part: RoutePart, colors: RouteColors): RouteStroke? {
     val distinct = points.withoutConsecutiveDuplicates()
     if (distinct.size < 2) return null
-    return RouteStroke(distinct, part, isDotted(leg), colorOf(leg, part, colors))
+    return RouteStroke(distinct, part, isDotted(leg), colorOf(leg, part, colors), leg.requiresBaiduTiles)
 }
 
 /**

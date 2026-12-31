@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.edit
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.AnitabiApplication
@@ -48,6 +49,10 @@ class BasemapApplication : AnitabiApplication() {
     override fun newImageLoader(context: android.content.Context) = studyImages(context)
 }
 
+/** Shared only by this activity's sample and pages. Test rules get isolated, default-off state.
+ * A remembered preference can never grant the separate Baidu privacy decision. */
+internal val LocalLiveSwitch = staticCompositionLocalOf<MutableState<Boolean>?> { null }
+
 /** Isolated launch point. No production journey, traffic or device location is needed. */
 class BasemapActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,8 +62,18 @@ class BasemapActivity : ComponentActivity() {
             AnitabiTheme {
                 SystemBars(LocalAppColors.current.isDark)
                 var pages by rememberSaveable { mutableStateOf(false) }
-                if (pages) StudyPages(onExit = { pages = false })
-                else BasemapSample(onPages = { pages = true })
+                val switch = remember {
+                    if (isLiveMap) mutableStateOf(getPreferences(MODE_PRIVATE).getBoolean("automatic_map", false)) else null
+                }
+                if (switch != null) LaunchedEffect(switch) {
+                    snapshotFlow { switch.value }.collect { enabled ->
+                        getPreferences(MODE_PRIVATE).edit { putBoolean("automatic_map", enabled) }
+                    }
+                }
+                CompositionLocalProvider(LocalLiveSwitch provides switch) {
+                    if (pages) StudyPages(onExit = { pages = false })
+                    else BasemapSample(onPages = { pages = true })
+                }
             }
         }
     }
@@ -83,7 +98,8 @@ internal fun BasemapSample(
     var sources by rememberSaveable { mutableStateOf(false) }
     var privacy by rememberSaveable { mutableStateOf(false) }
     var consentSaveFailed by remember { mutableStateOf(false) }
-    var enabled by rememberSaveable { mutableStateOf(false) }
+    val automatic = LocalLiveSwitch.current ?: rememberSaveable { mutableStateOf(false) }
+    val enabled = automatic.value
     var slow by rememberSaveable { mutableStateOf(false) }
     var half by rememberSaveable { mutableStateOf(true) }
     var selected by rememberSaveable { mutableStateOf<String?>(SampleScene.stop.id) }
@@ -94,7 +110,7 @@ internal fun BasemapSample(
     val density = LocalDensity.current
     val colors = routeColors()
     val palette = LocalAppColors.current
-    val art = remember(density, colors) { SampleArt(colors.isDark, colors, stopBitmap(1, density, colors)) }
+    val art = remember(density, colors) { SampleArt(colors.isDark, colors, stopBitmap(1, density, colors), example = StudyMap) }
     val host = remember(context, art) {
         SampleController(context, container, art, position, { position = it }, { status = it },
             prompt = { privacy = true }, showSources = { sources = true }, global = global)
@@ -108,7 +124,7 @@ internal fun BasemapSample(
     val insets = WindowInsets.safeDrawing
     val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
     val padding = DiscoveryMapPadding(insets.getLeft(density, direction), top, insets.getRight(density, direction), bottom)
-    val settings = SampleSettings(padding, enabled, choice, selected != null, slow)
+    val settings = SampleSettings(padding, enabled, choice, slow, anchor = SampleScene.stop.takeIf { selected != null })
     val pick = { selected = SampleScene.stop.id }
     fun decide(allow: Boolean) {
         if (!allow) host.configure(settings.copy(consent = false))
@@ -133,8 +149,11 @@ internal fun BasemapSample(
         ) {
             Row(Modifier.statusBarsPadding().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(status.label(), Modifier.testTag("sample-status"), style = MaterialTheme.typography.labelMedium)
-                    Text("自建示意图 · 仅供离线测试", color = palette.inkMuted, style = MaterialTheme.typography.labelSmall)
+                    val font = MaterialTheme.typography.labelMedium
+                    Text(status.label(), Modifier.height(with(density) { font.lineHeight.toDp() * 2 } + 3.dp)
+                        .testTag("sample-status"), style = font, maxLines = 2)
+                    if (isLiveMap) TrialAttribution(status) { sources = true }
+                    else Text("自建示意图 · 仅供离线测试", color = palette.inkMuted, style = MaterialTheme.typography.labelSmall)
                 }
                 if (onPages != null) TextButton(onPages, Modifier.testTag("sample-pages")) { Text("业务页") }
                 TextButton({ privacy = true }, Modifier.testTag("sample-privacy")) { Text("隐私") }
@@ -165,10 +184,10 @@ internal fun BasemapSample(
                     TextButton({ half = !half }, Modifier.testTag("sample-resize")) { Text(if (half) "收起" else "半屏") }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("自动切换实验", Modifier.weight(1f))
+                    Text(if (isLiveMap) "大陆街道自动切换" else "自动切换实验", Modifier.weight(1f))
                     Switch(enabled, {
                         if (!it) host.configure(settings.copy(enabled = false))
-                        enabled = it
+                        automatic.value = it
                     }, Modifier.testTag("sample-enabled"))
                 }
                 SampleSearch(host)
@@ -177,14 +196,17 @@ internal fun BasemapSample(
                         Text(if (selected == null) "选中 01" else "取消选中")
                     }
                     TextButton({ host.retry() }, Modifier.testTag("sample-retry")) { Text("重试") }
-                    Text("模拟超时", style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.width(6.dp))
-                    Switch(slow, { slow = it }, Modifier.testTag("sample-slow"))
+                    if (!isLiveMap) {
+                        Text("模拟超时", style = MaterialTheme.typography.labelMedium)
+                        Spacer(Modifier.width(6.dp))
+                        Switch(slow, { slow = it }, Modifier.testTag("sample-slow"))
+                    }
                 }
                 val message = when {
                     consentSaveFailed -> "未能保存隐私选择。请在隐私中重试。"
-                    !enabled -> "开启后，放大到上海街区并松手。"
+                    !enabled -> "开启后，放大至中国大陆街区并松手。"
                     choice == false -> "已拒绝大陆街道底图，可在隐私中修改。"
+                    isLiveMap -> status.message()
                     status.reason == Reason.TIMEOUT && status.engine != null -> "切换超时，已保留原图。可关闭模拟超时后重试。"
                     status.engine == null && !status.loading -> "地图暂不可用。仍可保留镜头和搜索内容，或点重试。"
                     status.engine == Engine.MAINLAND -> "街道模拟图 · 拖动几个街区后缩小，或搜索日本地点。"
@@ -198,16 +220,16 @@ internal fun BasemapSample(
     if (sources) InkDialog(
         onDismissRequest = { sources = false },
         title = { Text("地图来源") },
-        text = { Text("全球概览由 MapLibre 绘制。街区、路线和镜头均为自建示意数据，仅用于离线测试，不能用于导航。") },
+        text = { if (isLiveMap) LiveSources(status) else Text("全球概览由 MapLibre 绘制。街区、路线和镜头均为自建示意数据，仅用于离线测试，不能用于导航。") },
         confirmButton = { DialogAction("关闭", { sources = false }, Modifier.testTag("sample-source-close"), primary = true) },
     )
     if (privacy) InkDialog(
         onDismissRequest = { if (choice == null) decide(false) else privacy = false },
         title = { Text("大陆街道底图") },
         text = { BaiduConsentDetails(
-            "允许在这个独立测试包中演示街道切换吗？当前使用自建街道，不连接百度。真实底图会向百度发送浏览范围及必要的设备和网络信息，尚未启用。此选择只保存在测试包内，不授权算路或定位，可随时撤回。",
+            if (isLiveMap) STREET_QUESTION else "允许在这个独立测试包中演示街道切换吗？当前使用自建街道，不连接百度。此选择只保存在测试包内，不授权算路或定位，可随时撤回。",
         ) },
-        confirmButton = { DialogAction(if (choice == true) "保留同意" else "同意演示", { decide(true) },
+        confirmButton = { DialogAction(if (choice == true) "保留同意" else if (isLiveMap) "同意使用" else "同意演示", { decide(true) },
             Modifier.testTag("sample-agree"), primary = true) },
         dismissButton = { DialogAction(if (choice == true) "撤回" else "拒绝", { decide(false) },
             Modifier.testTag("sample-deny")) },
@@ -228,23 +250,24 @@ private fun SampleSearch(host: SampleController) {
         }
     }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (name in listOf("东亚", "田子坊", "下北泽", "沼津")) {
+        val labels = listOf("东亚", "田子坊", "下北泽", "沼津") + if (isLiveMap) SampleScene.cities.keys else emptySet()
+        for (name in labels) {
             AssistChip({ search(name) }, { Text(name) }, Modifier.testTag("sample-$name"))
         }
     }
     OutlinedTextField(query, { query = it; missing = false }, Modifier.fillMaxWidth().testTag("sample-query"),
         singleLine = true, isError = missing, label = { Text("本地搜索") },
-        placeholder = { Text("上海、东京、宇治、台北、香港、澳门") },
+        placeholder = { Text(if (isLiveMap) "北京、成都、东京或纬度,经度" else "上海、东京、宇治、台北、香港、澳门") },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { search(query) }),
         trailingIcon = { TextButton({ search(query) }, Modifier.testTag("sample-go")) { Text("前往") } })
-    if (missing) Text("样例里没有这个地点", color = LocalAppColors.current.warning)
+    if (missing) Text(if (isLiveMap) "未找到这个名称，可直接平移或输入纬度,经度" else "样例里没有这个地点", color = LocalAppColors.current.warning)
 }
 
 internal fun SampleStatus.label(): String {
     val engineName = when (engine) {
         Engine.GLOBAL -> "MapLibre"
-        Engine.MAINLAND -> "街道模拟"
+        Engine.MAINLAND -> if (isLiveMap) "百度地图" else "街道模拟"
         null -> "列表"
     }
     val state = when {

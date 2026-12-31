@@ -18,7 +18,7 @@ import org.junit.Test
 /** Exercises the same camera-command stream as the home card. All numbers and artwork are local. */
 class DiscoveryHandoffInstrumentedTest {
     @get:Rule val rule = createComposeRule()
-    private val controls = PageControls().apply { agree(true); switch(true) }
+    private val controls = PageControls(StudyMap).apply { agree(true); switch(true) }
     private var command by mutableStateOf<DiscoveryCameraCommand?>(null)
     private var dark by mutableStateOf(false)
     private var half by mutableStateOf(false)

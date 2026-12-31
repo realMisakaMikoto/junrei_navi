@@ -16,6 +16,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.data.network.baidu.BaiduPurposeConsent
 import cn.anitabi.navigator.security.AppAppearance
@@ -47,11 +49,20 @@ internal fun StudyPages(
     onExit: () -> Unit,
     initial: StudyPage = StudyPage.PREVIEW,
     testConsent: BaiduPurposeConsent? = null,
+    walkSource: (suspend () -> TourPlan)? = null,
     observe: (PageControls, Book) -> Unit = { _, _ -> },
 ) {
     val book = rememberStudyBook()
-    val controls = rememberSaveable(saver = PageControls.Saver) { PageControls() }
+    val switch = LocalLiveSwitch.current
+    val controls = rememberSaveable(saver = PageControls.saver(StudyMap)) {
+        PageControls(StudyMap).also { if (switch?.value == true) it.switch(true) }
+    }
     var page by rememberSaveable { mutableStateOf(initial) }
+    val scope = rememberCoroutineScope()
+    val walk = remember(controls, book) {
+        if (isLiveMap) TrialWalk(scope, controls, walkSource ?: { book.app.requestTrialWalk() }) else null
+    }
+    LifecycleResumeEffect(walk) { onPauseOrDispose { walk?.cancel() } }
     var step by rememberSaveable { mutableIntStateOf(0) }
     var heading by rememberSaveable { mutableStateOf(false) }
     var appearance by rememberSaveable { mutableStateOf(AppAppearance.SYSTEM) }
@@ -66,6 +77,7 @@ internal fun StudyPages(
         observe(controls, book)
     }
     fun decide(allow: Boolean) {
+        if (!allow) walk?.cancel()
         if (!allow) controls.agree(false)
         saveError = !consent.change(allow)
         controls.agree(consent.agreed.value)
@@ -73,6 +85,8 @@ internal fun StudyPages(
     }
     fun open(next: StudyPage) {
         if (next == page) return
+        walk?.cancel()
+        if (next != StudyPage.PREVIEW && next != StudyPage.FOLLOW) walk?.clear()
         while (book.active != null) book.back()
         page = next
         step = 0
@@ -83,7 +97,7 @@ internal fun StudyPages(
     AnitabiTheme(appearance) {
         val dark = LocalAppColors.current.isDark
         (LocalActivity.current as? ComponentActivity)?.SystemBars(dark)
-        val style = remember(dark) { localStreetStyle(dark) }
+        val style = remember(dark) { if (isLiveMap) null else localStreetStyle(dark) }
         CompositionLocalProvider(
             LocalPageControls provides controls, LocalRouteMapHost provides RoutePages,
             LocalDiscoveryMapHost provides DiscoveryPages, LocalMapStyleJson provides style, LocalBook provides book,
@@ -91,10 +105,13 @@ internal fun StudyPages(
             Surface(Modifier.fillMaxSize()) {
                 Column(Modifier.statusBarsPadding()) {
                     StudyBar(page, controls, ::open, exit, step, { step = (step + 1) % 7 }, heading, { heading = !heading }, book)
+                    if (page == StudyPage.PREVIEW && walk != null) WalkBar(walk, controls.status)
                     if (saveError) Text("隐私选择未保存，请重试", color = LocalAppColors.current.warning)
                     HorizontalDivider()
                     Box(Modifier.fillMaxWidth().weight(1f)) {
-                        val plan = remember(page.mode) { StudyData.plan(page.mode) }
+                        val example = remember(page.mode) { StudyData.plan(page.mode) }
+                        val plan = if (page == StudyPage.PREVIEW || page == StudyPage.FOLLOW) walk?.plan ?: example
+                            else example
                         val follow = { open(StudyPage.FOLLOW) }
                         val home = page == StudyPage.DAY || page == StudyPage.DISCOVERY
                         key(page) {
@@ -115,15 +132,15 @@ internal fun StudyPages(
             if (controls.sources) InkDialog(
                 onDismissRequest = { controls.sources = false },
                 title = { Text("地图来源") },
-                text = { Text("全球概览由 MapLibre 绘制。街道、线路、参考图和位置由本机生成，仅供离线验证。") },
+                text = { if (isLiveMap) LiveSources(controls.status) else Text("全球概览由 MapLibre 绘制。街道、线路、参考图和位置由本机生成，仅供离线验证。") },
                 confirmButton = { DialogAction("关闭", { controls.sources = false }, primary = true) },
             )
             if (controls.privacy) InkDialog(
                 onDismissRequest = { if (agreed == null) decide(false) else controls.privacy = false },
                 title = { Text("大陆街道底图") },
                 text = { BaiduConsentDetails(
-                    "允许用自建数据演示街道切换吗？这个独立包不能联网。真实百度底图会接收浏览范围及必要的设备和网络信息，尚未启用。此选择不授权算路或定位，可随时撤回。") },
-                confirmButton = { DialogAction(if (agreed == true) "保留同意" else "同意演示", { decide(true) },
+                    if (isLiveMap) STREET_QUESTION else "允许用自建数据演示街道切换吗？这个独立包不能联网。此选择不授权算路或定位，可随时撤回。") },
+                confirmButton = { DialogAction(if (agreed == true) "保留同意" else if (isLiveMap) "同意使用" else "同意演示", { decide(true) },
                     Modifier.testTag("page-agree"), primary = true) },
                 dismissButton = { DialogAction(if (agreed == true) "撤回" else "拒绝", { decide(false) },
                     Modifier.testTag("page-deny")) },
@@ -159,14 +176,21 @@ private fun StudyBar(
             val label = MaterialTheme.typography.labelSmall
             val height = with(LocalDensity.current) { label.lineHeight.toDp() * 2 } + 4.dp
             Text(status.label(), Modifier.height(height).testTag("page-status"), style = label, maxLines = 2)
-            Text(if (failed) "离线 · 点此重试" else "自建示意 · 离线", style = label, color = LocalAppColors.current.inkMuted)
+            if (isLiveMap) TrialAttribution(status) { controls.sources = true }
+            else Text(if (failed) "离线 · 点此重试" else "自建示意 · 离线", style = label, color = LocalAppColors.current.inkMuted)
         }
-        Switch(controls.master, controls::switch, Modifier.testTag("page-master"))
+        val switch = LocalLiveSwitch.current
+        Switch(controls.master, { on ->
+            controls.switch(on)
+            switch?.value = on
+        }, Modifier.testTag("page-master"))
         TextButton({ controls.options = true }, Modifier.testTag("page-options")) { Text("选项") }
     }
     if (page == StudyPage.DISCOVERY) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
-            for (name in listOf("田子坊", "下北泽", "沼津", "香港", "台北", "东亚")) {
+            val labels = listOf("田子坊", "下北泽", "沼津", "香港", "台北", "东亚") +
+                if (isLiveMap) SampleScene.cities.keys else emptySet()
+            for (name in labels) {
                 TextButton({
                     if (name == "东亚") book.discovery.fitAll()
                     else book.discovery.showAt(requireNotNull(SampleScene.find(name)).center)
@@ -187,10 +211,11 @@ private fun StudyOptions(controls: PageControls, dark: Boolean, theme: () -> Uni
     val close = { controls.options = false }
     InkDialog(
         onDismissRequest = close,
-        title = { Text("离线切换实验") },
+        title = { Text(if (isLiveMap) "大陆街道自动切换" else "离线切换实验") },
         text = {
             Column {
-                Text("顶部总开关默认关闭。仅模拟街道切换，倾斜与空白选点使用全球图。")
+                Text(if (isLiveMap) "启用后，大陆街区使用百度地图。倾斜、空白取点和未经验证的出行模式保持全球图。"
+                    else "顶部总开关默认关闭。仅模拟街道切换，倾斜与空白选点使用全球图。")
                 for ((scene, label) in sceneLabels) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(label, Modifier.weight(1f))
@@ -198,7 +223,7 @@ private fun StudyOptions(controls: PageControls, dark: Boolean, theme: () -> Uni
                             enabled = scene in controls.allowed)
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!isLiveMap) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("模拟街道超时", Modifier.weight(1f))
                     Switch(controls.slow, { controls.slow = it }, Modifier.testTag("page-slow"))
                 }

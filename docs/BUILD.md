@@ -48,7 +48,38 @@ v0.2.5 Release 还要求把经过许可、地图审核和双人复核的地区�
 
 生成的 APK 位于 `app\build\outputs\apk\debug\app-debug.apk`。
 
-### 独立的地图切换样例
+### v0.6.14 正式应用的大陆街道底图
+
+`app/src/basemapCore` 提供相机与策略，`src/streetMap` 提供地图宿主，`src/streetOnline` 提供权限、区域和请求检查，`src/streetPages` 接入实际页面。默认源码构建使用 `src/standardMap`，不含百度 Map 与 Util。独立试验样例和自建路线只进测试构建，正式应用的包名、签名、Android AK、区域数据和核准范围须逐项核实。
+
+只检查正式页面及缺少服务资格时的回退可运行以下命令，无需传入任何联网核准参数。
+
+```powershell
+.\gradlew.bat -PANITABI_STREET_MAPS=true :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+$analyzer = "$env:LOCALAPPDATA\Android\Sdk\cmdline-tools\latest\bin\apkanalyzer.bat"
+python -B .github/scripts/audit-baidu-sdk.py --variant streetDebug --require-16k --apk app/build/outputs/apk/debug/app-debug.apk --apkanalyzer $analyzer
+```
+
+发行维护者在明确核实正式应用服务范围、发行与用户资格、基础地图启用、境外请求被拒或强制零费用限制后，才可在本地受控签名流程中增加三个参数。
+
+```powershell
+$street = @('-PANITABI_STREET_MAPS=true','-PANITABI_STREET_REVIEW=mainland-v1','-PANITABI_STREET_BILLING=zero-charge-cap')
+.\gradlew.bat @street :app:lintRelease :app:minifyReleaseWithR8 -x :app:uploadCrashlyticsMappingFileRelease
+```
+
+服务端明确禁用境外底图时，最后一项也可写为 `overseas-blocked`。这些参数只声明已核实的条件，不会改变账号或自动同意。使用同组参数运行已核准的正式签名任务，最终 APK 审计使用 `--variant streetRelease --require-16k`。正式包只读 `ANITABI_BAIDU_API_KEY`，全球图沿用 Mapbox 公开令牌及离线优先策略。无核准的源码构建不能冒充联网正式版。
+
+用户可在「设置 → 隐私」撤回大陆街道底图。构建级关闭时移除三个 `ANITABI_STREET_*` 参数并以原签名、更高版本码构建，恢复单一全球地图，不改行程数据。百度路段在非百度图上仍隐藏线条。
+
+需按页面缩小开放范围时，可附加 `-PANITABI_STREET_SCENES=WALK_PREVIEW,WALK_FOLLOW,DISCOVERY`。场景还支持 `CYCLE`、`DRIVE`、`TRANSIT`。省略这一参数时包含全部六项。空白取点和倾斜相机始终不进入百度，百度来源路段使用正北平视跟随。
+
+### 独立的联网底图
+
+见[独立联网包实测和复现](BASEMAP_LIVE.md)。使用 `-PANITABI_BASEMAP_LIVE=true` 注册 `basemapLive`。仅在获得测试范围许可、绑定独立包 AK、验证私有区域文件且已限制境外计费后传入相应的审查参数。只传构建开关可验证无 AK 回退，不会自动同意任何用途。请勿向 CI 提供联网参数。
+
+联网与离线实验共用测试包名和本机调试签名，每次仅安装一个。普通构建不注册实验任务。联网包仅额外接入基础地图与坐标工具，不集成百度导航 SDK，不申请定位权限。手帳原有导航和公交换乘逻辑不变。百度路线只在百度底图绘制。实验包不能用作正式发布。
+
+### 独立的离线地图切换样例
 
 普通构建不注册实验变体。保留现有 JDK、SDK 和 Wrapper，单独传 Gradle 项目属性即可构建两个调试签名 APK。实验变体不使用 Firebase 项目，基础配置仍按上文准备。不需要地图令牌或正式签名。普通和实验的仪器构建分两次执行，避免混用 `testBuildType`。首次运行实验单测时，Robolectric 会从 Maven Central 下载 API 35 测试框架。APK 本身没有联网权限。
 
@@ -72,7 +103,7 @@ python .github/scripts/audit-baidu-sdk.py --variant basemap --apk app/build/outp
 .\gradlew.bat -PANITABI_BASEMAP_LAB=true '-PANITABI_BASEMAP_SCENES=WALK_PREVIEW,WALK_FOLLOW' :app:assembleBasemap
 ```
 
-实验 APK 无联网和定位权限，不打包正式算路区域数据，使用自建示意图。仅 `ANITABI_BAIDU_DEVICE_TEST_KEY` 用于将来核验独立包元数据，默认留空。它不会使联网生效，禁止沿用主包 AK。地图请求许可、真实缩放测量和费用边界缺一不可，当前没有实现可签发真实试验许可的入口。操作步骤、设备约定和结果见[地图实验记录](BASEMAP_STUDY.md)和[业务页回归记录](BASEMAP_PAGES.md)。不要用 `connectedAndroidTest` 在个人手机上部署。
+离线 `basemap` APK 无联网和定位权限，不打包正式算路区域数据或 AK，使用自建示意图。操作步骤、设备约定和结果见[地图实验记录](BASEMAP_STUDY.md)和[业务页回归记录](BASEMAP_PAGES.md)。不要用 `connectedAndroidTest` 在个人手机上部署。
 
 ### 无代理连接验证
 

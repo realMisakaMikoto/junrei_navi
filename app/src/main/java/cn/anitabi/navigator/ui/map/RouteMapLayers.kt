@@ -88,8 +88,8 @@ internal fun drawRoute(style: Style, content: RouteMapContent, colors: RouteColo
             addNumberProperty(PROPERTY_LEVEL, stop.level)
         }
     }
-    style.setFeatures(QUIET_SOURCE, drawing.quiet.map(RouteStroke::feature))
-    style.setFeatures(LINE_SOURCE, drawing.lines.map(RouteStroke::feature))
+    style.setFeatures(QUIET_SOURCE, drawing.quiet.mapNotNull(RouteStroke::feature))
+    style.setFeatures(LINE_SOURCE, drawing.lines.mapNotNull(RouteStroke::feature))
     style.setFeatures(STOP_SOURCE, stops)
 }
 
@@ -138,7 +138,7 @@ private fun Style.setFeatures(source: String, features: List<Feature>) {
     getSourceAs<GeoJsonSource>(source)?.setGeoJson(FeatureCollection.fromFeatures(features))
 }
 
-private fun RouteStroke.feature(): Feature =
+private fun RouteStroke.feature(): Feature? = if (requiresBaiduTiles) null else
     Feature.fromGeometry(LineString.fromLngLats(points.map { it.point() })).apply {
         addBooleanProperty(PROPERTY_WALK, dotted)
         addStringProperty(PROPERTY_PART, part.key)

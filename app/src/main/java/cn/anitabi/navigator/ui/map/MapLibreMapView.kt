@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -41,8 +43,6 @@ import cn.anitabi.navigator.ui.copy.MapCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.OutlineButton
-import cn.anitabi.navigator.ui.settings.MapSources
-import cn.anitabi.navigator.ui.settings.PlaceSources
 import cn.anitabi.navigator.ui.settings.SourcesDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -61,7 +61,7 @@ private const val LOG_TAG = "MapLibreMapView"
 internal const val ATTRIBUTION_TAG = "attrView"
 
 /**
- * The app's one base map: MapLibre drawing the app's own style over Mapbox vector tiles, in WGS-84
+ * The global map: MapLibre drawing the app's own style over Mapbox vector tiles, in WGS-84
  * everywhere. [onStyleLoaded] runs after every style load, including a theme change and a new Mapbox
  * token, because a new style drops every source, layer and image added at runtime.
  */
@@ -115,6 +115,7 @@ internal fun MapLibreMapView(
     // An empty map is a white sheet, and a map without a place to be shows the whole world. Both stay
     // hidden behind map-coloured paper; the map then fades in, so a screen change never flashes.
     var styleShown by remember(mapView) { mutableStateOf(false) }
+    var mapbox by remember(mapView) { mutableStateOf(false) }
     val mapAlpha by animateFloatAsState(if (styleShown && isPlaced) 1f else 0f, Motion.screen(), label = "map")
 
     Box(
@@ -123,9 +124,17 @@ internal fun MapLibreMapView(
             .onSizeChanged { size -> currentOnSize.value(size.width, size.height) },
     ) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = mapAlpha })
+        if (styleShown && isPlaced && mapbox) {
+            MapCredits(true, onOpen = { sources.isOpen = true },
+                modifier = Modifier.align(Alignment.BottomStart).padding(messagePadding))
+        }
     }
 
-    if (sources.isOpen) SourcesDialog(MapCopy.SOURCES, MapSources + PlaceSources, onClose = { sources.isOpen = false })
+    if (sources.isOpen) {
+        val camera = if (mapbox) map?.cameraPosition else null
+        val point = camera?.target?.let { cn.anitabi.navigator.core.model.GeoPoint(it.latitude, it.longitude) }
+        SourcesDialog(MapCopy.SOURCES, mapSourceLinks(point, camera?.zoom)) { sources.isOpen = false }
+    }
     // A map without a style has no tiles to give back.
     if (styleShown) ReleaseMapMemory(mapView)
     val labels = remember(mapView) { arrayOfNulls<StreetNames>(1) }
@@ -180,10 +189,14 @@ internal fun MapLibreMapView(
         tokens.combine(context.offlineLibrary.revision) { token, _ -> token }.collect { token ->
             val requested = ++styleVersion
             runCatching {
+                val usesMapbox = localStyle == null && (token != null ||
+                    cn.anitabi.navigator.BuildConfig.MAPBOX_PUBLIC_TOKEN.isNotBlank()) && !context.offlineLibrary.hasMaps()
                 ready.setStyle(Style.Builder().fromJson(localStyle ?: MapLibreRuntime.styleJson(context, darkTheme, token))) { style ->
                     if (!isActive || requested != styleVersion) return@setStyle
                     trace.mark(DiscoveryLoadPhase.BASEMAP_RENDER_OBSERVED)
                     styleShown = true
+                    mapbox = usesMapbox
+                    ready.uiSettings.setAttributionEnabled(!usesMapbox)
                     labels[0]?.release()
                     labels[0] = if (style.getLayer("road-names") != null) {
                         StreetNames(mapView, ready, darkTheme).also { it.blocked = covered.value }

@@ -69,6 +69,17 @@ internal object StudyData : DiscoverySource, DiscoveryCache, CurrentLocationProv
 
     /** Only the user's explicit advance control moves the synthetic journey. */
     fun guidance(plan: TourPlan, step: Int): NavigationRuntimeState {
+        if (plan.legs.size == 1) {
+            val leg = plan.legs.single()
+            val line = RouteLine(leg.geometry)
+            val distance = line.lengthMeters * step.coerceIn(0, 6) / 7.0
+            val at = requireNotNull(line.pointAt(distance))
+            val progress = NavigationProgress(plan.id, legIndex = 0, state = NavigationState.NAVIGATING,
+                completedPointIds = setOf(plan.orderedPoints.first().id))
+            val left = line.lengthMeters - distance
+            return NavigationRuntimeState(plan, progress, at, "模拟步行", left, currentTargetDistanceMeters = left,
+                isRunning = true, routePosition = line.firstPassage(at, distance))
+        }
         val index = if (step < 3) 0 else if (step < 5) 2 else 3
         val leg = plan.legs[index]
         val at = leg.geometry[when (index) { 0 -> step + 1; 2 -> step - 3; else -> step - 5 }.coerceIn(leg.geometry.indices)]

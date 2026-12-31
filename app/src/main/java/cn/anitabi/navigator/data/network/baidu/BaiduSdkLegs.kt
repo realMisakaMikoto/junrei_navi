@@ -36,7 +36,12 @@ private fun LatLng.wgs84(): GeoPoint = Bd09.toWgs84(GeoPoint(latitude, longitude
 private val tags = Regex("<[^>]*>")
 private fun String?.label(): String? = this?.replace(tags, "")?.replace("&nbsp;", " ")?.trim()?.takeIf { it.isNotEmpty() }
 
-internal fun SearchResult.leg(query: BaiduQuery, status: ((String) -> Unit)? = null): BackendRouteLeg {
+/** Installed by a single instrumented request only. No second query or global response cache. */
+internal typealias WalkingReview = (WalkingRouteLine, List<BaiduPart>, BackendRouteLeg) -> Unit
+
+internal fun SearchResult.leg(
+    query: BaiduQuery, status: ((String) -> Unit)? = null, review: WalkingReview? = null,
+): BackendRouteLeg {
     val lines = when (this) {
         is WalkingRouteResult -> routeLines
         is DrivingRouteResult -> routeLines
@@ -49,7 +54,7 @@ internal fun SearchResult.leg(query: BaiduQuery, status: ((String) -> Unit)? = n
     for (line in lines) {
         // Never combine disconnected fragments of different alternatives.
         try {
-            return line.leg(query, sameCity, status)
+            return line.leg(query, sameCity, status, review)
         } catch (invalid: IllegalArgumentException) {
             val at = invalid.stackTrace.firstOrNull { it.fileName == "BaiduSdkLegs.kt" }
             status?.invoke("invalidLine=" + at?.lineNumber)
@@ -78,7 +83,9 @@ internal fun <T> transitSteps(groups: List<List<T>>, sameCity: Boolean?): List<T
     }
 }
 
-private fun RouteLine<*>.leg(query: BaiduQuery, sameCity: Boolean?, status: ((String) -> Unit)?): BackendRouteLeg {
+private fun RouteLine<*>.leg(
+    query: BaiduQuery, sameCity: Boolean?, status: ((String) -> Unit)?, review: WalkingReview?,
+): BackendRouteLeg {
     val steps = if (this is MassTransitRouteLine) {
         val parts = transitSteps(newSteps.orEmpty(), sameCity).ifEmpty { allStep.orEmpty() }
         var earliest = query.departureTime?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() }
@@ -102,7 +109,9 @@ private fun RouteLine<*>.leg(query: BaiduQuery, sameCity: Boolean?, status: ((St
             status("sparse=" + it.mode + " metres=" + it.metres + " seconds=" + it.seconds + " points=" + it.path.size)
         }
     }
-    return sdkLeg(distance, duration, steps)
+    val result = sdkLeg(distance, duration, steps)
+    if (this is WalkingRouteLine) review?.invoke(this, steps, result)
+    return result
 }
 
 internal data class BaiduPart(

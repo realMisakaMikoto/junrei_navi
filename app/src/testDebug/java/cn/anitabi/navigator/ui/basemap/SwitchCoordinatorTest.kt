@@ -64,6 +64,57 @@ class SwitchCoordinatorTest {
     private fun overview() { page.submit(next(10f)); finish() }
     private fun street() { page.submit(next()); advance(200); finish() }
 
+    @Test fun anUnmovedTapDoesNotReapplyCameraOrWaitForNewTilesAndRevocationCancelsIt() {
+        street()
+        val started = requireNotNull(page.active)
+        val commands = host.commands.size
+        assertTrue(page.press(started))
+        assertFalse(page.selectable)
+        advance(300)
+        assertTrue(page.lift(started))
+        assertTrue(page.selectable)
+        assertEquals(commands, host.commands.size)
+        assertFalse(page.lift(started))
+        assertTrue(page.press(started))
+        page.interrupt()
+        page.submit(next(access = grants.copy(consent = false)))
+        assertFalse(page.lift(started))
+        assertFalse(started.view in host.live)
+    }
+
+    @Test fun openingGlobalSurvivesACardMeasurementButNeverAcceptsTheEarlierFrame() {
+        page.submit(next(9f))
+        val original = requireNotNull(page.candidate)
+        val intent = page.interrupt()
+        page.rendered(original, ok)
+        page.tick()
+        assertNull(host.input)
+        page.submit(next(10f, layout = 2), intent)
+        assertSame(original.view, page.candidate?.view)
+        assertNotEquals(original, page.candidate)
+        page.rendered(original, ok)
+        page.tick()
+        assertFalse(page.selectable)
+        finish()
+        assertEquals(1, host.mounts.size)
+        assertEquals(2, host.commands.size)
+        page.close()
+        assertEquals(1, host.releases.size)
+    }
+
+    @Test fun unplacedGlobalIsReleasedOnPermissionChangeOrBackground() {
+        page.submit(next(9f))
+        page.interrupt()
+        page.submit(next(9f, access = grants.copy(globalAllowed = false)))
+        assertTrue(host.live.isEmpty())
+        page.submit(next(9f))
+        page.interrupt()
+        page.background()
+        assertTrue(host.live.isEmpty())
+        page.close()
+        assertEquals(host.mounts.size, host.releases.size)
+    }
+
     @Test fun aRecreatedStreetHostCanScheduleTheRemainderAfterAnEarlyTimer() {
         page.submit(next())
         advance(199)
@@ -233,6 +284,27 @@ class SwitchCoordinatorTest {
         page.submit(next(access = grants.copy(requestsBounded = false, globalAllowed = false)))
         assertTrue(host.live.isEmpty())
         assertNull(page.active)
+    }
+
+    @Test fun fallbackKeepsFailureVisibleAndUserRetryCanReturnToNative() {
+        val sequential = grants.copy(concurrentViewsAllowed = false)
+        page.submit(next(access = sequential))
+        advance(200)
+        val failed = requireNotNull(page.candidate)
+        advance(3000)
+        assertEquals(Engine.GLOBAL, page.candidate?.view?.engine)
+        finish()
+        assertEquals(Reason.TIMEOUT, page.reason)
+        page.rendered(failed, ok)
+        page.submit(next(access = sequential))
+        advance(200)
+        assertEquals(Reason.TIMEOUT, page.reason)
+        assertEquals(Engine.GLOBAL, page.active?.view?.engine)
+        assertNull(page.candidate)
+        page.retry()
+        finish()
+        assertEquals(Engine.MAINLAND, page.active?.view?.engine)
+        assertEquals(Reason.STREET, page.reason)
     }
 
     @Test fun sequentialMountAndLossOfEligibilityDuringLoadNeverKeepTwoViewsOrRetryAnIneligibleSource() {

@@ -158,6 +158,39 @@ class LocationCheckScreenTest {
         composeRule.runOnIdle { assertEquals(1, left) }
     }
 
+    @Test fun streetsCanBeDeclinedEnabledAndRevokedWithoutChangingLocationOrRouting() {
+        val controller = TelemetryConsentController(SilentConsentStore(), SilentTelemetryRuntime())
+        var enabled by mutableStateOf(false)
+        val decisions = mutableListOf<Boolean>()
+        composeRule.setContent {
+            AnitabiTheme {
+                SettingsScreen(
+                    onBack = {}, telemetryConsentController = controller,
+                    baiduStreetEnabled = enabled,
+                    onBaiduStreetChange = { value -> decisions += value; enabled = value; true },
+                    baiduRouteEnabled = true, onBaiduRouteChange = { error("unrelated route consent") },
+                    baiduLocationEnabled = false, onBaiduLocationChange = { error("unrelated location consent") },
+                )
+            }
+        }
+        val title = "大陆街道自动切换到百度地图"
+        fun toggle() {
+            composeRule.onNodeWithTag(TestTags.SETTINGS_CONTENT).performScrollToNode(hasText(title))
+            composeRule.letButtonsSettle()
+            composeRule.onNodeWithText(title).performClick()
+            composeRule.letButtonsSettle()
+        }
+        toggle()
+        composeRule.onNodeWithTag("baidu-street-consent").assertIsDisplayed()
+        composeRule.onNodeWithText("不用").performClick()
+        composeRule.runOnIdle { assertEquals(emptyList<Boolean>(), decisions) }
+        toggle()
+        composeRule.onNodeWithText("同意使用").performClick()
+        composeRule.runOnIdle { assertEquals(listOf(true), decisions) }
+        toggle()
+        composeRule.runOnIdle { assertEquals(listOf(true, false), decisions) }
+    }
+
     @Test
     fun settingsRowOpensTheCheckOnTheDevicesOwnProvidersAndBackReturns() {
         val controller = TelemetryConsentController(SilentConsentStore(), SilentTelemetryRuntime())

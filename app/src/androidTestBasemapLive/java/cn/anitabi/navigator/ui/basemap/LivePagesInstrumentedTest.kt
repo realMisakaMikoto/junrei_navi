@@ -1,0 +1,337 @@
+package cn.anitabi.navigator.ui.basemap
+
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import cn.anitabi.navigator.BuildConfig
+import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.copy.RouteMapCopy
+import cn.anitabi.navigator.ui.copy.ImageCopy
+import cn.anitabi.navigator.ui.design.SECOND_TAP_MILLIS
+import cn.anitabi.navigator.ui.discovery.map.NativeTouch
+import cn.anitabi.navigator.ui.journal.Book
+import cn.anitabi.navigator.ui.journal.Page
+import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+
+/** Public controls and in-memory artwork only. Native tiles require a separate map-purpose opt-in. */
+class LivePagesInstrumentedTest {
+    @get:Rule val rule = createComposeRule()
+    private lateinit var controls: PageControls
+    private lateinit var book: Book
+    private val host get() = requireNotNull(controls.current)
+    private val discovery get() = book.discovery.state.value
+
+    private fun open(initial: StudyPage, search: (suspend () -> TourPlan)? = null) {
+        val requested = InstrumentationRegistry.getArguments().getString("liveMap")
+        val fallback = requested == "global-only" && initial == StudyPage.TRANSIT &&
+            !BuildConfig.TRIAL_SCOPE && !BuildConfig.BAIDU_API_KEY_CONFIGURED
+        assumeTrue(requested == "reviewed" || fallback)
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as BasemapApplication
+        check(app.packageName == "cn.anitabi.navigator.baidutest" && isLiveMap)
+        if (!fallback) check(app.container.baiduStreetConsent.agreed.value == true)
+        check(!cn.anitabi.navigator.navigation.AndroidLocationProvider.hasFineLocationPermission(app))
+        rule.setContent {
+            val activity = requireNotNull(LocalActivity.current)
+            DisposableEffect(activity) {
+                activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                onDispose { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            }
+            AnitabiTheme {
+                StudyPages(onExit = {}, initial = initial, walkSource = search) { params, journal ->
+                    controls = params
+                    book = journal
+                }
+            }
+        }
+        ready(Engine.GLOBAL)
+        click("page-master")
+    }
+
+    private fun click(tag: String) {
+        val node = rule.onNodeWithTag(tag)
+        rule.waitUntil(timeoutMillis = 5_000) { runCatching { node.fetchSemanticsNode() }.isSuccess }
+        rule.mainClock.advanceTimeBy(SECOND_TAP_MILLIS + 100)
+        node.performClick()
+    }
+
+    private fun ready(engine: Engine) {
+        try {
+            rule.waitUntil(timeoutMillis = 15_000) {
+                rule.runOnUiThread {
+                    ::controls.isInitialized && controls.current?.status?.let {
+                        it.engine == engine && it.ready && !it.loading
+                    } == true
+                }
+            }
+            rule.runOnIdle {
+                assertEquals(engine == Engine.MAINLAND, host.deck.nativeStreet)
+                assertTrue(host.lastAlignment?.acceptable == true)
+                assertEquals(1, host.deck.count)
+                if (engine == Engine.MAINLAND) assertFalse(host.status.copyright.isNullOrBlank())
+            }
+        } finally {
+            if (::controls.isInitialized) rule.runOnUiThread {
+                val h = controls.current ?: return@runOnUiThread
+                val stat = h.status
+                val f = h.deck.nativeFrames
+                val line = "LIVE stage=${h.scene} engine=${stat.engine} reason=${stat.reason} ready=${stat.ready}" +
+                    " ms=${stat.elapsed} auth=${stat.auth} views=${h.deck.mounted}/${h.deck.released}" +
+                    " loaded=${f.loaded} tile=${f.tile} render=${f.rendered} draw=${f.drawn} match=${f.matched}" +
+                    " correction=${f.corrected} anchorDp=${f.lastAlignment?.anchorDp} scale=${f.lastAlignment?.scaleError}"
+                InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply {
+                    putString("stream", "\n$line\n")
+                })
+            }
+        }
+    }
+
+    private fun atStop(): Offset = rule.runOnIdle {
+        check(host.deck.hasWindowFocus())
+        val origin = IntArray(2).also(host.deck::getLocationOnScreen)
+        val point = requireNotNull(host.deck.projected(SampleScene.stop.coordinate))
+        check(requireNotNull(host.currentCamera).layout.content.contains(point))
+        Offset(origin[0] + point.x, origin[1] + point.y)
+    }
+
+    private fun checkLine(visible: Boolean) {
+        rule.waitUntil(timeoutMillis = 6_000) {
+            rule.runOnUiThread { (host.overlay as? RoutePageOverlay)?.let { (it.baiduLinesDrawn > 0) == visible } == true }
+        }
+        if (visible) rule.onNodeWithText(RouteMapCopy.BAIDU_TILES_REQUIRED).assertDoesNotExist()
+        else rule.onNodeWithText(RouteMapCopy.BAIDU_TILES_REQUIRED).assertExists()
+    }
+
+    @Test fun restrictedFixtureOnlyDrawsOnCommittedNativeTiles() {
+        var requests = 0
+        // Exercise the same source controls without borrowing the device owner's search consent.
+        open(StudyPage.PREVIEW) {
+            requests++
+            val sample = StudyData.plan()
+            sample.copy(legs = sample.legs.map { it.copy(provider = MapProvider.BAIDU) },
+                mapProvider = MapProvider.BAIDU)
+        }
+        ready(Engine.MAINLAND)
+        click("walk-request")
+        click("walk-dismiss")
+        rule.runOnIdle { assertEquals(0, requests) }
+        click("walk-request")
+        click("walk-confirm")
+        checkLine(true)
+        rule.runOnIdle { host.zoom(-8f) }
+        ready(Engine.GLOBAL)
+        checkLine(false)
+        rule.runOnIdle { host.zoom(8f) }
+        ready(Engine.MAINLAND)
+        checkLine(true)
+        click("page-master")
+        ready(Engine.GLOBAL)
+        checkLine(false)
+        click("page-master")
+        ready(Engine.MAINLAND)
+        checkLine(true)
+        val preview = rule.runOnIdle { host }
+        click("page-menu")
+        click("page-FOLLOW")
+        rule.waitUntil(timeoutMillis = 6_000) { rule.runOnUiThread { controls.current != null && host !== preview } }
+        ready(Engine.MAINLAND)
+        click("page-next")
+        checkLine(true)
+        click("page-master")
+        ready(Engine.GLOBAL)
+        checkLine(false)
+        rule.onNodeWithTag("page-step").assertTextContains("2 / 7", substring = true)
+        rule.runOnIdle {
+            assertEquals(1, requests)
+            assertNull(book.app.baiduRouteConsent.agreed.value)
+        }
+    }
+
+    /** Separate opt-in. Never inferred from the liveMap argument, camera motion or a CI task. */
+    @Test fun oneAuthorizedSdkWalkStaysOnNativeTiles() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("walkPurpose") == "one-approved-walk")
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as BasemapApplication
+        var requests = 0
+        open(StudyPage.PREVIEW) {
+            check(++requests == 1)
+            compareAuthorizedWalk(app, host.deck)
+        }
+        ready(Engine.MAINLAND)
+        click("walk-request")
+        click("walk-confirm")
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("百度步行 · 仅本次").fetchSemanticsNodes().isNotEmpty()
+        }
+        ready(Engine.MAINLAND)
+        checkLine(true)
+        rule.runOnIdle { assertEquals(false, book.app.baiduRouteConsent.agreed.value) }
+        click("page-master")
+        ready(Engine.GLOBAL)
+        checkLine(false)
+        click("page-master")
+        ready(Engine.MAINLAND)
+        checkLine(true)
+        click("walk-clear")
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.runOnUiThread { (host.overlay as RoutePageOverlay).baiduLinesDrawn == 0 }
+        }
+        assertEquals(1, requests)
+    }
+
+    @Test fun transitUsesTheAppTimelineAcrossWalkingRidingAndTransfer() {
+        open(StudyPage.TRANSIT)
+        ready(Engine.GLOBAL)
+        val initial = rule.runOnIdle { host }
+        repeat(3) { click("page-next") }
+        ready(Engine.GLOBAL)
+        rule.onNodeWithTag("page-step").assertTextContains("4 / 7", substring = true)
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText("示例 1 号线", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        click("page-master")
+        ready(Engine.GLOBAL)
+        rule.onNodeWithTag("page-step").assertTextContains("4 / 7", substring = true)
+        repeat(2) { click("page-next") }
+        ready(Engine.GLOBAL)
+        rule.onNodeWithTag("page-step").assertTextContains("6 / 7", substring = true)
+        rule.runOnIdle {
+            assertSame(initial, host)
+            assertEquals(Scene.TRANSIT, host.scene)
+            assertNull(book.app.baiduRouteConsent.agreed.value)
+            assertEquals(0, host.deck.streetMounts)
+        }
+    }
+
+    @Test fun previewAndSavedTripKeepThePageAndCamera() {
+        open(StudyPage.PREVIEW)
+        ready(Engine.MAINLAND)
+        val start = rule.runOnIdle { host.position.center }
+        val point = atStop()
+        val dx = rule.runOnIdle { Offset(host.deck.width * .16f, 0f) }
+        NativeTouch.drag(point + dx, point - dx)
+        ready(Engine.MAINLAND)
+        val moved = rule.runOnIdle { host.position }
+        assertTrue(start != moved.center)
+        click("page-master")
+        ready(Engine.GLOBAL)
+        rule.runOnIdle { assertTrue(moved == host.position) }
+        click("page-master")
+        ready(Engine.MAINLAND)
+        rule.runOnIdle { assertTrue(moved == host.position) }
+        val preview = rule.runOnIdle { host }
+        click("page-menu")
+        click("page-SAVED")
+        // The old preview is still ready while Compose is closing its dropdown. Wait for the
+        // actual saved-journey host and verify disposal before accepting any new frame.
+        rule.waitUntil(timeoutMillis = 6_000) {
+            rule.runOnUiThread { controls.current != null && host !== preview && preview.deck.count == 0 }
+        }
+        rule.runOnIdle { assertEquals(preview.deck.mounted, preview.deck.released) }
+        ready(Engine.MAINLAND)
+        val owner = rule.runOnIdle { host }
+        rule.runOnIdle { controls.toggle(Scene.WALK_PREVIEW) }
+        ready(Engine.GLOBAL)
+        rule.runOnIdle { assertSame(owner, host) }
+    }
+
+    @Test fun pageThemeReplacesOnlyTheOwnedSurfaceAndRestoresCamera() {
+        open(StudyPage.PREVIEW)
+        ready(Engine.MAINLAND)
+        val first = rule.runOnIdle { host }
+        val start = rule.runOnIdle { first.position }
+        click("page-options")
+        click("page-theme")
+        rule.waitUntil(timeoutMillis = 6_000) {
+            rule.runOnUiThread { controls.current != null && host !== first && first.deck.count == 0 }
+        }
+        ready(Engine.MAINLAND)
+        rule.runOnIdle {
+            assertTrue(first.deck.owner == null)
+            assertEquals(first.deck.mounted, first.deck.released)
+            assertTrue(kotlin.math.abs(start.center.latitude - host.position.center.latitude) < 1e-5)
+            assertTrue(kotlin.math.abs(start.center.longitude - host.position.center.longitude) < 1e-5)
+            assertEquals(1, host.deck.count)
+        }
+    }
+
+    @Test fun dayOverlapRemainsOpenOnReturnToGlobal() {
+        open(StudyPage.DAY)
+        ready(Engine.MAINLAND)
+        val owner = rule.runOnIdle { host }
+        NativeTouch.jitteredTap(atStop())
+        rule.waitUntil(timeoutMillis = 5_000) { rule.runOnUiThread { book.active is Page.Overlap } }
+        rule.runOnIdle {
+            val overlap = book.active as Page.Overlap
+            assertEquals(StudyData.points.slice(1..2).map { it.id }, overlap.scenes.map { it.id })
+            controls.switch(false)
+        }
+        ready(Engine.GLOBAL)
+        rule.runOnIdle { assertSame(owner, host); assertTrue(book.active is Page.Overlap) }
+    }
+
+    @Test fun walkingOverviewAndGalleryRetainStepAndPhoto() {
+        open(StudyPage.FOLLOW)
+        ready(Engine.MAINLAND)
+        click(TestTags.NAVIGATION_OVERVIEW)
+        ready(Engine.MAINLAND)
+        click(TestTags.NAVIGATION_RECENTER)
+        ready(Engine.MAINLAND)
+        repeat(2) { click("page-next") }
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.runOnUiThread { host.position.center == SampleScene.stop.coordinate && host.status.ready }
+        }
+        NativeTouch.jitteredTap(atStop())
+        click("scene_reference")
+        rule.onNodeWithContentDescription("下一张").performClick()
+        rule.onNodeWithContentDescription(ImageCopy.CLOSE_VIEWER).performClick()
+        rule.waitUntil(timeoutMillis = 5_000) { rule.runOnUiThread { host.deck.hasWindowFocus() } }
+        click("page-master")
+        ready(Engine.GLOBAL)
+        rule.onNodeWithText("第 3 站 · 田子坊 · 北窗").assertIsDisplayed()
+        rule.onNodeWithTag("page-step").assertTextContains("3 / 7", substring = true)
+        rule.onNodeWithContentDescription("返回导航").performClick()
+        click("page-master")
+        ready(Engine.MAINLAND)
+        rule.onNodeWithTag("page-step").assertTextContains("3 / 7", substring = true)
+    }
+
+    @Test fun discoveryHoldsSelectionAndRejectsPreviousViewportAfterJapanSearch() {
+        open(StudyPage.DISCOVERY)
+        click("go-田子坊")
+        ready(Engine.MAINLAND)
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.runOnUiThread { discovery.visibleIds.containsAll(StudyData.points.slice(1..2).map { it.id }) }
+        }
+        val ids = rule.runOnIdle {
+            assertTrue(book.discovery.selectViewport(book.search::addSelections))
+            book.discovery.setPinned(listOf(StudyData.work.subjectId), true)
+            book.search.state.value.selectedPointIds
+        }
+        assertTrue(ids.isNotEmpty())
+        rule.waitUntil(timeoutMillis = 8_000) { rule.runOnUiThread { discovery.canSelectViewport } }
+        val prior = rule.runOnIdle { requireNotNull(discovery.viewportSnapshot) }
+        val page = rule.runOnIdle { host }
+        val before = rule.runOnIdle { host.deck.nativeFrames.issued }
+        click("go-下北泽")
+        rule.waitUntil(timeoutMillis = 12_000) {
+            rule.runOnUiThread { discovery.cameraCommand == null && host.position.center == SampleScene.find("下北泽")?.center }
+        }
+        ready(Engine.GLOBAL)
+        rule.runOnIdle {
+            assertSame(page, host)
+            assertFalse(book.discovery.viewportCalculated(prior.token, prior.visibleIds))
+            assertEquals(ids, book.search.state.value.selectedPointIds)
+            assertTrue(StudyData.work.subjectId in discovery.pinnedSubjectIds)
+            assertEquals(before, host.deck.nativeFrames.issued)
+        }
+    }
+}

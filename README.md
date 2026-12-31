@@ -4,27 +4,29 @@
 
 搜动画，挑巡礼点，生成步行、骑行、驾车或公交行程，并在应用里一路导航过去。可以同时选多部作品的点位。
 
-> [v0.6.13 更新说明](docs/RELEASE_NOTES_v0.6.13.md) · [百度地图接入与验收记录](docs/BAIDU_SDK_MIGRATION.md)
+> [v0.6.14 更新说明](docs/RELEASE_NOTES_v0.6.14.md) · [百度地图接入与验收记录](docs/BAIDU_SDK_MIGRATION.md)
 
 ## 下载
 
-- [v0.6.13](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.6.13)（当前版本）[直接下载 APK](https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.13.apk) · [应用截图和使用说明](https://afunnypersonlol0.site/junrei_navi/)。
+- [v0.6.14](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.6.14)（当前版本）[直接下载 APK](https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.14.apk) · [应用截图和使用说明](https://afunnypersonlol0.site/junrei_navi/)。
 - [历史版本](https://github.com/realMisakaMikoto/junrei_navi/releases)
 - 支持 Android 8.0（API 26）及以上，需要 OpenGL ES 3.0。
 
-升级到 `0.6.13 (45)` 时，建议先保存完整的私人备份，再下载 `anitabi-v0.6.13.apk` 直接覆盖安装。请勿先卸载或清除数据。正式版签名不变，旧行程保留地点、顺序和进度，继续行程时会重新规划路线。独立测试版和正式版的数据分开保存。
+升级到 `0.6.14 (46)` 时，建议先保存完整的私人备份，再下载 `anitabi-v0.6.14.apk` 直接覆盖安装。请勿先卸载或清除数据。正式版签名不变，旧行程保留地点、顺序和进度，继续行程时会重新规划路线。独立测试版和正式版的数据分开保存。
 
 v0.4.2 至 v0.6.8 会在打开时从 GitHub 检查更新。若一直停在 0% 或下载很慢，可以到[官网](https://afunnypersonlol0.site/junrei_navi/)下载最新版，打开 APK 后选择“更新”。请保留原应用和数据。v0.4.1 及更早版本也可用这种方式升级。
 
 从 v0.6.9 起，应用同时向 GitHub 和官网检查更新。首次优先从 GitHub 下载，连续 5 秒没有收到数据或 10 秒内平均速度不足 300 KB/s 时，自动切换一次并尝试续传。下次优先使用上次通过校验的线路。
 
-版本说明见 [v0.6.13](docs/RELEASE_NOTES_v0.6.13.md)、[v0.6.12](docs/RELEASE_NOTES_v0.6.12.md)、[v0.6.11](docs/RELEASE_NOTES_v0.6.11.md)、[v0.6.10](docs/RELEASE_NOTES_v0.6.10.md)、[v0.6.9](docs/RELEASE_NOTES_v0.6.9.md)、[v0.6.8](docs/RELEASE_NOTES_v0.6.8.md)、[v0.6.6](docs/RELEASE_NOTES_v0.6.6.md)、[v0.6.5](docs/RELEASE_NOTES_v0.6.5.md)、[v0.6.4](docs/RELEASE_NOTES_v0.6.4.md)、[v0.6.3](docs/RELEASE_NOTES_v0.6.3.md)、[v0.6.2](docs/RELEASE_NOTES_v0.6.2.md)、[v0.6.1](docs/RELEASE_NOTES_v0.6.1.md)、[v0.6.0](docs/RELEASE_NOTES_v0.6.0.md)、[v0.5.10](docs/RELEASE_NOTES_v0.5.10.md)、[v0.5.9](docs/RELEASE_NOTES_v0.5.9.md)、[v0.5.8](docs/RELEASE_NOTES_v0.5.8.md)、[v0.5.7](docs/RELEASE_NOTES_v0.5.7.md)、[v0.5.6](docs/RELEASE_NOTES_v0.5.6.md)、[v0.5.5](docs/RELEASE_NOTES_v0.5.5.md)、[v0.5.4](docs/RELEASE_NOTES_v0.5.4.md)、[v0.5.3](docs/RELEASE_NOTES_v0.5.3.md)、[v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
+版本说明见 [v0.6.14](docs/RELEASE_NOTES_v0.6.14.md)、[v0.6.13](docs/RELEASE_NOTES_v0.6.13.md)、[v0.6.12](docs/RELEASE_NOTES_v0.6.12.md)、[v0.6.11](docs/RELEASE_NOTES_v0.6.11.md)、[v0.6.10](docs/RELEASE_NOTES_v0.6.10.md)、[v0.6.9](docs/RELEASE_NOTES_v0.6.9.md)、[v0.6.8](docs/RELEASE_NOTES_v0.6.8.md)、[v0.6.6](docs/RELEASE_NOTES_v0.6.6.md)、[v0.6.5](docs/RELEASE_NOTES_v0.6.5.md)、[v0.6.4](docs/RELEASE_NOTES_v0.6.4.md)、[v0.6.3](docs/RELEASE_NOTES_v0.6.3.md)、[v0.6.2](docs/RELEASE_NOTES_v0.6.2.md)、[v0.6.1](docs/RELEASE_NOTES_v0.6.1.md)、[v0.6.0](docs/RELEASE_NOTES_v0.6.0.md)、[v0.5.10](docs/RELEASE_NOTES_v0.5.10.md)、[v0.5.9](docs/RELEASE_NOTES_v0.5.9.md)、[v0.5.8](docs/RELEASE_NOTES_v0.5.8.md)、[v0.5.7](docs/RELEASE_NOTES_v0.5.7.md)、[v0.5.6](docs/RELEASE_NOTES_v0.5.6.md)、[v0.5.5](docs/RELEASE_NOTES_v0.5.5.md)、[v0.5.4](docs/RELEASE_NOTES_v0.5.4.md)、[v0.5.3](docs/RELEASE_NOTES_v0.5.3.md)、[v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
 
 ## 地图和导航
 
-> 以下说明适用于 v0.6.13。旧版本请参阅[对应版本的说明](https://github.com/realMisakaMikoto/junrei_navi/releases)。
+> 以下说明适用于 v0.6.14。旧版本请参阅[对应版本的说明](https://github.com/realMisakaMikoto/junrei_navi/releases)。
 
-地图用开源的 MapLibre 渲染，坐标统一为 WGS-84。通常使用 Mapbox 矢量瓦片（`mapbox-streets-v8`，边界按中国视角）。准备离线地图后使用 OpenFreeMap 街道底图。
+首页、规划、已保存行程、日程和导航会自动切换底图。放大到中国大陆街区并松手，首次单独同意后可看到百度地图。缩小看全程、查看港澳台或境外时回到由 MapLibre 渲染的全球图，通常使用 Mapbox 矢量瓦片。已下载的 OpenFreeMap 离线街区优先。浏览地图无需授予定位权限。
+
+在「设置 → 隐私 → 大陆街道自动切换到百度地图」可重新开启或撤回。百度路线只在百度图上画线。在全球图、离线图、边界附近或未授权时，保留站点、路线说明和导航进度。百度路段跟随采用正北平视，方向箭头仍显示朝向。公交换乘和各出行方式继续使用手帳自己的导航。详见[切换条件和实测记录](docs/BASEMAP_LIVE.md)。
 
 | 行程地区 | 驾车、骑行、步行 | 公交 |
 | --- | --- | --- |

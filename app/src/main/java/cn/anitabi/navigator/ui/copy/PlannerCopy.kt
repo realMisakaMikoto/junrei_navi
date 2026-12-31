@@ -91,6 +91,7 @@ object PreviewCopy {
 }
 
 object RouteMapCopy {
+    const val BAIDU_TILES_REQUIRED = "百度路线仅在百度地图上显示"
     const val UNAVAILABLE = "这条路线没法显示在地图上"
     const val ALL_PLACES = "看全部地点"
     const val CURRENT_LOCATION = "当前位置"

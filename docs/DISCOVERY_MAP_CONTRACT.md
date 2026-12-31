@@ -1,8 +1,18 @@
 # Discovery map contract
 
+## Installed street maps in v0.6.14
+
+A reviewed build installs the route and discovery page hosts. Each visible page owns the WGS-84 camera and switch coordinator. At rest for 200 ms, eligible mainland views enter the native street renderer at logical zoom 13 and return to global at 11. An eligible Baidu route above level 11 can prefer street tiles. A navigation lock never overrides coverage or consent. A selection is usable only after its current frame and viewport token are confirmed. A global flight completes or cancels once, and checks the destination before street rendering resumes.
+
+MapLibre retains Mapbox Streets, a user-supplied token and the offline OpenFreeMap preference. The selected provider does not start a routing, positioning or navigation task. A fresh street consent is required. Revoking it releases street views without changing independent search and positioning choices. The two native views mount sequentially. A loading state can be visible between them.
+
 ## Isolated street-map study (2026-12-31)
 
-The [offline lab](BASEMAP_PAGES.md) is a separate, opt-in Android build. The ordinary build uses the MapLibre host and has no Baidu Map or Util dependency. The switch policy is shared only between the lab and JVM tests. Both builds use the same page state, route drawings, commands and selection rules.
+The [private online build](BASEMAP_LIVE.md) uses MapLibre with OpenFreeMap for its global view and a real Baidu TextureMapView for eligible mainland views. A verified SHA-256 digest, reviewed scope, server cost restriction, a test AK, a live network, independent consent and the full projected footprint are mandatory. A map viewport never selects a routing service or starts navigation. The offline simulator has no authority to render a Baidu leg.
+
+The native map must report a complete render and data for the requested camera before it can own the page. The adapter checks the anchor and nearby controls. A negative data callback removes eligibility. An ordinary or fallback MapLibre layer cannot accept a Baidu stroke, including progress, dashes or legacy legs with a Baidu source label. The floating panel cancels its snapshot for a Baidu leg. Turn-by-turn services are separate from this camera contract.
+
+The [offline lab](BASEMAP_PAGES.md) is a separate, opt-in Android build. The source build without the street module keeps its MapLibre host. Installed street builds, the lab and JVM tests share the policy. Both builds use the same page state, route drawings, commands and selection rules.
 
 - `DiscoveryMapHost` owns view creation. The global host attaches each loaded style to its own adapter. The page keeps its WGS-84 index, full dot snapshot, last camera and consumed command across adapter replacement. A stale view cannot publish an idle event, click, completion or batch selection.
 - The offline street host queries the index for the complete view with a margin. A frame has a single projected set of dots for painting, collision detection, selection and hit testing. The same point ID may be reused only while its coordinates and owning view still match. A partial projection cannot count as a complete frame. A street view cannot supply a background image or a blank coordinate.
@@ -12,11 +22,11 @@ The [offline lab](BASEMAP_PAGES.md) is a separate, opt-in Android build. The ord
 - A new owner needs matching layout, camera, consent and command versions, overlays and a post-command frame. Selection is invalid until that frame is confirmed. No bitmap transition, SDK-to-GPS conversion or screenshot is involved. Frames and callbacks from removed views confer no rights.
 - Determine which global source is permitted for this distribution and its users independently of the viewport. A valid token, a CN worldview, a downloaded area or a successful rendering test does not establish permission. Review the global overview, street layers and MapSnapshotter separately. See [the release checks](RELEASE_CHECKLIST.md).
 
-## One map since v0.4
+## Global renderer
 
 Overview labels use Simplified Chinese. Mapbox uses the `CN` and `all` views. OpenMapTiles uses the same localized names for Android text and MapLibre snapshots, including saved areas. 中国台湾、中国香港、中国澳门 use regional typography even if the upstream feature is tagged as a country or city. These display rules do not change route selection or the coordinates of a place.
 
-The home map is one MapLibre Native map (`org.maplibre.gl:android-sdk-opengl` 13.0.2; the plain `android-sdk` artifact needs Vulkan and crashes on devices without it, and below OpenGL ES 3.0 the app shows the map-unavailable message instead of creating a map) drawing the app's own style over Mapbox `mapbox-streets-v8` vector tiles. Everything is WGS-84, in China too, so nothing is converted or shifted. The Google and AMap base maps, the switch between them and the AMap SDK privacy consent are gone. The rules below supersede the clustering rules further down where they disagree.
+The global renderer is a MapLibre Native map (`org.maplibre.gl:android-sdk-opengl` 13.0.2; the plain `android-sdk` artifact needs Vulkan and crashes on devices without it, and below OpenGL ES 3.0 the app shows the map-unavailable message instead of creating a map) drawing the app's own style over Mapbox `mapbox-streets-v8` vector tiles. Everything is WGS-84, in China too, so nothing is converted or shifted. The Google and AMap base maps, the switch between them and the AMap SDK privacy consent are gone. The rules below supersede the clustering rules further down where they disagree.
 
 - **Style.** `assets/map/style-light.json` and `style-dark.json`; `MapLibreRuntime` puts the Mapbox public token in at run time. A theme change loads the other style, which drops every runtime source, layer and image, so `MapLibreDiscoveryMapAdapter.attach` reinstalls the dots, markers and own-location symbol after each load. Rotation and the camera stay as they were.
 - **Zoom scale.** The discovery logic, the saved cameras and the dot sizes use Google's zoom scale. MapLibre's zoom is one lower for the same view; the adapter adds or removes `ZOOM_OFFSET` (1) at its edge and nowhere else.
@@ -33,7 +43,7 @@ The home map is one MapLibre Native map (`org.maplibre.gl:android-sdk-opengl` 13
 - **Framing.** Showing a work, a city or a set of places frames the shortest way round the world (`LongitudeSpan.kt`): places in Japan and Hawaii or America are framed across the Pacific, not across Europe. MapLibre takes such bounds with an east longitude past 180 and reports a view across the date line the same way, so `visibleGeoBounds` wraps it back before the index is queried. The map stops zooming out once the world fills the view's height, which leaves a portrait phone about 200 degrees; places that need more than the content area can show are framed where most of them are. The route map frames its stops and legs the same shortest way.
 - **Flights.** A locate the user asked for flies when system animations are on: one move when both ends fit at the lower zoom, otherwise out to a zoom that shows both and back in. The camera carries the content padding, so the target lands in the content centre without a correcting pan. A gesture (`REASON_API_GESTURE`) cancels the flight and never reports arrival.
 - **Locate without signal.** When nothing recent was cached and the fresh read finds no signal, the last fix the system still holds, ten minutes old at most, moves the map instead. It is drawn as a rough position and a notice says it is an earlier one; a startup locate shows it without the notice. Only when the system holds none does the user get the no-position message.
-- **Attribution.** The MapLibre logo is off; the attribution button stays on, kept above the card by margins from the measured content area, and opens the app's own list of Mapbox and OpenStreetMap with their links (MapLibre's box reads only links and stood there empty). Settings → 数据来源 lists both as well. The Mapbox wordmark is not drawn yet.
+- **Attribution.** Mapbox views show the official wordmark, credits and a source control above the card. The feedback link opens only on a user action. OpenFreeMap views credit OpenFreeMap, OpenMapTiles and OpenStreetMap. Baidu retains its SDK logo and the approval information returned by the loaded map.
 
 ## Selection and own location
 

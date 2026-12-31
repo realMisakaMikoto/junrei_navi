@@ -1,0 +1,296 @@
+package cn.anitabi.navigator.ui.basemap
+
+import android.content.Context
+import android.graphics.Point
+import androidx.core.view.doOnLayout
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.security.ApiKey
+import cn.anitabi.navigator.ui.discovery.map.ScreenPoint
+import com.baidu.mapapi.map.BaiduMap
+import com.baidu.mapapi.map.BaiduMapOptions
+import com.baidu.mapapi.map.BMThemeMode
+import com.baidu.mapapi.map.LogoPosition
+import com.baidu.mapapi.map.MapStatus
+import com.baidu.mapapi.map.MapStatusUpdateFactory
+import com.baidu.mapapi.map.TextureMapView
+import com.baidu.mapapi.model.LatLng
+import com.baidu.mapapi.utils.CoordinateConverter
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** A live build always supplies this contract, including when credentials or coverage are absent. */
+internal interface ReviewedTrial {
+    suspend fun coverage(): ViewportCoverage
+    fun authorize(camera: BusinessCamera?, offlineRevision: Int? = null)
+    val access: Access
+    val globalRights: GlobalRights
+    val globalToken: ApiKey?
+    val projection: StreetProjection
+    fun permits(snapshot: CameraSnapshot, zoom: Float, anchor: ScreenPoint): Boolean
+}
+
+/** This check must run even before shared SDK authentication, and again after it returns. */
+internal fun ReviewedTrial.initialZoom(snapshot: CameraSnapshot): Float {
+    val rights = access
+    check(rights.enabled && rights.consent == true && rights.channelAllowed && rights.keyBound &&
+        rights.requestsBounded && rights.online && !rights.hasMaps && rights.sdkAvailable &&
+        snapshot.scene != Scene.PICK_EMPTY && snapshot.scene in rights.scenes)
+    check(snapshot.camera.position.bearing == 0f && snapshot.camera.flat)
+    val zoom = projection.initial(snapshot)
+    check(zoom.isFinite() && permits(snapshot, zoom, snapshot.pixel))
+    return zoom
+}
+
+/** Only WGS-84 control points enter this adapter. An SDK LatLng is already in its display CRS. */
+@JvmInline
+private value class BdDisplay(val value: LatLng)
+
+/** Per-host counts only. No map content, API replies, coordinates or tokens. */
+internal class NativeFrames {
+    var loaded = 0
+    var issued = 0
+    var rendered = 0
+    var drawn = 0
+    var valid = 0
+    var invalid = 0
+    var tile = 0
+    var firstFrame = 0
+    var dataError = 0
+    var mismatch = 0
+    var matched = 0
+    var corrected = 0
+    var released = 0
+    var loadMs = -1L
+    var tileMs = -1L
+    var renderMs = -1L
+    var lastAlignment: Alignment? = null
+}
+
+internal class BaiduStreetSurface(
+    context: Context,
+    initial: CameraSnapshot,
+    private val art: SampleArt,
+    private val events: SurfaceEvents,
+    private val trial: ReviewedTrial,
+    private val stats: NativeFrames,
+) : SampleSurface {
+    private val createdAt = android.os.SystemClock.elapsedRealtime()
+    private fun age() = android.os.SystemClock.elapsedRealtime() - createdAt
+    private val controls = object : LinkedHashMap<GeoPoint, BdDisplay>(32, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<GeoPoint, BdDisplay>?) = size > 4096
+    }
+
+    private fun display(point: GeoPoint) = controls.getOrPut(point) {
+        BdDisplay(requireNotNull(CoordinateConverter().from(CoordinateConverter.CoordType.GPS)
+            .coord(LatLng(point.latitude, point.longitude)).convert()))
+    }
+
+    private fun status(snapshot: CameraSnapshot, zoom: Float, at: ScreenPoint): MapStatus {
+        check(snapshot.camera.position.bearing == 0f && snapshot.camera.position.tilt == 0f)
+        check(zoom.isFinite() && trial.permits(snapshot, zoom, at))
+        return MapStatus.Builder().target(display(snapshot.anchor).value)
+            .targetScreen(Point(at.x.roundToInt(), at.y.roundToInt())).zoom(zoom)
+            .rotate(0f).overlook(0f).build()
+    }
+
+    private var anchor = initial.pixel
+    private var zoom = trial.initialZoom(initial)
+    private var requested = status(initial, zoom, anchor)
+    override val view = TextureMapView(context, BaiduMapOptions().mapStatus(requested)
+        .compassEnabled(false).scrollGesturesEnabled(false).rotateGesturesEnabled(false)
+        .zoomGesturesEnabled(false).overlookingGesturesEnabled(false)
+        .scaleControlEnabled(false).zoomControlsEnabled(false).logoPosition(LogoPosition.logoPostionleftTop))
+    private val map = view.map
+    private var removeSample: (() -> Unit)? = null
+    private var current: Frame? = null
+    private var snapshot = initial
+    private var loaded = false
+    private var installed = false
+    private var destroyed = false
+    @Volatile private var validData: Boolean? = null
+    private var verified: Frame? = null
+    fun hasTilesFor(view: MapLease): Boolean =
+        !destroyed && validData != false && verified?.view === view && verified == current
+    private var firstTile = false
+    @Volatile private var issued: Frame? = null
+    @Volatile private var rendered: Frame? = null
+    private var renderFinished = false
+    private var paddingVersion = -1L
+    override val copyright: String? get() = if (loaded && !destroyed) map.mapCopyrightInfo else null
+    override val approval: String? get() = if (loaded && !destroyed) map.mapApprovalNumber else null
+
+    fun stillPermitted() = !destroyed && trial.permits(snapshot, zoom, anchor)
+
+    init {
+        map.uiSettings.setAllGesturesEnabled(false)
+        map.setIndoorEnable(false)
+        map.setBuildingsEnabled(false)
+        map.set3DModelEnable(false)
+        if (art.dark) map.setMapThemeMode(BMThemeMode.MapThemeModeDark)
+        map.setOnMapLoadedCallback {
+            if (!destroyed && !loaded) runCatching {
+                loaded = true
+                stats.loadMs = age()
+                stats.loaded++
+                install()
+                send()
+            }.onFailure { current?.let(events::failed) }
+        }
+        map.setOnFirstFrameDrawListener { view.post { if (!destroyed) stats.firstFrame++ } }
+        // RenderFinished signals full map readiness, while DrawFrame names the pose of later
+        // frames. The SDK does not necessarily emit another RenderFinished for a correction.
+        map.setOnMapRenderCallbadk {
+            val frame = issued
+            view.post {
+                if (!destroyed) {
+                    if (!renderFinished) stats.renderMs = age()
+                    renderFinished = true
+                    stats.rendered++
+                    if (frame != null && frame == issued && frame == current) rendered = frame
+                    finish()
+                }
+            }
+        }
+        map.setOnMapDrawFrameCallback(object : BaiduMap.OnMapDrawFrameCallback {
+            @Deprecated("Legacy OpenGL callback")
+            override fun onMapDrawFrame(gl: GL10?, status: MapStatus?) = Unit
+
+            override fun onMapDrawFrame(status: MapStatus?) {
+                val frame = issued ?: return
+                if (status == null || rendered == frame) return
+                view.post {
+                    if (destroyed || frame != issued || frame != current) return@post
+                    stats.drawn++
+                    if (mismatch(status) == 0) {
+                        rendered = frame
+                        finish()
+                    }
+                }
+            }
+        })
+        map.setOnMapTileLoadedCallback {
+            if (!destroyed) {
+                stats.tile++
+                if (!firstTile) stats.tileMs = age()
+                firstTile = true
+                view.post { if (!destroyed) finish() }
+            }
+        }
+        map.setOnMapRenderValidDataListener { valid, code, _ ->
+            if (!destroyed) {
+                validData = valid
+                if (valid) stats.valid++ else {
+                    stats.invalid++
+                    stats.dataError = code
+                }
+                val failed = current
+                view.post {
+                    if (destroyed) return@post
+                    if (valid) finish()
+                    else if (failed != null && failed == current) {
+                        verified = null
+                        events.failed(failed)
+                    }
+                }
+            }
+        }
+        view.onResume()
+    }
+
+    private fun install() {
+        if (art.page != null) {
+            // The page's batch is installed after the SDK render callback, before the deck commits.
+            installed = true
+            return
+        }
+        removeSample = requireNotNull(art.example).native(map, art, snapshot.camera.layout.density) { display(it).value }
+        installed = true
+    }
+
+    override fun apply(frame: Frame, snapshot: CameraSnapshot, correction: Alignment?) {
+        verified = null
+        if (correction == null) {
+            anchor = snapshot.pixel
+            zoom = trial.initialZoom(snapshot)
+        } else {
+            stats.corrected++
+            anchor = ScreenPoint(anchor.x + correction.dx, anchor.y + correction.dy)
+            zoom += correction.zoomCorrection
+        }
+        requested = status(snapshot, zoom, anchor)
+        current = frame
+        issued = null
+        rendered = null
+        this.snapshot = snapshot
+        if (loaded) send()
+    }
+
+    private fun send() {
+        val frame = current ?: return
+        view.doOnLayout {
+            if (destroyed || frame != current || !installed) return@doOnLayout
+            if (paddingVersion != snapshot.camera.layout.version) {
+                val p = snapshot.camera.layout.padding
+                map.setViewPadding(p.left, p.top, p.right, p.bottom)
+                paddingVersion = snapshot.camera.layout.version
+            }
+            if (!trial.permits(snapshot, zoom, anchor)) return@doOnLayout
+            map.setMapStatus(MapStatusUpdateFactory.newMapStatus(requested))
+            issued = frame
+            stats.issued++
+        }
+    }
+
+    /** SDK 9.0.4 can deliver a first-tile callback without a positive valid-data callback.
+     * A negative signal always wins. Source readiness is scoped to this view, rendered to this
+     * command. Neither onMapLoaded nor a bare render callback proves that tiles are present. */
+    private fun finish() {
+        val frame = issued ?: return
+        if (rendered != frame || current != frame || destroyed || !loaded || !installed || !renderFinished) return
+        val actual = map.mapStatus ?: return
+        if (!trial.permits(snapshot, zoom, anchor)) return
+        stats.mismatch = mismatch(actual)
+        val measurement = snapshot.measure(::project)
+        stats.lastAlignment = measurement
+        if (stats.mismatch != 0 || validData == false || (!firstTile && validData != true)) return
+        issued = null
+        stats.matched++
+        verified = frame.takeIf { measurement?.acceptable == true }
+        measurement?.let { trial.projection.observe(snapshot, actual.zoom, it) }
+        events.rendered(frame, RenderProof(true, true, true, true, true, measurement))
+    }
+
+    private fun mismatch(actual: MapStatus): Int {
+        val layout = snapshot.camera.layout
+        return (if (view.width != layout.width || view.height != layout.height) 1 else 0) or
+            (if (abs(actual.zoom - requested.zoom) >= .02f) 2 else 0) or
+            (if (abs(actual.overlook) >= .1f || abs(actual.rotate) >= .1f) 4 else 0) or
+            (if (actual.target == null || abs(actual.target.latitude - requested.target.latitude) >= .00001 ||
+                abs(actual.target.longitude - requested.target.longitude) >= .00001) 8 else 0)
+    }
+
+    override fun project(point: GeoPoint): ScreenPoint? =
+        map.projection?.toScreenLocation(display(point).value)?.let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) }
+
+    override fun destroy() {
+        if (destroyed) return
+        destroyed = true
+        stats.released++
+        verified = null
+        issued = null
+        current = null
+        map.setOnMapLoadedCallback(null)
+        map.setOnMapDrawFrameCallback(null)
+        map.setOnFirstFrameDrawListener(null)
+        map.setOnMapTileLoadedCallback(null)
+        map.setOnMapRenderCallbadk(null)
+        map.setOnMapRenderValidDataListener(null)
+        map.clear()
+        controls.clear()
+        removeSample?.invoke()
+        removeSample = null
+        view.onPause()
+        view.onDestroy()
+    }
+}

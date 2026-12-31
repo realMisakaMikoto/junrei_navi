@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.ui.map
 
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TravelMode
@@ -51,14 +52,50 @@ class StreetDrawingTest {
         val drawing = plan.drawing(theme, legUnderWay = 1)
         assertEquals(listOf(RoutePart.PASSED, RoutePart.LATER), drawing.quiet.map { it.part })
         assertTrue(drawing.quiet.all { it.color == theme.quiet })
-        assertEquals(RouteStroke(listOf(across, east), RoutePart.NEXT, true, theme.way), drawing.lines.single())
+        assertEquals(RouteStroke(listOf(across, east), RoutePart.NEXT, true, theme.way, false), drawing.lines.single())
         assertEquals(listOf(RoutePin("a", west, 3, -2), RoutePin("b", east, 4, 1)), drawing.pins)
         val at = requireNotNull(RouteLine(leg.geometry).firstPassage(east, 0.0))
         val progress = plan.progress(theme, 1, at)
-        assertEquals(RouteStroke(listOf(west, east), RoutePart.PASSED, false, theme.quiet), progress.passed)
-        assertEquals(RouteStroke(listOf(east, west), RoutePart.AHEAD, false, theme.way), progress.ahead)
+        assertEquals(RouteStroke(listOf(west, east), RoutePart.PASSED, false, theme.quiet, false), progress.passed)
+        assertEquals(RouteStroke(listOf(east, west), RoutePart.AHEAD, false, theme.way, false), progress.ahead)
         assertEquals(RouteProgress(), plan.progress(theme, 4, null))
         assertTrue(plan.copy(numbered = false).drawing(theme, null).pins.all { it.number == null })
+    }
+
+    @Test fun baiduOnlyOnBaiduTilesIncludingMissingSegmentsQuietLegsAndProgress() {
+        val colors = RouteColors(1, 2, 3, 4, false)
+        val next = leg.copy(geometry = listOf(east, across), provider = MapProvider.AMAP)
+        val part = leg.copy(provider = MapProvider.BAIDU, destinationPointId = "B")
+        val plan = RouteMapContent(listOf(PilgrimagePoint("B", "B", east)),
+            listOf(part, part, part.copy(geometry = emptyList()), next, part))
+        val at = requireNotNull(RouteLine(part.geometry).firstPassage(east, 0.0))
+        val global = plan.drawing(colors, null)
+        assertEquals(listOf(next.geometry), global.lines.map { it.points })
+        assertEquals("B", global.pins.single().id)
+        assertEquals(listOf(next.geometry), plan.drawing(colors, 1).quiet.map { it.points })
+        assertTrue(plan.drawing(colors, 1).lines.isEmpty())
+        assertEquals(RouteProgress(), plan.progress(colors, 1, at))
+        assertEquals(RouteProgress(), plan.progress(colors, 2, null))
+        val native = plan.drawing(colors, null, baiduTiles = true)
+        assertEquals(global.pins, native.pins)
+        assertEquals(4, native.lines.count { it.requiresBaiduTiles })
+        assertTrue(native.lines[2].dotted)
+        val progress = plan.progress(colors, 1, at, baiduTiles = true)
+        assertEquals(RouteStroke(listOf(west, east), RoutePart.PASSED, false, colors.quiet, true), progress.passed)
+        assertEquals(RouteStroke(listOf(east, west), RoutePart.AHEAD, false, colors.way, true), progress.ahead)
+        assertEquals(global, plan.drawing(colors, null))
+    }
+
+    @Test fun legacySourceWithoutExplicitProviderAndEveryModeAreRestricted() {
+        val colors = RouteColors(1, 2, 3, 4, false)
+        for (label in listOf("BAIDU", "Baidu Maps Android SDK", "百度地图", "baidu maps")) {
+            for (mode in TravelMode.entries) {
+                val route = map.copy(legs = listOf(leg.copy(mode = mode, source = label)))
+                assertTrue(route.hasBaiduLeg)
+                assertTrue(route.drawing(colors, null).lines.isEmpty())
+                assertEquals(RouteProgress(), route.progress(colors, 0, null))
+            }
+        }
     }
 
     @Test fun independentIdsAcrossTenMetresAndAtTheSameLocation() {

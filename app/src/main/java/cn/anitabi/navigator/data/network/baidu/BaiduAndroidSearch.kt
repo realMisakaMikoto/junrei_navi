@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
 /** This is the only entry to the Android search SDK. Lifetime is one directed leg. */
 internal class BaiduAndroidSearch(
     private val sdk: BaiduSdkSession,
+    private val review: WalkingReview? = null,
     /** Only SDK status names/codes. Never pass query parameters or exception messages. */
     private val status: ((String) -> Unit)? = null,
 ) {
@@ -58,7 +59,7 @@ internal class BaiduAndroidSearch(
                     when (result.error) {
                         ERRORNO.NO_ERROR -> {
                             sdk.searchSucceeded()
-                            withContext(Dispatchers.Default) { result.leg(query, status) }
+                            withContext(Dispatchers.Default) { result.leg(query, status, review) }
                         }
                         ERRORNO.RESULT_NOT_FOUND, ERRORNO.NOT_SUPPORT_BUS, ERRORNO.NOT_SUPPORT_BUS_2CITY,
                         ERRORNO.ST_EN_TOO_NEAR, ERRORNO.MASS_TRANSIT_NO_POI_ERROR, ERRORNO.BIKE_ROUTE_DISTANCE_LIMIT ->
