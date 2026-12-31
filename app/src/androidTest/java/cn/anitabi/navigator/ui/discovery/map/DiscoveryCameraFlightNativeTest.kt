@@ -84,7 +84,10 @@ class DiscoveryCameraFlightNativeTest {
             composeRule.runOnIdle { native.camera().let { abs(it.zoom - start.zoom) > .05f || it.center != start.center } }
         }
         val origin = IntArray(2).also { composeRule.runOnIdle { native.view.getLocationOnScreen(it) } }
-        val center = Offset(origin[0] + native.view.width / 2f, origin[1] + native.view.height / 2f)
+        // With a tall card on a small screen the physical midpoint can be on the attribution
+        // button. Interrupt the flight on the map in the same content area used for landing.
+        val content = harness.padding.content(native.view.width, native.view.height).center
+        val center = Offset(origin[0] + content.x, origin[1] + content.y)
         NativeTouch.swipe(center, center + Offset(native.view.width / 4f, 0f), steps = 10, stepMillis = 20L)
         composeRule.waitUntil(5_000) { harness.manualMoves > 0 }
         Thread.sleep(FLIGHT_SETTLE_MILLIS)
