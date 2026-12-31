@@ -5,8 +5,11 @@ import android.os.Bundle
 import android.os.Debug
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.FrameMetrics
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.Window
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.SideEffect
@@ -77,6 +80,44 @@ class BasemapHandoffInstrumentedTest {
             assertEquals(1, page.deck.mounted - page.deck.released)
             assertTrue(page.lastAlignment?.acceptable == true)
         }
+    }
+
+    @Test fun deferredConfirmationHitsOnlyAfterLiftAndCancellationDropsThePendingTap() {
+        val events = mutableListOf<String>()
+        val handler = Handler(Looper.getMainLooper())
+        val detector = rule.runOnUiThread {
+            LabGestures(View(test.targetContext), begin = { events += "press" },
+                change = { _, _, _, _ -> events += "move" }, end = { events += "lift" },
+                tap = { events += "hit" }, hold = { events += "hold" })
+        }
+        fun send(start: Long, action: Int) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, 32f, 40f, 0)
+            try { detector.touch(event) } finally { event.recycle() }
+        }
+        // Queue the UP after Android's TAP message and before LONG_PRESS. The latter
+        // uses the device's long-press setting, which the test never modifies.
+        val timeout = ViewConfiguration.getDoubleTapTimeout().toLong()
+        val up = (timeout + ViewConfiguration.getLongPressTimeout()) / 2
+        assumeTrue(up > timeout)
+        val finished = java.util.concurrent.CountDownLatch(1)
+        rule.runOnUiThread {
+            val start = SystemClock.uptimeMillis()
+            send(start, MotionEvent.ACTION_DOWN)
+            handler.postDelayed({
+                send(start, MotionEvent.ACTION_UP)
+                finished.countDown()
+            }, up)
+        }
+        assertTrue(finished.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        rule.runOnUiThread {
+            assertEquals(listOf("press", "lift", "hit"), events)
+            val start = SystemClock.uptimeMillis()
+            send(start, MotionEvent.ACTION_DOWN)
+            send(start, MotionEvent.ACTION_UP)
+            detector.cancel()
+        }
+        SystemClock.sleep(timeout + 80)
+        rule.runOnUiThread { assertEquals(listOf("press", "lift", "hit", "press", "lift"), events) }
     }
 
     @Test fun attributionIsAboveBothSheetSizesAndReceivesARealTap() {

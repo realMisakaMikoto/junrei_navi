@@ -122,16 +122,7 @@ class RouteMapInstrumentedTest {
             }
             val map = show(navigation = true)
             awaitInSight(map)
-            // The camera already has the correct numbers while its first texture is still
-            // disabled behind the loading view. A tap there must not open a later frame.
-            val opening = composeRule.runOnIdle { nativeView() }
-            composeRule.waitUntil(10_000) {
-                composeRule.runOnIdle {
-                    assertSame("The opening map must stay attached", opening, nativeView())
-                    val parent = opening.parent as android.view.ViewGroup
-                    opening.isShown && opening.isEnabled && parent.getChildAt(parent.childCount - 1) === opening
-                }
-            }
+            awaitInput()
             val camera = awaitRest(map)
             val at = composeRule.runOnIdle {
                 val p = map.projection.toScreenLocation(LatLng(palace.coordinate.latitude, palace.coordinate.longitude))
@@ -293,6 +284,7 @@ class RouteMapInstrumentedTest {
         guidance = guiding(GuidanceView.OVERVIEW)
         val map = show()
         awaitInSight(map)
+        awaitInput()
         val whole = awaitRest(map)
 
         composeRule.onNodeWithTag(MAP).performTouchInput { doubleClick(Offset(width / 2f, height / 4f)) }
@@ -311,6 +303,7 @@ class RouteMapInstrumentedTest {
         val map = show()
         val close = followFraming(TravelMode.WALK, isHeadingUp = false).zoom
         awaitCamera(map) { it.zoom > close - .01 }
+        awaitInput()
 
         composeRule.onNodeWithTag(MAP).performTouchInput {
             down(0, Offset(width * .4f, height * .3f))
@@ -326,8 +319,22 @@ class RouteMapInstrumentedTest {
         composeRule.runOnIdle { assertTrue("The user walks on alone", map.cameraPosition.showsTheSameAs(left)) }
     }
 
+    /** The camera can be positioned while the first texture is still disabled behind the loading view.
+     * Touches beginning then must not be passed through to a view that becomes ready mid-gesture. */
+    private fun awaitInput() {
+        val opening = composeRule.runOnIdle { nativeView() }
+        composeRule.waitUntil(10_000) {
+            composeRule.runOnIdle {
+                assertSame("The opening map must stay attached", opening, nativeView())
+                val parent = opening.parent as android.view.ViewGroup
+                opening.isShown && opening.isEnabled && parent.getChildAt(parent.childCount - 1) === opening
+            }
+        }
+    }
+
     /** Pulls the map to the left and lets go of it where it is. */
     private fun drag() {
+        awaitInput()
         val (corner, size) = composeRule.runOnIdle {
             val view = nativeView()
             val onScreen = IntArray(2).also(view::getLocationOnScreen)

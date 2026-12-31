@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.basemap
 
+import android.os.SystemClock
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
@@ -27,6 +28,8 @@ internal class LabGestures(
     private val slop = ViewConfiguration.get(view.context).scaledTouchSlop
     private var multiple = false
     private var touching = false
+    private var downTime = -1L
+    private var confirmedOnUp: ScreenPoint? = null
     private val detector = GestureDetector(view.context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent) = true
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
@@ -44,12 +47,16 @@ internal class LabGestures(
         }
 
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-            if (!touching) tap(ScreenPoint(e.x, e.y))
+            if (e.downTime != downTime || multiple) return false
+            val point = ScreenPoint(e.x, e.y)
+            // If the finger is still down at the double-tap timeout, Android confirms the
+            // single tap synchronously during UP. Let the owner lift the press before hit-testing.
+            if (touching) confirmedOnUp = point else tap(point)
             return true
         }
 
         override fun onLongPress(e: MotionEvent) {
-            if (touching && !multiple) hold(ScreenPoint(e.x, e.y))
+            if (touching && !multiple && e.downTime == downTime) hold(ScreenPoint(e.x, e.y))
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
@@ -70,9 +77,20 @@ internal class LabGestures(
     }
 
     fun cancel() {
+        // A search, button zoom or pause ends the detector's own double-tap window too.
+        if (downTime >= 0L) {
+            val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+            try { detector.onTouchEvent(event) } finally { event.recycle() }
+        }
+        reset()
+    }
+
+    private fun reset() {
         view.removeCallbacks(fling)
         scroller.forceFinished(true)
         touching = false
+        downTime = -1L
+        confirmedOnUp = null
         twoDown = null
         smallerAt = null
         previous = null
@@ -81,8 +99,9 @@ internal class LabGestures(
 
     fun touch(event: MotionEvent) {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            cancel()
+            reset()
             touching = true
+            downTime = event.downTime
             begin()
         }
         if (!touching) return
@@ -101,6 +120,12 @@ internal class LabGestures(
                 touching = false
                 previous = null
                 if (scroller.isFinished) end()
+                if (event.actionMasked == MotionEvent.ACTION_UP && event.downTime == downTime) {
+                    confirmedOnUp?.let(tap)
+                } else {
+                    downTime = -1L
+                }
+                confirmedOnUp = null
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 twoDown?.let { (a, b) ->
