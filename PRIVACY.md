@@ -2,7 +2,7 @@
 
 最后更新于 2026-12-31
 
-本说明适用于 v0.6.10。旧版本请参阅对应版本的说明，例如 [v0.6.9 隐私说明](https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.9/PRIVACY.md)。
+本说明适用于 v0.6.11。旧版本请参阅对应版本的说明，例如 [v0.6.10 隐私说明](https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.10/PRIVACY.md)。
 
 ## 本机保存的数据
 

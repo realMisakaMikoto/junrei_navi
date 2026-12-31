@@ -226,6 +226,9 @@ internal fun RouteMap(
     if (guidance == null) {
         RouteCameraEffects(session, room, aim)
     } else {
+        if (session?.isPlaced == true && live.style != null && content.numbered && stopOverlay == null) {
+            live.map?.let { NavigationStopPictures(it, content) }
+        }
         val location = rememberLocationGlide(guidance.location)
         val heading = rememberUserHeading(guidance)
         GuidedUser(live.style, content, guidance, location, heading)

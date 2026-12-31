@@ -19,6 +19,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,15 +31,24 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.test.core.app.ApplicationProvider
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.ui.copy.MapCopy
+import cn.anitabi.navigator.ui.copy.ImageCopy
 import cn.anitabi.navigator.ui.copy.RouteMapCopy
 import cn.anitabi.navigator.ui.discovery.map.NativeMap
 import cn.anitabi.navigator.ui.discovery.map.NativeTouch
 import cn.anitabi.navigator.ui.settings.MapSources
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.annotation.DelicateCoilApi
+import coil3.asImage
+import coil3.decode.DataSource
+import coil3.intercept.Interceptor
+import coil3.request.SuccessResult
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -73,6 +84,47 @@ class RouteMapInstrumentedTest {
 
     /** Every zoom the camera has been at. */
     private val zooms = mutableListOf<Double>()
+
+    @OptIn(DelicateCoilApi::class)
+    @Test
+    fun tappingANavigationStopOpensItsPictureAndKeepsTheMap() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val previous = SingletonImageLoader.get(context)
+        val image = androidx.core.graphics.createBitmap(64, 48).asImage()
+        val loader = ImageLoader.Builder(context).components {
+            add(object : Interceptor {
+                override suspend fun intercept(chain: Interceptor.Chain) =
+                    SuccessResult(image, chain.request, DataSource.MEMORY)
+            })
+        }.build()
+        SingletonImageLoader.setUnsafe(loader)
+        try {
+            card = CARD
+            guidance = guiding(GuidanceView.OVERVIEW)
+            places = listOf(station, palace, palace.copy(id = "other", name = "另一张")).mapIndexed { index, point ->
+                point.copy(imageUrl = "https://image.anitabi.cn/points/synthetic-owner/picture-$index.png")
+            }
+            val map = show()
+            awaitInSight(map)
+            val camera = awaitRest(map)
+            val at = composeRule.runOnIdle {
+                val p = map.projection.toScreenLocation(LatLng(palace.coordinate.latitude, palace.coordinate.longitude))
+                val corner = IntArray(2).also(nativeView()::getLocationOnScreen)
+                Offset(p.x + corner[0], p.y + corner[1])
+            }
+            NativeTouch.jitteredTap(at)
+            composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("第 2 站 · 皇居").fetchSemanticsNodes().isNotEmpty() }
+            composeRule.onNodeWithContentDescription("第 2 站 · 皇居").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("下一张").performClick()
+            composeRule.onNodeWithText("第 3 站 · 另一张").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription(ImageCopy.CLOSE_VIEWER).performClick()
+            composeRule.onNodeWithText("第 3 站 · 另一张").assertDoesNotExist()
+            composeRule.runOnIdle { assertTrue(map.cameraPosition.showsTheSameAs(camera)) }
+        } finally {
+            SingletonImageLoader.setUnsafe(previous)
+            loader.shutdown()
+        }
+    }
 
     @Test
     fun itOpensOnItsPlacesWithoutFlyingInFromTheWorld() {
@@ -252,7 +304,7 @@ class RouteMapInstrumentedTest {
 
     @Composable
     private fun Map() = RouteMap(
-        stopsMapContent(places),
+        if (guidance != null) RouteMapContent(places) else stopsMapContent(places),
         Modifier.fillMaxSize().testTag(MAP),
         PaddingValues(bottom = card),
         guidance,
