@@ -15,6 +15,65 @@ class JournalEntriesTest {
     private val photo = FrameFile("shot.jpg", 123)
     private val time = Instant.parse("2026-12-31T15:30:00Z").toEpochMilli()
 
+    @Test fun arrivalAndMultiplePhotosShareOneHistoryRowWhileAllFilesAndNotesStayReachable() {
+        val arrival = Visit(station, Shooting.VISITED, time, "UTC", note = "北门", dayId = "day", stopId = "stop")
+        val shot = arrival.copy(id = "shot", status = Shooting.SHOT, dateMillis = time + 60_000, photo = photo, note = "蓝天")
+        val more = shot.copy(id = "more", dateMillis = time + 120_000, photo = FrameFile("more.jpg", 234), note = "")
+        val later = arrival.copy(id = "note", dateMillis = time + 180_000, note = "傍晚")
+        val journal = Journal(visits = listOf(arrival, shot, more, later))
+        for (query in listOf("", "蓝天", "北门", "已到访", "已拍", "傍晚", "15:31")) {
+            val row = journal.entries().historyGroups(false, query).single().entries.single()
+            assertEquals(more.id, row.id)
+            assertEquals(2, row.photoCount)
+            assertEquals(listOf(later, more, shot, arrival), row.members)
+        }
+        assertEquals(2, journal.entries().photoAlbums().getValue(42L).size)
+        assertEquals(1, journal.entries().historyGroups(true, "").single().entries.size)
+    }
+
+    @Test fun aReturnCanStartAnotherVisitAtTheSameStopEvenOnTheSameDay() {
+        val first = Visit(station, Shooting.VISITED, time, "UTC", dayId = "day", stopId = "stop")
+        val shot = first.copy(id = "a", status = Shooting.SHOT, photo = photo, dateMillis = time + 1)
+        val book = Journal().record(first).recordAtStop(shot, false)
+            .recordAtStop(shot.copy(id = "b", dateMillis = time + 2), true)
+            .recordAtStop(shot.copy(id = "c", dateMillis = time + 3), false)
+        assertEquals(listOf(listOf("c", "b"), listOf("a", first.id)),
+            book.visits.visitRows().map { row -> row.members.map { it.id } })
+        val restored = Transfer(FileKind.BACKUP, book).rekeyed().journal
+        assertEquals(listOf(2, 2), restored.visits.visitRows().map { it.members.size })
+        assertNotEquals(book.visits.first().visitGroup, restored.visits.first().visitGroup)
+    }
+
+    @Test fun neverGuessVisitsByNameCoordinateOrTimeAndAllowAnExplicitReversibleLink() {
+        val stop = Visit(station, Shooting.VISITED, time, "UTC", stopId = "tour/42::60")
+        val loose = stop.copy(id = "photo", stopId = null, photo = photo, status = Shooting.SHOT)
+        val guest = loose.copy(id = "guest", shared = true)
+        val otherTrip = stop.copy(id = "other", stopId = "trip2/42::60")
+        val otherDate = stop.copy(id = "tomorrow", dateMillis = time + 86_400_000)
+        val otherShot = stop.copy(id = "angle", scene = next)
+        val otherWork = stop.copy(id = "other-work", scene = station.copy(work = Anime(43, "另一部")))
+        val all = Journal(visits = listOf(stop, loose, guest, otherTrip, otherDate, otherShot, otherWork))
+        assertEquals(7, all.visits.visitRows().size)
+        for (different in listOf(guest, otherTrip, otherDate, otherShot, otherWork)) {
+            assertEquals(all, all.regroup(stop, different))
+        }
+        val linked = all.regroup(loose, stop)
+        assertEquals(6, linked.visits.visitRows().size)
+        val split = linked.regroup(linked.visits.single { it.id == loose.id }, null)
+        assertEquals(7, split.visits.visitRows().size)
+        assertEquals(all.visits, split.visits.map { it.copy(visitGroup = null) })
+    }
+
+    @Test fun cameraUsesMapOrderEvenWhenNearbyFramesAreDifferentOrNotInTheRoute() {
+        val frames = NavigationFrames("tour", listOf(next, station))
+        val nearby = station.copy(point = station.point.copy(id = "extra"))
+        assertEquals("第 2 站 · 东京站", frames.title(station))
+        assertEquals("第 1 站 · 东京站", frames.title(next))
+        assertEquals("tour/42::60", frames.fallbackStop(station))
+        assertEquals("行程外 · 东京站", frames.title(nearby))
+        assertNull(frames.fallbackStop(nearby))
+    }
+
     @Test fun dateAndWorkReorderTheSameRecordsAndKeepEachLocalDate() {
         val loose = JournalNote("Street lights", photo, time, "Asia/Tokyo")
         val entry = Visit(station, Shooting.VISITED, time + 1, zone = "UTC")

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -133,9 +134,12 @@ class JournalTabsInstrumentedTest {
                 openBook.open(Page.View(scene))
                 openBook.open(Page.Camera(scene, null).apply { capture.replace(original) })
             }
-            ui.onNodeWithTag("save_comparison").performScrollTo().performClick()
+            ui.onNodeWithTag("save_comparison").assertIsDisplayed().performClick()
             ui.waitUntil(10_000) { store.state.value.visits.count { it.photo != null } == index + 1 }
             ui.onNodeWithTag("journal_feedback_action").performClick()
+            ui.onNodeWithContentDescription("放大实拍照片").assertExists()
+            ui.onNodeWithContentDescription("收起手账").performClick()
+            ui.runOnIdle { openBook.switchTo(openBook.pages.library) }
             ui.onNodeWithTag("journal_latest_photo").assertIsDisplayed()
             ui.onNodeWithTag("journal_album").performClick()
             ui.onNodeWithTag("journal_album_${scene.work!!.subjectId}").performClick()
@@ -157,6 +161,74 @@ class JournalTabsInstrumentedTest {
         assertEquals(2, saved.distinctBy { it.name }.size)
         assertTrue(saved.all { store.media(it).length() == it.bytes })
         assertTrue(store.state.value.visits.pendingRetakeIds().isEmpty())
+    }
+
+    @Test fun referenceLabelsFollowTheMapNotTheOrderOfNearbyThumbnails() {
+        val data = SyntheticDiscoveryFixture.snapshot()
+        val base = data.points.first().asScene(data.subjects.single())
+        val site = base.copy(point = base.point.copy(name = "田子坊"), episode = "5", timecodeSeconds = 942.0)
+        val next = site.copy(point = site.point.copy(id = "angle"), timecodeSeconds = 930.0)
+        val extra = site.copy(point = site.point.copy(id = "outside", name = "田子坊3号门"))
+        val route = NavigationFrames("walk", listOf(next, site))
+        val current = mutableStateOf(site)
+        ui.setContent {
+            AnitabiTheme {
+                FramePicker(listOf(site, next, extra), current.value, enabled = true, route = route) { current.value = it }
+            }
+        }
+        ui.onNodeWithContentDescription("第 2 站，田子坊，第 5 话  15:42").assertIsDisplayed().assertIsSelected()
+        ui.onNodeWithContentDescription("第 1 站，田子坊，第 5 话  15:30").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals(next, current.value) }
+        ui.onNodeWithContentDescription("行程外，田子坊3号门，第 5 话  15:42").performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(extra, current.value) }
+    }
+
+    @Test fun oneHistoryRowCanOpenEveryPhotoAndSeparateAnActualReturn() {
+        show(large = false)
+        val data = SyntheticDiscoveryFixture.snapshot()
+        val scene = data.points.last().asScene(data.subjects.single())
+        val route = NavigationFrames("walk", listOf(scene))
+        val stop = route.fallbackStop(scene)
+        val store = openBook.store
+        val arrival = Visit(scene, Shooting.VISITED, stopId = stop)
+        runBlocking { check(store.update { Journal(visits = listOf(arrival)) }) }
+        repeat(2) { index ->
+            val file = folder.resolve("capture-$index.jpg")
+            val image = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888)
+            image.eraseColor(if (index == 0) 0xff417376.toInt() else 0xffd1a579.toInt())
+            file.outputStream().use { savePixels(image, it) }
+            image.recycle()
+            ui.runOnIdle { openBook.open(Page.Camera(scene, null, route).apply { capture.replace(file) }) }
+            ui.onNodeWithTag("visit_separate").assertIsOff()
+            ui.onNodeWithText("第 1 站 · ${scene.name}").assertIsDisplayed()
+            ui.onNodeWithTag("save_comparison").captureFrontendReview("camera-save", nativeWindow = true)
+            ui.onNodeWithTag("save_comparison").assertIsDisplayed().performClick()
+            ui.waitUntil(10_000) { store.state.value.visits.count { it.photo != null } == index + 1 }
+            ui.waitForIdle()
+        }
+        val shots = store.state.value.visits.filter { it.photo != null }
+        ui.onNodeWithTag("journal_history").performClick()
+        ui.onNodeWithText("已到访 · 已拍 2 张", substring = true).assertIsDisplayed()
+        ui.onNodeWithTag("journal_entry_${arrival.id}").assertDoesNotExist()
+        ui.onNodeWithTag("journal_card").captureFrontendReview("visit-history", nativeWindow = true)
+        ui.onNodeWithTag("journal_entry_${shots.first().id}").performClick()
+        for (shot in shots) {
+            ui.onNodeWithTag("visit_member_${shot.id}").performScrollTo().performClick()
+            val export = "export_${requireNotNull(shot.photo).name}"
+            ui.onNodeWithTag("journal_list").performScrollToNode(hasTestTag(export))
+            ui.onNodeWithTag(export).assertIsDisplayed()
+        }
+        ui.onNodeWithTag("journal_list").performScrollToNode(hasTestTag("visit_split"))
+        ui.onNodeWithTag("visit_split").performClick()
+        ui.waitUntil(5_000) { store.state.value.visits.visitRows().size == 2 }
+        ui.onNodeWithTag("journal_list").performScrollToNode(hasTestTag("visit_join"))
+        ui.onNodeWithTag("visit_join").performClick()
+        ui.mainClock.advanceTimeBy(600)
+        val target = "visit_target_${shots.first().id}"
+        ui.onNodeWithTag("journal_list").performScrollToNode(hasTestTag(target))
+        ui.onNodeWithTag(target).performClick()
+        ui.waitUntil(5_000) { store.state.value.visits.visitRows().size == 1 }
+        assertEquals(shots.map { it.photo }, store.state.value.visits.mapNotNull { it.photo })
     }
 
     @Test fun favoritesAndJournalKeepIndependentState() {

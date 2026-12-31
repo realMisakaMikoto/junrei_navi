@@ -81,11 +81,20 @@ internal fun NotePage(book: Book, journal: Journal, page: Page.Note) {
             val base = old ?: JournalNote(zone = zone)
             val note = base.copy(note = text.trim(), dateMillis = dated(base.dateMillis, zone, date))
             attachment.save(book, page) { photo ->
-                if (site == null) book.store.saveNote(note, photo)
-                else book.store.saveVisit(note.atScene(site, day), photo)
+                if (site == null) {
+                    book.store.saveNote(note, photo)
+                    null
+                } else book.store.saveVisit(note.atScene(site, day), photo)
             }
         }
     }
+}
+
+@Composable
+internal fun VisitChoice(latest: Visit, separate: Boolean, onChange: (Boolean) -> Unit) {
+    val time = DiaryEntry(latest).stamp.substringAfter(' ')
+    SwitchRow("另记一次到访", separate, onChange, Modifier.testTag("visit_separate"))
+    Notice(if (separate) "这次单独记录，保留 $time 的到访。" else "和 $time 的记录放在同一次到访里。")
 }
 
 @Composable
@@ -95,6 +104,11 @@ internal fun WritePage(book: Book, journal: Journal, page: Page.Write) {
     val day = journal.recordingDay(scene, page.day)
     val zone = old?.zone ?: day?.zone ?: ZoneId.systemDefault().id
     var date by rememberSaveable { mutableStateOf(old?.date?.toString() ?: LocalDate.now(ZoneId.of(zone)).toString()) }
+    val stop = day?.stops?.find { it.scene.id == scene.id }?.id ?: page.route?.fallbackStop(scene)
+    val latest = remember(journal.visits, scene.id, date, stop) {
+        if (old == null) journal.latestAtStop(scene, stop, LocalDate.parse(date)) else null
+    }
+    var separate by rememberSaveable(date, stop) { mutableStateOf(false) }
     var note by rememberSaveable { mutableStateOf(old?.note.orEmpty()) }
     var tip by rememberSaveable { mutableStateOf(old?.tip.orEmpty()) }
     var origin by rememberSaveable { mutableStateOf(old?.source?.ifBlank { null } ?: "本人现场记录") }
@@ -104,7 +118,7 @@ internal fun WritePage(book: Book, journal: Journal, page: Page.Write) {
         Box(Modifier.weight(1f)) {
             BookList {
                 item {
-                    SectionTitle(scene.name)
+                    SectionTitle(page.route?.title(scene) ?: scene.name)
                     val info = listOfNotNull(scene.workName, scene.badge).joinToString(" · ")
                     if (info.isNotBlank()) Notice(info)
                     if (day == null) Notice("单独记录 · 保存在本机")
@@ -112,6 +126,7 @@ internal fun WritePage(book: Book, journal: Journal, page: Page.Write) {
                     NoteText(note) { note = it }
                     PhotoPicker(book, page, attachment, old?.photo)
                     DateRow("到访日期", date) { date = it }
+                    if (latest != null) VisitChoice(latest, separate) { separate = it }
                 }
                 item {
                     val statuses = if (scene.isScene) Shooting.entries else listOf(Shooting.VISITED, Shooting.BLOCKED)
@@ -126,10 +141,10 @@ internal fun WritePage(book: Book, journal: Journal, page: Page.Write) {
             }
         }
         SaveRecord(attachment, tip.isBlank() || origin.isNotBlank()) {
-            val base = old ?: JournalNote(zone = zone).atScene(scene, day)
+            val base = old ?: JournalNote(zone = zone).atScene(scene, day).copy(stopId = stop)
             val visit = base.copy(status = state, dateMillis = dated(base.dateMillis, zone, date), note = note.trim(),
                 tip = tip.trim(), source = origin.trim().takeIf { tip.isNotBlank() }.orEmpty())
-            attachment.save(book, page) { book.store.saveVisit(visit, it) }
+            attachment.save(book, page) { book.store.saveVisit(visit, it, separate) }
         }
     }
 }

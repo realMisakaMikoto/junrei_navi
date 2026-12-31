@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.data.journal.FrameFile
 import cn.anitabi.navigator.data.journal.JournalNote
+import cn.anitabi.navigator.data.journal.Visit
 import cn.anitabi.navigator.data.journal.copyPhoto
 import cn.anitabi.navigator.data.journal.saveNote
 import cn.anitabi.navigator.ui.design.*
@@ -59,11 +60,11 @@ internal class PendingPhoto {
         }
     }
 
-    fun save(book: Book, page: Page, write: suspend (File?) -> Unit) {
+    fun save(book: Book, page: Page, write: suspend (File?) -> Visit?) {
         run(book, page, "未能保存，请检查照片和本机剩余空间后重试。") {
-            write(file)
+            val saved = write(file)
             replace(null)
-            if (book.active === page) book.recordSaved()
+            if (book.active === page) book.recordSaved(saved.takeIf { page is Page.Write && page.route != null })
         }
     }
 }

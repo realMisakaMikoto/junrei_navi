@@ -188,6 +188,7 @@ internal fun RouteMap(
     onTouch: (Boolean) -> Unit = {},
     onBearing: (Float) -> Unit = {},
     emptyCenter: GeoPoint? = null,
+    onStopTap: ((List<String>) -> Unit)? = null,
     stopOverlay: (@Composable BoxScope.(MapLibreMap) -> Unit)? = null,
 ) {
     if (content == null) {
@@ -226,8 +227,8 @@ internal fun RouteMap(
     if (guidance == null) {
         RouteCameraEffects(session, room, aim)
     } else {
-        if (session?.isPlaced == true && live.style != null && content.numbered && stopOverlay == null) {
-            live.map?.let { NavigationStopPictures(it, content) }
+        if (onStopTap != null && session?.isPlaced == true && live.style != null && content.numbered && stopOverlay == null) {
+            live.map?.let { NavigationStopTaps(it, content, onStopTap) }
         }
         val location = rememberLocationGlide(guidance.location)
         val heading = rememberUserHeading(guidance)

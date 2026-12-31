@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import cn.anitabi.navigator.AppContainer
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PlannerDraft
+import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.data.journal.FrameFile
 import cn.anitabi.navigator.data.journal.BackupCheck
@@ -96,13 +97,13 @@ internal sealed class Page(val label: String) {
         var target by mutableStateOf<String?>(null)
     }
     class History(val work: Long? = null) : Page("全部记录")
-    class View(site: Scene, val day: String? = null) : Page("镜头详情") {
+    class View(site: Scene, val day: String? = null, val route: NavigationFrames? = null) : Page("镜头详情") {
         var site by mutableStateOf(site)
     }
-    class Write(val site: Scene, val day: String?, val visit: Visit? = null) : Page("记录这次巡礼") {
+    class Write(val site: Scene, val day: String?, val visit: Visit? = null, val route: NavigationFrames? = null) : Page("记录这次巡礼") {
         val attachment = PendingPhoto()
     }
-    class Camera(val site: Scene, val day: String?) : Page("对照拍摄") {
+    class Camera(val site: Scene, val day: String?, val route: NavigationFrames? = null) : Page("对照拍摄") {
         val capture = CaptureDraft()
         var selected by mutableStateOf(site)
         var busy by mutableStateOf(false)
@@ -146,6 +147,7 @@ internal class BookPages : ViewModel() {
     var goingForward by mutableStateOf(true)
     var message by mutableStateOf<String?>(null)
     var saving: Page? = null
+    val exporting = mutableStateListOf<String>()
 
     override fun onCleared() {
         stack.forEach { it.clearAttachment() }
@@ -184,10 +186,10 @@ internal class Book(
         }
     }
 
-    fun resolve(plan: TourPlan): List<Scene> = discovery.state.value.data.snapshot.resolveScenes(
-        plan.orderedPoints.map { point -> store.state.value.day(plan.schedule?.dayId.orEmpty())?.allSites
-            ?.find { it.id == point.id } ?: sceneOf(point, plan.anime) },
-    )
+    fun resolve(plan: TourPlan, points: List<PilgrimagePoint> = plan.orderedPoints): List<Scene> {
+        val saved = plan.schedule?.dayId?.let(store.state.value::day)?.allSites.orEmpty().associateBy { it.id }
+        return discovery.state.value.data.snapshot.resolveScenes(points.map { saved[it.id] ?: sceneOf(it, plan.anime) })
+    }
 
     fun open(page: Page) {
         pages.feedback = null
@@ -247,10 +249,15 @@ internal class Book(
         if (target != null) open(target)
     }
 
-    fun recordSaved() {
+    fun recordSaved(entry: Visit? = null, message: String = "已存入手帳") {
         back()
-        if (active !== pages.library) {
-            pages.feedback = BookFeedback("已存入手帳", "看手帳") { switchTo(pages.library) }
+        if (entry != null) {
+            pages.feedback = BookFeedback(message, if (entry.photo == null) "查看记录" else "查看照片") { open(Page.Review(entry.id)) }
+        } else if (active !== pages.library) {
+            pages.feedback = BookFeedback("已存入手帳", "看手帳") {
+                goHome()
+                switchTo(pages.library)
+            }
         }
     }
 

@@ -46,10 +46,11 @@ internal fun NavigationDayTools(plan: TourPlan, state: NavigationRuntimeState) {
     val point = plan.selectedPoints.find { it.id == target }
     val schedule = plan.schedule
     if (here && point != null && schedule?.rules?.get(point.id)?.personal != true) {
-        val scene = remember(plan, target) { book.resolve(plan).find { it.id == target } ?: sceneOf(point, plan.anime) }
+        val route = remember(plan, p.completedPointIds) { book.navigationFrames(plan, p.completedPointIds) }
+        val scene = route.stops.find { it.id == target } ?: sceneOf(point, plan.anime)
         ButtonRow {
-            OutlineButton("对照拍摄", { book.open(Page.Camera(scene, schedule?.dayId)) })
-            OutlineButton("记一笔", { book.open(Page.Write(scene, schedule?.dayId)) })
+            OutlineButton("对照拍摄", { book.open(Page.Camera(scene, schedule?.dayId, route)) })
+            OutlineButton("记一笔", { book.open(Page.Write(scene, schedule?.dayId, route = route)) })
         }
     }
     val deadline = schedule?.deadline

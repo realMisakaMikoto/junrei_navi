@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.core.navigation.bearingBetween
@@ -50,7 +51,7 @@ import kotlin.math.roundToInt
 
 /** A shared place or an adjacent camera angle in the same work. Physical proximity is not a visit. */
 @Composable
-internal fun nearbyShots(book: Book, scene: Scene): List<Scene> {
+internal fun nearbyShots(book: Book, scene: Scene, route: NavigationFrames? = null): List<Scene> {
     val snapshot by book.app.discoveryRepository.state.collectAsStateWithLifecycle()
     val downloads by book.app.offlineLibrary.checks.collectAsStateWithLifecycle()
     val journal by book.store.state.collectAsStateWithLifecycle()
@@ -58,12 +59,12 @@ internal fun nearbyShots(book: Book, scene: Scene): List<Scene> {
     LaunchedEffect(scene.id) {
         scene.work?.subjectId?.let { book.app.discoveryRepository.ensureSubjectDetails(it) }
     }
-    return remember(scene, index, downloads, journal.favorites, journal.journeys) {
+    return remember(scene, index, downloads, journal.favorites, journal.journeys, route) {
         if (scene.personal) return@remember listOf(scene)
         val work = index?.subjects?.find { it.id == scene.work?.subjectId }
         val known = index?.points?.filter { it.subjectId == scene.work?.subjectId }?.associateBy { it.id }.orEmpty()
         fun enrich(site: Scene) = known[site.id]?.let { site.withDetails(it, work) } ?: site
-        val saved = downloads.asSequence().flatMap { it.bundle.scenes } + journal.favorites.asSequence().map { it.scene } +
+        val saved = route?.stops.orEmpty().asSequence() + downloads.asSequence().flatMap { it.bundle.scenes } + journal.favorites.asSequence().map { it.scene } +
             journal.journeys.asSequence().flatMap { it.days }.flatMap { it.stops }.map { it.scene }
         val selected = enrich(scene)
         val shots = (sequenceOf(selected) + saved.map { enrich(it) } + known.values.asSequence().map { it.asScene(work) }).filter {
@@ -76,17 +77,26 @@ internal fun nearbyShots(book: Book, scene: Scene): List<Scene> {
 }
 
 @Composable
-internal fun ScenePage(book: Book, journal: Journal, page: Page.View) {
+internal fun ScenePage(book: Book, journal: Journal, page: Page.View, hits: List<Scene> = emptyList()) {
     val areas by book.app.placeGuide.areas.collectAsStateWithLifecycle()
-    val shots = nearbyShots(book, page.site)
+    val route = page.route
+    val shots = nearbyShots(book, page.site, route)
     val scene = shots.first()
     val favorite = journal.favorites.find { it.scene.id == scene.id }
-    val entries = journal.visits.filter { it.scene.id == scene.id }
+    val entries = remember(journal.visits, scene.id, scene.work?.subjectId) {
+        journal.visits.filter { it.scene.id == scene.id && it.scene.work?.subjectId == scene.work?.subjectId }.visitRows()
+    }
     val source = book.pages.stack.getOrNull(book.pages.stack.indexOf(page) - 1)
     val day = journal.recordingDay(scene, page.day)
     val venue = remember(shots) { venueScenes(shots).first().sortedWith(frameOrder) }
-    val others = remember(shots, venue) {
-        val ids = venue.mapTo(hashSetOf()) { it.id }
+    val frames = remember(hits, venue, shots) {
+        if (hits.size < 2) venue else {
+            val details = shots.associateBy { it.id }
+            (hits.map { details[it.id] ?: it } + venue).distinctBy { it.id }
+        }
+    }
+    val others = remember(shots, frames) {
+        val ids = frames.mapTo(hashSetOf()) { it.id }
         shots.filterNot { it.id in ids }
     }
     val retakes = remember(journal.visits) { journal.visits.retakeIds() }
@@ -96,18 +106,20 @@ internal fun ScenePage(book: Book, journal: Journal, page: Page.View) {
         Box(Modifier.weight(1f)) {
             BookList {
                 item {
-                    if (scene.point.imageUrl != null) Screenshot(scene.point.imageUrl, scene.name, caption = scene.badge, onClick = { enlarged = true })
+                    if (scene.point.imageUrl != null) Screenshot(scene.point.imageUrl, scene.name,
+                        Modifier.testTag("scene_reference"), caption = scene.badge, onClick = { enlarged = true })
                     else if (!scene.personal) Notice("暂无参考图，可以拍摄实景并记录机位。")
-                    Text(scene.name, color = LocalAppColors.current.ink, style = MaterialTheme.typography.titleLarge)
+                    if (hits.isEmpty()) Text(route?.title(scene) ?: scene.name, color = LocalAppColors.current.ink, style = MaterialTheme.typography.titleLarge)
                     val subtitle = listOfNotNull(scene.workName, areas?.label(scene.point.coordinate),
                         scene.badge.takeIf { scene.point.imageUrl == null }).joinToString(" · ")
                     if (subtitle.isNotBlank()) Notice(subtitle)
-                    SceneActions(book, journal, page.day, scene, favorite != null)
+                    if (hits.size > 1) FramePicker(frames, scene, enabled = true, retakes = retakes, route = route) { page.site = it }
+                    SceneActions(book, journal, page.day.takeIf { route == null }, scene, favorite != null)
                     if (day != null) Notice("${journal.journey(day.id)?.title} · ${day.date} · ${day.stops.first { it.scene.id == scene.id }.statusLabel}")
                     else if (page.day != null) Notice("这个镜头还没加入当天行程，拍摄和手记将单独保存。")
-                    if (venue.size > 1) {
+                    if (hits.size < 2 && venue.size > 1) {
                         SectionTitle("同一地点 · ${venue.size} 个镜头")
-                        FramePicker(venue, scene, enabled = true, retakes = retakes) { page.site = it }
+                        FramePicker(venue, scene, enabled = true, retakes = retakes, route = route) { page.site = it }
                     }
                     val choosing = when (source) {
                         is Page.Pick -> !source.recording
@@ -117,13 +129,13 @@ internal fun ScenePage(book: Book, journal: Journal, page: Page.View) {
                     }
                     if (choosing) SelectScene(book, journal, source, scene)
                     Compass(scene, book)
-                    ButtonRow {
+                    if (route == null) ButtonRow {
                         if (book.mapPage == null) TextAction("地图上看", { book.showOnMap(scene) })
                         if (venue.size > 1) TextAction("安排这里的全部镜头", { book.open(Page.Add(venue)) })
                     }
                     if (favorite != null) SwitchRow("愿望清单", favorite.wish, { on -> book.edit { it.favorite(scene, on) } })
                 }
-                val previous = entries.filterNot { it.shared }.maxByOrNull { it.dateMillis }
+                val previous = entries.firstOrNull { !it.shared }?.visit
                 if (previous != null) item {
                     SectionTitle("我的上次记录 · ${previous.date}")
                     Notice(listOf(previous.status.label, previous.tip).filter(String::isNotBlank).joinToString(" · "),
@@ -133,7 +145,8 @@ internal fun ScenePage(book: Book, journal: Journal, page: Page.View) {
                 if (!scene.personal) item { PlaceInfo(book, scene) }
                 if (others.isNotEmpty()) item { SectionTitle("同组或附近 · ${others.size} 个镜头") }
                 items(others, key = { "shot-" + it.id }) { other ->
-                    SceneRow(other, { book.open(Page.View(other, page.day)) }, "待补拍".takeIf { other.id in retakes })
+                    SceneRow(other, { book.open(Page.View(other, page.day, route)) }, "待补拍".takeIf { other.id in retakes },
+                        number = route?.number(other))
                 }
                 item {
                     SectionTitle("现场资料")
@@ -148,17 +161,17 @@ internal fun ScenePage(book: Book, journal: Journal, page: Page.View) {
                     TextAction("准备这个街区和镜头", { book.open(Page.Offline(shots, scene.name)) }, Modifier.fillMaxWidth())
                 }
                 if (entries.isNotEmpty()) item { SectionTitle("历次巡礼 · ${entries.size}") }
-                items(entries, key = { it.id }) { visit -> EntryRow(book, visit) }
+                items(entries, key = { it.id }) { row -> HistoryRow(book, row) }
             }
         }
         ButtonRow(Modifier.padding(vertical = Space.s)) {
-            OutlineButton("记一笔", { book.open(Page.Write(scene, day?.id)) },
+            OutlineButton("记一笔", { book.open(Page.Write(scene, day?.id, route = route)) },
                 Modifier.testTag("scene_note"), icon = Icons.Rounded.Edit)
-            InkButton("对照拍摄", { book.open(Page.Camera(scene, page.day)) },
+            InkButton("对照拍摄", { book.open(Page.Camera(scene, page.day, route)) },
                 Modifier.testTag("scene_camera"), icon = Icons.Rounded.CameraAlt)
         }
     }
-    if (enlarged) SceneViewer(scene, shots, { enlarged = false }) {
+    if (enlarged) SceneViewer(scene, if (hits.size > 1) frames + others else shots, { enlarged = false }, route) {
         page.site = it
     }
 }
@@ -236,47 +249,65 @@ private fun Compass(scene: Scene, book: Book) {
 }
 
 @Composable
-internal fun FramePicker(scenes: List<Scene>, selected: Scene, enabled: Boolean, retakes: Set<String> = emptySet(), select: (Scene) -> Unit) {
+internal fun FramePicker(
+    scenes: List<Scene>, selected: Scene, enabled: Boolean, retakes: Set<String> = emptySet(),
+    route: NavigationFrames? = null, select: (Scene) -> Unit,
+) {
     if (scenes.size <= 1) return
     val c = LocalAppColors.current
     val shape = RoundedCornerShape(10.dp)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = Space.m)) {
-        // Keep all three frames visible at a typical location. A partial fourth hints at scrolling.
-        val columns = minOf(3, scenes.size)
+        // Leave room for a readable place name and the episode even on a narrow phone.
+        val columns = minOf(if (route == null) 3 else 2, scenes.size)
         val gap = Space.s
-        val width = ((maxWidth - gap * (columns - 1) - if (scenes.size > 3) 24.dp else 0.dp) / columns)
-            .coerceIn(76.dp, 154.dp)
-        val state = rememberLazyListState()
+        val width = ((maxWidth - gap * (columns - 1) - if (scenes.size > columns) 24.dp else 0.dp) / columns)
+            .coerceIn(if (route == null) 76.dp else 138.dp, if (route == null) 154.dp else 192.dp)
         val active = scenes.indexOfFirst { it.id == selected.id }
+        val state = rememberLazyListState(initialFirstVisibleItemIndex = active.coerceAtLeast(0))
         LaunchedEffect(active, selected.id) {
-            if (active >= 0 && state.layoutInfo.visibleItemsInfo.none { it.index == active }) state.scrollToItem(active)
+            val view = state.layoutInfo
+            if (active >= 0 && view.visibleItemsInfo.none {
+                it.index == active && it.offset >= view.viewportStartOffset && it.offset + it.size <= view.viewportEndOffset
+            }) state.scrollToItem(active)
         }
-        LazyRow(Modifier.selectableGroup(), state = state, horizontalArrangement = Arrangement.spacedBy(gap)) {
+        LazyRow(Modifier.selectableGroup().testTag("frame_picker"), state = state, horizontalArrangement = Arrangement.spacedBy(gap)) {
             itemsIndexed(scenes, key = { _, site -> site.id }) { index, site ->
                 val current = selected.id == site.id
-                val frame = site.timecodeSeconds?.let { CommonCopy.timecode(it.toInt()) } ?: site.badge ?: "镜头 ${index + 1}"
+                val frame = site.badge ?: "镜头 ${index + 1}"
                 val retake = site.id in retakes
-                val label = listOfNotNull("镜头 ${index + 1}", site.name, site.badge, "待补拍".takeIf { retake }).joinToString("，")
+                val label = listOfNotNull(route?.label(site) ?: "镜头 ${index + 1}", site.name, site.badge,
+                    "待补拍".takeIf { retake }).joinToString("，")
                 Column(
                     Modifier.width(width).clip(shape)
                         .selectable(current, enabled, Role.RadioButton) { select(site) }
                         .semantics { contentDescription = label },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    if (route != null) {
+                        Text(route.title(site), Modifier.fillMaxWidth().padding(horizontal = Space.xs).clearAndSetSemantics {},
+                            color = if (current) c.planInk else c.ink, style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FrameBadge(frame, current)
+                    }
                     DiscoveryImage(
                         site.point.imageUrl, AnitabiImageVariant.THUMBNAIL,
                         Modifier.fillMaxWidth().aspectRatio(16f / 9f).clearAndSetSemantics {}
                             .then(if (current) Modifier.border(2.dp, c.planInk, shape) else Modifier)
                             .padding(3.dp).clip(RoundedCornerShape(7.dp)), compact = true,
                     )
-                    Row(Modifier.padding(top = Space.xs).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
-                        if (current) Icon(Icons.Rounded.Check, null, Modifier.size(16.dp), tint = c.planInk)
-                        Text(frame, color = if (current) c.planInk else c.inkMuted,
-                            style = MaterialTheme.typography.bodyMedium)
-                    }
+                    if (route == null) FrameBadge(frame, current, Modifier.padding(top = Space.xs))
                     if (retake) Text("待补拍", Modifier.clearAndSetSemantics {}, color = c.ink, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FrameBadge(frame: String, current: Boolean, modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
+    Row(modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+        if (current) Icon(Icons.Rounded.Check, null, Modifier.size(16.dp), tint = c.planInk)
+        Text(frame, color = if (current) c.planInk else c.inkMuted, style = MaterialTheme.typography.bodyMedium)
     }
 }

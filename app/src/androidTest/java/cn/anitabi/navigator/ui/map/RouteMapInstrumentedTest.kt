@@ -10,6 +10,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -30,12 +32,24 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
-import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.PilgrimagePoint
-import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.AppContainer
+import cn.anitabi.navigator.MemoryDiscoveryCache
+import cn.anitabi.navigator.SyntheticDiscoveryFixture
+import cn.anitabi.navigator.core.model.*
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.ui.discovery.DiscoveryViewModel
+import cn.anitabi.navigator.ui.journal.Book
+import cn.anitabi.navigator.ui.journal.BookPages
+import cn.anitabi.navigator.ui.journal.LocalBook
+import cn.anitabi.navigator.ui.navigation.NavigationActions
+import cn.anitabi.navigator.ui.navigation.NavigationScreen
+import cn.anitabi.navigator.ui.search.SearchViewModel
 import cn.anitabi.navigator.ui.copy.MapCopy
+import cn.anitabi.navigator.ui.captureFrontendReview
 import cn.anitabi.navigator.ui.copy.ImageCopy
 import cn.anitabi.navigator.ui.copy.RouteMapCopy
 import cn.anitabi.navigator.ui.discovery.map.NativeMap
@@ -87,10 +101,10 @@ class RouteMapInstrumentedTest {
 
     @OptIn(DelicateCoilApi::class)
     @Test
-    fun tappingANavigationStopOpensItsPictureAndKeepsTheMap() {
+    fun tappingANavigationStopOpensItsCardBeforeTheViewerAndKeepsTheMap() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val previous = SingletonImageLoader.get(context)
-        val image = androidx.core.graphics.createBitmap(64, 48).asImage()
+        val image = androidx.core.graphics.createBitmap(64, 48).apply { eraseColor(0xff417376.toInt()) }.asImage()
         val loader = ImageLoader.Builder(context).components {
             add(object : Interceptor {
                 override suspend fun intercept(chain: Interceptor.Chain) =
@@ -104,7 +118,7 @@ class RouteMapInstrumentedTest {
             places = listOf(station, palace, palace.copy(id = "other", name = "另一张")).mapIndexed { index, point ->
                 point.copy(imageUrl = "https://image.anitabi.cn/points/synthetic-owner/picture-$index.png")
             }
-            val map = show()
+            val map = show(navigation = true)
             awaitInSight(map)
             val camera = awaitRest(map)
             val at = composeRule.runOnIdle {
@@ -114,11 +128,18 @@ class RouteMapInstrumentedTest {
             }
             NativeTouch.jitteredTap(at)
             composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("第 2 站 · 皇居").fetchSemanticsNodes().isNotEmpty() }
-            composeRule.onNodeWithContentDescription("第 2 站 · 皇居").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription(ImageCopy.CLOSE_VIEWER).assertDoesNotExist()
+            composeRule.onNodeWithTag("scene_camera").assertIsDisplayed()
+            composeRule.onNodeWithTag("scene_reference").captureFrontendReview("navigation-stop", nativeWindow = true)
+            composeRule.onNodeWithTag("scene_reference").assertIsDisplayed().performClick()
             composeRule.onNodeWithContentDescription("下一张").performClick()
-            composeRule.onNodeWithText("第 3 站 · 另一张").assertIsDisplayed()
+            composeRule.onNodeWithText("第 3 站 · 另一张", substring = true).assertIsDisplayed()
             composeRule.onNodeWithContentDescription(ImageCopy.CLOSE_VIEWER).performClick()
+            composeRule.onNodeWithText("第 3 站 · 另一张").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("返回导航").performClick()
+            composeRule.waitForIdle()
             composeRule.onNodeWithText("第 3 站 · 另一张").assertDoesNotExist()
+            assertSame(map, awaitMap())
             composeRule.runOnIdle { assertTrue(map.cameraPosition.showsTheSameAs(camera)) }
         } finally {
             SingletonImageLoader.setUnsafe(previous)
@@ -290,20 +311,49 @@ class RouteMapInstrumentedTest {
         view = view,
     )
 
-    private fun show(): MapLibreMap {
+    private fun show(navigation: Boolean = false): MapLibreMap {
         page.setContent {
             val window = LocalView.current.rootView
             SideEffect { root = window }
             CompositionLocalProvider(LocalLifecycleOwner provides (newLife ?: LocalLifecycleOwner.current)) {
                 // As the card does, which stands below the map or beside it.
-                AnitabiTheme { if (isOnItsSide) Row { Map() } else Column { Map() } }
+                AnitabiTheme {
+                    if (navigation) NavigationWithMap()
+                    else if (isOnItsSide) Row { Map() } else Column { Map() }
+                }
             }
         }
         return awaitMap()
     }
 
     @Composable
-    private fun Map() = RouteMap(
+    private fun NavigationWithMap() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val app = remember { AppContainer(context, { TerritoryRegion.OTHER }, { "sample" }, SyntheticDiscoveryFixture,
+            MemoryDiscoveryCache(SyntheticDiscoveryFixture.snapshot())) }
+        val pages: BookPages = viewModel()
+        val discovery: DiscoveryViewModel = viewModel {
+            DiscoveryViewModel(app.discoveryRepository, app.discoveryPreferences, app.locationProvider, SavedStateHandle())
+        }
+        val search: SearchViewModel = viewModel { SearchViewModel(app.bangumiApi, app.pilgrimageRepository) }
+        val scope = rememberCoroutineScope()
+        val book = remember { Book(app, pages, scope, discovery, search, { false }, {}, {}) }
+        val plan = remember {
+            val leg = TourLeg(from = station.coordinate, to = palace.coordinate, mode = TravelMode.WALK,
+                geometry = listOf(station.coordinate, palace.coordinate), steps = emptyList(), distanceMeters = 500.0,
+                durationSeconds = 450.0, source = "Fixture", destinationPointId = palace.id)
+            TourPlan("picture-test", Anime(901, "示例"), places, places, listOf(leg), TravelMode.WALK,
+                RouteObjective.FASTEST, EndPolicy.OPEN, 450.0, emptyList())
+        }
+        val state = NavigationRuntimeState(plan, NavigationProgress(plan.id, state = NavigationState.NAVIGATING),
+            currentLocation = station.coordinate, isRunning = true)
+        CompositionLocalProvider(LocalBook provides book) {
+            NavigationScreen(plan, state, NavigationActions()) { _, _, map -> Map { map.selectedStops = it } }
+        }
+    }
+
+    @Composable
+    private fun Map(select: ((List<String>) -> Unit)? = null) = RouteMap(
         if (guidance != null) RouteMapContent(places) else stopsMapContent(places),
         Modifier.fillMaxSize().testTag(MAP),
         PaddingValues(bottom = card),
@@ -313,6 +363,7 @@ class RouteMapInstrumentedTest {
             guidance = guidance?.copy(view = GuidanceView.FREE)
         },
         onTouch = touches::add,
+        onStopTap = select,
     )
 
     private fun awaitMap(): MapLibreMap {

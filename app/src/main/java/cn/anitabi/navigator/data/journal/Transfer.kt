@@ -42,7 +42,7 @@ internal data class Transfer(
         require(format == 1 || format == 2)
         if (format == 1 || kind == FileKind.COMPANION) {
             require(journal.notes.isEmpty())
-            require(journal.visits.none { it.wasShot || it.retakeOverride != null || it.retakeChangedAt != null })
+            require(journal.visits.none { it.wasShot || it.retakeOverride != null || it.retakeChangedAt != null || it.visitGroup != null })
         }
         require(journal.journeys.map { it.id }.distinct().size == journal.journeys.size)
         val days = journal.journeys.flatMap { it.days }
@@ -184,7 +184,8 @@ internal fun Transfer.rekeyed(media: Map<String, FrameFile> = mediaCopies()): Tr
                 })
             },
             visits = journal.visits.map { it.copy(id = key(it.id), dayId = it.dayId?.let(::key),
-                stopId = it.stopId?.let(::key), photo = it.photo?.remap(), comparison = it.comparison?.remap()) },
+                stopId = it.stopId?.let(::key), visitGroup = it.visitGroup?.let(::key),
+                photo = it.photo?.remap(), comparison = it.comparison?.remap()) },
             notes = journal.notes.map { it.copy(id = key(it.id), photo = it.photo?.remap()) },
             recoveredDrafts = journal.recoveredDrafts.map(::restoreDraft),
         ),

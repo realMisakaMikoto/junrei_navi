@@ -28,7 +28,7 @@ import cn.anitabi.navigator.ui.design.TextAction
 /** Remember an ID, not an index. The surrounding shots can refresh while the viewer is open. */
 @Composable
 internal fun SceneViewer(
-    first: Scene, shots: List<Scene>, close: () -> Unit, onView: (Scene) -> Unit,
+    first: Scene, shots: List<Scene>, close: () -> Unit, route: NavigationFrames? = null, onView: (Scene) -> Unit,
 ) {
     val frames = remember(first, shots) {
         (shots + first).filter { it.point.imageUrl != null }.distinctBy { it.id }
@@ -43,16 +43,16 @@ internal fun SceneViewer(
     DiscoveryImageViewer(
         current.point.imageUrl.orEmpty(), current.name, position, frames.size,
         onSelect = { frames.getOrNull(it)?.let { frame -> selected = frame.id } },
-        actions = { ViewerActions(current, details) }, onClose = details,
+        actions = { ViewerActions(current, details, route) }, onClose = details,
     )
 }
 
 /** The viewer owns the current frame, including when multiple frames share one image URL. */
 @Composable
-internal fun ViewerActions(scene: Scene, details: () -> Unit) {
+internal fun ViewerActions(scene: Scene, details: () -> Unit, route: NavigationFrames? = null) {
     val book = LocalBook.current
-    Text(listOfNotNull(scene.badge, scene.name, scene.workName).joinToString(" · "),
-        color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis,
+    Text(listOfNotNull(route?.label(scene), scene.badge, scene.name, scene.workName).joinToString(" · "),
+        color = Color.White, maxLines = if (route == null) 2 else 3, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(start = Space.m, end = Space.m, top = Space.s))
     FlowRow(Modifier.fillMaxWidth().padding(Space.s), horizontalArrangement = Arrangement.spacedBy(Space.xs),
         verticalArrangement = Arrangement.spacedBy(Space.xs)) {

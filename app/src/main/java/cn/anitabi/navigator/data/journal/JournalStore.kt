@@ -96,12 +96,12 @@ internal class JournalStore(private val folder: File) {
                     }
                     continue
                 }
-                val occurrence = stop?.id ?: "${plan.id}/$id"
-                if (next.visits.any { it.stopId == occurrence && !it.shared }) continue
+                val occurrence = stop?.id ?: routeStopId(plan.id, id)
                 val point = plan.selectedPoints.firstOrNull { it.id == id } ?: continue
                 val site = stop?.scene ?: next.favorites.find { it.scene.id == id }?.scene ?: sceneOf(point, plan.anime)
-                next = next.record(Visit(site, Shooting.VISITED, zone = day?.zone ?: ZoneId.systemDefault().id,
-                    dayId = day?.id, stopId = occurrence))
+                val arrival = Visit(site, Shooting.VISITED, zone = day?.zone ?: ZoneId.systemDefault().id,
+                    dayId = day?.id, stopId = occurrence)
+                if (next.latestAtStop(site, occurrence, arrival.date) == null) next = next.record(arrival)
             }
             next
         }
