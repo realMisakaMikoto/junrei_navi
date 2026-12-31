@@ -32,6 +32,7 @@ internal class GuidanceMapState(
         private set
     var bearing by mutableFloatStateOf(0f)
     var controlInsets by mutableStateOf(DpSize(MapToolMinimum.width, 0.dp))
+    var selectedStops by mutableStateOf(emptyList<String>())
 
     /** The map was on the user when they moved it, so it goes back to them. From the whole way or during a stay it does not. */
     var returnsByItself by mutableStateOf(returnsByItself)
@@ -76,8 +77,8 @@ internal class GuidanceMapState(
 /** Brings the map back to the user a while after they have looked at something else on the way. */
 @Composable
 internal fun ReturnToUser(map: GuidanceMapState, hasUser: Boolean) {
-    LaunchedEffect(map, map.returnsByItself, map.isTouched, map.touches, hasUser) {
-        if (!map.returnsByItself || map.isTouched || !hasUser) return@LaunchedEffect
+    LaunchedEffect(map, map.returnsByItself, map.isTouched, map.touches, hasUser, map.selectedStops) {
+        if (!map.returnsByItself || map.isTouched || !hasUser || map.selectedStops.isNotEmpty()) return@LaunchedEffect
         delay(RETURN_AFTER_MILLIS)
         map.showUser()
     }
@@ -99,9 +100,10 @@ internal fun rememberGuidanceMap(planId: String, kind: NavigationKind, isInHand:
  * goes on while the screen is away, and the next part may have begun in the meantime.
  */
 internal fun guidanceMapSaver(part: String, initial: GuidanceView): Saver<GuidanceMapState, Any> = listSaver(
-    save = { listOf(part, it.view.name, it.returnsByItself) },
+    save = { listOf(part, it.view.name, it.returnsByItself) + it.selectedStops },
     restore = { saved ->
         GuidanceView.entries.firstOrNull { it.name == saved.getOrNull(1) && saved.first() == part }
             ?.let { GuidanceMapState(initial, it, returnsByItself = saved.getOrNull(2) == true) }
+            ?.apply { selectedStops = saved.drop(3).filterIsInstance<String>() }
     },
 )

@@ -3,10 +3,13 @@ package cn.anitabi.navigator.data.journal
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.core.model.*
 import cn.anitabi.navigator.data.local.AnitabiDatabase
@@ -25,7 +28,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Independent stores, synthetic pixels and an in-memory database. No access to a user's album. */
+/** Independent stores and synthetic pixels. Only the export test creates and removes its own media. */
 @RunWith(AndroidJUnit4::class)
 class FieldJournalInstrumentedTest {
     private val app = ApplicationProvider.getApplicationContext<AnitabiApplication>()
@@ -66,6 +69,64 @@ class FieldJournalInstrumentedTest {
         val folder = Files.createTempDirectory(root.toPath(), "in-").toFile()
         val decoded = readArchive(bytes.inputStream(), folder, kind) { inspectPhoto(it) }
         return Incoming(folder, decoded)
+    }
+
+    @Test fun chosenDocumentReceivesTheUnmodifiedPhotoWithoutGalleryAccess() = runBlocking {
+        val directory = app.cacheDir.resolve("shared-journeys").also { it.mkdirs() }
+        val document = File.createTempFile("export-test-", ".jpg", directory)
+        val original = real("camera.jpg", Color.YELLOW)
+        val visit = source.savePhoto(scene, null, original, null, "")
+        try {
+            val target = FileProvider.getUriForFile(app, "${app.packageName}.companion", document)
+            assertEquals(target, source.exportPhoto(app, requireNotNull(visit.photo), target))
+            assertArrayEquals(original.readBytes(), document.readBytes())
+        } finally {
+            document.delete()
+        }
+    }
+
+    @SdkSuppress(minSdkVersion = 29)
+    @Test fun exportedOriginalAndComparisonAreCompleteVisibleAndIndependentOfTheJournal() = runBlocking {
+        val visit = source.savePhoto(scene, null, real("camera.jpg", Color.GREEN), real("pair.jpg", Color.BLUE), "")
+        val resolver = app.contentResolver
+        for (file in visit.files) {
+            val saved = source.media(file).readBytes()
+            val uri = source.exportPhoto(app, file)
+            try {
+                resolver.query(uri, arrayOf(MediaStore.Images.Media.IS_PENDING, MediaStore.Images.Media.RELATIVE_PATH,
+                    MediaStore.Images.Media.MIME_TYPE), null, null, null)!!.use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals(0, it.getInt(0))
+                    assertEquals("Pictures/巡礼手帳/", it.getString(1))
+                    assertEquals(file.mime, it.getString(2))
+                }
+                assertArrayEquals(saved, resolver.openInputStream(uri)!!.use { it.readBytes() })
+            } finally {
+                resolver.delete(uri, null, null)
+            }
+            assertArrayEquals(saved, source.media(file).readBytes())
+        }
+        assertTrue(runCatching { source.exportPhoto(app, requireNotNull(visit.photo).copy(bytes = 1)) }.isFailure)
+        assertEquals(visit, source.state.value.visits.single())
+    }
+
+    @Test fun directNavigationWithoutADayLinksTheArrivalAndRealPhotosButKeepsReturnVisits() = runBlocking {
+        val plan = TourPlan("walk", work, listOf(scene.point), listOf(scene.point), emptyList(), TravelMode.WALK,
+            RouteObjective.FASTEST, EndPolicy.OPEN, 0.0, emptyList())
+        val before = NavigationProgress(plan.id)
+        val after = before.copy(completedPointIds = setOf(scene.id))
+        source.arrived(plan, before, after)
+        val arrival = withTimeout(5000) { source.state.first { it.visits.isNotEmpty() }.visits.single() }
+        val file = real("photo.jpg", Color.GREEN)
+        val first = source.savePhoto(scene, null, file, null, "第一次", routeStop = "walk/${scene.id}")
+        val next = source.savePhoto(scene, null, file, null, "折返", routeStop = "walk/${scene.id}", separate = true)
+        val again = source.savePhoto(scene, null, file, null, "连拍", routeStop = "walk/${scene.id}")
+        assertEquals(arrival.visitKey, first.visitKey)
+        assertNotEquals(first.visitKey, next.visitKey)
+        assertEquals(next.visitKey, again.visitKey)
+        val reopened = JournalStore(File(root, "source"))
+        withTimeout(5000) { reopened.ready.first { it } }
+        assertEquals(listOf(2, 2), reopened.state.value.visits.groupBy { it.visitKey }.values.map { it.size })
     }
 
     @Test fun choicesProduceAnIndependentCompanionWithoutThePhotoOrItsLocation() = runBlocking {

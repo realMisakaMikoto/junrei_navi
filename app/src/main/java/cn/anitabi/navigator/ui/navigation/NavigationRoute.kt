@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,6 +50,8 @@ import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.PanelDetent
+import cn.anitabi.navigator.ui.journal.NavigationJournalFeedback
+import cn.anitabi.navigator.ui.journal.navigationPointSlots
 import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.map.tripMapContent
 import cn.anitabi.navigator.ui.planner.externalTripNeed
@@ -214,9 +217,10 @@ internal fun NavigationScreen(
         val wide = isSidePanel(maxWidth, maxHeight)
         val isInMapApp = plan.externalMap != null && !state.isTripOver
         val isLow = isTooLowForFooter(maxHeight, LocalDensity.current.fontScale, isInMapApp)
-        val moment = cardMoment(kind, state.isInHand, isLow)
-        val detent = detents[moment] ?: defaultDetent(kind, state.isInHand, isLow)
-        val slots = navigationSlots(
+        val point = navigationPointSlots(plan, state.progress?.completedPointIds.orEmpty(), map)
+        val moment = if (point != null) "point" else cardMoment(kind, state.isInHand, isLow)
+        val detent = detents[moment] ?: if (point != null) PanelDetent.HALF else defaultDetent(kind, state.isInHand, isLow)
+        val slots = point ?: navigationSlots(
             shown, state, meantNow, showTransit = hasTransitJourney(plan), clock, cardPlace(wide, maxHeight),
             lowHeight = maxHeight.takeIf { isLow },
             isBannerCovered = !wide && detent == PanelDetent.EXPANDED,
@@ -224,13 +228,28 @@ internal fun NavigationScreen(
         )
         SheetScaffold(
             detent = detent,
-            onDetentChange = { detents[moment] = it },
+            onDetentChange = {
+                if (point != null && it == PanelDetent.COLLAPSED) map.selectedStops = emptyList()
+                else detents[moment] = it
+            },
             // Keep the map in view without hiding arrival controls or live bus times.
-            mediumRatio = if (kind == NavigationKind.TRANSIT && state.isInHand && !isLow) 0.52f else SheetRatios.of(kind.key),
+            mediumRatio = when {
+                point != null -> SheetRatios.of("point")
+                kind == NavigationKind.TRANSIT && state.isInHand && !isLow -> 0.52f
+                else -> SheetRatios.of(kind.key)
+            },
             wide = wide,
-            layerKey = kind.key,
+            layerKey = if (point != null) "point" else kind.key,
+            layerDepth = if (point != null) 1 else 0,
             background = { insets -> background(kind, guidanceMapPadding(insets, bannerHeight), map) },
             overlay = { insets -> NavigationOverlay(shown, state, kind, map, settings, insets, wide) { bannerHeight = it } },
+            message = { insets ->
+                val top = if (bannerHeight > 0.dp && !insets.expanded) Modifier.padding(top = bannerHeight)
+                    else Modifier.statusBarsPadding()
+                NavigationJournalFeedback(Modifier.align(Alignment.TopCenter)
+                    .padding(start = insets.start + Space.m, end = insets.end + Space.m, top = Space.s)
+                    .then(top).widthIn(max = 480.dp))
+            },
             header = slots.header,
             body = slots.body,
             footer = slots.footer,
@@ -269,6 +288,7 @@ private fun NavigationBackground(
                 onMovedByUser = map::movedByUser,
                 onTouch = map::touched,
                 onBearing = { map.bearing = it },
+                onStopTap = { map.selectedStops = it },
             )
         }
     }

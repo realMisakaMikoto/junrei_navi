@@ -8,7 +8,7 @@
   "hero.source": "在 GitHub 上看源码",
   "hero.note": "免费无广告 · Android 8.0 及以上",
   "hero.journal": "看看手帳",
-  "hero.version": "v0.6.11",
+  "hero.version": "v0.6.12",
   "hero.plan": "学会按天安排",
   "pick.caption": "示例行程有两天。先把 3 个地点加到 4 月 3 日，剩下 2 个留在草稿里。",
   "plan.move": "几站一起换日期？点「多选」，勾选待访地点，再点「批量改期」。选好新日期并确认，地点会按原顺序排到那一天的末尾。",
@@ -27,7 +27,7 @@
   "film.credits": "动画参考图取自应用内的 Anitabi 资料，版权归原权利人所有。路线规划使用 Google Maps。楼梯实景与地图来源如下。",
   "link.film": "https://afunnypersonlol0.site/junrei_navi/films/junrei-54-e68401a340c9.mp4",
 
-  "release.file": "anitabi-v0.6.11.apk",
+  "release.file": "anitabi-v0.6.12.apk",
   "release.notes": "发布说明",
 
   "viewer.close": "关闭大图",
@@ -51,13 +51,13 @@
 
   "go.title": "下一站，\n跟着提示走",
   "go.plan": "点「规划路线」或「规划当天路线」，查看路程和停留时间。坐电车时，时间线会按线路区分颜色，有资料的车次还会显示站台、进出站口和沿途时刻。",
-  "go.text": "步行、骑行、驾车或乘公交都能一路导航。转弯、换乘、下车时会提醒你。到了一个地点，可以先停下来拍照，再去下一站。",
+  "go.text": "步行、骑行、驾车或乘公交都能一路导航。转弯、换乘、下车时会提醒你。点地图编号，先看地点卡片，再点图放大。",
   "go.more": "路上临时想换个顺序？在导航中打开行程调整，拖动剩余地点，先预览再确认。正在乘车前往的目的地和固定返程站会留在原位。",
 
   "journal.title": "回程的电车上，\n顺手记一笔",
   "journal.write": "从底栏打开「手帳」，贴张照片，写两句。镜头可以回家再补。点「全部记录」，就能按日期翻手记。",
-  "journal.camera": "点「对照拍摄」，先看今天行程里的镜头。今天没排行程？打开定位，附近收藏过的机位会排在前面。",
-  "journal.album": "「相册」按作品整理照片。路上拍的晚霞没关联作品，就收进「旅途随拍」。",
+  "journal.camera": "到站点「对照拍摄」，按站号、地名、集数和时间码找参考图。同一次到访的照片放在一起，折返时可另记一次。",
+  "journal.album": "「相册」按作品整理照片。实拍可以同时存到手机相册，旧照片和对比图也可以单独导出。",
   "journal.progress": "一部番拍了多少？去「足迹」看整部作品的收集进度。想挑个晴天再拍？标上「待补拍」，进度照样保留。",
   "journal.caption": "手记为示例，照片拍摄于江之岛。",
 
@@ -94,11 +94,11 @@
   "footer.source": "GitHub 源码",
   "footer.home": "作者的主页",
 
-  "link.download": "https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.11.apk",
+  "link.download": "https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.12.apk",
   "link.release": "https://github.com/realMisakaMikoto/junrei_navi/releases/latest",
   "link.source": "https://github.com/realMisakaMikoto/junrei_navi",
-  "link.privacy": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.11/PRIVACY.md",
-  "link.places": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.11/docs/PLACE_GUIDE.md",
-  "link.selfhost": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.11/docs/SELF_HOST.md",
+  "link.privacy": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.12/PRIVACY.md",
+  "link.places": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.12/docs/PLACE_GUIDE.md",
+  "link.selfhost": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.12/docs/SELF_HOST.md",
   "link.home": "https://afunnypersonlol0.site/"
 }

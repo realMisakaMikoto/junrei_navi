@@ -196,7 +196,7 @@ internal suspend fun JournalStore.saveNote(note: JournalNote, original: File? = 
         book.record(entry) to entry
     }
 
-internal suspend fun JournalStore.saveVisit(visit: Visit, original: File? = null): Visit =
+internal suspend fun JournalStore.saveVisit(visit: Visit, original: File? = null, separate: Boolean = false): Visit =
     withPhotos(original, null) { book, photo, _ ->
         val previous = book.visits.find { it.id == visit.id }
         val standalone = book.notes.find { it.id == visit.id }
@@ -210,18 +210,21 @@ internal suspend fun JournalStore.saveVisit(visit: Visit, original: File? = null
             comparison = previous?.comparison,
             status = if (attach && visit.status == Shooting.VISITED && visit.scene.isScene) Shooting.SHOT else visit.status,
         )
-        val next = book.record(entry)
+        val next = if (previous != null) book.record(entry) else book.recordAtStop(entry, separate)
         next to next.visits.first()
     }
 
-internal suspend fun JournalStore.savePhoto(scene: Scene, dayId: String?, original: File, paired: File?, note: String): Visit =
+internal suspend fun JournalStore.savePhoto(
+    scene: Scene, dayId: String?, original: File, paired: File?, note: String,
+    routeStop: String? = null, separate: Boolean = false,
+): Visit =
     withPhotos(original, paired) { book, photo, comparison ->
         val day = dayId?.let(book::day)
         val stop = day?.stops?.find { it.scene.id == scene.id }
         val visit = Visit(
-            scene, Shooting.SHOT, note = note, dayId = day?.id?.takeIf { stop != null }, stopId = stop?.id,
+            scene, Shooting.SHOT, note = note, dayId = day?.id?.takeIf { stop != null }, stopId = stop?.id ?: routeStop,
             zone = day?.zone ?: java.time.ZoneId.systemDefault().id, photo = photo, comparison = comparison,
         )
-        val next = book.record(visit)
+        val next = book.recordAtStop(visit, separate)
         next to next.visits.first()
     }

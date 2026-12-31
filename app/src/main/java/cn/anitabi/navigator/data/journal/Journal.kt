@@ -66,6 +66,8 @@ internal data class Visit(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val wasShot: Boolean = false,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val retakeOverride: Boolean? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val retakeChangedAt: Long? = null,
+    // Explicit return to a stop, or a manual link for older photographs without a stop.
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val visitGroup: String? = null,
 ) {
     val files get() = listOfNotNull(photo, comparison)
     val date get() = Instant.ofEpochMilli(dateMillis).atZone(ZoneId.of(zone)).toLocalDate()
@@ -266,6 +268,7 @@ internal data class Journal(
         val ids = hashSetOf<String>()
         for (visit in visits) {
             require(visit.id.isNotBlank() && ids.add(visit.id))
+            require(visit.visitGroup == null || !visit.shared && visit.visitGroup.isNotBlank())
             ZoneId.of(visit.zone)
         }
         for (note in notes) {

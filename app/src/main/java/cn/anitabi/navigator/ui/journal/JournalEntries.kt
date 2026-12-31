@@ -16,9 +16,13 @@ internal class DiaryEntry private constructor(
     val text: String,
     val photo: FrameFile?,
     val visit: Visit?,
+    val members: List<Visit> = emptyList(),
 ) {
     constructor(note: JournalNote) : this(note.id, note.dateMillis, note.zone, note.note, note.photo, null)
-    constructor(visit: Visit) : this(visit.id, visit.dateMillis, visit.zone, visit.note, visit.photo, visit)
+    constructor(visit: Visit, group: List<Visit> = listOf(visit)) : this(
+        visit.id, group.first().dateMillis, group.first().zone, group.firstOrNull { it.note.isNotBlank() }?.note.orEmpty(),
+        visit.photo, visit, group,
+    )
 
     private val localTime = Instant.ofEpochMilli(dateMillis).atZone(ZoneId.of(zone))
     val date get() = localTime.toLocalDate()
@@ -27,12 +31,19 @@ internal class DiaryEntry private constructor(
     val workId get() = scene?.takeIf { it.isScene }?.work?.subjectId
     val shared get() = visit?.shared == true
     val title get() = scene?.name ?: text.lineSequence().firstOrNull { it.isNotBlank() } ?: "旅途随拍"
+    val photoCount get() = members.count { it.photo != null }
 
     fun open(book: Book) = book.open(if (visit == null) Page.ReadNote(id) else Page.Review(id))
 }
 
 internal fun Journal.entries(): List<DiaryEntry> =
     (notes.map(::DiaryEntry) + visits.map(::DiaryEntry)).sortedByDescending { it.dateMillis }
+
+/** Use the newest photo for the cover, but keep the time, text and status of every member searchable. */
+internal fun List<Visit>.visitRows(): List<DiaryEntry> =
+    sortedByDescending { it.dateMillis }.groupBy { it.visitKey }.values.map { group ->
+        DiaryEntry(group.firstOrNull { it.photo != null } ?: group.firstOrNull { it.collected } ?: group.first(), group)
+    }
 
 internal fun List<DiaryEntry>.photoAlbums(): Map<Long, List<DiaryEntry>> =
     filter { !it.shared && it.photo != null }.groupBy { it.workId ?: TRAVEL_ALBUM }
@@ -47,10 +58,14 @@ internal fun List<DiaryEntry>.historyGroups(
     retakes: Set<String>? = null,
 ): List<HistoryGroup> {
     val term = query.trim()
-    val matches = filter { row ->
-        term.isEmpty() || listOfNotNull(row.title, row.text, row.stamp, row.scene?.workName, row.scene?.badge,
-            row.visit?.tip, row.visit?.source, row.visit?.status?.label).any { it.contains(term, ignoreCase = true) }
-    }
+    val history = filter { it.visit == null } + mapNotNull { it.visit }.visitRows()
+    val matches = history.filter { row ->
+        term.isEmpty() || listOf(row.title, row.text, row.stamp).any { it.contains(term, ignoreCase = true) } ||
+            row.members.any { visit ->
+                listOfNotNull(visit.scene.name, visit.scene.workName, visit.scene.badge, visit.note, visit.tip, visit.source,
+                    visit.status.label, DiaryEntry(visit).stamp).any { it.contains(term, ignoreCase = true) }
+            }
+    }.sortedByDescending { it.dateMillis }
     // One current task per shot. Prefer its most recent matching original over a later text-only arrival.
     val rows = if (retakes == null) matches else matches.filter {
         !it.shared && it.workId != null && it.scene?.id in retakes

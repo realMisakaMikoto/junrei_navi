@@ -1,10 +1,13 @@
 package cn.anitabi.navigator.ui.journal
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -70,10 +73,11 @@ internal fun HistoryPage(book: Book, journal: Journal, page: Page.History) {
 internal fun EntryRow(book: Book, visit: Visit) = HistoryRow(book, DiaryEntry(visit))
 
 @Composable
-private fun HistoryRow(book: Book, row: DiaryEntry, pending: Boolean = false) {
+internal fun HistoryRow(book: Book, row: DiaryEntry, pending: Boolean = false) {
     val status = when {
         row.shared -> "同行"
         pending -> "待补拍"
+        row.photoCount > 0 && row.members.size > 1 -> "已到访 · 已拍 ${row.photoCount} 张"
         row.visit?.status == Shooting.RETAKE -> "当时待补拍"
         else -> row.visit?.status?.label
     }
@@ -122,6 +126,7 @@ private fun SavedPicture(book: Book, file: FrameFile, label: String) {
         JournalPhoto(book, file, "放大$label",
             Modifier.fillMaxWidth().heightIn(max = 440.dp).clip(Shapes.card)
                 .clickable { book.open(Page.Photo(file, label)) }, ContentScale.Fit)
+        ExportPhotoAction(book, file, Modifier.fillMaxWidth().padding(top = Space.s))
     } else Notice("这张照片在本机缺失。", warning = true)
 }
 
@@ -146,12 +151,17 @@ internal fun ReadNotePage(book: Book, journal: Journal, page: Page.ReadNote) {
 
 @Composable
 internal fun ReviewPage(book: Book, journal: Journal, page: Page.Review) {
-    val visit = journal.visits.firstOrNull { it.id == page.visitId }
+    var current by rememberSaveable(page.visitId) { mutableStateOf(page.visitId) }
+    val visit = journal.visits.firstOrNull { it.id == current }
     if (visit == null) {
         Notice("找不到这条记录。")
         return
     }
     val pending = remember(journal.visits, visit.scene.id) { visit.scene.id in journal.visits.retakeIds() }
+    val members = remember(journal.visits, visit) {
+        val key = visit.visitKey
+        journal.visits.filter { it.visitKey == key }.sortedBy { it.dateMillis }
+    }
     val settled = hasSettledOn(pending)
     val scene = visit.scene
     var showReference by rememberSaveable { mutableStateOf(false) }
@@ -162,6 +172,24 @@ internal fun ReviewPage(book: Book, journal: Journal, page: Page.Review) {
     BookList {
         item {
             SectionTitle(scene.name)
+            if (members.size > 1) {
+                val first = DiaryEntry(members.first()).stamp
+                Notice("$first 到访 · ${members.count { it.photo != null }} 张实拍")
+                val photos = members.filter { it.photo != null }.mapIndexed { index, it -> it.id to index + 1 }.toMap()
+                val choices = rememberLazyListState()
+                LaunchedEffect(current, members) {
+                    val active = members.indexOf(visit)
+                    if (active >= 0 && choices.layoutInfo.visibleItemsInfo.none { it.index == active }) choices.scrollToItem(active)
+                }
+                LazyRow(state = choices, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    items(members, key = { it.id }) { item ->
+                        val time = DiaryEntry(item).stamp.substringAfter(' ')
+                        val label = photos[item.id]?.let { "第 $it 张" } ?: item.status.label
+                        ToggleChip("$time $label", item.id == current, { current = item.id },
+                            Modifier.testTag("visit_member_${item.id}"))
+                    }
+                }
+            }
             val who = if (visit.shared) "同行记录" else "当次${visit.status.label}"
             Notice(listOfNotNull(scene.workName, scene.badge, DiaryEntry(visit).stamp, who).joinToString(" · "))
             if (book.inJournal && !visit.shared) LinkedDay(book, journal, visit)
@@ -188,7 +216,36 @@ internal fun ReviewPage(book: Book, journal: Journal, page: Page.Review) {
                 }, Modifier.fillMaxWidth().testTag("journal_toggle_retake"))
                 OutlineButton("编辑这次记录", { book.open(Page.Write(scene, visit.dayId, visit)) },
                     Modifier.fillMaxWidth().testTag("journal_edit"))
+                VisitGrouping(book, journal, visit, members.size > 1)
             }
+        }
+    }
+}
+
+@Composable
+private fun VisitGrouping(book: Book, journal: Journal, visit: Visit, grouped: Boolean) {
+    val choices = remember(journal.visits, visit) {
+        journal.visits.filter { visit.canJoin(it) }.visitRows()
+    }
+    var choosing by rememberSaveable(visit.id) { mutableStateOf(false) }
+    val settled = hasSettledOn(choosing)
+    if (grouped) TextAction("将这条记录另记为一次到访", {
+        book.edit { it.regroup(visit, null) }
+    }, Modifier.fillMaxWidth().testTag("visit_split"))
+    if (choices.isEmpty()) return
+    TextAction(if (choosing) "取消合并" else "并入同日的另一次到访", { if (settled) choosing = !choosing },
+        Modifier.fillMaxWidth().testTag("visit_join"))
+    if (choosing) {
+        Notice("选择同一镜头的到访。只移动当前这条记录，照片和笔记都会保留。")
+        choices.forEach { row ->
+            val target = requireNotNull(row.visit)
+            ListRow("${row.stamp} · ${target.status.label}", {
+                if (settled) {
+                    choosing = false
+                    book.edit { it.regroup(visit, target) }
+                }
+            }, Modifier.testTag("visit_target_${row.id}"), subtitle = row.text.ifBlank { null },
+                leading = row.photo?.let { file -> { JournalPhoto(book, file, "实拍", Modifier.size(64.dp, 48.dp)) } })
         }
     }
 }
@@ -197,7 +254,7 @@ internal fun ReviewPage(book: Book, journal: Journal, page: Page.Review) {
 internal fun PhotoPage(book: Book, page: Page.Photo) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).safeDrawingPadding(), contentAlignment = Alignment.Center) {
         AsyncImage(
             book.store.media(page.file), page.name,
             Modifier.fillMaxSize().pointerInput(page.file) {
@@ -211,5 +268,6 @@ internal fun PhotoPage(book: Book, page: Page.Photo) {
             contentScale = ContentScale.Fit,
         )
         OutlineButton("返回", book::back, Modifier.align(Alignment.TopEnd).padding(Space.l))
+        ExportPhotoAction(book, page.file, Modifier.align(Alignment.BottomCenter).padding(Space.l))
     }
 }

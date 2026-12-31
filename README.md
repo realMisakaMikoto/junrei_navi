@@ -4,25 +4,25 @@
 
 搜动画，挑巡礼点，生成步行、骑行、驾车或公交行程，并在应用里一路导航过去。可以同时选多部作品的点位。
 
-> [v0.6.11 更新说明](docs/RELEASE_NOTES_v0.6.11.md) · [百度地图接入与验收记录](docs/BAIDU_SDK_MIGRATION.md)
+> [v0.6.12 更新说明](docs/RELEASE_NOTES_v0.6.12.md) · [百度地图接入与验收记录](docs/BAIDU_SDK_MIGRATION.md)
 
 ## 下载
 
-- [v0.6.11](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.6.11)（当前版本）[直接下载 APK](https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.11.apk) · [应用截图和使用说明](https://afunnypersonlol0.site/junrei_navi/)。
+- [v0.6.12](https://github.com/realMisakaMikoto/junrei_navi/releases/tag/v0.6.12)（当前版本）[直接下载 APK](https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.12.apk) · [应用截图和使用说明](https://afunnypersonlol0.site/junrei_navi/)。
 - [历史版本](https://github.com/realMisakaMikoto/junrei_navi/releases)
 - 支持 Android 8.0（API 26）及以上，需要 OpenGL ES 3.0。
 
-升级到 `0.6.11 (42)` 时，建议先保存完整的私人备份，再下载 `anitabi-v0.6.11.apk` 直接覆盖安装。请勿先卸载或清除数据。正式版签名不变，旧行程保留地点、顺序和进度，继续行程时会重新规划路线。独立测试版和正式版的数据分开保存。
+升级到 `0.6.12 (43)` 时，建议先保存完整的私人备份，再下载 `anitabi-v0.6.12.apk` 直接覆盖安装。请勿先卸载或清除数据。正式版签名不变，旧行程保留地点、顺序和进度，继续行程时会重新规划路线。独立测试版和正式版的数据分开保存。
 
 v0.4.2 至 v0.6.8 会在打开时从 GitHub 检查更新。若一直停在 0% 或下载很慢，可以到[官网](https://afunnypersonlol0.site/junrei_navi/)下载最新版，打开 APK 后选择“更新”。请保留原应用和数据。v0.4.1 及更早版本也可用这种方式升级。
 
 从 v0.6.9 起，应用同时向 GitHub 和官网检查更新。首次优先从 GitHub 下载，连续 5 秒没有收到数据或 10 秒内平均速度不足 300 KB/s 时，自动切换一次并尝试续传。下次优先使用上次通过校验的线路。
 
-版本说明见 [v0.6.11](docs/RELEASE_NOTES_v0.6.11.md)、[v0.6.10](docs/RELEASE_NOTES_v0.6.10.md)、[v0.6.9](docs/RELEASE_NOTES_v0.6.9.md)、[v0.6.8](docs/RELEASE_NOTES_v0.6.8.md)、[v0.6.6](docs/RELEASE_NOTES_v0.6.6.md)、[v0.6.5](docs/RELEASE_NOTES_v0.6.5.md)、[v0.6.4](docs/RELEASE_NOTES_v0.6.4.md)、[v0.6.3](docs/RELEASE_NOTES_v0.6.3.md)、[v0.6.2](docs/RELEASE_NOTES_v0.6.2.md)、[v0.6.1](docs/RELEASE_NOTES_v0.6.1.md)、[v0.6.0](docs/RELEASE_NOTES_v0.6.0.md)、[v0.5.10](docs/RELEASE_NOTES_v0.5.10.md)、[v0.5.9](docs/RELEASE_NOTES_v0.5.9.md)、[v0.5.8](docs/RELEASE_NOTES_v0.5.8.md)、[v0.5.7](docs/RELEASE_NOTES_v0.5.7.md)、[v0.5.6](docs/RELEASE_NOTES_v0.5.6.md)、[v0.5.5](docs/RELEASE_NOTES_v0.5.5.md)、[v0.5.4](docs/RELEASE_NOTES_v0.5.4.md)、[v0.5.3](docs/RELEASE_NOTES_v0.5.3.md)、[v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
+版本说明见 [v0.6.12](docs/RELEASE_NOTES_v0.6.12.md)、[v0.6.11](docs/RELEASE_NOTES_v0.6.11.md)、[v0.6.10](docs/RELEASE_NOTES_v0.6.10.md)、[v0.6.9](docs/RELEASE_NOTES_v0.6.9.md)、[v0.6.8](docs/RELEASE_NOTES_v0.6.8.md)、[v0.6.6](docs/RELEASE_NOTES_v0.6.6.md)、[v0.6.5](docs/RELEASE_NOTES_v0.6.5.md)、[v0.6.4](docs/RELEASE_NOTES_v0.6.4.md)、[v0.6.3](docs/RELEASE_NOTES_v0.6.3.md)、[v0.6.2](docs/RELEASE_NOTES_v0.6.2.md)、[v0.6.1](docs/RELEASE_NOTES_v0.6.1.md)、[v0.6.0](docs/RELEASE_NOTES_v0.6.0.md)、[v0.5.10](docs/RELEASE_NOTES_v0.5.10.md)、[v0.5.9](docs/RELEASE_NOTES_v0.5.9.md)、[v0.5.8](docs/RELEASE_NOTES_v0.5.8.md)、[v0.5.7](docs/RELEASE_NOTES_v0.5.7.md)、[v0.5.6](docs/RELEASE_NOTES_v0.5.6.md)、[v0.5.5](docs/RELEASE_NOTES_v0.5.5.md)、[v0.5.4](docs/RELEASE_NOTES_v0.5.4.md)、[v0.5.3](docs/RELEASE_NOTES_v0.5.3.md)、[v0.5.2](docs/RELEASE_NOTES_v0.5.2.md)、[v0.5.1](docs/RELEASE_NOTES_v0.5.1.md)、[v0.5.0](docs/RELEASE_NOTES_v0.5.0.md)、[v0.4.4](docs/RELEASE_NOTES_v0.4.4.md)、[v0.4.3](docs/RELEASE_NOTES_v0.4.3.md)、[v0.4.2](docs/RELEASE_NOTES_v0.4.2.md)、[v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) 和 [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) 的发布说明，以及[前端 v3 设计记录](docs/FRONTEND_V3_DESIGN.md)。
 
 ## 地图和导航
 
-> 以下说明适用于 v0.6.11。旧版本请参阅[对应版本的说明](https://github.com/realMisakaMikoto/junrei_navi/releases)。
+> 以下说明适用于 v0.6.12。旧版本请参阅[对应版本的说明](https://github.com/realMisakaMikoto/junrei_navi/releases)。
 
 地图用开源的 MapLibre 渲染，坐标统一为 WGS-84。通常使用 Mapbox 矢量瓦片（`mapbox-streets-v8`，边界按中国视角）。准备离线地图后使用 OpenFreeMap 街道底图。
 
@@ -69,6 +69,9 @@ Android 和官方后端用同一版本的地区数据判断，判不了区、数
 - 当天地图的编号对应下方的作品名和动画截图。点地名调整停留时间，点缩略图查看镜头详情。在「出发和返程」设置出发地、返程车站和最晚回站时间，点「规划当天路线」查看包含移动、候车和停留的总时间。续走只算待访地点，重走全程会创建独立行程。
 - 在「手帳 → 记一笔」直接写手记、添加照片，镜头可以稍后再选。「全部记录」默认按日期排列，也可以按作品查看。
 - 「对照拍摄」优先列出今日行程，没有今日行程时可查看附近的机位。也可直接从镜头详情页拍摄或写手记。
+- 导航时点地图编号，先在底部卡片看地点，点图放大，关闭卡片回到导航。拍摄时可按站号、地名、集数和时间码切换参考图。「行程外」表示这个镜头没有安排在当前路线里。
+- 拍完在底部确认保存，原图可在「手帳 → 相册」按作品查找。可以同时把实拍原图保存到手机相册，也能打开旧记录，分别保存原图和对比图。Android 8、9 会让你选择保存位置。
+- 「全部记录」按到访整理同一镜头的照片和笔记。当天折返同一站，可以打开「另记一次到访」。旧记录未关联到站时，点开照片，选「并入同日的另一次到访」。分开或合并都保留每张照片和原始时间。
 - 「相册」按作品整理照片，未关联作品的照片放在「旅途随拍」。「足迹」按整部作品计算收集进度，已收集的镜头标为待补拍后仍计入进度。
 - 在「离线地图与资料」选街区和行程，下载后核对范围、缺图和失败项。同地可以切换参考图、调透明度、拍摄或选取实拍，按住取景画面可暂时隐藏参考图。原照与对比图分开保存。
 - 公交时间线会显示换乘用时、已知步行和余量。换乘紧张时查看可用的备选班次和运营通告，缺少时刻时以站内信息为准。手动到达可撤销。
