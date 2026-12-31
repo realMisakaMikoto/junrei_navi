@@ -304,6 +304,33 @@ class LivePagesInstrumentedTest {
         rule.onNodeWithTag("page-step").assertTextContains("3 / 7", substring = true)
     }
 
+    @Test fun discoveryUsesTheWholeViewportAtOneScaleInBothDirections() {
+        open(StudyPage.DISCOVERY)
+        val page = rule.runOnIdle { host }
+        val inland = requireNotNull(SampleScene.find("西安")).copy(zoom = 10f)
+        val coast = SampleScene.shanghai.copy(zoom = inland.zoom)
+        rule.runOnIdle { host.place(inland) }
+        ready(Engine.MAINLAND)
+        val issued = rule.runOnIdle {
+            assertEquals(inland, host.position)
+            assertTrue(host.onVerifiedStreet)
+            host.deck.nativeFrames.issued
+        }
+        rule.runOnIdle { host.place(coast) }
+        ready(Engine.GLOBAL)
+        rule.runOnIdle {
+            assertEquals(coast, host.position)
+            assertEquals(issued, host.deck.nativeFrames.issued)
+            host.place(inland)
+        }
+        ready(Engine.MAINLAND)
+        rule.runOnIdle {
+            assertSame(page, host)
+            assertEquals(inland, host.position)
+            assertTrue(host.onVerifiedStreet)
+        }
+    }
+
     @Test fun discoveryHoldsSelectionAndRejectsPreviousViewportAfterJapanSearch() {
         open(StudyPage.DISCOVERY)
         click("go-田子坊")

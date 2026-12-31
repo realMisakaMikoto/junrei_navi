@@ -160,8 +160,8 @@ android {
         applicationId = "cn.anitabi.navigator"
         minSdk = 26
         targetSdk = 37
-        versionCode = 46
-        versionName = "0.6.14"
+        versionCode = 47
+        versionName = "0.6.15"
 
         testInstrumentationRunner = "cn.anitabi.navigator.TestAnitabiRunner"
         buildConfigField("String", "MAPBOX_PUBLIC_TOKEN", "\"$mapboxPublicToken\"")
@@ -280,6 +280,7 @@ android {
             if (liveBasemap) "src/basemap/java" else "src/basemapOffline/java",
         )
         sourceSets.getByName("test$labSuffix").kotlin.directories.add("src/testDebug/java")
+        sourceSets.getByName("androidTest$labSuffix").kotlin.directories.add("src/basemapAndroidTest/java")
     }
     if (discoveryMeasurement) {
         sourceSets.getByName("release") {

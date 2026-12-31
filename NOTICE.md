@@ -4,7 +4,7 @@
 
 ## 地图
 
-- v0.6.14 正式版、独立联网和离线测试包使用百度 `BaiduMapSDK_Map:9.0.4` 与 `BaiduMapSDK_Util:9.0.4`。检索依赖为 9.0.4，定位依赖为 9.7.0。两个测试包均无定位权限。所有构建均不集成百度导航 SDK。参阅[百度 Android 地图集成说明](https://lbsyun.baidu.com/docs/android/androidsdk/guide/create-project/androidstudio)。实验不改变正式包的链接例外或分发许可。
+- 从 v0.6.14 起，正式版、独立联网和离线测试包使用百度 `BaiduMapSDK_Map:9.0.4` 与 `BaiduMapSDK_Util:9.0.4`。检索依赖为 9.0.4，定位依赖为 9.7.0。两个测试包均无定位权限。所有构建均不集成百度导航 SDK。参阅[百度 Android 地图集成说明](https://lbsyun.baidu.com/docs/android/androidsdk/guide/create-project/androidstudio)。实验不改变正式包的链接例外或分发许可。
 - 正式版与联网实验的中国大陆街道由[百度地图开放平台](https://lbsyun.baidu.com/)提供，图上保留其标志及审图信息。独立联网实验的全球图使用 [OpenFreeMap](https://openfreemap.org/) © [OpenMapTiles](https://openmaptiles.org/) © [OpenStreetMap](https://www.openstreetmap.org/copyright) 贡献者。百度路线只在百度地图上画线。个人测试 APK 和私有区域资产不得随源码公开。
 - 大陆街道视口判断和相关测试使用 [LocationTech JTS Core 1.20.0](https://github.com/locationtech/jts/tree/1.20.0) 进行几何计算。JTS 提供 EPL-2.0 和 EDL-1.0 两种许可，详见[项目许可](https://github.com/locationtech/jts/blob/master/LICENSES.md)。APK 内的 `assets/notices/jts` 附带上游说明、EDL 及相关 OSGeo 许可。
 

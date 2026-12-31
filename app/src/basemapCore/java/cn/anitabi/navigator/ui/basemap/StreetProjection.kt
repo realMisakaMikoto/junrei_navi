@@ -22,8 +22,9 @@ internal class StreetProjection {
         // equatorial probe. Scale the seed by density, then learn from this view's own pairs.
         val reference = measured?.reference ?: (16.449 + log2(3.25 / shot.camera.layout.density))
         val level = reference + log2(latitudeFactor(shot) / shot.metresPerPixel)
-        // Probe on the narrower side when the phone's pixel scale is unknown.
-        return level.coerceIn(if (measured == null) 13.0 else 12.0, 21.0).toFloat()
+        // The SDK's flat map supports 4..21. Starting an overview at street scale would put
+        // the target outside the correction budget, even on a verified inland viewport.
+        return level.coerceIn(4.0, 21.0).toFloat()
     }
 
     fun observe(shot: CameraSnapshot, zoom: Float, measurement: Alignment) {
@@ -35,11 +36,23 @@ internal class StreetProjection {
         }
     }
 
+    /** MapStatus may name the new zoom while the SDK projector still uses the preceding
+     * frame. Never use that discrepancy as a camera command. A correction needs two
+     * consistent readings for this command, within the same bounds as the actual dispatch. */
+    fun usableReading(
+        shot: CameraSnapshot, zoom: Float, anchor: ScreenPoint, reading: Alignment?, previous: Alignment?,
+    ): Boolean {
+        if (reading == null) return false
+        if (reading.acceptable) return true
+        return reading == previous && accepts(shot, zoom + reading.zoomCorrection,
+            ScreenPoint(anchor.x + reading.dx, anchor.y + reading.dy))
+    }
+
     /** No reverse conversion of a Baidu point. Only refinements inside the worker's reserve. */
     fun accepts(shot: CameraSnapshot, zoom: Float, anchor: ScreenPoint): Boolean {
         val camera = shot.camera
-        if (!camera.flat || camera.position.bearing != 0f || camera.position.zoom <= 11f ||
-            zoom !in 12f..21f || !shot.metresPerPixel.isFinite() || shot.metresPerPixel <= 0) return false
+        if (!camera.flat || camera.position.bearing != 0f || zoom !in 4f..21f ||
+            !shot.metresPerPixel.isFinite() || shot.metresPerPixel <= 0) return false
         if (anchor.x !in 0f..camera.layout.width.toFloat() || anchor.y !in 0f..camera.layout.height.toFloat()) return false
         if (anchor.distance(camera.project(shot.anchor)) > 96f * camera.layout.density) return false
         return abs(zoom - initial(shot)) <= 3f

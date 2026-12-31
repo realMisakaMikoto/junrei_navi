@@ -204,7 +204,7 @@ internal fun BasemapSample(
                 }
                 val message = when {
                     consentSaveFailed -> "未能保存隐私选择。请在隐私中重试。"
-                    !enabled -> "开启后，放大至中国大陆街区并松手。"
+                    !enabled -> "开启后，整幅地图进入中国大陆的可用范围时自动切换。"
                     choice == false -> "已拒绝大陆街道底图，可在隐私中修改。"
                     isLiveMap -> status.message()
                     status.reason == Reason.TIMEOUT && status.engine != null -> "切换超时，已保留原图。可关闭模拟超时后重试。"

@@ -64,7 +64,7 @@ class SampleReplayTest {
         val before = current
         current = current.copy(position = position, revision = before.revision + 1)
         val token = page.interrupt()
-        val checked = polygons.check(current, reserve, before.takeIf { page.active?.view?.engine == Engine.MAINLAND })
+        val checked = polygons.check(current, before.takeIf { page.active?.view?.engine == Engine.MAINLAND }) { reserve }
         page.submit(ViewRequest(current.snapshot(SampleScene.stop.takeIf { selected }), checked, access,
             interaction = Interaction(forceGlobal = forceGlobal)), token)
         milliseconds += 200

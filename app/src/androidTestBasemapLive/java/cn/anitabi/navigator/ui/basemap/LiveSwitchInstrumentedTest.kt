@@ -293,22 +293,33 @@ class LiveSwitchInstrumentedTest {
         send(android.view.MotionEvent.ACTION_UP, 1, end, 7f)
     }
 
-    @Test fun nativePinchCrossesBothThresholdsOnRelease() {
+    @Test fun nativePinchStaysInlandAndTheSameScaleAtTheCoastReturnsToGlobal() {
         open()
-        rule.runOnUiThread { page.search(requireNotNull(SampleScene.find("北京")).copy(zoom = 13.5f)) }
+        rule.runOnUiThread { page.search(requireNotNull(SampleScene.find("西安")).copy(zoom = 13.5f)) }
         waitFor(Engine.MAINLAND, "pinch-start")
         val width = rule.runOnIdle { page.deck.width.toFloat() }
         val before = rule.runOnIdle { page.deck.streetMounts }
         pinch(.32f * width, .13f * width)
-        waitFor(Engine.MAINLAND, "hold")
+        waitFor(Engine.MAINLAND, "inland")
         rule.runOnIdle {
             assertEquals(before, page.deck.streetMounts)
             assertTrue(page.position.zoom in 11.1f..12.99f)
             assertEquals(0f, page.position.bearing)
         }
         pinch(.32f * width, .12f * width)
-        waitFor(Engine.GLOBAL, "wide")
-        rule.runOnIdle { assertTrue(page.position.zoom <= 11f) }
+        waitFor(Engine.MAINLAND, "inland-wide")
+        val inland = rule.runOnIdle {
+            assertTrue(page.position.zoom <= 11f)
+            assertEquals(before, page.deck.streetMounts)
+            page.position
+        }
+        val issued = rule.runOnIdle { page.deck.nativeFrames.issued }
+        rule.runOnUiThread { page.place(inland.copy(center = SampleScene.stop.coordinate)) }
+        waitFor(Engine.GLOBAL, "coastal-wide")
+        rule.runOnIdle {
+            assertEquals(inland.zoom, page.position.zoom)
+            assertEquals(issued, page.deck.nativeFrames.issued)
+        }
         pinch(.055f * width, .355f * width)
         waitFor(Engine.MAINLAND, "pinch-back")
         rule.runOnIdle {
@@ -316,7 +327,11 @@ class LiveSwitchInstrumentedTest {
             assertTrue(page.position.zoom >= 13f)
             assertEquals(0f, page.position.bearing)
         }
+        val layout = rule.runOnIdle { requireNotNull(page.currentCamera).layout.version }
         control("resize")
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.runOnUiThread { (page.currentCamera?.layout?.version ?: 0L) > layout }
+        }
         waitFor(Engine.MAINLAND, "resize")
         rule.onNodeWithTag("sample-shot").assertTextContains("01", substring = true)
     }

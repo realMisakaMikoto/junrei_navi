@@ -61,43 +61,35 @@ class PolicyTest {
         assertTrue(decide(zoom = Double.NaN).stopCurrent)
     }
 
-    @Test fun baiduRoutePrefersEligibleStreetInHoldBandButCannotOverrideSafeguards() {
-        val route = Interaction(baiduRoute = true)
-        fun at(access: Access = grants, area: Coverage = Coverage.INSIDE, zoom: Double = 12.0) =
-            decide(global, access, zoom, area, Scene.WALK_PREVIEW, route).target
-        assertEquals(street, at())
-        assertEquals(global, at(zoom = 11.0))
-        assertEquals(global, at(grants.copy(enabled = false)))
-        assertEquals(global, at(grants.copy(consent = null)))
-        assertEquals(global, at(grants.copy(requestsBounded = false)))
-        assertEquals(global, at(grants.copy(hasMaps = true)))
-        assertEquals(global, at(area = Coverage.MIXED))
-        assertEquals(global, at(area = Coverage.UNKNOWN))
-        assertNull(at(area = Coverage.SPECIAL))
-        assertEquals(global, decide(global, zoom = 12.0, scene = Scene.DISCOVERY, interaction = route).target)
-        assertEquals(global, decide(global, zoom = 16.0, scene = Scene.WALK_FOLLOW,
-            interaction = route.copy(forceGlobal = true, sameFollowLeg = true)).target)
+    @Test fun eachEligibleSceneUsesCoverageRegardlessOfZoomOrPreviousEngine() {
+        for (scene in Scene.entries - Scene.PICK_EMPTY) {
+            for (current in listOf(null, global, street)) {
+                for (zoom in listOf(5.0, 9.5, 10.99, 11.0, 11.01, 12.0, 12.99, 13.0, 18.0)) {
+                    val inland = decide(current, zoom = zoom, scene = scene)
+                    assertEquals(Decision(street, false, Reason.STREET), inland)
+                    for (area in listOf(Coverage.EXCLUDED, Coverage.MIXED, Coverage.UNKNOWN)) {
+                        val outside = decide(current, zoom = zoom, coverage = area, scene = scene)
+                        assertEquals(Decision(global, current == street, Reason.AREA), outside)
+                    }
+                }
+            }
+            val command = decide(zoom = 10.0, scene = scene, interaction = Interaction(forceGlobal = true))
+            assertEquals(Decision(global, true, Reason.COMMAND), command)
+        }
     }
 
-    @Test fun thresholdsHaveAHistoryBandAndFollowNeverOutranksPermissionOrArea() {
-        for (value in listOf(11.001, 12.0, 12.999)) {
-            assertEquals(street, decide(zoom = value).target)
-            assertEquals(global, decide(global, zoom = value).target)
-            assertEquals(global, decide(null, zoom = value).target)
+    @Test fun neitherOverviewNorGuidanceCanOverrideRightsOrARestrictedArea() {
+        for (scene in listOf(Scene.DISCOVERY, Scene.WALK_PREVIEW, Scene.WALK_FOLLOW, Scene.CYCLE, Scene.DRIVE, Scene.TRANSIT)) {
+            fun at(access: Access = grants, area: Coverage = Coverage.INSIDE) =
+                decide(street, access, 9.5, area, scene)
+            for (blocked in listOf(grants.copy(enabled = false), grants.copy(consent = null), grants.copy(consent = false),
+                grants.copy(channelAllowed = false), grants.copy(keyBound = false), grants.copy(sdkAvailable = false),
+                grants.copy(requestsBounded = false), grants.copy(hasMaps = true), grants.copy(scenes = setOf(Scene.SAMPLE)))) {
+                assertTrue(at(blocked).stopCurrent)
+                assertEquals(global, at(blocked).target)
+            }
+            assertEquals(Decision(null, true, Reason.OFFLINE), at(grants.copy(online = false)))
+            assertEquals(Decision(null, true, Reason.SPECIAL), at(area = Coverage.SPECIAL))
         }
-        assertEquals(Decision(street, false, Reason.STREET), decide(global, zoom = 13.0))
-        assertEquals(Decision(global, false, Reason.WIDE), decide(zoom = 11.0))
-        val locked = Interaction(sameFollowLeg = true)
-        for (scene in listOf(Scene.WALK_FOLLOW, Scene.CYCLE, Scene.DRIVE, Scene.TRANSIT)) {
-            assertEquals(street, decide(zoom = 9.0, scene = scene, interaction = locked).target)
-            assertTrue(decide(scene = scene, coverage = Coverage.MIXED, interaction = locked).stopCurrent)
-        }
-        assertEquals(global, decide(scene = Scene.WALK_PREVIEW, interaction = locked, zoom = 9.0).target)
-        assertEquals(global, decide(global, scene = Scene.WALK_FOLLOW, interaction = locked).target)
-        assertEquals(street, decide(global, scene = Scene.WALK_FOLLOW).target)
-        assertTrue(decide(coverage = Coverage.UNKNOWN, scene = Scene.WALK_FOLLOW, interaction = locked).stopCurrent)
-        assertTrue(decide(access = grants.copy(requestsBounded = false), scene = Scene.WALK_FOLLOW, interaction = locked).stopCurrent)
-        assertTrue(decide(interaction = locked.copy(forceGlobal = true)).stopCurrent)
-        assertTrue(decide(global, access = grants.copy(globalAllowed = false)).stopCurrent)
     }
 }

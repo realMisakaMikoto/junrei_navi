@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.basemap
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPadding
+import cn.anitabi.navigator.ui.discovery.map.ScreenPoint
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -61,13 +62,49 @@ class CoverageTest {
         val wider = camera(5f, 3, old.position.center, layoutVersion = 4)
         val margins = Margins(200f, 100f)
         val index = cover(land)
-        val change = index.check(wider, margins, old)
+        val change = index.check(wider, old) { margins }
         assertEquals(Coverage.MIXED, change.keep)
         assertEquals(old.version, change.permittedPrevious)
-        assertNull(index.check(wider.copy(layout = wider.layout.copy(version = 5)), margins, old).permittedPrevious)
-        assertNull(ViewportCoverage.unavailable.check(wider, margins, old).permittedPrevious)
+        assertNull(index.check(wider.copy(layout = wider.layout.copy(version = 5)), old) { margins }.permittedPrevious)
+        assertNull(ViewportCoverage.unavailable.check(wider, old) { margins }.permittedPrevious)
         val hole = cover(land, Area(AreaKind.EXCLUDED, box(5,5,7,7)))
-        assertNull(hole.check(wider, margins, old).permittedPrevious)
+        assertNull(hole.check(wider, old) { margins }.permittedPrevious)
+    }
+
+    @Test fun aPinchStopsAtAnInteriorHoleWithoutMovingItsOffCentreFocus() = runBlocking {
+        val area = cover(land.copy(holes = listOf(cut)))
+        val from = camera(13f, 1, GeoPoint(6.0, 4.0))
+        val focus = ScreenPoint(264f, 394f)
+        val point = GeoPoint(6.015, 4.03)
+        val at = from.project(point)
+        val fixed = from.move(at, focus)
+        val wanted = fixed.move(focus, focus, -6f).copy(revision = 39)
+        val limit = area.limitZoomOut(fixed, wanted, MainlandCoverage::margins)
+        assertEquals(wanted.version, limit.version)
+        assertTrue(limit.position.zoom > wanted.position.zoom)
+        assertTrue(limit.position.zoom < fixed.position.zoom)
+        assertEquals(Coverage.INSIDE, area.check(limit, fixed).keep)
+        val wider = limit.move(focus, focus, -.02f)
+        assertEquals(Coverage.MIXED, area.check(wider, fixed).keep)
+        assertEquals(focus.x, limit.project(point).x, .05f)
+        assertEquals(focus.y, limit.project(point).y, .05f)
+    }
+
+    @Test fun zoomLimitCannotTrapAPanOrKeepAnUnverifiedOrResizedMap() = runBlocking {
+        val area = cover(land)
+        val from = camera(14f, 1, GeoPoint(6.0, 6.0))
+        val inside = camera(10f, 2, from.position.center)
+        val outside = camera(5f, 3, from.position.center)
+        val pan = camera(10f, 4, GeoPoint(6.0, 13.0))
+        val resize = camera(5f, 5, from.position.center, layoutVersion = 3)
+        suspend fun limit(to: BusinessCamera, index: ViewportCoverage = area) =
+            index.limitZoomOut(from, to, MainlandCoverage::margins)
+        assertSame(inside, limit(inside))
+        assertSame(pan, limit(pan))
+        assertSame(resize, limit(resize))
+        assertSame(outside, limit(outside, ViewportCoverage.unavailable))
+        assertSame(outside, limit(outside, cover(land, Area(AreaKind.EXCLUDED, cut))))
+        assertSame(outside, limit(outside, cover(land, Area(AreaKind.SPECIAL, box(7,7,8,8)))))
     }
 
     @Test fun useFullHeightExtraMarginsAndSweptPathWithCameraAndLayoutVersions() = runBlocking {
@@ -81,12 +118,14 @@ class CoverageTest {
         val edge = listOf(GeoPoint(0.0, west), GeoPoint(0.0, 12.0), GeoPoint(12.0, 12.0),
             GeoPoint(12.0, west), GeoPoint(0.0, west))
         val margins = Margins(200f, 100f)
-        val result = cover(land.copy(shell = edge)).check(a, margins)
+        val result = cover(land.copy(shell = edge)).check(a) { margins }
         assertEquals(ViewVersion(15, 8), result.version)
         assertEquals(Coverage.MIXED, result.entry)
         assertEquals(Coverage.INSIDE, result.keep)
         val border = cover(land, Area(AreaKind.EXCLUDED, box(7,4,8,8)))
-        assertEquals(Coverage.INSIDE, border.check(b, margins).keep)
-        assertEquals(Coverage.MIXED, border.check(b, margins, a).keep)
+        assertEquals(Coverage.INSIDE, border.check(b) { margins }.keep)
+        val jump = border.check(b, a) { margins }
+        assertEquals(Coverage.MIXED, jump.keep)
+        assertEquals(Coverage.INSIDE, jump.entry)
     }
 }

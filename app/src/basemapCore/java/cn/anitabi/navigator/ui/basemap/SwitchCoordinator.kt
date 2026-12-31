@@ -32,10 +32,19 @@ internal data class ViewRequest(
     val snapshot: CameraSnapshot,
     val coverage: CoverageResult,
     val access: Access,
-    val scene: Scene = Scene.SAMPLE,
     val interaction: Interaction = Interaction(),
     val theme: Long = 0,
-)
+) {
+    fun decide(current: Engine?, rights: Access = access): Decision {
+        // A jump between two mainland areas can cross water. Retire the old surface before
+        // applying any command, then assess the destination with the stricter entry margin.
+        val restart = current == Engine.MAINLAND && coverage.keep != Coverage.INSIDE
+        val area = if (restart) coverage.entry else coverage.forEngine(current)
+        val decision = BasemapPolicy.decide(snapshot.scene, rights, area, current,
+            snapshot.camera.position.zoom.toDouble(), interaction)
+        return if (restart) decision.copy(stopCurrent = true) else decision
+    }
+}
 
 /**
  * One instance per visible page. Lease identity distinguishes two pages even when their counters match.
@@ -132,8 +141,7 @@ internal class SwitchCoordinator(
         request = next
         if (active?.theme?.let { it != next.theme } == true) dropActive()
         val current = active?.view?.engine
-        val choice = BasemapPolicy.decide(next.scene, next.access, next.coverage.forEngine(current), current,
-            next.snapshot.camera.position.zoom.toDouble(), next.interaction)
+        val choice = next.decide(current)
         decision = choice
         reason = cooling(choice.target)?.cause ?: choice.reason
         val opening = unplacedGlobal

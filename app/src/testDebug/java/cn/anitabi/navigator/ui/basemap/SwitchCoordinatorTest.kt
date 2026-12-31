@@ -61,13 +61,68 @@ class SwitchCoordinatorTest {
         assertTrue(page.selectable)
         assertEquals(setOf(host.input), host.live)
     }
-    private fun overview() { page.submit(next(10f)); finish() }
+    private fun overview() { page.submit(next(10f, area = Coverage.MIXED)); finish() }
     private fun street() { page.submit(next()); advance(200); finish() }
+
+    @Test fun aJumpAcrossExcludedWaterNeverMovesTheOldMapAndReopensAtTheEligibleEndpoint() {
+        street()
+        val old = requireNotNull(page.active)
+        val request = next(10f, centre = GeoPoint(34.26, 108.94))
+        val cross = request.copy(coverage = request.coverage.copy(keep = Coverage.MIXED))
+        val before = host.commands.size
+        page.submit(cross, page.interrupt())
+        assertEquals(before, host.commands.size)
+        assertTrue(old.view in host.releases)
+        assertNull(host.input)
+        page.rendered(old, ok)
+        advance(200)
+        finish()
+        assertNotSame(old.view, host.input)
+        assertEquals(Engine.MAINLAND, host.input?.engine)
+        assertEquals(listOf(Engine.MAINLAND), host.commands.drop(before).map { it.first })
+        assertEquals(request.snapshot.camera.position, host.commands.last().second.camera.position)
+    }
+
+    @Test fun aGuidedOverviewKeepsOneViewAcrossZoomAndRechecksTheNextAreaBeforeDispatch() {
+        val real = grants.copy(concurrentViewsAllowed = false)
+        fun guided(zoom: Float, area: Coverage = Coverage.INSIDE, access: Access = real): ViewRequest {
+            val request = next(zoom, access = access, area = area)
+            return request.copy(snapshot = request.snapshot.camera.snapshot(scene = Scene.TRANSIT))
+        }
+        page.submit(guided(16f))
+        advance(200)
+        finish()
+        val street = host.input
+        for (zoom in listOf(12f, 11f, 10f, 9f, 11.5f, 16f)) {
+            page.submit(guided(zoom), page.interrupt())
+            advance(250)
+            assertSame(street, host.input)
+            assertEquals(zoom, host.commands.last().second.camera.position.zoom)
+            assertTrue(page.selectable)
+        }
+        assertEquals(1, host.mounts.size)
+        assertTrue(host.releases.isEmpty())
+        val before = host.commands.size
+        page.submit(guided(8f, Coverage.MIXED), page.interrupt())
+        assertFalse(street in host.live)
+        assertEquals(listOf(Engine.GLOBAL), host.commands.drop(before).map { it.first })
+        finish()
+        page.submit(guided(10f), page.interrupt())
+        advance(200)
+        finish()
+        assertEquals(Engine.MAINLAND, host.input?.engine)
+        val old = requireNotNull(page.active)
+        page.submit(guided(10f, access = real.copy(consent = false)), page.interrupt())
+        assertFalse(old.view in host.live)
+        page.rendered(old, ok)
+        finish()
+        assertEquals(Engine.GLOBAL, host.input?.engine)
+    }
 
     @Test fun onlyTheInitialGlobalTextureGetsColdStartTimeAndStillNeedsProof() {
         val opening = SwitchCoordinator(host, firstGlobalMs = SwitchCoordinator.COLD_GLOBAL_MS) { time }
         host.applied = { opening.rendered(it, ok) }
-        opening.submit(next(9f))
+        opening.submit(next(9f, area = Coverage.MIXED))
         val first = requireNotNull(opening.candidate)
         time += 3_000
         opening.tick()
@@ -86,7 +141,7 @@ class SwitchCoordinatorTest {
         assertEquals(Reason.TIMEOUT, opening.reason)
         assertSame(first.view, opening.active?.view)
         opening.background()
-        opening.submit(next(9f))
+        opening.submit(next(9f, area = Coverage.MIXED))
         assertEquals(3_000L, opening.remainingMs)
         opening.close()
     }
@@ -110,7 +165,7 @@ class SwitchCoordinatorTest {
     }
 
     @Test fun openingGlobalSurvivesACardMeasurementButNeverAcceptsTheEarlierFrame() {
-        page.submit(next(9f))
+        page.submit(next(9f, area = Coverage.MIXED))
         val original = requireNotNull(page.candidate)
         assertFalse(page.press(original))
         assertFalse(page.lift(original))
@@ -118,7 +173,7 @@ class SwitchCoordinatorTest {
         page.rendered(original, ok)
         page.tick()
         assertNull(host.input)
-        page.submit(next(10f, layout = 2), intent)
+        page.submit(next(10f, area = Coverage.MIXED, layout = 2), intent)
         assertSame(original.view, page.candidate?.view)
         assertNotEquals(original, page.candidate)
         page.rendered(original, ok)
@@ -132,11 +187,11 @@ class SwitchCoordinatorTest {
     }
 
     @Test fun unplacedGlobalIsReleasedOnPermissionChangeOrBackground() {
-        page.submit(next(9f))
+        page.submit(next(9f, area = Coverage.MIXED))
         page.interrupt()
-        page.submit(next(9f, access = grants.copy(globalAllowed = false)))
+        page.submit(next(9f, area = Coverage.MIXED, access = grants.copy(globalAllowed = false)))
         assertTrue(host.live.isEmpty())
-        page.submit(next(9f))
+        page.submit(next(9f, area = Coverage.MIXED))
         page.interrupt()
         page.background()
         assertTrue(host.live.isEmpty())
@@ -355,13 +410,16 @@ class SwitchCoordinatorTest {
 
     @Test fun independentPagesRejectEachOthersFramesAndFiftyRoundTripsRetainOnlyOneOwner() {
         val other = SwitchCoordinator(FakeHost()) { time }
-        other.submit(next(10f))
+        other.submit(next(10f, area = Coverage.MIXED))
         overview()
         repeat(50) {
             street()
             val shifted = GeoPoint(31.21, 121.47 + it * .001)
             page.submit(next(14f, centre = shifted))
-            page.submit(next(10f, centre = shifted))
+            val permitted = requireNotNull(page.active).version
+            val wide = next(10f, centre = shifted, area = Coverage.MIXED)
+            page.submit(wide.copy(coverage = wide.coverage.copy(permittedPrevious = permitted)))
+            assertTrue(page.holdingPrevious)
             advance(200)
             val attempt = requireNotNull(page.candidate)
             assertEquals(shifted, host.commands.last().second.camera.position.center)
