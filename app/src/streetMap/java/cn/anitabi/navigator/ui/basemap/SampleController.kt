@@ -56,7 +56,10 @@ internal class SampleController(
 ) : SurfaceEvents {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val deck = SampleDeck(context, container, scope, art, trial, this, global)
-    private val page = SwitchCoordinator(deck, SystemClock::elapsedRealtime)
+    private val page = SwitchCoordinator(
+        deck, firstGlobalMs = if (art.example == null) SwitchCoordinator.COLD_GLOBAL_MS else SwitchCoordinator.TIMEOUT_MS,
+        now = SystemClock::elapsedRealtime,
+    )
     private val density = context.resources.displayMetrics.density
     private val simulation = if (trial == null) requireNotNull(art.example).coverage() else null
     private val connectivity = if (trial != null) context.getSystemService(ConnectivityManager::class.java) else null

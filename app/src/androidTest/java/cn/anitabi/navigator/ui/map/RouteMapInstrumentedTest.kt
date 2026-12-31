@@ -122,6 +122,16 @@ class RouteMapInstrumentedTest {
             }
             val map = show(navigation = true)
             awaitInSight(map)
+            // The camera already has the correct numbers while its first texture is still
+            // disabled behind the loading view. A tap there must not open a later frame.
+            val opening = composeRule.runOnIdle { nativeView() }
+            composeRule.waitUntil(10_000) {
+                composeRule.runOnIdle {
+                    assertSame("The opening map must stay attached", opening, nativeView())
+                    val parent = opening.parent as android.view.ViewGroup
+                    opening.isShown && opening.isEnabled && parent.getChildAt(parent.childCount - 1) === opening
+                }
+            }
             val camera = awaitRest(map)
             val at = composeRule.runOnIdle {
                 val p = map.projection.toScreenLocation(LatLng(palace.coordinate.latitude, palace.coordinate.longitude))

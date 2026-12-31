@@ -41,7 +41,11 @@ internal data class ViewRequest(
  * One instance per visible page. Lease identity distinguishes two pages even when their counters match.
  * The caller cancels any pending work before projecting a new command on a worker, then submits its result.
  */
-internal class SwitchCoordinator(private val host: MapHost, private val now: () -> Long) {
+internal class SwitchCoordinator(
+    private val host: MapHost,
+    private val firstGlobalMs: Long = TIMEOUT_MS,
+    private val now: () -> Long,
+) {
     private var serial = 0L
     private var intent = 0L
     private var lastAccess: Access? = null
@@ -49,6 +53,8 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
     private var decision: Decision? = null
     private var stableSince = 0L
     private var started = 0L
+    private var hasMounted = false
+    private var mountTimeout = TIMEOUT_MS
     private var handoff: CameraSnapshot? = null
     private var ready: Alignment? = null
     private var measured: Alignment? = null
@@ -79,7 +85,8 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
         it != active?.view?.engine && cooling(it) == null
     } == true
     val idleRemainingMs get() = (IDLE_MS - (now() - stableSince)).coerceAtLeast(0L)
-    val remainingMs get() = (TIMEOUT_MS - (now() - if (candidate == null) appliedAt else started)).coerceAtLeast(0L)
+    val remainingMs get() = if (candidate == null) (TIMEOUT_MS - (now() - appliedAt)).coerceAtLeast(0L)
+        else (mountTimeout - (now() - started)).coerceAtLeast(0L)
     fun accepts(frame: Frame) = selectable && frame == active
 
     /** A stationary tap on the sole, settled view needs no camera or fresh tile request. Any
@@ -173,7 +180,7 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
         val next = request ?: return
         val loading = candidate
         if (loading != null) {
-            if (now() - started >= TIMEOUT_MS) {
+            if (now() - started >= mountTimeout) {
                 fail(loading, Reason.TIMEOUT)
             } else if (ready != null && !next.interaction.busy) {
                 val old = active
@@ -213,6 +220,10 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
         val frame = frame(MapLease(target, ++serial), next)
         handoff = snapshot
         candidate = frame
+        // Only the very first global texture has no previous renderer and may have a cold cache.
+        // Every handoff, every street attempt and every fallback still has the three-second budget.
+        mountTimeout = if (!hasMounted && target == Engine.GLOBAL) firstGlobalMs else TIMEOUT_MS
+        hasMounted = true
         started = now()
         reason = Reason.LOADING
         safely(frame) { host.mount(frame, snapshot) }
@@ -310,6 +321,7 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
     companion object {
         const val IDLE_MS = 200L
         const val TIMEOUT_MS = 3_000L
+        const val COLD_GLOBAL_MS = 10_000L
         const val COOLDOWN_MS = 30_000L
     }
 }

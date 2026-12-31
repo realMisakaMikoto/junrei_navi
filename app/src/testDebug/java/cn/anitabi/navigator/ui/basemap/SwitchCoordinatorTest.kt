@@ -64,6 +64,33 @@ class SwitchCoordinatorTest {
     private fun overview() { page.submit(next(10f)); finish() }
     private fun street() { page.submit(next()); advance(200); finish() }
 
+    @Test fun onlyTheInitialGlobalTextureGetsColdStartTimeAndStillNeedsProof() {
+        val opening = SwitchCoordinator(host, firstGlobalMs = SwitchCoordinator.COLD_GLOBAL_MS) { time }
+        host.applied = { opening.rendered(it, ok) }
+        opening.submit(next(9f))
+        val first = requireNotNull(opening.candidate)
+        time += 3_000
+        opening.tick()
+        assertEquals(7_000L, opening.remainingMs)
+        assertFalse(opening.selectable)
+        opening.rendered(first, ok)
+        opening.tick()
+        assertTrue(opening.selectable)
+        opening.submit(next())
+        time += 200
+        opening.tick()
+        assertEquals(Engine.MAINLAND, opening.candidate?.view?.engine)
+        assertEquals(3_000L, opening.remainingMs)
+        time += 3_000
+        opening.tick()
+        assertEquals(Reason.TIMEOUT, opening.reason)
+        assertSame(first.view, opening.active?.view)
+        opening.background()
+        opening.submit(next(9f))
+        assertEquals(3_000L, opening.remainingMs)
+        opening.close()
+    }
+
     @Test fun anUnmovedTapDoesNotReapplyCameraOrWaitForNewTilesAndRevocationCancelsIt() {
         street()
         val started = requireNotNull(page.active)
@@ -85,6 +112,8 @@ class SwitchCoordinatorTest {
     @Test fun openingGlobalSurvivesACardMeasurementButNeverAcceptsTheEarlierFrame() {
         page.submit(next(9f))
         val original = requireNotNull(page.candidate)
+        assertFalse(page.press(original))
+        assertFalse(page.lift(original))
         val intent = page.interrupt()
         page.rendered(original, ok)
         page.tick()
