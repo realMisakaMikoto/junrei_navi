@@ -98,6 +98,13 @@ class BusinessPagesInstrumentedTest {
         }
     }
 
+    private fun waitForMapWindow() {
+        // The viewer may be gone from the Compose tree one frame before the window returns input.
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.runOnUiThread { controls.current?.deck?.hasWindowFocus() == true }
+        }
+    }
+
     private fun at(place: GeoPoint): Offset = rule.runOnIdle {
         check(host.deck.hasWindowFocus())
         val origin = IntArray(2).also(host.deck::getLocationOnScreen)
@@ -402,6 +409,7 @@ class BusinessPagesInstrumentedTest {
             val tag = "map_scene_$id"
             val visible = hasTestTag(tag) and hasClickAction()
             rule.waitUntil(timeoutMillis = 6_000) { rule.onAllNodes(visible).fetchSemanticsNodes().isNotEmpty() }
+            waitForMapWindow()
             val center = rule.onNode(visible).fetchSemanticsNode().boundsInWindow.center
             return rule.runOnIdle {
                 val window = IntArray(2).also(host.deck.rootView::getLocationOnScreen)
