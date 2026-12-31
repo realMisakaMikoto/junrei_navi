@@ -22,6 +22,15 @@ class RouteMapContentTest {
     private val b = PilgrimagePoint("b", "B", GeoPoint(-2.0, 2.0))
 
     @Test
+    fun navigationTapsPreferTheNearestMarkerAndKeepCoincidentStopsInDrawingOrder() {
+        val content = RouteMapContent(listOf(a, b), reachedIds = setOf(a.id))
+        assertEquals(listOf(0, 1), content.stopsAtTap(24f) { if (it == 0) 1f else 20f })
+        assertEquals(listOf(1, 0), content.stopsAtTap(24f) { 0f })
+        assertEquals(listOf(0), content.stopsAtTap(24f) { if (it == 0) 24f else 25f })
+        assertTrue(content.stopsAtTap(24f) { 30f }.isEmpty())
+    }
+
+    @Test
     fun stopsAreDrawnInSelectionOrderWithoutNumbers() {
         val content = requireNotNull(stopsMapContent(listOf(b, a)))
         assertEquals(listOf(b, a), content.stops)
