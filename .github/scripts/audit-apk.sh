@@ -34,19 +34,22 @@ else
 fi
 
 # Domestic SDKs are Baidu only. The user's explicit external-map URI and legacy enum are allowed.
-forbidden_pattern='api\.openrouteservice\.org|api\.heigit\.org|organicmaps|com/google/android/libraries/navigation|com/amap/|com/autonavi/(amap|ae|base|mapcore|aps|jni)|Lcom/loc/|com\.amap\.api\.location|restapi\.amap\.com|reqflag=pcmap|api\.map\.baidu\.com/(directionlite|routematrix|geoconv)|"type":"service_account"|"private_key":|ANITABI_STORE_PASSWORD|ANITABI_KEY_PASSWORD|GOOGLE_SERVICE_ACCOUNT_JSON|AMAP_WEB_API_KEY|AMAP_WEB_KEY|AMAP_SIGNATURE_SECRET|AMAP_SECURITY_JS_CODE|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY'
+forbidden_pattern='api\.openrouteservice\.org|api\.heigit\.org|organicmaps|com/google/android/libraries/navigation|com/amap/|com/autonavi/(amap|ae|base|mapcore|aps|jni)|Lcom/loc/|com\.amap\.api\.location|restapi\.amap\.com|reqflag=pcmap|api\.map\.baidu\.com/(directionlite|routematrix|geoconv)|"type":"service_account"|"private_key":|ANITABI_STORE_PASSWORD|ANITABI_KEY_PASSWORD|GOOGLE_SERVICE_ACCOUNT_JSON|AMAP_WEB_API_KEY|AMAP_WEB_KEY|AMAP_SIGNATURE_SECRET|AMAP_SECURITY_JS_CODE'
 if LC_ALL=C grep -a -E -r -q -- "$forbidden_pattern" "$audit_dir"; then
-  echo "Forbidden endpoint, map SDK, server credential, or private-key marker found in APK" >&2
+  echo "Forbidden endpoint, map SDK or server credential found in APK" >&2
   LC_ALL=C grep -a -E -r -l -- "$forbidden_pattern" "$audit_dir" | sed -n '1,20p' >&2
   exit 1
 fi
 
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+python_command=python3
+case "$OSTYPE" in cygwin*|msys*) python_command=python ;; esac
+# Check every original ZIP entry, including any that extraction would shadow.
+"$python_command" "$script_dir/audit-apk-keys.py" "$apk"
+
 # Offline areas use only the fixed HTTPS origin and planet lookup in OpenMapTiles.kt.
 # Reject this host in assets, unrelated paths and other schemes, including the old style URLs.
 if LC_ALL=C grep -a -i -F -r -q 'tiles.openfreemap.org' "$audit_dir"; then
-  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  python_command=python3
-  case "$OSTYPE" in cygwin*|msys*) python_command=python ;; esac
   "$python_command" "$script_dir/audit-offline-tiles.py" "$apk"
 fi
 
@@ -63,8 +66,7 @@ if [[ -n "$measurement_source_sha" ]]; then
     echo "Discovery measurement audit requires the Android SDK manifest inspector" >&2
     exit 2
   fi
-  script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-  python3 "$script_dir/audit-discovery-build.py" --apk "$apk" --mode measurement \
+  "$python_command" "$script_dir/audit-discovery-build.py" --apk "$apk" --mode measurement \
     --apkanalyzer "$apkanalyzer" --source-sha "$measurement_source_sha" \
     --output "$audit_dir/discovery-measurement-role.json"
   required_pattern='https://localhost:18443/fixture/'

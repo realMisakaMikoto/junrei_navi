@@ -4,6 +4,7 @@
 import copy
 import hashlib
 import importlib.util
+import io
 import os
 from pathlib import Path
 import shutil
@@ -13,12 +14,16 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 DIRECTORY = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("discovery_role_fixtures", DIRECTORY / "test-audit-discovery-build.py")
 fixtures = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixtures)
+key_spec = importlib.util.spec_from_file_location("apk_keys", DIRECTORY / "audit-apk-keys.py")
+keys = importlib.util.module_from_spec(key_spec)
+key_spec.loader.exec_module(keys)
 SOURCE_SHA = "a" * 40
 REGION = b"TEST_ONLY_APPROVED_REGION"
 REGION_SHA = hashlib.sha256(REGION).hexdigest()
@@ -26,6 +31,45 @@ REGION_PATH = "assets/approved_regions/territory_regions_v1.json"
 BACKEND = "https://api.anitabi.afunnypersonlol0.site"
 LOCALHOST = "https://localhost:18443/fixture/"
 BASH = shutil.which("bash")
+
+
+class ApkMarkerTest(unittest.TestCase):
+    LIBRARY = "lib/arm64-v8a/libBaiduMapSDK_map_v9_0_0.so"
+    HEADERS = (b"fixture\0-----BEGIN PRIVATE KEY-----\0-----BEGIN RSA PRIVATE KEY-----\0"
+               b"-----BEGIN ENCRYPTED PRIVATE KEY-----\0")
+
+    def test_only_the_reviewed_file_at_its_exact_path_may_hold_the_headers(self):
+        self.assertIn(self.LIBRARY, keys.MAP_BINARIES)
+        with self.assertRaises(ValueError):
+            keys.check_entry(self.LIBRARY, self.HEADERS)
+        with patch.dict(keys.MAP_BINARIES, {self.LIBRARY: hashlib.sha256(self.HEADERS).hexdigest()}):
+            keys.check_entry(self.LIBRARY, self.HEADERS)
+            for name, data in (("assets/title", self.HEADERS), ("classes.dex", self.HEADERS),
+                               (self.LIBRARY.replace("arm64-v8a", "x86"), self.HEADERS),
+                               (self.LIBRARY, self.HEADERS + b"changed"), (self.LIBRARY, b"replaced")):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    keys.check_entry(name, data)
+
+    def test_digest_alone_cannot_admit_a_payload_an_extra_marker_or_a_missing_terminator(self):
+        for data in (self.HEADERS[:-1], self.HEADERS[:-1] + b"\nTEST_ONLY\0",
+                     self.HEADERS * 2, self.HEADERS + b"BEGIN EC PRIVATE KEY"):
+            with patch.dict(keys.MAP_BINARIES, {self.LIBRARY: hashlib.sha256(data).hexdigest()}):
+                with self.assertRaises(ValueError):
+                    keys.check_entry(self.LIBRARY, data)
+
+    def test_no_general_exception_for_libraries_or_key_types(self):
+        for kind in (b"", b"RSA ", b"EC ", b"OPENSSH ", b"ENCRYPTED "):
+            with self.assertRaises(ValueError):
+                keys.check_entry("lib/x86/other.so", b"BEGIN " + kind + b"PRIVATE KEY")
+
+    def test_duplicate_entries_do_not_shadow_an_inspection(self):
+        contents = io.BytesIO()
+        with zipfile.ZipFile(contents, "w") as archive:
+            archive.writestr("assets/data", b"first")
+            with self.assertWarns(UserWarning):
+                archive.writestr("assets/data", b"second")
+        with self.assertRaises(ValueError):
+            keys.check_apk(contents)
 
 
 @unittest.skipUnless(BASH and os.name != "nt", "Run with Linux Python in CI or WSL for the SDK shell inspector")
@@ -153,7 +197,10 @@ class ApkRoleAuditTest(unittest.TestCase):
 
     def test_forbidden_material_and_key_files_stay_forbidden_in_both_roles(self):
         for mode in ("ordinary", "measurement"):
-            for extra in ({"assets/forbidden.txt": "BEGIN PRIVATE KEY"}, {"assets/test-only.key": "TEST_ONLY"}):
+            for extra in ({"assets/forbidden.txt": "BEGIN PRIVATE KEY"}, {"assets/test-only.key": "TEST_ONLY"},
+                          {ApkMarkerTest.LIBRARY: ApkMarkerTest.HEADERS},
+                          {"lib/x86/other.so": "BEGIN OPENSSH PRIVATE KEY"},
+                          {"lib/x86/other.so": "api.map.baidu.com/geoconv"}):
                 path = self.apk(mode, marker=BACKEND if mode == "ordinary" else LOCALHOST, extra=extra)
                 if mode == "ordinary":
                     self.audit(path, [REGION_SHA], 1)

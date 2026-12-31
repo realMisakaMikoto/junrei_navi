@@ -5,6 +5,7 @@
 见[路口和单页实测记录](BASEMAP_STUDY.md)、[业务页回归记录](BASEMAP_PAGES.md)及[独立联网包记录](BASEMAP_LIVE.md)。v0.6.14 正式包按[构建说明](BUILD.md)使用专用审计角色 `streetRelease`。
 
 - [ ] 确认百度路线只出现在已就绪的百度底图，覆盖缺失几何、混合旧行程、进度线、回退和小窗。不得为恢复线条绕过授权或再次算路。
+- [ ] 对带街道图的 APK 同时运行 `audit-apk.sh` 和 `audit-baidu-sdk.py`。前者逐项检查私钥标记。只有与 [Map 9.0.4 发布包](https://repo.maven.apache.org/maven2/com/baidu/lbsyun/BaiduMapSDK_Map/9.0.4/) 中对应 ABI 的原生库路径、SHA-256 及三条独立的 PEM 标题完全匹配才接受。升级 SDK 时从上游重新核验文件和标记，不从待发布 APK 提取放行值。
 - [ ] 回归手帳原有步行、骑行、驾车、公交换乘和站点进度。独立地图包不得出现百度导航 SDK、定位权限或百度定位服务。不得因底图切换重启导航、重新算路或重复播报。
 - [ ] 使用 `--require-16k` 审计最终 APK，另跑 `zipalign -c -P 16 4` 和真实 16 KB 系统。独立调试包不上传、不发送到发布工作流。
 
