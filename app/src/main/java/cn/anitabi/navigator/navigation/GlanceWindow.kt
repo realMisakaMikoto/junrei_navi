@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import cn.anitabi.navigator.BuildConfig
 
 /** One touch expands in place. Only the labelled return action opens the full app. */
 internal class GlanceWindow(
@@ -76,9 +77,15 @@ internal class GlanceWindow(
     private fun panel(root: FrameLayout): NavigationOverlayContent {
         root.background = roundedOverlayBackground(teal, dp(18))
         val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        val map = GlanceMap(context, palette)
+        // A floating window has its own lifecycle. Never start a second provider or take a
+        // snapshot of a street map while the experimental pages can be on a different source.
+        val map = if (BuildConfig.BUILD_TYPE == "basemap") null else GlanceMap(context, palette)
+        val instruction = if (map == null) label(26f, 2, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(54), dp(8))
+        } else null
         val header = FrameLayout(context).apply {
-            addView(map, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(map ?: instruction, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             setOnClickListener { actions.onCollapse() }
             contentDescription = "收起导航小窗，可拖动移位"
             actions.dragToMove(this)
@@ -124,10 +131,11 @@ internal class GlanceWindow(
                 detail.text = glance.detail
                 detail.visibility = if (glance.detail.isEmpty()) View.GONE else View.VISIBLE
                 footer.contentDescription = "${glance.words}。返回完整导航"
-                map.follow(state)
+                instruction?.text = glance.chip
+                map?.follow(state)
             }
 
-            override fun release() = map.release()
+            override fun release() { map?.release() }
         }
     }
 

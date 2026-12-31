@@ -15,7 +15,6 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPadding
 import kotlin.coroutines.cancellation.CancellationException
-import org.maplibre.android.camera.CameraPosition
 
 private const val LOG_TAG = "RouteCamera"
 
@@ -31,7 +30,12 @@ internal data class MapInsetsPx(val left: Int, val top: Int, val right: Int, val
  * [isCardAtRest] nobody knows yet how high the card will stand.
  */
 @Immutable
-internal data class RouteRoom(val viewport: IntSize, val insets: MapInsetsPx, val isCardAtRest: Boolean = true) {
+internal data class RouteRoom(
+    val viewport: IntSize,
+    val insets: MapInsetsPx,
+    val isCardAtRest: Boolean = true,
+    val keepAboveCard: Boolean = false,
+) {
     val hasSize: Boolean get() = viewport.width > 0 && viewport.height > 0
 
     /** Whether more than the strip above a card at full height is free. */
@@ -44,7 +48,10 @@ internal data class RouteRoom(val viewport: IntSize, val insets: MapInsetsPx, va
     val frameInsets: MapInsetsPx
         get() {
             val (width, height) = viewport
-            val content = DiscoveryMapPadding(insets.left, insets.top, insets.right, insets.bottom).content(width, height)
+            val padding = DiscoveryMapPadding(insets.left, insets.top, insets.right, insets.bottom)
+            // A measured half-open day can cover 76% of the view. On phones with a tall status
+            // bar the remaining strip is under 20%, but still contains the interactive markers.
+            val content = if (keepAboveCard) padding.free(width, height) else padding.content(width, height)
             return MapInsetsPx(
                 left = content.left.toInt(),
                 top = content.top.toInt(),
@@ -100,6 +107,17 @@ internal fun MapGuidance.aim(overview: RouteAim.Frame): RouteAim = when {
     else -> overview.copy(request = overviewRequest)
 }
 
+/** WGS-84 target at the centre of the free space. Zoom describes a 512 dp Mercator world
+ * at level zero, clockwise bearing and pitch are in degrees. Insets belong to the current layout.
+ */
+@Immutable
+internal data class RoutePose(
+    val center: GeoPoint,
+    val zoom: Double,
+    val bearing: Double = 0.0,
+    val tilt: Double = 0.0,
+)
+
 /** What a route map's camera can do. Tests put another one in its place, because a map needs a device. */
 internal interface RouteCamera {
     /** Called for every new [room], also while the camera itself is left alone. */
@@ -109,7 +127,7 @@ internal interface RouteCamera {
     fun frame(places: List<GeoPoint>, clear: MapInsetsPx, isAnimated: Boolean)
 
     /** Shows at once what another map has shown, in the middle of what [clear] leaves of this one. */
-    fun goTo(position: CameraPosition, clear: MapInsetsPx)
+    fun goTo(position: RoutePose, clear: MapInsetsPx)
 
     /** Keeps the user in view until it is cancelled; [isJump] goes to them at once instead of moving there. */
     suspend fun follow(framing: FollowFraming, room: RouteRoom, location: State<GeoPoint?>, heading: State<Float?>, isJump: Boolean)
@@ -117,7 +135,7 @@ internal interface RouteCamera {
 
 /** One map for as long as it exists. [left] is where the one before it was left, if there was one. */
 @Stable
-internal class RouteMapSession(val camera: RouteCamera, val left: CameraPosition? = null) {
+internal class RouteMapSession(val camera: RouteCamera, val left: RoutePose? = null) {
     /** Whether the map is where it is meant to open. It is hidden until then, and its camera jumps. */
     var isPlaced by mutableStateOf(false)
 }

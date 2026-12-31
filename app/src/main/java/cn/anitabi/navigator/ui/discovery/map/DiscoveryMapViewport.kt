@@ -46,8 +46,8 @@ internal fun DiscoveryDotsEffect(
         val display = state.displayPoints
         // Conflated, never restarted: a list republished faster than the settle delay still draws.
         snapshotFlow { points.value }.conflate().collect { latest ->
-            if (active.wholeDots?.areOf(latest, display) != true) delay(DOT_LAYER_SETTLE_MILLIS)
-            try { showDots(active, scene, display, latest) }
+            if (state.wholeDots?.areOf(latest, display) != true) delay(DOT_LAYER_SETTLE_MILLIS)
+            try { showDots(state, active, scene, display, latest) }
             catch (error: CancellationException) { throw error }
             catch (_: RuntimeException) { events.value.onUnavailable() }
         }
@@ -63,15 +63,16 @@ internal fun DiscoveryDotsEffect(
 
 /** Shows a new dot layer when the drawn points, colours or theme changed; otherwise nothing. */
 private suspend fun showDots(
+    state: DiscoveryMapState,
     session: DiscoveryMapSession,
     scene: DiscoveryMapScene,
     display: Map<String, GeoPoint>,
     points: List<DiscoveryMapPoint>,
 ) {
-    val known = listOfNotNull(session.dots.snapshot, session.wholeDots?.snapshot)
-    val snapshot = session.wholeDots?.takeIf { it.areOf(points, display) }?.snapshot
+    val known = listOfNotNull(session.dots.snapshot, state.wholeDots?.snapshot)
+    val snapshot = state.wholeDots?.takeIf { it.areOf(points, display) }?.snapshot
         ?: withContext(Dispatchers.Default) { dotSnapshot(points, display, known) }
-    if (scene.showsEveryWork) session.wholeDots = DiscoveryWholeDots(points, display, snapshot)
+    if (scene.showsEveryWork) state.wholeDots = DiscoveryWholeDots(points, display, snapshot)
     val key = DiscoveryDotLayerKey(snapshot.signature, scene.darkTheme)
     if (key == session.dots.key) return
     session.dots.show(DiscoveryDotSource(snapshot, discoveryDotStrokeColor(scene.darkTheme)), key)
@@ -102,7 +103,7 @@ internal fun DiscoveryViewportEffect(
     events: State<DiscoveryMapEvents>,
 ) {
     val trace = LocalDiscoveryTrace.current
-    val inputs = remember(session, scene.dataVersion, state.cameraRevision, scene.points, scene.selectedIds,
+    val inputs = remember(session, scene.dataVersion, state.cameraRevision, session?.dotRevision, scene.points, scene.selectedIds,
         scene.focusedPointId, scene.padding, scene.imagesEnabled, scene.scenePreviews, state.width, state.height, scene.fontDensity,
         scene.viewportToken, scene.controlAreas) { Any() }
     SideEffect { state.currentInputs = inputs }
@@ -156,7 +157,9 @@ private class ViewportRead(
         val revision = state.cameraRevision
         val free = scene.padding.free(state.width, state.height)
         val content = scene.padding.content(state.width, state.height)
-        val project = session.flatProjector(scene.density)
+        val frame = session.map.screenDots
+        if (frame != null && frame.snapshot !== session.dots.snapshot) return null
+        val project = if (frame == null) session.flatProjector(scene.density) else null
         delay(PREVIEW_SETTLE_MILLIS)
         if (!current) return null
         // Metadata can change without the coordinate index changing. Rebuild for a new list only.
@@ -165,9 +168,9 @@ private class ViewportRead(
         val dots = withContext(Dispatchers.Default) {
             val worker = coroutineContext
             val metadata = lookup.byId
-            val visible = index.query(bounds) { worker.ensureActive() }.mapNotNull { place ->
+            val visible = frame?.visible(content, metadata) ?: index.query(bounds) { worker.ensureActive() }.mapNotNull { place ->
                 val point = metadata[place.id] ?: return@mapNotNull null
-                val screen = project(place.coordinate)
+                val screen = requireNotNull(project)(place.coordinate)
                 if (content.contains(screen)) DiscoveryVisibleDot(point.id, point.subjectId, screen) else null
             }
             worker.ensureActive()
@@ -181,7 +184,7 @@ private class ViewportRead(
             worker.ensureActive()
             DiscoveryViewportDots(visible, chooseAvatars(zoom, visible, metadata, content), inputs, pictures, load, revision, exposed)
         }
-        return dots.takeIf { current }
+        return dots.takeIf { current && session.map.screenDots === frame }
     }
 
     private fun chooseAvatars(

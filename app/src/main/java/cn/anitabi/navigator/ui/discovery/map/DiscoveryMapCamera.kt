@@ -76,11 +76,15 @@ internal fun DiscoveryMapSession.layOut(state: DiscoveryMapState, scene: Discove
     layout = wanted
     if (pendingCommand != null) {
         // First, so that the map's own word of the stop does not count as an arrival.
+        cameraRequestGeneration++
         flights.cancel()
         isMoveCutShort = true
     }
     map.configure(scene.darkTheme, scene.padding, state.width, state.height)
-    if (!isPlaced) map.restore(openingCamera(command, scene.startCamera))
+    if (!isPlaced) {
+        val opening = command?.takeUnless { it.sequence == state.consumedCommand && state.lastCamera != null }
+        map.restore(openingCamera(opening, state.lastCamera ?: scene.startCamera))
+    }
     state.cameraRevision++
 }
 
@@ -99,15 +103,21 @@ internal fun DiscoveryMapSession.follow(
     state.generation.invalidate()
     events.value.onViewportInvalidated(DiscoveryViewportInvalidation.CAMERA)
     val request = ++cameraRequestGeneration
+    val resuming = state.interruptedCommand == command.sequence
+    state.interruptedCommand = null
     state.consumedCommand = command.sequence
     pendingCommand = command.sequence
     isMoveCutShort = false
     flights.cancel()
-    run(command, state, scene, motion) {
-        if (cameraRequestGeneration == request) {
+    run(command, state, scene, if (resuming) DiscoveryMotion { false } else motion) {
+        if (cameraRequestGeneration == request && pendingCommand == command.sequence) {
             pendingCommand = null
             state.cameraMoving = false
-            if (newest.value?.sequence == command.sequence) events.value.onCameraCommandApplied(command.sequence, map.camera())
+            if (newest.value?.sequence == command.sequence) {
+                val camera = map.camera()
+                state.lastCamera = camera
+                events.value.onCameraCommandApplied(command.sequence, camera)
+            }
             state.cameraRevision++
         }
     }
@@ -117,7 +127,7 @@ internal fun DiscoveryMapSession.follow(
 private fun DiscoveryMapSession.isDue(command: DiscoveryCameraCommand, state: DiscoveryMapState, scene: DiscoveryMapScene): Boolean {
     // New data must not start a move again in mid-air.
     if (pendingCommand == command.sequence) return isMoveCutShort
-    if (state.consumedCommand == command.sequence) return false
+    if (state.consumedCommand == command.sequence && state.interruptedCommand != command.sequence) return false
     val needsIndex = command is DiscoveryCameraCommand.Focus || command is DiscoveryCameraCommand.FitAll
     if (needsIndex && state.index?.key != scene.indexKey) return false
     return command !is DiscoveryCameraCommand.Focus || command.pointId in state.displayPoints
@@ -131,6 +141,7 @@ internal fun DiscoveryMapSession.takenByHand(state: DiscoveryMapState, command: 
     pendingCommand = null
     isShown = true
     isPlaced = true
+    state.interruptedCommand = null
     state.consumedCommand = command?.sequence
 }
 

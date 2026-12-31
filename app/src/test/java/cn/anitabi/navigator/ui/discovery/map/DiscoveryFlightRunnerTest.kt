@@ -30,6 +30,21 @@ class DiscoveryFlightRunnerTest {
         assertFalse(runner.isFlying)
     }
 
+    @Test fun aFinishedLegCannotStartTwoSecondLegsOrCancelAnotherLeg() {
+        start()
+        finishers[0]()
+        finishers[0]()
+        cancellers[0]()
+        assertEquals(legs, flown)
+        assertTrue(runner.isFlying)
+        finishers[1]()
+        cancellers[1]()
+        finishers[1]()
+        assertEquals(1, arrived)
+        assertEquals(0, interrupted)
+        assertFalse(runner.isFlying)
+    }
+
     @Test fun anSdkCancelStopsTheFlightWithoutArriving() {
         start()
         cancellers[0]()

@@ -53,7 +53,6 @@ import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.map.discoveryUserLocationColor
 import cn.anitabi.navigator.ui.navigation.TripPaints
-import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.gestures.MoveGestureDetector
 import org.maplibre.android.gestures.StandardScaleGestureDetector
 import org.maplibre.android.maps.MapLibreMap
@@ -151,7 +150,6 @@ private class LiveRouteMap {
     var map by mutableStateOf<MapLibreMap?>(null)
         private set
     var style by mutableStateOf<Style?>(null)
-    var viewport by mutableStateOf(IntSize.Zero)
 
     fun start(ready: MapLibreMap) {
         ready.uiSettings.isRotateGesturesEnabled = false
@@ -189,7 +187,9 @@ internal fun RouteMap(
     onBearing: (Float) -> Unit = {},
     emptyCenter: GeoPoint? = null,
     onStopTap: ((List<String>) -> Unit)? = null,
-    stopOverlay: (@Composable BoxScope.(MapLibreMap) -> Unit)? = null,
+    selectedStopId: String? = null,
+    keepAboveCard: Boolean = false,
+    stopOverlay: (@Composable BoxScope.(StopProjection) -> Unit)? = null,
 ) {
     if (content == null) {
         UndrawableMessage(padding, modifier)
@@ -200,40 +200,52 @@ internal fun RouteMap(
     val look = rememberFreeLook(overview)
     val aim = guidance?.aim(overview) ?: look.aim
     val onMoved = if (guidance == null) look::moved else onMovedByUser
-    val live = remember { LiveRouteMap() }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    val room = routeRoom(viewport, padding).copy(keepAboveCard = keepAboveCard)
     val last = rememberLastCamera(isMoved = aim is RouteAim.Leave)
-    val session = remember(live.map) { live.map?.let { RouteMapSession(MapLibreRouteCamera(it), left = last.position) } }
-    val room = routeRoom(live.viewport, padding)
+    val location = if (guidance != null) rememberLocationGlide(guidance.location) else remember { mutableStateOf(null) }
+    val heading = if (guidance != null) rememberUserHeading(guidance) else remember { mutableStateOf(null) }
+    val page = RoutePage(content, guidance, room, padding, last, stopOverlay != null, selectedStopId, location, heading,
+        { viewport = it }, onMoved, onBearing)
 
     Box(modifier) {
+        val view = LocalRouteMapHost.current.render(page, Modifier.fillMaxSize().onFingers(onTouch, onMoved))
+        if (view?.session?.isPlaced == true) {
+            if (view.stops != null) {
+                if (stopOverlay != null) {
+                    stopOverlay(view.stops)
+                } else if (guidance != null && onStopTap != null && content.numbered) {
+                    NavigationStopTaps(view.stops, content, onStopTap)
+                }
+            }
+            if (guidance == null) ShowAllPill(look, hasRoute = content.legs.isNotEmpty(), room, padding)
+        }
+        RouteCameraEffects(view?.session, room, aim, location, heading)
+    }
+}
+
+internal object MapLibreRouteHost : RouteMapHost {
+    @Composable
+    override fun render(page: RoutePage, modifier: Modifier): RouteView? {
+        val live = remember { LiveRouteMap() }
+        val session = remember(live.map) {
+            live.map?.let { RouteMapSession(MapLibreRouteCamera(it), left = page.last.position) }
+        }
         MapLibreMapView(
             darkTheme = LocalAppColors.current.isDark,
-            modifier = Modifier.fillMaxSize().onFingers(onTouch, onMoved),
+            modifier = modifier,
             onMapReady = live::start,
             onStyleLoaded = { _, loaded -> live.style = loaded },
             onUnavailable = live::stop,
-            onViewportSizeChanged = { width, height -> live.viewport = IntSize(width, height) },
+            onViewportSizeChanged = { width, height -> page.onSize(IntSize(width, height)) },
             isPlaced = session?.isPlaced == true,
-            messagePadding = padding,
+            messagePadding = page.padding,
         )
-        if (session?.isPlaced == true && live.style != null && stopOverlay != null) live.map?.let { stopOverlay(it) }
-        if (guidance == null && session?.isPlaced == true) ShowAllPill(look, hasRoute = content.legs.isNotEmpty(), room, padding)
-    }
-    if (stopOverlay == null) DrawnRoute(live.style, content, guidance?.legIndex)
-    MapMoves(live.map, onMoved) { camera ->
-        onBearing(camera.bearing.toFloat())
-        if (session?.isPlaced == true) last.position = camera
-    }
-    if (guidance == null) {
-        RouteCameraEffects(session, room, aim)
-    } else {
-        if (onStopTap != null && session?.isPlaced == true && live.style != null && content.numbered && stopOverlay == null) {
-            live.map?.let { NavigationStopTaps(it, content, onStopTap) }
-        }
-        val location = rememberLocationGlide(guidance.location)
-        val heading = rememberUserHeading(guidance)
-        GuidedUser(live.style, content, guidance, location, heading)
-        RouteCameraEffects(session, room, aim, location, heading)
+        if (!page.customStops) DrawnRoute(live.style, page.content, page.guidance?.legIndex)
+        MapMoves(live.map, page.onMoved) { page.movedTo(it, session?.isPlaced == true) }
+        page.guidance?.let { GuidedUser(live.style, page.content, it, page.location, page.heading) }
+        val stops = remember(live.map) { live.map?.let(::MapLibreStops) }
+        return session?.let { RouteView(it, stops.takeIf { live.style != null }) }
     }
 }
 
@@ -311,7 +323,7 @@ private fun GuidedUser(
         val haloColor = discoveryUserLocationColor(dark)
         // Read here, not in composition: the point and the heading change on every frame.
         snapshotFlow { Triple(location.value, heading.value, haloMeters.value) }.collect { (point, facing, radius) ->
-            runCatching { drawUser(loaded, point, facing, guidance.isApproximate, radius, haloColor) }
+            runCatching { drawUser(loaded, RouteUser(point, facing, guidance.isApproximate, radius, haloColor)) }
                 .onFailure { Log.w(LOG_TAG, "DRAW failed (${it.javaClass.name})") }
         }
     }
@@ -350,7 +362,7 @@ private fun Modifier.onFingers(onTouch: (Boolean) -> Unit, onSecond: () -> Unit)
 
 /** Tells when a finger moves the map, and where the map looks whenever that changes. */
 @Composable
-private fun MapMoves(map: MapLibreMap?, onMovedByUser: () -> Unit, onCamera: (CameraPosition) -> Unit) {
+private fun MapMoves(map: MapLibreMap?, onMovedByUser: () -> Unit, onCamera: (RoutePose) -> Unit) {
     val moved by rememberUpdatedState(onMovedByUser)
     val looksAt by rememberUpdatedState(onCamera)
     DisposableEffect(map) {
@@ -370,7 +382,7 @@ private fun MapMoves(map: MapLibreMap?, onMovedByUser: () -> Unit, onCamera: (Ca
             override fun onScale(detector: StandardScaleGestureDetector) = Unit
             override fun onScaleEnd(detector: StandardScaleGestureDetector) = Unit
         }
-        val moves = MapLibreMap.OnCameraMoveListener { looksAt(map.cameraPosition) }
+        val moves = MapLibreMap.OnCameraMoveListener { map.cameraPosition.routePose()?.let(looksAt) }
         map.addOnCameraMoveStartedListener(starts)
         map.addOnMoveListener(drags)
         map.addOnScaleListener(pinches)

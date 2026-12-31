@@ -68,6 +68,7 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
         private set
     val selectable get() = !holdingPrevious && active != null && confirmed == active && request?.interaction?.busy == false
     val waitingForFrame get() = !holdingPrevious && active != null && confirmed != active && request?.interaction?.busy == false
+    val idleRemainingMs get() = (IDLE_MS - (now() - stableSince)).coerceAtLeast(0L)
     val remainingMs get() = (TIMEOUT_MS - (now() - if (candidate == null) appliedAt else started)).coerceAtLeast(0L)
     fun accepts(frame: Frame) = selectable && frame == active
 
@@ -157,7 +158,7 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
             if (now() < (retryAfter[target] ?: 0L)) return
         }
         if (next.interaction.busy) return
-        if ((active != null || target == Engine.MAINLAND) && now() - stableSince < IDLE_MS) return
+        if ((active != null || target == Engine.MAINLAND) && idleRemainingMs > 0L) return
         val snapshot = measured?.takeUnless { holdingPrevious }?.let(next.snapshot::observedBy) ?: next.snapshot
         if (!next.access.concurrentViewsAllowed) dropActive()
         val frame = frame(MapLease(target, ++serial), next)

@@ -32,13 +32,17 @@ internal class DiscoveryFlightRunner {
         isFlying = legs.isNotEmpty()
         if (legs.isEmpty()) return onArrived()
         fun runLeg(index: Int) {
+            // Each SDK leg may settle only once, even if a cancel follows a finish.
+            var settled = false
             val onFinish = {
-                if (flight == generation) {
+                if (flight == generation && !settled) {
+                    settled = true
                     if (index + 1 < legs.size) runLeg(index + 1) else { isFlying = false; onArrived() }
                 }
             }
             val onCancel = {
-                if (flight == generation) {
+                if (flight == generation && !settled) {
+                    settled = true
                     // An interrupted flight is over: no later callback of it may fly on.
                     cancel()
                     onInterrupted()

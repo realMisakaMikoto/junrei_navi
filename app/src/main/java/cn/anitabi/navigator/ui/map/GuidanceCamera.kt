@@ -24,10 +24,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.maplibre.android.camera.CameraPosition
-import org.maplibre.android.camera.CameraUpdateFactory
-import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.maps.MapLibreMap
 
 /** What the map looks at under guidance. */
 internal enum class GuidanceView {
@@ -132,18 +128,18 @@ private const val MIN_RETURN_ZOOM = 8.0
  * It takes a moment to come to a user who is near, unless [isJump] says that nobody would see it.
  */
 internal suspend fun followUser(
-    map: MapLibreMap,
     framing: FollowFraming,
-    room: RouteRoom,
     location: State<GeoPoint?>,
     heading: State<Float?>,
     isJump: Boolean,
+    current: () -> RoutePose?,
+    move: (pose: RoutePose, fraction: Float) -> Unit,
 ) = coroutineScope {
     // The dot glides to its first position an instant after that position is known.
     val first = snapshotFlow { location.value }.filterNotNull().first()
-    val start = map.cameraPosition
-    val padding = followPadding(framing, room.insets, room.viewport)
-    val part = mutableFloatStateOf(if (!isJump && start.isNear(first)) 0f else 1f)
+    val previous = current()
+    val start = previous ?: RoutePose(first, framing.zoom)
+    val part = mutableFloatStateOf(if (!isJump && previous != null && start.isNear(first)) 0f else 1f)
     if (part.floatValue < 1f) {
         launch { animate(0f, 1f, animationSpec = tween(RETURN_MILLIS, easing = FastOutSlowInEasing)) { value, _ -> part.floatValue = value } }
     }
@@ -152,16 +148,13 @@ internal suspend fun followUser(
     snapshotFlow { Triple(location.value, heading.value, part.floatValue) }.collect { (point, facing, done) ->
         if (point == null) return@collect
         if (framing.isHeadingUp && facing != null) bearing = facing
-        val camera = cameraBetween(start, CameraGoal(point, framing.zoom, framing.tilt, bearing, padding), done)
-        map.moveCamera(CameraUpdateFactory.newCameraPosition(camera))
+        val goal = RoutePose(point, framing.zoom, bearing.toDouble(), framing.tilt)
+        move(start.toward(goal, done), done)
     }
 }
 
-private fun CameraPosition.isNear(location: GeoPoint): Boolean {
-    val center = target ?: return false
-    return zoom >= MIN_RETURN_ZOOM &&
-        TourOptimizer.haversineMeters(GeoPoint(center.latitude, center.longitude), location) <= MAX_RETURN_METERS
-}
+private fun RoutePose.isNear(location: GeoPoint): Boolean =
+    zoom >= MIN_RETURN_ZOOM && TourOptimizer.haversineMeters(center, location) <= MAX_RETURN_METERS
 
 /**
  * With the way ahead at the top the user belongs into the lower third, so more of it fits; with
@@ -173,20 +166,14 @@ internal fun followPadding(framing: FollowFraming, insets: MapInsetsPx, viewport
     return doubleArrayOf(insets.left.toDouble(), top.toDouble(), insets.right.toDouble(), insets.bottom.toDouble())
 }
 
-private class CameraGoal(val point: GeoPoint, val zoom: Double, val tilt: Double, val bearing: Float, val padding: DoubleArray)
-
-/** The camera [part] of the way from [start] to [goal], turning the short way round. */
-private fun cameraBetween(start: CameraPosition, goal: CameraGoal, part: Float): CameraPosition {
-    fun between(from: Double, to: Double) = from + (to - from) * part
-    val from = start.target?.let { GeoPoint(it.latitude, it.longitude) } ?: goal.point
-    val point = if (part >= 1f) goal.point else locationBetween(from, goal.point, part)
-    val startPadding = start.padding?.takeIf { it.size == goal.padding.size } ?: goal.padding
-    val startBearing = start.bearing.toFloat()
-    return CameraPosition.Builder()
-        .target(LatLng(point.latitude, point.longitude))
-        .zoom(between(start.zoom, goal.zoom))
-        .tilt(between(start.tilt, goal.tilt))
-        .bearing(between(startBearing.toDouble(), nearestAngle(startBearing, goal.bearing).toDouble()).mod(360.0))
-        .padding(DoubleArray(goal.padding.size) { between(startPadding[it], goal.padding[it]) })
-        .build()
+/** Cross the date line and the north bearing along their shorter arcs. */
+internal fun RoutePose.toward(goal: RoutePose, fraction: Float): RoutePose {
+    fun between(from: Double, to: Double) = from + (to - from) * fraction
+    val angle = nearestAngle(bearing.toFloat(), goal.bearing.toFloat())
+    return RoutePose(
+        center = if (fraction >= 1f) goal.center else locationBetween(center, goal.center, fraction),
+        zoom = between(zoom, goal.zoom),
+        bearing = between(bearing.toFloat().toDouble(), angle.toDouble()).mod(360.0),
+        tilt = between(tilt, goal.tilt),
+    )
 }

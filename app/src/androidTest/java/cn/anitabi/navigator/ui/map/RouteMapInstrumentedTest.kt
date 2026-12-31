@@ -89,6 +89,8 @@ class RouteMapInstrumentedTest {
     private lateinit var root: View
     private var places by mutableStateOf(listOf(station, palace))
     private var card by mutableStateOf(0.dp)
+    private var banner by mutableStateOf(0.dp)
+    private var day = false
     private var guidance by mutableStateOf<MapGuidance?>(null)
 
     /** Another lifecycle than that of the test's own page. */
@@ -144,6 +146,28 @@ class RouteMapInstrumentedTest {
         } finally {
             SingletonImageLoader.setUnsafe(previous)
             loader.shutdown()
+        }
+    }
+
+    @Test
+    fun aMeasuredHalfOpenDayKeepsAllItsStopsAboveTheBottomSheet() {
+        day = true
+        val map = show()
+        awaitInSight(map)
+        composeRule.runOnIdle {
+            val view = nativeView()
+            val height = (view.height / view.resources.displayMetrics.density).dp
+            banner = height * .06f
+            card = height * .76f
+        }
+        awaitInSight(map)
+        awaitRest(map)
+        composeRule.runOnIdle {
+            val view = nativeView()
+            places.forEach { stop ->
+                val point = map.projection.toScreenLocation(LatLng(stop.coordinate.latitude, stop.coordinate.longitude))
+                assertTrue(point.y in view.height * .06f..view.height * .24f)
+            }
         }
     }
 
@@ -356,7 +380,7 @@ class RouteMapInstrumentedTest {
     private fun Map(select: ((List<String>) -> Unit)? = null) = RouteMap(
         if (guidance != null) RouteMapContent(places) else stopsMapContent(places),
         Modifier.fillMaxSize().testTag(MAP),
-        PaddingValues(bottom = card),
+        PaddingValues(top = banner, bottom = card),
         guidance,
         onMovedByUser = {
             moves++
@@ -364,6 +388,7 @@ class RouteMapInstrumentedTest {
         },
         onTouch = touches::add,
         onStopTap = select,
+        keepAboveCard = day,
     )
 
     private fun awaitMap(): MapLibreMap {

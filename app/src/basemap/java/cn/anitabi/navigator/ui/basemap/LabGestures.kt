@@ -16,6 +16,7 @@ internal class LabGestures(
     private val change: (ScreenPoint, ScreenPoint, Float, Float) -> Unit,
     private val end: () -> Unit,
     private val tap: (ScreenPoint) -> Unit,
+    private val hold: (ScreenPoint) -> Unit = {},
 ) {
     private val scroller = OverScroller(view.context)
     private var last = ScreenPoint(0f, 0f)
@@ -41,6 +42,10 @@ internal class LabGestures(
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
             if (!touching) tap(ScreenPoint(e.x, e.y))
             return true
+        }
+
+        override fun onLongPress(e: MotionEvent) {
+            if (touching && !multiple) hold(ScreenPoint(e.x, e.y))
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {

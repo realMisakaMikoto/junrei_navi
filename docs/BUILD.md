@@ -1,6 +1,6 @@
 # 从源码构建巡礼手帳
 
-本文面向希望自行编译应用的开发者。普通用户请直接从项目的 [GitHub Releases](https://github.com/realMisakaMikoto/anitabi/releases) 下载 APK。
+本文面向希望自行编译应用的开发者。普通用户请直接从项目的 [GitHub Releases](https://github.com/realMisakaMikoto/junrei_navi/releases) 下载 APK。
 
 ## 环境
 
@@ -64,7 +64,15 @@ python .github/scripts/audit-baidu-sdk.py --variant basemap --apk app/build/outp
 
 实验包路径为 `app/build/outputs/apk/basemap/app-basemap.apk`，测试组件为 `app/build/outputs/apk/androidTest/basemap/app-basemap-androidTest.apk`。独立包名 `cn.anitabi.navigator.baidutest`，测试包名在其后加 `.test`。只用本机调试证书。启动「巡礼手帳 · 地图实验」，打开「自动切换实验」，点「田子坊」并同意演示。拖动数个街区后逐级缩小，或直接搜索「下北泽」「沼津」。从概览开启「模拟超时」再进入上海即可检查保留原图和重试。关闭实验开关会释放街道视图，保留当前业务相机。构建时去掉项目属性即可完全排除实验。
 
-实验 APK 无联网和定位权限，不打包正式算路区域数据，使用自建示意图。仅 `ANITABI_BAIDU_DEVICE_TEST_KEY` 用于将来核验独立包元数据，默认留空。它不会使联网生效，禁止沿用主包 AK。地图请求许可、真实缩放测量和费用边界缺一不可，当前没有实现可签发真实试验许可的入口。操作步骤、设备约定和结果见[地图实验记录](BASEMAP_STUDY.md)。不要用 `connectedAndroidTest` 在个人手机上部署。
+点「业务页」进入同一组页面。左上角菜单可切换步行预览、已保存行程、日程、步行跟随、发现、骑行、驾车和公交。顶部总开关独立于单点样例，初始关闭。「选项」可单独关闭某个场景、撤回演示同意、模拟超时或重试。步行预览、日程、步行跟随和发现默认允许在总开关打开后试用。其他出行方式需逐项打开。倾斜和空白选点保持全球图。
+
+用本地构建参数限制场景，例如只测试步行预览和跟随。省略 `ANITABI_BASEMAP_SCENES` 会保留全部演示开关，空字符串关闭全部业务场景。该参数对正式构建无效。跑全部仪器用例时使用上方的默认构建。
+
+```powershell
+.\gradlew.bat -PANITABI_BASEMAP_LAB=true '-PANITABI_BASEMAP_SCENES=WALK_PREVIEW,WALK_FOLLOW' :app:assembleBasemap
+```
+
+实验 APK 无联网和定位权限，不打包正式算路区域数据，使用自建示意图。仅 `ANITABI_BAIDU_DEVICE_TEST_KEY` 用于将来核验独立包元数据，默认留空。它不会使联网生效，禁止沿用主包 AK。地图请求许可、真实缩放测量和费用边界缺一不可，当前没有实现可签发真实试验许可的入口。操作步骤、设备约定和结果见[地图实验记录](BASEMAP_STUDY.md)和[业务页回归记录](BASEMAP_PAGES.md)。不要用 `connectedAndroidTest` 在个人手机上部署。
 
 ### 无代理连接验证
 

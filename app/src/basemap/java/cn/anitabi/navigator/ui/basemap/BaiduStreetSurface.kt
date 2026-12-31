@@ -39,7 +39,8 @@ internal interface ReviewedTrial {
 internal fun ReviewedTrial.initialZoom(snapshot: CameraSnapshot): Float {
     val rights = access
     check(rights.enabled && rights.consent == true && rights.channelAllowed && rights.keyBound &&
-        rights.requestsBounded && rights.online && !rights.hasMaps && rights.sdkAvailable && Scene.SAMPLE in rights.scenes)
+        rights.requestsBounded && rights.online && !rights.hasMaps && rights.sdkAvailable &&
+        snapshot.scene != Scene.PICK_EMPTY && snapshot.scene in rights.scenes)
     check(snapshot.camera.position.bearing == 0f && snapshot.camera.flat)
     val zoom = requireNotNull(measuredZoom(snapshot.metresPerPixel, snapshot.camera.layout))
     check(zoom.isFinite() && permits(snapshot, zoom, snapshot.pixel))
@@ -58,7 +59,7 @@ internal class BaiduStreetSurface(
     private val trial: ReviewedTrial,
 ) : SampleSurface {
     private val controls = object : LinkedHashMap<GeoPoint, BdDisplay>(32, .75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<GeoPoint, BdDisplay>?) = size > 32
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<GeoPoint, BdDisplay>?) = size > 4096
     }
 
     private fun display(point: GeoPoint) = controls.getOrPut(point) {
@@ -82,7 +83,7 @@ internal class BaiduStreetSurface(
         .zoomGesturesEnabled(false).overlookingGesturesEnabled(false)
         .scaleControlEnabled(false).zoomControlsEnabled(false).logoPosition(LogoPosition.logoPostionleftTop))
     private val map = view.map
-    private val icon = BitmapDescriptorFactory.fromBitmap(art.icon)
+    private val icon = if (art.page == null) BitmapDescriptorFactory.fromBitmap(art.icon) else null
     private var current: Frame? = null
     private var snapshot = initial
     private var loaded = false
@@ -111,12 +112,17 @@ internal class BaiduStreetSurface(
     }
 
     private fun install() {
+        if (art.page != null) {
+            // The page's batch is installed after the SDK render callback, before the deck commits.
+            installed = true
+            return
+        }
         SampleScene.walk.forEach { stroke ->
             checkNotNull(map.addOverlay(PolylineOptions().points(stroke.points.map { display(it).value })
                 .color(art.colors.way).width(5f * snapshot.camera.layout.density).dottedLine(stroke.dotted)))
         }
         checkNotNull(map.addOverlay(MarkerOptions().position(display(SampleScene.stop.coordinate).value)
-            .icon(icon).anchor(.5f, .5f)))
+            .icon(requireNotNull(icon)).anchor(.5f, .5f)))
         installed = true
     }
 
@@ -176,7 +182,7 @@ internal class BaiduStreetSurface(
         map.setOnMapRenderValidDataListener(null)
         map.clear()
         controls.clear()
-        icon.recycle()
+        icon?.recycle()
         view.onPause()
         view.onDestroy()
     }

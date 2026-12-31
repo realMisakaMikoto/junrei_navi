@@ -70,7 +70,11 @@ class PolicyTest {
         assertEquals(Decision(street, false, Reason.STREET), decide(global, zoom = 13.0))
         assertEquals(Decision(global, false, Reason.WIDE), decide(zoom = 11.0))
         val locked = Interaction(sameFollowLeg = true)
-        assertEquals(street, decide(zoom = 9.0, scene = Scene.WALK_FOLLOW, interaction = locked).target)
+        for (scene in listOf(Scene.WALK_FOLLOW, Scene.CYCLE, Scene.DRIVE, Scene.TRANSIT)) {
+            assertEquals(street, decide(zoom = 9.0, scene = scene, interaction = locked).target)
+            assertTrue(decide(scene = scene, coverage = Coverage.MIXED, interaction = locked).stopCurrent)
+        }
+        assertEquals(global, decide(scene = Scene.WALK_PREVIEW, interaction = locked, zoom = 9.0).target)
         assertEquals(global, decide(global, scene = Scene.WALK_FOLLOW, interaction = locked).target)
         assertEquals(street, decide(global, scene = Scene.WALK_FOLLOW).target)
         assertTrue(decide(coverage = Coverage.UNKNOWN, scene = Scene.WALK_FOLLOW, interaction = locked).stopCurrent)

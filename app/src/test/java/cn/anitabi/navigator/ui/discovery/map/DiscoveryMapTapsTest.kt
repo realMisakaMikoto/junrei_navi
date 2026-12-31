@@ -56,6 +56,36 @@ class DiscoveryMapTapsTest {
         assertEquals(listOf("1::a", "1::a"), opened)
     }
 
+    @Test fun theFirstThirtyTwoCandidatesCannotHideTheRestOfAStack() {
+        val ids = List(180) { it.toString().padStart(3, '0') }
+        val places = draw(*ids.map { it to spot }.toTypedArray())
+        session.openTap(map.project(spot), places, 1f, events)
+        tapMark(ids.first(), places)
+        assertEquals(listOf(ids.reversed(), ids.reversed()), opened)
+    }
+
+    @Test fun theBatchIsAuthoritativeForHitsAndAReplacedBatchHasNoStaleHits() {
+        val places = draw("a" to spot, "b" to spot)
+        val dots = session.dots.snapshot
+        val at = ScreenPoint(60f, 100f)
+        var frame = DiscoveryDotFrame(dots, dots.ids.mapIndexed { i, id -> DiscoveryTapCandidate(id, at, i, spot) })
+        val noInverse = object : DiscoveryMapAdapter by map {
+            override val screenDots get() = frame
+            override fun fromScreen(point: ScreenPoint): GeoPoint? = error("No supported inverse projection")
+            override fun project(displayCoordinate: GeoPoint): ScreenPoint = error("Hit only the rendered frame")
+        }
+        val active = DiscoveryMapSession(noInverse) { 0L }
+        active.dots.show(DiscoveryDotSource(dots, 0), DiscoveryDotLayerKey(dots.signature, false))
+        fun both() {
+            active.openTap(at, places, 2f, events)
+            active.openMarker(pointMarkerId("a"), places, 2f, events)
+        }
+        both()
+        frame = DiscoveryDotFrame.EMPTY
+        both()
+        assertEquals(listOf(listOf("b", "a"), listOf("b", "a")), opened)
+    }
+
     @Test fun aCoverOpensItsWork() {
         session.openMarker(workMarkerId(7), draw("7::a" to spot), 1f, events)
         session.openMarker("something else", emptyMap(), 1f, events)
