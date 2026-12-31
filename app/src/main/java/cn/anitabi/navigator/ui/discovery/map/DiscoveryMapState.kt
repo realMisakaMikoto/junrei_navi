@@ -82,6 +82,9 @@ internal class DiscoveryViewportDots(
 /** What one discovery map knows, for the life of its view. */
 @Stable
 internal class DiscoveryMapState {
+    /** Kept while only some works are shown, so that the whole map is back at once. Plain: nothing is drawn from them directly. */
+    var wholeIndex: DiscoveryWholeIndex? = null
+    var wholeDots: DiscoveryWholeDots? = null
     var pictureTap: ((ScreenPoint, Boolean) -> Boolean)? = null
     var metadata: DiscoveryPointLookup? = null
     var adapter by mutableStateOf<DiscoveryMapAdapter?>(null)
@@ -92,6 +95,9 @@ internal class DiscoveryMapState {
     var index by mutableStateOf<DiscoverySpatialIndex?>(null)
     var displayPoints by mutableStateOf<Map<String, GeoPoint>>(emptyMap())
     var consumedCommand by mutableStateOf<Long?>(null)
+    /** A replacement view resumes only a request that actually remained unfinished. */
+    var interruptedCommand: Long? = null
+    var lastCamera: DiscoveryCameraPosition? = null
     var viewport by mutableStateOf(DiscoveryViewportDots.EMPTY)
     /** The newest viewport inputs, written after each composition; plain so writing it recomposes nothing. */
     var currentInputs: Any? = null
@@ -140,9 +146,6 @@ internal class DiscoveryMapSession(val map: DiscoveryMapAdapter, clock: () -> Lo
     /** Bumped whenever a dot layer is added, so the sweep that retires the old one restarts. */
     var dotRevision by mutableIntStateOf(0)
     val markers = DiscoveryMarkerSet(map)
-    /** Kept while only some works are shown, so that the whole map is back at once. Plain: nothing is drawn from them directly. */
-    var wholeIndex: DiscoveryWholeIndex? = null
-    var wholeDots: DiscoveryWholeDots? = null
     private var measuredWorldPixels: Double? = null
 
     /**

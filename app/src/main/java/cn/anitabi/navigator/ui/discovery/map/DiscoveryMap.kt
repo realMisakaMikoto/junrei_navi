@@ -21,7 +21,6 @@ import cn.anitabi.navigator.data.discovery.measure
 import cn.anitabi.navigator.diagnostics.LocalDiscoveryTrace
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportInvalidation
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportToken
-import cn.anitabi.navigator.ui.map.MapLibreMapView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -32,8 +31,7 @@ import kotlin.coroutines.coroutineContext
  * dataVersion identifies the coordinate/member set, including which works are shown.
  * Detail-only changes may replace points without rebuilding the spatial index or the dot tiles.
  *
- * Every point is a dot drawn into map tiles, so none disappears while the map zooms. Only work
- * covers and highlighted places are native markers, which keeps their number small.
+ * All places share a WGS-84 index. Only the current renderer owns drawing resources and listeners.
  */
 @Composable
 fun DiscoveryMap(
@@ -92,60 +90,20 @@ fun DiscoveryMap(
         onDispose { }
     }
     androidx.compose.foundation.layout.Box(modifier) {
-        DiscoveryMapView(state, session, darkTheme, Modifier.matchParentSize(), events, padding)
+        LocalDiscoveryMapHost.current.View(state, session, scene, Modifier.matchParentSize(), events, onPickCoordinate != null)
         if (scenePreviews) ScenePictures(state, controlAreas, onNeedDetails, onPointClick)
     }
     DiscoveryMapListeners(state, session, scene.density, currentCommand, events, onPickCoordinate)
-    DiscoveryIndexEffect(state, session, scene, events)
+    DiscoveryIndexEffect(state, scene, events)
+    LaunchedEffect(session, state.index) {
+        if (state.index != null) session?.map?.trimCoordinates(state.displayPoints.keys)
+    }
     DiscoveryLayoutEffect(state, session, scene, currentCommand, events)
     DiscoveryCommandEffect(state, session, scene, cameraCommand, motion, events)
     DiscoveryDotsEffect(state, session, scene, events)
     DiscoveryOutlineEffect(state, session, scene)
     DiscoveryViewportEffect(state, session, scene, cameraCommand, events)
     DiscoveryMarkersEffect(state, session, scene, imageRetryRevision, events)
-}
-
-@Composable
-private fun DiscoveryMapView(
-    state: DiscoveryMapState,
-    session: DiscoveryMapSession?,
-    darkTheme: Boolean,
-    modifier: Modifier,
-    events: State<DiscoveryMapEvents>,
-    padding: DiscoveryMapPadding,
-) {
-    val density = LocalDensity.current.density
-    val hidden = remember(state.viewport, padding, state.width, state.height, density) {
-        val free = padding.free(state.width, state.height)
-        buildList {
-            add(android.graphics.RectF(0f, 0f, state.width.toFloat(), free.top))
-            add(android.graphics.RectF(free.right - 66 * density, free.bottom - 150 * density, free.right, free.bottom))
-            for (cover in state.viewport.avatars) with(cover.bounds) {
-                add(android.graphics.RectF(left, top, right, bottom))
-            }
-            for (picture in state.viewport.exposed) with(picture.bounds) {
-                add(android.graphics.RectF(left, top, right, bottom))
-            }
-            for (point in state.viewport.visible.take(60)) with(point.screen) {
-                val radius = 7 * density
-                add(android.graphics.RectF(x - radius, y - radius, x + radius, y + radius))
-            }
-        }
-    }
-    MapLibreMapView(
-        darkTheme = darkTheme,
-        coveredNames = hidden,
-        modifier = modifier,
-        onMapReady = { state.adapter = MapLibreDiscoveryMapAdapter(it) { at, long -> state.pictureTap?.invoke(at, long) == true } },
-        onStyleLoaded = { _, style -> (state.adapter as? MapLibreDiscoveryMapAdapter)?.attach(style) },
-        onUnavailable = { events.value.onUnavailable() },
-        onViewportSizeChanged = { w, h ->
-            if (state.width != w || state.height != h) events.value.onViewportInvalidated(DiscoveryViewportInvalidation.LAYOUT)
-            state.width = w
-            state.height = h
-        },
-        isPlaced = session?.isShown == true,
-    )
 }
 
 @Composable
@@ -198,31 +156,43 @@ private fun DiscoveryMapListeners(
     DisposableEffect(session) {
         val active = session ?: return@DisposableEffect onDispose { }
         val map = active.map
+        var listening = true
+        fun ownsInput() = listening && state.adapter === map
         map.listen(
             onIdle = {
+                if (!ownsInput()) return@listen
                 state.cameraMoving = false
                 active.mapSettled = true
                 state.cameraRevision++
-                if (active.restsForGood(state, currentCommand.value)) events.value.onCameraChanged(map.camera())
+                if (active.restsForGood(state, currentCommand.value)) {
+                    val camera = map.camera()
+                    state.lastCamera = camera
+                    events.value.onCameraChanged(camera)
+                }
             },
             onMove = {
+                if (!ownsInput()) return@listen
                 state.generation.invalidate()
                 // Once per move, not per frame: whoever listens draws itself anew each time.
                 if (!state.cameraMoving) events.value.onViewportInvalidated(DiscoveryViewportInvalidation.CAMERA)
                 state.cameraMoving = true
             },
             onGesture = {
+                if (!ownsInput()) return@listen
                 active.takenByHand(state, currentCommand.value)
                 events.value.onManualMove()
             },
-            onMarker = { id -> active.openMarker(id, state.displayPoints, currentDensity.value, events.value) },
+            onMarker = { id -> if (ownsInput()) active.openMarker(id, state.displayPoints, currentDensity.value, events.value) },
             onMapTap = { screen ->
+                if (!ownsInput()) return@listen
                 val picking = pick.value
                 if (picking == null) active.openTap(screen, state.displayPoints, currentDensity.value, events.value)
                 else map.fromScreen(screen)?.let(picking)
             },
         )
         onDispose {
+            listening = false
+            state.interruptedCommand = active.pendingCommand?.takeIf { it == currentCommand.value?.sequence }
             active.flights.cancel()
             active.cameraRequestGeneration++
             active.pendingCommand = null
@@ -237,32 +207,28 @@ private fun DiscoveryMapListeners(
     }
 }
 
-/** Where [map] draws the places. There are tens of thousands, so this is no work for the main thread. */
-private inline fun displayPoints(
+/** Business coordinates and the spatial index outlive any one renderer. No SDK call on this worker. */
+private inline fun sourcePoints(
     places: List<DiscoveryMapPoint>,
-    map: DiscoveryMapAdapter,
     checkActive: () -> Unit,
 ): Map<String, GeoPoint> = places.associateTo(LinkedHashMap(places.size)) { place ->
     checkActive()
-    place.id to map.displayCoordinate(place.id, place.coordinate)
+    place.id to place.coordinate
 }.also { require(it.size == places.size) { "Discovery IDs must be unique" } }
 
 @Composable
 internal fun DiscoveryIndexEffect(
     state: DiscoveryMapState,
-    session: DiscoveryMapSession?,
     scene: DiscoveryMapScene,
     events: State<DiscoveryMapEvents>,
 ) {
     val trace = LocalDiscoveryTrace.current
     val currentPoints = rememberUpdatedState(scene.points)
-    LaunchedEffect(session, scene.dataVersion) {
-        val active = session ?: return@LaunchedEffect
-        val map = active.map
+    LaunchedEffect(scene.indexKey) {
         state.generation.invalidate()
         state.index = null
         events.value.onVisibleIdsChanged(emptySet())
-        active.wholeIndex?.takeIf { it.index.key == scene.indexKey }?.let { known ->
+        state.wholeIndex?.takeIf { it.index.key == scene.indexKey }?.let { known ->
             state.displayPoints = known.displayPoints
             state.index = known.index
             return@LaunchedEffect
@@ -272,7 +238,7 @@ internal fun DiscoveryIndexEffect(
             val converted = trace.measure(DiscoveryLoadPhase.CONVERT, source.size.toLong()) {
                 withContext(Dispatchers.Default) {
                     val workerContext = coroutineContext
-                    displayPoints(source, map) { workerContext.ensureActive() }
+                    sourcePoints(source) { workerContext.ensureActive() }
                 }
             }
             trace.increment(DiscoveryLoadCounter.INDEX_REBUILD_COUNT)
@@ -282,11 +248,10 @@ internal fun DiscoveryIndexEffect(
                     DiscoverySpatialIndex(scene.indexKey, converted.map { IndexedDiscoveryPoint(it.key, it.value) }) { workerContext.ensureActive() }
                 }
             }
-            map.trimCoordinates(converted.keys)
             // Old display points stay until now so covers and highlights never blink during a rebuild.
             state.displayPoints = converted
             state.index = rebuilt
-            if (scene.showsEveryWork) active.wholeIndex = DiscoveryWholeIndex(rebuilt, converted)
+            if (scene.showsEveryWork) state.wholeIndex = DiscoveryWholeIndex(rebuilt, converted)
         } catch (error: CancellationException) { throw error }
         catch (_: RuntimeException) { events.value.onUnavailable() }
     }

@@ -37,8 +37,17 @@ class AuditTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 audit.verify(DEBUG, audit.REQUIRED | {entry}, "debug")
 
+    def test_page_hosts_and_switches_never_ship_in_ordinary_apks(self):
+        for name in ("RoutePages", "DiscoveryPages", "PageControls"):
+            descriptor = f"Lcn/anitabi/navigator/ui/basemap/{name};"
+            self.assertIn(descriptor, audit.MAP_CLASSES)
+            for manifest, variant in ((MANIFEST, "release"), (DEBUG, "debug")):
+                with self.assertRaises(ValueError):
+                    audit.verify(manifest, audit.REQUIRED | {descriptor}, variant)
+
     def test_lab_rejects_network_location_and_initializers(self):
-        for permission in ("INTERNET", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION"):
+        for permission in ("INTERNET", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION",
+                           "ACCESS_BACKGROUND_LOCATION", "REQUEST_INSTALL_PACKAGES"):
             for tag in ("uses-permission", "uses-permission-sdk-23"):
                 extra = f'<{tag} android:name="android.permission.{permission}"/>'
                 with self.assertRaises(ValueError):

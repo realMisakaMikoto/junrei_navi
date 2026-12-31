@@ -35,6 +35,12 @@ internal class SampleDeck(
 ) : FrameLayout(context), MapHost {
     private val surfaces = mutableMapOf<MapLease, SampleSurface>()
     private val jobs = mutableMapOf<MapLease, Job>()
+    private val preparing = mutableMapOf<MapLease, Job>()
+    private val frames = mutableMapOf<MapLease, Pair<Frame, BusinessCamera>>()
+    /** Tests can count commands at the last boundary before a view is constructed or moved. */
+    var onStreetCommand: (CameraSnapshot) -> Unit = {}
+    val owner get() = current
+    val visibleCamera get() = frames[current]?.second
     private val cover = View(context).apply { setBackgroundColor(art.streetPaper) }
     private val caption = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = art.ink
@@ -48,6 +54,8 @@ internal class SampleDeck(
     var onPin: () -> Unit = {}
     var mounted = 0
         private set
+    var streetMounts = 0
+        private set
     var released = 0
         private set
     var drawsWithoutMap = 0
@@ -58,7 +66,7 @@ internal class SampleDeck(
         addView(cover, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         isClickable = true
         isFocusable = true
-        contentDescription = "地图，打开一号镜头"
+        contentDescription = if (art.page == null) "地图，打开一号镜头" else "地图，选择中心位置"
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent) = true
@@ -72,17 +80,26 @@ internal class SampleDeck(
 
     override fun performClick(): Boolean {
         super.performClick()
-        onPin()
+        val page = art.page
+        if (page == null) onPin() else visibleCamera?.let { page.tap(it.layout.content.center, false) }
         return true
     }
 
     fun confirmedTap(point: ScreenPoint) {
         if (surfaces[current]?.tapSource(point) == true) return
+        if (art.page != null) {
+            art.page.tap(point, false)
+            return
+        }
         if (pin?.distance(point)?.let { it <= 24f * resources.displayMetrics.density } == true) performClick()
     }
 
     override fun mount(frame: Frame, camera: CameraSnapshot) {
         val view = frame.view
+        if (view.engine == Engine.MAINLAND) {
+            streetMounts++
+            onStreetCommand(camera)
+        }
         when {
             view.engine == Engine.GLOBAL -> attach(frame, camera, global.create(context, camera, art, events, trial))
             trial == null -> attach(frame, camera, SampleStreet(context, art, events, simulateTimeout))
@@ -110,6 +127,7 @@ internal class SampleDeck(
 
     private fun attach(frame: Frame, snapshot: CameraSnapshot, surface: SampleSurface) {
         surfaces[frame.view] = surface
+        frames[frame.view] = frame to snapshot.camera
         mounted++
         surface.view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         surface.view.isEnabled = false
@@ -118,7 +136,34 @@ internal class SampleDeck(
     }
 
     override fun apply(frame: Frame, camera: CameraSnapshot, correction: Alignment?) {
+        if (frame.view.engine == Engine.MAINLAND) onStreetCommand(camera)
+        preparing.remove(frame.view)?.cancel()
+        frames[frame.view] = frame to camera.camera
         requireNotNull(surfaces[frame.view]).apply(frame, camera, correction)
+    }
+
+    /** Candidate and active layers are separate. A slow worker cannot publish into a recycled map. */
+    fun prepare(frame: Frame, complete: () -> Unit) {
+        val layer = art.page ?: return complete()
+        val view = frame.view
+        val surface = surfaces[view] ?: return
+        val (command, camera) = frames[view] ?: return
+        if (frame != command) return
+        preparing.remove(view)?.cancel()
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                layer.prepare(frame, camera, surface)
+                if (frames[view]?.first == frame) complete()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                events.failed(frame)
+            } catch (_: LinkageError) {
+                events.failed(frame)
+            }
+        }
+        preparing[view] = job
+        job.start()
     }
 
     override fun commit(view: MapLease, previous: MapLease?) {
@@ -140,6 +185,9 @@ internal class SampleDeck(
     }
 
     override fun release(view: MapLease) {
+        preparing.remove(view)?.cancel()
+        frames.remove(view)
+        art.page?.release(view)
         jobs.remove(view)?.cancel()
         if (view === current) {
             current = null
@@ -161,6 +209,12 @@ internal class SampleDeck(
         val surface = surfaces[current]
         if (surface == null) {
             drawsWithoutMap++
+            return
+        }
+        art.page?.let { layer ->
+            val owner = current ?: return
+            val camera = frames[owner]?.second ?: return
+            layer.draw(canvas, owner, camera, surface)
             return
         }
         val density = resources.displayMetrics.density

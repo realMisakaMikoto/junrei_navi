@@ -13,6 +13,7 @@ import cn.anitabi.navigator.ui.discovery.map.ScreenPoint
 import cn.anitabi.navigator.ui.map.ATTRIBUTION_TAG
 import cn.anitabi.navigator.ui.map.MapLibreRuntime
 import cn.anitabi.navigator.ui.map.MapViewSteps
+import cn.anitabi.navigator.ui.map.MemoryShortage
 import cn.anitabi.navigator.ui.map.RouteMapContent
 import cn.anitabi.navigator.ui.map.drawRoute
 import cn.anitabi.navigator.ui.map.nameItsSources
@@ -52,6 +53,8 @@ internal class GlobalSurface(
     private val steps = MapViewSteps(view)
     private var destroyed = false
     private var map: MapLibreMap? = null
+    private val memory = MemoryShortage { if (!destroyed && loaded) view.onLowMemory() }
+    private var releaseLayers: (() -> Unit)? = null
     private var loaded = false
     private var command: Frame? = null
     private var snapshot = initial
@@ -81,13 +84,14 @@ internal class GlobalSurface(
         view.addOnWillStartRenderingFrameListener(start)
         view.addOnDidFinishRenderingFrameListener(finish)
         steps.follow(Lifecycle.Event.ON_RESUME)
+        view.context.registerComponentCallbacks(memory)
         view.getMapAsync { ready ->
             if (destroyed) return@getMapAsync
             runCatching {
                 map = ready
                 ready.uiSettings.setAllGesturesEnabled(false)
                 ready.uiSettings.setLogoGravity(Gravity.BOTTOM or Gravity.START)
-                ready.uiSettings.setAttributionGravity(Gravity.BOTTOM or Gravity.END)
+                ready.uiSettings.setAttributionGravity(Gravity.BOTTOM or Gravity.START)
                 if (trial == null) view.nameItsSources(ready) { command?.let(events::sources) }
                 val json = if (trial == null) {
                     """{"version":8,"sources":{},"layers":[{"id":"paper","type":"background","paint":{"background-color":"${art.overviewPaper}"}}]}"""
@@ -96,6 +100,7 @@ internal class GlobalSurface(
                     if (destroyed) return@setStyle
                     runCatching {
                         style.installSample()
+                        releaseLayers = art.page?.global(ready, style)
                         loaded = true
                         send()
                     }.onFailure { command?.let(events::failed) }
@@ -125,7 +130,10 @@ internal class GlobalSurface(
             val inset = snapshot.camera.layout.padding
             val gap = (8 * snapshot.camera.layout.density).toInt()
             ready.uiSettings.setLogoMargins(inset.left + gap, inset.top, inset.right, inset.bottom + gap)
-            ready.uiSettings.setAttributionMargins(inset.left, inset.top, inset.right + gap, inset.bottom + gap)
+            // Keep the source button beside the logo, away from edge gestures and the zoom column.
+            val wordmark = view.findViewWithTag<View>("logoView")?.measuredWidth ?: 0
+            val labelWidth = maxOf(wordmark, (96 * snapshot.camera.layout.density).toInt())
+            ready.uiSettings.setAttributionMargins(inset.left + labelWidth + gap * 2, inset.top, inset.right, inset.bottom + gap)
             ready.cameraPosition = requested
             applied = frame
             ready.triggerRepaint()
@@ -149,6 +157,9 @@ internal class GlobalSurface(
         if (destroyed) return
         destroyed = true
         command = null
+        view.context.unregisterComponentCallbacks(memory)
+        runCatching { releaseLayers?.invoke() }
+        releaseLayers = null
         map = null
         view.removeOnDidFailLoadingMapListener(failed)
         view.removeOnWillStartRenderingFrameListener(start)
@@ -166,6 +177,7 @@ internal class GlobalSurface(
                 PropertyFactory.lineColor(art.road), PropertyFactory.lineWidth(5f),
             ).apply { minZoom = 11f })
         }
+        if (art.page != null) return
         val legs = SampleScene.walk.map { stroke ->
             TourLeg(stroke.points.first(), stroke.points.last(), TravelMode.WALK,
                 if (stroke.dotted) emptyList() else stroke.points,

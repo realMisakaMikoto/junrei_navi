@@ -30,8 +30,9 @@ internal class MapLibreRouteCamera(private val map: MapLibreMap) : RouteCamera {
         if (isAnimated && ValueAnimator.areAnimatorsEnabled()) map.easeCamera(update, CAMERA_MILLIS) else map.moveCamera(update)
     }
 
-    override fun goTo(position: CameraPosition, clear: MapInsetsPx) =
-        map.moveCamera(CameraUpdateFactory.newCameraPosition(position.within(clear)))
+    override fun goTo(position: RoutePose, clear: MapInsetsPx) {
+        map.moveCamera(CameraUpdateFactory.newCameraPosition(position.builder().build().within(clear)))
+    }
 
     override suspend fun follow(
         framing: FollowFraming,
@@ -39,7 +40,18 @@ internal class MapLibreRouteCamera(private val map: MapLibreMap) : RouteCamera {
         location: State<GeoPoint?>,
         heading: State<Float?>,
         isJump: Boolean,
-    ) = followUser(map, framing, room, location, heading, isJump)
+    ) {
+        val goal = followPadding(framing, room.insets, room.viewport)
+        var from = goal
+        followUser(framing, location, heading, isJump, current = {
+            val camera = map.cameraPosition
+            from = camera.padding?.takeIf { it.size == goal.size } ?: goal
+            camera.routePose()
+        }) { pose, fraction ->
+            val padding = DoubleArray(goal.size) { from[it] + (goal[it] - from[it]) * fraction }
+            map.moveCamera(CameraUpdateFactory.newCameraPosition(pose.builder().padding(padding).build()))
+        }
+    }
 }
 
 /**
@@ -65,3 +77,11 @@ internal fun frameCamera(
 internal fun CameraPosition.within(clear: MapInsetsPx): CameraPosition = CameraPosition.Builder(this)
     .padding(clear.left.toDouble(), clear.top.toDouble(), clear.right.toDouble(), clear.bottom.toDouble())
     .build()
+
+internal fun CameraPosition.routePose(): RoutePose? = target?.wrap()?.let {
+    RoutePose(GeoPoint(it.latitude, it.longitude), zoom, bearing, tilt)
+}
+
+private fun RoutePose.builder() = CameraPosition.Builder()
+    .target(LatLng(center.latitude, center.longitude))
+    .zoom(zoom).bearing(bearing).tilt(tilt)

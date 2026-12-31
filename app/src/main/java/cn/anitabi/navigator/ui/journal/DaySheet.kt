@@ -123,6 +123,8 @@ internal fun JournalMap(
             val modifier = Modifier.fillMaxSize().testTag("journal_day_map")
             if (mapContent != null) mapContent(modifier) else RouteMap(
                 content = content, modifier = modifier, padding = insets.mapPadding, emptyCenter = center,
+                selectedStopId = (book.active as? Page.View)?.site?.id,
+                keepAboveCard = !insets.expanded,
                 stopOverlay = { map ->
                     DayMarkers(map, day.stops) { scenes ->
                         if (book.active === dayPage && dayPage.id == day.id) {

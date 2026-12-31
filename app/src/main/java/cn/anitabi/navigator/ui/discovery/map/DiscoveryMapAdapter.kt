@@ -12,7 +12,9 @@ internal interface DiscoveryMapAdapter {
     val minZoom: Float
     /** True when camera padding already centres the camera target in the visible content. */
     val centresOnContent: Boolean
-    /** Where the map draws a place at [source]. Any thread may ask. */
+    /** Vector maps leave this null. A pending batch has no selectable coordinates. */
+    val screenDots: DiscoveryDotFrame? get() = null
+    /** Locations remain in WGS-84. All SDK-specific conversion lives behind this boundary. */
     fun displayCoordinate(id: String, source: GeoPoint): GeoPoint
     fun trimCoordinates(ids: Set<String>)
     fun project(displayCoordinate: GeoPoint): ScreenPoint
@@ -23,7 +25,7 @@ internal interface DiscoveryMapAdapter {
     /** [onMapTap] gets the screen point of a tap that hit no marker, POI taps included. */
     fun listen(onIdle: () -> Unit, onMove: () -> Unit, onGesture: () -> Unit, onMarker: (String) -> Unit, onMapTap: (ScreenPoint) -> Unit)
     fun fromScreen(point: ScreenPoint): GeoPoint?
-    /** Adds a dot tile layer; [onTile] runs on SDK tile threads for every tile it asks for. */
+    /** Installs a snapshot. Vector maps invoke [onTile] per tile, batch maps when their frame is ready. */
     fun addDotOverlay(source: DiscoveryDotSource, zIndex: Float, onTile: () -> Unit): DiscoveryDotOverlay
     fun upsert(id: String, coordinate: GeoPoint, title: String, icon: DiscoveryMarkerBitmap, selected: Boolean)
     fun remove(id: String)

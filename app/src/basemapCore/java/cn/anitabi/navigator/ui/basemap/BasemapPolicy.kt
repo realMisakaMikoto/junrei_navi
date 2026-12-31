@@ -81,7 +81,11 @@ internal object BasemapPolicy {
             coverage != Coverage.INSIDE || !zoom.isFinite() -> return fallback(Reason.AREA)
             interaction.forceGlobal -> return fallback(Reason.COMMAND)
         }
-        val locked = scene == Scene.WALK_FOLLOW && interaction.sameFollowLeg && current != null
+        val following = when (scene) {
+            Scene.WALK_FOLLOW, Scene.CYCLE, Scene.DRIVE, Scene.TRANSIT -> true
+            else -> false
+        }
+        val locked = following && interaction.sameFollowLeg && current != null
         val reason = when {
             locked -> Reason.FOLLOW
             zoom >= 13.0 -> Reason.STREET

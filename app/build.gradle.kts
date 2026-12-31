@@ -84,6 +84,13 @@ val draftRecoveryFixture = providers.gradleProperty("ANITABI_DRAFT_RECOVERY_FIXT
 val discoveryMeasurement = providers.gradleProperty("ANITABI_DISCOVERY_MEASUREMENT").orNull == "true"
 // Opt-in only. Do not repurpose a production Android key or a protected test signing configuration.
 val basemapLab = providers.gradleProperty("ANITABI_BASEMAP_LAB").orNull == "true"
+// This local list caps what the offline lab's individual switches can exercise.
+val labScenes = listOf("WALK_PREVIEW", "WALK_FOLLOW", "DISCOVERY", "CYCLE", "DRIVE", "TRANSIT")
+val enabledLabScenes = if (basemapLab) {
+    providers.gradleProperty("ANITABI_BASEMAP_SCENES").orNull?.split(',')
+        ?.map(String::trim)?.filter(String::isNotEmpty)?.distinct() ?: labScenes
+} else emptyList()
+require(labScenes.containsAll(enabledLabScenes)) { "Unrecognized offline basemap scene" }
 val labKey = if (basemapLab) (
     signingValue("ANITABI_BAIDU_DEVICE_TEST_KEY") ?: localProperties.getProperty("ANITABI_BAIDU_DEVICE_TEST_KEY")
     ).orEmpty().trim() else ""
@@ -121,8 +128,8 @@ android {
         applicationId = "cn.anitabi.navigator"
         minSdk = 26
         targetSdk = 37
-        versionCode = 44
-        versionName = "0.6.12"
+        versionCode = 45
+        versionName = "0.6.13"
 
         testInstrumentationRunner = "cn.anitabi.navigator.TestAnitabiRunner"
         buildConfigField("String", "MAPBOX_PUBLIC_TOKEN", "\"$mapboxPublicToken\"")
@@ -161,6 +168,7 @@ android {
                 initWith(getByName("debug"))
                 matchingFallbacks += "debug"
                 applicationIdSuffix = ".baidutest"
+                buildConfigField("String", "BASEMAP_SCENES", "\"${enabledLabScenes.joinToString(",")}\"")
                 signingConfig = signingConfigs.getByName("debug")
                 buildConfigField("String", "MAPBOX_PUBLIC_TOKEN", "\"\"")
                 buildConfigField("boolean", "BAIDU_API_KEY_CONFIGURED", labKey.isNotEmpty().toString())

@@ -267,7 +267,7 @@ internal fun guidanceMapPadding(insets: SheetInsets, bannerHeight: Dp): PaddingV
  * map at all; its card opens fully.
  */
 @Composable
-private fun NavigationBackground(
+internal fun NavigationBackground(
     plan: TourPlan,
     state: NavigationRuntimeState,
     kind: NavigationKind,
@@ -289,6 +289,7 @@ private fun NavigationBackground(
                 onTouch = map::touched,
                 onBearing = { map.bearing = it },
                 onStopTap = { map.selectedStops = it },
+                selectedStopId = map.selectedStops.firstOrNull(),
             )
         }
     }

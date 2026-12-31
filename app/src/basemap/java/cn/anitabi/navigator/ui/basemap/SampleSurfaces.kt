@@ -28,7 +28,18 @@ internal interface SurfaceEvents {
     fun sources(frame: Frame)
 }
 
-internal data class SampleArt(val dark: Boolean, val colors: RouteColors, val icon: Bitmap) {
+/** A page supplies only its own overlay. Each renderer owns and retires its private resources.
+ * Preparing may suspend. The deck cancels it on replacement and checks the frame again before commit.
+ */
+internal interface PageOverlay {
+    fun global(map: org.maplibre.android.maps.MapLibreMap, style: org.maplibre.android.maps.Style): () -> Unit = {}
+    suspend fun prepare(frame: Frame, camera: BusinessCamera, surface: SampleSurface) = Unit
+    fun draw(canvas: Canvas, view: MapLease, camera: BusinessCamera, surface: SampleSurface)
+    fun tap(at: ScreenPoint, long: Boolean): Boolean
+    fun release(view: MapLease) = Unit
+}
+
+internal data class SampleArt(val dark: Boolean, val colors: RouteColors, val icon: Bitmap, val page: PageOverlay? = null) {
     val overviewPaper get() = if (dark) "#17252C" else "#E8EFEF"
     val streetPaper get() = if (dark) 0xff29271f.toInt() else 0xfff3ecdb.toInt()
     val road get() = if (dark) 0xff484f50.toInt() else 0xfffefefd.toInt()
@@ -81,15 +92,17 @@ internal class SampleStreet(
         paint.color = art.road
         paint.strokeWidth = 9 * layout.density
         SampleScene.blocks.forEach(::line)
-        paint.color = art.colors.way
-        paint.strokeWidth = 5 * layout.density
-        SampleScene.walk.forEach {
-            paint.pathEffect = if (it.dotted) dots else null
-            line(it.points)
+        if (art.page == null) {
+            paint.color = art.colors.way
+            paint.strokeWidth = 5 * layout.density
+            SampleScene.walk.forEach {
+                paint.pathEffect = if (it.dotted) dots else null
+                line(it.points)
+            }
+            paint.pathEffect = null
+            val pin = project(SampleScene.stop.coordinate) ?: return
+            canvas.drawBitmap(art.icon, pin.x - art.icon.width / 2f, pin.y - art.icon.height / 2f, null)
         }
-        paint.pathEffect = null
-        val pin = project(SampleScene.stop.coordinate) ?: return
-        canvas.drawBitmap(art.icon, pin.x - art.icon.width / 2f, pin.y - art.icon.height / 2f, null)
         if (!simulateTimeout && reported != frame && width == layout.width && height == layout.height) {
             reported = frame
             val proof = RenderProof(true, true, true, true, true, target.measure(::project))

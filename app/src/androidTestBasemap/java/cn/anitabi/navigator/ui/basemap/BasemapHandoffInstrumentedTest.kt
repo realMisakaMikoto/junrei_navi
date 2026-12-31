@@ -91,10 +91,14 @@ class BasemapHandoffInstrumentedTest {
                 assertTrue(source.isShown && source.getGlobalVisibleRect(area))
                 assertTrue(logo.isShown && logo.getGlobalVisibleRect(mark))
                 assertFalse(android.graphics.Rect.intersects(area, mark))
-                area
+                // Visible rect is local to the window. Input events use the physical screen.
+                val corner = IntArray(2).also(source::getLocationOnScreen)
+                area.apply { offsetTo(corner[0], corner[1]) }
             }
             val sheet = rule.onNodeWithTag("sample-sheet").fetchSemanticsNode().boundsInWindow
-            assertTrue(target.bottom <= sheet.top + 1f)
+            val windowY = rule.runOnIdle { IntArray(2).also(window.decorView::getLocationOnScreen)[1] }
+            assertTrue(target.bottom <= windowY + sheet.top + 1f)
+            rule.waitUntil(timeoutMillis = 5_000) { rule.runOnUiThread { window.decorView.hasWindowFocus() } }
             NativeTouch.jitteredTap(Offset(target.exactCenterX(), target.exactCenterY()))
             answer("source-close")
             control("resize")

@@ -41,6 +41,20 @@ class DiscoveryNativeTapInstrumentedTest {
 
     @Test fun chinaTapRightAfterAPanOpensThePlace() = tapAfterPan(CHINA)
 
+    @Test fun aTapOnANativeVectorDotOffersTheWholeDenseStackInDrawOrder() {
+        val ids = List(128) { "903::" + it.toString().padStart(3, '0') }
+        val harness = settledHarness(CHINA, ids)
+        val native = nativeMap(harness)
+        awaitDot(harness, native)
+        NativeTouch.jitteredTap(dotOnScreen(harness, native))
+        composeRule.waitUntil(5_000) { harness.overlaps.isNotEmpty() || harness.clicks.isNotEmpty() }
+        composeRule.runOnIdle {
+            assertEquals(listOf(ids.reversed()), harness.overlaps)
+            assertTrue(harness.clicks.isEmpty())
+            assertEquals(0, harness.manualMoves)
+        }
+    }
+
     private fun tapsWhileRepublishing(source: GeoPoint) {
         val harness = settledHarness(source)
         val native = nativeMap(harness)
@@ -118,8 +132,12 @@ class DiscoveryNativeTapInstrumentedTest {
         return Offset(location[0].toFloat(), location[1].toFloat())
     }
 
-    private fun settledHarness(source: GeoPoint): Harness {
+    private fun settledHarness(source: GeoPoint, stack: List<String> = emptyList()): Harness {
         val harness = Harness(source)
+        if (stack.isNotEmpty()) {
+            val (dot, neighbour) = harness.points
+            harness.points = stack.map { dot.copy(id = it) } + neighbour
+        }
         show(harness)
         composeRule.waitUntil(30_000) {
             check(!harness.unavailable) { "Native SDK unavailable; this is a failed live map check" }

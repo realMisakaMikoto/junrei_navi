@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,6 +109,9 @@ class SheetMotion {
 
 /** Null where nothing spans the screens, as in a test of one screen; the card then starts at its own height. */
 val LocalSheetMotion = staticCompositionLocalOf<SheetMotion?> { null }
+
+/** The map keeps its last settled padding while the card moves. Defer renderer changes too. */
+internal val LocalSheetMoving = compositionLocalOf { false }
 
 private val SHEET_SHADOW = 24.dp
 
@@ -262,7 +267,10 @@ private fun BoxWithConstraintsScope.BottomCard(
         card.letGo(heights.of(stage), parts.layerKey)
         if (stage != detent) onDetentChange(stage)
     }
-    Box(Modifier.fillMaxSize()) { parts.background(this, insets) }
+    val moving = card.isHeld || insets.settledKey != parts.layerKey || insets.liveBottom != insets.settledBottom
+    CompositionLocalProvider(LocalSheetMoving provides moving) {
+        Box(Modifier.fillMaxSize()) { parts.background(this, insets) }
+    }
     Box(Modifier.fillMaxSize()) { parts.overlay(this, insets) }
     Surface(
         color = colors.surface,

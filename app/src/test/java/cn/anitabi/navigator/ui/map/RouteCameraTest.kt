@@ -18,8 +18,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.maplibre.android.camera.CameraPosition
-import org.maplibre.android.geometry.LatLng
 
 /** Where a route map looks from the moment it exists, while the card moves and the user moves the map. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -34,7 +32,7 @@ class RouteCameraTest {
     private var session = RouteMapSession(camera)
 
     /** Where another map was left. */
-    private val left = CameraPosition.Builder().target(LatLng(1.2, 1.3)).zoom(15.5).build()
+    private val left = RoutePose(GeoPoint(1.2, 1.3), 15.5)
 
     private var aim by mutableStateOf<RouteAim>(whole)
     private var cardHeight by mutableStateOf(0)
@@ -60,7 +58,7 @@ class RouteCameraTest {
             moves += "${if (isAnimated) "glide" else "jump"} above ${clear.bottom}"
         }
 
-        override fun goTo(position: CameraPosition, clear: MapInsetsPx) {
+        override fun goTo(position: RoutePose, clear: MapInsetsPx) {
             moves += "back at zoom ${position.zoom} above ${clear.bottom}"
         }
 
@@ -75,6 +73,18 @@ class RouteCameraTest {
             isFollowing = true
             try { awaitCancellation() } finally { isFollowing = false }
         }
+    }
+
+    @Test fun bothEnginesReturnAlongTheShortArcWithTheSameScaleAndTilt() {
+        val start = RoutePose(GeoPoint(10.0, 179.5), 13.0, 350.0, 45.0)
+        val end = RoutePose(GeoPoint(12.0, -179.5), 17.0, 10.0, 0.0)
+        val middle = start.toward(end, .5f)
+        assertEquals(11.0, middle.center.latitude, 1e-9)
+        assertEquals(180.0, kotlin.math.abs(middle.center.longitude), 1e-9)
+        assertEquals(15.0, middle.zoom, 1e-9)
+        assertEquals(0.0, middle.bearing, 1e-9)
+        assertEquals(22.5, middle.tilt, 1e-9)
+        assertEquals(end, start.toward(end, 1f))
     }
 
     private fun room() = RouteRoom(IntSize(1000, 2000), MapInsetsPx(left = 0, top = bannerHeight, right = 0, bottom = cardHeight), cardHeight > 0)
@@ -280,6 +290,18 @@ class RouteCameraTest {
             assertEquals(listOf("glide above 600", "glide above 600"), camera.moves)
             assertEquals(listOf(b, here), camera.places)
         }
+    }
+
+    @Test
+    fun aTallHalfOpenDayKeepsItsMarkersAboveTheActualSheet() {
+        val day = RouteRoom(IntSize(1080, 2000), MapInsetsPx(0, 120, 0, 1520), keepAboveCard = true)
+        assertEquals(day.insets, day.frameInsets)
+        val clear = requireNotNull(day.clearAround(MapInsetsPx(144, 144, 144, 144)))
+        assertTrue((day.viewport.height + clear.top - clear.bottom) / 2 < 480)
+        assertTrue(day.isOpen)
+        val expanded = day.copy(keepAboveCard = false, insets = day.insets.copy(bottom = 1850))
+        assertFalse(expanded.isOpen)
+        assertEquals(1040, expanded.frameInsets.bottom)
     }
 
     @Test

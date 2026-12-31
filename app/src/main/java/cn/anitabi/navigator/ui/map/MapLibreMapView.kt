@@ -47,6 +47,7 @@ import cn.anitabi.navigator.ui.settings.SourcesDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.maplibre.android.maps.AttributionDialogManager
 import org.maplibre.android.maps.MapLibreMap
@@ -170,13 +171,17 @@ internal fun MapLibreMapView(
         onDispose { lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(map, darkTheme, apiKeys) {
+    val localStyle = LocalMapStyleJson.current
+    LaunchedEffect(map, darkTheme, apiKeys, localStyle) {
         val ready = map ?: return@LaunchedEffect
         // The first read decrypts the keys, which is too slow for the main thread.
         val tokens = withContext(Dispatchers.IO) { apiKeys.keys }.map { it[KeyService.MAPBOX] }.distinctUntilChanged()
+        var styleVersion = 0L
         tokens.combine(context.offlineLibrary.revision) { token, _ -> token }.collect { token ->
+            val requested = ++styleVersion
             runCatching {
-                ready.setStyle(Style.Builder().fromJson(MapLibreRuntime.styleJson(context, darkTheme, token))) { style ->
+                ready.setStyle(Style.Builder().fromJson(localStyle ?: MapLibreRuntime.styleJson(context, darkTheme, token))) { style ->
+                    if (!isActive || requested != styleVersion) return@setStyle
                     trace.mark(DiscoveryLoadPhase.BASEMAP_RENDER_OBSERVED)
                     styleShown = true
                     labels[0]?.release()
@@ -229,3 +234,6 @@ private fun MapFailedMessage(padding: PaddingValues, modifier: Modifier, onRetry
         OutlineButton(CommonCopy.RETRY, onRetry)
     }
 }
+
+/** An isolated host can supply a self-contained style for local rendering tests. */
+internal val LocalMapStyleJson = androidx.compose.runtime.staticCompositionLocalOf<String?> { null }

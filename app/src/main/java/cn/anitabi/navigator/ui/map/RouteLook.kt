@@ -12,9 +12,8 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
+import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.ui.sheet.LocalBackgroundMemory
-import org.maplibre.android.camera.CameraPosition
-import org.maplibre.android.geometry.LatLng
 
 /** What a map without guidance looks at: the [whole] route, until the user moves the map to look closer. */
 @Stable
@@ -48,7 +47,7 @@ private fun freeLookSaver(whole: RouteAim.Frame): Saver<FreeLook, Any> = Saver(
 )
 
 /** Where the map of a page has looked last since it was shown. */
-internal class LastCamera(var position: CameraPosition? = null)
+internal class LastCamera(var position: RoutePose? = null)
 
 /**
  * Turning the phone makes a new map, and one that the user [has moved][isMoved] goes on where the old
@@ -59,12 +58,26 @@ internal fun rememberLastCamera(isMoved: Boolean): LastCamera =
     rememberByName("route-map-camera", lastCameraSaver, isSaved = isMoved) { LastCamera() }
 
 /** What covers the new map is not what covered the old one, so the padding is left out. */
+private const val ROUTE_CAMERA_VERSION = 1.0
+
 private val lastCameraSaver: Saver<LastCamera, Any> = listSaver<LastCamera, Double>(
     save = { last ->
-        last.position?.let { at -> at.target?.let { listOf(it.latitude, it.longitude, at.zoom, at.bearing, at.tilt) } }.orEmpty()
+        last.position?.let { at ->
+            listOf(ROUTE_CAMERA_VERSION, at.center.latitude, at.center.longitude, at.zoom, at.bearing, at.tilt)
+        }.orEmpty()
     },
-    restore = { (latitude, longitude, zoom, bearing, tilt) ->
-        LastCamera(CameraPosition.Builder().target(LatLng(latitude, longitude)).zoom(zoom).bearing(bearing).tilt(tilt).build())
+    restore = { values ->
+        // Until v0.6.12 the five doubles were written without a version, at the same scale.
+        val fields = when {
+            values.size == 5 -> values
+            values.size == 6 && values.first() == ROUTE_CAMERA_VERSION -> values.drop(1)
+            else -> emptyList()
+        }
+        LastCamera(fields.takeIf { it.size == 5 && it.all(Double::isFinite) }?.let { (lat, lon, zoom, bearing, tilt) ->
+            if (lat in -90.0..90.0 && lon in -180.0..180.0 && zoom in 0.0..25.0 && tilt in 0.0..85.0) {
+                RoutePose(GeoPoint(lat, lon), zoom, bearing, tilt)
+            } else null
+        })
     },
 )
 

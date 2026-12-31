@@ -12,7 +12,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -58,7 +57,7 @@ class DiscoveryMapViewportTest {
         content = {
             val scene = DiscoveryMapScene("v1", points, emptySet(), null, false, false, card, DiscoveryViewportToken(), Density(1f))
             val listeners = rememberUpdatedState(events)
-            DiscoveryIndexEffect(state, session, scene, listeners)
+            DiscoveryIndexEffect(state, scene, listeners)
             DiscoveryViewportEffect(state, session, scene, null, listeners)
         },
         body = body,
@@ -100,8 +99,7 @@ class DiscoveryMapViewportTest {
             waitFor("The view", frame) { calculated.isNotEmpty() }
             assertEquals(5_000, calculated.single().size)
             assertTrue("The map answers on the main thread, one place at a time: asked ${map.projections} times", map.projections < 10)
-            assertTrue(map.conversions.isNotEmpty())
-            map.conversions.forEach { assertNotEquals("Thousands of places are no work for the main thread", Thread.currentThread(), it) }
+            assertTrue("The WGS-84 index cannot invoke the SDK, on any thread", map.conversions.isEmpty())
         }
     }
 }

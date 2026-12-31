@@ -43,6 +43,54 @@ class DiscoveryMapCameraTest {
         session.mapSettled = true
     }
 
+    @Test fun recreatedViewDoesNotReapplyACompletedRestoreOverALaterDrag() {
+        val requested = DiscoveryCameraCommand.Restore(5L, saved)
+        state.consumedCommand = requested.sequence
+        state.lastCamera = DiscoveryCameraPosition(osaka, 17f, 23f)
+        session.layOut(state, scene(last = saved), requested)
+        follow(requested)
+        assertEquals(listOf(state.lastCamera), map.restored)
+        assertTrue(applied.isEmpty())
+    }
+
+    @Test fun anInterruptedFlightArrivesOnTheReplacementWithoutFlyingTwice() {
+        val requested = DiscoveryCameraCommand.Locate(8L, osaka, zoom = 17f, animate = true)
+        state.consumedCommand = requested.sequence
+        state.interruptedCommand = requested.sequence
+        showing(saved)
+        follow(requested)
+        follow(requested)
+        assertEquals(emptyList<FakeDiscoveryMap.Leg>(), map.legs)
+        assertEquals(listOf(8L), applied.map { it.first })
+        assertEquals(osaka, applied.single().second.center)
+        assertNull(state.interruptedCommand)
+    }
+
+    @Test fun duplicateFinishAndLateCallbacksAfterResizeCannotApplyTheCommandAgain() {
+        val completions = mutableListOf<() -> Unit>()
+        val delayed = object : DiscoveryMapAdapter by map {
+            override fun restore(position: DiscoveryCameraPosition, onSettled: () -> Unit) {
+                map.restore(position)
+                completions += onSettled
+            }
+        }
+        val active = DiscoveryMapSession(delayed) { 0L }.apply { isPlaced = true }
+        val command = DiscoveryCameraCommand.Restore(14L, saved)
+        newest.value = command
+        fun request(padding: DiscoveryMapPadding) =
+            active.follow(command, state, scene(padding), { true }, newest, events)
+        request(low)
+        active.layOut(state, scene(high), command)
+        completions.first()()
+        assertTrue(applied.isEmpty())
+        request(high)
+        assertEquals(2, completions.size)
+        completions[1]()
+        completions[1]()
+        completions[0]()
+        assertEquals(listOf(14L), applied.map { it.first })
+    }
+
     @Test fun aNewMapOpensOnTheViewItIsAboutToBringBack() {
         session.layOut(state, scene(last = DiscoveryCameraPosition(osaka, 9f)), DiscoveryCameraCommand.Restore(1, saved))
         assertEquals(listOf(saved), map.restored)

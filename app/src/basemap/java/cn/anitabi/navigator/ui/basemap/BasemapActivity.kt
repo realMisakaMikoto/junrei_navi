@@ -45,9 +45,10 @@ import cn.anitabi.navigator.ui.theme.SystemBars
 
 class BasemapApplication : AnitabiApplication() {
     override fun initializeContainerOnCreate() = false
+    override fun newImageLoader(context: android.content.Context) = studyImages(context)
 }
 
-/** A single isolated page. No NavController, GPS, update checks, journey or discovery requests. */
+/** Isolated launch point. No production journey, traffic or device location is needed. */
 class BasemapActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,7 +56,9 @@ class BasemapActivity : ComponentActivity() {
         setContent {
             AnitabiTheme {
                 SystemBars(LocalAppColors.current.isDark)
-                BasemapSample()
+                var pages by rememberSaveable { mutableStateOf(false) }
+                if (pages) StudyPages(onExit = { pages = false })
+                else BasemapSample(onPages = { pages = true })
             }
         }
     }
@@ -70,6 +73,7 @@ private val cameraSaver = listSaver<DiscoveryCameraPosition, Number>(
 internal fun BasemapSample(
     testConsent: BaiduPurposeConsent? = null,
     global: GlobalFactory = GlobalFactory(::GlobalSurface),
+    onPages: (() -> Unit)? = null,
     observe: (SampleController) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -132,6 +136,7 @@ internal fun BasemapSample(
                     Text(status.label(), Modifier.testTag("sample-status"), style = MaterialTheme.typography.labelMedium)
                     Text("自建示意图 · 仅供离线测试", color = palette.inkMuted, style = MaterialTheme.typography.labelSmall)
                 }
+                if (onPages != null) TextButton(onPages, Modifier.testTag("sample-pages")) { Text("业务页") }
                 TextButton({ privacy = true }, Modifier.testTag("sample-privacy")) { Text("隐私") }
             }
         }
@@ -236,7 +241,7 @@ private fun SampleSearch(host: SampleController) {
     if (missing) Text("样例里没有这个地点", color = LocalAppColors.current.warning)
 }
 
-private fun SampleStatus.label(): String {
+internal fun SampleStatus.label(): String {
     val engineName = when (engine) {
         Engine.GLOBAL -> "MapLibre"
         Engine.MAINLAND -> "街道模拟"

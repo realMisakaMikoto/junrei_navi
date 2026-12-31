@@ -5,17 +5,12 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
 import androidx.core.graphics.createBitmap
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.TourLeg
-import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.navigation.RoutePosition
-import cn.anitabi.navigator.core.navigation.RouteLine
 import cn.anitabi.navigator.ui.design.LocalAppColors
-import cn.anitabi.navigator.ui.design.WorkColors
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryUserLocationStyle
 import cn.anitabi.navigator.ui.discovery.map.discoveryUserLocationArtwork
 import org.maplibre.android.maps.Style
@@ -60,31 +55,13 @@ private const val PROPERTY_LEVEL = "level"
 private const val PROPERTY_HEADING = "heading"
 
 /** The user's dot is looked at from arm's length while moving, so it is larger than on the discovery map. */
-private const val USER_SCALE = 1.3f
+internal const val USER_SCALE = 1.3f
 
-/** The part of the route a line shows. Without guidance every leg is a plain one. */
-internal enum class RoutePart(val key: String, val width: Float, val dotWidth: Float, val opacity: Float, val isQuiet: Boolean = false) {
-    PLAIN("plain", 5f, 4.5f, 1f),
-    PASSED("passed", 4f, 3.5f, 0.55f, isQuiet = true),
-
-    /** Under way, from the user on. */
-    AHEAD("ahead", 7f, 5.5f, 1f),
-
-    /** Behind the leg under way, and still on the way to the next place. */
-    NEXT("next", 5f, 4.5f, 1f),
-
-    /** Behind the next place. */
-    LATER("later", 2.5f, 2.5f, 0.55f, isQuiet = true);
-
-    companion object {
-        /** A style expression that gives every line what [value] says for its part. */
-        fun expression(value: (RoutePart) -> Float): Expression = match(
-            get(PROPERTY_PART),
-            literal(value(PLAIN)),
-            *entries.filter { it != PLAIN }.map { stop(it.key, value(it)) }.toTypedArray(),
-        )
-    }
-}
+private fun partExpression(value: (RoutePart) -> Float): Expression = match(
+    get(PROPERTY_PART),
+    literal(value(RoutePart.PLAIN)),
+    *RoutePart.entries.filter { it != RoutePart.PLAIN }.map { stop(it.key, value(it)) }.toTypedArray(),
+)
 
 /** How the user's position is drawn: a dot with an arrow where the user faces, a dot alone, or a ring. */
 private enum class UserImage(val key: String, val hasArrow: Boolean, val isRing: Boolean) {
@@ -93,38 +70,10 @@ private enum class UserImage(val key: String, val hasArrow: Boolean, val isRing:
     ROUGH("route-user:rough", hasArrow = false, isRing = true),
 }
 
-/** Colors for one theme, as ARGB ints the map takes. [way] is where the user goes, and [quiet] what is behind or comes later. */
-@Immutable
-internal data class RouteColors(val way: Int, val quiet: Int, val stopFill: Int, val stopText: Int, val isDark: Boolean)
-
 @Composable
 internal fun routeColors(): RouteColors {
     val c = LocalAppColors.current
     return RouteColors(c.location.toArgb(), c.inkFaint.toArgb(), c.ink.toArgb(), c.onInk.toArgb(), c.isDark)
-}
-
-/**
- * The part each leg is. While [legUnderWay] is null nobody is on the way and all are alike. Otherwise
- * the legs up to the next place are what counts, and those behind it are only there to be found.
- */
-internal fun RouteMapContent.parts(legUnderWay: Int?): List<RoutePart> {
-    if (legUnderWay == null) return legs.map { RoutePart.PLAIN }
-    val nextPlace = legs.withIndex().firstOrNull { (index, leg) -> index >= legUnderWay && leg.destinationPointId != null }?.index
-        ?: legs.lastIndex
-    return legs.indices.map { index ->
-        when {
-            index < legUnderWay -> RoutePart.PASSED
-            index == legUnderWay -> RoutePart.AHEAD
-            index <= nextPlace -> RoutePart.NEXT
-            else -> RoutePart.LATER
-        }
-    }
-}
-
-/** What a leg is drawn in: a ride as its line, everything else as the way. What is quiet has no colour. */
-internal fun RouteMapContent.colorOf(leg: TourLeg, part: RoutePart, colors: RouteColors): Int = when {
-    part.isQuiet -> colors.quiet
-    else -> leg.transit?.let(paints::of)?.let { WorkColors.legible(it.ground, colors.isDark) } ?: colors.way
 }
 
 /** Draws every leg and stop. Under guidance [legUnderWay] is left to [drawLegUnderWay]. */
@@ -132,39 +81,24 @@ internal fun drawRoute(style: Style, content: RouteMapContent, colors: RouteColo
     ensureRouteLayers(style)
     stopIcons.forEachIndexed { index, icon -> style.addImage("$STOP_IMAGE_PREFIX$index", icon) }
 
-    val (quiet, lines) = content.legs.zip(content.parts(legUnderWay)).filter { (_, part) -> part != RoutePart.AHEAD }
-        .partition { (_, part) -> part.isQuiet }
-    val featureOf = { (leg, part): Pair<TourLeg, RoutePart> -> content.lineFeature(leg, leg.drawnPoints(), part, colors) }
-    val levels = content.stopLevels()
-    val stops = content.stops.mapIndexed { index, stop ->
-        Feature.fromGeometry(stop.coordinate.point()).apply {
+    val drawing = content.drawing(colors, legUnderWay)
+    val stops = drawing.pins.mapIndexed { index, stop ->
+        Feature.fromGeometry(stop.point.point()).apply {
             addStringProperty(PROPERTY_IMAGE, "$STOP_IMAGE_PREFIX$index")
-            addNumberProperty(PROPERTY_LEVEL, levels[index])
+            addNumberProperty(PROPERTY_LEVEL, stop.level)
         }
     }
-    style.setFeatures(QUIET_SOURCE, quiet.mapNotNull(featureOf))
-    style.setFeatures(LINE_SOURCE, lines.mapNotNull(featureOf))
+    style.setFeatures(QUIET_SOURCE, drawing.quiet.map(RouteStroke::feature))
+    style.setFeatures(LINE_SOURCE, drawing.lines.map(RouteStroke::feature))
     style.setFeatures(STOP_SOURCE, stops)
 }
-
-/**
- * How high each stop lies where several overlap: the next one on top, the later ones under it in the
- * order they come, and the ones already reached at the bottom.
- */
-internal fun RouteMapContent.stopLevels(): List<Int> =
-    stops.mapIndexed { index, stop -> if (stop.id in reachedIds) index - stops.size else stops.size - index }
 
 /** The leg the user is on: what is behind them is faint, what is ahead is the strongest line on the map. */
 internal fun drawLegUnderWay(style: Style, content: RouteMapContent, colors: RouteColors, legIndex: Int, position: RoutePosition?) {
     ensureRouteLayers(style)
-    val leg = content.legs.getOrNull(legIndex)
-    if (leg == null) {
-        listOf(PASSED_SOURCE, LEG_SOURCE).forEach { style.setFeatures(it, emptyList()) }
-        return
-    }
-    val (passed, ahead) = leg.drawnParts(position)
-    style.setFeatures(PASSED_SOURCE, listOfNotNull(content.lineFeature(leg, passed, RoutePart.PASSED, colors)))
-    style.setFeatures(LEG_SOURCE, listOfNotNull(content.lineFeature(leg, ahead, RoutePart.AHEAD, colors)))
+    val progress = content.progress(colors, legIndex, position)
+    style.setFeatures(PASSED_SOURCE, listOfNotNull(progress.passed?.feature()))
+    style.setFeatures(LEG_SOURCE, listOfNotNull(progress.ahead?.feature()))
 }
 
 /** Puts the pictures of the user's position into the style, once for each theme. */
@@ -178,10 +112,11 @@ internal fun addUserImages(style: Style, density: Float, dark: Boolean) {
 }
 
 /**
- * The user's position: a dot, with an arrow on the side the user faces as long as [heading] is
+ * The user's position: a dot, with an arrow on the side the user faces as long as the heading is
  * known. A rough position is a ring, because it has no direction worth showing.
  */
-internal fun drawUser(style: Style, location: GeoPoint?, heading: Float?, isApproximate: Boolean, haloMeters: Float, haloColor: Int) {
+internal fun drawUser(style: Style, state: RouteUser) {
+    val (location, heading, isApproximate, haloMeters, haloColor) = state
     ensureRouteLayers(style)
     val image = when {
         isApproximate -> UserImage.ROUGH
@@ -203,26 +138,15 @@ private fun Style.setFeatures(source: String, features: List<Feature>) {
     getSourceAs<GeoJsonSource>(source)?.setGeoJson(FeatureCollection.fromFeatures(features))
 }
 
-private fun RouteMapContent.lineFeature(leg: TourLeg, points: List<GeoPoint>, part: RoutePart, colors: RouteColors): Feature? {
-    val distinct = points.withoutConsecutiveDuplicates()
-    if (distinct.size < 2) return null
-    return Feature.fromGeometry(LineString.fromLngLats(distinct.map { it.point() })).apply {
-        addBooleanProperty(PROPERTY_WALK, isDotted(leg))
+private fun RouteStroke.feature(): Feature =
+    Feature.fromGeometry(LineString.fromLngLats(points.map { it.point() })).apply {
+        addBooleanProperty(PROPERTY_WALK, dotted)
         addStringProperty(PROPERTY_PART, part.key)
-        addStringProperty(PROPERTY_COLOR, hexOf(colorOf(leg, part, colors)))
+        addStringProperty(PROPERTY_COLOR, hexOf(color))
     }
-}
 
 /** As the map reads it. The colours of a route are never see-through; [RoutePart.opacity] is. */
 private fun hexOf(argb: Int): String = "#%06x".format(Locale.ROOT, argb and 0xFFFFFF)
-
-/** Dots also where only the order is known, so that a straight line never passes for a route. */
-internal fun RouteMapContent.isDotted(leg: TourLeg): Boolean = leg.geometry.isEmpty() || transit && leg.mode == TravelMode.WALK
-
-internal fun TourLeg.drawnPoints(): List<GeoPoint> = geometry.ifEmpty { listOf(from, to) }
-
-internal fun TourLeg.drawnParts(position: RoutePosition?): Pair<List<GeoPoint>, List<GeoPoint>> =
-    if (position == null) emptyList<GeoPoint>() to drawnPoints() else RouteLine(drawnPoints()).splitAt(position)
 
 private fun solidLayer(source: String) = "$source-solid"
 
@@ -262,8 +186,8 @@ private fun addLineLayers(style: Style, source: String) {
     style.addLayer(
         LineLayer(solidLayer(source), source).withFilter(eq(get(PROPERTY_WALK), literal(false))).withProperties(
             PropertyFactory.lineColor(toColor(get(PROPERTY_COLOR))),
-            PropertyFactory.lineWidth(RoutePart.expression(RoutePart::width)),
-            PropertyFactory.lineOpacity(RoutePart.expression(RoutePart::opacity)),
+            PropertyFactory.lineWidth(partExpression(RoutePart::width)),
+            PropertyFactory.lineOpacity(partExpression(RoutePart::opacity)),
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
             PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
         ),
@@ -272,16 +196,13 @@ private fun addLineLayers(style: Style, source: String) {
     style.addLayer(
         LineLayer(dottedLayer(source), source).withFilter(eq(get(PROPERTY_WALK), literal(true))).withProperties(
             PropertyFactory.lineColor(toColor(get(PROPERTY_COLOR))),
-            PropertyFactory.lineWidth(RoutePart.expression(RoutePart::dotWidth)),
-            PropertyFactory.lineOpacity(RoutePart.expression(RoutePart::opacity)),
+            PropertyFactory.lineWidth(partExpression(RoutePart::dotWidth)),
+            PropertyFactory.lineOpacity(partExpression(RoutePart::opacity)),
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
             PropertyFactory.lineDasharray(arrayOf(0f, 2f)),
         ),
     )
 }
-
-internal fun <T> List<T>.withoutConsecutiveDuplicates(): List<T> =
-    fold(ArrayList<T>(size)) { out, item -> if (out.lastOrNull() != item) out += item; out }
 
 private fun GeoPoint.point(): Point = Point.fromLngLat(longitude, latitude)
 

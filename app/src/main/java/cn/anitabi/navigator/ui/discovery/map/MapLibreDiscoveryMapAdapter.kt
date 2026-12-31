@@ -113,6 +113,10 @@ internal class MapLibreDiscoveryMapAdapter(
     override val centresOnContent = true
 
     /** Installs this adapter's layers on a newly loaded style. */
+    fun attachIfCurrent(owner: MapLibreMap, loaded: Style) {
+        if (map === owner) attach(loaded)
+    }
+
     fun attach(loaded: Style) {
         style = loaded
         // First, so the rings and the disc lie under every place and under the user's dot.
@@ -223,7 +227,7 @@ internal class MapLibreDiscoveryMapAdapter(
 
     override fun fromScreen(point: ScreenPoint): GeoPoint? =
         map.projection.fromScreenLocation(PointF(point.x, point.y))
-            ?.takeIf { it.latitude.isFinite() && it.longitude.isFinite() }
+            .takeIf { it.latitude.isFinite() && it.longitude.isFinite() }
             ?.let { GeoPoint(it.latitude, it.longitude.wrapLongitude()) }
 
     override fun addDotOverlay(source: DiscoveryDotSource, zIndex: Float, onTile: () -> Unit): DiscoveryDotOverlay {
@@ -519,7 +523,8 @@ internal class MapLibreDiscoveryMapAdapter(
         val projection = map.projection
         val target = map.cameraPosition.target ?: return
         val centre = projection.toScreenLocation(target)
-        val moved = projection.fromScreenLocation(PointF(centre.x + offset.x, centre.y + offset.y)) ?: return
+        val moved = projection.fromScreenLocation(PointF(centre.x + offset.x, centre.y + offset.y))
+        if (!moved.latitude.isFinite() || !moved.longitude.isFinite()) return
         map.moveCamera(CameraUpdateFactory.newCameraPosition(
             CameraPosition.Builder(map.cameraPosition).target(moved).padding(contentPadding).build(),
         ))

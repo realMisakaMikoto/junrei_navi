@@ -15,14 +15,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.maplibre.android.camera.CameraPosition
-import org.maplibre.android.geometry.LatLng
 
 /** What is left of a look at a route map when the phone is turned: the page is made anew, and its map with it. */
 class RouteLookTest {
     private val whole = RouteAim.Frame(listOf(GeoPoint(1.0, 1.0), GeoPoint(2.0, 2.0)), MapInsetsPx(9, 9, 9, 9))
-    private val closeUp = CameraPosition.Builder().target(LatLng(1.5, 1.6)).zoom(15.5).bearing(40.0).tilt(45.0).build()
-    private val furtherOut = CameraPosition.Builder().target(LatLng(1.4, 1.7)).zoom(12.5).bearing(0.0).tilt(0.0).build()
+    private val closeUp = RoutePose(GeoPoint(1.5, 1.6), 15.5, 40.0, 45.0)
+    private val furtherOut = RoutePose(GeoPoint(1.4, 1.7), 12.5, 0.0, 0.0)
 
     @Composable
     private fun BehindTheCard(map: @Composable () -> Unit) = map()
@@ -56,6 +54,21 @@ class RouteLookTest {
             kept = registry.performSave()
         }
         return kept
+    }
+
+    @Test
+    fun oldFreeCameraSurvivesUpgradeAndUnknownOrBrokenRecordsAreIgnored() {
+        fun restored(vararg fields: Double): RoutePose? {
+            var pose: RoutePose? = null
+            page(isOnItsSide = true, saved = mapOf("route-map-camera" to listOf(fields.toList()))) { _, last ->
+                pose = last.position
+            }
+            return pose
+        }
+        assertEquals(closeUp, restored(1.5, 1.6, 15.5, 40.0, 45.0))
+        assertNull(restored(9.0, 1.5, 1.6, 15.5, 40.0, 45.0))
+        assertNull(restored(Double.NaN, 1.6, 15.5, 40.0, 45.0))
+        assertNull(restored(1.5, 1.6))
     }
 
     @Test

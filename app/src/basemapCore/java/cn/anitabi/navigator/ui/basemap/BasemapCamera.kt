@@ -78,12 +78,12 @@ internal data class BusinessCamera(val position: DiscoveryCameraPosition, val la
             points.maxOf { it.longitude }, points.maxOf { it.latitude }).takeIf { it.valid }
     }
 
-    fun snapshot(selected: PilgrimagePoint? = null, following: GeoPoint? = null): CameraSnapshot {
+    fun snapshot(selected: PilgrimagePoint? = null, following: GeoPoint? = null, scene: Scene = Scene.SAMPLE): CameraSnapshot {
         require(flat)
         val shot = selected?.takeIf { layout.content.contains(project(it.coordinate)) }
         val anchor = following ?: shot?.coordinate ?: position.center
         val metresPerPx = 1.0 / (anchor.toWorld().worldLength(1.0) * scale)
-        return CameraSnapshot(this, anchor, if (following == null) shot?.id else null, project(anchor), metresPerPx)
+        return CameraSnapshot(this, anchor, if (following == null) shot?.id else null, project(anchor), metresPerPx, scene)
     }
 }
 
@@ -93,6 +93,7 @@ internal data class CameraSnapshot(
     val selectedId: String?,
     val pixel: ScreenPoint,
     val metresPerPixel: Double,
+    val scene: Scene = Scene.SAMPLE,
 ) {
     /** Hand off the last measured pixel and local scale without changing the business camera. */
     fun observedBy(source: Alignment) = copy(

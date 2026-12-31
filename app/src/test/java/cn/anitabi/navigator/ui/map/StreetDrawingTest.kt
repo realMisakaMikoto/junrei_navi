@@ -43,6 +43,24 @@ class StreetDrawingTest {
         assertEquals(4.5f, RoutePart.PLAIN.dotWidth)
     }
 
+    @Test fun bothRenderersReceiveTheSameLevelsColorsAndSplitWithoutInventingGeometry() {
+        val theme = RouteColors(0xffab1245.toInt(), 0xff123456.toInt(), 0, 0, false)
+        val points = listOf(PilgrimagePoint("a", "A", west), PilgrimagePoint("b", "B", east))
+        val other = leg.copy(geometry = emptyList(), destinationPointId = "b")
+        val plan = RouteMapContent(points, listOf(leg, leg, other, leg), firstNumber = 3, reachedIds = setOf("a"))
+        val drawing = plan.drawing(theme, legUnderWay = 1)
+        assertEquals(listOf(RoutePart.PASSED, RoutePart.LATER), drawing.quiet.map { it.part })
+        assertTrue(drawing.quiet.all { it.color == theme.quiet })
+        assertEquals(RouteStroke(listOf(across, east), RoutePart.NEXT, true, theme.way), drawing.lines.single())
+        assertEquals(listOf(RoutePin("a", west, 3, -2), RoutePin("b", east, 4, 1)), drawing.pins)
+        val at = requireNotNull(RouteLine(leg.geometry).firstPassage(east, 0.0))
+        val progress = plan.progress(theme, 1, at)
+        assertEquals(RouteStroke(listOf(west, east), RoutePart.PASSED, false, theme.quiet), progress.passed)
+        assertEquals(RouteStroke(listOf(east, west), RoutePart.AHEAD, false, theme.way), progress.ahead)
+        assertEquals(RouteProgress(), plan.progress(theme, 4, null))
+        assertTrue(plan.copy(numbered = false).drawing(theme, null).pins.all { it.number == null })
+    }
+
     @Test fun independentIdsAcrossTenMetresAndAtTheSameLocation() {
         val points = listOf(PilgrimagePoint("a", "A", west), PilgrimagePoint("b", "B", across),
             PilgrimagePoint("c", "C", across))

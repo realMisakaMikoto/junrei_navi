@@ -64,6 +64,18 @@ class SwitchCoordinatorTest {
     private fun overview() { page.submit(next(10f)); finish() }
     private fun street() { page.submit(next()); advance(200); finish() }
 
+    @Test fun aRecreatedStreetHostCanScheduleTheRemainderAfterAnEarlyTimer() {
+        page.submit(next())
+        advance(199)
+        assertNull(page.candidate)
+        assertEquals(1L, page.idleRemainingMs)
+        advance(page.idleRemainingMs)
+        assertEquals(0L, page.idleRemainingMs)
+        finish()
+        assertEquals(Engine.MAINLAND, host.input?.engine)
+        assertEquals(1, host.mounts.size)
+    }
+
     @Test fun aSingleCommitAfterTheLastStableIntentAndOnlyAfterACompleteMatchingFrame() {
         overview()
         val global = host.input

@@ -23,6 +23,9 @@ MAP_CLASSES = {
     "Lcom/baidu/mapapi/map/TextureMapView;",
     "Lcom/baidu/mapapi/utils/CoordinateConverter;",
     "Lcn/anitabi/navigator/ui/basemap/BasemapActivity;",
+    "Lcn/anitabi/navigator/ui/basemap/RoutePages;",
+    "Lcn/anitabi/navigator/ui/basemap/DiscoveryPages;",
+    "Lcn/anitabi/navigator/ui/basemap/PageControls;",
 }
 LAB_PREFIXES = ("Lcom/baidu/mapapi/map/", "Lcn/anitabi/navigator/ui/basemap/",
                 "Lcom/baidu/mapapi/utils/CoordinateConverter")
@@ -60,8 +63,9 @@ def verify(manifest, classes, variant="release"):
         if any(node.get(ANDROID + "name") in {
             "android.permission.INTERNET", "android.permission.ACCESS_FINE_LOCATION",
             "android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_BACKGROUND_LOCATION",
+            "android.permission.REQUEST_INSTALL_PACKAGES",
         } for node in root if node.tag.startswith("uses-permission")):
-            raise ValueError("the offline laboratory must not have network or location permissions")
+            raise ValueError("the offline laboratory cannot use the network, location or package installer")
         if any((node.get(ANDROID + "name") or "").startswith(("com.google.firebase.", "com.baidu."))
                for node in app.findall("provider")):
             raise ValueError("unexpected SDK startup provider")
